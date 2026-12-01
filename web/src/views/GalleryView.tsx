@@ -16,13 +16,12 @@ import { NodeInspector } from "./Inspector";
 function Face({ n, ws }: { n: ArchNode; ws: Workspace }) {
   const p = n.url ? ws.previews.find((x) => x.url === n.url) : undefined;
   if (p?.image) return <img src={p.image} alt="" loading="lazy" className="aspect-video w-full bg-muted object-cover" />;
-  // No share image: the surface's own name, set large, is the face.
+  // No share image yet: a quiet face with the surface's glyph; the caption names it.
   return (
-    <div className={cn("relative flex aspect-video w-full flex-col justify-between overflow-hidden bg-muted p-4", n.status === "idea" && "bg-surface")}>
-      <span className="grid size-8 place-items-center rounded-lg bg-background text-muted-foreground shadow-tile">
-        <NodeGlyph node={n} className="size-4" />
+    <div className={cn("grid aspect-video w-full place-items-center bg-muted", n.status === "idea" && "bg-surface")}>
+      <span className="grid size-10 place-items-center rounded-xl bg-background text-muted-foreground shadow-tile">
+        <NodeGlyph node={n} className="size-5" />
       </span>
-      <span className="line-clamp-2 text-lg font-medium tracking-tight text-foreground">{p?.title || n.label}</span>
     </div>
   );
 }
@@ -72,7 +71,7 @@ export function GalleryView({ ws, signals, selected, onSelect, onChange, onReloa
             </Button>
           </span>
         </div>
-        <ul className="grid grid-cols-1 gap-x-5 gap-y-7 px-4 pb-10 sm:grid-cols-2 md:px-6 xl:grid-cols-3 2xl:grid-cols-4">
+        <ul className="grid grid-cols-1 gap-x-4 gap-y-6 px-4 pb-10 sm:grid-cols-2 md:px-6 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
           {shown.map((n) => {
             const gap = gapOf(n, ws.architecture, ws.evidence);
             const isSel = selected.includes(n.id);

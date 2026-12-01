@@ -125,11 +125,19 @@ export function DraftsView({
   }, [openId, state, nonce]);
 
   const current = detail && detail.frame.id === openId ? detail : null;
+  // On a wide screen the first draft opens, so the right pane is never empty.
+  const first = frames.find((f) => f.status === "draft" || f.status === "staged") ?? frames[0];
+  useEffect(() => {
+    if (openId === null && first && window.matchMedia("(min-width: 768px)").matches) onOpen(first.id);
+  }, [openId, first, onOpen]);
+
   const batch = current ? (state.batches.find((b) => b.state === "approved" && b.items.some((i) => i.frameId === current.frame.id && i.state === "pending")) ?? null) : null;
+
+  if (frames.length === 0 && review.length === 0) return <EmptyState title="No drafts yet. Pick finds in Intelligence to draft one." />;
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      <nav aria-label="Drafts" className={cn("min-h-0 w-full min-w-0 overflow-x-hidden overflow-y-auto border-r border-border md:w-96 md:shrink-0", openId !== null && "hidden md:block")}>
+      <nav aria-label="Drafts" className={cn("min-h-0 w-full min-w-0 overflow-x-hidden overflow-y-auto border-r border-border md:w-80 md:shrink-0", openId !== null && "hidden md:block")}>
         {review.length > 0 && (
           <section aria-label="Waiting for you" className="space-y-2 px-2 pb-2">
             <SectionLabel count={review.length}>Waiting for you</SectionLabel>
@@ -139,7 +147,7 @@ export function DraftsView({
           </section>
         )}
         {frames.length === 0 && review.length === 0 ? (
-          <EmptyState title="Nothing yet. Pick finds in Today." />
+          <EmptyState title="No drafts yet." />
         ) : (
           GROUPS.map((g) => {
             const list = frames.filter((f) => f.status === g.status);
@@ -147,26 +155,21 @@ export function DraftsView({
             return (
               <section key={g.status} aria-label={g.label}>
                 <SectionLabel count={list.length}>{g.label}</SectionLabel>
-                <div className="space-y-1 px-2">
+                <div className="px-2">
                   {list.map((f) => (
                     <button
                       key={f.id}
                       type="button"
                       onClick={() => onOpen(f.id)}
                       aria-current={f.id === openId ? "true" : undefined}
-                      className={cn("flex w-full min-w-0 items-start gap-3 rounded-2xl px-3 py-3 text-left transition-colors duration-150 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/60", f.id === openId && "bg-muted")}
+                      className={cn("flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm transition-colors duration-150 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/60", f.id === openId && "bg-muted")}
                     >
-                      <span className={cn("grid size-9 shrink-0 place-items-center rounded-xl", f.status === "staged" ? "bg-primary/15 text-primary" : "bg-muted text-foreground")} title={CHANNEL_DEFS[f.channel].label}>
-                        <ChannelGlyph channel={f.channel} className="size-4" />
+                      <span className={cn("grid size-6 shrink-0 place-items-center rounded-md", f.status === "staged" ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground")} title={CHANNEL_DEFS[f.channel].label}>
+                        <ChannelGlyph channel={f.channel} className="size-3.5" />
                       </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm text-foreground">{titleOf(f, signalTitles)}</span>
-                        <span className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
-                          <span className="truncate">{!product ? f.product : `${f.signalIds.length} find${f.signalIds.length === 1 ? "" : "s"}`}</span>
-                          <span className="shrink-0 font-mono tabular-nums">{ago(f.updatedAt)}</span>
-                          {f.outcome && <span className={cn("shrink-0", f.outcome === "lost" || f.outcome === "no_reply" ? "text-muted-foreground" : "text-success")}>{OUTCOME_LABEL[f.outcome]}</span>}
-                        </span>
-                      </span>
+                      <span className="min-w-0 flex-1 truncate text-foreground">{titleOf(f, signalTitles)}</span>
+                      {f.outcome && <span className={cn("shrink-0 text-xs", f.outcome === "lost" || f.outcome === "no_reply" ? "text-muted-foreground" : "text-success")}>{OUTCOME_LABEL[f.outcome]}</span>}
+                      <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{ago(f.updatedAt)}</span>
                     </button>
                   ))}
                 </div>

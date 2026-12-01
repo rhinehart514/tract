@@ -421,6 +421,8 @@ export interface AgentRequest {
   status: "open" | "running" | "done" | "failed";
   // What the agent is doing right now, in plain words, while it runs.
   progress: string;
+  // Every step it took, in order.
+  steps: string[];
   // Who answered: the agent that resolved it, or the one gtm started.
   agent: string;
   response: string;

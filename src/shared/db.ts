@@ -180,6 +180,7 @@ export const openDb = (path = defaultDbPath()): DatabaseSync => {
   // v2.1: requests can be run by an agent gtm starts.
   if (!hasColumn(db, "agent_requests", "progress")) db.exec("alter table agent_requests add column progress text not null default ''");
   if (!hasColumn(db, "agent_requests", "agent")) db.exec("alter table agent_requests add column agent text not null default ''");
+  if (!hasColumn(db, "agent_requests", "steps")) db.exec("alter table agent_requests add column steps text not null default '[]'");
   db.exec("insert or replace into meta (key, value) values ('schema', '2')");
   db.exec("pragma foreign_keys = on;");
   return db;

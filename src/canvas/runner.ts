@@ -21,6 +21,7 @@ const SAYS: Record<string, string> = {
   get_offer: "Reading the offer and claims",
   get_signals: "Looking at finds",
   get_coherence_alerts: "Checking alerts",
+  ToolSearch: "Getting ready",
   propose_architecture: "Writing a branch",
   link_evidence: "Linking proof",
   resolve_agent_request: "Wrapping up",
@@ -29,15 +30,24 @@ const SAYS: Record<string, string> = {
   Glob: "Looking through the repo",
 };
 
-const promptFor = (r: AgentRequest): string =>
+// The conversation so far, oldest first, so a follow-up means what the person meant.
+const historyOf = (earlier: AgentRequest[]): string[] =>
+  earlier.length
+    ? ["This continues a conversation. Earlier, oldest first:", ...earlier.map((e) => `- They asked: ${e.instruction}\n  You answered: ${e.response || e.status}`)]
+    : [];
+
+const promptFor = (r: AgentRequest, earlier: AgentRequest[]): string =>
   [
     `You are answering a request filed from the gtm app for product "${r.product}" (request id ${r.id}).`,
+    ...historyOf(earlier),
     `Request: ${r.instruction}`,
     r.selection.length ? `The person selected these node ids on the map: ${r.selection.join(", ")}.` : "The person had nothing selected: the whole map is in scope.",
     `Start from branch "${r.branch}". Call get_architecture for it, and get_offer and get_signals if they help.`,
     "The current directory is the product's repo. Read code only to ground what the product really does.",
     "Answer by calling propose_architecture once with the whole changed architecture, a short new branch name (lowercase-with-dashes) and a one-sentence description in plain words.",
     `Pass request_id ${r.id} and agent "claude". Keep every node you didn't mean to change exactly as it was, including its "at". Leave "at" out on new nodes. Mark anything that doesn't exist yet as status "idea".`,
+    "If they asked a question rather than for a change, answer it with resolve_agent_request and don't write a branch.",
+    "Every reply the person reads (a branch description or an answer) is plain words, at most three short sentences. Lead with the answer.",
     "If you link proof, use link_evidence with real signal ids from get_signals. Never invent facts, numbers or customers.",
     `If no map change fits the request, call resolve_agent_request with request_id ${r.id} and one plain sentence saying why.`,
   ].join("\n");
@@ -61,7 +71,14 @@ export const createAgentRunner = (requests: AgentRequests, dbPath: string, bin =
         bin,
         [
           "-p",
-          promptFor(request),
+          promptFor(
+            request,
+            requests
+              .list(request.product)
+              .filter((e) => e.id < request.id && (e.status === "done" || e.status === "failed"))
+              .slice(0, 6)
+              .reverse(),
+          ),
           "--output-format",
           "stream-json",
           "--verbose",

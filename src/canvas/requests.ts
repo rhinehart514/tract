@@ -26,6 +26,7 @@ const toRequest = (r: Row): AgentRequest => ({
   instruction: str(r.instruction),
   status: str(r.status) as AgentRequest["status"],
   progress: str(r.progress),
+  steps: json<string[]>(r.steps, []),
   agent: str(r.agent),
   response: str(r.response),
   createdAt: str(r.created_at),
@@ -54,7 +55,14 @@ export const createAgentRequests = (db: Sql): AgentRequests => {
       db.run("update agent_requests set status = 'running', agent = ?, progress = 'Starting' where id = ?", agent, id);
       return get(id);
     },
-    progress: (id, text) => void db.run("update agent_requests set progress = ? where id = ? and status = 'running'", text.slice(0, 200), id),
+    // The current step, and the step log (a repeat of the last step isn't logged twice).
+    progress(id, text) {
+      const r = get(id);
+      if (r.status !== "running") return;
+      const step = text.slice(0, 200);
+      const steps = r.steps.at(-1) === step ? r.steps : [...r.steps, step].slice(-40);
+      db.run("update agent_requests set progress = ?, steps = ? where id = ?", step, JSON.stringify(steps), id);
+    },
     resolve(id, response, agent) {
       const r = get(id);
       if (!live(r)) throw new GtmError("Already answered.", 409, "answered");

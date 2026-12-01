@@ -386,7 +386,7 @@ export function App() {
                   setCompareTo(review.proposal?.branch.name ?? null);
                   setView("compare");
                 }}
-                selected={selected} onSelect={setSelected} onChange={save} onReload={reload} onOpenBranch={openBranch} />
+                selected={selected} onSelect={setSelected} onChange={save} onReload={reload} />
             )}
             {view === "gallery" && ws && <GalleryView ws={ws} signals={state.signals} selected={selected} onSelect={setSelected} onChange={save} onReload={reload} />}
             {view === "compare" && ws && (

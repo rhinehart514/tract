@@ -11,10 +11,9 @@ import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { KIND_LABEL, NodeGlyph, SURFACE_LABEL } from "@/lib/arch";
-import { cn } from "@/lib/utils";
 import { edgeKey, type Ghost } from "@core/architecture.ts";
 import type { useProposal } from "@/hooks/useProposal";
-import { AgentBar } from "./AgentBar";
+import { AgentThread } from "./AgentThread";
 import { GhostCard, ProposalNote, ProposalStrip } from "./Proposal";
 import { MapSummary, NodeInspector } from "./Inspector";
 
@@ -68,7 +67,6 @@ export function CanvasView({
   onSelect,
   onChange,
   onReload,
-  onOpenBranch,
 }: {
   ws: Workspace;
   signals: Signal[];
@@ -80,7 +78,6 @@ export function CanvasView({
   onSelect: (ids: string[]) => void;
   onChange: (a: Architecture) => void;
   onReload: () => void;
-  onOpenBranch: (name: string) => void;
 }) {
   const [overlay, setOverlay] = useState<Overlay>("map");
   const p = review?.proposal ?? null;
@@ -98,6 +95,18 @@ export function CanvasView({
   };
   const node = selected.length === 1 ? a.nodes.find((n) => n.id === selected[0]) : undefined;
   const ghost = node && p ? p.ghosts[node.id] : undefined;
+
+  // The side panel: properties of what's selected, or the conversation with agents.
+  // A new agent run opens the conversation; picking a proposed change opens its card.
+  const [tab, setTab] = useState<"properties" | "agent">("properties");
+  const running = ws.requests.some((r) => r.status === "running");
+  const ghostKey = ghost && node ? `${node.id}:${ghost}` : "";
+  const [seen, setSeen] = useState({ running, ghostKey });
+  if (seen.running !== running || seen.ghostKey !== ghostKey) {
+    setSeen({ running, ghostKey });
+    if (running && !seen.running) setTab("agent");
+    if (ghostKey && ghostKey !== seen.ghostKey) setTab("properties");
+  }
 
   // Delete removes the selection; Escape clears it. Never while typing.
   useEffect(() => {
@@ -124,7 +133,6 @@ export function CanvasView({
     onSelect([id]);
   };
 
-  const label = selected.length === 0 ? "Whole map" : selected.length === 1 ? (node?.label ?? "1 selected") : `${selected.length} selected`;
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row">
@@ -147,18 +155,47 @@ export function CanvasView({
             <ProposalStrip p={p} error={review.error} onKeepAll={() => void review.keepAll()} onDiscard={() => void review.discard()} onCompare={onCompare} onStep={review.step} />
           </div>
         )}
-        <AgentBar product={ws.product} branch={ws.branch} runner={ws.runner} selection={selected} selectionLabel={label} requests={ws.requests} onFiled={onReload} onOpenBranch={onOpenBranch} />
       </div>
-      <aside aria-label="Properties" className={cn("max-h-96 min-h-0 shrink-0 overflow-y-auto border-t border-border bg-background md:block md:max-h-none md:w-80 md:border-t-0 md:border-l", !node && "hidden")}>
-        {node && ghost && p && review ? (
-          <GhostCard key={`${node.id}:${ghost}`} node={node} ghost={ghost} p={p} prod={ws.architecture} onKeep={() => (review.keep(node.id), onSelect([]))} onSkip={() => (review.skip(node.id), onSelect([]))} onSelect={onSelect} />
-        ) : node ? (
-          <NodeInspector key={node.id} node={node} ws={ws} signals={signals} onChange={onChange} onSelect={onSelect} onEvidence={onReload} />
+      <aside aria-label="Side panel" className="flex max-h-80 min-h-0 shrink-0 flex-col border-t border-border bg-background md:max-h-none md:w-80 md:border-t-0 md:border-l xl:w-96">
+        <div className="flex shrink-0 items-center px-3 pt-3">
+          <SegmentedControl<"properties" | "agent">
+            label="Side panel"
+            size="sm"
+            value={tab}
+            onValueChange={setTab}
+            options={[
+              { value: "properties", label: "Properties" },
+              { value: "agent", label: "Agent", extra: running ? <span className="size-1.5 animate-pulse rounded-full bg-primary" aria-label="working" /> : null },
+            ]}
+          />
+        </div>
+        {tab === "agent" ? (
+          <AgentThread
+            product={ws.product}
+            branch={ws.branch}
+            runner={ws.runner}
+            requests={ws.requests}
+            arch={a}
+            selection={selected}
+            onClearSelection={() => onSelect([])}
+            live={p?.branch.name ?? null}
+            open={ws.branches.map((b) => b.name)}
+            onShow={(b) => review?.show(b)}
+            onChanged={onReload}
+          />
         ) : (
-          <>
-            {p && <ProposalNote p={p} />}
-            <MapSummary metrics={metrics} ws={ws} onSelect={onSelect} />
-          </>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {node && ghost && p && review ? (
+              <GhostCard key={`${node.id}:${ghost}`} node={node} ghost={ghost} p={p} prod={ws.architecture} onKeep={() => (review.keep(node.id), onSelect([]))} onSkip={() => (review.skip(node.id), onSelect([]))} onSelect={onSelect} />
+            ) : node ? (
+              <NodeInspector key={node.id} node={node} ws={ws} signals={signals} onChange={onChange} onSelect={onSelect} onEvidence={onReload} />
+            ) : (
+              <>
+                {p && <ProposalNote p={p} />}
+                <MapSummary metrics={metrics} ws={ws} onSelect={onSelect} />
+              </>
+            )}
+          </div>
         )}
       </aside>
     </div>

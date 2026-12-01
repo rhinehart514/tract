@@ -12,6 +12,14 @@ import { ago, api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { FlowView } from "./FlowView";
 
+// A rule in plain words, wherever it shows up.
+const ruleText = (r: { kind?: string; value?: string; scope?: string }): string => {
+  const v = String(r.value ?? "");
+  const where = r.scope && r.scope !== "global" ? ` (${r.scope.replace("channel:", "").replace("audience:", "for ")})` : "";
+  const text = r.kind === "avoid" ? `Avoid "${v}"` : r.kind === "max_words" ? `At most ${v} words` : r.kind === "max_items" ? `At most ${v} items` : v;
+  return r.scope === undefined ? text : `${text}${where}`;
+};
+
 const STATUS_TONE = { verified: "success", stale: "warning", removed: "danger", unverified: "outline" } as const;
 
 function TruthPane({ state, product, offers, onRefresh }: { state: State; product: string | null; offers: Record<string, Offer>; onRefresh: () => void }) {
@@ -36,7 +44,7 @@ function TruthPane({ state, product, offers, onRefresh }: { state: State; produc
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-5xl pb-12">
+      <div className="mx-auto max-w-6xl pb-12">
         {error && (
           <p role="alert" className="px-4 pt-4 text-sm text-destructive">
             {error}
@@ -57,19 +65,20 @@ function TruthPane({ state, product, offers, onRefresh }: { state: State; produc
         )}
 
         {list.map((o) => (
-          <section key={o.product} aria-label={`${o.name} claims`}>
+          <section key={o.product} aria-label={`${o.name} claims`} className="grid gap-x-8 lg:grid-cols-2">
+            <div>
             <SectionLabel count={o.claims.length}>{list.length > 1 ? `${o.name} claims` : "Claims"}</SectionLabel>
-            <ul className="space-y-2 px-4">
+            <ul className="divide-y divide-border border-y border-border">
               {o.claims.map((c) => (
-                <li key={c.id} className="rounded-2xl bg-surface p-4 text-sm shadow-tile ring-1 ring-border">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
+                <li key={c.id} className="px-4 py-2.5 text-sm">
+                  <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-foreground">{c.text}</p>
-                      <p className="mt-0.5 truncate font-mono text-muted-foreground">
+                      <p className="truncate text-foreground" title={c.text}>{c.text}</p>
+                      <p className="truncate font-mono text-xs text-muted-foreground">
                         {`{${c.id}}`} · {c.anchor?.raw ?? "no source"}
                       </p>
                     </div>
-                    <span className="flex items-center gap-2">
+                    <span className="flex shrink-0 items-center gap-2">
                       <Badge variant={STATUS_TONE[c.status]}>{c.status === "verified" ? "backed" : c.status === "stale" ? "changed" : c.status === "removed" ? "gone" : "unconfirmed"}</Badge>
                       {c.status !== "verified" && c.status !== "removed" && c.anchor && (
                         <Button size="sm" onClick={() => void act(() => api.confirmClaim(o.product, c.id))}>
@@ -89,17 +98,20 @@ function TruthPane({ state, product, offers, onRefresh }: { state: State; produc
               ))}
             </ul>
 
+            </div>
+            <div>
             <SectionLabel count={o.rules.length}>Rules</SectionLabel>
             <ul className="divide-y divide-border border-y border-border">
               {o.rules.map((r) => (
-                <li key={r.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                <li key={r.id} className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
                   <span className="min-w-0 truncate text-foreground">
-                    {r.kind === "avoid" ? `Avoid "${r.value}"` : r.kind === "max_words" ? `At most ${r.value} words` : r.kind === "max_items" ? `At most ${r.value} items` : r.value}
+                    {ruleText({ kind: r.kind, value: r.value })}
                   </span>
                   <span className="shrink-0 text-muted-foreground">{r.scope.replace("channel:", "").replace("audience:", "for ")}</span>
                 </li>
               ))}
             </ul>
+            </div>
           </section>
         ))}
 
@@ -113,7 +125,7 @@ function TruthPane({ state, product, offers, onRefresh }: { state: State; produc
                 <span className="min-w-0 flex-1">
                   <span className="block text-foreground">
                     {p.kind === "rule"
-                      ? String((p.payload as { value?: string }).value ?? "")
+                      ? ruleText(p.payload as { kind?: string; value?: string; scope?: string })
                       : Object.entries(p.payload)
                           .map(([k, v]) => `${k === "message" ? "Promise" : k}: ${String(v)}`)
                           .join(" · ")}

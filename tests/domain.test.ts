@@ -369,7 +369,9 @@ describe("Agents answering requests", () => {
     gtm.requests.start(r.id, "claude");
     expect(() => gtm.requests.start(r.id, "other")).toThrow(GtmError);
     gtm.requests.progress(r.id, "Reading the map");
-    expect(gtm.requests.get(r.id)).toMatchObject({ status: "running", agent: "claude", progress: "Reading the map" });
+    gtm.requests.progress(r.id, "Reading the map");
+    gtm.requests.progress(r.id, "Reading the code");
+    expect(gtm.requests.get(r.id)).toMatchObject({ status: "running", agent: "claude", progress: "Reading the code", steps: ["Reading the map", "Reading the code"] });
     expect(JSON.parse((await tool("get_agent_requests").handler({ product: "alpha" })).content[0]?.text ?? "[]")).toEqual([]);
 
     const prod = gtm.truth.architecture("alpha");

@@ -93,6 +93,7 @@ export function useProposal(ws: Workspace | null, active: boolean, save: (a: Arc
   const keepAll = () => ws && name && api.merge(ws.product, name).then(onDone, fail);
   const discard = () => ws && name && api.dropBranch(ws.product, name).then(onDone, fail);
   const step = () => setPick((p) => (p + 1) % Math.max(1, names.length));
+  const show = (branch: string) => names.includes(branch) && setPick(names.indexOf(branch));
 
-  return { proposal, error, keep, skip, keepAll, discard, step };
+  return { proposal, error, keep, skip, keepAll, discard, step, show };
 }

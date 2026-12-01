@@ -21,6 +21,7 @@ export function FrameEditor({ detail, offer, batch, onChange }: { detail: FrameD
   const [draft, setDraft] = useState<Draft>({ to: frame.to, subject: frame.subject, title: frame.title, body: frame.body });
   const [audience, setAudience] = useState(frame.audience);
   const [saving, setSaving] = useState<"idle" | "saving" | "saved">("idle");
+  const [showPassing, setShowPassing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [override, setOverride] = useState("");
@@ -209,7 +210,9 @@ export function FrameEditor({ detail, offer, batch, onChange }: { detail: FrameD
               Checks <span className="font-mono text-muted-foreground tabular-nums">{verdict.checks.filter((c) => c.ok).length}/{verdict.checks.length}</span>
             </h3>
             <ul className="divide-y divide-border overflow-hidden rounded-2xl bg-surface shadow-tile ring-1 ring-border">
-              {verdict.checks.map((c) => (
+              {verdict.checks
+                .filter((c) => !c.ok || showPassing)
+                .map((c) => (
                 <li key={c.id} className="flex items-start gap-2 px-3.5 py-2.5 text-sm" title={c.hint}>
                   {c.ok ? <CheckIcon className="mt-0.5 size-4 shrink-0 text-success" /> : <X className={cn("mt-0.5 size-4 shrink-0", c.hard ? "text-destructive" : "text-warning")} />}
                   <span className="min-w-0 flex-1">
@@ -221,6 +224,14 @@ export function FrameEditor({ detail, offer, batch, onChange }: { detail: FrameD
                   </span>
                 </li>
               ))}
+              {verdict.checks.some((c) => c.ok) && (
+                <li>
+                  <button type="button" onClick={() => setShowPassing((v) => !v)} className="flex w-full items-center gap-2 px-3.5 py-2 text-left text-sm text-muted-foreground transition-colors duration-150 hover:bg-muted">
+                    <CheckIcon className="size-4 shrink-0 text-success" />
+                    {showPassing ? "Hide passing" : `${verdict.checks.filter((c) => c.ok).length} pass`}
+                  </button>
+                </li>
+              )}
             </ul>
           </section>
         )}
