@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/patterns/Skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ago, api } from "@/lib/api";
-import { decode } from "@/lib/visual";
+import { decode, StrengthRing } from "@/lib/visual";
 
 export function SignalInspector({ id, onClose, onChanged }: { id: number; onClose: () => void; onChanged: () => void }) {
   const [d, setD] = useState<SignalDetail | null>(null);
@@ -35,7 +35,7 @@ export function SignalInspector({ id, onClose, onChanged }: { id: number; onClos
 
   const header = (
     <div className="flex items-center justify-between px-4 pt-3">
-      <span className="text-sm text-muted-foreground">Signal</span>
+      <span className="text-sm text-muted-foreground">Find</span>
       <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}>
         <X />
       </Button>
@@ -70,9 +70,9 @@ export function SignalInspector({ id, onClose, onChanged }: { id: number; onClos
           <h2 className="text-base font-medium break-words text-foreground">{decode(signal.title)}</h2>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <Badge variant="outline">{signal.kind}</Badge>
-            <span className="font-mono tabular-nums">strength {signal.strength}</span>
+            <StrengthRing value={signal.strength} />
             <span className="font-mono tabular-nums">{ago(signal.observedAt)}</span>
-            {stale && <Badge variant="warning">older gtm/</Badge>}
+            {stale && <Badge variant="warning">old</Badge>}
             {signal.status !== "open" && <Badge>{signal.status}</Badge>}
           </p>
         </div>
@@ -94,7 +94,7 @@ export function SignalInspector({ id, onClose, onChanged }: { id: number; onClos
         )}
 
         <section className="rounded-2xl bg-surface p-4 text-sm shadow-tile ring-1 ring-border">
-          <p className="text-muted-foreground">About</p>
+          <p className="text-muted-foreground">Who</p>
           {entity ? (
             <>
               <p className="mt-1 truncate text-foreground">
@@ -109,17 +109,17 @@ export function SignalInspector({ id, onClose, onChanged }: { id: number; onClos
               </p>
               {entity.email && <p className="truncate font-mono text-muted-foreground">{entity.email}</p>}
               <p className="mt-2 text-muted-foreground">
-                {history.length === 0 ? "No product has contacted them yet." : `${history.length} touch${history.length > 1 ? "es" : ""}, last by ${history[0]?.product} ${ago(history[0]?.sentAt ?? "")} ago.`}
+                {history.length === 0 ? "Never contacted." : `Contacted ${history.length}×, last ${ago(history[0]?.sentAt ?? "")} ago.`}
               </p>
             </>
           ) : (
-            <p className="mt-1 text-muted-foreground">Nobody specific.</p>
+            <p className="mt-1 text-muted-foreground">No one specific.</p>
           )}
         </section>
 
         {moves.length > 0 && (
           <section className="text-sm">
-            <p className="mb-1 text-muted-foreground">Moves on this</p>
+            <p className="mb-1 text-muted-foreground">Drafts</p>
             <ul className="divide-y divide-border">
               {moves.map((m) => (
                 <li key={m.id} className="flex justify-between gap-2 py-1.5">
@@ -145,7 +145,7 @@ export function SignalInspector({ id, onClose, onChanged }: { id: number; onClos
             </div>
           ) : (
             <Button variant="ghost" size="sm" className="-ml-2" onClick={() => setAskWhy(true)}>
-              Dismiss…
+              Not for us
             </Button>
           )
         ) : (

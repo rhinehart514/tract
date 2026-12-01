@@ -60,7 +60,7 @@ export function App() {
       const results = await Promise.all(ids.map((id) => api.find(id)));
       const added = results.reduce((a, r) => a + r.added, 0);
       const errors = results.flatMap((r) => r.errors);
-      setFindMsg(`${added} new signal${added === 1 ? "" : "s"}${errors.length ? `, ${errors.length} source${errors.length > 1 ? "s" : ""} failed` : ""}`);
+      setFindMsg(`${added} new${errors.length ? `, ${errors.length} failed` : ""}`);
       refresh();
     } catch (e) {
       setFindMsg((e as Error).message);
@@ -107,9 +107,9 @@ export function App() {
             value={tab}
             onValueChange={setTab}
             options={[
-              { value: "field", label: "Field", extra: <span className="font-mono text-muted-foreground tabular-nums">{openSignals}</span> },
-              { value: "moves", label: "Moves", extra: openMoves > 0 ? <span className="font-mono text-primary tabular-nums">{openMoves}</span> : null },
-              { value: "deep", label: "Deep", extra: proposals > 0 ? <span className="size-1.5 rounded-full bg-primary" aria-label={`${proposals} proposals`} /> : null },
+              { value: "field", label: "Today", extra: <span className="font-mono text-muted-foreground tabular-nums">{openSignals}</span> },
+              { value: "moves", label: "Drafts", extra: openMoves > 0 ? <span className="font-mono text-primary tabular-nums">{openMoves}</span> : null },
+              { value: "deep", label: "How it works", extra: proposals > 0 ? <span className="size-1.5 rounded-full bg-primary" aria-label={`${proposals} proposals`} /> : null },
             ]}
           />
         </span>
@@ -120,7 +120,7 @@ export function App() {
             </span>
           )}
           <Button variant="outline" size="sm" onClick={() => void find()} disabled={finding || !state?.products.length}>
-            <Search /> {finding ? "Finding…" : "Run Find"}
+            <Search /> {finding ? "Finding…" : "Find"}
           </Button>
         </span>
       </header>
@@ -137,7 +137,7 @@ export function App() {
           ))}
         </div>
       ) : state.products.length === 0 ? (
-        <EmptyState title="No products yet. Run `gtm init` inside a product repo, then open gtm again." />
+        <EmptyState title="Run `gtm init` in a product repo to start." />
       ) : (
         <div className="flex min-h-0 min-w-0 flex-1 border-t border-border">
           {tab === "field" && (

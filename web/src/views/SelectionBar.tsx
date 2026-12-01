@@ -4,10 +4,12 @@
 import { useState } from "react";
 import type { ChannelId, ChannelInfo, Signal, Truth } from "@core/types.ts";
 import { DISMISS_REASONS } from "@core/types.ts";
+import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { suggestMove } from "@/lib/cluster";
+import { ChannelGlyph } from "@/lib/visual";
 
 export function SelectionBar({
   selected,
@@ -59,10 +61,10 @@ export function SelectionBar({
     <div role="region" aria-label="Selection" className="w-fit max-w-4xl rounded-3xl bg-surface px-3 py-2.5 shadow-float ring-1 ring-border">
       <div className="flex flex-wrap items-center gap-2">
         <span className="mr-1 pl-1 text-sm text-foreground">
-          <span className="font-mono tabular-nums">{selected.length}</span> selected
+          <span className="font-mono tabular-nums">{selected.length}</span>
         </span>
         {products.size > 1 ? (
-          <span className="text-sm text-warning">Pick signals from one product to respond.</span>
+          <span className="text-sm text-warning">Pick one product.</span>
         ) : mode === "tag" ? (
           <form
             className="flex flex-1 items-center gap-2"
@@ -80,9 +82,9 @@ export function SelectionBar({
               });
             }}
           >
-            <Input id="theme" autoFocus placeholder="Theme, e.g. agent handover risk" value={theme} onChange={(e) => setTheme(e.target.value)} />
+            <Input id="theme" autoFocus placeholder="Name this group" value={theme} onChange={(e) => setTheme(e.target.value)} />
             <Button type="submit" size="sm" disabled={busy || !theme.trim()}>
-              Tag
+              Save
             </Button>
             <Button type="button" variant="ghost" size="sm" onClick={() => setMode("idle")}>
               Cancel
@@ -116,25 +118,30 @@ export function SelectionBar({
           </>
         ) : (
           <>
-            {ordered.map((c, i) => (
-              <Button key={c.id} variant={i === 0 ? "default" : "secondary"} size="sm" disabled={busy} onClick={() => void respond(c.id)}>
-                {i === 0 ? c.verb : c.label}
-              </Button>
-            ))}
+            {ordered.map((c, i) =>
+              i === 0 ? (
+                <Button key={c.id} size="sm" disabled={busy} title={sug.why} onClick={() => void respond(c.id)}>
+                  <ChannelGlyph channel={c.id} /> {c.verb}
+                </Button>
+              ) : (
+                <Button key={c.id} variant="secondary" size="icon" aria-label={c.label} title={c.label} disabled={busy} onClick={() => void respond(c.id)}>
+                  <ChannelGlyph channel={c.id} />
+                </Button>
+              ),
+            )}
             <span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
             <Button variant="ghost" size="sm" onClick={() => setMode("tag")}>
-              Theme
+              Group
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setMode("dismiss")}>
-              Dismiss
+              Not for us
             </Button>
-            <Button variant="ghost" size="sm" onClick={onClear}>
-              Clear
+            <Button variant="ghost" size="icon" aria-label="Clear selection" onClick={onClear}>
+              <X />
             </Button>
           </>
         )}
       </div>
-      {products.size === 1 && mode === "idle" && <p className="mt-1.5 pl-1 text-sm text-muted-foreground">{sug.why}</p>}
       {error && (
         <p role="alert" className="mt-2 text-sm text-destructive">
           {error}

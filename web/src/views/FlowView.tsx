@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 type Node = { id: string; col: number; label: string; meta: string; tone?: "warn" | "accent" };
 type Edge = { from: string; to: string };
 
-const COLS = ["Truth (gtm/)", "Sources", "Agents", "Signals", "Moves", "Outcomes"];
+const COLS = ["You (gtm/)", "Sources", "Agents", "Finds", "Drafts", "Results"];
 const plural = (n: number, w: string): string => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 export function FlowView({ state, product, truths }: { state: State; product: string | null; truths: Record<string, Truth> }) {
@@ -132,7 +132,7 @@ export function FlowView({ state, product, truths }: { state: State; product: st
     return () => ro.disconnect();
   }, [edges, lit, nodes]);
 
-  if (!signals.length && !runs.length) return <EmptyState title="Nothing has run yet. Run Find and the flow from gtm/ to outcomes shows up here." />;
+  if (!signals.length && !runs.length) return <EmptyState title="Run Find to see what fed what." />;
 
   const selNode = nodes.find((n) => n.id === sel);
   const selRuns = sel?.startsWith("agent:") ? runs.filter((r) => `agent:${r.agent}` === sel) : sel?.startsWith("src:") ? runs.filter((r) => r.inputs.includes(`source:${sel.slice(4)}`)) : [];
@@ -144,7 +144,7 @@ export function FlowView({ state, product, truths }: { state: State; product: st
     <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row">
       <main className="min-h-0 min-w-0 flex-1 overflow-auto p-4 md:p-6">
         <p className={cn("mb-4 text-sm", stale.length ? "text-warning" : "text-success")}>
-          {stale.length ? `${plural(stale.length, "open signal")} came in under an older gtm/. Re-check them before you respond.` : "Every open signal came in under the current gtm/."}
+          {stale.length ? `${plural(stale.length, "find")} came in before your last gtm/ change.` : "Everything is current."}
         </p>
         <div ref={wrap} className="relative min-w-4xl">
           <svg className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden="true">
@@ -186,7 +186,7 @@ export function FlowView({ state, product, truths }: { state: State; product: st
 
       <aside aria-label="Inspector" className="min-h-0 shrink-0 overflow-y-auto border-t border-border p-4 lg:w-80 lg:border-t-0 lg:border-l">
         <h2 className="text-sm font-medium text-foreground">{selNode ? selNode.label : "Out of date"}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">{selNode ? selNode.meta : "Open signals that came in under an older gtm/."}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{selNode ? selNode.meta : "Click anything to trace it."}</p>
         {selTruth && (
           <div className="mt-4 space-y-2 text-sm">
             <p className="text-foreground">{selTruth.message}</p>

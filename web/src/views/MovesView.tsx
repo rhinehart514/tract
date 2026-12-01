@@ -16,13 +16,13 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { ago, api, type MoveWithChecks } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { ChannelGlyph, decode } from "@/lib/visual";
+import { ChannelGlyph, decode, StrengthRing } from "@/lib/visual";
 
 const GROUPS: { status: MoveStatus; label: string }[] = [
-  { status: "approved", label: "Approved, not delivered" },
+  { status: "approved", label: "Ready to send" },
   { status: "draft", label: "Drafts" },
-  { status: "sent", label: "Delivered, waiting" },
-  { status: "closed", label: "Closed" },
+  { status: "sent", label: "Sent" },
+  { status: "closed", label: "Done" },
 ];
 
 const OUTCOME_LABEL: Record<(typeof OUTCOMES)[number], string> = { replied: "They replied", meeting: "Meeting booked", won: "Won", lost: "Lost", no_reply: "No reply", live: "It's live" };
@@ -84,7 +84,7 @@ export function MovesView({
     <div className="flex min-h-0 min-w-0 flex-1">
       <nav aria-label="Moves" className={cn("min-h-0 w-full min-w-0 overflow-x-hidden overflow-y-auto border-r border-border md:w-96 md:shrink-0", openId !== null && "hidden md:block")}>
         {moves.length === 0 ? (
-          <EmptyState title="No moves yet. Select signals in the Field and respond." />
+          <EmptyState title="Nothing yet. Pick finds in Today." />
         ) : (
           GROUPS.map((g) => {
             const list = moves.filter((m) => m.status === g.status);
@@ -114,7 +114,7 @@ export function MovesView({
                         <span className="block truncate text-sm text-foreground">{moveTitle(m, signalTitle.get(m.signalIds[0] ?? 0))}</span>
                         <span className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
                           <span className="truncate">
-                            {m.signalIds.length} signal{m.signalIds.length === 1 ? "" : "s"}
+                            {m.signalIds.length} find{m.signalIds.length === 1 ? "" : "s"}
                             {!product && ` · ${m.product}`}
                           </span>
                           <span className="shrink-0 font-mono tabular-nums">{ago(m.updatedAt)}</span>
@@ -132,7 +132,7 @@ export function MovesView({
 
       <main className={cn("min-h-0 min-w-0 flex-1 overflow-y-auto", openId === null && "hidden md:block")}>
         {openId === null ? (
-          <EmptyState title={moves.length ? "Pick a move." : "Moves you start from the Field land here."} />
+          <EmptyState title={moves.length ? "Pick a draft." : "Drafts land here."} />
         ) : error ? (
           <ErrorState message={error} onRetry={() => load(openId)} />
         ) : !current ? (
@@ -154,8 +154,8 @@ export function MovesView({
                     <ChannelGlyph channel={current.move.channel} className="size-3" /> {CHANNEL_DEFS[current.move.channel].label}
                   </Badge>
                   <Badge variant="outline">{current.move.product}</Badge>
-                  <span>{current.move.status}</span>
-                  {current.stale && <Badge variant="warning">Started on an older gtm/</Badge>}
+                  <span>{current.move.status === "approved" ? "ready" : current.move.status === "closed" ? "done" : current.move.status}</span>
+                  {current.stale && <Badge variant="warning">old</Badge>}
                 </p>
               </div>
               {(current.move.status === "draft" || current.move.status === "approved") && (
@@ -182,14 +182,14 @@ export function MovesView({
 
             <section aria-label="Answers" className="mt-5">
               <h2 className="mb-2 text-sm font-medium text-foreground">
-                Answers {current.signals.length} signal{current.signals.length === 1 ? "" : "s"}
+                For {current.signals.length} find{current.signals.length === 1 ? "" : "s"}
               </h2>
               <ul className="divide-y divide-border overflow-hidden rounded-2xl bg-surface shadow-tile ring-1 ring-border">
                 {current.signals.slice(0, 8).map((s) => (
                   <li key={s.id} className="px-4 py-3 text-sm">
                     <p className="flex justify-between gap-3">
                       <span className="min-w-0 truncate text-foreground">{decode(s.title)}</span>
-                      <span className="shrink-0 font-mono text-muted-foreground tabular-nums">{s.strength}</span>
+                      <StrengthRing value={s.strength} size={16} />
                     </p>
                     {s.evidence && <p className="mt-0.5 line-clamp-2 text-muted-foreground">{decode(s.evidence)}</p>}
                   </li>
@@ -209,7 +209,7 @@ export function MovesView({
 
             {current.move.status === "sent" && (
               <section aria-label="Outcome" className="mt-6 flex flex-wrap items-center gap-2">
-                <span className="text-sm text-muted-foreground">What happened?</span>
+                <span className="text-sm text-muted-foreground">Result?</span>
                 {OUTCOMES.filter((o) => (current.move.channel === "email" ? o !== "live" : true)).map((o) => (
                   <Button key={o} variant="outline" size="sm" disabled={busy} onClick={() => void api.outcome(current.move.id, o).then(onChange)}>
                     {OUTCOME_LABEL[o]}

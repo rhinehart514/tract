@@ -30,10 +30,11 @@ Plain files in each product repo, a local app, and an MCP server that agents wor
 
 ## The app
 
-- **Field:** every open signal on a canvas, clustered by theme. Card size is strength, brightness is freshness.
-  Select signals or a whole cluster and respond; the cluster's shape suggests the move.
-- **Moves:** write it yourself, with checks beside you. Approval is bound to the exact text.
-- **Deep:** Flow (what fed what, and what's out of date) and Lenses and rules (per-lens results, proposed rules).
+- **Today:** the whole GTM map on one canvas. Nine frames (People, Search & AI, Lists, Market, You, Partners,
+  Dates, Your product, Out the door). Finds land in their frame; empty frames say what would fill them.
+  Select finds anywhere; the dock suggests one draft for all of them.
+- **Drafts:** write it yourself, with checks beside you. Approval is bound to the exact text.
+- **How it works:** what fed what, and rules learned from your clicks.
 
 ## Agents (MCP)
 

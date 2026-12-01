@@ -9,7 +9,7 @@ import type { Note, Truth } from "@core/types.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { api, type Draft, type MoveWithChecks } from "@/lib/api";
+import { ago, api, type Draft, type MoveWithChecks } from "@/lib/api";
 
 export function MoveEditor({ detail, truth, onChange }: { detail: MoveWithChecks; truth: Truth | null; onChange: (d: MoveWithChecks) => void }) {
   const { move } = detail;
@@ -115,7 +115,7 @@ export function MoveEditor({ detail, truth, onChange }: { detail: MoveWithChecks
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-sm text-muted-foreground" aria-live="polite">
-            {done ? `Delivered ${move.sentAt ?? ""}` : approved ? "Approved: this exact text" : saving === "saving" ? "Saving…" : saving === "saved" ? "Saved" : " "}
+            {done ? `Sent ${ago(move.sentAt ?? "")} ago` : approved ? "Approved" : saving === "saving" ? "Saving…" : saving === "saved" ? "Saved" : " "}
           </span>
           {!done && (
             <div className="flex flex-wrap items-center gap-2">
@@ -142,7 +142,7 @@ export function MoveEditor({ detail, truth, onChange }: { detail: MoveWithChecks
                       </Button>
                     ))}
                   <Button disabled={busy} onClick={() => void run(() => api.delivered(move.id))}>
-                    {move.channel === "page" ? "Save to gtm/outbox" : move.channel === "email" ? "I sent it" : "I posted it"}
+                    {move.channel === "page" ? "Save page" : move.channel === "email" ? "I sent it" : "I posted it"}
                   </Button>
                 </>
               ) : (
@@ -186,15 +186,15 @@ export function MoveEditor({ detail, truth, onChange }: { detail: MoveWithChecks
           </section>
           {agentNotes.length > 0 && (
             <section aria-label="From agents">
-              <h3 className="mb-2 text-sm font-medium text-foreground">From agents</h3>
+              <h3 className="mb-2 text-sm font-medium text-foreground">Agent</h3>
               <ul className="space-y-2">
                 {agentNotes.map((n) => (
                   <li key={n.id} className="rounded-2xl bg-surface p-3.5 text-sm shadow-tile ring-1 ring-border">
-                    <p className="text-muted-foreground">{n.kind === "critique" ? "Critique" : n.kind === "suggestion" ? "Suggested line" : "Why this move"}</p>
+                    <p className="text-muted-foreground">{n.kind === "critique" ? "Feedback" : n.kind === "suggestion" ? "Try" : "Why"}</p>
                     <p className="mt-1 text-foreground">{n.body}</p>
                     {n.kind === "suggestion" && !done && (
                       <Button variant="ghost" size="sm" className="mt-2 -ml-2" onClick={() => insert(n)}>
-                        Insert at cursor
+                        Insert
                       </Button>
                     )}
                   </li>

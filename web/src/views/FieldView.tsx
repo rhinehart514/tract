@@ -1,33 +1,32 @@
-// The Field: every open signal on one pannable, zoomable canvas, grouped into
-// clusters by theme. Size is strength, brightness is freshness. Select signals
-// (or a whole cluster) and respond with one move. On phones it's a scrolling list.
+// Today: the whole GTM map on one canvas. Every territory is a frame, you sit in
+// the middle, finds land in the frame they belong to, and empty frames say what
+// would fill them. Select finds anywhere and answer them with one draft.
 
-import { Check, Maximize2, Minus, Plus } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Entity, Signal, State, Truth } from "@core/types.ts";
-import { EmptyState } from "@/components/patterns/EmptyState";
+import { Check, ChevronDown, ListChecks, Maximize2, Minus, Plus } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { Entity, Move, Signal, State, Truth } from "@core/types.ts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ago } from "@/lib/api";
-import { clusterSignals, freshness, type Cluster } from "@/lib/cluster";
+import { freshness } from "@/lib/cluster";
+import { TERRITORIES, territoryOf, type Territory } from "@/lib/map";
 import { cn } from "@/lib/utils";
 import { ChannelGlyph, decode, factOf, Monogram, SourceGlyph, StrengthRing } from "@/lib/visual";
 import { SelectionBar } from "./SelectionBar";
 import { SignalInspector } from "./SignalInspector";
 
-const COL_W = 340;
-const GAP = 32;
+const FRAME_W = 400;
+const GAP = 40;
 const MIN_Z = 0.3;
 const MAX_Z = 1.6;
+const SHOWN = 5;
 
 type View = { x: number; y: number; z: number };
 
-// A signal card: who or what (monogram), what they said (a quoted line of
-// evidence), how strong (ring) and one fact. Stronger signals get a bigger card.
-function SignalTile({ s, entity: anyEntity, selected, onClick }: { s: Signal; entity?: Entity; selected: boolean; onClick: () => void }) {
-  // Lead with the person or company; for directories and queries the finding is the headline.
+// One find: who (monogram), what they said (quote), how strong (ring), one fact.
+function Find({ s, entity: anyEntity, selected, onClick }: { s: Signal; entity?: Entity; selected: boolean; onClick: () => void }) {
   const entity = anyEntity && (anyEntity.kind === "person" || anyEntity.kind === "company") ? anyEntity : undefined;
-  const size = s.strength >= 70 ? "lg" : s.strength >= 40 ? "md" : "sm";
+  const strong = s.strength >= 60;
   const fact = factOf(s);
   const quote = decode(s.evidence).trim();
   return (
@@ -37,12 +36,11 @@ function SignalTile({ s, entity: anyEntity, selected, onClick }: { s: Signal; en
       aria-pressed={selected}
       style={{ opacity: selected ? 1 : freshness(s) }}
       className={cn(
-        "block w-full min-w-0 rounded-2xl bg-surface text-left shadow-tile ring-1 transition duration-150 ease-out outline-none hover:-translate-y-px hover:ring-muted-foreground/40 focus-visible:ring-2 focus-visible:ring-ring",
+        "block w-full min-w-0 rounded-2xl bg-surface p-3 text-left shadow-tile ring-1 transition duration-150 ease-out outline-none hover:-translate-y-px hover:ring-muted-foreground/40 focus-visible:ring-2 focus-visible:ring-ring",
         selected ? "ring-2 ring-primary" : "ring-border",
-        size === "sm" ? "px-2.5 py-2" : "p-3",
       )}
     >
-      <span className="flex min-w-0 items-start gap-2.5">
+      <span className="flex min-w-0 items-center gap-2.5">
         {selected ? (
           <span className="grid size-7 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
             <Check className="size-3.5" aria-hidden="true" />
@@ -50,95 +48,141 @@ function SignalTile({ s, entity: anyEntity, selected, onClick }: { s: Signal; en
         ) : (
           <Monogram entity={entity} signal={s} />
         )}
-        <span className="min-w-0 flex-1">
-          <span className="flex items-start justify-between gap-2">
-            <span className={cn("min-w-0 text-sm text-foreground", size === "lg" ? "line-clamp-2 font-medium" : "truncate")}>{entity && size !== "sm" ? entity.name : decode(s.title)}</span>
-            <StrengthRing value={s.strength} size={size === "sm" ? 16 : 20} />
-          </span>
-          {size !== "sm" && entity && <span className="mt-0.5 block truncate text-sm text-muted-foreground">{decode(s.title).replace(`${entity.name} on `, "on ")}</span>}
-        </span>
+        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{entity ? entity.name : decode(s.title)}</span>
+        <StrengthRing value={s.strength} />
       </span>
-      {size !== "sm" && quote && (
-        <span className="mt-3 block rounded-xl bg-muted/60 px-3 py-2 text-sm text-muted-foreground">
-          <span className={cn("block", size === "lg" ? "line-clamp-3" : "line-clamp-2")}>{quote}</span>
+      {strong && quote && (
+        <span className="mt-2.5 block rounded-xl bg-muted/60 px-3 py-2 text-sm text-muted-foreground">
+          <span className="line-clamp-2">{quote}</span>
         </span>
       )}
-      {size !== "sm" && (
-        <span className="mt-2.5 flex items-center gap-2 text-sm text-muted-foreground">
-          <SourceGlyph signal={s} className="size-3.5 shrink-0" />
-          <span className="truncate">{s.sourceName}</span>
-          <span className="shrink-0 font-mono tabular-nums">{ago(s.observedAt)}</span>
-          {fact && (
-            <Badge variant={fact.tone} className="ml-auto">
-              {fact.text}
-            </Badge>
-          )}
+      <span className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
+        <span title={s.sourceName}>
+          <SourceGlyph signal={s} className="size-3.5" />
         </span>
-      )}
+        <span className="font-mono tabular-nums">{ago(s.observedAt)}</span>
+        {fact && (
+          <Badge variant={fact.tone} className="ml-auto">
+            {fact.text}
+          </Badge>
+        )}
+      </span>
     </button>
   );
 }
 
-// A cluster's face: what it's about, how strong its signals are (one bar each),
-// who is in it, and the move its shape suggests.
-function ClusterBox({
-  c,
+// A territory frame: name, count, a short hint, and its finds. Empty frames
+// show what would fill them instead.
+function Frame({
+  t,
+  finds,
   entities,
   selected,
   toggle,
   selectAll,
-  showProduct,
 }: {
-  c: Cluster;
+  t: Territory;
+  finds: Signal[];
   entities: Map<number, Entity>;
   selected: Set<number>;
   toggle: (s: Signal) => void;
-  selectAll: (c: Cluster) => void;
-  showProduct: boolean;
+  selectAll: (list: Signal[]) => void;
 }) {
-  const all = c.signals.every((s) => selected.has(s.id));
-  const people = [...new Map(c.signals.filter((s) => s.entityId !== null).map((s) => [s.entityId, s])).values()].slice(0, 5);
+  const [open, setOpen] = useState(false);
+  const shown = open ? finds : finds.slice(0, SHOWN);
+  const empty = finds.length === 0;
   return (
-    <section aria-label={c.label} className="mb-8 break-inside-avoid rounded-3xl bg-surface/40 p-3 ring-1 ring-border/70">
-      <header className="mb-3 space-y-2.5 px-1 pt-1">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h3 className="truncate text-base font-medium text-foreground">{c.label}</h3>
-            <p className="mt-0.5 text-sm text-muted-foreground">
-              <span className="font-mono tabular-nums">{c.signals.length}</span> signal{c.signals.length === 1 ? "" : "s"}
-              {showProduct && ` · ${c.product}`}
-              {!c.tagged && " · untagged"}
-            </p>
-          </div>
-          <span title={c.why} className="flex shrink-0 items-center gap-1.5 rounded-full bg-primary/15 px-2.5 py-1 text-sm text-primary">
-            <ChannelGlyph channel={c.suggest} className="size-3.5" />
-            {c.suggest}
-          </span>
+    <section aria-label={t.name} className={cn("rounded-3xl p-3", empty ? "border-2 border-dashed border-border" : "bg-surface/40 ring-1 ring-border/70")}>
+      <header className="flex items-start justify-between gap-3 px-1 pt-1 pb-3">
+        <div className="min-w-0">
+          <h3 className="flex items-baseline gap-2 text-base font-medium text-foreground">
+            {t.name}
+            {!empty && <span className="font-mono text-sm text-muted-foreground tabular-nums">{finds.length}</span>}
+          </h3>
+          <p className="truncate text-sm text-muted-foreground">{t.hint}</p>
         </div>
-        <div className="flex items-end justify-between gap-3">
-          <span className="flex h-6 items-end gap-0.5" aria-label={`Strengths ${c.signals.map((s) => s.strength).join(", ")}`}>
-            {c.signals.slice(0, 28).map((s) => (
-              <span key={s.id} style={{ height: `${Math.max(12, s.strength)}%` }} className={cn("w-1 rounded-full", s.strength >= 70 ? "bg-primary" : s.strength >= 40 ? "bg-foreground/60" : "bg-muted-foreground/40")} />
-            ))}
-          </span>
-          {people.length > 1 && (
-            <span className="flex">
-              {people.map((s, i) => (
-                <Monogram key={s.id} entity={entities.get(s.entityId ?? 0)} signal={s} small className={cn("size-6 ring-2 ring-background", i > 0 && "-ml-1.5")} />
-              ))}
-            </span>
+        {!empty && (
+          <Button variant="ghost" size="icon" aria-label={`Select all in ${t.name}`} title="Select all" onClick={() => selectAll(finds)}>
+            <ListChecks />
+          </Button>
+        )}
+      </header>
+      {empty ? (
+        <p className="px-1 pb-2 text-sm text-muted-foreground">{t.fill}</p>
+      ) : (
+        <div className="space-y-2">
+          {shown.map((s) => (
+            <Find key={s.id} s={s} entity={entities.get(s.entityId ?? 0)} selected={selected.has(s.id)} onClick={() => toggle(s)} />
+          ))}
+          {finds.length > SHOWN && (
+            <Button variant="ghost" size="sm" onClick={() => setOpen((o) => !o)}>
+              <ChevronDown className={cn("transition-transform duration-150", open && "rotate-180")} />
+              {open ? "Less" : `${finds.length - SHOWN} more`}
+            </Button>
           )}
         </div>
+      )}
+    </section>
+  );
+}
+
+// The middle of the map: what you sell, in your words, from gtm/.
+function YouFrame({ truths, product }: { truths: Record<string, Truth>; product: string | null }) {
+  const list = Object.values(truths).filter((t) => !product || t.product === product);
+  return (
+    <section aria-label="You" className="rounded-3xl bg-surface p-5 shadow-float ring-2 ring-primary/50">
+      {list.length === 0 && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {list.map((t) => (
+        <div key={t.product} className="not-first:mt-5 not-first:border-t not-first:border-border not-first:pt-5">
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
+            {t.name}
+          </p>
+          <p className="mt-2 text-lg leading-snug font-medium text-foreground">{t.message}</p>
+          <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">For: {t.buyer}</p>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+// Everything you've started: drafts, sent, replies.
+function OutFrame({ moves, onOpenMove }: { moves: Move[]; onOpenMove: (id: number) => void }) {
+  const drafts = moves.filter((m) => m.status === "draft" || m.status === "approved");
+  const sent = moves.filter((m) => m.status === "sent");
+  const won = moves.filter((m) => m.outcome === "replied" || m.outcome === "meeting" || m.outcome === "won" || m.outcome === "live");
+  const recent = [...drafts, ...sent].slice(0, 4);
+  return (
+    <section aria-label="Out the door" className="rounded-3xl bg-surface/40 p-3 ring-1 ring-border/70">
+      <header className="px-1 pt-1 pb-3">
+        <h3 className="text-base font-medium text-foreground">Out the door</h3>
+        <p className="text-sm text-muted-foreground">Drafts, sent, replies</p>
       </header>
-      <div className="space-y-2">
-        {c.signals.slice(0, 40).map((s) => (
-          <SignalTile key={s.id} s={s} entity={entities.get(s.entityId ?? 0)} selected={selected.has(s.id)} onClick={() => toggle(s)} />
+      <div className="grid grid-cols-3 gap-2">
+        {[
+          ["Drafts", drafts.length],
+          ["Sent", sent.length],
+          ["Replies", won.length],
+        ].map(([label, n]) => (
+          <div key={label} className="rounded-2xl bg-surface px-3 py-2.5 shadow-tile ring-1 ring-border">
+            <p className={cn("font-mono text-lg tabular-nums", label === "Replies" && Number(n) > 0 ? "text-success" : "text-foreground")}>{n}</p>
+            <p className="text-sm text-muted-foreground">{label}</p>
+          </div>
         ))}
-        {c.signals.length > 40 && <p className="px-1 text-sm text-muted-foreground">{c.signals.length - 40} weaker signals hidden</p>}
       </div>
-      <Button variant="ghost" size="sm" className="mt-2.5" onClick={() => selectAll(c)}>
-        {all ? "Unselect cluster" : "Select cluster"}
-      </Button>
+      {recent.length > 0 && (
+        <ul className="mt-2 space-y-1">
+          {recent.map((m) => (
+            <li key={m.id}>
+              <button type="button" onClick={() => onOpenMove(m.id)} className="flex w-full min-w-0 items-center gap-2.5 rounded-xl px-2 py-2 text-left text-sm transition-colors duration-150 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none">
+                <ChannelGlyph channel={m.channel} className="size-4 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1 truncate text-foreground">{m.title || m.subject || m.body.split("\n")[0] || "Untitled"}</span>
+                <span className="shrink-0 text-muted-foreground">{m.status === "sent" ? "sent" : "draft"}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
@@ -159,8 +203,18 @@ export function FieldView({
   onOpenMove: (id: number) => void;
 }) {
   const open = useMemo(() => state.signals.filter((s) => s.status === "open" && (!product || s.product === product)), [state.signals, product]);
-  const clusters = useMemo(() => clusterSignals(open, truths), [open, truths]);
+  const moves = useMemo(() => state.moves.filter((m) => !product || m.product === product), [state.moves, product]);
   const entities = useMemo(() => new Map(state.entities.map((e) => [e.id, e])), [state.entities]);
+  const byTerritory = useMemo(() => {
+    const m = new Map<string, Signal[]>();
+    for (const s of open) {
+      const id = territoryOf(s.kind).id;
+      m.set(id, [...(m.get(id) ?? []), s]);
+    }
+    for (const list of m.values()) list.sort((a, b) => b.strength - a.strength);
+    return m;
+  }, [open]);
+
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [inspect, setInspect] = useState<number | null>(null);
   const [view, setView] = useState<View>({ x: 32, y: 24, z: 1 });
@@ -168,7 +222,6 @@ export function FieldView({
   const world = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
 
-  // Drop selections that are no longer open (answered or dismissed elsewhere).
   const openIds = useMemo(() => new Set(open.map((s) => s.id)), [open]);
   const sel = useMemo(() => new Set([...selected].filter((id) => openIds.has(id))), [selected, openIds]);
   const selectedSignals = useMemo(() => open.filter((s) => sel.has(s.id)), [open, sel]);
@@ -182,11 +235,11 @@ export function FieldView({
     });
     setInspect(s.id);
   };
-  const selectAll = (c: Cluster) =>
+  const selectAll = (list: Signal[]) =>
     setSelected((prev) => {
       const next = new Set(prev);
-      const all = c.signals.every((s) => next.has(s.id));
-      for (const s of c.signals) {
+      const all = list.every((s) => next.has(s.id));
+      for (const s of list) {
         if (all) next.delete(s.id);
         else next.add(s.id);
       }
@@ -200,6 +253,20 @@ export function FieldView({
     });
   }, []);
 
+  const fit = useCallback(() => {
+    const el = box.current;
+    const w = world.current;
+    if (!el || !w) return;
+    // The whole map on screen, but never so small the frames can't be read.
+    const z = Math.min(1, Math.max(0.5, Math.min((el.clientWidth - 64) / w.offsetWidth, (el.clientHeight - 48) / w.offsetHeight)));
+    setView({ z, x: Math.max(32, (el.clientWidth - w.offsetWidth * z) / 2), y: 24 });
+  }, []);
+
+  // Open on the whole map.
+  useLayoutEffect(() => {
+    if (wide) fit();
+  }, [wide, fit]);
+
   useEffect(() => {
     const el = box.current;
     if (!el || !wide) return;
@@ -209,8 +276,17 @@ export function FieldView({
       if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top);
       else setView((v) => ({ ...v, x: v.x - e.deltaX, y: v.y - e.deltaY }));
     };
+    // The canvas pans by transform only; undo any scroll the browser adds when focusing a card.
+    const onScroll = () => {
+      el.scrollTop = 0;
+      el.scrollLeft = 0;
+    };
     el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
+    el.addEventListener("scroll", onScroll);
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("scroll", onScroll);
+    };
   }, [zoomAt, wide]);
 
   useEffect(() => {
@@ -225,22 +301,6 @@ export function FieldView({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const fit = useCallback(() => {
-    const el = box.current;
-    const w = world.current;
-    if (!el || !w) return;
-    const z = Math.min(1, Math.max(MIN_Z, (el.clientWidth - 64) / w.offsetWidth));
-    setView({ z, x: Math.max(32, (el.clientWidth - w.offsetWidth * z) / 2), y: 24 });
-  }, []);
-
-  const answered = state.signals.filter((s) => s.status === "answered" && (!product || s.product === product)).length;
-
-  if (open.length === 0) {
-    return <EmptyState title={answered ? `Nothing open. ${answered} signals answered.` : "No signals yet. Run Find, or have an agent add them through the MCP."} />;
-  }
-
-  const showProduct = !product && state.products.length > 1;
-  const cols = Math.max(1, Math.min(4, clusters.length));
   const bar =
     selectedSignals.length > 0 ? (
       <SelectionBar
@@ -256,14 +316,21 @@ export function FieldView({
       />
     ) : null;
 
+  const frame = (t: Territory) =>
+    t.id === "you" ? (
+      <YouFrame key="you" truths={truths} product={product} />
+    ) : t.id === "out" ? (
+      <OutFrame key="out" moves={moves} onOpenMove={onOpenMove} />
+    ) : (
+      <Frame key={t.id} t={t} finds={byTerritory.get(t.id) ?? []} entities={entities} selected={sel} toggle={toggle} selectAll={selectAll} />
+    );
+
   if (!wide) {
+    // Phones: the same frames, stacked, you first.
+    const order = [TERRITORIES[4], ...TERRITORIES.filter((_, i) => i !== 4)].filter((t): t is Territory => Boolean(t));
     return (
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-40">
-          {clusters.map((c) => (
-            <ClusterBox key={c.key} c={c} entities={entities} selected={sel} toggle={toggle} selectAll={selectAll} showProduct={showProduct} />
-          ))}
-        </div>
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 pb-40">{order.map(frame)}</div>
         {bar && <div className="absolute inset-x-0 bottom-0 p-3">{bar}</div>}
         {inspect !== null && (
           <div className="absolute inset-0 z-20 overflow-y-auto bg-background">
@@ -277,50 +344,52 @@ export function FieldView({
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div
-        ref={box}
-        role="application"
-        aria-label="Signal field. Drag to pan, Ctrl or Cmd and scroll to zoom."
-        className="relative min-h-0 min-w-0 flex-1 cursor-grab touch-none overflow-hidden bg-background select-none active:cursor-grabbing"
-        style={{ backgroundImage: "radial-gradient(circle, var(--border) 1px, transparent 1.5px)", backgroundSize: `${28 * view.z}px ${28 * view.z}px`, backgroundPosition: `${view.x}px ${view.y}px` }}
-        onPointerDown={(e) => {
-          if ((e.target as HTMLElement).closest("button, a, input, form")) return;
-          drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
-          e.currentTarget.setPointerCapture(e.pointerId);
-        }}
-        onPointerMove={(e) => {
-          const d = drag.current;
-          if (d) setView((v) => ({ ...v, x: d.vx + e.clientX - d.x, y: d.vy + e.clientY - d.y }));
-        }}
-        onPointerUp={() => {
-          drag.current = null;
-        }}
-      >
-        <div ref={world} className="absolute top-0 left-0 origin-top-left" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})`, width: cols * COL_W + (cols - 1) * GAP, columnCount: cols, columnGap: GAP }}>
-          {clusters.map((c) => (
-            <ClusterBox key={c.key} c={c} entities={entities} selected={sel} toggle={toggle} selectAll={selectAll} showProduct={showProduct} />
-          ))}
-        </div>
+        <div
+          ref={box}
+          role="application"
+          aria-label="GTM map. Drag to pan, Ctrl or Cmd and scroll to zoom."
+          className="relative min-h-0 min-w-0 flex-1 cursor-grab touch-none overflow-hidden bg-background select-none active:cursor-grabbing"
+          style={{ backgroundImage: "radial-gradient(circle, var(--border) 1px, transparent 1.5px)", backgroundSize: `${28 * view.z}px ${28 * view.z}px`, backgroundPosition: `${view.x}px ${view.y}px` }}
+          onPointerDown={(e) => {
+            if ((e.target as HTMLElement).closest("button, a, input, form")) return;
+            drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            const d = drag.current;
+            if (d) setView((v) => ({ ...v, x: d.vx + e.clientX - d.x, y: d.vy + e.clientY - d.y }));
+          }}
+          onPointerUp={() => {
+            drag.current = null;
+          }}
+        >
+          <div
+            ref={world}
+            className="absolute top-0 left-0 grid origin-top-left grid-cols-3 items-start"
+            style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})`, width: 3 * FRAME_W + 2 * GAP, gap: GAP }}
+          >
+            {TERRITORIES.map(frame)}
+          </div>
 
-        <div className="absolute right-5 bottom-5 flex items-center gap-0.5 rounded-full bg-surface p-1 shadow-float ring-1 ring-border">
-          <Button variant="ghost" size="icon" aria-label="Zoom out" onClick={() => zoomAt(0.8, (box.current?.clientWidth ?? 0) / 2, 200)}>
-            <Minus />
-          </Button>
-          <span className="w-11 text-center font-mono text-sm text-muted-foreground tabular-nums">{Math.round(view.z * 100)}%</span>
-          <Button variant="ghost" size="icon" aria-label="Zoom in" onClick={() => zoomAt(1.25, (box.current?.clientWidth ?? 0) / 2, 200)}>
-            <Plus />
-          </Button>
-          <Button variant="ghost" size="icon" aria-label="Fit" onClick={fit}>
-            <Maximize2 />
-          </Button>
+          <div className="absolute right-5 bottom-5 flex items-center gap-0.5 rounded-full bg-surface p-1 shadow-float ring-1 ring-border">
+            <Button variant="ghost" size="icon" aria-label="Zoom out" onClick={() => zoomAt(0.8, (box.current?.clientWidth ?? 0) / 2, 200)}>
+              <Minus />
+            </Button>
+            <span className="w-11 text-center font-mono text-sm text-muted-foreground tabular-nums">{Math.round(view.z * 100)}%</span>
+            <Button variant="ghost" size="icon" aria-label="Zoom in" onClick={() => zoomAt(1.25, (box.current?.clientWidth ?? 0) / 2, 200)}>
+              <Plus />
+            </Button>
+            <Button variant="ghost" size="icon" aria-label="Fit the map" onClick={fit}>
+              <Maximize2 />
+            </Button>
+          </div>
         </div>
-      </div>
-      {/* The action dock gets its own strip, so it never covers a card you meant to click. */}
-      {bar && <div className="flex justify-center border-t border-border px-6 py-3">{bar}</div>}
+        {/* The action dock gets its own strip, so it never covers a card you meant to click. */}
+        {bar && <div className="flex justify-center border-t border-border px-6 py-3">{bar}</div>}
       </div>
 
       {inspect !== null && (
-        <aside aria-label="Signal" className="min-h-0 w-96 shrink-0 overflow-y-auto border-l border-border bg-background">
+        <aside aria-label="Find" className="min-h-0 w-96 shrink-0 overflow-y-auto border-l border-border bg-background">
           <SignalInspector id={inspect} onClose={() => setInspect(null)} onChanged={onRefresh} />
         </aside>
       )}

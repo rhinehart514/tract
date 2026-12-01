@@ -38,9 +38,9 @@ function LensesAndRules({ state, product, truths, onRefresh }: { state: State; p
             {error}
           </p>
         )}
-        <SectionLabel count={proposed.length}>Waiting for your call</SectionLabel>
+        <SectionLabel count={proposed.length}>Learned, needs your yes</SectionLabel>
         {proposed.length === 0 ? (
-          <p className="px-4 pb-2 text-sm text-muted-foreground">No proposals. They appear after repeated dismissals, or when an agent spots a pattern in your edits.</p>
+          <p className="px-4 pb-2 text-sm text-muted-foreground">Nothing yet.</p>
         ) : (
           <ul className="divide-y divide-border border-y border-border">
             {proposed.map((r) => (
@@ -64,7 +64,7 @@ function LensesAndRules({ state, product, truths, onRefresh }: { state: State; p
           </ul>
         )}
 
-        <SectionLabel>Lenses</SectionLabel>
+        <SectionLabel>Plays</SectionLabel>
         <ul className="divide-y divide-border border-y border-border">
           {Object.entries(stats).flatMap(([p, list]) =>
             list.map((s) => {
@@ -88,12 +88,12 @@ function LensesAndRules({ state, product, truths, onRefresh }: { state: State; p
           )}
         </ul>
 
-        <SectionLabel>Installed plug-ins</SectionLabel>
+        <SectionLabel>Connected</SectionLabel>
         <p className="px-4 text-sm text-muted-foreground">
           Sources: {state.sources.map((s) => `${s.label} (${s.produces})`).join(", ")}. Channels: {state.channels.map((c) => c.label).join(", ")}.
         </p>
 
-        <SectionLabel count={decided.length}>Decided rules</SectionLabel>
+        <SectionLabel count={decided.length}>Decided</SectionLabel>
         {decided.length === 0 ? (
           <p className="px-4 text-sm text-muted-foreground">Nothing decided yet.</p>
         ) : (
@@ -123,8 +123,8 @@ export function DeepView(props: { state: State; product: string | null; truths: 
           value={pane}
           onValueChange={setPane}
           options={[
-            { value: "flow", label: "Flow" },
-            { value: "lenses", label: "Lenses and rules", extra: proposals > 0 ? <span className="font-mono text-primary tabular-nums">{proposals}</span> : null },
+            { value: "flow", label: "What fed what" },
+            { value: "lenses", label: "Rules", extra: proposals > 0 ? <span className="font-mono text-primary tabular-nums">{proposals}</span> : null },
           ]}
         />
       </div>

@@ -50,7 +50,7 @@ const lengthCheck = (body: string, max: number, unit: "chars" | "words"): Check 
 const email: Channel = {
   id: "email",
   label: "Email",
-  verb: "Email them",
+  verb: "Write",
   oneToOne: true,
   fields: { to: true, subject: true, title: false },
   placeholder: "Write it the way you'd say it.",
@@ -61,7 +61,7 @@ const email: Channel = {
 const post: Channel = {
   id: "post",
   label: "Post",
-  verb: "Post about it",
+  verb: "Post",
   oneToOne: false,
   fields: { to: false, subject: false, title: false },
   placeholder: "Say the pattern you saw, in your words. One idea.",
@@ -80,7 +80,7 @@ const post: Channel = {
 const page: Channel = {
   id: "page",
   label: "Page",
-  verb: "Write a page",
+  verb: "Page",
   oneToOne: false,
   fields: { to: false, subject: false, title: true },
   placeholder: "The page that answers this. Markdown. Lead with the answer.",
@@ -97,7 +97,7 @@ const page: Channel = {
 const listing: Channel = {
   id: "listing",
   label: "Listing",
-  verb: "Write the listing",
+  verb: "List us",
   oneToOne: false,
   fields: { to: false, subject: false, title: true },
   placeholder: "What a directory should say about you, from gtm.md only.",
@@ -108,7 +108,7 @@ const listing: Channel = {
 const note: Channel = {
   id: "note",
   label: "Note",
-  verb: "Log it",
+  verb: "Log",
   oneToOne: false,
   fields: { to: false, subject: false, title: false },
   placeholder: "A call, a meeting, a word in person. What happened?",
