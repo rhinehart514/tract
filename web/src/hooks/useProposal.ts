@@ -67,7 +67,9 @@ export function useProposal(ws: Workspace | null, active: boolean, save: (a: Arc
     const g = proposal.ghosts[id];
     const theirs = proposal.next.nodes.find((n) => n.id === id);
     if (g === "new" && theirs) {
-      const nodes = [...prod.nodes, theirs];
+      // Keep it where it's shown on the map, not where the branch file had it.
+      const shown = proposal.arch.nodes.find((n) => n.id === id) ?? theirs;
+      const nodes = [...prod.nodes, shown];
       const ids = new Set(nodes.map((n) => n.id));
       const edges = [...prod.edges, ...proposal.next.edges.filter(touching(id)).filter((e) => ids.has(e.from) && ids.has(e.to))];
       save({ nodes, edges });

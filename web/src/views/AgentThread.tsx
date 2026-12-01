@@ -2,7 +2,7 @@
 // selected), each step the agent took, and its answer. A branch answer links to
 // its changes on the map. Follow-ups carry the conversation.
 
-import { ArrowUp, Bot, Check, GitBranch, RotateCw, Square, X } from "lucide-react";
+import { ArrowUp, Bot, Check, ChevronDown, FileCode2, GitBranch, Loader2, Map as MapIcon, Quote, RotateCw, ShieldCheck, Sparkles, Square, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AgentRequest, Architecture } from "@core/types.ts";
 import { Button } from "@/components/ui/button";
@@ -15,25 +15,56 @@ const branchOf = (r: AgentRequest) => /branch ([a-z0-9-]+)/.exec(r.response)?.[1
 // The agent's answer without the "Proposed on branch x:" prefix the tool adds.
 const answerOf = (r: AgentRequest) => r.response.replace(/^Proposed on branch [a-z0-9-]+:\s*/, "");
 
+// What a step was, as an icon: reading the map, the code, finds, or writing.
+function StepIcon({ step, className }: { step: string; className?: string }) {
+  const c = cn("size-3.5", className);
+  if (/code|repo/i.test(step)) return <FileCode2 className={c} />;
+  if (/finds|proof/i.test(step)) return <Quote className={c} />;
+  if (/branch|writing/i.test(step)) return <GitBranch className={c} />;
+  if (/thinking/i.test(step)) return <Sparkles className={c} />;
+  if (/offer|claims/i.test(step)) return <ShieldCheck className={c} />;
+  return <MapIcon className={c} />;
+}
+
+// After 21st.dev's Tool Call group (affectUI): one quiet line with the last step
+// icons stacked, that opens into every step.
 function Steps({ steps, live }: { steps: string[]; live: boolean }) {
   const [open, setOpen] = useState(false);
   if (steps.length === 0) return null;
-  const shown = live || open ? steps : [];
+  const shown = open || live;
+  const last = steps.slice(-3);
   return (
-    <div className="mt-1.5">
-      {!live && (
-        <button type="button" onClick={() => setOpen((v) => !v)} className="text-xs text-muted-foreground transition-colors duration-150 hover:text-foreground">
-          {open ? "Hide steps" : `${steps.length} steps`}
-        </button>
-      )}
-      {shown.length > 0 && (
-        <ol className="mt-1 space-y-0.5 border-l border-border pl-3 text-xs text-muted-foreground">
-          {shown.map((s, i) => (
-            <li key={`${i}-${s}`} className={cn("flex items-center gap-1.5", live && i === shown.length - 1 && "text-foreground")}>
-              {live && i === shown.length - 1 ? <span className="size-1.5 animate-pulse rounded-full bg-primary" /> : <Check className="size-3 text-success" />}
-              {s}
-            </li>
+    <div className="mt-2">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={shown}
+        className="-ml-1 flex max-w-full items-center gap-2 rounded-lg py-1 pr-2 pl-1 text-xs text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground"
+      >
+        <span className="flex shrink-0" aria-hidden="true">
+          {last.map((s, i) => (
+            <span key={`${i}-${s}`} className={cn("grid size-6 place-items-center rounded-md bg-muted text-foreground ring-1 ring-border ring-offset-2 ring-offset-background", i > 0 && "-ml-1.5")}>
+              <StepIcon step={s} />
+            </span>
           ))}
+        </span>
+        <span className={cn("truncate font-medium", live && "text-foreground")}>{live ? `${steps.at(-1)}…` : `${steps.length} step${steps.length === 1 ? "" : "s"}`}</span>
+        <ChevronDown className={cn("size-3.5 shrink-0 transition-transform duration-200", shown && "rotate-180")} />
+      </button>
+      {shown && (
+        <ol className="mt-1.5 space-y-1">
+          {steps.map((s, i) => {
+            const now = live && i === steps.length - 1;
+            return (
+              <li key={`${i}-${s}`} className="flex items-center gap-2.5 rounded-xl px-2 py-1.5 text-xs ring-1 ring-border">
+                <span className="grid size-6 shrink-0 place-items-center rounded-md bg-muted text-foreground ring-1 ring-border">
+                  <StepIcon step={s} />
+                </span>
+                <span className={cn("min-w-0 flex-1 truncate", now ? "text-foreground" : "text-muted-foreground")}>{s}</span>
+                {now ? <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" /> : <Check className="size-3.5 shrink-0 text-foreground" />}
+              </li>
+            );
+          })}
         </ol>
       )}
     </div>

@@ -7,7 +7,7 @@
 | Primitive | web/src/components/ui/segmented-control.tsx | Klyv UI via 21st.dev (MIT), with a sliding thumb. Main nav and Deep switch. |
 | Visual vocabulary | web/src/lib/visual.tsx | Monogram, StrengthRing, SourceGlyph, KindGlyph, ChannelGlyph, factOf. Icons carry meaning only. |
 | Pattern | patterns/EmptyState, ErrorState, Skeleton, SectionLabel | Required states. |
-| Signature | components/signature/ArchCanvas.tsx | The distribution map: pan, zoom, drag (20px snap), pull from a node's right edge to link, shift-click to select several, click a link to remove it. Overlays: Map, Built, Proof, Agents, Gaps. Branch marks: New, Changed. Node slots: glyph, label, status mark, kind or gap, one mark. |
+| Signature | components/signature/ArchCanvas.tsx | Node cards after 21st.dev's AI Agent Workflow Node Card (themeocean): 40px icon tile, title + type, status chip, the belief line, footer (who it's for or paths in/out, agents, proof), ports level with the icon. 280 x 140, columns 360 apart. The distribution map: pan, zoom, drag (20px snap), pull from a node's right edge to link, shift-click to select several, click a link to remove it. Overlays: Map, Built, Proof, Agents, Gaps. Branch marks: New, Changed. Node slots: glyph, label, status mark, kind or gap, one mark. |
 | Primitive | web/src/components/ui/menu.tsx | 21st.dev (shadcn studio, Base UI) dropdown menu. Add menu, branch switch. |
 | View | views/CanvasView.tsx, Inspector.tsx, AgentThread.tsx | Canvas workspace: overlays and Add on top; side panel with two tabs. Properties: the selected node, a proposed change's Keep / Skip card, or map scores and gaps. Agent: the conversation (your message with what was selected, the agent's live steps and answer, its branch link), composer at the bottom; a new run opens this tab. |
 | View | views/Proposal.tsx (ProposalStrip, ProposalNote, GhostCard) + hooks/useProposal.ts | An agent branch on the map: one-line strip (who, counts, Discard, Keep all; Compare from 2xl), the agent's reasoning on the rail, and a Keep / Skip card for each dashed change. |
@@ -18,3 +18,5 @@
 | View | views/SelectionBar.tsx, SignalInspector.tsx | One line: suggested draft (text), other channels (icons), Group, Not for us. Inspector: one find's evidence and who. |
 | View | views/DraftsView.tsx (BatchReview) | Agent batches waiting (risk, 5 samples, blocked reasons, approve all), frames by status, the open frame with account and funnel. |
 | View | views/DeepView.tsx (TruthPane), FlowView.tsx | Truth: alerts, claims with confirmed-vs-current diff and "Still true", rules, proposals, never-contact list. Flow: what fed what. |
+| Pattern | App.tsx NavGroup | After Caliper UI's Animated Sidebar (21st.dev): one highlight glides to the active view. |
+| Pattern | views/AgentThread.tsx Steps | After affectUI's Tool Call Card group (21st.dev): stacked step icons on one line, opens into each step with live and done state. |

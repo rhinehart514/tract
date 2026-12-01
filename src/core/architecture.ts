@@ -71,8 +71,8 @@ export const metrics = (a: Architecture, evidenced: Set<string>): ArchMetrics =>
 
 // Columns follow the path from a person to a loop; rows stack within a column.
 export const COLUMN: Record<NodeKind, number> = { audience: 0, competitor: 0, intent: 1, partner: 1, surface: 2, value: 3, conversion: 4, loop: 5 };
-export const COL_W = 260;
-export const ROW_H = 110;
+export const COL_W = 360;
+export const ROW_H = 180;
 
 // Unplaced nodes go in their kind's column. Within a column they're ordered by the
 // average row of what feeds them, which keeps links from crossing, and each
@@ -129,7 +129,10 @@ export const overlay = (base: Architecture, next: Architecture, since?: BranchBa
   for (const c of d.changed) ghosts[c.after.id] = "changed";
   for (const n of d.removed) ghosts[n.id] = "removed";
   const ghostEdges = new Set([...d.edgesAdded, ...d.edgesRemoved].map(edgeKey));
-  return { arch: { nodes: [...base.nodes, ...d.added], edges: [...base.edges, ...d.edgesAdded] }, ghosts, ghostEdges };
+  // New nodes are placed against production as it is now, so a branch saved
+  // against an older map never lands on top of what's there.
+  const placed = anchorTo(base, { nodes: d.added.map((n) => ({ ...n, at: undefined })), edges: [] }).nodes;
+  return { arch: { nodes: [...base.nodes, ...placed], edges: [...base.edges, ...d.edgesAdded] }, ghosts, ghostEdges };
 };
 
 // Apply a branch onto production as it is now: production's later additions stay.

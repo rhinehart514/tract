@@ -41,6 +41,23 @@ const fromHash = (): ViewId => {
   return (VIEWS.find((v) => v.id === h)?.id ?? "canvas") as ViewId;
 };
 
+// After Caliper UI's animated sidebar (21st.dev): one highlight glides to the
+// active item instead of each row repainting.
+const NAV_ROW = 36;
+function NavGroup({ views, active, render }: { views: readonly (typeof VIEWS)[number][]; active: ViewId; render: (v: (typeof VIEWS)[number]) => React.ReactNode }) {
+  const i = views.findIndex((v) => v.id === active);
+  return (
+    <div className="relative px-3">
+      <span
+        aria-hidden="true"
+        className={cn("absolute inset-x-3 top-0 rounded-lg bg-background shadow-tile ring-1 ring-border transition-[transform,opacity] duration-300 ease-out motion-reduce:transition-none", i < 0 && "opacity-0")}
+        style={{ height: NAV_ROW, transform: `translateY(${Math.max(0, i) * NAV_ROW}px)` }}
+      />
+      {views.map((v) => render(v))}
+    </div>
+  );
+}
+
 function BranchSwitch({ branch, branches, onBranch, onNew }: { branch: string; branches: { name: string; createdBy: string }[]; onBranch: (b: string) => void; onNew: () => void }) {
   return (
     <Menu>
@@ -234,9 +251,10 @@ export function App() {
         onClick={() => setView(v.id)}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "flex shrink-0 items-center gap-2.5 rounded-lg text-sm transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
-          compact ? "h-8 rounded-full px-3" : "h-8 w-full px-2.5",
-          active ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+          "relative flex shrink-0 items-center gap-2.5 text-sm transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+          compact ? "h-8 rounded-full px-3" : "h-9 w-full rounded-lg px-3",
+          compact && active && "bg-muted",
+          active ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
         )}
       >
         <Icon className={cn("size-4 shrink-0", active && "text-primary")} aria-hidden="true" />
@@ -274,9 +292,9 @@ export function App() {
             ))}
           </select>
         </div>
-        <div className="space-y-0.5 px-3">{VIEWS.slice(0, 4).map((v) => navItem(v, false))}</div>
+        <NavGroup views={VIEWS.slice(0, 4)} active={view} render={(v) => navItem(v, false)} />
         <div className="mx-5 my-3 h-px bg-border" />
-        <div className="space-y-0.5 px-3">{VIEWS.slice(4).map((v) => navItem(v, false))}</div>
+        <NavGroup views={VIEWS.slice(4)} active={view} render={(v) => navItem(v, false)} />
         <p className="mt-auto px-5 py-4 text-xs leading-relaxed text-muted-foreground">
           Agents connect with <span className="font-mono text-foreground">gtm mcp</span>. They propose; you merge.
         </p>

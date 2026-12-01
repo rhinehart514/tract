@@ -3,11 +3,10 @@
 // select several. Overlays re-read the same map (built, proof, agents, gaps);
 // on a branch, what it adds or changes is marked.
 
-import { Maximize2, Minus, Plus, X } from "lucide-react";
+import { Bot, Maximize2, Minus, Plus, Quote, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { COL_W, edgeKey, type Ghost } from "@core/architecture.ts";
 import type { ArchEdge, ArchNode, Architecture } from "@core/types.ts";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { kindLine, NodeGlyph, StatusMark } from "@/lib/arch";
 import { cn } from "@/lib/utils";
@@ -21,10 +20,12 @@ export const OVERLAYS: { value: Overlay; label: string }[] = [
   { value: "gaps", label: "Gaps" },
 ];
 
-const W = 200;
+const W = 280;
 // Headings over the auto-layout columns: the map reads left to right.
 const HEADINGS = ["People", "Needs", "Surfaces", "Promises", "Sign-ups", "Loops"];
-const H = 64;
+const H = 140;
+// Links attach level with the header icon, as on a workflow node.
+const PORT = 36;
 const PAD = 80;
 
 type View = { x: number; y: number; k: number };
@@ -47,6 +48,27 @@ export const gapOf = (n: ArchNode, a: Architecture, evidence: Record<string, num
   if (n.kind === "surface" && !(evidence[n.id]?.length ?? 0)) return "No proof";
   return null;
 };
+
+// The status on a node's header, or what a proposal does to it.
+function StatusChip({ status, mark }: { status: ArchNode["status"]; mark?: Ghost }) {
+  const [label, tone] = mark
+    ? mark === "new"
+      ? ["Proposed", "bg-primary/10 text-primary"]
+      : mark === "removed"
+        ? ["Remove?", "bg-destructive/10 text-destructive"]
+        : ["Changed", "bg-warning/10 text-warning"]
+    : status === "live"
+      ? ["Live", "bg-success/10 text-success"]
+      : status === "building"
+        ? ["Building", "bg-warning/10 text-warning"]
+        : ["Idea", "bg-muted text-muted-foreground"];
+  return (
+    <span className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-1 text-xs font-medium", tone)}>
+      {!mark && <StatusMark status={status} className="size-1.5" />}
+      {label}
+    </span>
+  );
+}
 
 export function ArchCanvas({
   arch,
@@ -78,6 +100,12 @@ export function ArchCanvas({
   const [hover, setHover] = useState<string | null>(null);
 
   const byId = useMemo(() => new Map(arch.nodes.map((n) => [n.id, n])), [arch.nodes]);
+  const audienceOf = (n: ArchNode): string | null => (n.audience ? (byId.get(n.audience)?.label ?? null) : null);
+  const pathsOf = (n: ArchNode): string => {
+    const out = arch.edges.filter((e) => e.from === n.id).length;
+    const into = arch.edges.filter((e) => e.to === n.id).length;
+    return out || into ? `${into} in · ${out} out` : "Not connected";
+  };
   const at = (n: ArchNode): [number, number] => {
     const [x, y] = pos(n);
     return g?.kind === "drag" && g.id === n.id ? [x + g.dx, y + g.dy] : [x, y];
@@ -229,9 +257,9 @@ export function ArchCanvas({
     if (Math.abs(bx - ax) < W / 2 && Math.abs(by - ay) > H * 2) {
       // Far apart in one column: go round the right side instead of through the cards between.
       const sx = ax + W;
-      const sy = ay + H / 2;
+      const sy = ay + PORT;
       const tx = bx + W;
-      const ty = by + H / 2;
+      const ty = by + PORT;
       const out = Math.min(90, 30 + Math.abs(ty - sy) / 6);
       return { d: `M${sx},${sy} C${sx + out},${sy} ${tx + out},${ty} ${tx},${ty}`, mx: mid(sx, sx + out, tx + out, tx), my: mid(sy, sy, ty, ty) };
     }
@@ -249,14 +277,14 @@ export function ArchCanvas({
       const sx = ax + W / 2;
       const sy = ay + H;
       const tx = bx;
-      const ty = by + H / 2;
+      const ty = by + PORT;
       const d = `M${sx},${sy} C${sx},${floor + 30} ${tx - 40},${floor + 30} ${tx - 40},${(floor + ty) / 2} S${tx - 40},${ty} ${tx},${ty}`;
       return { d, mx: (sx + tx) / 2, my: floor + 8 };
     }
     const sx = ax + W;
-    const sy = ay + H / 2;
+    const sy = ay + PORT;
     const tx = bx;
-    const ty = by + H / 2;
+    const ty = by + PORT;
     const dx = Math.max(50, (tx - sx) / 2);
     return { d: `M${sx},${sy} C${sx + dx},${sy} ${tx - dx},${ty} ${tx},${ty}`, mx: mid(sx, sx + dx, tx - dx, tx), my: mid(sy, sy, ty, ty) };
   };
@@ -311,7 +339,7 @@ export function ArchCanvas({
             );
           })}
           {g?.kind === "link" && linkFrom && (
-            <path d={`M${at(linkFrom)[0] + W},${at(linkFrom)[1] + H / 2} L${g.x},${g.y}`} fill="none" strokeWidth={1.5} strokeDasharray="4 4" className="stroke-primary" />
+            <path d={`M${at(linkFrom)[0] + W},${at(linkFrom)[1] + PORT} L${g.x},${g.y}`} fill="none" strokeWidth={1.5} strokeDasharray="4 4" className="stroke-primary" />
           )}
         </svg>
 
@@ -338,35 +366,52 @@ export function ArchCanvas({
               data-node={n.id}
               onPointerDown={(e) => onNodeDown(e, n)}
               className={cn(
-                "group absolute flex w-50 cursor-grab flex-col justify-between rounded-xl bg-surface px-3 py-2.5 shadow-tile ring-1 transition-[opacity,box-shadow] duration-150 ease-out active:cursor-grabbing",
-                n.status === "idea" ? "border border-dashed border-muted-foreground/40 ring-0" : "ring-border",
-                mark === "new" && "border-2 border-dashed border-primary bg-primary/5 ring-0",
+                "group absolute flex w-70 cursor-grab flex-col overflow-visible rounded-2xl bg-surface shadow-tile ring-1 transition-[opacity,box-shadow] duration-200 ease-out hover:shadow-float active:cursor-grabbing",
+                n.status === "idea" && !mark ? "border border-dashed border-muted-foreground/40 ring-0" : "ring-border",
+                mark === "new" && "border-2 border-dashed border-primary ring-0",
                 mark === "removed" && "opacity-55",
-                isSel && "shadow-float ring-2 ring-primary",
+                isSel && "shadow-float ring-2 ring-primary ring-offset-2 ring-offset-background",
                 hover === n.id && "ring-2 ring-primary/60",
                 !emph(n) && "opacity-35",
               )}
               style={{ transform: `translate(${x}px, ${y}px)`, height: H }}
             >
-              <div className="flex min-w-0 items-center gap-2">
-                <span className={cn("grid size-6 shrink-0 place-items-center rounded-md", isSel ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground")}>
-                  <NodeGlyph node={n} />
+              <header className="flex items-start gap-3 px-4 pt-3.5 pb-2">
+                <span className={cn("grid size-10 shrink-0 place-items-center rounded-xl border border-border", isSel || mark === "new" ? "bg-primary/10 text-primary" : "bg-muted/60 text-foreground")}>
+                  <NodeGlyph node={n} className="size-4.5" />
                 </span>
-                <span className={cn("min-w-0 truncate text-sm font-medium text-foreground", mark === "removed" && "line-through decoration-destructive")}>{n.label}</span>
-              </div>
-              <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                <StatusMark status={n.status} />
-                <span className="min-w-0 truncate">{gap ?? kindLine(n)}</span>
-                <span className="ml-auto flex shrink-0 items-center gap-1">
-                  {mark && <Badge variant={mark === "new" ? "accent" : mark === "removed" ? "danger" : "warning"}>{mark === "new" ? "Proposed" : mark === "removed" ? "Remove?" : "Changed"}</Badge>}
-                  {n.agentReadable && overlay === "agents" && <Badge variant="outline">agents</Badge>}
-                  {ev > 0 && (overlay === "proof" || overlay === "map") && <span className="font-mono tabular-nums">{ev}</span>}
+                <span className="min-w-0 flex-1 pt-0.5">
+                  <span className={cn("block truncate text-sm leading-5 font-semibold text-foreground", mark === "removed" && "line-through decoration-destructive")}>{n.label}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{kindLine(n)}</span>
                 </span>
-              </div>
+                <StatusChip status={n.status} mark={mark} />
+              </header>
+              <p className={cn("line-clamp-2 min-h-9 px-4 text-xs leading-relaxed", n.perception ? "text-foreground/80" : "text-muted-foreground/70 italic")}>
+                {n.perception ? `“${n.perception}”` : n.notes ?? "No belief written yet."}
+              </p>
+              <footer className="mt-auto flex items-center gap-2 rounded-b-2xl border-t border-border bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
+                <span className={cn("min-w-0 flex-1 truncate", gap && "text-warning")}>{gap ?? (audienceOf(n) ? `For ${audienceOf(n)}` : pathsOf(n))}</span>
+                {n.agentReadable && (
+                  <span className={cn("flex shrink-0 items-center gap-1", overlay === "agents" && "text-primary")} title="Agents can use it">
+                    <Bot className="size-3.5" />
+                  </span>
+                )}
+                {ev > 0 && (
+                  <span className={cn("flex shrink-0 items-center gap-1 font-mono tabular-nums", overlay === "proof" && "text-primary")} title={`${ev} finds back this`}>
+                    <Quote className="size-3" /> {ev}
+                  </span>
+                )}
+              </footer>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -left-1.5 size-3 rounded-full border-2 border-muted-foreground/50 bg-surface"
+                style={{ top: PORT - 6 }}
+              />
               <span
                 aria-hidden="true"
                 onPointerDown={(e) => onPortDown(e, n)}
-                className="absolute top-1/2 -right-1.5 size-3 -translate-y-1/2 cursor-crosshair rounded-full bg-surface opacity-0 ring-1 ring-muted-foreground transition-opacity duration-150 group-hover:opacity-100 hover:bg-primary hover:ring-primary"
+                className="absolute -right-1.5 size-3 cursor-crosshair rounded-full border-2 border-muted-foreground/50 bg-surface transition-transform duration-150 group-hover:scale-125 group-hover:border-primary hover:bg-primary"
+                style={{ top: PORT - 6 }}
               />
             </div>
           );

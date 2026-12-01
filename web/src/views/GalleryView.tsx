@@ -1,12 +1,11 @@
 // Every surface the product shows up on, as people meet it: the share card, the
 // type, who it's for and what they should believe. Mobbin for your own distribution.
 
-import { RefreshCw } from "lucide-react";
+import { Bot, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import type { ArchNode, Signal, SurfaceType, Workspace, Architecture } from "@core/types.ts";
 import { EmptyState } from "@/components/patterns/EmptyState";
 import { gapOf } from "@/components/signature/ArchCanvas";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { NodeGlyph, StatusMark, STATUS_LABEL, SURFACE_LABEL } from "@/lib/arch";
@@ -23,6 +22,16 @@ function Face({ n, ws }: { n: ArchNode; ws: Workspace }) {
         <NodeGlyph node={n} className="size-5" />
       </span>
     </div>
+  );
+}
+
+function StatusPill({ status }: { status: ArchNode["status"] }) {
+  const tone = status === "live" ? "bg-success/10 text-success" : status === "building" ? "bg-warning/10 text-warning" : "bg-muted text-muted-foreground";
+  return (
+    <span className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium", tone)}>
+      <StatusMark status={status} className="size-1.5" />
+      {STATUS_LABEL[status]}
+    </span>
   );
 }
 
@@ -71,27 +80,35 @@ export function GalleryView({ ws, signals, selected, onSelect, onChange, onReloa
             </Button>
           </span>
         </div>
-        <ul className="grid grid-cols-1 gap-x-4 gap-y-6 px-4 pb-10 sm:grid-cols-2 md:px-6 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+        <ul className="grid grid-cols-1 gap-6 px-4 pb-12 sm:grid-cols-2 md:px-8 xl:grid-cols-3 2xl:grid-cols-4">
           {shown.map((n) => {
             const gap = gapOf(n, ws.architecture, ws.evidence);
             const isSel = selected.includes(n.id);
             return (
               <li key={n.id}>
-                <button type="button" onClick={() => onSelect([n.id])} className="group block w-full text-left outline-none">
-                  <div className={cn("overflow-hidden rounded-2xl ring-1 transition duration-150 ease-out group-hover:-translate-y-0.5 group-hover:shadow-float group-focus-visible:ring-2 group-focus-visible:ring-ring", isSel ? "shadow-float ring-2 ring-primary" : "shadow-tile ring-border")}>
-                    <Face n={n} ws={ws} />
-                  </div>
-                  <div className="mt-2.5 flex items-start justify-between gap-3 px-0.5">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-foreground">{n.label}</p>
-                      <p className="truncate text-sm text-muted-foreground">{n.url ? new URL(n.url).host + new URL(n.url).pathname.replace(/\/$/, "") : SURFACE_LABEL[n.surface ?? "owned"]}</p>
+                <button
+                  type="button"
+                  onClick={() => onSelect([n.id])}
+                  className={cn(
+                    "group flex h-full w-full flex-col overflow-hidden rounded-2xl bg-surface text-left ring-1 transition duration-200 ease-out outline-none hover:-translate-y-0.5 hover:shadow-float focus-visible:ring-2 focus-visible:ring-ring",
+                    isSel ? "shadow-float ring-2 ring-primary" : "shadow-tile ring-border",
+                  )}
+                >
+                  <Face n={n} ws={ws} />
+                  <div className="flex flex-1 flex-col gap-1 border-t border-border p-5">
+                    <div className="flex items-start justify-between gap-3">
+                      <p className="min-w-0 truncate text-base font-semibold text-foreground">{n.label}</p>
+                      <StatusPill status={n.status} />
                     </div>
-                    <span className="flex shrink-0 items-center gap-1.5 pt-0.5 text-xs text-muted-foreground">
-                      {gap ? <Badge variant="warning">{gap}</Badge> : <StatusMark status={n.status} />}
-                      {!gap && STATUS_LABEL[n.status]}
-                    </span>
+                    <p className="truncate font-mono text-xs text-muted-foreground">{n.url ? new URL(n.url).host + new URL(n.url).pathname.replace(/\/$/, "") : SURFACE_LABEL[n.surface ?? "owned"]}</p>
+                    <p className={cn("mt-2 line-clamp-2 text-sm leading-relaxed", n.perception ? "text-foreground/80" : "text-muted-foreground/70 italic")}>{n.perception ? `“${n.perception}”` : "No belief written yet."}</p>
                   </div>
-                  {n.perception && <p className="mt-1 line-clamp-2 px-0.5 text-sm text-muted-foreground">“{n.perception}”</p>}
+                  <div className="flex items-center gap-2 border-t border-border bg-muted/30 px-5 py-3 text-xs text-muted-foreground">
+                    <NodeGlyph node={n} className="size-3.5" />
+                    <span className="min-w-0 flex-1 truncate">{SURFACE_LABEL[n.surface ?? "owned"]}</span>
+                    {gap && <span className="shrink-0 text-warning">{gap}</span>}
+                    {n.agentReadable && <Bot className="size-3.5 shrink-0" aria-label="Agents can use it" />}
+                  </div>
                 </button>
               </li>
             );
