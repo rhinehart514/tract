@@ -17,7 +17,7 @@ import { GtmError } from "../src/shared/errors.ts";
 import { diff, extract } from "../src/signal/market.ts";
 import { scoreFit } from "../src/signal/sources/find.ts";
 import { readPreview } from "../src/signal/previews.ts";
-import { problems } from "../src/core/architecture.ts";
+import { overlay, problems } from "../src/core/architecture.ts";
 
 const EXAMPLE = fileURLToPath(new URL("../examples/strelva", import.meta.url));
 
@@ -332,6 +332,7 @@ describe("Distribution architecture", () => {
 
     gtm.truth.merge("alpha", "podcast", "you");
     expect(gtm.truth.architecture("alpha").nodes.some((n) => n.id === "podcast")).toBe(true);
+    expect(gtm.truth.branches("alpha").some((b) => b.name === "podcast")).toBe(false);
     expect(gtm.events.recent("alpha").some((e) => e.type === "ArchitectureMerged")).toBe(true);
   });
 
@@ -353,5 +354,68 @@ describe("Distribution architecture", () => {
   it("reads a link preview from Open Graph tags", () => {
     const p = readPreview("https://x.dev/a", `<title>Fallback</title><meta property="og:title" content="Real &amp; title"><meta content="Desc" name="description"><meta property="og:image" content="/og.png">`);
     expect(p).toEqual({ url: "https://x.dev/a", title: "Real & title", description: "Desc", image: "https://x.dev/og.png" });
+  });
+});
+
+// The architecture an agent sends back: positions left out, as agents do.
+const unplaced = <T extends { at?: unknown }>(n: T): Omit<T, "at"> => Object.fromEntries(Object.entries(n).filter(([k]) => k !== "at")) as Omit<T, "at">;
+
+describe("Agents answering requests", () => {
+  type Tool = { handler: (args: unknown) => Promise<{ content: { text: string }[] }> };
+  const tool = (name: string) => (buildServer(gtm) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools[name] as Tool;
+
+  it("a running request shows progress, is hidden from other agents, and closes when the agent proposes", async () => {
+    const r = gtm.requests.file("alpha", "production", [], "Add a podcast");
+    gtm.requests.start(r.id, "claude");
+    expect(() => gtm.requests.start(r.id, "other")).toThrow(GtmError);
+    gtm.requests.progress(r.id, "Reading the map");
+    expect(gtm.requests.get(r.id)).toMatchObject({ status: "running", agent: "claude", progress: "Reading the map" });
+    expect(JSON.parse((await tool("get_agent_requests").handler({ product: "alpha" })).content[0]?.text ?? "[]")).toEqual([]);
+
+    const prod = gtm.truth.architecture("alpha");
+    await tool("propose_architecture").handler({
+      product: "alpha",
+      branch: "pod",
+      description: "Podcast",
+      architecture: { nodes: [...prod.nodes.map(unplaced), { id: "pod", kind: "surface", surface: "human", label: "Podcast", status: "idea" }], edges: prod.edges },
+      agent: "claude",
+      request_id: r.id,
+    });
+    expect(gtm.requests.get(r.id)).toMatchObject({ status: "done", agent: "claude" });
+    expect(gtm.requests.fail(r.id, "late").status).toBe("done");
+  });
+
+  it("a branch keeps production's positions, so its changes overlay the same map", () => {
+    const prod = gtm.truth.architecture("alpha");
+    const placed = gtm.truth.saveBranch("alpha", {
+      name: "pod",
+      description: "",
+      createdBy: "claude",
+      architecture: { nodes: [...prod.nodes.filter((n) => n.id !== "guides").map(unplaced), { id: "pod", kind: "surface", surface: "human", label: "Podcast", status: "idea" }], edges: prod.edges.filter((e) => e.from !== "guides" && e.to !== "guides") },
+    }).architecture;
+    const home = (a: typeof prod) => a.nodes.find((n) => n.id === "home")?.at;
+    expect(home(placed)).toEqual(home(prod));
+    const pod = placed.nodes.find((n) => n.id === "pod")?.at ?? [0, 0];
+    expect(prod.nodes.some((n) => n.at?.[0] === pod[0] && n.at?.[1] === pod[1])).toBe(false);
+
+    const o = overlay(prod, placed);
+    expect(o.ghosts).toMatchObject({ pod: "new", guides: "removed" });
+    expect(o.arch.nodes.some((n) => n.id === "guides")).toBe(true);
+  });
+});
+
+describe("Branches made before production changed", () => {
+  it("never read production's later additions as removals, and merging keeps them", () => {
+    const prod = gtm.truth.architecture("alpha");
+    gtm.truth.saveBranch("alpha", { name: "later", description: "", createdBy: "claude", architecture: { ...prod, nodes: [...prod.nodes, { id: "pod", kind: "surface", surface: "human", label: "Podcast", status: "idea" }] } });
+    gtm.truth.saveProduction("alpha", { ...prod, nodes: [...prod.nodes, { id: "newsletter", kind: "surface", surface: "owned", label: "Newsletter", status: "live" }] });
+
+    const { diff } = gtm.truth.compare("alpha", "production", "later");
+    expect(diff.added.map((n) => n.id)).toEqual(["pod"]);
+    expect(diff.removed).toEqual([]);
+
+    gtm.truth.merge("alpha", "later", "you");
+    const ids = gtm.truth.architecture("alpha").nodes.map((n) => n.id);
+    expect(ids).toEqual(expect.arrayContaining(["pod", "newsletter"]));
   });
 });

@@ -171,7 +171,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
     },
     async ({ product, branch, description, architecture, agent, request_id }) => {
       gtm.truth.saveBranch(product, { name: branch, description, createdBy: agent, architecture });
-      if (request_id) gtm.requests.resolve(request_id, `Proposed on branch ${branch}: ${description}`);
+      if (request_id) gtm.requests.resolve(request_id, `Proposed on branch ${branch}: ${description}`, agent);
       run(product, agent, [`branch:${branch}`], [`gtm/branches/${branch}.yaml`]);
       return text(gtm.truth.compare(product, "production", branch));
     },

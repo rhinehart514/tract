@@ -25,10 +25,10 @@ const ROWS: [keyof ArchMetrics, string, boolean][] = [
 
 const FIELD: Record<string, string> = { label: "name", status: "status", surface: "type", url: "link", audience: "who", perception: "belief", agentReadable: "agents", notes: "notes", kind: "kind" };
 
-export function CompareView({ ws, onMerged, onDropped, onOpen }: { ws: Workspace; onMerged: () => void; onDropped: () => void; onOpen: (branch: string) => void }) {
+export function CompareView({ ws, focus, onMerged, onDropped, onOpen }: { ws: Workspace; focus?: string | null; onMerged: () => void; onDropped: () => void; onOpen: (branch: string) => void }) {
   const names = ["production", ...ws.branches.map((b) => b.name)];
   const [a, setA] = useState("production");
-  const [b, setB] = useState(ws.branch !== "production" ? ws.branch : (ws.branches[0]?.name ?? "production"));
+  const [b, setB] = useState(focus && ws.branches.some((x) => x.name === focus) ? focus : ws.branch !== "production" ? ws.branch : (ws.branches[0]?.name ?? "production"));
   const [data, setData] = useState<{ diff: ArchDiff; metrics: [ArchMetrics, ArchMetrics] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);

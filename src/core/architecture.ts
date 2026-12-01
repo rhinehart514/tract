@@ -1,7 +1,7 @@
 // Pure operations on a distribution architecture: check it, compare two, score
 // one, and place nodes that have no position yet.
 
-import type { ArchDiff, ArchEdge, ArchMetrics, ArchNode, Architecture, NodeKind } from "./types.ts";
+import type { ArchDiff, ArchEdge, ArchMetrics, ArchNode, Architecture, BranchBase, NodeKind } from "./types.ts";
 
 export const problems = (a: Architecture): string[] => {
   const out: string[] = [];
@@ -21,7 +21,10 @@ export const problems = (a: Architecture): string[] => {
 const edgeKey = (e: ArchEdge): string => `${e.from}->${e.to}`;
 const FIELDS: (keyof ArchNode)[] = ["kind", "label", "status", "surface", "url", "audience", "perception", "agentReadable", "notes"];
 
-export const diffArchitectures = (base: Architecture, next: Architecture): ArchDiff => {
+export const baseOf = (a: Architecture): BranchBase => ({ nodes: a.nodes.map((n) => n.id), edges: a.edges.map((e) => `${e.from}->${e.to}`) });
+
+// With "since", only what the branch itself took out counts as removed.
+export const diffArchitectures = (base: Architecture, next: Architecture, since?: BranchBase): ArchDiff => {
   const before = new Map(base.nodes.map((n) => [n.id, n]));
   const after = new Map(next.nodes.map((n) => [n.id, n]));
   const changed: ArchDiff["changed"] = [];
@@ -35,10 +38,10 @@ export const diffArchitectures = (base: Architecture, next: Architecture): ArchD
   const ae = new Set(next.edges.map(edgeKey));
   return {
     added: next.nodes.filter((n) => !before.has(n.id)),
-    removed: base.nodes.filter((n) => !after.has(n.id)),
+    removed: base.nodes.filter((n) => !after.has(n.id) && (!since || since.nodes.includes(n.id))),
     changed,
     edgesAdded: next.edges.filter((e) => !be.has(edgeKey(e))),
-    edgesRemoved: base.edges.filter((e) => !ae.has(edgeKey(e))),
+    edgesRemoved: base.edges.filter((e) => !ae.has(edgeKey(e)) && (!since || since.edges.includes(edgeKey(e)))),
   };
 };
 
@@ -93,3 +96,52 @@ export const layout = (a: Architecture): Architecture => {
   }
   return { ...a, nodes: a.nodes.map((n) => (n.at ? n : { ...n, at: [COLUMN[n.kind] * COL_W, Math.round((row.get(n.id) ?? 0) * ROW_H)] as [number, number] })) };
 };
+
+// A branch keeps production's positions, so its changes line up on the same map.
+// Nodes production already has take production's place; new ones go to the
+// bottom of their kind's column.
+export const anchorTo = (base: Architecture, next: Architecture): Architecture => {
+  const at = new Map(base.nodes.flatMap((n) => (n.at ? [[n.id, n.at] as const] : [])));
+  const bottom = new Map<number, number>();
+  const all = [...base.nodes, ...next.nodes.filter((n) => n.at)];
+  for (const n of all) if (n.at) bottom.set(COLUMN[n.kind], Math.max(bottom.get(COLUMN[n.kind]) ?? -ROW_H, n.at[1]));
+  return {
+    ...next,
+    nodes: next.nodes.map((n) => {
+      if (n.at) return n;
+      const kept = at.get(n.id);
+      if (kept) return { ...n, at: kept };
+      const col = COLUMN[n.kind];
+      const y = (bottom.get(col) ?? -ROW_H) + ROW_H;
+      bottom.set(col, y);
+      return { ...n, at: [col * COL_W, y] as [number, number] };
+    }),
+  };
+};
+
+// What a branch does to production, as one map: production plus the branch's new
+// nodes and links, each change marked.
+export type Ghost = "new" | "changed" | "removed";
+export const overlay = (base: Architecture, next: Architecture, since?: BranchBase): { arch: Architecture; ghosts: Record<string, Ghost>; ghostEdges: Set<string> } => {
+  const d = diffArchitectures(base, next, since);
+  const ghosts: Record<string, Ghost> = {};
+  for (const n of d.added) ghosts[n.id] = "new";
+  for (const c of d.changed) ghosts[c.after.id] = "changed";
+  for (const n of d.removed) ghosts[n.id] = "removed";
+  const ghostEdges = new Set([...d.edgesAdded, ...d.edgesRemoved].map(edgeKey));
+  return { arch: { nodes: [...base.nodes, ...d.added], edges: [...base.edges, ...d.edgesAdded] }, ghosts, ghostEdges };
+};
+
+// Apply a branch onto production as it is now: production's later additions stay.
+export const rebase = (prod: Architecture, next: Architecture, since?: BranchBase): Architecture => {
+  if (!since) return next;
+  const ids = new Set(next.nodes.map((n) => n.id));
+  const keys = new Set(next.edges.map(edgeKey));
+  const kept = prod.nodes.filter((n) => !ids.has(n.id) && !since.nodes.includes(n.id));
+  const nodes = [...next.nodes, ...kept];
+  const all = new Set(nodes.map((n) => n.id));
+  const edges = [...next.edges, ...prod.edges.filter((e) => !keys.has(edgeKey(e)) && !since.edges.includes(edgeKey(e)) && all.has(e.from) && all.has(e.to))];
+  return { nodes, edges };
+};
+
+export { edgeKey };

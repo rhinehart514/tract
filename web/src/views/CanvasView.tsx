@@ -12,7 +12,10 @@ import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } fr
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { KIND_LABEL, NodeGlyph, SURFACE_LABEL } from "@/lib/arch";
 import { cn } from "@/lib/utils";
+import { edgeKey, type Ghost } from "@core/architecture.ts";
+import type { useProposal } from "@/hooks/useProposal";
 import { AgentBar } from "./AgentBar";
+import { GhostCard, ProposalNote, ProposalStrip } from "./Proposal";
 import { MapSummary, NodeInspector } from "./Inspector";
 
 const slug = (s: string) =>
@@ -59,6 +62,8 @@ export function CanvasView({
   signals,
   metrics,
   marks,
+  review,
+  onCompare,
   selected,
   onSelect,
   onChange,
@@ -68,7 +73,9 @@ export function CanvasView({
   ws: Workspace;
   signals: Signal[];
   metrics: ArchMetrics | null;
-  marks: Record<string, "new" | "changed">;
+  marks: Record<string, Ghost>;
+  review: ReturnType<typeof useProposal> | null;
+  onCompare: () => void;
   selected: string[];
   onSelect: (ids: string[]) => void;
   onChange: (a: Architecture) => void;
@@ -76,8 +83,21 @@ export function CanvasView({
   onOpenBranch: (name: string) => void;
 }) {
   const [overlay, setOverlay] = useState<Overlay>("map");
-  const a = ws.architecture;
+  const p = review?.proposal ?? null;
+  // With a proposal open, the map shows production plus the agent's changes.
+  // Edits still only ever save production, with the proposed parts left out.
+  const a = p ? p.arch : ws.architecture;
+  const ghosts = p ? p.ghosts : marks;
+  const prodEdges = new Set(ws.architecture.edges.map(edgeKey));
+  const change = (next: Architecture) => {
+    if (!p) return onChange(next);
+    onChange({
+      nodes: next.nodes.filter((n) => p.ghosts[n.id] !== "new"),
+      edges: next.edges.filter((e) => p.ghosts[e.from] !== "new" && p.ghosts[e.to] !== "new" && (!p.ghostEdges.has(edgeKey(e)) || prodEdges.has(edgeKey(e)))),
+    });
+  };
   const node = selected.length === 1 ? a.nodes.find((n) => n.id === selected[0]) : undefined;
+  const ghost = node && p ? p.ghosts[node.id] : undefined;
 
   // Delete removes the selection; Escape clears it. Never while typing.
   useEffect(() => {
@@ -88,19 +108,19 @@ export function CanvasView({
       if ((e.key === "Backspace" || e.key === "Delete") && selected.length) {
         e.preventDefault();
         const gone = new Set(selected);
-        onChange({ nodes: a.nodes.filter((n) => !gone.has(n.id)), edges: a.edges.filter((x) => !gone.has(x.from) && !gone.has(x.to)) });
+        change({ nodes: a.nodes.filter((n) => !gone.has(n.id)), edges: a.edges.filter((x) => !gone.has(x.from) && !gone.has(x.to)) });
         onSelect([]);
       }
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [selected, a, onChange, onSelect]);
+  });
 
   const add = (kind: NodeKind, surface?: SurfaceType) => {
     // New nodes land beside the selection, or below the map.
     const anchor = node?.at ?? [0, Math.max(0, ...a.nodes.map((n) => n.at?.[1] ?? 0)) + 140];
     const [next, id] = addNode(a, kind, surface, node ? [anchor[0] + 260, anchor[1]] : [anchor[0], anchor[1]]);
-    onChange(node ? { ...next, edges: [...next.edges, { from: node.id, to: id }] } : next);
+    change(node && !ghost ? { ...next, edges: [...next.edges, { from: node.id, to: id }] } : next);
     onSelect([id]);
   };
 
@@ -120,15 +140,25 @@ export function CanvasView({
         {a.nodes.length === 0 ? (
           <EmptyState title="Nothing on the map yet. Add who you sell to, then where they find you." action={<AddMenu onAdd={add} />} />
         ) : (
-          <ArchCanvas arch={a} selected={selected} onSelect={onSelect} onChange={onChange} overlay={overlay} evidence={ws.evidence} marks={marks} fitKey={`${ws.product}:${ws.branch}`} />
+          <ArchCanvas arch={a} selected={selected} onSelect={onSelect} onChange={change} overlay={overlay} evidence={ws.evidence} marks={ghosts} ghostEdges={p?.ghostEdges} fitKey={`${ws.product}:${ws.branch}`} />
         )}
-        <AgentBar product={ws.product} branch={ws.branch} selection={selected} selectionLabel={label} requests={ws.requests} onFiled={onReload} onOpenBranch={onOpenBranch} />
+        {p && review && (
+          <div className="pointer-events-none absolute inset-x-3 top-28 z-10 flex justify-center sm:top-16 lg:top-3 lg:right-28 lg:left-84">
+            <ProposalStrip p={p} error={review.error} onKeepAll={() => void review.keepAll()} onDiscard={() => void review.discard()} onCompare={onCompare} onStep={review.step} />
+          </div>
+        )}
+        <AgentBar product={ws.product} branch={ws.branch} runner={ws.runner} selection={selected} selectionLabel={label} requests={ws.requests} onFiled={onReload} onOpenBranch={onOpenBranch} />
       </div>
       <aside aria-label="Properties" className={cn("max-h-96 min-h-0 shrink-0 overflow-y-auto border-t border-border bg-background md:block md:max-h-none md:w-80 md:border-t-0 md:border-l", !node && "hidden")}>
-        {node ? (
+        {node && ghost && p && review ? (
+          <GhostCard key={`${node.id}:${ghost}`} node={node} ghost={ghost} p={p} prod={ws.architecture} onKeep={() => (review.keep(node.id), onSelect([]))} onSkip={() => (review.skip(node.id), onSelect([]))} onSelect={onSelect} />
+        ) : node ? (
           <NodeInspector key={node.id} node={node} ws={ws} signals={signals} onChange={onChange} onSelect={onSelect} onEvidence={onReload} />
         ) : (
-          <MapSummary metrics={metrics} ws={ws} onSelect={onSelect} />
+          <>
+            {p && <ProposalNote p={p} />}
+            <MapSummary metrics={metrics} ws={ws} onSelect={onSelect} />
+          </>
         )}
       </aside>
     </div>

@@ -2,7 +2,7 @@
 // committed gtm/ folder. It owns the Offer aggregate, claim verification against
 // code, strategy rules, and proposals. Agents can propose; only a person commits.
 
-import { diffArchitectures, metrics } from "../core/architecture.ts";
+import { anchorTo, baseOf, diffArchitectures, metrics, rebase } from "../core/architecture.ts";
 import type { ArchDiff, ArchMetrics, Architecture, Branch, Claim, ClaimStatus, Offer, Proposal, RuleKind, RuleScope, StrategyRule } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import type { EventBus } from "../shared/events.ts";
@@ -174,15 +174,21 @@ export const createProductTruth = (db: Sql, events: EventBus): ProductTruth => {
     architecture,
     branches: (product) => listBranches(readTruth(repoOf(product)).dir),
     saveBranch(product, branch) {
-      writeBranch(readTruth(repoOf(product)).dir, branch);
-      return branch;
+      const dir = readTruth(repoOf(product)).dir;
+      const prod = readProduction(dir);
+      // A branch remembers the production it started from; editing it later keeps that.
+      const since = branch.since ?? listBranches(dir).find((b) => b.name === branch.name)?.since ?? baseOf(prod);
+      const placed = { ...branch, since, architecture: anchorTo(prod, branch.architecture) };
+      writeBranch(dir, placed);
+      return placed;
     },
     dropBranch: (product, name) => deleteBranch(readTruth(repoOf(product)).dir, name),
     merge(product, branch, by) {
       const dir = readTruth(repoOf(product)).dir;
       const b = listBranches(dir).find((x) => x.name === branch);
       if (!b) throw new GtmError(`No branch "${branch}".`, 404, "unknown_branch");
-      writeProduction(dir, b.architecture);
+      writeProduction(dir, rebase(readProduction(dir), b.architecture, b.since));
+      deleteBranch(dir, branch);
       events.emit({ type: "ArchitectureMerged", product, branch, by });
       return readProduction(dir);
     },
@@ -195,7 +201,8 @@ export const createProductTruth = (db: Sql, events: EventBus): ProductTruth => {
       const ev = new Set(evidence(product).keys());
       const A = architecture(product, a);
       const B = architecture(product, b);
-      return { diff: diffArchitectures(A, B), metrics: [metrics(A, ev), metrics(B, ev)] };
+      const since = a === PRODUCTION ? listBranches(readTruth(repoOf(product)).dir).find((x) => x.name === b)?.since : undefined;
+      return { diff: diffArchitectures(A, B, since), metrics: [metrics(A, ev), metrics(B, ev)] };
     },
     linkEvidence: (product, nodeId, signalId) => void db.run("insert or ignore into arch_evidence (product, node_id, signal_id) values (?, ?, ?)", product, nodeId, signalId),
     unlinkEvidence: (product, nodeId, signalId) => void db.run("delete from arch_evidence where product = ? and node_id = ? and signal_id = ?", product, nodeId, signalId),

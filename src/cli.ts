@@ -17,6 +17,7 @@ import { createGtm, type Gtm } from "./app.ts";
 import { RESULT_KINDS, type ResultKind } from "./core/types.ts";
 import { startMcp } from "./mcp/server.ts";
 import { startServer } from "./server/http.ts";
+import { createAgentRunner } from "./canvas/runner.ts";
 import { defaultDbPath, openDb } from "./shared/db.ts";
 import { sourceInfo } from "./signal/sources/index.ts";
 
@@ -55,8 +56,10 @@ switch (cmd) {
   case "app": {
     const g = gtm();
     if (existsSync(join(cwd, "gtm", "gtm.md"))) g.truth.register(cwd);
-    const url = await startServer(g, Number(process.env.GTM_PORT ?? 4317));
+    const runner = createAgentRunner(g.requests, defaultDbPath());
+    const url = await startServer(g, Number(process.env.GTM_PORT ?? 4317), runner);
     out(`gtm is running at ${url}  (data: ${defaultDbPath()})`);
+    out(runner ? "Agent bar requests run with Claude Code." : "Claude Code not found: agent bar requests wait for an agent connected with `gtm mcp`.");
     if (!args.includes("--no-open") && process.platform === "darwin") execFile("open", [url]);
     break;
   }

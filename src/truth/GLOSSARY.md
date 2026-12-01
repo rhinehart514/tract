@@ -57,3 +57,10 @@ _Avoid_: draft, scenario
 
 **Gap**:
 A part of the architecture that isn't built, isn't connected, leads nowhere, or has no proof behind it.
+
+**Request**:
+What a person asks agents to do from the map, against what they selected. An agent answers it with a branch or a sentence.
+_Avoid_: prompt, task, job
+
+**Proposal (on the map)**:
+An agent's branch shown as dashed changes on production. Keeping a change writes it to production; skipping takes it out of the branch.

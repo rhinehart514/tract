@@ -265,10 +265,11 @@ export const createGtm = (raw: DatabaseSync, sources: SourceInfo[] = []): Gtm =>
         product,
         branch,
         architecture,
-        branches: truth.branches(product).map((b) => ({ name: b.name, description: b.description, createdBy: b.createdBy })),
+        branches: truth.branches(product).map((b) => ({ name: b.name, description: b.description, createdBy: b.createdBy, since: b.since })),
         evidence: Object.fromEntries(truth.evidence(product)),
         previews: previews.all().filter((p) => urls.has(p.url)),
         requests: requests.list(product),
+        runner: null,
       };
     },
 

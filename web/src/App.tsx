@@ -4,6 +4,7 @@
 
 import { Check, GitBranch, GitCompare, LayoutGrid, List, Radar, Search, Send, ShieldCheck, Workflow } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import type { Ghost } from "@core/architecture.ts";
 import type { ArchMetrics, Offer, State } from "@core/types.ts";
 import { EmptyState } from "@/components/patterns/EmptyState";
 import { ErrorState } from "@/components/patterns/ErrorState";
@@ -11,6 +12,7 @@ import { Skeleton } from "@/components/patterns/Skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
+import { useProposal } from "@/hooks/useProposal";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -81,10 +83,20 @@ export function App() {
   const [findMsg, setFindMsg] = useState<string | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
   const [branchError, setBranchError] = useState<string | null>(null);
-  const [scores, setScores] = useState<{ metrics: ArchMetrics | null; marks: Record<string, "new" | "changed"> }>({ metrics: null, marks: {} });
+  const [scores, setScores] = useState<{ metrics: ArchMetrics | null; marks: Record<string, Ghost> }>({ metrics: null, marks: {} });
 
   const product = picked ?? state?.products[0]?.id ?? null;
   const { ws, error: wsError, reload, save, setError: setWsError } = useWorkspace(product, branch);
+  const review = useProposal(ws, view === "canvas", save, reload);
+  const [compareTo, setCompareTo] = useState<string | null>(null);
+
+  // While an agent works, follow it: progress and its branch arrive without a click.
+  const agentRunning = ws?.requests.some((r) => r.status === "running") ?? false;
+  useEffect(() => {
+    if (!agentRunning) return;
+    const t = setInterval(reload, 1500);
+    return () => clearInterval(t);
+  }, [agentRunning, reload]);
 
   const setView = useCallback((v: ViewId) => {
     setViewRaw(v);
@@ -131,7 +143,7 @@ export function App() {
       .compare(ws.product, "production", ws.branch)
       .then((c) => {
         if (!live) return;
-        const marks: Record<string, "new" | "changed"> = {};
+        const marks: Record<string, Ghost> = {};
         if (ws.branch !== "production") {
           for (const n of c.diff.added) marks[n.id] = "new";
           for (const x of c.diff.changed) marks[x.after.id] = "changed";
@@ -364,13 +376,24 @@ export function App() {
         ) : (
           <div className="flex min-h-0 min-w-0 flex-1">
             {view === "canvas" && ws && (
-              <CanvasView ws={ws} signals={state.signals} metrics={scores.metrics} marks={scores.marks} selected={selected} onSelect={setSelected} onChange={save} onReload={reload} onOpenBranch={openBranch} />
+              <CanvasView
+                ws={ws}
+                signals={state.signals}
+                metrics={scores.metrics}
+                marks={scores.marks}
+                review={review}
+                onCompare={() => {
+                  setCompareTo(review.proposal?.branch.name ?? null);
+                  setView("compare");
+                }}
+                selected={selected} onSelect={setSelected} onChange={save} onReload={reload} onOpenBranch={openBranch} />
             )}
             {view === "gallery" && ws && <GalleryView ws={ws} signals={state.signals} selected={selected} onSelect={setSelected} onChange={save} onReload={reload} />}
             {view === "compare" && ws && (
               <CompareView
-                key={`${ws.product}:${ws.branches.length}`}
+                key={`${ws.product}:${ws.branches.length}:${compareTo ?? ""}`}
                 ws={ws}
+                focus={compareTo}
                 onOpen={openBranch}
                 onMerged={() => {
                   setBranch("production");

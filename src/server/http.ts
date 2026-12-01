@@ -9,6 +9,7 @@ import { serve } from "@hono/node-server";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
+import type { AgentRunner } from "../canvas/runner.ts";
 import { ArchitectureSchema } from "../truth/architecture.ts";
 import { CHANNELS, OBJECTIONS, OUTCOMES, RESULT_KINDS, RULE_KINDS, SIGNAL_KINDS } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
@@ -25,7 +26,7 @@ const id = (c: Context, name = "id"): number => {
   return v;
 };
 
-export const createApp = (gtm: Gtm): Hono => {
+export const createApp = (gtm: Gtm, runner: AgentRunner | null = null): Hono => {
   const app = new Hono();
   app.onError((err, c) => {
     if (err instanceof z.ZodError) return c.json({ error: err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "), code: "invalid" }, 400);
@@ -61,8 +62,9 @@ export const createApp = (gtm: Gtm): Hono => {
   // Distribution architecture. People edit production directly and merge branches;
   // agents only ever write branches (MCP).
   const P = (c: Context): string => c.req.param("product") ?? "";
+  const ws = (product: string, branch: string) => ({ ...gtm.workspace(product, branch), runner: runner?.name ?? null });
   const Branch = z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/);
-  app.get("/api/products/:product/workspace", (c) => c.json(gtm.workspace(P(c), Branch.or(z.literal("production")).parse(c.req.query("branch") ?? "production"))));
+  app.get("/api/products/:product/workspace", (c) => c.json(ws(P(c), Branch.or(z.literal("production")).parse(c.req.query("branch") ?? "production"))));
   app.put("/api/products/:product/architecture", async (c) => {
     const b = await body(c, z.object({ branch: Branch.or(z.literal("production")), architecture: ArchitectureSchema }));
     if (b.branch === "production") gtm.truth.saveProduction(P(c), b.architecture);
@@ -70,13 +72,13 @@ export const createApp = (gtm: Gtm): Hono => {
       const old = gtm.truth.branches(P(c)).find((x) => x.name === b.branch);
       gtm.truth.saveBranch(P(c), { name: b.branch, description: old?.description ?? "", createdBy: old?.createdBy ?? "you", architecture: b.architecture });
     }
-    return c.json(gtm.workspace(P(c), b.branch));
+    return c.json(ws(P(c), b.branch));
   });
   app.post("/api/products/:product/branches", async (c) => {
     const b = await body(c, z.object({ name: Branch, description: z.string().max(300).default(""), from: Branch.or(z.literal("production")).default("production") }));
     if (gtm.truth.branches(P(c)).some((x) => x.name === b.name)) throw new GtmError(`"${b.name}" already exists.`, 409, "branch_exists");
     gtm.truth.saveBranch(P(c), { name: b.name, description: b.description, createdBy: "you", architecture: gtm.truth.architecture(P(c), b.from) });
-    return c.json(gtm.workspace(P(c), b.name));
+    return c.json(ws(P(c), b.name));
   });
   app.delete("/api/products/:product/branches/:name", (c) => {
     gtm.truth.dropBranch(P(c), c.req.param("name"));
@@ -84,7 +86,7 @@ export const createApp = (gtm: Gtm): Hono => {
   });
   app.post("/api/products/:product/branches/:name/merge", (c) => {
     gtm.truth.merge(P(c), c.req.param("name"), "you");
-    return c.json(gtm.workspace(P(c), "production"));
+    return c.json(ws(P(c), "production"));
   });
   app.get("/api/products/:product/compare", (c) => c.json(gtm.truth.compare(P(c), c.req.query("a") ?? "production", c.req.query("b") ?? "production")));
   app.post("/api/products/:product/evidence", async (c) => {
@@ -97,9 +99,12 @@ export const createApp = (gtm: Gtm): Hono => {
   app.post("/api/previews", async (c) => c.json(await gtm.previews.refresh((await body(c, z.object({ url: z.url() }))).url)));
   app.post("/api/products/:product/requests", async (c) => {
     const b = await body(c, z.object({ branch: Branch.or(z.literal("production")), selection: z.array(z.string()).max(50).default([]), instruction: z.string().min(1).max(2000) }));
-    return c.json(gtm.requests.file(P(c), b.branch, b.selection, b.instruction));
+    const r = gtm.requests.file(P(c), b.branch, b.selection, b.instruction);
+    runner?.run(r, gtm.truth.repoOf(P(c)));
+    return c.json(gtm.requests.get(r.id));
   });
   app.delete("/api/requests/:id", (c) => {
+    runner?.stop(id(c));
     gtm.requests.cancel(id(c));
     return c.json({ ok: true });
   });
@@ -183,7 +188,7 @@ export const createApp = (gtm: Gtm): Hono => {
   return app;
 };
 
-export const startServer = (gtm: Gtm, port: number): Promise<string> =>
+export const startServer = (gtm: Gtm, port: number, runner: AgentRunner | null = null): Promise<string> =>
   new Promise((resolve) => {
-    serve({ fetch: createApp(gtm).fetch, hostname: "127.0.0.1", port }, (info) => resolve(`http://127.0.0.1:${info.port}`));
+    serve({ fetch: createApp(gtm, runner).fetch, hostname: "127.0.0.1", port }, (info) => resolve(`http://127.0.0.1:${info.port}`));
   });

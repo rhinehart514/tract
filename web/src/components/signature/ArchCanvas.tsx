@@ -5,7 +5,7 @@
 
 import { Maximize2, Minus, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { COL_W } from "@core/architecture.ts";
+import { COL_W, edgeKey, type Ghost } from "@core/architecture.ts";
 import type { ArchEdge, ArchNode, Architecture } from "@core/types.ts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -56,6 +56,7 @@ export function ArchCanvas({
   overlay,
   evidence,
   marks,
+  ghostEdges,
   fitKey,
 }: {
   arch: Architecture;
@@ -64,8 +65,9 @@ export function ArchCanvas({
   onChange: (a: Architecture) => void;
   overlay: Overlay;
   evidence: Record<string, number[]>;
-  // What a branch did to each node, relative to production.
-  marks: Record<string, "new" | "changed">;
+  // What a branch does to each node and link, relative to production.
+  marks: Record<string, Ghost>;
+  ghostEdges?: Set<string>;
   // Changing it refits the view (a product or branch switch).
   fitKey: string;
 }) {
@@ -288,10 +290,18 @@ export function ArchCanvas({
             if (!p) return null;
             const hot = sel.has(e.from) || sel.has(e.to) || (edgeSel?.from === e.from && edgeSel.to === e.to);
             const faded = overlay !== "map" && !(emph(byId.get(e.from) as ArchNode) && emph(byId.get(e.to) as ArchNode));
+            const ghost = ghostEdges?.has(edgeKey(e)) ?? false;
             return (
               <g key={`${e.from}>${e.to}`} className={cn("transition-opacity duration-150", faded && "opacity-25")}>
                 <path d={p.d} fill="none" strokeWidth={14} className="pointer-events-auto cursor-pointer stroke-transparent" onPointerDown={(ev) => (ev.stopPropagation(), setEdgeSel(e), onSelect([]))} />
-                <path d={p.d} fill="none" strokeWidth={hot ? 1.75 : 1.25} markerEnd={hot ? "url(#arrow-hot)" : "url(#arrow)"} className={cn(hot ? "edge-flow stroke-primary" : "stroke-muted-foreground/45")} />
+                <path
+                  d={p.d}
+                  fill="none"
+                  strokeWidth={hot || ghost ? 1.75 : 1.25}
+                  strokeDasharray={ghost && !hot ? "5 4" : undefined}
+                  markerEnd={hot || ghost ? "url(#arrow-hot)" : "url(#arrow)"}
+                  className={cn(hot ? "edge-flow stroke-primary" : ghost ? "stroke-primary/70" : "stroke-muted-foreground/45")}
+                />
                 {e.label && (
                   <text x={p.mx} y={p.my - 6} textAnchor="middle" className={cn("text-xs", hot ? "fill-primary" : "fill-muted-foreground")}>
                     {e.label}
@@ -330,6 +340,8 @@ export function ArchCanvas({
               className={cn(
                 "group absolute flex w-50 cursor-grab flex-col justify-between rounded-xl bg-surface px-3 py-2.5 shadow-tile ring-1 transition-[opacity,box-shadow] duration-150 ease-out active:cursor-grabbing",
                 n.status === "idea" ? "border border-dashed border-muted-foreground/40 ring-0" : "ring-border",
+                mark === "new" && "border-2 border-dashed border-primary bg-primary/5 ring-0",
+                mark === "removed" && "opacity-55",
                 isSel && "shadow-float ring-2 ring-primary",
                 hover === n.id && "ring-2 ring-primary/60",
                 !emph(n) && "opacity-35",
@@ -340,13 +352,13 @@ export function ArchCanvas({
                 <span className={cn("grid size-6 shrink-0 place-items-center rounded-md", isSel ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground")}>
                   <NodeGlyph node={n} />
                 </span>
-                <span className="min-w-0 truncate text-sm font-medium text-foreground">{n.label}</span>
+                <span className={cn("min-w-0 truncate text-sm font-medium text-foreground", mark === "removed" && "line-through decoration-destructive")}>{n.label}</span>
               </div>
               <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                 <StatusMark status={n.status} />
                 <span className="min-w-0 truncate">{gap ?? kindLine(n)}</span>
                 <span className="ml-auto flex shrink-0 items-center gap-1">
-                  {mark && <Badge variant={mark === "new" ? "accent" : "warning"}>{mark === "new" ? "New" : "Changed"}</Badge>}
+                  {mark && <Badge variant={mark === "new" ? "accent" : mark === "removed" ? "danger" : "warning"}>{mark === "new" ? "Proposed" : mark === "removed" ? "Remove?" : "Changed"}</Badge>}
                   {n.agentReadable && overlay === "agents" && <Badge variant="outline">agents</Badge>}
                   {ev > 0 && (overlay === "proof" || overlay === "map") && <span className="font-mono tabular-nums">{ev}</span>}
                 </span>

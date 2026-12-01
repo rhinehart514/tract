@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { parse, stringify } from "yaml";
 import { z } from "zod";
-import { layout, problems } from "../core/architecture.ts";
+import { anchorTo, layout, problems } from "../core/architecture.ts";
 import { NODE_KINDS, NODE_STATUSES, SURFACE_TYPES, type Architecture, type Branch } from "../core/types.ts";
 import { GtmError, TruthError } from "../shared/errors.ts";
 
@@ -25,7 +25,12 @@ const Node = z.object({
 });
 const Edge = z.object({ from: z.string(), to: z.string(), label: z.string().optional() });
 export const ArchitectureSchema = z.object({ nodes: z.array(Node).default([]), edges: z.array(Edge).default([]) });
-const BranchFile = z.object({ description: z.string().default(""), createdBy: z.string().default("you"), architecture: ArchitectureSchema });
+const BranchFile = z.object({
+  description: z.string().default(""),
+  createdBy: z.string().default("you"),
+  since: z.object({ nodes: z.array(z.string()), edges: z.array(z.string()) }).optional(),
+  architecture: ArchitectureSchema,
+});
 
 export const PRODUCTION = "production";
 const BRANCH_NAME = /^[a-z0-9][a-z0-9-]{0,40}$/;
@@ -33,13 +38,14 @@ const BRANCH_NAME = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const readYaml = (path: string): unknown => (existsSync(path) ? (parse(readFileSync(path, "utf8")) ?? {}) : null);
 
 // Positions are filled in for nodes that have none, so every reader sees a placed graph.
-const parseArch = (raw: unknown, where: string): Architecture => {
+const parseArch = (raw: unknown, where: string, base?: Architecture): Architecture => {
   const r = ArchitectureSchema.safeParse(raw ?? {});
   if (!r.success) throw new TruthError(`${where}: ${r.error.issues[0]?.path.join(".") ?? ""} ${r.error.issues[0]?.message ?? "invalid"}`);
   const arch = r.data as Architecture;
   const issues = problems(arch);
   if (issues.length) throw new TruthError(`${where}: ${issues[0]}`);
-  return layout(arch);
+  // A branch sits on production's map: shared nodes keep production's place.
+  return base ? anchorTo(base, arch) : layout(arch);
 };
 
 const clean = (a: Architecture): Architecture => ({
@@ -58,6 +64,7 @@ export const writeProduction = (gtmDir: string, a: Architecture): void => {
 export const listBranches = (gtmDir: string): Branch[] => {
   const dir = join(gtmDir, "branches");
   if (!existsSync(dir)) return [];
+  const base = readProduction(gtmDir);
   return readdirSync(dir)
     .filter((f) => f.endsWith(".yaml"))
     .sort()
@@ -65,7 +72,7 @@ export const listBranches = (gtmDir: string): Branch[] => {
       const name = f.replace(/\.yaml$/, "");
       const r = BranchFile.safeParse(readYaml(join(dir, f)));
       if (!r.success) throw new TruthError(`gtm/branches/${f}: ${r.error.issues[0]?.message ?? "invalid"}`);
-      return { name, description: r.data.description, createdBy: r.data.createdBy, architecture: parseArch(r.data.architecture, `gtm/branches/${f}`) };
+      return { name, description: r.data.description, createdBy: r.data.createdBy, since: r.data.since, architecture: parseArch(r.data.architecture, `gtm/branches/${f}`, base) };
     });
 };
 
@@ -75,7 +82,7 @@ export const writeBranch = (gtmDir: string, b: Branch): void => {
   if (issues.length) throw new GtmError(issues[0] ?? "Invalid architecture.", 422, "architecture_invalid");
   const dir = join(gtmDir, "branches");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, `${b.name}.yaml`), `# A possible future. Compare it in the app; a person merges it.\n${stringify({ description: b.description, createdBy: b.createdBy, architecture: clean(b.architecture) })}`);
+  writeFileSync(join(dir, `${b.name}.yaml`), `# A possible future. Compare it in the app; a person merges it.\n${stringify({ description: b.description, createdBy: b.createdBy, ...(b.since ? { since: b.since } : {}), architecture: clean(b.architecture) })}`);
 };
 
 export const deleteBranch = (gtmDir: string, name: string): void => {

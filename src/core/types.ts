@@ -373,6 +373,14 @@ export interface Branch {
   description: string;
   createdBy: string;
   architecture: Architecture;
+  // What production held when the branch was made, so later additions to
+  // production never read as the branch removing them.
+  since?: BranchBase;
+}
+
+export interface BranchBase {
+  nodes: string[];
+  edges: string[];
 }
 
 export interface ArchDiff {
@@ -409,7 +417,12 @@ export interface AgentRequest {
   branch: string;
   selection: string[];
   instruction: string;
-  status: "open" | "done";
+  // open: waiting for any agent. running: an agent gtm started is on it.
+  status: "open" | "running" | "done" | "failed";
+  // What the agent is doing right now, in plain words, while it runs.
+  progress: string;
+  // Who answered: the agent that resolved it, or the one gtm started.
+  agent: string;
   response: string;
   createdAt: string;
 }
@@ -422,6 +435,8 @@ export interface Workspace {
   evidence: Record<string, number[]>;
   previews: SurfacePreview[];
   requests: AgentRequest[];
+  // The local agent gtm can start for a request, or null when only MCP agents answer.
+  runner: string | null;
 }
 
 export interface EvidenceLink {

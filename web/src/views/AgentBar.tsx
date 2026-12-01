@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 export function AgentBar({
   product,
   branch,
+  runner,
   selection,
   selectionLabel,
   requests,
@@ -20,6 +21,7 @@ export function AgentBar({
 }: {
   product: string;
   branch: string;
+  runner: string | null;
   selection: string[];
   selectionLabel: string;
   requests: AgentRequest[];
@@ -30,7 +32,8 @@ export function AgentBar({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
-  const waiting = requests.filter((r) => r.status === "open");
+  const waiting = requests.filter((r) => r.status === "open" || r.status === "running");
+  const running = requests.find((r) => r.status === "running");
   const recent = requests.slice(0, 6);
 
   const submit = () => {
@@ -41,7 +44,7 @@ export function AgentBar({
       .request(product, branch, selection, text)
       .then(() => {
         setText("");
-        setOpen(true);
+        setOpen(false);
         onFiled();
       })
       .catch((e: Error) => setError(e.message))
@@ -63,7 +66,17 @@ export function AgentBar({
               <RequestRow key={r.id} r={r} onCancel={() => void api.cancelRequest(r.id).then(onFiled)} onOpenBranch={onOpenBranch} />
             ))}
           </ul>
-          {waiting.length > 0 && <p className="px-2.5 pt-1 pb-1.5 text-xs text-muted-foreground">Any agent connected to gtm picks these up and answers on a branch.</p>}
+          {waiting.some((r) => r.status === "open") && <p className="px-2.5 pt-1 pb-1.5 text-xs text-muted-foreground">Waiting ones are picked up by any agent connected with gtm mcp.</p>}
+        </div>
+      )}
+      {running && !open && (
+        <div className="pointer-events-auto flex max-w-xl items-center gap-2 rounded-full bg-surface py-1 pr-1 pl-3 text-sm shadow-float ring-1 ring-border" aria-live="polite">
+          <span className="size-1.5 animate-pulse rounded-full bg-primary" aria-hidden="true" />
+          <span className="font-medium text-foreground">{running.agent || "Agent"}</span>
+          <span className="truncate text-muted-foreground">{running.progress || "Working"}…</span>
+          <Button size="sm" variant="ghost" className="h-7" onClick={() => void api.cancelRequest(running.id).then(onFiled)}>
+            Stop
+          </Button>
         </div>
       )}
       <form
@@ -88,7 +101,7 @@ export function AgentBar({
           aria-label="Ask an agent"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Ask an agent to change the map…"
+          placeholder={runner ? "Ask an agent to change the map…" : "Ask an agent… (answered by any agent on gtm mcp)"}
           className="h-8 min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
         />
         <Button type="submit" size="icon" className="size-8" aria-label="Send to agents" disabled={busy || !text.trim()}>
@@ -104,16 +117,18 @@ function RequestRow({ r, onCancel, onOpenBranch }: { r: AgentRequest; onCancel: 
   const branch = /branch ([a-z0-9-]+)/.exec(r.response)?.[1];
   return (
     <li className="flex items-start gap-2.5 rounded-xl px-2.5 py-2 text-sm">
-      <span className={cn("mt-0.5 grid size-5 shrink-0 place-items-center rounded-full", r.status === "done" ? "bg-success/15 text-success" : "bg-muted")}>
-        {r.status === "done" ? <Check className="size-3" /> : <span className="size-1.5 animate-pulse rounded-full bg-primary" />}
+      <span className={cn("mt-0.5 grid size-5 shrink-0 place-items-center rounded-full", r.status === "done" ? "bg-success/15 text-success" : r.status === "failed" ? "bg-destructive/15 text-destructive" : "bg-muted")}>
+        {r.status === "done" ? <Check className="size-3" /> : r.status === "failed" ? <X className="size-3" /> : <span className="size-1.5 animate-pulse rounded-full bg-primary" />}
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-foreground">{r.instruction}</span>
-        <span className="block truncate text-muted-foreground">{r.status === "done" ? r.response : `${r.selection.length ? `${r.selection.length} selected · ` : ""}${r.branch} · ${ago(r.createdAt)}`}</span>
+        <span className={cn("block truncate", r.status === "failed" ? "text-destructive" : "text-muted-foreground")}>
+          {r.status === "done" || r.status === "failed" ? r.response : r.status === "running" ? `${r.agent} · ${r.progress || "working"}…` : `Waiting · ${r.selection.length ? `${r.selection.length} selected · ` : ""}${ago(r.createdAt)}`}
+        </span>
       </span>
-      {r.status === "open" ? (
+      {r.status !== "done" ? (
         <Button variant="ghost" size="sm" onClick={onCancel}>
-          Cancel
+          {r.status === "running" ? "Stop" : r.status === "failed" ? "Clear" : "Cancel"}
         </Button>
       ) : (
         branch && (
