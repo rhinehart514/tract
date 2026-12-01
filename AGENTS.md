@@ -1,10 +1,9 @@
 # gtm: agent rules
 
-- One core: `src/core/service.ts`. The HTTP API (`src/server`) and the MCP (`src/mcp`) only call it.
-- Never add an MCP tool that approves, delivers or sends. Delivery is human-only (tested in `tests/core.test.ts`).
-- Prospect data stays in the local SQLite db, never in a repo or a log line.
-- Sources must be public and allowed by their terms. No Reddit API, no LinkedIn automation, no scraping sites that forbid it.
-- New sources and channels are plug-ins (`src/sources`, `src/channels`). The core doesn't know any channel by name except through `CHANNEL_DEFS`.
-- UI: Field is the full-bleed canvas; Moves is master-detail; Deep is main + rail and a stacked list; phones get lists.
-  Colors only from `web/src/styles.css`. Primitives in `web/src/components/ui` come from 21st.dev (shadcn studio, Base UI).
+- Four contexts in `src/truth`, `src/signal`, `src/canvas`, `src/execution`. Each owns its tables and module. Cross-context state changes go through domain events (`src/shared/events.ts`); reads go through ports wired in `src/app.ts`. Never read another context's tables.
+- `src/core` is the pure shared kernel (types, checks, channels, claim text, refs). No Node imports: the web app uses it.
+- Never add an MCP tool or API path that lets an agent approve, override, commit, confirm or send (docs/adr/0001). The test enforces the MCP names.
+- People data stays in SQLite; truth stays in `gtm/` in the product repo (docs/adr/0002).
+- New sources are plug-ins in `src/signal/sources`; new channels go in `src/core/channels.ts` with hard limits and an adapter.
+- Use GLOSSARY-MAP.md words in code; the UI uses the plain words listed there.
 - Gate: `pnpm check`.

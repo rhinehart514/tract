@@ -1,0 +1,3 @@
+# Claims are anchored to the product's files and confirmed through a committed lock
+
+Each claim names an anchor in the repo (a file, a line, or the line containing a phrase), and `gtm/claims.lock` stores the fingerprint of that anchor when a person last confirmed it. When code changes the anchor, the claim drifts and every open move that uses it is blocked until a person confirms or fixes it. We chose a committed lock file over database state so drift shows up in code review next to the commit that caused it, and over line numbers alone because phrase anchors survive lines moving. The lock is excluded from the truth version, so confirming a claim does not mark every open signal as old.

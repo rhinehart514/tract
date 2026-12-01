@@ -1,4 +1,6 @@
-// Local HTTP API for the app. Binds to 127.0.0.1 only: this holds prospect data.
+// The app's local API. Binds to 127.0.0.1 only: it holds personal data. This is
+// where a person's clicks arrive, so human-only commands (approve, send, confirm,
+// commit, override, exclude) live here and nowhere else.
 
 import { existsSync, readFileSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
@@ -6,102 +8,124 @@ import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { GtmError, type Gtm } from "../core/service.ts";
-import { TruthError } from "../core/truth.ts";
-import { CHANNELS, DISMISS_REASONS, OUTCOMES, SIGNAL_KINDS } from "../core/types.ts";
-import { runFind } from "../sources/find.ts";
+import type { Gtm } from "../app.ts";
+import { CHANNELS, OBJECTIONS, OUTCOMES, RESULT_KINDS, RULE_KINDS, SIGNAL_KINDS } from "../core/types.ts";
+import { GtmError } from "../shared/errors.ts";
 
 const WEB_DIR = fileURLToPath(new URL("../../dist/web/", import.meta.url));
 const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2" };
 
-const Ids = z.array(z.number().int().positive()).min(1).max(200);
-const Respond = z.object({ signalIds: Ids, channel: z.enum(CHANNELS) });
-const Dismiss = z.object({ signalIds: Ids, reason: z.enum(DISMISS_REASONS) });
-const Tag = z.object({ signalIds: Ids, themes: z.array(z.string().min(1).max(40)).max(6), mode: z.enum(["add", "set"]).default("add") });
-const Draft = z.object({ to: z.string().max(320), subject: z.string().max(200), title: z.string().max(200), body: z.string().max(20000) }).partial();
-const OutcomeBody = z.object({ outcome: z.enum(OUTCOMES), note: z.string().max(1000).optional() });
-const NoteBody = z.object({ body: z.string().min(1).max(2000) });
-const RuleBody = z.object({ status: z.enum(["accepted", "rejected"]) });
-const SignalBody = z.object({
-  product: z.string(),
-  kind: z.enum(SIGNAL_KINDS).default("person"),
-  title: z.string().min(1).max(200),
-  evidence: z.string().max(4000).optional(),
-  whyNow: z.string().max(500).optional(),
-  sourceUrl: z.url().optional(),
-  themes: z.array(z.string()).max(6).optional(),
-  entity: z.object({ name: z.string().min(1), email: z.email().optional(), org: z.string().optional() }).optional(),
-});
+const Ids = z.array(z.number().int().positive()).min(1).max(500);
+const Scope = z.string().regex(/^(global|audience:[a-z0-9-]+|channel:[a-z]+)$/);
 
-const id = (c: Context): number => {
-  const v = Number(c.req.param("id"));
+const id = (c: Context, name = "id"): number => {
+  const v = Number(c.req.param(name));
   if (!Number.isInteger(v) || v <= 0) throw new GtmError("Bad id.");
   return v;
 };
 
 export const createApp = (gtm: Gtm): Hono => {
   const app = new Hono();
-
   app.onError((err, c) => {
-    if (err instanceof z.ZodError) return c.json({ error: err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") }, 400);
-    if (err instanceof GtmError) return c.json({ error: err.message }, err.status as 400);
-    if (err instanceof TruthError) return c.json({ error: err.message }, 422);
-    return c.json({ error: err.message || "Something broke." }, 500);
+    if (err instanceof z.ZodError) return c.json({ error: err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "), code: "invalid" }, 400);
+    if (err instanceof GtmError) return c.json({ error: err.message, code: err.code }, err.status as 400);
+    return c.json({ error: err.message || "Something broke.", code: "internal" }, 500);
   });
-
-  const move = (moveId: number) => ({ ...gtm.moveDetail(moveId), checks: gtm.checks(moveId) });
+  const body = async <T extends z.ZodType>(c: Context, schema: T): Promise<z.infer<T>> => schema.parse(await c.req.json().catch(() => ({})));
 
   app.get("/api/state", (c) => c.json(gtm.state()));
-  app.get("/api/products/:id/truth", (c) => c.json(gtm.truth(c.req.param("id"))));
-  app.get("/api/products/:id/plays", (c) => c.json(gtm.playStats(c.req.param("id"))));
-  app.post("/api/products/:id/find", async (c) => c.json(await runFind(gtm, c.req.param("id"))));
 
+  // Product Truth
+  app.get("/api/products/:product/offer", (c) => c.json(gtm.truth.offer(c.req.param("product"))));
+  app.post("/api/products/:product/claims/:claim/confirm", (c) => {
+    gtm.confirmClaim(c.req.param("product"), c.req.param("claim"));
+    return c.json(gtm.truth.offer(c.req.param("product")));
+  });
+  app.post("/api/products/:product/rules", async (c) => {
+    const b = await body(c, z.object({ scope: Scope.default("global"), kind: z.enum(RULE_KINDS), value: z.string().min(1).max(300) }));
+    return c.json(gtm.truth.commitRule(c.req.param("product"), { scope: b.scope as "global", kind: b.kind, value: b.value }));
+  });
+  app.post("/api/proposals/:id", async (c) => c.json(gtm.truth.decide(id(c), (await body(c, z.object({ decision: z.enum(["accepted", "rejected"]) }))).decision)));
+  app.post("/api/products/:product/find", async (c) => c.json(await gtm.signal.find(c.req.param("product"))));
+  app.post("/api/products/:product/market", async (c) => {
+    const b = await body(c, z.object({ url: z.url().optional() }));
+    const offer = gtm.truth.offer(c.req.param("product"));
+    const urls = b.url ? [b.url] : offer.market;
+    const out = [];
+    for (const u of urls) out.push(await gtm.signal.captureMarket(offer.product, u));
+    return c.json(out);
+  });
+  app.get("/api/products/:product/coherence", (c) => c.json(gtm.canvas.checkCoherence(c.req.param("product"))));
+
+  // Live Signal
   app.get("/api/signals/:id", (c) => c.json(gtm.signalDetail(id(c))));
-  app.post("/api/signals", async (c) => c.json(gtm.addSignal({ ...SignalBody.parse(await c.req.json()), sourceName: "manual" }).signal));
+  app.post("/api/signals", async (c) => {
+    const b = await body(c, z.object({ product: z.string(), kind: z.enum(SIGNAL_KINDS).default("person"), title: z.string().min(1).max(200), evidence: z.string().max(4000).optional(), sourceUrl: z.url().optional() }));
+    return c.json(gtm.signal.addSignal({ ...b, sourceName: "manual" }).signal);
+  });
   app.post("/api/signals/dismiss", async (c) => {
-    const b = Dismiss.parse(await c.req.json());
-    return c.json(gtm.dismiss(b.signalIds, b.reason));
+    const b = await body(c, z.object({ signalIds: Ids, reason: z.string().min(1).max(100) }));
+    return c.json(gtm.signal.dismiss(b.signalIds, b.reason));
   });
   app.post("/api/signals/tag", async (c) => {
-    const b = Tag.parse(await c.req.json());
-    return c.json(gtm.tagSignals(b.signalIds, b.themes, b.mode));
+    const b = await body(c, z.object({ signalIds: Ids, themes: z.array(z.string().min(1).max(40)).min(1).max(6) }));
+    return c.json(gtm.signal.tag(b.signalIds, b.themes));
   });
-  app.post("/api/signals/:id/reopen", (c) => c.json(gtm.reopen(id(c))));
+  app.post("/api/signals/:id/reopen", (c) => c.json(gtm.signal.reopen(id(c))));
+  app.post("/api/results", async (c) => {
+    const b = await body(c, z.object({ ref: z.string(), kind: z.enum(RESULT_KINDS), value: z.number().default(0), at: z.string().optional(), quote: z.string().optional(), source: z.string().default("api") }));
+    return c.json(gtm.signal.recordResult(b));
+  });
+  app.post("/api/buyer-signals", async (c) => {
+    const b = await body(c, z.object({ product: z.string(), quote: z.string().min(1).max(2000), category: z.enum(OBJECTIONS), entityId: z.number().int().nullable().default(null), frameId: z.number().int().nullable().default(null) }));
+    return c.json(gtm.signal.recordBuyerSignal({ ...b, source: "manual" }));
+  });
 
-  app.post("/api/moves", async (c) => {
-    const b = Respond.parse(await c.req.json());
-    const d = gtm.createMove(b.signalIds, b.channel);
-    return c.json(move(d.move.id));
+  // Strategy Canvas
+  app.post("/api/frames", async (c) => {
+    const b = await body(c, z.object({ signalIds: Ids, channel: z.enum(CHANNELS), audience: z.string().default("default") }));
+    return c.json(gtm.frameDetail(gtm.canvas.draft(b.signalIds, b.channel, "you", b.audience).id));
   });
-  app.get("/api/moves/:id", (c) => c.json(move(id(c))));
-  app.put("/api/moves/:id", async (c) => {
-    gtm.saveMove(id(c), Draft.parse(await c.req.json()));
-    return c.json(move(id(c)));
+  app.get("/api/frames/:id", (c) => c.json(gtm.frameDetail(id(c))));
+  app.put("/api/frames/:id", async (c) => {
+    const b = await body(c, z.object({ to: z.string().max(320), subject: z.string().max(200), title: z.string().max(200), body: z.string().max(20000), audience: z.string() }).partial());
+    gtm.canvas.edit(id(c), b);
+    return c.json(gtm.frameDetail(id(c)));
   });
-  app.delete("/api/moves/:id", (c) => {
-    gtm.discard(id(c));
+  app.delete("/api/frames/:id", (c) => {
+    gtm.canvas.discard(id(c));
     return c.json({ ok: true });
   });
-  app.post("/api/moves/:id/approve", (c) => {
-    gtm.approve(id(c));
-    return c.json(move(id(c)));
+  app.post("/api/frames/:id/approve", async (c) => c.json(gtm.approveFrame(id(c), (await body(c, z.object({ override: z.string().max(300).optional() }))).override)));
+  app.post("/api/frames/:id/outcome", async (c) => {
+    const b = await body(c, z.object({ outcome: z.enum(OUTCOMES), quote: z.string().max(2000).optional() }));
+    return c.json(gtm.recordOutcome(id(c), b.outcome, b.quote));
   });
-  app.post("/api/moves/:id/delivered", (c) => {
-    gtm.delivered(id(c));
-    return c.json(move(id(c)));
+  app.post("/api/edits/removed", async (c) => {
+    const b = await body(c, z.object({ before: z.string().max(20000), after: z.string().max(20000) }));
+    return c.json(gtm.removedPhrases(b.before, b.after));
   });
-  app.post("/api/moves/:id/outcome", async (c) => {
-    const b = OutcomeBody.parse(await c.req.json());
-    gtm.recordOutcome(id(c), b.outcome, b.note);
-    return c.json(move(id(c)));
-  });
-  app.post("/api/moves/:id/notes", async (c) => {
-    gtm.addNote(id(c), "you", "note", NoteBody.parse(await c.req.json()).body);
-    return c.json(move(id(c)));
-  });
-  app.post("/api/rules/:id", async (c) => c.json(gtm.decideRule(id(c), RuleBody.parse(await c.req.json()).status)));
 
-  // The built web app. Anything that isn't a file falls back to index.html.
+  // Execution & Safety
+  app.get("/api/batches/:id", (c) => c.json(gtm.execution.batch(id(c))));
+  app.post("/api/batches/:id/submit", (c) => c.json(gtm.execution.submit(id(c))));
+  app.post("/api/batches/:id/approve", (c) => c.json(gtm.execution.approveBatch(id(c))));
+  app.post("/api/batches/:id/abort", async (c) => c.json(gtm.execution.abort(id(c), (await body(c, z.object({ reason: z.string().min(1).max(200) }))).reason)));
+  app.get("/api/batches/:id/items/:frame/deliveries", (c) => c.json(gtm.execution.deliveries(id(c), id(c, "frame"))));
+  app.post("/api/batches/:id/items/:frame/send", (c) => c.json(gtm.sendFrame(id(c), id(c, "frame"))));
+  app.get("/api/accounts/:id", (c) => c.json({ account: gtm.execution.ledger.account(id(c)), timeline: gtm.timeline(id(c)) }));
+  app.post("/api/accounts/:id/status", async (c) => c.json(gtm.execution.ledger.setStatus(id(c), (await body(c, z.object({ status: z.enum(["cold", "customer", "do_not_contact"]) }))).status)));
+  app.get("/api/exclusions", (c) => c.json(gtm.execution.ledger.exclusions()));
+  app.post("/api/exclusions", async (c) => {
+    const b = await body(c, z.object({ pattern: z.string().min(1).max(200), reason: z.string().max(200).default("") }));
+    return c.json(gtm.execution.ledger.exclude(b.pattern, b.reason));
+  });
+  app.delete("/api/exclusions/:id", (c) => {
+    gtm.execution.ledger.unexclude(id(c));
+    return c.json({ ok: true });
+  });
+
+  // The built web app; anything that isn't a file falls back to index.html.
   app.get("*", (c) => {
     const rel = normalize(c.req.path).replace(/^\/+/, "");
     let file = join(WEB_DIR, rel);
@@ -109,7 +133,6 @@ export const createApp = (gtm: Gtm): Hono => {
     if (!existsSync(file)) return c.text("The app isn't built. Run `pnpm build` in the gtm repo.", 500);
     return c.body(readFileSync(file), 200, { "content-type": MIME[extname(file)] ?? "application/octet-stream" });
   });
-
   return app;
 };
 

@@ -1,35 +1,61 @@
-import type { Check } from "@core/lint.ts";
-import type { ChannelId, MoveDetail, Outcome, Rule, Signal, SignalDetail, State, Truth } from "@core/types.ts";
+import type { ActionBatch, ChannelId, Exclusion, FrameDetail, Offer, Outcome, Proposal, Result, Signal, SignalDetail, State, StrategyRule, TimelineItem, Account } from "@core/types.ts";
+import type { Delivery } from "@core/channels.ts";
 
-export type MoveWithChecks = MoveDetail & { checks: Check[] };
-export type PlayStat = { play: string; moves: number; replies: number; kill: boolean };
 export type Draft = { to: string; subject: string; title: string; body: string };
+
+export class ApiError extends Error {
+  code: string;
+  constructor(message: string, code: string) {
+    super(message);
+    this.code = code;
+  }
+}
 
 const call = async <T,>(path: string, init?: RequestInit): Promise<T> => {
   const res = await fetch(path, { ...init, headers: { "content-type": "application/json", ...init?.headers } });
-  const data: unknown = await res.json().catch(() => ({ error: `The server answered ${res.status}.` }));
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? `The server answered ${res.status}.`);
+  const data: unknown = await res.json().catch(() => ({ error: `The server answered ${res.status}.`, code: "network" }));
+  if (!res.ok) {
+    const d = data as { error?: string; code?: string };
+    throw new ApiError(d.error ?? `The server answered ${res.status}.`, d.code ?? "unknown");
+  }
   return data as T;
 };
 const send = <T,>(method: string, path: string, body?: unknown) => call<T>(path, { method, body: JSON.stringify(body ?? {}) });
 
 export const api = {
   state: () => call<State>("/api/state"),
-  truth: (product: string) => call<Truth>(`/api/products/${product}/truth`),
-  plays: (product: string) => call<PlayStat[]>(`/api/products/${product}/plays`),
+  offer: (product: string) => call<Offer>(`/api/products/${product}/offer`),
+  confirmClaim: (product: string, claim: string) => send<Offer>("POST", `/api/products/${product}/claims/${encodeURIComponent(claim)}/confirm`),
+  commitRule: (product: string, rule: Pick<StrategyRule, "scope" | "kind" | "value">) => send<StrategyRule>("POST", `/api/products/${product}/rules`, rule),
+  decide: (id: number, decision: "accepted" | "rejected") => send<Proposal>("POST", `/api/proposals/${id}`, { decision }),
   find: (product: string) => send<{ added: number; seen: number; errors: string[] }>("POST", `/api/products/${product}/find`),
+  market: (product: string) => send<unknown[]>("POST", `/api/products/${product}/market`),
+
   signal: (id: number) => call<SignalDetail>(`/api/signals/${id}`),
   dismiss: (signalIds: number[], reason: string) => send<Signal[]>("POST", "/api/signals/dismiss", { signalIds, reason }),
   tag: (signalIds: number[], themes: string[]) => send<Signal[]>("POST", "/api/signals/tag", { signalIds, themes }),
   reopen: (id: number) => send<Signal>("POST", `/api/signals/${id}/reopen`),
-  respond: (signalIds: number[], channel: ChannelId) => send<MoveWithChecks>("POST", "/api/moves", { signalIds, channel }),
-  move: (id: number) => call<MoveWithChecks>(`/api/moves/${id}`),
-  saveMove: (id: number, draft: Partial<Draft>) => send<MoveWithChecks>("PUT", `/api/moves/${id}`, draft),
-  discard: (id: number) => send<{ ok: true }>("DELETE", `/api/moves/${id}`),
-  approve: (id: number) => send<MoveWithChecks>("POST", `/api/moves/${id}/approve`),
-  delivered: (id: number) => send<MoveWithChecks>("POST", `/api/moves/${id}/delivered`),
-  outcome: (id: number, outcome: Outcome, note?: string) => send<MoveWithChecks>("POST", `/api/moves/${id}/outcome`, { outcome, note }),
-  decideRule: (id: number, status: "accepted" | "rejected") => send<Rule>("POST", `/api/rules/${id}`, { status }),
+
+  draft: (signalIds: number[], channel: ChannelId, audience = "default") => send<FrameDetail>("POST", "/api/frames", { signalIds, channel, audience }),
+  frame: (id: number) => call<FrameDetail>(`/api/frames/${id}`),
+  edit: (id: number, patch: Partial<Draft> & { audience?: string }) => send<FrameDetail>("PUT", `/api/frames/${id}`, patch),
+  discard: (id: number) => send<{ ok: true }>("DELETE", `/api/frames/${id}`),
+  approve: (id: number, override?: string) => send<FrameDetail & { batchId: number }>("POST", `/api/frames/${id}/approve`, { override }),
+  outcome: (id: number, outcome: Outcome, quote?: string) => send<FrameDetail>("POST", `/api/frames/${id}/outcome`, { outcome, quote }),
+  removed: (before: string, after: string) => send<string[]>("POST", "/api/edits/removed", { before, after }),
+
+  batch: (id: number) => call<ActionBatch>(`/api/batches/${id}`),
+  approveBatch: (id: number) => send<ActionBatch>("POST", `/api/batches/${id}/approve`),
+  abortBatch: (id: number, reason: string) => send<ActionBatch>("POST", `/api/batches/${id}/abort`, { reason }),
+  deliveries: (batchId: number, frameId: number) => call<Delivery[]>(`/api/batches/${batchId}/items/${frameId}/deliveries`),
+  sendItem: (batchId: number, frameId: number) => send<FrameDetail & { file: string | null }>("POST", `/api/batches/${batchId}/items/${frameId}/send`),
+
+  account: (id: number) => call<{ account: Account; timeline: TimelineItem[] }>(`/api/accounts/${id}`),
+  setAccount: (id: number, status: "cold" | "customer" | "do_not_contact") => send<Account>("POST", `/api/accounts/${id}/status`, { status }),
+  exclusions: () => call<Exclusion[]>("/api/exclusions"),
+  exclude: (pattern: string, reason: string) => send<Exclusion>("POST", "/api/exclusions", { pattern, reason }),
+  unexclude: (id: number) => send<{ ok: true }>("DELETE", `/api/exclusions/${id}`),
+  result: (ref: string, kind: Result["kind"], value = 0) => send<Result>("POST", "/api/results", { ref, kind, value, source: "you" }),
 };
 
 export const ago = (sqlTime: string): string => {

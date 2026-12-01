@@ -12,6 +12,7 @@ export const suggestMove = (signals: Signal[], lensMove?: ChannelId): { channel:
   const kinds = new Set(signals.map((s) => s.kind));
   const people = new Set(signals.filter((s) => s.entityId !== null && (s.kind === "person" || s.kind === "community" || s.kind === "inbound")).map((s) => s.entityId));
   if (kinds.size === 1 && kinds.has("surface")) return { channel: "listing", why: "Get listed." };
+  if (kinds.size === 1 && kinds.has("market")) return { channel: "hero", why: "Answer it on your homepage." };
   if (kinds.has("search")) return { channel: "page", why: "Answer it with a page." };
   if (signals.length >= 3 && people.size >= 3) return { channel: "post", why: `${people.size} people, one post.` };
   if (people.size === 1) return { channel: "email", why: "Write to them." };

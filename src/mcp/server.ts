@@ -1,73 +1,82 @@
-// The MCP server agents use. Agents observe and prepare: they read the truth, add
-// and tag signals, propose moves, suggest and critique, and log outcomes.
-// There is no tool to approve or deliver a move: only your click in the app does that.
+// The agent interface. Agents read the offer, signals, alerts and frames; they
+// draft frames, propose changes and stage action batches. They can never approve
+// a batch, override a cooldown, commit a rule, confirm a claim or send anything.
+// Those exist only behind a person's click in the app (docs/adr/0001).
 
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
-import type { Gtm } from "../core/service.ts";
-import { CHANNELS, ENTITY_KINDS, OUTCOMES, SIGNAL_KINDS, SIGNAL_STATUSES } from "../core/types.ts";
-import { runFind } from "../sources/find.ts";
+import type { Gtm } from "../app.ts";
+import { CHANNELS, ENTITY_KINDS, OBJECTIONS, RESULT_KINDS, RULE_KINDS, SIGNAL_KINDS } from "../core/types.ts";
 
 const text = (v: unknown) => ({ content: [{ type: "text" as const, text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });
+const scope = z.string().regex(/^(global|audience:[a-z0-9-]+|channel:[a-z]+)$/, "global, audience:<id> or channel:<id>");
 
 export const buildServer = (gtm: Gtm): McpServer => {
-  const server = new McpServer({ name: "gtm", version: "0.2.0" }, { capabilities: { tools: {} } });
+  const server = new McpServer({ name: "gtm", version: "0.3.0" }, { capabilities: { tools: {} } });
+  const run = (product: string, agent: string, inputs: string[], outputs: string[]) => gtm.logRun(product, agent, inputs, outputs);
+
+  // ------------------------------------------------------------------ read
 
   server.registerTool(
-    "gtm_state",
-    { title: "Overview", description: "Products, their gtm/ version, open signals and moves by status, plus the installed source and channel plug-ins.", inputSchema: z.object({}) },
-    async () => {
-      const st = gtm.state();
-      return text({ products: st.products, sources: st.sources, channels: st.channels });
-    },
-  );
-
-  server.registerTool(
-    "gtm_truth",
+    "get_offer",
     {
-      title: "Read the source of truth",
-      description: "A product's message, pillars, buyer, disqualifiers, offer, approved claims, voice rules and plays (lenses). Read this before scoring signals or suggesting words.",
+      title: "Get the offer",
+      description:
+        "Product Truth for one product: the one primary promise, audiences, offer, claims with status (verified, stale, removed, unverified) and their code anchors, pricing tiers, strategy rules, plays and safety caps. Cite claims as {claim.id} in any text you draft; only verified claims can ship.",
       inputSchema: z.object({ product: z.string() }),
     },
-    async ({ product }) => text(gtm.truth(product)),
+    async ({ product }) => text(gtm.truth.offer(product)),
   );
 
   server.registerTool(
-    "gtm_list_signals",
+    "get_signals",
     {
-      title: "List signals",
-      description: "Signals for a product, strongest first. Filter by status, kind or theme. Use this to find untagged signals to cluster.",
-      inputSchema: z.object({
-        product: z.string(),
-        status: z.enum(SIGNAL_STATUSES).default("open"),
-        kind: z.enum(SIGNAL_KINDS).optional(),
-        theme: z.string().optional(),
-        untagged: z.boolean().default(false),
-        limit: z.number().int().min(1).max(200).default(50),
-      }),
+      title: "Get signals",
+      description: "Live Signal for a product: open signals (strongest first), recent buyer objections, latest market snapshots and results by territory.",
+      inputSchema: z.object({ product: z.string(), kind: z.enum(SIGNAL_KINDS).optional(), limit: z.number().int().min(1).max(200).default(50) }),
     },
-    async (a) =>
-      text(
-        gtm
-          .state()
-          .signals.filter((x) => x.product === a.product && x.status === a.status && (!a.kind || x.kind === a.kind) && (!a.theme || x.themes.includes(a.theme.toLowerCase())) && (!a.untagged || x.themes.length === 0))
-          .slice(0, a.limit),
-      ),
+    async ({ product, kind, limit }) =>
+      text({
+        signals: gtm.signal.signals({ product, status: "open" }).filter((s) => !kind || s.kind === kind).slice(0, limit),
+        objections: gtm.signal.buyerSignals(product).slice(0, 30),
+        market: gtm.signal.snapshots(product),
+        results: gtm.signal.territoryResults(product),
+      }),
   );
 
   server.registerTool(
-    "gtm_get_signal",
-    { title: "Get a signal", description: "One signal with its entity, every past touch of that entity across all products, and the moves that answered it.", inputSchema: z.object({ signal_id: z.number().int() }) },
-    async ({ signal_id }) => text(gtm.signalDetail(signal_id)),
+    "get_coherence_alerts",
+    { title: "Get coherence alerts", description: "Open alerts: promise vs product, cross-channel drift, category overlap, claim changes, objection spikes, conversion drops, competitor shifts.", inputSchema: z.object({ product: z.string() }) },
+    async ({ product }) => text(gtm.canvas.checkCoherence(product)),
   );
 
   server.registerTool(
-    "gtm_add_signal",
+    "get_canvas_frame",
+    { title: "Get a frame", description: "One frame with its signals, checks (hard and soft), claims used, account clearance, timeline and funnel.", inputSchema: z.object({ frame_id: z.number().int() }) },
+    async ({ frame_id }) => text(gtm.frameDetail(frame_id)),
+  );
+
+  server.registerTool(
+    "list_frames",
+    { title: "List frames", description: "Frames for a product, newest first, optionally by status.", inputSchema: z.object({ product: z.string(), status: z.enum(["draft", "staged", "live", "archived"]).optional() }) },
+    async ({ product, status }) => text(gtm.canvas.frames({ product, status })),
+  );
+
+  server.registerTool(
+    "get_account",
+    { title: "Check an account", description: "The ledger record for an entity: status, cooldown, lock, whether a product may contact them now, and every touch across products.", inputSchema: z.object({ entity_id: z.number().int(), product: z.string() }) },
+    async ({ entity_id, product }) => text({ account: gtm.execution.ledger.account(entity_id), clearance: gtm.execution.ledger.clearance(entity_id, product, "email"), timeline: gtm.timeline(entity_id) }),
+  );
+
+  // ----------------------------------------------------------- write (safe)
+
+  server.registerTool(
+    "add_signal",
     {
       title: "Add a signal",
       description:
-        "Record something observed in the world that matters to a product. kind: person (someone showing a need), inbound, product (usage), market (competitor change), search (a question where AI or search leaves the product out), community, calendar (a dated window), surface (a directory or list to be on), tool. Score strength 0-100 against gtm.md's buyer and disqualifiers. Add themes so related signals cluster. Duplicates by source_url are ignored.",
+        "Record something observed that matters to a product. Score strength 0-100 against the offer's audiences and disqualifiers. Kinds: person, inbound, product, market, search, community, calendar, surface, tool. Duplicates by source_url are ignored.",
       inputSchema: z.object({
         product: z.string(),
         kind: z.enum(SIGNAL_KINDS),
@@ -76,103 +85,117 @@ export const buildServer = (gtm: Gtm): McpServer => {
         why_now: z.string().max(500).default(""),
         source_url: z.url().optional(),
         source_name: z.string().default("agent"),
-        play: z.string().optional(),
         strength: z.number().min(0).max(100).default(50),
-        observed_at: z.string().optional(),
         themes: z.array(z.string().max(40)).max(6).default([]),
         entity: z.object({ kind: z.enum(ENTITY_KINDS).default("person"), name: z.string(), email: z.email().optional(), org: z.string().optional(), url: z.url().optional() }).optional(),
         agent: z.string().default("agent"),
       }),
     },
     async (a) => {
-      const t = gtm.truth(a.product);
-      const { signal, created } = gtm.addSignal({
-        product: a.product,
-        kind: a.kind,
-        title: a.title,
-        evidence: a.evidence,
-        whyNow: a.why_now,
-        sourceUrl: a.source_url,
-        sourceName: a.source_name,
-        play: a.play,
-        strength: a.strength,
-        observedAt: a.observed_at,
-        themes: a.themes,
-        entity: a.entity,
-      });
-      gtm.logRun(a.product, a.agent, [`truth:${t.version}`, `source:${a.source_name}`], created ? [`signal:${signal.id}`] : []);
-      return text(created ? { added: signal } : { duplicate: signal });
+      const r = gtm.signal.addSignal({ product: a.product, kind: a.kind, title: a.title, evidence: a.evidence, whyNow: a.why_now, sourceUrl: a.source_url, sourceName: a.source_name, strength: a.strength, themes: a.themes, entity: a.entity });
+      run(a.product, a.agent, [`source:${a.source_name}`], r.created ? [`signal:${r.signal.id}`] : []);
+      return text(r.created ? { added: r.signal } : { duplicate: r.signal });
     },
   );
 
   server.registerTool(
-    "gtm_tag_signals",
+    "draft_frame",
     {
-      title: "Tag signals with themes",
-      description: "Group signals by what they have in common (for example 'agent handover risk'). Themes are how the Field clusters signals, and a cluster's shape suggests the move. Use short lowercase phrases.",
-      inputSchema: z.object({ signal_ids: z.array(z.number().int()).min(1).max(200), themes: z.array(z.string().max(40)).min(1).max(6), mode: z.enum(["add", "set"]).default("add"), agent: z.string().default("agent") }),
-    },
-    async ({ signal_ids, themes, mode, agent }) => {
-      const out = gtm.tagSignals(signal_ids, themes, mode);
-      const product = out[0]?.product;
-      if (product) gtm.logRun(product, agent, [`truth:${gtm.truth(product).version}`, `tag:${themes.join(",")}`], signal_ids.map((x) => `signal:${x}`));
-      return text(out.map((x) => ({ id: x.id, themes: x.themes })));
-    },
-  );
-
-  server.registerTool(
-    "gtm_propose_move",
-    {
-      title: "Propose a move",
+      title: "Draft a frame",
       description:
-        "Start a draft move answering one or more signals of one product on a channel (email, post, page, listing, note). It lands in the founder's Moves as an empty draft with your rationale attached. You never write the message for them; add a suggestion with gtm_add_note if useful.",
-      inputSchema: z.object({ signal_ids: z.array(z.number().int()).min(1).max(50), channel: z.enum(CHANNELS), rationale: z.string().max(1000), agent: z.string().default("agent") }),
+        "Draft channel content answering signals of one product: email, post, page, listing, hero or note. One-to-one emails lock the account; if it's in cooldown, replied, a customer or excluded, this fails with the reason. Cite claims as {claim.id}. The frame waits as a draft until staged and approved by a person.",
+      inputSchema: z.object({
+        signal_ids: z.array(z.number().int()).min(1).max(50),
+        channel: z.enum(CHANNELS),
+        audience: z.string().default("default"),
+        to: z.string().default(""),
+        subject: z.string().default(""),
+        title: z.string().default(""),
+        body: z.string().default(""),
+        rationale: z.string().max(1000),
+        agent: z.string().default("agent"),
+      }),
     },
-    async ({ signal_ids, channel, rationale, agent }) => {
-      const d = gtm.createMove(signal_ids, channel, "agent");
-      gtm.addNote(d.move.id, "agent", "note", rationale);
-      gtm.logRun(d.move.product, agent, [`truth:${gtm.truth(d.move.product).version}`, ...signal_ids.map((x) => `signal:${x}`)], [`move:${d.move.id}`]);
-      return text(gtm.moveDetail(d.move.id));
+    async (a) => {
+      const f = gtm.canvas.draft(a.signal_ids, a.channel, "agent", a.audience);
+      if (a.to || a.subject || a.title || a.body) gtm.canvas.edit(f.id, { to: a.to || f.to, subject: a.subject, title: a.title || f.title, body: a.body });
+      gtm.canvas.addNote(f.id, "agent", "note", a.rationale);
+      run(f.product, a.agent, a.signal_ids.map((s) => `signal:${s}`), [`frame:${f.id}`]);
+      return text(gtm.frameDetail(f.id));
     },
   );
 
   server.registerTool(
-    "gtm_get_move",
-    { title: "Get a move", description: "A move with its signals, entity, history, notes and the channel's checks.", inputSchema: z.object({ move_id: z.number().int() }) },
-    async ({ move_id }) => text({ ...gtm.moveDetail(move_id), checks: gtm.checks(move_id) }),
+    "add_note",
+    { title: "Suggest or critique", description: "Attach a suggestion, critique or note to a frame.", inputSchema: z.object({ frame_id: z.number().int(), kind: z.enum(["suggestion", "critique", "note"]), body: z.string().max(2000) }) },
+    async ({ frame_id, kind, body }) => text(gtm.canvas.addNote(frame_id, "agent", kind, body)),
   );
 
   server.registerTool(
-    "gtm_add_note",
+    "stage_action_batch",
     {
-      title: "Suggest or critique",
-      description: "Attach a suggestion (one line the founder may use), a critique of their draft, or a research note to a move. The founder writes; you help.",
-      inputSchema: z.object({ move_id: z.number().int(), kind: z.enum(["suggestion", "critique", "note"]), body: z.string().max(2000), agent: z.string().default("agent") }),
+      title: "Stage an action batch",
+      description:
+        "Dry-run a batch of frames (one product, one channel): every frame is checked against claims, channel limits and the account ledger. Blocked items say why. The batch then waits for a person to approve the rules and spot-check samples. Nothing is sent by this tool.",
+      inputSchema: z.object({ frame_ids: z.array(z.number().int()).min(1).max(500), submit: z.boolean().default(true), agent: z.string().default("agent") }),
     },
-    async ({ move_id, kind, body, agent }) => {
-      const m = gtm.move(move_id);
-      const note = gtm.addNote(move_id, "agent", kind, body);
-      gtm.logRun(m.product, agent, [`truth:${gtm.truth(m.product).version}`, `move:${move_id}`], [`note:${note.id}`]);
-      return text(note);
+    async ({ frame_ids, submit, agent }) => {
+      const b = gtm.execution.stageBatch(frame_ids, agent, { submit });
+      run(b.product, agent, frame_ids.map((f) => `frame:${f}`), [`batch:${b.id}`]);
+      return text(b);
     },
   );
 
   server.registerTool(
-    "gtm_record_outcome",
-    { title: "Record an outcome", description: "Log what happened after a delivered move: replied, meeting, won, lost, no_reply or live.", inputSchema: z.object({ move_id: z.number().int(), outcome: z.enum(OUTCOMES), note: z.string().max(1000).optional() }) },
-    async ({ move_id, outcome, note }) => text(gtm.recordOutcome(move_id, outcome, note).move),
+    "propose_offer_change",
+    {
+      title: "Propose an offer change",
+      description: "Propose a new primary promise, buyer or offer line, with the evidence behind it. A person accepts or rejects it; accepting rewrites gtm.md.",
+      inputSchema: z.object({ product: z.string(), message: z.string().optional(), buyer: z.string().optional(), offer: z.string().optional(), rationale: z.string().max(2000), agent: z.string().default("agent") }),
+    },
+    async ({ product, message, buyer, offer, rationale, agent }) => text(gtm.truth.propose(product, "offer", Object.fromEntries(Object.entries({ message, buyer, offer }).filter(([, v]) => v)), rationale, agent)),
   );
 
   server.registerTool(
-    "gtm_propose_rule",
-    { title: "Propose a rule", description: "Propose a voice or targeting rule learned from the founder's edits or dismissals. It only takes effect if they accept it.", inputSchema: z.object({ product: z.string(), text: z.string().max(300) }) },
-    async ({ product, text: t }) => text(gtm.proposeRule(product, t, "agent")),
+    "propose_rule",
+    {
+      title: "Propose a strategy rule",
+      description: "Propose a rule (avoid a phrase, a word or item budget, or a note for agents) for a scope. Only a person can commit it to gtm/rules.yaml.",
+      inputSchema: z.object({ product: z.string(), scope, kind: z.enum(RULE_KINDS), value: z.string().max(300), rationale: z.string().max(1000), agent: z.string().default("agent") }),
+    },
+    async ({ product, scope: sc, kind, value, rationale, agent }) => text(gtm.truth.propose(product, "rule", { scope: sc, kind, value }, rationale, agent)),
   );
 
   server.registerTool(
-    "gtm_find",
-    { title: "Run Find", description: "Run every source plug-in listed in the product's plays and add new signals.", inputSchema: z.object({ product: z.string() }) },
-    async ({ product }) => text(await runFind(gtm, product)),
+    "record_result",
+    {
+      title: "Record a result",
+      description: "Report a result for a frame by its ref (the ?ref= code in its links): visit, reply, call, signup or paid (value in dollars). Use this with PostHog, Stripe or Gmail tools you already have. A reply stops every queued message to that account.",
+      inputSchema: z.object({ ref: z.string(), kind: z.enum(RESULT_KINDS), value: z.number().default(0), at: z.string().optional(), quote: z.string().max(2000).optional(), source: z.string().default("agent") }),
+    },
+    async (a) => text(gtm.signal.recordResult({ ref: a.ref, kind: a.kind, value: a.value, at: a.at, quote: a.quote, source: a.source })),
+  );
+
+  server.registerTool(
+    "record_buyer_signal",
+    {
+      title: "Record a buyer signal",
+      description: "Log what a buyer said (objection, question, churn reason) verbatim, with a category. Three of the same category in two weeks raises an alert.",
+      inputSchema: z.object({ product: z.string(), quote: z.string().max(2000), category: z.enum(OBJECTIONS), source: z.enum(["email_reply", "sales_call", "churn_reason", "manual"]), entity_id: z.number().int().optional(), frame_id: z.number().int().optional() }),
+    },
+    async (a) => text(gtm.signal.recordBuyerSignal({ product: a.product, quote: a.quote, category: a.category, source: a.source, entityId: a.entity_id ?? null, frameId: a.frame_id ?? null })),
+  );
+
+  server.registerTool(
+    "capture_market_snapshot",
+    { title: "Capture a market snapshot", description: "Fetch a competitor page and append an immutable snapshot (title, headline, description, prices, claims) with a diff from the last one.", inputSchema: z.object({ product: z.string(), url: z.url() }) },
+    async ({ product, url }) => text(await gtm.signal.captureMarket(product, url)),
+  );
+
+  server.registerTool(
+    "find",
+    { title: "Run Find", description: "Run every source in the product's plays and add new signals.", inputSchema: z.object({ product: z.string() }) },
+    async ({ product }) => text(await gtm.signal.find(product)),
   );
 
   return server;

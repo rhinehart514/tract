@@ -3,7 +3,7 @@
 // Built from the run log and the move-to-signal links. Click a node to trace it.
 
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { State, Truth } from "@core/types.ts";
+import type { Offer, State } from "@core/types.ts";
 import { EmptyState } from "@/components/patterns/EmptyState";
 import { Badge } from "@/components/ui/badge";
 import { ago } from "@/lib/api";
@@ -15,10 +15,10 @@ type Edge = { from: string; to: string };
 const COLS = ["You (gtm/)", "Sources", "Agents", "Finds", "Drafts", "Results"];
 const plural = (n: number, w: string): string => `${n} ${w}${n === 1 ? "" : "s"}`;
 
-export function FlowView({ state, product, truths }: { state: State; product: string | null; truths: Record<string, Truth> }) {
+export function FlowView({ state, product, offers }: { state: State; product: string | null; offers: Record<string, Offer> }) {
   const runs = useMemo(() => state.runs.filter((r) => !product || r.product === product), [state.runs, product]);
   const signals = useMemo(() => state.signals.filter((s) => !product || s.product === product), [state.signals, product]);
-  const moves = useMemo(() => state.moves.filter((m) => !product || m.product === product), [state.moves, product]);
+  const moves = useMemo(() => state.frames.filter((m) => !product || m.product === product), [state.frames, product]);
   const current = useMemo(() => Object.fromEntries(state.products.map((p) => [p.id, p.truthVersion])), [state.products]);
 
   const { nodes, edges, stale } = useMemo(() => {
@@ -35,7 +35,7 @@ export function FlowView({ state, product, truths }: { state: State; product: st
     };
     const stale = signals.filter((s) => s.status === "open" && current[s.product] && s.truthVersion !== current[s.product]);
     const sigById = new Map(signals.map((s) => [s.id, s]));
-    const outcomeOf = (m: (typeof moves)[number]): string | null => m.outcome ?? (m.status === "sent" ? "waiting" : null);
+    const outcomeOf = (m: (typeof moves)[number]): string | null => m.outcome ?? (m.status === "live" ? "waiting" : null);
 
     for (const p of state.products.filter((x) => !product || x.id === product)) truthNode(p.id, p.truthVersion);
     for (const k of [...new Set(signals.map((s) => s.kind))]) {
@@ -51,7 +51,7 @@ export function FlowView({ state, product, truths }: { state: State; product: st
     }
     for (const c of [...new Set(moves.map((m) => m.channel))]) {
       const list = moves.filter((m) => m.channel === c);
-      add({ id: `ch:${c}`, col: 4, label: c, meta: `${list.filter((m) => m.status === "draft" || m.status === "approved").length} open, ${list.filter((m) => m.status === "sent" || m.status === "closed").length} delivered` });
+      add({ id: `ch:${c}`, col: 4, label: c, meta: `${list.filter((m) => m.status === "draft" || m.status === "staged").length} open, ${list.filter((m) => m.status === "live").length} out` });
     }
     for (const o of new Set(moves.map(outcomeOf).filter((x): x is string => Boolean(x)))) {
       add({ id: `out:${o}`, col: 5, label: o.replace("_", " "), meta: plural(moves.filter((m) => outcomeOf(m) === o).length, "move"), tone: ["replied", "meeting", "won", "live"].includes(o) ? "accent" : undefined });
@@ -137,8 +137,8 @@ export function FlowView({ state, product, truths }: { state: State; product: st
   const selNode = nodes.find((n) => n.id === sel);
   const selRuns = sel?.startsWith("agent:") ? runs.filter((r) => `agent:${r.agent}` === sel) : sel?.startsWith("src:") ? runs.filter((r) => r.inputs.includes(`source:${sel.slice(4)}`)) : [];
   const selSignals = !sel ? stale : sel.startsWith("kind:") ? signals.filter((s) => `kind:${s.kind}` === sel) : sel.startsWith("truth:") ? signals.filter((s) => `truth:${s.product}:${s.truthVersion}` === sel) : [];
-  const selMoves = sel?.startsWith("ch:") ? moves.filter((m) => `ch:${m.channel}` === sel) : sel?.startsWith("out:") ? moves.filter((m) => `out:${m.outcome ?? (m.status === "sent" ? "waiting" : "")}` === sel) : [];
-  const selTruth = sel?.startsWith("truth:") ? truths[sel.split(":")[1] ?? ""] : undefined;
+  const selMoves = sel?.startsWith("ch:") ? moves.filter((m) => `ch:${m.channel}` === sel) : sel?.startsWith("out:") ? moves.filter((m) => `out:${m.outcome ?? (m.status === "live" ? "waiting" : "")}` === sel) : [];
+  const selTruth = sel?.startsWith("truth:") ? offers[sel.split(":")[1] ?? ""] : undefined;
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row">
@@ -189,14 +189,14 @@ export function FlowView({ state, product, truths }: { state: State; product: st
         <p className="mt-1 text-sm text-muted-foreground">{selNode ? selNode.meta : "Click anything to trace it."}</p>
         {selTruth && (
           <div className="mt-4 space-y-2 text-sm">
-            <p className="text-foreground">{selTruth.message}</p>
+            <p className="text-foreground">{selTruth.primaryPromise}</p>
             <ul className="space-y-1 text-muted-foreground">
               {selTruth.pillars.map((p) => (
                 <li key={p}>{p}</li>
               ))}
             </ul>
             <p className="text-muted-foreground">
-              {selTruth.claims.length} claims, {selTruth.voice.rules.length} voice rules, {selTruth.plays.length} lenses
+              {selTruth.claims.length} claims, {selTruth.rules.length} rules, {selTruth.plays.length} plays
             </p>
           </div>
         )}

@@ -4,12 +4,12 @@
 
 import { Check, ChevronDown, ListChecks, Maximize2, Minus, Plus } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Entity, Move, Signal, State, Truth } from "@core/types.ts";
+import { TERRITORIES, territoryOf, type Territory } from "@core/territories.ts";
+import type { ActionBatch, CoherenceAlert, Entity, Frame as GtmFrame, Offer, Signal, State, TerritoryResult } from "@core/types.ts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ago } from "@/lib/api";
 import { freshness } from "@/lib/cluster";
-import { TERRITORIES, territoryOf, type Territory } from "@/lib/map";
 import { cn } from "@/lib/utils";
 import { ChannelGlyph, decode, factOf, Monogram, SourceGlyph, StrengthRing } from "@/lib/visual";
 import { SelectionBar } from "./SelectionBar";
@@ -76,6 +76,7 @@ function Find({ s, entity: anyEntity, selected, onClick }: { s: Signal; entity?:
 function Frame({
   t,
   finds,
+  result,
   entities,
   selected,
   toggle,
@@ -83,6 +84,7 @@ function Frame({
 }: {
   t: Territory;
   finds: Signal[];
+  result: TerritoryResult | undefined;
   entities: Map<number, Entity>;
   selected: Set<number>;
   toggle: (s: Signal) => void;
@@ -101,6 +103,12 @@ function Frame({
           </h3>
           <p className="truncate text-sm text-muted-foreground">{t.hint}</p>
         </div>
+        {result && result.sent > 0 && (
+          <span className="shrink-0 pt-0.5 font-mono text-sm text-muted-foreground tabular-nums" title="Out, replies, calls">
+            {result.sent} out · <span className={result.replies ? "text-success" : undefined}>{result.replies} replies</span>
+            {result.calls ? ` · ${result.calls} calls` : ""}
+          </span>
+        )}
         {!empty && (
           <Button variant="ghost" size="icon" aria-label={`Select all in ${t.name}`} title="Select all" onClick={() => selectAll(finds)}>
             <ListChecks />
@@ -126,43 +134,66 @@ function Frame({
   );
 }
 
-// The middle of the map: what you sell, in your words, from gtm/.
-function YouFrame({ truths, product }: { truths: Record<string, Truth>; product: string | null }) {
-  const list = Object.values(truths).filter((t) => !product || t.product === product);
+// The middle of the map: the offer. One promise, who it's for, and whether the
+// code still backs every claim.
+function YouFrame({ offers, product, onOpenTruth }: { offers: Record<string, Offer>; product: string | null; onOpenTruth: () => void }) {
+  const list = Object.values(offers).filter((o) => !product || o.product === product);
   return (
     <section aria-label="You" className="rounded-3xl bg-surface p-5 shadow-float ring-2 ring-primary/50">
       {list.length === 0 && <p className="text-sm text-muted-foreground">Loading…</p>}
-      {list.map((t) => (
-        <div key={t.product} className="not-first:mt-5 not-first:border-t not-first:border-border not-first:pt-5">
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
-            {t.name}
-          </p>
-          <p className="mt-2 text-lg leading-snug font-medium text-foreground">{t.message}</p>
-          <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">For: {t.buyer}</p>
-        </div>
-      ))}
+      {list.map((o) => {
+        const bad = o.claims.filter((c) => c.status !== "verified").length;
+        return (
+          <div key={o.product} className="not-first:mt-5 not-first:border-t not-first:border-border not-first:pt-5">
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
+              {o.name}
+            </p>
+            <p className="mt-2 text-lg leading-snug font-medium text-foreground">{o.primaryPromise}</p>
+            <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">For: {o.audiences.map((a) => a.who).join(" · ")}</p>
+            <button
+              type="button"
+              onClick={onOpenTruth}
+              className={cn(
+                "mt-3 inline-flex items-center gap-2 rounded-full px-3 py-1 text-sm transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+                bad ? "bg-warning/15 text-warning hover:bg-warning/25" : "bg-success/15 text-success hover:bg-success/25",
+              )}
+            >
+              {bad ? `${bad} claim${bad === 1 ? " needs" : "s need"} a look` : `${o.claims.length} claims backed by code`}
+            </button>
+          </div>
+        );
+      })}
     </section>
   );
 }
 
-// Everything you've started: drafts, sent, replies.
-function OutFrame({ moves, onOpenMove }: { moves: Move[]; onOpenMove: (id: number) => void }) {
-  const drafts = moves.filter((m) => m.status === "draft" || m.status === "approved");
-  const sent = moves.filter((m) => m.status === "sent");
-  const won = moves.filter((m) => m.outcome === "replied" || m.outcome === "meeting" || m.outcome === "won" || m.outcome === "live");
-  const recent = [...drafts, ...sent].slice(0, 4);
+// Everything on its way out: what waits for you, drafts, and what's out.
+function OutFrame({ frames, batches, results, onOpenFrame, onOpenDrafts }: { frames: GtmFrame[]; batches: ActionBatch[]; results: TerritoryResult[]; onOpenFrame: (id: number) => void; onOpenDrafts: () => void }) {
+  const waiting = batches.filter((b) => b.state === "pending_human" && b.createdBy !== "you");
+  const drafts = frames.filter((f) => f.status === "draft" || f.status === "staged");
+  const out = frames.filter((f) => f.status === "live");
+  const replies = results.reduce((a, r) => a + r.replies, 0);
+  const recent = drafts.slice(0, 4);
   return (
     <section aria-label="Out the door" className="rounded-3xl bg-surface/40 p-3 ring-1 ring-border/70">
       <header className="px-1 pt-1 pb-3">
         <h3 className="text-base font-medium text-foreground">Out the door</h3>
-        <p className="text-sm text-muted-foreground">Drafts, sent, replies</p>
       </header>
+      {waiting.length > 0 && (
+        <button type="button" onClick={onOpenDrafts} className="mb-2 flex w-full items-center justify-between rounded-2xl bg-primary/15 px-3 py-2.5 text-left text-sm text-primary transition-colors duration-150 hover:bg-primary/25">
+          <span>{(() => {
+            const n = waiting.reduce((a, b) => a + b.items.filter((i) => i.state === "pending").length, 0);
+            return `${n} from agents ${n === 1 ? "waits" : "wait"} for you`;
+          })()}</span>
+          <span aria-hidden="true">→</span>
+        </button>
+      )}
       <div className="grid grid-cols-3 gap-2">
         {[
           ["Drafts", drafts.length],
-          ["Sent", sent.length],
-          ["Replies", won.length],
+          ["Out", out.length],
+          ["Replies", replies],
         ].map(([label, n]) => (
           <div key={label} className="rounded-2xl bg-surface px-3 py-2.5 shadow-tile ring-1 ring-border">
             <p className={cn("font-mono text-lg tabular-nums", label === "Replies" && Number(n) > 0 ? "text-success" : "text-foreground")}>{n}</p>
@@ -172,12 +203,12 @@ function OutFrame({ moves, onOpenMove }: { moves: Move[]; onOpenMove: (id: numbe
       </div>
       {recent.length > 0 && (
         <ul className="mt-2 space-y-1">
-          {recent.map((m) => (
-            <li key={m.id}>
-              <button type="button" onClick={() => onOpenMove(m.id)} className="flex w-full min-w-0 items-center gap-2.5 rounded-xl px-2 py-2 text-left text-sm transition-colors duration-150 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none">
-                <ChannelGlyph channel={m.channel} className="size-4 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1 truncate text-foreground">{m.title || m.subject || m.body.split("\n")[0] || "Untitled"}</span>
-                <span className="shrink-0 text-muted-foreground">{m.status === "sent" ? "sent" : "draft"}</span>
+          {recent.map((f) => (
+            <li key={f.id}>
+              <button type="button" onClick={() => onOpenFrame(f.id)} className="flex w-full min-w-0 items-center gap-2.5 rounded-xl px-2 py-2 text-left text-sm transition-colors duration-150 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none">
+                <ChannelGlyph channel={f.channel} className="size-4 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1 truncate text-foreground">{f.title || f.subject || f.body.split("\n")[0] || "Untitled"}</span>
+                <span className="shrink-0 text-muted-foreground">{f.status === "staged" ? "ready" : "draft"}</span>
               </button>
             </li>
           ))}
@@ -187,23 +218,50 @@ function OutFrame({ moves, onOpenMove }: { moves: Move[]; onOpenMove: (id: numbe
   );
 }
 
+// Coherence alerts get their own strip above the map, quiet until something breaks.
+function AlertStrip({ alerts, onOpen }: { alerts: CoherenceAlert[]; onOpen: () => void }) {
+  const shown = alerts.filter((a) => a.severity !== "info").slice(0, 3);
+  if (!shown.length) return null;
+  return (
+    <div className="flex flex-wrap justify-center gap-2 border-b border-border px-4 py-2.5">
+      {shown.map((a) => (
+        <button
+          key={a.id}
+          type="button"
+          onClick={onOpen}
+          className={cn("rounded-full px-4 py-1.5 text-left text-sm ring-1 transition-colors duration-150", a.severity === "block" ? "bg-destructive/15 text-destructive ring-destructive/30" : "bg-warning/15 text-warning ring-warning/30")}
+        >
+          {a.message}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function FieldView({
   state,
   product,
-  truths,
+  offers,
   wide,
   onRefresh,
   onOpenMove,
+  onOpenDrafts,
+  onOpenTruth,
 }: {
   state: State;
   product: string | null;
-  truths: Record<string, Truth>;
+  offers: Record<string, Offer>;
   wide: boolean;
   onRefresh: () => void;
   onOpenMove: (id: number) => void;
+  onOpenDrafts: () => void;
+  onOpenTruth: () => void;
 }) {
   const open = useMemo(() => state.signals.filter((s) => s.status === "open" && (!product || s.product === product)), [state.signals, product]);
-  const moves = useMemo(() => state.moves.filter((m) => !product || m.product === product), [state.moves, product]);
+  const frames = useMemo(() => state.frames.filter((f) => !product || f.product === product), [state.frames, product]);
+  const batches = useMemo(() => state.batches.filter((b) => !product || b.product === product), [state.batches, product]);
+  const alerts = useMemo(() => state.alerts.filter((a) => !product || a.product === product), [state.alerts, product]);
+  const results = useMemo(() => new Map(state.results.map((r) => [r.territory, r])), [state.results]);
   const entities = useMemo(() => new Map(state.entities.map((e) => [e.id, e])), [state.entities]);
   const byTerritory = useMemo(() => {
     const m = new Map<string, Signal[]>();
@@ -306,7 +364,7 @@ export function FieldView({
       <SelectionBar
         selected={selectedSignals}
         channels={state.channels}
-        truths={truths}
+        offers={offers}
         onRespond={(id) => {
           setSelected(new Set());
           onOpenMove(id);
@@ -318,11 +376,11 @@ export function FieldView({
 
   const frame = (t: Territory) =>
     t.id === "you" ? (
-      <YouFrame key="you" truths={truths} product={product} />
+      <YouFrame key="you" offers={offers} product={product} onOpenTruth={onOpenTruth} />
     ) : t.id === "out" ? (
-      <OutFrame key="out" moves={moves} onOpenMove={onOpenMove} />
+      <OutFrame key="out" frames={frames} batches={batches} results={state.results} onOpenFrame={onOpenMove} onOpenDrafts={onOpenDrafts} />
     ) : (
-      <Frame key={t.id} t={t} finds={byTerritory.get(t.id) ?? []} entities={entities} selected={sel} toggle={toggle} selectAll={selectAll} />
+      <Frame key={t.id} t={t} finds={byTerritory.get(t.id) ?? []} result={results.get(t.id)} entities={entities} selected={sel} toggle={toggle} selectAll={selectAll} />
     );
 
   if (!wide) {
@@ -330,7 +388,17 @@ export function FieldView({
     const order = [TERRITORIES[4], ...TERRITORIES.filter((_, i) => i !== 4)].filter((t): t is Territory => Boolean(t));
     return (
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 pb-40">{order.map(frame)}</div>
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 pb-40">
+          {alerts
+            .filter((a) => a.severity !== "info")
+            .slice(0, 3)
+            .map((a) => (
+              <button key={a.id} type="button" onClick={onOpenTruth} className={cn("w-full rounded-2xl px-4 py-2 text-left text-sm", a.severity === "block" ? "bg-destructive/15 text-destructive" : "bg-warning/15 text-warning")}>
+                {a.message}
+              </button>
+            ))}
+          {order.map(frame)}
+        </div>
         {bar && <div className="absolute inset-x-0 bottom-0 p-3">{bar}</div>}
         {inspect !== null && (
           <div className="absolute inset-0 z-20 overflow-y-auto bg-background">
@@ -344,6 +412,7 @@ export function FieldView({
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <AlertStrip alerts={alerts} onOpen={onOpenTruth} />
         <div
           ref={box}
           role="application"

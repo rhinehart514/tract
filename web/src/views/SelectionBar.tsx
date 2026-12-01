@@ -1,8 +1,8 @@
-// Appears when signals are selected: respond with one move, theme them, or dismiss.
+// Appears when finds are selected: draft one frame for all of them, group them, or set them aside.
 // The suggested move (from the selection's shape) is the primary button.
 
 import { useState } from "react";
-import type { ChannelId, ChannelInfo, Signal, Truth } from "@core/types.ts";
+import type { ChannelId, ChannelInfo, Offer, Signal } from "@core/types.ts";
 import { DISMISS_REASONS } from "@core/types.ts";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -14,14 +14,14 @@ import { ChannelGlyph } from "@/lib/visual";
 export function SelectionBar({
   selected,
   channels,
-  truths,
+  offers,
   onRespond,
   onClear,
   onChanged,
 }: {
   selected: Signal[];
   channels: ChannelInfo[];
-  truths: Record<string, Truth>;
+  offers: Record<string, Offer>;
   onRespond: (moveId: number) => void;
   onClear: () => void;
   onChanged: () => void;
@@ -32,7 +32,7 @@ export function SelectionBar({
   const [error, setError] = useState<string | null>(null);
 
   const products = new Set(selected.map((s) => s.product));
-  const lens = truths[selected[0]?.product ?? ""]?.plays.find((p) => p.id === selected[0]?.play)?.move;
+  const lens = offers[selected[0]?.product ?? ""]?.plays.find((p) => p.id === selected[0]?.play)?.move;
   const sug = suggestMove(selected, lens);
   const ordered = [...channels].sort((a, b) => Number(b.id === sug.channel) - Number(a.id === sug.channel));
 
@@ -50,11 +50,11 @@ export function SelectionBar({
 
   const respond = (channel: ChannelId) =>
     run(async () => {
-      const m = await api.respond(
+      const d = await api.draft(
         selected.map((s) => s.id),
         channel,
       );
-      onRespond(m.move.id);
+      onRespond(d.frame.id);
     });
 
   return (

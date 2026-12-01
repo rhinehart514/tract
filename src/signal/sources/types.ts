@@ -2,8 +2,8 @@
 // module that exports a Source and listing it in ./index.ts. Sources must be
 // public and allowed by their terms (no Reddit API, no LinkedIn scraping).
 
-import type { SignalInput } from "../core/service.ts";
-import type { SignalKind } from "../core/types.ts";
+import type { SignalInput } from "../signals.ts";
+import type { SignalKind } from "../../core/types.ts";
 
 export interface SourceContext {
   product: string;

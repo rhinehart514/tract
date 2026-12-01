@@ -1,69 +1,107 @@
-// The GTM environment's objects. Like Pen's frames, everything people and agents
-// touch is one of these. Free of Node imports so the web app shares them.
-//
-//   Signal   something observed in the world, with evidence
-//   Entity   who or what a signal is about: a person, company, surface or query
-//   Move     what you do about one or more signals, on some channel
-//   Outcome  what happened after a move
-//   Truth    the repo's gtm/ files
+// The published language of gtm's four contexts. Pure types, no Node imports,
+// so the server, the MCP and the web app all speak exactly the same shapes.
+// See GLOSSARY.md for what each term means.
 
-export const SIGNAL_KINDS = ["person", "inbound", "product", "market", "search", "community", "calendar", "surface", "tool"] as const;
-export type SignalKind = (typeof SIGNAL_KINDS)[number];
+// ---------------------------------------------------------------- Product Truth
 
-export const SIGNAL_STATUSES = ["open", "answered", "dismissed"] as const;
-export type SignalStatus = (typeof SIGNAL_STATUSES)[number];
+export const CLAIM_STATUSES = ["verified", "stale", "removed", "unverified"] as const;
+export type ClaimStatus = (typeof CLAIM_STATUSES)[number];
 
-export const ENTITY_KINDS = ["person", "company", "surface", "query"] as const;
-export type EntityKind = (typeof ENTITY_KINDS)[number];
-
-export const CHANNELS = ["email", "post", "page", "listing", "note"] as const;
-export type ChannelId = (typeof CHANNELS)[number];
-
-export const MOVE_STATUSES = ["draft", "approved", "sent", "closed"] as const;
-export type MoveStatus = (typeof MOVE_STATUSES)[number];
-
-export const OUTCOMES = ["replied", "meeting", "won", "lost", "no_reply", "live"] as const;
-export type Outcome = (typeof OUTCOMES)[number];
-
-export const DISMISS_REASONS = ["Not our buyer", "Too small", "Bad timing", "Already a customer", "Noise"] as const;
+export type Anchor =
+  | { kind: "file"; raw: string; path: string }
+  | { kind: "lines"; raw: string; path: string; from: number; to: number }
+  | { kind: "phrase"; raw: string; path: string; phrase: string }
+  | { kind: "url"; raw: string; url: string };
 
 export interface Claim {
-  key: string;
+  id: string;
   text: string;
-  source: string;
+  anchor: Anchor | null;
+  status: ClaimStatus;
+  // What the anchor said when a person last confirmed it, and what it says now.
+  confirmedExcerpt: string | null;
+  currentExcerpt: string | null;
 }
 
-export interface LensSource {
-  type: string;
-  query: string;
+export interface Audience {
+  id: string;
+  who: string;
 }
 
-// A play is a lens: a saved view over signals plus the move it usually calls for.
+export const RULE_KINDS = ["avoid", "max_words", "max_items", "note"] as const;
+export type RuleKind = (typeof RULE_KINDS)[number];
+export type RuleScope = "global" | `audience:${string}` | `channel:${string}`;
+
+export interface StrategyRule {
+  id: string;
+  scope: RuleScope;
+  kind: RuleKind;
+  value: string;
+  source: "human" | "signal";
+  version: number;
+}
+
+export interface Safety {
+  emailPerDay: number;
+  cooldownDays: number;
+  hours: [number, number];
+}
+
+export const CHANNELS = ["email", "post", "page", "listing", "hero", "note"] as const;
+export type ChannelId = (typeof CHANNELS)[number];
+
 export interface Play {
   id: string;
   name: string;
   trigger: string;
   cta: string;
   move: ChannelId;
-  sources: LensSource[];
+  sources: { type: string; query: string }[];
   body: string;
 }
 
-export interface Truth {
+// The aggregate root of Product Truth: what you sell and who it's for.
+export interface Offer {
   product: string;
   name: string;
-  message: string;
+  primaryPromise: string;
   pillars: string[];
-  buyer: string;
-  disqualifiers: string[];
+  audiences: Audience[];
   offer: string;
-  kill: { minSends: number; minReplyRate: number };
+  disqualifiers: string[];
   claims: Claim[];
-  voice: { rules: string[]; avoid: string[] };
+  pricingTiers: Claim[];
+  rules: StrategyRule[];
   plays: Play[];
+  safety: Safety;
+  market: string[];
+  kill: { minSends: number; minReplyRate: number };
   version: string;
   dir: string;
 }
+
+export interface Proposal {
+  id: number;
+  product: string;
+  kind: "rule" | "offer";
+  payload: Record<string, unknown>;
+  rationale: string;
+  proposedBy: string;
+  status: "open" | "accepted" | "rejected";
+  createdAt: string;
+}
+
+// ------------------------------------------------------------------ Live Signal
+
+export const SIGNAL_KINDS = ["person", "inbound", "product", "market", "search", "community", "calendar", "surface", "tool"] as const;
+export type SignalKind = (typeof SIGNAL_KINDS)[number];
+export type SignalStatus = "open" | "answered" | "dismissed";
+
+export const ENTITY_KINDS = ["person", "company", "surface", "query"] as const;
+export type EntityKind = (typeof ENTITY_KINDS)[number];
+
+// Plain reasons a person gives when a find isn't worth acting on.
+export const DISMISS_REASONS = ["Not our buyer", "Too small", "Bad timing", "Already a customer", "Noise"] as const;
 
 export interface Entity {
   id: number;
@@ -94,11 +132,83 @@ export interface Signal {
   createdAt: string;
 }
 
-export interface Move {
+export const OBJECTIONS = ["price", "trust", "missing_feature", "unclear", "timing", "other"] as const;
+export type Objection = (typeof OBJECTIONS)[number];
+
+export interface BuyerSignal {
   id: number;
   product: string;
+  entityId: number | null;
+  frameId: number | null;
+  source: "email_reply" | "sales_call" | "churn_reason" | "manual";
+  quote: string;
+  category: Objection;
+  offerVersion: string;
+  at: string;
+}
+
+export interface SnapshotChange {
+  field: "title" | "headline" | "description" | "prices" | "claims";
+  before: string;
+  after: string;
+}
+
+export interface MarketSnapshot {
+  id: number;
+  product: string;
+  url: string;
+  capturedAt: string;
+  title: string;
+  headline: string;
+  description: string;
+  prices: string[];
+  claims: string[];
+  diff: SnapshotChange[];
+}
+
+export const RESULT_KINDS = ["visit", "reply", "call", "signup", "paid"] as const;
+export type ResultKind = (typeof RESULT_KINDS)[number];
+
+export interface Result {
+  id: number;
+  ref: string;
+  frameId: number | null;
+  product: string;
+  kind: ResultKind;
+  value: number;
+  source: string;
+  at: string;
+}
+
+// How one frame performs: bound to the frame and the offer version it was made under.
+export interface FunnelStep {
+  frameId: number;
+  product: string;
+  offerVersion: string;
+  visits: number;
+  replies: number;
+  calls: number;
+  conversions: number;
+  revenue: number;
+  dropOffRate: number | null;
+}
+
+// --------------------------------------------------------------- Strategy Canvas
+
+export const FRAME_STATUSES = ["draft", "staged", "live", "archived"] as const;
+export type FrameStatus = (typeof FRAME_STATUSES)[number];
+
+export const OUTCOMES = ["replied", "meeting", "won", "lost", "no_reply", "live"] as const;
+export type Outcome = (typeof OUTCOMES)[number];
+
+// A unit of channel content answering one or more signals, from draft to live.
+export interface Frame {
+  id: number;
+  ref: string;
+  product: string;
   channel: ChannelId;
-  status: MoveStatus;
+  audience: string;
+  status: FrameStatus;
   title: string;
   to: string;
   subject: string;
@@ -109,27 +219,197 @@ export interface Move {
   approvedAt: string | null;
   sentAt: string | null;
   outcome: Outcome | null;
+  overrideReason: string | null;
   truthVersion: string;
   createdAt: string;
   updatedAt: string;
 }
 
+export interface Check {
+  id: string;
+  label: string;
+  value: string;
+  ok: boolean;
+  hint: string;
+  // A hard check blocks staging unless a person overrides it with a reason.
+  hard: boolean;
+}
+
+export interface ClaimUse {
+  claimId: string;
+  status: ClaimStatus;
+  how: "cited" | "matched";
+}
+
 export interface Note {
   id: number;
-  moveId: number;
+  frameId: number;
   author: "agent" | "you";
   kind: "suggestion" | "critique" | "note";
   body: string;
   createdAt: string;
 }
 
-export interface Rule {
+export const ALERT_KINDS = ["claim_changed", "promise_vs_product", "cross_channel_drift", "category_overlap", "objection_spike", "conversion_drop", "competitor_shift"] as const;
+export type AlertKind = (typeof ALERT_KINDS)[number];
+
+export interface CoherenceAlert {
   id: number;
   product: string;
-  text: string;
-  origin: "click" | "edit" | "agent";
-  status: "proposed" | "accepted" | "rejected";
+  kind: AlertKind;
+  severity: "info" | "warn" | "block";
+  message: string;
+  refs: string[];
+  at: string;
+  resolvedAt: string | null;
+}
+
+// --------------------------------------------------------- Execution & Safety
+
+export const ACCOUNT_STATUSES = ["cold", "active_sequence", "replied", "customer", "do_not_contact"] as const;
+export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
+
+export interface Account {
+  entityId: number;
+  domain: string | null;
+  status: AccountStatus;
+  lastTouchedAt: string | null;
+  cooldownUntil: string | null;
+  lockedByFrame: number | null;
+  repliedProduct: string | null;
+}
+
+export type Clearance = { ok: true } | { ok: false; code: "excluded" | "customer" | "in_conversation" | "cooldown" | "locked" | "outside_hours" | "daily_cap"; reason: string };
+
+export interface Touch {
+  id: number;
+  entityId: number;
+  product: string;
+  frameId: number | null;
+  channel: ChannelId;
+  sentAt: string;
+}
+
+export interface Exclusion {
+  id: number;
+  pattern: string;
+  reason: string;
   createdAt: string;
+}
+
+export interface TimelineItem {
+  at: string;
+  kind: "signal" | "frame" | "touch" | "result" | "buyer_signal";
+  product: string;
+  text: string;
+}
+
+export const BATCH_STATES = ["dry_run", "pending_human", "approved", "executed", "aborted"] as const;
+export type BatchState = (typeof BATCH_STATES)[number];
+
+export interface BatchItem {
+  frameId: number;
+  state: "pending" | "sent" | "blocked" | "aborted";
+  reason: string | null;
+}
+
+export interface ActionBatch {
+  id: number;
+  product: string;
+  channel: ChannelId;
+  state: BatchState;
+  risk: "low" | "medium" | "high";
+  createdBy: string;
+  createdAt: string;
+  approvedAt: string | null;
+  executedAt: string | null;
+  abortedReason: string | null;
+  items: BatchItem[];
+}
+
+// --------------------------------------------------------------- Domain events
+
+export type DomainEvent =
+  | { type: "CodeClaimChanged"; product: string; claimId: string; status: ClaimStatus }
+  | { type: "HumanRuleUpdated"; product: string; ruleId: string; version: number }
+  | { type: "ProspectReplied"; product: string; entityId: number; frameId: number | null; quote: string | null }
+  | { type: "ObjectionSpiked"; product: string; category: Objection; count: number }
+  | { type: "ConversionDropped"; product: string; frameId: number; before: number; after: number; diagnosis: "copy" | "offer" }
+  | { type: "CompetitorShifted"; product: string; url: string; snapshotId: number; changes: number }
+  | { type: "FrameLive"; product: string; frameId: number; entityId: number | null; channel: ChannelId }
+  | { type: "BatchAborted"; product: string; batchId: number; reason: string }
+  | { type: "SignalsDismissed"; product: string; reason: string; count: number };
+
+// ----------------------------------------------------------------- Read models
+
+export interface FrameDetail {
+  frame: Frame;
+  signals: Signal[];
+  entity: Entity | null;
+  account: Account | null;
+  timeline: TimelineItem[];
+  notes: Note[];
+  checks: Check[];
+  claims: ClaimUse[];
+  clearance: Clearance;
+  funnel: FunnelStep;
+  stale: boolean;
+}
+
+export interface SignalDetail {
+  signal: Signal;
+  entity: Entity | null;
+  account: Account | null;
+  timeline: TimelineItem[];
+  frames: Frame[];
+  stale: boolean;
+}
+
+export interface ProductSummary {
+  id: string;
+  name: string;
+  dir: string;
+  truthVersion: string;
+  open: number;
+  claims: Record<ClaimStatus, number>;
+}
+
+export interface ChannelInfo {
+  id: ChannelId;
+  label: string;
+  verb: string;
+  oneToOne: boolean;
+}
+
+export interface SourceInfo {
+  type: string;
+  label: string;
+  produces: SignalKind;
+}
+
+export interface TerritoryResult {
+  territory: string;
+  sent: number;
+  replies: number;
+  calls: number;
+  signups: number;
+  revenue: number;
+}
+
+export interface State {
+  products: ProductSummary[];
+  signals: Signal[];
+  entities: Entity[];
+  accounts: Account[];
+  frames: Frame[];
+  batches: ActionBatch[];
+  alerts: CoherenceAlert[];
+  proposals: Proposal[];
+  snapshots: MarketSnapshot[];
+  results: TerritoryResult[];
+  runs: Run[];
+  channels: ChannelInfo[];
+  sources: SourceInfo[];
 }
 
 export interface Run {
@@ -140,63 +420,4 @@ export interface Run {
   outputs: string[];
   truthVersion: string;
   createdAt: string;
-}
-
-export interface Touch {
-  id: number;
-  entityId: number;
-  product: string;
-  moveId: number | null;
-  channel: ChannelId;
-  sentAt: string;
-}
-
-export interface SignalDetail {
-  signal: Signal;
-  entity: Entity | null;
-  history: Touch[];
-  moves: Move[];
-  stale: boolean;
-}
-
-export interface MoveDetail {
-  move: Move;
-  signals: Signal[];
-  entity: Entity | null;
-  history: Touch[];
-  notes: Note[];
-  stale: boolean;
-}
-
-export interface ProductSummary {
-  id: string;
-  name: string;
-  dir: string;
-  truthVersion: string;
-  open: number;
-  moves: Record<MoveStatus, number>;
-}
-
-export interface ChannelInfo {
-  id: ChannelId;
-  label: string;
-  oneToOne: boolean;
-  verb: string;
-}
-
-export interface SourceInfo {
-  type: string;
-  label: string;
-  produces: SignalKind;
-}
-
-export interface State {
-  products: ProductSummary[];
-  signals: Signal[];
-  entities: Entity[];
-  moves: Move[];
-  rules: Rule[];
-  runs: Run[];
-  channels: ChannelInfo[];
-  sources: SourceInfo[];
 }

@@ -1,0 +1,27 @@
+{
+  "agents": {
+    "fingerprint": "78663bb1d4293e02",
+    "excerpt": "- **Every business can run on software built for how it works.** Agencies and their AI agents (Claude Code, Codex, Cursor or another) build and change it. Strelva sits between the agent and the tools ",
+    "confirmedAt": "2026-12-01T22:06:34.925Z"
+  },
+  "approval": {
+    "fingerprint": "5b09d2d82fb367e1",
+    "excerpt": "- **The owner's yes is on the exact version they saw.** Nothing goes live without it, or without a recorded yes from an agency with Full control, which is shown as the agency's and listed for the owne",
+    "confirmedAt": "2026-12-01T22:06:34.909Z"
+  },
+  "check": {
+    "fingerprint": "9319ff177d9ce868",
+    "excerpt": "- **Prepared isn't done.** Prepared, approved, made, checked and recovered are separate states. A change is done only when Strelva sees it live. Only checked work is billed or reported as done. *(Nov ",
+    "confirmedAt": "2026-12-01T22:08:25.671Z"
+  },
+  "keys": {
+    "fingerprint": "3449679cc2f8806e",
+    "excerpt": "- **Three parts.** (1) Tools for the agent: one connection scoped to the agency, plus the `strelva` command line. This is the product. (2) Connections to the real world: repositories, hosting, email, ",
+    "confirmedAt": "2026-12-01T22:06:34.913Z"
+  },
+  "owners": {
+    "fingerprint": "b94773ef126cb4a5",
+    "excerpt": "- **Owners take part without signing up.** An owner can receive, approve and benefit from the work without joining Strelva. They act by email, on their own website and through single-purpose links; cl",
+    "confirmedAt": "2026-12-01T22:06:34.922Z"
+  }
+}

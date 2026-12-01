@@ -1,5 +1,5 @@
-// What one signal says: evidence, who it's about, every past touch across products,
-// and the moves that already answered it.
+// One find: what was said, who said it, their account and every touch across
+// products, and the two decisions a person makes here: not for us, never contact.
 
 import { ExternalLink, X } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -15,7 +15,7 @@ import { decode, StrengthRing } from "@/lib/visual";
 export function SignalInspector({ id, onClose, onChanged }: { id: number; onClose: () => void; onChanged: () => void }) {
   const [d, setD] = useState<SignalDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [askWhy, setAskWhy] = useState(false);
+  const [mode, setMode] = useState<"idle" | "dismiss">("idle");
   const [nonce, setNonce] = useState(0);
 
   useEffect(() => {
@@ -41,7 +41,6 @@ export function SignalInspector({ id, onClose, onChanged }: { id: number; onClos
       </Button>
     </div>
   );
-
   if (error) return <div>{header}<ErrorState message={error} onRetry={() => setNonce((n) => n + 1)} /></div>;
   if (!d || d.signal.id !== id) {
     return (
@@ -55,12 +54,15 @@ export function SignalInspector({ id, onClose, onChanged }: { id: number; onClos
     );
   }
 
-  const { signal, entity, history, moves, stale } = d;
-  const dismiss = async (reason: string) => {
-    await api.dismiss([signal.id], reason);
-    onChanged();
-    onClose();
-  };
+  const { signal, entity, account, timeline, stale } = d;
+  const act = (fn: () => Promise<unknown>, close = false) =>
+    fn()
+      .then(() => {
+        onChanged();
+        if (close) onClose();
+        else setNonce((n) => n + 1);
+      })
+      .catch((e: Error) => setError(e.message));
 
   return (
     <div className="min-w-0">
@@ -69,97 +71,75 @@ export function SignalInspector({ id, onClose, onChanged }: { id: number; onClos
         <div>
           <h2 className="text-base font-medium break-words text-foreground">{decode(signal.title)}</h2>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            <Badge variant="outline">{signal.kind}</Badge>
             <StrengthRing value={signal.strength} />
             <span className="font-mono tabular-nums">{ago(signal.observedAt)}</span>
             {stale && <Badge variant="warning">old</Badge>}
             {signal.status !== "open" && <Badge>{signal.status}</Badge>}
           </p>
         </div>
-        {signal.evidence && <p className="max-w-[65ch] text-sm leading-relaxed text-foreground">{decode(signal.evidence)}</p>}
+        {signal.evidence && <p className="max-w-[65ch] text-sm leading-relaxed whitespace-pre-wrap text-foreground">{decode(signal.evidence)}</p>}
         {signal.whyNow && <p className="text-sm text-muted-foreground">{signal.whyNow}</p>}
-        {signal.themes.length > 0 && (
-          <p className="flex flex-wrap gap-1.5">
-            {signal.themes.map((t) => (
-              <Badge key={t} variant="accent">
-                {t}
-              </Badge>
-            ))}
-          </p>
-        )}
         {signal.sourceUrl && (
           <Button variant="outline" size="sm" render={<a href={signal.sourceUrl} target="_blank" rel="noreferrer" />} nativeButton={false}>
             <ExternalLink /> {signal.sourceName}
           </Button>
         )}
 
-        <section className="rounded-2xl bg-surface p-4 text-sm shadow-tile ring-1 ring-border">
-          <p className="text-muted-foreground">Who</p>
-          {entity ? (
-            <>
-              <p className="mt-1 truncate text-foreground">
-                {entity.url ? (
-                  <a className="underline-offset-4 hover:underline" href={entity.url} target="_blank" rel="noreferrer">
-                    {entity.name}
-                  </a>
-                ) : (
-                  entity.name
-                )}{" "}
-                <span className="text-muted-foreground">· {entity.kind}</span>
-              </p>
-              {entity.email && <p className="truncate font-mono text-muted-foreground">{entity.email}</p>}
-              <p className="mt-2 text-muted-foreground">
-                {history.length === 0 ? "Never contacted." : `Contacted ${history.length}×, last ${ago(history[0]?.sentAt ?? "")} ago.`}
-              </p>
-            </>
-          ) : (
-            <p className="mt-1 text-muted-foreground">No one specific.</p>
-          )}
-        </section>
-
-        {moves.length > 0 && (
-          <section className="text-sm">
-            <p className="mb-1 text-muted-foreground">Drafts</p>
-            <ul className="divide-y divide-border">
-              {moves.map((m) => (
-                <li key={m.id} className="flex justify-between gap-2 py-1.5">
-                  <span className="truncate text-foreground">{m.channel}</span>
-                  <span className="text-muted-foreground">{m.status}</span>
-                </li>
-              ))}
-            </ul>
+        {entity && (
+          <section className="rounded-2xl bg-surface p-4 text-sm shadow-tile ring-1 ring-border">
+            <p className="flex items-center justify-between gap-2">
+              <span className="truncate font-medium text-foreground">{entity.name}</span>
+              {account && <Badge variant={account.status === "replied" || account.status === "customer" ? "success" : account.status === "do_not_contact" ? "danger" : "outline"}>{account.status.replace(/_/g, " ")}</Badge>}
+            </p>
+            {entity.email && <p className="truncate font-mono text-muted-foreground">{entity.email}</p>}
+            {timeline.length === 0 ? (
+              <p className="mt-2 text-muted-foreground">Never contacted.</p>
+            ) : (
+              <ul className="mt-2 space-y-1">
+                {timeline.slice(0, 8).map((t, i) => (
+                  <li key={i} className="flex justify-between gap-2 text-muted-foreground">
+                    <span className="truncate">
+                      {t.product} · {t.text}
+                    </span>
+                    <span className="shrink-0 font-mono tabular-nums">{ago(t.at)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {account && account.status !== "do_not_contact" && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button variant="ghost" size="sm" className="-ml-2" onClick={() => void act(() => api.exclude(entity.email ?? entity.name, "never contact"))}>
+                  Never contact
+                </Button>
+                {account.status !== "customer" && (
+                  <Button variant="ghost" size="sm" onClick={() => void act(() => api.setAccount(entity.id, "customer"))}>
+                    Mark customer
+                  </Button>
+                )}
+              </div>
+            )}
           </section>
         )}
 
         {signal.status === "open" ? (
-          askWhy ? (
+          mode === "dismiss" ? (
             <div className="flex flex-wrap gap-2">
               {DISMISS_REASONS.map((r) => (
-                <Button key={r} variant="outline" size="sm" onClick={() => void dismiss(r)}>
+                <Button key={r} variant="outline" size="sm" onClick={() => void act(() => api.dismiss([signal.id], r), true)}>
                   {r}
                 </Button>
               ))}
-              <Button variant="ghost" size="sm" onClick={() => setAskWhy(false)}>
+              <Button variant="ghost" size="sm" onClick={() => setMode("idle")}>
                 Cancel
               </Button>
             </div>
           ) : (
-            <Button variant="ghost" size="sm" className="-ml-2" onClick={() => setAskWhy(true)}>
+            <Button variant="ghost" size="sm" className="-ml-2" onClick={() => setMode("dismiss")}>
               Not for us
             </Button>
           )
         ) : (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="-ml-2"
-            onClick={() => {
-              void api.reopen(signal.id).then(() => {
-                onChanged();
-                setNonce((n) => n + 1);
-              });
-            }}
-          >
+          <Button variant="ghost" size="sm" className="-ml-2" onClick={() => void act(() => api.reopen(signal.id))}>
             Reopen
           </Button>
         )}

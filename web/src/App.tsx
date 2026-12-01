@@ -1,6 +1,6 @@
 import { Radar, Search } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import type { State, Truth } from "@core/types.ts";
+import type { Offer, State } from "@core/types.ts";
 import { EmptyState } from "@/components/patterns/EmptyState";
 import { ErrorState } from "@/components/patterns/ErrorState";
 import { Skeleton } from "@/components/patterns/Skeleton";
@@ -9,7 +9,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { api } from "@/lib/api";
 import { DeepView } from "@/views/DeepView";
 import { FieldView } from "@/views/FieldView";
-import { MovesView } from "@/views/MovesView";
+import { DraftsView } from "@/views/DraftsView";
 
 type Tab = "field" | "moves" | "deep";
 
@@ -17,7 +17,8 @@ export function App() {
   const [state, setState] = useState<State | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [product, setProduct] = useState<string | null>(null);
-  const [truths, setTruths] = useState<Record<string, Truth>>({});
+  const [offers, setOffers] = useState<Record<string, Offer>>({});
+  const [deepPane, setDeepPane] = useState<"truth" | "flow">("truth");
   const [tab, setTab] = useState<Tab>("field");
   const [openMove, setOpenMove] = useState<number | null>(null);
   const [finding, setFinding] = useState(false);
@@ -43,13 +44,13 @@ export function App() {
   }, []);
   useEffect(refresh, [refresh]);
 
-  // Reload truth only when a product's gtm/ version changes.
-  const versions = state?.products.map((p) => `${p.id}:${p.truthVersion}`).join(",") ?? "";
+  // Reload offers when gtm/ or claim health changes.
+  const versions = state?.products.map((p) => `${p.id}:${p.truthVersion}:${p.claims.verified}:${p.claims.stale}:${p.claims.removed}`).join(",") ?? "";
   useEffect(() => {
     const ids = versions ? versions.split(",").map((v) => v.split(":")[0] ?? "") : [];
-    Promise.all(ids.map((id) => api.truth(id).then((t) => [id, t] as const)))
-      .then((e) => setTruths(Object.fromEntries(e)))
-      .catch(() => setTruths({}));
+    Promise.all(ids.map((id) => api.offer(id).then((o) => [id, o] as const)))
+      .then((e) => setOffers(Object.fromEntries(e)))
+      .catch(() => setOffers({}));
   }, [versions]);
 
   const find = async () => {
@@ -73,8 +74,8 @@ export function App() {
 
   const inProduct = <T extends { product: string }>(x: T) => !product || x.product === product;
   const openSignals = state?.signals.filter((s) => s.status === "open" && inProduct(s)).length ?? 0;
-  const openMoves = state?.moves.filter((m) => (m.status === "draft" || m.status === "approved") && inProduct(m)).length ?? 0;
-  const proposals = state?.rules.filter((r) => r.status === "proposed" && inProduct(r)).length ?? 0;
+  const openMoves = (state?.frames.filter((f) => (f.status === "draft" || f.status === "staged") && inProduct(f)).length ?? 0) + (state?.batches.filter((b) => b.state === "pending_human" && b.createdBy !== "you" && inProduct(b)).length ?? 0);
+  const proposals = (state?.proposals.filter(inProduct).length ?? 0) + (state?.alerts.filter((a) => a.severity !== "info" && inProduct(a)).length ?? 0);
 
   return (
     <div className="flex h-full flex-col">
@@ -144,7 +145,7 @@ export function App() {
             <FieldView
               state={state}
               product={product}
-              truths={truths}
+              offers={offers}
               wide={wide}
               onRefresh={refresh}
               onOpenMove={(id) => {
@@ -152,10 +153,15 @@ export function App() {
                 setOpenMove(id);
                 setTab("moves");
               }}
+              onOpenDrafts={() => setTab("moves")}
+              onOpenTruth={() => {
+                setDeepPane("truth");
+                setTab("deep");
+              }}
             />
           )}
-          {tab === "moves" && <MovesView state={state} product={product} truths={truths} openId={openMove} onOpen={setOpenMove} onRefresh={refresh} />}
-          {tab === "deep" && <DeepView state={state} product={product} truths={truths} onRefresh={refresh} />}
+          {tab === "moves" && <DraftsView state={state} product={product} offers={offers} openId={openMove} onOpen={setOpenMove} onRefresh={refresh} />}
+          {tab === "deep" && <DeepView state={state} product={product} offers={offers} onRefresh={refresh} pane={deepPane} onPane={setDeepPane} />}
         </div>
       )}
     </div>

@@ -1,0 +1,13 @@
+# Strategy rules. Agents propose; only a person commits.
+- id: r1
+  scope: channel:email
+  kind: max_words
+  value: "100"
+  source: human
+  version: 1
+- id: r2
+  scope: channel:hero
+  kind: max_items
+  value: "3"
+  source: human
+  version: 1

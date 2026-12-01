@@ -7,8 +7,8 @@
 | Primitive | web/src/components/ui/segmented-control.tsx | Klyv UI via 21st.dev (MIT), with a sliding thumb. Main nav and Deep switch. |
 | Visual vocabulary | web/src/lib/visual.tsx | Monogram, StrengthRing, SourceGlyph, KindGlyph, ChannelGlyph, factOf. Icons carry meaning only. |
 | Pattern | patterns/EmptyState, ErrorState, Skeleton, SectionLabel | Required states. |
-| Signature | views/FieldView.tsx (Find, Frame, YouFrame, OutFrame) + lib/map.ts | The GTM map canvas: 3 x 3 territory frames, you in the middle. Frames cap at 5 finds, then "N more". Find card: monogram, name, ring, max 1 quote, max 1 fact. |
-| Pattern | signature/MoveEditor.tsx | Channel-driven fields, live checks, approval bound to exact text, deliveries. |
+| Signature | views/FieldView.tsx (Find, Frame, YouFrame, OutFrame, AlertStrip) + core/territories.ts | The GTM map canvas: 3 x 3 territories, the offer in the middle with claim health, results in each corner, alerts in their own strip. Territories cap at 5 finds, then "N more". |
+| Pattern | signature/FrameEditor.tsx, ChannelPreview.tsx | Channel fields, audience, live checks (hard and soft), override reason, "Always avoid / Just here", approved deliveries. Preview: inbox, post, hero, page. |
 | View | views/SelectionBar.tsx, SignalInspector.tsx | One line: suggested draft (text), other channels (icons), Group, Not for us. Inspector: one find's evidence and who. |
-| View | views/MovesView.tsx | Moves by status, the open move. |
-| View | views/DeepView.tsx, FlowView.tsx | Flow trace with inspector; lenses, plug-ins and rules. |
+| View | views/DraftsView.tsx (BatchReview) | Agent batches waiting (risk, 5 samples, blocked reasons, approve all), frames by status, the open frame with account and funnel. |
+| View | views/DeepView.tsx (TruthPane), FlowView.tsx | Truth: alerts, claims with confirmed-vs-current diff and "Still true", rules, proposals, never-contact list. Flow: what fed what. |

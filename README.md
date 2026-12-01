@@ -1,64 +1,65 @@
 # gtm
 
-An environment for go-to-market, the way Pen is an environment for design.
-Plain files in each product repo, a local app, and an MCP server that agents work through.
+The state, rules and execution layer for go-to-market. Any agent plugs in through MCP; any person reads it in seconds on a canvas.
+GTM truth lives next to your code, is verified against it, and nothing reaches a buyer without a person's yes.
 
-## The objects
+## Four contexts
 
-- **Signal:** something observed in the world, with evidence: a person describing your problem, a question
-  where AI answers leave you out, a directory you're missing from, a usage spike, a dated window.
-- **Entity:** who or what it's about (person, company, surface, query). Shared by every product, so history
-  and the weekly cap follow the human.
-- **Move:** what you do about one or more signals, on a channel: email, post, page, listing, note.
-  One move can answer many signals.
-- **Outcome:** what happened.
-- **Truth:** the repo's `gtm/` folder.
+| Context | Owns |
+|---|---|
+| **Product Truth** | The Offer (one primary promise, audiences, pricing), claims anchored to code, strategy rules, proposals |
+| **Live Signal** | Signals, entities, buyer objections, market snapshots, results by ref |
+| **Strategy Canvas** | Frames (channel content), their invariants, coherence alerts |
+| **Execution & Safety** | The account ledger (locks, cooldowns, exclusions, hard stops), action batches, gated outbound adapters |
 
-## Where things live
+They change each other only through domain events (`CodeClaimChanged`, `ProspectReplied`, `ObjectionSpiked`,
+`ConversionDropped`, `CompetitorShifted`, `FrameLive`, …). See [GLOSSARY-MAP.md](./GLOSSARY-MAP.md) and [docs/adr](./docs/adr).
 
-- **In the repo (`gtm/`, committed):** `gtm.md` (message, pillars, buyer, disqualifiers, offer, kill numbers),
-  `claims.md` (every figure a move may use, with its source), `voice.md`, `plays/*.md` (lenses: a filter over
-  signals plus the move they usually call for), and `outbox/` (approved pages).
-- **On your machine (`~/.local/share/gtm/gtm.db`, never in git):** entities, signals, moves, touches, clicks, the run log.
+## Invariants the system enforces
 
-## Plug-ins
+- An offer has exactly one primary promise.
+- A claim is verified only while its anchor in the code matches what a person confirmed. When code changes it, the claim goes stale, every frame using it is blocked, and an alert appears.
+- A frame can't be staged on an unverified claim (never overridable) or past a hard channel limit (unless a person overrides with a reason).
+- One-to-one frames lock their account: no other frame, product or agent can touch it. Nothing touches an account in cooldown, in conversation with another product, a customer, or excluded.
+- A reply cancels everything queued for that account.
+- Nothing leaves without an approved batch, inside the daily cap and sending hours, through a gated adapter.
+- Agents propose rules and offer changes; only a person commits them to git.
 
-- **Sources** (`src/sources/`) turn a query into signals: Hacker News, GitHub, the MCP Registry. Add one by
-  exporting a `Source` and listing it in `src/sources/index.ts`.
-- **Channels** (`src/channels/`) define a move's fields, checks and how you deliver it. Delivery always ends in
-  your hand: a Gmail compose window, an X or Bluesky compose window, a copy, or a file in `gtm/outbox/`.
+## Files
 
-## The app
-
-- **Today:** the whole GTM map on one canvas. Nine frames (People, Search & AI, Lists, Market, You, Partners,
-  Dates, Your product, Out the door). Finds land in their frame; empty frames say what would fill them.
-  Select finds anywhere; the dock suggests one draft for all of them.
-- **Drafts:** write it yourself, with checks beside you. Approval is bound to the exact text.
-- **How it works:** what fed what, and rules learned from your clicks.
-
-## Agents (MCP)
-
-Agents read the truth, add and theme signals, propose moves with a reason, suggest and critique, and log outcomes.
-There is no tool to approve or deliver. Only your click does that.
-
-```json
-{ "gtm": { "command": "gtm", "args": ["mcp"] } }
 ```
+your-repo/gtm/
+  gtm.md         offer: promise, audiences, safety caps, market URLs, kill line
+  claims.md      - id: text (source: path#phrase)      cite as {id}
+  claims.lock    what a person confirmed (committed)
+  rules.yaml     strategy rules
+  plays/*.md     plays: sources and the channel they call for
+  outbox/        pages and heroes written by the repo adapter
+```
+
+People data (entities, signals, frames, ledger, results) lives in `~/.local/share/gtm/gtm.db`, never in git.
 
 ## Use
 
 ```bash
 pnpm install && pnpm build
-ln -s "$PWD/bin/gtm.mjs" ~/.local/bin/gtm   # once
+ln -s "$PWD/bin/gtm.mjs" ~/.local/bin/gtm
 
-cd ~/Desktop/strelva && gtm init strelva Strelva   # adds gtm/ and one pointer line in AGENTS.md
-gtm find                                          # run the lenses' sources
-gtm                                               # open the app at http://127.0.0.1:4317
+cd your-repo && gtm init           # adds gtm/
+gtm claims                         # what the code still backs
+gtm claims confirm --all           # confirm after checking
+gtm find                           # run the plays' sources
+gtm market                         # snapshot competitor pages
+gtm results import results.csv     # ref,kind,value,at
+gtm                                # the canvas at http://127.0.0.1:4317
 ```
 
-Try it without touching a product repo: `cd examples/strelva && gtm register . && gtm find && gtm`.
-A v0 database (cards and people) is migrated automatically the first time it's opened.
+Agents: `{ "gtm": { "command": "gtm", "args": ["mcp"] } }`. Read: `get_offer`, `get_signals`, `get_coherence_alerts`,
+`get_canvas_frame`. Safe writes: `draft_frame`, `stage_action_batch`, `propose_offer_change`, `propose_rule`,
+`record_result`, `record_buyer_signal`, `capture_market_snapshot`. Never exposed: approve, override, commit, confirm, send.
+
+Try it: `cd examples/strelva && gtm register . && gtm find && gtm`.
 
 ## Gate
 
-`pnpm check` runs typecheck, lint, tests and the build.
+`pnpm check`: typecheck, lint, tests, build.

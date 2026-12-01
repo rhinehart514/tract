@@ -5,6 +5,7 @@ import {
   AtSign,
   CalendarDays,
   FileText,
+  PanelTop,
   FolderGit2,
   Inbox,
   LayoutList,
@@ -59,6 +60,8 @@ export function ChannelGlyph({ channel, className }: { channel: ChannelId; class
       return <FileText {...props} />;
     case "listing":
       return <LayoutList {...props} />;
+    case "hero":
+      return <PanelTop {...props} />;
     case "note":
       return <NotebookPen {...props} />;
   }

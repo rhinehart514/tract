@@ -12,9 +12,19 @@ disqualifiers:
   - "Agencies that rely on blocking client exit"
   - "Owners who want to tinker with templates themselves"
 offer: "Strelva sits between your agent and each client's tools: the owner's yes, the live check and undo on every change. Pilot pricing, set with you."
+audiences:
+  - id: agency-owner
+    who: "Owner of a code-first agency running client sites on monthly care plans"
+  - id: freelancer
+    who: "Solo freelance developer maintaining a few client sites"
 kill:
   min_sends: 20
   min_reply_rate: 0.05
+safety:
+  email_per_day: 30
+  cooldown_days: 7
+  hours: [0, 24]
+market: []
 ---
 
 Example product for trying gtm. The real one belongs in the Strelva repo once Jacob runs `gtm init` there.

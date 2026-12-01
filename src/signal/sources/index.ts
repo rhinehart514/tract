@@ -1,6 +1,6 @@
 // The source plug-ins gtm knows. Add yours here.
 
-import type { SourceInfo } from "../core/types.ts";
+import type { SourceInfo } from "../../core/types.ts";
 import { github } from "./github.ts";
 import { hn } from "./hn.ts";
 import { mcpRegistry } from "./mcpRegistry.ts";
