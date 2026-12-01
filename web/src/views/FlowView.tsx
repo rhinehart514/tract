@@ -167,7 +167,7 @@ export function FlowView({ state, product, truths }: { state: State; product: st
                         onClick={() => setSel(sel === n.id ? null : n.id)}
                         aria-pressed={sel === n.id}
                         className={cn(
-                          "block w-full min-w-0 rounded-md border bg-surface px-3 py-2 text-left transition-colors duration-150 outline-none hover:border-muted-foreground focus-visible:ring-2 focus-visible:ring-ring",
+                          "block w-full min-w-0 rounded-2xl border bg-surface px-3.5 py-2.5 text-left shadow-tile transition duration-150 ease-out outline-none hover:-translate-y-px hover:border-muted-foreground focus-visible:ring-2 focus-visible:ring-ring",
                           n.tone === "warn" ? "border-warning" : n.tone === "accent" ? "border-primary" : "border-border",
                           sel === n.id && "ring-2 ring-primary",
                           lit && !lit.has(n.id) && "opacity-40",

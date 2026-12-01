@@ -56,9 +56,9 @@ export function SelectionBar({
     });
 
   return (
-    <div role="region" aria-label="Selection" className="pointer-events-auto mx-auto w-full max-w-3xl rounded-lg border border-border bg-surface p-3">
+    <div role="region" aria-label="Selection" className="w-fit max-w-4xl rounded-3xl bg-surface px-3 py-2.5 shadow-float ring-1 ring-border">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="mr-1 text-sm text-foreground">
+        <span className="mr-1 pl-1 text-sm text-foreground">
           <span className="font-mono tabular-nums">{selected.length}</span> selected
         </span>
         {products.size > 1 ? (
@@ -117,7 +117,7 @@ export function SelectionBar({
         ) : (
           <>
             {ordered.map((c, i) => (
-              <Button key={c.id} variant={i === 0 ? "default" : "outline"} size="sm" disabled={busy} onClick={() => void respond(c.id)}>
+              <Button key={c.id} variant={i === 0 ? "default" : "secondary"} size="sm" disabled={busy} onClick={() => void respond(c.id)}>
                 {i === 0 ? c.verb : c.label}
               </Button>
             ))}
@@ -134,7 +134,7 @@ export function SelectionBar({
           </>
         )}
       </div>
-      {products.size === 1 && mode === "idle" && <p className="mt-2 text-sm text-muted-foreground">{sug.why}</p>}
+      {products.size === 1 && mode === "idle" && <p className="mt-1.5 pl-1 text-sm text-muted-foreground">{sug.why}</p>}
       {error && (
         <p role="alert" className="mt-2 text-sm text-destructive">
           {error}

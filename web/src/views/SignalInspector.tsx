@@ -93,7 +93,7 @@ export function SignalInspector({ id, onClose, onChanged }: { id: number; onClos
           </Button>
         )}
 
-        <section className="rounded-md border border-border p-3 text-sm">
+        <section className="rounded-2xl bg-surface p-4 text-sm shadow-tile ring-1 ring-border">
           <p className="text-muted-foreground">About</p>
           {entity ? (
             <>

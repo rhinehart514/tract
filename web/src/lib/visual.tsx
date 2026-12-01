@@ -75,10 +75,10 @@ const initials = (name: string): string => {
 export function Monogram({ entity, signal, selected, small, className }: { entity?: Entity; signal: Signal; selected?: boolean; small?: boolean; className?: string }) {
   const base = cn("grid size-7 shrink-0 place-items-center text-xs font-medium transition-colors duration-150", selected ? "bg-primary text-primary-foreground" : "bg-muted text-foreground", className);
   if (entity && (entity.kind === "person" || entity.kind === "company")) {
-    return <span className={cn(base, entity.kind === "person" ? "rounded-full" : "rounded-md")}>{small ? initials(entity.name).slice(0, 1) : initials(entity.name)}</span>;
+    return <span className={cn(base, entity.kind === "person" ? "rounded-full" : "rounded-xl")}>{small ? initials(entity.name).slice(0, 1) : initials(entity.name)}</span>;
   }
   return (
-    <span className={cn(base, "rounded-md")}>
+    <span className={cn(base, "rounded-xl")}>
       <SourceGlyph signal={signal} className="size-3.5" />
     </span>
   );

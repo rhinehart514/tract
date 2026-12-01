@@ -92,7 +92,7 @@ export function MovesView({
             return (
               <section key={g.status} aria-label={g.label}>
                 <SectionLabel count={list.length}>{g.label}</SectionLabel>
-                <div className="divide-y divide-border">
+                <div className="space-y-1 px-2">
                   {list.map((m) => (
                     <button
                       key={m.id}
@@ -100,12 +100,12 @@ export function MovesView({
                       onClick={() => onOpen(m.id)}
                       aria-current={m.id === openId ? "true" : undefined}
                       className={cn(
-                        "flex w-full min-w-0 items-start gap-3 border-l-2 border-transparent px-4 py-3 text-left transition-colors duration-150 outline-none hover:bg-muted/60 focus-visible:bg-muted",
-                        m.id === openId && "border-l-primary bg-muted",
+                        "flex w-full min-w-0 items-start gap-3 rounded-2xl px-3 py-3 text-left transition-colors duration-150 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/60",
+                        m.id === openId && "bg-muted",
                       )}
                     >
                       <span
-                        className={cn("grid size-8 shrink-0 place-items-center rounded-md", m.status === "approved" ? "bg-primary/15 text-primary" : "bg-muted text-foreground")}
+                        className={cn("grid size-9 shrink-0 place-items-center rounded-xl", m.status === "approved" ? "bg-primary/15 text-primary" : "bg-muted text-foreground")}
                         title={CHANNEL_DEFS[m.channel].label}
                       >
                         <ChannelGlyph channel={m.channel} className="size-4" />
@@ -184,9 +184,9 @@ export function MovesView({
               <h2 className="mb-2 text-sm font-medium text-foreground">
                 Answers {current.signals.length} signal{current.signals.length === 1 ? "" : "s"}
               </h2>
-              <ul className="divide-y divide-border rounded-md border border-border">
+              <ul className="divide-y divide-border overflow-hidden rounded-2xl bg-surface shadow-tile ring-1 ring-border">
                 {current.signals.slice(0, 8).map((s) => (
-                  <li key={s.id} className="px-3 py-2 text-sm">
+                  <li key={s.id} className="px-4 py-3 text-sm">
                     <p className="flex justify-between gap-3">
                       <span className="min-w-0 truncate text-foreground">{decode(s.title)}</span>
                       <span className="shrink-0 font-mono text-muted-foreground tabular-nums">{s.strength}</span>

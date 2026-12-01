@@ -3,7 +3,8 @@
 | Layer | Path | Notes |
 |---|---|---|
 | Tokens | web/src/styles.css | Neutrals, one accent (orange), success / warning / destructive. Dark and light. |
-| Primitives | web/src/components/ui/{button,input,textarea,badge,separator,tabs,tooltip}.tsx | From 21st.dev, shadcn studio on Base UI. |
+| Primitives | web/src/components/ui/{button,input,textarea,badge,separator,tooltip}.tsx | From 21st.dev (shadcn studio, Base UI), reshaped as pills with soft lift. |
+| Primitive | web/src/components/ui/segmented-control.tsx | Klyv UI via 21st.dev (MIT), with a sliding thumb. Main nav and Deep switch. |
 | Visual vocabulary | web/src/lib/visual.tsx | Monogram, StrengthRing, SourceGlyph, KindGlyph, ChannelGlyph, factOf. Icons carry meaning only. |
 | Pattern | patterns/EmptyState, ErrorState, Skeleton, SectionLabel | Required states. |
 | Signature | views/FieldView.tsx (SignalTile, ClusterBox) | The canvas of signals. The one signature surface. |

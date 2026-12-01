@@ -7,7 +7,7 @@ import { SectionLabel } from "@/components/patterns/SectionLabel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ago, api, type PlayStat } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { FlowView } from "./FlowView";
 
 function LensesAndRules({ state, product, truths, onRefresh }: { state: State; product: string | null; truths: Record<string, Truth>; onRefresh: () => void }) {
@@ -116,13 +116,17 @@ export function DeepView(props: { state: State; product: string | null; truths: 
   const proposals = props.state.rules.filter((r) => r.status === "proposed" && (!props.product || r.product === props.product)).length;
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex gap-1 border-b border-border px-4 py-2" role="group" aria-label="Deep view">
-        {(["flow", "lenses"] as const).map((p) => (
-          <Button key={p} variant="ghost" size="sm" aria-pressed={pane === p} className={cn(pane === p && "bg-muted text-foreground")} onClick={() => setPane(p)}>
-            {p === "flow" ? "Flow" : "Lenses and rules"}
-            {p === "lenses" && proposals > 0 && <span className="font-mono text-primary tabular-nums">{proposals}</span>}
-          </Button>
-        ))}
+      <div className="px-4 py-3 md:px-6">
+        <SegmentedControl<"flow" | "lenses">
+          label="Deep view"
+          size="sm"
+          value={pane}
+          onValueChange={setPane}
+          options={[
+            { value: "flow", label: "Flow" },
+            { value: "lenses", label: "Lenses and rules", extra: proposals > 0 ? <span className="font-mono text-primary tabular-nums">{proposals}</span> : null },
+          ]}
+        />
       </div>
       {pane === "flow" ? <FlowView state={props.state} product={props.product} truths={props.truths} /> : <LensesAndRules {...props} />}
     </div>

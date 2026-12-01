@@ -169,9 +169,9 @@ export function MoveEditor({ detail, truth, onChange }: { detail: MoveWithChecks
                 {checks.length - failing.length}/{checks.length}
               </span>
             </h3>
-            <ul className="divide-y divide-border rounded-md border border-border">
+            <ul className="divide-y divide-border overflow-hidden rounded-2xl bg-surface shadow-tile ring-1 ring-border">
               {checks.map((c) => (
-                <li key={c.id} className="flex items-start gap-2 px-3 py-2 text-sm" title={c.hint}>
+                <li key={c.id} className="flex items-start gap-2 px-3.5 py-2.5 text-sm" title={c.hint}>
                   {c.ok ? <CheckIcon className="mt-0.5 size-4 shrink-0 text-success" /> : <X className="mt-0.5 size-4 shrink-0 text-warning" />}
                   <span className="min-w-0 flex-1">
                     <span className="flex justify-between gap-2">
@@ -189,7 +189,7 @@ export function MoveEditor({ detail, truth, onChange }: { detail: MoveWithChecks
               <h3 className="mb-2 text-sm font-medium text-foreground">From agents</h3>
               <ul className="space-y-2">
                 {agentNotes.map((n) => (
-                  <li key={n.id} className="rounded-md border border-border p-3 text-sm">
+                  <li key={n.id} className="rounded-2xl bg-surface p-3.5 text-sm shadow-tile ring-1 ring-border">
                     <p className="text-muted-foreground">{n.kind === "critique" ? "Critique" : n.kind === "suggestion" ? "Suggested line" : "Why this move"}</p>
                     <p className="mt-1 text-foreground">{n.body}</p>
                     {n.kind === "suggestion" && !done && (

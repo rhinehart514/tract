@@ -5,12 +5,12 @@
 /* The only place colors are defined. Neutrals do the work; one accent; three statuses. */
 :root {
   color-scheme: dark;
-  --background: oklch(0.155 0.004 270);
-  --surface: oklch(0.19 0.004 270);
+  --background: oklch(0.15 0.004 270);
+  --surface: oklch(0.195 0.005 270);
   --foreground: oklch(0.96 0.003 270);
   --muted: oklch(0.235 0.005 270);
   --muted-foreground: oklch(0.70 0.01 270);
-  --border: oklch(0.28 0.006 270);
+  --border: oklch(0.26 0.006 270);
   --input: oklch(0.32 0.006 270);
   --ring: oklch(0.72 0.17 45);
   --primary: oklch(0.72 0.17 45);
@@ -20,6 +20,9 @@
   --destructive: oklch(0.70 0.18 25);
   --success: oklch(0.76 0.14 155);
   --warning: oklch(0.82 0.14 85);
+  /* Soft lift: a hairline highlight on top, a short shadow below. Never heavy. */
+  --lift-tile: inset 0 1px 0 oklch(1 0 0 / 0.04), 0 1px 2px oklch(0 0 0 / 0.3);
+  --lift-float: inset 0 1px 0 oklch(1 0 0 / 0.06), 0 8px 24px -8px oklch(0 0 0 / 0.5);
 }
 
 @media (prefers-color-scheme: light) {
@@ -40,6 +43,8 @@
     --destructive: oklch(0.55 0.2 25);
     --success: oklch(0.52 0.13 155);
     --warning: oklch(0.58 0.13 75);
+    --lift-tile: 0 1px 2px oklch(0.2 0.01 270 / 0.06), 0 0 0 1px oklch(0.2 0.01 270 / 0.02);
+    --lift-float: 0 8px 24px -8px oklch(0.2 0.01 270 / 0.18);
   }
 }
 
@@ -61,6 +66,8 @@
   --color-destructive: var(--destructive);
   --color-success: var(--success);
   --color-warning: var(--warning);
+  --shadow-tile: var(--lift-tile);
+  --shadow-float: var(--lift-float);
 }
 
 /* Base styles sit in a layer so utilities (border-primary etc.) can override them. */
@@ -68,5 +75,8 @@
   html, body, #root { height: 100%; }
   body { background: var(--background); color: var(--foreground); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
   *, ::before, ::after { border-color: var(--border); }
+  @media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after { transition-duration: 0ms !important; }
+  }
   ::selection { background: color-mix(in oklch, var(--primary) 35%, transparent); }
 }

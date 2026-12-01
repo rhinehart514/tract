@@ -37,8 +37,8 @@ function SignalTile({ s, entity: anyEntity, selected, onClick }: { s: Signal; en
       aria-pressed={selected}
       style={{ opacity: selected ? 1 : freshness(s) }}
       className={cn(
-        "block w-full min-w-0 rounded-lg border bg-surface text-left transition-colors duration-150 outline-none hover:border-muted-foreground focus-visible:ring-2 focus-visible:ring-ring",
-        selected ? "border-primary ring-1 ring-primary" : "border-border",
+        "block w-full min-w-0 rounded-2xl bg-surface text-left shadow-tile ring-1 transition duration-150 ease-out outline-none hover:-translate-y-px hover:ring-muted-foreground/40 focus-visible:ring-2 focus-visible:ring-ring",
+        selected ? "ring-2 ring-primary" : "ring-border",
         size === "sm" ? "px-2.5 py-2" : "p-3",
       )}
     >
@@ -59,7 +59,9 @@ function SignalTile({ s, entity: anyEntity, selected, onClick }: { s: Signal; en
         </span>
       </span>
       {size !== "sm" && quote && (
-        <span className={cn("mt-2.5 block border-l-2 border-border pl-2.5 text-sm text-muted-foreground", size === "lg" ? "line-clamp-3" : "line-clamp-2")}>{quote}</span>
+        <span className="mt-3 block rounded-xl bg-muted/60 px-3 py-2 text-sm text-muted-foreground">
+          <span className={cn("block", size === "lg" ? "line-clamp-3" : "line-clamp-2")}>{quote}</span>
+        </span>
       )}
       {size !== "sm" && (
         <span className="mt-2.5 flex items-center gap-2 text-sm text-muted-foreground">
@@ -97,7 +99,7 @@ function ClusterBox({
   const all = c.signals.every((s) => selected.has(s.id));
   const people = [...new Map(c.signals.filter((s) => s.entityId !== null).map((s) => [s.entityId, s])).values()].slice(0, 5);
   return (
-    <section aria-label={c.label} className="mb-8 break-inside-avoid rounded-xl border border-border bg-background p-3">
+    <section aria-label={c.label} className="mb-8 break-inside-avoid rounded-3xl bg-surface/40 p-3 ring-1 ring-border/70">
       <header className="mb-3 space-y-2.5 px-1 pt-1">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -134,7 +136,7 @@ function ClusterBox({
         ))}
         {c.signals.length > 40 && <p className="px-1 text-sm text-muted-foreground">{c.signals.length - 40} weaker signals hidden</p>}
       </div>
-      <Button variant="ghost" size="sm" className="mt-2" onClick={() => selectAll(c)}>
+      <Button variant="ghost" size="sm" className="mt-2.5" onClick={() => selectAll(c)}>
         {all ? "Unselect cluster" : "Select cluster"}
       </Button>
     </section>
@@ -274,12 +276,13 @@ export function FieldView({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div
         ref={box}
         role="application"
         aria-label="Signal field. Drag to pan, Ctrl or Cmd and scroll to zoom."
         className="relative min-h-0 min-w-0 flex-1 cursor-grab touch-none overflow-hidden bg-background select-none active:cursor-grabbing"
-        style={{ backgroundImage: "radial-gradient(circle, var(--border) 1px, transparent 1px)", backgroundSize: `${24 * view.z}px ${24 * view.z}px`, backgroundPosition: `${view.x}px ${view.y}px` }}
+        style={{ backgroundImage: "radial-gradient(circle, var(--border) 1px, transparent 1.5px)", backgroundSize: `${28 * view.z}px ${28 * view.z}px`, backgroundPosition: `${view.x}px ${view.y}px` }}
         onPointerDown={(e) => {
           if ((e.target as HTMLElement).closest("button, a, input, form")) return;
           drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
@@ -299,11 +302,11 @@ export function FieldView({
           ))}
         </div>
 
-        <div className="absolute bottom-4 left-4 flex items-center gap-1 rounded-md border border-border bg-surface p-1">
+        <div className="absolute right-5 bottom-5 flex items-center gap-0.5 rounded-full bg-surface p-1 shadow-float ring-1 ring-border">
           <Button variant="ghost" size="icon" aria-label="Zoom out" onClick={() => zoomAt(0.8, (box.current?.clientWidth ?? 0) / 2, 200)}>
             <Minus />
           </Button>
-          <span className="w-12 text-center font-mono text-sm text-muted-foreground tabular-nums">{Math.round(view.z * 100)}%</span>
+          <span className="w-11 text-center font-mono text-sm text-muted-foreground tabular-nums">{Math.round(view.z * 100)}%</span>
           <Button variant="ghost" size="icon" aria-label="Zoom in" onClick={() => zoomAt(1.25, (box.current?.clientWidth ?? 0) / 2, 200)}>
             <Plus />
           </Button>
@@ -311,7 +314,9 @@ export function FieldView({
             <Maximize2 />
           </Button>
         </div>
-        {bar && <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-40">{bar}</div>}
+      </div>
+      {/* The action dock gets its own strip, so it never covers a card you meant to click. */}
+      {bar && <div className="flex justify-center border-t border-border px-6 py-3">{bar}</div>}
       </div>
 
       {inspect !== null && (
