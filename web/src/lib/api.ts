@@ -64,6 +64,7 @@ export const api = {
   evidence: (product: string, nodeId: string, signalId: number, linked: boolean) => send<{ ok: true }>("POST", `/api/products/${product}/evidence`, { nodeId, signalId, linked }),
   preview: (url: string) => send<SurfacePreview>("POST", "/api/previews", { url }),
   request: (product: string, branch: string, selection: string[], instruction: string) => send<AgentRequest>("POST", `/api/products/${product}/requests`, { branch, selection, instruction }),
+  runRequest: (id: number) => send<AgentRequest>("POST", `/api/requests/${id}/run`),
   cancelRequest: (id: number) => send<{ ok: true }>("DELETE", `/api/requests/${id}`),
 
   result: (ref: string, kind: Result["kind"], value = 0) => send<Result>("POST", "/api/results", { ref, kind, value, source: "you" }),

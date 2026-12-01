@@ -13,8 +13,6 @@ export type Proposal = {
   ghosts: Record<string, Ghost>;
   ghostEdges: Set<string>;
   next: Architecture;
-  index: number;
-  count: number;
 };
 
 const touching = (id: string) => (e: { from: string; to: string }) => e.from === id || e.to === id;
@@ -50,8 +48,8 @@ export function useProposal(ws: Workspace | null, active: boolean, save: (a: Arc
     const branch = ws.branches.find((b) => b.name === name);
     if (!branch) return null;
     const o = overlay(ws.architecture, next.arch, branch.since);
-    return { branch, arch: o.arch, ghosts: o.ghosts, ghostEdges: o.ghostEdges, next: next.arch, index: names.indexOf(name), count: names.length };
-  }, [ws, name, next, names]);
+    return { branch, arch: o.arch, ghosts: o.ghosts, ghostEdges: o.ghostEdges, next: next.arch };
+  }, [ws, name, next]);
 
   const fail = (e: Error) => setError(e.message);
   const saveBranch = useCallback(
@@ -92,8 +90,7 @@ export function useProposal(ws: Workspace | null, active: boolean, save: (a: Arc
 
   const keepAll = () => ws && name && api.merge(ws.product, name).then(onDone, fail);
   const discard = () => ws && name && api.dropBranch(ws.product, name).then(onDone, fail);
-  const step = () => setPick((p) => (p + 1) % Math.max(1, names.length));
   const show = (branch: string) => names.includes(branch) && setPick(names.indexOf(branch));
 
-  return { proposal, error, keep, skip, keepAll, discard, step, show };
+  return { proposal, error, keep, skip, keepAll, discard, show };
 }

@@ -152,7 +152,7 @@ export function CanvasView({
         )}
         {p && review && (
           <div className="pointer-events-none absolute inset-x-3 top-28 z-10 flex justify-center sm:top-16 lg:top-3 lg:right-28 lg:left-84">
-            <ProposalStrip p={p} error={review.error} onKeepAll={() => void review.keepAll()} onDiscard={() => void review.discard()} onCompare={onCompare} onStep={review.step} />
+            <ProposalStrip p={p} error={review.error} onKeepAll={() => void review.keepAll()} onDiscard={() => void review.discard()} onCompare={onCompare} />
           </div>
         )}
       </div>

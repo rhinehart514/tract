@@ -103,6 +103,13 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null): Hono => 
     runner?.run(r, gtm.truth.repoOf(P(c)));
     return c.json(gtm.requests.get(r.id));
   });
+  // A request that waited (filed while no agent could run) can be started later.
+  app.post("/api/requests/:id/run", (c) => {
+    if (!runner) throw new GtmError("No local agent: install Claude Code, or answer it from an agent on gtm mcp.", 409, "no_runner");
+    const r = gtm.requests.get(id(c));
+    runner.run(r, gtm.truth.repoOf(r.product));
+    return c.json(gtm.requests.get(r.id));
+  });
   app.delete("/api/requests/:id", (c) => {
     runner?.stop(id(c));
     gtm.requests.cancel(id(c));

@@ -40,7 +40,7 @@ function Steps({ steps, live }: { steps: string[]; live: boolean }) {
   );
 }
 
-function Turn({ r, labels, live, open, onShow, onRetry, onStop }: { r: AgentRequest; labels: (ids: string[]) => string[]; live: string | null; open: string[]; onShow: (b: string) => void; onRetry: () => void; onStop: () => void }) {
+function Turn({ r, labels, live, open, runner, onShow, onRun, onRetry, onStop }: { r: AgentRequest; labels: (ids: string[]) => string[]; live: string | null; open: string[]; runner: string | null; onShow: (b: string) => void; onRun: () => void; onRetry: () => void; onStop: () => void }) {
   const branch = branchOf(r);
   const sel = labels(r.selection);
   return (
@@ -58,7 +58,16 @@ function Turn({ r, labels, live, open, onShow, onRetry, onStop }: { r: AgentRequ
             <span className="font-medium text-foreground">{r.agent || "Agent"}</span>
             <span className="font-mono tabular-nums">{ago(r.createdAt)}</span>
           </p>
-          {r.status === "open" && <p className="mt-1 text-muted-foreground">Waiting for an agent connected with gtm mcp.</p>}
+          {r.status === "open" && (
+            <>
+              <p className="mt-1 text-muted-foreground">Waiting for an agent connected with gtm mcp.</p>
+              {runner && (
+                <Button size="sm" variant="ghost" className="-ml-2.5 h-7" onClick={onRun}>
+                  <Bot /> Run with {runner}
+                </Button>
+              )}
+            </>
+          )}
           {r.status === "running" && <Steps steps={r.steps.length ? r.steps : ["Starting"]} live />}
           {r.status === "done" && (
             <>
@@ -180,7 +189,9 @@ export function AgentThread({
                 labels={labels}
                 live={live}
                 open={open}
+                runner={runner}
                 onShow={onShow}
+                onRun={() => void api.runRequest(r.id).then(onChanged, (e: Error) => setError(e.message))}
                 onRetry={() => ask(r.instruction, r.selection)}
                 onStop={() => void api.cancelRequest(r.id).then(onChanged)}
               />

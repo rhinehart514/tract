@@ -1,7 +1,7 @@
 // An agent's proposal on the map itself: one strip that says what it is and
 // settles it in one click, and a card for each change you select.
 
-import { ArrowLeft, ArrowRight, Bot, Check, ChevronRight, GitCompare, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bot, Check, GitCompare, X } from "lucide-react";
 import type { Ghost } from "@core/architecture.ts";
 import type { ArchNode, Architecture } from "@core/types.ts";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,7 @@ const count = (p: Proposal) => {
   return [n("new") && `${n("new")} new`, n("changed") && `${n("changed")} changed`, n("removed") && `${n("removed")} removed`, links && `${links} link${links === 1 ? "" : "s"}`].filter(Boolean).join(" · ");
 };
 
-export function ProposalStrip({ p, error, onKeepAll, onDiscard, onCompare, onStep }: { p: Proposal; error: string | null; onKeepAll: () => void; onDiscard: () => void; onCompare: () => void; onStep: () => void }) {
+export function ProposalStrip({ p, error, onKeepAll, onDiscard, onCompare }: { p: Proposal; error: string | null; onKeepAll: () => void; onDiscard: () => void; onCompare: () => void }) {
   const summary = count(p);
   return (
     <div className="pointer-events-auto flex max-w-full min-w-0 items-center gap-1 rounded-full bg-surface py-1 pr-1 pl-1.5 shadow-float ring-1 ring-primary/40" role="region" aria-label="Agent proposal" title={p.branch.description}>
@@ -25,14 +25,6 @@ export function ProposalStrip({ p, error, onKeepAll, onDiscard, onCompare, onSte
       <span className="min-w-0 truncate px-1.5 text-sm">
         <span className="font-medium text-foreground">{p.branch.createdBy}</span> <span className="text-muted-foreground">{error ?? (summary || "nothing left to review")}</span>
       </span>
-      {p.count > 1 && (
-        <Button size="sm" variant="ghost" className="h-7 px-2" onClick={onStep} aria-label="Next proposal">
-          <span className="font-mono text-xs tabular-nums">
-            {p.index + 1}/{p.count}
-          </span>
-          <ChevronRight />
-        </Button>
-      )}
       <Button size="sm" variant="ghost" className="h-7 px-2.5 max-sm:hidden lg:max-2xl:hidden" onClick={onCompare}>
         <GitCompare /> Compare
       </Button>
