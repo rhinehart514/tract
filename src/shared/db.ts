@@ -21,6 +21,8 @@ create table if not exists truth_proposals (
   created_at text not null default (datetime('now')), decided_at text
 );
 
+create table if not exists arch_evidence (product text not null, node_id text not null, signal_id integer not null, primary key (product, node_id, signal_id));
+
 -- Live Signal: what the world says.
 create table if not exists entities (
   id integer primary key, kind text not null, name text not null, email text unique, org text, url text unique, owner_product text not null
@@ -47,6 +49,8 @@ create table if not exists results (
   value real not null default 0, source text not null, at text not null default (datetime('now'))
 );
 
+create table if not exists surface_previews (url text primary key, title text not null default '', description text not null default '', image text, fetched_at text not null default (datetime('now')));
+
 -- Strategy Canvas: frames (a unit of channel content), their links to signals, notes, alerts.
 create table if not exists frames (
   id integer primary key, product text not null, channel text not null, audience text not null default 'default',
@@ -63,6 +67,12 @@ create table if not exists frame_notes (
 create table if not exists canvas_alerts (
   id integer primary key, product text not null, kind text not null, key text not null unique, severity text not null,
   message text not null, refs text not null default '[]', at text not null default (datetime('now')), resolved_at text
+);
+
+create table if not exists agent_requests (
+  id integer primary key, product text not null, branch text not null, selection text not null default '[]',
+  instruction text not null, status text not null default 'open', response text not null default '',
+  created_at text not null default (datetime('now'))
 );
 
 -- Execution & Safety: the account ledger, exclusions, touches, batches.

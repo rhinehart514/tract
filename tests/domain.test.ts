@@ -16,6 +16,8 @@ import { openDb } from "../src/shared/db.ts";
 import { GtmError } from "../src/shared/errors.ts";
 import { diff, extract } from "../src/signal/market.ts";
 import { scoreFit } from "../src/signal/sources/find.ts";
+import { readPreview } from "../src/signal/previews.ts";
+import { problems } from "../src/core/architecture.ts";
 
 const EXAMPLE = fileURLToPath(new URL("../examples/strelva", import.meta.url));
 
@@ -262,7 +264,8 @@ describe("Agent interface", () => {
   it("exposes the read and safe-write tools, and nothing that approves, overrides, commits or sends", () => {
     const names = Object.keys((buildServer(gtm) as unknown as { _registeredTools: Record<string, unknown> })._registeredTools ?? {});
     expect(names).toEqual(expect.arrayContaining(["get_offer", "get_signals", "get_coherence_alerts", "get_canvas_frame", "draft_frame", "propose_offer_change", "stage_action_batch"]));
-    expect(names.some((x) => /approve|override|commit|confirm|send|execute|deliver/.test(x))).toBe(false);
+    expect(names).toEqual(expect.arrayContaining(["get_architecture", "propose_architecture", "link_evidence", "get_agent_requests", "resolve_agent_request"]));
+    expect(names.some((x) => /approve|override|commit|confirm|send|execute|deliver|merge/.test(x))).toBe(false);
   });
 
   it("errors carry a code agents can branch on", () => {
@@ -301,5 +304,54 @@ describe("Storage", () => {
     expect(f).toMatchObject({ channel: "post", status: "live", signalIds: [1] });
     expect(g.canvas.notes(1)[0]?.body).toBe("why");
     expect(existsSync(path)).toBe(true);
+  });
+});
+
+describe("Distribution architecture", () => {
+  type Tool = { handler: (args: unknown) => Promise<{ content: { text: string }[] }> };
+  const tool = (name: string) => (buildServer(gtm) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools[name] as Tool;
+
+  it("reads production from gtm/architecture.yaml and places every node", () => {
+    const a = gtm.truth.architecture("alpha");
+    expect(a.nodes.length).toBeGreaterThan(10);
+    expect(a.nodes.every((n) => Array.isArray(n.at))).toBe(true);
+    expect(problems(a)).toEqual([]);
+  });
+
+  it("an agent can write a branch but production only changes when a person merges", async () => {
+    const before = gtm.truth.architecture("alpha");
+    const next = { ...before, nodes: [...before.nodes, { id: "podcast", kind: "surface" as const, surface: "human" as const, label: "Agency podcast", status: "idea" as const }] };
+    const req = gtm.requests.file("alpha", "production", ["home"], "Find a human channel");
+    await tool("propose_architecture").handler({ product: "alpha", branch: "podcast", description: "Try a podcast", architecture: next, agent: "claude", request_id: req.id });
+
+    expect(gtm.truth.architecture("alpha").nodes.some((n) => n.id === "podcast")).toBe(false);
+    expect(gtm.requests.list("alpha", "open")).toEqual([]);
+    const { diff, metrics } = gtm.truth.compare("alpha", "production", "podcast");
+    expect(diff.added.map((n) => n.id)).toEqual(["podcast"]);
+    expect(metrics[1].surfaces).toBe(metrics[0].surfaces + 1);
+
+    gtm.truth.merge("alpha", "podcast", "you");
+    expect(gtm.truth.architecture("alpha").nodes.some((n) => n.id === "podcast")).toBe(true);
+    expect(gtm.events.recent("alpha").some((e) => e.type === "ArchitectureMerged")).toBe(true);
+  });
+
+  it("refuses broken graphs and a branch called production", () => {
+    const a = gtm.truth.architecture("alpha");
+    expect(() => gtm.truth.saveBranch("alpha", { name: "bad", description: "", createdBy: "x", architecture: { ...a, edges: [...a.edges, { from: "home", to: "nowhere" }] } })).toThrow(/nowhere/);
+    expect(() => gtm.truth.saveBranch("alpha", { name: "production", description: "", createdBy: "x", architecture: a })).toThrow(GtmError);
+  });
+
+  it("compares the example branch and counts evidence", () => {
+    const s = gtm.signal.addSignal({ product: "alpha", kind: "person", title: "Need agents to stop breaking client sites", sourceName: "manual" }).signal;
+    gtm.truth.linkEvidence("alpha", "mcp-registry", s.id);
+    const { diff, metrics } = gtm.truth.compare("alpha", "production", "agents-first");
+    expect(diff.added.map((n) => n.id)).toEqual(expect.arrayContaining(["check-tool", "change-receipt", "receipt-loop"]));
+    expect(metrics[1].loops).toBeGreaterThan(metrics[0].loops);
+    expect(metrics[0].withEvidence).toBe(1);
+  });
+
+  it("reads a link preview from Open Graph tags", () => {
+    const p = readPreview("https://x.dev/a", `<title>Fallback</title><meta property="og:title" content="Real &amp; title"><meta content="Desc" name="description"><meta property="og:image" content="/og.png">`);
+    expect(p).toEqual({ url: "https://x.dev/a", title: "Real & title", description: "Desc", image: "https://x.dev/og.png" });
   });
 });

@@ -1,0 +1,49 @@
+# A possible future. Compare it in the app; a person merges it.
+description: Make agents the front door. List on the MCP registry, let the website check run as a tool, and make every agent-made change carry a referral.
+createdBy: example
+architecture:
+  nodes:
+    - { id: agency-owners, kind: audience, label: Agency owners, status: live }
+    - { id: freelancers, kind: audience, label: Freelance developers, status: live }
+    - { id: agents, kind: audience, label: Coding agents, status: live }
+    - { id: webflow-agencies, kind: competitor, label: Agency site builders, status: live }
+    - { id: is-my-site-ok, kind: intent, label: "Is my client's site broken?", status: live }
+    - { id: safe-agent-edits, kind: intent, label: Let agents edit client sites safely, status: live }
+    - { id: home, kind: surface, surface: owned, label: strelva.com, status: live, url: "https://strelva.com", audience: agency-owners, perception: Agencies stay in control of every change. }
+    - { id: website-check, kind: surface, surface: programmatic, label: Free website check, status: live, url: "https://strelva.com/website-check", audience: agency-owners, agentReadable: true }
+    - { id: guides, kind: surface, surface: programmatic, label: Guides, status: live, audience: freelancers }
+    - { id: llms-txt, kind: surface, surface: machine, label: llms.txt and agent docs, status: live, audience: agents, agentReadable: true }
+    - { id: mcp-registry, kind: surface, surface: machine, label: MCP registry listing, status: building, audience: agents, agentReadable: true, perception: The safe way to let an agent touch a client site. }
+    - { id: check-tool, kind: surface, surface: machine, label: Website check as an MCP tool, status: idea, audience: agents, agentReadable: true }
+    - { id: change-receipt, kind: surface, surface: generated, label: Change receipt, status: idea, audience: agency-owners, perception: Every agent change comes with proof and an owner. }
+    - { id: client-approval, kind: surface, surface: embedded, label: Client approval link, status: live, audience: agency-owners }
+    - { id: owner-approval, kind: value, label: Every change approved by its owner, status: live }
+    - { id: one-key, kind: value, label: One key per client, status: live }
+    - { id: waitlist, kind: conversion, label: Waitlist, status: live }
+    - { id: paid, kind: conversion, label: Paid workspace, status: building }
+    - { id: via-referral, kind: loop, label: "?via= referral", status: live }
+    - { id: receipt-loop, kind: loop, label: Receipts bring the next agency, status: idea }
+  edges:
+    - { from: agency-owners, to: is-my-site-ok }
+    - { from: freelancers, to: is-my-site-ok }
+    - { from: agents, to: safe-agent-edits }
+    - { from: is-my-site-ok, to: website-check, label: search }
+    - { from: is-my-site-ok, to: guides, label: search }
+    - { from: safe-agent-edits, to: llms-txt, label: agent reads }
+    - { from: safe-agent-edits, to: mcp-registry }
+    - { from: safe-agent-edits, to: check-tool }
+    - { from: check-tool, to: owner-approval }
+    - { from: mcp-registry, to: one-key }
+    - { from: website-check, to: owner-approval }
+    - { from: home, to: owner-approval }
+    - { from: guides, to: home }
+    - { from: llms-txt, to: one-key }
+    - { from: owner-approval, to: waitlist }
+    - { from: one-key, to: waitlist }
+    - { from: waitlist, to: paid }
+    - { from: paid, to: client-approval }
+    - { from: paid, to: change-receipt }
+    - { from: client-approval, to: via-referral }
+    - { from: change-receipt, to: receipt-loop }
+    - { from: receipt-loop, to: agency-owners, label: forwarded }
+    - { from: via-referral, to: agency-owners, label: new agency }

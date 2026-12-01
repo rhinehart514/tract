@@ -7,6 +7,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
+import { ArchitectureSchema } from "../truth/architecture.ts";
 import { CHANNELS, ENTITY_KINDS, OBJECTIONS, RESULT_KINDS, RULE_KINDS, SIGNAL_KINDS } from "../core/types.ts";
 
 const text = (v: unknown) => ({ content: [{ type: "text" as const, text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });
@@ -144,6 +145,58 @@ export const buildServer = (gtm: Gtm): McpServer => {
       run(b.product, agent, frame_ids.map((f) => `frame:${f}`), [`batch:${b.id}`]);
       return text(b);
     },
+  );
+
+  server.registerTool(
+    "get_architecture",
+    {
+      title: "Get the distribution architecture",
+      description:
+        "How the product reaches people, as a graph: audiences, intents, surfaces (owned, programmatic, external, machine, embedded, generated, human, emergent), value, conversions, loops, partners and competitors, with edges between them. Production is what exists; branches are possible futures. Also returns branch names, evidence (signal ids per node) and live/idea scores.",
+      inputSchema: z.object({ product: z.string(), branch: z.string().default("production") }),
+    },
+    async ({ product, branch }) => {
+      const w = gtm.workspace(product, branch);
+      return text({ ...w, scores: gtm.truth.compare(product, branch, branch).metrics[0] });
+    },
+  );
+
+  server.registerTool(
+    "propose_architecture",
+    {
+      title: "Propose an architecture branch",
+      description:
+        "Write a possible future as a branch (gtm/branches/<name>.yaml). Start from get_architecture and change it: add surfaces, loops, partners; mark ideas. Node ids are lowercase-with-dashes; every surface needs a surface type; edges must join existing nodes. You can't write production: a person compares and merges.",
+      inputSchema: z.object({ product: z.string(), branch: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/), description: z.string().max(300), architecture: ArchitectureSchema, agent: z.string().default("agent"), request_id: z.number().int().optional() }),
+    },
+    async ({ product, branch, description, architecture, agent, request_id }) => {
+      gtm.truth.saveBranch(product, { name: branch, description, createdBy: agent, architecture });
+      if (request_id) gtm.requests.resolve(request_id, `Proposed on branch ${branch}: ${description}`);
+      run(product, agent, [`branch:${branch}`], [`gtm/branches/${branch}.yaml`]);
+      return text(gtm.truth.compare(product, "production", branch));
+    },
+  );
+
+  server.registerTool(
+    "link_evidence",
+    { title: "Link evidence to a node", description: "Attach a signal (by id) as evidence that a node in the architecture matters: a quote, a search, a competitor move.", inputSchema: z.object({ product: z.string(), node_id: z.string(), signal_id: z.number().int() }) },
+    async ({ product, node_id, signal_id }) => {
+      gtm.signal.signal(signal_id);
+      gtm.truth.linkEvidence(product, node_id, signal_id);
+      return text({ ok: true });
+    },
+  );
+
+  server.registerTool(
+    "get_agent_requests",
+    { title: "Get open requests", description: "What the person asked agents to do from the app's agent bar: an instruction, the branch, and the selected node ids. Answer with propose_architecture (pass request_id) or resolve_agent_request.", inputSchema: z.object({ product: z.string().optional() }) },
+    async ({ product }) => text(gtm.requests.list(product, "open")),
+  );
+
+  server.registerTool(
+    "resolve_agent_request",
+    { title: "Answer a request", description: "Mark a request answered with a short reply the person will see.", inputSchema: z.object({ request_id: z.number().int(), response: z.string().min(1).max(2000) }) },
+    async ({ request_id, response }) => text(gtm.requests.resolve(request_id, response)),
   );
 
   server.registerTool(

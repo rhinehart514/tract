@@ -1,0 +1,135 @@
+// The architecture workspace: overlays and add on top, the map in the middle,
+// properties on the right, the agent bar at the bottom.
+
+import { Plus } from "lucide-react";
+import { useEffect, useState } from "react";
+import type { ArchMetrics, ArchNode, Architecture, NodeKind, Signal, SurfaceType, Workspace } from "@core/types.ts";
+import { NODE_KINDS, SURFACE_TYPES } from "@core/types.ts";
+import { EmptyState } from "@/components/patterns/EmptyState";
+import { ArchCanvas, OVERLAYS, type Overlay } from "@/components/signature/ArchCanvas";
+import { Button } from "@/components/ui/button";
+import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { KIND_LABEL, NodeGlyph, SURFACE_LABEL } from "@/lib/arch";
+import { AgentBar } from "./AgentBar";
+import { MapSummary, NodeInspector } from "./Inspector";
+
+const slug = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 40) || "node";
+
+export const addNode = (a: Architecture, kind: NodeKind, surface: SurfaceType | undefined, near: [number, number]): [Architecture, string] => {
+  const label = surface ? SURFACE_LABEL[surface] : `New ${KIND_LABEL[kind].toLowerCase()}`;
+  let id = slug(label);
+  for (let i = 2; a.nodes.some((n) => n.id === id); i++) id = `${slug(label)}-${i}`;
+  const node: ArchNode = { id, kind, label, status: "idea", ...(surface ? { surface } : {}), at: near };
+  return [{ ...a, nodes: [...a.nodes, node] }, id];
+};
+
+export function AddMenu({ onAdd }: { onAdd: (kind: NodeKind, surface?: SurfaceType) => void }) {
+  return (
+    <Menu>
+      <MenuTrigger render={<Button size="sm" variant="outline" />}>
+        <Plus /> Add
+      </MenuTrigger>
+      <MenuContent>
+        <MenuLabel>Surface</MenuLabel>
+        {SURFACE_TYPES.map((t) => (
+          <MenuItem key={t} onClick={() => onAdd("surface", t)}>
+            <NodeGlyph node={{ kind: "surface", surface: t }} /> {SURFACE_LABEL[t]}
+          </MenuItem>
+        ))}
+        <MenuSeparator />
+        {NODE_KINDS.filter((k) => k !== "surface").map((k) => (
+          <MenuItem key={k} onClick={() => onAdd(k)}>
+            <NodeGlyph node={{ kind: k }} /> {KIND_LABEL[k]}
+          </MenuItem>
+        ))}
+      </MenuContent>
+    </Menu>
+  );
+}
+
+export function CanvasView({
+  ws,
+  signals,
+  metrics,
+  marks,
+  selected,
+  onSelect,
+  onChange,
+  onReload,
+  onOpenBranch,
+}: {
+  ws: Workspace;
+  signals: Signal[];
+  metrics: ArchMetrics | null;
+  marks: Record<string, "new" | "changed">;
+  selected: string[];
+  onSelect: (ids: string[]) => void;
+  onChange: (a: Architecture) => void;
+  onReload: () => void;
+  onOpenBranch: (name: string) => void;
+}) {
+  const [overlay, setOverlay] = useState<Overlay>("map");
+  const a = ws.architecture;
+  const node = selected.length === 1 ? a.nodes.find((n) => n.id === selected[0]) : undefined;
+
+  // Delete removes the selection; Escape clears it. Never while typing.
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      if (e.key === "Escape") onSelect([]);
+      if ((e.key === "Backspace" || e.key === "Delete") && selected.length) {
+        e.preventDefault();
+        const gone = new Set(selected);
+        onChange({ nodes: a.nodes.filter((n) => !gone.has(n.id)), edges: a.edges.filter((x) => !gone.has(x.from) && !gone.has(x.to)) });
+        onSelect([]);
+      }
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [selected, a, onChange, onSelect]);
+
+  const add = (kind: NodeKind, surface?: SurfaceType) => {
+    // New nodes land beside the selection, or below the map.
+    const anchor = node?.at ?? [0, Math.max(0, ...a.nodes.map((n) => n.at?.[1] ?? 0)) + 140];
+    const [next, id] = addNode(a, kind, surface, node ? [anchor[0] + 260, anchor[1]] : [anchor[0], anchor[1]]);
+    onChange(node ? { ...next, edges: [...next.edges, { from: node.id, to: id }] } : next);
+    onSelect([id]);
+  };
+
+  const label = selected.length === 0 ? "Whole map" : selected.length === 1 ? (node?.label ?? "1 selected") : `${selected.length} selected`;
+
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row">
+      <div className="relative flex min-h-96 min-w-0 flex-1 flex-col">
+        <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-wrap items-center justify-between gap-2">
+          <div className="pointer-events-auto rounded-full bg-surface p-0.5 shadow-float ring-1 ring-border">
+            <SegmentedControl<Overlay> label="Overlay" size="sm" value={overlay} onValueChange={setOverlay} options={OVERLAYS} />
+          </div>
+          <div className="pointer-events-auto">
+            <AddMenu onAdd={add} />
+          </div>
+        </div>
+        {a.nodes.length === 0 ? (
+          <EmptyState title="Nothing on the map yet. Add who you sell to, then where they find you." action={<AddMenu onAdd={add} />} />
+        ) : (
+          <ArchCanvas arch={a} selected={selected} onSelect={onSelect} onChange={onChange} overlay={overlay} evidence={ws.evidence} marks={marks} fitKey={`${ws.product}:${ws.branch}`} />
+        )}
+        <AgentBar product={ws.product} branch={ws.branch} selection={selected} selectionLabel={label} requests={ws.requests} onFiled={onReload} onOpenBranch={onOpenBranch} />
+      </div>
+      <aside aria-label="Properties" className="max-h-96 min-h-0 shrink-0 overflow-y-auto border-t border-border bg-background md:max-h-none md:w-80 md:border-t-0 md:border-l">
+        {node ? (
+          <NodeInspector key={node.id} node={node} ws={ws} signals={signals} onChange={onChange} onSelect={onSelect} onEvidence={onReload} />
+        ) : (
+          <MapSummary metrics={metrics} ws={ws} onSelect={onSelect} />
+        )}
+      </aside>
+    </div>
+  );
+}

@@ -80,3 +80,14 @@
   }
   ::selection { background: color-mix(in oklch, var(--primary) 35%, transparent); }
 }
+
+/* The canvas: a quiet dot grid that pans and zooms with the map. */
+.canvas-grid {
+  background-color: var(--background);
+  background-image: radial-gradient(circle, color-mix(in oklch, var(--muted-foreground) 22%, transparent) 1px, transparent 1.2px);
+}
+
+/* Links touching the selection carry a slow flow, so direction reads at a glance. */
+@keyframes edge-flow { to { stroke-dashoffset: -20; } }
+.edge-flow { stroke-dasharray: 6 4; animation: edge-flow 1.2s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .edge-flow { animation: none; } }

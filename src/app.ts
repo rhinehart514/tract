@@ -10,15 +10,17 @@
 
 import type { DatabaseSync } from "node:sqlite";
 import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
+import { createAgentRequests, type AgentRequests } from "./canvas/requests.ts";
 import { channelInfo } from "./core/channels.ts";
 import { removedPhrases } from "./core/edits.ts";
 import { frameIdOf } from "./core/ref.ts";
-import type { CLAIM_STATUSES, FrameDetail, Outcome, ProductSummary, Run, SignalDetail, SourceInfo, State, TimelineItem } from "./core/types.ts";
+import type { CLAIM_STATUSES, FrameDetail, Workspace, Outcome, ProductSummary, Run, SignalDetail, SourceInfo, State, TimelineItem } from "./core/types.ts";
 import { createExecution, type Execution } from "./execution/index.ts";
 import { GtmError } from "./shared/errors.ts";
 import { eventBus, type EventBus } from "./shared/events.ts";
 import { json, num, sql, str } from "./shared/sql.ts";
 import { categorize, createLiveSignal, type LiveSignal } from "./signal/index.ts";
+import { createPreviews, type Previews } from "./signal/previews.ts";
 import { createProductTruth, type ProductTruth } from "./truth/index.ts";
 
 export interface Gtm {
@@ -27,6 +29,8 @@ export interface Gtm {
   canvas: StrategyCanvas;
   execution: Execution;
   events: EventBus;
+  previews: Previews;
+  requests: AgentRequests;
 
   logRun(product: string, agent: string, inputs: string[], outputs: string[]): void;
   runs(): Run[];
@@ -42,6 +46,8 @@ export interface Gtm {
   frameDetail(id: number): FrameDetail;
   timeline(entityId: number): TimelineItem[];
   state(): State;
+  // Everything the IDE needs for one product on one branch.
+  workspace(product: string, branch: string): Workspace;
 }
 
 const week = () => Math.floor(Date.now() / (7 * 24 * 3600 * 1000));
@@ -50,6 +56,8 @@ export const createGtm = (raw: DatabaseSync, sources: SourceInfo[] = []): Gtm =>
   const db = sql(raw);
   const events = eventBus(db);
   const truth = createProductTruth(db, events);
+  const previews = createPreviews(db);
+  const requests = createAgentRequests(db);
 
   const logRun: Gtm["logRun"] = (product, agent, inputs, outputs) =>
     void db.run("insert into runs (product, agent, inputs, outputs, truth_version) values (?, ?, ?, ?, ?)", product, agent, JSON.stringify(inputs), JSON.stringify(outputs), truth.offer(product).version);
@@ -185,6 +193,8 @@ export const createGtm = (raw: DatabaseSync, sources: SourceInfo[] = []): Gtm =>
 
   return {
     truth,
+    previews,
+    requests,
     signal,
     canvas,
     execution,
@@ -247,6 +257,20 @@ export const createGtm = (raw: DatabaseSync, sources: SourceInfo[] = []): Gtm =>
     },
     frameDetail,
     timeline,
+
+    workspace(product, branch) {
+      const architecture = truth.architecture(product, branch);
+      const urls = new Set(architecture.nodes.flatMap((n) => (n.url ? [n.url] : [])));
+      return {
+        product,
+        branch,
+        architecture,
+        branches: truth.branches(product).map((b) => ({ name: b.name, description: b.description, createdBy: b.createdBy })),
+        evidence: Object.fromEntries(truth.evidence(product)),
+        previews: previews.all().filter((p) => urls.has(p.url)),
+        requests: requests.list(product),
+      };
+    },
 
     state() {
       const products: ProductSummary[] = truth.list().map((p) => {

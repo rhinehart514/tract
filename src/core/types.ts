@@ -327,6 +327,109 @@ export interface ActionBatch {
   items: BatchItem[];
 }
 
+
+// ------------------------------------------------------- Distribution architecture
+// How the product reaches people, as a graph committed in gtm/architecture.yaml.
+// Production is what exists; branches are possible futures.
+
+export const NODE_KINDS = ["audience", "intent", "surface", "value", "conversion", "loop", "partner", "competitor"] as const;
+export type NodeKind = (typeof NODE_KINDS)[number];
+
+export const SURFACE_TYPES = ["owned", "programmatic", "external", "machine", "embedded", "generated", "human", "emergent"] as const;
+export type SurfaceType = (typeof SURFACE_TYPES)[number];
+
+export const NODE_STATUSES = ["live", "building", "idea"] as const;
+export type NodeStatus = (typeof NODE_STATUSES)[number];
+
+export interface ArchNode {
+  id: string;
+  kind: NodeKind;
+  label: string;
+  status: NodeStatus;
+  surface?: SurfaceType;
+  url?: string;
+  audience?: string;
+  // What someone should believe after meeting it.
+  perception?: string;
+  // Agents and machines can find and use it (MCP, API, structured data).
+  agentReadable?: boolean;
+  notes?: string;
+  at?: [number, number];
+}
+
+export interface ArchEdge {
+  from: string;
+  to: string;
+  label?: string;
+}
+
+export interface Architecture {
+  nodes: ArchNode[];
+  edges: ArchEdge[];
+}
+
+export interface Branch {
+  name: string;
+  description: string;
+  createdBy: string;
+  architecture: Architecture;
+}
+
+export interface ArchDiff {
+  added: ArchNode[];
+  removed: ArchNode[];
+  changed: { before: ArchNode; after: ArchNode; fields: string[] }[];
+  edgesAdded: ArchEdge[];
+  edgesRemoved: ArchEdge[];
+}
+
+export interface ArchMetrics {
+  surfaces: number;
+  liveSurfaces: number;
+  agentReadable: number;
+  loops: number;
+  audiencesReached: number;
+  audiences: number;
+  withEvidence: number;
+  orphans: number;
+  ideas: number;
+}
+
+export interface SurfacePreview {
+  url: string;
+  title: string;
+  description: string;
+  image: string | null;
+  fetchedAt: string;
+}
+
+export interface AgentRequest {
+  id: number;
+  product: string;
+  branch: string;
+  selection: string[];
+  instruction: string;
+  status: "open" | "done";
+  response: string;
+  createdAt: string;
+}
+
+export interface Workspace {
+  product: string;
+  branch: string;
+  architecture: Architecture;
+  branches: Omit<Branch, "architecture">[];
+  evidence: Record<string, number[]>;
+  previews: SurfacePreview[];
+  requests: AgentRequest[];
+}
+
+export interface EvidenceLink {
+  product: string;
+  nodeId: string;
+  signalId: number;
+}
+
 // --------------------------------------------------------------- Domain events
 
 export type DomainEvent =
@@ -338,7 +441,8 @@ export type DomainEvent =
   | { type: "CompetitorShifted"; product: string; url: string; snapshotId: number; changes: number }
   | { type: "FrameLive"; product: string; frameId: number; entityId: number | null; channel: ChannelId }
   | { type: "BatchAborted"; product: string; batchId: number; reason: string }
-  | { type: "SignalsDismissed"; product: string; reason: string; count: number };
+  | { type: "SignalsDismissed"; product: string; reason: string; count: number }
+  | { type: "ArchitectureMerged"; product: string; branch: string; by: string };
 
 // ----------------------------------------------------------------- Read models
 

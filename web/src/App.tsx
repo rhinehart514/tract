@@ -1,30 +1,101 @@
-import { Radar, Search } from "lucide-react";
+// The GTM IDE shell: views on the left, the workspace in the middle, the branch
+// switch on top. Map views (Index, Canvas, Gallery, Compare) work on one product's
+// architecture; Intelligence, Execution and Truth are the signal, drafts and truth.
+
+import { Check, GitBranch, GitCompare, LayoutGrid, List, Radar, Search, Send, ShieldCheck, Workflow } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import type { Offer, State } from "@core/types.ts";
+import type { ArchMetrics, Offer, State } from "@core/types.ts";
 import { EmptyState } from "@/components/patterns/EmptyState";
 import { ErrorState } from "@/components/patterns/ErrorState";
 import { Skeleton } from "@/components/patterns/Skeleton";
 import { Button } from "@/components/ui/button";
-import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Input } from "@/components/ui/input";
+import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
+import { useWorkspace } from "@/hooks/useWorkspace";
 import { api } from "@/lib/api";
+import { cn } from "@/lib/utils";
+import { CanvasView } from "@/views/CanvasView";
+import { CompareView } from "@/views/CompareView";
 import { DeepView } from "@/views/DeepView";
-import { FieldView } from "@/views/FieldView";
 import { DraftsView } from "@/views/DraftsView";
+import { FieldView } from "@/views/FieldView";
+import { GalleryView } from "@/views/GalleryView";
+import { IndexView, type IndexTarget } from "@/views/IndexView";
 
-type Tab = "field" | "moves" | "deep";
+const VIEWS = [
+  { id: "index", label: "Index", icon: List },
+  { id: "canvas", label: "Canvas", icon: Workflow },
+  { id: "gallery", label: "Gallery", icon: LayoutGrid },
+  { id: "compare", label: "Compare", icon: GitCompare },
+  { id: "intelligence", label: "Intelligence", icon: Radar },
+  { id: "execution", label: "Execution", icon: Send },
+  { id: "truth", label: "Truth", icon: ShieldCheck },
+] as const;
+type ViewId = (typeof VIEWS)[number]["id"];
+const MAP_VIEWS: ViewId[] = ["index", "canvas", "gallery", "compare"];
+
+const fromHash = (): ViewId => {
+  const h = window.location.hash.replace(/^#\/?/, "");
+  return (VIEWS.find((v) => v.id === h)?.id ?? "canvas") as ViewId;
+};
+
+function BranchSwitch({ branch, branches, onBranch, onNew }: { branch: string; branches: { name: string; createdBy: string }[]; onBranch: (b: string) => void; onNew: () => void }) {
+  return (
+    <Menu>
+      <MenuTrigger render={<Button size="sm" variant="outline" className="max-w-56" />}>
+        <GitBranch className={cn(branch !== "production" && "text-primary")} />
+        <span className="truncate">{branch === "production" ? "Production" : branch}</span>
+      </MenuTrigger>
+      <MenuContent align="end">
+        <MenuItem onClick={() => onBranch("production")}>
+          {branch === "production" ? <Check /> : <span className="size-4" />} Production
+        </MenuItem>
+        {branches.length > 0 && <MenuLabel>Proposed</MenuLabel>}
+        {branches.map((b) => (
+          <MenuItem key={b.name} onClick={() => onBranch(b.name)}>
+            {branch === b.name ? <Check /> : <span className="size-4" />}
+            <span className="min-w-0 flex-1 truncate">{b.name}</span>
+            <span className="text-xs text-muted-foreground">{b.createdBy}</span>
+          </MenuItem>
+        ))}
+        <MenuSeparator />
+        <MenuItem onClick={onNew}>
+          <GitBranch /> New branch from here
+        </MenuItem>
+      </MenuContent>
+    </Menu>
+  );
+}
 
 export function App() {
   const [state, setState] = useState<State | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [product, setProduct] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
   const [offers, setOffers] = useState<Record<string, Offer>>({});
+  const [view, setViewRaw] = useState<ViewId>(fromHash);
+  const [branch, setBranch] = useState("production");
+  const [selected, setSelected] = useState<string[]>([]);
   const [deepPane, setDeepPane] = useState<"truth" | "flow">("truth");
-  const [tab, setTab] = useState<Tab>("field");
   const [openMove, setOpenMove] = useState<number | null>(null);
   const [finding, setFinding] = useState(false);
   const [findMsg, setFindMsg] = useState<string | null>(null);
+  const [naming, setNaming] = useState<string | null>(null);
+  const [branchError, setBranchError] = useState<string | null>(null);
+  const [scores, setScores] = useState<{ metrics: ArchMetrics | null; marks: Record<string, "new" | "changed"> }>({ metrics: null, marks: {} });
 
-  // Phones get lists; panning a canvas at 390px is worse than scrolling.
+  const product = picked ?? state?.products[0]?.id ?? null;
+  const { ws, error: wsError, reload, save, setError: setWsError } = useWorkspace(product, branch);
+
+  const setView = useCallback((v: ViewId) => {
+    setViewRaw(v);
+    window.history.replaceState(null, "", `#/${v}`);
+  }, []);
+  useEffect(() => {
+    const on = () => setViewRaw(fromHash());
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+
   const [wide, setWide] = useState(() => window.matchMedia("(min-width: 768px)").matches);
   useEffect(() => {
     const mq = window.matchMedia("(min-width: 768px)");
@@ -44,7 +115,6 @@ export function App() {
   }, []);
   useEffect(refresh, [refresh]);
 
-  // Reload offers when gtm/ or claim health changes.
   const versions = state?.products.map((p) => `${p.id}:${p.truthVersion}:${p.claims.verified}:${p.claims.stale}:${p.claims.removed}`).join(",") ?? "";
   useEffect(() => {
     const ids = versions ? versions.split(",").map((v) => v.split(":")[0] ?? "") : [];
@@ -53,15 +123,57 @@ export function App() {
       .catch(() => setOffers({}));
   }, [versions]);
 
+  // Scores for the current map, and what this branch adds or changes against production.
+  useEffect(() => {
+    if (!ws) return;
+    let live = true;
+    api
+      .compare(ws.product, "production", ws.branch)
+      .then((c) => {
+        if (!live) return;
+        const marks: Record<string, "new" | "changed"> = {};
+        if (ws.branch !== "production") {
+          for (const n of c.diff.added) marks[n.id] = "new";
+          for (const x of c.diff.changed) marks[x.after.id] = "changed";
+        }
+        setScores({ metrics: c.metrics[1], marks });
+      })
+      .catch(() => live && setScores({ metrics: null, marks: {} }));
+    return () => {
+      live = false;
+    };
+  }, [ws]);
+
+  const openBranch = (b: string) => {
+    setBranch(b);
+    setSelected([]);
+    setView("canvas");
+  };
+
+  const createBranch = () => {
+    if (!product || !naming) return;
+    const name = naming
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    api
+      .createBranch(product, name, "", branch)
+      .then(() => {
+        setNaming(null);
+        setBranchError(null);
+        openBranch(name);
+      })
+      .catch((e: Error) => setBranchError(e.message));
+  };
+
   const find = async () => {
-    const ids = product ? [product] : (state?.products.map((p) => p.id) ?? []);
+    if (!product) return;
     setFinding(true);
     setFindMsg(null);
     try {
-      const results = await Promise.all(ids.map((id) => api.find(id)));
-      const added = results.reduce((a, r) => a + r.added, 0);
-      const errors = results.flatMap((r) => r.errors);
-      setFindMsg(`${added} new${errors.length ? `, ${errors.length} failed` : ""}`);
+      const r = await api.find(product);
+      setFindMsg(`${r.added} new${r.errors.length ? `, ${r.errors.length} failed` : ""}`);
       refresh();
     } catch (e) {
       setFindMsg((e as Error).message);
@@ -70,100 +182,232 @@ export function App() {
     }
   };
 
+  const openIndex = (t: IndexTarget) => {
+    if (t.kind === "node") {
+      setSelected([t.id]);
+      setView("canvas");
+    } else if (t.kind === "branch") openBranch(t.name);
+    else if (t.kind === "draft") {
+      setOpenMove(t.id);
+      setView("execution");
+    } else if (t.kind === "find") setView("intelligence");
+    else {
+      setDeepPane("truth");
+      setView("truth");
+    }
+  };
+
   if (error && !state) return <ErrorState message={`Can't reach gtm: ${error}`} onRetry={refresh} />;
 
-  const inProduct = <T extends { product: string }>(x: T) => !product || x.product === product;
-  const openSignals = state?.signals.filter((s) => s.status === "open" && inProduct(s)).length ?? 0;
-  const openMoves = (state?.frames.filter((f) => (f.status === "draft" || f.status === "staged") && inProduct(f)).length ?? 0) + (state?.batches.filter((b) => b.state === "pending_human" && b.createdBy !== "you" && inProduct(b)).length ?? 0);
-  const proposals = (state?.proposals.filter(inProduct).length ?? 0) + (state?.alerts.filter((a) => a.severity !== "info" && inProduct(a)).length ?? 0);
+  const inProduct = <T extends { product: string }>(x: T) => x.product === product;
+  const counts: Partial<Record<ViewId, number>> = {
+    canvas: ws?.requests.filter((r) => r.status === "open").length ?? 0,
+    compare: ws?.branches.length ?? 0,
+    intelligence: state?.signals.filter((s) => s.status === "open" && inProduct(s)).length ?? 0,
+    execution: (state?.frames.filter((f) => (f.status === "draft" || f.status === "staged") && inProduct(f)).length ?? 0) + (state?.batches.filter((b) => b.state === "pending_human" && b.createdBy !== "you" && inProduct(b)).length ?? 0),
+    truth: (state?.proposals.filter(inProduct).length ?? 0) + (state?.alerts.filter((a) => a.severity !== "info" && inProduct(a)).length ?? 0),
+  };
+  const hot: ViewId[] = ["execution", "truth"];
+  const current = VIEWS.find((v) => v.id === view) ?? VIEWS[1];
+  const isMap = MAP_VIEWS.includes(view);
+
+  const navItem = (v: (typeof VIEWS)[number], compact: boolean) => {
+    const Icon = v.icon;
+    const n = counts[v.id] ?? 0;
+    const active = view === v.id;
+    return (
+      <button
+        key={v.id}
+        type="button"
+        onClick={() => setView(v.id)}
+        aria-current={active ? "page" : undefined}
+        className={cn(
+          "flex shrink-0 items-center gap-2.5 rounded-lg text-sm transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+          compact ? "h-8 rounded-full px-3" : "h-8 w-full px-2.5",
+          active ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+        )}
+      >
+        <Icon className={cn("size-4 shrink-0", active && "text-primary")} aria-hidden="true" />
+        <span className={cn(!compact && "flex-1 text-left")}>{v.label}</span>
+        {n > 0 && <span className={cn("font-mono text-xs tabular-nums", hot.includes(v.id) ? "text-primary" : "text-muted-foreground")}>{n}</span>}
+      </button>
+    );
+  };
 
   return (
-    <div className="flex h-full flex-col">
-      <header className="grid grid-cols-2 items-center gap-3 px-4 py-3 md:grid-cols-3 md:px-6">
-        <span className="flex min-w-0 items-center gap-3">
-          <span className="flex items-center gap-2 font-mono text-sm font-semibold text-foreground">
-            <span className="grid size-7 place-items-center rounded-full bg-primary text-primary-foreground shadow-tile">
-              <Radar className="size-4" aria-hidden="true" />
-            </span>
-            gtm
+    <div className="flex h-full min-w-0">
+      <nav aria-label="Views" className="hidden w-56 shrink-0 flex-col border-r border-border bg-surface/40 md:flex">
+        <div className="flex h-14 items-center gap-2 px-4">
+          <span className="grid size-7 place-items-center rounded-lg bg-primary text-primary-foreground shadow-tile">
+            <Radar className="size-4" aria-hidden="true" />
           </span>
+          <span className="font-mono text-sm font-semibold text-foreground">gtm</span>
+        </div>
+        <div className="px-3 pb-3">
           <select
             id="product"
             aria-label="Product"
             value={product ?? ""}
-            onChange={(e) => setProduct(e.target.value || null)}
-            className="h-8 max-w-44 min-w-0 rounded-full bg-surface px-3 text-sm text-foreground shadow-tile ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+            onChange={(e) => {
+              setPicked(e.target.value);
+              setBranch("production");
+              setSelected([]);
+            }}
+            className="h-9 w-full rounded-lg bg-background px-2.5 text-sm font-medium text-foreground ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
           >
-            <option value="">All products</option>
             {state?.products.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
               </option>
             ))}
           </select>
-        </span>
-        <span className="order-3 col-span-2 flex justify-center md:order-none md:col-span-1">
-          <SegmentedControl<Tab>
-            label="View"
-            value={tab}
-            onValueChange={setTab}
-            options={[
-              { value: "field", label: "Today", extra: <span className="font-mono text-muted-foreground tabular-nums">{openSignals}</span> },
-              { value: "moves", label: "Drafts", extra: openMoves > 0 ? <span className="font-mono text-primary tabular-nums">{openMoves}</span> : null },
-              { value: "deep", label: "How it works", extra: proposals > 0 ? <span className="size-1.5 rounded-full bg-primary" aria-label={`${proposals} proposals`} /> : null },
-            ]}
-          />
-        </span>
-        <span className="flex items-center justify-end gap-3">
-          {findMsg && (
-            <span className="hidden truncate text-sm text-muted-foreground lg:inline" aria-live="polite">
-              {findMsg}
-            </span>
-          )}
-          <Button variant="outline" size="sm" onClick={() => void find()} disabled={finding || !state?.products.length}>
-            <Search /> {finding ? "Finding…" : "Find"}
-          </Button>
-        </span>
-      </header>
+        </div>
+        <div className="space-y-0.5 px-3">{VIEWS.slice(0, 4).map((v) => navItem(v, false))}</div>
+        <div className="mx-5 my-3 h-px bg-border" />
+        <div className="space-y-0.5 px-3">{VIEWS.slice(4).map((v) => navItem(v, false))}</div>
+        <p className="mt-auto px-5 py-4 text-xs leading-relaxed text-muted-foreground">
+          Agents connect with <span className="font-mono text-foreground">gtm mcp</span>. They propose; you merge.
+        </p>
+      </nav>
 
-      {!state ? (
-        <div className="grid flex-1 grid-cols-1 gap-6 p-8 md:grid-cols-3" aria-busy="true" aria-label="Loading">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="space-y-2 rounded-3xl bg-surface/60 p-4">
-              <Skeleton className="h-4 w-1/2" />
-              <Skeleton className="h-16 w-full rounded-2xl" />
-              <Skeleton className="h-16 w-full rounded-2xl" />
-              <Skeleton className="h-16 w-4/5 rounded-2xl" />
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4 md:px-5">
+          <h1 className="flex min-w-0 items-center gap-2 text-sm">
+            <span className="truncate text-muted-foreground">{state?.products.find((p) => p.id === product)?.name}</span>
+            <span className="text-muted-foreground/50">/</span>
+            <span className="truncate font-medium text-foreground">{current.label}</span>
+          </h1>
+          <span className="ml-auto flex min-w-0 items-center gap-2">
+            {isMap && ws && naming === null && (
+              <>
+                {branch !== "production" && view !== "compare" && (
+                  <Button size="sm" variant="ghost" onClick={() => setView("compare")}>
+                    <GitCompare /> Review
+                  </Button>
+                )}
+                <BranchSwitch branch={branch} branches={ws.branches} onBranch={openBranch} onNew={() => setNaming("")} />
+              </>
+            )}
+            {isMap && naming !== null && (
+              <form
+                className="flex items-center gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  createBranch();
+                }}
+              >
+                <Input id="branch-name" autoFocus placeholder="branch-name" value={naming} onChange={(e) => setNaming(e.target.value)} className="h-8 w-40 font-mono" onKeyDown={(e) => e.key === "Escape" && setNaming(null)} />
+                <Button size="sm" type="submit" disabled={!naming.trim()}>
+                  Create
+                </Button>
+                <Button size="sm" variant="ghost" type="button" onClick={() => (setNaming(null), setBranchError(null))}>
+                  Cancel
+                </Button>
+              </form>
+            )}
+            {view === "intelligence" && (
+              <>
+                {findMsg && (
+                  <span className="hidden truncate text-sm text-muted-foreground lg:inline" aria-live="polite">
+                    {findMsg}
+                  </span>
+                )}
+                <Button variant="outline" size="sm" onClick={() => void find()} disabled={finding || !product}>
+                  <Search /> {finding ? "Finding…" : "Find"}
+                </Button>
+              </>
+            )}
+          </span>
+        </header>
+        <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-border px-3 py-2 md:hidden">
+          <select
+            aria-label="Product"
+            value={product ?? ""}
+            onChange={(e) => {
+              setPicked(e.target.value);
+              setBranch("production");
+            }}
+            className="h-8 shrink-0 rounded-full bg-surface px-3 text-sm text-foreground ring-1 ring-border"
+          >
+            {state?.products.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          {VIEWS.map((v) => navItem(v, true))}
+        </div>
+        {(branchError || wsError) && (
+          <p role="alert" className="flex items-center justify-between gap-3 border-b border-border bg-destructive/10 px-5 py-2 text-sm text-destructive">
+            {branchError ?? wsError}
+            <Button size="sm" variant="ghost" onClick={() => (setBranchError(null), setWsError(null))}>
+              Dismiss
+            </Button>
+          </p>
+        )}
+
+        {!state ? (
+          <div className="flex-1 space-y-3 p-8" aria-busy="true" aria-label="Loading">
+            <Skeleton className="h-8 w-1/3" />
+            <Skeleton className="h-64 w-full rounded-2xl" />
+          </div>
+        ) : state.products.length === 0 ? (
+          <EmptyState title="Run `gtm init` in a product repo to start." />
+        ) : isMap && !ws ? (
+          wsError ? (
+            <ErrorState message={wsError} onRetry={reload} />
+          ) : (
+            <div className="flex-1 p-8" aria-busy="true" aria-label="Loading map">
+              <Skeleton className="h-full w-full rounded-2xl" />
             </div>
-          ))}
-        </div>
-      ) : state.products.length === 0 ? (
-        <EmptyState title="Run `gtm init` in a product repo to start." />
-      ) : (
-        <div className="flex min-h-0 min-w-0 flex-1 border-t border-border">
-          {tab === "field" && (
-            <FieldView
-              state={state}
-              product={product}
-              offers={offers}
-              wide={wide}
-              onRefresh={refresh}
-              onOpenMove={(id) => {
-                refresh();
-                setOpenMove(id);
-                setTab("moves");
-              }}
-              onOpenDrafts={() => setTab("moves")}
-              onOpenTruth={() => {
-                setDeepPane("truth");
-                setTab("deep");
-              }}
-            />
-          )}
-          {tab === "moves" && <DraftsView state={state} product={product} offers={offers} openId={openMove} onOpen={setOpenMove} onRefresh={refresh} />}
-          {tab === "deep" && <DeepView state={state} product={product} offers={offers} onRefresh={refresh} pane={deepPane} onPane={setDeepPane} />}
-        </div>
-      )}
+          )
+        ) : (
+          <div className="flex min-h-0 min-w-0 flex-1">
+            {view === "canvas" && ws && (
+              <CanvasView ws={ws} signals={state.signals} metrics={scores.metrics} marks={scores.marks} selected={selected} onSelect={setSelected} onChange={save} onReload={reload} onOpenBranch={openBranch} />
+            )}
+            {view === "gallery" && ws && <GalleryView ws={ws} signals={state.signals} selected={selected} onSelect={setSelected} onChange={save} onReload={reload} />}
+            {view === "compare" && ws && (
+              <CompareView
+                key={`${ws.product}:${ws.branches.length}`}
+                ws={ws}
+                onOpen={openBranch}
+                onMerged={() => {
+                  setBranch("production");
+                  reload();
+                  setView("canvas");
+                }}
+                onDropped={() => {
+                  setBranch("production");
+                  reload();
+                }}
+              />
+            )}
+            {view === "index" && ws && <IndexView ws={ws} state={state} offer={product ? offers[product] : undefined} onOpen={openIndex} />}
+            {view === "intelligence" && (
+              <FieldView
+                state={state}
+                product={product}
+                offers={offers}
+                wide={wide}
+                onRefresh={refresh}
+                onOpenMove={(id) => {
+                  refresh();
+                  setOpenMove(id);
+                  setView("execution");
+                }}
+                onOpenDrafts={() => setView("execution")}
+                onOpenTruth={() => {
+                  setDeepPane("truth");
+                  setView("truth");
+                }}
+              />
+            )}
+            {view === "execution" && <DraftsView state={state} product={product} offers={offers} openId={openMove} onOpen={setOpenMove} onRefresh={refresh} />}
+            {view === "truth" && <DeepView state={state} product={product} offers={offers} onRefresh={refresh} pane={deepPane} onPane={setDeepPane} />}
+          </div>
+        )}
+      </main>
     </div>
   );
 }

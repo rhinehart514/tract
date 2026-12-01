@@ -1,4 +1,4 @@
-import type { ActionBatch, ChannelId, Exclusion, FrameDetail, Offer, Outcome, Proposal, Result, Signal, SignalDetail, State, StrategyRule, TimelineItem, Account } from "@core/types.ts";
+import type { AgentRequest, ArchDiff, ArchMetrics, Architecture, SurfacePreview, Workspace, ActionBatch, ChannelId, Exclusion, FrameDetail, Offer, Outcome, Proposal, Result, Signal, SignalDetail, State, StrategyRule, TimelineItem, Account } from "@core/types.ts";
 import type { Delivery } from "@core/channels.ts";
 
 export type Draft = { to: string; subject: string; title: string; body: string };
@@ -55,6 +55,17 @@ export const api = {
   exclusions: () => call<Exclusion[]>("/api/exclusions"),
   exclude: (pattern: string, reason: string) => send<Exclusion>("POST", "/api/exclusions", { pattern, reason }),
   unexclude: (id: number) => send<{ ok: true }>("DELETE", `/api/exclusions/${id}`),
+  workspace: (product: string, branch: string) => call<Workspace>(`/api/products/${product}/workspace?branch=${encodeURIComponent(branch)}`),
+  saveArchitecture: (product: string, branch: string, architecture: Architecture) => send<Workspace>("PUT", `/api/products/${product}/architecture`, { branch, architecture }),
+  createBranch: (product: string, name: string, description: string, from: string) => send<Workspace>("POST", `/api/products/${product}/branches`, { name, description, from }),
+  dropBranch: (product: string, name: string) => send<{ ok: true }>("DELETE", `/api/products/${product}/branches/${name}`),
+  merge: (product: string, name: string) => send<Workspace>("POST", `/api/products/${product}/branches/${name}/merge`),
+  compare: (product: string, a: string, b: string) => call<{ diff: ArchDiff; metrics: [ArchMetrics, ArchMetrics] }>(`/api/products/${product}/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`),
+  evidence: (product: string, nodeId: string, signalId: number, linked: boolean) => send<{ ok: true }>("POST", `/api/products/${product}/evidence`, { nodeId, signalId, linked }),
+  preview: (url: string) => send<SurfacePreview>("POST", "/api/previews", { url }),
+  request: (product: string, branch: string, selection: string[], instruction: string) => send<AgentRequest>("POST", `/api/products/${product}/requests`, { branch, selection, instruction }),
+  cancelRequest: (id: number) => send<{ ok: true }>("DELETE", `/api/requests/${id}`),
+
   result: (ref: string, kind: Result["kind"], value = 0) => send<Result>("POST", "/api/results", { ref, kind, value, source: "you" }),
 };
 

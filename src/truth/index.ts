@@ -2,11 +2,13 @@
 // committed gtm/ folder. It owns the Offer aggregate, claim verification against
 // code, strategy rules, and proposals. Agents can propose; only a person commits.
 
-import type { Claim, ClaimStatus, Offer, Proposal, RuleKind, RuleScope, StrategyRule } from "../core/types.ts";
+import { diffArchitectures, metrics } from "../core/architecture.ts";
+import type { ArchDiff, ArchMetrics, Architecture, Branch, Claim, ClaimStatus, Offer, Proposal, RuleKind, RuleScope, StrategyRule } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import type { EventBus } from "../shared/events.ts";
 import { json, num, str, type Sql } from "../shared/sql.ts";
 import { parseAnchor, readAnchor } from "./anchors.ts";
+import { deleteBranch, listBranches, PRODUCTION, readProduction, writeBranch, writeProduction } from "./architecture.ts";
 import { readTruth, writeLock, writeOfferFields, writeRules, type TruthFiles } from "./files.ts";
 
 export interface ProductTruth {
@@ -21,6 +23,19 @@ export interface ProductTruth {
   propose(product: string, kind: Proposal["kind"], payload: Record<string, unknown>, rationale: string, by: string): Proposal;
   proposals(product?: string): Proposal[];
   repoOf(product: string): string;
+
+  // Distribution architecture. Production is what exists; branches are possible futures.
+  architecture(product: string, branch?: string): Architecture;
+  branches(product: string): Branch[];
+  saveBranch(product: string, branch: Branch): Branch;
+  dropBranch(product: string, name: string): void;
+  // Human-only: makes a branch (or an edit) the production architecture.
+  merge(product: string, branch: string, by: string): Architecture;
+  saveProduction(product: string, a: Architecture): Architecture;
+  compare(product: string, a: string, b: string): { diff: ArchDiff; metrics: [ArchMetrics, ArchMetrics] };
+  linkEvidence(product: string, nodeId: string, signalId: number): void;
+  unlinkEvidence(product: string, nodeId: string, signalId: number): void;
+  evidence(product: string): Map<string, number[]>;
 }
 
 const toProposal = (r: Record<string, unknown>): Proposal => ({
@@ -109,6 +124,20 @@ export const createProductTruth = (db: Sql, events: EventBus): ProductTruth => {
     return next;
   };
 
+  const architecture: ProductTruth["architecture"] = (product, branch = PRODUCTION) => {
+    const dir = readTruth(repoOf(product)).dir;
+    if (branch === PRODUCTION) return readProduction(dir);
+    const b = listBranches(dir).find((x) => x.name === branch);
+    if (!b) throw new GtmError(`No branch "${branch}".`, 404, "unknown_branch");
+    return b.architecture;
+  };
+
+  const evidence: ProductTruth["evidence"] = (product) => {
+    const m = new Map<string, number[]>();
+    for (const r of db.all("select node_id, signal_id from arch_evidence where product = ? order by signal_id", product)) m.set(str(r.node_id), [...(m.get(str(r.node_id)) ?? []), num(r.signal_id)]);
+    return m;
+  };
+
   return {
     register,
     repoOf,
@@ -141,6 +170,36 @@ export const createProductTruth = (db: Sql, events: EventBus): ProductTruth => {
 
     proposals: (product) =>
       (product ? db.all("select * from truth_proposals where product = ? order by id desc", product) : db.all("select * from truth_proposals order by id desc")).map((r) => toProposal(r)),
+
+    architecture,
+    branches: (product) => listBranches(readTruth(repoOf(product)).dir),
+    saveBranch(product, branch) {
+      writeBranch(readTruth(repoOf(product)).dir, branch);
+      return branch;
+    },
+    dropBranch: (product, name) => deleteBranch(readTruth(repoOf(product)).dir, name),
+    merge(product, branch, by) {
+      const dir = readTruth(repoOf(product)).dir;
+      const b = listBranches(dir).find((x) => x.name === branch);
+      if (!b) throw new GtmError(`No branch "${branch}".`, 404, "unknown_branch");
+      writeProduction(dir, b.architecture);
+      events.emit({ type: "ArchitectureMerged", product, branch, by });
+      return readProduction(dir);
+    },
+    saveProduction(product, a) {
+      const dir = readTruth(repoOf(product)).dir;
+      writeProduction(dir, a);
+      return readProduction(dir);
+    },
+    compare(product, a, b) {
+      const ev = new Set(evidence(product).keys());
+      const A = architecture(product, a);
+      const B = architecture(product, b);
+      return { diff: diffArchitectures(A, B), metrics: [metrics(A, ev), metrics(B, ev)] };
+    },
+    linkEvidence: (product, nodeId, signalId) => void db.run("insert or ignore into arch_evidence (product, node_id, signal_id) values (?, ?, ?)", product, nodeId, signalId),
+    unlinkEvidence: (product, nodeId, signalId) => void db.run("delete from arch_evidence where product = ? and node_id = ? and signal_id = ?", product, nodeId, signalId),
+    evidence,
 
     decide(id, decision) {
       const r = db.one("select * from truth_proposals where id = ?", id);
