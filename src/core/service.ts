@@ -1,26 +1,31 @@
 // The one core. The HTTP API (for the app) and the MCP server (for agents) both
-// call these functions, so they can never disagree. Agents get no way to
-// approve or send: those exist only behind the app's buttons.
+// call these functions, so they can never disagree. Agents get no way to approve
+// or deliver a move: those exist only behind the app's buttons.
 
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import { approvalHash, gmailComposeUrl, WEEKLY_CAP } from "./approval.ts";
-import { lintMessage } from "./lint.ts";
+import { CHANNEL_DEFS, channelInfo, type MoveDraft } from "../channels/index.ts";
+import { approvalHash, WEEKLY_CAP } from "./approval.ts";
+import type { Check } from "./lint.ts";
 import { loadTruth } from "./truth.ts";
 import {
-  LANES,
-  type Card,
-  type CardDetail,
-  type CardKind,
-  type Draft,
-  type Lane,
+  MOVE_STATUSES,
+  type ChannelId,
+  type Entity,
+  type EntityKind,
+  type Move,
+  type MoveDetail,
+  type MoveStatus,
   type Note,
   type Outcome,
-  type Person,
   type ProductSummary,
   type Rule,
   type Run,
+  type Signal,
+  type SignalDetail,
+  type SignalKind,
+  type SourceInfo,
   type State,
   type Touch,
   type Truth,
@@ -39,28 +44,11 @@ export class GtmError extends Error {
 const s = (v: SQLInputValue | undefined): string => (v === null || v === undefined ? "" : String(v));
 const sn = (v: SQLInputValue | undefined): string | null => (v === null || v === undefined ? null : String(v));
 const n = (v: SQLInputValue | undefined): number => Number(v ?? 0);
+const nn = (v: SQLInputValue | undefined): number | null => (v === null || v === undefined ? null : Number(v));
 
-const toCard = (r: Row): Card => ({
+const toEntity = (r: Row): Entity => ({
   id: n(r.id),
-  product: s(r.product),
-  kind: s(r.kind) as CardKind,
-  lane: s(r.lane) as Lane,
-  title: s(r.title),
-  summary: s(r.summary),
-  whyNow: s(r.why_now),
-  sourceUrl: sn(r.source_url),
-  sourceName: s(r.source_name),
-  play: sn(r.play),
-  fit: n(r.fit),
-  urgency: n(r.urgency),
-  personId: r.person_id === null ? null : n(r.person_id),
-  truthVersion: s(r.truth_version),
-  createdAt: s(r.created_at),
-  updatedAt: s(r.updated_at),
-});
-
-const toPerson = (r: Row): Person => ({
-  id: n(r.id),
+  kind: s(r.kind) as EntityKind,
   name: s(r.name),
   email: sn(r.email),
   org: sn(r.org),
@@ -68,36 +56,50 @@ const toPerson = (r: Row): Person => ({
   ownerProduct: s(r.owner_product),
 });
 
-const toDraft = (r: Row): Draft => ({
-  cardId: n(r.card_id),
-  to: s(r.recipient),
-  subject: s(r.subject),
-  body: s(r.body),
-  approvedHash: sn(r.approved_hash),
-  approvedAt: sn(r.approved_at),
-  sentAt: sn(r.sent_at),
+const toSignal = (r: Row): Signal => ({
+  id: n(r.id),
+  product: s(r.product),
+  kind: s(r.kind) as SignalKind,
+  title: s(r.title),
+  evidence: s(r.evidence),
+  whyNow: s(r.why_now),
+  sourceName: s(r.source_name),
+  sourceUrl: sn(r.source_url),
+  play: sn(r.play),
+  strength: n(r.strength),
+  observedAt: s(r.observed_at),
+  themes: JSON.parse(s(r.themes) || "[]") as string[],
+  entityId: nn(r.entity_id),
+  status: s(r.status) as Signal["status"],
+  truthVersion: s(r.truth_version),
+  createdAt: s(r.created_at),
 });
 
 export interface SignalInput {
   product: string;
-  kind?: CardKind;
+  kind?: SignalKind;
   title: string;
-  summary?: string;
+  evidence?: string;
   whyNow?: string;
-  sourceUrl?: string;
   sourceName?: string;
+  sourceUrl?: string;
   play?: string;
-  fit?: number;
-  urgency?: number;
-  person?: { name: string; email?: string; org?: string; url?: string };
+  strength?: number;
+  observedAt?: string;
+  themes?: string[];
+  entity?: { kind?: EntityKind; name: string; email?: string; org?: string; url?: string };
 }
 
-export type QuickAction = "write" | "watch" | "not_a_fit" | "skip" | "reopen";
+const OPEN_MOVE: MoveStatus[] = ["draft", "approved"];
+const clamp = (v: number | undefined, d: number) => Math.max(0, Math.min(100, Math.round(v ?? d)));
+const cleanThemes = (t: string[] = []) => [...new Set(t.map((x) => x.trim().toLowerCase()).filter(Boolean))].slice(0, 6);
 
 export class Gtm {
   db: DatabaseSync;
-  constructor(db: DatabaseSync) {
+  sources: SourceInfo[];
+  constructor(db: DatabaseSync, sources: SourceInfo[] = []) {
     this.db = db;
+    this.sources = sources;
   }
 
   private all(sql: string, ...p: SQLInputValue[]): Row[] {
@@ -106,15 +108,18 @@ export class Gtm {
   private one(sql: string, ...p: SQLInputValue[]): Row | undefined {
     return this.db.prepare(sql).get(...p) as Row | undefined;
   }
-  private run(sql: string, ...p: SQLInputValue[]): number {
+  private exec(sql: string, ...p: SQLInputValue[]): number {
     return Number(this.db.prepare(sql).run(...p).lastInsertRowid);
+  }
+  private event(product: string, target: string, action: string, reason: string | null = null): void {
+    this.exec("insert into events (product, target, action, reason) values (?, ?, ?, ?)", product, target, action, reason);
   }
 
   // ---- products and truth -------------------------------------------------
 
   register(repoDir: string): Truth {
     const t = loadTruth(repoDir);
-    this.run(
+    this.exec(
       `insert into products (id, name, dir, truth_version) values (?, ?, ?, ?)
        on conflict(id) do update set name = excluded.name, dir = excluded.dir, truth_version = excluded.truth_version`,
       t.product,
@@ -132,303 +137,382 @@ export class Gtm {
     return this.register(s(r.dir));
   }
 
+  private currentVersion(product: string): string | null {
+    try {
+      return this.truth(product).version;
+    } catch {
+      // A moved or broken repo can't be compared; callers treat null as "unknown".
+      return null;
+    }
+  }
+
   products(): ProductSummary[] {
     return this.all("select * from products order by name").map((p) => {
       const id = s(p.id);
-      const counts = Object.fromEntries(LANES.map((l) => [l, 0])) as Record<Lane, number>;
-      for (const c of this.all("select lane, count(*) as c from cards where product = ? group by lane", id)) {
-        counts[s(c.lane) as Lane] = n(c.c);
-      }
-      let truthVersion = s(p.truth_version);
-      try {
-        truthVersion = this.truth(id).version;
-      } catch {
-        // A moved or broken repo keeps its last known version; the card list still loads.
-      }
-      return { id, name: s(p.name), dir: s(p.dir), truthVersion, counts };
+      const moves = Object.fromEntries(MOVE_STATUSES.map((m) => [m, 0])) as Record<MoveStatus, number>;
+      for (const r of this.all("select status, count(*) as c from moves where product = ? group by status", id)) moves[s(r.status) as MoveStatus] = n(r.c);
+      return {
+        id,
+        name: s(p.name),
+        dir: s(p.dir),
+        truthVersion: this.currentVersion(id) ?? s(p.truth_version),
+        open: n(this.one("select count(*) as c from signals where product = ? and status = 'open'", id)?.c),
+        moves,
+      };
     });
   }
 
-  // ---- signals and cards --------------------------------------------------
+  // ---- entities -----------------------------------------------------------
 
-  private upsertPerson(p: NonNullable<SignalInput["person"]>, product: string): number {
-    if (p.email) {
-      const found = this.one("select id from people where email = ?", p.email.toLowerCase());
-      if (found) return n(found.id);
-    } else if (p.url) {
-      const found = this.one("select id from people where url = ?", p.url);
+  private upsertEntity(e: NonNullable<SignalInput["entity"]>, product: string): number {
+    const email = e.email?.trim().toLowerCase() || null;
+    if (email) {
+      const found = this.one("select id from entities where email = ?", email);
       if (found) return n(found.id);
     }
-    return this.run(
-      "insert into people (name, email, org, url, owner_product) values (?, ?, ?, ?, ?)",
-      p.name,
-      p.email ? p.email.toLowerCase() : null,
-      p.org ?? null,
-      p.url ?? null,
+    if (e.url) {
+      const found = this.one("select id from entities where url = ?", e.url);
+      if (found) {
+        if (email) this.exec("update entities set email = ? where id = ? and email is null", email, n(found.id));
+        return n(found.id);
+      }
+    }
+    return this.exec(
+      "insert into entities (kind, name, email, org, url, owner_product) values (?, ?, ?, ?, ?, ?)",
+      e.kind ?? "person",
+      e.name,
+      email,
+      e.org ?? null,
+      e.url ?? null,
       product,
     );
   }
 
-  addSignal(input: SignalInput): { card: Card; created: boolean } {
-    const t = this.truth(input.product);
-    if (input.sourceUrl) {
-      const dup = this.one("select * from cards where product = ? and source_url = ?", input.product, input.sourceUrl);
-      if (dup) return { card: toCard(dup), created: false };
-    }
-    const personId = input.person ? this.upsertPerson(input.person, input.product) : null;
-    const clamp = (v: number | undefined, d: number) => Math.max(0, Math.min(100, Math.round(v ?? d)));
-    const id = this.run(
-      `insert into cards (product, kind, title, summary, why_now, source_url, source_name, play, fit, urgency, person_id, truth_version)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      input.product,
-      input.kind ?? "signal",
-      input.title,
-      input.summary ?? "",
-      input.whyNow ?? "",
-      input.sourceUrl ?? null,
-      input.sourceName ?? "manual",
-      input.play ?? null,
-      clamp(input.fit, 50),
-      clamp(input.urgency, 50),
-      personId,
-      t.version,
-    );
-    return { card: this.card(id), created: true };
+  entity(id: number): Entity | null {
+    const r = this.one("select * from entities where id = ?", id);
+    return r ? toEntity(r) : null;
   }
 
-  card(id: number): Card {
-    const r = this.one("select * from cards where id = ?", id);
-    if (!r) throw new GtmError(`No card ${id}.`, 404);
-    return toCard(r);
-  }
-
-  detail(id: number): CardDetail {
-    const card = this.card(id);
-    const pr = card.personId === null ? undefined : this.one("select * from people where id = ?", card.personId);
-    const dr = this.one("select * from drafts where card_id = ?", id);
-    const notes = this.all("select * from notes where card_id = ? order by id", id).map(
-      (r): Note => ({
-        id: n(r.id),
-        cardId: n(r.card_id),
-        author: s(r.author) as Note["author"],
-        kind: s(r.kind) as Note["kind"],
-        body: s(r.body),
-        createdAt: s(r.created_at),
-      }),
-    );
-    const history = card.personId === null ? [] : this.touches(card.personId);
-    let stale: boolean;
-    try {
-      stale = card.truthVersion !== this.truth(card.product).version && ["found", "writing", "approved"].includes(card.lane);
-    } catch {
-      // A moved or broken repo can't be compared; don't claim the card is stale.
-      stale = false;
-    }
-    return { card, person: pr ? toPerson(pr) : null, draft: dr ? toDraft(dr) : null, notes, history, stale };
-  }
-
-  private touches(personId: number): Touch[] {
-    return this.all("select * from touches where person_id = ? order by sent_at desc", personId).map((r) => ({
+  private touches(entityId: number): Touch[] {
+    return this.all("select * from touches where entity_id = ? order by sent_at desc", entityId).map((r) => ({
       id: n(r.id),
-      personId: n(r.person_id),
+      entityId: n(r.entity_id),
       product: s(r.product),
-      cardId: r.card_id === null ? null : n(r.card_id),
+      moveId: nn(r.move_id),
+      channel: s(r.channel) as ChannelId,
       sentAt: s(r.sent_at),
     }));
   }
 
-  private setLane(id: number, lane: Lane): void {
-    this.run("update cards set lane = ?, updated_at = datetime('now') where id = ?", lane, id);
-  }
+  // ---- signals ------------------------------------------------------------
 
-  private event(card: Card, action: string, reason: string | null = null): void {
-    this.run("insert into events (card_id, product, action, reason) values (?, ?, ?, ?)", card.id, card.product, action, reason);
-  }
-
-  act(id: number, action: QuickAction, reason?: string): CardDetail {
-    const card = this.card(id);
-    switch (action) {
-      case "write": {
-        const person = card.personId === null ? undefined : this.one("select email from people where id = ?", card.personId);
-        this.run(
-          "insert into drafts (card_id, recipient) values (?, ?) on conflict(card_id) do nothing",
-          id,
-          s(person?.email),
-        );
-        this.setLane(id, "writing");
-        break;
-      }
-      case "watch":
-        this.addNote(id, "you", "note", "Watching this account.");
-        break;
-      case "not_a_fit": {
-        if (!reason) throw new GtmError("Say why it isn't a fit, so the agents learn.");
-        this.setLane(id, "closed");
-        // Repeated reasons become a proposed rule you can accept.
-        const same = n(
-          this.one("select count(*) as c from events where product = ? and action = 'not_a_fit' and reason = ?", card.product, reason)?.c,
-        );
-        if (same + 1 >= 3) this.proposeRule(card.product, `Score down signals like these: "${reason}" (${same + 1} times).`, "click");
-        break;
-      }
-      case "skip":
-        this.setLane(id, "closed");
-        break;
-      case "reopen":
-        this.setLane(id, "found");
-        break;
+  addSignal(input: SignalInput): { signal: Signal; created: boolean } {
+    const t = this.truth(input.product);
+    if (input.sourceUrl) {
+      const dup = this.one("select * from signals where product = ? and source_url = ?", input.product, input.sourceUrl);
+      if (dup) return { signal: toSignal(dup), created: false };
     }
-    this.event(card, action, reason ?? null);
-    return this.detail(id);
-  }
-
-  // ---- writing, approving, sending ----------------------------------------
-
-  checks(id: number) {
-    const d = this.detail(id);
-    const t = this.truth(d.card.product);
-    const draft = d.draft ?? { to: "", subject: "", body: "" };
-    // Figures from the brief are facts about them, so they count as backed too.
-    const backed = [...t.claims.map((c) => c.text), d.card.summary, d.card.whyNow];
-    return lintMessage(draft.subject, draft.body, { claimTexts: backed, avoid: t.voice.avoid, firstTouch: d.history.length === 0 });
-  }
-
-  saveDraft(id: number, input: { to: string; subject: string; body: string }): CardDetail {
-    const card = this.card(id);
-    if (card.lane === "sent") throw new GtmError("Already sent. Start a follow-up instead.", 409);
-    const existing = this.one("select * from drafts where card_id = ?", id);
-    const hash = approvalHash(input.to, input.subject, input.body);
-    const keepApproval = existing && sn(existing.approved_hash) === hash;
-    this.run(
-      `insert into drafts (card_id, recipient, subject, body) values (?, ?, ?, ?)
-       on conflict(card_id) do update set recipient = excluded.recipient, subject = excluded.subject, body = excluded.body,
-       approved_hash = ?, approved_at = ?`,
-      id,
-      input.to.trim(),
-      input.subject,
-      input.body,
-      keepApproval ? hash : null,
-      keepApproval ? sn(existing?.approved_at) : null,
+    const entityId = input.entity ? this.upsertEntity(input.entity, input.product) : null;
+    const id = this.exec(
+      `insert into signals (product, kind, title, evidence, why_now, source_name, source_url, play, strength, observed_at, themes, entity_id, truth_version)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, coalesce(?, datetime('now')), ?, ?, ?)`,
+      input.product,
+      input.kind ?? "person",
+      input.title,
+      input.evidence ?? "",
+      input.whyNow ?? "",
+      input.sourceName ?? "manual",
+      input.sourceUrl ?? null,
+      input.play ?? null,
+      clamp(input.strength, 50),
+      input.observedAt ?? null,
+      JSON.stringify(cleanThemes(input.themes)),
+      entityId,
+      t.version,
     );
-    if (!keepApproval && card.lane === "approved") this.setLane(id, "writing");
-    if (card.lane === "found") this.setLane(id, "writing");
-    return this.detail(id);
+    return { signal: this.signal(id), created: true };
   }
 
-  approve(id: number): { detail: CardDetail; composeUrl: string } {
-    const d = this.detail(id);
-    const draft = d.draft;
-    if (!draft || !draft.body.trim() || !draft.subject.trim()) throw new GtmError("Write a subject and a message first.");
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(draft.to)) throw new GtmError("Add the recipient's email address.");
-    const blocking = this.checks(id).filter((c) => !c.ok && c.id === "claims");
-    if (blocking.length) throw new GtmError(`Unbacked figures: ${blocking[0]?.value}. Add them to claims.md or cut them.`);
-    if (d.person) {
-      const recent = n(
-        this.one("select count(*) as c from touches where person_id = ? and sent_at > datetime('now', '-7 days')", d.person.id)?.c,
-      );
-      if (recent >= WEEKLY_CAP) {
-        throw new GtmError(`${d.person.name} already got an email from one of your products this week.`, 409);
+  signal(id: number): Signal {
+    const r = this.one("select * from signals where id = ?", id);
+    if (!r) throw new GtmError(`No signal ${id}.`, 404);
+    return toSignal(r);
+  }
+
+  signalDetail(id: number): SignalDetail {
+    const signal = this.signal(id);
+    const entity = signal.entityId === null ? null : this.entity(signal.entityId);
+    const moveIds = this.all("select move_id from move_signals where signal_id = ?", id).map((r) => n(r.move_id));
+    const current = this.currentVersion(signal.product);
+    return {
+      signal,
+      entity,
+      history: entity ? this.touches(entity.id) : [],
+      moves: moveIds.map((m) => this.move(m)),
+      stale: signal.status === "open" && current !== null && signal.truthVersion !== current,
+    };
+  }
+
+  tagSignals(ids: number[], themes: string[], mode: "add" | "set" = "add"): Signal[] {
+    return ids.map((id) => {
+      const sig = this.signal(id);
+      const next = cleanThemes(mode === "set" ? themes : [...sig.themes, ...themes]);
+      this.exec("update signals set themes = ? where id = ?", JSON.stringify(next), id);
+      return this.signal(id);
+    });
+  }
+
+  dismiss(ids: number[], reason: string): Signal[] {
+    const out = ids.map((id) => {
+      const sig = this.signal(id);
+      this.exec("update signals set status = 'dismissed' where id = ?", id);
+      this.event(sig.product, `signal:${id}`, "dismiss", reason);
+      return this.signal(id);
+    });
+    // The same reason three times becomes a proposed rule you can accept.
+    const product = out[0]?.product;
+    if (product) {
+      const count = n(this.one("select count(*) as c from events where product = ? and action = 'dismiss' and reason = ?", product, reason)?.c);
+      if (count >= 3) this.proposeRule(product, `Score down signals like these: "${reason}" (${count} times).`, "click");
+    }
+    return out;
+  }
+
+  reopen(id: number): Signal {
+    const sig = this.signal(id);
+    this.exec("update signals set status = 'open' where id = ?", id);
+    this.event(sig.product, `signal:${id}`, "reopen");
+    return this.signal(id);
+  }
+
+  // ---- moves --------------------------------------------------------------
+
+  private moveSignalIds(moveId: number): number[] {
+    return this.all("select signal_id from move_signals where move_id = ? order by signal_id", moveId).map((r) => n(r.signal_id));
+  }
+
+  move(id: number): Move {
+    const r = this.one("select * from moves where id = ?", id);
+    if (!r) throw new GtmError(`No move ${id}.`, 404);
+    return {
+      id: n(r.id),
+      product: s(r.product),
+      channel: s(r.channel) as ChannelId,
+      status: s(r.status) as MoveStatus,
+      title: s(r.title),
+      to: s(r.recipient),
+      subject: s(r.subject),
+      body: s(r.body),
+      signalIds: this.moveSignalIds(id),
+      entityId: nn(r.entity_id),
+      approvedHash: sn(r.approved_hash),
+      approvedAt: sn(r.approved_at),
+      sentAt: sn(r.sent_at),
+      outcome: sn(r.outcome) as Outcome | null,
+      truthVersion: s(r.truth_version),
+      createdAt: s(r.created_at),
+      updatedAt: s(r.updated_at),
+    };
+  }
+
+  moveDetail(id: number): MoveDetail {
+    const move = this.move(id);
+    const signals = move.signalIds.map((sid) => this.signal(sid));
+    const entity = move.entityId === null ? null : this.entity(move.entityId);
+    const notes = this.all("select * from notes where move_id = ? order by id", id).map(
+      (r): Note => ({ id: n(r.id), moveId: n(r.move_id), author: s(r.author) as Note["author"], kind: s(r.kind) as Note["kind"], body: s(r.body), createdAt: s(r.created_at) }),
+    );
+    const current = this.currentVersion(move.product);
+    return {
+      move,
+      signals,
+      entity,
+      history: entity ? this.touches(entity.id) : [],
+      notes,
+      stale: OPEN_MOVE.includes(move.status) && current !== null && move.truthVersion !== current,
+    };
+  }
+
+  // Respond: one move answers one or more signals from the same product.
+  createMove(signalIds: number[], channel: ChannelId, by: "you" | "agent" = "you"): MoveDetail {
+    if (!CHANNEL_DEFS[channel]) throw new GtmError(`Unknown channel "${channel}".`);
+    const signals = signalIds.map((id) => this.signal(id));
+    const products = new Set(signals.map((x) => x.product));
+    if (signals.length === 0) throw new GtmError("Pick at least one signal.");
+    if (products.size > 1) throw new GtmError("A move speaks for one product. Pick signals from one product.");
+    const product = signals[0]?.product ?? "";
+    const t = this.truth(product);
+    // A one-to-one move goes to the one entity behind the signals, if there is exactly one.
+    const entityIds = [...new Set(signals.map((x) => x.entityId).filter((x): x is number => x !== null))];
+    const entityId = CHANNEL_DEFS[channel].oneToOne && entityIds.length === 1 ? (entityIds[0] ?? null) : null;
+    const entity = entityId === null ? null : this.entity(entityId);
+    // A listing is about you, so it starts with your product's name; a page starts empty.
+    const title = channel === "listing" ? t.name : "";
+    const id = this.exec(
+      "insert into moves (product, channel, recipient, title, entity_id, truth_version) values (?, ?, ?, ?, ?, ?)",
+      product,
+      channel,
+      entity?.email ?? "",
+      title,
+      entityId,
+      t.version,
+    );
+    for (const sid of signalIds) this.exec("insert or ignore into move_signals (move_id, signal_id) values (?, ?)", id, sid);
+    this.event(product, `move:${id}`, "create", by);
+    return this.moveDetail(id);
+  }
+
+  private draftOf(m: Move): MoveDraft {
+    return { to: m.to, subject: m.subject, title: m.title, body: m.body };
+  }
+
+  checks(id: number): Check[] {
+    const d = this.moveDetail(id);
+    const t = this.truth(d.move.product);
+    // Figures from the evidence are facts about them, so they count as backed too.
+    const backed = [...t.claims.map((c) => c.text), ...d.signals.flatMap((x) => [x.evidence, x.whyNow, x.title])];
+    const firstTouch = d.history.filter((h) => h.channel === "email").length === 0;
+    return CHANNEL_DEFS[d.move.channel].checks(this.draftOf(d.move), { claimTexts: backed, avoid: t.voice.avoid, firstTouch });
+  }
+
+  saveMove(id: number, input: Partial<MoveDraft>): MoveDetail {
+    const m = this.move(id);
+    if (m.status === "sent" || m.status === "closed") throw new GtmError("This move is done. Start a new one.", 409);
+    const next = { ...this.draftOf(m), ...input };
+    const keep = m.approvedHash === approvalHash({ channel: m.channel, ...next });
+    this.exec(
+      "update moves set recipient = ?, subject = ?, title = ?, body = ?, approved_hash = ?, approved_at = ?, status = ?, updated_at = datetime('now') where id = ?",
+      next.to.trim(),
+      next.subject,
+      next.title,
+      next.body,
+      keep ? m.approvedHash : null,
+      keep ? m.approvedAt : null,
+      keep ? m.status : "draft",
+      id,
+    );
+    return this.moveDetail(id);
+  }
+
+  approve(id: number): MoveDetail {
+    const m = this.move(id);
+    const ch = CHANNEL_DEFS[m.channel];
+    if (m.status !== "draft" && m.status !== "approved") throw new GtmError("This move is done.", 409);
+    if (m.channel !== "note" && !m.body.trim()) throw new GtmError("Write it first.");
+    if (ch.fields.subject && !m.subject.trim()) throw new GtmError("Add a subject.");
+    if (ch.fields.title && !m.title.trim()) throw new GtmError("Add a title.");
+    if (ch.fields.to && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m.to)) throw new GtmError("Add the recipient's email address.");
+    const unbacked = this.checks(id).find((c) => c.id === "claims" && !c.ok);
+    if (unbacked) throw new GtmError(`Unbacked figures: ${unbacked.value}. Add them to claims.md or cut them.`);
+    if (ch.oneToOne) {
+      const recipient = m.entityId ?? nn(this.one("select id from entities where email = ?", m.to.trim().toLowerCase())?.id);
+      if (recipient !== null) {
+        const recent = n(this.one("select count(*) as c from touches where entity_id = ? and channel = 'email' and sent_at > datetime('now', '-7 days')", recipient)?.c);
+        if (recent >= WEEKLY_CAP) throw new GtmError(`${this.entity(recipient)?.name ?? m.to} already got an email from one of your products this week.`, 409);
       }
     }
-    const hash = approvalHash(draft.to, draft.subject, draft.body);
-    this.run("update drafts set approved_hash = ?, approved_at = datetime('now') where card_id = ?", hash, id);
-    this.setLane(id, "approved");
-    this.event(d.card, "approve");
-    return { detail: this.detail(id), composeUrl: gmailComposeUrl(draft.to, draft.subject, draft.body) };
+    this.exec(
+      "update moves set approved_hash = ?, approved_at = datetime('now'), status = 'approved', updated_at = datetime('now') where id = ?",
+      approvalHash({ channel: m.channel, ...this.draftOf(m) }),
+      id,
+    );
+    this.event(m.product, `move:${id}`, "approve");
+    return this.moveDetail(id);
   }
 
-  markSent(id: number): CardDetail {
-    const d = this.detail(id);
-    const draft = d.draft;
-    if (!draft?.approvedHash) throw new GtmError("Approve the message before marking it sent.", 409);
-    if (approvalHash(draft.to, draft.subject, draft.body) !== draft.approvedHash) {
+  // You delivered it yourself (pressed send, posted, published). Only an approved,
+  // unchanged move can be marked delivered.
+  delivered(id: number): MoveDetail {
+    const d = this.moveDetail(id);
+    const m = d.move;
+    if (m.status !== "approved" && !(m.channel === "note" && m.status === "draft")) throw new GtmError("Approve it before marking it delivered.", 409);
+    if (m.channel !== "note" && approvalHash({ channel: m.channel, ...this.draftOf(m) }) !== m.approvedHash) {
       throw new GtmError("The text changed after you approved it. Approve again.", 409);
     }
-    this.run("update drafts set sent_at = datetime('now') where card_id = ?", id);
-    let personId = d.card.personId;
-    if (personId === null) {
-      personId = this.upsertPerson({ name: draft.to, email: draft.to }, d.card.product);
-      this.run("update cards set person_id = ? where id = ?", personId, id);
-    } else if (!d.person?.email) {
-      this.run("update people set email = ? where id = ? and email is null", draft.to.toLowerCase(), personId);
+    if (m.channel === "page") this.writeOutbox(m);
+    if (CHANNEL_DEFS[m.channel].oneToOne && m.to) {
+      const entityId = m.entityId ?? this.upsertEntity({ name: m.to, email: m.to }, m.product);
+      this.exec("update moves set entity_id = ? where id = ?", entityId, id);
+      this.exec("update entities set email = ? where id = ? and email is null", m.to.trim().toLowerCase(), entityId);
+      this.exec("insert into touches (entity_id, product, move_id, channel) values (?, ?, ?, ?)", entityId, m.product, id, m.channel);
     }
-    this.run("insert into touches (person_id, product, card_id) values (?, ?, ?)", personId, d.card.product, id);
-    this.setLane(id, "sent");
-    this.event(d.card, "sent");
-    return this.detail(id);
+    this.exec("update moves set status = 'sent', sent_at = datetime('now'), updated_at = datetime('now') where id = ?", id);
+    for (const sid of m.signalIds) this.exec("update signals set status = 'answered' where id = ? and status = 'open'", sid);
+    this.event(m.product, `move:${id}`, "delivered");
+    return this.moveDetail(id);
   }
 
-  recordOutcome(id: number, outcome: Outcome, note?: string): CardDetail {
-    const card = this.card(id);
-    this.setLane(id, outcome === "replied" || outcome === "meeting" ? "replied" : "closed");
-    this.addNote(id, "you", "outcome", note ? `${outcome}: ${note}` : outcome);
-    this.event(card, `outcome:${outcome}`, note ?? null);
-    return this.detail(id);
+  // Approved pages land in the product repo as markdown, for you or an agent to publish.
+  private writeOutbox(m: Move): void {
+    const dir = join(this.truth(m.product).dir, "outbox");
+    mkdirSync(dir, { recursive: true });
+    const slug = m.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || `move-${m.id}`;
+    writeFileSync(join(dir, `${slug}.md`), `# ${m.title}\n\n${m.body.trim()}\n`);
+  }
+
+  recordOutcome(id: number, outcome: Outcome, note?: string): MoveDetail {
+    const m = this.move(id);
+    this.exec("update moves set outcome = ?, status = 'closed', updated_at = datetime('now') where id = ?", outcome, id);
+    if (note) this.addNote(id, "you", "note", `${outcome}: ${note}`);
+    this.event(m.product, `move:${id}`, `outcome:${outcome}`, note ?? null);
+    return this.moveDetail(id);
+  }
+
+  discard(id: number): void {
+    const m = this.move(id);
+    if (m.status === "sent" || m.status === "closed") throw new GtmError("Delivered moves stay in the record.", 409);
+    this.exec("delete from notes where move_id = ?", id);
+    this.exec("delete from move_signals where move_id = ?", id);
+    this.exec("delete from moves where id = ?", id);
+    this.event(m.product, `move:${id}`, "discard");
   }
 
   addNote(id: number, author: Note["author"], kind: Note["kind"], body: string): Note {
-    this.card(id);
-    const nid = this.run("insert into notes (card_id, author, kind, body) values (?, ?, ?, ?)", id, author, kind, body);
-    const r = this.one("select * from notes where id = ?", nid);
-    return { id: nid, cardId: id, author, kind, body, createdAt: s(r?.created_at) };
+    this.move(id);
+    const nid = this.exec("insert into notes (move_id, author, kind, body) values (?, ?, ?, ?)", id, author, kind, body);
+    return { id: nid, moveId: id, author, kind, body, createdAt: s(this.one("select created_at from notes where id = ?", nid)?.created_at) };
   }
 
   // ---- memory: rules and the run log --------------------------------------
 
   proposeRule(product: string, text: string, origin: Rule["origin"]): Rule {
-    const dup = this.one("select * from rules where product = ? and text = ?", product, text);
-    const id = dup ? n(dup.id) : this.run("insert into rules (product, text, origin) values (?, ?, ?)", product, text, origin);
-    return this.rule(id);
+    const stem = text.replace(/\s*\(\d+ times\)\.$/, "");
+    const dup = this.one("select id from rules where product = ? and status = 'proposed' and substr(text, 1, ?) = ?", product, stem.length, stem);
+    if (dup) {
+      this.exec("update rules set text = ? where id = ?", text, n(dup.id));
+      return this.rule(n(dup.id));
+    }
+    return this.rule(this.exec("insert into rules (product, text, origin) values (?, ?, ?)", product, text, origin));
   }
 
   private rule(id: number): Rule {
     const r = this.one("select * from rules where id = ?", id);
     if (!r) throw new GtmError(`No rule ${id}.`, 404);
-    return {
-      id: n(r.id),
-      product: s(r.product),
-      text: s(r.text),
-      origin: s(r.origin) as Rule["origin"],
-      status: s(r.status) as Rule["status"],
-      createdAt: s(r.created_at),
-    };
+    return { id: n(r.id), product: s(r.product), text: s(r.text), origin: s(r.origin) as Rule["origin"], status: s(r.status) as Rule["status"], createdAt: s(r.created_at) };
   }
 
   // Accepting a rule writes it into the repo's voice.md: you decide what becomes truth.
   decideRule(id: number, status: "accepted" | "rejected"): Rule {
     const rule = this.rule(id);
     if (rule.status !== "proposed") throw new GtmError("Already decided.", 409);
-    this.run("update rules set status = ? where id = ?", status, id);
+    this.exec("update rules set status = ? where id = ?", status, id);
     if (status === "accepted") {
       const voicePath = join(this.truth(rule.product).dir, "voice.md");
       const current = existsSync(voicePath) ? readFileSync(voicePath, "utf8") : "# Voice\n\n## Rules\n";
-      if (/^## Rules/m.test(current)) {
-        writeFileSync(voicePath, current.replace(/^## Rules\n/m, `## Rules\n- ${rule.text}\n`));
-      } else {
-        appendFileSync(voicePath, `\n## Rules\n- ${rule.text}\n`);
-      }
+      if (/^## Rules/m.test(current)) writeFileSync(voicePath, current.replace(/^## Rules\n/m, `## Rules\n- ${rule.text}\n`));
+      else appendFileSync(voicePath, `\n## Rules\n- ${rule.text}\n`);
     }
     return this.rule(id);
   }
 
   logRun(product: string, agent: string, inputs: string[], outputs: string[]): Run {
     const t = this.truth(product);
-    const id = this.run(
-      "insert into runs (product, agent, inputs, outputs, truth_version) values (?, ?, ?, ?, ?)",
-      product,
-      agent,
-      JSON.stringify(inputs),
-      JSON.stringify(outputs),
-      t.version,
-    );
-    return this.runs(product).find((r) => r.id === id) as Run;
+    const id = this.exec("insert into runs (product, agent, inputs, outputs, truth_version) values (?, ?, ?, ?, ?)", product, agent, JSON.stringify(inputs), JSON.stringify(outputs), t.version);
+    return this.runs().find((r) => r.id === id) as Run;
   }
 
-  runs(product?: string): Run[] {
-    const rows = product
-      ? this.all("select * from runs where product = ? order by id desc limit 200", product)
-      : this.all("select * from runs order by id desc limit 200");
-    return rows.map((r) => ({
+  runs(): Run[] {
+    return this.all("select * from runs order by id desc limit 300").map((r) => ({
       id: n(r.id),
       product: s(r.product),
       agent: s(r.agent),
@@ -439,18 +523,35 @@ export class Gtm {
     }));
   }
 
-  playStats(product: string): { play: string; sends: number; replies: number; kill: boolean }[] {
+  // Per play (lens): how many moves went out and how many got a reply.
+  playStats(product: string): { play: string; moves: number; replies: number; kill: boolean }[] {
     const t = this.truth(product);
     return t.plays.map((p) => {
-      const sends = n(this.one("select count(*) as c from cards where product = ? and play = ? and lane in ('sent','replied','closed') and id in (select card_id from touches)", product, p.id)?.c);
-      const replies = n(this.one("select count(*) as c from cards where product = ? and play = ? and lane = 'replied'", product, p.id)?.c);
-      return { play: p.id, sends, replies, kill: sends >= t.kill.minSends && replies / Math.max(sends, 1) < t.kill.minReplyRate };
+      const q = (extra: string) =>
+        n(
+          this.one(
+            `select count(distinct m.id) as c from moves m join move_signals ms on ms.move_id = m.id join signals sg on sg.id = ms.signal_id
+             where m.product = ? and sg.play = ? and m.status in ('sent','closed') ${extra}`,
+            product,
+            p.id,
+          )?.c,
+        );
+      const moves = q("");
+      const replies = q("and m.outcome in ('replied','meeting','won')");
+      return { play: p.id, moves, replies, kill: moves >= t.kill.minSends && replies / Math.max(moves, 1) < t.kill.minReplyRate };
     });
   }
 
   state(): State {
-    const cards = this.all("select * from cards order by (fit * 2 + urgency) desc, id desc").map(toCard);
-    const rules = this.all("select * from rules order by id desc").map((r) => this.rule(n(r.id)));
-    return { products: this.products(), cards, rules, runs: this.runs() };
+    return {
+      products: this.products(),
+      signals: this.all("select * from signals order by strength desc, observed_at desc limit 2000").map(toSignal),
+      entities: this.all("select * from entities").map(toEntity),
+      moves: this.all("select id from moves order by updated_at desc").map((r) => this.move(n(r.id))),
+      rules: this.all("select id from rules order by id desc").map((r) => this.rule(n(r.id))),
+      runs: this.runs(),
+      channels: channelInfo(),
+      sources: this.sources,
+    };
   }
 }

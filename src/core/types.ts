@@ -1,16 +1,31 @@
-// Shared shapes for the core, the HTTP API, the MCP server and the web app.
-// Kept free of Node imports so the web app can import it too.
+// The GTM environment's objects. Like Pen's frames, everything people and agents
+// touch is one of these. Free of Node imports so the web app shares them.
+//
+//   Signal   something observed in the world, with evidence
+//   Entity   who or what a signal is about: a person, company, surface or query
+//   Move     what you do about one or more signals, on some channel
+//   Outcome  what happened after a move
+//   Truth    the repo's gtm/ files
 
-export const LANES = ["found", "writing", "approved", "sent", "replied", "closed"] as const;
-export type Lane = (typeof LANES)[number];
+export const SIGNAL_KINDS = ["person", "inbound", "product", "market", "search", "community", "calendar", "surface", "tool"] as const;
+export type SignalKind = (typeof SIGNAL_KINDS)[number];
 
-export const CARD_KINDS = ["signal", "surface", "gap", "tool", "reply"] as const;
-export type CardKind = (typeof CARD_KINDS)[number];
+export const SIGNAL_STATUSES = ["open", "answered", "dismissed"] as const;
+export type SignalStatus = (typeof SIGNAL_STATUSES)[number];
 
-export const NOT_A_FIT_REASONS = ["Too small", "Wrong buyer", "Bad timing", "Already a customer"] as const;
+export const ENTITY_KINDS = ["person", "company", "surface", "query"] as const;
+export type EntityKind = (typeof ENTITY_KINDS)[number];
 
-export const OUTCOMES = ["replied", "meeting", "won", "lost", "no_reply"] as const;
+export const CHANNELS = ["email", "post", "page", "listing", "note"] as const;
+export type ChannelId = (typeof CHANNELS)[number];
+
+export const MOVE_STATUSES = ["draft", "approved", "sent", "closed"] as const;
+export type MoveStatus = (typeof MOVE_STATUSES)[number];
+
+export const OUTCOMES = ["replied", "meeting", "won", "lost", "no_reply", "live"] as const;
 export type Outcome = (typeof OUTCOMES)[number];
+
+export const DISMISS_REASONS = ["Not our buyer", "Too small", "Bad timing", "Already a customer", "Noise"] as const;
 
 export interface Claim {
   key: string;
@@ -18,17 +33,19 @@ export interface Claim {
   source: string;
 }
 
-export interface PlaySource {
-  type: "hn" | "github" | "mcp_registry";
+export interface LensSource {
+  type: string;
   query: string;
 }
 
+// A play is a lens: a saved view over signals plus the move it usually calls for.
 export interface Play {
   id: string;
   name: string;
   trigger: string;
   cta: string;
-  sources: PlaySource[];
+  move: ChannelId;
+  sources: LensSource[];
   body: string;
 }
 
@@ -48,8 +65,9 @@ export interface Truth {
   dir: string;
 }
 
-export interface Person {
+export interface Entity {
   id: number;
+  kind: EntityKind;
   name: string;
   email: string | null;
   org: string | null;
@@ -57,40 +75,50 @@ export interface Person {
   ownerProduct: string;
 }
 
-export interface Card {
+export interface Signal {
   id: number;
   product: string;
-  kind: CardKind;
-  lane: Lane;
+  kind: SignalKind;
   title: string;
-  summary: string;
+  evidence: string;
   whyNow: string;
-  sourceUrl: string | null;
   sourceName: string;
+  sourceUrl: string | null;
   play: string | null;
-  fit: number;
-  urgency: number;
-  personId: number | null;
+  strength: number;
+  observedAt: string;
+  themes: string[];
+  entityId: number | null;
+  status: SignalStatus;
+  truthVersion: string;
+  createdAt: string;
+}
+
+export interface Move {
+  id: number;
+  product: string;
+  channel: ChannelId;
+  status: MoveStatus;
+  title: string;
+  to: string;
+  subject: string;
+  body: string;
+  signalIds: number[];
+  entityId: number | null;
+  approvedHash: string | null;
+  approvedAt: string | null;
+  sentAt: string | null;
+  outcome: Outcome | null;
   truthVersion: string;
   createdAt: string;
   updatedAt: string;
 }
 
-export interface Draft {
-  cardId: number;
-  to: string;
-  subject: string;
-  body: string;
-  approvedHash: string | null;
-  approvedAt: string | null;
-  sentAt: string | null;
-}
-
 export interface Note {
   id: number;
-  cardId: number;
+  moveId: number;
   author: "agent" | "you";
-  kind: "suggestion" | "critique" | "note" | "outcome";
+  kind: "suggestion" | "critique" | "note";
   body: string;
   createdAt: string;
 }
@@ -116,18 +144,27 @@ export interface Run {
 
 export interface Touch {
   id: number;
-  personId: number;
+  entityId: number;
   product: string;
-  cardId: number | null;
+  moveId: number | null;
+  channel: ChannelId;
   sentAt: string;
 }
 
-export interface CardDetail {
-  card: Card;
-  person: Person | null;
-  draft: Draft | null;
-  notes: Note[];
+export interface SignalDetail {
+  signal: Signal;
+  entity: Entity | null;
   history: Touch[];
+  moves: Move[];
+  stale: boolean;
+}
+
+export interface MoveDetail {
+  move: Move;
+  signals: Signal[];
+  entity: Entity | null;
+  history: Touch[];
+  notes: Note[];
   stale: boolean;
 }
 
@@ -136,12 +173,30 @@ export interface ProductSummary {
   name: string;
   dir: string;
   truthVersion: string;
-  counts: Record<Lane, number>;
+  open: number;
+  moves: Record<MoveStatus, number>;
+}
+
+export interface ChannelInfo {
+  id: ChannelId;
+  label: string;
+  oneToOne: boolean;
+  verb: string;
+}
+
+export interface SourceInfo {
+  type: string;
+  label: string;
+  produces: SignalKind;
 }
 
 export interface State {
   products: ProductSummary[];
-  cards: Card[];
+  signals: Signal[];
+  entities: Entity[];
+  moves: Move[];
   rules: Rule[];
   runs: Run[];
+  channels: ChannelInfo[];
+  sources: SourceInfo[];
 }

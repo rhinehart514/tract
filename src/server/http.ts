@@ -8,31 +8,29 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { GtmError, type Gtm } from "../core/service.ts";
 import { TruthError } from "../core/truth.ts";
-import { NOT_A_FIT_REASONS, OUTCOMES } from "../core/types.ts";
+import { CHANNELS, DISMISS_REASONS, OUTCOMES, SIGNAL_KINDS } from "../core/types.ts";
 import { runFind } from "../sources/find.ts";
 
 const WEB_DIR = fileURLToPath(new URL("../../dist/web/", import.meta.url));
-const MIME: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript",
-  ".css": "text/css",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".woff2": "font/woff2",
-};
+const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2" };
 
-const Act = z.object({ action: z.enum(["write", "watch", "not_a_fit", "skip", "reopen"]), reason: z.enum(NOT_A_FIT_REASONS).optional() });
-const DraftBody = z.object({ to: z.string().max(320), subject: z.string().max(200), body: z.string().max(5000) });
+const Ids = z.array(z.number().int().positive()).min(1).max(200);
+const Respond = z.object({ signalIds: Ids, channel: z.enum(CHANNELS) });
+const Dismiss = z.object({ signalIds: Ids, reason: z.enum(DISMISS_REASONS) });
+const Tag = z.object({ signalIds: Ids, themes: z.array(z.string().min(1).max(40)).max(6), mode: z.enum(["add", "set"]).default("add") });
+const Draft = z.object({ to: z.string().max(320), subject: z.string().max(200), title: z.string().max(200), body: z.string().max(20000) }).partial();
 const OutcomeBody = z.object({ outcome: z.enum(OUTCOMES), note: z.string().max(1000).optional() });
 const NoteBody = z.object({ body: z.string().min(1).max(2000) });
 const RuleBody = z.object({ status: z.enum(["accepted", "rejected"]) });
 const SignalBody = z.object({
   product: z.string(),
+  kind: z.enum(SIGNAL_KINDS).default("person"),
   title: z.string().min(1).max(200),
-  summary: z.string().max(2000).optional(),
+  evidence: z.string().max(4000).optional(),
   whyNow: z.string().max(500).optional(),
   sourceUrl: z.url().optional(),
-  person: z.object({ name: z.string().min(1), email: z.email().optional(), org: z.string().optional() }).optional(),
+  themes: z.array(z.string()).max(6).optional(),
+  entity: z.object({ name: z.string().min(1), email: z.email().optional(), org: z.string().optional() }).optional(),
 });
 
 const id = (c: Context): number => {
@@ -45,52 +43,63 @@ export const createApp = (gtm: Gtm): Hono => {
   const app = new Hono();
 
   app.onError((err, c) => {
-    if (err instanceof z.ZodError) return c.json({ error: err.issues.map((i) => i.message).join("; ") }, 400);
+    if (err instanceof z.ZodError) return c.json({ error: err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") }, 400);
     if (err instanceof GtmError) return c.json({ error: err.message }, err.status as 400);
     if (err instanceof TruthError) return c.json({ error: err.message }, 422);
     return c.json({ error: err.message || "Something broke." }, 500);
   });
 
-  const detailWithChecks = (cardId: number) => ({ ...gtm.detail(cardId), checks: gtm.checks(cardId) });
+  const move = (moveId: number) => ({ ...gtm.moveDetail(moveId), checks: gtm.checks(moveId) });
 
   app.get("/api/state", (c) => c.json(gtm.state()));
   app.get("/api/products/:id/truth", (c) => c.json(gtm.truth(c.req.param("id"))));
   app.get("/api/products/:id/plays", (c) => c.json(gtm.playStats(c.req.param("id"))));
   app.post("/api/products/:id/find", async (c) => c.json(await runFind(gtm, c.req.param("id"))));
 
-  app.get("/api/cards/:id", (c) => c.json(detailWithChecks(id(c))));
-  app.post("/api/cards/:id/act", async (c) => {
-    const b = Act.parse(await c.req.json());
-    gtm.act(id(c), b.action, b.reason);
-    return c.json(detailWithChecks(id(c)));
+  app.get("/api/signals/:id", (c) => c.json(gtm.signalDetail(id(c))));
+  app.post("/api/signals", async (c) => c.json(gtm.addSignal({ ...SignalBody.parse(await c.req.json()), sourceName: "manual" }).signal));
+  app.post("/api/signals/dismiss", async (c) => {
+    const b = Dismiss.parse(await c.req.json());
+    return c.json(gtm.dismiss(b.signalIds, b.reason));
   });
-  app.put("/api/cards/:id/draft", async (c) => {
-    gtm.saveDraft(id(c), DraftBody.parse(await c.req.json()));
-    return c.json(detailWithChecks(id(c)));
+  app.post("/api/signals/tag", async (c) => {
+    const b = Tag.parse(await c.req.json());
+    return c.json(gtm.tagSignals(b.signalIds, b.themes, b.mode));
   });
-  app.post("/api/cards/:id/approve", (c) => {
-    const r = gtm.approve(id(c));
-    return c.json({ ...detailWithChecks(id(c)), composeUrl: r.composeUrl });
+  app.post("/api/signals/:id/reopen", (c) => c.json(gtm.reopen(id(c))));
+
+  app.post("/api/moves", async (c) => {
+    const b = Respond.parse(await c.req.json());
+    const d = gtm.createMove(b.signalIds, b.channel);
+    return c.json(move(d.move.id));
   });
-  app.post("/api/cards/:id/sent", (c) => {
-    gtm.markSent(id(c));
-    return c.json(detailWithChecks(id(c)));
+  app.get("/api/moves/:id", (c) => c.json(move(id(c))));
+  app.put("/api/moves/:id", async (c) => {
+    gtm.saveMove(id(c), Draft.parse(await c.req.json()));
+    return c.json(move(id(c)));
   });
-  app.post("/api/cards/:id/outcome", async (c) => {
+  app.delete("/api/moves/:id", (c) => {
+    gtm.discard(id(c));
+    return c.json({ ok: true });
+  });
+  app.post("/api/moves/:id/approve", (c) => {
+    gtm.approve(id(c));
+    return c.json(move(id(c)));
+  });
+  app.post("/api/moves/:id/delivered", (c) => {
+    gtm.delivered(id(c));
+    return c.json(move(id(c)));
+  });
+  app.post("/api/moves/:id/outcome", async (c) => {
     const b = OutcomeBody.parse(await c.req.json());
     gtm.recordOutcome(id(c), b.outcome, b.note);
-    return c.json(detailWithChecks(id(c)));
+    return c.json(move(id(c)));
   });
-  app.post("/api/cards/:id/notes", async (c) => {
+  app.post("/api/moves/:id/notes", async (c) => {
     gtm.addNote(id(c), "you", "note", NoteBody.parse(await c.req.json()).body);
-    return c.json(detailWithChecks(id(c)));
+    return c.json(move(id(c)));
   });
   app.post("/api/rules/:id", async (c) => c.json(gtm.decideRule(id(c), RuleBody.parse(await c.req.json()).status)));
-  app.post("/api/signals", async (c) => {
-    const b = SignalBody.parse(await c.req.json());
-    const { card } = gtm.addSignal({ ...b, sourceName: "manual" });
-    return c.json(card);
-  });
 
   // The built web app. Anything that isn't a file falls back to index.html.
   app.get("*", (c) => {

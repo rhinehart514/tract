@@ -7,7 +7,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
-import type { Claim, Play, Truth } from "./types.ts";
+import { CHANNELS, type Claim, type Play, type Truth } from "./types.ts";
 
 const frontmatter = (raw: string): { data: unknown; body: string } => {
   const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(raw);
@@ -30,10 +30,11 @@ const PlaySchema = z.object({
   id: z.string(),
   name: z.string(),
   trigger: z.string(),
-  cta: z.string(),
-  sources: z
-    .array(z.object({ type: z.enum(["hn", "github", "mcp_registry"]), query: z.string() }))
-    .default([]),
+  cta: z.string().default(""),
+  // The move this lens usually calls for. Channels are plug-ins; see src/channels.
+  move: z.enum(CHANNELS).default("email"),
+  // Source types are plug-ins too (src/sources); unknown types are reported when Find runs.
+  sources: z.array(z.object({ type: z.string(), query: z.string() })).default([]),
 });
 
 // claims.md lines look like: - key: text (source: path-or-url)

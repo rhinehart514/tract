@@ -15,6 +15,7 @@ import { loadTruth } from "./core/truth.ts";
 import { startMcp } from "./mcp/server.ts";
 import { startServer } from "./server/http.ts";
 import { runFind } from "./sources/find.ts";
+import { sourceInfo } from "./sources/index.ts";
 
 const TEMPLATES = fileURLToPath(new URL("../templates/gtm", import.meta.url));
 const POINTER = "GTM plans, claims and voice live in `gtm/`. Read them only for GTM work, or through the gtm MCP.";
@@ -27,7 +28,7 @@ const fail = (s: string): never => {
   process.exit(1);
 };
 
-const gtm = () => new Gtm(openDb());
+const gtm = () => new Gtm(openDb(), sourceInfo());
 
 const registerHere = (g: Gtm) => {
   if (existsSync(join(cwd, "gtm", "gtm.md"))) g.register(cwd);
@@ -67,7 +68,7 @@ switch (cmd) {
     registerHere(g);
     const product = args[0] ?? (existsSync(join(cwd, "gtm", "gtm.md")) ? loadTruth(cwd).product : fail("Run this in a repo with gtm/, or pass a product id."));
     const r = await runFind(g, product);
-    out(`${r.added} new cards (${r.seen} seen).`);
+    out(`${r.added} new signals (${r.seen} seen).`);
     for (const e of r.errors) out(`  source failed: ${e}`);
     break;
   }

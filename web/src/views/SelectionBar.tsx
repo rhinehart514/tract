@@ -1,0 +1,145 @@
+// Appears when signals are selected: respond with one move, theme them, or dismiss.
+// The suggested move (from the selection's shape) is the primary button.
+
+import { useState } from "react";
+import type { ChannelId, ChannelInfo, Signal, Truth } from "@core/types.ts";
+import { DISMISS_REASONS } from "@core/types.ts";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { api } from "@/lib/api";
+import { suggestMove } from "@/lib/cluster";
+
+export function SelectionBar({
+  selected,
+  channels,
+  truths,
+  onRespond,
+  onClear,
+  onChanged,
+}: {
+  selected: Signal[];
+  channels: ChannelInfo[];
+  truths: Record<string, Truth>;
+  onRespond: (moveId: number) => void;
+  onClear: () => void;
+  onChanged: () => void;
+}) {
+  const [mode, setMode] = useState<"idle" | "tag" | "dismiss">("idle");
+  const [theme, setTheme] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const products = new Set(selected.map((s) => s.product));
+  const lens = truths[selected[0]?.product ?? ""]?.plays.find((p) => p.id === selected[0]?.play)?.move;
+  const sug = suggestMove(selected, lens);
+  const ordered = [...channels].sort((a, b) => Number(b.id === sug.channel) - Number(a.id === sug.channel));
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const respond = (channel: ChannelId) =>
+    run(async () => {
+      const m = await api.respond(
+        selected.map((s) => s.id),
+        channel,
+      );
+      onRespond(m.move.id);
+    });
+
+  return (
+    <div role="region" aria-label="Selection" className="pointer-events-auto mx-auto w-full max-w-3xl rounded-lg border border-border bg-surface p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="mr-1 text-sm text-foreground">
+          <span className="font-mono tabular-nums">{selected.length}</span> selected
+        </span>
+        {products.size > 1 ? (
+          <span className="text-sm text-warning">Pick signals from one product to respond.</span>
+        ) : mode === "tag" ? (
+          <form
+            className="flex flex-1 items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!theme.trim()) return;
+              void run(async () => {
+                await api.tag(
+                  selected.map((s) => s.id),
+                  [theme],
+                );
+                setTheme("");
+                setMode("idle");
+                onChanged();
+              });
+            }}
+          >
+            <Input id="theme" autoFocus placeholder="Theme, e.g. agent handover risk" value={theme} onChange={(e) => setTheme(e.target.value)} />
+            <Button type="submit" size="sm" disabled={busy || !theme.trim()}>
+              Tag
+            </Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setMode("idle")}>
+              Cancel
+            </Button>
+          </form>
+        ) : mode === "dismiss" ? (
+          <>
+            {DISMISS_REASONS.map((r) => (
+              <Button
+                key={r}
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    await api.dismiss(
+                      selected.map((s) => s.id),
+                      r,
+                    );
+                    onClear();
+                    onChanged();
+                  })
+                }
+              >
+                {r}
+              </Button>
+            ))}
+            <Button variant="ghost" size="sm" onClick={() => setMode("idle")}>
+              Cancel
+            </Button>
+          </>
+        ) : (
+          <>
+            {ordered.map((c, i) => (
+              <Button key={c.id} variant={i === 0 ? "default" : "outline"} size="sm" disabled={busy} onClick={() => void respond(c.id)}>
+                {i === 0 ? c.verb : c.label}
+              </Button>
+            ))}
+            <span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
+            <Button variant="ghost" size="sm" onClick={() => setMode("tag")}>
+              Theme
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setMode("dismiss")}>
+              Dismiss
+            </Button>
+            <Button variant="ghost" size="sm" onClick={onClear}>
+              Clear
+            </Button>
+          </>
+        )}
+      </div>
+      {products.size === 1 && mode === "idle" && <p className="mt-2 text-sm text-muted-foreground">{sug.why}</p>}
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
