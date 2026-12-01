@@ -39,3 +39,21 @@ A rule or offer change an agent or the system suggests; only a person accepts it
 **Play**:
 A saved view over signals, the sources that feed it, and the channel it usually calls for.
 _Avoid_: campaign, sequence
+
+**Distribution architecture**:
+How a product reaches people: who, what they need, the surfaces they meet it on, the promise, the sign-up and the loops that bring the next person, joined by links.
+_Avoid_: funnel, sitemap, GTM plan
+
+**Surface**:
+A place someone meets the product: the product's own site, pages made at scale, someone else's site, something agents read, something inside the product, something made per person, people talking, or word of mouth.
+_Avoid_: channel (a channel is how a frame is delivered)
+
+**Production**:
+The architecture that exists today.
+
+**Branch**:
+A possible future architecture. Agents and people can write one; only a person merges it into production.
+_Avoid_: draft, scenario
+
+**Gap**:
+A part of the architecture that isn't built, isn't connected, leads nowhere, or has no proof behind it.

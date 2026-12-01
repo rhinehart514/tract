@@ -5,6 +5,7 @@
 
 import { Maximize2, Minus, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { COL_W } from "@core/architecture.ts";
 import type { ArchEdge, ArchNode, Architecture } from "@core/types.ts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,7 +22,9 @@ export const OVERLAYS: { value: Overlay; label: string }[] = [
 ];
 
 const W = 200;
-const H = 68;
+// Headings over the auto-layout columns: the map reads left to right.
+const HEADINGS = ["People", "Needs", "Surfaces", "Promises", "Sign-ups", "Loops"];
+const H = 64;
 const PAD = 80;
 
 type View = { x: number; y: number; k: number };
@@ -86,10 +89,14 @@ export function ArchCanvas({
     const minX = Math.min(...xs) - PAD;
     const minY = Math.min(...ys) - PAD;
     const w = Math.max(...xs) + W + PAD - minX;
-    const h = Math.max(...ys) + H + PAD - minY;
-    const k = clampK(Math.min(el.clientWidth / w, el.clientHeight / h, 1.1));
-    setView({ k, x: (el.clientWidth - w * k) / 2 - minX * k, y: (el.clientHeight - h * k) / 2 - minY * k });
-  }, [arch.nodes]);
+    const back = arch.edges.some((e) => (byId.get(e.to)?.at?.[0] ?? 0) < (byId.get(e.from)?.at?.[0] ?? 0) - W / 2);
+    const h = Math.max(...ys) + H + PAD + (back ? 110 : 0) - minY;
+    // Never shrink past legible: a wide map starts at its left edge and pans.
+    const k = clampK(Math.max(0.72, Math.min(el.clientWidth / w, el.clientHeight / h, 1.1)));
+    const x = w * k > el.clientWidth ? -minX * k : (el.clientWidth - w * k) / 2 - minX * k;
+    const y = h * k > el.clientHeight ? -minY * k + 40 : (el.clientHeight - h * k) / 2 - minY * k;
+    setView({ k, x, y });
+  }, [arch.nodes, arch.edges, byId]);
 
   // Refit only when the map itself is swapped, never on an edit.
   const fitted = useRef("");
@@ -207,24 +214,49 @@ export function ArchCanvas({
     }
   };
 
+  // Forward links run side to side. Links within a column run top to bottom.
+  // Links that run backwards (a loop to its audience) drop under the whole map.
+  const floor = Math.max(0, ...arch.nodes.map((n) => at(n)[1])) + H + 70;
   const edgePath = (e: ArchEdge): { d: string; mx: number; my: number } | null => {
     const a = byId.get(e.from);
     const b = byId.get(e.to);
     if (!a || !b) return null;
     const [ax, ay] = at(a);
     const [bx, by] = at(b);
+    const mid = (p0: number, p1: number, p2: number, p3: number) => (p0 + 3 * p1 + 3 * p2 + p3) / 8;
+    if (Math.abs(bx - ax) < W / 2 && Math.abs(by - ay) > H * 2) {
+      // Far apart in one column: go round the right side instead of through the cards between.
+      const sx = ax + W;
+      const sy = ay + H / 2;
+      const tx = bx + W;
+      const ty = by + H / 2;
+      const out = Math.min(90, 30 + Math.abs(ty - sy) / 6);
+      return { d: `M${sx},${sy} C${sx + out},${sy} ${tx + out},${ty} ${tx},${ty}`, mx: mid(sx, sx + out, tx + out, tx), my: mid(sy, sy, ty, ty) };
+    }
+    if (Math.abs(bx - ax) < W / 2) {
+      const down = by > ay;
+      const sx = ax + W / 2;
+      const sy = down ? ay + H : ay;
+      const tx = bx + W / 2;
+      const ty = down ? by : by + H;
+      const k = Math.max(30, Math.abs(ty - sy) / 2) * (down ? 1 : -1);
+      return { d: `M${sx},${sy} C${sx},${sy + k} ${tx},${ty - k} ${tx},${ty}`, mx: mid(sx, sx, tx, tx), my: mid(sy, sy + k, ty - k, ty) };
+    }
+    if (bx < ax) {
+      // Out the bottom, under the map, and in from the target's left side.
+      const sx = ax + W / 2;
+      const sy = ay + H;
+      const tx = bx;
+      const ty = by + H / 2;
+      const d = `M${sx},${sy} C${sx},${floor + 30} ${tx - 40},${floor + 30} ${tx - 40},${(floor + ty) / 2} S${tx - 40},${ty} ${tx},${ty}`;
+      return { d, mx: (sx + tx) / 2, my: floor + 8 };
+    }
     const sx = ax + W;
     const sy = ay + H / 2;
     const tx = bx;
     const ty = by + H / 2;
-    const back = tx < sx;
-    const dx = Math.max(60, Math.abs(tx - sx) / 2);
-    // Edges that run backwards (a loop to its audience) swing below the map.
-    const drop = back ? Math.max(ay, by) + H + 80 : 0;
-    const c1y = back ? drop : sy;
-    const c2y = back ? drop : ty;
-    const d = `M${sx},${sy} C${sx + dx},${c1y} ${tx - dx},${c2y} ${tx},${ty}`;
-    return { d, mx: (sx + 3 * (sx + dx) + 3 * (tx - dx) + tx) / 8, my: (sy + 3 * c1y + 3 * c2y + ty) / 8 };
+    const dx = Math.max(50, (tx - sx) / 2);
+    return { d: `M${sx},${sy} C${sx + dx},${sy} ${tx - dx},${ty} ${tx},${ty}`, mx: mid(sx, sx + dx, tx - dx, tx), my: mid(sy, sy, ty, ty) };
   };
 
   const linkFrom = g?.kind === "link" ? byId.get(g.from) : undefined;
@@ -272,6 +304,17 @@ export function ArchCanvas({
             <path d={`M${at(linkFrom)[0] + W},${at(linkFrom)[1] + H / 2} L${g.x},${g.y}`} fill="none" strokeWidth={1.5} strokeDasharray="4 4" className="stroke-primary" />
           )}
         </svg>
+
+        {HEADINGS.map((h, col) => {
+          const inCol = arch.nodes.filter((n) => pos(n)[0] === col * COL_W);
+          if (inCol.length === 0) return null;
+          const top = Math.min(...inCol.map((n) => pos(n)[1]));
+          return (
+            <span key={h} className="pointer-events-none absolute text-xs font-medium whitespace-nowrap text-muted-foreground/80" style={{ transform: `translate(${col * COL_W + 4}px, ${top - 26}px)` }}>
+              {h}
+            </span>
+          );
+        })}
 
         {arch.nodes.map((n) => {
           const [x, y] = at(n);

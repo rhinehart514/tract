@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { KIND_LABEL, NodeGlyph, SURFACE_LABEL } from "@/lib/arch";
+import { cn } from "@/lib/utils";
 import { AgentBar } from "./AgentBar";
 import { MapSummary, NodeInspector } from "./Inspector";
 
@@ -123,7 +124,7 @@ export function CanvasView({
         )}
         <AgentBar product={ws.product} branch={ws.branch} selection={selected} selectionLabel={label} requests={ws.requests} onFiled={onReload} onOpenBranch={onOpenBranch} />
       </div>
-      <aside aria-label="Properties" className="max-h-96 min-h-0 shrink-0 overflow-y-auto border-t border-border bg-background md:max-h-none md:w-80 md:border-t-0 md:border-l">
+      <aside aria-label="Properties" className={cn("max-h-96 min-h-0 shrink-0 overflow-y-auto border-t border-border bg-background md:block md:max-h-none md:w-80 md:border-t-0 md:border-l", !node && "hidden")}>
         {node ? (
           <NodeInspector key={node.id} node={node} ws={ws} signals={signals} onChange={onChange} onSelect={onSelect} onEvidence={onReload} />
         ) : (

@@ -67,18 +67,29 @@ export const metrics = (a: Architecture, evidenced: Set<string>): ArchMetrics =>
 };
 
 // Columns follow the path from a person to a loop; rows stack within a column.
-const COLUMN: Record<NodeKind, number> = { audience: 0, competitor: 0, intent: 1, surface: 2, partner: 2, value: 3, conversion: 4, loop: 5 };
+export const COLUMN: Record<NodeKind, number> = { audience: 0, competitor: 0, intent: 1, partner: 1, surface: 2, value: 3, conversion: 4, loop: 5 };
+export const COL_W = 260;
+export const ROW_H = 110;
 
+// Unplaced nodes go in their kind's column. Within a column they're ordered by the
+// average row of what feeds them, which keeps links from crossing, and each
+// column is centred on the tallest one.
 export const layout = (a: Architecture): Architecture => {
-  const rows = new Map<number, number>();
-  return {
-    ...a,
-    nodes: a.nodes.map((n) => {
-      if (n.at) return n;
-      const col = COLUMN[n.kind];
-      const row = rows.get(col) ?? 0;
-      rows.set(col, row + 1);
-      return { ...n, at: [col * 260, row * 120] as [number, number] };
-    }),
-  };
+  const free = a.nodes.filter((n) => !n.at);
+  if (free.length === 0) return a;
+  const cols = new Map<number, ArchNode[]>();
+  for (const n of free) cols.set(COLUMN[n.kind], [...(cols.get(COLUMN[n.kind]) ?? []), n]);
+  const tallest = Math.max(...[...cols.values()].map((c) => c.length));
+  const row = new Map<string, number>();
+  for (const col of [...cols.keys()].sort((x, y) => x - y)) {
+    const nodes = cols.get(col) ?? [];
+    const score = (n: ArchNode): number => {
+      const feeds = a.edges.filter((e) => e.to === n.id && row.has(e.from)).map((e) => row.get(e.from) as number);
+      return feeds.length ? feeds.reduce((x, y) => x + y, 0) / feeds.length : Number.POSITIVE_INFINITY;
+    };
+    const order = nodes.map((n, i) => ({ n, i, s: score(n) })).sort((x, y) => x.s - y.s || x.i - y.i);
+    const offset = (tallest - nodes.length) / 2;
+    order.forEach(({ n }, i) => row.set(n.id, offset + i));
+  }
+  return { ...a, nodes: a.nodes.map((n) => (n.at ? n : { ...n, at: [COLUMN[n.kind] * COL_W, Math.round((row.get(n.id) ?? 0) * ROW_H)] as [number, number] })) };
 };

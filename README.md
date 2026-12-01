@@ -55,8 +55,13 @@ gtm                                # the canvas at http://127.0.0.1:4317
 ```
 
 Agents: `{ "gtm": { "command": "gtm", "args": ["mcp"] } }`. Read: `get_offer`, `get_signals`, `get_coherence_alerts`,
-`get_canvas_frame`. Safe writes: `draft_frame`, `stage_action_batch`, `propose_offer_change`, `propose_rule`,
-`record_result`, `record_buyer_signal`, `capture_market_snapshot`. Never exposed: approve, override, commit, confirm, send.
+`get_canvas_frame`, `get_architecture`, `get_agent_requests`. Safe writes: `draft_frame`, `stage_action_batch`,
+`propose_offer_change`, `propose_rule`, `propose_architecture` (writes a branch), `link_evidence`, `resolve_agent_request`,
+`record_result`, `record_buyer_signal`, `capture_market_snapshot`. Never exposed: approve, override, commit, confirm, send, merge.
+
+The app is an IDE for distribution: Index, Canvas, Gallery and Compare work on the product's map in
+`gtm/architecture.yaml` (what exists) and `gtm/branches/*.yaml` (possible futures). The agent bar files a request
+that any connected agent answers on a branch; you compare and merge.
 
 Try it: `cd examples/strelva && gtm register . && gtm find && gtm`.
 
