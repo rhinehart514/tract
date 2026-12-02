@@ -1,4 +1,4 @@
-import type { AgentRequest, ArchDiff, ArchMetrics, Architecture, SurfacePreview, Workspace, ActionBatch, ChannelId, Exclusion, FrameDetail, Offer, Outcome, Proposal, Result, Signal, SignalDetail, State, StrategyRule, TimelineItem, Account } from "@core/types.ts";
+import type { AgentRequest, Connector, ArchDiff, ArchMetrics, Architecture, SurfacePreview, Workspace, ActionBatch, ChannelId, Exclusion, FrameDetail, Offer, Outcome, Proposal, Result, Signal, SignalDetail, State, StrategyRule, TimelineItem, Account } from "@core/types.ts";
 import type { Delivery } from "@core/channels.ts";
 
 export type Draft = { to: string; subject: string; title: string; body: string };
@@ -66,6 +66,8 @@ export const api = {
   request: (product: string, branch: string, selection: string[], instruction: string) => send<AgentRequest>("POST", `/api/products/${product}/requests`, { branch, selection, instruction }),
   runRequest: (id: number) => send<AgentRequest>("POST", `/api/requests/${id}/run`),
   cancelRequest: (id: number) => send<{ ok: true }>("DELETE", `/api/requests/${id}`),
+  connectors: (product: string, refresh = false) => call<Connector[]>(`/api/products/${product}/connectors${refresh ? "?refresh=1" : ""}`),
+  connect: (product: string, name: string, on: boolean) => send<Connector[]>("POST", `/api/products/${product}/connectors`, { name, on }),
 
   result: (ref: string, kind: Result["kind"], value = 0) => send<Result>("POST", "/api/results", { ref, kind, value, source: "you" }),
 };

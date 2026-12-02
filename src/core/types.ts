@@ -437,8 +437,35 @@ export interface Workspace {
   evidence: Record<string, number[]>;
   previews: SurfacePreview[];
   requests: AgentRequest[];
+  // The latest numbers per node, one per label, from connected tools.
+  readings: Record<string, Reading[]>;
   // The local agent gtm can start for a request, or null when only MCP agents answer.
   runner: string | null;
+}
+
+// A number from a connected tool that measures one node: visits to a page last week.
+export interface Reading {
+  nodeId: string;
+  label: string;
+  value: number;
+  period: string;
+  source: string;
+  at: string;
+  // The value this label had the time before over the same period, to show which way it moved.
+  before: number | null;
+}
+
+export const CONNECTOR_STATUSES = ["connected", "needs-auth", "failed"] as const;
+
+// A tool connected to Claude Code (Vercel, Gmail, Stripe…) that agents may read for a product.
+export interface Connector {
+  name: string;
+  label: string;
+  status: (typeof CONNECTOR_STATUSES)[number];
+  // How many of its tools only read. Zero means it can't be limited to reading.
+  reads: number;
+  tools: number;
+  on: boolean;
 }
 
 export interface EvidenceLink {

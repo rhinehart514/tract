@@ -1,0 +1,49 @@
+// Readings: numbers from connected tools, each measuring one node on the map
+// (visits to a page, signups from a listing). Every reading is kept; the map shows
+// the latest per label beside the one before it over the same period.
+
+import type { Reading } from "../core/types.ts";
+import { num, numOrNull, str, type Sql } from "../shared/sql.ts";
+
+export interface ReadingInput {
+  product: string;
+  nodeId: string;
+  label: string;
+  value: number;
+  period: string;
+  source: string;
+}
+
+export interface Readings {
+  record(r: ReadingInput): Reading;
+  latest(product: string): Record<string, Reading[]>;
+}
+
+export const createReadings = (db: Sql): Readings => {
+  const latest = (product: string): Record<string, Reading[]> => {
+    const rows = db.all(
+      `select r.*, (select value from signal_readings p where p.product = r.product and p.node_id = r.node_id and p.label = r.label and p.period = r.period and p.id < r.id order by p.id desc limit 1) as before
+       from signal_readings r
+       where r.product = ? and r.id in (select max(id) from signal_readings where product = ? group by node_id, label)
+       order by r.id desc`,
+      product,
+      product,
+    );
+    const out: Record<string, Reading[]> = {};
+    for (const r of rows) {
+      const reading: Reading = { nodeId: str(r.node_id), label: str(r.label), value: num(r.value), period: str(r.period), source: str(r.source), at: str(r.at), before: numOrNull(r.before) };
+      (out[reading.nodeId] ??= []).push(reading);
+    }
+    return out;
+  };
+
+  return {
+    record(r) {
+      db.run("insert into signal_readings (product, node_id, label, value, period, source) values (?, ?, ?, ?, ?, ?)", r.product, r.nodeId, r.label.trim(), r.value, r.period.trim(), r.source.trim());
+      const mine = latest(r.product)[r.nodeId]?.find((x) => x.label === r.label.trim());
+      if (!mine) throw new Error("The reading wasn't stored.");
+      return mine;
+    },
+    latest,
+  };
+};

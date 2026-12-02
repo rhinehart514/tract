@@ -6,9 +6,9 @@
 import { Bot, Maximize2, Minus, Plus, Quote, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { COL_W, edgeKey, type Ghost } from "@core/architecture.ts";
-import type { ArchEdge, ArchNode, Architecture } from "@core/types.ts";
+import type { ArchEdge, ArchNode, Architecture, Reading } from "@core/types.ts";
 import { Button } from "@/components/ui/button";
-import { kindLine, NodeGlyph, StatusMark } from "@/lib/arch";
+import { amount, kindLine, NodeGlyph, StatusMark, Trend } from "@/lib/arch";
 import { cn } from "@/lib/utils";
 
 export type Overlay = "map" | "built" | "proof" | "agents" | "gaps";
@@ -77,6 +77,7 @@ export function ArchCanvas({
   onChange,
   overlay,
   evidence,
+  readings,
   marks,
   ghostEdges,
   fitKey,
@@ -87,6 +88,8 @@ export function ArchCanvas({
   onChange: (a: Architecture) => void;
   overlay: Overlay;
   evidence: Record<string, number[]>;
+  // Latest numbers from connected tools, per node.
+  readings: Record<string, Reading[]>;
   // What a branch does to each node and link, relative to production.
   marks: Record<string, Ghost>;
   ghostEdges?: Set<string>;
@@ -360,6 +363,7 @@ export function ArchCanvas({
           const ev = evidence[n.id]?.length ?? 0;
           const gap = overlay === "gaps" ? gapOf(n, arch, evidence) : null;
           const mark = marks[n.id];
+          const reading = readings[n.id]?.[0];
           return (
             <div
               key={n.id}
@@ -390,7 +394,15 @@ export function ArchCanvas({
                 {n.perception ? `“${n.perception}”` : n.notes ?? "No belief written yet."}
               </p>
               <footer className="mt-auto flex items-center gap-2 rounded-b-2xl border-t border-border bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
-                <span className={cn("min-w-0 flex-1 truncate", gap && "text-warning")}>{gap ?? (audienceOf(n) ? `For ${audienceOf(n)}` : pathsOf(n))}</span>
+                {!gap && reading ? (
+                  <span className="flex min-w-0 flex-1 items-baseline gap-1.5" title={[reading.source, reading.period].filter(Boolean).join(" · ")}>
+                    <span className="font-mono font-medium text-foreground tabular-nums">{amount(reading.value)}</span>
+                    <span className="truncate">{reading.label.toLowerCase()}</span>
+                    <Trend r={reading} />
+                  </span>
+                ) : (
+                  <span className={cn("min-w-0 flex-1 truncate", gap && "text-warning")}>{gap ?? (audienceOf(n) ? `For ${audienceOf(n)}` : pathsOf(n))}</span>
+                )}
                 {n.agentReadable && (
                   <span className={cn("flex shrink-0 items-center gap-1", overlay === "agents" && "text-primary")} title="Agents can use it">
                     <Bot className="size-3.5" />

@@ -110,6 +110,13 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null): Hono => 
     runner.run(r, gtm.truth.repoOf(r.product));
     return c.json(gtm.requests.get(r.id));
   });
+  // Connectors: which of the person's Claude Code tools agents may read for a product.
+  // A person's click only: no MCP tool can grant an agent access.
+  app.get("/api/products/:product/connectors", async (c) => c.json(await gtm.connectors.list(P(c), gtm.truth.repoOf(P(c)), c.req.query("refresh") === "1")));
+  app.post("/api/products/:product/connectors", async (c) => {
+    const b = await body(c, z.object({ name: z.string().min(1).max(120), on: z.boolean() }));
+    return c.json(await gtm.connectors.grant(P(c), gtm.truth.repoOf(P(c)), b.name, b.on));
+  });
   app.delete("/api/requests/:id", (c) => {
     runner?.stop(id(c));
     gtm.requests.cancel(id(c));

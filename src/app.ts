@@ -20,7 +20,9 @@ import { GtmError } from "./shared/errors.ts";
 import { eventBus, type EventBus } from "./shared/events.ts";
 import { json, num, sql, str } from "./shared/sql.ts";
 import { categorize, createLiveSignal, type LiveSignal } from "./signal/index.ts";
+import { createConnectors, discoverWithClaude, type Connectors, type Discover } from "./signal/connectors.ts";
 import { createPreviews, type Previews } from "./signal/previews.ts";
+import { createReadings, type Readings } from "./signal/readings.ts";
 import { createProductTruth, type ProductTruth } from "./truth/index.ts";
 
 export interface Gtm {
@@ -31,6 +33,8 @@ export interface Gtm {
   events: EventBus;
   previews: Previews;
   requests: AgentRequests;
+  readings: Readings;
+  connectors: Connectors;
 
   logRun(product: string, agent: string, inputs: string[], outputs: string[]): void;
   runs(): Run[];
@@ -52,12 +56,14 @@ export interface Gtm {
 
 const week = () => Math.floor(Date.now() / (7 * 24 * 3600 * 1000));
 
-export const createGtm = (raw: DatabaseSync, sources: SourceInfo[] = []): Gtm => {
+export const createGtm = (raw: DatabaseSync, sources: SourceInfo[] = [], discover: Discover = discoverWithClaude()): Gtm => {
   const db = sql(raw);
   const events = eventBus(db);
   const truth = createProductTruth(db, events);
   const previews = createPreviews(db);
   const requests = createAgentRequests(db);
+  const readings = createReadings(db);
+  const connectors = createConnectors(db, discover);
 
   const logRun: Gtm["logRun"] = (product, agent, inputs, outputs) =>
     void db.run("insert into runs (product, agent, inputs, outputs, truth_version) values (?, ?, ?, ?, ?)", product, agent, JSON.stringify(inputs), JSON.stringify(outputs), truth.offer(product).version);
@@ -195,6 +201,8 @@ export const createGtm = (raw: DatabaseSync, sources: SourceInfo[] = []): Gtm =>
     truth,
     previews,
     requests,
+    readings,
+    connectors,
     signal,
     canvas,
     execution,
@@ -269,6 +277,7 @@ export const createGtm = (raw: DatabaseSync, sources: SourceInfo[] = []): Gtm =>
         evidence: Object.fromEntries(truth.evidence(product)),
         previews: previews.all().filter((p) => urls.has(p.url)),
         requests: requests.list(product),
+        readings: readings.latest(product),
         runner: null,
       };
     },

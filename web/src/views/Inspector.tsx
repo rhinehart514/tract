@@ -12,8 +12,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Textarea } from "@/components/ui/textarea";
-import { api } from "@/lib/api";
-import { KIND_LABEL, kindLine, NodeGlyph, STATUS_LABEL, StatusMark, SURFACE_LABEL } from "@/lib/arch";
+import { Switch } from "@/components/ui/switch";
+import { ago, api } from "@/lib/api";
+import { amount, KIND_LABEL, kindLine, NodeGlyph, STATUS_LABEL, StatusMark, SURFACE_LABEL, Trend } from "@/lib/arch";
 import { decode } from "@/lib/visual";
 import { cn } from "@/lib/utils";
 
@@ -234,20 +235,32 @@ export function NodeInspector({
       )}
       {node.url && <Preview key={node.url} ws={ws} url={node.url} />}
 
-      <button
-        type="button"
-        role="switch"
-        aria-checked={Boolean(node.agentReadable)}
-        onClick={() => set({ agentReadable: !node.agentReadable || undefined })}
-        className="flex w-full items-center justify-between rounded-xl bg-surface px-3 py-2.5 text-sm ring-1 ring-border transition-colors duration-150 hover:bg-muted"
-      >
+      {(ws.readings[node.id]?.length ?? 0) > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-sm text-muted-foreground">Numbers</p>
+          <ul className="divide-y divide-border rounded-xl bg-surface ring-1 ring-border">
+            {ws.readings[node.id]?.map((r) => (
+              <li key={r.label} className="flex items-baseline gap-3 px-3 py-2.5">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm text-foreground">{r.label}</span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {[r.source, r.period, ago(r.at)].filter(Boolean).join(" · ")}
+                  </span>
+                </span>
+                <Trend r={r} className="text-xs" />
+                <span className="font-mono text-base font-medium text-foreground tabular-nums">{amount(r.value)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <label className="flex w-full cursor-pointer items-center justify-between rounded-xl bg-surface px-3 py-2.5 text-sm ring-1 ring-border transition-colors duration-150 hover:bg-muted">
         <span className="flex items-center gap-2 text-foreground">
           <Bot className="size-4 text-muted-foreground" /> Agents can use it
         </span>
-        <span className={cn("flex h-5 w-9 items-center rounded-full p-0.5 transition-colors duration-150", node.agentReadable ? "bg-primary" : "bg-input")}>
-          <span className={cn("size-4 rounded-full bg-background shadow-tile transition-transform duration-150 ease-out", node.agentReadable && "translate-x-4")} />
-        </span>
-      </button>
+        <Switch checked={Boolean(node.agentReadable)} onCheckedChange={(on) => set({ agentReadable: on || undefined })} />
+      </label>
 
       {(from.length > 0 || to.length > 0) && (
         <div className="space-y-1">

@@ -56,7 +56,7 @@ gtm                                # the canvas at http://127.0.0.1:4317
 
 Agents: `{ "gtm": { "command": "gtm", "args": ["mcp"] } }`. Read: `get_offer`, `get_signals`, `get_coherence_alerts`,
 `get_canvas_frame`, `get_architecture`, `get_agent_requests`. Safe writes: `draft_frame`, `stage_action_batch`,
-`propose_offer_change`, `propose_rule`, `propose_architecture` (writes a branch), `link_evidence`, `resolve_agent_request`,
+`propose_offer_change`, `propose_rule`, `propose_architecture` (writes a branch), `link_evidence`, `record_reading`, `resolve_agent_request`,
 `record_result`, `record_buyer_signal`, `capture_market_snapshot`. Never exposed: approve, override, commit, confirm, send, merge.
 
 The app is an IDE for distribution: Index, Canvas, Gallery and Compare work on the product's map in
@@ -64,6 +64,13 @@ The app is an IDE for distribution: Index, Canvas, Gallery and Compare work on t
 If the Claude Code CLI is installed, `gtm open` starts it headless for each request, with gtm's read and propose tools
 and read-only access to the repo: no shell, no edits, no web. Otherwise any agent on `gtm mcp` picks it up. The answer
 lands on the map as dashed changes: keep or skip each one in place, or keep all. Only your click writes production.
+
+Connectors: gtm builds no integrations. Connect tools in Claude (claude.ai/settings/connectors: Vercel, Gmail, Stripe,
+HubSpot and the rest), then turn each on per product in the app's Connectors view. Agents get only tools whose names
+read (get, list, search…) and never ones that could change, send or expose secrets; a tool that can't be limited that
+way (one catch-all `exec`) can't be turned on. Runs use Claude Code's restricted mode, so your own Claude settings and
+allow rules never apply, and anything gtm didn't name is denied. Numbers land on map nodes as readings; notable
+things land as finds. Only a person turns a connector on: no MCP tool can.
 
 Try it: `cd examples/strelva && gtm register . && gtm find && gtm`.
 

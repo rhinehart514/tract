@@ -188,6 +188,30 @@ export const buildServer = (gtm: Gtm): McpServer => {
   );
 
   server.registerTool(
+    "record_reading",
+    {
+      title: "Record a number on the map",
+      description:
+        "Store a number from a connected tool (Vercel, PostHog, Stripe, Search Console…) that measures one node in production: visits to a page, signups from a listing, revenue from a loop. The map shows the latest per label next to the one before. Never invent numbers.",
+      inputSchema: z.object({
+        product: z.string(),
+        node_id: z.string(),
+        label: z.string().min(1).max(40),
+        value: z.number().finite(),
+        period: z.string().max(40).default(""),
+        source: z.string().min(1).max(60),
+        agent: z.string().default("agent"),
+      }),
+    },
+    async ({ product, node_id, label, value, period, source, agent }) => {
+      if (!gtm.truth.architecture(product, "production").nodes.some((n) => n.id === node_id)) throw new Error(`No node "${node_id}" in production. Use an id from get_architecture.`);
+      const r = gtm.readings.record({ product, nodeId: node_id, label, value, period, source });
+      run(product, agent, [`source:${source}`], [`reading:${node_id}:${label}`]);
+      return text(r);
+    },
+  );
+
+  server.registerTool(
     "get_agent_requests",
     { title: "Get open requests", description: "What the person asked agents to do from the app's agent bar: an instruction, the branch, and the selected node ids. Answer with propose_architecture (pass request_id) or resolve_agent_request.", inputSchema: z.object({ product: z.string().optional() }) },
     async ({ product }) => text(gtm.requests.list(product, "open")),

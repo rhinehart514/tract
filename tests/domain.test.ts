@@ -17,6 +17,7 @@ import { GtmError } from "../src/shared/errors.ts";
 import { diff, extract } from "../src/signal/market.ts";
 import { scoreFit } from "../src/signal/sources/find.ts";
 import { readPreview } from "../src/signal/previews.ts";
+import { fromInit, isReadOnly } from "../src/signal/connectors.ts";
 import { overlay, problems } from "../src/core/architecture.ts";
 
 const EXAMPLE = fileURLToPath(new URL("../examples/strelva", import.meta.url));
@@ -419,5 +420,79 @@ describe("Branches made before production changed", () => {
     gtm.truth.merge("alpha", "later", "you");
     const ids = gtm.truth.architecture("alpha").nodes.map((n) => n.id);
     expect(ids).toEqual(expect.arrayContaining(["pod", "newsletter"]));
+  });
+});
+
+describe("Connectors and readings", () => {
+  const init = {
+    servers: [
+      { name: "claude.ai Vercel", status: "connected" },
+      { name: "claude.ai PostHog", status: "connected" },
+      { name: "claude.ai Slack", status: "needs-auth" },
+      { name: "gtm", status: "connected" },
+    ],
+    tools: [
+      "mcp__claude_ai_Vercel__list_projects",
+      "mcp__claude_ai_Vercel__aggregate_pageviews",
+      "mcp__claude_ai_Vercel__create_deployment",
+      "mcp__claude_ai_Vercel__get_project_env",
+      "mcp__claude_ai_Vercel__get_or_create_drive",
+      "mcp__claude_ai_Vercel__get_project_deletion_link",
+      "mcp__claude_ai_PostHog__exec",
+      "mcp__gtm__get_architecture",
+    ],
+  };
+  const fake = (calls: string[] = []) => {
+    const g = createGtm(raw, [], async (cwd) => {
+      calls.push(cwd);
+      return fromInit(init.servers, init.tools);
+    });
+    g.truth.register(dirA);
+    return g;
+  };
+
+  it("hands agents only tools whose names can't change, send or expose anything", () => {
+    const found = fromInit(init.servers, init.tools);
+    const [vercel, posthog, slack] = ["Vercel", "PostHog", "Slack"].map((l) => found.find((c) => c.label === l));
+    expect(found.map((c) => c.label)).toEqual(["PostHog", "Vercel", "Slack"]); // connected first
+    expect(vercel?.reads).toEqual(["mcp__claude_ai_Vercel__list_projects", "mcp__claude_ai_Vercel__aggregate_pageviews"]);
+    expect(vercel?.tools).toBe(6);
+    expect(posthog?.reads).toEqual([]);
+    expect(slack?.status).toBe("needs-auth");
+    expect(fromInit(init.servers, init.tools).some((c) => c.name === "gtm")).toBe(false);
+    expect(isReadOnly("mcp__claude_ai_Gmail__search_threads")).toBe(true);
+    expect(isReadOnly("mcp__claude_ai_Gmail__send_message")).toBe(false);
+    expect(isReadOnly("mcp__claude_ai_Vercel__list_feature_flag_sdk_keys")).toBe(false);
+  });
+
+  it("agents read nothing until a person turns a connector on, and never one that can't be limited to reading", async () => {
+    const calls: string[] = [];
+    const g = fake(calls);
+    expect(await g.connectors.granted("alpha", dirA)).toEqual([]);
+    expect(calls).toEqual([]); // nothing on: Claude Code isn't even asked
+    const list = await g.connectors.grant("alpha", dirA, "claude.ai Vercel", true);
+    expect(list.find((c) => c.label === "Vercel")).toMatchObject({ on: true, reads: 2, status: "connected" });
+    await expect(g.connectors.grant("alpha", dirA, "claude.ai PostHog", true)).rejects.toThrow(/can't be limited to reading/);
+    await expect(g.connectors.grant("alpha", dirA, "claude.ai Nope", true)).rejects.toThrow(/No connector/);
+    expect((await g.connectors.granted("alpha", dirA)).map((c) => c.label)).toEqual(["Vercel"]);
+    expect(await g.connectors.granted("beta", dirA)).toEqual([]); // per product
+    await g.connectors.grant("alpha", dirA, "claude.ai Vercel", false);
+    expect(await g.connectors.granted("alpha", dirA)).toEqual([]);
+    expect(calls).toHaveLength(1); // discovered once, then cached
+  });
+
+  it("an agent puts numbers on production nodes, and the map shows the latest beside the one before", async () => {
+    const server = buildServer(gtm);
+    const tools = (server as unknown as { _registeredTools: Record<string, { handler: (a: unknown) => Promise<unknown> }> })._registeredTools;
+    const node = gtm.workspace("alpha", "production").architecture.nodes[0]?.id ?? "";
+    const rec = (value: number) => tools.record_reading?.handler({ product: "alpha", node_id: node, label: "Visits", value, period: "last 7 days", source: "Vercel", agent: "claude" });
+    await rec(120);
+    await rec(180);
+    const r = gtm.workspace("alpha", "production").readings[node];
+    expect(r).toEqual([expect.objectContaining({ label: "Visits", value: 180, before: 120, source: "Vercel", period: "last 7 days" })]);
+    await tools.record_reading?.handler({ product: "alpha", node_id: node, label: "Visits", value: 900, period: "last 30 days", source: "Vercel", agent: "claude" });
+    expect(gtm.workspace("alpha", "production").readings[node]?.[0]).toMatchObject({ value: 900, before: null }); // a different period isn't a trend
+    await expect(tools.record_reading?.handler({ product: "alpha", node_id: "not-a-node", label: "Visits", value: 1, source: "Vercel" })).rejects.toThrow(/No node/);
+    expect(gtm.workspace("beta", "production").readings).toEqual({});
   });
 });

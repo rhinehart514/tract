@@ -12,6 +12,14 @@ _Avoid_: lead, prospect
 Who or what a signal is about: a person, a company, a surface such as a directory, or a query. Shared by every product.
 _Avoid_: contact, lead
 
+**Connector**:
+A tool the person already connected to Claude (Vercel, Gmail, Stripe…). Turned on per product, it lets agents read it, never change it.
+_Avoid_: integration, source (a source is a find plug-in)
+
+**Reading**:
+A number from a connector that measures one node on the map, over a period: visits to a page last week.
+_Avoid_: metric, stat
+
 **Territory**:
 The region of the GTM map a signal belongs to by its kind.
 

@@ -2,7 +2,7 @@
 // selected), each step the agent took, and its answer. A branch answer links to
 // its changes on the map. Follow-ups carry the conversation.
 
-import { ArrowUp, Bot, Check, ChevronDown, FileCode2, GitBranch, Loader2, Map as MapIcon, Quote, RotateCw, ShieldCheck, Sparkles, Square, X } from "lucide-react";
+import { ArrowUp, Bot, Check, ChevronDown, FileCode2, GitBranch, Hash, Loader2, Map as MapIcon, Plug, Quote, RotateCw, ShieldCheck, Sparkles, Square, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AgentRequest, Architecture } from "@core/types.ts";
 import { Button } from "@/components/ui/button";
@@ -15,11 +15,13 @@ const branchOf = (r: AgentRequest) => /branch ([a-z0-9-]+)/.exec(r.response)?.[1
 // The agent's answer without the "Proposed on branch x:" prefix the tool adds.
 const answerOf = (r: AgentRequest) => r.response.replace(/^Proposed on branch [a-z0-9-]+:\s*/, "");
 
-// What a step was, as an icon: reading the map, the code, finds, or writing.
+// What a step was, as an icon: the map, the code, finds, a connected tool, a number, or writing.
 function StepIcon({ step, className }: { step: string; className?: string }) {
   const c = cn("size-3.5", className);
   if (/code|repo/i.test(step)) return <FileCode2 className={c} />;
-  if (/finds|proof/i.test(step)) return <Quote className={c} />;
+  if (/find|proof/i.test(step)) return <Quote className={c} />;
+  if (/number/i.test(step)) return <Hash className={c} />;
+  if (/^Opening|^Reading (?!the )/.test(step)) return <Plug className={c} />;
   if (/branch|writing/i.test(step)) return <GitBranch className={c} />;
   if (/thinking/i.test(step)) return <Sparkles className={c} />;
   if (/offer|claims/i.test(step)) return <ShieldCheck className={c} />;

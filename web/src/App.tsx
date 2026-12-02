@@ -2,7 +2,7 @@
 // switch on top. Map views (Index, Canvas, Gallery, Compare) work on one product's
 // architecture; Intelligence, Execution and Truth are the signal, drafts and truth.
 
-import { Check, GitBranch, GitCompare, LayoutGrid, List, Radar, Search, Send, ShieldCheck, Workflow } from "lucide-react";
+import { Check, GitBranch, GitCompare, LayoutGrid, List, Plug, Radar, Search, Send, ShieldCheck, Workflow } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { Ghost } from "@core/architecture.ts";
 import type { ArchMetrics, Offer, State } from "@core/types.ts";
@@ -18,6 +18,7 @@ import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { CanvasView } from "@/views/CanvasView";
 import { CompareView } from "@/views/CompareView";
+import { ConnectorsView } from "@/views/ConnectorsView";
 import { DeepView } from "@/views/DeepView";
 import { DraftsView } from "@/views/DraftsView";
 import { FieldView } from "@/views/FieldView";
@@ -32,6 +33,7 @@ const VIEWS = [
   { id: "intelligence", label: "Intelligence", icon: Radar },
   { id: "execution", label: "Execution", icon: Send },
   { id: "truth", label: "Truth", icon: ShieldCheck },
+  { id: "connectors", label: "Connectors", icon: Plug },
 ] as const;
 type ViewId = (typeof VIEWS)[number]["id"];
 const MAP_VIEWS: ViewId[] = ["index", "canvas", "gallery", "compare"];
@@ -383,7 +385,7 @@ export function App() {
           </div>
         ) : state.products.length === 0 ? (
           <EmptyState title="Run `gtm init` in a product repo to start." />
-        ) : isMap && !ws ? (
+        ) : (isMap || view === "connectors") && !ws ? (
           wsError ? (
             <ErrorState message={wsError} onRetry={reload} />
           ) : (
@@ -405,6 +407,9 @@ export function App() {
                   setView("compare");
                 }}
                 selected={selected} onSelect={setSelected} onChange={save} onReload={reload} />
+            )}
+            {view === "connectors" && ws && (
+              <ConnectorsView key={ws.product} ws={ws} productName={state.products.find((p) => p.id === product)?.name ?? ""} onReload={reload} onShowMap={() => setView("canvas")} />
             )}
             {view === "gallery" && ws && <GalleryView ws={ws} signals={state.signals} selected={selected} onSelect={setSelected} onChange={save} onReload={reload} />}
             {view === "compare" && ws && (

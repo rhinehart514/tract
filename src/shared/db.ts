@@ -49,6 +49,13 @@ create table if not exists results (
   value real not null default 0, source text not null, at text not null default (datetime('now'))
 );
 
+-- Numbers from connected tools, per map node, and which tools agents may read per product.
+create table if not exists signal_readings (
+  id integer primary key, product text not null, node_id text not null, label text not null, value real not null,
+  period text not null default '', source text not null, at text not null default (datetime('now'))
+);
+create table if not exists connector_grants (product text not null, name text not null, primary key (product, name));
+
 create table if not exists surface_previews (url text primary key, title text not null default '', description text not null default '', image text, fetched_at text not null default (datetime('now')));
 
 -- Strategy Canvas: frames (a unit of channel content), their links to signals, notes, alerts.

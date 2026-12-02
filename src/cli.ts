@@ -56,7 +56,7 @@ switch (cmd) {
   case "app": {
     const g = gtm();
     if (existsSync(join(cwd, "gtm", "gtm.md"))) g.truth.register(cwd);
-    const runner = createAgentRunner(g.requests, defaultDbPath());
+    const runner = createAgentRunner(g.requests, g.connectors, defaultDbPath());
     const url = await startServer(g, Number(process.env.GTM_PORT ?? 4317), runner);
     out(`gtm is running at ${url}  (data: ${defaultDbPath()})`);
     out(runner ? "Agent bar requests run with Claude Code." : "Claude Code not found: agent bar requests wait for an agent connected with `gtm mcp`.");

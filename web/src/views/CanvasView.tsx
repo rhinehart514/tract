@@ -148,7 +148,7 @@ export function CanvasView({
         {a.nodes.length === 0 ? (
           <EmptyState title="Nothing on the map yet. Add who you sell to, then where they find you." action={<AddMenu onAdd={add} />} />
         ) : (
-          <ArchCanvas arch={a} selected={selected} onSelect={onSelect} onChange={change} overlay={overlay} evidence={ws.evidence} marks={ghosts} ghostEdges={p?.ghostEdges} fitKey={`${ws.product}:${ws.branch}`} />
+          <ArchCanvas arch={a} selected={selected} onSelect={onSelect} onChange={change} overlay={overlay} evidence={ws.evidence} readings={ws.readings} marks={ghosts} ghostEdges={p?.ghostEdges} fitKey={`${ws.product}:${ws.branch}`} />
         )}
         {p && review && (
           <div className="pointer-events-none absolute inset-x-3 top-28 z-10 flex justify-center sm:top-16 lg:top-3 lg:right-28 lg:left-84">
