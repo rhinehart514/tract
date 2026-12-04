@@ -43,7 +43,11 @@ type Gesture =
 
 const CARD_W = 260;
 // What the page can ask the canvas to do from its bar or its commands.
-export type CanvasHandle = { tidy: () => void; fit: () => void; place: (kind: NodeKind) => void; frame: () => void };
+export type CanvasHandle = { tidy: () => void; fit: () => void; place: (kind: NodeKind) => void; frame: () => void; focus: (id: string) => void };
+// A link's kind: what moves along it. Stored as the link's label.
+export const LINK_KINDS = ["finds", "tries", "pays"] as const;
+// Below this zoom the board reads as its frames: each one's totals, and thick arrows between them.
+const FAR = 0.55;
 // Room around cards inside a frame, and above it for its name.
 const FRAME_PAD = 20;
 // The editor beside a card: its width, and the gap to the card.
@@ -84,6 +88,12 @@ export function FreeCanvas({
   onFrames,
   pins = {},
   onPin,
+  ghosts = null,
+  claude = null,
+  linkNote,
+  onLinkKind,
+  frameSummary,
+  flashes = {},
   open = null,
   dim = null,
   handle,
@@ -117,6 +127,17 @@ export function FreeCanvas({
   // What waits on you, pinned to the card it's about: how many, and what a pin opens.
   pins?: Record<string, number>;
   onPin?: (id: string) => void;
+  // Claude's cards waiting for your keep: drawn faded until you keep them.
+  ghosts?: Set<string> | null;
+  // Claude at work, as a cursor: on the cards it's working on, or the middle of the view.
+  claude?: { on: string[]; label: string } | null;
+  // What a link carries in numbers ("4.2%"), and setting what kind of link it is.
+  linkNote?: (e: ArchEdge) => string | null;
+  onLinkKind?: (e: ArchEdge, kind: string | null) => void;
+  // A frame's totals for the zoomed-out view ("412 visits · 3 sign-ups").
+  frameSummary?: (cardIds: string[]) => string;
+  // A number that just rose on a card, shown floating up off it ("+3 visits").
+  flashes?: Record<string, string>;
   // The open editor: beside its card, or docked at the top right when it belongs to no card.
   // label names it for screen readers.
   open?: { card: string | null; label: string; content: ReactNode } | null;
@@ -265,7 +286,14 @@ export function FreeCanvas({
     setRenaming(id);
   };
 
-  useImperativeHandle(handle, () => ({ tidy, fit: () => fitTo(items), place: (kind) => setTool({ t: "place", kind }), frame: frameSelection }));
+  // Bring one card to the middle at full size (the catch-up pass walks the board this way).
+  const focusCard = (id: string) => {
+    const el = box.current;
+    const it = items.find((i) => i.id === id);
+    if (!el || !it) return;
+    goTo({ k: 1, x: el.clientWidth / 2 - it.at[0] - CARD_W / 2, y: el.clientHeight / 2.6 - it.at[1] });
+  };
+  useImperativeHandle(handle, () => ({ tidy, fit: () => fitTo(items), place: (kind) => setTool({ t: "place", kind }), frame: frameSelection, focus: focusCard }));
 
   // Opening a card brings it, and the editor beside it, into view.
   const openCard = open?.card ? items.find((i) => i.id === open.card) : undefined;
@@ -448,6 +476,35 @@ export function FreeCanvas({
       } else if ((e.key === "Backspace" || e.key === "Delete") && selected.length) {
         e.preventDefault();
         onDelete(selected);
+      } else if (e.altKey && e.key.startsWith("Arrow") && items.length) {
+        // Alt+arrow: to the nearest card that way, from the selection (or the middle of the view).
+        e.preventDefault();
+        const from = items.find((i) => i.id === selected[0]);
+        const el = box.current;
+        const ox = from ? from.at[0] + CARD_W / 2 : el ? (el.clientWidth / 2 - view.x) / view.k : 0;
+        const oy = from ? from.at[1] + 30 : el ? (el.clientHeight / 2 - view.y) / view.k : 0;
+        const [ux, uy] = e.key === "ArrowLeft" ? [-1, 0] : e.key === "ArrowRight" ? [1, 0] : e.key === "ArrowUp" ? [0, -1] : [0, 1];
+        let best: FreeItem | null = null;
+        let score = Infinity;
+        for (const it of items) {
+          if (it.id === from?.id) continue;
+          const dx = it.at[0] + CARD_W / 2 - ox;
+          const dy = it.at[1] + 30 - oy;
+          const along = dx * ux + dy * uy;
+          if (along <= 4) continue;
+          const across = Math.abs(dx * uy - dy * ux);
+          const s2 = along + across * 2.5;
+          if (s2 < score) {
+            score = s2;
+            best = it;
+          }
+        }
+        if (best) {
+          onSelect([best.id]);
+          const sx = view.x + best.at[0] * view.k;
+          const sy = view.y + best.at[1] * view.k;
+          if (el && (sx < 40 || sy < 60 || sx > el.clientWidth - 300 || sy > el.clientHeight - 200)) focusCard(best.id);
+        }
       } else if (e.key.startsWith("Arrow") && selected.length) {
         e.preventDefault();
         const step = e.shiftKey ? 10 : 1;
@@ -676,6 +733,18 @@ export function FreeCanvas({
     </Toolbar.Root>
   );
 
+  const far = view.k < FAR && frames.length > 0;
+  // Where Claude's cursor sits: on the first card it's working on, else the middle of the view.
+  const claudeAt = (() => {
+    if (!claude) return null;
+    const it = claude.on.map((id) => byId.get(id)).find(Boolean);
+    if (it) {
+      const r = rect(it);
+      return { x: r.x + r.w - 18, y: r.y + 22 };
+    }
+    return { x: (size.w / 2 - view.x) / view.k, y: (size.h / 2.5 - view.y) / view.k };
+  })();
+
   // The visible board, in board coordinates: where a snap guide line starts and ends.
   const seen = { x: -view.x / view.k, y: -view.y / view.k, w: size.w / view.k, h: size.h / view.k };
   const guides = g?.kind === "move" && g.moved ? g : null;
@@ -773,8 +842,8 @@ export function FreeCanvas({
               const on = picked && edgeKey(picked) === edgeKey(e);
               const lit = sel.has(e.from) || sel.has(e.to);
               return (
-                <g key={edgeKey(e)}>
-                  <path d={p.d} fill="none" strokeWidth={on ? 2.5 : lit ? 2 : 1.25} className={on || lit ? "stroke-selection" : sel.size ? "stroke-muted-foreground/15" : "stroke-muted-foreground/30"} />
+                <g key={edgeKey(e)} className={cn(far && "hidden")}>
+                  <path d={p.d} fill="none" strokeWidth={on ? 2.5 : lit ? 2 : e.label === "pays" ? 1.75 : 1.25} strokeDasharray={e.label === "tries" ? "5 4" : undefined} className={on || lit ? "stroke-selection" : sel.size ? "stroke-muted-foreground/15" : e.label === "pays" ? "stroke-foreground/45" : "stroke-muted-foreground/30"} />
                   <path
                     d={p.d}
                     fill="none"
@@ -791,12 +860,71 @@ export function FreeCanvas({
             {linking && g?.kind === "link" && <path d={`M${rect(linking).x + CARD_W},${rect(linking).y + 28} L${g.x},${g.y}`} fill="none" strokeWidth={1.5} strokeDasharray="5 4" className="stroke-foreground" />}
           </svg>
 
+          {/* What each typed link is, and what it carries, at its middle. */}
+          {!far &&
+            edges.map((e) => {
+              const note = linkNote?.(e) ?? null;
+              if (!e.label && !note) return null;
+              const p = path(e);
+              if (!p) return null;
+              const lit = sel.has(e.from) || sel.has(e.to) || (picked && edgeKey(picked) === edgeKey(e));
+              return (
+                <span key={`lbl-${edgeKey(e)}`} aria-hidden="true" className={cn("pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full px-1.5 py-px text-[10px] whitespace-nowrap shadow-card", lit ? "bg-selection text-background" : "bg-background text-muted-foreground")} style={{ left: p.mx, top: p.my }}>
+                  {[e.label, note].filter(Boolean).join(" · ")}
+                </span>
+              );
+            })}
+
+          {/* Zoomed out: each frame is its totals, and links between frames are thick arrows with how many. */}
+          {far &&
+            (() => {
+              const inFrame = new Map(items.map((i) => [i.id, frameOf(i.at, frames)?.id ?? null]));
+              const flows = new Map<string, { a: BoardFrame; b: BoardFrame; n: number }>();
+              for (const e of edges) {
+                const a = frames.find((f) => f.id === inFrame.get(e.from));
+                const b = frames.find((f) => f.id === inFrame.get(e.to));
+                if (!a || !b || a.id === b.id) continue;
+                const k2 = `${a.id}>${b.id}`;
+                flows.set(k2, { a, b, n: (flows.get(k2)?.n ?? 0) + 1 });
+              }
+              return (
+                <>
+                  <svg className="pointer-events-none absolute top-0 left-0 overflow-visible" width="1" height="1" aria-hidden="true">
+                    {[...flows.values()].map(({ a, b, n }) => {
+                      const ax = a.at[0] + a.size[0];
+                      const ay = a.at[1] + a.size[1] / 2;
+                      const bx = b.at[0];
+                      const by = b.at[1] + b.size[1] / 2;
+                      const back = bx < ax;
+                      const d = back ? `M${a.at[0] + a.size[0] / 2},${a.at[1]} C${a.at[0] + a.size[0] / 2},${Math.min(a.at[1], b.at[1]) - 160} ${b.at[0] + b.size[0] / 2},${Math.min(a.at[1], b.at[1]) - 160} ${b.at[0] + b.size[0] / 2},${b.at[1]}` : `M${ax},${ay} C${(ax + bx) / 2},${ay} ${(ax + bx) / 2},${by} ${bx},${by}`;
+                      return <path key={`${a.id}>${b.id}`} d={d} fill="none" strokeLinecap="round" strokeWidth={Math.min(28, 6 + n * 4)} className="stroke-foreground/15" />;
+                    })}
+                  </svg>
+                  {[...flows.values()].map(({ a, b, n }) => (
+                    <span key={`n-${a.id}>${b.id}`} className="pointer-events-none absolute z-raised -translate-x-1/2 -translate-y-1/2 rounded-full bg-background px-3 py-1 text-[20px] font-medium whitespace-nowrap shadow-card" style={{ left: (a.at[0] + a.size[0] + b.at[0]) / 2, top: (a.at[1] + a.size[1] / 2 + b.at[1] + b.size[1] / 2) / 2 }}>
+                      {n} {n === 1 ? "link" : "links"}
+                    </span>
+                  ))}
+                  {frames.map((f) => {
+                    const ids = items.filter((i) => inFrame.get(i.id) === f.id).map((i) => i.id);
+                    return (
+                      <div key={`sum-${f.id}`} className="pointer-events-none absolute flex flex-col items-center justify-center gap-3 rounded-[28px] bg-background/90 p-8 text-center shadow-card" style={{ left: f.at[0], top: f.at[1], width: f.size[0], height: f.size[1] }}>
+                        <span className="text-[44px] leading-tight font-semibold tracking-tight text-foreground">{f.label}</span>
+                        <span className="text-[28px] text-muted-foreground tabular-nums">{frameSummary?.(ids) || `${ids.length} cards`}</span>
+                      </div>
+                    );
+                  })}
+                </>
+              );
+            })()}
+
           {/* Snap guides: 1px on screen whatever the zoom. */}
           {guides?.gx != null && <div aria-hidden="true" className="pointer-events-none absolute z-card-drag bg-foreground/50" style={{ left: guides.gx, top: seen.y, width: 1 / view.k, height: seen.h }} />}
           {guides?.gy != null && <div aria-hidden="true" className="pointer-events-none absolute z-card-drag bg-foreground/50" style={{ top: guides.gy, left: seen.x, height: 1 / view.k, width: seen.w }} />}
 
           <AnimatePresence key={fitKey} initial={false}>
             {items.map((it) => {
+              if (far && frameOf(it.at, frames)) return null;
               const r = rect(it);
               const on = sel.has(it.id);
               const held = g?.kind === "move" && g.moved && g.ids.includes(it.id);
@@ -808,10 +936,25 @@ export function FreeCanvas({
                   y={r.y}
                   held={held}
                   className={cn(held ? "z-card-drag" : on && "z-card-selected")}
-                  face={cn(held && "opacity-90", hover === it.id && "rounded-panel ring-2 ring-selection", dim && !dim.has(it.id) && "opacity-25")}
+                  face={cn(held && "opacity-90", hover === it.id && "rounded-panel ring-2 ring-selection", dim && !dim.has(it.id) && "opacity-25", ghosts?.has(it.id) && !on && "opacity-55 saturate-50")}
                   onPointerDown={(e) => onCardDown(e, it.id)}
                 >
                   {renderCard(it.id)}
+                  <AnimatePresence>
+                    {flashes[it.id] && (
+                      <motion.span
+                        key={flashes[it.id]}
+                        role="status"
+                        initial={{ opacity: 0, y: 6, scale: 0.9 }}
+                        animate={{ opacity: 1, y: -18, scale: 1 }}
+                        exit={{ opacity: 0, y: -30 }}
+                        transition={{ type: "spring", stiffness: 260, damping: 18 }}
+                        className="pointer-events-none absolute -top-3 left-3 z-raised rounded-full bg-success px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-background shadow-card"
+                      >
+                        {flashes[it.id]}
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
                   {pins[it.id] ? (
                     <button
                       type="button"
@@ -843,21 +986,62 @@ export function FreeCanvas({
             })}
           </AnimatePresence>
 
+          <AnimatePresence>
+            {claude && claudeAt && (
+              <motion.div
+                key="claude-cursor"
+                aria-live="polite"
+                initial={{ opacity: 0, scale: 0.8 }}
+                animate={{ opacity: 1, scale: 1, x: claudeAt.x, y: claudeAt.y }}
+                exit={{ opacity: 0, scale: 0.8 }}
+                transition={{ type: "spring", stiffness: 160, damping: 22 }}
+                className="pointer-events-none absolute top-0 left-0 z-card-drag flex items-start"
+                style={{ scale: 1 / Math.max(view.k, 0.5) }}
+              >
+                <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" className="drop-shadow-sm">
+                  <path d="M2 1.5 L15 8 L9 9.5 L6.5 16 Z" className="fill-claude stroke-background" strokeWidth="1.5" strokeLinejoin="round" />
+                </svg>
+                <span className="mt-3 -ml-1 rounded-full bg-claude px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-background shadow-card">{claude.label}</span>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
           {marquee && <div className="pointer-events-none absolute rounded-item bg-selection/5 ring-1 ring-selection" style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }} />}
 
           {picked && pickedPath && (
-            <div className="absolute z-card-drag -translate-x-1/2 -translate-y-1/2" style={{ left: pickedPath.mx, top: pickedPath.my }} onPointerDown={(e) => e.stopPropagation()}>
+            <div className="absolute z-card-drag flex origin-center items-center gap-1 rounded-full bg-background p-1 shadow-float ring-1 ring-border" style={{ left: pickedPath.mx, top: pickedPath.my, transform: `translate(-50%, -50%) scale(${1 / view.k})` }} onPointerDown={(e) => e.stopPropagation()}>
+              {onLinkKind && (
+                <span role="radiogroup" aria-label="What this link is" className="flex items-center gap-0.5">
+                  {LINK_KINDS.map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      role="radio"
+                      aria-checked={picked.label === k}
+                      onClick={() => {
+                        const next = picked.label === k ? null : k;
+                        onLinkKind(picked, next);
+                        setPicked({ ...picked, label: next ?? undefined });
+                      }}
+                      className={cn("h-7 rounded-full px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-selection", picked.label === k ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted hover:text-foreground")}
+                    >
+                      {k}
+                    </button>
+                  ))}
+                </span>
+              )}
               <Tooltip label="Remove this link" keys="⌫">
                 <Button
                   size="sm"
-                  variant="outline"
-                  className="bg-background"
+                  variant="ghost"
+                  className="h-7 rounded-full"
+                  aria-label="Remove link"
                   onClick={() => {
                     onUnlink(picked);
                     setPicked(null);
                   }}
                 >
-                  <X /> Remove link
+                  <X />
                 </Button>
               </Tooltip>
             </div>

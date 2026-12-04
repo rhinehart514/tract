@@ -338,7 +338,12 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
     workspace(product) {
       const architecture = truth.architecture(product);
       const urls = new Set(architecture.nodes.flatMap((n) => (n.url ? [n.url] : [])));
-      const { pages, page } = truth.pages(product);
+      const { pages: listed, page } = truth.pages(product);
+      const latest = readings.latest(product);
+      // The open GTM's bet counts itself when its primary number is a tool's reading.
+      const primary = truth.offer(product).bet?.primary?.toLowerCase() ?? "";
+      const counted = primary ? Object.values(latest).flat().find((r) => r.label.toLowerCase() === primary) : undefined;
+      const pages = listed.map((p) => (p.id === page && p.bet && counted ? { ...p, bet: { ...p.bet, n: counted.value } } : p));
       return {
         product,
         pages,
@@ -349,7 +354,7 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
         evidence: Object.fromEntries(truth.evidence(product)),
         previews: previews.all().filter((p) => urls.has(p.url)),
         requests: requests.list(product),
-        readings: readings.latest(product),
+        readings: latest,
         runner: null,
         briefs: board.briefs(product),
         assets: listAssets(truth.fileOf(product)),

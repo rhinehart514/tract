@@ -7,14 +7,16 @@
 // product, and what it's betting. Below 1024px it stacks into lists.
 
 import { AnimatePresence } from "motion/react";
-import { ArrowUp, Search, Undo2, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowUp, History as History2, Search, Undo2, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMedia } from "@/hooks/useMedia";
-import { AddButton, AddCopy, EmptyBoard, NoteEditor } from "./board/parts";
+import { AddButton, AddCopy, CardEditor, EmptyBoard, NoteEditor } from "./board/parts";
 import { CardLook, InboxList, LayersList, PagesList } from "./board/Panels";
 import { ChangeReview } from "./board/ChangeReview";
 import { InboxDeck } from "./board/InboxDeck";
 import { Compare } from "./board/Compare";
+import { History, type HistoryRow } from "./board/History";
+import { awayLongEnough, CatchUp, lastSeen, markSeen, type CatchUpStep } from "./board/CatchUp";
 import { CommandPalette, type PaletteItem } from "./board/CommandPalette";
 import { BetCard, daysTo, dueWords } from "@/components/patterns/Bet";
 import { AREA_BG } from "./story/StoryCard";
@@ -75,6 +77,34 @@ const scopeOf = (requests: AgentRequest[], ids: string[]) =>
   requests.filter((r) => (ids.length === 0 ? r.selection.length === 0 : ids.length === 1 ? r.selection.includes(ids[0] ?? "") : r.selection.length > 1 && r.selection.every((id) => ids.includes(id))));
 
 type Pop = "queue" | "talk" | "copy" | "facts" | null;
+
+// Every key the board answers to, grouped the way you'd reach for them. "?" opens it.
+const KEYS: [string, [string, string][]][] = [
+  ["Find and ask", [["⌘K or /", "Find a card, GTM, fact or command (History, Compare, Keys too)"], ["A", "Ask Claude about what's selected"], ["B", "The bet (then K, T or X to make the call)"], ["?", "These keys"]]],
+  ["Claude's change", [["Tab or K", "Keep it"], ["U", "Undo it"], ["⌘Z", "Undo your last edit, then Claude's change"]]],
+  ["Cards", [["Click, Shift-click", "Select, add to the selection"], ["Double-click", "Edit it where it sits"], ["Enter", "Open it in the Card tab"], ["Alt + arrows", "Jump to the next card that way"], ["Arrows", "Nudge (Shift for 10)"], ["⌫", "Delete"]]],
+  ["Board", [["V, H, C, N", "Select, pan, card, note"], ["F", "Frame the selection"], ["⇧1, ⇧2", "Fit everything, fit the selection"], ["⌘ + / ⌘ −", "Zoom; zoomed out, frames show their totals"], ["L", "Step through the selection's links"]]],
+];
+
+function KeysList() {
+  return (
+    <div className="space-y-5 px-4 pb-6">
+      {KEYS.map(([group, rows]) => (
+        <section key={group} className="space-y-1.5">
+          <h3 className="text-xs font-medium text-muted-foreground">{group}</h3>
+          <dl className="divide-y divide-border rounded-tile ring-1 ring-border">
+            {rows.map(([k, what]) => (
+              <div key={k} className="flex items-center gap-3 px-3 py-2 text-sm">
+                <dt className="w-32 shrink-0 font-mono text-xs text-foreground">{k}</dt>
+                <dd className="text-muted-foreground">{what}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ))}
+    </div>
+  );
+}
 
 export function ProductView({
   ws,
@@ -147,6 +177,42 @@ export function ProductView({
   const [inboxOpen, setInboxOpen] = useState<string | null>(null);
   const [palette, setPalette] = useState(false);
   const [comparing, setComparing] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  // Back after a while: a catch-up pass through what happened, before the board. The first visit
+  // just marks the time.
+  const [catchUpFor, setCatchUpFor] = useState<string | null>(() => {
+    if (!lastSeen(ws.product)) {
+      markSeen(ws.product);
+      return null;
+    }
+    return awayLongEnough(ws.product, Date.now()) ? ws.product : null;
+  });
+  const [catchUpSince] = useState(() => lastSeen(ws.product));
+  useEffect(() => {
+    if (catchUpFor !== ws.product) markSeen(ws.product);
+    const leave = () => markSeen(ws.product);
+    window.addEventListener("pagehide", leave);
+    return () => window.removeEventListener("pagehide", leave);
+  }, [ws.product, catchUpFor]);
+  // A number that rises on a card (a sale, a visit, a reply counted) floats up off it as "+N".
+  const [seenReadings, setSeenReadings] = useState(ws.readings);
+  const [flashes, setFlashes] = useState<Record<string, string>>({});
+  if (ws.readings !== seenReadings) {
+    const next: Record<string, string> = {};
+    for (const [id, list] of Object.entries(ws.readings)) {
+      const now = list[0];
+      const was = seenReadings[id]?.find((r) => r.label === now?.label);
+      if (now && was && now.value > was.value) next[id] = `+${(now.value - was.value).toLocaleString()} ${now.label.toLowerCase()}`;
+    }
+    setSeenReadings(ws.readings);
+    if (Object.keys(next).length) setFlashes(next);
+  }
+  useEffect(() => {
+    if (!Object.keys(flashes).length) return;
+    const t = window.setTimeout(() => setFlashes({}), 3200);
+    return () => window.clearTimeout(t);
+  }, [flashes]);
   const [ask, setAsk] = useState("");
   const [editingBet, setEditingBet] = useState(false);
   const [now] = useState(() => Date.now());
@@ -203,6 +269,17 @@ export function ProductView({
     setHistory((h) => (back ? { undos: h.undos.slice(0, -1), redos: [...h.redos, s] } : { undos: [...h.undos, s], redos: h.redos.slice(0, -1) }));
     toast.show(`${back ? "Undid" : "Redid"}: ${s.said}`);
     return true;
+  };
+  // Back to just before one of your edits: that one and everything you did after it, in order.
+  const undoTo = (id: number) => {
+    const i = history.undos.findIndex((x) => x.id === id);
+    if (i < 0) return;
+    const gone = history.undos.slice(i).reverse();
+    let arch = prod;
+    for (const sn of gone) arch = rebase(arch, sn.after, sn.before);
+    void onChange(arch, prod);
+    setHistory((h) => ({ undos: h.undos.slice(0, i), redos: [...h.redos, ...gone] }));
+    toast.show(gone.length === 1 ? `Undid: ${gone[0]?.said}` : `Undid ${gone.length} edits`);
   };
   // The toast's Undo runs after renders it didn't see, so it asks through an event the page
   // answers with its newest history.
@@ -350,6 +427,14 @@ export function ProductView({
           const v = text.trim() || NEW_LABEL.note;
           if (v !== c.node.label) patch(c.node.id, { label: v }, "Wrote a note");
         }}
+        onDone={() => setEditing(null)}
+      />
+    ) : editing === c.node.id ? (
+      <CardEditor
+        key={c.node.id}
+        label={c.node.label}
+        line={c.node.notes ?? ""}
+        onSave={(label, line) => patch(c.node.id, { label, notes: line || undefined }, `Edited “${label}”`)}
         onDone={() => setEditing(null)}
       />
     ) : (
@@ -529,6 +614,8 @@ export function ProductView({
     { id: "note", label: "New note", keys: "N", run: () => canvas.current?.place("note") },
     { id: "tidy", label: "Tidy into frames", run: () => canvas.current?.tidy() },
     ...(ws.pages.length > 1 ? [{ id: "compare", label: "Compare GTMs", run: () => setComparing(true) }] : []),
+    { id: "history", label: "History: undo to any point", run: () => setHistoryOpen(true) },
+    { id: "keys", label: "Keys", keys: "?", run: () => setKeysOpen(true) },
     ...(selection.length ? [{ id: "frame", label: "Frame the selection", keys: "F", run: () => canvas.current?.frame() }] : []),
     { id: "fit", label: "Fit everything", keys: "⇧1", run: () => canvas.current?.fit() },
     ...(last ? [{ id: "undo-claude", label: "Undo Claude's last change", run: undoClaude }] : []),
@@ -607,9 +694,11 @@ export function ProductView({
     const on = (e: KeyboardEvent) => {
       // ⌘K handles its own keys while it's open; once closed it may still be fading out, and that
       // mustn't swallow the next Escape. Any other dialog that's open does.
-      const otherModal = document.querySelector('[role="dialog"]:not([data-canvas-panel]):not([data-palette]), [role="alertdialog"]');
+      const otherModal = document.querySelector('[role="dialog"]:not([data-canvas-panel]):not([data-palette]):not([aria-modal="false"]), [role="alertdialog"]');
       const inClosingPalette = !palette && e.target instanceof HTMLElement && Boolean(e.target.closest("[data-palette]"));
       if ((typing(e.target) && !inClosingPalette) || palette || (otherModal && modalOpen())) return;
+      // With the bet card focused, its own keys (K, T, X) win.
+      if (document.activeElement?.closest("#bet-card") && !e.metaKey && !e.ctrlKey && e.key !== "Escape") return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         // Your own edits first; then Claude's last change, if you haven't kept it.
@@ -621,6 +710,33 @@ export function ProductView({
         e.preventDefault();
         if (wide) setPalette(true);
         else document.getElementById(BAR_INPUT)?.focus();
+      } else if (wide && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "Tab" || e.key.toLowerCase() === "k") && ghosts?.size && !e.shiftKey) {
+        // Tab or K keeps Claude's change (its ghost cards go solid); U undoes it.
+        e.preventDefault();
+        keep();
+      } else if (wide && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "u" && last && !settled) {
+        e.preventDefault();
+        undoClaude();
+      } else if (wide && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "a") {
+        // A: ask Claude about what's selected.
+        e.preventDefault();
+        setInboxOpen(null);
+        setTab("claude");
+        requestAnimationFrame(() => document.getElementById(BAR_INPUT)?.focus());
+      } else if (wide && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "b") {
+        // B: the bet, with its keys live (K keep and scale, T test longer, X kill it).
+        e.preventDefault();
+        select([]);
+        setInboxOpen(null);
+        setTab("claude");
+        requestAnimationFrame(() => document.getElementById("bet-card")?.focus());
+      } else if (wide && e.key === "Enter" && selection.length === 1 && !e.metaKey) {
+        e.preventDefault();
+        setInboxOpen(null);
+        setTab("card");
+      } else if (wide && e.key === "?") {
+        e.preventDefault();
+        setKeysOpen(true);
       } else if (e.key === "Escape") {
         if (pop) setPop(null);
         else {
@@ -782,6 +898,77 @@ export function ProductView({
     ),
   ];
 
+  // Claude's unkept change: its new cards are ghosts until you keep them (Tab or K), and its cursor
+  // sits on them. While Claude works, the cursor sits on what it's working on.
+  const ghosts = last && !settled ? new Set(last.added) : null;
+  const working = running[0] ?? null;
+  const claudeCursor = working
+    ? { on: working.selection, label: `Claude · ${working.progress || working.steps.at(-1) || "reading"}`.slice(0, 48) }
+    : ghosts?.size
+      ? { on: last?.added ?? [], label: "Claude · Tab to keep, U to undo" }
+      : null;
+  // A link between two cards that each have a number carries the share that got through.
+  const latest = (id: string) => ws.readings[id]?.[0] ?? null;
+  const linkNote = (e: { from: string; to: string }) => {
+    const a = latest(e.from);
+    const b = latest(e.to);
+    return a && b && a.value > 0 ? `${((b.value / a.value) * 100).toFixed(b.value / a.value < 0.1 ? 1 : 0)}%` : null;
+  };
+  // Every number a connected tool reports, once per label: what a bet can count itself from.
+  const counters = [...new Map(Object.values(ws.readings).flat().map((r) => [r.label.toLowerCase(), { label: r.label, value: r.value, source: r.source }])).values()];
+  // A frame's totals when zoomed out: each number its cards carry, added up by label.
+  const frameSummary = (ids: string[]) => {
+    const sums = new Map<string, number>();
+    for (const id of ids) {
+      const r = latest(id);
+      if (r) sums.set(r.label.toLowerCase(), (sums.get(r.label.toLowerCase()) ?? 0) + r.value);
+    }
+    const parts = [...sums].slice(0, 2).map(([label, v]) => `${v.toLocaleString()} ${label}`);
+    return parts.length ? parts.join(" · ") : `${ids.length} ${ids.length === 1 ? "card" : "cards"}`;
+  };
+
+  // What the catch-up pass walks through: Claude's change, what waits on you, and numbers that moved.
+  const catchUpSteps: CatchUpStep[] = [];
+  if (last && !settled)
+    catchUpSteps.push({
+      id: `change-${last.at}`,
+      card: last.added[0] ?? last.changed[0] ?? null,
+      kicker: "Claude changed the board",
+      body: (
+        <div className="space-y-3">
+          <p className="text-sm">{last.why || `Claude ${tally(last, ["added # cards", "changed # cards", "removed # cards"])}.`}</p>
+          <div className="flex gap-2">
+            <Button size="sm" onClick={keep}>Keep it</Button>
+            <Button size="sm" variant="ghost" onClick={undoClaude}>Undo</Button>
+          </div>
+        </div>
+      ),
+    });
+  for (const t of ws.waiting.slice(0, 6))
+    catchUpSteps.push({ id: `wait-${t.id}`, card: t.ref?.card ?? null, kicker: "Waiting on you", body: <Gate flat product={ws.product} items={[t]} bet={bet} onChanged={onReload} actions={gateActions} /> });
+  for (const [id, list] of Object.entries(ws.readings)) {
+    const r = list[0];
+    const n = prod.nodes.find((x) => x.id === id);
+    if (!r || !n || Date.parse(r.at) <= catchUpSince) continue;
+    const moved = r.before !== null ? r.value - r.before : null;
+    catchUpSteps.push({
+      id: `num-${id}-${r.label}`,
+      card: id,
+      kicker: `New number from ${r.source}`,
+      body: (
+        <p className="text-sm">
+          <span className="font-medium">{n.label}</span>: {r.value.toLocaleString()} {r.label.toLowerCase()} {r.period}
+          {moved ? <span className={moved > 0 ? "text-success" : "text-destructive"}> ({moved > 0 ? "+" : ""}{moved.toLocaleString()})</span> : null}
+        </p>
+      ),
+    });
+  }
+  const focusCard = useCallback((id: string | null) => {
+    if (!id) return;
+    canvas.current?.focus(id);
+  }, []);
+  const catchingUp = wide && catchUpFor === ws.product && catchUpSteps.length > 0 && !empty;
+
   // The Claude tab: about the selection, or the whole GTM when nothing is selected.
   const claudeScope = selection;
   const claudeTalk = scopeOf(ws.requests, claudeScope);
@@ -809,7 +996,7 @@ export function ProductView({
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
         {claudeScope.length === 0 &&
           (bet && !editingBet && (bet.says || bet.test?.pass) ? (
-            <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} />
+            <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} />
           ) : (
             <section aria-label="Write the bet" className="space-y-2 rounded-[18px] bg-background p-4 shadow-card ring-1 ring-border/60">
               <h3 className="text-sm font-semibold">{bet?.says ? "Change the bet" : `What is ${gtmName} betting on?`}</h3>
@@ -916,6 +1103,11 @@ export function ProductView({
               Claude is working{running[0]?.selection.length ? ` on ${running[0].selection.length} card${running[0].selection.length === 1 ? "" : "s"}` : ""}
             </button>
           )}
+          <Tooltip label="History: yours and Claude's, undo to any point">
+            <Button variant="ghost" size="icon" className="size-7" aria-label="History" onClick={() => setHistoryOpen(true)}>
+              <History2 />
+            </Button>
+          </Tooltip>
           <button type="button" onClick={() => setPalette(true)} className="flex h-7 items-center gap-2 rounded-full px-2.5 text-xs text-muted-foreground ring-1 ring-border outline-none hover:text-foreground focus-visible:ring-selection">
             <Search className="size-3.5" aria-hidden="true" /> Find <kbd className="font-sans">⌘K</kbd>
           </button>
@@ -970,11 +1162,21 @@ export function ProductView({
                   onMove={moveTo}
                   onCreate={(kind, at) => add(kind, at)}
                   onDelete={removeMany}
-                  onOpen={(id) => (prod.nodes.find((n) => n.id === id)?.kind === "note" ? setEditing(id) : select([id]))}
+                  onOpen={(id) => {
+                    // Double-click: edit it where it sits.
+                    select([id]);
+                    setEditing(id);
+                  }}
                   onLink={link}
                   onUnlink={unlink}
                   laneOf={laneSlot}
                   laneTitle={(col) => COLUMNS[col]?.title ?? "Notes"}
+                  ghosts={ghosts}
+                  claude={claudeCursor}
+                  linkNote={linkNote}
+                  onLinkKind={(e, kind) => commit({ ...prod, edges: prod.edges.map((x) => (x.from === e.from && x.to === e.to ? { from: x.from, to: x.to, ...(kind ? { label: kind } : {}) } : x)) }, kind ? `Marked the link “${kind}”` : "Cleared the link's kind", true)}
+                  frameSummary={frameSummary}
+                  flashes={flashes}
                   frames={prod.frames ?? []}
                   onFrames={setFrames}
                   pins={pins}
@@ -983,6 +1185,17 @@ export function ProductView({
                   dim={dim}
                   bar={(tools) => (
                     <div className="flex flex-col items-center gap-2">
+                      {catchingUp && (
+                        <CatchUp
+                          product={ws.product}
+                          steps={catchUpSteps}
+                          onFocus={focusCard}
+                          onDone={() => {
+                            setCatchUpFor(null);
+                            canvas.current?.fit();
+                          }}
+                        />
+                      )}
                       <AnimatePresence initial={false}>{[errorLine, popped].filter(Boolean)}</AnimatePresence>
                       <div className="pointer-events-auto flex items-center gap-1 rounded-[14px] bg-background p-1 shadow-float ring-1 ring-border">
                         {tools}
@@ -1040,6 +1253,25 @@ export function ProductView({
               if (id !== ws.page) void api.openPage(ws.product, id).then(onReload, (e: Error) => setError(e.message));
             }}
           />
+        </Sheet>
+        <Sheet open={historyOpen} onOpenChange={setHistoryOpen} title="History" className="max-w-md">
+          <History
+            now={now}
+            rows={[
+              ...history.undos.map((h): HistoryRow => ({ key: `you-${h.id}`, who: "you", said: h.said, at: h.at, undo: () => undoTo(h.id) })),
+              ...ws.history.map((h): HistoryRow => ({
+                key: `claude-${h.at}`,
+                who: "claude",
+                said: h.why || `Changed ${h.added.length + h.changed.length + h.removed.length} cards`,
+                at: Date.parse(h.at),
+                kept: h.settled === true,
+                undo: () => void api.undo(ws.product, h.at).then(onReload, (e: Error) => setError(e.message)),
+              })),
+            ].sort((a, b) => b.at - a.at)}
+          />
+        </Sheet>
+        <Sheet open={keysOpen} onOpenChange={setKeysOpen} title="Keys" className="max-w-md">
+          <KeysList />
         </Sheet>
         <CommandPalette open={palette} onOpenChange={setPalette} items={paletteItems} commands={commands} hide={["waiting", "talk"]} />
         {undoDialog}

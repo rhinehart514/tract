@@ -4,7 +4,7 @@
 // (keep and scale, test longer, kill it) as three rows with their keys.
 
 import { Hourglass } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { modalOpen, typing } from "@/components/patterns/FloatPanel";
 import type { Bet, Stage } from "@core/types.ts";
 import { api } from "@/lib/api";
@@ -45,14 +45,20 @@ export function Ring({ value, size = 28, stroke = 3, tone = "ink", children, lab
 }
 
 // The bet of the GTM that's open, and the call on it.
-export function BetCard({ product, bet, gtm, onChanged, onEdit }: { product: string; bet: Bet; gtm: string; onChanged: () => void; onEdit: () => void }) {
+// A number a connected tool reports (a reading), offered as the bet's count.
+export type Counter = { label: string; value: number; source: string };
+
+export function BetCard({ product, bet, gtm, onChanged, onEdit, counters = [] }: { product: string; bet: Bet; gtm: string; onChanged: () => void; onEdit: () => void; counters?: Counter[] }) {
   const [now] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const [killing, setKilling] = useState(false);
   const [why, setWhy] = useState("");
   const [error, setError] = useState<string | null>(null);
   const of = targetOf(bet.test?.pass);
-  const n = bet.count?.n ?? 0;
+  // A bet whose primary number is a tool's reading counts itself; otherwise you count by hand.
+  const auto = bet.primary ? (counters.find((c) => c.label.toLowerCase() === bet.primary.toLowerCase()) ?? null) : null;
+  const n = auto ? auto.value : (bet.count?.n ?? 0);
+  const [picking, setPicking] = useState(false);
   const days = daysTo(bet.test?.by ?? "", now);
   const dead = bet.stage === "killed";
   const save = (next: Bet) => {
@@ -76,9 +82,12 @@ export function BetCard({ product, bet, gtm, onChanged, onEdit }: { product: str
         { id: "longer", label: "Test longer", sub: "Add 14 days, same stop rule", key: "T", run: longer },
         { id: "kill", label: "Kill it", sub: "Say why; the board stays as a record", key: "X", run: () => setKilling(true) },
       ];
-  // The keys on the rows work while nothing else is being typed.
+  // The keys on the rows work while the bet card has focus (B on the board brings it there), so
+  // they never collide with the board's own keys.
+  const card = useRef<HTMLElement>(null);
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (!card.current?.contains(document.activeElement)) return;
       if (typing(e.target) || modalOpen() || e.metaKey || e.ctrlKey || e.altKey || busy || killing) return;
       const o = options.find((x) => x.key.toLowerCase() === e.key.toLowerCase());
       if (!o) return;
@@ -89,7 +98,7 @@ export function BetCard({ product, bet, gtm, onChanged, onEdit }: { product: str
     return () => window.removeEventListener("keydown", on);
   });
   return (
-    <section aria-label={`The bet: ${gtm}`} className="space-y-4 rounded-[20px] bg-background p-4 shadow-card ring-1 ring-border/60">
+    <section ref={card} tabIndex={-1} id="bet-card" aria-label={`The bet: ${gtm}`} className="space-y-4 rounded-[20px] bg-background p-4 shadow-card ring-1 ring-border/60 outline-none focus-visible:ring-2 focus-visible:ring-selection">
       <header className="flex items-center gap-2">
         <h3 className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">{gtm}</h3>
         {days !== null && !dead && (
@@ -112,9 +121,40 @@ export function BetCard({ product, bet, gtm, onChanged, onEdit }: { product: str
           <span className="block text-xs leading-relaxed text-muted-foreground">{bet.test?.pass ? `Stop if fewer than ${bet.test.pass}${bet.test.by ? ` by ${new Date(`${bet.test.by}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : ""}.` : "No stop rule yet. Click to write one."}</span>
         </button>
       </div>
-      {!dead && (
+      {!dead && auto && (
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span className="min-w-0 flex-1">{bet.count?.on ? `Last counted ${new Date(`${bet.count.on}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : "Not counted yet"}</span>
+          <span className="size-1.5 animate-pulse rounded-full bg-success" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate">
+            Counting {auto.label.toLowerCase()} from {auto.source}, live
+          </span>
+          <button type="button" disabled={busy} onClick={() => save({ ...bet, primary: "" })} className="text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
+            Count by hand
+          </button>
+        </div>
+      )}
+      {!dead && !auto && picking && (
+        <div role="group" aria-label="Count it from a tool" className="flex flex-wrap items-center gap-1.5 text-xs">
+          {counters.map((c) => (
+            <button key={`${c.source}-${c.label}`} type="button" onClick={() => {
+              setPicking(false);
+              save({ ...bet, primary: c.label });
+            }} className="h-7 rounded-full bg-muted px-2.5 text-foreground outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection">
+              {c.label} · {c.value.toLocaleString()} <span className="text-muted-foreground">({c.source})</span>
+            </button>
+          ))}
+          <button type="button" onClick={() => setPicking(false)} className="h-7 px-2 text-muted-foreground hover:text-foreground">
+            Cancel
+          </button>
+        </div>
+      )}
+      {!dead && !auto && !picking && (
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          {counters.length > 0 && (
+            <button type="button" onClick={() => setPicking(true)} className="shrink-0 font-medium text-foreground outline-none hover:underline focus-visible:underline">
+              Count it from a tool
+            </button>
+          )}
+          <span className="min-w-0 flex-1 truncate">{bet.count?.on ? `Last counted ${new Date(`${bet.count.on}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : "Not counted yet"}</span>
           {n > 0 && (
             <button type="button" disabled={busy} onClick={() => save({ ...bet, count: { n: n - 1, on: todayIso() } })} aria-label="One fewer" className="grid size-7 place-items-center rounded-full ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-selection disabled:opacity-45">
               −

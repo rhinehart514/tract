@@ -17,7 +17,8 @@ export const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.
 
 // A modal dialog (a sheet, a confirm) is open: the board's keys stand down. Panels don't count.
 // One already closing (still fading out) doesn't count, so a key pressed right after it closes reaches the board.
-export const modalOpen = () => Boolean(document.querySelector('[role="dialog"]:not([data-canvas-panel]):not([data-ending-style]), [role="alertdialog"]:not([data-ending-style])'));
+// A toast (aria-modal="false") never counts: keys keep working while it shows.
+export const modalOpen = () => Boolean(document.querySelector('[role="dialog"]:not([data-canvas-panel]):not([data-ending-style]):not([aria-modal="false"]), [role="alertdialog"]:not([data-ending-style])'));
 
 const FROM: Record<Origin, { x: number; y: number; origin: string }> = {
   bottom: { x: 0, y: 8, origin: "50% 100%" },

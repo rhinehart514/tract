@@ -259,3 +259,48 @@ test("a fact that lost its proof: ask Claude to fix it, or drop it", async ({ pa
     writeFileSync(FILE, before);
   }
 });
+
+// The interaction layer: keys, in-place edits, Claude's ghosts, and the board zoomed out.
+
+test("double-click edits a card where it sits; Enter saves it", async ({ page }) => {
+  const before = readFileSync(FILE, "utf8");
+  try {
+    await cardNamed(page, "Guides").first().dblclick();
+    const name = page.getByLabel("Card name");
+    await expect(name).toBeFocused();
+    await name.fill("Guides for agency owners");
+    await name.press("Enter");
+    await expect.poll(() => readFileSync(FILE, "utf8").includes("label: Guides for agency owners"), { timeout: 5000 }).toBe(true);
+  } finally {
+    writeFileSync(FILE, before);
+  }
+});
+
+test("Tab keeps Claude's change: its ghost cards go solid", async ({ page }) => {
+  const before = readFileSync(FILE, "utf8");
+  try {
+    // Mark Claude's last change as not kept yet, the way it lands.
+    writeFileSync(FILE, before.replace(/\n {4}settled: true/g, ""));
+    await expect(page.getByText("Claude · Tab to keep, U to undo")).toBeVisible({ timeout: 5000 });
+    await page.mouse.click(700, 120);
+    await page.keyboard.press("Tab");
+    await expect(page.getByText("Claude · Tab to keep, U to undo")).toBeHidden({ timeout: 5000 });
+    await expect.poll(() => readFileSync(FILE, "utf8").includes("settled: true"), { timeout: 5000 }).toBe(true);
+  } finally {
+    writeFileSync(FILE, before);
+  }
+});
+
+test("zoomed out, frames read as their totals; ? lists the keys", async ({ page }) => {
+  await page.keyboard.press("/");
+  await page.keyboard.type("Tidy");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Find anything" })).toBeHidden();
+  await page.mouse.click(700, 120);
+  for (let i = 0; i < 6; i++) await page.keyboard.press("ControlOrMeta+Minus");
+  await expect(page.getByText(/^\d+ cards?$/).first()).toBeVisible({ timeout: 5000 });
+  await page.keyboard.press("Shift+Digit1");
+  await page.mouse.click(700, 120);
+  await page.keyboard.press("?");
+  await expect(page.getByRole("dialog", { name: "Keys" })).toBeVisible();
+});

@@ -23,6 +23,8 @@
   --primary: #111214;
   --primary-foreground: #ffffff;
   --selection: #3d7bf7;
+  /* Claude's cursor on the canvas, so you always know which hand is moving. */
+  --claude: #b4532e;
   --destructive: oklch(0.55 0.18 25);
   --success: oklch(0.55 0.12 155);
   --warning: oklch(0.62 0.12 70);
@@ -48,6 +50,7 @@
   --color-background: var(--background);
   --color-canvas: var(--canvas);
   --color-selection: var(--selection);
+  --color-claude: var(--claude);
   --shadow-card: var(--lift-card);
   --color-surface: var(--surface);
   --color-foreground: var(--foreground);

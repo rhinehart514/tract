@@ -92,6 +92,19 @@ file holds pages: Landlords at $295, Pest pros in packs of 40, each with its own
   conversation about what's selected, with the ask box under it.
 - ⌘K (or /) finds any card, GTM, fact or command, with a preview.
 
+How it feels to use:
+
+- Coming back after a while, a catch-up pass walks what happened ("Since Wednesday, 1 of 6"): each step brings
+  its card to the middle with its one action; the right arrow moves on, Esc goes to the board.
+- While Claude works you see its cursor on the board. Its new cards arrive faded; Tab (or K) keeps them, U undoes.
+- Double-click a card to edit its name and line where it sits. Alt plus the arrow keys jumps card to card; Enter
+  opens one.
+- Links say what they are (finds, tries, pays) and carry the share that got through when both ends have numbers.
+- Zoom out past about half and each frame becomes its totals ("592 visits"), with thick arrows for the links
+  between frames.
+- A number a connected tool reports can be the bet's count: it counts itself, and a rise floats up off its card.
+- History (top bar or ⌘K) lists your edits and Claude's together; undo to any point. "?" lists every key.
+
 Claude changes the board directly and never touches a card you wrote. Its first draft of an empty board is kept as
 it lands; after that its new cards are dashed until you keep the change, and the Claude tab lists every edit with
 Keep all / Undo all. ⌘Z undoes your own edits first, then Claude's change if you haven't kept it. Copy Claude writes

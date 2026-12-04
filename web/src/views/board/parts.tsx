@@ -42,6 +42,41 @@ export function NoteEditor({ text, onSave, onDone }: { text: string; onSave: (te
   );
 }
 
+// A card edited where it sits: its name, then its one line. Enter (or leaving) saves; Esc keeps
+// what was there.
+export function CardEditor({ label, line, onSave, onDone }: { label: string; line: string; onSave: (label: string, line: string) => void; onDone: () => void }) {
+  const [name, setName] = useState(label);
+  const [about, setAbout] = useState(line);
+  const box = useRef<HTMLDivElement>(null);
+  const cancelled = useRef(false);
+  const done = () => {
+    if (!cancelled.current && name.trim() && (name.trim() !== label || about.trim() !== line)) onSave(name.trim(), about.trim());
+    onDone();
+  };
+  return (
+    <div
+      ref={box}
+      className="space-y-1 rounded-[14px] bg-background p-3 shadow-card ring-2 ring-selection"
+      onBlur={(e) => {
+        if (!box.current?.contains(e.relatedTarget as Node)) done();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          cancelled.current = true;
+          (e.target as HTMLElement).blur();
+        }
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          (e.target as HTMLElement).blur();
+        }
+      }}
+    >
+      <input autoFocus aria-label="Card name" value={name} onChange={(e) => setName(e.target.value)} onFocus={(e) => e.currentTarget.select()} className="block w-full bg-transparent text-sm font-medium text-foreground outline-none" />
+      <input aria-label="One line about it" value={about} placeholder="One line about it" onChange={(e) => setAbout(e.target.value)} className="block w-full bg-transparent text-xs text-muted-foreground outline-none placeholder:text-muted-foreground/60" />
+    </div>
+  );
+}
+
 export function AddCopy({ kinds, onAdd }: { kinds: AssetKind[]; onAdd: (k: AssetKind) => void }) {
   return (
     <Menu>
