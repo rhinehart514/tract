@@ -31,8 +31,12 @@ const readDate = (text: string): string | null => {
   const t = text.trim();
   if (!t) return "";
   if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return Number.isNaN(Date.parse(`${t}T00:00:00`)) ? null : t;
-  const ms = Date.parse(t);
+  // "Jan 15" has no year, and the browser reads it as 2001: take the next Jan 15 instead.
+  const yearless = !/\b\d{4}\b/.test(t);
+  const now = new Date();
+  let ms = Date.parse(yearless ? `${t} ${now.getFullYear()}` : t);
   if (Number.isNaN(ms)) return null;
+  if (yearless && ms < new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) ms = Date.parse(`${t} ${now.getFullYear() + 1}`);
   const d = new Date(ms);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };

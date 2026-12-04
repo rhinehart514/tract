@@ -506,13 +506,19 @@ export function ProductView({
     },
     openAsset: (id: string) => {
       setPop(null);
+      setInboxOpen(null);
+      setTab("card");
       showAsset(id);
     },
     ask: (i: string, asked: string) => {
+      setInboxOpen(null);
+      setTab("claude");
       void askAbout([], i, asked);
       setPop("talk");
     },
     ship: () => {
+      setInboxOpen(null);
+      setTab("claude");
       void askAbout([], shipAsk(ws.unshipped.commits), "Write up what I shipped");
       setPop("talk");
     },
@@ -870,7 +876,18 @@ export function ProductView({
               )}
             </section>
           ))}
-        {last && !settled && <ChangeReview change={last} nodes={prod.nodes} settled={false} busy={undoing} now={now} onSelect={(id) => select([id])} onKeep={keep} onUndo={undoClaude} />}
+        {last && !settled && claudeScope.length > 0 && (
+          <div className="flex items-center gap-2 rounded-[12px] bg-muted px-3 py-2 text-xs">
+            <span className="min-w-0 flex-1 truncate text-muted-foreground">Claude's last change: {last.added.length + last.changed.length + last.removed.length} edits</span>
+            <button type="button" onClick={undoClaude} disabled={undoing} className="text-muted-foreground hover:text-foreground">
+              Undo
+            </button>
+            <button type="button" onClick={keep} className="font-medium text-foreground">
+              Keep
+            </button>
+          </div>
+        )}
+        {last && !settled && claudeScope.length === 0 && <ChangeReview change={last} nodes={prod.nodes} settled={false} busy={undoing} now={now} onSelect={(id) => select([id])} onKeep={keep} onUndo={undoClaude} />}
         {claudeTalk.length > 0 ? <Conversation requests={claudeTalk} arch={prod} runner={ws.runner} onChanged={onReload} onError={setError} /> : <p className="text-sm text-muted-foreground">{claudeScope.length ? "Ask Claude anything about what's selected." : `Ask Claude anything about ${gtmName}.`}</p>}
       </div>
       <form
@@ -967,7 +984,7 @@ export function ProductView({
             <div className="absolute inset-0">
               {empty ? (
                 <div className="canvas-fill grid h-full place-items-center p-6">
-                  <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} />
+                  <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} onAdd={() => add("audience", [0, 0])} />
                 </div>
               ) : (
                 <FreeCanvas

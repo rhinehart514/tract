@@ -20,7 +20,7 @@ import type { AgentRunner } from "../canvas/runner.ts";
 import { ArchitectureSchema } from "../truth/architecture.ts";
 import { restoreLost } from "../truth/lost.ts";
 import { readYou, writeYou } from "../truth/portfolio.ts";
-import { checkStartable, expandHome, hookInstalled, installHook } from "../truth/start.ts";
+import { checkStartable, expandHome, hookInstalled, installHook, startRepo } from "../truth/start.ts";
 import { findRepos } from "./repos.ts";
 import { createLive } from "./live.ts";
 import { ASSET_KINDS, STAGES, RULE_KINDS } from "../core/types.ts";
@@ -340,6 +340,12 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: s
         return c.json(startOf(dir));
       },
     )
+    // Without Claude Code (or by choice): a blank .tract file and an empty board to fill by hand.
+    .post("/api/start/blank", valid("json", z.object({ dir: Dir })), (c) => {
+      const { dir } = c.req.valid("json");
+      startRepo(dir);
+      return c.json({ product: gtm.truth.register(dir).product });
+    })
     // Your repos, most recently used first, with the product each one already is.
     .get("/api/repos", (c) => {
       const products = gtm.truth.list();

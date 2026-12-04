@@ -72,7 +72,7 @@ export function AddButton({ column, onAdd }: { column: string; onAdd: () => void
 export const draftingRequest = (requests: AgentRequest[]): AgentRequest | null =>
   requests.find((r) => ((r.status === "open" || r.status === "running") && r.instruction.trim() === DRAFT_BOARD.trim()) || (r.status === "running" && r.selection.length === 0)) ?? null;
 
-export function EmptyBoard({ product, runner, requests, onReload }: { product: string; runner: string | null; requests: AgentRequest[]; onReload: () => void }) {
+export function EmptyBoard({ product, runner, requests, onReload, onAdd }: { product: string; runner: string | null; requests: AgentRequest[]; onReload: () => void; onAdd?: () => void }) {
   const [state, setState] = useState<{ s: "idle" } | { s: "asking" } | { s: "error"; message: string }>({ s: "idle" });
   const drafting = draftingRequest(requests);
   const draft = () => {
@@ -105,11 +105,18 @@ export function EmptyBoard({ product, runner, requests, onReload }: { product: s
   return (
     <div>
       <EmptyState
-        title="Empty board"
+        title={runner ? "Claude reads the repo and lays out who buys, where they find you, and what you charge. Or start with one card." : "Claude drafts it from your code once an agent picks it up (in Claude Code, /mcp__tract__start). Or start with one card."}
         action={
-          <Button disabled={state.s === "asking"} onClick={draft}>
-            {state.s === "asking" ? "Asking Claude…" : "Draft from the code"}
-          </Button>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button disabled={state.s === "asking"} onClick={draft}>
+              {state.s === "asking" ? "Asking Claude…" : "Draft from the code"}
+            </Button>
+            {onAdd && (
+              <Button variant="outline" onClick={onAdd}>
+                Add the first card
+              </Button>
+            )}
+          </div>
         }
       />
       {state.s === "error" && (

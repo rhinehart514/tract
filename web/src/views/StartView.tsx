@@ -66,7 +66,22 @@ export function StartView({ first, onStarted }: { first: boolean; onStarted: (pr
           qc.setQueryData(keys.start(dir), st);
           setStartDir(dir);
         });
-    void go.catch((e: Error) => setError(e.message)).finally(() => setBusyDir(null));
+    void go
+      .catch((e: Error & { code?: string }) => {
+        // No Claude Code here: offer the blank board instead of a dead end.
+        if (e.code === "no_runner") setBlankFor(r.dir);
+        setError(e.message);
+      })
+      .finally(() => setBusyDir(null));
+  };
+  const [blankFor, setBlankFor] = useState<string | null>(null);
+  const startBlank = (dir: string) => {
+    setBusyDir(dir);
+    setError(null);
+    void api
+      .startBlank(dir)
+      .then((x) => onStarted(x.product), (e: Error) => setError(e.message))
+      .finally(() => setBusyDir(null));
   };
 
   const onKey = (e: React.KeyboardEvent) => {
@@ -106,10 +121,19 @@ export function StartView({ first, onStarted }: { first: boolean; onStarted: (pr
         </p>
       )}
       {run?.hook && <p className="text-sm text-muted-foreground">Commits are now checked against your facts.</p>}
-      {(error || failed || noProduct) && (
-        <p role="alert" className="text-sm text-destructive">
-          {error ?? failed ?? `Claude finished without starting it: ${noProduct}`}
-        </p>
+      {blankFor && error ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-tile bg-surface p-3.5 text-sm ring-1 ring-border">
+          <span className="min-w-0 flex-1 text-foreground">Claude Code isn't on this computer, so Claude can't draft it. Start with a blank board and fill it in yourself.</span>
+          <Button size="sm" disabled={busyDir !== null} onClick={() => startBlank(blankFor)}>
+            Start blank
+          </Button>
+        </div>
+      ) : (
+        (error || failed || noProduct) && (
+          <p role="alert" className="text-sm text-destructive">
+            {error ?? failed ?? `Claude finished without starting it: ${noProduct}`}
+          </p>
+        )
       )}
 
       {error && !repos ? (

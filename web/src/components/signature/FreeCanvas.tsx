@@ -219,8 +219,8 @@ export function FreeCanvas({
       const x1 = Math.max(...xs) + CARD_W;
       const y1 = Math.max(...list.map((i) => i.at[1] + (heights[i.id] ?? 120)));
       const w = el.clientWidth;
-      // Never smaller than comfortable reading (85%): what doesn't fit is a scroll away.
-      const k = clampK(Math.max(0.85, Math.min(1, (w - 96) / (x1 - x0), (el.clientHeight - 200) / (y1 - y0))));
+      // Small enough to see everything, down to 60%; past that what doesn't fit is a scroll away.
+      const k = clampK(Math.max(0.6, Math.min(1, (w - 96) / (x1 - x0), (el.clientHeight - 200) / (y1 - y0))));
       goTo({ k, x: Math.max(24, (w - (x1 - x0) * k) / 2) - x0 * k, y: Math.max(140, (el.clientHeight - (y1 - y0) * k) / 2) - y0 * k }, instant);
     },
     [heights, goTo],

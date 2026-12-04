@@ -92,6 +92,7 @@ export const api = {
   setBet: (product: string, bet: Bet): Promise<Offer> => call(r.products[":product"].bet.$put({ param: { product }, json: bet })),
   repos: (): Promise<Repo[]> => call(r.repos.$get()),
   register: (dir: string): Promise<{ product: string }> => call(r.register.$post({ json: { dir } })),
+  startBlank: (dir: string): Promise<{ product: string }> => call(r.start.blank.$post({ json: { dir } })),
   start: (dir: string): Promise<StartState> => call(r.start.$post({ json: { dir } })),
   startState: (dir: string): Promise<StartState> => call(r.start.$get({ query: { dir } })),
 };
