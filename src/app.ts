@@ -1,62 +1,87 @@
-// The composition root. It builds the four contexts, gives each only the ports
+// The composition root. It builds the three contexts, gives each only the ports
 // it needs, wires domain events between them, and exposes the use cases that
-// span contexts plus the read models the canvas and agents look at.
+// span contexts plus the read models the app and agents look at.
 //
-//   Product Truth ──CodeClaimChanged──────────▶ Strategy Canvas (alert, frames blocked)
-//   Live Signal ───ProspectReplied────────────▶ Execution (lock account, cancel queue) + Live Signal (buyer signal)
-//   Live Signal ───ObjectionSpiked, ConversionDropped, CompetitorShifted ▶ Strategy Canvas (alerts)
+//   Product Truth ──CodeClaimChanged──────────▶ Strategy Canvas (alert; copy using it blocked)
+//   Product Truth ──ClaimRevised──────────────▶ Strategy Canvas (that fact's alert resolved)
 //   Live Signal ───SignalsDismissed───────────▶ Product Truth (rule proposal)
-//   Execution ─────FrameLive──────────────────▶ Live Signal (signals answered)
+//   Copy delivered (a reply sent) ─────────────▶ Live Signal (the finds it answers, answered)
 
 import type { DatabaseSync } from "node:sqlite";
+import { basename } from "node:path";
 import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
 import { createAgentRequests, type AgentRequests } from "./canvas/requests.ts";
-import { channelInfo } from "./core/channels.ts";
-import { removedPhrases } from "./core/edits.ts";
-import { frameIdOf } from "./core/ref.ts";
-import type { CLAIM_STATUSES, FrameDetail, Workspace, Outcome, ProductSummary, Run, SignalDetail, SourceInfo, State, TimelineItem } from "./core/types.ts";
-import { createExecution, type Execution } from "./execution/index.ts";
+import { createBoard, type Board } from "./canvas/board.ts";
+import { channelInfo, outgoing } from "./core/channels.ts";
+import { checkCopy, knownOf, type Verdict } from "./core/checks.ts";
+import { ASSET_CHANNEL, ASSET_KIND_LABEL, isDraftNote, type AgentRequest, type Asset, type AssetKind, type Claim, type GateItem, type Quote, type CLAIM_STATUSES, type PortfolioRow, type Workspace, type ProductSummary, type Run, type State } from "./core/types.ts";
 import { GtmError } from "./shared/errors.ts";
 import { eventBus, type EventBus } from "./shared/events.ts";
 import { json, num, sql, str } from "./shared/sql.ts";
-import { categorize, createLiveSignal, type LiveSignal } from "./signal/index.ts";
+import { createLiveSignal, type LiveSignal } from "./signal/index.ts";
 import { createConnectors, discoverWithClaude, type Connectors, type Discover } from "./signal/connectors.ts";
 import { createPreviews, type Previews } from "./signal/previews.ts";
 import { createReadings, type Readings } from "./signal/readings.ts";
+import { SAVED_IN_GMAIL } from "./canvas/runner.ts";
+import { approveAsset, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, listAssets, publishAsset, saveAsset, suggestAsset } from "./truth/assets.ts";
 import { createProductTruth, type ProductTruth } from "./truth/index.ts";
+import { unannounced } from "./truth/shipped.ts";
+import { hookInstalled } from "./truth/start.ts";
+import { claimsUsed, quoted, writtenOnly } from "./core/claimtext.ts";
+import { FactChange } from "./truth/index.ts";
 
 export interface Gtm {
   truth: ProductTruth;
   signal: LiveSignal;
   canvas: StrategyCanvas;
-  execution: Execution;
   events: EventBus;
   previews: Previews;
   requests: AgentRequests;
   readings: Readings;
   connectors: Connectors;
+  board: Board;
+  assets: Assets;
 
   logRun(product: string, agent: string, inputs: string[], outputs: string[]): void;
   runs(): Run[];
 
   // Human use cases that cross contexts.
-  approveFrame(frameId: number, override?: string): FrameDetail & { batchId: number };
-  sendFrame(batchId: number, frameId: number): FrameDetail & { file: string | null };
-  recordOutcome(frameId: number, outcome: Outcome, quote?: string): FrameDetail;
   confirmClaim(product: string, claimId: string): void;
-  removedPhrases(before: string, after: string): string[];
+  // Take a fact out of the .tract file, and any alert about it with it.
+  dropClaim(product: string, claimId: string): void;
 
-  signalDetail(id: number): SignalDetail;
-  frameDetail(id: number): FrameDetail;
-  timeline(entityId: number): TimelineItem[];
   state(): State;
-  // Everything the IDE needs for one product on one branch.
-  workspace(product: string, branch: string): Workspace;
+  // What waits on the person for one product, most pressing first. Nothing else asks for a click.
+  waiting(product: string, today?: string): GateItem[];
+  // Everything the app needs for one product.
+  workspace(product: string): Workspace;
+  // Every product as the weekly review sees it: its bet, its test, its number, what's due.
+  portfolio(today?: string): PortfolioRow[];
 }
 
-const week = () => Math.floor(Date.now() / (7 * 24 * 3600 * 1000));
+// Every word that goes out, in the .tract file. Agents only suggest; a person approves,
+// then publishes it into the repo or sends it themselves.
+export interface Assets {
+  list(product: string): Asset[];
+  verdict(product: string, a: Pick<Asset, "kind" | "title" | "body"> & { to?: string | null; replies?: number[] }): Verdict;
+  save(product: string, id: string, patch: { kind?: AssetKind; card?: string | null; title?: string; body?: string; file?: string | null; to?: string | null }): Asset;
+  suggest(product: string, id: string, s: { kind?: AssetKind; card?: string | null; file?: string | null; to?: string | null; replies?: number[]; title: string; body: string; why: string; by: string }): Asset;
+  decide(product: string, id: string, accept: boolean): Asset;
+  // `expect`: the hash of the words the person read. `override`: their reason to approve past a limit.
+  approve(product: string, id: string, expect: string, override?: string): Asset;
+  // Files the request that puts an approved email in Gmail drafts. Tract never sends.
+  mail(product: string, id: string): AgentRequest;
+  // The person sent an approved post or email: Gmail confirmed the draft, or they copied it.
+  deliver(product: string, id: string, via: "gmail" | "copied"): Asset;
+  // `replace`: the person said to overwrite a file holding words Tract didn't write.
+  publish(product: string, id: string, replace?: boolean): Asset;
+  remove(product: string, id: string): void;
+}
 
-export const createGtm = (raw: DatabaseSync, sources: SourceInfo[] = [], discover: Discover = discoverWithClaude()): Gtm => {
+// What the person sees on the request that puts an email in Gmail drafts.
+export const GMAIL_ASKED = "Put it in Gmail drafts";
+
+export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithClaude()): Gtm => {
   const db = sql(raw);
   const events = eventBus(db);
   const truth = createProductTruth(db, events);
@@ -64,99 +89,41 @@ export const createGtm = (raw: DatabaseSync, sources: SourceInfo[] = [], discove
   const requests = createAgentRequests(db);
   const readings = createReadings(db);
   const connectors = createConnectors(db, discover);
+  const board = createBoard((p) => truth.fileOf(p));
 
   const logRun: Gtm["logRun"] = (product, agent, inputs, outputs) =>
     void db.run("insert into runs (product, agent, inputs, outputs, truth_version) values (?, ?, ?, ?, ?)", product, agent, JSON.stringify(inputs), JSON.stringify(outputs), truth.offer(product).version);
 
-  // Contexts are built in dependency order; later ones reach earlier ones only through ports.
-  // Ports are closures resolved at call time, so the contexts can be built in order.
-  const ref: { canvas?: StrategyCanvas; execution?: Execution } = {};
-  const canvasOf = () => ref.canvas as StrategyCanvas;
-  const executionOf = () => ref.execution as Execution;
+  const signal = createLiveSignal(db, events, { offer: (p) => truth.offer(p) });
 
-  const signal = createLiveSignal(db, events, {
+  const canvas = createCanvas(db, {
     offer: (p) => truth.offer(p),
-    frameForRef: (r) => {
-      const id = frameIdOf(r);
-      if (id === null) return null;
-      try {
-        const f = canvasOf().frame(id);
-        return { id: f.id, product: f.product, truthVersion: f.truthVersion, entityId: f.entityId, signalIds: f.signalIds };
-      } catch {
-        // An unknown ref is reported by the caller; it isn't an error here.
-        return null;
-      }
-    },
-    liveFrames: (p) => canvasOf().frames({ product: p, status: "live" }).map((f) => ({ id: f.id, product: f.product, truthVersion: f.truthVersion, entityId: f.entityId, signalIds: f.signalIds })),
-    logRun,
+    assets: (p) => listAssets(truth.fileOf(p)),
+    products: () => truth.list().map((p) => p.id),
   });
-
-  ref.canvas = createCanvas(db, {
-    offer: (p) => truth.offer(p),
-    signal: (id) => signal.signal(id),
-    snapshots: (p) => signal.snapshots(p),
-    reserve: (entityId, product, channel, frameId) => executionOf().ledger.lock(entityId, product, channel, frameId),
-    release: (frameId) => executionOf().ledger.release(frameId),
-    firstTouch: (entityId) => entityId === null || executionOf().ledger.touches(entityId).filter((t) => t.channel === "email").length === 0,
-  });
-  const canvas = ref.canvas;
-
-  ref.execution = createExecution(db, events, {
-    offer: (p) => truth.offer(p),
-    entity: (id) => signal.entity(id),
-    frame: (id) => canvas.frame(id),
-    stage: (id, override) => canvas.stage(id, override),
-    approve: (id) => canvas.approve(id),
-    markLive: (id) => canvas.markLive(id),
-    archive: (id, why) => canvas.archive(id, why),
-    sourceUrlOf: (f) => (f.signalIds[0] === undefined ? null : signal.signal(f.signalIds[0]).sourceUrl),
-    openFramesFor: (entityId) => canvas.frames().filter((f) => f.entityId === entityId && (f.status === "draft" || f.status === "staged")),
-  });
-  const execution = ref.execution;
 
   // ------------------------------------------------------------- event wiring
 
-  events.on("FrameLive", (e) => {
-    signal.setStatus(canvas.frame(e.frameId).signalIds, "answered");
-  });
-
-  events.on("ProspectReplied", (e) => {
-    execution.ledger.replied(e.entityId, e.product);
-    execution.hardStop(e.entityId, "they replied");
-    if (e.frameId !== null) canvas.setOutcome(e.frameId, "replied");
-    if (e.quote) signal.recordBuyerSignal({ product: e.product, entityId: e.entityId, frameId: e.frameId, source: "email_reply", quote: e.quote, category: categorize(e.quote) });
-  });
-
   events.on("CodeClaimChanged", (e) => {
-    canvas.raise(e.product, "claim_changed", `claim:${e.product}:${e.claimId}`, "block", `"${e.claimId}" ${e.status === "removed" ? "lost its source" : "changed in the code"}. Confirm it or fix claims.md.`, [`claim:${e.claimId}`]);
+    const fact = e.text ? quoted(e.text) : "A fact";
+    canvas.raise(e.product, "claim_changed", `claim:${e.product}:${e.claimId}`, "block", `${fact}: ${e.status === "removed" ? "its proof is gone from the code" : "its proof changed in the code"}. Check it still holds and confirm it, or fix its proof.`, [
+      `claim:${e.claimId}`,
+    ]);
   });
 
-  events.on("ObjectionSpiked", (e) => {
-    canvas.raise(e.product, "objection_spike", `obj:${e.product}:${e.category}:${week()}`, "warn", `${e.count} buyers raised ${e.category.replace("_", " ")} in two weeks.`, [`objection:${e.category}`]);
-  });
-
-  events.on("ConversionDropped", (e) => {
-    const f = canvas.frame(e.frameId);
-    const where = e.diagnosis === "offer" ? "People still sign up but stop paying: look at the offer and pricing, not the words." : "Fewer people sign up: the words are the problem.";
-    canvas.raise(e.product, "conversion_drop", `conv:${e.frameId}:${week()}`, "warn", `${f.title || f.subject || f.ref} converts ${Math.round(e.after * 100)}%, down from ${Math.round(e.before * 100)}%. ${where}`, [`frame:${e.frameId}`]);
-  });
-
-  events.on("CompetitorShifted", (e) => {
-    const host = new URL(e.url).host;
-    const snap = signal.snapshots(e.product).find((s) => s.id === e.snapshotId);
-    const fields = snap?.diff.map((d) => d.field).join(", ") ?? "page";
-    signal.addSignal({
-      product: e.product,
-      kind: "market",
-      title: `${host} changed its ${fields}`,
-      evidence: snap?.diff.map((d) => `${d.field}: "${d.before}" → "${d.after}"`).join("\n") ?? "",
-      whyNow: "Captured just now.",
-      sourceName: "Market snapshot",
-      sourceUrl: `${e.url}#snapshot-${e.snapshotId}`,
-      strength: 60,
-      entity: { kind: "company", name: host, url: e.url },
-    });
-    canvas.raise(e.product, "competitor_shift", `comp:${e.url}:${e.snapshotId}`, "info", `${host} changed its ${fields}.`, [`snapshot:${e.snapshotId}`]);
+  events.on("ClaimRevised", (e) => {
+    canvas.resolve(`claim:${e.product}:${e.claimId}`);
+    // Copy already out that still says the old words now says something the product doesn't
+    // back. It stays flagged until that copy goes out again (its published or sent words change).
+    const now = truth.offer(e.product).claims.find((c) => c.id === e.claimId);
+    if (now && now.text === e.was && !e.dropped) return;
+    const old: Claim = { id: e.claimId, text: e.was, anchor: null, status: "removed", confirmedExcerpt: null, currentExcerpt: null };
+    for (const a of listAssets(truth.fileOf(e.product))) {
+      const out = a.published?.hash ?? a.delivered?.hash;
+      if (!out || claimsUsed(`${a.title}\n${a.body}`, [old]).length === 0) continue;
+      const name = a.title.trim() ? `“${a.title.trim()}”` : `The ${ASSET_KIND_LABEL[a.kind].toLowerCase()}`;
+      canvas.raise(e.product, "promise_vs_product", `outdated:${e.product}:${a.id}:${e.claimId}:${out}`, "block", `${name} is out and still says ${quoted(e.was)}, which is no longer true. Update it and put it out again.`, [`asset:${a.id}`, `claim:${e.claimId}`, `out:${out}`]);
+    }
   });
 
   events.on("SignalsDismissed", (e) => {
@@ -165,37 +132,175 @@ export const createGtm = (raw: DatabaseSync, sources: SourceInfo[] = [], discove
 
   // ------------------------------------------------------------- read models
 
-  const timeline = (entityId: number): TimelineItem[] => {
-    const items: TimelineItem[] = [];
-    for (const s of signal.signals().filter((x) => x.entityId === entityId)) items.push({ at: s.observedAt, kind: "signal", product: s.product, text: s.title });
-    for (const f of canvas.frames().filter((x) => x.entityId === entityId)) items.push({ at: f.createdAt, kind: "frame", product: f.product, text: `${f.channel} ${f.status}${f.outcome ? `, ${f.outcome}` : ""}` });
-    for (const t of execution.ledger.touches(entityId)) items.push({ at: t.sentAt, kind: "touch", product: t.product, text: `${t.channel} sent` });
-    for (const b of signal.buyerSignals().filter((x) => x.entityId === entityId)) items.push({ at: b.at, kind: "buyer_signal", product: b.product, text: `${b.category}: "${b.quote}"` });
-    for (const r of db.all("select r.* from results r join frames f on f.id = r.frame_id where f.entity_id = ?", entityId)) items.push({ at: str(r.at), kind: "result", product: str(r.product), text: str(r.kind) });
-    return items.sort((a, b) => b.at.localeCompare(a.at));
+  // What people said, word for word, by the card it's pinned to. Notes from tools (error logs,
+  // deploys) and Claude's own summaries are kept, but they aren't anyone's words.
+  const PEOPLE = new Set(["person", "inbound", "community", "search"]);
+  const saidOf = (product: string): Record<string, Quote[]> => {
+    const found = new Map(signal.signals({ product }).map((s) => [s.id, s]));
+    return Object.fromEntries(
+      [...truth.evidence(product)].map(([node, ids]) => [
+        node,
+        ids.flatMap((id) => {
+          const s = found.get(id);
+          return s && s.status !== "dismissed" && PEOPLE.has(s.kind) && s.evidence.trim() ? [{ id: s.id, quote: s.evidence, source: s.sourceName, url: s.sourceUrl }] : [];
+        }),
+      ]),
+    );
+  };
+  const quotesOf = (product: string): Quote[] => Object.values(saidOf(product)).flat();
+
+  const assets: Assets = {
+    list: (product) => listAssets(truth.fileOf(product)),
+    verdict(product, a) {
+      const offer = truth.offer(product);
+      // What people said, pinned to a card: what copy should sound like, and the only outside
+      // backing a number gets. A quote taken off its card stops counting.
+      const buyerWords = quotesOf(product).map((q) => q.quote);
+      // A reply may also lean on what the person it answers said.
+      const answered = (a.replies ?? []).flatMap((id) => {
+        const sig = signal.signal(id);
+        return [sig.evidence, sig.whyNow, sig.title];
+      });
+      const v = checkCopy(
+        { to: a.to ?? "", subject: a.kind === "email" ? a.title : "", title: a.kind === "email" ? "" : a.title, body: a.body },
+        { channel: ASSET_CHANNEL[a.kind], audience: "default", claims: offer.claims, rules: offer.rules, evidence: [...buyerWords, ...answered], firstTouch: a.kind === "email", known: knownOf(offer), buyerWords },
+      );
+      // A changelog or post may have no title, and a changelog isn't an article: its length and
+      // a page title's length don't apply.
+      const skip = new Set([...(a.title.trim() || a.kind === "page" || a.kind === "hero" ? [] : ["title_len"]), ...(a.kind === "changelog" ? ["depth"] : [])]);
+      if (!skip.size) return v;
+      const checks = v.checks.filter((c) => !skip.has(c.id));
+      return { ...v, checks, blocking: checks.filter((c) => c.hard && !c.ok) };
+    },
+    save: (product, id, patch) => saveAsset(truth.fileOf(product), truth.repoOf(product), id, patch),
+    suggest: (product, id, s) => suggestAsset(truth.fileOf(product), truth.repoOf(product), id, s),
+    decide: (product, id, accept) => decideSuggestion(truth.fileOf(product), id, accept),
+    approve(product, id, expect, override) {
+      const a = one(product, id);
+      const blocking = assets.verdict(product, a).blocking;
+      const said = (c: { label: string; value: string }) => `${c.label} (${c.value})`;
+      // A fact the code doesn't back is never approved past; a limit can be, with a reason.
+      return approveAsset(truth.fileOf(product), id, expect, { facts: blocking.filter((c) => c.id.startsWith("claims_")).map(said), limits: blocking.filter((c) => !c.id.startsWith("claims_")).map(said) }, override);
+    },
+    publish: (product, id, replace) => publishAsset(truth.fileOf(product), truth.repoOf(product), id, replace),
+    remove: (product, id) => deleteAsset(truth.fileOf(product), id),
+    mail(product, id) {
+      const a = sendable(product, id);
+      if (a.kind !== "email") throw new GtmError("Only an email goes to Gmail drafts. Copy the text and post it yourself.", 409, "not_email");
+      // A request for these exact words that is on its way, or that Gmail confirmed, is never filed
+      // twice: one draft, not two. One that failed or ended without Gmail's word can be tried again.
+      const same = gmailRequests(product, a).find((r) => r.status === "open" || r.status === "running" || (r.status === "done" && r.steps.includes(SAVED_IN_GMAIL)));
+      return same ?? requests.file(product, [`asset:${a.id}`], gmailInstruction(product, a), GMAIL_ASKED);
+    },
+    deliver(product, id, via) {
+      const a = sendable(product, id);
+      // Only Gmail's own answer counts: Claude saying it's done isn't proof the draft exists.
+      if (via === "gmail" && !gmailRequests(product, a).some((r) => r.status === "done" && r.steps.includes(SAVED_IN_GMAIL))) throw new GtmError("Gmail hasn't confirmed the draft yet.", 409, "not_confirmed");
+      const done = deliverAsset(truth.fileOf(product), id, via);
+      // A reply sent answers the finds it was written for.
+      if (done.replies.length) signal.setStatus(done.replies, "answered");
+      return done;
+    },
   };
 
-  const frameDetail = (id: number): FrameDetail => {
-    const frame = canvas.frame(id);
-    const v = canvas.verdict(id);
-    const entity = frame.entityId === null ? null : signal.entity(frame.entityId);
-    const offer = truth.offer(frame.product);
-    return {
-      frame,
-      signals: frame.signalIds.map((s) => signal.signal(s)),
-      entity,
-      account: entity ? execution.ledger.account(entity.id) : null,
-      timeline: entity ? timeline(entity.id) : [],
-      notes: canvas.notes(id),
-      checks: v.checks,
-      claims: v.claims,
-      clearance: entity && frame.status !== "live" ? execution.ledger.clearance(entity.id, frame.product, frame.channel, frame.id) : { ok: true },
-      funnel: signal.funnel(id),
-      stale: (frame.status === "draft" || frame.status === "staged") && frame.truthVersion !== offer.version,
+  const one = (product: string, id: string): Asset => {
+    const a = listAssets(truth.fileOf(product)).find((x) => x.id === id);
+    if (!a) throw new GtmError(`No copy called "${id}".`, 404, "no_asset");
+    return a;
+  };
+  // Approved, still exactly the words approved, and not sent yet.
+  const sendable = (product: string, id: string): Asset => {
+    const a = one(product, id);
+    if (a.delivered) throw new GtmError("Already sent.", 409, "delivered");
+    if (!a.approved) throw new GtmError("Approve it first. Editing takes the approval back.", 409, "not_approved");
+    return a;
+  };
+  // The one thing the Gmail run is told: make this single draft, never send.
+  const gmailInstruction = (product: string, a: Asset): string => {
+    const t = outgoing({ to: a.to ?? "", subject: a.title, title: "", body: a.body }, a.id, truth.offer(product).claims);
+    return ["Create exactly ONE Gmail draft with the values below. Never send it, and never create a second draft.", `To: ${t.to}`, `Subject: ${t.subject}`, "Body (use it exactly as written):", t.body].join("\n").trim();
+  };
+  const gmailRequests = (product: string, a: Asset): AgentRequest[] => requests.list(product).filter((r) => r.asked === GMAIL_ASKED && r.selection.includes(`asset:${a.id}`) && r.instruction === gmailInstruction(product, a));
+
+  // Asking Claude to announce what shipped, or a changelog it already wrote, settles the ask.
+  const announcing = (product: string, assets: Asset[]): boolean =>
+    requests.list(product).some((r) => (r.status === "running" || r.status === "open") && r.instruction.startsWith("Announce what I shipped")) || assets.some((a) => a.kind === "changelog" && a.suggested !== null);
+  const day = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const PEOPLE_KINDS = new Set(["person", "inbound", "community", "search", "product"]);
+  const firstSentence = (s: string): string => {
+    const t = s.replace(/\s+/g, " ").trim();
+    const end = /[.!?](\s|$)/.exec(t);
+    return end ? t.slice(0, end.index + 1) : t;
+  };
+
+  const waiting = (product: string, today = new Date().toISOString().slice(0, 10)): GateItem[] => {
+    const offer = truth.offer(product);
+    const bet = offer.bet;
+    const items: GateItem[] = [];
+    // A call: the test's date has passed, or it's been killed.
+    if (bet?.stage === "killed") return [{ id: "call", kind: "call", title: "You killed this", sub: [...bet.log].reverse().find((e) => e.stage === "killed")?.why ?? "", ref: null }];
+    if (bet?.stage === "testing" && bet.test?.by && bet.test.by < today)
+      items.push({ id: "call", kind: "call", title: `The test ended ${day(bet.test.by)}. Keep it or kill it?`, sub: bet.count ? `${bet.count.n} so far${bet.test.pass ? `, against ${bet.test.pass}` : ""}.` : `Nothing counted${bet.test.pass ? ` against ${bet.test.pass}` : ""}.`, ref: null });
+    if (!bet?.says) items.push({ id: "bet", kind: "bet", title: "Write the bet", sub: "", ref: null });
+    // Words ready to go out, then words Claude wrote for you to read.
+    const assets = listAssets(truth.fileOf(product));
+    for (const a of assets) {
+      // Its title, else what kind it is: "Send the post". Never its id.
+      const name = a.title.trim() ? quoted(a.title) : `the ${ASSET_KIND_LABEL[a.kind].toLowerCase()}`;
+      if (a.approved && !a.delivered && !(a.published && a.published.hash === a.hash))
+        items.push({ id: `copy-${a.id}`, kind: "copy", title: DELIVERED.has(a.kind) ? `Send ${name}` : `Publish ${name}`, sub: DELIVERED.has(a.kind) ? "Approved" : `Approved · ${a.file ?? "no file chosen"}`, ref: { asset: a.id } });
+      else if (a.suggested && !a.suggested.stale) items.push({ id: `copy-${a.id}`, kind: "copy", title: `Read Claude's words for ${name}`, sub: a.suggested.why, ref: { asset: a.id } });
+    }
+    // Claude's suggested fixes to facts sit right under the fact they fix.
+    const open = truth.proposals(product).filter((x) => x.status === "open");
+    const factFixes = new Map<string, GateItem[]>();
+    for (const pr of open.filter((x) => x.kind === "fact").sort((a, b) => a.id - b.id)) {
+      const parsed = FactChange.safeParse(pr.payload);
+      if (!parsed.success) continue;
+      const fix = parsed.data;
+      const was = offer.claims.find((c) => c.id === fix.claim)?.text;
+      const words = quoted(fix.text ?? was ?? "a fact that's no longer in the file");
+      const path = fix.proof ? fix.proof.slice(0, fix.proof.indexOf("#")).trim() : "";
+      const title = fix.drop ? `Claude suggests dropping ${words}` : path ? `Claude suggests: ${words} now proven by ${path}` : `Claude suggests new words: ${words}`;
+      factFixes.set(fix.claim, [...(factFixes.get(fix.claim) ?? []), { id: `proposal-${pr.id}`, kind: "proposal", title, sub: firstSentence(pr.rationale), ref: { proposal: pr.id, claim: fix.claim } }]);
+    }
+    // Facts nothing proves right now.
+    for (const c of offer.claims) {
+      // While Claude's fix for a fact waits for you, the fix stands in for the fact: one thing to decide, not a second run.
+      if (c.status !== "verified" && !factFixes.has(c.id)) {
+        const sub = c.status === "removed" ? "Its proof is gone from the code." : c.status === "stale" ? "Its proof changed in the code." : !c.anchor ? "Nothing in the code proves it." : writtenOnly(c) ? "Only your docs say it." : "Tract couldn't check its proof.";
+        // A fact with nothing left to point at can't be vouched for: it needs new proof, or to go.
+        const lost = c.status === "removed" || !c.anchor;
+        items.push({ id: `${lost ? "fact-lost" : "fact"}-${c.id}`, kind: "fact", title: lost ? `${quoted(c.text)} has no proof` : `Is this true? ${quoted(c.text)}`, sub, ref: { claim: c.id } });
+      }
+      items.push(...(factFixes.get(c.id) ?? []));
+      factFixes.delete(c.id);
+    }
+    // Fixes to a fact that's already gone from the file: still yours to accept or reject.
+    for (const left of factFixes.values()) items.push(...left);
+    // An "out and outdated" flag ends once that copy has gone out again with new words.
+    const outNow = new Map(assets.map((a) => [a.id, a.published?.hash ?? a.delivered?.hash ?? ""]));
+    const current = (al: { refs: string[] }) => {
+      const out = al.refs.find((r) => r.startsWith("out:"))?.slice(4);
+      const asset = al.refs.find((r) => r.startsWith("asset:"))?.slice(6) ?? "";
+      return out === undefined || outNow.get(asset) === out;
     };
+    for (const al of canvas.alerts(product).filter((x) => x.kind === "promise_vs_product" && current(x))) items.push({ id: `alert-${al.id}`, kind: "alert", title: al.message, sub: "", ref: { asset: al.refs.find((r) => r.startsWith("asset:"))?.slice(6) } });
+    const shipped = unannounced(truth.repoOf(product), assets.find((a) => a.kind === "changelog" && a.published)?.published?.on ?? null);
+    if (shipped.commits.length && !announcing(product, assets))
+      items.push({ id: "ship", kind: "ship", title: `Tell people what you shipped: ${shipped.commits.length >= 50 ? "50+" : shipped.commits.length} ${shipped.commits.length === 1 ? "change" : "changes"}`, sub: `Latest: “${shipped.commits[0]?.subject ?? ""}”.`, ref: null });
+    // What someone said that isn't pinned to a card or answered yet.
+    const pinned = new Set([...truth.evidence(product).values()].flat());
+    for (const sig of signal.signals({ product, status: "open" }).filter((x) => PEOPLE_KINDS.has(x.kind) && !isDraftNote(x) && !pinned.has(x.id)).slice(0, 8))
+      items.push({ id: `find-${sig.id}`, kind: "find", title: sig.kind === "product" ? sig.title : `“${(sig.evidence || sig.title).slice(0, 160)}”`, sub: sig.sourceName, ref: { signal: sig.id } });
+    for (const pr of open.filter((x) => x.kind !== "fact"))
+      items.push({ id: `proposal-${pr.id}`, kind: "proposal", title: pr.kind === "rule" ? `New rule: ${String((pr.payload as { value?: string }).value ?? "")}` : "A new promise or offer line", sub: pr.rationale, ref: { proposal: pr.id } });
+    // Setup is a to-do like any other, not a status light: once it's done it's gone.
+    if (!hookInstalled(truth.repoOf(product))) items.push({ id: "setup-commit-check", kind: "setup", title: "Check facts on every commit", sub: "A commit that makes a fact untrue will stop.", ref: null });
+    const brief = board.briefs(product)[""];
+    if (brief?.next) items.push({ id: brief.adopted ? "advice-taken" : "advice", kind: "advice", title: brief.next, sub: brief.adopted ? "You took this advice" : "Claude's advice", ref: null });
+    return items;
   };
-
-  const batchOf = (frameId: number) => execution.batches().find((b) => b.state === "approved" && b.items.some((i) => i.frameId === frameId && i.state === "pending"));
 
   return {
     truth,
@@ -203,9 +308,10 @@ export const createGtm = (raw: DatabaseSync, sources: SourceInfo[] = [], discove
     requests,
     readings,
     connectors,
+    board,
+    assets,
     signal,
     canvas,
-    execution,
     events,
     logRun,
     runs: () =>
@@ -219,93 +325,97 @@ export const createGtm = (raw: DatabaseSync, sources: SourceInfo[] = [], discove
         createdAt: str(r.created_at),
       })),
 
-    // A person approving one frame: a batch of one, staged, approved, ready to go.
-    approveFrame(frameId, override) {
-      const existing = batchOf(frameId);
-      if (existing) return { ...frameDetail(frameId), batchId: existing.id };
-      const b = execution.stageBatch([frameId], "you", { overrides: override ? { [frameId]: override } : {} });
-      const item = b.items[0];
-      if (!item || item.state === "blocked") throw new GtmError(item?.reason ?? "Blocked.", 422, "blocked");
-      execution.approveBatch(b.id);
-      return { ...frameDetail(frameId), batchId: b.id };
-    },
-
-    sendFrame(batchId, frameId) {
-      const r = execution.execute(batchId, frameId);
-      return { ...frameDetail(frameId), file: r.file };
-    },
-
-    // What a person reports after a frame went out. Replies, calls and payments are
-    // results (so they count everywhere); the rest just close the frame.
-    recordOutcome(frameId, outcome, quote) {
-      const f = canvas.frame(frameId);
-      const kind = outcome === "replied" ? "reply" : outcome === "meeting" ? "call" : outcome === "won" ? "paid" : null;
-      if (kind) signal.recordResult({ ref: f.ref, kind, source: "you", quote });
-      canvas.setOutcome(frameId, outcome);
-      return frameDetail(frameId);
-    },
+    waiting,
 
     confirmClaim(product, claimId) {
       truth.confirmClaim(product, claimId);
-      db.run("update canvas_alerts set resolved_at = datetime('now') where key = ? and resolved_at is null", `claim:${product}:${claimId}`);
+      canvas.resolve(`claim:${product}:${claimId}`);
     },
 
-    removedPhrases,
-    signalDetail(id) {
-      const s = signal.signal(id);
-      const entity = s.entityId === null ? null : signal.entity(s.entityId);
-      return {
-        signal: s,
-        entity,
-        account: entity && (entity.kind === "person" || entity.kind === "company") ? execution.ledger.account(entity.id) : null,
-        timeline: entity ? timeline(entity.id) : [],
-        frames: canvas.frames().filter((f) => f.signalIds.includes(id)),
-        stale: s.status === "open" && s.truthVersion !== truth.offer(s.product).version,
-      };
-    },
-    frameDetail,
-    timeline,
+    dropClaim: (product, claimId) => truth.dropClaim(product, claimId),
 
-    workspace(product, branch) {
-      const architecture = truth.architecture(product, branch);
+    workspace(product) {
+      const architecture = truth.architecture(product);
       const urls = new Set(architecture.nodes.flatMap((n) => (n.url ? [n.url] : [])));
+      const { pages, page } = truth.pages(product);
       return {
         product,
-        branch,
+        pages,
+        page,
+        file: basename(truth.fileOf(product)),
         architecture,
-        branches: truth.branches(product).map((b) => ({ name: b.name, description: b.description, createdBy: b.createdBy, since: b.since })),
+        history: truth.history(product),
         evidence: Object.fromEntries(truth.evidence(product)),
         previews: previews.all().filter((p) => urls.has(p.url)),
         requests: requests.list(product),
         readings: readings.latest(product),
         runner: null,
+        briefs: board.briefs(product),
+        assets: listAssets(truth.fileOf(product)),
+        // Commits since the changelog was last published: what you shipped that nobody's heard about.
+        unshipped: unannounced(truth.repoOf(product), listAssets(truth.fileOf(product)).find((a) => a.kind === "changelog" && a.published)?.published?.on ?? null),
+        said: saidOf(product),
+        bet: truth.offer(product).bet,
+        commitCheck: hookInstalled(truth.repoOf(product)),
+        waiting: waiting(product),
       };
+    },
+
+    portfolio(today = new Date().toISOString().slice(0, 10)) {
+      return truth.list().map((p): PortfolioRow => {
+        const o = truth.offer(p.id);
+        const b = o.bet;
+        const daysLeft = b?.test?.by ? Math.round((Date.parse(b.test.by) - Date.parse(today)) / 86_400_000) : null;
+        // The primary number is the reading whose label the bet names, if a tool measured it.
+        const all = Object.values(readings.latest(p.id)).flat();
+        const letters = (x: string) => x.toLowerCase().replace(/[^a-z]/g, "");
+        const want = letters(b?.primary ?? "");
+        const hit = want ? all.find((r) => letters(r.label) && want.includes(letters(r.label))) : undefined;
+        const factsToCheck = o.claims.filter((c) => c.status !== "verified").length;
+        const due =
+          b?.stage === "killed"
+            ? null
+            : b?.stage === "testing" && daysLeft !== null && daysLeft < 0
+            ? `The test ended ${-daysLeft}d ago. Keep, kill or scale?`
+            : factsToCheck
+                ? `Check ${factsToCheck} fact${factsToCheck === 1 ? "" : "s"}`
+                : !b?.says
+                  ? "Write the bet"
+                  : null;
+        return { product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, factsToCheck, due };
+      });
     },
 
     state() {
       const products: ProductSummary[] = truth.list().map((p) => {
-        const offer = truth.offer(p.id);
         const claims = { verified: 0, stale: 0, removed: 0, unverified: 0 } as Record<(typeof CLAIM_STATUSES)[number], number>;
-        for (const c of offer.claims) claims[c.status] += 1;
-        canvas.checkCoherence(p.id);
-        return { id: p.id, name: p.name, dir: p.dir, truthVersion: offer.version, open: signal.signals({ product: p.id, status: "open" }).length, claims };
+        // One product whose file is gone or broken mustn't take every other product down with it.
+        try {
+          const offer = truth.offer(p.id);
+          for (const c of offer.claims) claims[c.status] += 1;
+          return { id: p.id, name: p.name, dir: p.dir, truthVersion: offer.version, open: signal.signals({ product: p.id, status: "open" }).length, claims, waiting: waiting(p.id).length };
+        } catch (e) {
+          return { id: p.id, name: p.name, dir: p.dir, truthVersion: "", open: 0, claims, waiting: 0, problem: e instanceof Error ? e.message : String(e) };
+        }
       });
       return {
         products,
         signals: signal.signals(),
         entities: signal.entities(),
-        accounts: execution.ledger.accounts(),
-        frames: canvas.frames(),
-        batches: execution.batches(),
         alerts: canvas.alerts(),
         proposals: truth.proposals().filter((p) => p.status === "open"),
-        snapshots: signal.snapshots(),
-        results: signal.territoryResults(),
         runs: db
           .all("select * from runs order by id desc limit 300")
-          .map((r) => ({ id: num(r.id), product: str(r.product), agent: str(r.agent), inputs: json<string[]>(r.inputs, []), outputs: json<string[]>(r.outputs, []), truthVersion: str(r.truth_version), createdAt: str(r.created_at) })),
+          .map((r) => ({
+            id: num(r.id),
+            product: str(r.product),
+            agent: str(r.agent),
+            inputs: json<string[]>(r.inputs, []),
+            outputs: json<string[]>(r.outputs, []),
+            truthVersion: str(r.truth_version),
+            createdAt: str(r.created_at),
+          })),
         channels: channelInfo(),
-        sources,
       };
     },
   };

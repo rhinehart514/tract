@@ -1,61 +1,206 @@
-// Reading and writing the committed gtm/ folder. Everything here is plain text a
-// person can open and an agent can read without the app.
-//
-//   gtm/gtm.md        the offer: one promise, audiences, safety, market, kill line
-//   gtm/claims.md     - id: text (source: anchor)
-//   gtm/claims.lock   fingerprints of each anchor when a person last confirmed it
-//   gtm/rules.yaml    strategy rules (voice.md's Avoid and Rules are read as legacy rules)
-//   gtm/plays/*.md    plays
+// A product's .tract file: its whole go-to-market in one plain YAML file at the root
+// of its repo. The promise, who it's for, the facts it may say (each tied to the code
+// that proves it), the bet it's making, the board and Claude's last changes to it, and Claude's
+// brief on each card. People and agents change it through the
+// app and MCP; coding agents leave it alone (setup adds *.tract to .ignore).
 
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse, stringify } from "yaml";
 import { z } from "zod";
+import { AREAS, ASSET_KINDS, NODE_KINDS, SHAPES, NODE_STATUSES, RULE_KINDS, STAGES, SURFACE_TYPES, type Audience, type Bet, type StrategyRule } from "../core/types.ts";
 import { TruthError } from "../shared/errors.ts";
-import { CHANNELS, RULE_KINDS, type Audience, type Play, type Safety, type StrategyRule } from "../core/types.ts";
 
-const read = (p: string): string => (existsSync(p) ? readFileSync(p, "utf8") : "");
+const Slug = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "use lowercase-with-dashes");
+const Point = z.tuple([z.number(), z.number()]);
 
-const frontmatter = (raw: string): { data: unknown; body: string } => {
-  const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(raw);
-  return m ? { data: parse(m[1] ?? "") ?? {}, body: (m[2] ?? "").trim() } : { data: {}, body: raw };
+export const BoardSchema = z.object({
+  nodes: z
+    .array(
+      z.object({
+        id: Slug,
+        kind: z.enum(NODE_KINDS),
+        label: z.string().min(1),
+        status: z.enum(NODE_STATUSES).default("idea"),
+        surface: z.enum(SURFACE_TYPES).optional(),
+        url: z.url().optional(),
+        audience: z.string().optional(),
+        perception: z.string().optional(),
+        agentReadable: z.boolean().optional(),
+        notes: z.string().optional(),
+        at: Point.optional(),
+        // Who wrote the card. Claude never changes a card a person wrote or edited.
+        by: z.enum(["you", "claude"]).optional(),
+        // How it looks and which part of the go-to-market it's in; unset, its kind decides.
+        shape: z.enum(SHAPES).optional(),
+        area: z.enum(AREAS).optional(),
+        image: z.string().optional(),
+      }),
+    )
+    .default([]),
+  edges: z.array(z.object({ from: z.string(), to: z.string(), label: z.string().optional() })).default([]),
+  // Named regions you draw on the board. A card is in the frame that holds its corner.
+  frames: z.array(z.object({ id: Slug, label: z.string(), at: Point, size: Point, area: z.enum(AREAS).optional() })).optional(),
+});
+
+// One of Claude's changes, with the board as it was before, so it can be undone.
+const HistorySchema = z
+  .array(
+    z.object({
+      at: z.string(),
+      by: z.string(),
+      why: z.string().default(""),
+      added: z.array(z.string()).default([]),
+      changed: z.array(z.string()).default([]),
+      removed: z.array(z.string()).default([]),
+      kept: z.array(z.string()).default([]),
+      // A person kept this change, so no window marks its cards any more.
+      settled: z.literal(true).optional(),
+      board: BoardSchema,
+    }),
+  )
+  .default([]);
+
+// The page that's open has no board here: it's the file's `board`.
+export const MAIN_PAGE = "main";
+
+const DocSchema = z.object({
+  tract: z.literal(1, { error: "tract: 1 is the only version so far" }),
+  product: Slug,
+  name: z.string().min(1),
+  // The invariant: one primary promise.
+  promise: z.string({ error: "promise must be one sentence: a product has exactly one promise" }),
+  buyer: z.string().default(""),
+  offer: z.string().default(""),
+  audiences: z.array(z.object({ id: Slug, who: z.string() })).default([]),
+  pillars: z.array(z.string()).max(3).default([]),
+  disqualifiers: z.array(z.string()).default([]),
+  // What this product is betting on, the test that decides it, and the one number to watch.
+  bet: z
+    .object({
+      stage: z.enum(STAGES).default("testing"),
+      says: z.string().default(""),
+      // Either half can be written first; each saves on its own.
+      test: z.object({ by: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "test.by is a date like 2027-01-05"), z.literal("")]).default(""), pass: z.string().default("") }).optional(),
+      primary: z.string().default(""),
+      // How far the test has got, as you last counted it, and when.
+      count: z.object({ n: z.number().int().min(0), on: z.string() }).optional(),
+      log: z.array(z.object({ on: z.string(), stage: z.enum(STAGES), why: z.string().default("") })).default([]),
+    })
+    .optional(),
+  facts: z
+    .array(
+      z.object({
+        id: z.string().regex(/^[a-z0-9_.-]+$/i),
+        says: z.string().min(1),
+        proof: z.string().optional(),
+        // What the proof said when a person confirmed it. A change since then makes the fact stale.
+        confirmed: z.object({ print: z.string(), excerpt: z.string(), on: z.string() }).optional(),
+      }),
+    )
+    .default([]),
+  rules: z
+    .array(
+      z.object({
+        id: z.string(),
+        scope: z.string().regex(/^(global|audience:[a-z0-9-]+|channel:[a-z]+)$/),
+        kind: z.enum(RULE_KINDS),
+        value: z.union([z.string(), z.number()]).transform(String),
+        source: z.enum(["human", "signal"]).default("human"),
+        version: z.number().int().positive().default(1),
+      }),
+    )
+    .default([]),
+  board: BoardSchema.default({ nodes: [], edges: [] }),
+  // Read only to bring old files forward: Claude's suggestion sets from before it edited the board directly.
+  versions: z.record(z.string(), z.object({ description: z.string().default(""), by: z.string().default("you"), board: BoardSchema })).default({}),
+  // Claude's last changes to the open page's board, each with the board as it was before, so it can be undone.
+  history: HistorySchema,
+  // The GTMs in this file, in order, and which one is open. Each closed page keeps its own board
+  // and Claude's changes to it; the open one's are `board` and `history`.
+  page: Slug.default(MAIN_PAGE),
+  pages: z.array(z.object({ id: Slug, name: z.string().min(1), board: BoardSchema.optional(), history: HistorySchema.optional() })).default([]),
+  // Public copy, so every change to it is a diff in git. Agents only ever write `suggested`.
+  assets: z
+    .record(
+      Slug,
+      z.object({
+        kind: z.enum(ASSET_KINDS),
+        card: z.string().optional(),
+        title: z.string().default(""),
+        body: z.string().default(""),
+        file: z.string().optional(),
+        approved: z.object({ hash: z.string(), on: z.string(), override: z.string().optional() }).optional(),
+        // `print`: what the file held right after Tract wrote it, to tell your own edits there from ours.
+        published: z.object({ hash: z.string(), on: z.string(), file: z.string(), print: z.string().optional() }).optional(),
+        suggested: z.object({ title: z.string().default(""), body: z.string(), why: z.string().default(""), by: z.string(), at: z.string(), base: z.string() }).optional(),
+        // An email's recipient.
+        to: z.string().optional(),
+        // The finds (by id) this answers.
+        replies: z.array(z.number().int()).optional(),
+        // A post or email the person sent themselves, and the words they sent.
+        delivered: z.object({ via: z.enum(["gmail", "copied"]), on: z.string(), hash: z.string() }).optional(),
+      }),
+    )
+    .default({}),
+  // Claude's read on a card ("" is the whole product), and the one next step it advises.
+  briefs: z.record(z.string(), z.object({ text: z.string(), next: z.string().optional(), adopted: z.boolean().optional(), by: z.string(), at: z.string() })).default({}),
+});
+
+export type TractDoc = z.input<typeof DocSchema>;
+export type Tract = z.output<typeof DocSchema>;
+
+// The one .tract file at a repo's root.
+export const findTract = (repo: string): string => {
+  const files = existsSync(repo) ? readdirSync(repo).filter((f) => f.endsWith(".tract")) : [];
+  if (files.length === 1) return join(repo, files[0] ?? "");
+  if (files.length > 1) throw new TruthError(`${repo} has ${files.length} .tract files. Keep one per repo.`);
+  throw new TruthError(`No .tract file in ${repo}. Run \`tract init\` there, or /mcp__tract__start in Claude Code.`);
 };
 
-const OfferFile = z.object({
-  product: z.string().regex(/^[a-z0-9-]+$/, "product must be a lowercase slug"),
-  name: z.string(),
-  // The invariant: one primary promise. A list here is a second promise.
-  message: z.string({ error: "message must be one sentence: an offer has exactly one primary promise" }),
-  pillars: z.array(z.string()).max(3).default([]),
-  buyer: z.string(),
-  audiences: z.array(z.object({ id: z.string().regex(/^[a-z0-9-]+$/), who: z.string() })).default([]),
-  disqualifiers: z.array(z.string()).default([]),
-  offer: z.string(),
-  kill: z.object({ min_sends: z.number().int().positive(), min_reply_rate: z.number().min(0).max(1) }),
-  safety: z.object({ email_per_day: z.number().int().positive().default(30), cooldown_days: z.number().int().nonnegative().default(7), hours: z.tuple([z.number().min(0).max(24), z.number().min(0).max(24)]).default([0, 24]) }).default({ email_per_day: 30, cooldown_days: 7, hours: [0, 24] }),
-  market: z.array(z.url()).default([]),
-});
+export const readDoc = (path: string): Tract => {
+  let raw: unknown;
+  try {
+    raw = parse(readFileSync(path, "utf8"));
+  } catch (e) {
+    throw new TruthError(`${path} isn't valid YAML: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+  }
+  const r = DocSchema.safeParse(raw ?? {});
+  if (!r.success) throw new TruthError(`${path}: ${r.error.issues.map((i) => `${i.path.join(".") || "file"} ${i.message}`).join("; ")}`);
+  return r.data;
+};
 
-const PlayFile = z.object({
-  id: z.string(),
-  name: z.string(),
-  trigger: z.string(),
-  cta: z.string().default(""),
-  move: z.enum(CHANNELS).default("email"),
-  sources: z.array(z.object({ type: z.string(), query: z.string() })).default([]),
-});
+const HEADER = "# Go-to-market for this product, kept by Tract. Change it in the Tract app or through the tract MCP.\n";
 
-const RuleFile = z.array(
-  z.object({
-    id: z.string(),
-    scope: z.string().regex(/^(global|audience:[a-z0-9-]+|channel:[a-z]+)$/),
-    kind: z.enum(RULE_KINDS),
-    value: z.union([z.string(), z.number()]).transform(String),
-    source: z.enum(["human", "signal"]).default("human"),
-    version: z.number().int().positive().default(1),
-  }),
-);
+// Written in a fixed order so diffs stay small and readable; empty sections are left out.
+export const writeDoc = (path: string, doc: TractDoc): void => {
+  const d = DocSchema.parse(doc);
+  const out: Record<string, unknown> = { tract: 1, product: d.product, name: d.name, promise: d.promise, buyer: d.buyer, offer: d.offer };
+  if (d.bet) out.bet = d.bet;
+  for (const k of ["audiences", "pillars", "disqualifiers", "facts", "rules"] as const) if (d[k].length) out[k] = d[k];
+  if (d.pages.length) {
+    out.page = d.page;
+    out.pages = d.pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name } : { id: p.id, name: p.name, ...(p.board ? { board: p.board } : {}), ...(p.history?.length ? { history: p.history } : {}) }));
+  }
+  out.board = { ...(d.board.frames?.length ? { frames: d.board.frames } : {}), nodes: d.board.nodes.map((n) => Object.fromEntries(Object.entries(n).filter(([, v]) => v !== undefined && v !== ""))), edges: d.board.edges };
+  if (Object.keys(d.versions).length) out.versions = d.versions;
+  if (Object.keys(d.assets).length) out.assets = d.assets;
+  if (d.history.length) out.history = d.history;
+  if (Object.keys(d.briefs).length) out.briefs = d.briefs;
+  // Written beside it and moved into place, so a reader never sees half a file.
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, HEADER + stringify(out, { lineWidth: 0 }));
+  renameSync(tmp, path);
+};
+
+// Read, change and write back in one step.
+export const updateDoc = (path: string, change: (d: Tract) => void): Tract => {
+  const d = readDoc(path);
+  change(d);
+  writeDoc(path, d);
+  return readDoc(path);
+};
 
 export interface RawClaim {
   id: string;
@@ -70,6 +215,7 @@ export interface LockEntry {
 }
 
 export interface TruthFiles {
+  // The .tract file's path.
   dir: string;
   repo: string;
   product: string;
@@ -79,123 +225,75 @@ export interface TruthFiles {
   audiences: Audience[];
   disqualifiers: string[];
   offer: string;
-  kill: { minSends: number; minReplyRate: number };
-  safety: Safety;
-  market: string[];
   claims: RawClaim[];
   lock: Record<string, LockEntry>;
   rules: StrategyRule[];
-  plays: Play[];
+  bet: Bet | null;
   version: string;
 }
 
-// - id: text (source: anchor)    the source is optional
-const CLAIM_LINE = /^-\s+([a-z0-9_.-]+):\s+(.+?)(?:\s+\(source:\s*(.+?)\))?\s*$/i;
-
-export const parseClaims = (raw: string): RawClaim[] =>
-  raw
-    .split("\n")
-    .map((l) => CLAIM_LINE.exec(l.trim()))
-    .filter((m): m is RegExpExecArray => m !== null)
-    .map((m) => ({ id: (m[1] ?? "").toLowerCase(), text: m[2] ?? "", source: m[3] ?? null }));
-
-// voice.md's "## Avoid" and "## Rules" bullets, read as global rules.
-const legacyVoiceRules = (raw: string): StrategyRule[] => {
-  const out: StrategyRule[] = [];
-  let section: "avoid" | "note" | null = null;
-  for (const line of raw.split("\n")) {
-    const h = /^##\s+(.+)$/.exec(line.trim());
-    if (h) {
-      const t = (h[1] ?? "").toLowerCase();
-      section = t.startsWith("avoid") ? "avoid" : t.startsWith("rule") ? "note" : null;
-      continue;
-    }
-    const b = /^-\s+(.+)$/.exec(line.trim());
-    if (b && section) out.push({ id: `voice-${section}-${out.length + 1}`, scope: "global", kind: section, value: (b[1] ?? "").replace(/^"|"$/g, ""), source: "human", version: 1 });
-  }
-  return out;
-};
-
 export const readTruth = (repo: string): TruthFiles => {
-  const dir = join(repo, "gtm");
-  const gtmRaw = read(join(dir, "gtm.md"));
-  if (!gtmRaw) throw new TruthError(`No gtm/gtm.md in ${repo}. Run \`gtm init\` there first.`);
-  const parsed = OfferFile.safeParse(frontmatter(gtmRaw).data);
-  if (!parsed.success) throw new TruthError(`gtm/gtm.md: ${parsed.error.issues.map((i) => `${i.path.join(".") || "file"} ${i.message}`).join("; ")}`);
-  const g = parsed.data;
-
-  const claimsRaw = read(join(dir, "claims.md"));
-  const voiceRaw = read(join(dir, "voice.md"));
-  const rulesRaw = read(join(dir, "rules.yaml"));
-  const playsDir = join(dir, "plays");
-  const playFiles = existsSync(playsDir) ? readdirSync(playsDir).filter((f) => f.endsWith(".md")).sort() : [];
-  const playRaws = playFiles.map((f) => read(join(playsDir, f)));
-
-  const plays: Play[] = playRaws.map((raw, i) => {
-    const fm = frontmatter(raw);
-    const p = PlayFile.safeParse(fm.data);
-    if (!p.success) throw new TruthError(`gtm/plays/${playFiles[i]}: ${p.error.issues[0]?.message ?? "bad frontmatter"}`);
-    return { ...p.data, body: fm.body };
-  });
-
-  const fileRules = rulesRaw ? RuleFile.safeParse(parse(rulesRaw) ?? []) : { success: true as const, data: [] };
-  if (!fileRules.success) throw new TruthError(`gtm/rules.yaml: ${fileRules.error.issues[0]?.message ?? "invalid"}`);
-  const rules = [...legacyVoiceRules(voiceRaw).filter((l) => !fileRules.data.some((r) => r.value === l.value && r.kind === l.kind)), ...(fileRules.data as StrategyRule[])];
-
-  let lock: Record<string, LockEntry> = {};
-  const lockRaw = read(join(dir, "claims.lock"));
-  if (lockRaw) {
-    try {
-      lock = JSON.parse(lockRaw) as Record<string, LockEntry>;
-    } catch {
-      throw new TruthError("gtm/claims.lock is not valid JSON. Delete it and confirm claims again.");
-    }
-  }
-
-  // The version covers everything a person writes. The lock is left out on
-  // purpose: confirming a claim must not make every open signal look old.
-  const version = createHash("sha256").update([gtmRaw, claimsRaw, voiceRaw, rulesRaw, ...playRaws].join("\u0000")).digest("hex").slice(0, 8);
-
-  const audiences: Audience[] = [{ id: "default", who: g.buyer }, ...g.audiences.filter((a) => a.id !== "default")];
+  const path = findTract(repo);
+  const d = readDoc(path);
+  // The version covers what a person says to the market, not confirmations or the
+  // board: confirming a fact must not make every open find look old.
+  const said = JSON.stringify([d.product, d.name, d.promise, d.buyer, d.offer, d.audiences, d.pillars, d.disqualifiers, d.facts.map((f) => [f.id, f.says, f.proof]), d.rules]);
   return {
-    dir,
+    dir: path,
     repo,
-    product: g.product,
-    name: g.name,
-    message: g.message,
-    pillars: g.pillars,
-    audiences,
-    disqualifiers: g.disqualifiers,
-    offer: g.offer,
-    kill: { minSends: g.kill.min_sends, minReplyRate: g.kill.min_reply_rate },
-    safety: { emailPerDay: g.safety.email_per_day, cooldownDays: g.safety.cooldown_days, hours: g.safety.hours },
-    market: g.market,
-    claims: parseClaims(claimsRaw),
-    lock,
-    rules,
-    plays,
-    version,
+    product: d.product,
+    name: d.name,
+    message: d.promise,
+    pillars: d.pillars,
+    audiences: [{ id: "default", who: d.buyer }, ...d.audiences.filter((a) => a.id !== "default")],
+    disqualifiers: d.disqualifiers,
+    offer: d.offer,
+    claims: d.facts.map((f) => ({ id: f.id.toLowerCase(), text: f.says, source: f.proof ?? null })),
+    lock: Object.fromEntries(d.facts.flatMap((f) => (f.confirmed ? [[f.id.toLowerCase(), { fingerprint: f.confirmed.print, excerpt: f.confirmed.excerpt, confirmedAt: f.confirmed.on }]] : []))),
+    rules: d.rules as StrategyRule[],
+    bet: d.bet ? { stage: d.bet.stage, says: d.bet.says, test: d.bet.test ?? null, primary: d.bet.primary, count: d.bet.count ?? null, log: d.bet.log } : null,
+    version: createHash("sha256").update(said).digest("hex").slice(0, 8),
   };
 };
 
-export const writeLock = (t: TruthFiles, lock: Record<string, LockEntry>): void => {
-  const sorted = Object.fromEntries(Object.entries(lock).sort(([a], [b]) => a.localeCompare(b)));
-  writeFileSync(join(t.dir, "claims.lock"), `${JSON.stringify(sorted, null, 2)}\n`);
-};
+export const writeLock = (t: TruthFiles, lock: Record<string, LockEntry>): void =>
+  void updateDoc(t.dir, (d) => {
+    d.facts = d.facts.map((f) => {
+      const l = lock[f.id.toLowerCase()];
+      return l ? { ...f, confirmed: { print: l.fingerprint, excerpt: l.excerpt, on: l.confirmedAt } } : f;
+    });
+  });
 
-// Only rules from rules.yaml are written back; legacy voice rules stay in voice.md.
-export const writeRules = (t: TruthFiles, rules: StrategyRule[]): void => {
-  const own = rules.filter((r) => !r.id.startsWith("voice-"));
-  writeFileSync(join(t.dir, "rules.yaml"), `# Strategy rules. Agents propose; only a person commits.\n${stringify(own)}`);
-};
+export const writeRules = (t: TruthFiles, rules: StrategyRule[]): void =>
+  void updateDoc(t.dir, (d) => {
+    d.rules = rules.map((r) => ({ ...r }));
+  });
 
-// Accepted offer changes rewrite only the named frontmatter fields of gtm.md.
-export const writeOfferFields = (t: TruthFiles, fields: Partial<{ message: string; buyer: string; offer: string }>): void => {
-  const path = join(t.dir, "gtm.md");
-  const raw = read(path);
-  const fm = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(raw);
-  if (!fm) throw new TruthError("gtm/gtm.md has no frontmatter.");
-  const data = (parse(fm[1] ?? "") ?? {}) as Record<string, unknown>;
-  for (const [k, v] of Object.entries(fields)) if (typeof v === "string" && v.trim()) data[k] = v.trim();
-  writeFileSync(path, `---\n${stringify(data)}---\n${fm[2] ? `\n${fm[2].trim()}\n` : ""}`);
-};
+// An accepted offer change rewrites only the named fields.
+export const writeOfferFields = (t: TruthFiles, fields: Partial<{ message: string; buyer: string; offer: string }>): void =>
+  void updateDoc(t.dir, (d) => {
+    if (fields.message?.trim()) d.promise = fields.message.trim();
+    if (fields.buyer?.trim()) d.buyer = fields.buyer.trim();
+    if (fields.offer?.trim()) d.offer = fields.offer.trim();
+  });
+
+export const writeBet = (t: TruthFiles, bet: Bet | null): void =>
+  void updateDoc(t.dir, (d) => {
+    d.bet = bet ? { stage: bet.stage, says: bet.says, primary: bet.primary, log: bet.log, ...(bet.test ? { test: bet.test } : {}), ...(bet.count ? { count: bet.count } : {}) } : undefined;
+  });
+
+// A fact's new words or proof. Either one changing takes its check back: it's checked again
+// like a new fact (a proof found in the code is confirmed; one only docs back waits for a person).
+export const writeFact = (t: TruthFiles, id: string, change: { says?: string; proof?: string }): void =>
+  void updateDoc(t.dir, (d) => {
+    d.facts = d.facts.map((f) => {
+      if (f.id.toLowerCase() !== id) return f;
+      const proof = change.proof?.trim() || f.proof;
+      return { id: f.id, says: change.says?.trim() || f.says, ...(proof ? { proof } : {}) };
+    });
+  });
+
+export const dropFact = (t: TruthFiles, id: string): void =>
+  void updateDoc(t.dir, (d) => {
+    d.facts = d.facts.filter((f) => f.id.toLowerCase() !== id);
+  });

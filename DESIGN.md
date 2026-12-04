@@ -1,0 +1,68 @@
+# Tract design system
+
+Fills in what `~/.agents/DESIGN.md` leaves open. Target look: pen.dev (see `design/verdicts/log.md`): a cool light-gray
+canvas, white panels and white cards on a soft shadow, small quiet type, near-black ink. Colour is rare and means
+something: a pastel per area of the go-to-market (tags and dots only, like pen.dev's cursor labels), the selection blue,
+and three statuses. It replaced the near-black libraries.dev look on 2026-12-04.
+
+## Open choices, filled in
+
+- **Accent:** the foreground itself (near-black). The only hue in the chrome is the selection blue (`selection`), on what's selected.
+- **Areas:** nine pastels (`--area-*`), one per part of the go-to-market. They appear only as a card's dot, a tag, or the picked area in the card panel; never as a fill or a border on a card.
+- **Fonts:** Geist for everything people read; Geist Mono only for paths and code. Users read mono labels as machine output.
+- **Density:** balanced on lists and forms; compact on the product page's cards.
+- **Signature:** the product page (`views/ProductView.tsx`, `views/board/Panels.tsx`, `views/story/`), laid out like a design tool: a top bar (product, the open GTM, its file), the left panel (GTMs, then the open one's layers by frame), the canvas, and the right panel for the open card (its shape, area and picture, then the card). The bar floats at the foot of the canvas; the bet floats top left. Cards are drawn as one of nine shapes (`StoryCard`), sitting in frames you draw.
+
+## Tokens (`web/src/styles.css`, the only place colors live)
+
+| Token | Use |
+|---|---|
+| background `#fff` | Panels, cards, menus |
+| canvas `#eceef1` | The board behind the cards, with its dot grid |
+| surface `#f7f8fa` | Inputs, frame rims |
+| muted `#f0f1f4` | Hover, selected rows, icon tiles, the stage track |
+| border `#e3e5e9` | Every hairline ring and divider |
+| selection `#3d7bf7` | What's selected: a card's ring, a frame, the box you drag |
+| area pastels | One dot or tag per card or frame, never a fill |
+| primary = foreground | The one solid pill per screen |
+| success / warning / destructive | Desaturated; dots and short labels only |
+
+Radius by role, one rule (tokens in `styles.css`): what you can pick up or that floats is `panel`
+(18px: a card on the board, the bar, the editor, a panel above the bar); what sits inside one is `tile`
+(14px: a copy chip, an input, a tool button, a menu or tooltip popup, a framed list); a row inside a tile
+is `item` (8px); a framed group of fields on a page is `frame` (24px, a 6px rim around a `panel`).
+Buttons and status chips are pills. Cards on the canvas sit on the card shadow (`shadow-card`), like objects on a
+design canvas; menus, tooltips, the command list, sheets, dialogs, toasts and the floating bar get the float shadow.
+Nothing in the panels has a shadow.
+
+Stacking by name, bottom to top: canvas, card-selected, card-drag, editor, chrome (the product menu),
+bar, overlay, sheet, popover, toast. Inside a component, `z-raised`. Never a raw z number.
+
+Motion means something or it doesn't happen: cards glide when they move without your hand (Tidy,
+Claude's board), the editor grows from its card, the queue slides, a count pops, deleted cards fade.
+Your own drags and nudges follow the hand with no easing. `prefers-reduced-motion` turns transforms off.
+
+## Type
+
+Five steps, four per screen at most: `text-xs` (meta), `text-sm` (body, rows), `text-lede` (15px, the bet
+sentence over the canvas), `text-base` (panel titles), `text-2xl` (one page title, weight 500,
+`tracking-tight`). No arbitrary sizes. Numbers are `tabular-nums`. Section labels are plain
+`text-sm` muted sentences, never all caps.
+
+## Patterns (`web/src/components/patterns`)
+
+| Pattern | Slots and caps |
+|---|---|
+| `Frame` | Optional label and one aside link; one panel. Never nest frames. |
+| `ListRow` + `IconTile` | 40px tile, title, one quiet line, up to 2 meta, 1 action. |
+| `EmptyState`, `ErrorState`, `Skeleton`, `SectionLabel` | Required states. |
+
+## Interaction rules
+
+- Never ask for what Tract can find: repos come from Claude Code's history and your code folders; links open the
+  exact block; a started repo gets its commit hook without asking.
+- Fields save on blur, in order, building on the latest edit; failures show inline.
+- One solid pill per screen; everything else is the dark pill or ghost.
+- Lists answer to the keyboard: type to filter, arrows to move, Enter to act.
+- Explain an icon with the Tooltip primitive (and its key), never a `title=` attribute.
+- Ask before only what is big and hard to take back (ConfirmDialog); everything else applies at once with Undo in the toast.

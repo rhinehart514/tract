@@ -1,0 +1,22 @@
+# Design verdicts
+
+Jacob's own verdicts on rendered screens, newest first. See the design-verdicts skill.
+
+## 2026-12-04 · GTM OS shapes and the board (Tract) · accept pen.dev, reject the dark tinted board
+> "keep pendev asesthic though · ai lsop tells all over here"
+What he reacted to: a dark board where every card was tinted in its area's hue, icons sat in coloured squares, every number had a sparkline, statements were set in a serif, and screenshots were gradient stand-ins. He kept the nine shapes and the area colours but wants pen.dev's look: light gray canvas, white objects on a soft shadow, real photos, small quiet type, and colour only as a small pastel tag or dot. Shipped that way; this replaces the libraries.dev dark look.
+
+## 2026-12-02 · board, panel, portfolio, start (Tract) · reject
+![](shots/2026-12-02-board-panel.png)
+> "some of these components are pretty ai slop and also don't align with human mental models"
+What he reacted to: the components across Tract after the libraries.dev pass. He didn't name which; the likely ones are graph and git words on screen ("2 in · 1 out", "Live version", "versions"), sparkle icons on every Claude action, metric tiles with no meaning, the engineered prompt shown as his own message, and made-up objects (wires, live views, areas).
+
+## 2026-12-02 · reference: libraries.dev (whole look and components) · accept
+![](shots/2026-12-02-libraries-dev.png)
+> "https://libraries.dev/ like asesthic and on componenets use 21st dev and others to build a slim and clean desihn system as well"
+What he reacted to: another site, as the target. Near-black #121212 page; cards as a soft outer frame around an inner panel (nested radii, hairline rings, no shadows); pill buttons (dark pill secondary, one solid primary); a 40px icon tile with a ring beside a title and a one-line description; medium-weight display headings with slight negative tracking; lots of quiet space.
+
+## 2026-12-02 · board (map + selection panel) · reject
+![](shots/2026-12-02-board.png)
+> "yeah we need to use modality and make this more flawless and tech sleek monochrome almost"
+What he reacted to: the look, not the structure. Orange accent on chips, buttons, the selected block and the "Why it matters" box; soft lifted cards with shadows; rounded pill buttons and chips; warm tinted fills. He asked for a sleek, technical, nearly monochrome look.

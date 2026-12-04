@@ -1,23 +1,23 @@
 # Glossary Map
 
-gtm is the state, rules and execution layer for go-to-market: any agent plugs in, any person can read it in seconds.
+Tract is go-to-market as code: each product's strategy in a `.tract` file next to its code, any agent plugs in, any person can read it in seconds.
 
 ## Contexts
 
 - [Product Truth](./src/truth/GLOSSARY.md): what you sell and who it's for, verified against the code
-- [Live Signal](./src/signal/GLOSSARY.md): reality outside the repo: signals, buyers, the market, results
-- [Strategy Canvas](./src/canvas/GLOSSARY.md): channel content and whether it all still agrees
-- [Execution & Safety](./src/execution/GLOSSARY.md): what may leave, to whom, when
+- [Live Signal](./src/signal/GLOSSARY.md): reality outside the repo: signals, buyers, the market
+- [Strategy Canvas](./src/canvas/GLOSSARY.md): what waits on a person (the gate), and whether everything said still agrees
 
 ## Relationships
 
-- **Product Truth → Strategy Canvas**: `CodeClaimChanged` blocks every frame that uses the claim and raises an alert
-- **Live Signal → Execution & Safety**: `ProspectReplied` marks the account replied and cancels everything queued for it
-- **Live Signal → Strategy Canvas**: `ObjectionSpiked`, `ConversionDropped` and `CompetitorShifted` become coherence alerts
+- **Product Truth → Strategy Canvas**: `CodeClaimChanged` raises an alert; copy that uses the claim can't be approved
+- **Product Truth → Strategy Canvas**: `ClaimRevised` (a person changed a fact's words or proof, or dropped it) resolves that fact's alert, and flags copy already out that still says the old words until it goes out again
 - **Live Signal → Product Truth**: `SignalsDismissed` (the same reason three times) becomes a rule proposal
-- **Execution & Safety → Live Signal**: `FrameLive` marks the signals a frame answered
-- **Shared**: contexts reference each other by id only (signal, entity, frame, batch); queries go through narrow ports
+- **Copy → Live Signal**: sending a reply marks the signals it answers
+- **Shared**: contexts reference each other by id only (signal, entity, copy); queries go through narrow ports
 
 ## Words people see
 
-The app uses plain words for someone new to GTM: a Signal is a **find**, a Frame is a **draft**, dismissing is **not for us**, a claim that is verified is **backed**.
+The app uses plain words for someone new to GTM: a Signal is a **find**, an Asset is **copy**, dismissing is **not for us**, a claim is a **fact**, a claim's anchor is its **proof**, the gate is **waiting on you**, and a claim that is verified is **backed**.
+
+On the board, after a design file: the product's file holds **GTMs** (pages; one is open), each with **frames** (named regions you draw) holding cards. A card's **shape** is how it looks (a person or company, a quote, a page, a number, a bet, a statement, stages, a channel, a group, a note) and its **area** is which part of the go-to-market it's in (portfolio, intelligence, strategy, distribution, creative, revenue, customer, experiments, operations), shown as one pastel dot.

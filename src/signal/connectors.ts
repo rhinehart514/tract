@@ -16,6 +16,9 @@ export interface Discovered {
   // Full tool names (mcp__server__tool) that only read.
   reads: string[];
   tools: number;
+  // Gmail's "create a draft" tool, by exact name: the one write Tract ever asks for. A
+  // draft sits in your Drafts folder; nothing is sent.
+  mailDraft: string | null;
 }
 
 export type Discover = (cwd: string) => Promise<Discovered[]>;
@@ -36,20 +39,24 @@ export const isReadOnly = (tool: string): boolean => {
   return words.some((w) => READ_VERBS.has(w)) && !words.some((w) => UNSAFE.has(w) || UNSAFE.has(w.replace(/s$/, "")));
 };
 
+// What a person calls a server: "claude.ai Vercel" is Vercel.
+const labelOf = (server: string): string => server.replace(/^claude\.ai /, "");
+
 // The prefix Claude Code gives a server's tools: "claude.ai Vercel" → "claude_ai_Vercel".
 const prefixOf = (server: string): string => `mcp__${server.replace(/[^a-zA-Z0-9_-]/g, "_")}__`;
 
 export const fromInit = (servers: { name: string; status: string }[], tools: string[]): Discovered[] =>
   servers
-    .filter((s) => s.name !== "gtm")
+    .filter((s) => s.name !== "tract" && s.name !== "gtm")
     .map((s) => {
       const mine = tools.filter((t) => t.startsWith(prefixOf(s.name)));
       return {
         name: s.name,
-        label: s.name.replace(/^claude\.ai /, ""),
+        label: labelOf(s.name),
         status: (CONNECTOR_STATUSES as readonly string[]).includes(s.status) ? (s.status as Connector["status"]) : "failed",
         reads: mine.filter(isReadOnly),
         tools: mine.length,
+        mailDraft: /gmail/i.test(s.name) ? (mine.find((t) => /__create_draft$/.test(t)) ?? null) : null,
       };
     })
     .sort((a, b) => Number(b.status === "connected") - Number(a.status === "connected") || a.label.localeCompare(b.label));
@@ -101,6 +108,8 @@ export interface Connectors {
   grant(product: string, repo: string, name: string, on: boolean): Promise<Connector[]>;
   // What agents may read for this product right now. Empty when nothing is on.
   granted(product: string, repo: string): Promise<Discovered[]>;
+  // The connected Gmail's draft tool, if there is one.
+  mailDraft(repo: string): Promise<string | null>;
 }
 
 export const createConnectors = (db: Sql, discover: Discover): Connectors => {
@@ -134,5 +143,6 @@ export const createConnectors = (db: Sql, discover: Discover): Connectors => {
       if (on.size === 0) return [];
       return (await found(repo)).filter((d) => on.has(d.name) && d.status === "connected" && d.reads.length > 0);
     },
+    mailDraft: async (repo) => (await found(repo)).find((d) => d.status === "connected" && d.mailDraft)?.mailDraft ?? null,
   };
 };

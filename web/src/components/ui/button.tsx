@@ -1,4 +1,4 @@
-// From 21st.dev (shadcn studio, Base UI), reshaped as pills: soft, round, quick.
+// From 21st.dev (shadcn studio, Base UI), shaped after libraries.dev: pills, one solid primary, a quiet dark pill for the rest.
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
@@ -8,8 +8,8 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground shadow-tile hover:bg-primary/90",
-        outline: "bg-surface text-foreground shadow-tile ring-1 ring-border hover:bg-muted",
+        default: "bg-primary text-primary-foreground hover:bg-primary/85",
+        outline: "bg-muted/70 text-foreground ring-1 ring-border hover:bg-muted",
         secondary: "bg-muted text-foreground hover:bg-muted/70",
         ghost: "text-muted-foreground hover:bg-muted hover:text-foreground",
         destructive: "bg-destructive/15 text-destructive hover:bg-destructive/25",

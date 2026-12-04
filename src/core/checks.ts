@@ -1,12 +1,12 @@
-// Every check a frame must pass, in one place: the channel's hard limits, the
+// Every check copy must pass, in one place: the channel's hard limits, the
 // claims it uses, the strategy rules that apply, then soft craft advice.
 // Pure, so the canvas shows the same verdict while you type that the server
 // enforces at staging.
 
-import { CHANNEL_DEFS, type FrameText } from "./channels.ts";
-import { claimsUsed, renderCitations, unbackedFigures, unknownCitations } from "./claimtext.ts";
+import { CHANNEL_DEFS, type CopyText } from "./channels.ts";
+import { claimsUsed, mayContradict, renderCitations, sharesWords, writtenOnly, unbackedFigures, unknownCitations, unknownNames } from "./claimtext.ts";
 import { ruleChecks } from "./rulecheck.ts";
-import type { Check, Claim, ChannelId, ClaimUse, StrategyRule } from "./types.ts";
+import type { Check, Claim, ChannelId, ClaimUse, Offer, StrategyRule } from "./types.ts";
 
 export interface CheckContext {
   channel: ChannelId;
@@ -16,7 +16,15 @@ export interface CheckContext {
   // What the signals said: figures quoted from a buyer are facts about them, not claims.
   evidence: string[];
   firstTouch: boolean;
+  // Everything the product already says about itself: its name, promise, offer. Names
+  // outside this, the claims and the evidence get flagged for a person to check.
+  known?: string[];
+  // What buyers said, word for word (quotes pinned to cards). Copy that uses none of it is guessing.
+  buyerWords?: string[];
 }
+
+// What the product already says about itself, so its names and numbers count as known.
+export const knownOf = (o: Pick<Offer, "name" | "primaryPromise" | "offer" | "pillars" | "audiences" | "bet">): string[] => [o.name, o.primaryPromise, o.offer, ...o.pillars, ...o.audiences.map((a) => a.who), o.bet?.says ?? "", o.bet?.test?.pass ?? ""];
 
 export interface Verdict {
   checks: Check[];
@@ -25,33 +33,91 @@ export interface Verdict {
   blocking: Check[];
 }
 
-export const checkFrame = (t: FrameText, ctx: CheckContext): Verdict => {
+export const checkCopy = (t: CopyText, ctx: CheckContext): Verdict => {
   const ch = CHANNEL_DEFS[ctx.channel];
+  // Lengths and craft are judged on the words people will read.
+  const shown: CopyText = { ...t, subject: renderCitations(t.subject, ctx.claims), title: renderCitations(t.title, ctx.claims), body: renderCitations(t.body, ctx.claims) };
   const text = [t.title, t.subject, t.body].filter(Boolean).join("\n");
-  const rendered = renderCitations(text, ctx.claims);
+  const rendered = [shown.title, shown.subject, shown.body].filter(Boolean).join("\n");
   const uses = claimsUsed(text, ctx.claims);
+  const said = (id: string) => `“${ctx.claims.find((c) => c.id === id)?.text ?? id}”`;
   const unverified = uses.filter((u) => u.status !== "verified");
-  const unbacked = unbackedFigures(rendered, [...ctx.claims.map((c) => c.text), ...ctx.evidence]);
+  const reworded = uses.filter((u) => u.how === "paraphrased" && u.status === "verified");
+  const against = mayContradict(rendered, ctx.claims, ctx.known?.slice(0, 1) ?? []);
+  // A fact only your README or docs state is a promise, not something the code shows.
+  const onPaper = uses.filter((u) => {
+    const c = ctx.claims.find((x) => x.id === u.claimId);
+    return c ? writtenOnly(c) : false;
+  });
+  // Your own offer and bet (the price you charge) back a number as well as a fact does.
+  const unbacked = unbackedFigures(rendered, [...ctx.claims.map((c) => c.text), ...ctx.evidence, ...(ctx.known ?? [])]);
   const unknown = unknownCitations(text, ctx.claims);
+  const names = unknownNames(rendered, [...ctx.claims.map((c) => c.text), ...ctx.evidence, ...(ctx.known ?? []), t.to ?? ""]);
 
+  const theirs = (ctx.buyerWords ?? []).filter((q) => q.trim());
+  const usesTheirs = theirs.length === 0 || sharesWords(rendered, theirs);
   const claimChecks: Check[] = ch.id === "note" ? [] : [
+    ...(theirs.length
+      ? [
+          {
+            id: "buyer_words",
+            label: "In your buyers' words",
+            value: usesTheirs ? "yes" : "none of them",
+            ok: usesTheirs,
+            hint: `Your buyers said things like “${theirs[0]?.slice(0, 120)}”.`,
+            hard: false,
+          },
+        ]
+      : []),
     {
       id: "claims_verified",
-      label: "Claims current",
-      value: unverified.length ? unverified.map((u) => `${u.claimId} (${u.status})`).join(", ") : uses.length ? `${uses.length} ok` : "none",
+      label: "Facts confirmed",
+      value: unverified.length ? `${unverified.length} not confirmed` : uses.length ? `${uses.length} confirmed` : "none used",
       ok: unverified.length === 0,
-      hint: "A claim this uses changed or was never confirmed.",
+      hint: unverified.length ? `Confirm or cut: ${unverified.map((u) => said(u.claimId)).join(", ")}.` : "",
       hard: true,
+    },
+    {
+      id: "claims_reworded",
+      label: "Facts in other words",
+      value: reworded.length ? String(reworded.length) : "none",
+      ok: reworded.length === 0,
+      hint: `Make sure it still says only what's true. The fact says ${reworded.map((u) => said(u.claimId)).join(" and ")}.`,
+      hard: false,
+    },
+    {
+      id: "facts_on_paper",
+      label: "Facts only your docs state",
+      value: onPaper.length ? String(onPaper.length) : "none",
+      ok: onPaper.length === 0,
+      hint: `No code shows ${onPaper.map((u) => said(u.claimId)).join(" or ")}. Saying it before people can use it costs you their trust.`,
+      hard: false,
+    },
+    {
+      id: "claims_contradict",
+      label: "Might contradict a fact",
+      value: against.length ? String(against.length) : "none",
+      ok: against.length === 0,
+      hint: against.map((x) => `“${x.sentence}” but your fact says “${x.claim.text}”`).join(" Also ") + ". Words can't tell for sure: read it, or check it with Claude.",
+      hard: false,
+    },
+    {
+      id: "names_known",
+      label: "Names you can stand behind",
+      value: names.join(", ") || "all",
+      ok: names.length === 0,
+      hint: "These names appear in no fact of yours. Make sure each is true, or add it as a fact first.",
+      hard: false,
     },
     {
       id: "claims_backed",
-      label: "Figures backed",
+      label: "Numbers backed",
       value: [...unbacked, ...unknown.map((u) => `{${u}}`)].join(", ") || "all",
       ok: unbacked.length === 0 && unknown.length === 0,
-      hint: "Every number needs a claim.",
+      hint: "Every number needs a fact or your offer behind it. Add it as a fact first, or cut it.",
       hard: true,
     },
   ];
-  const checks = [...ch.limits(t), ...claimChecks, ...ruleChecks(ctx.rules, ctx.channel, ctx.audience, rendered), ...ch.craft(t, ctx.firstTouch)];
+  const checks = [...ch.limits(shown), ...claimChecks, ...ruleChecks(ctx.rules, ctx.channel, ctx.audience, rendered), ...ch.craft(shown, ctx.firstTouch)];
   return { checks, claims: uses, blocking: checks.filter((c) => c.hard && !c.ok) };
 };

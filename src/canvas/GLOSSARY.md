@@ -1,24 +1,41 @@
 # Strategy Canvas
 
-Channel content, and whether everything you say still agrees with the product, itself and the market.
+Whether everything you say still agrees with the product, and what waits on a person.
 
 ## Language
 
-**Frame**:
-One unit of channel content (an email, post, page, listing, hero or note) answering one or more signals of one product. Shown as a "draft".
-_Avoid_: move, message, asset, campaign
-
-**Channel**:
-How a frame leaves: email, post, page, listing, hero or note, each with hard spatial limits.
-
-**Draft / staged / live / archived**:
-A frame's status: being written, passed every invariant and waiting in a batch, out in the world, or stopped.
+**Copy**:
+Words that go out for a product: the hero, pricing, a page, the changelog (published into a file in the repo), or a post or email (sent by the person). Kept in the .tract file; defined in Product Truth.
+_Avoid_: frame, draft (as a thing), move, campaign
 
 **Override**:
-A person's recorded reason for staging a frame past a hard channel limit. Claims can never be overridden.
-
-**Approval**:
-A person's yes to the exact text of a frame. Any edit voids it.
+A person's recorded reason for approving copy past a word or length limit. A fact the code doesn't back can never be overridden.
 
 **Coherence alert**:
-A finding that something said no longer agrees: promise vs product, cross-channel drift, category overlap, a changed claim, an objection spike, a conversion drop, a competitor shift.
+A finding that something said no longer agrees: a fact whose proof changed in the code, or copy that states a fact the code no longer backs.
+
+**Gate**:
+Everything that waits on a person for one product, most pressing first: a call on the bet, the bet itself, copy to read, send or publish, a fact nothing proves, something someone said, a rule Claude proposes, Claude's advice. Nothing outside the gate asks for a click.
+_Avoid_: to-do list, inbox, today
+
+**Board**:
+A product's one view: the bet across the top, four lanes of cards (who, where, proof, pay), the gate beside them. Claude edits it directly; each of its changes can be undone, and it never changes a card a person wrote.
+
+**Block**:
+Anything on the board. Most are parts of the map (who, need, place, promise, sign-up, loop, partner, rival); the rest are tools, notes, live views and areas.
+_Avoid_: card, node (in words people see), surface (a surface is one kind of block)
+
+**Brief**:
+Claude's plain-words read on why a block, or the whole product, matters right now and what's weakest. A new brief replaces the old one. It explains the strategy; it isn't part of it.
+
+**Note**:
+A short text on the board from a person or an agent, free or pinned to a block.
+_Avoid_: comment
+
+**Live view**:
+A larger block that shows one block as it really is: its page, its numbers over time, the finds behind it.
+
+**Area**:
+A labeled region of the board around blocks someone is working on together.
+_Avoid_: move, campaign, group
+

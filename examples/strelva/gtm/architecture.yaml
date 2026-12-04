@@ -1,41 +1,230 @@
 # Distribution architecture: what exists today. Merge branches into it from the app.
 nodes:
-  - { id: agency-owners, kind: audience, label: Agency owners, status: live, notes: Run 5-50 client sites and answer for every change. }
-  - { id: freelancers, kind: audience, label: Freelance developers, status: live }
-  - { id: agents, kind: audience, label: Coding agents, status: building, notes: Claude Code, Cursor and Codex acting for an agency. }
-  - { id: webflow-agencies, kind: competitor, label: Agency site builders, status: live }
-  - { id: is-my-site-ok, kind: intent, label: "Is my client's site broken?", status: live }
-  - { id: safe-agent-edits, kind: intent, label: Let agents edit client sites safely, status: building }
-  - { id: home, kind: surface, surface: owned, label: strelva.com, status: live, url: "https://strelva.com", audience: agency-owners, perception: Agencies stay in control of every change. }
-  - { id: website-check, kind: surface, surface: programmatic, label: Free website check, status: live, url: "https://strelva.com/website-check", audience: agency-owners, perception: It found real problems on my client's site in a minute., agentReadable: true }
-  - { id: guides, kind: surface, surface: programmatic, label: Guides, status: live, audience: freelancers, perception: These people know client work. }
-  - { id: llms-txt, kind: surface, surface: machine, label: llms.txt and agent docs, status: live, audience: agents, agentReadable: true, perception: An agent can learn the product without a person. }
-  - { id: mcp-registry, kind: surface, surface: machine, label: MCP registry listing, status: idea, audience: agents, agentReadable: true }
-  - { id: vercel-directory, kind: surface, surface: external, label: Vercel partner directory, status: idea, audience: agency-owners }
-  - { id: client-approval, kind: surface, surface: embedded, label: Client approval link, status: live, audience: agency-owners, perception: My client approved it in one click. }
-  - { id: owner-approval, kind: value, label: Every change approved by its owner, status: live }
-  - { id: one-key, kind: value, label: One key per client, status: live }
-  - { id: waitlist, kind: conversion, label: Waitlist, status: live }
-  - { id: paid, kind: conversion, label: Paid workspace, status: building }
-  - { id: via-referral, kind: loop, label: "?via= referral", status: live, notes: Every approval link a client opens carries the agency's code. }
-  - { id: vercel, kind: partner, label: Vercel, status: idea }
+  - id: agency-owners
+    kind: audience
+    label: Agency owners
+    status: live
+    notes: Run 5-50 client sites and answer for every change.
+    at:
+      - -80
+      - -40
+  - id: freelancers
+    kind: audience
+    label: Freelance developers
+    status: live
+    at:
+      - -80
+      - 160
+  - id: agents
+    kind: audience
+    label: Coding agents
+    status: building
+    notes: Claude Code
+    at:
+      - -80
+      - 320
+  - id: webflow-agencies
+    kind: competitor
+    label: Agency site builders
+    status: live
+    at:
+      - -80
+      - 420
+  - id: is-my-site-ok
+    kind: intent
+    label: Is my client's site broken?
+    status: live
+    at:
+      - 260
+      - 80
+  - id: safe-agent-edits
+    kind: intent
+    label: Let agents edit client sites safely
+    status: building
+    at:
+      - 240
+      - 240
+  - id: home
+    kind: surface
+    label: strelva.com
+    status: live
+    surface: owned
+    url: https://strelva.com
+    audience: agency-owners
+    perception: Agencies stay in control of every change.
+    at:
+      - 520
+      - 550
+  - id: website-check
+    kind: surface
+    label: Free website check
+    status: live
+    surface: programmatic
+    url: https://strelva.com/website-check
+    audience: agency-owners
+    perception: It found real problems on my client's site in a minute.
+    agentReadable: true
+    at:
+      - 520
+      - -240
+  - id: guides
+    kind: surface
+    label: Guides
+    status: live
+    surface: programmatic
+    audience: freelancers
+    perception: These people know client work.
+    at:
+      - 540
+      - -40
+  - id: llms-txt
+    kind: surface
+    label: llms.txt and agent docs
+    status: live
+    surface: machine
+    audience: agents
+    perception: An agent can learn the product without a person.
+    agentReadable: true
+    at:
+      - 520
+      - 120
+  - id: mcp-registry
+    kind: surface
+    label: MCP registry listing
+    status: idea
+    surface: machine
+    audience: agents
+    agentReadable: true
+    at:
+      - 520
+      - 320
+  - id: vercel-directory
+    kind: surface
+    label: Vercel partner directory
+    status: idea
+    surface: external
+    audience: agency-owners
+    at:
+      - 520
+      - 440
+  - id: client-approval
+    kind: surface
+    label: Client approval link
+    status: live
+    surface: embedded
+    audience: agency-owners
+    perception: My client approved it in one click.
+    at:
+      - 520
+      - 660
+  - id: check-tool
+    kind: surface
+    label: Website check as an agent tool
+    status: idea
+    surface: machine
+    audience: agents
+    perception: My agent found what's broken and knows the safe way to fix it.
+    agentReadable: true
+    notes: "Free and needs no key. A bare checker is commodity: the registry already
+      lists website-check and audit servers. Its job is to be the first call.
+      Each result says the fix goes through the owner's yes and one Strelva
+      connection, and after a change the same check is how Strelva sees it live
+      (claim: check)."
+    at:
+      - 540
+      - 900
+  - id: owner-approval
+    kind: value
+    label: Every change approved by its owner
+    status: live
+    at:
+      - 840
+      - 320
+  - id: one-key
+    kind: value
+    label: One key per client
+    status: live
+    at:
+      - 960
+      - -80
+  - id: waitlist
+    kind: conversion
+    label: Waitlist
+    status: live
+    at:
+      - 1120
+      - 140
+  - id: paid
+    kind: conversion
+    label: Paid workspace
+    status: building
+    at:
+      - 1300
+      - 460
+  - id: via-referral
+    kind: loop
+    label: ?via= referral
+    status: live
+    notes: Every approval link a client opens carries the agency's code.
+    at:
+      - 1820
+      - 180
+  - id: vercel
+    kind: partner
+    label: Vercel
+    status: idea
+    at:
+      - 260
+      - 540
 edges:
-  - { from: agency-owners, to: is-my-site-ok }
-  - { from: freelancers, to: is-my-site-ok }
-  - { from: agents, to: safe-agent-edits }
-  - { from: is-my-site-ok, to: website-check, label: search }
-  - { from: is-my-site-ok, to: guides, label: search }
-  - { from: safe-agent-edits, to: llms-txt, label: agent reads }
-  - { from: safe-agent-edits, to: mcp-registry }
-  - { from: website-check, to: owner-approval }
-  - { from: home, to: owner-approval }
-  - { from: guides, to: home }
-  - { from: llms-txt, to: one-key }
-  - { from: owner-approval, to: waitlist }
-  - { from: one-key, to: waitlist }
-  - { from: waitlist, to: paid }
-  - { from: paid, to: client-approval }
-  - { from: client-approval, to: via-referral }
-  - { from: via-referral, to: agency-owners, label: new agency }
-  - { from: vercel, to: vercel-directory }
-  - { from: vercel-directory, to: agency-owners }
+  - from: agency-owners
+    to: is-my-site-ok
+  - from: freelancers
+    to: is-my-site-ok
+  - from: agents
+    to: safe-agent-edits
+  - from: is-my-site-ok
+    to: website-check
+    label: search
+  - from: is-my-site-ok
+    to: guides
+    label: search
+  - from: safe-agent-edits
+    to: llms-txt
+    label: agent reads
+  - from: safe-agent-edits
+    to: mcp-registry
+  - from: website-check
+    to: owner-approval
+  - from: home
+    to: owner-approval
+  - from: guides
+    to: home
+  - from: llms-txt
+    to: one-key
+  - from: owner-approval
+    to: waitlist
+  - from: one-key
+    to: waitlist
+  - from: waitlist
+    to: paid
+  - from: paid
+    to: client-approval
+  - from: client-approval
+    to: via-referral
+  - from: via-referral
+    to: agency-owners
+    label: new agency
+  - from: vercel
+    to: vercel-directory
+  - from: vercel-directory
+    to: agency-owners
+  - from: is-my-site-ok
+    to: check-tool
+    label: asked of the agent
+  - from: mcp-registry
+    to: check-tool
+    label: agent finds
+  - from: check-tool
+    to: one-key
+    label: to fix, connect

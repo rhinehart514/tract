@@ -1,7 +1,16 @@
-import type { AgentRequest, Connector, ArchDiff, ArchMetrics, Architecture, SurfacePreview, Workspace, ActionBatch, ChannelId, Exclusion, FrameDetail, Offer, Outcome, Proposal, Result, Signal, SignalDetail, State, StrategyRule, TimelineItem, Account } from "@core/types.ts";
-import type { Delivery } from "@core/channels.ts";
+// The app's one way to the server. Paths, inputs and answers come from the server's own
+// routes (AppType), so a route that changes shape stops this file compiling. Each answer
+// is also checked against the domain type the views use: if the two drift, it fails here.
 
-export type Draft = { to: string; subject: string; title: string; body: string };
+import { hc } from "hono/client";
+import { z } from "zod";
+import type { Verdict } from "@core/checks.ts";
+import type { Asset, AssetKind, AgentRequest, Bet, Connector, PortfolioRow, You, Architecture, SurfacePreview, Workspace, Offer, Proposal, Signal, State, StrategyRule } from "@core/types.ts";
+import type { AppType } from "../../../src/server/http.ts";
+
+export type Repo = { dir: string; name: string; active: number; tract: boolean; product: string | null };
+
+type StartState = { run: { dir: string; status: "running" | "done" | "failed"; step: string; error: string } | null; product: string | null; hook: boolean };
 
 export class ApiError extends Error {
   code: string;
@@ -11,65 +20,83 @@ export class ApiError extends Error {
   }
 }
 
-const call = async <T,>(path: string, init?: RequestInit): Promise<T> => {
-  const res = await fetch(path, { ...init, headers: { "content-type": "application/json", ...init?.headers } });
-  const data: unknown = await res.json().catch(() => ({ error: `The server answered ${res.status}.`, code: "network" }));
-  if (!res.ok) {
-    const d = data as { error?: string; code?: string };
-    throw new ApiError(d.error ?? `The server answered ${res.status}.`, d.code ?? "unknown");
-  }
-  return data as T;
+const client = hc<AppType>("/");
+const r = client.api;
+
+const Failure = z.object({ error: z.string().optional(), code: z.string().optional() });
+
+// The answer's body, or an ApiError with the server's message and code.
+const call = async <T,>(req: Promise<{ ok: boolean; status: number; json(): Promise<T> }>): Promise<T> => {
+  const res = await req;
+  if (res.ok) return res.json();
+  const raw: unknown = await res.json().catch(() => ({}));
+  const d = Failure.safeParse(raw);
+  throw new ApiError((d.success ? d.data.error : undefined) ?? `The server answered ${res.status}.`, (d.success ? d.data.code : undefined) ?? "unknown");
 };
-const send = <T,>(method: string, path: string, body?: unknown) => call<T>(path, { method, body: JSON.stringify(body ?? {}) });
+
+const asset = (product: string, id: string) => ({ param: { product, asset: id } });
 
 export const api = {
-  state: () => call<State>("/api/state"),
-  offer: (product: string) => call<Offer>(`/api/products/${product}/offer`),
-  confirmClaim: (product: string, claim: string) => send<Offer>("POST", `/api/products/${product}/claims/${encodeURIComponent(claim)}/confirm`),
-  commitRule: (product: string, rule: Pick<StrategyRule, "scope" | "kind" | "value">) => send<StrategyRule>("POST", `/api/products/${product}/rules`, rule),
-  decide: (id: number, decision: "accepted" | "rejected") => send<Proposal>("POST", `/api/proposals/${id}`, { decision }),
-  find: (product: string) => send<{ added: number; seen: number; errors: string[] }>("POST", `/api/products/${product}/find`),
-  market: (product: string) => send<unknown[]>("POST", `/api/products/${product}/market`),
+  state: (): Promise<State> => call(r.state.$get()),
+  offer: (product: string): Promise<Offer> => call(r.products[":product"].offer.$get({ param: { product } })),
+  confirmClaim: (product: string, claim: string): Promise<Offer> => call(r.products[":product"].claims[":claim"].confirm.$post({ param: { product, claim: encodeURIComponent(claim) } })),
+  // Drop a fact the product no longer backs.
+  dropClaim: (product: string, claim: string): Promise<Offer> => call(r.products[":product"].claims[":claim"].$delete({ param: { product, claim: encodeURIComponent(claim) } })),
+  commitRule: (product: string, rule: Pick<StrategyRule, "scope" | "kind" | "value">): Promise<StrategyRule> => call(r.products[":product"].rules.$post({ param: { product }, json: rule })),
+  decide: (id: number, decision: "accepted" | "rejected"): Promise<Proposal> => call(r.proposals[":id"].$post({ param: { id: String(id) }, json: { decision } })),
 
-  signal: (id: number) => call<SignalDetail>(`/api/signals/${id}`),
-  dismiss: (signalIds: number[], reason: string) => send<Signal[]>("POST", "/api/signals/dismiss", { signalIds, reason }),
-  tag: (signalIds: number[], themes: string[]) => send<Signal[]>("POST", "/api/signals/tag", { signalIds, themes }),
-  reopen: (id: number) => send<Signal>("POST", `/api/signals/${id}/reopen`),
+  dismiss: (signalIds: number[], reason: string): Promise<Signal[]> => call(r.signals.dismiss.$post({ json: { signalIds, reason } })),
+  reopen: (id: number): Promise<Signal> => call(r.signals[":id"].reopen.$post({ param: { id: String(id) } })),
 
-  draft: (signalIds: number[], channel: ChannelId, audience = "default") => send<FrameDetail>("POST", "/api/frames", { signalIds, channel, audience }),
-  frame: (id: number) => call<FrameDetail>(`/api/frames/${id}`),
-  edit: (id: number, patch: Partial<Draft> & { audience?: string }) => send<FrameDetail>("PUT", `/api/frames/${id}`, patch),
-  discard: (id: number) => send<{ ok: true }>("DELETE", `/api/frames/${id}`),
-  approve: (id: number, override?: string) => send<FrameDetail & { batchId: number }>("POST", `/api/frames/${id}/approve`, { override }),
-  outcome: (id: number, outcome: Outcome, quote?: string) => send<FrameDetail>("POST", `/api/frames/${id}/outcome`, { outcome, quote }),
-  removed: (before: string, after: string) => send<string[]>("POST", "/api/edits/removed", { before, after }),
+  workspace: (product: string): Promise<Workspace> => call(r.products[":product"].workspace.$get({ param: { product } })),
+  // `base` is the board the edit was made on: the server writes only what changed, onto the board as it is now.
+  saveArchitecture: (product: string, architecture: Architecture, base?: Architecture): Promise<Workspace> => call(r.products[":product"].architecture.$put({ param: { product }, json: base ? { architecture, base } : { architecture } })),
+  // The GTMs in the product's file. Each answers with the workspace, now showing the open one.
+  addPage: (product: string, name: string, copy: boolean): Promise<Workspace> => call(r.products[":product"].pages.$post({ param: { product }, json: { name, copy } })),
+  openPage: (product: string, page: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].open.$post({ param: { product, page } })),
+  renamePage: (product: string, page: string, name: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].$patch({ param: { product, page }, json: { name } })),
+  removePage: (product: string, page: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].$delete({ param: { product, page } })),
+  commitCheck: (product: string): Promise<Workspace> => call(r.products[":product"]["commit-check"].$post({ param: { product } })),
+  // Undo one of Claude's changes to the board, and any it made after.
+  undo: (product: string, at: string): Promise<Workspace> => call(r.products[":product"].history.undo.$post({ param: { product }, json: { at } })),
+  // Keep one of Claude's changes: its cards stop being marked, in every window.
+  keepChange: (product: string, at: string): Promise<Workspace> => call(r.products[":product"].history.keep.$post({ param: { product }, json: { at } })),
+  preview: (url: string): Promise<SurfacePreview> => call(r.previews.$post({ json: { url } })),
+  request: (product: string, selection: string[], instruction: string, asked = ""): Promise<AgentRequest> => call(r.products[":product"].requests.$post({ param: { product }, json: { selection, instruction, asked } })),
+  runRequest: (id: number): Promise<AgentRequest> => call(r.requests[":id"].run.$post({ param: { id: String(id) } })),
+  cancelRequest: (id: number): Promise<{ ok: true }> => call(r.requests[":id"].$delete({ param: { id: String(id) } })),
+  connectors: (product: string, refresh = false): Promise<Connector[]> => call(r.products[":product"].connectors.$get({ param: { product }, query: refresh ? { refresh: "1" } : {} })),
+  connect: (product: string, name: string, on: boolean): Promise<Connector[]> => call(r.products[":product"].connectors.$post({ param: { product }, json: { name, on } })),
 
-  batch: (id: number) => call<ActionBatch>(`/api/batches/${id}`),
-  approveBatch: (id: number) => send<ActionBatch>("POST", `/api/batches/${id}/approve`),
-  abortBatch: (id: number, reason: string) => send<ActionBatch>("POST", `/api/batches/${id}/abort`, { reason }),
-  deliveries: (batchId: number, frameId: number) => call<Delivery[]>(`/api/batches/${batchId}/items/${frameId}/deliveries`),
-  sendItem: (batchId: number, frameId: number) => send<FrameDetail & { file: string | null }>("POST", `/api/batches/${batchId}/items/${frameId}/send`),
+  portfolio: (): Promise<{ you: You; products: PortfolioRow[] }> => call(r.portfolio.$get()),
+  saveYou: (you: You): Promise<You> => call(r.you.$put({ json: you })),
+  doneAdvice: (product: string, node = ""): Promise<{ ok: true }> => call(r.products[":product"].advice.$delete({ param: { product }, query: { node } })),
+  adoptAdvice: (product: string, node = ""): Promise<{ ok: true }> => call(r.products[":product"].advice.adopt.$post({ param: { product }, query: { node } })),
+  assets: (product: string): Promise<(Asset & { verdict: Verdict })[]> => call(r.products[":product"].assets.$get({ param: { product } })),
+  saveAsset: (product: string, id: string, patch: { kind?: AssetKind; card?: string | null; title?: string; body?: string; file?: string | null; to?: string | null }): Promise<Asset> =>
+    call(r.products[":product"].assets[":asset"].$put({ ...asset(product, id), json: patch })),
+  deleteAsset: (product: string, id: string): Promise<{ ok: true }> => call(r.products[":product"].assets[":asset"].$delete(asset(product, id))),
+  decideAsset: (product: string, id: string, accept: boolean): Promise<Asset> => call(r.products[":product"].assets[":asset"].suggestion.$post({ ...asset(product, id), json: { accept } })),
+  approveAsset: (product: string, id: string, hash: string, override?: string): Promise<Asset> =>
+    call(r.products[":product"].assets[":asset"].approve.$post({ ...asset(product, id), json: { hash, ...(override ? { override } : {}) } })),
+  // Files the request that puts an approved email in Gmail drafts; watch it in the workspace's requests.
+  gmailAsset: (product: string, id: string): Promise<AgentRequest> => call(r.products[":product"].assets[":asset"].gmail.$post(asset(product, id))),
+  deliverAsset: (product: string, id: string, via: "gmail" | "copied"): Promise<Asset> => call(r.products[":product"].assets[":asset"].delivered.$post({ ...asset(product, id), json: { via } })),
+  publishAsset: (product: string, id: string, replace = false): Promise<Asset> => call(r.products[":product"].assets[":asset"].publish.$post({ ...asset(product, id), json: { replace } })),
+  addSaid: (product: string, card: string, quote: string, source: string, url?: string): Promise<{ id: number }> =>
+    call(r.products[":product"].said.$post({ param: { product }, json: { card, quote, source, ...(url ? { url } : {}) } })),
+  removeSaid: (product: string, id: number, card: string): Promise<{ ok: true }> => call(r.products[":product"].said[":id"].$delete({ param: { product, id: String(id) }, query: { card } })),
+  setBet: (product: string, bet: Bet): Promise<Offer> => call(r.products[":product"].bet.$put({ param: { product }, json: bet })),
+  repos: (): Promise<Repo[]> => call(r.repos.$get()),
+  register: (dir: string): Promise<{ product: string }> => call(r.register.$post({ json: { dir } })),
+  start: (dir: string): Promise<StartState> => call(r.start.$post({ json: { dir } })),
+  startState: (dir: string): Promise<StartState> => call(r.start.$get({ query: { dir } })),
+};
 
-  account: (id: number) => call<{ account: Account; timeline: TimelineItem[] }>(`/api/accounts/${id}`),
-  setAccount: (id: number, status: "cold" | "customer" | "do_not_contact") => send<Account>("POST", `/api/accounts/${id}/status`, { status }),
-  exclusions: () => call<Exclusion[]>("/api/exclusions"),
-  exclude: (pattern: string, reason: string) => send<Exclusion>("POST", "/api/exclusions", { pattern, reason }),
-  unexclude: (id: number) => send<{ ok: true }>("DELETE", `/api/exclusions/${id}`),
-  workspace: (product: string, branch: string) => call<Workspace>(`/api/products/${product}/workspace?branch=${encodeURIComponent(branch)}`),
-  saveArchitecture: (product: string, branch: string, architecture: Architecture) => send<Workspace>("PUT", `/api/products/${product}/architecture`, { branch, architecture }),
-  createBranch: (product: string, name: string, description: string, from: string) => send<Workspace>("POST", `/api/products/${product}/branches`, { name, description, from }),
-  dropBranch: (product: string, name: string) => send<{ ok: true }>("DELETE", `/api/products/${product}/branches/${name}`),
-  merge: (product: string, name: string) => send<Workspace>("POST", `/api/products/${product}/branches/${name}/merge`),
-  compare: (product: string, a: string, b: string) => call<{ diff: ArchDiff; metrics: [ArchMetrics, ArchMetrics] }>(`/api/products/${product}/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`),
-  evidence: (product: string, nodeId: string, signalId: number, linked: boolean) => send<{ ok: true }>("POST", `/api/products/${product}/evidence`, { nodeId, signalId, linked }),
-  preview: (url: string) => send<SurfacePreview>("POST", "/api/previews", { url }),
-  request: (product: string, branch: string, selection: string[], instruction: string) => send<AgentRequest>("POST", `/api/products/${product}/requests`, { branch, selection, instruction }),
-  runRequest: (id: number) => send<AgentRequest>("POST", `/api/requests/${id}/run`),
-  cancelRequest: (id: number) => send<{ ok: true }>("DELETE", `/api/requests/${id}`),
-  connectors: (product: string, refresh = false) => call<Connector[]>(`/api/products/${product}/connectors${refresh ? "?refresh=1" : ""}`),
-  connect: (product: string, name: string, on: boolean) => send<Connector[]>("POST", `/api/products/${product}/connectors`, { name, on }),
-
-  result: (ref: string, kind: Result["kind"], value = 0) => send<Result>("POST", "/api/results", { ref, kind, value, source: "you" }),
+// "5m ago", or "just now", for a sentence.
+export const agoWords = (sqlTime: string): string => {
+  const a = ago(sqlTime);
+  return a === "now" ? "just now" : a ? `${a} ago` : "";
 };
 
 export const ago = (sqlTime: string): string => {
@@ -80,9 +107,4 @@ export const ago = (sqlTime: string): string => {
   if (m < 60) return `${m}m`;
   const h = Math.round(m / 60);
   return h < 48 ? `${h}h` : `${Math.round(h / 24)}d`;
-};
-
-export const hoursSince = (sqlTime: string): number => {
-  const t = Date.parse(sqlTime.includes("T") ? sqlTime : `${sqlTime.replace(" ", "T")}Z`);
-  return Number.isNaN(t) ? 0 : Math.max(0, (Date.now() - t) / 3_600_000);
 };

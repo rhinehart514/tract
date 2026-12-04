@@ -1,0 +1,446 @@
+// Every primitive, pattern and board piece in its states (default, long text, empty, loading,
+// error), on Strelva's real data. A page to check a token or component change against before
+// it ships, in dark and light. Route: #/dev. Nothing here saves: actions that would call the
+// server are wired to no-ops, except the ones a component owns (Gate's buttons), so don't
+// press those against a real board.
+
+import { MousePointer2, Plus, Settings, StickyNote } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import type { ArchNode, GateItem } from "@core/types.ts";
+import { Blur } from "@/components/patterns/BlurField";
+import { EmptyState } from "@/components/patterns/EmptyState";
+import { ErrorState } from "@/components/patterns/ErrorState";
+import { FloatPanel } from "@/components/patterns/FloatPanel";
+import { Frame } from "@/components/patterns/Frame";
+import { IconTile, ListRow } from "@/components/patterns/ListRow";
+import { SectionLabel } from "@/components/patterns/SectionLabel";
+import { Skeleton } from "@/components/patterns/Skeleton";
+import { ConfirmDialog } from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Sheet } from "@/components/ui/sheet";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { toast, Toaster } from "@/components/ui/toast";
+import { Tooltip } from "@/components/ui/tooltip";
+import { Conversation } from "../AgentThread";
+import { Gate, type GateActions } from "../Gate";
+import { Above, AboveLine, Bar, type Command } from "../board/Bar";
+import { cardTag } from "../board/lanes";
+import { EmptyBoard, ProductViewSkeleton } from "../board/parts";
+import { AssetChip } from "../story/AssetPanel";
+import { CardPanel, type CardEdits } from "../story/CardPanel";
+import { nextFor, placeClaims } from "../story/plain";
+import { StoryCard, type Card } from "../story/StoryCard";
+import { assets, bet, claims, drafting, empty, outUntrue, LONG_LABEL, nodes, requests, waiting, ws } from "./fixtures";
+
+const noop = () => undefined;
+const later = () => Promise.resolve();
+const actions: GateActions = { bet: noop, openAsset: noop, ask: noop, ship: noop };
+const edits: CardEdits = { rename: noop, setLink: noop, checkLive: later, addSaid: later, removeSaid: later, describe: noop, setStatus: noop, remove: noop };
+const proofs = placeClaims(claims, nodes);
+const node = (id: string): ArchNode => nodes.find((n) => n.id === id) ?? { id, kind: "note", label: id, status: "idea" };
+const item = (id: string): GateItem[] => waiting.filter((w) => w.id === id);
+const RADII = { item: "rounded-item", tile: "rounded-tile", panel: "rounded-panel", frame: "rounded-frame", full: "rounded-full" } as const;
+const card = (id: string, fresh: Card["fresh"] = null): Card => ({ node: node(id), fresh });
+const commands: Command[] = ["Copy", "Facts", "Waiting on you", "Conversation", "New note", "Tidy into lanes", "Fit everything", "Settings", "Start another product"].map((label, i) => ({ id: String(i), label, keys: label === "Fit everything" ? "⇧1" : label === "New note" ? "N" : undefined, run: noop }));
+
+function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+  return (
+    <section className="space-y-4 border-t border-border py-8">
+      <header className="space-y-1">
+        <h2 className="text-base font-medium">{title}</h2>
+        {note && <p className="max-w-[65ch] text-sm text-muted-foreground">{note}</p>}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+function State({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+  return (
+    <figure className={className ?? "min-w-0 space-y-2"}>
+      <figcaption className="text-xs text-muted-foreground">{label}</figcaption>
+      {children}
+    </figure>
+  );
+}
+
+const tools = (
+  <div className="flex shrink-0 items-center gap-0.5">
+    <Tooltip label="Select and move" keys="V">
+      <Button variant="default" size="icon" className="size-8 rounded-tile" aria-label="Select and move (V)">
+        <MousePointer2 />
+      </Button>
+    </Tooltip>
+    <Tooltip label="Card" keys="C">
+      <Button variant="ghost" size="icon" className="size-8 rounded-tile" aria-label="Place a card (C)">
+        <Plus />
+      </Button>
+    </Tooltip>
+    <Tooltip label="Note" keys="N">
+      <Button variant="ghost" size="icon" className="size-8 rounded-tile" aria-label="Note (N)">
+        <StickyNote />
+      </Button>
+    </Tooltip>
+    <span className="w-12 text-center text-xs text-muted-foreground tabular-nums">100%</span>
+  </div>
+);
+
+function EditorShell({ c, title }: { c: Card; title: string }) {
+  const mine = proofs.byNode.get(c.node.id) ?? [];
+  return (
+    <FloatPanel label={title} origin="left" autoFocus={false} className="flex max-h-[560px] w-[384px] max-w-full flex-col overflow-y-auto">
+      <header className="sticky top-0 z-raised flex h-11 shrink-0 items-center gap-2 bg-background pr-1.5 pl-4">
+        <h2 className="min-w-0 flex-1 truncate text-sm font-medium">{title}</h2>
+        <Button variant="ghost" size="sm" className="h-8">
+          Close
+        </Button>
+      </header>
+      <div className="space-y-6 px-4 pb-4">
+        <CardPanel card={c} ws={ws} proofs={mine} next={nextFor(c.node, ws, bet, mine)} ask={noop} busy={false} fresh={false} edits={edits} onTools={noop} onConfirm={later} />
+      </div>
+    </FloatPanel>
+  );
+}
+
+export function Gallery() {
+  const [on, setOn] = useState(true);
+  const [status, setStatus] = useState<"live" | "building" | "idea">("live");
+  const [sheet, setSheet] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const longText = "Strelva sits between your agent and each client's tools: the owner's yes, the live check and undo on every change.";
+
+  return (
+    <div className="min-h-full">
+      <main className="mx-auto max-w-6xl px-4 pb-24 md:px-8">
+        <header className="space-y-2 py-10">
+          <h1 className="text-2xl font-medium tracking-tight">Tract components</h1>
+          <p className="max-w-[65ch] text-sm text-muted-foreground">Every primitive and pattern in its states, on Strelva's board. Switch the system to light to check the other theme.</p>
+        </header>
+
+        <Section title="Tokens" note="Radius by role, five type steps, and the stacking order (canvas → card-selected → editor → chrome → bar → overlay → sheet → popover → toast).">
+          <div className="flex flex-wrap gap-4">
+            {Object.entries(RADII).map(([name, cls]) => (
+              <State key={name} label={cls}>
+                <div className={`size-20 bg-surface ring-1 ring-border ${cls}`} />
+              </State>
+            ))}
+          </div>
+          <div className="space-y-1">
+            <p className="text-xs text-muted-foreground">text-xs · meta, counts, captions</p>
+            <p className="text-sm">text-sm · body and rows</p>
+            <p className="text-lede font-medium tracking-tight text-muted-foreground">text-lede · I'm betting agency owners will pay for every change approved by its owner.</p>
+            <p className="text-base font-medium">text-base · panel titles</p>
+            <p className="text-2xl font-medium tracking-tight">text-2xl · the one page title</p>
+          </div>
+        </Section>
+
+        <Section title="Button" note="Pills. One solid per screen; the dark pill and ghost for the rest.">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button>Keep and scale</Button>
+            <Button variant="outline">Check again</Button>
+            <Button variant="secondary">Read</Button>
+            <Button variant="ghost">Test longer</Button>
+            <Button variant="destructive">Kill it</Button>
+            <Button size="sm">Small</Button>
+            <Button disabled>Saving…</Button>
+            <Tooltip label="Settings">
+              <Button variant="ghost" size="icon" aria-label="Settings">
+                <Settings />
+              </Button>
+            </Tooltip>
+            <Button className="max-w-xs">
+              <span className="truncate">Ask Claude where the proof for “A change counts as done only when Strelva sees it live” went</span>
+            </Button>
+          </div>
+        </Section>
+
+        <Section title="Fields">
+          <div className="grid gap-6 md:grid-cols-2">
+            <State label="Default">
+              <Input placeholder="https://yoursite.com/pricing" />
+            </State>
+            <State label="Long value">
+              <Input defaultValue={`https://strelva.com/website-check?via=northwind&utm_source=guides&utm_campaign=${"agency-care-plans-".repeat(3)}`} />
+            </State>
+            <State label="Error">
+              <Input aria-invalid defaultValue="not a web address" />
+              <p role="alert" className="text-sm text-destructive">
+                That isn't a web address. Try yoursite.com/pricing.
+              </p>
+            </State>
+            <State label="Disabled">
+              <Input disabled defaultValue="dana@northwind.studio" />
+            </State>
+            <State label="Textarea, long">
+              <Textarea className="min-h-24" defaultValue={`${longText} ${longText}`} />
+            </State>
+            <State label="Saves when you leave it (Blur)">
+              <Blur id="g-blur" value="Owner of a code-first agency running client sites" onSave={noop} />
+            </State>
+          </div>
+        </Section>
+
+        <Section title="Choice">
+          <div className="flex flex-wrap items-center gap-6">
+            <State label="Switch">
+              <Switch checked={on} onCheckedChange={setOn} aria-label="Let Claude read Vercel" />
+            </State>
+            <State label="Switch, disabled">
+              <Switch checked={false} disabled aria-label="Gmail (sign in first)" />
+            </State>
+            <State label="Segmented control">
+              <SegmentedControl label="Status" value={status} onValueChange={setStatus} options={[{ value: "live", label: "Live" }, { value: "building", label: "Being built" }, { value: "idea", label: "Idea" }]} />
+            </State>
+          </div>
+        </Section>
+
+        <Section title="Floating" note="Only these float with a shadow: menus, tooltips, the command list, sheets, dialogs, toasts and the board's panels.">
+          <div className="flex flex-wrap items-center gap-2">
+            <Menu>
+              <MenuTrigger render={<Button variant="outline" />}>Strelva</MenuTrigger>
+              <MenuContent>
+                <MenuItem>
+                  <span className="flex-1">Strelva</span>
+                  <span className="text-xs text-muted-foreground tabular-nums">5</span>
+                </MenuItem>
+                <MenuItem>
+                  <span className="min-w-0 flex-1 truncate">{LONG_LABEL}</span>
+                </MenuItem>
+                <MenuSeparator />
+                <MenuItem>
+                  <Plus /> Start another product
+                </MenuItem>
+              </MenuContent>
+            </Menu>
+            <Tooltip label="Note" keys="N">
+              <Button variant="outline">Tooltip with a key</Button>
+            </Tooltip>
+            <Tooltip label={longText}>
+              <Button variant="outline">Tooltip, long</Button>
+            </Tooltip>
+            <Button variant="outline" onClick={() => setSheet(true)}>
+              Sheet
+            </Button>
+            <Button variant="outline" onClick={() => toast.show("Moved “Free website check”", { label: "Undo", run: () => toast.show("Undid: Moved “Free website check”") })}>
+              Toast with Undo
+            </Button>
+            <Button variant="outline" onClick={() => toast.show(`Deleted “${LONG_LABEL}”`)}>
+              Toast, long
+            </Button>
+            <Button variant="outline" onClick={() => setConfirm(true)}>
+              Alert dialog
+            </Button>
+          </div>
+          <Sheet open={sheet} onOpenChange={setSheet} title="Settings" className="max-w-xl">
+            <EmptyState title="A sheet: Escape or the close button goes back to the board." />
+          </Sheet>
+          <ConfirmDialog
+            open={confirm}
+            onOpenChange={setConfirm}
+            title="Undo all 14 of Claude's changes?"
+            description="This takes back everything in Claude's last change: 9 new cards, 4 edits, 1 removal. Your own cards stay."
+            confirm="Undo all 14"
+            onConfirm={() => setConfirm(false)}
+          />
+        </Section>
+
+        <Section title="States" note="Empty and error differ in copy and action; loading keeps the shape of what's coming.">
+          <div className="grid gap-4 md:grid-cols-3">
+            <State label="Empty" className="min-w-0 space-y-2 rounded-panel ring-1 ring-border">
+              <EmptyState title="No tools connected to Claude yet." action={<Button size="sm" variant="outline">Add a tool</Button>} />
+            </State>
+            <State label="Error" className="min-w-0 space-y-2 rounded-panel ring-1 ring-border">
+              <ErrorState message="Can't reach Tract: the server answered 502." onRetry={noop} />
+            </State>
+            <State label="Loading" className="min-w-0 space-y-2 rounded-panel p-4 ring-1 ring-border">
+              <Skeleton className="h-4 w-3/4" />
+              <Skeleton className="h-4 w-1/2" />
+              <Skeleton className="h-14 w-full rounded-tile" />
+            </State>
+          </div>
+        </Section>
+
+        <Section title="Frame, rows and labels">
+          <div className="grid gap-6 md:grid-cols-2">
+            <Frame label="Your repos" aside={<Button size="sm" variant="ghost">Somewhere else?</Button>}>
+              <ul className="divide-y divide-border">
+                <li>
+                  <ListRow tile={<IconTile strong>S</IconTile>} title="strelva" sub="~/Projects/strelva · started" meta={<span>2h ago</span>} action={<Button size="sm" variant="outline">Open</Button>} />
+                </li>
+                <li>
+                  <ListRow tile={<IconTile>N</IconTile>} title="northwind-studio-client-sites-monorepo-with-a-very-long-name" sub={`~/Code/clients/northwind/${"care-plan-".repeat(5)}`} meta={<span>3 days ago</span>} active />
+                </li>
+              </ul>
+            </Frame>
+            <div className="min-w-0 rounded-panel ring-1 ring-border">
+              <SectionLabel count={3}>Ready</SectionLabel>
+              <p className="px-4 pb-4 text-sm text-muted-foreground">A quiet group heading, sentence case, with a count.</p>
+            </div>
+          </div>
+        </Section>
+
+        <Section title="Cards on the board" note="Drawn by shape on a soft shadow; selected in the selection blue; Claude's new cards are dashed, changed ones say so.">
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            {(
+              [
+                ["Default", card("agency-owners"), false],
+                ["With a number", card("website-check"), false],
+                ["Selected", card("via-referral"), true],
+                ["Claude added", card("mcp-registry", "added"), false],
+                ["Claude changed", card("agents", "changed"), false],
+                ["Long text", card("long"), false],
+                ["Note", card("note-1"), false],
+                ["Empty", { node: { ...node("waitlist"), label: "New sign-up step", notes: undefined }, fresh: null }, false],
+              ] as [string, Card, boolean][]
+            ).map(([label, c, selected]) => (
+              <State key={label} label={label} className="w-[260px] space-y-2">
+                <StoryCard card={c} ws={ws} proofs={proofs.byNode.get(c.node.id) ?? []} lane={cardTag(c.node.kind)} selected={selected} onOpen={noop} />
+              </State>
+            ))}
+          </div>
+          <State label="Copy under a card: draft, Claude suggests, empty, approved, out but untrue" className="w-[260px] space-y-1.5">
+            {assets.map((a) => (
+              <AssetChip key={a.id} asset={a} open={a.id === "hero"} onOpen={noop} />
+            ))}
+            <AssetChip asset={outUntrue} open={false} untrue onOpen={noop} />
+          </State>
+        </Section>
+
+        <Section title="Nine shapes" note="What the thing is decides its shape; which part of the go-to-market it's in is the dot. Set either in the card's panel, or leave both on auto.">
+          <div className="grid gap-6 rounded-frame bg-canvas p-6 sm:grid-cols-2 lg:grid-cols-3">
+            {(
+              [
+                ["Person or company", { id: "s-entity", kind: "audience", label: "Orkin franchise, Tulsa", status: "idea", notes: "2 calls", area: "revenue" }],
+                ["Quote", { id: "s-quote", kind: "intent", label: "“Send me pricing for 40 sites”", status: "idea", notes: "Ops lead · call 2" }],
+                ["Page", { id: "s-page", kind: "surface", surface: "owned", label: "Free website check", status: "live", url: "https://strelva.com/website-check", area: "creative" }],
+                ["Number", { id: "s-metric", kind: "conversion", label: "$11.8k pilot, 40 sites", status: "building" }],
+                ["Bet", { id: "s-bet", kind: "value", label: "Agencies pay for owner approval", status: "building", shape: "bet", area: "experiments" }],
+                ["Statement", { id: "s-statement", kind: "value", label: "Every change approved by its owner.", status: "idea", notes: "Positioning" }],
+                ["Stages", { id: "s-stage", kind: "loop", label: "Pipeline", status: "building" }],
+                ["Channel", { id: "s-channel", kind: "partner", label: "Vercel directory", status: "idea", shape: "channel", notes: "Listing" }],
+                ["Group", { id: "s-group", kind: "audience", label: "Small agencies segment", status: "idea", shape: "container", area: "portfolio", notes: "14 cards" }],
+              ] as [string, ArchNode][]
+            ).map(([label, n]) => (
+              <State key={label} label={label} className="w-[260px] space-y-2">
+                <StoryCard card={{ node: n, fresh: null }} ws={ws} proofs={[]} lane="" selected={false} onOpen={noop} />
+              </State>
+            ))}
+          </div>
+        </Section>
+
+        <Section title="Waiting on you (Gate)">
+          <div className="grid gap-6 md:grid-cols-2">
+            <State label="List, five kinds">
+              <Gate product="strelva" items={waiting} bet={bet} actions={actions} onChanged={noop} />
+            </State>
+            <div className="space-y-6">
+              <State label="Flat, one item (inside the queue)">
+                <Gate flat product="strelva" items={item("call-1")} bet={bet} actions={actions} onChanged={noop} />
+              </State>
+              <State label="Flat, long text">
+                <Gate flat product="strelva" items={item("find-7")} bet={bet} actions={actions} onChanged={noop} />
+              </State>
+              <State label="Empty">
+                <Gate product="strelva" items={[]} bet={bet} actions={actions} onChanged={noop} />
+              </State>
+            </div>
+          </div>
+        </Section>
+
+        <Section title="Above the bar" note="The queue, Claude's last change and an error, stacked over the bar. Panels are non-modal dialogs.">
+          <div className="grid gap-6 md:grid-cols-2">
+            <State label="Queue">
+              <Above id="g-queue" title="1 of 5" onClose={noop}>
+                <Gate flat product="strelva" items={item("copy-hero")} bet={bet} actions={actions} onChanged={noop} />
+              </Above>
+            </State>
+            <State label="Queue, all clear">
+              <Above id="g-clear" title="Waiting on you" onClose={noop}>
+                <p className="py-2 text-base font-medium">All clear.</p>
+              </Above>
+            </State>
+            <State label="Claude's last change, and an error">
+              <div className="flex flex-col gap-2">
+                <AboveLine>
+                  <span className="min-w-0 truncate">Claude added 2 cards, changed 1 card</span>
+                  <Button size="sm" variant="ghost">
+                    Keep them
+                  </Button>
+                  <Button size="sm" variant="ghost">
+                    Undo
+                  </Button>
+                </AboveLine>
+                <AboveLine tone="error" className="w-full justify-between">
+                  <span className="min-w-0 break-words">Couldn't save the board: the .tract file changed on disk since Tract read it. Reload to see both.</span>
+                  <Button size="sm" variant="ghost">
+                    Dismiss
+                  </Button>
+                </AboveLine>
+              </div>
+            </State>
+            <State label="Conversation: done, running, failed">
+              <Above id="g-talk" title="Strelva" onClose={noop}>
+                <Conversation requests={requests} arch={ws.architecture} runner={ws.runner} onChanged={noop} onError={noop} />
+              </Above>
+            </State>
+          </div>
+        </Section>
+
+        <Section title="The bar" note="Type / in either for the command list (arrows, Enter, Esc).">
+          <div className="space-y-6">
+            <State label="Default, 5 waiting, a conversation">
+              <Bar tools={tools} placeholder="Ask, or / for anything" onAsk={later} busy={false} commands={commands} waiting={5} queueOpen={false} onQueue={noop} talk={3} talkOpen={false} onTalk={noop} />
+            </State>
+            <State label="Several selected, long placeholder, Claude working">
+              <Bar
+                tools={tools}
+                placeholder={`Ask about ${LONG_LABEL}`}
+                onAsk={later}
+                busy
+                commands={commands}
+                waiting={0}
+                queueOpen={false}
+                onQueue={noop}
+                talk={0}
+                talkOpen={false}
+                onTalk={noop}
+                extra={
+                  <Button size="sm" variant="ghost" className="h-8 rounded-tile text-destructive hover:text-destructive">
+                    Delete 4
+                  </Button>
+                }
+              />
+            </State>
+          </div>
+        </Section>
+
+        <Section title="The editor" note="Opens beside its card; here, shown in place. A card with a live page and a number; a long card with nothing yet.">
+          <div className="flex flex-wrap items-start gap-6">
+            <EditorShell c={card("website-check")} title="Free website check" />
+            <EditorShell c={card("long")} title={LONG_LABEL} />
+          </div>
+        </Section>
+
+        <Section title="Loading the product" note="The canvas, cards in lanes and the bar; below 1024px, the stacked lists.">
+          <div className="relative flex h-[520px] overflow-hidden rounded-panel ring-1 ring-border">
+            <ProductViewSkeleton />
+          </div>
+        </Section>
+
+        <Section title="Empty product" note="No cards yet: one action, Claude drafts the board from the code; while it does, its live step.">
+          <div className="rounded-panel ring-1 ring-border">
+            <EmptyBoard product={empty.product} runner={empty.runner} requests={[]} onReload={noop} />
+          </div>
+          <div className="mt-3 rounded-panel ring-1 ring-border">
+            <EmptyBoard product={empty.product} runner={empty.runner} requests={[drafting]} onReload={noop} />
+          </div>
+        </Section>
+      </main>
+      <Toaster />
+    </div>
+  );
+}

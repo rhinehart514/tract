@@ -1,0 +1,89 @@
+# Go-to-market for this product, kept by Tract. Change it in the Tract app or through the tract MCP.
+tract: 1
+product: tract
+name: Tract
+promise: Your sales plan lives next to your code, your coding agent works from it, and nothing reaches a buyer without your yes.
+buyer: A solo developer building several small products with Claude Code who doesn't know how to sell them
+offer: "A free app and command-line tool that runs on your own computer: one file per product with its promise, facts tied to code, its bet, and a board of where buyers find you. No pricing exists yet."
+bet:
+  stage: testing
+  says: ""
+  primary: ""
+  log: []
+audiences:
+  - id: solo-builders
+    who: Solo developers shipping several side products with Claude Code who don't know how to sell them
+  - id: careful-founders
+    who: Small-team founders who want an AI agent to help with sales but won't let it send anything unchecked
+facts:
+  - id: facts-checked
+    says: tract check fails when the code behind a fact changes or disappears
+    proof: src/cli.ts#every fact still holds
+    confirmed:
+      print: 49816fe7fa30eb15
+      excerpt: "if (!found.length) out(`✓ ${o.name}: every fact still holds.`);"
+      on: 2026-12-03T16:10:05.104Z
+  - id: commit-hook
+    says: One command makes tract check run before every commit
+    proof: src/cli.ts#tract check now runs before every commit here
+    confirmed:
+      print: 28f47e8abf884456
+      excerpt: 'out(r === "already" ? "✓ tract check already runs before every commit here." : "✓ tract check now runs before every commit here.");'
+      on: 2026-12-03T16:10:05.105Z
+  - id: agents-cant-send
+    says: Agents can't approve, confirm a fact or send anything; only a person can
+    proof: src/mcp/server.ts#confirm a claim or send anything
+    confirmed:
+      print: 9455704eb80cb6cc
+      excerpt: // check, commit a rule, confirm a claim or send anything. Those exist only behind
+      on: 2026-12-03T16:10:05.105Z
+  - id: weekly-status
+    says: tract status shows each product's bet, its test and what's due
+    proof: "src/cli.ts#bet:"
+    confirmed:
+      print: e11314603649535d
+      excerpt: 'out(`${"".padEnd(19)}bet: ${b?.says || "not written"}`);'
+      on: 2026-12-03T16:10:05.105Z
+  - id: one-step-setup
+    says: One setup command adds Tract to Claude Code for every repo
+    proof: src/cli.ts#Added the tract MCP to Claude Code, for every repo
+    confirmed:
+      print: acae4f4100dcf17b
+      excerpt: out("✓ Added the tract MCP to Claude Code, for every repo");
+      on: 2026-12-03T16:10:05.105Z
+rules:
+  - id: r1
+    scope: global
+    kind: note
+    value: Write like a person, not a company.
+    source: human
+    version: 1
+  - id: r2
+    scope: global
+    kind: note
+    value: One ask per message.
+    source: human
+    version: 1
+  - id: r3
+    scope: global
+    kind: avoid
+    value: I hope this finds you well
+    source: human
+    version: 1
+  - id: r4
+    scope: global
+    kind: avoid
+    value: just checking in
+    source: human
+    version: 1
+board:
+  nodes:
+    - id: show-hn
+      kind: surface
+      label: Show HN post
+      status: idea
+      surface: external
+      at:
+        - 720
+        - 720
+  edges: []

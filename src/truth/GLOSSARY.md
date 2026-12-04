@@ -1,6 +1,6 @@
 # Product Truth
 
-What you sell and who it's for, read from the product repo's committed `gtm/` folder and checked against the code.
+What you sell and who it's for, read from the product repo's committed `.tract` file and checked against the code.
 
 ## Language
 
@@ -9,7 +9,7 @@ What a product sells, to whom, for how much, with exactly one primary promise.
 _Avoid_: positioning doc, brand book
 
 **Primary promise**:
-The one sentence every frame for this offer must be consistent with.
+The one sentence all copy for this offer must be consistent with.
 _Avoid_: tagline, value prop, message
 
 **Audience**:
@@ -17,7 +17,7 @@ A group of buyers an offer speaks to.
 _Avoid_: persona, segment, ICP
 
 **Claim**:
-A fact a frame may state about the product, with an id and an anchor.
+A fact copy may state about the product, with an id and an anchor. One proven by code is checked automatically the first time Tract sees it; one only docs back waits for a person.
 _Avoid_: copy, proof point
 
 **Anchor**:
@@ -30,11 +30,25 @@ The fingerprint of each claim's anchor at the moment a person last confirmed it.
 A claim's status: its anchor matches the lock, changed since, can't be found, or was never confirmed.
 
 **Strategy rule**:
-A versioned, deterministic constraint (avoid a phrase, a word or item budget) or a note for agents, scoped to everything, one audience or one channel.
+A versioned, deterministic constraint (avoid a phrase, say one word instead of another, a word or item budget) or a note for agents, scoped to everything, one audience or one channel.
 _Avoid_: guideline, preference
 
+**Copy** (asset):
+Public words that speak for the product: the homepage hero, pricing, a page, a launch post, an onboarding email, the changelog. Kept in the `.tract` file so every change is a git diff; a person edits and approves it, an agent only suggests.
+_Avoid_: content, collateral
+
+**Suggestion** (on copy):
+An agent's words beside the copy, waiting for a person to accept or reject them. Stale when the copy changed after it was written.
+
+**Publish**:
+Writing a piece of copy's approved words to its file inside the repo, for the site to pick up.
+
+**Quote**:
+What a buyer said, word for word, pinned to the card it's about, with where it came from. The material copy is written from.
+_Avoid_: insight, testimonial
+
 **Proposal**:
-A rule or offer change an agent or the system suggests; only a person accepts it.
+A rule, offer or fact change an agent or the system suggests; only a person accepts it. A fact change gives a fact new words, a new proof, or drops it; accepting it checks the fact again from scratch (`ClaimRevised`).
 
 **Play**:
 A saved view over signals, the sources that feed it, and the channel it usually calls for.
@@ -46,21 +60,31 @@ _Avoid_: funnel, sitemap, GTM plan
 
 **Surface**:
 A place someone meets the product: the product's own site, pages made at scale, someone else's site, something agents read, something inside the product, something made per person, people talking, or word of mouth.
-_Avoid_: channel (a channel is how a frame is delivered)
+_Avoid_: channel (a channel is how copy is delivered)
 
-**Production**:
-The architecture that exists today.
-
-**Branch**:
-A possible future architecture. Agents and people can write one; only a person merges it into production.
-_Avoid_: draft, scenario
+**Change (by Claude)**:
+One edit Claude made to the board, with what it added, changed and removed, and the board as it was before, so it can be undone. Claude never changes a card a person wrote or edited.
+_Avoid_: branch, version, suggestion set, proposal (on the map)
 
 **Gap**:
 A part of the architecture that isn't built, isn't connected, leads nowhere, or has no proof behind it.
 
 **Request**:
-What a person asks agents to do from the map, against what they selected. An agent answers it with a branch or a sentence.
+What a person asks Claude to do, about a card, a piece of copy or the whole product. Claude answers with a change to the board, new copy to read, or a sentence. Asking the same thing twice while the first is on its way files it once.
 _Avoid_: prompt, task, job
 
-**Proposal (on the map)**:
-An agent's branch shown as dashed changes on production. Keeping a change writes it to production; skipping takes it out of the branch.
+**Tract file**:
+The one file at a product repo's root that holds its whole go-to-market: offer, facts, bet, rules, the board and Claude's last changes to it, and the copy.
+_Avoid_: config, spec, gtm folder
+
+**Bet**:
+What has to be true for a product to work, the test that decides it (a date and what passing means), and the one number to watch. A person's call.
+_Avoid_: goal, OKR, hypothesis
+
+**Stage**:
+Where a product stands: testing (proving the bet), holding (passed; give it time), scaling (keeps growing; put effort here) or killed.
+
+**You**:
+What every product shares: the buyer, where you post every ship, the communities your buyer is in, your voice.
+_Avoid_: profile, account
+

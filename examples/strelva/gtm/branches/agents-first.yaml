@@ -51,114 +51,173 @@ architecture:
       label: Agency owners
       status: live
       notes: Run 5-50 client sites and answer for every change.
+      at:
+        - -80
+        - 0
     - id: freelancers
       kind: audience
       label: Freelance developers
       status: live
+      at:
+        - -20
+        - 200
     - id: agents
       kind: audience
       label: Coding agents
       status: live
       notes: Claude Code
-      Cursor and Codex acting for an agency.: null
+      at:
+        - 0
+        - 300
     - id: webflow-agencies
       kind: competitor
       label: Agency site builders
       status: live
+      at:
+        - 0
+        - 495
     - id: is-my-site-ok
       kind: intent
       label: Is my client's site broken?
       status: live
+      at:
+        - 260
+        - 120
     - id: safe-agent-edits
       kind: intent
       label: Let agents edit client sites safely
       status: live
+      at:
+        - 260
+        - 330
     - id: home
       kind: surface
-      surface: owned
       label: strelva.com
       status: live
+      surface: owned
       url: https://strelva.com
       audience: agency-owners
       perception: Agencies stay in control of every change.
+      at:
+        - 520
+        - 550
     - id: website-check
       kind: surface
-      surface: programmatic
       label: Free website check
       status: live
+      surface: programmatic
       url: https://strelva.com/website-check
       audience: agency-owners
       perception: It found real problems on my client's site in a minute.
       agentReadable: true
+      at:
+        - 520
+        - 0
     - id: guides
       kind: surface
-      surface: programmatic
       label: Guides
       status: live
+      surface: programmatic
       audience: freelancers
       perception: These people know client work.
+      at:
+        - 520
+        - 110
     - id: llms-txt
       kind: surface
-      surface: machine
       label: llms.txt and agent docs
       status: live
+      surface: machine
       audience: agents
-      agentReadable: true
       perception: An agent can learn the product without a person.
+      agentReadable: true
+      at:
+        - 520
+        - 220
     - id: mcp-registry
       kind: surface
-      surface: machine
       label: MCP registry listing
       status: building
+      surface: machine
       audience: agents
-      agentReadable: true
       perception: The safe way to let an agent touch a client site.
+      agentReadable: true
+      at:
+        - 520
+        - 330
     - id: client-approval
       kind: surface
-      surface: embedded
       label: Client approval link
       status: live
+      surface: embedded
       audience: agency-owners
       perception: My client approved it in one click.
+      at:
+        - 520
+        - 660
     - id: owner-approval
       kind: value
       label: Every change approved by its owner
       status: live
+      at:
+        - 780
+        - 385
     - id: one-key
       kind: value
       label: One key per client
       status: live
+      at:
+        - 780
+        - 275
     - id: waitlist
       kind: conversion
       label: Waitlist
       status: live
+      at:
+        - 1040
+        - 275
     - id: paid
       kind: conversion
       label: Paid workspace
       status: building
+      at:
+        - 1040
+        - 385
     - id: via-referral
       kind: loop
       label: ?via= referral
       status: live
       notes: Every approval link a client opens carries the agency's code.
+      at:
+        - 1300
+        - 330
     - id: check-tool
       kind: surface
-      surface: machine
       label: Website check as an MCP tool
       status: idea
+      surface: machine
       audience: agents
       agentReadable: true
+      at:
+        - 520
+        - 770
     - id: change-receipt
       kind: surface
-      surface: generated
       label: Change receipt
       status: idea
+      surface: generated
       audience: agency-owners
       perception: Every agent change comes with proof and an owner.
+      at:
+        - 1720
+        - 400
     - id: receipt-loop
       kind: loop
       label: Receipts bring the next agency
       status: idea
+      at:
+        - 1820
+        - 800
   edges:
     - from: agency-owners
       to: is-my-site-ok

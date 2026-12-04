@@ -1,6 +1,6 @@
 // Readings: numbers from connected tools, each measuring one node on the map
 // (visits to a page, signups from a listing). Every reading is kept; the map shows
-// the latest per label beside the one before it over the same period.
+// the latest per label beside the one before it, and its recent history, over the same period.
 
 import type { Reading } from "../core/types.ts";
 import { num, numOrNull, str, type Sql } from "../shared/sql.ts";
@@ -31,7 +31,11 @@ export const createReadings = (db: Sql): Readings => {
     );
     const out: Record<string, Reading[]> = {};
     for (const r of rows) {
-      const reading: Reading = { nodeId: str(r.node_id), label: str(r.label), value: num(r.value), period: str(r.period), source: str(r.source), at: str(r.at), before: numOrNull(r.before) };
+      const history = db
+        .all("select value from signal_readings where product = ? and node_id = ? and label = ? and period = ? and id <= ? order by id desc limit 12", product, r.node_id ?? "", r.label ?? "", r.period ?? "", r.id ?? 0)
+        .map((h) => num(h.value))
+        .reverse();
+      const reading: Reading = { nodeId: str(r.node_id), label: str(r.label), value: num(r.value), period: str(r.period), source: str(r.source), at: str(r.at), before: numOrNull(r.before), history };
       (out[reading.nodeId] ??= []).push(reading);
     }
     return out;

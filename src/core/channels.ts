@@ -1,12 +1,14 @@
-// Channels: how a frame leaves gtm. Each defines its fields, its hard spatial
-// limits (which block staging unless a person overrides them) and how a person
-// delivers it. No channel sends by itself.
+// Channels: how copy leaves Tract. Each defines its fields, its hard spatial
+// limits (which block approval unless a person overrides them) and the links a
+// person uses to deliver it. Tract never sends anything itself.
 
+import { renderCitations } from "./claimtext.ts";
 import { gmailComposeUrl } from "./compose.ts";
 import { emailCraft } from "./lint.ts";
-import type { ChannelId, ChannelInfo, Check } from "./types.ts";
+import { tagLinks } from "./ref.ts";
+import type { ChannelId, ChannelInfo, Check, Claim } from "./types.ts";
 
-export interface FrameText {
+export interface CopyText {
   to: string;
   subject: string;
   title: string;
@@ -20,22 +22,20 @@ export interface Delivery {
 
 export interface Channel extends ChannelInfo {
   fields: { to: boolean; subject: boolean; title: boolean };
-  // Execution adapter that carries an approved frame out.
-  adapter: "handoff" | "repo";
   placeholder: string;
-  limits: (t: FrameText) => Check[];
-  craft: (t: FrameText, firstTouch: boolean) => Check[];
-  deliveries: (t: FrameText, sourceUrl: string | null) => Delivery[];
+  limits: (t: CopyText) => Check[];
+  craft: (t: CopyText, firstTouch: boolean) => Check[];
+  deliveries: (t: CopyText, sourceUrl: string | null) => Delivery[];
 }
 
 const words = (t: string): number => (t.match(/\S+/g) ?? []).length;
-const limit = (id: string, label: string, n: number, max: number, unit: string, hint: string): Check => ({
+const limit = (id: string, label: string, n: number, max: number, unit: string, hint: string, hard = true): Check => ({
   id,
   label,
   value: `${n}/${max} ${unit}`,
   ok: n > 0 && n <= max,
   hint,
-  hard: true,
+  hard,
 });
 
 const email: Channel = {
@@ -43,7 +43,6 @@ const email: Channel = {
   label: "Email",
   verb: "Write",
   oneToOne: true,
-  adapter: "handoff",
   fields: { to: true, subject: true, title: false },
   placeholder: "Write it the way you'd say it.",
   // Gmail on a phone shows about 35 characters of a subject.
@@ -57,14 +56,20 @@ const post: Channel = {
   label: "Post",
   verb: "Post",
   oneToOne: false,
-  adapter: "handoff",
   fields: { to: false, subject: false, title: false },
   placeholder: "Say the pattern you saw. One idea.",
-  limits: (t) => [limit("post_len", "Fits a post", t.body.length, 280, "chars", "X and Bluesky stop at 280.")],
+  // Only X and Bluesky stop at 280; Hacker News, LinkedIn and Reddit take longer posts.
+  limits: (t) => [limit("post_len", "Fits X and Bluesky", t.body.length, 280, "chars", "Longer is fine for Hacker News, LinkedIn or Reddit, not for X or Bluesky.", false)],
   craft: (t) => [{ id: "links", label: "Links", value: String((t.body.match(/https?:\/\//g) ?? []).length), ok: (t.body.match(/https?:\/\//g) ?? []).length <= 1, hint: "At most one link.", hard: false }],
-  deliveries: (t) => [
-    { label: "Open X", url: `https://x.com/intent/post?text=${encodeURIComponent(t.body)}` },
-    { label: "Open Bluesky", url: `https://bsky.app/intent/compose?text=${encodeURIComponent(t.body)}` },
+  // A reply goes where they said it; a short post can open X or Bluesky ready to go.
+  deliveries: (t, sourceUrl) => [
+    ...(sourceUrl ? [{ label: "Open the thread to reply", url: sourceUrl }] : []),
+    ...(t.body.length > 280
+      ? []
+      : [
+          { label: "Open X", url: `https://x.com/intent/post?text=${encodeURIComponent(t.body)}` },
+          { label: "Open Bluesky", url: `https://bsky.app/intent/compose?text=${encodeURIComponent(t.body)}` },
+        ]),
   ],
 };
 
@@ -73,12 +78,11 @@ const page: Channel = {
   label: "Page",
   verb: "Page",
   oneToOne: false,
-  adapter: "repo",
   fields: { to: false, subject: false, title: true },
   placeholder: "The page that answers this. Lead with the answer.",
   limits: (t) => [limit("title_len", "Title", t.title.length, 70, "chars", "Search cuts titles past 70.")],
   craft: (t) => [{ id: "depth", label: "Depth", value: `${words(t.body)} words`, ok: words(t.body) >= 150, hint: "An answer needs about 150 words.", hard: false }],
-  deliveries: () => [{ label: "Write to repo", url: null }],
+  deliveries: () => [],
 };
 
 const listing: Channel = {
@@ -86,7 +90,6 @@ const listing: Channel = {
   label: "Listing",
   verb: "List us",
   oneToOne: false,
-  adapter: "handoff",
   fields: { to: false, subject: false, title: true },
   placeholder: "What a directory should say about you.",
   limits: (t) => [limit("listing_len", "Fits a listing", t.body.length, 500, "chars", "Directories cut at 500.")],
@@ -100,7 +103,6 @@ const hero: Channel = {
   label: "Hero",
   verb: "Hero",
   oneToOne: false,
-  adapter: "repo",
   fields: { to: false, subject: false, title: true },
   placeholder: "One line under the headline, then up to three bullets.",
   limits: (t) => {
@@ -112,7 +114,7 @@ const hero: Channel = {
     ];
   },
   craft: () => [],
-  deliveries: () => [{ label: "Write to repo", url: null }],
+  deliveries: () => [],
 };
 
 const note: Channel = {
@@ -120,13 +122,20 @@ const note: Channel = {
   label: "Note",
   verb: "Log",
   oneToOne: false,
-  adapter: "handoff",
   fields: { to: false, subject: false, title: false },
   placeholder: "A call or a word in person. What happened?",
   limits: () => [],
   craft: () => [],
   deliveries: () => [],
 };
+
+// The text exactly as it reaches the world: facts in words, links carrying the copy's ref.
+export const outgoing = (t: CopyText, ref: string, claims: Claim[]): CopyText => ({
+  to: t.to,
+  subject: renderCitations(t.subject, claims),
+  title: renderCitations(t.title, claims),
+  body: tagLinks(renderCitations(t.body, claims), ref),
+});
 
 export const CHANNEL_DEFS: Record<ChannelId, Channel> = { email, post, page, listing, hero, note };
 

@@ -1,0 +1,62 @@
+// Base UI toast: one quiet pill at the top of the window that says what just happened, with
+// at most one action (Undo). Call `toast.show()` from anywhere; render <Toaster /> once in the
+// tree that shows them. F6 jumps into it from the keyboard; it pauses while hovered.
+import { Toast } from "@base-ui/react/toast";
+import { cn } from "@/lib/utils";
+
+const manager = Toast.createToastManager();
+
+export const toast = {
+  // Replaces whatever toast is showing, so an Undo never outlives the edit it undoes.
+  show(text: string, action?: { label: string; run: () => void }): string {
+    toast.clear();
+    const id = manager.add({
+      title: text,
+      timeout: 6000,
+      ...(action ? { actionProps: { children: action.label, onClick: action.run } } : {}),
+    });
+    shown.add(id);
+    return id;
+  },
+  clear() {
+    for (const id of shown) manager.close(id);
+    shown.clear();
+  },
+};
+const shown = new Set<string>();
+
+function List() {
+  const { toasts } = Toast.useToastManager();
+  return toasts.map((t) => (
+    <Toast.Root
+      key={t.id}
+      toast={t}
+      swipeDirection="up"
+      className={cn(
+        "absolute inset-x-0 top-0 mx-auto flex w-fit max-w-full items-center gap-3 rounded-full bg-foreground py-1.5 pr-1.5 pl-4 text-sm text-background shadow-float outline-none select-none",
+        "translate-y-(--toast-swipe-movement-y) transition-[translate,opacity] duration-200 ease-out focus-visible:ring-2 focus-visible:ring-ring",
+        "data-ending-style:-translate-y-3 data-ending-style:opacity-0 data-limited:opacity-0 data-starting-style:-translate-y-3 data-starting-style:opacity-0",
+      )}
+    >
+      <Toast.Title className="min-w-0 truncate" />
+      {t.actionProps ? (
+        <Toast.Action className="shrink-0 rounded-full bg-background/15 px-3 py-1 font-medium transition-colors duration-150 outline-none hover:bg-background/25 focus-visible:ring-2 focus-visible:ring-background/60" />
+      ) : (
+        <span className="pr-2.5" />
+      )}
+    </Toast.Root>
+  ));
+}
+
+// The viewport: top centre, above everything else on screen.
+export function Toaster() {
+  return (
+    <Toast.Provider toastManager={manager} limit={1}>
+      <Toast.Portal>
+        <Toast.Viewport className="fixed inset-x-4 top-4 z-toast mx-auto h-9 max-w-xl outline-none">
+          <List />
+        </Toast.Viewport>
+      </Toast.Portal>
+    </Toast.Provider>
+  );
+}

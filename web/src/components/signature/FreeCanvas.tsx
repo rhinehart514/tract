@@ -1,0 +1,946 @@
+// The board as a free canvas, the way a design tool works: put anything anywhere. Pan with
+// the wheel, space-drag or H; zoom with ⌘-wheel or pinch; Shift+1 fits it all,
+// Shift+2 fits what's selected. Click selects, Shift-click adds, dragging on empty canvas
+// draws a box that selects what it touches, ⌘A selects everything. Drag moves the whole
+// selection; arrows nudge it (Shift for 10). Backspace deletes. Tools on the bar (and their
+// keys) place new cards and sticky notes where you click; double-click empty canvas for a
+// note. Pull from a card's edge to another card to link them (the dot shows on hover and on
+// the selected card, for touch); click a link, or L to step through the selection's links,
+// then Backspace to remove it. Dragging snaps to other cards' left and top edges and to the
+// lane columns, with a 1px guide; hold Alt to place freely.
+// Cards render as the page renders them (renderCard). The card that's open gets its editor
+// right beside it (open), so nothing opens in another place. The page's bar sits bottom
+// centre and holds the tools (bar); a lens dims every card it doesn't name (dim).
+// Motion: cards glide when they move without your hand (Tidy, Claude's board arriving), new
+// ones rise in, deleted ones fade out, and fit and zoom ease instead of snapping. Reduced
+// motion turns all of that into plain jumps.
+
+import { Toolbar } from "@base-ui/react/toolbar";
+import { animate, AnimatePresence, motion, MotionConfig, useIsPresent, useReducedMotion, type AnimationPlaybackControls } from "motion/react";
+import { MousePointer2, Plus, StickyNote, X } from "lucide-react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode, type Ref } from "react";
+import { frameOf } from "@core/shapes.ts";
+import type { ArchEdge, BoardFrame, NodeKind } from "@core/types.ts";
+import { FloatPanel, modalOpen, typing } from "@/components/patterns/FloatPanel";
+import { Button } from "@/components/ui/button";
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
+import { Tooltip } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
+
+type FreeItem = { id: string; label: string; kind: NodeKind; at: [number, number] };
+type Tool = { t: "move" } | { t: "hand" } | { t: "place"; kind: NodeKind };
+
+type View = { x: number; y: number; k: number };
+type Gesture =
+  | null
+  | { kind: "pan"; sx: number; sy: number; view: View }
+  // gx, gy: the snap guide lines showing while you drag, in board coordinates.
+  | { kind: "move"; ids: string[]; sx: number; sy: number; dx: number; dy: number; moved: boolean; additive: boolean; id: string; gx: number | null; gy: number | null }
+  | { kind: "box"; x0: number; y0: number; x1: number; y1: number; base: string[] }
+  | { kind: "link"; from: string; x: number; y: number }
+  // A frame dragged by its name: it carries the cards inside it.
+  | { kind: "frame"; id: string; cards: string[]; sx: number; sy: number; dx: number; dy: number; moved: boolean };
+
+const CARD_W = 260;
+// What the page can ask the canvas to do from its bar or its commands.
+export type CanvasHandle = { tidy: () => void; fit: () => void; place: (kind: NodeKind) => void; frame: () => void };
+// Room around cards inside a frame, and above it for its name.
+const FRAME_PAD = 20;
+// The editor beside a card: its width, and the gap to the card.
+const EDITOR_W = 384;
+const EDITOR_GAP = 14;
+// Room the bar takes at the foot when it's just the bar; it grows with what stacks above it.
+const BAR_ROOM = 92;
+// Tidy's lane width, and how close (on screen) a dragged card's edge must come to snap.
+const COL = CARD_W + 72;
+const SNAP_PX = 6;
+// How long the arrow keys rest before a burst of nudges is sent as one move.
+const NUDGE_REST = 250;
+// Cards glide on a soft spring; your own drags and nudges follow the hand exactly.
+const GLIDE = { type: "spring", stiffness: 260, damping: 30, mass: 0.9 } as const;
+const HAND = { duration: 0 } as const;
+const clampK = (k: number) => Math.min(2, Math.max(0.25, k));
+const edgeKey = (e: ArchEdge) => `${e.from}->${e.to}`;
+const lerp = (a: View, b: View, t: number): View => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, k: a.k + (b.k - a.k) * t });
+
+export function FreeCanvas({
+  items,
+  edges,
+  selected,
+  fitKey,
+  focus,
+  kinds,
+  renderCard,
+  onSelect,
+  onMove,
+  onCreate,
+  onDelete,
+  onOpen,
+  onLink,
+  onUnlink,
+  laneOf,
+  laneTitle = () => "",
+  frames = [],
+  onFrames,
+  open = null,
+  dim = null,
+  handle,
+  bar,
+}: {
+  items: FreeItem[];
+  edges: ArchEdge[];
+  selected: string[];
+  // Changing it fits the view again (another product).
+  fitKey: string;
+  // A card to centre when the board opens (a link to it).
+  focus: { id: string } | null;
+  // What the card tool can place, with its name.
+  kinds: { kind: NodeKind; label: string }[];
+  renderCard: (id: string) => ReactNode;
+  onSelect: (ids: string[]) => void;
+  onMove: (to: Record<string, [number, number]>) => void;
+  onCreate: (kind: NodeKind, at: [number, number]) => void;
+  onDelete: (ids: string[]) => void;
+  // Double-click on a card: edit it in place (a note) or open it.
+  onOpen: (id: string) => void;
+  onLink: (from: string, to: string) => void;
+  onUnlink: (e: ArchEdge) => void;
+  // Where Tidy puts a kind: its lane (left to right) and its place within the lane.
+  laneOf: (kind: NodeKind) => [number, number];
+  // What Tidy names each lane's frame.
+  laneTitle?: (lane: number) => string;
+  // The frames you've drawn, and a change to them: with the cards that move along, so it saves as one edit.
+  frames?: BoardFrame[];
+  onFrames?: (frames: BoardFrame[], moves: Record<string, [number, number]>) => void;
+  // The open editor: beside its card, or docked at the top right when it belongs to no card.
+  // label names it for screen readers.
+  open?: { card: string | null; label: string; content: ReactNode } | null;
+  // A lens: only these cards stay bright.
+  dim?: Set<string> | null;
+  handle?: Ref<CanvasHandle>;
+  // The page's bar, given the tools to put in it.
+  bar?: (tools: ReactNode) => ReactNode;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState<View>({ x: 40, y: 40, k: 1 });
+  const reduce = useReducedMotion();
+  // The view eases to where fit and zoom send it; any hand on the canvas stops that at once.
+  const viewNow = useRef(view);
+  useLayoutEffect(() => {
+    viewNow.current = view;
+  });
+  const flight = useRef<AnimationPlaybackControls | null>(null);
+  const stopView = () => {
+    flight.current?.stop();
+    flight.current = null;
+  };
+  const goTo = useCallback(
+    (to: View, instant = false) => {
+      flight.current?.stop();
+      if (instant || reduce) return setView(to);
+      const from = viewNow.current;
+      flight.current = animate(0, 1, { duration: 0.38, ease: [0.2, 0.8, 0.2, 1], onUpdate: (t) => setView(lerp(from, to, t)) });
+    },
+    [reduce],
+  );
+  const [tool, setTool] = useState<Tool>({ t: "move" });
+  const [space, setSpace] = useState(false);
+  const [g, setG] = useState<Gesture>(null);
+  // The frame picked by its name (Backspace removes it, its cards stay), and the one being renamed.
+  const [pickedFrame, setPickedFrame] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  // Arrow nudges, as where each nudged card is going. Every keypress adds to the newest
+  // position here, not to a render that may lag behind, so no step is lost. A burst is sent
+  // as one move once the keys rest, so it undoes in one go; the cards show here until the
+  // board catches up.
+  const [nudge, setNudge] = useState<ReadonlyMap<string, [number, number]> | null>(null);
+  const nudging = useRef<{ to: Map<string, [number, number]>; unsent: boolean; timer: number } | null>(null);
+  const [heights, setHeights] = useState<Record<string, number>>({});
+  const [hover, setHover] = useState<string | null>(null);
+  const [picked, setPicked] = useState<ArchEdge | null>(null);
+  const dragged = useRef(false);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const barBox = useRef<HTMLDivElement>(null);
+  const [barRoom, setBarRoom] = useState(BAR_ROOM);
+  useEffect(() => {
+    const el = box.current;
+    const b = barBox.current;
+    if (!el || !b) return;
+    // The editor stops above the bar and whatever is stacked on it (Claude's line, the queue).
+    const ro = new ResizeObserver(() => {
+      setSize({ w: el.clientWidth, h: el.clientHeight });
+      setBarRoom(Math.max(BAR_ROOM, b.offsetHeight + 28));
+    });
+    ro.observe(el);
+    ro.observe(b);
+    return () => ro.disconnect();
+  }, []);
+  const sel = new Set(selected);
+
+  // Each card's height, for links and box selection.
+  const measure = useCallback(() => {
+    const el = box.current;
+    if (!el) return;
+    const next: Record<string, number> = {};
+    for (const c of el.querySelectorAll<HTMLElement>("[data-card]")) next[c.dataset.card ?? ""] = c.offsetHeight;
+    setHeights((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
+  }, []);
+  useLayoutEffect(measure);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(measure);
+    for (const c of el.querySelectorAll("[data-card]")) ro.observe(c);
+    return () => ro.disconnect();
+  });
+
+  // Where a card is now, with any drag or nudge in progress applied.
+  const offset = (id: string): [number, number] => (g?.kind === "move" && g.moved && g.ids.includes(id) ? [g.dx, g.dy] : g?.kind === "frame" && g.moved && g.cards.includes(id) ? [g.dx, g.dy] : [0, 0]);
+  const rect = (it: FreeItem) => {
+    const [dx, dy] = offset(it.id);
+    const [x, y] = nudge?.get(it.id) ?? it.at;
+    return { x: x + dx, y: y + dy, w: CARD_W, h: heights[it.id] ?? 72 };
+  };
+
+  // Fit a set of cards in view, never zooming past 100%.
+  const fitTo = useCallback(
+    (list: FreeItem[], instant = false) => {
+      const el = box.current;
+      if (!el || !list.length) return;
+      const xs = list.map((i) => i.at[0]);
+      const ys = list.map((i) => i.at[1]);
+      const x0 = Math.min(...xs);
+      const y0 = Math.min(...ys);
+      const x1 = Math.max(...xs) + CARD_W;
+      const y1 = Math.max(...list.map((i) => i.at[1] + (heights[i.id] ?? 120)));
+      const w = el.clientWidth;
+      // Never smaller than comfortable reading (85%): what doesn't fit is a scroll away.
+      const k = clampK(Math.max(0.85, Math.min(1, (w - 96) / (x1 - x0), (el.clientHeight - 200) / (y1 - y0))));
+      goTo({ k, x: Math.max(24, (w - (x1 - x0) * k) / 2) - x0 * k, y: Math.max(140, (el.clientHeight - (y1 - y0) * k) / 2) - y0 * k }, instant);
+    },
+    [heights, goTo],
+  );
+  // Tidy: every card back in its lane, stacked by its real height, in the order it sits now.
+  const tidy = () => {
+    const GAP = 14;
+    const next: Record<string, [number, number]> = {};
+    const lanes = new Map<number, FreeItem[]>();
+    const bottoms = new Map<number, number>();
+    for (const it of items) lanes.set(laneOf(it.kind)[0], [...(lanes.get(laneOf(it.kind)[0]) ?? []), it]);
+    for (const [col, list] of lanes) {
+      let y = 0;
+      const sorted = [...list].sort((a, b) => laneOf(a.kind)[1] - laneOf(b.kind)[1] || a.at[1] - b.at[1]);
+      sorted.forEach((it, i) => {
+        // A new group in the lane starts after a wider gap.
+        if (i > 0 && laneOf(it.kind)[1] !== laneOf(sorted[i - 1]?.kind ?? it.kind)[1]) y += 28;
+        next[it.id] = [col * COL, y];
+        y += (heights[it.id] ?? 80) + GAP;
+      });
+      bottoms.set(col, y - GAP);
+    }
+    if (!onFrames) return onMove(next);
+    // Each lane gets a frame named for it; frames you drew yourself stay as they are.
+    const lanes2 = [...bottoms].map(([col, bottom]): BoardFrame => ({ id: `lane-${col}`, label: laneTitle(col) || "Lane", at: [col * COL - FRAME_PAD, -FRAME_PAD], size: [CARD_W + FRAME_PAD * 2, bottom + FRAME_PAD * 2] }));
+    onFrames([...frames.filter((f) => !f.id.startsWith("lane-")), ...lanes2], next);
+  };
+
+  // Frame what's selected: a new frame around it, named so you can rename it.
+  const frameSelection = () => {
+    const list = items.filter((i) => sel.has(i.id));
+    if (!list.length || !onFrames) return;
+    const rs = list.map(rect);
+    const x0 = Math.min(...rs.map((r) => r.x)) - FRAME_PAD;
+    const y0 = Math.min(...rs.map((r) => r.y)) - FRAME_PAD;
+    const x1 = Math.max(...rs.map((r) => r.x + r.w)) + FRAME_PAD;
+    const y1 = Math.max(...rs.map((r) => r.y + r.h)) + FRAME_PAD;
+    let n = frames.length + 1;
+    while (frames.some((f) => f.id === `frame-${n}`)) n++;
+    const id = `frame-${n}`;
+    onFrames([...frames, { id, label: `Frame ${n}`, at: [Math.round(x0), Math.round(y0)], size: [Math.round(x1 - x0), Math.round(y1 - y0)] }], {});
+    setRenaming(id);
+  };
+
+  useImperativeHandle(handle, () => ({ tidy, fit: () => fitTo(items), place: (kind) => setTool({ t: "place", kind }), frame: frameSelection }));
+
+  // Opening a card brings it, and the editor beside it, into view.
+  const openCard = open?.card ? items.find((i) => i.id === open.card) : undefined;
+  const openId = openCard?.id ?? null;
+  // Only when another card opens; moving the view after that is yours.
+  const itemsNow = useRef(items);
+  useLayoutEffect(() => {
+    itemsNow.current = items;
+  });
+  useEffect(() => {
+    const el = box.current;
+    if (!openId || !el) return;
+    const it = itemsNow.current.find((i) => i.id === openId);
+    if (!it) return;
+    const v = viewNow.current;
+    const sx = v.x + it.at[0] * v.k;
+    const sy = v.y + it.at[1] * v.k;
+    const right = sx + CARD_W * v.k + EDITOR_GAP + EDITOR_W <= el.clientWidth - 16;
+    const left = sx - EDITOR_GAP - EDITOR_W >= 16;
+    let x = v.x;
+    let y = v.y;
+    if (!right && !left) x += el.clientWidth - 16 - EDITOR_W - EDITOR_GAP - CARD_W * v.k - sx;
+    if (sx < 16) x += 16 - sx;
+    if (sy < 96 || sy > el.clientHeight - 200) y += el.clientHeight / 3 - sy;
+    if (x !== v.x || y !== v.y) goTo({ ...v, x, y });
+  }, [openId, goTo]);
+
+  // Opening a board fits it all in view, or, from a link to one card, centres that card.
+  const fitted = useRef("");
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (fitted.current === fitKey || !items.length || !el?.clientWidth) return;
+    fitted.current = fitKey;
+    const it = focus ? items.find((i) => i.id === focus.id) : undefined;
+    if (it) goTo({ k: 1, x: el.clientWidth / 2 - it.at[0] - CARD_W / 2, y: el.clientHeight / 3 - it.at[1] }, true);
+    else fitTo(items, true);
+  }, [fitKey, items, focus, fitTo, goTo]);
+
+  // Cards that move without your hand (Tidy, Claude's board) glide; their links fade out for
+  // the trip and come back where the cards land. hand: the cards your last drag or nudge moved.
+  const [hand, setHand] = useState<ReadonlySet<string>>(() => new Set());
+  const where = items.map((i) => `${i.id}@${i.at[0]},${i.at[1]}`).join("|");
+  const [track, setTrack] = useState(() => ({ where, at: new Map(items.map((i) => [i.id, `${i.at[0]},${i.at[1]}`])), glides: 0 }));
+  if (where !== track.where) {
+    const at = new Map(items.map((i) => [i.id, `${i.at[0]},${i.at[1]}`]));
+    const glide = !reduce && [...at].some(([id, p]) => track.at.has(id) && track.at.get(id) !== p && !hand.has(id));
+    setTrack({ where, at, glides: track.glides + (glide ? 1 : 0) });
+    if (hand.size) setHand(new Set());
+  }
+  const [landed, setLanded] = useState(0);
+  const gliding = track.glides !== landed;
+  useEffect(() => {
+    if (!gliding) return;
+    const t = setTimeout(() => setLanded(track.glides), 480);
+    return () => clearTimeout(t);
+  }, [gliding, track.glides]);
+
+
+  // Send the nudges waiting, as one move.
+  const sendNudges = () => {
+    const n = nudging.current;
+    if (!n?.unsent) return;
+    window.clearTimeout(n.timer);
+    n.unsent = false;
+    setHand(new Set(n.to.keys()));
+    onMove(Object.fromEntries(n.to));
+  };
+  const nudgeBy = (ids: string[], dx: number, dy: number) => {
+    const n = nudging.current ?? { to: new Map<string, [number, number]>(), unsent: false, timer: 0 };
+    nudging.current = n;
+    for (const id of ids) {
+      const it = itemsNow.current.find((i) => i.id === id);
+      const [x, y] = n.to.get(id) ?? it?.at ?? [0, 0];
+      if (it) n.to.set(id, [x + dx, y + dy]);
+    }
+    n.unsent = true;
+    window.clearTimeout(n.timer);
+    n.timer = window.setTimeout(sendNudges, NUDGE_REST);
+    setNudge(new Map(n.to));
+  };
+  // Once a burst is sent, the board's own positions take over as soon as they arrive (or
+  // whatever the server kept, if it refused the move).
+  useEffect(() => {
+    const n = nudging.current;
+    if (!n || n.unsent) return;
+    nudging.current = null;
+    setNudge(null);
+  }, [where]);
+  // Leaving the board sends what's waiting.
+  const sendNow = useRef(sendNudges);
+  useLayoutEffect(() => {
+    sendNow.current = sendNudges;
+  });
+  useEffect(() => () => sendNow.current(), []);
+
+  // Wheel pans; pinch or ⌘/ctrl-wheel zooms around the pointer.
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if ((e.target as HTMLElement).closest("[data-scroll]")) return;
+      e.preventDefault();
+      stopView();
+      const r = el.getBoundingClientRect();
+      setView((v) => {
+        if (!e.ctrlKey && !e.metaKey) return { ...v, x: v.x - e.deltaX, y: v.y - e.deltaY };
+        const k = clampK(v.k * Math.exp(-e.deltaY * 0.01));
+        const px = e.clientX - r.left;
+        const py = e.clientY - r.top;
+        return { k, x: px - ((px - v.x) * k) / v.k, y: py - ((py - v.y) * k) / v.k };
+      });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  // Zoom around the middle of the window, easing there.
+  const zoomTo = (target: number) => {
+    const el = box.current;
+    if (!el) return;
+    const px = el.clientWidth / 2;
+    const py = el.clientHeight / 2;
+    const v = flight.current ? viewNow.current : view;
+    const k = clampK(target);
+    goTo({ k, x: px - ((px - v.x) * k) / v.k, y: py - ((py - v.y) * k) / v.k });
+  };
+  const zoomBy = (f: number) => zoomTo(view.k * f);
+
+  const toWorld = (cx: number, cy: number): [number, number] => {
+    const r = box.current?.getBoundingClientRect();
+    return [(cx - (r?.left ?? 0) - view.x) / view.k, (cy - (r?.top ?? 0) - view.y) / view.k];
+  };
+
+  // Keys, as in a design tool. Ignored while typing or while a dialog is open.
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (typing(e.target) || modalOpen()) return;
+      // Anything but another nudge (an undo, a delete) acts on the board with the nudges in.
+      if (!e.key.startsWith("Arrow")) sendNudges();
+      const k = e.key.toLowerCase();
+      const mod = e.metaKey || e.ctrlKey;
+      if (e.key === " " && !space) {
+        e.preventDefault();
+        setSpace(true);
+      } else if (mod && k === "a") {
+        e.preventDefault();
+        onSelect(items.map((i) => i.id));
+      } else if (mod && (k === "=" || k === "+")) {
+        e.preventDefault();
+        zoomBy(1.2);
+      } else if (mod && k === "-") {
+        e.preventDefault();
+        zoomBy(1 / 1.2);
+      } else if (mod) return;
+      else if (e.shiftKey && e.code === "Digit1") fitTo(items);
+      else if (e.shiftKey && e.code === "Digit2") fitTo(items.filter((i) => sel.has(i.id)));
+      else if (k === "v") setTool({ t: "move" });
+      else if (k === "h") setTool({ t: "hand" });
+      else if (k === "n") setTool({ t: "place", kind: "note" });
+      else if (k === "c") setTool({ t: "place", kind: kinds[0]?.kind ?? "audience" });
+      else if (k === "f" && selected.length && onFrames) {
+        e.preventDefault();
+        frameSelection();
+      } else if ((e.key === "Backspace" || e.key === "Delete") && pickedFrame && onFrames) {
+        e.preventDefault();
+        onFrames(frames.filter((f) => f.id !== pickedFrame), {});
+        setPickedFrame(null);
+      }
+      else if (k === "l") {
+        // Step through the links touching the selection; Backspace then removes the picked one.
+        const touching = edges.filter((x) => sel.has(x.from) || sel.has(x.to));
+        if (!touching.length) return;
+        const at = picked ? touching.findIndex((x) => edgeKey(x) === edgeKey(picked)) : -1;
+        setPicked(touching[(at + 1) % touching.length] ?? null);
+      }
+      else if ((e.key === "Backspace" || e.key === "Delete") && picked) {
+        e.preventDefault();
+        onUnlink(picked);
+        setPicked(null);
+      } else if ((e.key === "Backspace" || e.key === "Delete") && selected.length) {
+        e.preventDefault();
+        onDelete(selected);
+      } else if (e.key.startsWith("Arrow") && selected.length) {
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 1;
+        const [dx, dy] = e.key === "ArrowLeft" ? [-step, 0] : e.key === "ArrowRight" ? [step, 0] : e.key === "ArrowUp" ? [0, -step] : [0, step];
+        nudgeBy(selected, dx, dy);
+      } else if (e.key === "Escape") {
+        setPicked(null);
+        setTool({ t: "move" });
+      }
+    };
+    const up = (e: KeyboardEvent) => e.key === " " && setSpace(false);
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+    };
+  });
+
+  const panning = tool.t === "hand" || space;
+
+  const onBgDown = (e: RPointerEvent) => {
+    // Menus opened from a card render in a portal: React still bubbles their events here.
+    if (!box.current?.contains(e.target as Node)) return;
+    if (e.button === 1 || (e.button === 0 && panning)) {
+      stopView();
+      box.current.setPointerCapture(e.pointerId);
+      setG({ kind: "pan", sx: e.clientX, sy: e.clientY, view });
+      return;
+    }
+    if (e.button !== 0 || (e.target as HTMLElement).closest("button, a, input, textarea, [data-card], [data-bar]")) return;
+    setPicked(null);
+    setPickedFrame(null);
+    const [x, y] = toWorld(e.clientX, e.clientY);
+    if (tool.t === "place") {
+      // Keep the browser from moving focus on this press, so a new note's text box keeps it.
+      e.preventDefault();
+      onCreate(tool.kind, [Math.round(x), Math.round(y)]);
+      setTool({ t: "move" });
+      return;
+    }
+    box.current.setPointerCapture(e.pointerId);
+    setG({ kind: "box", x0: x, y0: y, x1: x, y1: y, base: e.shiftKey ? selected : [] });
+  };
+
+  const onCardDown = (e: RPointerEvent, id: string) => {
+    if (panning) return;
+    const btn = (e.target as HTMLElement).closest("button, a, input, textarea");
+    if (e.button !== 0 || (btn && btn !== e.currentTarget.querySelector("button"))) return;
+    e.stopPropagation();
+    setPicked(null);
+    // Dragging an unselected card moves just it; a selected one moves the whole selection.
+    const ids = sel.has(id) ? selected : [id];
+    setG({ kind: "move", ids, id, sx: e.clientX, sy: e.clientY, dx: 0, dy: 0, moved: false, additive: e.shiftKey, gx: null, gy: null });
+  };
+
+  const onPortDown = (e: RPointerEvent, id: string) => {
+    e.stopPropagation();
+    box.current?.setPointerCapture(e.pointerId);
+    const [x, y] = toWorld(e.clientX, e.clientY);
+    setG({ kind: "link", from: id, x, y });
+  };
+
+  const onMovePtr = (e: RPointerEvent) => {
+    if (!g) return;
+    // No button held means the press ended somewhere we didn't hear it: nothing drags without one.
+    if (e.buttons === 0) {
+      setG(null);
+      setHover(null);
+      return;
+    }
+    if (g.kind === "pan") setView({ ...g.view, x: g.view.x + e.clientX - g.sx, y: g.view.y + e.clientY - g.sy });
+    else if (g.kind === "move") {
+      let dx = (e.clientX - g.sx) / view.k;
+      let dy = (e.clientY - g.sy) / view.k;
+      const moved = g.moved || Math.abs(dx) + Math.abs(dy) > 4 / view.k;
+      if (moved && !g.moved) box.current?.setPointerCapture(e.pointerId);
+      // Snap the card under the pointer to the nearest edge or lane in reach (Alt: no snapping).
+      let gx: number | null = null;
+      let gy: number | null = null;
+      const lead = items.find((i) => i.id === g.id);
+      if (moved && lead && !e.altKey) {
+        const reach = SNAP_PX / view.k;
+        const still = items.filter((i) => !g.ids.includes(i.id));
+        const xs = [...still.map((i) => i.at[0]), ...new Set(items.map((i) => laneOf(i.kind)[0] * COL))];
+        const ys = still.map((i) => i.at[1]);
+        const near = (want: number, list: number[]) => list.reduce<number | null>((best, v) => (Math.abs(v - want) <= reach && (best === null || Math.abs(v - want) < Math.abs(best - want)) ? v : best), null);
+        const sx = near(lead.at[0] + dx, xs);
+        const sy = near(lead.at[1] + dy, ys);
+        if (sx !== null) {
+          dx = sx - lead.at[0];
+          gx = sx;
+        }
+        if (sy !== null) {
+          dy = sy - lead.at[1];
+          gy = sy;
+        }
+      }
+      setG({ ...g, dx, dy, moved, gx, gy });
+    } else if (g.kind === "frame") {
+      const dx = (e.clientX - g.sx) / view.k;
+      const dy = (e.clientY - g.sy) / view.k;
+      const moved = g.moved || Math.abs(dx) + Math.abs(dy) > 4 / view.k;
+      if (moved && !g.moved) box.current?.setPointerCapture(e.pointerId);
+      setG({ ...g, dx, dy, moved });
+    } else if (g.kind === "box") {
+      const [x, y] = toWorld(e.clientX, e.clientY);
+      setG({ ...g, x1: x, y1: y });
+    } else {
+      const [x, y] = toWorld(e.clientX, e.clientY);
+      setG({ ...g, x, y });
+      const over = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-card]")?.dataset.card ?? null;
+      setHover(over && over !== g.from ? over : null);
+    }
+  };
+
+  const onUp = () => {
+    if (g?.kind === "frame" && g.moved && onFrames) {
+      const dx = Math.round(g.dx);
+      const dy = Math.round(g.dy);
+      onFrames(
+        frames.map((f) => (f.id === g.id ? { ...f, at: [f.at[0] + dx, f.at[1] + dy] } : f)),
+        Object.fromEntries(items.filter((i) => g.cards.includes(i.id)).map((i) => [i.id, [i.at[0] + dx, i.at[1] + dy] as [number, number]])),
+      );
+    }
+    if (g?.kind === "move") {
+      if (g.moved) {
+        dragged.current = true;
+        setTimeout(() => (dragged.current = false), 0);
+        setHand(new Set(g.ids));
+        onMove(Object.fromEntries(items.filter((i) => g.ids.includes(i.id)).map((i) => [i.id, [Math.round(i.at[0] + g.dx), Math.round(i.at[1] + g.dy)] as [number, number]])));
+        if (!sel.has(g.id)) onSelect([g.id]);
+      } else if (g.additive) onSelect(sel.has(g.id) ? selected.filter((x) => x !== g.id) : [...selected, g.id]);
+      else onSelect([g.id]);
+    }
+    if (g?.kind === "box") {
+      const [x0, x1] = [Math.min(g.x0, g.x1), Math.max(g.x0, g.x1)];
+      const [y0, y1] = [Math.min(g.y0, g.y1), Math.max(g.y0, g.y1)];
+      // A click on empty canvas clears the selection; a box selects what it touches.
+      if (x1 - x0 < 3 && y1 - y0 < 3) onSelect(g.base);
+      else {
+        const hit = items.filter((i) => {
+          const r = rect(i);
+          return r.x < x1 && r.x + r.w > x0 && r.y < y1 && r.y + r.h > y0;
+        });
+        onSelect([...new Set([...g.base, ...hit.map((i) => i.id)])]);
+      }
+    }
+    if (g?.kind === "link" && hover && !edges.some((x) => x.from === g.from && x.to === hover)) onLink(g.from, hover);
+    setHover(null);
+    setG(null);
+  };
+
+  // Links leave a card's right edge and enter the next one's left edge; backwards ones arc over.
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const path = (e: ArchEdge): { d: string; mx: number; my: number } | null => {
+    const ai = byId.get(e.from);
+    const bi = byId.get(e.to);
+    if (!ai || !bi) return null;
+    const a = rect(ai);
+    const b = rect(bi);
+    const ay = a.y + Math.min(28, a.h / 2);
+    const by = b.y + Math.min(28, b.h / 2);
+    // Two cards in the same lane: the link bows out to the right of them, never through the stack.
+    if (Math.abs(b.x - a.x) < a.w) {
+      const sx = Math.max(a.x, b.x) + a.w;
+      const out = 28 + Math.min(40, Math.abs(by - ay) / 8);
+      return { d: `M${a.x + a.w},${ay} C${sx + out},${ay} ${sx + out},${by} ${b.x + b.w},${by}`, mx: sx + out * 0.75, my: (ay + by) / 2 };
+    }
+    if (b.x >= a.x + a.w) {
+      const sx = a.x + a.w;
+      const dx = Math.max(40, (b.x - sx) / 2);
+      return { d: `M${sx},${ay} C${sx + dx},${ay} ${b.x - dx},${by} ${b.x},${by}`, mx: (sx + b.x) / 2, my: (ay + by) / 2 };
+    }
+    const sx = a.x + a.w / 2;
+    const tx = b.x + b.w / 2;
+    const top = Math.min(a.y, b.y) - 48;
+    return { d: `M${sx},${a.y} C${sx},${top} ${tx},${top} ${tx},${b.y}`, mx: (sx + tx) / 2, my: top + 12 };
+  };
+  const linking = g?.kind === "link" ? byId.get(g.from) : undefined;
+  const pickedPath = picked ? path(picked) : null;
+  const marquee = g?.kind === "box" ? { x: Math.min(g.x0, g.x1), y: Math.min(g.y0, g.y1), w: Math.abs(g.x1 - g.x0), h: Math.abs(g.y1 - g.y0) } : null;
+  const toolKind = tool.t === "place" ? tool.kind : null;
+
+  // The tools: select, place a card or a note, and the zoom, whose menu also fits and tidies.
+  const tools = (
+    <Toolbar.Root aria-label="Tools" className="flex shrink-0 items-center gap-0.5">
+      <ToolButton on={tool.t === "move" && !space} label="Select and move" keys="V" onClick={() => setTool({ t: "move" })}>
+        <MousePointer2 />
+      </ToolButton>
+      <Menu>
+        <Tooltip label="Card" keys="C">
+          <Toolbar.Button render={<MenuTrigger render={<Button variant={toolKind && toolKind !== "note" ? "default" : "ghost"} size="icon" className="size-8 rounded-tile" aria-label="Place a card (C)" />} />}>
+            <Plus />
+          </Toolbar.Button>
+        </Tooltip>
+        <MenuContent side="top" align="start">
+          {kinds.map((k) => (
+            <MenuItem key={k.kind} onClick={() => setTool({ t: "place", kind: k.kind })}>
+              {k.label}
+            </MenuItem>
+          ))}
+        </MenuContent>
+      </Menu>
+      <ToolButton on={toolKind === "note"} label="Note" keys="N" onClick={() => setTool({ t: "place", kind: "note" })}>
+        <StickyNote />
+      </ToolButton>
+      <Menu>
+        <Tooltip label="Zoom and fit">
+          <Toolbar.Button render={<MenuTrigger render={<Button variant="ghost" size="sm" className="h-8 w-12 rounded-tile px-0 text-xs font-normal tabular-nums" />} />} aria-label={`Zoom ${Math.round(view.k * 100)}%`}>
+            {Math.round(view.k * 100)}%
+          </Toolbar.Button>
+        </Tooltip>
+        <MenuContent side="top" align="start">
+          <MenuItem onClick={() => fitTo(items)}>
+            Fit everything <kbd className="ml-auto font-sans text-xs text-muted-foreground">⇧1</kbd>
+          </MenuItem>
+          <MenuItem disabled={!selected.length} onClick={() => fitTo(items.filter((i) => sel.has(i.id)))}>
+            Fit the selection <kbd className="ml-auto font-sans text-xs text-muted-foreground">⇧2</kbd>
+          </MenuItem>
+          <MenuItem onClick={() => zoomTo(1)}>Zoom to 100%</MenuItem>
+          <MenuSeparator />
+          <MenuItem onClick={tidy}>Tidy into lanes</MenuItem>
+        </MenuContent>
+      </Menu>
+    </Toolbar.Root>
+  );
+
+  // The visible board, in board coordinates: where a snap guide line starts and ends.
+  const seen = { x: -view.x / view.k, y: -view.y / view.k, w: size.w / view.k, h: size.h / view.k };
+  const guides = g?.kind === "move" && g.moved ? g : null;
+  const openRect = openCard ? rect(openCard) : null;
+  const editorSide: "left" | "right" | "top" = !openRect ? "top" : view.x + (openRect.x + openRect.w) * view.k + EDITOR_GAP + EDITOR_W <= size.w - 16 ? "left" : "right";
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div
+        ref={box}
+        onPointerDown={onBgDown}
+        onPointerMove={onMovePtr}
+        onPointerUp={onUp}
+        onPointerCancel={onUp}
+        onDoubleClick={(e) => {
+          const card = (e.target as HTMLElement).closest<HTMLElement>("[data-card]");
+          if (card && !(e.target as HTMLElement).closest("textarea, input")) return onOpen(card.dataset.card ?? "");
+          if ((e.target as HTMLElement).closest("[data-card], [data-bar], button")) return;
+          const [x, y] = toWorld(e.clientX, e.clientY);
+          e.preventDefault();
+          onCreate("note", [Math.round(x), Math.round(y)]);
+        }}
+        onClickCapture={(e) => {
+          // The canvas already selected on pointer up; a mouse click on a card's own face does
+          // nothing more (the keyboard's Enter still opens it). Buttons inside a card still work.
+          const card = (e.target as HTMLElement).closest<HTMLElement>("[data-card]");
+          const face = card?.querySelector("button");
+          if (dragged.current || (e.detail > 0 && face && (e.target as HTMLElement).closest("button") === face)) {
+            dragged.current = false;
+            e.stopPropagation();
+            e.preventDefault();
+          }
+        }}
+        aria-label="The board. V to select and move, H or space to pan, N for a note, C for a card, Shift+1 to fit, ⌘A to select all, L to pick a link, Backspace to delete."
+        className={cn("canvas-fill relative z-canvas h-full w-full touch-none overflow-hidden select-none", panning ? (g?.kind === "pan" ? "cursor-grabbing" : "cursor-grab") : toolKind ? "cursor-crosshair" : "cursor-default")}
+        style={{ backgroundPosition: `${view.x}px ${view.y}px`, backgroundSize: `${16 * view.k}px ${16 * view.k}px` }}
+      >
+        <div className="absolute top-0 left-0 origin-top-left" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
+          {frames.map((f) => {
+            const moving = g?.kind === "frame" && g.id === f.id && g.moved ? [g.dx, g.dy] : [0, 0];
+            const x = f.at[0] + (moving[0] ?? 0);
+            const y = f.at[1] + (moving[1] ?? 0);
+            const on = pickedFrame === f.id;
+            return (
+              <div key={f.id} className="absolute" style={{ left: x, top: y, width: f.size[0], height: f.size[1] }}>
+                <div aria-hidden="true" className={cn("absolute inset-0 rounded-[14px] border bg-background/35", on ? "border-selection" : "border-dashed border-(--frame-line)")} />
+                {renaming === f.id ? (
+                  <input
+                    autoFocus
+                    defaultValue={f.label}
+                    aria-label="Frame name"
+                    onFocus={(e) => e.currentTarget.select()}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onBlur={(e) => {
+                      const v = e.currentTarget.value.trim();
+                      if (v && v !== f.label) onFrames?.(frames.map((x2) => (x2.id === f.id ? { ...x2, label: v } : x2)), {});
+                      setRenaming(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.currentTarget.blur();
+                      if (e.key === "Escape") setRenaming(null);
+                    }}
+                    className="absolute -top-6 left-0 h-5 w-56 rounded-[4px] bg-background px-1 text-xs text-foreground ring-1 ring-selection outline-none"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    data-frame={f.id}
+                    aria-pressed={on}
+                    aria-label={`Frame ${f.label}. Drag to move it with its cards, double-click to rename.`}
+                    onPointerDown={(e) => {
+                      if (panning || e.button !== 0) return;
+                      e.stopPropagation();
+                      setPicked(null);
+                      setPickedFrame(f.id);
+                      const inside = items.filter((i) => frameOf(i.at, [f])?.id === f.id).map((i) => i.id);
+                      setG({ kind: "frame", id: f.id, cards: inside, sx: e.clientX, sy: e.clientY, dx: 0, dy: 0, moved: false });
+                    }}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      setRenaming(f.id);
+                    }}
+                    className={cn("absolute -top-6 left-0 max-w-full cursor-grab truncate rounded-[4px] px-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-selection", on ? "bg-selection text-background" : "text-muted-foreground hover:text-foreground")}
+                  >
+                    {f.label}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+          <svg className={cn("pointer-events-none absolute top-0 left-0 overflow-visible transition-opacity duration-200", gliding && "opacity-0")} width="1" height="1" aria-hidden="true">
+            {edges.map((e) => {
+              const p = path(e);
+              if (!p) return null;
+              const on = picked && edgeKey(picked) === edgeKey(e);
+              const lit = sel.has(e.from) || sel.has(e.to);
+              return (
+                <g key={edgeKey(e)}>
+                  <path d={p.d} fill="none" strokeWidth={on ? 2.5 : lit ? 2 : 1.25} className={on || lit ? "stroke-foreground" : "stroke-muted-foreground/35"} />
+                  <path
+                    d={p.d}
+                    fill="none"
+                    strokeWidth={14}
+                    className="pointer-events-auto cursor-pointer stroke-transparent"
+                    onPointerDown={(ev) => {
+                      ev.stopPropagation();
+                      setPicked(e);
+                    }}
+                  />
+                </g>
+              );
+            })}
+            {linking && g?.kind === "link" && <path d={`M${rect(linking).x + CARD_W},${rect(linking).y + 28} L${g.x},${g.y}`} fill="none" strokeWidth={1.5} strokeDasharray="5 4" className="stroke-foreground" />}
+          </svg>
+
+          {/* Snap guides: 1px on screen whatever the zoom. */}
+          {guides?.gx != null && <div aria-hidden="true" className="pointer-events-none absolute z-card-drag bg-foreground/50" style={{ left: guides.gx, top: seen.y, width: 1 / view.k, height: seen.h }} />}
+          {guides?.gy != null && <div aria-hidden="true" className="pointer-events-none absolute z-card-drag bg-foreground/50" style={{ top: guides.gy, left: seen.x, height: 1 / view.k, width: seen.w }} />}
+
+          <AnimatePresence key={fitKey} initial={false}>
+            {items.map((it) => {
+              const r = rect(it);
+              const on = sel.has(it.id);
+              const held = g?.kind === "move" && g.moved && g.ids.includes(it.id);
+              return (
+                <CardShell
+                  key={it.id}
+                  id={it.id}
+                  x={r.x}
+                  y={r.y}
+                  held={held}
+                  className={cn(held ? "z-card-drag" : on && "z-card-selected")}
+                  face={cn(held && "opacity-90", hover === it.id && "rounded-panel ring-2 ring-selection", dim && !dim.has(it.id) && "opacity-25")}
+                  onPointerDown={(e) => onCardDown(e, it.id)}
+                >
+                  {renderCard(it.id)}
+                  <Tooltip label="Drag to another card to link them">
+                    <span
+                      role="button"
+                      tabIndex={-1}
+                      aria-label={`Link “${it.label}” to another card`}
+                      onPointerDown={(e) => onPortDown(e, it.id)}
+                      className={cn(
+                        "absolute top-5 -right-1.5 size-3 cursor-crosshair rounded-full border-2 border-muted-foreground/60 bg-background transition-opacity duration-150 group-hover:opacity-100 before:absolute before:-inset-2 before:content-[''] hover:border-foreground",
+                        on ? "opacity-100" : "opacity-0",
+                      )}
+                    />
+                  </Tooltip>
+                </CardShell>
+              );
+            })}
+          </AnimatePresence>
+
+          {marquee && <div className="pointer-events-none absolute rounded-item bg-selection/5 ring-1 ring-selection" style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }} />}
+
+          {picked && pickedPath && (
+            <div className="absolute z-card-drag -translate-x-1/2 -translate-y-1/2" style={{ left: pickedPath.mx, top: pickedPath.my }} onPointerDown={(e) => e.stopPropagation()}>
+              <Tooltip label="Remove this link" keys="⌫">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="bg-background"
+                  onClick={() => {
+                    onUnlink(picked);
+                    setPicked(null);
+                  }}
+                >
+                  <X /> Remove link
+                </Button>
+              </Tooltip>
+            </div>
+          )}
+        </div>
+
+        {items.length === 0 && <p className="pointer-events-none absolute inset-x-0 top-1/3 text-center text-sm text-muted-foreground">Empty canvas. C for a card, N for a note.</p>}
+
+        <AnimatePresence>
+          {open && (
+            <Editor key={open.card ?? "dock"} label={open.label} card={openRect} cardId={open.card} side={editorSide} view={view} size={size} barRoom={barRoom}>
+              {open.content}
+            </Editor>
+          )}
+        </AnimatePresence>
+
+        <div ref={barBox} data-bar className="absolute bottom-4 left-1/2 z-bar w-[min(760px,calc(100%-2rem))] -translate-x-1/2" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+          {bar ? bar(tools) : tools}
+        </div>
+      </div>
+    </MotionConfig>
+  );
+}
+
+// One card's place on the board. It glides to where it's put (Tidy, Claude), follows your hand
+// exactly while you drag it, rises in when it's new and fades out when it's deleted.
+// className goes on the moving shell (stacking); face on the card inside (dimming, rings), so
+// motion's own opacity never fights a lens.
+function CardShell({ id, x, y, held, className, face, onPointerDown, children }: { id: string; x: number; y: number; held: boolean; className?: string; face?: string; onPointerDown: (e: RPointerEvent) => void; children: ReactNode }) {
+  const present = useIsPresent();
+  return (
+    <motion.div
+      data-card={present ? id : undefined}
+      onPointerDown={present ? onPointerDown : undefined}
+      initial={{ opacity: 0, scale: 0.98, x, y: y + 8 }}
+      animate={{ opacity: 1, scale: 1, x, y }}
+      exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.16, ease: "easeIn" } }}
+      transition={held ? HAND : { ...GLIDE, opacity: { duration: 0.2 } }}
+      className={cn("group absolute top-0 left-0", !present && "pointer-events-none", className)}
+      style={{ width: CARD_W }}
+    >
+      <div className={cn("relative transition-opacity duration-200", face)}>{children}</div>
+    </motion.div>
+  );
+}
+
+function ToolButton({ on, label, keys, onClick, children }: { on: boolean; label: string; keys?: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <Tooltip label={label} keys={keys}>
+      <Toolbar.Button render={<Button variant={on ? "default" : "ghost"} size="icon" className="size-8 rounded-tile" />} aria-label={keys ? `${label} (${keys})` : label} aria-pressed={on} onClick={onClick}>
+        {children}
+      </Toolbar.Button>
+    </Tooltip>
+  );
+}
+
+// The open card's editor, beside the card on whichever side has room, following it as the
+// view moves (it's placed from the same view state as the cards, so it never lags a pan).
+// Without a card it docks at the top right. It grows out of its card and fades away; focus
+// moves into it on open and back to the card's face when it closes.
+//
+// Why not a Base UI Popover on a virtual anchor: floating-ui re-measures a virtual anchor
+// only on scroll and resize, so the editor would trail a pan or a zoom by a frame or more,
+// and Popover's dismiss-on-outside-press fights the canvas, where pressing outside is how you
+// pick the next card. Placing it ourselves keeps it glued; FloatPanel supplies the dialog
+// semantics, the focus handling and the motion.
+function Editor({
+  label,
+  card,
+  cardId,
+  side,
+  view,
+  size,
+  barRoom,
+  children,
+}: {
+  barRoom: number;
+  label: string;
+  card: { x: number; y: number; w: number; h: number } | null;
+  cardId: string | null;
+  side: "left" | "right" | "top";
+  view: View;
+  size: { w: number; h: number };
+  children: ReactNode;
+}) {
+  let left = size.w - EDITOR_W - 16;
+  let top = 16;
+  if (card) {
+    const sx = view.x + card.x * view.k;
+    const right = sx + card.w * view.k + EDITOR_GAP;
+    left = right + EDITOR_W <= size.w - 16 ? right : Math.max(16, sx - EDITOR_GAP - EDITOR_W);
+    top = Math.min(Math.max(16, view.y + card.y * view.k - 8), Math.max(16, size.h - barRoom - 320));
+  }
+  return (
+    <FloatPanel
+      label={label}
+      origin={side}
+      returnFocus={() => (cardId ? document.querySelector<HTMLElement>(`[data-card="${CSS.escape(cardId)}"] button`) : null)}
+      className="absolute z-editor flex flex-col overflow-y-auto overscroll-contain"
+      style={{ left, top, width: EDITOR_W, maxHeight: Math.max(240, size.h - top - barRoom) }}
+    >
+      {children}
+    </FloatPanel>
+  );
+}

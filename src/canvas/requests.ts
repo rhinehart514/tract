@@ -1,14 +1,17 @@
-// The agent bar. There is no model inside gtm: a person files a request against
-// a selection on a branch. Either gtm starts a local agent for it (runner.ts) or
-// any agent connected over MCP picks it up. Either way the answer is a branch,
-// and only a person merges it.
+// What a person asks Claude. There is no model inside Tract: a person files a request
+// about a selection (cards, copy, or the whole product). Either Tract starts a local
+// agent for it (runner.ts) or any agent connected over MCP picks it up. Asking the
+// same thing twice while the first is still on its way returns the first, and a
+// request left running when Tract stopped is marked failed so it can be asked again.
 
 import type { AgentRequest } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { json, num, str, type Row, type Sql } from "../shared/sql.ts";
 
 export interface AgentRequests {
-  file(product: string, branch: string, selection: string[], instruction: string): AgentRequest;
+  file(product: string, selection: string[], instruction: string, asked?: string): AgentRequest;
+  // After a restart: anything still marked running has no agent any more.
+  recover(): number;
   get(id: number): AgentRequest;
   list(product?: string, status?: AgentRequest["status"]): AgentRequest[];
   start(id: number, agent: string): AgentRequest;
@@ -24,6 +27,7 @@ const toRequest = (r: Row): AgentRequest => ({
   branch: str(r.branch),
   selection: json<string[]>(r.selection, []),
   instruction: str(r.instruction),
+  asked: str(r.asked) || str(r.instruction),
   status: str(r.status) as AgentRequest["status"],
   progress: str(r.progress),
   steps: json<string[]>(r.steps, []),
@@ -42,10 +46,14 @@ export const createAgentRequests = (db: Sql): AgentRequests => {
   };
   return {
     get,
-    file(product, branch, selection, instruction) {
-      const id = db.run("insert into agent_requests (product, branch, selection, instruction) values (?, ?, ?, ?)", product, branch, JSON.stringify(selection), instruction.trim()).id;
+    file(product, selection, instruction, asked = "") {
+      const sel = JSON.stringify(selection);
+      const same = db.one("select id from agent_requests where product = ? and selection = ? and instruction = ? and status in ('open', 'running') order by id desc limit 1", product, sel, instruction.trim());
+      if (same) return get(num(same.id));
+      const id = db.run("insert into agent_requests (product, branch, selection, instruction, asked) values (?, 'production', ?, ?, ?)", product, sel, instruction.trim(), asked.trim()).id;
       return get(id);
     },
+    recover: () => db.run("update agent_requests set status = 'failed', progress = '', response = 'Tract stopped while Claude was working on this. Ask again.' where status = 'running'").changes,
     list(product, status) {
       const rows = db.all("select * from agent_requests order by id desc limit 200").map(toRequest);
       return rows.filter((r) => (!product || r.product === product) && (!status || r.status === status));

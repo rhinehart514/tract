@@ -1,0 +1,470 @@
+# Go-to-market for this product, kept by Tract. Change it in the Tract app or through the tract MCP.
+tract: 1
+product: strelva
+name: Strelva
+promise: Your agent can build each client exactly what they need. Strelva lets you sell it to the next fifty, safely.
+buyer: Owner of a code-first agency (1-20 people) running client sites from their own repos on monthly care plans, already using Claude Code, Codex or Cursor.
+offer: "Strelva sits between your agent and each client's tools: the owner's yes, the live check and undo on every change. Pilot pricing, set with you."
+audiences:
+  - id: agency-owner
+    who: Owner of a code-first agency running client sites on monthly care plans
+  - id: freelancer
+    who: Solo freelance developer maintaining a few client sites
+pillars:
+  - The owner says yes to the exact version
+  - Strelva checks it is live and keeps an undo
+  - Your agent never holds a client's keys
+disqualifiers:
+  - Wix, Squarespace or template-only shops
+  - Agencies that rely on blocking client exit
+  - Owners who want to tinker with templates themselves
+facts:
+  - id: approval
+    says: Nothing goes live without the owner's yes on the exact version they saw
+    proof: DECISIONS.md#Nothing goes live without it
+    confirmed:
+      print: 5b09d2d82fb367e1
+      excerpt: "- **The owner's yes is on the exact version they saw.** Nothing goes live without it, or without a recorded yes from an agency with Full control, which is shown as the agency's and listed for the owne"
+      on: 2026-12-01T22:06:34.909Z
+  - id: keys
+    says: The agent never handles a client's credentials
+    proof: DECISIONS.md#Strelva holds the access
+    confirmed:
+      print: 3449679cc2f8806e
+      excerpt: "- **Three parts.** (1) Tools for the agent: one connection scoped to the agency, plus the `strelva` command line. This is the product. (2) Connections to the real world: repositories, hosting, email, "
+      on: 2026-12-01T22:06:34.913Z
+  - id: check
+    says: A change counts as done only when Strelva sees it live
+    proof: DECISIONS.md#A change is done only when Strelva sees it live
+    confirmed:
+      print: 9319ff177d9ce868
+      excerpt: "- **Prepared isn't done.** Prepared, approved, made, checked and recovered are separate states. A change is done only when Strelva sees it live. Only checked work is billed or reported as done. *(Nov "
+      on: 2026-12-01T22:08:25.671Z
+  - id: owners
+    says: Owners approve by email and never need an account
+    proof: DECISIONS.md#Owners take part without signing up
+    confirmed:
+      print: b94773ef126cb4a5
+      excerpt: "- **Owners take part without signing up.** An owner can receive, approve and benefit from the work without joining Strelva. They act by email, on their own website and through single-purpose links; cl"
+      on: 2026-12-01T22:06:34.922Z
+  - id: agents
+    says: Works with Claude Code, Codex or Cursor
+    proof: DECISIONS.md#Claude Code, Codex, Cursor
+    confirmed:
+      print: 78663bb1d4293e02
+      excerpt: "- **Every business can run on software built for how it works.** Agencies and their AI agents (Claude Code, Codex, Cursor or another) build and change it. Strelva sits between the agent and the tools "
+      on: 2026-12-01T22:06:34.925Z
+rules:
+  - id: voice-note-1
+    scope: global
+    kind: note
+    value: Write like one agency owner to another.
+    source: human
+    version: 1
+  - id: voice-note-2
+    scope: global
+    kind: note
+    value: Lead with what they said or did, not with Strelva.
+    source: human
+    version: 1
+  - id: voice-note-3
+    scope: global
+    kind: note
+    value: One question at the end, easy to answer yes or no.
+    source: human
+    version: 1
+  - id: voice-avoid-4
+    scope: global
+    kind: avoid
+    value: I hope this finds you well
+    source: human
+    version: 1
+  - id: voice-avoid-5
+    scope: global
+    kind: avoid
+    value: just checking in
+    source: human
+    version: 1
+  - id: voice-avoid-6
+    scope: global
+    kind: avoid
+    value: revolutionary
+    source: human
+    version: 1
+  - id: voice-avoid-7
+    scope: global
+    kind: avoid
+    value: game changer
+    source: human
+    version: 1
+  - id: r1
+    scope: channel:email
+    kind: max_words
+    value: "100"
+    source: human
+    version: 1
+  - id: r2
+    scope: channel:hero
+    kind: max_items
+    value: "3"
+    source: human
+    version: 1
+board:
+  nodes:
+    - id: agency-owners
+      kind: audience
+      label: Agency owners
+      status: live
+      notes: Run 5-50 client sites and answer for every change.
+    - id: freelancers
+      kind: audience
+      label: Freelance developers
+      status: live
+    - id: agents
+      kind: audience
+      label: Coding agents
+      status: building
+      notes: Claude Code
+    - id: webflow-agencies
+      kind: competitor
+      label: Agency site builders
+      status: live
+    - id: is-my-site-ok
+      kind: intent
+      label: Is my client's site broken?
+      status: live
+    - id: safe-agent-edits
+      kind: intent
+      label: Let agents edit client sites safely
+      status: building
+    - id: home
+      kind: surface
+      label: strelva.com
+      status: live
+      surface: owned
+      url: https://strelva.com
+      audience: agency-owners
+      perception: Agencies stay in control of every change.
+    - id: website-check
+      kind: surface
+      label: Free website check
+      status: live
+      surface: programmatic
+      url: https://strelva.com/website-check
+      audience: agency-owners
+      perception: It found real problems on my client's site in a minute.
+      agentReadable: true
+    - id: guides
+      kind: surface
+      label: Guides
+      status: live
+      surface: programmatic
+      audience: freelancers
+      perception: These people know client work.
+    - id: llms-txt
+      kind: surface
+      label: llms.txt and agent docs
+      status: live
+      surface: machine
+      audience: agents
+      perception: An agent can learn the product without a person.
+      agentReadable: true
+    - id: mcp-registry
+      kind: surface
+      label: MCP registry listing
+      status: idea
+      surface: machine
+      audience: agents
+      agentReadable: true
+    - id: vercel-directory
+      kind: surface
+      label: Vercel partner directory
+      status: idea
+      surface: external
+      audience: agency-owners
+    - id: client-approval
+      kind: surface
+      label: Client approval link
+      status: live
+      surface: embedded
+      audience: agency-owners
+      perception: My client approved it in one click.
+    - id: owner-approval
+      kind: value
+      label: Every change approved by its owner
+      status: live
+    - id: one-key
+      kind: value
+      label: One key per client
+      status: live
+    - id: waitlist
+      kind: conversion
+      label: Waitlist
+      status: live
+    - id: paid
+      kind: conversion
+      label: Paid workspace
+      status: building
+    - id: via-referral
+      kind: loop
+      label: ?via= referral
+      status: live
+      notes: Every approval link a client opens carries the agency's code.
+    - id: vercel
+      kind: partner
+      label: Vercel
+      status: idea
+  edges:
+    - from: agency-owners
+      to: is-my-site-ok
+    - from: freelancers
+      to: is-my-site-ok
+    - from: agents
+      to: safe-agent-edits
+    - from: is-my-site-ok
+      to: website-check
+      label: search
+    - from: is-my-site-ok
+      to: guides
+      label: search
+    - from: safe-agent-edits
+      to: llms-txt
+      label: agent reads
+    - from: safe-agent-edits
+      to: mcp-registry
+    - from: website-check
+      to: owner-approval
+    - from: home
+      to: owner-approval
+    - from: guides
+      to: home
+    - from: llms-txt
+      to: one-key
+    - from: owner-approval
+      to: waitlist
+    - from: one-key
+      to: waitlist
+    - from: waitlist
+      to: paid
+    - from: paid
+      to: client-approval
+    - from: client-approval
+      to: via-referral
+    - from: via-referral
+      to: agency-owners
+      label: new agency
+    - from: vercel
+      to: vercel-directory
+    - from: vercel-directory
+      to: agency-owners
+versions:
+  agents-first:
+    description: Make agents the front door. List on the MCP registry, let the website check run as a tool, and make every agent-made change carry a receipt that brings the next agency.
+    by: example
+    since:
+      nodes:
+        - agency-owners
+        - freelancers
+        - agents
+        - webflow-agencies
+        - is-my-site-ok
+        - safe-agent-edits
+        - home
+        - website-check
+        - guides
+        - llms-txt
+        - mcp-registry
+        - vercel-directory
+        - client-approval
+        - owner-approval
+        - one-key
+        - waitlist
+        - paid
+        - via-referral
+        - vercel
+      edges:
+        - agency-owners->is-my-site-ok
+        - freelancers->is-my-site-ok
+        - agents->safe-agent-edits
+        - is-my-site-ok->website-check
+        - is-my-site-ok->guides
+        - safe-agent-edits->llms-txt
+        - safe-agent-edits->mcp-registry
+        - website-check->owner-approval
+        - home->owner-approval
+        - guides->home
+        - llms-txt->one-key
+        - owner-approval->waitlist
+        - one-key->waitlist
+        - waitlist->paid
+        - paid->client-approval
+        - client-approval->via-referral
+        - via-referral->agency-owners
+        - vercel->vercel-directory
+        - vercel-directory->agency-owners
+    board:
+      nodes:
+        - id: agency-owners
+          kind: audience
+          label: Agency owners
+          status: live
+          notes: Run 5-50 client sites and answer for every change.
+        - id: freelancers
+          kind: audience
+          label: Freelance developers
+          status: live
+        - id: agents
+          kind: audience
+          label: Coding agents
+          status: live
+          notes: Claude Code
+        - id: webflow-agencies
+          kind: competitor
+          label: Agency site builders
+          status: live
+        - id: is-my-site-ok
+          kind: intent
+          label: Is my client's site broken?
+          status: live
+        - id: safe-agent-edits
+          kind: intent
+          label: Let agents edit client sites safely
+          status: live
+        - id: home
+          kind: surface
+          label: strelva.com
+          status: live
+          surface: owned
+          url: https://strelva.com
+          audience: agency-owners
+          perception: Agencies stay in control of every change.
+        - id: website-check
+          kind: surface
+          label: Free website check
+          status: live
+          surface: programmatic
+          url: https://strelva.com/website-check
+          audience: agency-owners
+          perception: It found real problems on my client's site in a minute.
+          agentReadable: true
+        - id: guides
+          kind: surface
+          label: Guides
+          status: live
+          surface: programmatic
+          audience: freelancers
+          perception: These people know client work.
+        - id: llms-txt
+          kind: surface
+          label: llms.txt and agent docs
+          status: live
+          surface: machine
+          audience: agents
+          perception: An agent can learn the product without a person.
+          agentReadable: true
+        - id: mcp-registry
+          kind: surface
+          label: MCP registry listing
+          status: building
+          surface: machine
+          audience: agents
+          perception: The safe way to let an agent touch a client site.
+          agentReadable: true
+        - id: client-approval
+          kind: surface
+          label: Client approval link
+          status: live
+          surface: embedded
+          audience: agency-owners
+          perception: My client approved it in one click.
+        - id: owner-approval
+          kind: value
+          label: Every change approved by its owner
+          status: live
+        - id: one-key
+          kind: value
+          label: One key per client
+          status: live
+        - id: waitlist
+          kind: conversion
+          label: Waitlist
+          status: live
+        - id: paid
+          kind: conversion
+          label: Paid workspace
+          status: building
+        - id: via-referral
+          kind: loop
+          label: ?via= referral
+          status: live
+          notes: Every approval link a client opens carries the agency's code.
+        - id: check-tool
+          kind: surface
+          label: Website check as an MCP tool
+          status: idea
+          surface: machine
+          audience: agents
+          agentReadable: true
+        - id: change-receipt
+          kind: surface
+          label: Change receipt
+          status: idea
+          surface: generated
+          audience: agency-owners
+          perception: Every agent change comes with proof and an owner.
+        - id: receipt-loop
+          kind: loop
+          label: Receipts bring the next agency
+          status: idea
+      edges:
+        - from: agency-owners
+          to: is-my-site-ok
+        - from: freelancers
+          to: is-my-site-ok
+        - from: agents
+          to: safe-agent-edits
+        - from: is-my-site-ok
+          to: website-check
+          label: search
+        - from: is-my-site-ok
+          to: guides
+          label: search
+        - from: safe-agent-edits
+          to: llms-txt
+          label: agent reads
+        - from: safe-agent-edits
+          to: mcp-registry
+        - from: website-check
+          to: owner-approval
+        - from: home
+          to: owner-approval
+        - from: guides
+          to: home
+        - from: llms-txt
+          to: one-key
+        - from: owner-approval
+          to: waitlist
+        - from: one-key
+          to: waitlist
+        - from: waitlist
+          to: paid
+        - from: paid
+          to: client-approval
+        - from: client-approval
+          to: via-referral
+        - from: via-referral
+          to: agency-owners
+          label: new agency
+        - from: safe-agent-edits
+          to: check-tool
+        - from: check-tool
+          to: owner-approval
+        - from: mcp-registry
+          to: one-key
+        - from: paid
+          to: change-receipt
+        - from: change-receipt
+          to: receipt-loop
+        - from: receipt-loop
+          to: agency-owners
+          label: forwarded

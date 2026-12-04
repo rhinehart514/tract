@@ -5,7 +5,7 @@ export function SectionLabel({ children, count }: { children: React.ReactNode; c
   return (
     <div className="flex items-center justify-between px-4 pt-4 pb-1.5 text-sm font-medium text-muted-foreground">
       <span>{children}</span>
-      {count !== undefined && <span className="font-mono tabular-nums">{count}</span>}
+      {count !== undefined && <span className="tabular-nums">{count}</span>}
     </div>
   );
 }

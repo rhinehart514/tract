@@ -2,3 +2,5 @@ node_modules
 dist
 *.db
 .DS_Store
+e2e/.run
+test-results

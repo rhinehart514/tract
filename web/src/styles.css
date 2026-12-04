@@ -2,72 +2,90 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 
-/* The only place colors are defined. Neutrals do the work; one accent; three statuses. */
+/* The only place colors are defined. After pen.dev: a cool light-gray canvas, white panels and
+   white cards with a soft shadow, small quiet type, and the ink near-black. Colour is rare: a
+   pastel tag per area of the go-to-market (like pen.dev's cursor labels), the blue of a
+   selection, and three statuses. */
 :root {
-  color-scheme: dark;
-  --background: oklch(0.15 0.004 270);
-  --surface: oklch(0.195 0.005 270);
-  --foreground: oklch(0.96 0.003 270);
-  --muted: oklch(0.235 0.005 270);
-  --muted-foreground: oklch(0.70 0.01 270);
-  --border: oklch(0.26 0.006 270);
-  --input: oklch(0.32 0.006 270);
-  --ring: oklch(0.72 0.17 45);
-  --primary: oklch(0.72 0.17 45);
-  --primary-foreground: oklch(0.17 0.02 45);
-  --secondary: oklch(0.24 0.005 270);
-  --secondary-foreground: oklch(0.92 0.004 270);
-  --destructive: oklch(0.70 0.18 25);
-  --success: oklch(0.76 0.14 155);
-  --warning: oklch(0.82 0.14 85);
-  /* Soft lift: a hairline highlight on top, a short shadow below. Never heavy. */
-  --lift-tile: inset 0 1px 0 oklch(1 0 0 / 0.04), 0 1px 2px oklch(0 0 0 / 0.3);
-  --lift-float: inset 0 1px 0 oklch(1 0 0 / 0.06), 0 8px 24px -8px oklch(0 0 0 / 0.5);
-}
-
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-    --background: oklch(0.99 0 0);
-    --surface: oklch(0.975 0.002 270);
-    --foreground: oklch(0.2 0.006 270);
-    --muted: oklch(0.95 0.003 270);
-    --muted-foreground: oklch(0.47 0.01 270);
-    --border: oklch(0.9 0.004 270);
-    --input: oklch(0.86 0.004 270);
-    --ring: oklch(0.6 0.17 45);
-    --primary: oklch(0.6 0.17 45);
-    --primary-foreground: oklch(0.99 0 0);
-    --secondary: oklch(0.95 0.003 270);
-    --secondary-foreground: oklch(0.25 0.006 270);
-    --destructive: oklch(0.55 0.2 25);
-    --success: oklch(0.52 0.13 155);
-    --warning: oklch(0.58 0.13 75);
-    --lift-tile: 0 1px 2px oklch(0.2 0.01 270 / 0.06), 0 0 0 1px oklch(0.2 0.01 270 / 0.02);
-    --lift-float: 0 8px 24px -8px oklch(0.2 0.01 270 / 0.18);
-  }
+  color-scheme: light;
+  --background: #ffffff;
+  --canvas: #eceef1;
+  --canvas-dot: #d5d8dd;
+  --note: #fff4c7;
+  --note-ink: #3b3426;
+  --frame-line: #b9bec6;
+  --surface: #f7f8fa;
+  --foreground: #111214;
+  --muted: #f0f1f4;
+  --muted-foreground: #6b6f76;
+  --border: #e3e5e9;
+  --ring: #3a3d42;
+  --primary: #111214;
+  --primary-foreground: #ffffff;
+  --selection: #3d7bf7;
+  --destructive: oklch(0.55 0.18 25);
+  --success: oklch(0.55 0.12 155);
+  --warning: oklch(0.62 0.12 70);
+  /* Cards on the canvas sit on a soft shadow, like objects on a design canvas. */
+  --lift-card: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 24px -10px rgb(0 0 0 / 0.14);
+  /* Menus, sheets and panels that float over the canvas. */
+  --lift-float: 0 1px 2px rgb(0 0 0 / 0.06), 0 16px 40px -12px rgb(0 0 0 / 0.18);
+  /* One pastel per area. Only tags and dots wear them, with ink text on top. */
+  --area-portfolio: #d4d7dd;
+  --area-intelligence: #a7d3f2;
+  --area-strategy: #cdbdf2;
+  --area-distribution: #a8e0d4;
+  --area-creative: #f4bacb;
+  --area-revenue: #bce3ab;
+  --area-customer: #f6d48b;
+  --area-experiments: #f5b565;
+  --area-operations: #bfc8d4;
 }
 
 @theme inline {
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, monospace;
   --color-background: var(--background);
+  --color-canvas: var(--canvas);
+  --color-selection: var(--selection);
+  --shadow-card: var(--lift-card);
   --color-surface: var(--surface);
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
-  --color-input: var(--input);
   --color-ring: var(--ring);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
   --color-destructive: var(--destructive);
   --color-success: var(--success);
   --color-warning: var(--warning);
-  --shadow-tile: var(--lift-tile);
   --shadow-float: var(--lift-float);
+  /* Radius scale, one rule: what you can pick up or that floats (a card on the board, the bar,
+     the editor, a panel above the bar, a sheet section) is `panel`; what sits inside one
+     (a copy chip, an input, a tool button, a menu or tooltip popup, a framed list) is `tile`;
+     a row inside a tile (a menu item, a list row, a sticky note's corner) is `item`; a
+     framed group of fields on a page is `frame`. Buttons and status chips are pills (`full`). */
+  --radius-item: 0.5rem;
+  --radius-tile: 0.875rem;
+  --radius-panel: 1.125rem;
+  --radius-frame: 1.5rem;
+  /* Stacking, bottom to top. Nothing uses a raw z number: in-component layering is `raised`. */
+  --z-index-raised: 1;
+  --z-index-canvas: 0;
+  --z-index-card-selected: 5;
+  --z-index-card-drag: 6;
+  --z-index-editor: 10;
+  --z-index-chrome: 15;
+  --z-index-bar: 20;
+  --z-index-overlay: 40;
+  --z-index-sheet: 45;
+  --z-index-popover: 50;
+  --z-index-toast: 60;
+  /* Type scale, five steps, four per screen at most: xs meta, sm body and rows, lede the bet
+     sentence over the canvas, base panel titles, 2xl the one page title. */
+  --text-lede: 0.9375rem;
+  --text-lede--line-height: 1.625;
 }
 
 /* Base styles sit in a layer so utilities (border-primary etc.) can override them. */
@@ -81,13 +99,12 @@
   ::selection { background: color-mix(in oklch, var(--primary) 35%, transparent); }
 }
 
-/* The canvas: a quiet dot grid that pans and zooms with the map. */
-.canvas-grid {
-  background-color: var(--background);
-  background-image: radial-gradient(circle, color-mix(in oklch, var(--muted-foreground) 22%, transparent) 1px, transparent 1.2px);
-}
+/* An empty blank in a fill-in sentence says what goes there. */
+.blank:empty::before { content: attr(data-placeholder); color: var(--muted-foreground); opacity: 0.6; font-style: italic; }
+.blank:empty { text-decoration-style: dashed; }
 
-/* Links touching the selection carry a slow flow, so direction reads at a glance. */
-@keyframes edge-flow { to { stroke-dashoffset: -20; } }
-.edge-flow { stroke-dasharray: 6 4; animation: edge-flow 1.2s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .edge-flow { animation: none; } }
+/* The canvas fills the middle pane; a faint dot grid says it can be moved around. */
+.canvas-fill { height: 100%; background-color: var(--canvas); background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px); background-size: 16px 16px; }
+
+/* Motion lives in the components (the motion package): cards glide into lanes, the editor
+   grows from its card, the queue slides. Reduced motion turns transforms off there too. */

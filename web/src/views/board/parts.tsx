@@ -1,0 +1,166 @@
+// The small pieces of a product's view: writing a note in place, the add buttons, the
+// empty board, and the loading shape.
+
+import { Plus } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { AgentRequest, AssetKind } from "@core/types.ts";
+import { EmptyState } from "@/components/patterns/EmptyState";
+import { Skeleton } from "@/components/patterns/Skeleton";
+import { Button } from "@/components/ui/button";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
+import { api } from "@/lib/api";
+import { KIND_LABEL } from "../story/AssetPanel";
+import { COLUMNS, DRAFT_BOARD } from "../story/plain";
+
+// Writing a sticky note right on the canvas: it saves as you pause and when you leave it.
+export function NoteEditor({ text, onSave, onDone }: { text: string; onSave: (text: string) => void; onDone: () => void }) {
+  const [value, setValue] = useState(text);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return (
+    <textarea
+      autoFocus
+      aria-label="The note"
+      value={value}
+      placeholder="Write a note"
+      className="field-sizing-content block min-h-20 w-full resize-none rounded-item bg-warning/15 px-3.5 py-3 text-sm text-foreground ring-2 ring-foreground outline-none placeholder:text-muted-foreground"
+      onChange={(e) => {
+        const v = e.target.value;
+        setValue(v);
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => onSave(v), 600);
+      }}
+      onBlur={() => {
+        window.clearTimeout(timer.current);
+        onSave(value);
+        onDone();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) e.currentTarget.blur();
+      }}
+    />
+  );
+}
+
+export function AddCopy({ kinds, onAdd }: { kinds: AssetKind[]; onAdd: (k: AssetKind) => void }) {
+  return (
+    <Menu>
+      <MenuTrigger render={<Button variant="ghost" size="sm" className="-ml-1" />}>
+        <Plus aria-hidden="true" /> Add copy
+      </MenuTrigger>
+      <MenuContent>
+        {kinds.map((k) => (
+          <MenuItem key={k} onClick={() => onAdd(k)}>
+            {KIND_LABEL[k]}
+          </MenuItem>
+        ))}
+      </MenuContent>
+    </Menu>
+  );
+}
+
+export function AddButton({ column, onAdd }: { column: string; onAdd: () => void }) {
+  return (
+    <Button variant="ghost" size="sm" className="-ml-1" aria-label={`Add to ${column}`} onClick={onAdd}>
+      <Plus aria-hidden="true" /> Add
+    </Button>
+  );
+}
+
+// Claude drafting this board right now: the draft it was asked for, or whatever runs about
+// the whole product while the board is still empty (right after Start).
+export const draftingRequest = (requests: AgentRequest[]): AgentRequest | null =>
+  requests.find((r) => ((r.status === "open" || r.status === "running") && r.instruction.trim() === DRAFT_BOARD.trim()) || (r.status === "running" && r.selection.length === 0)) ?? null;
+
+export function EmptyBoard({ product, runner, requests, onReload }: { product: string; runner: string | null; requests: AgentRequest[]; onReload: () => void }) {
+  const [state, setState] = useState<{ s: "idle" } | { s: "asking" } | { s: "error"; message: string }>({ s: "idle" });
+  const drafting = draftingRequest(requests);
+  const draft = () => {
+    setState({ s: "asking" });
+    // Filing it starts Claude when it's installed; otherwise it waits for an agent on tract mcp.
+    api.request(product, [], DRAFT_BOARD, "Draft from the code").then(
+      () => {
+        setState({ s: "idle" });
+        onReload();
+      },
+      (e: Error) => setState({ s: "error", message: e.message }),
+    );
+  };
+  if (drafting) {
+    const step = drafting.progress || drafting.steps.at(-1) || "";
+    const line =
+      drafting.status === "running"
+        ? step
+          ? `Claude is reading your code · ${step}`
+          : "Claude is reading your code. Its board shows up here."
+        : runner
+          ? "Claude is starting to read your code. Its board shows up here."
+          : "Claude will draft your board when it picks this up: in Claude Code inside this repo, type /mcp__tract__start.";
+    return (
+      <div role="status" aria-live="polite" className="flex h-full min-h-40 flex-col items-center justify-center p-6 text-center">
+        <p className="max-w-[65ch] text-sm text-muted-foreground">{line}</p>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <EmptyState
+        title="Empty board"
+        action={
+          <Button disabled={state.s === "asking"} onClick={draft}>
+            {state.s === "asking" ? "Asking Claude…" : "Draft from the code"}
+          </Button>
+        }
+      />
+      {state.s === "error" && (
+        <p role="alert" className="px-6 pb-6 text-center text-sm text-destructive">
+          {state.message}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// The page's shape while the workspace loads: the canvas with a few cards in their lanes, the
+// product menu and bet top left, and the bar at the foot. No side panel: the editor opens
+// beside a card. Below 1024px it's the stacked lists.
+export function ProductViewSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading the product" className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="hidden min-h-0 flex-1 lg:block">
+        <div className="canvas-fill absolute inset-0" />
+        <div className="absolute top-3 left-3 w-[min(560px,calc(100%-2rem))] space-y-2 px-4 pt-2">
+          <Skeleton className="h-6 w-40" />
+          <Skeleton className="h-5 w-full" />
+        </div>
+        <div className="absolute inset-x-0 top-40 flex justify-center gap-[72px] px-8">
+          {COLUMNS.map((c, col) => (
+            <div key={c.title} className="w-[260px] space-y-3.5">
+              {[0, 1, 2].slice(0, 3 - (col % 2)).map((i) => (
+                <Skeleton key={i} className="h-20 w-full rounded-panel" />
+              ))}
+            </div>
+          ))}
+        </div>
+        <div className="absolute bottom-4 left-1/2 flex w-[min(760px,calc(100%-2rem))] -translate-x-1/2 items-center gap-1 rounded-panel bg-background p-1 ring-1 ring-border">
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="size-8 rounded-tile" />
+          ))}
+          <Skeleton className="mx-1 h-5 w-px" />
+          <Skeleton className="h-4 flex-1" />
+          <Skeleton className="h-8 w-24 rounded-tile" />
+        </div>
+      </div>
+      <div className="space-y-6 p-4 lg:hidden">
+        <Skeleton className="h-16 w-full rounded-panel" />
+        <Skeleton className="h-5 w-3/4" />
+        {COLUMNS.map((c) => (
+          <div key={c.title} className="space-y-2">
+            <Skeleton className="h-4 w-24" />
+            <Skeleton className="h-20 w-full rounded-panel" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

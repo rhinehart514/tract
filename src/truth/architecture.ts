@@ -1,92 +1,137 @@
-// The distribution architecture in git: gtm/architecture.yaml is production (what
-// exists), gtm/branches/<name>.yaml are possible futures. Agents may write branches;
-// only a person merges a branch into production.
+// The board in the .tract file: one board, no branches. Claude changes it directly, and
+// every change Claude makes keeps the board as it was before in `history`, so you can
+// undo it. Cards a person wrote or edited are theirs: Claude never changes or removes
+// them; it can only say what it would change in its answer.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { parse, stringify } from "yaml";
-import { z } from "zod";
-import { anchorTo, layout, problems } from "../core/architecture.ts";
-import { NODE_KINDS, NODE_STATUSES, SURFACE_TYPES, type Architecture, type Branch } from "../core/types.ts";
+import { anchorTo, layout, problems, rebase } from "../core/architecture.ts";
+import type { ArchNode, Architecture, BoardChange } from "../core/types.ts";
 import { GtmError, TruthError } from "../shared/errors.ts";
+import { BoardSchema, readDoc, updateDoc, type Tract } from "./files.ts";
 
-const Node = z.object({
-  id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "node ids are lowercase-with-dashes"),
-  kind: z.enum(NODE_KINDS),
-  label: z.string().min(1),
-  status: z.enum(NODE_STATUSES).default("idea"),
-  surface: z.enum(SURFACE_TYPES).optional(),
-  url: z.url().optional(),
-  audience: z.string().optional(),
-  perception: z.string().optional(),
-  agentReadable: z.boolean().optional(),
-  notes: z.string().optional(),
-  at: z.tuple([z.number(), z.number()]).optional(),
-});
-const Edge = z.object({ from: z.string(), to: z.string(), label: z.string().optional() });
-export const ArchitectureSchema = z.object({ nodes: z.array(Node).default([]), edges: z.array(Edge).default([]) });
-const BranchFile = z.object({
-  description: z.string().default(""),
-  createdBy: z.string().default("you"),
-  since: z.object({ nodes: z.array(z.string()), edges: z.array(z.string()) }).optional(),
-  architecture: ArchitectureSchema,
-});
+export const ArchitectureSchema = BoardSchema;
+// How many of Claude's changes can be undone.
+const KEEP = 20;
 
-export const PRODUCTION = "production";
-const BRANCH_NAME = /^[a-z0-9][a-z0-9-]{0,40}$/;
-
-const readYaml = (path: string): unknown => (existsSync(path) ? (parse(readFileSync(path, "utf8")) ?? {}) : null);
-
-// Positions are filled in for nodes that have none, so every reader sees a placed graph.
-const parseArch = (raw: unknown, where: string, base?: Architecture): Architecture => {
-  const r = ArchitectureSchema.safeParse(raw ?? {});
-  if (!r.success) throw new TruthError(`${where}: ${r.error.issues[0]?.path.join(".") ?? ""} ${r.error.issues[0]?.message ?? "invalid"}`);
-  const arch = r.data as Architecture;
+// Positions are filled in for blocks that have none, so every reader sees a placed board.
+const placed = (arch: Architecture, where: string, base?: Architecture): Architecture => {
   const issues = problems(arch);
   if (issues.length) throw new TruthError(`${where}: ${issues[0]}`);
-  // A branch sits on production's map: shared nodes keep production's place.
   return base ? anchorTo(base, arch) : layout(arch);
 };
 
-const clean = (a: Architecture): Architecture => ({
-  nodes: a.nodes.map((n) => Object.fromEntries(Object.entries(n).filter(([, v]) => v !== undefined && v !== "")) as typeof n),
-  edges: a.edges,
-});
+const clean = (a: Architecture): Tract["board"] =>
+  ({
+    ...(a.frames?.length ? { frames: a.frames } : {}),
+    nodes: a.nodes.map((n) => Object.fromEntries(Object.entries(n).filter(([, v]) => v !== undefined && v !== ""))),
+    edges: a.edges,
+  }) as Tract["board"];
 
-export const readProduction = (gtmDir: string): Architecture => parseArch(readYaml(join(gtmDir, "architecture.yaml")), "gtm/architecture.yaml");
-
-export const writeProduction = (gtmDir: string, a: Architecture): void => {
+const check = (a: Architecture): void => {
   const issues = problems(a);
-  if (issues.length) throw new GtmError(issues[0] ?? "Invalid architecture.", 422, "architecture_invalid");
-  writeFileSync(join(gtmDir, "architecture.yaml"), `# Distribution architecture: what exists today. Merge branches into it from the app.\n${stringify(clean(a))}`);
+  if (issues.length) throw new GtmError(issues[0] ?? "Invalid board.", 422, "architecture_invalid");
 };
 
-export const listBranches = (gtmDir: string): Branch[] => {
-  const dir = join(gtmDir, "branches");
-  if (!existsSync(dir)) return [];
-  const base = readProduction(gtmDir);
-  return readdirSync(dir)
-    .filter((f) => f.endsWith(".yaml"))
-    .sort()
-    .map((f) => {
-      const name = f.replace(/\.yaml$/, "");
-      const r = BranchFile.safeParse(readYaml(join(dir, f)));
-      if (!r.success) throw new TruthError(`gtm/branches/${f}: ${r.error.issues[0]?.message ?? "invalid"}`);
-      return { name, description: r.data.description, createdBy: r.data.createdBy, since: r.data.since, architecture: parseArch(r.data.architecture, `gtm/branches/${f}`, base) };
+// What a card says, without where it sits or who wrote it.
+const content = (n: ArchNode): string => JSON.stringify({ ...n, at: undefined, by: undefined });
+const theirs = (n: ArchNode | undefined): boolean => n?.by === "claude";
+const edgeKey = (e: { from: string; to: string }) => `${e.from}->${e.to}`;
+
+// `file` is the product's .tract path.
+export const readProduction = (file: string): Architecture => placed(readDoc(file).board as Architecture, "board");
+
+// A person's edit. A card whose words they changed, or that they added, becomes theirs.
+// With `base` (the board the edit was made on), only what the edit changed is written, onto
+// the board as it is now: a window that hadn't seen Claude's latest change can't undo it.
+export const writeProduction = (file: string, edit: Architecture, base?: Architecture): void => {
+  check(edit);
+  updateDoc(file, (d) => {
+    const a = base ? rebase(placed(d.board as Architecture, "board"), base, edit) : edit;
+    check(a);
+    const before = new Map((d.board.nodes as ArchNode[]).map((n) => [n.id, n]));
+    const nodes = a.nodes.map((n): ArchNode => {
+      const was = before.get(n.id);
+      return !was || content(was) !== content(n) ? { ...n, by: "you" } : { ...n, by: was.by };
     });
+    d.board = clean({ nodes, edges: a.edges, ...(a.frames ? { frames: a.frames } : {}) });
+  });
 };
 
-export const writeBranch = (gtmDir: string, b: Branch): void => {
-  if (b.name === PRODUCTION || !BRANCH_NAME.test(b.name)) throw new GtmError(`"${b.name}" can't be a branch name. Use lowercase-with-dashes, not "production".`, 400, "bad_branch");
-  const issues = problems(b.architecture);
-  if (issues.length) throw new GtmError(issues[0] ?? "Invalid architecture.", 422, "architecture_invalid");
-  const dir = join(gtmDir, "branches");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, `${b.name}.yaml`), `# A possible future. Compare it in the app; a person merges it.\n${stringify({ description: b.description, createdBy: b.createdBy, ...(b.since ? { since: b.since } : {}), architecture: clean(b.architecture) })}`);
+// Claude's edit, given as the whole board it wants. Its own cards change freely; yours stay as
+// they are. Returns what it changed and the cards of yours it left alone.
+export const applyByAgent = (file: string, next: Architecture, by: string, why: string): BoardChange => {
+  check(next);
+  let change: BoardChange = { at: "", by, why, added: [], changed: [], removed: [], kept: [] };
+  updateDoc(file, (d) => {
+    const now = d.board as Architecture;
+    const current = new Map(now.nodes.map((n) => [n.id, n]));
+    const wanted = new Map(next.nodes.map((n) => [n.id, n]));
+    const added: string[] = [];
+    const changed: string[] = [];
+    const removed: string[] = [];
+    const kept: string[] = [];
+    const nodes: ArchNode[] = [];
+    for (const n of now.nodes) {
+      const w = wanted.get(n.id);
+      if (!theirs(n)) {
+        if (!w || content(w) !== content(n)) kept.push(n.id);
+        nodes.push(n);
+      } else if (!w) removed.push(n.id);
+      else {
+        if (content(w) !== content(n)) changed.push(n.id);
+        nodes.push({ ...w, at: n.at, by: "claude" });
+      }
+    }
+    for (const w of next.nodes) {
+      if (current.has(w.id)) continue;
+      added.push(w.id);
+      nodes.push({ ...w, by: "claude" });
+    }
+    const ids = new Set(nodes.map((n) => n.id));
+    // Links Claude drew, plus yours that still join two cards.
+    const edges = [...new Map([...next.edges, ...now.edges].filter((e) => ids.has(e.from) && ids.has(e.to)).map((e) => [edgeKey(e), e])).values()];
+    if (!added.length && !changed.length && !removed.length && edges.length === now.edges.length) {
+      change = { ...change, kept };
+      return;
+    }
+    const at = new Date().toISOString();
+    change = { at, by, why, added, changed, removed, kept };
+    d.history = [...d.history, { ...change, board: d.board }].slice(-KEEP);
+    const frames = next.frames ?? now.frames;
+    d.board = clean(placed({ nodes, edges, ...(frames ? { frames } : {}) }, "board", now));
+  });
+  return change;
 };
 
-export const deleteBranch = (gtmDir: string, name: string): void => {
-  const path = join(gtmDir, "branches", `${name}.yaml`);
-  if (!BRANCH_NAME.test(name) || !existsSync(path)) throw new GtmError(`No branch "${name}".`, 404, "unknown_branch");
-  rmSync(path);
+export const listHistory = (file: string): BoardChange[] =>
+  readDoc(file)
+    .history.map((h): BoardChange => ({ at: h.at, by: h.by, why: h.why, added: h.added, changed: h.changed, removed: h.removed, kept: h.kept, ...(h.settled ? { settled: true as const } : {}) }))
+    .reverse();
+
+// Keep one of Claude's changes: it stays undoable, but no window marks its cards any more.
+export const keepChange = (file: string, at: string): void => {
+  updateDoc(file, (d) => {
+    const h = d.history.find((x) => x.at === at);
+    if (!h) throw new GtmError("That change is gone, so there's nothing to keep.", 404, "no_change");
+    h.settled = true;
+  });
+};
+
+// Undo one of Claude's changes: the board goes back to how it was before it, except cards you
+// wrote or edited since, which stay as you left them.
+export const undoAgent = (file: string, at: string): Architecture => {
+  updateDoc(file, (d) => {
+    const i = d.history.findIndex((h) => h.at === at);
+    const h = d.history[i];
+    if (!h) throw new GtmError("That change can't be undone any more.", 404, "no_change");
+    const yours = (d.board.nodes as ArchNode[]).filter((n) => !theirs(n));
+    const back = (h.board.nodes as ArchNode[]).filter((n) => !yours.some((y) => y.id === n.id));
+    const nodes = [...back, ...yours];
+    const ids = new Set(nodes.map((n) => n.id));
+    const edges = [...new Map([...h.board.edges, ...d.board.edges].filter((e) => ids.has(e.from) && ids.has(e.to)).map((e) => [edgeKey(e), e])).values()];
+    const frames = (h.board.frames ?? d.board.frames) as Architecture["frames"];
+    d.board = clean({ nodes, edges, ...(frames ? { frames } : {}) });
+    // This change and every later one of Claude's are undone together.
+    d.history = d.history.slice(0, i);
+  });
+  return readProduction(file);
 };

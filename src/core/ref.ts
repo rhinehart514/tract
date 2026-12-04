@@ -1,14 +1,5 @@
-// A frame's ref: a short code that rides along in links (?ref=g1z) so results
-// can find their way back to the frame that caused them.
-
-export const refOf = (frameId: number): string => `g${frameId.toString(36)}`;
-
-export const frameIdOf = (ref: string): number | null => {
-  const m = /^g([0-9a-z]+)$/i.exec(ref.trim());
-  if (!m) return null;
-  const n = Number.parseInt(m[1] ?? "", 36);
-  return Number.isSafeInteger(n) && n > 0 ? n : null;
-};
+// A copy's ref (its id) rides along in its links (?ref=launch-post) so a visit can be
+// traced back to the words that caused it in your own analytics.
 
 // Add ?ref= to every link in a text, keeping any query string it already has.
 export const tagLinks = (text: string, ref: string): string =>

@@ -3,7 +3,12 @@
 
 import type { SurfacePreview } from "../core/types.ts";
 import { str, strOrNull, type Row, type Sql } from "../shared/sql.ts";
-import { fetchPage } from "./market.ts";
+
+const fetchPage = async (url: string): Promise<string> => {
+  const res = await fetch(url, { headers: { "user-agent": "tract-link-preview (+local)" }, redirect: "follow", signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw new Error(`${new URL(url).host} answered ${res.status}`);
+  return res.text();
+};
 
 const meta = (html: string, key: string): string | null => {
   const a = new RegExp(`<meta[^>]+(?:property|name)=["']${key}["'][^>]+content=["']([^"']*)["']`, "i").exec(html)?.[1];

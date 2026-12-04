@@ -1,7 +1,7 @@
 /**
  * SegmentedControl
  * Adapted from Klyv (https://github.com/Klyv-UI/klyv) via 21st.dev, © 2026 Klyv contributors, MIT License.
- * Changes: gtm tokens, a thumb that slides between options, counts on options.
+ * Changes: Tract tokens, one compact size, a thumb that slides between options.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
  * associated documentation files (the "Software"), to deal in the Software without restriction,
@@ -12,14 +12,12 @@
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
  */
 
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { cn } from "@/lib/utils";
 
 export interface SegmentedOption<T extends string = string> {
   value: T;
   label: string;
-  // Shown after the label, for a count or a dot.
-  extra?: ReactNode;
 }
 
 // Single-select from a few options: a radiogroup with roving focus, so arrow keys
@@ -29,14 +27,12 @@ export function SegmentedControl<T extends string = string>({
   value,
   onValueChange,
   label,
-  size = "md",
   className,
 }: {
   options: SegmentedOption<T>[];
   value: T;
   onValueChange: (value: T) => void;
   label: string;
-  size?: "sm" | "md";
   className?: string;
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -65,11 +61,11 @@ export function SegmentedControl<T extends string = string>({
   };
 
   return (
-    <div role="radiogroup" aria-label={label} className={cn("relative inline-flex items-center gap-0.5 rounded-full bg-muted p-1", className)}>
+    <div role="radiogroup" aria-label={label} className={cn("relative inline-flex items-center gap-0.5 rounded-full bg-muted p-0.5", className)}>
       {thumb && (
         <span
           aria-hidden="true"
-          className="absolute top-1 bottom-1 rounded-full bg-surface shadow-tile ring-1 ring-border transition-all duration-200 ease-out"
+          className="absolute top-0.5 bottom-0.5 rounded-full bg-background ring-1 ring-border transition-all duration-200 ease-out"
           style={{ left: thumb.left, width: thumb.width }}
         />
       )}
@@ -89,12 +85,11 @@ export function SegmentedControl<T extends string = string>({
             onKeyDown={(e) => move(e, i)}
             className={cn(
               "relative inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full font-medium transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
-              size === "sm" ? "h-7 px-3 text-sm" : "h-8 px-4 text-sm",
+              "h-7 px-3 text-sm",
               selected ? "text-foreground" : "text-muted-foreground hover:text-foreground",
             )}
           >
             {o.label}
-            {o.extra}
           </button>
         );
       })}

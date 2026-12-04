@@ -1,7 +1,7 @@
-// Pure operations on a distribution architecture: check it, compare two, score
-// one, and place nodes that have no position yet.
+// Pure operations on a board: check it, score it, and place cards that have no
+// position yet.
 
-import type { ArchDiff, ArchEdge, ArchMetrics, ArchNode, Architecture, BranchBase, NodeKind } from "./types.ts";
+import type { ArchEdge, ArchMetrics, ArchNode, Architecture, NodeKind } from "./types.ts";
 
 export const problems = (a: Architecture): string[] => {
   const out: string[] = [];
@@ -11,6 +11,11 @@ export const problems = (a: Architecture): string[] => {
     ids.add(n.id);
     if (n.kind === "surface" && !n.surface) out.push(`Surface "${n.id}" needs a surface type.`);
   }
+  const frames = new Set<string>();
+  for (const f of a.frames ?? []) {
+    if (frames.has(f.id)) out.push(`Two frames share the id "${f.id}".`);
+    frames.add(f.id);
+  }
   for (const e of a.edges) {
     if (!ids.has(e.from)) out.push(`An edge starts at "${e.from}", which isn't a node.`);
     if (!ids.has(e.to)) out.push(`An edge ends at "${e.to}", which isn't a node.`);
@@ -19,33 +24,9 @@ export const problems = (a: Architecture): string[] => {
 };
 
 const edgeKey = (e: ArchEdge): string => `${e.from}->${e.to}`;
-const FIELDS: (keyof ArchNode)[] = ["kind", "label", "status", "surface", "url", "audience", "perception", "agentReadable", "notes"];
 
-export const baseOf = (a: Architecture): BranchBase => ({ nodes: a.nodes.map((n) => n.id), edges: a.edges.map((e) => `${e.from}->${e.to}`) });
-
-// With "since", only what the branch itself took out counts as removed.
-export const diffArchitectures = (base: Architecture, next: Architecture, since?: BranchBase): ArchDiff => {
-  const before = new Map(base.nodes.map((n) => [n.id, n]));
-  const after = new Map(next.nodes.map((n) => [n.id, n]));
-  const changed: ArchDiff["changed"] = [];
-  for (const [id, b] of before) {
-    const a = after.get(id);
-    if (!a) continue;
-    const fields = FIELDS.filter((f) => JSON.stringify(b[f] ?? null) !== JSON.stringify(a[f] ?? null));
-    if (fields.length) changed.push({ before: b, after: a, fields });
-  }
-  const be = new Set(base.edges.map(edgeKey));
-  const ae = new Set(next.edges.map(edgeKey));
-  return {
-    added: next.nodes.filter((n) => !before.has(n.id)),
-    removed: base.nodes.filter((n) => !after.has(n.id) && (!since || since.nodes.includes(n.id))),
-    changed,
-    edgesAdded: next.edges.filter((e) => !be.has(edgeKey(e))),
-    edgesRemoved: base.edges.filter((e) => !ae.has(edgeKey(e)) && (!since || since.edges.includes(edgeKey(e)))),
-  };
-};
-
-// Deterministic scores any two architectures can be compared on.
+// People, needs and promises have no status of their own; only what you build and who could send them do.
+export const hasStatus = (k: NodeKind): boolean => k === "surface" || k === "conversion" || k === "loop" || k === "partner";
 export const metrics = (a: Architecture, evidenced: Set<string>): ArchMetrics => {
   const linked = new Set(a.edges.flatMap((e) => [e.from, e.to]));
   const surfaces = a.nodes.filter((n) => n.kind === "surface");
@@ -69,10 +50,11 @@ export const metrics = (a: Architecture, evidenced: Set<string>): ArchMetrics =>
   };
 };
 
-// Columns follow the path from a person to a loop; rows stack within a column.
-export const COLUMN: Record<NodeKind, number> = { audience: 0, competitor: 0, intent: 1, partner: 1, surface: 2, value: 3, conversion: 4, loop: 5 };
-export const COL_W = 360;
-export const ROW_H = 180;
+// The four lanes, left to right: who, where, proof, pay; sticky notes to the right of them.
+// Rows stack within a lane. Only where a card starts; after that it goes wherever it's put.
+export const COLUMN: Record<NodeKind, number> = { audience: 0, intent: 0, competitor: 0, surface: 1, partner: 1, value: 2, conversion: 3, loop: 3, note: 4 };
+export const COL_W = 320;
+export const ROW_H = 150;
 
 // Unplaced nodes go in their kind's column. Within a column they're ordered by the
 // average row of what feeds them, which keeps links from crossing, and each
@@ -80,6 +62,8 @@ export const ROW_H = 180;
 export const layout = (a: Architecture): Architecture => {
   const free = a.nodes.filter((n) => !n.at);
   if (free.length === 0) return a;
+  // On a board that's already placed, new blocks go under their column, never on top of a block.
+  if (free.length < a.nodes.length) return anchorTo({ ...a, nodes: a.nodes.filter((n) => n.at) }, a);
   const cols = new Map<number, ArchNode[]>();
   for (const n of free) cols.set(COLUMN[n.kind], [...(cols.get(COLUMN[n.kind]) ?? []), n]);
   const tallest = Math.max(...[...cols.values()].map((c) => c.length));
@@ -97,9 +81,8 @@ export const layout = (a: Architecture): Architecture => {
   return { ...a, nodes: a.nodes.map((n) => (n.at ? n : { ...n, at: [COLUMN[n.kind] * COL_W, Math.round((row.get(n.id) ?? 0) * ROW_H)] as [number, number] })) };
 };
 
-// A branch keeps production's positions, so its changes line up on the same map.
-// Nodes production already has take production's place; new ones go to the
-// bottom of their kind's column.
+// A new version of the board keeps the old one's positions: cards already placed keep
+// their place; new ones go to the bottom of their kind's column.
 export const anchorTo = (base: Architecture, next: Architecture): Architecture => {
   const at = new Map(base.nodes.flatMap((n) => (n.at ? [[n.id, n.at] as const] : [])));
   const bottom = new Map<number, number>();
@@ -119,32 +102,43 @@ export const anchorTo = (base: Architecture, next: Architecture): Architecture =
   };
 };
 
-// What a branch does to production, as one map: production plus the branch's new
-// nodes and links, each change marked.
-export type Ghost = "new" | "changed" | "removed";
-export const overlay = (base: Architecture, next: Architecture, since?: BranchBase): { arch: Architecture; ghosts: Record<string, Ghost>; ghostEdges: Set<string> } => {
-  const d = diffArchitectures(base, next, since);
-  const ghosts: Record<string, Ghost> = {};
-  for (const n of d.added) ghosts[n.id] = "new";
-  for (const c of d.changed) ghosts[c.after.id] = "changed";
-  for (const n of d.removed) ghosts[n.id] = "removed";
-  const ghostEdges = new Set([...d.edgesAdded, ...d.edgesRemoved].map(edgeKey));
-  // New nodes are placed against production as it is now, so a branch saved
-  // against an older map never lands on top of what's there.
-  const placed = anchorTo(base, { nodes: d.added.map((n) => ({ ...n, at: undefined })), edges: [] }).nodes;
-  return { arch: { nodes: [...base.nodes, ...placed], edges: [...base.edges, ...d.edgesAdded] }, ghosts, ghostEdges };
-};
-
-// Apply a branch onto production as it is now: production's later additions stay.
-export const rebase = (prod: Architecture, next: Architecture, since?: BranchBase): Architecture => {
-  if (!since) return next;
-  const ids = new Set(next.nodes.map((n) => n.id));
-  const keys = new Set(next.edges.map(edgeKey));
-  const kept = prod.nodes.filter((n) => !ids.has(n.id) && !since.nodes.includes(n.id));
-  const nodes = [...next.nodes, ...kept];
-  const all = new Set(nodes.map((n) => n.id));
-  const edges = [...next.edges, ...prod.edges.filter((e) => !keys.has(edgeKey(e)) && !since.edges.includes(edgeKey(e)) && all.has(e.from) && all.has(e.to))];
-  return { nodes, edges };
-};
-
 export { edgeKey };
+
+// One edit, carried onto the board as it is now: the cards and links that changed between
+// `from` and `to` take the edit's version (added, changed or gone); everything else stays as
+// `current` has it, since someone else (Claude, another window) may have changed it meanwhile.
+// Saves and undo both go through this, so neither can roll back a change it didn't make.
+const stable = (n: ArchNode | undefined): string => (n ? JSON.stringify(Object.fromEntries(Object.entries(n).filter(([k, v]) => k !== "by" && v !== undefined).sort(([a], [b]) => a.localeCompare(b)))) : "");
+export const rebase = (current: Architecture, from: Architecture, to: Architecture): Architecture => {
+  const before = new Map(from.nodes.map((n) => [n.id, n]));
+  const after = new Map(to.nodes.map((n) => [n.id, n]));
+  const touched = new Set([...before.keys(), ...after.keys()].filter((id) => stable(before.get(id)) !== stable(after.get(id))));
+  const nodes = current.nodes.flatMap((n) => {
+    if (!touched.has(n.id)) return [n];
+    const mine = after.get(n.id);
+    return mine ? [mine] : [];
+  });
+  const here = new Set(nodes.map((n) => n.id));
+  for (const id of touched) {
+    const mine = after.get(id);
+    if (mine && !here.has(id)) nodes.push(mine);
+  }
+  const ids = new Set(nodes.map((n) => n.id));
+  const fromE = new Set(from.edges.map(edgeKey));
+  const toE = new Set(to.edges.map(edgeKey));
+  const edges = [...current.edges.filter((e) => toE.has(edgeKey(e)) || !fromE.has(edgeKey(e))), ...to.edges.filter((e) => !fromE.has(edgeKey(e)))];
+  const seen = new Set<string>();
+  // Frames move as one list: the edit's, if it changed them; otherwise as they are now.
+  const framesChanged = JSON.stringify(from.frames ?? []) !== JSON.stringify(to.frames ?? []);
+  const frames = framesChanged ? to.frames : current.frames;
+  return {
+    ...(frames?.length ? { frames } : {}),
+    nodes,
+    edges: edges.filter((e) => {
+      const k = edgeKey(e);
+      if (seen.has(k) || !ids.has(e.from) || !ids.has(e.to)) return false;
+      seen.add(k);
+      return true;
+    }),
+  };
+};

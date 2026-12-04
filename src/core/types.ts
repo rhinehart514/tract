@@ -1,4 +1,4 @@
-// The published language of gtm's four contexts. Pure types, no Node imports,
+// The published language of Tract's three contexts. Pure types, no Node imports,
 // so the server, the MCP and the web app all speak exactly the same shapes.
 // See GLOSSARY.md for what each term means.
 
@@ -28,7 +28,8 @@ export interface Audience {
   who: string;
 }
 
-export const RULE_KINDS = ["avoid", "max_words", "max_items", "note"] as const;
+// "replace" holds "old -> new": say the new words instead of the old ones (learned from your edits).
+export const RULE_KINDS = ["avoid", "replace", "max_words", "max_items", "note"] as const;
 export type RuleKind = (typeof RULE_KINDS)[number];
 export type RuleScope = "global" | `audience:${string}` | `channel:${string}`;
 
@@ -41,26 +42,52 @@ export interface StrategyRule {
   version: number;
 }
 
-export interface Safety {
-  emailPerDay: number;
-  cooldownDays: number;
-  hours: [number, number];
-}
-
 export const CHANNELS = ["email", "post", "page", "listing", "hero", "note"] as const;
 export type ChannelId = (typeof CHANNELS)[number];
 
-export interface Play {
-  id: string;
-  name: string;
-  trigger: string;
-  cta: string;
-  move: ChannelId;
-  sources: { type: string; query: string }[];
-  body: string;
+// The aggregate root of Product Truth: what you sell and who it's for.
+// Where a product stands in the portfolio, and the bet it's making.
+export const STAGES = ["testing", "holding", "scaling", "killed"] as const;
+export type Stage = (typeof STAGES)[number];
+export interface Bet {
+  stage: Stage;
+  // What has to be true for this product to work, in one line.
+  says: string;
+  // The test that decides it: a date and what passing means ("3 paying or $50/mo"). Either may still be empty.
+  test: { by: string; pass: string } | null;
+  // The one number that says whether it's working.
+  primary: string;
+  // How far the test has got, as you last counted it (3 of the 10 who must pay), and when.
+  count?: { n: number; on: string } | null;
+  // Every call you made on it, oldest first: the stage you chose, when, and why.
+  log: { on: string; stage: Stage; why: string }[];
 }
 
-// The aggregate root of Product Truth: what you sell and who it's for.
+// The person behind every product: the one buyer they share, where they post, their voice.
+export interface You {
+  name: string;
+  buyer: string;
+  // Where you post every ship: your founder channel first.
+  channels: string[];
+  // The 2-3 communities where your buyer already talks.
+  communities: string[];
+  voice: string[];
+}
+
+// One product in the portfolio, as the weekly review sees it.
+export interface PortfolioRow {
+  product: string;
+  name: string;
+  bet: Bet | null;
+  // Days until the test date; negative once it has passed.
+  daysLeft: number | null;
+  // The primary number's latest reading, when a tool has measured it.
+  primary: { label: string; value: number; before: number | null; period: string } | null;
+  factsToCheck: number;
+  // What needs your call now, in plain words, or null.
+  due: string | null;
+}
+
 export interface Offer {
   product: string;
   name: string;
@@ -72,10 +99,7 @@ export interface Offer {
   claims: Claim[];
   pricingTiers: Claim[];
   rules: StrategyRule[];
-  plays: Play[];
-  safety: Safety;
-  market: string[];
-  kill: { minSends: number; minReplyRate: number };
+  bet: Bet | null;
   version: string;
   dir: string;
 }
@@ -83,7 +107,8 @@ export interface Offer {
 export interface Proposal {
   id: number;
   product: string;
-  kind: "rule" | "offer";
+  // A fact change: { claim, text?, proof?, drop? } (see FactChange in src/truth/index.ts).
+  kind: "rule" | "offer" | "fact";
   payload: Record<string, unknown>;
   rationale: string;
   proposedBy: string;
@@ -100,9 +125,6 @@ export type SignalStatus = "open" | "answered" | "dismissed";
 export const ENTITY_KINDS = ["person", "company", "surface", "query"] as const;
 export type EntityKind = (typeof ENTITY_KINDS)[number];
 
-// Plain reasons a person gives when a find isn't worth acting on.
-export const DISMISS_REASONS = ["Not our buyer", "Too small", "Bad timing", "Already a customer", "Noise"] as const;
-
 export interface Entity {
   id: number;
   kind: EntityKind;
@@ -112,6 +134,10 @@ export interface Entity {
   url: string | null;
   ownerProduct: string;
 }
+
+// What Claude files only so it can write a draft (source "claude") is a note behind the
+// draft, not a find: it never shows among finds or problems.
+export const isDraftNote = (s: { sourceName: string }): boolean => s.sourceName.trim().toLowerCase() === "claude";
 
 export interface Signal {
   id: number;
@@ -132,98 +158,7 @@ export interface Signal {
   createdAt: string;
 }
 
-export const OBJECTIONS = ["price", "trust", "missing_feature", "unclear", "timing", "other"] as const;
-export type Objection = (typeof OBJECTIONS)[number];
-
-export interface BuyerSignal {
-  id: number;
-  product: string;
-  entityId: number | null;
-  frameId: number | null;
-  source: "email_reply" | "sales_call" | "churn_reason" | "manual";
-  quote: string;
-  category: Objection;
-  offerVersion: string;
-  at: string;
-}
-
-export interface SnapshotChange {
-  field: "title" | "headline" | "description" | "prices" | "claims";
-  before: string;
-  after: string;
-}
-
-export interface MarketSnapshot {
-  id: number;
-  product: string;
-  url: string;
-  capturedAt: string;
-  title: string;
-  headline: string;
-  description: string;
-  prices: string[];
-  claims: string[];
-  diff: SnapshotChange[];
-}
-
-export const RESULT_KINDS = ["visit", "reply", "call", "signup", "paid"] as const;
-export type ResultKind = (typeof RESULT_KINDS)[number];
-
-export interface Result {
-  id: number;
-  ref: string;
-  frameId: number | null;
-  product: string;
-  kind: ResultKind;
-  value: number;
-  source: string;
-  at: string;
-}
-
-// How one frame performs: bound to the frame and the offer version it was made under.
-export interface FunnelStep {
-  frameId: number;
-  product: string;
-  offerVersion: string;
-  visits: number;
-  replies: number;
-  calls: number;
-  conversions: number;
-  revenue: number;
-  dropOffRate: number | null;
-}
-
 // --------------------------------------------------------------- Strategy Canvas
-
-export const FRAME_STATUSES = ["draft", "staged", "live", "archived"] as const;
-export type FrameStatus = (typeof FRAME_STATUSES)[number];
-
-export const OUTCOMES = ["replied", "meeting", "won", "lost", "no_reply", "live"] as const;
-export type Outcome = (typeof OUTCOMES)[number];
-
-// A unit of channel content answering one or more signals, from draft to live.
-export interface Frame {
-  id: number;
-  ref: string;
-  product: string;
-  channel: ChannelId;
-  audience: string;
-  status: FrameStatus;
-  title: string;
-  to: string;
-  subject: string;
-  body: string;
-  signalIds: number[];
-  entityId: number | null;
-  approvedHash: string | null;
-  approvedAt: string | null;
-  sentAt: string | null;
-  outcome: Outcome | null;
-  overrideReason: string | null;
-  truthVersion: string;
-  createdAt: string;
-  updatedAt: string;
-}
 
 export interface Check {
   id: string;
@@ -231,26 +166,18 @@ export interface Check {
   value: string;
   ok: boolean;
   hint: string;
-  // A hard check blocks staging unless a person overrides it with a reason.
+  // A hard check blocks approval unless a person overrides it with a reason.
   hard: boolean;
 }
 
 export interface ClaimUse {
   claimId: string;
   status: ClaimStatus;
-  how: "cited" | "matched";
+  // Cited as {id}, repeated a figure, or said the same thing in other words.
+  how: "cited" | "matched" | "paraphrased";
 }
 
-export interface Note {
-  id: number;
-  frameId: number;
-  author: "agent" | "you";
-  kind: "suggestion" | "critique" | "note";
-  body: string;
-  createdAt: string;
-}
-
-export const ALERT_KINDS = ["claim_changed", "promise_vs_product", "cross_channel_drift", "category_overlap", "objection_spike", "conversion_drop", "competitor_shift"] as const;
+export const ALERT_KINDS = ["claim_changed", "promise_vs_product", "cross_channel_drift", "category_overlap"] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 
 export interface CoherenceAlert {
@@ -264,75 +191,12 @@ export interface CoherenceAlert {
   resolvedAt: string | null;
 }
 
-// --------------------------------------------------------- Execution & Safety
-
-export const ACCOUNT_STATUSES = ["cold", "active_sequence", "replied", "customer", "do_not_contact"] as const;
-export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
-
-export interface Account {
-  entityId: number;
-  domain: string | null;
-  status: AccountStatus;
-  lastTouchedAt: string | null;
-  cooldownUntil: string | null;
-  lockedByFrame: number | null;
-  repliedProduct: string | null;
-}
-
-export type Clearance = { ok: true } | { ok: false; code: "excluded" | "customer" | "in_conversation" | "cooldown" | "locked" | "outside_hours" | "daily_cap"; reason: string };
-
-export interface Touch {
-  id: number;
-  entityId: number;
-  product: string;
-  frameId: number | null;
-  channel: ChannelId;
-  sentAt: string;
-}
-
-export interface Exclusion {
-  id: number;
-  pattern: string;
-  reason: string;
-  createdAt: string;
-}
-
-export interface TimelineItem {
-  at: string;
-  kind: "signal" | "frame" | "touch" | "result" | "buyer_signal";
-  product: string;
-  text: string;
-}
-
-export const BATCH_STATES = ["dry_run", "pending_human", "approved", "executed", "aborted"] as const;
-export type BatchState = (typeof BATCH_STATES)[number];
-
-export interface BatchItem {
-  frameId: number;
-  state: "pending" | "sent" | "blocked" | "aborted";
-  reason: string | null;
-}
-
-export interface ActionBatch {
-  id: number;
-  product: string;
-  channel: ChannelId;
-  state: BatchState;
-  risk: "low" | "medium" | "high";
-  createdBy: string;
-  createdAt: string;
-  approvedAt: string | null;
-  executedAt: string | null;
-  abortedReason: string | null;
-  items: BatchItem[];
-}
-
-
 // ------------------------------------------------------- Distribution architecture
 // How the product reaches people, as a graph committed in gtm/architecture.yaml.
-// Production is what exists; branches are possible futures.
+// The board: one per product, what exists and what you plan.
 
-export const NODE_KINDS = ["audience", "intent", "surface", "value", "conversion", "loop", "partner", "competitor"] as const;
+// `note`: a sticky note on the board, a person's free text (an idea, a question, something to ask Claude).
+export const NODE_KINDS = ["audience", "intent", "surface", "value", "conversion", "loop", "partner", "competitor", "note"] as const;
 export type NodeKind = (typeof NODE_KINDS)[number];
 
 export const SURFACE_TYPES = ["owned", "programmatic", "external", "machine", "embedded", "generated", "human", "emergent"] as const;
@@ -355,6 +219,51 @@ export interface ArchNode {
   agentReadable?: boolean;
   notes?: string;
   at?: [number, number];
+  // Who wrote it. Claude never changes a card a person wrote or edited.
+  by?: "you" | "claude";
+  // How it looks and which part of the go-to-market it belongs to. Unset, both follow from its kind.
+  shape?: Shape;
+  area?: Area;
+  // A picture for the card: a page's screenshot, a person's face, a logo.
+  image?: string;
+}
+
+// How a card looks: nine shapes cover every kind of thing a go-to-market touches, plus the sticky note.
+export const SHAPES = ["entity", "quote", "page", "metric", "bet", "statement", "stage", "channel", "container", "note"] as const;
+export type Shape = (typeof SHAPES)[number];
+
+// Which part of the go-to-market a card belongs to. Each area has one colour.
+export const AREAS = ["portfolio", "intelligence", "strategy", "distribution", "creative", "revenue", "customer", "experiments", "operations"] as const;
+export type Area = (typeof AREAS)[number];
+
+// A frame on the board: a named region you draw. Cards inside it are its cards.
+export interface BoardFrame {
+  id: string;
+  label: string;
+  at: [number, number];
+  size: [number, number];
+  area?: Area;
+}
+
+// One page of a product's file: a GTM of its own, with its own board.
+export interface PageInfo {
+  id: string;
+  name: string;
+  cards: number;
+}
+
+// One change Claude made to the board, by card id: what it added, changed and removed, and the
+// cards of yours it would have changed but left alone.
+export interface BoardChange {
+  at: string;
+  by: string;
+  why: string;
+  added: string[];
+  changed: string[];
+  removed: string[];
+  kept: string[];
+  // Set once a person keeps the change: every window stops marking it.
+  settled?: true;
 }
 
 export interface ArchEdge {
@@ -366,30 +275,9 @@ export interface ArchEdge {
 export interface Architecture {
   nodes: ArchNode[];
   edges: ArchEdge[];
+  frames?: BoardFrame[];
 }
 
-export interface Branch {
-  name: string;
-  description: string;
-  createdBy: string;
-  architecture: Architecture;
-  // What production held when the branch was made, so later additions to
-  // production never read as the branch removing them.
-  since?: BranchBase;
-}
-
-export interface BranchBase {
-  nodes: string[];
-  edges: string[];
-}
-
-export interface ArchDiff {
-  added: ArchNode[];
-  removed: ArchNode[];
-  changed: { before: ArchNode; after: ArchNode; fields: string[] }[];
-  edgesAdded: ArchEdge[];
-  edgesRemoved: ArchEdge[];
-}
 
 export interface ArchMetrics {
   surfaces: number;
@@ -417,6 +305,9 @@ export interface AgentRequest {
   branch: string;
   selection: string[];
   instruction: string;
+  // What the person asked, in their words: a button's label or what they typed.
+  // The instruction is what the agent is told; the person sees this.
+  asked: string;
   // open: waiting for any agent. running: an agent gtm started is on it.
   status: "open" | "running" | "done" | "failed";
   // What the agent is doing right now, in plain words, while it runs.
@@ -429,11 +320,49 @@ export interface AgentRequest {
   createdAt: string;
 }
 
+// Copy that speaks for the product in public, kept in its .tract file so every change is a
+// git diff: the homepage hero, pricing, a page, a launch post, an onboarding email, the changelog.
+export const ASSET_KINDS = ["hero", "pricing", "page", "post", "email", "changelog"] as const;
+export type AssetKind = (typeof ASSET_KINDS)[number];
+// Which channel's checks an asset answers to.
+export const ASSET_CHANNEL: Record<AssetKind, ChannelId> = { hero: "hero", pricing: "page", page: "page", post: "post", email: "email", changelog: "page" };
+// What a person calls each kind, for naming copy that has no title yet.
+export const ASSET_KIND_LABEL: Record<AssetKind, string> = { hero: "Homepage hero", pricing: "Pricing", page: "Page", post: "Post", email: "Email", changelog: "Changelog" };
+
+export interface Asset {
+  id: string;
+  kind: AssetKind;
+  // The board card it belongs to (the page it lives on, the step it sells), if any.
+  card: string | null;
+  title: string;
+  body: string;
+  // Where publishing writes it, relative to the repo root.
+  file: string | null;
+  // The text you approved, by hash. Any edit after takes the approval back.
+  // `override`: the reason a person gave to approve past a word or length limit. Facts are never overridden.
+  approved: { hash: string; on: string; override?: string } | null;
+  published: { hash: string; on: string; file: string; print?: string } | null;
+  // Claude's version waiting for your yes. `stale`: written against text you've changed since.
+  suggested: { title: string; body: string; why: string; by: string; at: string; stale: boolean } | null;
+  hash: string;
+  // An email's recipient and subject (the title is its subject).
+  to: string | null;
+  // The finds this answers (a reply to someone); delivering it marks them answered.
+  replies: number[];
+  // A post or email the person sent themselves: through Gmail drafts, or copied and posted.
+  delivered: { via: "gmail" | "copied"; on: string; hash: string } | null;
+}
+
 export interface Workspace {
   product: string;
-  branch: string;
+  // The GTMs in this product's file, and the one that's open: its board is `architecture`.
+  pages: PageInfo[];
+  page: string;
+  // The .tract file's name, as it sits in the repo.
+  file: string;
   architecture: Architecture;
-  branches: Omit<Branch, "architecture">[];
+  // Claude's last changes to the board, newest first; each can be undone.
+  history: BoardChange[];
   evidence: Record<string, number[]>;
   previews: SurfacePreview[];
   requests: AgentRequest[];
@@ -441,6 +370,38 @@ export interface Workspace {
   readings: Record<string, Reading[]>;
   // The local agent gtm can start for a request, or null when only MCP agents answer.
   runner: string | null;
+  // Claude's read on why each block matters, by node id ("" is the whole product).
+  briefs: Record<string, Brief>;
+  // What this product is betting on, from its .tract file.
+  bet: Bet | null;
+  assets: Asset[];
+  // What buyers said, in their exact words, by the card it's about.
+  said: Record<string, Quote[]>;
+  // Commits since the changelog was last published (merges and housekeeping left out).
+  unshipped: { commits: { sha: string; subject: string; at: string }[]; problem: string | null };
+  // Whether commits in this repo run tract check first.
+  commitCheck: boolean;
+  // What waits on the person, most pressing first.
+  waiting: GateItem[];
+}
+
+export interface Quote {
+  id: number;
+  quote: string;
+  source: string;
+  url: string | null;
+}
+
+// Claude's plain-words read on a block: why it matters to the strategy right now.
+export interface Brief {
+  nodeId: string;
+  text: string;
+  // The one next step Claude advises, when it gave one. It replaces Tract's own guess.
+  next?: string;
+  // You made Claude's next step yours. Until then it's only a suggestion beside your own.
+  adopted?: boolean;
+  agent: string;
+  at: string;
 }
 
 // A number from a connected tool that measures one node: visits to a page last week.
@@ -453,6 +414,8 @@ export interface Reading {
   at: string;
   // The value this label had the time before over the same period, to show which way it moved.
   before: number | null;
+  // Up to the last 12 values for this label and period, oldest first, this one last.
+  history: number[];
 }
 
 export const CONNECTOR_STATUSES = ["connected", "needs-auth", "failed"] as const;
@@ -468,50 +431,17 @@ export interface Connector {
   on: boolean;
 }
 
-export interface EvidenceLink {
-  product: string;
-  nodeId: string;
-  signalId: number;
-}
-
 // --------------------------------------------------------------- Domain events
 
 export type DomainEvent =
-  | { type: "CodeClaimChanged"; product: string; claimId: string; status: ClaimStatus }
+  | { type: "CodeClaimChanged"; product: string; claimId: string; status: ClaimStatus; text?: string }
+  // A person changed a fact's words or proof, or dropped it (directly, or by accepting Claude's suggestion).
+  // `was` is what the fact said before, so copy already out that still says it can be found.
+  | { type: "ClaimRevised"; product: string; claimId: string; dropped: boolean; was: string }
   | { type: "HumanRuleUpdated"; product: string; ruleId: string; version: number }
-  | { type: "ProspectReplied"; product: string; entityId: number; frameId: number | null; quote: string | null }
-  | { type: "ObjectionSpiked"; product: string; category: Objection; count: number }
-  | { type: "ConversionDropped"; product: string; frameId: number; before: number; after: number; diagnosis: "copy" | "offer" }
-  | { type: "CompetitorShifted"; product: string; url: string; snapshotId: number; changes: number }
-  | { type: "FrameLive"; product: string; frameId: number; entityId: number | null; channel: ChannelId }
-  | { type: "BatchAborted"; product: string; batchId: number; reason: string }
-  | { type: "SignalsDismissed"; product: string; reason: string; count: number }
-  | { type: "ArchitectureMerged"; product: string; branch: string; by: string };
+  | { type: "SignalsDismissed"; product: string; reason: string; count: number };
 
 // ----------------------------------------------------------------- Read models
-
-export interface FrameDetail {
-  frame: Frame;
-  signals: Signal[];
-  entity: Entity | null;
-  account: Account | null;
-  timeline: TimelineItem[];
-  notes: Note[];
-  checks: Check[];
-  claims: ClaimUse[];
-  clearance: Clearance;
-  funnel: FunnelStep;
-  stale: boolean;
-}
-
-export interface SignalDetail {
-  signal: Signal;
-  entity: Entity | null;
-  account: Account | null;
-  timeline: TimelineItem[];
-  frames: Frame[];
-  stale: boolean;
-}
 
 export interface ProductSummary {
   id: string;
@@ -520,6 +450,22 @@ export interface ProductSummary {
   truthVersion: string;
   open: number;
   claims: Record<ClaimStatus, number>;
+  // How many things wait on the person (the gate's length).
+  waiting: number;
+  // Why the product's file can't be read (gone, or not valid), when it can't.
+  problem?: string;
+}
+
+// One thing waiting on the person, most pressing first: a call to make, words to send or
+// publish, a fact to vouch for, something someone said. `ref` names what it's about.
+export const GATE_KINDS = ["call", "bet", "copy", "fact", "alert", "ship", "find", "proposal", "advice", "setup"] as const;
+export type GateKind = (typeof GATE_KINDS)[number];
+export interface GateItem {
+  id: string;
+  kind: GateKind;
+  title: string;
+  sub: string;
+  ref: { asset?: string; claim?: string; signal?: number; proposal?: number; card?: string } | null;
 }
 
 export interface ChannelInfo {
@@ -529,35 +475,14 @@ export interface ChannelInfo {
   oneToOne: boolean;
 }
 
-export interface SourceInfo {
-  type: string;
-  label: string;
-  produces: SignalKind;
-}
-
-export interface TerritoryResult {
-  territory: string;
-  sent: number;
-  replies: number;
-  calls: number;
-  signups: number;
-  revenue: number;
-}
-
 export interface State {
   products: ProductSummary[];
   signals: Signal[];
   entities: Entity[];
-  accounts: Account[];
-  frames: Frame[];
-  batches: ActionBatch[];
   alerts: CoherenceAlert[];
   proposals: Proposal[];
-  snapshots: MarketSnapshot[];
-  results: TerritoryResult[];
   runs: Run[];
   channels: ChannelInfo[];
-  sources: SourceInfo[];
 }
 
 export interface Run {

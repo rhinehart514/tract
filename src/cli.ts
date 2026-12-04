@@ -1,82 +1,253 @@
-// gtm: one command, run from any product repo.
-//   gtm init [slug] [Name]      add gtm/ to this repo and register the product
-//   gtm                         open the canvas
-//   gtm find                    run every play's sources
-//   gtm claims                  show each claim and whether its code still backs it
-//   gtm claims confirm <id|--all>   confirm claims whose anchors you checked
-//   gtm market                  snapshot every competitor URL in gtm.md
-//   gtm results import <csv>    ref,kind,value,at rows from PostHog, Stripe or anywhere
-//   gtm mcp                     serve the agent interface over stdio
-//   gtm doctor                  check the setup
+// tract: one command, run from any product repo.
+//   tract setup                   once per computer: tract on your PATH, the app built, Tract in Applications, the MCP in Claude Code
+//   tract init [slug] [Name]      write a blank .tract file here (or /mcp__tract__start in Claude Code drafts it from the code)
+//   tract                         open the board
+//   tract status                  every product: its bet, its test, its number, what's due
+//   tract check [--strict]        fail when a fact's proof changed or is gone (CI and the commit hook)
+//   tract hooks                   run tract check before every commit in this repo
+//   tract facts                   each fact and whether its code still proves it
+//   tract facts confirm <id|--all>   confirm facts whose proof you checked
+//   tract mcp                     serve the agent interface over stdio
+//   tract doctor                  check the setup
 
-import { execFile } from "node:child_process";
-import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { execFile, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, statSync, symlinkSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createGtm, type Gtm } from "./app.ts";
-import { RESULT_KINDS, type ResultKind } from "./core/types.ts";
+import { createAgentRunner } from "./canvas/runner.ts";
 import { startMcp } from "./mcp/server.ts";
 import { startServer } from "./server/http.ts";
-import { createAgentRunner } from "./canvas/runner.ts";
+import { appUrl, ensureApp } from "./server/launch.ts";
 import { defaultDbPath, openDb } from "./shared/db.ts";
-import { sourceInfo } from "./signal/sources/index.ts";
-
-const TEMPLATES = fileURLToPath(new URL("../templates/gtm", import.meta.url));
-const POINTER = "GTM truth (offer, claims, rules) lives in `gtm/`. Read it only for GTM work, or through the gtm MCP.";
+import { quoted } from "./core/claimtext.ts";
+import { checkOffer, factState, FIX_IN_APP } from "./truth/check.ts";
+import { expandHome, installHook, startRepo } from "./truth/start.ts";
 
 const [cmd = "open", ...args] = process.argv.slice(2);
 const cwd = process.cwd();
 const out = (s: string) => process.stdout.write(`${s}\n`);
 const fail = (s: string): never => {
-  process.stderr.write(`gtm: ${s}\n`);
+  process.stderr.write(`tract: ${s}\n`);
   process.exit(1);
 };
+// Run a step whose errors are meant for the person: print the reason and stop.
+const attempt = <T>(f: () => T): T => {
+  try {
+    return f();
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : String(e));
+  }
+};
 
-const gtm = (): Gtm => createGtm(openDb(), sourceInfo());
-const here = (g: Gtm): string => {
-  if (!existsSync(join(cwd, "gtm", "gtm.md"))) return args[0] ?? fail("Run this in a repo with gtm/, or pass a product id.");
-  return g.truth.register(cwd).product;
+const BIN = fileURLToPath(new URL("../bin/tract.mjs", import.meta.url));
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const WEB = fileURLToPath(new URL("../dist/web/index.html", import.meta.url));
+const WEB_SRC = fileURLToPath(new URL("../web/src", import.meta.url));
+const APP = join(homedir(), "Applications", "Tract.app");
+
+// The app needs building when it never was, or its sources changed since.
+const appStale = (): boolean => {
+  if (!existsSync(WEB)) return true;
+  const built = statSync(WEB).mtimeMs;
+  const newer = (dir: string): boolean => readdirSync(dir, { withFileTypes: true }).some((e) => (e.isDirectory() ? newer(join(dir, e.name)) : statSync(join(dir, e.name)).mtimeMs > built));
+  return newer(WEB_SRC);
+};
+
+// The node on PATH (a stable link), not this process's versioned install, so a
+// Node upgrade doesn't break the MCP or the app.
+const NODE = ((): string => {
+  const w = spawnSync("which", ["node"], { encoding: "utf8" });
+  return w.status === 0 && w.stdout.trim() ? w.stdout.trim() : process.execPath;
+})();
+const MCP_ADD = ["mcp", "add", "--scope", "user", "tract", "--", NODE, BIN, "mcp"];
+// Whether Claude Code has an MCP by that name running Tract: null without Claude Code,
+// "stale" when the name runs another command.
+const mcpAdded = (name = "tract"): boolean | "stale" | null => {
+  const r = spawnSync("claude", ["mcp", "get", name], { encoding: "utf8" });
+  if (r.error) return null;
+  if (r.status !== 0) return false;
+  return r.stdout.includes(`Command: ${NODE}`) && r.stdout.includes(`Args: ${BIN} mcp`) ? true : "stale";
+};
+
+const gtm = (): Gtm => createGtm(openDb());
+const hasTract = (dir: string): boolean => existsSync(dir) && readdirSync(dir).some((f) => f.endsWith(".tract"));
+
+const lstat = (path: string): Stats | null => {
+  try {
+    return lstatSync(path);
+  } catch {
+    return null; // nothing at that path
+  }
+};
+
+// The double-clickable app: a tiny bundle that starts Tract and opens its window.
+const writeApp = (): void => {
+  const macos = join(APP, "Contents", "MacOS");
+  mkdirSync(macos, { recursive: true });
+  writeFileSync(
+    join(APP, "Contents", "Info.plist"),
+    `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Tract</string>
+<key>CFBundleDisplayName</key><string>Tract</string>
+<key>CFBundleIdentifier</key><string>dev.tract.app</string>
+<key>CFBundleExecutable</key><string>tract</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.4.0</string>
+</dict></plist>
+`,
+  );
+  // A login shell, so Tract finds claude and your tools the way your terminal does.
+  const launcher = join(macos, "tract");
+  writeFileSync(launcher, `#!/bin/zsh -l\nexec "${NODE}" "${BIN}" window\n`);
+  chmodSync(launcher, 0o755);
+};
+
+// Opens the board as its own window (Chrome's app mode when it's there), else in the browser.
+const openWindow = (url: string): void => {
+  if (process.platform !== "darwin") {
+    out(url);
+    return;
+  }
+  const chrome = ["/Applications/Google Chrome.app", join(homedir(), "Applications", "Google Chrome.app")].find((p) => existsSync(p));
+  if (chrome) execFile("open", ["-na", chrome, "--args", `--app=${url}`, "--new-window"]);
+  else execFile("open", [url]);
 };
 
 switch (cmd) {
+  case "setup": {
+    // 1. The command, on PATH. The gtm link from before the rename goes.
+    const binDir = join(homedir(), ".local", "bin");
+    const link = join(binDir, "tract");
+    mkdirSync(binDir, { recursive: true });
+    const there = lstat(link);
+    if (!there) symlinkSync(BIN, link);
+    else if (there.isSymbolicLink() && readlinkSync(link) !== BIN) {
+      unlinkSync(link);
+      symlinkSync(BIN, link);
+    }
+    if (there && !there.isSymbolicLink()) out(`! ${link} exists and isn't Tract's link. Left it alone; run ${BIN} directly or remove it.`);
+    else out(`✓ tract is on your PATH (${link})`);
+    const old = join(binDir, "gtm");
+    if (lstat(old)?.isSymbolicLink() && readlinkSync(old).endsWith("/bin/gtm.mjs")) unlinkSync(old);
+    if (!(process.env.PATH ?? "").split(":").includes(binDir)) out(`! Add ${binDir} to your PATH to type \`tract\`.`);
+
+    // 2. The app, built.
+    if (!appStale()) out("✓ The app is built");
+    else {
+      out("… Building the app");
+      const b = spawnSync("pnpm", ["build"], { cwd: ROOT, stdio: "inherit" });
+      if (b.error || b.status !== 0) fail("The build failed. Run `pnpm install && pnpm build` in the Tract folder and try again.");
+      out("✓ The app is built");
+    }
+
+    // 3. Tract in Applications: double-click it, or find it with Spotlight.
+    if (process.platform === "darwin") {
+      writeApp();
+      out(`✓ Tract is in your Applications (${APP})`);
+    }
+
+    // 4. Claude Code, with the tract MCP in every repo. The gtm entry from before the rename goes.
+    const had = mcpAdded();
+    if (had === null) out(`! Claude Code isn't installed. After installing it, run: claude ${MCP_ADD.join(" ")}`);
+    else {
+      if (mcpAdded("gtm") !== false) spawnSync("claude", ["mcp", "remove", "--scope", "user", "gtm"], { stdio: "ignore" });
+      if (had === true) out("✓ Claude Code has the tract MCP");
+      else {
+        if (had === "stale") spawnSync("claude", ["mcp", "remove", "--scope", "user", "tract"], { stdio: "ignore" });
+        const a = spawnSync("claude", MCP_ADD, { stdio: "ignore" });
+        if (a.error || a.status !== 0) fail(`Couldn't add the MCP. Run it yourself: claude ${MCP_ADD.join(" ")}`);
+        out("✓ Added the tract MCP to Claude Code, for every repo");
+      }
+    }
+    out("\nNext: open Tract from Applications, or in Claude Code inside a product's repo type /mcp__tract__start.");
+    break;
+  }
   case "init": {
-    const dir = join(cwd, "gtm");
-    if (existsSync(join(dir, "gtm.md"))) fail("gtm/gtm.md already exists here.");
-    cpSync(TEMPLATES, dir, { recursive: true });
-    const slug = (args[0] ?? basename(cwd)).toLowerCase().replace(/[^a-z0-9-]+/g, "-");
-    const gtmPath = join(dir, "gtm.md");
-    writeFileSync(gtmPath, readFileSync(gtmPath, "utf8").replaceAll("PRODUCT_SLUG", slug).replaceAll("PRODUCT_NAME", args[1] ?? basename(cwd)));
-    const agents = join(cwd, "AGENTS.md");
-    if (existsSync(agents) && !readFileSync(agents, "utf8").includes("gtm/")) writeFileSync(agents, `${readFileSync(agents, "utf8").trimEnd()}\n\n${POINTER}\n`);
+    const { slug, file, hook } = attempt(() => startRepo(cwd, { slug: args[0], name: args[1] }));
     gtm().truth.register(cwd);
-    out(`Created gtm/ for "${slug}". Write the promise in gtm/gtm.md and anchor claims in gtm/claims.md, then run \`gtm claims\`.`);
+    out(`Wrote ${file} for "${slug}". Fill in the promise, the buyer and the bet, or open the board with \`tract\`.`);
+    if (hook) out("Commits are now checked against the facts.");
+    out("Or skip the writing: in Claude Code, type /mcp__tract__start and it drafts the file and the board from your code.");
     break;
   }
   case "open":
   case "app": {
     const g = gtm();
-    if (existsSync(join(cwd, "gtm", "gtm.md"))) g.truth.register(cwd);
-    const runner = createAgentRunner(g.requests, g.connectors, defaultDbPath());
-    const url = await startServer(g, Number(process.env.GTM_PORT ?? 4317), runner);
-    out(`gtm is running at ${url}  (data: ${defaultDbPath()})`);
-    out(runner ? "Agent bar requests run with Claude Code." : "Claude Code not found: agent bar requests wait for an agent connected with `gtm mcp`.");
-    if (!args.includes("--no-open") && process.platform === "darwin") execFile("open", [url]);
+    if (hasTract(cwd)) attempt(() => g.truth.register(cwd));
+    // Only this server runs agents, so anything still marked running lost its agent when it last stopped.
+    g.requests.recover();
+    // TRACT_CLAUDE names the Claude Code binary (a path, or a name that does not exist to run without an agent).
+    const runner = createAgentRunner(g.requests, g.connectors, defaultDbPath(), process.env.TRACT_CLAUDE ?? "claude");
+    const url = await startServer(g, Number(process.env.TRACT_PORT ?? process.env.GTM_PORT ?? 4317), runner);
+    out(`Tract is running at ${url}  (data: ${defaultDbPath()})`);
+    out(runner ? "Claude Code answers requests from the board." : "Claude Code not found: requests wait for an agent connected with `tract mcp`.");
+    if (!args.includes("--no-open")) openWindow(url);
     break;
   }
-  case "find": {
+  case "window": {
+    // What the Tract app runs: make sure the board is up, then open it.
+    await ensureApp();
+    openWindow(appUrl());
+    break;
+  }
+  case "status": {
     const g = gtm();
-    const r = await g.signal.find(here(g));
-    out(`${r.added} new signals (${r.seen} seen).`);
-    for (const e of r.errors) out(`  source failed: ${e}`);
+    if (hasTract(cwd)) attempt(() => g.truth.register(cwd));
+    const rows = g.portfolio();
+    if (!rows.length) fail("No products yet. Run /mcp__tract__start in Claude Code, or `tract init` in a repo.");
+    // What waits on you, exactly as the app lists it: how many, and the most pressing.
+    const now = (product: string): string | null => {
+      const items = g.waiting(product);
+      const first = items[0];
+      return first ? `${first.title}${items.length > 1 ? ` (${items.length} waiting on you)` : ""}` : null;
+    };
+    for (const r of rows) {
+      const b = r.bet;
+      const left = r.daysLeft === null ? "" : r.daysLeft < 0 ? ` (${-r.daysLeft}d over)` : ` (${r.daysLeft}d left)`;
+      const num = r.primary ? `${r.primary.label} ${r.primary.value}${r.primary.before !== null ? ` (was ${r.primary.before})` : ""}` : b?.primary ? `${b.primary}: not measured yet` : "no number";
+      out(`${r.name.padEnd(18)} ${(b?.stage ?? "testing").padEnd(8)} ${num}`);
+      out(`${"".padEnd(19)}bet: ${b?.says || "not written"}`);
+      out(`${"".padEnd(19)}test: ${b?.test ? `${b.test.pass || "no pass line"} by ${b.test.by || "no date"}${left}` : "none"}`);
+      const next = now(r.product);
+      if (next) out(`${"".padEnd(19)}now: ${next}`);
+    }
     break;
   }
+  case "check": {
+    // --staged (the pre-commit hook): judge what's being committed, not what's on disk.
+    if (args.includes("--staged")) process.env.TRACT_STAGED = "1";
+    const g = gtm();
+    // Read-only: a check never registers the repo or touches the database.
+    const o = attempt(() => g.truth.inspect(resolve(expandHome(args.find((a) => !a.startsWith("--")) ?? cwd))));
+    const found = checkOffer(o);
+    const strict = args.includes("--strict");
+    const gh = Boolean(process.env.GITHUB_ACTIONS);
+    for (const f of found) out(gh ? `::${f.level === "fail" ? "error" : "warning"} title=tract::${f.what}` : `${f.level === "fail" ? "✗" : "!"} ${f.what}`);
+    const failed = found.filter((f) => f.level === "fail" || strict).length;
+    if (!found.length) out(`✓ ${o.name}: every fact still holds.`);
+    const factFailed = found.some((f) => f.level === "fail");
+    if (failed) fail(`${failed} problem${failed === 1 ? "" : "s"} in ${o.name}'s .tract file. ${factFailed ? FIX_IN_APP : "Open Tract to settle them."}`);
+    break;
+  }
+  case "hooks": {
+    if (!hasTract(cwd)) fail("Run this in a repo with a .tract file.");
+    const r = installHook(cwd);
+    if (r === "no-git") fail("This isn't the root of a git repo.");
+    out(r === "already" ? "✓ tract check already runs before every commit here." : "✓ tract check now runs before every commit here.");
+    break;
+  }
+  case "facts":
   case "claims": {
     const g = gtm();
-    const product = existsSync(join(cwd, "gtm", "gtm.md")) ? g.truth.register(cwd).product : fail("Run this in a repo with gtm/.");
+    const product = hasTract(cwd) ? attempt(() => g.truth.register(cwd).product) : fail("Run this in a repo with a .tract file.");
     if (args[0] === "confirm") {
       const offer = g.truth.offer(product);
       const ids = args[1] === "--all" ? offer.claims.filter((c) => c.status !== "verified" && c.anchor).map((c) => c.id) : args.slice(1);
-      if (!ids.length) fail("Name a claim id, or --all.");
+      if (!ids.length) fail("Name a fact id, or --all.");
       for (const id of ids) {
         try {
           g.confirmClaim(product, id);
@@ -87,72 +258,51 @@ switch (cmd) {
       }
       break;
     }
+    // Each fact in the app's words, then its id (for `tract facts confirm <id>`) and its proof.
     for (const c of g.truth.offer(product).claims) {
-      out(`${c.status.padEnd(10)} ${c.id.padEnd(24)} ${c.anchor?.raw ?? "(no source)"}`);
-      if (c.status === "stale") out(`${"".padEnd(11)}was: ${c.confirmedExcerpt}\n${"".padEnd(11)}now: ${c.currentExcerpt}`);
+      out(`${factState(c).padEnd(26)} ${quoted(c.text)}`);
+      out(`${"".padEnd(27)}${c.id} · ${c.anchor?.raw ?? "no proof"}`);
+      if (c.status === "stale") out(`${"".padEnd(27)}was: ${c.confirmedExcerpt}\n${"".padEnd(27)}now: ${c.currentExcerpt}`);
     }
-    break;
-  }
-  case "market": {
-    const g = gtm();
-    const product = here(g);
-    const urls = g.truth.offer(product).market;
-    if (!urls.length) fail("Add competitor URLs under market: in gtm/gtm.md.");
-    for (const u of urls) {
-      try {
-        const s = await g.signal.captureMarket(product, u);
-        out(`${new URL(u).host}: ${s.diff.length ? `${s.diff.length} changes` : "captured"}`);
-      } catch (e) {
-        out(`  ${u}: ${e instanceof Error ? e.message : e}`);
-      }
-    }
-    break;
-  }
-  case "results": {
-    if (args[0] !== "import" || !args[1]) fail("Usage: gtm results import <file.csv>  (columns: ref,kind,value,at)");
-    const g = gtm();
-    const rows = readFileSync(resolve(args[1] ?? ""), "utf8").trim().split("\n");
-    const header = (rows.shift() ?? "").split(",").map((h) => h.trim().toLowerCase());
-    let ok = 0;
-    for (const line of rows) {
-      const cells = Object.fromEntries(line.split(",").map((v, i) => [header[i] ?? `c${i}`, v.trim()]));
-      const kind = cells.kind as ResultKind;
-      if (!cells.ref || !RESULT_KINDS.includes(kind)) {
-        out(`  skipped: ${line}`);
-        continue;
-      }
-      try {
-        g.signal.recordResult({ ref: cells.ref, kind, value: Number(cells.value ?? 0) || 0, at: cells.at || undefined, source: "import" });
-        ok += 1;
-      } catch (e) {
-        out(`  ${cells.ref}: ${e instanceof Error ? e.message : e}`);
-      }
-    }
-    out(`${ok} results recorded.`);
     break;
   }
   case "mcp": {
     const g = gtm();
-    if (existsSync(join(cwd, "gtm", "gtm.md"))) g.truth.register(cwd);
+    if (hasTract(cwd)) attempt(() => g.truth.register(cwd));
     startMcp(g);
     break;
   }
   case "register": {
-    const o = gtm().truth.register(resolve(args[0] ?? cwd));
-    out(`Registered ${o.product} (truth ${o.version}).`);
+    const o = attempt(() => gtm().truth.register(resolve(expandHome(args[0] ?? cwd))));
+    out(`Registered ${o.product}.`);
     break;
   }
   case "doctor": {
     const g = gtm();
     out(`Data: ${defaultDbPath()}`);
     for (const p of g.truth.list()) {
-      const o = g.truth.offer(p.id);
-      const bad = o.claims.filter((c) => c.status !== "verified").length;
-      out(`  ${p.id}  truth ${o.version}  ${bad ? `${bad} claims need a look` : "claims ok"}  ${p.dir}`);
+      try {
+        const o = g.truth.offer(p.id);
+        const bad = o.claims.filter((c) => c.status !== "verified").length;
+        out(`  ${p.id}  ${bad ? `${bad} facts need a look` : "facts ok"}  ${p.dir}`);
+      } catch (e) {
+        out(`  ${p.id}  ${e instanceof Error ? e.message : e}`);
+      }
     }
-    out(existsSync(fileURLToPath(new URL("../dist/web/index.html", import.meta.url))) ? "App: built" : "App: not built (run pnpm build)");
+    out(appStale() ? "App: needs building (run tract setup)" : "App: built");
+    out(existsSync(APP) ? `Tract app: ${APP}` : "Tract app: not installed (run tract setup)");
+    const mcp = mcpAdded();
+    out(
+      mcp === null
+        ? "Claude Code: not installed"
+        : mcp === true
+          ? "Claude Code: has the tract MCP (/mcp__tract__start, /mcp__tract__status, /mcp__tract__ship)"
+          : mcp === "stale"
+            ? "Claude Code: tract MCP points somewhere else (run tract setup)"
+            : "Claude Code: no tract MCP yet (run tract setup)",
+    );
     break;
   }
   default:
-    fail(`Unknown command "${cmd}". Try: init, open, find, claims, market, results, mcp, register, doctor.`);
+    fail(`Unknown command "${cmd}". Try: setup, init, open, status, check, hooks, facts, mcp, register, doctor.`);
 }
