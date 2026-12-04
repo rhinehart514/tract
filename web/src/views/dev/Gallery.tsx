@@ -4,7 +4,7 @@
 // server are wired to no-ops, except the ones a component owns (Gate's buttons), so don't
 // press those against a real board.
 
-import { MousePointer2, Plus, Settings, StickyNote } from "lucide-react";
+import { Plus, Settings } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { ArchNode, GateItem } from "@core/types.ts";
 import { Blur } from "@/components/patterns/BlurField";
@@ -27,7 +27,7 @@ import { toast, Toaster } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import { Conversation } from "../AgentThread";
 import { Gate, type GateActions } from "../Gate";
-import { Above, AboveLine, Bar, type Command } from "../board/Bar";
+import { Above, AboveLine } from "../board/Bar";
 import { cardTag } from "../board/lanes";
 import { EmptyBoard, ProductViewSkeleton } from "../board/parts";
 import { AssetChip } from "../story/AssetPanel";
@@ -47,7 +47,6 @@ const node = (id: string): ArchNode => nodes.find((n) => n.id === id) ?? { id, k
 const item = (id: string): GateItem[] => waiting.filter((w) => w.id === id);
 const RADII = { item: "rounded-item", tile: "rounded-tile", panel: "rounded-panel", frame: "rounded-frame", full: "rounded-full" } as const;
 const card = (id: string, fresh: Card["fresh"] = null): Card => ({ node: node(id), fresh });
-const commands: Command[] = ["Copy", "Facts", "Waiting on you", "Conversation", "New note", "Tidy into lanes", "Fit everything", "Settings", "Start another product"].map((label, i) => ({ id: String(i), label, keys: label === "Fit everything" ? "⇧1" : label === "New note" ? "N" : undefined, run: noop }));
 
 function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
@@ -69,27 +68,6 @@ function State({ label, children, className }: { label: string; children: ReactN
     </figure>
   );
 }
-
-const tools = (
-  <div className="flex shrink-0 items-center gap-0.5">
-    <Tooltip label="Select and move" keys="V">
-      <Button variant="default" size="icon" className="size-8 rounded-tile" aria-label="Select and move (V)">
-        <MousePointer2 />
-      </Button>
-    </Tooltip>
-    <Tooltip label="Card" keys="C">
-      <Button variant="ghost" size="icon" className="size-8 rounded-tile" aria-label="Place a card (C)">
-        <Plus />
-      </Button>
-    </Tooltip>
-    <Tooltip label="Note" keys="N">
-      <Button variant="ghost" size="icon" className="size-8 rounded-tile" aria-label="Note (N)">
-        <StickyNote />
-      </Button>
-    </Tooltip>
-    <span className="w-12 text-center text-xs text-muted-foreground tabular-nums">100%</span>
-  </div>
-);
 
 function EditorShell({ c, title }: { c: Card; title: string }) {
   const mine = proofs.byNode.get(c.node.id) ?? [];
@@ -399,34 +377,6 @@ export function Gallery() {
               <Above id="g-talk" title="Strelva" onClose={noop}>
                 <Conversation requests={requests} arch={ws.architecture} runner={ws.runner} onChanged={noop} onError={noop} />
               </Above>
-            </State>
-          </div>
-        </Section>
-
-        <Section title="The bar" note="Type / in either for the command list (arrows, Enter, Esc).">
-          <div className="space-y-6">
-            <State label="Default, 5 waiting, a conversation">
-              <Bar tools={tools} placeholder="Ask, or / for anything" onAsk={later} busy={false} commands={commands} waiting={5} queueOpen={false} onQueue={noop} talk={3} talkOpen={false} onTalk={noop} />
-            </State>
-            <State label="Several selected, long placeholder, Claude working">
-              <Bar
-                tools={tools}
-                placeholder={`Ask about ${LONG_LABEL}`}
-                onAsk={later}
-                busy
-                commands={commands}
-                waiting={0}
-                queueOpen={false}
-                onQueue={noop}
-                talk={0}
-                talkOpen={false}
-                onTalk={noop}
-                extra={
-                  <Button size="sm" variant="ghost" className="h-8 rounded-tile text-destructive hover:text-destructive">
-                    Delete 4
-                  </Button>
-                }
-              />
             </State>
           </div>
         </Section>

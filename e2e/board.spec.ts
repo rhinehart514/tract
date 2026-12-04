@@ -246,8 +246,9 @@ test("a fact that lost its proof: ask Claude to fix it, or drop it", async ({ pa
   expect(before).toMatch(fact);
   try {
     writeFileSync(FILE, before.replace("proof: DECISIONS.md#Claude Code, Codex, Cursor", "proof: DECISIONS.md#A phrase nothing has any more"));
-    // Below 1024px the gate is a list, every row with its actions.
+    // Below 1024px what waits on you is a deck; "See all" shows the list, every row with its actions.
     await page.setViewportSize({ width: 800, height: 900 });
+    await page.getByRole("button", { name: "See all" }).click();
     const row = page.getByRole("listitem").filter({ hasText: "“Works with Claude Code, Codex or Cursor” has no proof" });
     await expect(row).toBeVisible({ timeout: 5000 });
     await expect(row.getByRole("button", { name: "Ask Claude to fix it" })).toBeVisible();

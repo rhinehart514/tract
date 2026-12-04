@@ -94,7 +94,10 @@ export const applyByAgent = (file: string, next: Architecture, by: string, why: 
       return;
     }
     const at = new Date().toISOString();
-    change = { at, by, why, added, changed, removed, kept };
+    // Claude's draft of an empty board has nothing of yours to weigh it against: it's kept as it lands
+    // (still undoable), so the first thing you see isn't a review of every card.
+    const first = now.nodes.length === 0;
+    change = { at, by, why, added, changed, removed, kept, ...(first ? { settled: true as const } : {}) };
     d.history = [...d.history, { ...change, board: d.board }].slice(-KEEP);
     const frames = next.frames ?? now.frames;
     d.board = clean(placed({ nodes, edges, ...(frames ? { frames } : {}) }, "board", now));

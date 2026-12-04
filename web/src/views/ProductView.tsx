@@ -6,17 +6,20 @@
 // dashed until you keep them, and its last change undoes in one click. Top left: which
 // product, and what it's betting. Below 1024px it stacks into lists.
 
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowUp, ChevronLeft, ChevronRight, Search, Undo2, X } from "lucide-react";
+import { AnimatePresence } from "motion/react";
+import { ArrowUp, Search, Undo2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMedia } from "@/hooks/useMedia";
 import { AddButton, AddCopy, EmptyBoard, NoteEditor } from "./board/parts";
 import { CardLook, InboxList, LayersList, PagesList } from "./board/Panels";
 import { ChangeReview } from "./board/ChangeReview";
+import { InboxDeck } from "./board/InboxDeck";
+import { Compare } from "./board/Compare";
 import { CommandPalette, type PaletteItem } from "./board/CommandPalette";
 import { BetCard, daysTo, dueWords } from "@/components/patterns/Bet";
 import { AREA_BG } from "./story/StoryCard";
 import { areaOf } from "@core/shapes.ts";
+import { suggestBet } from "@core/dates.ts";
 import { Above, AboveLine, BAR_INPUT, type Command } from "./board/Bar";
 import { cardTag, LANE_COPY, laneSlot, PLACEABLE } from "./board/lanes";
 import { rebase } from "@core/architecture.ts";
@@ -76,7 +79,6 @@ type Pop = "queue" | "talk" | "copy" | "facts" | null;
 export function ProductView({
   ws,
   offer,
-  name,
   selected,
   onSelect,
   onChange,
@@ -88,7 +90,6 @@ export function ProductView({
 }: {
   ws: Workspace;
   offer: Offer | null;
-  name: string;
   selected: string | null;
   onSelect: (id: string | null) => void;
   // The edited board, and the board it was made on.
@@ -145,6 +146,7 @@ export function ProductView({
   const [tab, setTab] = useState<"card" | "claude">("claude");
   const [inboxOpen, setInboxOpen] = useState<string | null>(null);
   const [palette, setPalette] = useState(false);
+  const [comparing, setComparing] = useState(false);
   const [ask, setAsk] = useState("");
   const [editingBet, setEditingBet] = useState(false);
   const [now] = useState(() => Date.now());
@@ -157,7 +159,6 @@ export function ProductView({
     setPop(null);
     setInboxOpen(ws.waiting[0]?.id ?? null);
   }
-  const [qi, setQi] = useState(0);
   const [openAsset, setOpenAsset] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [prodSeen, setProdSeen] = useState(ws.product);
@@ -317,14 +318,21 @@ export function ProductView({
         ))}
       </ul>
     );
+  // Facts, each with where the code proves it and whether that still holds.
+  const factWord = (f: (typeof facts)[number]): [string, string] =>
+    f.status === "removed" ? ["Proof gone", "bg-destructive"] : f.status === "stale" ? ["Code changed", "bg-warning"] : writtenOnly(f) ? ["Only your docs say it", "bg-warning"] : f.status === "verified" ? ["Proven by code", "bg-success"] : ["Not checked yet", "bg-border"];
   const factList = (
-    <ul className="space-y-1">
+    <ul className="space-y-1.5">
       {facts.map((f) => {
-        const ok = f.status === "verified" && !writtenOnly(f);
+        const [word, dot] = factWord(f);
         return (
-          <li key={f.id} className="flex items-start gap-2 rounded-tile px-2.5 py-1.5 text-sm ring-1 ring-border">
-            <span className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", ok ? "bg-success" : "bg-warning")} role="img" aria-label={ok ? "Proven by code" : "Waiting on you"} />
-            <span className="min-w-0 text-foreground">{f.text}</span>
+          <li key={f.id} className="space-y-1 rounded-tile px-3 py-2 ring-1 ring-border">
+            <p className="text-sm text-foreground">{f.text}</p>
+            <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+              <span className={cn("size-1.5 shrink-0 rounded-full", dot)} aria-hidden="true" />
+              <span className="shrink-0">{word}</span>
+              {f.anchor?.raw && <span className="min-w-0 truncate font-mono text-[11px]">· {f.anchor.raw}</span>}
+            </p>
           </li>
         );
       })}
@@ -479,21 +487,6 @@ export function ProductView({
   // ---------------------------------------------------------------- the bar
 
   const queue = ws.waiting;
-  const qAt = Math.min(qi, Math.max(0, queue.length - 1));
-  const item = queue[qAt];
-  // Which way the queue slides: forward when you go next or clear one, back when you go back.
-  const [dir, setDir] = useState(1);
-  const [qLen, setQLen] = useState(queue.length);
-  if (queue.length !== qLen) {
-    setQLen(queue.length);
-    setDir(1);
-  }
-  const reduce = useReducedMotion();
-  const slide = {
-    enter: (d: number) => (reduce ? { opacity: 0 } : { opacity: 0, x: 28 * d }),
-    center: { opacity: 1, x: 0 },
-    exit: (d: number) => (reduce ? { opacity: 0 } : { opacity: 0, x: -28 * d }),
-  };
   const gateActions = {
     bet: () => {
       setPop(null);
@@ -523,9 +516,6 @@ export function ProductView({
       setPop("talk");
     },
   };
-  // The conversation the bar shows: about the product, or about several cards at once.
-  const barScope = current || asset ? null : selection;
-  const barTalk = barScope ? scopeOf(ws.requests, barScope) : [];
   // A lens dims every card it doesn't name.
   const lens = pop === "copy" ? new Set(ws.assets.flatMap((a) => (a.card ? [a.card] : []))) : pop === "facts" ? new Set([...proofs.byNode].filter(([, list]) => list.length > 0).map(([id]) => id)) : null;
   // A lens that names no card leaves the board alone.
@@ -538,6 +528,7 @@ export function ProductView({
     { id: "talk", label: "Conversation", run: () => setPop("talk") },
     { id: "note", label: "New note", keys: "N", run: () => canvas.current?.place("note") },
     { id: "tidy", label: "Tidy into frames", run: () => canvas.current?.tidy() },
+    ...(ws.pages.length > 1 ? [{ id: "compare", label: "Compare GTMs", run: () => setComparing(true) }] : []),
     ...(selection.length ? [{ id: "frame", label: "Frame the selection", keys: "F", run: () => canvas.current?.frame() }] : []),
     { id: "fit", label: "Fit everything", keys: "⇧1", run: () => canvas.current?.fit() },
     ...(last ? [{ id: "undo-claude", label: "Undo Claude's last change", run: undoClaude }] : []),
@@ -599,66 +590,13 @@ export function ProductView({
     />
   );
   const popped =
-    pop === "queue" ? (
-      <Above
-        key="queue"
-        id="queue"
-        title={queue.length ? `${qAt + 1} of ${queue.length}` : "Waiting on you"}
-        onClose={() => setPop(null)}
-        actions={
-          queue.length > 1 && (
-            <>
-              <Tooltip label="Previous">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-8"
-                  aria-label="Previous"
-                  onClick={() => {
-                    setDir(-1);
-                    setQi((qAt + queue.length - 1) % queue.length);
-                  }}
-                >
-                  <ChevronLeft />
-                </Button>
-              </Tooltip>
-              <Tooltip label="Next">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-8"
-                  aria-label="Next"
-                  onClick={() => {
-                    setDir(1);
-                    setQi((qAt + 1) % queue.length);
-                  }}
-                >
-                  <ChevronRight />
-                </Button>
-              </Tooltip>
-            </>
-          )
-        }
-      >
-        <div className="relative">
-          <AnimatePresence mode="popLayout" initial={false} custom={dir}>
-            <motion.div key={item?.id ?? "clear"} custom={dir} variants={slide} initial="enter" animate="center" exit="exit" transition={{ type: "spring", stiffness: 480, damping: 40 }}>
-              {item ? <Gate flat product={ws.product} items={[item]} bet={bet} onChanged={onReload} actions={gateActions} /> : <p className="py-2 text-base font-medium">All clear.</p>}
-            </motion.div>
-          </AnimatePresence>
-        </div>
-      </Above>
-    ) : pop === "copy" ? (
+    pop === "copy" ? (
       <Above key="copy" id="copy" title={`Copy · ${ws.assets.length}`} onClose={() => setPop(null)} actions={<AddCopy kinds={ADD_KINDS} onAdd={(k) => startCopy(k, null)} />}>
         {ws.assets.length ? chips(ws.assets, false) : <p className="text-sm text-muted-foreground">No copy yet.</p>}
       </Above>
     ) : pop === "facts" ? (
       <Above key="facts" id="facts" title={`Facts · ${facts.length}`} onClose={() => setPop(null)}>
         {facts.length ? factList : <p className="text-sm text-muted-foreground">No facts yet.</p>}
-      </Above>
-    ) : pop === "talk" && barScope ? (
-      <Above key="talk" id="talk" title={barScope.length ? `About ${barScope.length} cards` : name} onClose={() => setPop(null)}>
-        {barTalk.length ? <Conversation requests={barTalk} arch={prod} runner={ws.runner} onChanged={onReload} onError={setError} /> : <p className="text-sm text-muted-foreground">Ask anything below.</p>}
       </Above>
     ) : null;
 
@@ -667,7 +605,11 @@ export function ProductView({
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (typing(e.target) || modalOpen()) return;
+      // ⌘K handles its own keys while it's open; once closed it may still be fading out, and that
+      // mustn't swallow the next Escape. Any other dialog that's open does.
+      const otherModal = document.querySelector('[role="dialog"]:not([data-canvas-panel]):not([data-palette]), [role="alertdialog"]');
+      const inClosingPalette = !palette && e.target instanceof HTMLElement && Boolean(e.target.closest("[data-palette]"));
+      if ((typing(e.target) && !inClosingPalette) || palette || (otherModal && modalOpen())) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         // Your own edits first; then Claude's last change, if you haven't kept it.
@@ -687,8 +629,10 @@ export function ProductView({
         }
       }
     };
-    window.addEventListener("keydown", on);
-    return () => window.removeEventListener("keydown", on);
+    // Capture: a dialog that's still fading out (⌘K just ran a command) stops Escape before it
+    // bubbles, so the board listens first; the checks above keep real dialogs in charge of their keys.
+    window.addEventListener("keydown", on, true);
+    return () => window.removeEventListener("keydown", on, true);
   });
 
   // ---------------------------------------------------------------- narrow screens: lists
@@ -841,6 +785,7 @@ export function ProductView({
   // The Claude tab: about the selection, or the whole GTM when nothing is selected.
   const claudeScope = selection;
   const claudeTalk = scopeOf(ws.requests, claudeScope);
+  const suggested = offer ? suggestBet(offer, new Date(now)) : null;
   const claudePanel = (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-4 py-2.5 text-xs text-muted-foreground">
@@ -868,6 +813,21 @@ export function ProductView({
           ) : (
             <section aria-label="Write the bet" className="space-y-2 rounded-[18px] bg-background p-4 shadow-card ring-1 ring-border/60">
               <h3 className="text-sm font-semibold">{bet?.says ? "Change the bet" : `What is ${gtmName} betting on?`}</h3>
+              {!bet?.says && suggested && (
+                <div className="space-y-2.5 rounded-tile bg-surface p-3 ring-1 ring-border">
+                  <p className="text-xs text-muted-foreground">From your file</p>
+                  <p className="text-sm text-foreground">
+                    {suggested.says}. Stop if fewer than {suggested.test.pass} by {new Date(`${suggested.test.by}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}.
+                  </p>
+                  <Button
+                    size="sm"
+                    onClick={() => void api.setBet(ws.product, { stage: "testing", says: suggested.says, test: suggested.test, primary: "", log: [] }).then(onReload, (e: Error) => setError(e.message))}
+                  >
+                    Use this bet
+                  </Button>
+                  <p className="text-xs text-muted-foreground">Or write your own below.</p>
+                </div>
+              )}
               <BetSentence key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} onSaved={onReload} />
               {editingBet && (
                 <Button size="sm" variant="ghost" onClick={() => setEditingBet(false)}>
@@ -970,6 +930,7 @@ export function ProductView({
           <aside aria-label="GTMs, inbox and layers" className="w-64 shrink-0 overflow-y-auto border-r border-border bg-background">
             <PagesList
               ws={ws}
+              onCompare={() => setComparing(true)}
               onChanged={() => {
                 select([]);
                 openInbox(null);
@@ -1070,6 +1031,16 @@ export function ProductView({
             )}
           </aside>
         </div>
+        <Sheet open={comparing} onOpenChange={setComparing} title={`Compare ${ws.pages.length} GTMs`} className="max-w-3xl">
+          <Compare
+            pages={ws.pages}
+            open={ws.page}
+            onOpen={(id) => {
+              setComparing(false);
+              if (id !== ws.page) void api.openPage(ws.product, id).then(onReload, (e: Error) => setError(e.message));
+            }}
+          />
+        </Sheet>
         <CommandPalette open={palette} onOpenChange={setPalette} items={paletteItems} commands={commands} hide={["waiting", "talk"]} />
         {undoDialog}
         <Toaster />
@@ -1079,8 +1050,24 @@ export function ProductView({
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
-        <section aria-label="Waiting on you" className="space-y-2 border-b border-border px-4 py-4">
-          <Gate product={ws.product} items={queue} bet={bet} onChanged={onReload} actions={gateActions} />
+        {ws.pages.length > 1 && (
+          <nav aria-label="GTMs" className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-border px-4 py-2.5">
+            {ws.pages.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                aria-current={p.id === ws.page ? "page" : undefined}
+                onClick={() => p.id !== ws.page && void api.openPage(ws.product, p.id).then(onReload, (e: Error) => setError(e.message))}
+                className={cn("flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-selection", p.id === ws.page ? "bg-foreground font-medium text-background" : "bg-muted text-foreground")}
+              >
+                {p.name}
+                {p.bet?.of ? <span className={cn("text-[11px] tabular-nums", p.id === ws.page ? "text-background/70" : "text-muted-foreground")}>{p.bet.n ?? 0}/{p.bet.of}</span> : null}
+              </button>
+            ))}
+          </nav>
+        )}
+        <section aria-label="Waiting on you" className="shrink-0 space-y-2 border-b border-border px-4 py-4">
+          <InboxDeck product={ws.product} items={queue} bet={bet} onChanged={onReload} actions={gateActions} />
         </section>
         <div className="border-b border-border px-4 py-3">
           <BetSentence key={ws.product} product={ws.product} bet={bet} onSaved={onReload} />

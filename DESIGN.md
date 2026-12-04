@@ -39,7 +39,7 @@ Stacking by name, bottom to top: canvas, card-selected, card-drag, editor, chrom
 bar, overlay, sheet, popover, toast. Inside a component, `z-raised`. Never a raw z number.
 
 Motion means something or it doesn't happen: cards glide when they move without your hand (Tidy,
-Claude's board), the editor grows from its card, the queue slides, a count pops, deleted cards fade.
+Claude's board), panels grow from where they open, the inbox deck slides between cards, a count pops, deleted cards fade.
 Your own drags and nudges follow the hand with no easing. `prefers-reduced-motion` turns transforms off.
 
 ## Type

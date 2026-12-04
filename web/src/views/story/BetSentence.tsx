@@ -5,6 +5,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Bet } from "@core/types.ts";
+import { readDate } from "@core/dates.ts";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { dateOf, lowerFirst, upperFirst } from "./plain";
@@ -24,21 +25,6 @@ const passStored = (text: string): string => {
   const m = /^(\d+)\s*(.*)$/.exec(text.trim());
   if (!m) return text.trim();
   return m[2] ? `${m[1]} paying ${m[2].replace(/^paying\s+/i, "")}` : `${m[1]} paying`;
-};
-
-// A typed date as YYYY-MM-DD, "" when cleared, or null when it can't be read.
-const readDate = (text: string): string | null => {
-  const t = text.trim();
-  if (!t) return "";
-  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return Number.isNaN(Date.parse(`${t}T00:00:00`)) ? null : t;
-  // "Jan 15" has no year, and the browser reads it as 2001: take the next Jan 15 instead.
-  const yearless = !/\b\d{4}\b/.test(t);
-  const now = new Date();
-  let ms = Date.parse(yearless ? `${t} ${now.getFullYear()}` : t);
-  if (Number.isNaN(ms)) return null;
-  if (yearless && ms < new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) ms = Date.parse(`${t} ${now.getFullYear() + 1}`);
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
 type Status = { s: "idle" } | { s: "saving" } | { s: "saved" } | { s: "error"; message: string };

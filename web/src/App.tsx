@@ -200,7 +200,7 @@ export function App() {
           <ProductViewSkeleton />
         )
       ) : (
-        <ProductView ws={ws} offer={offer} name={productName} selected={selected} onSelect={setSelected} onChange={save} wsError={wsError} onReload={reloadAll} onTools={() => setSheet("settings")} onStart={() => setSheet("start")} switcher={switcher} />
+        <ProductView ws={ws} offer={offer} selected={selected} onSelect={setSelected} onChange={save} wsError={wsError} onReload={reloadAll} onTools={() => setSheet("settings")} onStart={() => setSheet("start")} switcher={switcher} />
       )}
 
       {state && (ws || broken) && (

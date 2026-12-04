@@ -27,13 +27,19 @@ function Heading({ children, action }: { children: string; action?: React.ReactN
 }
 
 // The GTMs in the file. Opening one makes its board the one everything works on.
-export function PagesList({ ws, onChanged, onError }: { ws: Workspace; onChanged: () => void; onError: (m: string) => void }) {
+export function PagesList({ ws, onChanged, onError, onCompare }: { ws: Workspace; onChanged: () => void; onError: (m: string) => void; onCompare?: () => void }) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const run = (p: Promise<unknown>) => void p.then(onChanged, (e: Error) => onError(e.message));
   return (
     <section aria-label="GTMs" className="px-2 pt-2 pb-3">
       <Heading
         action={
+          <span className="flex items-center gap-1">
+          {onCompare && ws.pages.length > 1 && (
+            <button type="button" onClick={onCompare} className="h-6 rounded-item px-1.5 text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
+              Compare
+            </button>
+          )}
           <Menu>
             <Tooltip label="New GTM">
               <MenuTrigger render={<Button variant="ghost" size="icon" className="size-6 rounded-item text-muted-foreground" aria-label="New GTM" />}>
@@ -55,6 +61,7 @@ export function PagesList({ ws, onChanged, onError }: { ws: Workspace; onChanged
               </MenuItem>
             </MenuContent>
           </Menu>
+          </span>
         }
       >
         GTMs

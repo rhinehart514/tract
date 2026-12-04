@@ -152,7 +152,7 @@ describe("Each GTM has its own bet", () => {
   const bet = { stage: "testing" as const, says: "Agencies pay $49/mo", test: { by: "2027-01-05", pass: "10 paying agencies" }, primary: "", count: { n: 3, on: "2026-12-01" }, log: [] };
   it("travels with its page, and a copy starts from the same bet with the count cleared", () => {
     gtm.truth.setBet("strelva", bet);
-    expect(gtm.truth.pages("strelva").pages[0]?.bet).toMatchObject({ says: "Agencies pay $49/mo", n: 3, of: 10, by: "2027-01-05" });
+    expect(gtm.truth.pages("strelva").pages[0]?.bet).toMatchObject({ says: "Agencies pay $49/mo", n: 3, of: 10, by: "2027-01-05", pass: "10 paying agencies" });
     gtm.truth.addPage("strelva", "Blank", false);
     expect(gtm.truth.offer("strelva").bet).toBeNull();
     gtm.truth.openPage("strelva", "main");
@@ -185,5 +185,21 @@ describe("A product that lost its file", () => {
     gtm.truth.forget("strelva");
     expect(gtm.truth.list().some((p) => p.id === "strelva")).toBe(false);
     expect(existsSync(file())).toBe(true);
+  });
+});
+
+describe("Claude's first draft", () => {
+  it("is kept as it lands on an empty board, and still undoes", () => {
+    gtm.truth.addPage("strelva", "Blank", false);
+    const change = gtm.truth.applyByAgent("strelva", { nodes: [{ id: "who", kind: "audience", label: "Founders", status: "idea" }], edges: [] }, "claude", "first board");
+    expect(change.settled).toBe(true);
+    expect(gtm.truth.history("strelva")[0]?.settled).toBe(true);
+    gtm.truth.undo("strelva", change.at);
+    expect(gtm.truth.architecture("strelva").nodes).toEqual([]);
+    // A second change on a board that has cards waits for your keep.
+    const next = gtm.truth.applyByAgent("strelva", { nodes: [{ id: "who", kind: "audience", label: "Founders", status: "idea" }], edges: [] }, "claude", "again");
+    expect(next.settled).toBe(true);
+    const third = gtm.truth.applyByAgent("strelva", { nodes: [{ id: "who", kind: "audience", label: "Founders", status: "idea" }, { id: "x", kind: "note", label: "x", status: "idea" }], edges: [] }, "claude", "more");
+    expect(third.settled).toBeUndefined();
   });
 });

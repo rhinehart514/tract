@@ -251,7 +251,7 @@ export interface PageInfo {
   name: string;
   cards: number;
   // Its bet, short: what it says, its stage, how far the test has got (n of `of`), and the date that decides it.
-  bet: { says: string; stage: Stage; n: number | null; of: number | null; by: string } | null;
+  bet: { says: string; stage: Stage; n: number | null; of: number | null; by: string; pass: string } | null;
 }
 
 // One change Claude made to the board, by card id: what it added, changed and removed, and the

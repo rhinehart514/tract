@@ -21,7 +21,7 @@ const withPages = (d: Tract): Tract["pages"] => (d.pages.length ? d.pages : [{ i
 const betInfo = (b: Tract["bet"]): PageInfo["bet"] => {
   if (!b || (!b.says && !b.test?.pass)) return null;
   const of = Number(/\d+/.exec(b.test?.pass ?? "")?.[0] ?? NaN);
-  return { says: b.says, stage: b.stage, n: b.count?.n ?? null, of: Number.isFinite(of) && of > 0 ? of : null, by: b.test?.by ?? "" };
+  return { says: b.says, stage: b.stage, n: b.count?.n ?? null, of: Number.isFinite(of) && of > 0 ? of : null, by: b.test?.by ?? "", pass: b.test?.pass ?? "" };
 };
 
 export const listPages = (file: string): { pages: PageInfo[]; page: string } => {

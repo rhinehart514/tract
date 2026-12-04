@@ -1,0 +1,40 @@
+// Dates a person types, read the way they meant them. Pure; the web app and the server both use it.
+
+const iso = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+// A typed date as YYYY-MM-DD, "" when cleared, or null when it can't be read. A date with no year
+// ("Jan 15", "3/2") is the next time that day comes round: browsers read it as 2001 otherwise.
+export const readDate = (text: string, now: Date = new Date()): string | null => {
+  const t = text.trim();
+  if (!t) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return Number.isNaN(Date.parse(`${t}T00:00:00`)) ? null : t;
+  // V8 reads almost anything as a date ("next blursday 2026"); a real one has a day number in it.
+  if (!/\d/.test(t.replace(/\b\d{4}\b/, ""))) return null;
+  const yearless = !/\b\d{4}\b/.test(t);
+  if (!yearless) {
+    const ms = Date.parse(t);
+    return Number.isNaN(ms) ? null : iso(new Date(ms));
+  }
+  // "3/2" and "3/2/" read as month/day; a trailing slash or space before the year keeps both forms working.
+  const withYear = (y: number) => Date.parse(/^\d{1,2}\/\d{1,2}$/.test(t) ? `${t}/${y}` : `${t} ${y}`);
+  let ms = withYear(now.getFullYear());
+  if (Number.isNaN(ms)) return null;
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (ms < today) ms = withYear(now.getFullYear() + 1);
+  return iso(new Date(ms));
+};
+
+// A starting bet from what the file already says: the buyer, the price in the offer (or a
+// price fact), and a test four weeks out. A person accepts or edits it; nothing is set until then.
+export const suggestBet = (
+  o: { audiences: { who: string }[]; offer: string; pricingTiers: { text: string }[] },
+  now: Date = new Date(),
+): { says: string; test: { by: string; pass: string } } | null => {
+  const who = (o.audiences[0]?.who ?? "").split(/[,;(—–]| who | that /)[0]?.trim().replace(/\.$/, "") ?? "";
+  const price = /\$\s?\d[\d,.]*(?:\s*(?:\/|a|per)\s*(?:month|mo|year|yr|seat|kit|user)\b)?/i.exec([o.offer, ...o.pricingTiers.map((t) => t.text)].join(" "))?.[0];
+  if (!who || /^who pays/i.test(who) || !price) return null;
+  const by = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 28);
+  const lower = who.charAt(0).toLowerCase() + who.slice(1);
+  const noun = lower.split(/\s+/).slice(0, 2).join(" ");
+  return { says: `${who.charAt(0).toUpperCase()}${who.slice(1)} pay ${price}`, test: { by: iso(by), pass: `10 paying ${noun}` } };
+};

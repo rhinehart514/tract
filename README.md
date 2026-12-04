@@ -76,24 +76,30 @@ Agents (added by `tract setup`): `{ "tract": { "command": "node", "args": ["<tra
 `propose_offer_change`, `propose_rule`, `propose_fact_change` (new words, a new proof or dropping a fact the code moved; a person accepts it), `propose_architecture` (changes the board; undoable, never a person's cards), `link_evidence`, `record_reading`, `write_brief`, `resolve_agent_request`.
 Never exposed: approve, override, commit, confirm, send.
 
-The app is one canvas per product, like a design tool. Cards and sticky notes go anywhere; tidy puts them back
-into four lanes (who, where, proof, pay). The product's facts sit under Proof and its copy under Where and Pay. Top
-left: the product menu and the bet, a sentence you fill in. A card opens its editor right beside it: what it is, is
-it working, what next, what buyers said, its copy, and its conversation with Claude.
+The app works like a design tool (pen.dev, Figma). A product's `.tract` file holds its GTMs the way a design
+file holds pages: Landlords at $295, Pest pros in packs of 40, each with its own bet and its own board.
 
-One bar at the bottom holds everything else. The tools: select (V), card (C), note (N) and the zoom. A box that asks
-Claude about what's selected; type "/" in it for a command (copy, facts, waiting on you, conversation, new note, tidy,
-fit, undo Claude's last change, settings, start another product). And "N waiting": what needs you, one at a time (a
-call on the bet, words to read, send or publish, a fact nothing proves and Claude's fix for it, something someone said,
-a rule Claude proposes), each with one action. When a commit stops because a fact's proof moved, the fact waits there:
-ask Claude to find it (it proposes the new proof or words), or drop the fact.
+- Top bar: the product, the open GTM and its bet ("… · 4 of 10 · 7d left"), what Claude is doing, ⌘K, the file.
+- Left: the GTMs, each with a ring for how far its bet's test has got (Compare puts them side by side); the Inbox
+  of what waits on you; the layers of the open GTM, grouped by the frames you drew.
+- Canvas: cards drawn as what they are (a person or company, a quote, a page, a number, a bet, a statement,
+  stages, a channel, a group, a note), one pastel dot for the part of the go-to-market they're in. Draw frames
+  (F frames the selection, Tidy draws one per lane). Things waiting on you pin onto the card they're about.
+  The floating bar holds only the tools: select (V), card (C), note (N) and the zoom.
+- Right: the Card tab for the open card (its shape, area and picture, then what it is, is it working, what next,
+  what buyers said, its copy) and the Claude tab: the bet card when nothing is selected (ring, stop rule, + 1
+  when a sale lands, Keep and scale / Test longer / Kill it), Claude's last change edit by edit, and the
+  conversation about what's selected, with the ask box under it.
+- ⌘K (or /) finds any card, GTM, fact or command, with a preview.
 
-Claude changes the board directly and never touches a card you wrote. Its new cards are dashed until you keep the
-change. A line above the bar says what it changed, with Keep and Undo. Keep is saved in the .tract file, so every
-window sees it. ⌘Z undoes your own edits first, then Claude's change if you haven't kept it. Copy Claude writes waits
-for your yes, checked against your facts; you publish it into the repo or send it yourself. Settings (tools Claude may
-read, you, rules) and starting a product open as sheets. Below 1024px it stacks: what waits on you, the bet, Claude's
-line, then the lanes, with a tab per product.
+Claude changes the board directly and never touches a card you wrote. Its first draft of an empty board is kept as
+it lands; after that its new cards are dashed until you keep the change, and the Claude tab lists every edit with
+Keep all / Undo all. ⌘Z undoes your own edits first, then Claude's change if you haven't kept it. Copy Claude writes
+waits for your yes, checked against your facts; you publish it into the repo or send it yourself. A bet starts from
+what your file says (buyer, price, a test four weeks out) or from what you type; dates without a year mean the next
+one. Settings (tools Claude may read, you, rules) and starting a product open as sheets; without Claude Code you
+can still start with a blank board. A product whose `.tract` file went missing offers to bring it back from git.
+Below 1024px: GTM chips, what waits on you as a deck you swipe, the bet, then the cards by lane.
 
 If the Claude Code CLI is installed, the app starts it headless for each request, with Tract's read and propose
 tools and read-only access to the repo: no shell, no edits, no web. Otherwise any agent on `tract mcp` picks it up.
@@ -107,7 +113,7 @@ so your own Claude settings and allow rules never apply, and anything Tract didn
 as readings; notable things land as finds. Only a person turns a tool on: no MCP tool can.
 
 Try it: copy `tests/fixtures/strelva` somewhere and run `tract` there. (`examples/strelva` still has the old `gtm/`
-folder, which Tract no longer reads.)
+folder; `tract migrate` brings a repo like it forward.)
 
 ## Develop
 

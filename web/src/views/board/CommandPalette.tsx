@@ -70,6 +70,8 @@ export function CommandPalette({ open, onOpenChange, items: given, commands = []
   };
   const run = (i: PaletteItem | undefined, ask = false) => {
     if (!i) return;
+    // Let go of the search box first: while the palette fades out it would still count as typing.
+    (document.activeElement as HTMLElement | null)?.blur();
     close();
     (ask && i.ask ? i.ask : i.run)();
   };
@@ -84,6 +86,7 @@ export function CommandPalette({ open, onOpenChange, items: given, commands = []
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-overlay bg-foreground/10 backdrop-blur-[2px] transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <Dialog.Popup
+          data-palette
           aria-label="Find anything"
           className="fixed top-[12vh] left-1/2 z-popover flex w-[min(800px,calc(100vw-2rem))] -translate-x-1/2 flex-col overflow-hidden rounded-[18px] bg-background shadow-float ring-1 ring-border outline-none transition duration-150 ease-out data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-starting-style:scale-[0.98] data-starting-style:opacity-0"
         >
