@@ -10,6 +10,7 @@ import { AnimatePresence } from "motion/react";
 import { ArrowUp, History as History2, Search, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMedia } from "@/hooks/useMedia";
+import { useKeys } from "@/hooks/useKeys";
 import { AddButton, AddCopy, CardEditor, EmptyBoard, NoteEditor } from "./board/parts";
 import { CardLook, InboxList, LayersList, PagesList } from "./board/Panels";
 import { ChangeReview } from "./board/ChangeReview";
@@ -690,8 +691,8 @@ export function ProductView({
 
   // ---------------------------------------------------------------- keys
 
-  useEffect(() => {
-    const on = (e: KeyboardEvent) => {
+  useKeys(
+    (e: KeyboardEvent) => {
       // ⌘K handles its own keys while it's open; once closed it may still be fading out, and that
       // mustn't swallow the next Escape. Any other dialog that's open does.
       const otherModal = document.querySelector('[role="dialog"]:not([data-canvas-panel]):not([data-palette]):not([aria-modal="false"]), [role="alertdialog"]');
@@ -744,12 +745,11 @@ export function ProductView({
           setOpenAsset(null);
         }
       }
-    };
+    },
     // Capture: a dialog that's still fading out (⌘K just ran a command) stops Escape before it
     // bubbles, so the board listens first; the checks above keep real dialogs in charge of their keys.
-    window.addEventListener("keydown", on, true);
-    return () => window.removeEventListener("keydown", on, true);
-  });
+    { capture: true },
+  );
 
   // ---------------------------------------------------------------- narrow screens: lists
 

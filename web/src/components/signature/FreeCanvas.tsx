@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { useKeys } from "@/hooks/useKeys";
 
 type FreeItem = { id: string; label: string; kind: NodeKind; at: [number, number] };
 type Tool = { t: "move" } | { t: "hand" } | { t: "place"; kind: NodeKind };
@@ -428,8 +429,8 @@ export function FreeCanvas({
   };
 
   // Keys, as in a design tool. Ignored while typing or while a dialog is open.
-  useEffect(() => {
-    const down = (e: KeyboardEvent) => {
+  useKeys(
+    (e: KeyboardEvent) => {
       if (typing(e.target) || modalOpen()) return;
       // Anything but another nudge (an undo, a delete) acts on the board with the nudges in.
       if (!e.key.startsWith("Arrow")) sendNudges();
@@ -514,15 +515,9 @@ export function FreeCanvas({
         setPicked(null);
         setTool({ t: "move" });
       }
-    };
-    const up = (e: KeyboardEvent) => e.key === " " && setSpace(false);
-    window.addEventListener("keydown", down);
-    window.addEventListener("keyup", up);
-    return () => {
-      window.removeEventListener("keydown", down);
-      window.removeEventListener("keyup", up);
-    };
-  });
+    },
+    { up: (e) => e.key === " " && setSpace(false) },
+  );
 
   const panning = tool.t === "hand" || space;
 

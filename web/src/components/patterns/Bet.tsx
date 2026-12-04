@@ -4,11 +4,12 @@
 // (keep and scale, test longer, kill it) as three rows with their keys.
 
 import { Hourglass } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { modalOpen, typing } from "@/components/patterns/FloatPanel";
 import type { Bet, Stage } from "@core/types.ts";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { useKeys } from "@/hooks/useKeys";
 
 const todayIso = () => new Date().toLocaleDateString("en-CA");
 const DAY = 86_400_000;
@@ -85,17 +86,13 @@ export function BetCard({ product, bet, gtm, onChanged, onEdit, counters = [] }:
   // The keys on the rows work while the bet card has focus (B on the board brings it there), so
   // they never collide with the board's own keys.
   const card = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const on = (e: KeyboardEvent) => {
+  useKeys((e: KeyboardEvent) => {
       if (!card.current?.contains(document.activeElement)) return;
       if (typing(e.target) || modalOpen() || e.metaKey || e.ctrlKey || e.altKey || busy || killing) return;
       const o = options.find((x) => x.key.toLowerCase() === e.key.toLowerCase());
       if (!o) return;
       e.preventDefault();
       o.run();
-    };
-    window.addEventListener("keydown", on);
-    return () => window.removeEventListener("keydown", on);
   });
   return (
     <section ref={card} tabIndex={-1} id="bet-card" aria-label={`The bet: ${gtm}`} className="space-y-4 rounded-[20px] bg-background p-4 shadow-card ring-1 ring-border/60 outline-none focus-visible:ring-2 focus-visible:ring-selection">

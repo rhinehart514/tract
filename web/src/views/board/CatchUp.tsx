@@ -5,6 +5,7 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowLeft, ArrowRight, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
+import { useKeys } from "@/hooks/useKeys";
 import { modalOpen, typing } from "@/components/patterns/FloatPanel";
 import { Button } from "@/components/ui/button";
 
@@ -44,8 +45,9 @@ export function CatchUp({ product, steps, onFocus, onDone }: { product: string; 
   useEffect(() => {
     onFocus(step?.card ?? null);
   }, [step, onFocus]);
-  useEffect(() => {
-    const on = (e: KeyboardEvent) => {
+  // Registered once (useKeys): the board re-renders on Escape, and a listener swapped mid-key never hears it.
+  useKeys(
+    (e: KeyboardEvent) => {
       if (typing(e.target) || modalOpen()) return;
       if (e.key === "ArrowRight" || (e.key === "Enter" && !(e.target as HTMLElement).closest("button"))) {
         e.preventDefault();
@@ -60,10 +62,9 @@ export function CatchUp({ product, steps, onFocus, onDone }: { product: string; 
         e.stopPropagation();
         finish();
       }
-    };
-    window.addEventListener("keydown", on, true);
-    return () => window.removeEventListener("keydown", on, true);
-  });
+    },
+    { capture: true },
+  );
   if (!step) return null;
   return (
     <section aria-label="Catch up" className="pointer-events-auto w-[min(480px,calc(100vw-2rem))] overflow-hidden rounded-[20px] bg-background shadow-float ring-1 ring-border">
