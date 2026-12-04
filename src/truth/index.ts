@@ -43,6 +43,8 @@ export interface ProductTruth {
   inspect(repo: string): Offer;
   offer(product: string): Offer;
   list(): { id: string; name: string; dir: string }[];
+  // Stop tracking a product: its row goes; its repo and its .tract file are left alone.
+  forget(product: string): void;
   // Human-only commands.
   confirmClaim(product: string, claimId: string): Claim;
   // Take a fact out of the .tract file.
@@ -279,6 +281,7 @@ export const createProductTruth = (db: Sql, events: EventBus): ProductTruth => {
       return toOffer(lockCodeFacts(readTruth(repo)));
     },
     list: () => db.all("select id, name, dir from products order by name").map((r) => ({ id: str(r.id), name: str(r.name), dir: str(r.dir) })),
+    forget: (product) => void db.run("delete from products where id = ?", product),
 
     confirmClaim(product, claimId) {
       const t = readTruth(repoOf(product));

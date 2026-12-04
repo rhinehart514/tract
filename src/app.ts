@@ -26,6 +26,7 @@ import { SAVED_IN_GMAIL } from "./canvas/runner.ts";
 import { approveAsset, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, listAssets, publishAsset, saveAsset, suggestAsset } from "./truth/assets.ts";
 import { createProductTruth, type ProductTruth } from "./truth/index.ts";
 import { unannounced } from "./truth/shipped.ts";
+import { findLost } from "./truth/lost.ts";
 import { hookInstalled } from "./truth/start.ts";
 import { claimsUsed, quoted, writtenOnly } from "./core/claimtext.ts";
 import { FactChange } from "./truth/index.ts";
@@ -395,7 +396,8 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
           for (const c of offer.claims) claims[c.status] += 1;
           return { id: p.id, name: p.name, dir: p.dir, truthVersion: offer.version, open: signal.signals({ product: p.id, status: "open" }).length, claims, waiting: waiting(p.id).length };
         } catch (e) {
-          return { id: p.id, name: p.name, dir: p.dir, truthVersion: "", open: 0, claims, waiting: 0, problem: e instanceof Error ? e.message : String(e) };
+          // A file that's gone may be one commit away: git says which commit deleted it.
+          return { id: p.id, name: p.name, dir: p.dir, truthVersion: "", open: 0, claims, waiting: 0, problem: e instanceof Error ? e.message : String(e), ...(e instanceof Error && /^No \.tract file/.test(e.message) ? { missing: true, lost: findLost(p.dir) } : {}) };
         }
       });
       return {

@@ -3,10 +3,11 @@
 // open card: how it looks (its shape), which part of the go-to-market it's in (its area) and
 // its picture, above the rest of the card.
 
-import { Copy, FileText, Frame, MoreHorizontal, Plus, Trash2 } from "lucide-react";
+import { CircleDot, Copy, FileText, Frame, GitPullRequest, Lightbulb, MessageSquareQuote, MoreHorizontal, PenLine, Plus, Rocket, Settings2, Trash2, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { AREA_LABEL, SHAPE_LABEL, areaOf, frameOf, shapeOf } from "@core/shapes.ts";
-import { AREAS, SHAPES, type Area, type ArchNode, type Architecture, type Shape, type Workspace } from "@core/types.ts";
+import { AREAS, SHAPES, type Area, type ArchNode, type Architecture, type GateItem, type GateKind, type PageInfo, type Shape, type Workspace } from "@core/types.ts";
+import { daysTo, dueWords, Ring } from "@/components/patterns/Bet";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -80,10 +81,13 @@ export function PagesList({ ws, onChanged, onError }: { ws: Workspace; onChanged
                   aria-current={open ? "page" : undefined}
                   onClick={() => !open && run(api.openPage(ws.product, p.id))}
                   onDoubleClick={() => setRenaming(p.id)}
-                  className={cn(ROW, "pr-8", open ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground")}
+                  className={cn("flex w-full items-center gap-2.5 rounded-[10px] py-2 pr-8 pl-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection", open ? "bg-muted" : "hover:bg-muted/60")}
                 >
-                  <span className="min-w-0 flex-1 truncate">{p.name}</span>
-                  <span className="text-xs text-muted-foreground tabular-nums">{p.cards}</span>
+                  <GtmRing bet={p.bet} />
+                  <span className="min-w-0 flex-1">
+                    <span className={cn("block truncate text-[13px]", open ? "font-medium text-foreground" : "text-foreground/80")}>{p.name}</span>
+                    <span className={cn("block truncate text-[11.5px]", soon(p.bet) ? "text-warning" : "text-muted-foreground")}>{betLine(p.bet, p.cards)}</span>
+                  </span>
                 </button>
               )}
               {renaming !== p.id && (
@@ -104,6 +108,57 @@ export function PagesList({ ws, onChanged, onError }: { ws: Workspace; onChanged
           );
         })}
       </ul>
+    </section>
+  );
+}
+
+// A GTM's ring: its bet's count against its target; red once killed, empty with no bet.
+function GtmRing({ bet }: { bet: PageInfo["bet"] }) {
+  const v = bet?.of ? (bet.n ?? 0) / bet.of : 0;
+  return <Ring value={v} size={28} stroke={3} tone={bet?.stage === "killed" ? "dead" : "ink"} label={bet?.of ? `${bet.n ?? 0} of ${bet.of}` : "No bet yet"} />;
+}
+const soon = (bet: PageInfo["bet"]): boolean => {
+  const d = daysTo(bet?.by ?? "");
+  return bet?.stage === "testing" && d !== null && d <= 7;
+};
+// "3 of 10 paid · 6d left", "Killed", or how many cards it has when there's no bet yet.
+const betLine = (bet: PageInfo["bet"], cards: number): string => {
+  if (!bet) return `No bet yet · ${cards} cards`;
+  if (bet.stage === "killed") return "Killed";
+  if (bet.stage === "scaling") return "Scaling";
+  const count = bet.of ? `${bet.n ?? 0} of ${bet.of}` : "Testing";
+  const due = dueWords(daysTo(bet.by));
+  return [count, due].filter(Boolean).join(" · ");
+};
+
+const GATE_ICON: Record<GateKind, typeof CircleDot> = { call: CircleDot, bet: PenLine, copy: FileText, fact: TriangleAlert, alert: TriangleAlert, ship: Rocket, find: MessageSquareQuote, proposal: GitPullRequest, advice: Lightbulb, setup: Settings2 };
+
+// What waits on you, each pointing at what it's about. Opening one shows it in the right panel.
+export function InboxList({ items, open, onOpen }: { items: GateItem[]; open: string | null; onOpen: (item: GateItem) => void }) {
+  return (
+    <section aria-label="Inbox" className="border-t border-border px-2 pt-2 pb-3">
+      <Heading>{`Inbox${items.length ? ` · ${items.length}` : ""}`}</Heading>
+      {items.length === 0 ? (
+        <p className="px-2 text-xs text-muted-foreground">Nothing waits on you.</p>
+      ) : (
+        <ul className="space-y-px">
+          {items.map((t) => {
+            const Icon = GATE_ICON[t.kind];
+            const on = open === t.id;
+            return (
+              <li key={t.id}>
+                <button type="button" aria-pressed={on} onClick={() => onOpen(t)} className={cn("flex w-full items-start gap-2.5 rounded-[10px] px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection", on ? "bg-selection/10" : "hover:bg-muted/60")}>
+                  <Icon className={cn("mt-0.5 size-3.5 shrink-0", t.kind === "fact" || t.kind === "alert" ? "text-destructive" : t.kind === "call" ? "text-warning" : "text-muted-foreground")} aria-hidden="true" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[12.5px] text-foreground">{t.title}</span>
+                    {t.sub && <span className="block truncate text-[11px] text-muted-foreground">{t.sub}</span>}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </section>
   );
 }

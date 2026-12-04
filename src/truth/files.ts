@@ -44,6 +44,18 @@ export const BoardSchema = z.object({
   frames: z.array(z.object({ id: Slug, label: z.string(), at: Point, size: Point, area: z.enum(AREAS).optional() })).optional(),
 });
 
+// What a GTM is betting on, the test that decides it, and the one number to watch.
+const BetSchema = z.object({
+  stage: z.enum(STAGES).default("testing"),
+  says: z.string().default(""),
+  // Either half can be written first; each saves on its own.
+  test: z.object({ by: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "test.by is a date like 2027-01-05"), z.literal("")]).default(""), pass: z.string().default("") }).optional(),
+  primary: z.string().default(""),
+  // How far the test has got, as you last counted it, and when.
+  count: z.object({ n: z.number().int().min(0), on: z.string() }).optional(),
+  log: z.array(z.object({ on: z.string(), stage: z.enum(STAGES), why: z.string().default("") })).default([]),
+});
+
 // One of Claude's changes, with the board as it was before, so it can be undone.
 const HistorySchema = z
   .array(
@@ -76,19 +88,8 @@ const DocSchema = z.object({
   audiences: z.array(z.object({ id: Slug, who: z.string() })).default([]),
   pillars: z.array(z.string()).max(3).default([]),
   disqualifiers: z.array(z.string()).default([]),
-  // What this product is betting on, the test that decides it, and the one number to watch.
-  bet: z
-    .object({
-      stage: z.enum(STAGES).default("testing"),
-      says: z.string().default(""),
-      // Either half can be written first; each saves on its own.
-      test: z.object({ by: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "test.by is a date like 2027-01-05"), z.literal("")]).default(""), pass: z.string().default("") }).optional(),
-      primary: z.string().default(""),
-      // How far the test has got, as you last counted it, and when.
-      count: z.object({ n: z.number().int().min(0), on: z.string() }).optional(),
-      log: z.array(z.object({ on: z.string(), stage: z.enum(STAGES), why: z.string().default("") })).default([]),
-    })
-    .optional(),
+  // What the open GTM is betting on, the test that decides it, and the one number to watch.
+  bet: BetSchema.optional(),
   facts: z
     .array(
       z.object({
@@ -120,7 +121,7 @@ const DocSchema = z.object({
   // The GTMs in this file, in order, and which one is open. Each closed page keeps its own board
   // and Claude's changes to it; the open one's are `board` and `history`.
   page: Slug.default(MAIN_PAGE),
-  pages: z.array(z.object({ id: Slug, name: z.string().min(1), board: BoardSchema.optional(), history: HistorySchema.optional() })).default([]),
+  pages: z.array(z.object({ id: Slug, name: z.string().min(1), board: BoardSchema.optional(), history: HistorySchema.optional(), bet: BetSchema.optional() })).default([]),
   // Public copy, so every change to it is a diff in git. Agents only ever write `suggested`.
   assets: z
     .record(
@@ -181,7 +182,7 @@ export const writeDoc = (path: string, doc: TractDoc): void => {
   for (const k of ["audiences", "pillars", "disqualifiers", "facts", "rules"] as const) if (d[k].length) out[k] = d[k];
   if (d.pages.length) {
     out.page = d.page;
-    out.pages = d.pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name } : { id: p.id, name: p.name, ...(p.board ? { board: p.board } : {}), ...(p.history?.length ? { history: p.history } : {}) }));
+    out.pages = d.pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name } : { id: p.id, name: p.name, ...(p.board ? { board: p.board } : {}), ...(p.history?.length ? { history: p.history } : {}), ...(p.bet ? { bet: p.bet } : {}) }));
   }
   out.board = { ...(d.board.frames?.length ? { frames: d.board.frames } : {}), nodes: d.board.nodes.map((n) => Object.fromEntries(Object.entries(n).filter(([, v]) => v !== undefined && v !== ""))), edges: d.board.edges };
   if (Object.keys(d.versions).length) out.versions = d.versions;

@@ -11,6 +11,9 @@ import { areaOf, frameOf, shapeOf } from "../src/core/shapes.ts";
 import type { Architecture } from "../src/core/types.ts";
 import { openDb } from "../src/shared/db.ts";
 import { readDoc, updateDoc } from "../src/truth/files.ts";
+import { findLost, restoreLost } from "../src/truth/lost.ts";
+import { execFileSync } from "node:child_process";
+import { existsSync, rmSync } from "node:fs";
 
 const EXAMPLE = fileURLToPath(new URL("./fixtures/strelva", import.meta.url));
 
@@ -29,7 +32,7 @@ describe("GTMs as pages", () => {
   it("starts with one page, the board that was already there", () => {
     const { pages, page } = gtm.truth.pages("strelva");
     expect(page).toBe("main");
-    expect(pages).toEqual([{ id: "main", name: "Main", cards: gtm.truth.architecture("strelva").nodes.length }]);
+    expect(pages).toEqual([{ id: "main", name: "Main", cards: gtm.truth.architecture("strelva").nodes.length, bet: null }]);
   });
 
   it("opens a new blank GTM, and switching back brings the old board back untouched", () => {
@@ -142,5 +145,45 @@ describe("Shapes", () => {
     const a = gtm.truth.architecture("strelva");
     expect(() => gtm.truth.saveProduction("strelva", { ...a, nodes: [{ ...a.nodes[0], shape: "blob" } as never, ...a.nodes.slice(1)] })).toThrow();
     expect(readFileSync(file(), "utf8")).not.toContain("blob");
+  });
+});
+
+describe("Each GTM has its own bet", () => {
+  const bet = { stage: "testing" as const, says: "Agencies pay $49/mo", test: { by: "2027-01-05", pass: "10 paying agencies" }, primary: "", count: { n: 3, on: "2026-12-01" }, log: [] };
+  it("travels with its page, and a copy starts from the same bet with the count cleared", () => {
+    gtm.truth.setBet("strelva", bet);
+    expect(gtm.truth.pages("strelva").pages[0]?.bet).toMatchObject({ says: "Agencies pay $49/mo", n: 3, of: 10, by: "2027-01-05" });
+    gtm.truth.addPage("strelva", "Blank", false);
+    expect(gtm.truth.offer("strelva").bet).toBeNull();
+    gtm.truth.openPage("strelva", "main");
+    expect(gtm.truth.offer("strelva").bet?.count?.n).toBe(3);
+    gtm.truth.addPage("strelva", "Copy", true);
+    expect(gtm.truth.offer("strelva").bet).toMatchObject({ says: "Agencies pay $49/mo", count: null });
+    expect(gtm.truth.pages("strelva").pages.map((p) => p.bet?.n ?? null)).toEqual([3, null, null]);
+  });
+});
+
+describe("A product that lost its file", () => {
+  it("finds the commit that deleted it and brings it back as it was", () => {
+    const g = (...a: string[]) => execFileSync("git", ["-C", dir, ...a], { stdio: "pipe" });
+    g("init", "-q");
+    g("-c", "user.email=t@t", "-c", "user.name=t", "add", ".");
+    g("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "start");
+    const before = readFileSync(file(), "utf8");
+    rmSync(file());
+    g("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "Move notes into docs");
+    const lost = findLost(dir);
+    expect(lost).toMatchObject({ subject: "Move notes into docs", file: "strelva.tract" });
+    expect(lost?.cards).toBeGreaterThan(0);
+    expect(gtm.state().products.find((p) => p.id === "strelva")).toMatchObject({ missing: true, lost: { file: "strelva.tract" } });
+    restoreLost(dir);
+    expect(existsSync(file())).toBe(true);
+    expect(readFileSync(file(), "utf8")).toBe(before);
+    expect(() => restoreLost(dir)).toThrow();
+  });
+  it("is gone from the list once forgotten; its repo is left alone", () => {
+    gtm.truth.forget("strelva");
+    expect(gtm.truth.list().some((p) => p.id === "strelva")).toBe(false);
+    expect(existsSync(file())).toBe(true);
   });
 });

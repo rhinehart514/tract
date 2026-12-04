@@ -60,16 +60,17 @@ test("/ runs a command: the facts lens lists the facts", async ({ page }) => {
   await expect(page.getByRole("heading", { name: /^Facts · \d+/ })).toBeHidden();
 });
 
-test("what waits on you opens one at a time", async ({ page }) => {
-  const waiting = page.getByRole("button", { name: /\d+ waiting/ });
-  await expect(waiting).toBeVisible();
-  const n = Number((await waiting.textContent())?.match(/\d+/)?.[0]);
-  await waiting.click();
-  await expect(page.getByRole("heading", { name: `1 of ${n}` })).toBeVisible();
-  if (n > 1) {
-    await page.getByRole("button", { name: "Next", exact: true }).click();
-    await expect(page.getByRole("heading", { name: `2 of ${n}` })).toBeVisible();
-  }
+test("what waits on you is in the inbox, and opens in the right panel", async ({ page }) => {
+  const inbox = page.getByRole("region", { name: "Inbox" });
+  const first = inbox.getByRole("button").first();
+  await expect(first).toBeVisible();
+  const title = (await first.locator("span span").first().textContent()) ?? "";
+  await first.click();
+  const panel = page.getByRole("dialog", { name: "Waiting on you" });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByText(title, { exact: true }).first()).toBeVisible();
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(panel).toBeHidden();
 });
 
 test("a press that ends off the canvas never drags a card later", async ({ page }) => {

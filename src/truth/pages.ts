@@ -17,11 +17,21 @@ const slug = (s: string): string =>
 // A file from before pages has one page, named after nothing in particular.
 const withPages = (d: Tract): Tract["pages"] => (d.pages.length ? d.pages : [{ id: d.page || MAIN_PAGE, name: "Main" }]);
 
+// A bet, short, for the list: how far its test has got against the number its pass line names.
+const betInfo = (b: Tract["bet"]): PageInfo["bet"] => {
+  if (!b || (!b.says && !b.test?.pass)) return null;
+  const of = Number(/\d+/.exec(b.test?.pass ?? "")?.[0] ?? NaN);
+  return { says: b.says, stage: b.stage, n: b.count?.n ?? null, of: Number.isFinite(of) && of > 0 ? of : null, by: b.test?.by ?? "" };
+};
+
 export const listPages = (file: string): { pages: PageInfo[]; page: string } => {
   const d = readDoc(file);
   const pages = withPages(d);
   const page = pages.some((p) => p.id === d.page) ? d.page : (pages[0]?.id ?? MAIN_PAGE);
-  return { page, pages: pages.map((p) => ({ id: p.id, name: p.name, cards: p.id === page ? d.board.nodes.length : (p.board?.nodes.length ?? 0) })) };
+  return {
+    page,
+    pages: pages.map((p) => (p.id === page ? { id: p.id, name: p.name, cards: d.board.nodes.length, bet: betInfo(d.bet) } : { id: p.id, name: p.name, cards: p.board?.nodes.length ?? 0, bet: betInfo(p.bet) })),
+  };
 };
 
 // Put the open page away and bring `id` out.
@@ -30,9 +40,11 @@ const swap = (d: Tract, id: string): void => {
   const to = pages.find((p) => p.id === id);
   if (!to) throw new GtmError(`No GTM "${id}" in this file.`, 404, "no_page");
   if (id === d.page) return;
-  d.pages = pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name, board: d.board, history: d.history } : p.id === id ? { id: p.id, name: p.name } : p));
+  // Each GTM keeps its own board, Claude's changes to it, and its own bet.
+  d.pages = pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name, board: d.board, history: d.history, ...(d.bet ? { bet: d.bet } : {}) } : p.id === id ? { id: p.id, name: p.name } : p));
   d.board = to.board ?? { nodes: [], edges: [] };
   d.history = to.history ?? [];
+  d.bet = to.bet;
   d.page = id;
 };
 
@@ -47,7 +59,9 @@ export const addPage = (file: string, name: string, copy: boolean): string => {
     id = base;
     for (let n = 2; pages.some((p) => p.id === id); n++) id = `${base}-${n}`;
     const board = copy ? structuredClone(d.board) : { nodes: [], edges: [] };
-    d.pages = [...pages, { id, name: name.trim() || "Untitled GTM", board }];
+    // A copy starts from the same bet, with its count and calls cleared; a blank one has none yet.
+    const bet = copy && d.bet ? { ...structuredClone(d.bet), count: undefined, log: [] } : undefined;
+    d.pages = [...pages, { id, name: name.trim() || "Untitled GTM", board, ...(bet ? { bet } : {}) }];
     swap(d, id);
   });
   return id;

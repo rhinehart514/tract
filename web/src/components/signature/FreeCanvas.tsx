@@ -82,6 +82,8 @@ export function FreeCanvas({
   laneTitle = () => "",
   frames = [],
   onFrames,
+  pins = {},
+  onPin,
   open = null,
   dim = null,
   handle,
@@ -112,6 +114,9 @@ export function FreeCanvas({
   // The frames you've drawn, and a change to them: with the cards that move along, so it saves as one edit.
   frames?: BoardFrame[];
   onFrames?: (frames: BoardFrame[], moves: Record<string, [number, number]>) => void;
+  // What waits on you, pinned to the card it's about: how many, and what a pin opens.
+  pins?: Record<string, number>;
+  onPin?: (id: string) => void;
   // The open editor: beside its card, or docked at the top right when it belongs to no card.
   // label names it for screen readers.
   open?: { card: string | null; label: string; content: ReactNode } | null;
@@ -807,6 +812,20 @@ export function FreeCanvas({
                   onPointerDown={(e) => onCardDown(e, it.id)}
                 >
                   {renderCard(it.id)}
+                  {pins[it.id] ? (
+                    <button
+                      type="button"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onPin?.(it.id);
+                      }}
+                      aria-label={`${pins[it.id]} waiting on you about “${it.label}”`}
+                      className="absolute -top-3 -right-3 z-raised grid size-7 place-items-center rounded-[14px_14px_14px_4px] bg-foreground text-xs font-semibold text-background shadow-card outline-none transition-transform duration-150 hover:scale-110 focus-visible:ring-2 focus-visible:ring-selection"
+                    >
+                      {pins[it.id]}
+                    </button>
+                  ) : null}
                   <Tooltip label="Drag to another card to link them">
                     <span
                       role="button"

@@ -7,12 +7,17 @@
 // product, and what it's betting. Below 1024px it stacks into lists.
 
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ChevronLeft, ChevronRight, Undo2, X } from "lucide-react";
+import { ArrowUp, ChevronLeft, ChevronRight, Search, Undo2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMedia } from "@/hooks/useMedia";
 import { AddButton, AddCopy, EmptyBoard, NoteEditor } from "./board/parts";
-import { CardLook, LayersList, PagesList } from "./board/Panels";
-import { Above, AboveLine, Bar, BAR_INPUT, type Command } from "./board/Bar";
+import { CardLook, InboxList, LayersList, PagesList } from "./board/Panels";
+import { ChangeReview } from "./board/ChangeReview";
+import { CommandPalette, type PaletteItem } from "./board/CommandPalette";
+import { BetCard } from "@/components/patterns/Bet";
+import { AREA_BG } from "./story/StoryCard";
+import { areaOf } from "@core/shapes.ts";
+import { Above, AboveLine, BAR_INPUT, type Command } from "./board/Bar";
 import { cardTag, LANE_COPY, laneSlot, PLACEABLE } from "./board/lanes";
 import { rebase } from "@core/architecture.ts";
 import type { AgentRequest, ArchNode, Architecture, BoardFrame, Asset, AssetKind, BoardChange, NodeKind, NodeStatus, Offer, Workspace } from "@core/types.ts";
@@ -136,6 +141,22 @@ export function ProductView({
 
   // What's stacked above the bar, and where the queue is.
   const [pop, setPop] = useState<Pop>(null);
+  // Wide layout: the right panel's tab, the waiting item it shows, ⌘K, the ask box, and the bet editor.
+  const [tab, setTab] = useState<"card" | "claude">("claude");
+  const [inboxOpen, setInboxOpen] = useState<string | null>(null);
+  const [palette, setPalette] = useState(false);
+  const [ask, setAsk] = useState("");
+  const [editingBet, setEditingBet] = useState(false);
+  const [now] = useState(() => Date.now());
+  // On wide screens the queue and the conversation live in the panels, not above the bar.
+  if (wide && pop === "talk") {
+    setPop(null);
+    setTab("claude");
+  }
+  if (wide && pop === "queue") {
+    setPop(null);
+    setInboxOpen(ws.waiting[0]?.id ?? null);
+  }
   const [qi, setQi] = useState(0);
   const [openAsset, setOpenAsset] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -476,6 +497,11 @@ export function ProductView({
   const gateActions = {
     bet: () => {
       setPop(null);
+      // The bet is written in the Claude tab: open it there, on the GTM, with nothing selected.
+      setInboxOpen(null);
+      setTab("claude");
+      setEditingBet(true);
+      select([]);
       requestAnimationFrame(() => document.querySelector<HTMLElement>('[aria-label="Who will pay"]')?.focus());
     },
     openAsset: (id: string) => {
@@ -494,7 +520,6 @@ export function ProductView({
   // The conversation the bar shows: about the product, or about several cards at once.
   const barScope = current || asset ? null : selection;
   const barTalk = barScope ? scopeOf(ws.requests, barScope) : [];
-  const toggle = (p: Exclude<Pop, null>) => setPop((x) => (x === p ? null : p));
   // A lens dims every card it doesn't name.
   const lens = pop === "copy" ? new Set(ws.assets.flatMap((a) => (a.card ? [a.card] : []))) : pop === "facts" ? new Set([...proofs.byNode].filter(([, list]) => list.length > 0).map(([id]) => id)) : null;
   // A lens that names no card leaves the board alone.
@@ -631,31 +656,6 @@ export function ProductView({
       </Above>
     ) : null;
 
-  const bar = (tools: ReactNode) => (
-    <Bar
-      tools={tools}
-      placeholder={placeholder}
-      onAsk={onAsk}
-      busy={busy}
-      commands={commands}
-      waiting={queue.length}
-      queueOpen={pop === "queue"}
-      onQueue={() => toggle("queue")}
-      talk={barTalk.length}
-      talkOpen={pop === "talk"}
-      onTalk={() => toggle("talk")}
-      extra={
-        many.length > 0 && (
-          <Tooltip label={`Delete ${many.length} cards`} keys="⌫">
-            <Button size="sm" variant="ghost" className="h-8 rounded-tile text-destructive hover:text-destructive" onClick={() => removeMany(many.map((c) => c.node.id))}>
-              Delete {many.length}
-            </Button>
-          </Tooltip>
-        )
-      }
-      above={[errorLine, trail, popped].filter(Boolean)}
-    />
-  );
 
   // ---------------------------------------------------------------- keys
 
@@ -666,8 +666,13 @@ export function ProductView({
         e.preventDefault();
         // Your own edits first; then Claude's last change, if you haven't kept it.
         if (!step(!e.shiftKey) && !e.shiftKey && last && !settled) undoClaude();
+      } else if (wide && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPalette(true);
       } else if (e.key === "/" && !e.metaKey && !e.ctrlKey) {
-        document.getElementById(BAR_INPUT)?.focus();
+        e.preventDefault();
+        if (wide) setPalette(true);
+        else document.getElementById(BAR_INPUT)?.focus();
       } else if (e.key === "Escape") {
         if (pop) setPop(null);
         else {
@@ -751,29 +756,207 @@ export function ProductView({
     />
   );
 
+  // ---------------------------------------------------------------- wide: the pen.dev layout
+
+  const page = ws.pages.find((p) => p.id === ws.page) ?? null;
+  const gtmName = page?.name ?? "Main";
+  const running = ws.requests.filter((r) => r.status === "running");
+  // The waiting item open in the right panel (from the Inbox or a pin on a card).
+  const inboxItem = ws.waiting.find((t) => t.id === inboxOpen) ?? null;
+  // How many things wait on you about each card: the pins on the canvas.
+  const pins: Record<string, number> = {};
+  for (const t of ws.waiting) if (t.ref?.card) pins[t.ref.card] = (pins[t.ref.card] ?? 0) + 1;
+  const openInbox = (id: string | null) => {
+    setInboxOpen(id);
+    if (id) setOpenAsset(null);
+  };
+
+  // ⌘K: cards, GTMs, facts and commands, each with a preview.
+  const paletteItems: PaletteItem[] = [
+    ...cards
+      .filter((c) => c.node.kind !== "note")
+      .map((c): PaletteItem => {
+        const a = areaOf(c.node);
+        return {
+          id: `card-${c.node.id}`,
+          group: "Cards",
+          label: c.node.label,
+          meta: cardTag(c.node.kind) || undefined,
+          dot: a ? AREA_BG[a] : "bg-border",
+          preview: <div className="w-[260px]">{cardView(c)}</div>,
+          run: () => {
+            openInbox(null);
+            select([c.node.id]);
+            setTab("card");
+          },
+          ask: () => {
+            select([c.node.id]);
+            setTab("claude");
+          },
+        };
+      }),
+    ...ws.pages.map(
+      (p): PaletteItem => ({
+        id: `gtm-${p.id}`,
+        group: "GTMs",
+        label: p.id === ws.page ? `${p.name} (open)` : `Open GTM: ${p.name}`,
+        meta: p.bet?.says || `${p.cards} cards`,
+        icon: "gtm",
+        preview: (
+          <div className="w-full max-w-[280px] space-y-1 text-center">
+            <p className="text-sm font-medium">{p.name}</p>
+            <p className="text-xs text-muted-foreground">{p.bet?.says || "No bet yet"}</p>
+            <p className="text-xs text-muted-foreground">{p.cards} cards</p>
+          </div>
+        ),
+        run: () => {
+          if (p.id !== ws.page) void api.openPage(ws.product, p.id).then(onReload, (e: Error) => setError(e.message));
+        },
+      }),
+    ),
+    ...facts.map(
+      (f): PaletteItem => ({
+        id: `fact-${f.id}`,
+        group: "Facts",
+        label: f.text,
+        meta: f.anchor?.raw.split("#")[0] ?? "no proof",
+        icon: "fact",
+        preview: (
+          <div className="w-full max-w-[300px] space-y-2">
+            <p className="text-sm text-foreground">{f.text}</p>
+            <p className="font-mono text-[11px] text-muted-foreground">{f.anchor?.raw ?? "No proof in the code yet"}</p>
+          </div>
+        ),
+        run: () => setPop("facts"),
+      }),
+    ),
+  ];
+
+  // The Claude tab: about the selection, or the whole GTM when nothing is selected.
+  const claudeScope = selection;
+  const claudeTalk = scopeOf(ws.requests, claudeScope);
+  const claudePanel = (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-4 py-2.5 text-xs text-muted-foreground">
+        <span>About</span>
+        {claudeScope.length === 0 ? (
+          <span className="rounded-[6px] bg-muted px-2 py-0.5 text-foreground">{gtmName}</span>
+        ) : (
+          claudeScope.slice(0, 3).map((id) => {
+            const n = prod.nodes.find((x) => x.id === id);
+            const a = n ? areaOf(n) : null;
+            return (
+              <span key={id} className="flex max-w-[150px] items-center gap-1.5 rounded-[6px] bg-selection/10 px-2 py-0.5 text-foreground">
+                {a && <span className={cn("size-1.5 shrink-0 rounded-full", AREA_BG[a])} aria-hidden="true" />}
+                <span className="truncate">{n?.label ?? id}</span>
+              </span>
+            );
+          })
+        )}
+        {claudeScope.length > 3 && <span>+{claudeScope.length - 3}</span>}
+      </div>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        {last && !settled && <ChangeReview change={last} nodes={prod.nodes} settled={false} busy={undoing} now={now} onSelect={(id) => select([id])} onKeep={keep} onUndo={undoClaude} />}
+        {claudeScope.length === 0 &&
+          (bet && !editingBet && (bet.says || bet.test?.pass) ? (
+            <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} />
+          ) : (
+            <section aria-label="Write the bet" className="space-y-2 rounded-[18px] bg-background p-4 shadow-card ring-1 ring-border/60">
+              <h3 className="text-sm font-semibold">{bet?.says ? "Change the bet" : `What is ${gtmName} betting on?`}</h3>
+              <BetSentence key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} onSaved={onReload} />
+              {editingBet && (
+                <Button size="sm" variant="ghost" onClick={() => setEditingBet(false)}>
+                  Done
+                </Button>
+              )}
+            </section>
+          ))}
+        {claudeTalk.length > 0 ? <Conversation requests={claudeTalk} arch={prod} runner={ws.runner} onChanged={onReload} onError={setError} /> : <p className="text-sm text-muted-foreground">{claudeScope.length ? "Ask Claude anything about what's selected." : `Ask Claude anything about ${gtmName}.`}</p>}
+      </div>
+      <form
+        className="border-t border-border p-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const t = ask.trim();
+          if (!t || busy) return;
+          void onAsk(t).then(() => setAsk(""));
+        }}
+      >
+        <div className="overflow-hidden rounded-[16px] bg-background ring-1 ring-border focus-within:ring-selection">
+          <textarea
+            id={BAR_INPUT}
+            value={ask}
+            onChange={(e) => setAsk(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
+            rows={2}
+            placeholder={selection.length === 0 ? `Ask about ${gtmName}` : placeholder.replace(", or / for anything", "")}
+            aria-label="Ask Claude"
+            className="block w-full resize-none bg-transparent px-3.5 pt-3 text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
+          />
+          <div className="flex items-center gap-2 border-t border-border px-2 py-1.5">
+            <span className="text-[11px] text-muted-foreground">{busy ? "Claude is working…" : "↵ to send · ⇧↵ new line"}</span>
+            <Button type="submit" size="icon" disabled={!ask.trim() || busy} className="ml-auto size-7" aria-label="Send">
+              <ArrowUp />
+            </Button>
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+
+  const tabBtn = (id: "card" | "claude", label: string) => (
+    <button type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={cn("relative h-11 text-[13px] outline-none focus-visible:text-foreground", tab === id ? "font-medium text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-foreground" : "text-muted-foreground hover:text-foreground")}>
+      {label}
+    </button>
+  );
+
   if (wide)
     return (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {/* The top bar, after pen.dev: which product, which GTM, and the file it lives in. */}
-        <header className="flex h-11 shrink-0 items-center gap-1.5 border-b border-border bg-background pr-3 pl-2">
+        {/* The top bar, after pen.dev: which product, which GTM and its bet, what Claude is doing, the file. */}
+        <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border bg-background pr-3 pl-2">
           {switcher}
           <span className="text-sm text-border" aria-hidden="true">
             /
           </span>
-          <span className="truncate text-sm font-medium text-foreground">{ws.pages.find((p) => p.id === ws.page)?.name ?? "Main"}</span>
+          <span className="min-w-0 leading-tight">
+            <span className="block truncate text-sm font-medium text-foreground">{gtmName}</span>
+            {bet?.says && <span className="block max-w-[52ch] truncate text-[11px] text-muted-foreground">{bet.says}{bet.test?.pass ? ` · stop if fewer than ${bet.test.pass}` : ""}</span>}
+          </span>
+          <span className="flex-1" />
+          {running.length > 0 && (
+            <button type="button" onClick={() => setTab("claude")} className="flex h-7 items-center gap-2 rounded-full bg-muted px-3 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-selection">
+              <span className="size-1.5 animate-pulse rounded-full bg-selection" aria-hidden="true" />
+              Claude is working{running[0]?.selection.length ? ` on ${running[0].selection.length} card${running[0].selection.length === 1 ? "" : "s"}` : ""}
+            </button>
+          )}
+          <button type="button" onClick={() => setPalette(true)} className="flex h-7 items-center gap-2 rounded-full px-2.5 text-xs text-muted-foreground ring-1 ring-border outline-none hover:text-foreground focus-visible:ring-selection">
+            <Search className="size-3.5" aria-hidden="true" /> Find <kbd className="font-sans">⌘K</kbd>
+          </button>
           <Tooltip label="Where this GTM lives: one plain file in the repo, read by your coding agent">
-            <span className="ml-1.5 flex h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 font-mono text-[11px] text-muted-foreground ring-1 ring-border">
+            <span className="flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 font-mono text-[11px] text-muted-foreground ring-1 ring-border">
               <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
               {ws.file}
             </span>
           </Tooltip>
         </header>
         <div className="flex min-h-0 min-w-0 flex-1">
-          <aside aria-label="GTMs and layers" className="w-62 shrink-0 overflow-y-auto border-r border-border bg-background">
-            <PagesList ws={ws} onChanged={() => {
-              select([]);
-              onReload();
-            }} onError={setError} />
+          <aside aria-label="GTMs, inbox and layers" className="w-64 shrink-0 overflow-y-auto border-r border-border bg-background">
+            <PagesList
+              ws={ws}
+              onChanged={() => {
+                select([]);
+                openInbox(null);
+                onReload();
+              }}
+              onError={setError}
+            />
+            <InboxList items={ws.waiting} open={inboxOpen} onOpen={(t) => openInbox(inboxOpen === t.id ? null : t.id)} />
             <LayersList arch={prod} selected={selection} onSelect={select} />
           </aside>
           <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -795,7 +978,13 @@ export function ProductView({
                     const c = cards.find((x) => x.node.id === id);
                     return c ? cardView(c) : null;
                   }}
-                  onSelect={select}
+                  onSelect={(ids) => {
+                    select(ids);
+                    if (ids.length) {
+                      openInbox(null);
+                      setTab(ids.length === 1 ? "card" : "claude");
+                    }
+                  }}
                   onMove={moveTo}
                   onCreate={(kind, at) => add(kind, at)}
                   onDelete={removeMany}
@@ -806,25 +995,61 @@ export function ProductView({
                   laneTitle={(col) => COLUMNS[col]?.title ?? "Notes"}
                   frames={prod.frames ?? []}
                   onFrames={setFrames}
+                  pins={pins}
+                  onPin={(id) => openInbox(ws.waiting.find((t) => t.ref?.card === id)?.id ?? null)}
                   open={null}
                   dim={dim}
-                  bar={bar}
+                  bar={(tools) => (
+                    <div className="flex flex-col items-center gap-2">
+                      <AnimatePresence initial={false}>{[errorLine, popped].filter(Boolean)}</AnimatePresence>
+                      <div className="pointer-events-auto flex items-center gap-1 rounded-[14px] bg-background p-1 shadow-float ring-1 ring-border">
+                        {tools}
+                        {many.length > 0 && (
+                          <Button size="sm" variant="ghost" className="h-8 rounded-tile text-destructive hover:text-destructive" onClick={() => removeMany(many.map((c) => c.node.id))}>
+                            Delete {many.length}
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 />
               )}
             </div>
-            {/* What this GTM is betting: words on the canvas, no frame. */}
-            <div className="pointer-events-none absolute top-3 left-3 z-chrome max-w-[min(680px,calc(100%-2rem))]">
-              <div className="pointer-events-auto inline-block max-w-full rounded-panel bg-background/85 px-3 py-1.5 shadow-card backdrop-blur-sm">
-                <BetSentence key={ws.product} product={ws.product} bet={bet} onSaved={onReload} />
-              </div>
-            </div>
           </main>
-          {editor && (
-            <aside role="dialog" data-canvas-panel aria-label={editor.label} className="w-[360px] shrink-0 overflow-y-auto border-l border-border bg-background">
-              {editor.content}
-            </aside>
-          )}
+          <aside aria-label={inboxItem ? "Waiting on you" : tab === "card" && editor ? editor.label : "Claude"} role="dialog" data-canvas-panel className="flex w-[360px] shrink-0 flex-col border-l border-border bg-background">
+            {inboxItem ? (
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                {head("Waiting on you", () => openInbox(null))}
+                <div className="space-y-4 px-4 pb-4">
+                  <Gate flat product={ws.product} items={[inboxItem]} bet={bet} onChanged={onReload} actions={gateActions} />
+                  {inboxItem.ref?.card && prod.nodes.some((n) => n.id === inboxItem.ref?.card) && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        const id = inboxItem.ref?.card ?? "";
+                        openInbox(null);
+                        select([id]);
+                        setTab("card");
+                      }}
+                    >
+                      Show the card
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <>
+                <div role="tablist" aria-label="Right panel" className="flex shrink-0 items-center gap-5 border-b border-border px-4">
+                  {editor && tabBtn("card", asset ? "Copy" : current?.node.kind === "note" ? "Note" : "Card")}
+                  {tabBtn("claude", "Claude")}
+                </div>
+                {tab === "card" && editor ? <div className="min-h-0 flex-1 overflow-y-auto">{editor.content}</div> : claudePanel}
+              </>
+            )}
+          </aside>
         </div>
+        <CommandPalette open={palette} onOpenChange={setPalette} items={paletteItems} commands={commands} hide={["waiting", "talk"]} />
         {undoDialog}
         <Toaster />
       </div>

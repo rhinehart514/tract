@@ -4,7 +4,7 @@
 // so Back works and links from Claude open the exact card.
 
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, Plus, Settings } from "lucide-react";
+import { ChevronDown, FileX, Plus, Settings } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useLiveEvents } from "@/hooks/useLiveEvents";
 import { useMedia } from "@/hooks/useMedia";
@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { ProductView } from "@/views/ProductView";
 import { ProductViewSkeleton } from "@/views/board/parts";
 import { StartView } from "@/views/StartView";
+import { Recovery } from "@/views/Recovery";
 
 // Settings opens rarely: it loads when it opens.
 const SettingsView = lazy(() => import("@/views/SettingsView").then((m) => ({ default: m.SettingsView })));
@@ -40,7 +41,7 @@ export function App() {
   const [selected, setSelected] = useState<string | null>(() => linkOf(window.location.hash)?.block ?? null);
 
   // A product named in the link, else the one with the most waiting on you.
-  const busiest = state ? [...state.products].filter((p) => !p.problem).sort((a, b) => b.waiting - a.waiting)[0]?.id : undefined;
+  const busiest = state ? [...state.products].filter((p) => !p.missing).sort((a, b) => b.waiting - a.waiting)[0]?.id : undefined;
   const product = picked && state?.products.some((p) => p.id === picked) ? picked : (busiest ?? null);
   const { ws, error: wsError, reload, save } = useWorkspace(product);
 
@@ -98,6 +99,10 @@ export function App() {
   if (error && !state) return <ErrorState message={`Can't reach Tract: ${error}`} onRetry={refresh} />;
 
   const productName = state?.products.find((p) => p.id === product)?.name ?? "";
+  // Products whose file is gone go last, so the menu leads with ones you can work on.
+  const products = state ? [...state.products].sort((a, b) => Number(Boolean(a.missing)) - Number(Boolean(b.missing))) : [];
+  // A product whose file is gone gets the recovery screen; one whose file is only unreadable keeps its board and says why.
+  const broken = state?.products.find((p) => p.id === product && p.missing) ?? null;
   const closeSheet = (open: boolean) => {
     if (open) return;
     setSheet(null);
@@ -106,7 +111,7 @@ export function App() {
 
   const tabs = state && state.products.length > 0 && (
     <nav aria-label="Products" className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
-      {state.products.map((p) => (
+      {products.map((p) => (
         <button
           key={p.id}
           type="button"
@@ -145,10 +150,10 @@ export function App() {
         <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       </MenuTrigger>
       <MenuContent>
-        {state.products.map((p) => (
+        {products.map((p) => (
           <MenuItem key={p.id} onClick={() => goProduct(p.id)} className={p.id === product ? "font-medium" : undefined}>
             <span className="min-w-0 flex-1 truncate">{p.name}</span>
-            {p.waiting > 0 && <span className="text-xs text-muted-foreground tabular-nums">{p.waiting}</span>}
+            {p.missing ? <FileX className="text-warning" aria-label="Lost its file" /> : p.waiting > 0 && <span className="text-xs text-muted-foreground tabular-nums">{p.waiting}</span>}
           </MenuItem>
         ))}
         <MenuSeparator />
@@ -165,7 +170,7 @@ export function App() {
     <div className="flex h-full min-w-0 flex-col">
       {!(wide && ws) && (
         <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border pr-2 pl-3">
-          <div className="min-w-0 flex-1">{tabs}</div>
+          <div className="min-w-0 flex-1">{wide && broken ? switcher : tabs}</div>
         </header>
       )}
 
@@ -178,6 +183,16 @@ export function App() {
         <main className="min-h-0 flex-1 overflow-y-auto">
           <StartView first onStarted={opened} />
         </main>
+      ) : broken ? (
+        <Recovery
+          key={broken.id}
+          product={broken}
+          onDraft={() => setSheet("start")}
+          onDone={() => {
+            reloadAll();
+            setPicked(null);
+          }}
+        />
       ) : !ws ? (
         wsError ? (
           <ErrorState message={wsError} onRetry={reload} />
@@ -188,10 +203,10 @@ export function App() {
         <ProductView ws={ws} offer={offer} name={productName} selected={selected} onSelect={setSelected} onChange={save} wsError={wsError} onReload={reloadAll} onTools={() => setSheet("settings")} onStart={() => setSheet("start")} switcher={switcher} />
       )}
 
-      {state && ws && (
+      {state && (ws || broken) && (
         <Sheet open={sheet !== null} onOpenChange={closeSheet} title={sheet ? SHEET_TITLE[sheet] : ""} className="max-w-xl">
           {sheet === "start" && <StartView first={false} onStarted={opened} />}
-          {sheet === "settings" && (
+          {sheet === "settings" && ws && (
             <Suspense fallback={<Skeleton className="m-4 h-40 rounded-panel" />}>
               <SettingsView product={ws.product} productName={productName} rules={offer?.rules ?? []} onChanged={reload} />
             </Suspense>

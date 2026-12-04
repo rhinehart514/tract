@@ -111,8 +111,8 @@ export const waiting: GateItem[] = [
 export const ws: Workspace = {
   product: "strelva",
   pages: [
-    { id: "main", name: "Agencies first", cards: 19 },
-    { id: "agents-first", name: "Agents as the front door", cards: 14 },
+    { id: "main", name: "Agencies first", cards: 19, bet: { says: "Agency owners pay for owner approval", stage: "testing", n: 1, of: 3, by: "2027-01-05" } },
+    { id: "agents-first", name: "Agents as the front door", cards: 14, bet: null },
   ],
   page: "main",
   file: "strelva.tract",

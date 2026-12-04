@@ -18,6 +18,7 @@ import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import type { AgentRunner } from "../canvas/runner.ts";
 import { ArchitectureSchema } from "../truth/architecture.ts";
+import { restoreLost } from "../truth/lost.ts";
 import { readYou, writeYou } from "../truth/portfolio.ts";
 import { checkStartable, expandHome, hookInstalled, installHook } from "../truth/start.ts";
 import { findRepos } from "./repos.ts";
@@ -136,6 +137,16 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: s
       const b = c.req.valid("json");
       gtm.truth.saveProduction(c.req.param("product"), b.architecture, b.base);
       return c.json(ws(c.req.param("product")));
+    })
+    // A product whose .tract file was deleted: put it back from git (working tree only), or stop tracking it.
+    .post("/api/products/:product/restore", (c) => {
+      const lost = restoreLost(gtm.truth.repoOf(c.req.param("product")));
+      gtm.truth.register(gtm.truth.repoOf(c.req.param("product")));
+      return c.json(lost);
+    })
+    .delete("/api/products/:product", (c) => {
+      gtm.truth.forget(c.req.param("product"));
+      return c.json({ ok: true });
     })
     // The GTMs in the product's file, like pages in a design file. Opening one makes it the board
     // everything works on (this app, and Claude over MCP).

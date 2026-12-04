@@ -52,6 +52,9 @@ export const api = {
   // `base` is the board the edit was made on: the server writes only what changed, onto the board as it is now.
   saveArchitecture: (product: string, architecture: Architecture, base?: Architecture): Promise<Workspace> => call(r.products[":product"].architecture.$put({ param: { product }, json: base ? { architecture, base } : { architecture } })),
   // The GTMs in the product's file. Each answers with the workspace, now showing the open one.
+  // A product that lost its .tract file: bring it back from git, or stop tracking it.
+  restore: (product: string): Promise<unknown> => call(r.products[":product"].restore.$post({ param: { product } })),
+  forget: (product: string): Promise<unknown> => call(r.products[":product"].$delete({ param: { product } })),
   addPage: (product: string, name: string, copy: boolean): Promise<Workspace> => call(r.products[":product"].pages.$post({ param: { product }, json: { name, copy } })),
   openPage: (product: string, page: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].open.$post({ param: { product, page } })),
   renamePage: (product: string, page: string, name: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].$patch({ param: { product, page }, json: { name } })),

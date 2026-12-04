@@ -250,6 +250,8 @@ export interface PageInfo {
   id: string;
   name: string;
   cards: number;
+  // Its bet, short: what it says, its stage, how far the test has got (n of `of`), and the date that decides it.
+  bet: { says: string; stage: Stage; n: number | null; of: number | null; by: string } | null;
 }
 
 // One change Claude made to the board, by card id: what it added, changed and removed, and the
@@ -454,6 +456,10 @@ export interface ProductSummary {
   waiting: number;
   // Why the product's file can't be read (gone, or not valid), when it can't.
   problem?: string;
+  // Its .tract file is gone (not just unreadable): the app offers to bring it back.
+  missing?: boolean;
+  // The commit that deleted its file, when git knows: so it can come back.
+  lost?: { sha: string; subject: string; at: string; file: string; cards: number } | null;
 }
 
 // One thing waiting on the person, most pressing first: a call to make, words to send or
