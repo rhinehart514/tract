@@ -164,14 +164,16 @@ export function StoryCard({
     return wrap(
       <span className="block overflow-hidden rounded-[inherit]">
         {/* The browser bar is decoration for the eye; the link is in the card's editor. */}
-        <span aria-hidden="true" className="flex h-7 items-center gap-1 px-2.5">
-          {[0, 1, 2].map((i) => (
-            <span key={i} className="size-1.5 rounded-full bg-border" aria-hidden="true" />
-          ))}
-          <span className="ml-1.5 min-w-0 truncate font-mono text-[10px] text-muted-foreground">{n.url ? shortUrl(n.url) : "No link yet"}</span>
-        </span>
+        {n.url && (
+          <span aria-hidden="true" className="flex h-7 items-center gap-1 px-2.5">
+            {[0, 1, 2].map((i) => (
+              <span key={i} className="size-1.5 rounded-full bg-border" aria-hidden="true" />
+            ))}
+            <span className="ml-1.5 min-w-0 truncate font-mono text-[10px] text-muted-foreground">{shortUrl(n.url)}</span>
+          </span>
+        )}
         {img && <img src={img} alt="" className="block h-28 w-full object-cover" />}
-        <span className="block space-y-1 px-3 pt-2 pb-3">
+        <span className={cn("block space-y-1 px-3 pb-3", n.url ? "pt-2" : "pt-3")}>
           <span className="block text-sm font-medium text-foreground">{n.label}</span>
           <Meta area={area} text={meta} changed={changed} />
           {signal}
@@ -224,22 +226,22 @@ export function StoryCard({
       "rounded-[14px] bg-background shadow-card",
     );
 
+  // Stages: where it's got to, as three steps; the one it's at is filled. Set it in the card's panel.
   if (shape === "stage") {
     const at = n.status === "live" ? 2 : n.status === "building" ? 1 : 0;
     return wrap(
-      <span className="block space-y-2 p-1">
-        <span className="block px-2.5 pt-2 text-sm font-medium text-foreground">{n.label}</span>
-        <span className="flex gap-0.5 rounded-[10px] bg-muted p-[3px]" aria-label={`Stage: ${BUILD_WORDS[n.status]}`}>
-          {(["idea", "building", "live"] as const).map((s, i) => (
-            <span key={s} className={cn("flex h-6 flex-1 items-center justify-center rounded-[7px] text-[11px]", i === at ? "bg-background font-medium text-foreground shadow-card" : "text-muted-foreground")}>
-              {BUILD_WORDS[s]}
-            </span>
+      <span className="block space-y-2 px-3.5 py-3">
+        <span className="flex items-center gap-2">
+          <span className="min-w-0 flex-1 text-sm font-medium text-foreground">{n.label}</span>
+          <span className="text-[11px] font-medium text-foreground">{BUILD_WORDS[n.status]}</span>
+        </span>
+        <span className="flex gap-1" aria-label={`Stage: ${BUILD_WORDS[n.status]}`}>
+          {[0, 1, 2].map((i) => (
+            <span key={i} className={cn("h-1 flex-1 rounded-full", i <= at ? "bg-foreground" : "bg-muted")} />
           ))}
         </span>
-        <span className="block space-y-1 px-2.5 pb-2">
-          <Meta area={area} text={meta} changed={changed} />
-          {signal}
-        </span>
+        <Meta area={area} text={meta} changed={changed} />
+        {signal}
       </span>,
       "rounded-[14px] bg-background shadow-card",
     );

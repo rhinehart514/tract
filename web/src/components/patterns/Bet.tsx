@@ -112,6 +112,19 @@ export function BetCard({ product, bet, gtm, onChanged, onEdit }: { product: str
           <span className="block text-xs leading-relaxed text-muted-foreground">{bet.test?.pass ? `Stop if fewer than ${bet.test.pass}${bet.test.by ? ` by ${new Date(`${bet.test.by}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : ""}.` : "No stop rule yet. Click to write one."}</span>
         </button>
       </div>
+      {!dead && (
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <span className="min-w-0 flex-1">{bet.count?.on ? `Last counted ${new Date(`${bet.count.on}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : "Not counted yet"}</span>
+          {n > 0 && (
+            <button type="button" disabled={busy} onClick={() => save({ ...bet, count: { n: n - 1, on: todayIso() } })} aria-label="One fewer" className="grid size-7 place-items-center rounded-full ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-selection disabled:opacity-45">
+              −
+            </button>
+          )}
+          <button type="button" disabled={busy} onClick={() => save({ ...bet, count: { n: n + 1, on: todayIso() } })} className="flex h-7 items-center gap-1 rounded-full bg-muted px-3 font-medium text-foreground outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">
+            + 1 {of ? "more" : ""}
+          </button>
+        </div>
+      )}
       {of && of <= 40 && (
         <div className="flex gap-1" aria-hidden="true">
           {Array.from({ length: of }, (_, i) => (

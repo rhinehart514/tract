@@ -774,7 +774,7 @@ export function FreeCanvas({
               const lit = sel.has(e.from) || sel.has(e.to);
               return (
                 <g key={edgeKey(e)}>
-                  <path d={p.d} fill="none" strokeWidth={on ? 2.5 : lit ? 2 : 1.25} className={on || lit ? "stroke-foreground" : "stroke-muted-foreground/35"} />
+                  <path d={p.d} fill="none" strokeWidth={on ? 2.5 : lit ? 2 : 1.25} className={on || lit ? "stroke-selection" : sel.size ? "stroke-muted-foreground/15" : "stroke-muted-foreground/30"} />
                   <path
                     d={p.d}
                     fill="none"

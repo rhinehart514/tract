@@ -14,7 +14,7 @@ import { AddButton, AddCopy, EmptyBoard, NoteEditor } from "./board/parts";
 import { CardLook, InboxList, LayersList, PagesList } from "./board/Panels";
 import { ChangeReview } from "./board/ChangeReview";
 import { CommandPalette, type PaletteItem } from "./board/CommandPalette";
-import { BetCard } from "@/components/patterns/Bet";
+import { BetCard, daysTo, dueWords } from "@/components/patterns/Bet";
 import { AREA_BG } from "./story/StoryCard";
 import { areaOf } from "@core/shapes.ts";
 import { Above, AboveLine, BAR_INPUT, type Command } from "./board/Bar";
@@ -856,7 +856,6 @@ export function ProductView({
         {claudeScope.length > 3 && <span>+{claudeScope.length - 3}</span>}
       </div>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-        {last && !settled && <ChangeReview change={last} nodes={prod.nodes} settled={false} busy={undoing} now={now} onSelect={(id) => select([id])} onKeep={keep} onUndo={undoClaude} />}
         {claudeScope.length === 0 &&
           (bet && !editingBet && (bet.says || bet.test?.pass) ? (
             <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} />
@@ -871,6 +870,7 @@ export function ProductView({
               )}
             </section>
           ))}
+        {last && !settled && <ChangeReview change={last} nodes={prod.nodes} settled={false} busy={undoing} now={now} onSelect={(id) => select([id])} onKeep={keep} onUndo={undoClaude} />}
         {claudeTalk.length > 0 ? <Conversation requests={claudeTalk} arch={prod} runner={ws.runner} onChanged={onReload} onError={setError} /> : <p className="text-sm text-muted-foreground">{claudeScope.length ? "Ask Claude anything about what's selected." : `Ask Claude anything about ${gtmName}.`}</p>}
       </div>
       <form
@@ -909,8 +909,12 @@ export function ProductView({
     </div>
   );
 
+  // With no card open there's only the Claude tab, whatever was last picked.
+  const shownTab = editor ? tab : "claude";
+  // "Write the bet" is always in the Claude tab here, so the Inbox doesn't repeat it.
+  const inboxItems = ws.waiting.filter((t) => t.kind !== "bet");
   const tabBtn = (id: "card" | "claude", label: string) => (
-    <button type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={cn("relative h-11 text-[13px] outline-none focus-visible:text-foreground", tab === id ? "font-medium text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-foreground" : "text-muted-foreground hover:text-foreground")}>
+    <button type="button" role="tab" aria-selected={shownTab === id} onClick={() => setTab(id)} className={cn("relative h-11 text-[13px] outline-none focus-visible:text-foreground", shownTab === id ? "font-medium text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-foreground" : "text-muted-foreground hover:text-foreground")}>
       {label}
     </button>
   );
@@ -926,7 +930,7 @@ export function ProductView({
           </span>
           <span className="min-w-0 leading-tight">
             <span className="block truncate text-sm font-medium text-foreground">{gtmName}</span>
-            {bet?.says && <span className="block max-w-[52ch] truncate text-[11px] text-muted-foreground">{bet.says}{bet.test?.pass ? ` · stop if fewer than ${bet.test.pass}` : ""}</span>}
+            {bet?.says && <span className="block max-w-[60ch] truncate text-[11px] text-muted-foreground">{bet.says}{page?.bet?.of ? ` · ${page.bet.n ?? 0} of ${page.bet.of}` : ""}{dueWords(daysTo(bet.test?.by ?? "", now)) ? ` · ${dueWords(daysTo(bet.test?.by ?? "", now))}` : ""}</span>}
           </span>
           <span className="flex-1" />
           {running.length > 0 && (
@@ -956,7 +960,7 @@ export function ProductView({
               }}
               onError={setError}
             />
-            <InboxList items={ws.waiting} open={inboxOpen} onOpen={(t) => openInbox(inboxOpen === t.id ? null : t.id)} />
+            <InboxList items={inboxItems} open={inboxOpen} onOpen={(t) => openInbox(inboxOpen === t.id ? null : t.id)} />
             <LayersList arch={prod} selected={selection} onSelect={select} />
           </aside>
           <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -1016,7 +1020,7 @@ export function ProductView({
               )}
             </div>
           </main>
-          <aside aria-label={inboxItem ? "Waiting on you" : tab === "card" && editor ? editor.label : "Claude"} role="dialog" data-canvas-panel className="flex w-[360px] shrink-0 flex-col border-l border-border bg-background">
+          <aside aria-label={inboxItem ? "Waiting on you" : shownTab === "card" && editor ? editor.label : "Claude"} role="dialog" data-canvas-panel className="flex w-[320px] shrink-0 flex-col border-l border-border bg-background 2xl:w-[360px]">
             {inboxItem ? (
               <div className="min-h-0 flex-1 overflow-y-auto">
                 {head("Waiting on you", () => openInbox(null))}
@@ -1044,7 +1048,7 @@ export function ProductView({
                   {editor && tabBtn("card", asset ? "Copy" : current?.node.kind === "note" ? "Note" : "Card")}
                   {tabBtn("claude", "Claude")}
                 </div>
-                {tab === "card" && editor ? <div className="min-h-0 flex-1 overflow-y-auto">{editor.content}</div> : claudePanel}
+                {shownTab === "card" && editor ? <div className="min-h-0 flex-1 overflow-y-auto">{editor.content}</div> : claudePanel}
               </>
             )}
           </aside>

@@ -3,6 +3,7 @@
 // change (Keep all, Undo all). Cards of yours Claude would have changed are listed as left alone.
 
 import { Check, Minus, Plus, Shuffle } from "lucide-react";
+import { useState } from "react";
 import type { ArchNode, BoardChange } from "@core/types.ts";
 import { AREA_BG } from "@/views/story/StoryCard";
 import { areaOf } from "@core/shapes.ts";
@@ -38,8 +39,9 @@ export function ChangeReview({
     ...change.added.map((id) => ({ verb: "New card", id, tone: "add" as const })),
     ...change.changed.map((id) => ({ verb: "Changed", id, tone: "change" as const })),
     ...change.removed.map((id) => ({ verb: "Removed", id, tone: "remove" as const })),
-    ...change.kept.map((id) => ({ verb: "Left alone", id, tone: "kept" as const })),
   ];
+  const [all, setAll] = useState(false);
+  const shown = all ? rows : rows.slice(0, 4);
   const tally = [change.added.length && `+${change.added.length}`, change.changed.length && `~${change.changed.length}`, change.removed.length && `−${change.removed.length}`].filter(Boolean).join("  ");
   return (
     <section aria-label="Claude's last change" className="overflow-hidden rounded-[18px] bg-background shadow-card ring-1 ring-border/60">
@@ -52,7 +54,7 @@ export function ChangeReview({
         {change.why && <p className="text-[12.5px] leading-relaxed text-muted-foreground">“{change.why}”</p>}
       </header>
       <ul className="max-h-72 divide-y divide-border overflow-y-auto">
-        {rows.map((r) => {
+        {shown.map((r) => {
           const n = byId.get(r.id);
           const area = n ? areaOf(n) : null;
           const Icon = r.tone === "add" ? Plus : r.tone === "remove" ? Minus : r.tone === "change" ? Shuffle : Check;
@@ -79,6 +81,16 @@ export function ChangeReview({
           );
         })}
       </ul>
+      {(rows.length > shown.length || change.kept.length > 0) && (
+        <p className="flex items-center gap-2 border-t border-border px-4 py-2 text-xs text-muted-foreground">
+          {rows.length > shown.length && (
+            <button type="button" onClick={() => setAll(true)} className="font-medium text-foreground outline-none hover:underline focus-visible:underline">
+              {rows.length - shown.length} more
+            </button>
+          )}
+          {change.kept.length > 0 && <span>Left {change.kept.length} of your cards as they are.</span>}
+        </p>
+      )}
       <footer className="flex items-center gap-2 border-t border-border px-4 py-3">
         {settled ? (
           <span className="flex items-center gap-1.5 text-xs font-medium text-success">

@@ -41,10 +41,16 @@ export function PagesList({ ws, onChanged, onError }: { ws: Workspace; onChanged
               </MenuTrigger>
             </Tooltip>
             <MenuContent>
-              <MenuItem onClick={() => run(api.addPage(ws.product, "New GTM", false))}>
+              <MenuItem onClick={() => void api.addPage(ws.product, "New GTM", false).then((w) => {
+                    onChanged();
+                    setRenaming(w.page);
+                  }, (e: Error) => onError(e.message))}>
                 <FileText /> Blank GTM
               </MenuItem>
-              <MenuItem onClick={() => run(api.addPage(ws.product, `${ws.pages.find((p) => p.id === ws.page)?.name ?? "GTM"} copy`, true))}>
+              <MenuItem onClick={() => void api.addPage(ws.product, `${ws.pages.find((p) => p.id === ws.page)?.name ?? "GTM"} copy`, true).then((w) => {
+                    onChanged();
+                    setRenaming(w.page);
+                  }, (e: Error) => onError(e.message))}>
                 <Copy /> Copy of this one
               </MenuItem>
             </MenuContent>
@@ -79,6 +85,7 @@ export function PagesList({ ws, onChanged, onError }: { ws: Workspace; onChanged
                 <button
                   type="button"
                   aria-current={open ? "page" : undefined}
+                  aria-label={`${p.name}, ${betLine(p.bet, p.cards)}`}
                   onClick={() => !open && run(api.openPage(ws.product, p.id))}
                   onDoubleClick={() => setRenaming(p.id)}
                   className={cn("flex w-full items-center gap-2.5 rounded-[10px] py-2 pr-8 pl-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection", open ? "bg-muted" : "hover:bg-muted/60")}
