@@ -266,6 +266,8 @@ export interface BoardChange {
   kept: string[];
   // Set once a person keeps the change: every window stops marking it.
   settled?: true;
+  // The agent run (one prompt) it belongs to; a run is kept or undone as one.
+  run?: string;
 }
 
 export interface ArchEdge {
@@ -385,6 +387,15 @@ export interface Workspace {
   commitCheck: boolean;
   // What waits on the person, most pressing first.
   waiting: GateItem[];
+  // Every write, newest first; agents' writes grouped by run; the GTM's checks; saved boards.
+  activity: ActivityEntry[];
+  runs: AgentRun[];
+  checks: GtmChecks;
+  checkpoints: Checkpoint[];
+  // The person's switch: agents' board changes are kept as they land.
+  trusted: boolean;
+  // How many writes touched each card in the last day.
+  heat: Record<string, number>;
 }
 
 export interface Quote {
@@ -499,4 +510,71 @@ export interface Run {
   outputs: string[];
   truthVersion: string;
   createdAt: string;
+}
+
+// ------------------------------------------------------------------ watching it happen
+
+export type ActivityKind = "board" | "copy" | "number" | "advice" | "bet" | "page" | "checkpoint" | "keep" | "undo";
+
+export interface ActivityEntry {
+  id: number;
+  page: string;
+  at: string;
+  // "you", "file", a tool's name, or the agent's name.
+  who: string;
+  kind: ActivityKind;
+  said: string;
+  cards: string[];
+  run: string | null;
+}
+
+export interface AgentRun {
+  id: string;
+  agent: string;
+  prompt: string;
+  startedAt: string;
+  lastAt: string;
+  // What the run did to the board in the end: a card added then changed is added; added then removed is nothing.
+  added: string[];
+  changed: string[];
+  removed: string[];
+  // Its changes in the file's history (by `at`), oldest first, and whether a person kept them all.
+  changes: string[];
+  settled: boolean;
+  // Every line it wrote, newest first.
+  lines: ActivityEntry[];
+}
+
+export interface Checkpoint {
+  id: number;
+  page: string;
+  name: string;
+  by: string;
+  at: string;
+  cards: number;
+}
+
+export interface Snapshot {
+  id: number;
+  at: string;
+  who: string;
+  said: string;
+  board: Architecture;
+}
+
+// One check on the whole GTM, run on every write: red stops nothing, but it's what to fix first.
+export interface GtmCheck {
+  id: string;
+  level: "fail" | "warn";
+  title: string;
+  detail: string;
+  card: string | null;
+  asset: string | null;
+}
+
+export interface GtmChecks {
+  status: "pass" | "warn" | "fail";
+  checks: GtmCheck[];
+  // The kinds of check that found nothing wrong.
+  passed: string[];
 }

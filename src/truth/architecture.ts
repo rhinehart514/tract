@@ -58,7 +58,7 @@ export const writeProduction = (file: string, edit: Architecture, base?: Archite
 
 // Claude's edit, given as the whole board it wants. Its own cards change freely; yours stay as
 // they are. Returns what it changed and the cards of yours it left alone.
-export const applyByAgent = (file: string, next: Architecture, by: string, why: string): BoardChange => {
+export const applyByAgent = (file: string, next: Architecture, by: string, why: string, o: { run?: string; settled?: boolean } = {}): BoardChange => {
   check(next);
   let change: BoardChange = { at: "", by, why, added: [], changed: [], removed: [], kept: [] };
   updateDoc(file, (d) => {
@@ -96,8 +96,9 @@ export const applyByAgent = (file: string, next: Architecture, by: string, why: 
     const at = new Date().toISOString();
     // Claude's draft of an empty board has nothing of yours to weigh it against: it's kept as it lands
     // (still undoable), so the first thing you see isn't a review of every card.
+    // With the person's trust switch on, it's kept as it lands too.
     const first = now.nodes.length === 0;
-    change = { at, by, why, added, changed, removed, kept, ...(first ? { settled: true as const } : {}) };
+    change = { at, by, why, added, changed, removed, kept, ...(first || o.settled ? { settled: true as const } : {}), ...(o.run ? { run: o.run } : {}) };
     d.history = [...d.history, { ...change, board: d.board }].slice(-KEEP);
     const frames = next.frames ?? now.frames;
     d.board = clean(placed({ nodes, edges, ...(frames ? { frames } : {}) }, "board", now));
@@ -107,7 +108,7 @@ export const applyByAgent = (file: string, next: Architecture, by: string, why: 
 
 export const listHistory = (file: string): BoardChange[] =>
   readDoc(file)
-    .history.map((h): BoardChange => ({ at: h.at, by: h.by, why: h.why, added: h.added, changed: h.changed, removed: h.removed, kept: h.kept, ...(h.settled ? { settled: true as const } : {}) }))
+    .history.map((h): BoardChange => ({ at: h.at, by: h.by, why: h.why, added: h.added, changed: h.changed, removed: h.removed, kept: h.kept, ...(h.settled ? { settled: true as const } : {}), ...(h.run ? { run: h.run } : {}) }))
     .reverse();
 
 // Keep one of Claude's changes: it stays undoable, but no window marks its cards any more.

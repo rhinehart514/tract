@@ -5,7 +5,7 @@
 import { hc } from "hono/client";
 import { z } from "zod";
 import type { Verdict } from "@core/checks.ts";
-import type { Asset, AssetKind, AgentRequest, Bet, Connector, PortfolioRow, You, Architecture, SurfacePreview, Workspace, Offer, Proposal, Signal, State, StrategyRule } from "@core/types.ts";
+import type { Asset, AssetKind, AgentRequest, Bet, Connector, GtmChecks, PortfolioRow, Snapshot, You, Architecture, SurfacePreview, Workspace, Offer, Proposal, Signal, State, StrategyRule } from "@core/types.ts";
 import type { AppType } from "../../../src/server/http.ts";
 
 export type Repo = { dir: string; name: string; active: number; tract: boolean; product: string | null };
@@ -64,6 +64,14 @@ export const api = {
   undo: (product: string, at: string): Promise<Workspace> => call(r.products[":product"].history.undo.$post({ param: { product }, json: { at } })),
   // Keep one of Claude's changes: its cards stop being marked, in every window.
   keepChange: (product: string, at: string): Promise<Workspace> => call(r.products[":product"].history.keep.$post({ param: { product }, json: { at } })),
+  // Watching it change: the checks (links checked now), runs kept or undone as one, the trust switch, checkpoints, replay.
+  checks: (product: string): Promise<GtmChecks> => call(r.products[":product"].checks.$get({ param: { product } })),
+  keepRun: (product: string, run: string): Promise<Workspace> => call(r.products[":product"].runs[":run"].keep.$post({ param: { product, run } })),
+  undoRun: (product: string, run: string): Promise<Workspace> => call(r.products[":product"].runs[":run"].undo.$post({ param: { product, run } })),
+  setTrust: (product: string, on: boolean): Promise<Workspace> => call(r.products[":product"].trust.$put({ param: { product }, json: { on } })),
+  saveCheckpoint: (product: string, name: string): Promise<Workspace> => call(r.products[":product"].checkpoints.$post({ param: { product }, json: { name } })),
+  restoreCheckpoint: (product: string, id: number): Promise<Workspace> => call(r.products[":product"].checkpoints[":id"].restore.$post({ param: { product, id: String(id) } })),
+  replay: (product: string, hours = 24): Promise<Snapshot[]> => call(r.products[":product"].replay.$get({ param: { product }, query: { hours: String(hours) } })),
   preview: (url: string): Promise<SurfacePreview> => call(r.previews.$post({ json: { url } })),
   request: (product: string, selection: string[], instruction: string, asked = ""): Promise<AgentRequest> => call(r.products[":product"].requests.$post({ param: { product }, json: { selection, instruction, asked } })),
   runRequest: (id: number): Promise<AgentRequest> => call(r.requests[":id"].run.$post({ param: { id: String(id) } })),

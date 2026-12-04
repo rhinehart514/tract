@@ -42,7 +42,7 @@ People data (finds, drafts, readings, tool permissions) lives in
 Once per computer:
 
 ```bash
-pnpm install && node bin/tract.mjs setup   # tract on your PATH, the app built, Tract in ~/Applications, the MCP in Claude Code
+pnpm install && node bin/tract.mjs setup   # tract on your PATH, the app built, Tract in ~/Applications, the MCP in Claude Code and Codex
 ```
 
 Open **Tract** from Applications (or Spotlight). It opens on the product with the most waiting on you. The product
@@ -68,12 +68,41 @@ tract facts confirm --all
 tract                 # the board at http://127.0.0.1:4317 (--no-open: don't open a window)
 tract register [dir]  # add a repo with a .tract file to Tract (~/ works, here and in the app)
 tract mcp             # the agent interface over stdio
-tract doctor          # data, app build, Tract app and Claude Code MCP
+tract connect         # what to paste to add the MCP to Codex, T3 Code, Cursor, Windsurf, Zed or anything else
+tract watch           # every write to this product as it lands, in plain words, with the run it belongs to
+tract ci              # the GTM's checks (bet, copy, facts, links, numbers, frames); exits 1 on a red, GitHub annotations in Actions
+tract doctor          # data, app build, Tract app, and the MCP in Claude Code and Codex
 ```
+
+### Going fast with agents
+
+Any agent on `tract mcp` (Claude Code, Codex, Cursor, T3 Code, which runs Codex and Claude Code with their own
+settings) works the same board, and Tract shows who did what:
+
+- Runs. An agent calls `begin_run` with what you asked; everything it changes until the next one is one run, named
+  after your ask. Asks you make from the app name their run themselves. The Activity tab shows each run waiting on
+  you with what it did in the end (a card added then changed is just added), and Keep the run / Undo the run take
+  it as one. Tab and U on the board do the same for the latest run.
+- Every write, live. Your edits, each agent's, numbers from tools, the bet, and the `.tract` file changed outside
+  Tract (a git checkout, a hand edit) as one feed in the Activity tab, in `tract watch`, and over MCP (`get_activity`).
+- Checks, like CI. The pill in the top bar runs on every write: a bet without a stop rule or a date, copy that fails
+  its checks or is out saying something no longer true, facts without proof, links that don't load, live cards with
+  no number, empty frames. Agents get the reds back after every board change and from `get_checks`; Ask Claude to
+  fix the reds files one ask.
+- Checkpoints and forks. Save the board before a big pass (you, or an agent with `save_checkpoint`) and go back in
+  one click; an agent going back only takes back agents' cards. Fork the GTM to try something wild, then Compare.
+- Replay today. Scrub through the day's boards; cards that changed most glow. "Keeps changing" in the Activity tab
+  lists cards rewritten four or more times, with Ask why.
+- Numbers under the top bar. Every connected number with its line; a drop of a fifth or more turns red and names
+  the agent change before it ("down 46% since Codex's change at 3:12").
+- Ask while Claude works: asks queue, and a system notification says when one finishes or something new waits.
+- Keep agents' board changes as they land: a switch in the Activity tab, off until you turn it on. Copy, publishing
+  and sending always wait for you. No agent tool can turn it on.
 
 Agents (added by `tract setup`): `{ "tract": { "command": "node", "args": ["<tract>/bin/tract.mjs", "mcp"] } }`. Start: `list_products`, `get_portfolio`, `start_product`, `open_board`, and the prompts `start`, `ship` and `status`. Read: `get_offer`, `get_signals`, `get_coherence_alerts`,
 `get_architecture`, `get_assets`. Safe writes: `add_signal` (something seen that matters), `suggest_asset` (copy, including replies, waiting for a yes),
-`propose_offer_change`, `propose_rule`, `propose_fact_change` (new words, a new proof or dropping a fact the code moved; a person accepts it), `propose_architecture` (changes the board; undoable, never a person's cards), `link_evidence`, `record_reading`, `write_brief`, `resolve_agent_request`.
+`propose_offer_change`, `propose_rule`, `propose_fact_change` (new words, a new proof or dropping a fact the code moved; a person accepts it), `propose_architecture` (changes the board; undoable, never a person's cards; answers with the checks it left), `link_evidence`, `record_reading`, `write_brief`, `resolve_agent_request`.
+Working fast: `begin_run`, `get_activity` (since an id), `get_runs`, `get_checks`, `save_checkpoint`, `list_checkpoints`, `restore_checkpoint` (agents' cards only), `fork_gtm`. The server's instructions tell every harness this loop.
 Never exposed: approve, override, commit, confirm, send.
 
 The app works like a design tool (pen.dev, Figma). A product's `.tract` file holds its GTMs the way a design

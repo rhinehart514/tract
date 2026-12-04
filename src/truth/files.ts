@@ -69,6 +69,8 @@ const HistorySchema = z
       kept: z.array(z.string()).default([]),
       // A person kept this change, so no window marks its cards any more.
       settled: z.literal(true).optional(),
+      // The agent run (one prompt's worth of work) this change belongs to.
+      run: z.string().max(40).optional(),
       board: BoardSchema,
     }),
   )

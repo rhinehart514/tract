@@ -23,6 +23,7 @@ import { Compare } from "./board/Compare";
 import { History, type HistoryRow } from "./board/History";
 import { awayLongEnough, CatchUp, lastSeen, markSeen, type CatchUpStep } from "./board/CatchUp";
 import { CommandPalette, type PaletteItem } from "./board/CommandPalette";
+import { ActivityPanel, ChecksPanel, ChecksPill, NumbersStrip, ReplayBar, useNotify } from "./board/Watch";
 import { BetCard, daysTo, dueWords } from "@/components/patterns/Bet";
 import { AREA_BG } from "./story/StoryCard";
 import { areaOf } from "@core/shapes.ts";
@@ -30,7 +31,7 @@ import { suggestBet } from "@core/dates.ts";
 import { Above, AboveLine, BAR_INPUT, type Command } from "./board/Bar";
 import { cardTag, LANE_COPY, laneSlot, PLACEABLE } from "./board/lanes";
 import { rebase } from "@core/architecture.ts";
-import type { AgentRequest, ArchNode, Architecture, BoardFrame, Asset, AssetKind, BoardChange, NodeKind, NodeStatus, Offer, Workspace } from "@core/types.ts";
+import type { AgentRequest, ArchNode, Architecture, BoardFrame, Asset, AssetKind, BoardChange, GtmChecks, NodeKind, NodeStatus, Offer, Snapshot, Workspace } from "@core/types.ts";
 import { modalOpen, typing } from "@/components/patterns/FloatPanel";
 import { ConfirmDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -57,6 +58,8 @@ const slug = (s: string) =>
 
 const WIDE = "(min-width: 1024px)";
 const UNDO_EVENT = "tract:undo";
+// The agents Tract names by the client they connect with (src/canvas/activity.ts agentName).
+const AGENTS = new Set(["Claude Code", "Codex", "Cursor", "T3 Code", "Windsurf", "Zed", "Gemini"]);
 
 // Claude's change, counted in the words given ("#" is the number), skipping what's zero:
 // "added 2, removed 1", or "2 new cards, 1 removals".
@@ -139,8 +142,19 @@ export function ProductView({
   switcher?: ReactNode;
 }) {
   const wide = useMedia(WIDE);
-  const prod = ws.architecture;
-  const last = ws.history[0] ?? null;
+  // Replaying the day: the board as it was after one write, read-only, until Esc.
+  const [replay, setReplay] = useState<{ snaps: Snapshot[]; i: number } | null>(null);
+  const shown = replay ? (replay.snaps[replay.i]?.board ?? ws.architecture) : ws.architecture;
+  const prod = shown;
+  const newest = ws.history[0] ?? null;
+  // An agent's change that belongs to a run is judged with the rest of its run: one prompt, kept or undone as one.
+  const lastRun = newest?.run ? (ws.runs.find((r) => r.id === newest.run) ?? null) : null;
+  const last: BoardChange | null = useMemo(
+    () => (newest && lastRun ? { ...newest, by: lastRun.agent, why: lastRun.prompt || newest.why, added: lastRun.added, changed: lastRun.changed, removed: lastRun.removed, ...(lastRun.settled ? { settled: true as const } : {}) } : newest),
+    [newest, lastRun],
+  );
+  // Who made it, by the harness it ran in (Codex, Cursor…); older changes and unnamed agents were Claude.
+  const agentLabel = last && AGENTS.has(last.by) ? last.by : "Claude";
   // Kept is saved in the .tract file, so every window stops marking it.
   const [keeping, setKeeping] = useState<string | null>(null);
   const settled = !last || last.settled === true || keeping === last.at;
@@ -178,7 +192,7 @@ export function ProductView({
   // What's stacked above the bar, and where the queue is.
   const [pop, setPop] = useState<Pop>(null);
   // Wide layout: the right panel's tab, the waiting item it shows, ⌘K, the ask box, and the bet editor.
-  const [tab, setTab] = useState<"card" | "claude">("claude");
+  const [tab, setTab] = useState<"card" | "claude" | "activity">("claude");
   const [inboxOpen, setInboxOpen] = useState<string | null>(null);
   const [palette, setPalette] = useState(false);
   const [comparing, setComparing] = useState(false);
@@ -257,7 +271,13 @@ export function ProductView({
   const [history, setHistory] = useState<{ undos: Snap[]; redos: Snap[] }>({ undos: [], redos: [] });
   // A toast says what changed, with Undo; a quiet edit (a move, a rename) takes any toast
   // away, so an Undo button only ever undoes the latest edit.
-  const commit = (next: Architecture, said: string, quiet = false) => {
+  // `from`: the board this edit replaces, when it isn't the one on screen (going back from a replay).
+  const commit = (next: Architecture, said: string, quiet = false, from?: Architecture) => {
+    const prod = from ?? shown;
+    if (replay && !from) {
+      toast.show("You're replaying the day. Esc goes back to now, where you can edit.");
+      return;
+    }
     const id = nextEntry();
     const at = clock();
     setHistory((h) => {
@@ -351,7 +371,7 @@ export function ProductView({
     if (!last) return;
     const at = last.at;
     setKeeping(at);
-    api.keepChange(ws.product, at).then(onReload, (e: Error) => {
+    (lastRun ? api.keepRun(ws.product, lastRun.id) : api.keepChange(ws.product, at)).then(onReload, (e: Error) => {
       setKeeping(null);
       setError(e.message);
     });
@@ -360,8 +380,7 @@ export function ProductView({
     if (!last) return;
     if (big && !sure) return setSure(true);
     setUndoing(true);
-    api
-      .undo(ws.product, last.at)
+    (lastRun ? api.undoRun(ws.product, lastRun.id) : api.undo(ws.product, last.at))
       .then(onReload, (e: Error) => setError(e.message))
       .finally(() => {
         setUndoing(false);
@@ -458,6 +477,12 @@ export function ProductView({
       <>
         <StoryCard card={c} ws={ws} proofs={proofs.byNode.get(c.node.id) ?? []} lane={cardTag(c.node.kind)} selected={selection.includes(c.node.id)} onOpen={() => select([c.node.id])} />
         {chips(ws.assets.filter((a) => a.card === c.node.id))}
+        {replay && (ws.heat[c.node.id] ?? 0) >= 2 && (
+          // How often this card changed today: the warmer, the more it was rewritten.
+          <span aria-label={`Changed ${ws.heat[c.node.id]} times today`} className="pointer-events-none absolute -inset-1 rounded-[18px] ring-2 ring-claude/50" style={{ boxShadow: `0 0 ${Math.min(36, (ws.heat[c.node.id] ?? 0) * 6)}px color-mix(in oklab, var(--claude) 45%, transparent)` }}>
+            <span className="absolute -top-2.5 -right-2 rounded-full bg-claude px-1.5 py-px text-[10px] font-medium text-background">{ws.heat[c.node.id]}×</span>
+          </span>
+        )}
       </>
     );
 
@@ -623,6 +648,66 @@ export function ProductView({
   // A lens that names no card leaves the board alone.
   const dim = lens && lens.size > 0 ? lens : null;
 
+  // ---------------------------------------------------------------- watching it change
+
+  const askToNotify = useNotify(ws);
+  // The checks come with every workspace; "Check links now" waits for the links and shows that answer until the next write.
+  const [checked, setChecked] = useState<{ for: Workspace; checks: GtmChecks } | null>(null);
+  const checks = checked && checked.for === ws ? checked.checks : ws.checks;
+  const [checksOpen, setChecksOpen] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const checkNow = () => {
+    setChecking(true);
+    api
+      .checks(ws.product)
+      .then((c) => setChecked({ for: ws, checks: c }), (e: Error) => setError(e.message))
+      .finally(() => setChecking(false));
+  };
+  // Bring cards into view and select them, from the feed, a number or a check.
+  const showCards = (ids: string[]) => {
+    const here = ids.filter((id) => ws.architecture.nodes.some((n) => n.id === id));
+    if (!here.length) return;
+    select(here);
+    canvas.current?.focus(here[0] ?? "");
+  };
+  const waitingRuns = ws.runs.filter((r) => !r.settled && r.changes.length).length;
+  const startReplay = () => {
+    api.replay(ws.product).then(
+      (snaps) => {
+        if (snaps.length < 2) return toast.show("Nothing to replay yet: the day starts with the next change.");
+        select([]);
+        setReplay({ snaps, i: 0 });
+      },
+      (e: Error) => setError(e.message),
+    );
+  };
+  const replayTo = useCallback((i: number) => setReplay((r) => (r ? { ...r, i: Math.max(0, Math.min(r.snaps.length - 1, i)) } : r)), []);
+  // Going back to a board from the replay is a person's edit like any other, so ⌘Z takes it back.
+  const restoreReplay = () => {
+    const snap = replay?.snaps[replay.i];
+    if (!snap) return;
+    setReplay(null);
+    commit(snap.board, `Went back to the board at ${new Date(snap.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`, false, ws.architecture);
+  };
+  const activityPanel = (
+    <ActivityPanel
+      ws={ws}
+      busy={undoing || keeping !== null}
+      onCard={showCards}
+      onKeepRun={(run) => void api.keepRun(ws.product, run).then(onReload, (e: Error) => setError(e.message))}
+      onUndoRun={(run) => void api.undoRun(ws.product, run).then(onReload, (e: Error) => setError(e.message))}
+      onReplay={startReplay}
+      onTrust={(on) => void api.setTrust(ws.product, on).then(onReload, (e: Error) => setError(e.message))}
+      onSaveCheckpoint={(name) => void api.saveCheckpoint(ws.product, name).then(() => (onReload(), toast.show("Checkpoint saved")), (e: Error) => setError(e.message))}
+      onRestoreCheckpoint={(id, name) => void api.restoreCheckpoint(ws.product, id).then(() => (onReload(), toast.show(`Back to “${name}”. ⌘Z or History takes it back.`)), (e: Error) => setError(e.message))}
+      onAsk={(cards, instruction, asked) => {
+        askToNotify();
+        setTab("claude");
+        void askAbout(cards, instruction, asked);
+      }}
+    />
+  );
+
   const commands: Command[] = [
     { id: "copy", label: "Copy", run: () => setPop("copy") },
     { id: "facts", label: "Facts", run: () => setPop("facts") },
@@ -644,6 +729,11 @@ export function ProductView({
     ...(selection.length ? [{ id: "frame", label: "Frame the selection", keys: "F", run: () => canvas.current?.frame() }] : []),
     { id: "fit", label: "Fit everything", keys: "⇧1", run: () => canvas.current?.fit() },
     ...(last ? [{ id: "undo-claude", label: "Undo Claude's last change", run: undoClaude }] : []),
+    { id: "checks", label: `Checks: ${checks.status === "pass" ? "all pass" : `${checks.checks.length} to look at`}`, run: () => setChecksOpen(true) },
+    { id: "activity", label: "Activity: every write, runs, checkpoints", run: () => setTab("activity") },
+    { id: "replay", label: "Replay today", run: startReplay },
+    { id: "checkpoint", label: "Save a checkpoint", run: () => void api.saveCheckpoint(ws.product, "").then(() => (onReload(), toast.show("Checkpoint saved")), (e: Error) => setError(e.message)) },
+    { id: "fork", label: "Fork this GTM to try something", run: () => void api.addPage(ws.product, `${ws.pages.find((x) => x.id === ws.page)?.name ?? "Main"} (fork)`, true).then(onReload, (e: Error) => setError(e.message)) },
     { id: "settings", label: "Settings", run: onTools },
     { id: "start", label: "Start another product", run: onStart },
   ];
@@ -726,6 +816,17 @@ export function ProductView({
       if (document.activeElement?.closest("#bet-card") && !e.metaKey && !e.ctrlKey && e.key !== "Escape") return;
       // A right-click menu that's open owns the keys.
       if (menu) return;
+      // Replaying: the arrows step through the day, Esc comes back to now.
+      if (replay) {
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault();
+          replayTo(replay.i + (e.key === "ArrowRight" ? 1 : -1));
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          setReplay(null);
+        }
+        return;
+      }
       // Using a key is how a hint gets learned.
       if (!e.metaKey && !e.ctrlKey && !e.altKey && selection.length) {
         const k = e.key.toLowerCase();
@@ -942,7 +1043,7 @@ export function ProductView({
   const claudeCursor = working
     ? { on: working.selection, label: `Claude · ${working.progress || working.steps.at(-1) || "reading"}`.slice(0, 48) }
     : ghosts?.size
-      ? { on: last?.added ?? [], label: "Claude · Tab to keep, U to undo" }
+      ? { on: last?.added ?? [], label: `${agentLabel === "Claude Code" ? "Claude" : agentLabel} · Tab to keep, U to undo` }
       : null;
   // A link between two cards that each have a number carries the share that got through.
   const latest = (id: string) => ws.readings[id]?.[0] ?? null;
@@ -1143,6 +1244,9 @@ export function ProductView({
         { label: "Fit everything", keys: "⇧1", run: () => canvas.current?.fit() },
         { label: "Overview: each frame's totals", keys: "⌘−", disabled: !(prod.frames ?? []).length, run: () => canvas.current?.overview() },
         "-",
+        { label: "Save a checkpoint", run: () => void api.saveCheckpoint(ws.product, "").then(() => (onReload(), toast.show("Checkpoint saved")), (e: Error) => setError(e.message)) },
+        { label: "Replay today", run: startReplay },
+        "-",
         { label: "Find anything", keys: "⌘K", run: () => setPalette(true) },
         { label: "History", run: () => setHistoryOpen(true) },
         { label: "Keys", keys: "?", run: () => setKeysOpen(true) },
@@ -1152,7 +1256,7 @@ export function ProductView({
   // One line at the foot of the canvas that teaches the next thing, until you've done it three times.
   const hint = (() => {
     const pick = (id: string, text: string) => (hintLearned(id) ? null : { id, text });
-    if (ghosts?.size) return pick("keep", "Claude's new cards are faded: Tab keeps them, U undoes");
+    if (ghosts?.size) return pick("keep", `${agentLabel === "Claude Code" ? "Claude" : agentLabel}'s new cards are faded: Tab keeps them, U undoes`);
     if (zoomedOut) return pick("far", "Each frame shows its totals; zoom in to see its cards");
     if (selection.length > 1) return pick("multi", "F frames them · A asks Claude about them · ⌫ deletes · right-click for more");
     if (selection.length === 1) return pick("select", "Double-click to edit · A asks Claude · F frames it · right-click for more");
@@ -1233,7 +1337,7 @@ export function ProductView({
             </button>
           </div>
         )}
-        {last && !settled && claudeScope.length === 0 && <ChangeReview change={last} nodes={prod.nodes} settled={false} busy={undoing} now={now} onSelect={(id) => select([id])} onKeep={keep} onUndo={undoClaude} />}
+        {last && !settled && claudeScope.length === 0 && <ChangeReview who={agentLabel} change={last} nodes={prod.nodes} settled={false} busy={undoing} now={now} onSelect={(id) => select([id])} onKeep={keep} onUndo={undoClaude} />}
         {claudeTalk.length > 0 ? <Conversation requests={claudeTalk} arch={prod} runner={ws.runner} onChanged={onReload} onError={setError} /> : <p className="text-sm text-muted-foreground">{claudeScope.length ? "Ask Claude anything about what's selected." : `Ask Claude anything about ${gtmName}.`}</p>}
       </div>
       <form
@@ -1241,7 +1345,8 @@ export function ProductView({
         onSubmit={(e) => {
           e.preventDefault();
           const t = ask.trim();
-          if (!t || busy) return;
+          if (!t || asking) return;
+          askToNotify();
           void onAsk(t).then(() => setAsk(""));
         }}
       >
@@ -1262,8 +1367,8 @@ export function ProductView({
             className="block w-full resize-none bg-transparent px-3.5 pt-3 text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
           />
           <div className="flex items-center gap-2 border-t border-border px-2 py-1.5">
-            <span className="text-[11px] text-muted-foreground">{busy ? "Claude is working…" : "↵ to send · ⇧↵ new line"}</span>
-            <Button type="submit" size="icon" disabled={!ask.trim() || busy} className="ml-auto size-7" aria-label="Send">
+            <span className="text-[11px] text-muted-foreground">{busy ? "Claude is working · ↵ queues another" : "↵ to send · ⇧↵ new line"}</span>
+            <Button type="submit" size="icon" disabled={!ask.trim() || asking} className="ml-auto size-7" aria-label="Send">
               <ArrowUp />
             </Button>
           </div>
@@ -1273,10 +1378,10 @@ export function ProductView({
   );
 
   // With no card open there's only the Claude tab, whatever was last picked.
-  const shownTab = editor ? tab : "claude";
+  const shownTab = editor ? tab : tab === "card" ? "claude" : tab;
   // "Write the bet" is always in the Claude tab here, so the Inbox doesn't repeat it.
   const inboxItems = ws.waiting.filter((t) => t.kind !== "bet");
-  const tabBtn = (id: "card" | "claude", label: string) => (
+  const tabBtn = (id: "card" | "claude" | "activity", label: string) => (
     <button type="button" role="tab" aria-selected={shownTab === id} onClick={() => setTab(id)} className={cn("relative h-11 text-[13px] outline-none focus-visible:text-foreground", shownTab === id ? "font-medium text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-foreground" : "text-muted-foreground hover:text-foreground")}>
       {label}
     </button>
@@ -1302,6 +1407,7 @@ export function ProductView({
               Claude is working{running[0]?.selection.length ? ` on ${running[0].selection.length} card${running[0].selection.length === 1 ? "" : "s"}` : ""}
             </button>
           )}
+          <ChecksPill checks={checks} onClick={() => setChecksOpen(true)} />
           <Tooltip label="History: yours and Claude's, undo to any point">
             <Button variant="ghost" size="sm" className="h-7 gap-1.5 px-2.5 text-xs text-muted-foreground" aria-label="History" onClick={() => setHistoryOpen(true)}>
               <History2 className="size-3.5" /> History
@@ -1317,6 +1423,7 @@ export function ProductView({
             </span>
           </Tooltip>
         </header>
+        <NumbersStrip readings={ws.readings} nodes={ws.architecture.nodes} bet={bet} activity={ws.activity} onCard={(id) => showCards([id])} />
         <div className="flex min-h-0 min-w-0 flex-1">
           <aside aria-label="GTMs, inbox and layers" className="w-64 shrink-0 overflow-y-auto border-r border-border bg-background">
             <PagesList
@@ -1434,7 +1541,8 @@ export function ProductView({
                         />
                       )}
                       <AnimatePresence initial={false}>{[errorLine, popped].filter(Boolean)}</AnimatePresence>
-                      {hint && !catchingUp && (
+                      {replay && <ReplayBar snaps={replay.snaps} i={replay.i} onIndex={replayTo} onExit={() => setReplay(null)} onRestore={restoreReplay} />}
+                      {hint && !catchingUp && !replay && (
                         <p key={hint.id} role="note" className="pointer-events-none rounded-full bg-background/85 px-3 py-1 text-xs text-muted-foreground shadow-card backdrop-blur-sm">
                           {hint.text}
                         </p>
@@ -1480,8 +1588,9 @@ export function ProductView({
                 <div role="tablist" aria-label="Right panel" className="flex shrink-0 items-center gap-5 border-b border-border px-4">
                   {editor && tabBtn("card", asset ? "Copy" : current?.node.kind === "note" ? "Note" : "Card")}
                   {tabBtn("claude", "Claude")}
+                  {tabBtn("activity", waitingRuns ? `Activity · ${waitingRuns}` : "Activity")}
                 </div>
-                {shownTab === "card" && editor ? <div className="min-h-0 flex-1 overflow-y-auto">{editor.content}</div> : claudePanel}
+                {shownTab === "card" && editor ? <div className="min-h-0 flex-1 overflow-y-auto">{editor.content}</div> : shownTab === "activity" ? activityPanel : claudePanel}
               </>
             )}
           </aside>
@@ -1514,6 +1623,29 @@ export function ProductView({
                 undo: () => void api.undo(ws.product, h.at).then(onReload, (e: Error) => setError(e.message)),
               })),
             ].sort((a, b) => b.at - a.at)}
+          />
+        </Sheet>
+        <Sheet open={checksOpen} onOpenChange={setChecksOpen} title="Checks" className="max-w-md">
+          <ChecksPanel
+            checks={checks}
+            checking={checking}
+            onCheck={checkNow}
+            onOpen={(c) => {
+              setChecksOpen(false);
+              const a = c.asset ? ws.assets.find((x) => x.id === c.asset) : null;
+              if (a) showAsset(a.id);
+              else if (c.card) showCards([c.card]);
+            }}
+            onFix={
+              ws.runner
+                ? () => {
+                    setChecksOpen(false);
+                    const reds = checks.checks.filter((c) => c.level === "fail");
+                    void askAbout([...new Set(reds.flatMap((c) => (c.card ? [c.card] : [])))], `Fix these red checks on the GTM, then call get_checks to confirm they pass. Say which you couldn't fix and why.\n${reds.map((c) => `- ${c.title}. ${c.detail}`).join("\n")}`, `Fix the ${reds.length === 1 ? "red check" : `${reds.length} red checks`}`);
+                    setTab("claude");
+                  }
+                : null
+            }
           />
         </Sheet>
         <Sheet open={keysOpen} onOpenChange={setKeysOpen} title="Keys" className="max-w-md">

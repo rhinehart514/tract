@@ -139,6 +139,35 @@ export const ws: Workspace = {
   unshipped: { commits: [{ sha: "a1b2c3d", subject: "Approval links carry the agency's referral code", at: AT }], problem: null },
   commitCheck: true,
   waiting,
+  activity: [
+    { id: 6, page: "main", at: AT, who: "Codex", kind: "board", said: "Added 3 cards to Where", cards: ["mcp-registry", "vercel-directory", "client-approval"], run: "r1" },
+    { id: 5, page: "main", at: AT, who: "Vercel", kind: "number", said: "visits: 592 this week, up from 410", cards: ["website-check"], run: null },
+    { id: 4, page: "main", at: AT, who: "you", kind: "board", said: "Changed “Agency owners”", cards: ["agency-owners"], run: null },
+    { id: 3, page: "main", at: AT, who: "file", kind: "board", said: "The file changed outside Tract: moved 2 cards", cards: [], run: null },
+  ],
+  runs: [
+    {
+      id: "r1",
+      agent: "Codex",
+      prompt: "make agents the front door",
+      startedAt: AT,
+      lastAt: AT,
+      added: ["mcp-registry", "vercel-directory", "client-approval"],
+      changed: [],
+      removed: [],
+      changes: [AT],
+      settled: false,
+      lines: [{ id: 6, page: "main", at: AT, who: "Codex", kind: "board", said: "Added 3 cards to Where", cards: ["mcp-registry"], run: "r1" }],
+    },
+  ],
+  checks: {
+    status: "warn",
+    checks: [{ id: "numbers", level: "warn", title: "2 live cards have no number", detail: "“Waitlist”, “?via= referral”. Connect a tool that counts them.", card: "waitlist", asset: null }],
+    passed: ["Bet", "Copy", "Facts", "Links", "Frames"],
+  },
+  checkpoints: [{ id: 1, page: "main", name: "Before the pricing blitz", by: "you", at: AT, cards: 22 }],
+  trusted: false,
+  heat: { "website-check": 5, "agency-owners": 2 },
 };
 
-export const empty: Workspace = { ...ws, architecture: { nodes: [], edges: [] }, history: [], requests: [], assets: [], waiting: [], said: {}, readings: {}, briefs: {}, bet: null };
+export const empty: Workspace = { ...ws, architecture: { nodes: [], edges: [] }, history: [], requests: [], assets: [], waiting: [], said: {}, readings: {}, briefs: {}, bet: null, activity: [], runs: [], checks: { status: "pass", checks: [], passed: ["Bet", "Copy", "Facts", "Links", "Numbers", "Frames"] }, checkpoints: [], heat: {} };

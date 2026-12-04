@@ -73,6 +73,21 @@ create table if not exists agent_requests (
 create table if not exists domain_events (id integer primary key, type text not null, product text not null, payload text not null, at text not null default (datetime('now')));
 create table if not exists runs (id integer primary key, product text not null, agent text not null, inputs text not null, outputs text not null, truth_version text not null, created_at text not null default (datetime('now')));
 create table if not exists clicks (id integer primary key, product text not null, target text not null, action text not null, reason text, created_at text not null default (datetime('now')));
+
+-- Every write to a product, in words, with the board after it (so the day can be replayed).
+-- who: you, an agent (Claude Code, Codex, Cursor), a tool, or the file (changed outside Tract).
+create table if not exists activity (
+  id integer primary key, product text not null, page text not null default '', at text not null,
+  who text not null, kind text not null, said text not null, cards text not null default '[]',
+  run text, board text
+);
+create index if not exists activity_product on activity (product, id);
+-- One prompt's worth of an agent's writes, so they're judged, kept or undone together.
+create table if not exists agent_runs (id text primary key, product text not null, agent text not null, prompt text not null default '', started_at text not null, last_at text not null);
+-- A named copy of a GTM's board to come back to.
+create table if not exists checkpoints (id integer primary key, product text not null, page text not null, name text not null, by text not null, at text not null, board text not null);
+-- Per-product switches a person sets in the app. No agent tool writes here.
+create table if not exists product_settings (product text not null, key text not null, value text not null, primary key (product, key));
 `;
 
 const has = (db: DatabaseSync, table: string): boolean => Boolean(db.prepare("select 1 from sqlite_master where type = 'table' and name = ?").get(table));

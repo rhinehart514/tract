@@ -64,7 +64,7 @@ export interface ProductTruth {
   // person's cards, and each one can be undone.
   architecture(product: string): Architecture;
   saveProduction(product: string, a: Architecture, base?: Architecture): Architecture;
-  applyByAgent(product: string, a: Architecture, by: string, why: string): BoardChange;
+  applyByAgent(product: string, a: Architecture, by: string, why: string, o?: { run?: string; settled?: boolean }): BoardChange;
   history(product: string): BoardChange[];
   undo(product: string, at: string): Architecture;
   // Keep one of Claude's changes: it stops being marked, in every window.
@@ -324,7 +324,7 @@ export const createProductTruth = (db: Sql, events: EventBus): ProductTruth => {
       writeProduction(fileOf(product), a, base);
       return architecture(product);
     },
-    applyByAgent: (product, a, by, why) => applyByAgent(fileOf(product), a, by, why),
+    applyByAgent: (product, a, by, why, o) => applyByAgent(fileOf(product), a, by, why, o),
     history: (product) => listHistory(fileOf(product)),
     undo: (product, at) => undoAgent(fileOf(product), at),
     keep: (product, at) => keepChange(fileOf(product), at),

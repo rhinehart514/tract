@@ -30,6 +30,9 @@ import { findLost } from "./truth/lost.ts";
 import { hookInstalled } from "./truth/start.ts";
 import { claimsUsed, quoted, writtenOnly } from "./core/claimtext.ts";
 import { FactChange } from "./truth/index.ts";
+import { createActivity, type Activity } from "./canvas/activity.ts";
+import { createLinkCheck, runChecks } from "./canvas/gtmchecks.ts";
+import type { Architecture, GtmChecks } from "./core/types.ts";
 
 export interface Gtm {
   truth: ProductTruth;
@@ -43,7 +46,25 @@ export interface Gtm {
   board: Board;
   assets: Assets;
 
+  activity: Activity;
+
   logRun(product: string, agent: string, inputs: string[], outputs: string[]): void;
+  // The board as it is now, compared with the last one seen: what changed goes in the feed.
+  observe(product: string, who: string, o?: { run?: string | null; lead?: string }): void;
+  // Remember the board as it is before a write, the first time Tract sees this GTM.
+  baseline(product: string): void;
+  // The GTM's checks with what's known about links now; checksNow waits for the links first.
+  checks(product: string): GtmChecks;
+  checksNow(product: string): Promise<GtmChecks>;
+  // Keep or undo every change in one agent run.
+  keepRun(product: string, run: string): void;
+  undoRun(product: string, run: string): void;
+  // The person's switch: Claude's board changes are kept as they land. Off unless they turn it on.
+  trusted(product: string): boolean;
+  setTrusted(product: string, on: boolean): void;
+  // Put a checkpoint's board back. A person's restore takes the whole board back; an agent's
+  // only takes back agents' cards, like any agent change.
+  restoreCheckpoint(product: string, checkpoint: number | string, by: string, o?: { run?: string | null }): Architecture;
   runs(): Run[];
 
   // Human use cases that cross contexts.
@@ -91,6 +112,8 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
   const readings = createReadings(db);
   const connectors = createConnectors(db, discover);
   const board = createBoard((p) => truth.fileOf(p));
+  const activity = createActivity(db);
+  const links = createLinkCheck();
 
   const logRun: Gtm["logRun"] = (product, agent, inputs, outputs) =>
     void db.run("insert into runs (product, agent, inputs, outputs, truth_version) values (?, ?, ?, ?, ?)", product, agent, JSON.stringify(inputs), JSON.stringify(outputs), truth.offer(product).version);
@@ -303,7 +326,63 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
     return items;
   };
 
+  const pageOf = (product: string): string => truth.pages(product).page;
+  const checksInput = (product: string) => {
+    const offer = truth.offer(product);
+    const all = listAssets(truth.fileOf(product));
+    return {
+      bet: offer.bet,
+      board: truth.architecture(product),
+      assets: all.map((a) => ({ ...a, failing: assets.verdict(product, a).blocking.map((c) => `${c.label}: ${c.value}`) })),
+      outdated: canvas.alerts(product).filter((al) => al.kind === "promise_vs_product").map((al) => ({ message: al.message, asset: al.refs.find((r) => r.startsWith("asset:"))?.slice(6) ?? null })),
+      claims: offer.claims,
+      readings: readings.latest(product),
+      links: (url: string) => links.get(url),
+      today: new Date().toISOString().slice(0, 10),
+    };
+  };
+  const checks = (product: string): GtmChecks => runChecks(checksInput(product));
+  const runChanges = (product: string, run: string) => truth.history(product).filter((h) => h.run === run);
+
   return {
+    activity,
+    observe(product, who, o = {}) {
+      activity.observe(product, pageOf(product), who, truth.architecture(product), o);
+    },
+    baseline(product) {
+      activity.baseline(product, pageOf(product), truth.architecture(product));
+    },
+    checks,
+    async checksNow(product) {
+      await links.settle(truth.architecture(product).nodes.flatMap((n) => (n.url ? [n.url] : [])));
+      return checks(product);
+    },
+    keepRun(product, run) {
+      const mine = runChanges(product, run).filter((h) => !h.settled);
+      if (!mine.length) throw new GtmError("Nothing in that run is waiting to be kept.", 404, "no_change");
+      for (const h of mine) truth.keep(product, h.at);
+      activity.record(product, { page: pageOf(product), who: "you", kind: "keep", said: `Kept ${mine.length === 1 ? "a change" : `${mine.length} changes`} from ${activity.runs(product, truth.history(product), 40).find((r) => r.id === run)?.agent ?? "an agent"}`, run });
+    },
+    undoRun(product, run) {
+      // History is newest first: the run's oldest change is the last of its entries. Undoing it takes every later change with it.
+      const oldest = runChanges(product, run).at(-1);
+      if (!oldest) throw new GtmError("That run's changes can't be undone any more.", 404, "no_change");
+      truth.undo(product, oldest.at);
+      activity.observe(product, pageOf(product), "you", truth.architecture(product), { lead: "Undid a run", run });
+    },
+    trusted: (product) => activity.setting(product, "trust") === "on",
+    setTrusted(product, on) {
+      activity.setSetting(product, "trust", on ? "on" : null);
+      activity.record(product, { page: pageOf(product), who: "you", kind: "keep", said: on ? "Turned on: keep agents' board changes as they land" : "Turned off: agents' board changes wait for you again" });
+    },
+    restoreCheckpoint(product, which, by, o = {}) {
+      const c = activity.checkpoint(product, which);
+      if (c.page !== pageOf(product)) throw new GtmError(`“${c.name}” is a checkpoint of another GTM. Open that one first.`, 409, "other_page");
+      if (by === "you") truth.saveProduction(product, c.board);
+      else truth.applyByAgent(product, c.board, by, `Went back to the checkpoint “${c.name}”`, { run: o.run ?? undefined });
+      activity.observe(product, c.page, by, truth.architecture(product), { lead: `Went back to “${c.name}”`, run: o.run ?? null });
+      return truth.architecture(product);
+    },
     truth,
     previews,
     requests,
@@ -364,6 +443,13 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
         bet: truth.offer(product).bet,
         commitCheck: hookInstalled(truth.repoOf(product)),
         waiting: waiting(product),
+        activity: activity.list(product, { limit: 80 }),
+        runs: activity.runs(product, truth.history(product)),
+        checks: checks(product),
+        checkpoints: activity.checkpoints(product).filter((c) => c.page === page),
+        trusted: activity.setting(product, "trust") === "on",
+        // How often each card changed today: the cards that keep changing are the ones under-specified.
+        heat: activity.heat(product, new Date(Date.now() - 24 * 3600_000).toISOString()),
       };
     },
 

@@ -24,7 +24,9 @@ export function ChangeReview({
   onSelect,
   onKeep,
   onUndo,
+  who = "Claude",
 }: {
+  who?: string;
   change: BoardChange;
   nodes: ArchNode[];
   settled: boolean;
@@ -44,10 +46,10 @@ export function ChangeReview({
   const shown = all ? rows : rows.slice(0, 4);
   const tally = [change.added.length && `+${change.added.length}`, change.changed.length && `~${change.changed.length}`, change.removed.length && `−${change.removed.length}`].filter(Boolean).join("  ");
   return (
-    <section aria-label="Claude's last change" className="overflow-hidden rounded-[18px] bg-background shadow-card ring-1 ring-border/60">
+    <section aria-label={`${who}'s last change`} className="overflow-hidden rounded-[18px] bg-background shadow-card ring-1 ring-border/60">
       <header className="space-y-1.5 border-b border-border px-4 pt-3.5 pb-3">
         <div className="flex items-center gap-2">
-          <h3 className="text-sm font-semibold text-foreground">Claude's change</h3>
+          <h3 className="text-sm font-semibold text-foreground">{who}'s change</h3>
           {tally && <span className="font-mono text-xs text-muted-foreground">{tally}</span>}
           <span className="ml-auto text-xs text-muted-foreground">{ago(change.at, now)}</span>
         </div>

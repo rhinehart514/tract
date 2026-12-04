@@ -8,6 +8,9 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { RUN_DIR } from "../playwright.config.ts";
 import { openDb } from "../src/shared/db.ts";
+import { createGtm } from "../src/app.ts";
+import { buildServer } from "../src/mcp/server.ts";
+import type { Architecture, ArchNode } from "../src/core/types.ts";
 import { createReadings } from "../src/signal/readings.ts";
 import { sql } from "../src/shared/sql.ts";
 
@@ -271,4 +274,77 @@ test("getting started lists four first steps, and Hide puts it away for good", a
   await page.reload();
   await expect(cardNamed(page, "Agency owners")).toBeVisible();
   await expect(page.getByRole("region", { name: "Getting started" })).toBeHidden();
+});
+
+test("an agent's run from any harness lands live: the run, the feed, a number that dropped, kept as one", async ({ page }) => {
+  // Codex on tract mcp, in another process: the same database, the real tools.
+  const gtm = createGtm(openDb(`${RUN_DIR}tract.db`));
+  type Tool = { handler: (a: unknown) => Promise<{ content: { text: string }[] }> };
+  const tools = (buildServer(gtm) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools;
+  const call = async (name: string, args: Record<string, unknown>) => (tools[name] as Tool).handler(args);
+  const surface = (id: string, label: string, y: number): ArchNode => ({ id, kind: "surface", surface: "machine", label, status: "idea", at: [700, y] });
+  const plus = (...n: ArchNode[]): Architecture => {
+    const a = gtm.truth.architecture("strelva");
+    return { ...a, nodes: [...a.nodes, ...n] };
+  };
+  try {
+    gtm.observe("strelva", "you");
+    await call("begin_run", { product: "strelva", prompt: "make agents the front door", agent: "Codex" });
+    await call("save_checkpoint", { product: "strelva", name: "Before agents", agent: "Codex" });
+    await call("propose_architecture", { product: "strelva", description: "a", architecture: plus(surface("mcp-tool", "Website check as an MCP tool", 900)), agent: "Codex" });
+    await call("propose_architecture", { product: "strelva", description: "b", architecture: plus(surface("receipt", "Change receipt", 1000)), agent: "Codex" });
+    gtm.readings.record({ product: "strelva", nodeId: "waitlist", label: "sign-ups", value: 41, period: "this week", source: "Vercel" });
+    gtm.readings.record({ product: "strelva", nodeId: "waitlist", label: "sign-ups", value: 22, period: "this week", source: "Vercel" });
+
+    // It shows without a reload: the numbers strip flags the drop and names the change before it.
+    await expect(page.getByRole("region", { name: "Numbers" }).getByText(/down 46% since Codex's change/)).toBeVisible({ timeout: 8000 });
+    await expect(page.getByRole("button", { name: /^Checks:/ })).toBeVisible();
+    await page.getByRole("tab", { name: /Activity · 1/ }).click();
+    const run = page.getByRole("article", { name: "Run by Codex" });
+    await expect(run.getByText("“make agents the front door”")).toBeVisible();
+    await expect(run.getByText("Added 2")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Every write" }).getByText(/added “Change receipt”/)).toBeVisible();
+    await expect(page.getByRole("region", { name: "Checkpoints" }).getByText("Before agents")).toBeVisible();
+    // Kept as one: both changes in the run settle.
+    await run.getByRole("button", { name: "Keep the run" }).click();
+    await expect.poll(() => (readFileSync(FILE, "utf8").match(/settled: true/g) ?? []).length, { timeout: 5000 }).toBeGreaterThanOrEqual(2);
+    await expect(run).toBeHidden();
+  } finally {
+    const db = sql(openDb(`${RUN_DIR}tract.db`));
+    for (const t of ["activity", "agent_runs", "checkpoints", "product_settings", "signal_readings"]) db.run(`delete from ${t} where product = 'strelva'`);
+  }
+});
+
+test("replay steps through the day read-only; checks list what to fix; the trust switch is the person's", async ({ page }) => {
+  await cardNamed(page, "Agency owners").first().click();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  // Two edits of yours make a day to replay.
+  await page.mouse.click(700, 120);
+  await cardNamed(page, "Guides").first().click();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => fileHas(/id: guides[\s\S]*?at:\n\s+- \d+/), { timeout: 5000 }).toBe(true);
+  await page.getByRole("tab", { name: /^Activity/ }).click();
+  await expect(page.getByRole("region", { name: "Every write" }).getByText(/moved “Guides”/)).toBeVisible({ timeout: 5000 });
+  await page.getByRole("button", { name: "Replay today" }).click();
+  const replay = page.getByRole("region", { name: "Replay" });
+  await expect(replay).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(replay.getByText(/^\d+ of \d+$/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(replay).toBeHidden();
+
+  await page.getByRole("button", { name: /^Checks:/ }).click();
+  const checks = page.getByRole("dialog", { name: "Checks" });
+  await expect(checks.getByText("No bet written")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  const trust = page.getByRole("switch", { name: "Keep agents' board changes as they land" });
+  await expect(trust).not.toBeChecked();
+  await trust.click();
+  await expect(trust).toBeChecked();
+  await trust.click();
+  await expect(trust).not.toBeChecked();
+  const db = sql(openDb(`${RUN_DIR}tract.db`));
+  for (const t of ["activity", "agent_runs", "checkpoints", "product_settings"]) db.run(`delete from ${t} where product = 'strelva'`);
 });

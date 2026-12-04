@@ -15,13 +15,45 @@ import { slugOf, startRepo } from "../truth/start.ts";
 import { SHIP_STEPS, STATUS_STEPS, startSteps } from "./prompts.ts";
 import { ASSET_KIND_LABEL, ASSET_KINDS, ENTITY_KINDS, RULE_KINDS, SIGNAL_KINDS } from "../core/types.ts";
 import { FactChange } from "../truth/index.ts";
+import { agentName } from "../canvas/activity.ts";
+
+// What every harness (Claude Code, Codex, Cursor, T3 Code) is told when it connects.
+const INSTRUCTIONS = `Tract holds a product's go-to-market in its .tract file: the bet, the board of cards, copy, facts tied to the code. The person watches every change live in the Tract app.
+Working fast:
+- When the person gives you a go-to-market task, call begin_run first with what they asked, in a few words. Every change you make until the next begin_run is grouped under it, so they keep or undo your work as one run.
+- Before a big or risky pass, save_checkpoint; restore_checkpoint takes your cards back to it (the person's cards are never touched). To try something wild without touching the main GTM, fork_gtm first.
+- After a batch of changes, call get_checks and fix the reds (a bet with no stop rule, copy that fails its checks, a link that doesn't load).
+- get_activity shows what changed since you last looked, from anyone: the person, other agents, the file edited by hand.
+You never approve copy, confirm facts, keep your own changes or send anything; the person does that in the app.`;
 
 const text = (v: unknown) => ({ content: [{ type: "text" as const, text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });
 const scope = z.string().regex(/^(global|audience:[a-z0-9-]+|channel:[a-z]+)$/, "global, audience:<id> or channel:<id>");
 
 export const buildServer = (gtm: Gtm): McpServer => {
-  const server = new McpServer({ name: "tract", version: "0.4.0" }, { capabilities: { tools: {} } });
+  const server = new McpServer({ name: "tract", version: "0.5.0" }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
   const run = (product: string, agent: string, inputs: string[], outputs: string[]) => gtm.logRun(product, agent, inputs, outputs);
+  // Who's on the other end: an agent that names itself is that name; otherwise its client's ("Codex").
+  const who = (agent: string): string => (agent && agent !== "agent" ? (agent.toLowerCase() === "claude" ? "Claude Code" : agent) : agentName(server.server.getClientVersion()?.name));
+  // This connection's run per product: begin_run starts one; writes without one join the agent's recent run.
+  const current = new Map<string, string>();
+  // Answering an ask from the app: the run is named after what the person asked.
+  const runOf = (product: string, agent: string, request?: number): string => {
+    if (request && !current.has(product)) {
+      const r = gtm.requests.get(request);
+      const named = gtm.activity.beginRun(product, agent, r.asked || r.instruction.slice(0, 140));
+      current.set(product, named);
+      return named;
+    }
+    const id = gtm.activity.run(product, agent, current.get(product) ?? null);
+    current.set(product, id);
+    return id;
+  };
+  const pageOf = (product: string) => gtm.truth.pages(product).page;
+  // The reds and ambers after a write, so an agent sees what it broke without asking.
+  const checkLine = (product: string) => {
+    const c = gtm.checks(product);
+    return { status: c.status, toFix: c.checks.slice(0, 6).map((x) => `${x.level === "fail" ? "RED" : "amber"}: ${x.title}${x.detail ? `. ${x.detail}` : ""}${x.card ? ` [card ${x.card}]` : ""}`) };
+  };
 
   // ------------------------------------------------------------------ read
 
@@ -259,6 +291,8 @@ export const buildServer = (gtm: Gtm): McpServer => {
       const asset = gtm.assets.suggest(a.product, a.asset_id, { kind: a.kind, card: a.card ?? null, file: a.file ?? null, to: a.to ?? null, replies: a.replies, title: renderCitations(a.title, gtm.truth.offer(a.product).claims), body: renderCitations(a.body, gtm.truth.offer(a.product).claims), why: a.why, by: a.agent });
       if (a.request_id) gtm.requests.resolve(a.request_id, `Suggested new words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}: ${a.why}`, a.agent);
       run(a.product, a.agent, [], [`asset:${a.asset_id}`]);
+      const agent = who(a.agent);
+      gtm.activity.record(a.product, { page: pageOf(a.product), who: agent, kind: "copy", said: `Suggested words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}`, cards: asset.card ? [asset.card] : [], run: runOf(a.product, agent, a.request_id) });
       return text({ suggested: asset, failing: gtm.assets.verdict(a.product, { kind: asset.kind, title: asset.suggested?.title ?? "", body: asset.suggested?.body ?? "" }).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
     },
   );
@@ -271,7 +305,15 @@ export const buildServer = (gtm: Gtm): McpServer => {
         "How the product reaches people, as a graph: audiences, intents, surfaces (owned, programmatic, external, machine, embedded, generated, human, emergent), value, conversions, loops, partners and competitors, with edges between them. Each card says who wrote it (by: you or claude), and may set its shape (entity, quote, page, metric, bet, statement, stage, channel, container, note) and area (portfolio, intelligence, strategy, distribution, creative, revenue, customer, experiments, operations); unset, both follow from its words and kind. Frames are named regions the person drew; a card is in the frame that holds its top-left corner. The product's file holds several GTMs as pages: this is the open one (page, pages). Also returns evidence (signal ids per card), numbers, briefs, your last changes, and live/idea scores.",
       inputSchema: z.object({ product: z.string() }),
     },
-    async ({ product }) => text({ ...gtm.workspace(product), scores: gtm.truth.scores(product) }),
+    async ({ product }) => {
+      // The feed, runs and replay data are for watching; get_activity and get_runs serve them.
+      const ws: Partial<ReturnType<Gtm["workspace"]>> = gtm.workspace(product);
+      delete ws.activity;
+      delete ws.runs;
+      delete ws.heat;
+      delete ws.checkpoints;
+      return text({ ...ws, scores: gtm.truth.scores(product) });
+    },
   );
 
   server.registerTool(
@@ -288,13 +330,18 @@ export const buildServer = (gtm: Gtm): McpServer => {
         request_id: z.number().int().optional(),
       }),
     },
-    async ({ product, description, architecture, agent, request_id }) => {
-      const change = gtm.truth.applyByAgent(product, architecture, agent, description);
+    async ({ product, description, architecture, agent: named, request_id }) => {
+      const agent = who(named);
+      const runId = runOf(product, agent, request_id);
+      gtm.baseline(product);
+      // The file's history keeps the agent's own name for itself, as it always has; the feed shows who it is.
+      const change = gtm.truth.applyByAgent(product, architecture, named, description, { run: runId, settled: gtm.trusted(product) });
+      gtm.observe(product, agent, { run: runId });
       const did = [change.added.length && `added ${change.added.length}`, change.changed.length && `changed ${change.changed.length}`, change.removed.length && `removed ${change.removed.length}`].filter(Boolean).join(", ") || "changed nothing";
       const left = change.kept.length ? ` Left ${change.kept.length} of the person's cards as they are: ${change.kept.join(", ")}.` : "";
-      if (request_id) gtm.requests.resolve(request_id, `${description} (${did}.)${left}`, agent);
-      run(product, agent, [], [`board:${change.at || "unchanged"}`]);
-      return text({ ...change, summary: `${did}.${left}` });
+      if (request_id) gtm.requests.resolve(request_id, `${description} (${did}.)${left}`, named);
+      run(product, named, [], [`board:${change.at || "unchanged"}`]);
+      return text({ ...change, summary: `${did}.${left}`, checks: checkLine(product) });
     },
   );
 
@@ -332,6 +379,8 @@ export const buildServer = (gtm: Gtm): McpServer => {
       if (!gtm.truth.architecture(product).nodes.some((n) => n.id === node_id)) throw new Error(`No node "${node_id}" in production. Use an id from get_architecture.`);
       const r = gtm.readings.record({ product, nodeId: node_id, label, value, period, source });
       run(product, agent, [`source:${source}`], [`reading:${node_id}:${label}`]);
+      const moved = r.before === null ? "" : r.value > r.before ? `, up from ${r.before}` : r.value < r.before ? `, down from ${r.before}` : ", no change";
+      gtm.activity.record(product, { page: pageOf(product), who: source, kind: "number", said: `${label}: ${r.value}${period ? ` ${period}` : ""}${moved}`, cards: [node_id] });
       return text(r);
     },
   );
@@ -351,6 +400,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
         throw new Error(`No node "${node_id}" in production. Use an id from get_architecture, or "" for the whole product.`);
       const b = gtm.board.brief(product, node_id, t, agent, next);
       run(product, agent, [], [`brief:${node_id || "product"}`]);
+      if (next) gtm.activity.record(product, { page: pageOf(product), who: who(agent), kind: "advice", said: `Advises: ${next}`, cards: node_id ? [node_id] : [], run: runOf(product, who(agent)) });
       return text(b);
     },
   );
@@ -407,6 +457,107 @@ export const buildServer = (gtm: Gtm): McpServer => {
       if (request_id) gtm.requests.resolve(request_id, drop ? `Suggested dropping the fact: ${rationale}` : `Suggested a fix to the fact: ${rationale}`, agent);
       run(product, agent, [`claim:${change.claim}`], [`proposal:${p.id}`]);
       return text({ proposed: p, next: "A person accepts or rejects it in the app." });
+    },
+  );
+
+  // ------------------------------------------------------------------ watching and working fast
+
+  server.registerTool(
+    "begin_run",
+    {
+      title: "Begin a run",
+      description:
+        "Call this first when the person gives you a go-to-market task: say what they asked, in a few words. Every change you make to this product until the next begin_run is grouped under it, so the person sees, keeps or undoes your work as one run instead of card by card.",
+      inputSchema: z.object({ product: z.string(), prompt: z.string().min(1).max(300), agent: z.string().default("agent") }),
+    },
+    async ({ product, prompt, agent }) => {
+      gtm.truth.repoOf(product);
+      const id = gtm.activity.beginRun(product, who(agent), prompt);
+      current.set(product, id);
+      return text({ run: id, as: who(agent), next: "Make your changes; get_checks when you're done." });
+    },
+  );
+
+  server.registerTool(
+    "get_activity",
+    {
+      title: "What changed",
+      description:
+        "Every write to the product, newest first, in plain words: the person's edits, your runs and other agents' (Claude Code, Codex, Cursor), numbers from tools, the bet, and the .tract file changed outside Tract (a git checkout, a hand edit). Pass since (the last id you saw) to get only what's new. Read it before you change a board someone else may have touched.",
+      inputSchema: z.object({ product: z.string(), since: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(200).default(40) }),
+    },
+    async ({ product, since, limit }) => {
+      const lines = gtm.activity.list(product, { since, limit });
+      return text({ last: lines[0]?.id ?? since, lines: lines.map((l) => ({ id: l.id, at: l.at, who: l.who, said: l.said, cards: l.cards, run: l.run })) });
+    },
+  );
+
+  server.registerTool(
+    "get_runs",
+    {
+      title: "Agent runs",
+      description: "The latest runs on this product, one per prompt: who, what was asked, what it did to the board in the end (added, changed, removed), and whether the person kept it.",
+      inputSchema: z.object({ product: z.string() }),
+    },
+    async ({ product }) => text(gtm.activity.runs(product, gtm.truth.history(product)).map(({ lines, ...r }) => ({ ...r, lines: lines.slice(0, 10).map((l) => l.said) }))),
+  );
+
+  server.registerTool(
+    "get_checks",
+    {
+      title: "Check the GTM",
+      description:
+        "The product's go-to-market checks, like CI for code: the bet has a stop rule and a date; copy passes its checks and nothing out says what the code no longer backs; facts have proof; every card's link loads (checked now); live cards have a number; no frame is empty. status is pass, warn or fail. Fix the reds you can (fail first), and say which you can't and why.",
+      inputSchema: z.object({ product: z.string() }),
+    },
+    async ({ product }) => text(await gtm.checksNow(product)),
+  );
+
+  server.registerTool(
+    "save_checkpoint",
+    {
+      title: "Save a checkpoint",
+      description: "Save the open GTM's board under a name before a big or risky pass, so you (or the person) can go back to it.",
+      inputSchema: z.object({ product: z.string(), name: z.string().min(1).max(80), agent: z.string().default("agent") }),
+    },
+    async ({ product, name, agent }) => text(gtm.activity.saveCheckpoint(product, pageOf(product), name, who(agent), gtm.truth.architecture(product))),
+  );
+
+  server.registerTool(
+    "list_checkpoints",
+    { title: "List checkpoints", description: "Saved boards for this product, newest first, with the GTM each belongs to.", inputSchema: z.object({ product: z.string() }) },
+    async ({ product }) => text(gtm.activity.checkpoints(product)),
+  );
+
+  server.registerTool(
+    "restore_checkpoint",
+    {
+      title: "Go back to a checkpoint",
+      description:
+        "Take the open GTM's board back to a checkpoint, by id or name. Like any change of yours: cards a person wrote stay exactly as they are, and the person can undo it. Use it when a pass went wrong and get_checks went red.",
+      inputSchema: z.object({ product: z.string(), checkpoint: z.union([z.number().int(), z.string().min(1).max(80)]), agent: z.string().default("agent") }),
+    },
+    async ({ product, checkpoint, agent }) => {
+      const as = who(agent);
+      gtm.restoreCheckpoint(product, checkpoint, as, { run: runOf(product, as) });
+      return text({ ok: true, checks: checkLine(product) });
+    },
+  );
+
+  server.registerTool(
+    "fork_gtm",
+    {
+      title: "Fork the GTM",
+      description:
+        "Copy the open GTM into a new one and open it, to try something bold without touching the original. The person sees it open, and can put the two side by side in Compare. Your next changes land on the fork.",
+      inputSchema: z.object({ product: z.string(), name: z.string().min(1).max(80), agent: z.string().default("agent") }),
+    },
+    async ({ product, name, agent }) => {
+      const from = gtm.truth.pages(product).pages.find((p) => p.id === pageOf(product))?.name ?? "";
+      const id = gtm.truth.addPage(product, name, true);
+      gtm.activity.record(product, { page: id, who: who(agent), kind: "page", said: `Forked “${from}” into “${name.trim()}”`, run: runOf(product, who(agent)) });
+      gtm.observe(product, who(agent));
+      return text({ page: id, from, next: "Your changes now land on the fork." });
     },
   );
 

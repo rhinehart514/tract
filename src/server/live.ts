@@ -14,7 +14,7 @@ import { statSync, watch, type FSWatcher } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { findTract } from "../truth/files.ts";
 
-type LiveKind = "file" | "requests" | "signals" | "offer" | "products" | "start";
+type LiveKind = "file" | "requests" | "signals" | "offer" | "products" | "start" | "activity";
 export type LiveEvent = { product: string | null; kind: LiveKind; dir?: string };
 
 export interface Live {
@@ -47,6 +47,11 @@ const SIGNATURES: { kind: LiveKind; sql: string }[] = [
   { kind: "offer", sql: "select product, count(*) n, sum(status = 'open') o from truth_proposals group by product" },
   { kind: "offer", sql: "select product, count(*) n, sum(resolved_at is null) o from canvas_alerts group by product" },
   { kind: "products", sql: "select id product, name, dir, truth_version from products" },
+  // The feed: lines any process wrote (an agent on tract mcp, the CLI), runs, checkpoints, switches.
+  { kind: "activity", sql: "select product, max(id) m from activity group by product" },
+  { kind: "activity", sql: "select product, count(*) n, max(last_at) l from agent_runs group by product" },
+  { kind: "activity", sql: "select product, count(*) n from checkpoints group by product" },
+  { kind: "activity", sql: "select product, group_concat(key || '=' || value) v from product_settings group by product" },
 ];
 
 export const createLive = (src: LiveSources): Live => {

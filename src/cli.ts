@@ -8,6 +8,9 @@
 //   tract facts                   each fact and whether its code still proves it
 //   tract facts confirm <id|--all>   confirm facts whose proof you checked
 //   tract mcp                     serve the agent interface over stdio
+//   tract connect                 how to add the tract MCP to Codex, Cursor, T3 Code or any other agent
+//   tract watch [product]         every write to a product as it happens, in plain words
+//   tract ci [product]            the GTM's checks (bet, copy, facts, links, numbers, frames); exits 1 on a red
 //   tract doctor                  check the setup
 
 import { execFile, spawnSync } from "node:child_process";
@@ -62,6 +65,13 @@ const NODE = ((): string => {
   return w.status === 0 && w.stdout.trim() ? w.stdout.trim() : process.execPath;
 })();
 const MCP_ADD = ["mcp", "add", "--scope", "user", "tract", "--", NODE, BIN, "mcp"];
+// Codex (and T3 Code, which runs Codex and Claude Code with their own settings).
+const CODEX_ADD = ["mcp", "add", "tract", "--", NODE, BIN, "mcp"];
+const codexAdded = (): boolean | null => {
+  const r = spawnSync("codex", ["mcp", "get", "tract"], { encoding: "utf8" });
+  if (r.error) return null;
+  return r.status === 0;
+};
 // Whether Claude Code has an MCP by that name running Tract: null without Claude Code,
 // "stale" when the name runs another command.
 const mcpAdded = (name = "tract"): boolean | "stale" | null => {
@@ -163,6 +173,14 @@ switch (cmd) {
         out("✓ Added the tract MCP to Claude Code, for every repo");
       }
     }
+    // 5. Codex, when it's installed.
+    const codex = codexAdded();
+    if (codex === true) out("✓ Codex has the tract MCP");
+    else if (codex === false) {
+      const a = spawnSync("codex", CODEX_ADD, { stdio: "ignore" });
+      out(a.error || a.status !== 0 ? `! Couldn't add the MCP to Codex. Run it yourself: codex ${CODEX_ADD.join(" ")}` : "✓ Added the tract MCP to Codex (T3 Code picks it up too)");
+    }
+    out("Other agents (Cursor and the rest): tract connect prints what to paste.");
     out("\nNext: open Tract from Applications, or in Claude Code inside a product's repo type /mcp__tract__start.");
     break;
   }
@@ -266,6 +284,59 @@ switch (cmd) {
     }
     break;
   }
+  case "connect": {
+    out("The tract MCP is one command your agent runs: " + [NODE, BIN, "mcp"].join(" "));
+    out("\nClaude Code (every repo):\n  claude " + MCP_ADD.join(" "));
+    out("\nCodex, and T3 Code (it runs Codex and Claude Code with their settings):\n  codex " + CODEX_ADD.join(" "));
+    out("\nCursor (~/.cursor/mcp.json), Windsurf, Zed and anything else that reads mcpServers JSON:");
+    out(JSON.stringify({ mcpServers: { tract: { command: NODE, args: [BIN, "mcp"] } } }, null, 2).replace(/^/gm, "  "));
+    out("\nThen ask your agent to begin a run; every change it makes shows in Tract and in `tract watch`.");
+    break;
+  }
+  case "watch":
+  case "ci": {
+    const g = gtm();
+    if (hasTract(cwd)) attempt(() => g.truth.register(cwd));
+    const here = g.truth.list().find((p) => p.dir === cwd)?.id;
+    const product = args.find((a) => !a.startsWith("--")) ?? here;
+    if (!product) fail(`Run this in a product's repo, or name one: ${g.truth.list().map((p) => p.id).join(", ") || "none yet"}.`);
+    const P = product as string;
+    attempt(() => g.truth.repoOf(P));
+    if (cmd === "ci") {
+      const c = await g.checksNow(P);
+      const gh = Boolean(process.env.GITHUB_ACTIONS);
+      for (const x of c.checks) out(gh ? `::${x.level === "fail" ? "error" : "warning"} title=tract::${x.title}. ${x.detail}` : `${x.level === "fail" ? "✗" : "!"} ${x.title}${x.detail ? `. ${x.detail}` : ""}`);
+      if (c.passed.length) out(`✓ ${c.passed.join(", ")}`);
+      if (c.status === "fail") fail(`${c.checks.filter((x) => x.level === "fail").length} red in ${P}'s GTM.`);
+      break;
+    }
+    // A line per write, as it lands. The last few first, so there's context.
+    const time = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" });
+    const runs = new Map<string, string>();
+    const prompt = (run: string | null): string => {
+      if (!run) return "";
+      if (!runs.has(run)) runs.set(run, g.activity.runs(P, g.truth.history(P), 40).find((r) => r.id === run)?.prompt ?? "");
+      const p = runs.get(run) ?? "";
+      return p ? `  (${p})` : "";
+    };
+    const show = (l: { at: string; who: string; said: string; run: string | null }) => out(`${time(l.at).padEnd(12)} ${l.who.padEnd(12)} ${l.said}${prompt(l.run)}`);
+    const first = g.activity.list(P, { limit: 8 }).reverse();
+    for (const l of first) show(l);
+    let last = first.at(-1)?.id ?? 0;
+    let status = g.checks(P).status;
+    out(`— watching ${P} (checks: ${status}). Ctrl-C stops.`);
+    setInterval(() => {
+      const fresh = g.activity.list(P, { since: last, limit: 100 }).reverse();
+      for (const l of fresh) show(l);
+      if (fresh.length) {
+        last = fresh.at(-1)?.id ?? last;
+        const now = g.checks(P);
+        if (now.status !== status) out(`${"".padEnd(12)} ${"checks".padEnd(12)} ${now.status === "pass" ? "✓ all pass" : `${now.status === "fail" ? "✗" : "!"} ${now.checks[0]?.title ?? ""}`}`);
+        status = now.status;
+      }
+    }, 1000);
+    break;
+  }
   case "mcp": {
     const g = gtm();
     if (hasTract(cwd)) attempt(() => g.truth.register(cwd));
@@ -301,8 +372,10 @@ switch (cmd) {
             ? "Claude Code: tract MCP points somewhere else (run tract setup)"
             : "Claude Code: no tract MCP yet (run tract setup)",
     );
+    const codex = codexAdded();
+    if (codex !== null) out(codex ? "Codex: has the tract MCP" : "Codex: no tract MCP yet (run tract setup)");
     break;
   }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, init, open, status, check, hooks, facts, mcp, register, doctor.`);
+    fail(`Unknown command "${cmd}". Try: setup, init, open, status, check, ci, watch, hooks, facts, mcp, connect, register, doctor.`);
 }

@@ -83,6 +83,38 @@ const anyJson: MiddlewareHandler = async (c, next) => {
 export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: string | null = null) => {
   const live = createLive({ products: () => gtm.truth.list(), dbPath, starting: (dir) => runner?.starting(dir) ?? null });
   const ws = (product: string) => ({ ...gtm.workspace(product), runner: runner?.name ?? null });
+  // A .tract file that changed and nobody here wrote it (a git checkout, a hand edit, an agent
+  // editing the YAML): once writes settle, the feed says what changed. Writers that record their
+  // own line (this server, tract mcp) leave nothing new to say.
+  const settling = new Map<string, ReturnType<typeof setTimeout>>();
+  let watching = false;
+  const watchOutside = () => {
+    if (watching) return;
+    watching = true;
+    for (const p of gtm.truth.list()) {
+      try {
+        gtm.baseline(p.id);
+      } catch {
+        // A product whose file is gone or broken says so on its own; there's no board to remember.
+      }
+    }
+    live.subscribe((e) => {
+      if (e.kind !== "file" || !e.product) return;
+      const p = e.product;
+      clearTimeout(settling.get(p));
+      settling.set(
+        p,
+        setTimeout(() => {
+          settling.delete(p);
+          try {
+            gtm.observe(p, "file", { lead: "The file changed outside Tract" });
+          } catch {
+            // A file mid-edit or broken says so on the board; the feed waits for a readable one.
+          }
+        }, 1500),
+      );
+    });
+  };
   // Starting a product from the app: Claude reads the repo and drafts its .tract file and the first board.
   // `hook`: commits in that repo are now checked against the facts (starting turns it on).
   const startOf = (dir: string) => ({ run: runner?.starting(dir) ?? null, product: gtm.truth.list().find((p) => p.dir === dir)?.id ?? null, hook: isAbsolute(dir) && hookInstalled(dir) });
@@ -101,6 +133,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: s
     // What changed, pushed: { product, kind } per change (see live.ts), and a comment every 20s.
     .get("/api/events", (c) =>
       streamSSE(c, async (stream) => {
+        watchOutside();
         const off = live.subscribe((e) => void stream.writeSSE({ event: "change", data: JSON.stringify(e) }));
         stream.onAbort(off);
         await stream.writeSSE({ event: "ready", data: "{}" });
@@ -135,7 +168,9 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: s
     // With `base`, the board the edit was made on, only what the edit changed is written.
     .put("/api/products/:product/architecture", valid("json", z.object({ architecture: ArchitectureSchema, base: ArchitectureSchema.optional() })), (c) => {
       const b = c.req.valid("json");
+      gtm.baseline(c.req.param("product"));
       gtm.truth.saveProduction(c.req.param("product"), b.architecture, b.base);
+      gtm.observe(c.req.param("product"), "you");
       return c.json(ws(c.req.param("product")));
     })
     // A product whose .tract file was deleted: put it back from git (working tree only), or stop tracking it.
@@ -152,11 +187,16 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: s
     // everything works on (this app, and Claude over MCP).
     .post("/api/products/:product/pages", valid("json", z.object({ name: z.string().min(1).max(80), copy: z.boolean().default(false) })), (c) => {
       const b = c.req.valid("json");
-      gtm.truth.addPage(c.req.param("product"), b.name, b.copy);
-      return c.json(ws(c.req.param("product")));
+      const P = c.req.param("product");
+      const from = gtm.truth.pages(P).pages.find((x) => x.id === gtm.truth.pages(P).page)?.name ?? "";
+      gtm.truth.addPage(P, b.name, b.copy);
+      gtm.activity.record(P, { page: gtm.truth.pages(P).page, who: "you", kind: "page", said: b.copy ? `Forked “${from}” into “${b.name.trim()}”` : `Made a new GTM, “${b.name.trim()}”` });
+      gtm.observe(P, "you");
+      return c.json(ws(P));
     })
     .post("/api/products/:product/pages/:page/open", (c) => {
       gtm.truth.openPage(c.req.param("product"), c.req.param("page"));
+      gtm.observe(c.req.param("product"), "you");
       return c.json(ws(c.req.param("product")));
     })
     .patch("/api/products/:product/pages/:page", valid("json", z.object({ name: z.string().min(1).max(80) })), (c) => {
@@ -176,12 +216,43 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: s
     // Undo one of Claude's changes to the board (and any it made after).
     .post("/api/products/:product/history/undo", valid("json", z.object({ at: z.string().max(40) })), (c) => {
       gtm.truth.undo(c.req.param("product"), c.req.valid("json").at);
+      gtm.observe(c.req.param("product"), "you", { lead: "Undid an agent's change" });
       return c.json(ws(c.req.param("product")));
     })
     // Keep one of Claude's changes: its cards stop being marked, in every window.
     .post("/api/products/:product/history/keep", valid("json", z.object({ at: z.string().max(40) })), (c) => {
       gtm.truth.keep(c.req.param("product"), c.req.valid("json").at);
+      gtm.activity.record(c.req.param("product"), { page: gtm.truth.pages(c.req.param("product")).page, who: "you", kind: "keep", said: "Kept an agent's change" });
       return c.json(ws(c.req.param("product")));
+    })
+    // Watching the GTM: its checks (links checked now, up to a few seconds), a run kept or undone
+    // as one, the trust switch, checkpoints, and the day's boards to replay.
+    .get("/api/products/:product/checks", async (c) => c.json(await gtm.checksNow(c.req.param("product"))))
+    .post("/api/products/:product/runs/:run/keep", (c) => {
+      gtm.keepRun(c.req.param("product"), c.req.param("run"));
+      return c.json(ws(c.req.param("product")));
+    })
+    .post("/api/products/:product/runs/:run/undo", (c) => {
+      gtm.undoRun(c.req.param("product"), c.req.param("run"));
+      return c.json(ws(c.req.param("product")));
+    })
+    // Only a person sets this, here. No agent tool can.
+    .put("/api/products/:product/trust", valid("json", z.object({ on: z.boolean() })), (c) => {
+      gtm.setTrusted(c.req.param("product"), c.req.valid("json").on);
+      return c.json(ws(c.req.param("product")));
+    })
+    .post("/api/products/:product/checkpoints", valid("json", z.object({ name: z.string().max(80).default("") })), (c) => {
+      const P = c.req.param("product");
+      gtm.activity.saveCheckpoint(P, gtm.truth.pages(P).page, c.req.valid("json").name, "you", gtm.truth.architecture(P));
+      return c.json(ws(P));
+    })
+    .post("/api/products/:product/checkpoints/:id/restore", (c) => {
+      gtm.restoreCheckpoint(c.req.param("product"), id(c.req.param("id")), "you");
+      return c.json(ws(c.req.param("product")));
+    })
+    .get("/api/products/:product/replay", valid("query", z.object({ hours: z.coerce.number().min(1).max(24 * 14).default(24) })), (c) => {
+      const P = c.req.param("product");
+      return c.json(gtm.activity.snapshots(P, gtm.truth.pages(P).page, new Date(Date.now() - c.req.valid("query").hours * 3600_000).toISOString()));
     })
     .post("/api/previews", valid("json", z.object({ url: z.url() })), async (c) => c.json(await gtm.previews.refresh(c.req.valid("json").url)))
     .post(
@@ -321,7 +392,12 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: s
       (c) => {
         const P = c.req.param("product");
         const b = c.req.valid("json");
-        return c.json(gtm.truth.setBet(P, { ...b, count: b.count === undefined ? (gtm.truth.offer(P).bet?.count ?? null) : b.count }));
+        const was = gtm.truth.offer(P).bet;
+        const saved = gtm.truth.setBet(P, { ...b, count: b.count === undefined ? (was?.count ?? null) : b.count });
+        const said =
+          b.stage !== (was?.stage ?? "testing") ? `Called the bet: ${b.stage === "killed" ? "killed it" : b.stage === "scaling" ? "keep and scale" : b.stage}` : b.count && b.count.n !== was?.count?.n ? `Counted ${b.count.n} for the bet` : b.says !== (was?.says ?? "") ? "Rewrote the bet" : (b.test?.pass ?? "") !== (was?.test?.pass ?? "") || (b.test?.by ?? "") !== (was?.test?.by ?? "") ? "Changed the bet's test" : "";
+        if (said) gtm.activity.record(P, { page: gtm.truth.pages(P).page, who: "you", kind: "bet", said });
+        return c.json(saved);
       },
     )
 
