@@ -5,6 +5,7 @@
 // Routes are chained so `AppType` carries every path, input and answer to the web
 // app's typed client (web/src/lib/api.ts): change a route here and the app stops compiling.
 
+import { primaryOf } from "../core/bet.ts";
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -315,13 +316,17 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: s
           primary: Line.default(""),
           // Left out, the count stays as last saved: a keep/kill call never undoes a count typed a moment before.
           count: z.object({ n: z.number().int().min(0).max(1_000_000), on: Day }).nullable().optional(),
-          log: z.array(z.object({ on: z.string().max(40), stage: z.enum(STAGES), why: z.string().max(300).default("") })).max(200).default([]),
+          log: z.array(z.object({ on: z.string().max(40), stage: z.enum(STAGES), why: z.string().max(300).default(""), n: z.number().int().min(0).max(1_000_000).optional() })).max(200).default([]),
         }),
       ),
       (c) => {
         const P = c.req.param("product");
         const b = c.req.valid("json");
-        return c.json(gtm.truth.setBet(P, { ...b, count: b.count === undefined ? (gtm.truth.offer(P).bet?.count ?? null) : b.count }));
+        const was = gtm.truth.offer(P).bet;
+        // A call on a bet a tool counts is made at the tool's number, not the last hand count.
+        const reading = primaryOf(b.primary, Object.values(gtm.readings.latest(P)).flat());
+        const log = reading ? b.log.map((e, i) => (i >= (was?.log.length ?? 0) && e.n === undefined ? { ...e, n: reading.value } : e)) : b.log;
+        return c.json(gtm.truth.setBet(P, { ...b, log, count: b.count === undefined ? (was?.count ?? null) : b.count }));
       },
     )
 

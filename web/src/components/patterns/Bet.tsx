@@ -6,7 +6,8 @@
 import { Hourglass } from "lucide-react";
 import { useRef, useState } from "react";
 import { modalOpen, typing } from "@/components/patterns/FloatPanel";
-import type { Bet, Stage } from "@core/types.ts";
+import type { Asset, Bet, Stage } from "@core/types.ts";
+import { momentsOf, paceOf, paceWords, primaryOf, startOf, targetOf, type Moment, type PaceVerdict, type Tally } from "@core/bet.ts";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useKeys } from "@/hooks/useKeys";
@@ -23,11 +24,82 @@ export const daysTo = (by: string, now = Date.now()): number | null => {
 
 export const dueWords = (days: number | null): string => (days === null ? "" : days < 0 ? `${-days}d over` : days === 0 ? "ends today" : `${days}d left`);
 
-// The number a pass line names: "10 paying landlords" is 10.
-export const targetOf = (pass: string | undefined): number | null => {
-  const n = Number(/\d+/.exec(pass ?? "")?.[0] ?? NaN);
-  return Number.isFinite(n) && n > 0 ? n : null;
-};
+export { targetOf };
+
+const short = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+
+// The tone a pace verdict reads in: behind warns, passed and ahead go green, the rest stay quiet.
+export const paceTone = (v: PaceVerdict | undefined): string => (v === "behind" || v === "over" ? "text-warning" : v === "passed" || v === "ahead" ? "text-success" : "text-muted-foreground");
+
+// The count over the test, step by step, against the straight line it needs to pass by its
+// date. Above the dashed line is on pace. Shape only; the numbers sit beside it.
+export function PaceLine({ tally, n, of, start, by, className, width = 240, height = 48 }: { tally: Tally[]; n: number; of: number | null; start: string | null; by: string; className?: string; width?: number; height?: number }) {
+  const today = new Date().toLocaleDateString("en-CA");
+  const pts = [...tally];
+  const last = pts.at(-1);
+  if (!last || last.n !== n || last.on !== today) pts.push({ on: today, n });
+  const from = start ?? pts[0]?.on ?? today;
+  const to = by && by > today ? by : today;
+  const t = (d: string) => Date.parse(`${d.slice(0, 10)}T12:00:00`);
+  const span = Math.max(t(to) - t(from), 1);
+  const top = Math.max(of ?? 0, ...pts.map((p) => p.n), 1);
+  const x = (d: string) => Math.max(0, Math.min(1, (t(d) - t(from)) / span)) * width;
+  const y = (v: number) => height - 2 - (v / top) * (height - 4);
+  // A step line: the count holds until the day it changes.
+  let path = `M0,${y(0)}`;
+  for (const p of pts) path += ` H${x(p.on).toFixed(1)} V${y(p.n).toFixed(1)}`;
+  path += ` H${x(today).toFixed(1)}`;
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className={cn("w-full overflow-visible", className)} preserveAspectRatio="none" aria-hidden="true">
+      {of && by && <line x1={0} y1={y(0)} x2={x(by)} y2={y(of)} className="stroke-border" strokeWidth={1.5} strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
+      {by && by > today && <line x1={x(today)} y1={0} x2={x(today)} y2={height} className="stroke-border/70" strokeWidth={1} vectorEffect="non-scaling-stroke" />}
+      <path d={path} fill="none" className="stroke-foreground" strokeWidth={2} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+const STAGE_WORD: Record<Stage, string> = { testing: "Testing", holding: "Holding", scaling: "Kept and scaled", killed: "Called it off" };
+
+// What happened on the bet, newest first: counts, the copy that went out, and your calls.
+export function Moments({ moments }: { moments: Moment[] }) {
+  const [all, setAll] = useState(false);
+  if (!moments.length) return null;
+  const shown = all ? moments : moments.slice(0, 5);
+  return (
+    <section aria-label="What happened" className="space-y-2">
+      <h4 className="text-xs font-medium text-muted-foreground">What happened</h4>
+      <ol className="space-y-2.5 border-l border-border pl-3">
+        {shown.map((m, i) => (
+          <li key={`${m.kind}-${m.on}-${i}`} className="relative text-xs leading-relaxed">
+            <span className={cn("absolute top-1.5 -left-[15.5px] size-1.5 rounded-full", m.kind === "count" ? (m.n > m.was ? "bg-foreground" : "bg-warning") : m.kind === "call" ? (m.stage === "killed" ? "bg-destructive" : "bg-success") : "bg-border")} aria-hidden="true" />
+            <span className="mr-1.5 text-muted-foreground tabular-nums">{short(m.on)}</span>
+            {m.kind === "count" && (
+              <>
+                <span className="font-medium text-foreground tabular-nums">
+                  {m.n > m.was ? `+${m.n - m.was}` : `−${m.was - m.n}`} to {m.n}
+                </span>
+                {m.after.length > 0 && <span className="block text-muted-foreground">After {m.after.map((a) => `“${a}”`).join(", ")} went out</span>}
+              </>
+            )}
+            {m.kind === "published" && <span className="text-foreground">“{m.title}” went out</span>}
+            {m.kind === "call" && (
+              <>
+                <span className="font-medium text-foreground">{STAGE_WORD[m.stage]}</span>
+                {m.n !== null && <span className="text-muted-foreground tabular-nums"> at {m.n}</span>}
+                {m.why && <span className="block text-muted-foreground">{m.why}</span>}
+              </>
+            )}
+          </li>
+        ))}
+      </ol>
+      {moments.length > 5 && (
+        <button type="button" onClick={() => setAll(!all)} className="text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
+          {all ? "Show less" : `Show all ${moments.length}`}
+        </button>
+      )}
+    </section>
+  );
+}
 
 // A thin ring: the share done, drawn from twelve o'clock clockwise. Killed bets draw in red.
 export function Ring({ value, size = 28, stroke = 3, tone = "ink", children, label }: { value: number; size?: number; stroke?: number; tone?: "ink" | "dead"; children?: React.ReactNode; label?: string }) {
@@ -49,7 +121,7 @@ export function Ring({ value, size = 28, stroke = 3, tone = "ink", children, lab
 // A number a connected tool reports (a reading), offered as the bet's count.
 export type Counter = { label: string; value: number; source: string };
 
-export function BetCard({ product, bet, gtm, onChanged, onEdit, counters = [] }: { product: string; bet: Bet; gtm: string; onChanged: () => void; onEdit: () => void; counters?: Counter[] }) {
+export function BetCard({ product, bet, gtm, onChanged, onEdit, counters = [], assets = [] }: { product: string; bet: Bet; gtm: string; onChanged: () => void; onEdit: () => void; counters?: Counter[]; assets?: Asset[] }) {
   const [now] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const [killing, setKilling] = useState(false);
@@ -57,11 +129,14 @@ export function BetCard({ product, bet, gtm, onChanged, onEdit, counters = [] }:
   const [error, setError] = useState<string | null>(null);
   const of = targetOf(bet.test?.pass);
   // A bet whose primary number is a tool's reading counts itself; otherwise you count by hand.
-  const auto = bet.primary ? (counters.find((c) => c.label.toLowerCase() === bet.primary.toLowerCase()) ?? null) : null;
+  const auto = primaryOf(bet.primary, counters);
   const n = auto ? auto.value : (bet.count?.n ?? 0);
   const [picking, setPicking] = useState(false);
   const days = daysTo(bet.test?.by ?? "", now);
   const dead = bet.stage === "killed";
+  const start = startOf(bet);
+  const pace = bet.stage === "testing" ? paceOf({ n, of, start, by: bet.test?.by ?? "" }, new Date(now).toLocaleDateString("en-CA")) : null;
+  const moments = momentsOf(bet, assets);
   const save = (next: Bet) => {
     setBusy(true);
     setError(null);
@@ -70,7 +145,7 @@ export function BetCard({ product, bet, gtm, onChanged, onEdit, counters = [] }:
       .then(onChanged, (e: Error) => setError(e.message))
       .finally(() => setBusy(false));
   };
-  const call = (stage: Stage, reason: string, test = bet.test) => save({ ...bet, stage, test, log: [...bet.log, { on: todayIso(), stage, why: reason }] });
+  const call = (stage: Stage, reason: string, test = bet.test) => save({ ...bet, stage, test, log: [...bet.log, { on: todayIso(), stage, why: reason, n }] });
   const longer = () => {
     const from = bet.test?.by && !Number.isNaN(Date.parse(bet.test.by)) ? Date.parse(`${bet.test.by}T12:00:00`) : now;
     const by = new Date(from + 14 * DAY).toLocaleDateString("en-CA");
@@ -83,6 +158,8 @@ export function BetCard({ product, bet, gtm, onChanged, onEdit, counters = [] }:
         { id: "longer", label: "Test longer", sub: "Add 14 days, same stop rule", key: "T", run: longer },
         { id: "kill", label: "Kill it", sub: "Say why; the board stays as a record", key: "X", run: () => setKilling(true) },
       ];
+  // The test is over short of its number: the stop rule says kill, so that's the one to press.
+  if (!dead && pace?.verdict === "over" && of !== null && n < of) options.unshift(...options.splice(2, 1));
   // The keys on the rows work while the bet card has focus (B on the board brings it there), so
   // they never collide with the board's own keys.
   const card = useRef<HTMLElement>(null);
@@ -169,6 +246,20 @@ export function BetCard({ product, bet, gtm, onChanged, onEdit, counters = [] }:
           ))}
         </div>
       )}
+      {pace && (
+        <div className="space-y-1.5">
+          {(bet.tally?.length ?? 0) > 0 && of && bet.test?.by && (
+            <figure aria-label={`The count so far against the line it needs to pass by ${short(bet.test.by)}`} className="space-y-1">
+              <PaceLine tally={bet.tally ?? []} n={n} of={of} start={start} by={bet.test.by} className="h-12" />
+              <figcaption className="flex justify-between text-[10.5px] text-muted-foreground tabular-nums">
+                <span>{start ? short(start) : ""}</span>
+                <span>Needs {of} by {short(bet.test.by)}</span>
+              </figcaption>
+            </figure>
+          )}
+          <p role="status" className={cn("text-xs leading-relaxed", paceTone(pace.verdict))}>{paceWords(pace)}</p>
+        </div>
+      )}
       {killing ? (
         <form
           className="space-y-2"
@@ -210,6 +301,7 @@ export function BetCard({ product, bet, gtm, onChanged, onEdit, counters = [] }:
         </div>
       )}
       {error && <p className="text-xs text-destructive">{error}</p>}
+      <Moments moments={moments} />
     </section>
   );
 }

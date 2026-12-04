@@ -4,6 +4,7 @@
 
 import { z } from "zod";
 import { metrics } from "../core/architecture.ts";
+import { withHistory } from "../core/bet.ts";
 import type { ArchMetrics, Architecture, Bet, PageInfo, BoardChange, Claim, ClaimStatus, Offer, Proposal, RuleKind, RuleScope, StrategyRule } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import type { EventBus } from "../shared/events.ts";
@@ -269,7 +270,8 @@ export const createProductTruth = (db: Sql, events: EventBus): ProductTruth => {
     inspect,
     fileOf,
     setBet(product, bet) {
-      writeBet(readTruth(repoOf(product)), bet);
+      const t = readTruth(repoOf(product));
+      writeBet(t, bet ? withHistory(toOffer(t, false).bet, bet) : null);
       return register(repoOf(product));
     },
     // Re-read every time: edits in the repo show up at once.

@@ -53,7 +53,10 @@ const BetSchema = z.object({
   primary: z.string().default(""),
   // How far the test has got, as you last counted it, and when.
   count: z.object({ n: z.number().int().min(0), on: z.string() }).optional(),
-  log: z.array(z.object({ on: z.string(), stage: z.enum(STAGES), why: z.string().default("") })).default([]),
+  // Every count it's had, one per day, oldest first: what the pace and the timeline read.
+  tally: z.array(z.object({ on: z.string(), n: z.number().int().min(0) })).optional(),
+  // Each call, with the count it was made at.
+  log: z.array(z.object({ on: z.string(), stage: z.enum(STAGES), why: z.string().default(""), n: z.number().int().min(0).optional() })).default([]),
 });
 
 // One of Claude's changes, with the board as it was before, so it can be undone.
@@ -252,7 +255,7 @@ export const readTruth = (repo: string): TruthFiles => {
     claims: d.facts.map((f) => ({ id: f.id.toLowerCase(), text: f.says, source: f.proof ?? null })),
     lock: Object.fromEntries(d.facts.flatMap((f) => (f.confirmed ? [[f.id.toLowerCase(), { fingerprint: f.confirmed.print, excerpt: f.confirmed.excerpt, confirmedAt: f.confirmed.on }]] : []))),
     rules: d.rules as StrategyRule[],
-    bet: d.bet ? { stage: d.bet.stage, says: d.bet.says, test: d.bet.test ?? null, primary: d.bet.primary, count: d.bet.count ?? null, log: d.bet.log } : null,
+    bet: d.bet ? { stage: d.bet.stage, says: d.bet.says, test: d.bet.test ?? null, primary: d.bet.primary, count: d.bet.count ?? null, ...(d.bet.tally?.length ? { tally: d.bet.tally } : {}), log: d.bet.log } : null,
     version: createHash("sha256").update(said).digest("hex").slice(0, 8),
   };
 };
@@ -280,7 +283,7 @@ export const writeOfferFields = (t: TruthFiles, fields: Partial<{ message: strin
 
 export const writeBet = (t: TruthFiles, bet: Bet | null): void =>
   void updateDoc(t.dir, (d) => {
-    d.bet = bet ? { stage: bet.stage, says: bet.says, primary: bet.primary, log: bet.log, ...(bet.test ? { test: bet.test } : {}), ...(bet.count ? { count: bet.count } : {}) } : undefined;
+    d.bet = bet ? { stage: bet.stage, says: bet.says, primary: bet.primary, log: bet.log, ...(bet.test ? { test: bet.test } : {}), ...(bet.count ? { count: bet.count } : {}), ...(bet.tally?.length ? { tally: bet.tally } : {}) } : undefined;
   });
 
 // A fact's new words or proof. Either one changing takes its check back: it's checked again

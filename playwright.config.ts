@@ -1,7 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
 // Browser tests run the built app (pnpm build first) against a throwaway fixture.
-export const PORT = 4357;
+// E2E_PORT lets two checkouts run the gate at once.
+export const PORT = Number(process.env.E2E_PORT ?? 4357);
 export const RUN_DIR = new URL("./e2e/.run/", import.meta.url).pathname;
 
 export default defineConfig({
