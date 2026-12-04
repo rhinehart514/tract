@@ -44,7 +44,9 @@ type Gesture =
 
 const CARD_W = 260;
 // What the page can ask the canvas to do from its bar or its commands.
-export type CanvasHandle = { tidy: () => void; fit: () => void; place: (kind: NodeKind) => void; frame: () => void; focus: (id: string) => void };
+export type CanvasHandle = { tidy: () => void; fit: () => void; place: (kind: NodeKind) => void; frame: () => void; focus: (id: string) => void; overview: () => void; zoom: () => number; renameFrame: (id: string) => void };
+// What was right-clicked: a card, a link, a frame, or the empty board at a point.
+export type ContextTarget = { kind: "card"; id: string } | { kind: "link"; edge: ArchEdge } | { kind: "frame"; id: string } | { kind: "board"; at: [number, number] };
 // A link's kind: what moves along it. Stored as the link's label.
 export const LINK_KINDS = ["finds", "tries", "pays"] as const;
 // Below this zoom the board reads as its frames: each one's totals, and thick arrows between them.
@@ -95,6 +97,9 @@ export function FreeCanvas({
   onLinkKind,
   frameSummary,
   flashes = {},
+  selectionBar,
+  onContext,
+  onZoomChange,
   open = null,
   dim = null,
   handle,
@@ -139,6 +144,12 @@ export function FreeCanvas({
   frameSummary?: (cardIds: string[]) => string;
   // A number that just rose on a card, shown floating up off it ("+3 visits").
   flashes?: Record<string, string>;
+  // The bar that floats over what's selected: its actions, drawn at screen size above the selection.
+  selectionBar?: (ids: string[]) => ReactNode;
+  // A right-click, with what was under the pointer and where, in window coordinates.
+  onContext?: (target: ContextTarget, x: number, y: number) => void;
+  // Zoom moved past the overview line (frames as their totals), for the page's hint.
+  onZoomChange?: (k: number) => void;
   // The open editor: beside its card, or docked at the top right when it belongs to no card.
   // label names it for screen readers.
   open?: { card: string | null; label: string; content: ReactNode } | null;
@@ -187,6 +198,11 @@ export function FreeCanvas({
   const [picked, setPicked] = useState<ArchEdge | null>(null);
   const dragged = useRef(false);
   const [size, setSize] = useState({ w: 0, h: 0 });
+  // The selection bar's own width, so it can stay inside the visible canvas.
+  const [barW, setBarW] = useState(0);
+  const measureBar = useCallback((el: HTMLDivElement | null) => {
+    if (el && el.offsetWidth !== barW) setBarW(el.offsetWidth);
+  }, [barW]);
   const barBox = useRef<HTMLDivElement>(null);
   const [barRoom, setBarRoom] = useState(BAR_ROOM);
   useEffect(() => {
@@ -294,7 +310,23 @@ export function FreeCanvas({
     if (!el || !it) return;
     goTo({ k: 1, x: el.clientWidth / 2 - it.at[0] - CARD_W / 2, y: el.clientHeight / 2.6 - it.at[1] });
   };
-  useImperativeHandle(handle, () => ({ tidy, fit: () => fitTo(items), place: (kind) => setTool({ t: "place", kind }), frame: frameSelection, focus: focusCard }));
+  // The overview: zoomed out far enough that each frame reads as its totals.
+  const overview = () => {
+    const el = box.current;
+    if (!el) return;
+    const xs = frames.length ? frames.flatMap((f) => [f.at[0], f.at[0] + f.size[0]]) : items.flatMap((i) => [i.at[0], i.at[0] + CARD_W]);
+    const ys = frames.length ? frames.flatMap((f) => [f.at[1], f.at[1] + f.size[1]]) : items.flatMap((i) => [i.at[1], i.at[1] + 120]);
+    if (!xs.length) return;
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const k = clampK(Math.min(FAR - 0.05, (el.clientWidth - 96) / (x1 - x0), (el.clientHeight - 200) / (y1 - y0)));
+    goTo({ k, x: (el.clientWidth - (x1 - x0) * k) / 2 - x0 * k, y: Math.max(80, (el.clientHeight - (y1 - y0) * k) / 2) - y0 * k });
+  };
+  useImperativeHandle(handle, () => ({ tidy, fit: () => fitTo(items), place: (kind) => setTool({ t: "place", kind }), frame: frameSelection, focus: focusCard, overview, zoom: () => viewNow.current.k, renameFrame: (id) => setRenaming(id) }));
+  const lastK = useRef(view.k);
+  useEffect(() => {
+    if ((lastK.current < FAR) !== (view.k < FAR)) onZoomChange?.(view.k);
+    lastK.current = view.k;
+  }, [view.k, onZoomChange]);
 
   // Opening a card brings it, and the editor beside it, into view.
   const openCard = open?.card ? items.find((i) => i.id === open.card) : undefined;
@@ -721,8 +753,11 @@ export function FreeCanvas({
             Fit the selection <kbd className="ml-auto font-sans text-xs text-muted-foreground">⇧2</kbd>
           </MenuItem>
           <MenuItem onClick={() => zoomTo(1)}>Zoom to 100%</MenuItem>
+          <MenuItem disabled={!frames.length} onClick={overview}>
+            Overview: each frame's totals
+          </MenuItem>
           <MenuSeparator />
-          <MenuItem onClick={tidy}>Tidy into lanes</MenuItem>
+          <MenuItem onClick={tidy}>Tidy into frames</MenuItem>
         </MenuContent>
       </Menu>
     </Toolbar.Root>
@@ -751,6 +786,23 @@ export function FreeCanvas({
       <div
         ref={box}
         onPointerDown={onBgDown}
+        onContextMenu={(e) => {
+          if (!onContext) return;
+          const t = e.target as HTMLElement;
+          if (t.closest("input, textarea, [data-bar]")) return;
+          e.preventDefault();
+          const card = t.closest<HTMLElement>("[data-card]")?.dataset.card;
+          const frame = t.closest<HTMLElement>("[data-frame]")?.dataset.frame;
+          if (card) {
+            if (!sel.has(card)) onSelect([card]);
+            onContext({ kind: "card", id: card }, e.clientX, e.clientY);
+          } else if (frame) onContext({ kind: "frame", id: frame }, e.clientX, e.clientY);
+          else if (picked) onContext({ kind: "link", edge: picked }, e.clientX, e.clientY);
+          else {
+            const [x, y] = toWorld(e.clientX, e.clientY);
+            onContext({ kind: "board", at: [Math.round(x), Math.round(y)] }, e.clientX, e.clientY);
+          }
+        }}
         onPointerMove={onMovePtr}
         onPointerUp={onUp}
         onPointerCancel={onUp}
@@ -786,6 +838,9 @@ export function FreeCanvas({
             return (
               <div key={f.id} className="absolute" style={{ left: x, top: y, width: f.size[0], height: f.size[1] }}>
                 <div aria-hidden="true" className={cn("absolute inset-0 rounded-[14px] border bg-background/35", on ? "border-selection" : "border-dashed border-(--frame-line)")} />
+                {!items.some((i) => frameOf(i.at, [f])) && (
+                  <span className="pointer-events-none absolute inset-0 grid place-items-center text-xs text-muted-foreground">Drag cards in, or press C here</span>
+                )}
                 {renaming === f.id ? (
                   <input
                     autoFocus
@@ -847,6 +902,13 @@ export function FreeCanvas({
                     onPointerDown={(ev) => {
                       ev.stopPropagation();
                       setPicked(e);
+                    }}
+                    onContextMenu={(ev) => {
+                      if (!onContext) return;
+                      ev.preventDefault();
+                      ev.stopPropagation();
+                      setPicked(e);
+                      onContext({ kind: "link", edge: e }, ev.clientX, ev.clientY);
                     }}
                   />
                 </g>
@@ -1000,6 +1062,25 @@ export function FreeCanvas({
               </motion.div>
             )}
           </AnimatePresence>
+
+          {selectionBar && selected.length > 0 && !g && !far && (() => {
+            const rs = items.filter((i) => sel.has(i.id)).map(rect);
+            if (!rs.length) return null;
+            const y = Math.min(...rs.map((r) => r.y));
+            const left = Math.min(...rs.map((r) => r.x));
+            const right = Math.max(...rs.map((r) => r.x + r.w));
+            // Centred over the selection, kept inside what's on screen.
+            const half = (barW / 2 + 8) / view.k;
+            const x = Math.max(-view.x / view.k + half, Math.min((size.w - view.x) / view.k - half, (left + right) / 2));
+            // Above the selection; when a frame's name sits just above it, above the name instead.
+            const under = frames.filter((f) => f.at[0] < right && f.at[0] + f.size[0] > left && f.at[1] <= y && y - f.at[1] < 56 / view.k);
+            const top = under.length ? Math.min(y, ...under.map((f) => f.at[1] - 26)) : y;
+            return (
+              <div ref={measureBar} data-bar className="absolute z-card-drag" style={{ left: x, top, transform: `translate(-50%, calc(-100% - ${12 / view.k}px)) scale(${1 / view.k})`, transformOrigin: "50% 100%" }} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+                {selectionBar(selected)}
+              </div>
+            );
+          })()}
 
           {marquee && <div className="pointer-events-none absolute rounded-item bg-selection/5 ring-1 ring-selection" style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }} />}
 

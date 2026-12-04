@@ -7,10 +7,14 @@
 // product, and what it's betting. Below 1024px it stacks into lists.
 
 import { AnimatePresence } from "motion/react";
-import { ArrowUp, History as History2, Search, Undo2, X } from "lucide-react";
+import { ArrowUp, Check, History as History2, Search, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMedia } from "@/hooks/useMedia";
 import { useKeys } from "@/hooks/useKeys";
+import { ContextMenu, type MenuAction } from "@/components/patterns/ContextMenu";
+import { hintLearned, hintUsed } from "@/lib/hints";
+import { frameOf } from "@core/shapes.ts";
+import type { ContextTarget } from "@/components/signature/FreeCanvas";
 import { AddButton, AddCopy, CardEditor, EmptyBoard, NoteEditor } from "./board/parts";
 import { CardLook, InboxList, LayersList, PagesList } from "./board/Panels";
 import { ChangeReview } from "./board/ChangeReview";
@@ -81,10 +85,10 @@ type Pop = "queue" | "talk" | "copy" | "facts" | null;
 
 // Every key the board answers to, grouped the way you'd reach for them. "?" opens it.
 const KEYS: [string, [string, string][]][] = [
-  ["Find and ask", [["⌘K or /", "Find a card, GTM, fact or command (History, Compare, Keys too)"], ["A", "Ask Claude about what's selected"], ["B", "The bet (then K, T or X to make the call)"], ["?", "These keys"]]],
+  ["Find and ask", [["Right-click", "Every action for what's under the pointer, with its key"], ["⌘K or /", "Find a card, GTM, fact or command (History, Compare, Keys too)"], ["A", "Ask Claude about what's selected"], ["B", "The bet (then K, T or X to make the call)"], ["?", "These keys"]]],
   ["Claude's change", [["Tab or K", "Keep it"], ["U", "Undo it"], ["⌘Z", "Undo your last edit, then Claude's change"]]],
   ["Cards", [["Click, Shift-click", "Select, add to the selection"], ["Double-click", "Edit it where it sits"], ["Enter", "Open it in the Card tab"], ["Alt + arrows", "Jump to the next card that way"], ["Arrows", "Nudge (Shift for 10)"], ["⌫", "Delete"]]],
-  ["Board", [["V, H, C, N", "Select, pan, card, note"], ["F", "Frame the selection"], ["⇧1, ⇧2", "Fit everything, fit the selection"], ["⌘ + / ⌘ −", "Zoom; zoomed out, frames show their totals"], ["L", "Step through the selection's links"]]],
+  ["Board", [["V, H, C, N", "Select, pan, card, note"], ["F", "Frame the selection"], ["⇧1, ⇧2", "Fit everything, fit the selection"], ["⌘ + / ⌘ −", "Zoom; zoomed out, frames show their totals (or Overview in the zoom menu)"], ["L", "Step through the selection's links"]]],
 ];
 
 function KeysList() {
@@ -180,6 +184,9 @@ export function ProductView({
   const [comparing, setComparing] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [menu, setMenu] = useState<{ target: ContextTarget; x: number; y: number } | null>(null);
+  const [zoomedOut, setZoomedOut] = useState(false);
+  const [checklistHidden, setChecklistHidden] = useState(() => localStorage.getItem(`tract:checklist:${ws.product}`) === "hidden");
   // Back after a while: a catch-up pass through what happened, before the board. The first visit
   // just marks the time.
   const [catchUpFor, setCatchUpFor] = useState<string | null>(() => {
@@ -308,6 +315,15 @@ export function ProductView({
     setFresh(id);
     select([id]);
     if (kind === "note") setEditing(id);
+  };
+  // A starter card, already named, so the first board reads like a sentence.
+  const addNamed = (kind: NodeKind, label: string, at: [number, number]) => {
+    let id = slug(label);
+    const taken = new Set(prod.nodes.map((n) => n.id));
+    for (let i = 2; taken.has(id); i++) id = `${slug(label)}-${i}`;
+    commit({ ...prod, nodes: [...prod.nodes, { id, kind, label, status: "idea", at, ...(kind === "surface" ? { surface: "owned" as const } : {}) }] }, `Added “${label}”`, true);
+    select([id]);
+    setEditing(id);
   };
   const removeMany = (ids: string[]) => {
     const gone = new Set(ids);
@@ -616,6 +632,14 @@ export function ProductView({
     { id: "tidy", label: "Tidy into frames", run: () => canvas.current?.tidy() },
     ...(ws.pages.length > 1 ? [{ id: "compare", label: "Compare GTMs", run: () => setComparing(true) }] : []),
     { id: "history", label: "History: undo to any point", run: () => setHistoryOpen(true) },
+    { id: "overview", label: "Overview: zoom out to each frame's totals", keys: "⌘−", run: () => canvas.current?.overview() },
+    { id: "ask", label: "Ask Claude about what's selected", keys: "A", run: () => askAboutSelection() },
+    { id: "bet", label: "The bet: keep, test longer, or kill it", keys: "B", run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true })) },
+    ...(selection.length === 1 ? [{ id: "edit", label: "Edit the selected card here", keys: "2×click", run: () => editCard(selection[0] ?? "") }] : []),
+    ...(last && !settled && last.added.length ? [{ id: "keep", label: "Keep Claude's change", keys: "Tab", run: keep }, { id: "undo-ghost", label: "Undo Claude's change", keys: "U", run: undoClaude }] : []),
+    { id: "link", label: "Link two cards: drag from a card's edge dot", run: () => toast.show("Select a card, then drag from the dot on its right edge to another card.") },
+    { id: "count", label: "Count the bet from a connected tool", run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true })) },
+    { id: "add-card", label: "Add a card", keys: "C", run: () => canvas.current?.place("audience") },
     { id: "keys", label: "Keys", keys: "?", run: () => setKeysOpen(true) },
     ...(selection.length ? [{ id: "frame", label: "Frame the selection", keys: "F", run: () => canvas.current?.frame() }] : []),
     { id: "fit", label: "Fit everything", keys: "⇧1", run: () => canvas.current?.fit() },
@@ -700,6 +724,14 @@ export function ProductView({
       if ((typing(e.target) && !inClosingPalette) || palette || (otherModal && modalOpen())) return;
       // With the bet card focused, its own keys (K, T, X) win.
       if (document.activeElement?.closest("#bet-card") && !e.metaKey && !e.ctrlKey && e.key !== "Escape") return;
+      // A right-click menu that's open owns the keys.
+      if (menu) return;
+      // Using a key is how a hint gets learned.
+      if (!e.metaKey && !e.ctrlKey && !e.altKey && selection.length) {
+        const k = e.key.toLowerCase();
+        if (k === "f") hintUsed(selection.length > 1 ? "multi" : "select");
+        if (k === "a" || (k === "enter" && selection.length === 1)) hintUsed("select");
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         // Your own edits first; then Claude's last change, if you haven't kept it.
@@ -712,11 +744,13 @@ export function ProductView({
         if (wide) setPalette(true);
         else document.getElementById(BAR_INPUT)?.focus();
       } else if (wide && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "Tab" || e.key.toLowerCase() === "k") && ghosts?.size && !e.shiftKey) {
+        hintUsed("keep");
         // Tab or K keeps Claude's change (its ghost cards go solid); U undoes it.
         e.preventDefault();
         keep();
       } else if (wide && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "u" && last && !settled) {
         e.preventDefault();
+        hintUsed("keep");
         undoClaude();
       } else if (wide && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "a") {
         // A: ask Claude about what's selected.
@@ -898,6 +932,9 @@ export function ProductView({
     ),
   ];
 
+  const setLinkKind = (e: { from: string; to: string }, kind: string | null) =>
+    commit({ ...prod, edges: prod.edges.map((x) => (x.from === e.from && x.to === e.to ? { from: x.from, to: x.to, ...(kind ? { label: kind } : {}) } : x)) }, kind ? `Marked the link “${kind}”` : "Cleared the link's kind", true);
+
   // Claude's unkept change: its new cards are ghosts until you keep them (Tab or K), and its cursor
   // sits on them. While Claude works, the cursor sits on what it's working on.
   const ghosts = last && !settled ? new Set(last.added) : null;
@@ -968,6 +1005,168 @@ export function ProductView({
     canvas.current?.focus(id);
   }, []);
   const catchingUp = wide && catchUpFor === ws.product && catchUpSteps.length > 0 && !empty;
+
+  // ---------------------------------------------------------------- discoverability
+
+  const askAboutSelection = () => {
+    hintUsed("select");
+    setInboxOpen(null);
+    setTab("claude");
+    requestAnimationFrame(() => document.getElementById(BAR_INPUT)?.focus());
+  };
+  const editCard = (id: string) => {
+    hintUsed("select");
+    select([id]);
+    setEditing(id);
+  };
+  const openCard = (id: string) => {
+    select([id]);
+    setInboxOpen(null);
+    setTab("card");
+  };
+  const frameIt = () => {
+    hintUsed("select", "multi");
+    canvas.current?.frame();
+  };
+  const barButton = (label: string, keys: string | null, run: () => void, tone: "solid" | "plain" | "danger" = "plain") => (
+    <button
+      key={label}
+      type="button"
+      onClick={run}
+      className={cn(
+        "flex h-7 items-center gap-1.5 rounded-[8px] px-2 text-xs whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-selection",
+        tone === "solid" ? "bg-foreground text-background hover:bg-foreground/90" : tone === "danger" ? "text-destructive hover:bg-destructive/10" : "text-foreground hover:bg-muted",
+      )}
+    >
+      {label}
+      {keys && <kbd className={cn("font-mono text-[10px]", tone === "solid" ? "text-background/60" : "text-muted-foreground")}>{keys}</kbd>}
+    </button>
+  );
+  // What floats over the selection: the actions you'd otherwise have to know the keys for.
+  const selectionBar = (ids: string[]) => {
+    const ghost = ids.length === 1 && ghosts?.has(ids[0] ?? "");
+    return (
+      <div role="toolbar" aria-label="Selection" className="flex items-center gap-0.5 rounded-[12px] bg-background p-1 shadow-float ring-1 ring-border">
+        {ghost ? (
+          <>
+            <span className="px-1.5 text-xs text-muted-foreground">From Claude</span>
+            {barButton("Keep", "Tab", () => {
+              hintUsed("keep");
+              keep();
+            }, "solid")}
+            {barButton("Undo", "U", () => {
+              hintUsed("keep");
+              undoClaude();
+            })}
+          </>
+        ) : ids.length === 1 ? (
+          <>
+            {barButton("Edit", "2×click", () => editCard(ids[0] ?? ""))}
+            {barButton("Ask Claude", "A", askAboutSelection)}
+            {barButton("Frame", "F", frameIt)}
+            {barButton("Open", "↵", () => openCard(ids[0] ?? ""))}
+            {barButton("More", null, () => {
+              const el = document.querySelector<HTMLElement>(`[data-card="${ids[0]}"]`)?.getBoundingClientRect();
+              setMenu({ target: { kind: "card", id: ids[0] ?? "" }, x: (el?.right ?? 400) - 40, y: (el?.top ?? 200) - 4 });
+            })}
+          </>
+        ) : (
+          <>
+            <span className="px-1.5 text-xs text-muted-foreground">{ids.length} selected</span>
+            {barButton("Frame them", "F", frameIt)}
+            {barButton("Ask Claude", "A", askAboutSelection)}
+            {barButton(`Delete ${ids.length}`, "⌫", () => removeMany(ids), "danger")}
+          </>
+        )}
+      </div>
+    );
+  };
+  // Everything you can do to what was right-clicked, with its key.
+  const menuActions = (t: ContextTarget): { title: string; actions: MenuAction[] } => {
+    if (t.kind === "card") {
+      const n = prod.nodes.find((x) => x.id === t.id);
+      const many = selection.length > 1 && selection.includes(t.id);
+      if (many)
+        return {
+          title: `${selection.length} cards`,
+          actions: [{ label: "Frame them", keys: "F", run: frameIt }, { label: "Ask Claude about them", keys: "A", run: askAboutSelection }, "-", { label: `Delete ${selection.length}`, keys: "⌫", danger: true, run: () => removeMany(selection) }],
+        };
+      return {
+        title: n?.label ?? "Card",
+        actions: [
+          ...(ghosts?.has(t.id) ? ([{ label: "Keep Claude's change", keys: "Tab", run: keep }, { label: "Undo Claude's change", keys: "U", run: undoClaude }, "-"] as MenuAction[]) : []),
+          { label: "Edit here", keys: "2×click", run: () => editCard(t.id) },
+          { label: "Open in the panel", keys: "↵", run: () => openCard(t.id) },
+          { label: "Ask Claude about it", keys: "A", run: askAboutSelection },
+          { label: "Put it in a frame", keys: "F", run: frameIt },
+          { label: "Center it", keys: "⇧2", run: () => canvas.current?.focus(t.id) },
+          "-",
+          { label: "Delete", keys: "⌫", danger: true, run: () => removeMany([t.id]) },
+        ],
+      };
+    }
+    if (t.kind === "link") {
+      const e = t.edge;
+      return {
+        title: `${labelOf(e.from)} to ${labelOf(e.to)}`,
+        actions: [
+          ...(["finds", "tries", "pays"] as const).map((k) => ({ label: e.label === k ? `Is “${k}” (clear it)` : `Mark it “${k}”`, run: () => setLinkKind(e, e.label === k ? null : k) })),
+          "-",
+          { label: "Remove the link", keys: "⌫", danger: true, run: () => unlink(e) },
+        ],
+      };
+    }
+    if (t.kind === "frame") {
+      const f = (prod.frames ?? []).find((x) => x.id === t.id);
+      const inside = prod.nodes.filter((n) => frameOf(n.at, prod.frames)?.id === t.id).map((n) => n.id);
+      return {
+        title: f?.label ?? "Frame",
+        actions: [
+          { label: "Rename", keys: "2×click", run: () => canvas.current?.renameFrame(t.id) },
+          { label: `Select its ${inside.length} cards`, disabled: !inside.length, run: () => select(inside) },
+          { label: "Ask Claude about it", disabled: !inside.length, run: () => {
+            select(inside);
+            askAboutSelection();
+          } },
+          "-",
+          { label: "Remove the frame (cards stay)", danger: true, run: () => setFrames((prod.frames ?? []).filter((x) => x.id !== t.id), {}) },
+        ],
+      };
+    }
+    return {
+      title: "The board",
+      actions: [
+        { label: "Add a card here", keys: "C", run: () => add("audience", t.at) },
+        { label: "Add a note here", keys: "N", run: () => add("note", t.at) },
+        "-",
+        { label: "Tidy into frames", run: () => canvas.current?.tidy() },
+        { label: "Fit everything", keys: "⇧1", run: () => canvas.current?.fit() },
+        { label: "Overview: each frame's totals", keys: "⌘−", disabled: !(prod.frames ?? []).length, run: () => canvas.current?.overview() },
+        "-",
+        { label: "Find anything", keys: "⌘K", run: () => setPalette(true) },
+        { label: "History", run: () => setHistoryOpen(true) },
+        { label: "Keys", keys: "?", run: () => setKeysOpen(true) },
+      ],
+    };
+  };
+  // One line at the foot of the canvas that teaches the next thing, until you've done it three times.
+  const hint = (() => {
+    const pick = (id: string, text: string) => (hintLearned(id) ? null : { id, text });
+    if (ghosts?.size) return pick("keep", "Claude's new cards are faded: Tab keeps them, U undoes");
+    if (zoomedOut) return pick("far", "Each frame shows its totals; zoom in to see its cards");
+    if (selection.length > 1) return pick("multi", "F frames them · A asks Claude about them · ⌫ deletes · right-click for more");
+    if (selection.length === 1) return pick("select", "Double-click to edit · A asks Claude · F frames it · right-click for more");
+    if ((prod.frames ?? []).length > 1 && prod.nodes.length > 8) return pick("overview", "Zoom out (⌘ −) to see each frame's totals");
+    return pick("start", "Click a card to select it · double-click the board for a note · ⌘K finds anything · ? lists the keys");
+  })();
+  // First run, in the GTM's own terms: four things that make Tract useful, each a click away.
+  const checklist = [
+    { id: "bet", label: "Write the bet", done: Boolean(bet?.says), run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true })) },
+    { id: "board", label: "Keep Claude's first board", done: prod.nodes.length > 0 && (!last || settled), run: () => (last && !settled ? keep() : undefined) },
+    { id: "count", label: "Count your first sale", done: (bet?.count?.n ?? 0) > 0 || Boolean(bet?.primary), run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true })) },
+    { id: "copy", label: "Publish or send one piece of copy", done: ws.assets.some((a) => a.published || a.delivered), run: () => (ws.assets[0] ? showAsset(ws.assets[0].id) : setPop("copy")) },
+  ];
+  const checklistShown = wide && !checklistHidden && checklist.some((c) => !c.done);
 
   // The Claude tab: about the selection, or the whole GTM when nothing is selected.
   const claudeScope = selection;
@@ -1104,8 +1303,8 @@ export function ProductView({
             </button>
           )}
           <Tooltip label="History: yours and Claude's, undo to any point">
-            <Button variant="ghost" size="icon" className="size-7" aria-label="History" onClick={() => setHistoryOpen(true)}>
-              <History2 />
+            <Button variant="ghost" size="sm" className="h-7 gap-1.5 px-2.5 text-xs text-muted-foreground" aria-label="History" onClick={() => setHistoryOpen(true)}>
+              <History2 className="size-3.5" /> History
             </Button>
           </Tooltip>
           <button type="button" onClick={() => setPalette(true)} className="flex h-7 items-center gap-2 rounded-full px-2.5 text-xs text-muted-foreground ring-1 ring-border outline-none hover:text-foreground focus-visible:ring-selection">
@@ -1130,6 +1329,37 @@ export function ProductView({
               }}
               onError={setError}
             />
+            {checklistShown && (
+              <section aria-label="Getting started" className="border-t border-border px-2 pt-2 pb-3">
+                <div className="flex h-8 items-center justify-between pr-1 pl-2">
+                  <h2 className="text-xs font-medium text-muted-foreground">
+                    Getting started · {checklist.filter((c) => c.done).length} of {checklist.length}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      localStorage.setItem(`tract:checklist:${ws.product}`, "hidden");
+                      setChecklistHidden(true);
+                    }}
+                    className="text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:underline"
+                  >
+                    Hide
+                  </button>
+                </div>
+                <ul className="space-y-px">
+                  {checklist.map((c) => (
+                    <li key={c.id}>
+                      <button type="button" disabled={c.done} onClick={c.run} className="flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left text-[12.5px] outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-selection disabled:hover:bg-transparent">
+                        <span className={cn("grid size-4 shrink-0 place-items-center rounded-full ring-1", c.done ? "bg-success text-background ring-success" : "ring-border")} aria-hidden="true">
+                          {c.done && <Check className="size-2.5" strokeWidth={3} />}
+                        </span>
+                        <span className={c.done ? "text-muted-foreground line-through" : "text-foreground"}>{c.label}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             <InboxList items={inboxItems} open={inboxOpen} onOpen={(t) => openInbox(inboxOpen === t.id ? null : t.id)} />
             <LayersList arch={prod} selected={selection} onSelect={select} />
           </aside>
@@ -1137,7 +1367,7 @@ export function ProductView({
             <div className="absolute inset-0">
               {empty ? (
                 <div className="canvas-fill grid h-full place-items-center p-6">
-                  <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} onAdd={() => add("audience", [0, 0])} />
+                  <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} onAdd={(st) => (st ? addNamed(st.kind, st.label, st.at) : add("audience", [0, 0]))} />
                 </div>
               ) : (
                 <FreeCanvas
@@ -1164,6 +1394,7 @@ export function ProductView({
                   onDelete={removeMany}
                   onOpen={(id) => {
                     // Double-click: edit it where it sits.
+                    hintUsed("select");
                     select([id]);
                     setEditing(id);
                   }}
@@ -1174,7 +1405,13 @@ export function ProductView({
                   ghosts={ghosts}
                   claude={claudeCursor}
                   linkNote={linkNote}
-                  onLinkKind={(e, kind) => commit({ ...prod, edges: prod.edges.map((x) => (x.from === e.from && x.to === e.to ? { from: x.from, to: x.to, ...(kind ? { label: kind } : {}) } : x)) }, kind ? `Marked the link “${kind}”` : "Cleared the link's kind", true)}
+                  onLinkKind={setLinkKind}
+                  selectionBar={selectionBar}
+                  onContext={(target, x, y) => setMenu({ target, x, y })}
+                  onZoomChange={(k) => {
+                    setZoomedOut(k < 0.55);
+                    if (k < 0.55) hintUsed("overview");
+                  }}
                   frameSummary={frameSummary}
                   flashes={flashes}
                   frames={prod.frames ?? []}
@@ -1197,6 +1434,11 @@ export function ProductView({
                         />
                       )}
                       <AnimatePresence initial={false}>{[errorLine, popped].filter(Boolean)}</AnimatePresence>
+                      {hint && !catchingUp && (
+                        <p key={hint.id} role="note" className="pointer-events-none rounded-full bg-background/85 px-3 py-1 text-xs text-muted-foreground shadow-card backdrop-blur-sm">
+                          {hint.text}
+                        </p>
+                      )}
                       <div className="pointer-events-auto flex items-center gap-1 rounded-[14px] bg-background p-1 shadow-float ring-1 ring-border">
                         {tools}
                         {many.length > 0 && (
@@ -1254,6 +1496,10 @@ export function ProductView({
             }}
           />
         </Sheet>
+        {menu && (() => {
+          const m = menuActions(menu.target);
+          return <ContextMenu x={menu.x} y={menu.y} title={m.title} actions={m.actions} onClose={() => setMenu(null)} />;
+        })()}
         <Sheet open={historyOpen} onOpenChange={setHistoryOpen} title="History" className="max-w-md">
           <History
             now={now}

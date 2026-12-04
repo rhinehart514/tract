@@ -105,6 +105,18 @@ How it feels to use:
 - A number a connected tool reports can be the bet's count: it counts itself, and a rise floats up off its card.
 - History (top bar or ⌘K) lists your edits and Claude's together; undo to any point. "?" lists every key.
 
+Finding what you can do, without knowing the keys:
+
+- Select a card and a small bar floats over it: Edit, Ask Claude, Frame, Open, More (two or more: Frame them, Ask
+  Claude, Delete). On one of Claude's new cards it says Keep or Undo. Each button shows its key.
+- Right-click anything (a card, a selection, a link, a frame, the empty board) for every action on it, with keys.
+- One line at the foot of the canvas says what you can do right now, and stops once you've used it three times.
+- An empty board offers three starter cards (who you sell to, where they find you, what they pay); an empty frame
+  says to drag cards in.
+- ⌘K finds actions by their verb ("keep", "frame", "count", "overview"), not only cards and GTMs.
+- Getting started in the left panel lists four first steps (write the bet, keep Claude's first board, count a sale,
+  publish or send one piece of copy), ticks them off as they happen, and hides for good.
+
 Claude changes the board directly and never touches a card you wrote. Its first draft of an empty board is kept as
 it lands; after that its new cards are dashed until you keep the change, and the Claude tab lists every edit with
 Keep all / Undo all. ⌘Z undoes your own edits first, then Claude's change if you haven't kept it. Copy Claude writes

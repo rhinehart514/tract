@@ -107,7 +107,14 @@ export function AddButton({ column, onAdd }: { column: string; onAdd: () => void
 export const draftingRequest = (requests: AgentRequest[]): AgentRequest | null =>
   requests.find((r) => ((r.status === "open" || r.status === "running") && r.instruction.trim() === DRAFT_BOARD.trim()) || (r.status === "running" && r.selection.length === 0)) ?? null;
 
-export function EmptyBoard({ product, runner, requests, onReload, onAdd }: { product: string; runner: string | null; requests: AgentRequest[]; onReload: () => void; onAdd?: () => void }) {
+// Where a board usually starts, as three cards you can place in one click and rename.
+const STARTERS: { kind: "audience" | "surface" | "conversion"; label: string; at: [number, number] }[] = [
+  { kind: "audience", label: "Who you sell to", at: [0, 0] },
+  { kind: "surface", label: "Where they find you", at: [330, 0] },
+  { kind: "conversion", label: "What they pay", at: [660, 0] },
+];
+
+export function EmptyBoard({ product, runner, requests, onReload, onAdd }: { product: string; runner: string | null; requests: AgentRequest[]; onReload: () => void; onAdd?: (starter?: { kind: "audience" | "surface" | "conversion"; label: string; at: [number, number] }) => void }) {
   const [state, setState] = useState<{ s: "idle" } | { s: "asking" } | { s: "error"; message: string }>({ s: "idle" });
   const drafting = draftingRequest(requests);
   const draft = () => {
@@ -147,13 +154,23 @@ export function EmptyBoard({ product, runner, requests, onReload, onAdd }: { pro
               {state.s === "asking" ? "Asking Claude…" : "Draft from the code"}
             </Button>
             {onAdd && (
-              <Button variant="outline" onClick={onAdd}>
+              <Button variant="outline" onClick={() => onAdd()}>
                 Add the first card
               </Button>
             )}
           </div>
         }
       />
+      {onAdd && (
+        <div className="mx-auto -mt-2 flex max-w-xl flex-wrap justify-center gap-2 px-6">
+          <span className="w-full text-center text-xs text-muted-foreground">Or start from one of these:</span>
+          {STARTERS.map((st) => (
+            <button key={st.label} type="button" onClick={() => onAdd(st)} className="rounded-[14px] border border-dashed border-(--frame-line) bg-background/60 px-3.5 py-2.5 text-sm text-muted-foreground outline-none hover:border-solid hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
+              {st.label}
+            </button>
+          ))}
+        </div>
+      )}
       {state.s === "error" && (
         <p role="alert" className="px-6 pb-6 text-center text-sm text-destructive">
           {state.message}

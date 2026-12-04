@@ -8,10 +8,14 @@ const FILE = `${RUN_DIR}strelva/strelva.tract`;
 // A card's face, by its name (its sentence follows in the same button).
 const cardNamed = (page: Page, label: string) => page.getByRole("button", { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( |$)`) });
 
+let original = "";
 test.beforeAll(async ({ request }) => {
   const r = await request.post("/api/register", { data: { dir: `${RUN_DIR}strelva` } });
   expect(r.ok()).toBe(true);
+  original = readFileSync(FILE, "utf8");
 });
+// Leave the file as it was found, for the specs that run after this one.
+test.afterAll(() => writeFileSync(FILE, original));
 
 // Every write the page sends while a test runs.
 const writes = (page: Page): string[] => {

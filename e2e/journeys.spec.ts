@@ -187,8 +187,12 @@ test("without Claude Code, a repo starts blank and gets its first card", async (
   await page.getByRole("button", { name: "Start", exact: true }).click();
   await page.getByRole("button", { name: "Start blank" }).click();
   await expect(page.getByRole("button", { name: "Add the first card" })).toBeVisible({ timeout: 8000 });
-  await page.getByRole("button", { name: "Add the first card" }).click();
+  // Or start from one of three cards most GTMs begin with.
+  await page.getByRole("button", { name: "Who you sell to" }).click();
   await expect(page.locator("[data-card]")).toHaveCount(1, { timeout: 5000 });
+  // It opens named and ready to rename; Enter keeps the name.
+  await page.keyboard.press("Enter");
+  await expect(cardNamed(page, "Who you sell to")).toBeVisible();
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -215,4 +219,56 @@ test("on a phone: what waits on you is a deck, and See all shows the list", asyn
   await expect(deck.getByText(/^Needs you · \d+/)).toBeVisible();
   await deck.getByRole("button", { name: "See all" }).click();
   await expect(deck.getByRole("list", { name: /Waiting on you/ })).toBeVisible();
+});
+
+test("the selection bar says what a selected card can do, and right-click says the rest", async ({ page }) => {
+  await cardNamed(page, "Vercel partner directory").first().click();
+  const bar = page.getByRole("toolbar", { name: "Selection" });
+  await expect(bar).toBeVisible();
+  await bar.getByRole("button", { name: /Ask Claude/ }).click();
+  await expect(page.locator("#bar-ask")).toBeFocused();
+  await cardNamed(page, "Vercel partner directory").first().click({ button: "right" });
+  const menu = page.getByRole("menu", { name: "Vercel partner directory" });
+  await expect(menu).toBeVisible();
+  const saved = page.waitForResponse((r) => r.request().method() === "PUT");
+  await menu.getByRole("menuitem", { name: /^Delete/ }).click();
+  await expect(menu).toBeHidden();
+  await expect(cardNamed(page, "Vercel partner directory")).toHaveCount(0);
+  // Saved: gone after a reload too (the file keeps it only in history, for undo).
+  await saved;
+  await page.reload();
+  await expect(cardNamed(page, "Agency owners")).toBeVisible();
+  await expect(cardNamed(page, "Vercel partner directory")).toHaveCount(0);
+});
+
+test("a card from Claude offers Keep and Undo over it, and the hint says the keys", async ({ page }) => {
+  writeFileSync(FILE, original.replace(/\n {4}settled: true/g, ""));
+  await expect(page.getByRole("note").filter({ hasText: "Tab keeps them" })).toBeVisible({ timeout: 5000 });
+  await cardNamed(page, "Change receipt").first().click();
+  const bar = page.getByRole("toolbar", { name: "Selection" });
+  await expect(bar.getByText("From Claude")).toBeVisible();
+  await bar.getByRole("button", { name: /^Keep/ }).click();
+  await expect.poll(() => fileHas("settled: true"), { timeout: 5000 }).toBe(true);
+  await expect(page.getByRole("note").filter({ hasText: "Tab keeps them" })).toBeHidden();
+});
+
+test("the board's own menu tidies it into frames, then shows each frame's totals", async ({ page }) => {
+  await page.mouse.click(1000, 800, { button: "right" });
+  const menu = page.getByRole("menu", { name: "The board" });
+  await menu.getByRole("menuitem", { name: "Tidy into frames" }).click();
+  await expect.poll(() => fileHas("frames:"), { timeout: 5000 }).toBe(true);
+  await page.mouse.click(1000, 800, { button: "right" });
+  await page.getByRole("menuitem", { name: /Overview/ }).click();
+  await expect(page.getByText(/^\d+ cards?$/).first()).toBeVisible({ timeout: 5000 });
+});
+
+test("getting started lists four first steps, and Hide puts it away for good", async ({ page }) => {
+  const list = page.getByRole("region", { name: "Getting started" });
+  await expect(list.getByRole("heading", { name: /Getting started · \d of 4/ })).toBeVisible();
+  await expect(list.getByRole("button", { name: "Write the bet" })).toBeEnabled();
+  await list.getByRole("button", { name: "Hide" }).click();
+  await expect(list).toBeHidden();
+  await page.reload();
+  await expect(cardNamed(page, "Agency owners")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Getting started" })).toBeHidden();
 });
