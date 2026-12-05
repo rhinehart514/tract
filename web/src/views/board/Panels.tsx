@@ -3,6 +3,7 @@
 // open card: how it looks (its shape), which part of the go-to-market it's in (its area) and
 // its picture, above the rest of the card.
 
+import { paceOf } from "@core/bet.ts";
 import { CircleDot, CircleHelp, Copy, FileText, Frame, GitPullRequest, Lightbulb, MessageSquareQuote, MoreHorizontal, PenLine, Plus, Rocket, Settings2, Trash2, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { AREA_LABEL, SHAPE_LABEL, areaOf, frameOf, shapeOf } from "@core/shapes.ts";
@@ -142,7 +143,9 @@ const betLine = (bet: PageInfo["bet"], cards: number): string => {
   if (bet.stage === "scaling") return "Scaling";
   const count = bet.of ? `${bet.n ?? 0} of ${bet.of}` : "Testing";
   const due = dueWords(daysTo(bet.by));
-  return [count, due].filter(Boolean).join(" · ");
+  const v = paceOf({ n: bet.n ?? 0, of: bet.of, start: bet.start, by: bet.by }, new Date().toLocaleDateString("en-CA")).verdict;
+  const pace = v === "behind" ? "behind" : v === "ahead" ? "ahead" : v === "passed" ? "passed" : "";
+  return [count, pace, due].filter(Boolean).join(" · ");
 };
 
 const GATE_ICON: Record<GateKind, typeof CircleDot> = { call: CircleDot, bet: PenLine, copy: FileText, fact: CircleHelp, alert: TriangleAlert, ship: Rocket, find: MessageSquareQuote, proposal: GitPullRequest, advice: Lightbulb, setup: Settings2 };

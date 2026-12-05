@@ -59,8 +59,10 @@ export interface Bet {
   primary: string;
   // How far the test has got, as you last counted it (3 of the 10 who must pay), and when.
   count?: { n: number; on: string } | null;
-  // Every call you made on it, oldest first: the stage you chose, when, and why.
-  log: { on: string; stage: Stage; why: string }[];
+  // Every count it's had, one per day (the day's last), oldest first. Kept by the server.
+  tally?: { on: string; n: number }[];
+  // Every call you made on it, oldest first: the stage you chose, when, why, and the count it was made at.
+  log: { on: string; stage: Stage; why: string; n?: number }[];
 }
 
 // The person behind every product: the one buyer they share, where they post, their voice.
@@ -83,6 +85,8 @@ export interface PortfolioRow {
   daysLeft: number | null;
   // The primary number's latest reading, when a tool has measured it.
   primary: { label: string; value: number; before: number | null; period: string } | null;
+  // How the test is going at the rate so far, in one plain line, or null with no bet.
+  pace: { verdict: import("./bet.ts").PaceVerdict; says: string } | null;
   factsToCheck: number;
   // What needs your call now, in plain words, or null.
   due: string | null;
@@ -251,7 +255,8 @@ export interface PageInfo {
   name: string;
   cards: number;
   // Its bet, short: what it says, its stage, how far the test has got (n of `of`), and the date that decides it.
-  bet: { says: string; stage: Stage; n: number | null; of: number | null; by: string; pass: string } | null;
+  // `tally` and `start` let the list and Compare show its pace and its line.
+  bet: { says: string; stage: Stage; n: number | null; of: number | null; by: string; pass: string; tally: { on: string; n: number }[]; start: string | null } | null;
 }
 
 // One change Claude made to the board, by card id: what it added, changed and removed, and the
