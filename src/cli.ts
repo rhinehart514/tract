@@ -230,6 +230,7 @@ switch (cmd) {
       out(`${r.name.padEnd(18)} ${(b?.stage ?? "testing").padEnd(8)} ${num}`);
       out(`${"".padEnd(19)}bet: ${b?.says || "not written"}`);
       out(`${"".padEnd(19)}test: ${b?.test ? `${b.test.pass || "no pass line"} by ${b.test.by || "no date"}${left}` : "none"}`);
+      if (r.pace) out(`${"".padEnd(19)}pace: ${r.pace.says}`);
       const next = now(r.product);
       if (next) out(`${"".padEnd(19)}now: ${next}`);
     }

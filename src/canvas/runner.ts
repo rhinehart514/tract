@@ -278,7 +278,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
           s.step = result.trim().slice(0, 300) || "Ready";
         } else {
           s.status = "failed";
-          s.error = errors.trim().split("\n").pop() || (result ? result.trim().slice(0, 300) : `Claude stopped (exit ${code}).`);
+          s.error = why(errors, result, code);
         }
       });
       child.on("error", (e) => {
@@ -300,6 +300,8 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
     let buffer = "";
     let result = "";
     let errors = "";
+    // The CLI's own error: a result event marked as one, or a plain line it printed.
+    let said = "";
     child.stdout?.on("data", (chunk: Buffer) => {
       buffer += chunk.toString();
       const lines = buffer.split("\n");
@@ -308,14 +310,18 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
         let ev: {
           type?: string;
           result?: string;
+          is_error?: boolean;
+          subtype?: string;
           message?: { content?: { type: string; name?: string; id?: string; tool_use_id?: string; is_error?: boolean }[] };
         };
         try {
           ev = JSON.parse(line) as typeof ev;
         } catch {
+          if (line.trim()) said = line.trim().slice(0, 300);
           continue; // not a JSON event line (the CLI can print plain notices)
         }
         if (ev.type === "result" && typeof ev.result === "string") result = ev.result;
+        if (ev.type === "result" && ev.is_error) said = (ev.result || ev.subtype || "").trim().slice(0, 300);
         for (const c of ev.message?.content ?? []) {
           if (c.type === "tool_use" && c.name) requests.progress(request.id, labelOf(c.name, open));
           if (confirm && c.type === "tool_use" && c.name === confirm && c.id) callId = c.id;
@@ -336,10 +342,22 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       if (now.status !== "running") return; // it resolved itself through MCP
       if (signal === "SIGTERM" && !result) requests.fail(request.id, "The agent took too long and was stopped.");
       else if (code === 0 && result) requests.resolve(request.id, result.trim().slice(0, 1000));
-      else requests.fail(request.id, errors.trim().split("\n").pop() || `The agent stopped (exit ${code ?? signal}).`);
+      else requests.fail(request.id, why(errors, said || result, code ?? signal));
     });
     child.on("error", (e) => {
       if (!stopped.has(request.id)) requests.fail(request.id, e.message);
     });
   }
+};
+
+// Why an agent run failed, in a line a person can act on: what it said last, else what usually
+// causes that exit, never just a number.
+export const why = (stderr: string, said: string, code: number | string | null): string => {
+  const last = stderr.trim().split("\n").filter((l) => l.trim()).pop()?.trim() ?? "";
+  const line = last || said.trim();
+  if (/api key|unauthori[sz]ed|401|log ?in|authenticat/i.test(line)) return `Claude Code isn't signed in: ${line.slice(0, 200)} Run \`claude\` in a terminal to sign in, then try again.`;
+  if (/credit|quota|rate.?limit|429|overloaded|529/i.test(line)) return `Claude is out of usage or busy: ${line.slice(0, 200)}`;
+  if (/ENOENT|not found|command not found/i.test(line)) return `Claude Code wasn't found: ${line.slice(0, 200)} Run \`tract doctor\`.`;
+  if (line) return line.slice(0, 300);
+  return `The agent stopped (exit ${code}) without saying why. Run \`tract doctor\` to check Claude Code and the MCP.`;
 };

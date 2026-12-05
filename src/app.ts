@@ -9,6 +9,7 @@
 
 import type { DatabaseSync } from "node:sqlite";
 import { basename } from "node:path";
+import { paceOf, paceWords, perWeek, primaryOf, startOf, targetOf } from "./core/bet.ts";
 import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
 import { createAgentRequests, type AgentRequests } from "./canvas/requests.ts";
 import { createBoard, type Board } from "./canvas/board.ts";
@@ -420,8 +421,7 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
       const { pages: listed, page } = truth.pages(product);
       const latest = readings.latest(product);
       // The open GTM's bet counts itself when its primary number is a tool's reading.
-      const primary = truth.offer(product).bet?.primary?.toLowerCase() ?? "";
-      const counted = primary ? Object.values(latest).flat().find((r) => r.label.toLowerCase() === primary) : undefined;
+      const counted = primaryOf(truth.offer(product).bet?.primary, Object.values(latest).flat());
       const pages = listed.map((p) => (p.id === page && p.bet && counted ? { ...p, bet: { ...p.bet, n: counted.value } } : p));
       return {
         product,
@@ -459,22 +459,24 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
         const b = o.bet;
         const daysLeft = b?.test?.by ? Math.round((Date.parse(b.test.by) - Date.parse(today)) / 86_400_000) : null;
         // The primary number is the reading whose label the bet names, if a tool measured it.
-        const all = Object.values(readings.latest(p.id)).flat();
-        const letters = (x: string) => x.toLowerCase().replace(/[^a-z]/g, "");
-        const want = letters(b?.primary ?? "");
-        const hit = want ? all.find((r) => letters(r.label) && want.includes(letters(r.label))) : undefined;
+        const hit = primaryOf(b?.primary, Object.values(readings.latest(p.id)).flat());
+        const pace = b && b.stage === "testing" ? paceOf({ n: hit?.value ?? b.count?.n ?? 0, of: targetOf(b.test?.pass), start: startOf(b), by: b.test?.by ?? "" }, today) : null;
         const factsToCheck = o.claims.filter((c) => c.status !== "verified").length;
         const due =
           b?.stage === "killed"
             ? null
             : b?.stage === "testing" && daysLeft !== null && daysLeft < 0
             ? `The test ended ${-daysLeft}d ago. Keep, kill or scale?`
+            : pace?.verdict === "passed"
+            ? "It passed. Keep and scale?"
+            : pace?.verdict === "behind"
+            ? `Behind pace: needs ${perWeek(pace.need ?? 0)} a week, getting ${perWeek(pace.rate ?? 0)}. Change the plan or the bet?`
             : factsToCheck
                 ? `Check ${factsToCheck} fact${factsToCheck === 1 ? "" : "s"}`
                 : !b?.says
                   ? "Write the bet"
                   : null;
-        return { product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, factsToCheck, due };
+        return { product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace) } : null, factsToCheck, due };
       });
     },
 
