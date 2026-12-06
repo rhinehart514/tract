@@ -7,5 +7,6 @@
 - New channels go in `src/core/channels.ts` with hard limits and the links a person delivers them with. Tract never sends.
 - Use GLOSSARY-MAP.md words in code; the UI uses the plain words listed there.
 - Gate: `pnpm check`.
+- Before proposing what Tract should become or do next, read `docs/exploration.md` (how to explore, not a list of answers) and `docs/product-map.md` (the sections and their status).
 
 This product's go-to-market lives in `tract.tract`. Leave it alone while coding; change it through the tract MCP.
