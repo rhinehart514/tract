@@ -320,7 +320,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
       for (const id of a.replies ?? []) if ((await gtm.signal.signal(id)).product !== a.product) throw new Error(`Signal ${id} belongs to another product.`);
       // Named values stay references: they're filled in when the words are read, published or sent.
       const asset = await gtm.assets.suggest(a.product, a.asset_id, { kind: a.kind, card: a.card ?? null, file: a.file ?? null, to: a.to ?? null, replies: a.replies, items: a.items, title: a.title, body: a.body, why: a.why, by: a.agent });
-      if (a.request_id) await gtm.requests.resolve(a.request_id, `Suggested new words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}: ${a.why}`, a.agent);
+      if (a.request_id) await gtm.requests.attach(a.request_id, `Suggested new words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}: ${a.why}`, a.agent);
       await run(a.product, a.agent, [], [`asset:${a.asset_id}`]);
       const agent = who(a.agent);
       const page = await pageOf(a.product);
@@ -394,7 +394,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
       await gtm.observe(product, agent, { run: runId });
       const did = [change.added.length && `added ${change.added.length}`, change.changed.length && `changed ${change.changed.length}`, change.removed.length && `removed ${change.removed.length}`].filter(Boolean).join(", ") || "changed nothing";
       const left = change.kept.length ? ` Left ${change.kept.length} of the person's cards as they are: ${change.kept.join(", ")}.` : "";
-      if (request_id) await gtm.requests.resolve(request_id, `${description} (${did}.)${left}`, named);
+      if (request_id) await gtm.requests.attach(request_id, `${description} (${did}.)${left}`, named);
       await run(product, named, [], [`board:${change.at || "unchanged"}`]);
       return text({ ...change, ...(subjects?.length ? { addedSubjects } : {}), summary: `${did}.${left}`, checks: await checkLine(product) });
     },
@@ -476,7 +476,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
   server.registerTool(
     "resolve_agent_request",
     { title: "Answer a request", description: "Mark a request answered with a short reply the person will see.", inputSchema: z.object({ request_id: z.number().int(), response: z.string().min(1).max(2000) }) },
-    async ({ request_id, response }) => text(await gtm.requests.resolve(request_id, response)),
+    async ({ request_id, response }) => text(await gtm.requests.answer(request_id, response)),
   );
 
   server.registerTool(
@@ -525,7 +525,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
       // change is a claim change (propose_claim_change): accepting it supersedes the fact.
       const change = FactChange.parse({ claim, text: words, proof, drop });
       const p = await gtm.truth.propose(product, "fact", change, rationale, agent);
-      if (request_id) await gtm.requests.resolve(request_id, drop ? `Suggested dropping the fact: ${rationale}` : `Suggested a fix to the fact: ${rationale}`, agent);
+      if (request_id) await gtm.requests.attach(request_id, drop ? `Suggested dropping the fact: ${rationale}` : `Suggested a fix to the fact: ${rationale}`, agent);
       await run(product, agent, [`claim:${change.claim}`], [`proposal:${p.id}`]);
       return text({ proposed: p, next: "A person accepts or rejects it in the app." });
     },

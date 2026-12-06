@@ -132,3 +132,29 @@ test("where you put a thing is kept", async ({ page, request }) => {
   await page.mouse.up();
   await expect.poll(async () => Object.keys((await (await request.get("/api/products/strelva/things")).json()).layout as object)).toContain("webflow-agencies");
 });
+
+test("the top bar takes a mouse: nothing invisible sits over Things/Map or the waiting pill", async ({ page }) => {
+  for (const width of [1024, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/#/p/strelva");
+    await page.reload();
+    const map = page.getByRole("radio", { name: "Map" });
+    const pill = page.getByRole("button", { name: /wait on you$/ });
+    await expect(pill).toBeVisible();
+    // What a real mouse would land on is the control itself, not a layer over it.
+    for (const target of [pill, map]) {
+      const hit = await target.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      });
+      expect(hit, `${width}px`).toBe(true);
+    }
+    // The pill opens the first thing that waits; a real click on Map switches the view.
+    await pill.click();
+    await expect(page.getByRole("dialog", { name: "Waiting on you" }), `${width}px`).toBeVisible();
+    await map.click();
+    await expect(map).toBeChecked();
+    await page.getByRole("radio", { name: "Things" }).click();
+    await expect(page.getByRole("radio", { name: "Things" })).toBeChecked();
+  }
+});

@@ -10,6 +10,7 @@ import type { HookInput, Options, SDKMessage } from "@anthropic-ai/claude-agent-
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { BUDGETS_USD, MODELS, REMOVED_LINE, SAVED_IN_GMAIL, UNTRUSTED_CLOSE, UNTRUSTED_OPEN, cleanOutside, createAgentRunner, fenceOutside, gate, isOutside, outsideHook, promptFor, type QueryFn } from "../src/canvas/runner.ts";
+import { buildServer } from "../src/mcp/server.ts";
 import { memoryStore } from "../src/shared/store.ts";
 import type { Discovered } from "../src/signal/connectors.ts";
 
@@ -176,17 +177,56 @@ describe("The Agent SDK runner", () => {
     expect((await gtm.requests.get(r.id)).steps).not.toContain(SAVED_IN_GMAIL);
   });
 
-  it("keeps an answer the agent already gave through MCP, and still records the cost", async () => {
+  it("keeps the request open through a run that proposes twice, then closes it with the final answer and every step", async () => {
+    const tool = (name: string) => (buildServer(gtm) as unknown as { _registeredTools: Record<string, { handler: (a: unknown) => Promise<unknown> }> })._registeredTools[name] as { handler: (a: unknown) => Promise<unknown> };
     const { query } = fake(async function* () {
-      await gtm.requests.resolve(1, "Added a podcast card. (added 1.)", "claude");
-      yield result({ structured_output: { answer: "Different words", changed: ["Added 'Podcast'"] }, total_cost_usd: 0.2 });
+      const ws = await gtm.workspace("alpha");
+      yield toolUse("mcp__tract__propose_architecture", "a");
+      await tool("propose_architecture").handler({ product: "alpha", description: "Add a podcast", architecture: { ...ws.architecture, nodes: [...ws.architecture.nodes, { id: "podcast", kind: "surface", surface: "human", label: "Podcast", status: "idea" }] }, agent: "claude", request_id: 1 });
+      expect((await gtm.requests.get(1)).status).toBe("running");
+      yield toolResult("a");
+      yield toolUse("mcp__tract__suggest_asset", "b");
+      await tool("suggest_asset").handler({ product: "alpha", asset_id: "hero", kind: "hero", title: "Every change, approved", body: "Your client says yes first.", why: "From the promise", agent: "claude", request_id: 1 });
+      expect((await gtm.requests.get(1)).status).toBe("running");
+      yield toolResult("b");
+      yield toolUse("mcp__tract__get_architecture", "c");
+      yield result({ structured_output: { answer: "Added a podcast and new hero words.", changed: ["Added 'Podcast'", "Hero words"] }, total_cost_usd: 0.2 });
+    });
+    const runner = createAgentRunner(gtm.requests, gtm.connectors, { dir: ":memory:", sqlite: ":memory:" }, { query });
+    const r = await gtm.requests.file("alpha", [], "Add a podcast and fix the hero");
+    expect(r.id).toBe(1);
+    await runner?.run(r, dir);
+    await until(async () => (await gtm.requests.get(r.id)).status === "done");
+    const done = await gtm.requests.get(r.id);
+    expect(done).toMatchObject({ response: "Added a podcast and new hero words.", costUsd: 0.2 });
+    // Both changes, and the step after them, are on the run.
+    expect(done.steps).toEqual(expect.arrayContaining([expect.stringMatching(/^Add a podcast \(added 1/), expect.stringMatching(/^Suggested new words for the homepage hero/), "Reading the board"]));
+    expect(done.steps.indexOf("Reading the board")).toBeGreaterThan(done.steps.findIndex((s) => s.startsWith("Suggested new words")));
+  });
+
+  it("falls back on the reply given through MCP when the run gives no structured answer; the run's end closes it", async () => {
+    const { query } = fake(async function* () {
+      await gtm.requests.answer(1, "Added a podcast card. (added 1.)", "claude");
+      expect((await gtm.requests.get(1)).status).toBe("running");
+      yield result({ total_cost_usd: 0.2 });
     });
     const runner = createAgentRunner(gtm.requests, gtm.connectors, { dir: ":memory:", sqlite: ":memory:" }, { query });
     const r = await gtm.requests.file("alpha", [], "Add a podcast");
-    expect(r.id).toBe(1);
     await runner?.run(r, dir);
-    await until(async () => (await gtm.requests.get(r.id)).costUsd === 0.2);
-    expect((await gtm.requests.get(r.id)).response).toBe("Added a podcast card. (added 1.)");
+    await until(async () => (await gtm.requests.get(r.id)).status === "done");
+    expect(await gtm.requests.get(r.id)).toMatchObject({ response: "Added a podcast card. (added 1.)", costUsd: 0.2 });
+  });
+
+  it("a run that fails after a proposal is failed, not answered by the proposal", async () => {
+    const { query } = fake(async function* () {
+      await gtm.requests.attach(1, "Add a podcast (added 1.)", "claude");
+      yield result({ subtype: "error_max_budget_usd", is_error: true, errors: [], total_cost_usd: 1.02 });
+    });
+    const runner = createAgentRunner(gtm.requests, gtm.connectors, { dir: ":memory:", sqlite: ":memory:" }, { query });
+    const r = await gtm.requests.file("alpha", [], "Map every channel");
+    await runner?.run(r, dir);
+    await until(async () => (await gtm.requests.get(r.id)).status === "failed");
+    expect((await gtm.requests.get(r.id)).steps).toContain("Add a podcast (added 1.)");
   });
 });
 
