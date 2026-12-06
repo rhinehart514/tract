@@ -20,6 +20,7 @@ import type { Gtm } from "../app.ts";
 import type { AgentRunner } from "../canvas/runner.ts";
 import { pullNow } from "../canvas/schedule.ts";
 import { ArchitectureSchema } from "../truth/architecture.ts";
+import { GtmOfferEdit } from "../truth/index.ts";
 import { restoreLost } from "../truth/lost.ts";
 import { readYou, writeYou } from "../truth/portfolio.ts";
 import { checkStartable, expandHome, hookInstalled, installHook, startRepo } from "../truth/start.ts";
@@ -218,6 +219,16 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       await gtm.truth.renamePage(c.req.param("product"), c.req.param("page"), c.req.valid("json").name);
       return c.json(await ws(c.req.param("product")));
     })
+    // A GTM's own offer: its promise, price, offer line and groups of buyers. An empty value takes one back.
+    .put("/api/products/:product/pages/:page/offer", valid("json", GtmOfferEdit), async (c) => {
+      const P = c.req.param("product");
+      const page = c.req.param("page");
+      await gtm.truth.setGtmOffer(P, page, c.req.valid("json"));
+      const name = (await gtm.truth.pages(P)).pages.find((x) => x.id === page)?.name ?? page;
+      await gtm.activity.record(P, { page, who: "you", kind: "page", said: `Changed the offer for “${name}”` });
+      await gtm.observe(P, "you");
+      return c.json(await ws(P));
+    })
     .delete("/api/products/:product/pages/:page", async (c) => {
       await gtm.truth.removePage(c.req.param("product"), c.req.param("page"));
       return c.json(await ws(c.req.param("product")));
@@ -332,6 +343,8 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
           body: z.string().max(20000).optional(),
           file: z.string().max(300).nullable().optional(),
           to: z.string().max(320).nullable().optional(),
+          // A template's items: who each goes to and what fills it in.
+          items: z.array(z.object({ key: z.string().max(60).optional(), to: z.string().max(320).nullable().optional(), with: z.record(z.string().max(40), z.string().max(400)).optional() })).max(500).nullable().optional(),
         }),
       ),
       async (c) => c.json(await gtm.assets.save(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.valid("json"))),
@@ -343,10 +356,19 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     .post("/api/products/:product/assets/:asset/suggestion", valid("json", z.object({ accept: z.boolean() })), async (c) =>
       c.json(await gtm.assets.decide(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.valid("json").accept)),
     )
-    .post("/api/products/:product/assets/:asset/approve", valid("json", z.object({ hash: z.string().regex(/^[0-9a-f]{16}$/), override: z.string().max(300).optional() })), async (c) => {
+    .post("/api/products/:product/assets/:asset/approve", valid("json", z.object({ hash: z.string().regex(/^[0-9a-f]{16}$/), reads: z.string().regex(/^[0-9a-f]{16}$/).optional(), override: z.string().max(300).optional() })), async (c) => {
       const b = c.req.valid("json");
-      return c.json(await gtm.assets.approve(c.req.param("product"), AssetId.parse(c.req.param("asset")), b.hash, b.override));
+      return c.json(await gtm.assets.approve(c.req.param("product"), AssetId.parse(c.req.param("asset")), b.hash, b.override, b.reads));
     })
+    // A template approved once, after the person read its sample and what the yes touches (docs/adr/0010).
+    // Person-only: no MCP tool reaches this.
+    .post(
+      "/api/products/:product/assets/:asset/approve-template",
+      valid("json", z.object({ hash: z.string().regex(/^[0-9a-f]{16}$/), sample: z.array(z.string().max(60)).max(3), touches: z.string().max(400) })),
+      async (c) => c.json(await gtm.assets.approveTemplate(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.valid("json"))),
+    )
+    // Write the file on a new branch and open a pull request through the person's own gh. Merging is their yes.
+    .post("/api/products/:product/assets/:asset/pull-request", async (c) => c.json(await gtm.assets.publishPullRequest(c.req.param("product"), AssetId.parse(c.req.param("asset")))))
     // An approved email goes into the person's Gmail drafts through Claude's Gmail connector. Never sent.
     .post("/api/products/:product/assets/:asset/gmail", async (c) => {
       if (!runner) throw new GtmError("Putting it in Gmail needs Claude Code on this computer. Copy the text or open it in Gmail instead.", 409, "no_runner");
@@ -354,8 +376,8 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       if (r.status === "open") await runner.mail(r, await gtm.truth.repoOf(r.product));
       return c.json(await gtm.requests.get(r.id));
     })
-    .post("/api/products/:product/assets/:asset/delivered", valid("json", z.object({ via: z.enum(["gmail", "copied"]) })), async (c) =>
-      c.json(await gtm.assets.deliver(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.valid("json").via)),
+    .post("/api/products/:product/assets/:asset/delivered", valid("json", z.object({ via: z.enum(["gmail", "copied"]), item: z.string().max(60).optional() })), async (c) =>
+      c.json(await gtm.assets.deliver(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.valid("json").via, c.req.valid("json").item)),
     )
     .post("/api/products/:product/assets/:asset/publish", valid("json", z.object({ replace: z.boolean().default(false) })), async (c) =>
       c.json(await gtm.assets.publish(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.valid("json").replace)),

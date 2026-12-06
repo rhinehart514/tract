@@ -61,6 +61,14 @@ const asset = (a: Partial<Asset> & Pick<Asset, "id" | "kind" | "title" | "body">
   to: null,
   replies: [],
   delivered: null,
+  gtm: "main",
+  shown: { title: a.title, body: a.body },
+  reads: `r-${a.id}`,
+  values: [],
+  lapsed: [],
+  items: [],
+  template: null,
+  pr: null,
   ...a,
 });
 
@@ -114,8 +122,8 @@ export const waiting: GateItem[] = [
 export const ws: Workspace = {
   product: "strelva",
   pages: [
-    { id: "main", name: "Agencies first", cards: 19, bet: { says: "Agency owners pay for owner approval", stage: "testing", n: 1, of: 3, by: "2027-01-05", pass: "3 paying agencies", tally: [{ on: "2026-11-24", n: 1 }], start: "2026-11-20" } },
-    { id: "agents-first", name: "Agents as the front door", cards: 14, bet: null },
+    { id: "main", name: "Agencies first", cards: 19, bet: { says: "Agency owners pay for owner approval", stage: "testing", n: 1, of: 3, by: "2027-01-05", pass: "3 paying agencies", tally: [{ on: "2026-11-24", n: 1 }], start: "2026-11-20" }, offer: { promise: "Your agent builds it. Your client says yes.", price: "Pilot pricing, set with you", offer: "The owner's yes, the live check and undo on every change.", audiences: [{ id: "agency-owner", who: "Agency owners" }], own: [] } },
+    { id: "agents-first", name: "Agents as the front door", cards: 14, bet: null, offer: { promise: "The safe way for an agent to change a client's site.", price: "$49 a month per agency", offer: "The owner's yes, the live check and undo on every change.", audiences: [{ id: "freelancer", who: "Solo developers" }], own: ["promise", "price", "audiences"] } },
   ],
   page: "main",
   file: "strelva.tract",

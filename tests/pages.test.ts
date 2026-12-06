@@ -35,7 +35,7 @@ describe("GTMs as pages", () => {
   it("starts with one page, the board that was already there", async () => {
     const { pages, page } = await gtm.truth.pages("strelva");
     expect(page).toBe("main");
-    expect(pages).toEqual([{ id: "main", name: "Main", cards: (await gtm.truth.architecture("strelva")).nodes.length, bet: null }]);
+    expect(pages).toMatchObject([{ id: "main", name: "Main", cards: (await gtm.truth.architecture("strelva")).nodes.length, bet: null, offer: { own: [], price: "" } }]);
   });
 
   it("opens a new blank GTM, and switching back brings the old board back untouched", async () => {

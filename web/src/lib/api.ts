@@ -61,6 +61,8 @@ export const api = {
   forget: (product: string): Promise<unknown> => call(r.products[":product"].$delete({ param: { product } })),
   addPage: (product: string, name: string, copy: boolean): Promise<Workspace> => call(r.products[":product"].pages.$post({ param: { product }, json: { name, copy } })),
   openPage: (product: string, page: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].open.$post({ param: { product, page } })),
+  // A GTM's own offer. An empty value takes that field back to the product's.
+  setGtmOffer: (product: string, page: string, fields: { message?: string; offer?: string; price?: string; audiences?: string[] }): Promise<Workspace> => call(r.products[":product"].pages[":page"].offer.$put({ param: { product, page }, json: fields })),
   renamePage: (product: string, page: string, name: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].$patch({ param: { product, page }, json: { name } })),
   removePage: (product: string, page: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].$delete({ param: { product, page } })),
   commitCheck: (product: string): Promise<Workspace> => call(r.products[":product"]["commit-check"].$post({ param: { product } })),
@@ -89,15 +91,20 @@ export const api = {
   doneAdvice: (product: string, node = ""): Promise<{ ok: true }> => call(r.products[":product"].advice.$delete({ param: { product }, query: { node } })),
   adoptAdvice: (product: string, node = ""): Promise<{ ok: true }> => call(r.products[":product"].advice.adopt.$post({ param: { product }, query: { node } })),
   assets: (product: string): Promise<(Asset & { verdict: Verdict })[]> => call(r.products[":product"].assets.$get({ param: { product } })),
-  saveAsset: (product: string, id: string, patch: { kind?: AssetKind; card?: string | null; title?: string; body?: string; file?: string | null; to?: string | null }): Promise<Asset> =>
+  saveAsset: (product: string, id: string, patch: { kind?: AssetKind; card?: string | null; title?: string; body?: string; file?: string | null; to?: string | null; items?: { key?: string; to?: string | null; with?: Record<string, string> }[] | null }): Promise<Asset> =>
     call(r.products[":product"].assets[":asset"].$put({ ...asset(product, id), json: patch })),
   deleteAsset: (product: string, id: string): Promise<{ ok: true }> => call(r.products[":product"].assets[":asset"].$delete(asset(product, id))),
   decideAsset: (product: string, id: string, accept: boolean): Promise<Asset> => call(r.products[":product"].assets[":asset"].suggestion.$post({ ...asset(product, id), json: { accept } })),
-  approveAsset: (product: string, id: string, hash: string, override?: string): Promise<Asset> =>
-    call(r.products[":product"].assets[":asset"].approve.$post({ ...asset(product, id), json: { hash, ...(override ? { override } : {}) } })),
+  approveAsset: (product: string, id: string, hash: string, override?: string, reads?: string): Promise<Asset> =>
+    call(r.products[":product"].assets[":asset"].approve.$post({ ...asset(product, id), json: { hash, ...(override ? { override } : {}), ...(reads ? { reads } : {}) } })),
+  // A template, approved once after its sample: every item is checked, and any that fails comes back.
+  approveTemplate: (product: string, id: string, seen: { hash: string; sample: string[]; touches: string }): Promise<{ asset: Asset; approved: string[]; held: { key: string; why: string[] }[] }> =>
+    call(r.products[":product"].assets[":asset"]["approve-template"].$post({ ...asset(product, id), json: seen })),
+  // Write the file on a new branch and open a pull request through the person's own gh.
+  pullRequestAsset: (product: string, id: string): Promise<Asset> => call(r.products[":product"].assets[":asset"]["pull-request"].$post(asset(product, id))),
   // Files the request that puts an approved email in Gmail drafts; watch it in the workspace's requests.
   gmailAsset: (product: string, id: string): Promise<AgentRequest> => call(r.products[":product"].assets[":asset"].gmail.$post(asset(product, id))),
-  deliverAsset: (product: string, id: string, via: "gmail" | "copied"): Promise<Asset> => call(r.products[":product"].assets[":asset"].delivered.$post({ ...asset(product, id), json: { via } })),
+  deliverAsset: (product: string, id: string, via: "gmail" | "copied", item?: string): Promise<Asset> => call(r.products[":product"].assets[":asset"].delivered.$post({ ...asset(product, id), json: { via, ...(item ? { item } : {}) } })),
   publishAsset: (product: string, id: string, replace = false): Promise<Asset> => call(r.products[":product"].assets[":asset"].publish.$post({ ...asset(product, id), json: { replace } })),
   addSaid: (product: string, card: string, quote: string, source: string, url?: string): Promise<{ id: number }> =>
     call(r.products[":product"].said.$post({ param: { product }, json: { card, quote, source, ...(url ? { url } : {}) } })),

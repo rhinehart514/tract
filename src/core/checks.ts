@@ -6,12 +6,17 @@
 import { CHANNEL_DEFS, type CopyText } from "./channels.ts";
 import { claimsUsed, mayContradict, renderCitations, sharesWords, writtenOnly, unbackedFigures, unknownCitations, unknownNames } from "./claimtext.ts";
 import { ruleChecks } from "./rulecheck.ts";
+import type { NamedValue } from "./offers.ts";
 import type { Check, Claim, ChannelId, ClaimUse, Offer, StrategyRule } from "./types.ts";
 
 export interface CheckContext {
   channel: ChannelId;
-  audience: string;
+  // The group the copy is for, by subject id; a GTM with groups of its own may name several.
+  audience: string | string[];
   claims: Claim[];
+  // Named values copy may refer to besides the facts: {price}, {promise}, {offer}, {price.<gtm>}, and a
+  // template item's {item.name}. Rendered into the words before they're checked.
+  values?: NamedValue[];
   rules: StrategyRule[];
   // What the signals said: figures quoted from a buyer are facts about them, not claims.
   evidence: string[];
@@ -24,7 +29,7 @@ export interface CheckContext {
 }
 
 // What the product already says about itself, so its names and numbers count as known.
-export const knownOf = (o: Pick<Offer, "name" | "primaryPromise" | "offer" | "pillars" | "audiences" | "bet">): string[] => [o.name, o.primaryPromise, o.offer, ...o.pillars, ...o.audiences.map((a) => a.who), o.bet?.says ?? "", o.bet?.test?.pass ?? ""];
+export const knownOf = (o: Pick<Offer, "name" | "primaryPromise" | "offer" | "pillars" | "audiences" | "bet"> & { price?: string }): string[] => [o.name, o.primaryPromise, o.offer, o.price ?? "", ...o.pillars, ...o.audiences.map((a) => a.who), o.bet?.says ?? "", o.bet?.test?.pass ?? ""];
 
 export interface Verdict {
   checks: Check[];
@@ -36,7 +41,9 @@ export interface Verdict {
 export const checkCopy = (t: CopyText, ctx: CheckContext): Verdict => {
   const ch = CHANNEL_DEFS[ctx.channel];
   // Lengths and craft are judged on the words people will read.
-  const shown: CopyText = { ...t, subject: renderCitations(t.subject, ctx.claims), title: renderCitations(t.title, ctx.claims), body: renderCitations(t.body, ctx.claims) };
+  // Facts first, so a fact keeps its id when a value shares it.
+  const named = [...ctx.claims, ...(ctx.values ?? [])];
+  const shown: CopyText = { ...t, subject: renderCitations(t.subject, named), title: renderCitations(t.title, named), body: renderCitations(t.body, named) };
   const text = [t.title, t.subject, t.body].filter(Boolean).join("\n");
   const rendered = [shown.title, shown.subject, shown.body].filter(Boolean).join("\n");
   const uses = claimsUsed(text, ctx.claims);
@@ -51,7 +58,7 @@ export const checkCopy = (t: CopyText, ctx: CheckContext): Verdict => {
   });
   // Your own offer and bet (the price you charge) back a number as well as a fact does.
   const unbacked = unbackedFigures(rendered, [...ctx.claims.map((c) => c.text), ...ctx.evidence, ...(ctx.known ?? [])]);
-  const unknown = unknownCitations(text, ctx.claims);
+  const unknown = unknownCitations(text, named);
   const names = unknownNames(rendered, [...ctx.claims.map((c) => c.text), ...ctx.evidence, ...(ctx.known ?? []), t.to ?? ""]);
 
   const theirs = (ctx.buyerWords ?? []).filter((q) => q.trim());

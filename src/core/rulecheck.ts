@@ -3,8 +3,11 @@
 
 import type { Architecture, Check, ChannelId, StrategyRule } from "./types.ts";
 
-export const rulesFor = (rules: StrategyRule[], channel: ChannelId, audience: string): StrategyRule[] =>
-  rules.filter((r) => r.scope === "global" || r.scope === `channel:${channel}` || r.scope === `audience:${audience}`);
+// `audience`: the group (or groups) the copy is for, by subject id.
+export const rulesFor = (rules: StrategyRule[], channel: ChannelId, audience: string | string[]): StrategyRule[] => {
+  const groups = new Set((Array.isArray(audience) ? audience : [audience]).map((a) => `audience:${a}`));
+  return rules.filter((r) => r.scope === "global" || r.scope === `channel:${channel}` || groups.has(r.scope));
+};
 
 // The audience a piece of copy is for, by subject id: its card's own audience, the card's subject when
 // it's an audience card, else the subject of the one audience card linked straight to it. A card from
@@ -26,7 +29,7 @@ const items = (t: string): number => {
   return bullets || (t.match(/[.!?](\s|$)/g) ?? []).length;
 };
 
-export const ruleChecks = (rules: StrategyRule[], channel: ChannelId, audience: string, text: string): Check[] =>
+export const ruleChecks = (rules: StrategyRule[], channel: ChannelId, audience: string | string[], text: string): Check[] =>
   rulesFor(rules, channel, audience)
     .filter((r) => r.kind !== "note")
     .map((r): Check => {

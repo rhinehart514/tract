@@ -192,7 +192,20 @@ create table embeddings (
 create trigger embeddings_changed after insert or update or delete on embeddings for each statement execute function tract_changed();
 `;
 
+// Who copy goes to (docs/adr/0002, 0011): an email's recipient and a template's items, each with its
+// fill-ins and its own approval, hold and send. The words stay in the .tract file; the people stay here.
+// Item '' is the copy's own recipient. Not in TABLES: the old SQLite schema had no place for them.
+const RECIPIENTS = `
+create table truth_recipients (
+  product text not null, asset text not null, item text not null, position bigint not null default 0,
+  recipient text, fill text not null default '{}', approved text, held text not null default '[]', delivered text,
+  primary key (product, asset, item)
+);
+create trigger truth_recipients_changed after insert or update or delete on truth_recipients for each statement execute function tract_changed();
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
+  { version: 3, name: "recipients", sql: RECIPIENTS },
 ];

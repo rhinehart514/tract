@@ -8,7 +8,6 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import { boardLink, ensureApp } from "../server/launch.ts";
-import { renderCitations } from "../core/claimtext.ts";
 import { ArchitectureSchema } from "../truth/architecture.ts";
 import { slugOf, startRepo } from "../truth/start.ts";
 import { SHIP_STEPS, STATUS_STEPS, startSteps } from "./prompts.ts";
@@ -281,7 +280,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
     {
       title: "Suggest public copy",
       description:
-        "Suggest words that go out for the product: the hero, pricing, a page, the changelog, a post, or an email (including a reply to someone who said something: pass their signal ids as replies, and for an email their address as to). It waits beside the current words until a person accepts or rejects it; you never change the copy itself, and nothing publishes or sends without their approval; the person sends posts and emails themselves. To start new copy, give a new asset_id (lowercase-with-dashes) with its kind and, if it belongs to a card, the card's id. Write the finished words in plain language, using the facts as they're worded (get_offer) and the buyers' own words where you have them (get_signals). For a hero, page or email the title is the headline or subject; don't repeat it in the body. The result lists the checks the words fail: if any are there (a word budget, a fact said differently), fix them and suggest again once. Say in `why` what changed and what it's grounded in.",
+        "Suggest words that go out for the product: the hero, pricing, a page, the changelog, a post, or an email (including a reply to someone who said something: pass their signal ids as replies, and for an email their address as to). It waits beside the current words until a person accepts or rejects it; you never change the copy itself, and nothing publishes or sends without their approval; the person sends posts and emails themselves. To start new copy, give a new asset_id (lowercase-with-dashes) with its kind and, if it belongs to a card, the card's id. Write the finished words in plain language, using the facts as they're worded (get_offer) and the buyers' own words where you have them (get_signals). Name facts and prices instead of copying them: {fact-id} for a fact, {price}, {promise} and {offer} for the open GTM's offer lines, {price.<gtm id>} for another GTM's. They stay references and are filled in when the words are read, published or sent, so a price change reaches every line that names it. For one email or post filled in for many people, give items (each with to and its words in with) and write {item.name} where each one's words go; the person approves the template once after reading a sample, and every item is still checked. For a hero, page or email the title is the headline or subject; don't repeat it in the body. The result lists the checks the words fail: if any are there (a word budget, a fact said differently), fix them and suggest again once. Say in `why` what changed and what it's grounded in.",
       inputSchema: z.object({
         product: z.string(),
         asset_id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,60}$/),
@@ -292,6 +291,8 @@ export const buildServer = (gtm: Gtm): McpServer => {
         // Only for new copy: an email's recipient, and the finds this answers.
         to: z.email().optional(),
         replies: z.array(z.number().int()).max(20).optional(),
+        // Only for new copy: a template's items, each with its recipient and the words that fill it in.
+        items: z.array(z.object({ key: z.string().max(60).optional(), to: z.string().max(320).optional(), with: z.record(z.string().max(40), z.string().max(400)).optional() })).max(500).optional(),
         title: z.string().max(300).default(""),
         body: z.string().min(1).max(20000),
         why: z.string().max(600),
@@ -301,15 +302,15 @@ export const buildServer = (gtm: Gtm): McpServer => {
     },
     async (a) => {
       for (const id of a.replies ?? []) if ((await gtm.signal.signal(id)).product !== a.product) throw new Error(`Signal ${id} belongs to another product.`);
-      const claims = (await gtm.truth.offer(a.product)).claims;
-      const asset = await gtm.assets.suggest(a.product, a.asset_id, { kind: a.kind, card: a.card ?? null, file: a.file ?? null, to: a.to ?? null, replies: a.replies, title: renderCitations(a.title, claims), body: renderCitations(a.body, claims), why: a.why, by: a.agent });
+      // Named values stay references: they're filled in when the words are read, published or sent.
+      const asset = await gtm.assets.suggest(a.product, a.asset_id, { kind: a.kind, card: a.card ?? null, file: a.file ?? null, to: a.to ?? null, replies: a.replies, items: a.items, title: a.title, body: a.body, why: a.why, by: a.agent });
       if (a.request_id) await gtm.requests.resolve(a.request_id, `Suggested new words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}: ${a.why}`, a.agent);
       await run(a.product, a.agent, [], [`asset:${a.asset_id}`]);
       const agent = who(a.agent);
       const page = await pageOf(a.product);
       const runId = await runOf(a.product, agent, a.request_id);
       await gtm.activity.record(a.product, { page, who: agent, kind: "copy", said: `Suggested words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}`, cards: asset.card ? [asset.card] : [], run: runId });
-      return text({ suggested: asset, failing: (await gtm.assets.verdict(a.product, { kind: asset.kind, card: asset.card, title: asset.suggested?.title ?? "", body: asset.suggested?.body ?? "" })).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
+      return text({ suggested: asset, failing: (await gtm.assets.verdict(a.product, { kind: asset.kind, card: asset.card, gtm: asset.gtm, items: asset.items, to: asset.to, title: asset.suggested?.title ?? "", body: asset.suggested?.body ?? "" })).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
     },
   );
 
@@ -466,10 +467,12 @@ export const buildServer = (gtm: Gtm): McpServer => {
     "propose_offer_change",
     {
       title: "Propose an offer change",
-      description: "Propose a new primary promise, buyer or offer line, with the evidence behind it. A person accepts or rejects it; accepting rewrites those lines in the product's .tract file.",
-      inputSchema: z.object({ product: z.string(), message: z.string().optional(), buyer: z.string().optional(), offer: z.string().optional(), rationale: z.string().max(2000), agent: z.string().default("agent") }),
+      description:
+        "Propose a new primary promise, buyer, offer line or price, with the evidence behind it. Each GTM can have its own offer: pass gtm (a page id from get_offer's gtms) to propose that GTM's own promise, price, offer line or groups of buyers (audiences, as subject ids from get_subjects) without touching the product's. A person accepts or rejects it; accepting rewrites those lines in the product's .tract file.",
+      inputSchema: z.object({ product: z.string(), gtm: z.string().optional(), message: z.string().optional(), buyer: z.string().optional(), offer: z.string().optional(), price: z.string().optional(), audiences: z.array(z.string()).optional(), rationale: z.string().max(2000), agent: z.string().default("agent") }),
     },
-    async ({ product, message, buyer, offer, rationale, agent }) => text(await gtm.truth.propose(product, "offer", Object.fromEntries(Object.entries({ message, buyer, offer }).filter(([, v]) => v)), rationale, agent)),
+    async ({ product, gtm: page, message, buyer, offer, price, audiences, rationale, agent }) =>
+      text(await gtm.truth.propose(product, "offer", Object.fromEntries(Object.entries({ gtm: page, message, buyer, offer, price, audiences }).filter(([, v]) => (Array.isArray(v) ? v.length : v))), rationale, agent)),
   );
 
   server.registerTool(
@@ -601,7 +604,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
     {
       title: "Fork the GTM",
       description:
-        "Copy the open GTM into a new one and open it, to try something bold without touching the original. The person sees it open, and can put the two side by side in Compare. Your next changes land on the fork.",
+        "Copy the open GTM into a new one and open it, to try something bold without touching the original. The fork takes the GTM's own offer with it (promise, price, offer line, groups of buyers); change it there with propose_offer_change and gtm. The person sees it open, and can put the two side by side in Compare. Your next changes land on the fork.",
       inputSchema: z.object({ product: z.string(), name: z.string().min(1).max(80), agent: z.string().default("agent") }),
     },
     async ({ product, name, agent }) => {

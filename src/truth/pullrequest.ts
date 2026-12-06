@@ -1,0 +1,117 @@
+// Publishing copy as a pull request through the person's own GitHub account (docs/adr/0010). Tract
+// writes one file on a new branch, pushes that branch, and asks the person's gh to open a pull request
+// against the default branch. Merging it is the person's yes. Tract never pushes to the default branch,
+// never merges, and never touches the person's working tree or their checked-out branch: the commit is
+// made in a throwaway worktree off the remote's default branch, which is removed after.
+
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { GtmError } from "../shared/errors.ts";
+
+// How a command runs: git and gh, in a folder. Tests pass a fake gh through TRACT_GH.
+export type GhRun = (cmd: "git" | "gh", args: string[], cwd: string) => string;
+
+const ghBin = (): string => process.env.TRACT_GH?.trim() || "gh";
+
+export const runCommand: GhRun = (cmd, args, cwd) =>
+  execFileSync(cmd === "gh" ? ghBin() : "git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1" } }).trim();
+
+const why = (e: unknown): string => {
+  const err = e as { stderr?: string | Buffer; message?: string; code?: string };
+  return (String(err.stderr ?? "").trim() || err.message || String(e)).split("\n")[0] ?? "";
+};
+
+// The branch the remote treats as its default, from the remote itself.
+const defaultBranch = (run: GhRun, repo: string): string => {
+  const out = run("git", ["ls-remote", "--symref", "origin", "HEAD"], repo);
+  const m = /^ref: refs\/heads\/(\S+)\s+HEAD/m.exec(out);
+  if (!m?.[1]) throw new GtmError("Couldn't tell which branch is the repo's default on origin.", 409, "no_default_branch");
+  return m[1];
+};
+
+// What's missing before Tract can open a pull request, in plain words, or null when nothing is.
+export const pullRequestReady = (repo: string, run: GhRun = runCommand): string | null => {
+  try {
+    run("git", ["rev-parse", "--is-inside-work-tree"], repo);
+  } catch {
+    return "This product's folder isn't a git repo, so there's nothing to open a pull request on.";
+  }
+  try {
+    run("git", ["remote", "get-url", "origin"], repo);
+  } catch {
+    return "The repo has no remote called origin to push a branch to.";
+  }
+  try {
+    run("gh", ["--version"], repo);
+  } catch {
+    return "GitHub's gh tool isn't installed here. Install it (brew install gh), run gh auth login, then try again.";
+  }
+  try {
+    run("gh", ["auth", "status"], repo);
+  } catch {
+    return "gh isn't signed in to GitHub. Run gh auth login, then try again.";
+  }
+  return null;
+};
+
+export interface PullRequestDraft {
+  // Relative to the repo root; already checked to stay inside it.
+  file: string;
+  text: string;
+  branch: string;
+  title: string;
+  body: string;
+}
+
+export const openPullRequest = (repo: string, draft: PullRequestDraft, run: GhRun = runCommand): { url: string; branch: string; base: string } => {
+  const missing = pullRequestReady(repo, run);
+  if (missing) throw new GtmError(missing, 409, "no_gh");
+  const base = defaultBranch(run, repo);
+  const branch = draft.branch.replace(/[^A-Za-z0-9._/-]+/g, "-");
+  // The one rule that matters most here: the default branch is never the one pushed.
+  if (!branch || branch === base || branch === "HEAD" || !branch.startsWith("tract/")) throw new GtmError("Tract only pushes branches of its own, never the default branch.", 409, "bad_branch");
+  try {
+    run("git", ["fetch", "--quiet", "origin", `refs/heads/${base}`], repo);
+  } catch (e) {
+    throw new GtmError(`Couldn't fetch ${base} from origin: ${why(e)}`, 502, "fetch_failed");
+  }
+  const tmp = mkdtempSync(join(tmpdir(), "tract-pr-"));
+  const work = join(tmp, "work");
+  try {
+    // A detached worktree off origin's default branch: no local branch is made or switched.
+    run("git", ["worktree", "add", "--quiet", "--detach", work, "FETCH_HEAD"], repo);
+    const target = join(work, draft.file);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, draft.text);
+    run("git", ["add", "--", draft.file], work);
+    try {
+      run("git", ["commit", "--quiet", "-m", draft.title], work);
+    } catch (e) {
+      const said = why(e);
+      throw new GtmError(/nothing to commit|no changes added/i.test(said) ? `${draft.file} on ${base} already says exactly this.` : `Couldn't commit the file: ${said}`, 409, "commit_failed");
+    }
+    try {
+      run("git", ["push", "--quiet", "origin", `HEAD:refs/heads/${branch}`], work);
+    } catch (e) {
+      throw new GtmError(`Couldn't push the branch ${branch}: ${why(e)}`, 502, "push_failed");
+    }
+    let out: string;
+    try {
+      out = run("gh", ["pr", "create", "--head", branch, "--base", base, "--title", draft.title, "--body", draft.body], repo);
+    } catch (e) {
+      throw new GtmError(`The branch ${branch} is pushed, but gh couldn't open the pull request: ${why(e)}`, 502, "pr_failed");
+    }
+    const url = /https?:\/\/\S+/.exec(out)?.[0];
+    if (!url) throw new GtmError(`The branch ${branch} is pushed, but gh didn't say where the pull request is.`, 502, "pr_failed");
+    return { url, branch, base };
+  } finally {
+    try {
+      run("git", ["worktree", "remove", "--force", work], repo);
+    } catch {
+      // Already gone, or never made: nothing to clean.
+    }
+    rmSync(tmp, { recursive: true, force: true });
+  }
+};

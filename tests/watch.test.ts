@@ -234,7 +234,7 @@ describe("checks", () => {
 
     it("checks copy too, but not copy already red for the same numbers", async () => {
       const i = base();
-      const copy = { id: "post", kind: "post", card: null, title: "Launch", body: "Saves agencies 40 hours a month.", delivered: { via: "copied", on: "2026-12-01", hash: "h" }, failing: [] } as never;
+      const copy = { id: "post", kind: "post", card: null, title: "Launch", body: "Saves agencies 40 hours a month.", shown: { title: "Launch", body: "Saves agencies 40 hours a month." }, delivered: { via: "copied", on: "2026-12-01", hash: "h" }, failing: [] } as never;
       i.assets = [copy];
       expect(runChecks(i).checks).toEqual([expect.objectContaining({ id: "numbers-trail", asset: "post" })]);
       i.assets = [{ ...(copy as object), delivered: null, failing: ["Numbers backed: 40"] } as never];

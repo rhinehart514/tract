@@ -14,7 +14,7 @@ import { writtenOnly } from "../core/claimtext.ts";
 import { addressFingerprint, parseAnchor, readAnchor, type WebProof, type WebRead } from "./anchors.ts";
 import { applyByAgent, keepChange, listHistory, readProduction, undoAgent, writeProduction } from "./architecture.ts";
 import { addPage, listPages, openPage, removePage, renamePage } from "./pages.ts";
-import { addSubjects, claimHistory, dropClaimVersion, findTract, mergeSubjectsIn, readDoc, readSubjects, readTruth, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
+import { addSubjects, claimHistory, dropClaimVersion, findTract, mergeSubjectsIn, readDoc, readSubjects, readTruth, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, applyOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
 import { findSubject } from "../core/subjects.ts";
 import { aSubjectKind, type Subject } from "../core/types.ts";
 
@@ -60,10 +60,28 @@ export const FactChange = z
   .pipe(ClaimChange);
 export type FactChange = ClaimChange;
 
-// What an offer proposal carries: a new promise, buyer or offer line.
+// What an offer proposal carries: a new promise, buyer, offer line, price or groups of buyers; with
+// `gtm`, for that GTM alone (docs/adr/0013).
 export const OfferChange = z
-  .object({ message: z.string().trim().min(1).max(600).optional(), buyer: z.string().trim().min(1).max(600).optional(), offer: z.string().trim().min(1).max(600).optional() })
-  .refine((o) => o.message || o.buyer || o.offer, "Give a new promise, buyer or offer line.");
+  .object({
+    message: z.string().trim().min(1).max(600).optional(),
+    buyer: z.string().trim().min(1).max(600).optional(),
+    offer: z.string().trim().min(1).max(600).optional(),
+    price: z.string().trim().min(1).max(200).optional(),
+    audiences: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]*$/)).min(1).max(12).optional(),
+    gtm: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).optional(),
+  })
+  .refine((o) => o.message || o.buyer || o.offer || o.price || o.audiences, "Give a new promise, buyer, offer line, price or groups of buyers.")
+  .refine((o) => !(o.gtm && o.buyer), "The buyer is the product's. A GTM picks its own groups of buyers (audiences) instead.")
+  .refine((o) => o.gtm || !o.audiences, "Groups of buyers are set per GTM: name the gtm.");
+
+// A person setting a GTM's own offer: an empty value takes that field back to the product's.
+export const GtmOfferEdit = z.object({
+  message: z.string().trim().max(600).optional(),
+  offer: z.string().trim().max(600).optional(),
+  price: z.string().trim().max(200).optional(),
+  audiences: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]*$/)).max(12).optional(),
+});
 
 // Two subjects that are one thing: accepting folds `from` into `into` (references move, history kept).
 export const SubjectMerge = z.object({ from: z.string().trim().min(1).max(40), into: z.string().trim().min(1).max(40) }).refine((m) => m.from !== m.into, "Name two different subjects.");
@@ -120,6 +138,10 @@ export interface ProductTruth {
   addPage(product: string, name: string, copy: boolean): Promise<string>;
   renamePage(product: string, id: string, name: string): Promise<void>;
   removePage(product: string, id: string): Promise<void>;
+  // Human-only: a GTM's own promise, price, offer line or groups of buyers. Empty takes one back.
+  setGtmOffer(product: string, gtm: string, fields: z.output<typeof GtmOfferEdit>): Promise<void>;
+  // Every GTM's board by page id: copy on a GTM finds its card there.
+  boards(product: string): Promise<Record<string, Pick<Architecture, "nodes" | "edges">>>;
   // The real things this product's GTM is about (audiences, rivals, partners, channels, markets).
   subjects(product: string): Promise<Subject[]>;
   // A person's call: fold one subject into another. Every reference moves; the history is kept.
@@ -266,6 +288,8 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       pillars: t.pillars,
       audiences: t.audiences,
       offer: t.offer,
+      price: t.price,
+      gtms: t.gtms,
       disqualifiers: t.disqualifiers,
       claims,
       pricingTiers: claims.filter((c) => c.id.startsWith("price.")),
@@ -540,7 +564,10 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
         merge.from = from.id;
         merge.into = into.id;
       }
-      const body = claimChange ?? merge ?? (kind === "offer" ? OfferChange.parse(payload) : RuleChange.parse(payload));
+      const offerChange = kind === "offer" ? OfferChange.parse(payload) : null;
+      // A GTM or group of buyers that isn't there is refused now, not when a person accepts it.
+      if (offerChange?.gtm) applyOfferFields(structuredClone(readDoc(findTract(repo))), offerChange);
+      const body = claimChange ?? merge ?? offerChange ?? RuleChange.parse(payload);
       const made = await db.one("insert into truth_proposals (product, kind, payload, rationale, proposed_by) values (?, ?, ?, ?, ?) returning *", product, kind, JSON.stringify(body), rationale, by);
       return toProposal(made as Record<string, unknown>);
     },
@@ -561,6 +588,13 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     addPage: async (product, name, copy) => addPage(await fileOf(product), name, copy),
     renamePage: async (product, id, name) => renamePage(await fileOf(product), id, name),
     removePage: async (product, id) => removePage(await fileOf(product), id),
+    setGtmOffer: async (product, gtm, fields) => writeOfferFields(readTruth(await repoOf(product)), { ...fields, gtm }),
+    async boards(product) {
+      const d = readDoc(await fileOf(product));
+      const out: Record<string, Pick<Architecture, "nodes" | "edges">> = { [d.page]: d.board as Architecture };
+      for (const p of d.pages) if (p.id !== d.page) out[p.id] = (p.board ?? { nodes: [], edges: [] }) as Architecture;
+      return out;
+    },
     subjects: async (product) => readSubjects(await fileOf(product)),
     mergeSubjects: (product, a, b) => mergeSubjects(product, a, b),
     addSubjects: async (product, add) => addSubjects(await fileOf(product), add),

@@ -2,6 +2,8 @@
 // so the server, the MCP and the web app all speak exactly the same shapes.
 // See GLOSSARY.md for what each term means.
 
+import type { GtmOffer, OfferField } from "./offers.ts";
+
 // ---------------------------------------------------------------- Product Truth
 
 export const CLAIM_STATUSES = ["verified", "stale", "removed", "unverified"] as const;
@@ -186,7 +188,11 @@ export interface Offer {
   pillars: string[];
   audiences: Audience[];
   offer: string;
+  // What it costs, in words ("$295 a year"). Blank when the product hasn't said.
+  price: string;
   disqualifiers: string[];
+  // Each GTM's offer (docs/adr/0013), with the base filled in where it sets nothing.
+  gtms: GtmOffer[];
   // Facts only: what copy may say. Beliefs, assumptions and decisions are in `held`.
   claims: Claim[];
   pricingTiers: Claim[];
@@ -356,6 +362,9 @@ export interface PageInfo {
   // Its bet, short: what it says, its stage, how far the test has got (n of `of`), and the date that decides it.
   // `tally` and `start` let the list and Compare show its pace and its line.
   bet: { says: string; stage: Stage; n: number | null; of: number | null; by: string; pass: string; tally: { on: string; n: number }[]; start: string | null } | null;
+  // Its offer: its own promise, price, offer line and groups of buyers, the product's where it sets none.
+  // `own`: the fields it sets itself.
+  offer: { promise: string; price: string; offer: string; audiences: { id: string; who: string }[]; own: OfferField[] };
 }
 
 // One change Claude made to the board, by card id: what it added, changed and removed, and the
@@ -441,7 +450,7 @@ export interface Asset {
   // The text you approved, by hash. Any edit after takes the approval back.
   // `override`: the reason a person gave to approve past a word or length limit. Facts are never overridden.
   approved: { hash: string; on: string; override?: string } | null;
-  published: { hash: string; on: string; file: string; print?: string } | null;
+  published: { hash: string; reads?: string; on: string; file: string; print?: string } | null;
   // Claude's version waiting for your yes. `stale`: written against text you've changed since.
   suggested: { title: string; body: string; why: string; by: string; at: string; stale: boolean } | null;
   hash: string;
@@ -450,6 +459,37 @@ export interface Asset {
   // The finds this answers (a reply to someone); delivering it marks them answered.
   replies: number[];
   // A post or email the person sent themselves: through Gmail drafts, or copied and posted.
+  delivered: { via: "gmail" | "copied"; on: string; hash: string } | null;
+  // The GTM it's for (a page id): it's checked against that GTM's offer. Null: copy from before GTMs had
+  // their own offers, checked against the product's.
+  gtm: string | null;
+  // The words as they read, with every named value ({price}, {fact-id}) filled in, and their hash.
+  shown: { title: string; body: string };
+  reads: string;
+  // The named values the words use, with what each says now.
+  values: { id: string; text: string }[];
+  // It was approved, but a value it names has changed since: what each said then and says now. Until
+  // a person reads it again and approves, it doesn't count as approved.
+  lapsed: { id: string; was: string; now: string }[];
+  // A template: the same words filled in for each item ({item.name}). Empty for one-off copy.
+  items: AssetItem[];
+  // What approving the template means: the items shown first, and what the yes touches.
+  template: { sample: string[]; touches: string } | null;
+  // A pull request Tract opened for it through the person's own gh. Merging it is their yes.
+  pr: { url: string; branch: string; base: string; file: string; hash: string; on: string } | null;
+}
+
+// One filled-in item of a template, as it reads. `state`: approved with the template, held back by a
+// check it fails (`why`), waiting for a yes (new or changed since), or sent.
+export interface AssetItem {
+  key: string;
+  to: string | null;
+  with: Record<string, string>;
+  title: string;
+  body: string;
+  hash: string;
+  state: "approved" | "held" | "waiting" | "sent";
+  why: string[];
   delivered: { via: "gmail" | "copied"; on: string; hash: string } | null;
 }
 

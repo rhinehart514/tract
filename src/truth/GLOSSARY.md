@@ -5,12 +5,16 @@ What you sell and who it's for, read from the product repo's committed `.tract` 
 ## Language
 
 **Offer**:
-What a product sells, to whom, for how much, with exactly one primary promise.
+What a product sells, to whom, for how much, with exactly one primary promise per GTM. The product has a base offer (promise, buyer, offer line, price); each GTM can set its own promise, groups of buyers (subject ids), price and offer line over it, and takes the base for the rest (docs/adr/0013). Copy on a GTM is checked against that GTM's offer.
 _Avoid_: positioning doc, brand book
 
 **Primary promise**:
-The one sentence all copy for this offer must be consistent with.
+The one sentence all copy for a GTM's offer must be consistent with. One per GTM: the product's, unless the GTM sets its own.
 _Avoid_: tagline, value prop, message
+
+**Named value**:
+A fact or an offer line that copy refers to by name instead of copying its words: `{fact-id}`, `{price}`, `{promise}`, `{offer}` for the copy's own GTM, `{price.<gtm>}` for another GTM's, and `{item.name}` for a template's item. It stays a reference in the `.tract` file and is filled in when the copy is read, checked, published or sent, so a change reaches every word that names it. An approval keeps what each named value said; when one changes, the copy needs a fresh look before it counts as approved again.
+_Avoid_: variable, placeholder, token
 
 **Subject**:
 A real thing the go-to-market is about that isn't a person: a group of buyers (audience), a rival, a partner, a channel or a market. Kept once in the `.tract` file's `subjects`, with a stable id, a name, one line about it, external ids where known (a rival's or partner's domain, a channel's id in the distribution index) and `mergedFrom`, the subjects folded into it. Cards, a surface's `audience`, rule scopes (`audience:<id>`) and claims reference it by id; none of them owns it. Editing a card that shows it edits it; deleting the card leaves it. Two that turn out to be one are merged: every reference moves and the old id still resolves. People are never subjects in the file (docs/adr/0002, 0011).
@@ -47,6 +51,12 @@ _Avoid_: guideline, preference
 **Copy** (asset):
 Public words that speak for the product: the homepage hero, pricing, a page, a launch post, an onboarding email, the changelog. Kept in the `.tract` file so every change is a git diff; a person edits and approves it, an agent only suggests.
 _Avoid_: content, collateral
+
+**Template** (copy):
+One post or email filled in for many items, each with its recipient and its own words (`{item.name}`). A person approves it once, after reading a sample of filled-in items (up to three: the first, the middle and the last) and a line saying what the yes touches and that sends can't be undone. Every item is still checked on its own, and any that fails comes back by itself. Only a person approves a template (docs/adr/0010).
+
+**Pull request** (publishing):
+The other way copy publishes into the repo: Tract writes the file on a new branch and opens a pull request through the person's own `gh`. Merging it is the person's yes for that file; Tract never merges and never pushes to the default branch. The pull request's link is kept on the copy.
 
 **Suggestion** (on copy):
 An agent's words beside the copy, waiting for a person to accept or reject them. Stale when the copy changed after it was written.

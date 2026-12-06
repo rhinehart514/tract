@@ -4,11 +4,11 @@
 // The words live in the .tract file, so every change is a git diff. A swap or cut you make
 // by hand can become a rule, so the next draft makes it too.
 
-import { Check, Copy, ExternalLink, FileText, Trash2 } from "lucide-react";
+import { Check, Copy, ExternalLink, FileText, GitPullRequest, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Verdict } from "@core/checks.ts";
 import { removedPhrases, swappedPhrases } from "@core/edits.ts";
-import type { AgentRequest, Asset, AssetKind } from "@core/types.ts";
+import type { AgentRequest, Asset, AssetItem, AssetKind } from "@core/types.ts";
 import { gmailComposeUrl } from "@core/compose.ts";
 import { tagLinks } from "@core/ref.ts";
 import { Button } from "@/components/ui/button";
@@ -37,11 +37,15 @@ export const defaultFile = (a: Pick<Asset, "kind" | "title" | "file">): string =
 export const assetState = (a: Asset, untrue = false): { text: string; tone: "quiet" | "warn" | "ok" } =>
   untrue && (a.delivered || a.published)
     ? { text: "Out, but a fact in it is no longer true", tone: "warn" }
+    : a.lapsed.length
+    ? { text: "Approved, but a value in it changed", tone: "warn" }
+    : a.items.length
+    ? { text: templateState(a.items), tone: a.items.some((i) => i.state === "held") ? "warn" : a.items.every((i) => i.state === "sent") ? "ok" : "quiet" }
     : a.delivered
     ? { text: a.delivered.via === "gmail" ? "Sent through Gmail drafts" : "Sent", tone: "ok" }
     : a.suggested
     ? { text: "Claude suggests new words", tone: "warn" }
-    : a.published && a.published.hash !== a.hash
+    : a.published && (a.published.hash !== a.hash || (a.published.reads && a.published.reads !== a.reads))
       ? { text: "Changed since you published", tone: "warn" }
       : a.published
         ? { text: `Published to ${a.published.file}`, tone: "ok" }
@@ -50,6 +54,16 @@ export const assetState = (a: Asset, untrue = false): { text: string; tone: "qui
           : !a.body.trim()
             ? { text: "Empty", tone: "quiet" }
             : { text: "Draft", tone: "quiet" };
+
+// A template in one phrase: how many of its items are out, approved, held back or waiting.
+const templateState = (items: AssetItem[]): string => {
+  const n = (s: AssetItem["state"]) => items.filter((i) => i.state === s).length;
+  const parts = [n("sent") && `${n("sent")} sent`, n("approved") && `${n("approved")} approved`, n("held") && `${n("held")} held back`, n("waiting") && `${n("waiting")} waiting`].filter(Boolean);
+  return `For ${items.length} · ${parts.join(", ")}`;
+};
+
+// The fields a template fills in for each item ({item.name}), in the order the words name them.
+const fieldsIn = (text: string): string[] => [...new Set([...text.matchAll(/\{item\.([a-z0-9_-]+)\}/gi)].map((m) => (m[1] ?? "").toLowerCase()))].filter((f) => f && f !== "to");
 
 // A piece of copy as it sits on the board, under its card.
 // untrue: an open alert says a fact in these words is no longer true.
@@ -153,8 +167,9 @@ export function AssetPanel({
   }, [product, asset.id]);
 
   // Edits in quick succession (headline, then body) go out as one save, never dropping one.
-  const pending = useRef<{ title?: string; body?: string; file?: string | null; to?: string | null }>({});
-  const save = (change: { title?: string; body?: string; file?: string | null; to?: string | null }, now = false) => {
+  type Patch = { title?: string; body?: string; file?: string | null; to?: string | null; items?: ItemRow[] | null };
+  const pending = useRef<Patch>({});
+  const save = (change: Patch, now = false) => {
     window.clearTimeout(timer.current);
     pending.current = { ...pending.current, ...change };
     setStatus("saving");
@@ -228,7 +243,7 @@ export function AssetPanel({
     // A fresh "All backed." from Claude covers what the word checks can't read.
     if (vouch.length && !backedNow && confirm !== "approve") return setConfirm("approve");
     setConfirm(null);
-    void act(api.approveAsset(product, asset.id, saved.hash, needsReason ? reason.trim() : undefined));
+    void act(api.approveAsset(product, asset.id, saved.hash, needsReason ? reason.trim() : undefined, saved.reads));
   };
 
   // Sending: Claude puts an approved email into your Gmail drafts (once Gmail confirms, it's sent),
@@ -272,14 +287,37 @@ export function AssetPanel({
       (e: Error) => (e instanceof ApiError && e.code === "file_changed" ? setClash(e.message) : setError(e.message)),
     );
   };
+  // Publishing as a pull request: Tract writes the file on a new branch through your own gh. Merging
+  // it is your yes, so it doesn't wait on Approve; a fact the code doesn't back still stops it.
+  const [prConfirm, setPrConfirm] = useState(false);
+  const [prBusy, setPrBusy] = useState(false);
+  const pullRequest = () => {
+    if (!prConfirm) return setPrConfirm(true);
+    setPrConfirm(false);
+    setPrBusy(true);
+    (target === (saved.file ?? "") ? Promise.resolve(saved) : api.saveAsset(product, asset.id, { file: target }))
+      .then(() => api.pullRequestAsset(product, asset.id))
+      .then(
+        (a) => {
+          setSaved(a);
+          setError(null);
+          onChanged();
+        },
+        (e: Error) => setError(e.message),
+      )
+      .finally(() => setPrBusy(false));
+  };
+  const prCurrent = saved.pr && saved.pr.hash === saved.reads;
   const remove = () => {
     if (confirm !== "delete") return setConfirm("delete");
     api.deleteAsset(product, asset.id).then(onDeleted, (e: Error) => setError(e.message));
   };
   // Approved words leave with their ref on every link, so what comes back lands here.
   const out = (text: string) => (approved ? tagLinks(text, asset.id) : text);
+  // The words as they read: every named value ({price}) filled in from this copy's GTM.
+  const reads = dirty ? { title, body } : saved.shown;
   const copy = () =>
-    navigator.clipboard.writeText(out([title, body].filter((x) => x.trim()).join("\n\n"))).then(
+    navigator.clipboard.writeText(out([reads.title, reads.body].filter((x) => x.trim()).join("\n\n"))).then(
       () => setCopied(true),
       (e: Error) => setError(`Couldn't copy: ${e.message}`),
     );
@@ -328,7 +366,7 @@ export function AssetPanel({
       )}
 
       <section aria-label="The words" className="space-y-3">
-        {asset.kind === "email" && (
+        {asset.kind === "email" && saved.items.length === 0 && (
           <label className="block space-y-1.5">
             <span className="text-sm text-muted-foreground">To</span>
             <Input
@@ -381,6 +419,25 @@ export function AssetPanel({
         </div>
       </section>
 
+      {saved.values.length > 0 && !dirty && (
+        <section aria-label="As it reads" className="space-y-2 rounded-panel bg-muted/60 p-3 text-sm">
+          <p className="text-muted-foreground">As it reads</p>
+          <div className="space-y-1 whitespace-pre-wrap text-foreground">
+            {saved.shown.title && <p className="font-medium">{saved.shown.title}</p>}
+            <p>{saved.shown.body}</p>
+          </div>
+          <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            {saved.values.map((v) => (
+              <li key={v.id}>
+                <span className="font-mono">{`{${v.id}}`}</span> is “{v.text.length > 60 ? `${v.text.slice(0, 59)}…` : v.text}”
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {sends && !sent && <ItemsEditor key={saved.items.map((i) => i.key).join(",")} kind={asset.kind} body={`${title}\n${body}`} items={saved.items} onSave={(items) => save({ items }, true)} />}
+
       {(offers.swaps.length > 0 || offers.cuts.length > 0) && (
         <section aria-label="Make it a rule" className="space-y-2 rounded-panel bg-muted/60 p-3 text-sm">
           <p className="text-muted-foreground">Keep doing this in future drafts?</p>
@@ -430,7 +487,15 @@ export function AssetPanel({
         {!sent && body.trim() && <ClaudeCheck id={asset.id} text={body} requests={requests} onAsk={onAsk} onVerdict={setMeaning} />}
       </section>
 
-      {sent ? (
+      {saved.lapsed.length > 0 && (
+        <p role="status" className="text-sm text-warning">
+          {saved.lapsed.map((l) => `{${l.id}} changed from “${l.was}” to “${l.now || "nothing"}”`).join("; ")} since you approved it. Read it as it reads now, then approve again.
+        </p>
+      )}
+
+      {saved.items.length > 0 ? (
+        <TemplatePanel product={product} asset={saved} blocked={dirty || factsBlock} onDone={(a) => { setSaved(a); onChanged(); void loadVerdict(); }} onError={setError} />
+      ) : sent ? (
         <p className="flex items-center gap-1.5 text-sm text-success">
           <Check className="size-4" /> {st.text} {saved.delivered && agoWords(saved.delivered.on)}.
         </p>
@@ -472,7 +537,7 @@ export function AssetPanel({
                 <Copy /> {copied ? "Copied" : "Copy text"}
               </Button>
               {asset.kind === "email" && approved && (
-                <Button variant="ghost" render={<a href={gmailComposeUrl(to, title, out(body))} target="_blank" rel="noreferrer" />}>
+                <Button variant="ghost" render={<a href={gmailComposeUrl(to, reads.title, out(reads.body))} target="_blank" rel="noreferrer" />}>
                   <ExternalLink /> Open in Gmail
                 </Button>
               )}
@@ -508,10 +573,25 @@ export function AssetPanel({
           <Button variant={confirm === "publish" ? "default" : "outline"} disabled={!approved || !target || dirty} onClick={() => publish()} onBlur={() => confirm === "publish" && setConfirm(null)}>
             {confirm === "publish" ? `Yes, write it to ${target}` : "Publish"}
           </Button>
+          <Button variant={prConfirm ? "default" : "outline"} disabled={!target || dirty || !body.trim() || factsBlock || prBusy || Boolean(prCurrent)} onClick={pullRequest} onBlur={() => setPrConfirm(false)}>
+            <GitPullRequest /> {prBusy ? "Opening…" : prConfirm ? "Yes, open it" : "Open a pull request"}
+          </Button>
           <Button variant="outline" disabled={!body.trim()} onClick={() => void copy()} onBlur={() => setCopied(false)}>
             <Copy /> {copied ? "Copied" : "Copy text"}
           </Button>
         </div>
+        {prConfirm && <p className="text-sm text-muted-foreground">Tract writes {target} on a new branch and opens a pull request with your own gh. Merging it is your yes. Tract never merges and never touches your default branch.</p>}
+        {saved.pr && (
+          <p className="flex flex-wrap items-center gap-1.5 text-sm">
+            <GitPullRequest className="size-4 text-muted-foreground" />
+            <a className="text-foreground underline underline-offset-2" href={saved.pr.url} target="_blank" rel="noreferrer">
+              Pull request for {saved.pr.file}
+            </a>
+            <span className="text-muted-foreground">
+              · {prCurrent ? "merge it to publish" : "the words changed since; open a new one"} · {agoWords(saved.pr.on)}
+            </span>
+          </p>
+        )}
         {!target && approved && <p className="text-sm text-muted-foreground">Name the file to publish to.</p>}
         {clash && (
           <div role="alert" className="space-y-2 rounded-panel bg-warning/10 p-3 text-sm">
@@ -592,5 +672,131 @@ function ClaudeCheck({ id, text, requests, onAsk, onVerdict }: { id: string; tex
         {asking ? "Claude is reading it…" : done ? "Check again with Claude" : "Check it with Claude"}
       </Button>
     </div>
+  );
+}
+
+type ItemRow = { key?: string; to?: string | null; with?: Record<string, string> };
+
+// One post or email filled in for many: one line per item, the recipient first for an email, then the
+// words for each {item.field} the copy names, separated by commas.
+function ItemsEditor({ kind, body, items, onSave }: { kind: AssetKind; body: string; items: AssetItem[]; onSave: (items: ItemRow[] | null) => void }) {
+  const fields = fieldsIn(body);
+  const email = kind === "email";
+  const columns = [...(email ? ["email"] : []), ...fields];
+  const lineOf = (i: AssetItem) => [...(email ? [i.to ?? ""] : []), ...fields.map((f) => i.with[f] ?? "")].join(", ");
+  const [text, setText] = useState(items.filter((i) => i.state !== "sent").map(lineOf).join("\n"));
+  const [open, setOpen] = useState(items.length > 0);
+  if (!fields.length && !items.length)
+    return <p className="text-xs text-muted-foreground">To send it to many, write {"{item.name}"} where each one's own words go.</p>;
+  const parse = (): ItemRow[] =>
+    text
+      .split("\n")
+      .map((l) => l.split(",").map((c) => c.trim()))
+      .filter((cells) => cells.some(Boolean))
+      .map((cells) => {
+        const to = email ? cells[0] : undefined;
+        const rest = email ? cells.slice(1) : cells;
+        return { ...(to ? { to } : {}), with: Object.fromEntries(fields.map((f, n) => [f, n === fields.length - 1 ? rest.slice(n).join(", ") : (rest[n] ?? "")])) };
+      });
+  if (!open)
+    return (
+      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+        Fill it in for many
+      </Button>
+    );
+  return (
+    <label className="block space-y-1.5">
+      <span className="text-sm text-muted-foreground">
+        Fill it in for, one per line: {columns.join(", ")}
+      </span>
+      <Textarea
+        value={text}
+        className="min-h-24 font-mono text-xs"
+        placeholder={email ? "ana@agency.com, Ana" : "Ana"}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => {
+          const rows = parse();
+          onSave(rows.length ? rows : null);
+        }}
+      />
+    </label>
+  );
+}
+
+// A template's yes (docs/adr/0010): read a sample first, see what the yes touches, then approve it once.
+// Every item is still checked, and any that fails comes back on its own. Each item goes out on its own.
+function TemplatePanel({ product, asset, blocked, onDone, onError }: { product: string; asset: Asset; blocked: boolean; onDone: (a: Asset) => void; onError: (m: string) => void }) {
+  const [sure, setSure] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
+  const t = asset.template;
+  if (!t) return null;
+  const sample = t.sample.map((k) => asset.items.find((i) => i.key === k)).filter((i): i is AssetItem => Boolean(i));
+  const waiting = asset.items.filter((i) => i.state === "waiting").length;
+  const held = asset.items.filter((i) => i.state === "held").length;
+  const approve = () => {
+    if (!sure) return setSure(true);
+    setSure(false);
+    api.approveTemplate(product, asset.id, { hash: asset.hash, sample: t.sample, touches: t.touches }).then((r) => onDone(r.asset), (e: Error) => onError(e.message));
+  };
+  const sentIt = (key: string) => api.deliverAsset(product, asset.id, "copied", key).then(onDone, (e: Error) => onError(e.message));
+  const copy = (i: AssetItem) =>
+    navigator.clipboard.writeText(tagLinks([i.title, i.body].filter((x) => x.trim()).join("\n\n"), asset.id)).then(
+      () => setCopied(i.key),
+      (e: Error) => onError(`Couldn't copy: ${e.message}`),
+    );
+  return (
+    <section aria-label="Approve the template" className="space-y-4">
+      {waiting === 0 && held > 0 && (
+        <div className="space-y-2">
+          <p className="text-sm text-muted-foreground">Fix what's held back, then approve the template again. The ones already approved stay approved.</p>
+          <Button variant="outline" disabled={blocked} onClick={approve} onBlur={() => setSure(false)}>
+            {sure ? "Yes, approve again" : "Approve again"}
+          </Button>
+        </div>
+      )}
+      {waiting > 0 && (
+        <div className="space-y-3">
+          <h3 className="text-sm font-medium">
+            Read {sample.length === asset.items.length ? (sample.length === 1 ? "it" : `all ${sample.length}`) : `these ${sample.length} of ${asset.items.length}`} first
+          </h3>
+          <ol className="space-y-2">
+            {sample.map((i) => (
+              <li key={i.key} className="space-y-1 rounded-panel bg-surface p-3 text-sm ring-1 ring-border">
+                {i.to && <p className="text-xs text-muted-foreground">To {i.to}</p>}
+                {i.title && <p className="font-medium text-foreground">{i.title}</p>}
+                <p className="whitespace-pre-wrap text-foreground">{i.body}</p>
+              </li>
+            ))}
+          </ol>
+          <p className="text-sm text-foreground">{t.touches}</p>
+          <p className="text-sm text-muted-foreground">Every one is still checked. Any that fails a check comes back here on its own.</p>
+          <Button disabled={blocked} onClick={approve} onBlur={() => setSure(false)}>
+            {sure ? `Yes, approve all ${asset.items.filter((i) => i.state !== "sent").length}` : "Approve the template"}
+          </Button>
+          {blocked && <p className="text-sm text-muted-foreground">Fix the facts in red first.</p>}
+        </div>
+      )}
+      <ul aria-label="Each one" className="divide-y divide-border rounded-panel ring-1 ring-border">
+        {asset.items.map((i) => (
+          <li key={i.key} className="space-y-1 px-3 py-2 text-sm">
+            <div className="flex items-baseline gap-2">
+              <span className="min-w-0 flex-1 truncate text-foreground">{i.to ?? Object.values(i.with)[0] ?? i.key}</span>
+              <span className={cn("shrink-0 text-xs", i.state === "approved" || i.state === "sent" ? "text-success" : "text-muted-foreground")}>{i.state === "held" ? "Held back" : i.state === "approved" ? "Approved" : i.state === "sent" ? "Sent" : "Waiting"}</span>
+            </div>
+            {i.state === "held" && <p className="text-xs text-destructive">{i.why.join("; ")}</p>}
+            {i.state === "approved" && (
+              <span className="-ml-2.5 flex gap-1">
+                <Button size="sm" variant="ghost" onClick={() => void copy(i)} onBlur={() => setCopied(null)}>
+                  <Copy /> {copied === i.key ? "Copied" : "Copy"}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => void sentIt(i.key)}>
+                  I sent it
+                </Button>
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
