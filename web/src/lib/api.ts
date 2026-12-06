@@ -101,6 +101,8 @@ export const api = {
   addSaid: (product: string, card: string, quote: string, source: string, url?: string): Promise<{ id: number }> =>
     call(r.products[":product"].said.$post({ param: { product }, json: { card, quote, source, ...(url ? { url } : {}) } })),
   removeSaid: (product: string, id: number, card: string): Promise<{ ok: true }> => call(r.products[":product"].said[":id"].$delete({ param: { product, id: String(id) }, query: { card } })),
+  // Pull what came back by ref from the granted tools now (read-only, within the daily ceiling).
+  pullResults: (product: string): Promise<{ ok: boolean; recorded: number; note: string; missing: string[]; costUsd: number | null; since: string }> => call(r.products[":product"].results.pull.$post({ param: { product } })),
   setBet: (product: string, bet: Bet): Promise<Offer> => call(r.products[":product"].bet.$put({ param: { product }, json: bet })),
   repos: (): Promise<Repo[]> => call(r.repos.$get()),
   register: (dir: string): Promise<{ product: string }> => call(r.register.$post({ json: { dir } })),

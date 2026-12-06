@@ -355,3 +355,43 @@ test("replay steps through the day read-only; checks list what to fix; the trust
   const db = sql(openDb(`${RUN_DIR}tract.db`));
   for (const t of ["activity", "agent_runs", "checkpoints", "product_settings"]) db.run(`delete from ${t} where product = 'strelva'`);
 });
+
+test("results come back by ref: on the copy's chip, in the catch-up, and a pull from the bet says what it needs", async ({ page, context }) => {
+  // Copy on the strelva.com card went out; an agent with Stripe and Vercel recorded what came back.
+  const gtm = createGtm(openDb(`${RUN_DIR}tract.db`));
+  gtm.truth.setBet("strelva", { stage: "testing", says: "Agencies buy the kit", test: { by: "2027-01-15", pass: "10 kits" }, primary: "Kits sold", log: [{ on: "2026-12-01", stage: "testing", why: "Started" }] });
+  gtm.assets.save("strelva", "kit-post", { kind: "post", card: "home", title: "Agency kit", body: "The agency kit: https://buy.stripe.com/test_kit" });
+  gtm.assets.approve("strelva", "kit-post", gtm.assets.list("strelva").find((a) => a.id === "kit-post")?.hash ?? "", "Testing results");
+  gtm.assets.deliver("strelva", "kit-post", "copied");
+  const rec = (kind: "visit" | "payment", value: number, currency: string | null, sourceRef: string) => gtm.recordOutcome({ product: "strelva", ref: "kit-post", kind, value, currency, observedAt: "2026-12-05", source: currency ? "Stripe" : "Vercel", sourceRef, createdBy: "claude" });
+  rec("visit", 31, null, "e2e-v1");
+  rec("payment", 49, "USD", "e2e-cs1");
+  rec("payment", 49, "USD", "e2e-cs2");
+  try {
+    // Away for two days: the catch-up has a step for what came back.
+    await context.addInitScript(() => {
+      if (!sessionStorage.getItem("seeded-results")) {
+        localStorage.setItem("tract:seen:strelva", String(Date.now() - 2 * 86_400_000));
+        sessionStorage.setItem("seeded-results", "1");
+      }
+    });
+    await page.reload();
+    const pass = page.getByRole("region", { name: "Catch up" });
+    await expect(pass).toBeVisible();
+    for (let i = 0; i < 10 && !(await pass.getByText("Results came back").isVisible()); i++) await page.keyboard.press("ArrowRight");
+    await expect(pass.getByText(/2 payments \(\$98\) · 31 visits came back on strelva\.com since/)).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // The copy's chip says it in one quiet line; the bet counts the payments.
+    await expect(page.getByRole("button", { name: /^Agency kit/ }).first()).toContainText("31 visits · $98");
+    const bet = page.getByRole("region", { name: /^The bet/ });
+    await expect(bet.getByText("From 2 payments that came back by ref")).toBeVisible();
+    await expect(bet.getByText("Not pulled yet")).toBeVisible();
+    // No agent on this server: pulling says so instead of pretending.
+    await bet.getByRole("button", { name: "Pull results now" }).click();
+    await expect(bet.getByText(/Pulling results needs Claude Code/)).toBeVisible();
+  } finally {
+    const db = sql(openDb(`${RUN_DIR}tract.db`));
+    for (const t of ["signal_outcomes", "signal_pulls", "activity"]) db.run(`delete from ${t} where product = 'strelva'`);
+  }
+});

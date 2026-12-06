@@ -214,7 +214,8 @@ export interface AgentRunner {
   // Puts an approved email in Gmail Drafts: the run may use Gmail's create-draft tool and nothing else.
   mail(request: AgentRequest, repo: string): void;
   // Pulls results by ref: the granted connectors' read tools, record_outcome and get_outcomes, nothing else.
-  collect(prompt: string, repo: string, open: Discovered[]): Promise<CollectRun>;
+  // budgetUsd lowers this run's cap (what's left of the product's daily ceiling).
+  collect(prompt: string, repo: string, open: Discovered[], budgetUsd?: number): Promise<CollectRun>;
 }
 
 export interface CollectRun {
@@ -248,6 +249,8 @@ interface Spec {
   // Only Tract's MCP server: the person's connectors don't load.
   strict: boolean;
   schema: Record<string, unknown>;
+  // A lower cap for this one run (what's left of a daily ceiling).
+  budgetUsd?: number;
 }
 
 interface Outcome {
@@ -287,7 +290,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       abortController: abort,
       cwd: spec.cwd,
       model: opts.model ?? MODELS[spec.kind],
-      maxBudgetUsd: opts.budgetUsd ?? BUDGETS_USD[spec.kind],
+      maxBudgetUsd: capOf(spec),
       // The person's own settings, CLAUDE.md, hooks and allow rules don't load.
       settingSources: [],
       strictMcpConfig: spec.strict,
@@ -302,6 +305,11 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       persistSession: false,
     };
   };
+
+  // A run's spend cap: its kind's (or the override's), lowered for one run when it asks.
+  function capOf(spec: Spec): number {
+    return Math.min(spec.budgetUsd ?? Infinity, opts.budgetUsd ?? BUDGETS_USD[spec.kind]);
+  }
 
   // Runs one query to its end. `each` sees every message (progress, Gmail's answer).
   const drive = async (spec: Spec, abort: AbortController, each: (m: SDKMessage) => void, onDenied: (tool: string) => void): Promise<Outcome> => {
@@ -318,7 +326,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
         if (m.type !== "result") continue;
         const spent = { costUsd: m.total_cost_usd, durationMs: m.duration_ms, model };
         if (m.subtype === "success" && !m.is_error) return { output: m.structured_output ?? null, error: "", ...spent };
-        if (m.subtype === "error_max_budget_usd") return { output: null, error: `It hit its spend cap ($${(opts.budgetUsd ?? BUDGETS_USD[spec.kind]).toFixed(2)}) before finishing.`, ...spent };
+        if (m.subtype === "error_max_budget_usd") return { output: null, error: `It hit its spend cap ($${capOf(spec).toFixed(2)}) before finishing.`, ...spent };
         if (m.subtype === "error_max_turns") return { output: null, error: "It ran out of turns before finishing.", ...spent };
         if (m.subtype === "error_max_structured_output_retries") return { output: null, error: "It couldn't put its answer in the expected shape.", ...spent };
         const said = m.subtype === "success" ? m.result : m.errors.join(" ");
@@ -435,11 +443,11 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
         })
         .catch((e: unknown) => requests.fail(request.id, e instanceof Error ? e.message : String(e)));
     },
-    async collect(prompt, repo, open) {
+    async collect(prompt, repo, open, budgetUsd) {
       const reads = open.flatMap((c) => c.reads);
       const calls: string[] = [];
       const o = await drive(
-        { kind: "results", prompt, cwd: repo, builtins: [], allowed: [...tract(RESULTS_TOOLS), ...reads], reads, strict: open.length === 0, schema: RESULTS_SCHEMA },
+        { kind: "results", prompt, cwd: repo, builtins: [], allowed: [...tract(RESULTS_TOOLS), ...reads], reads, strict: open.length === 0, schema: RESULTS_SCHEMA, ...(budgetUsd === undefined ? {} : { budgetUsd }) },
         new AbortController(),
         (m) => {
           for (const t of toolUses(m)) calls.push(t.name);
