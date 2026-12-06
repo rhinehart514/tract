@@ -138,7 +138,7 @@ describe("Approving words that go out", () => {
     expect(approve("alpha", "long-page", "Long title on purpose").approved).toMatchObject({ override: "Long title on purpose" });
   });
 
-  it("lets a long post through: only X and Bluesky stop at 280", () => {
+  it("lets a long post through: X stops at 280, Bluesky at 300", () => {
     const v = checkCopy({ to: "", subject: "", title: "", body: "Show HN: a thing. ".repeat(30) }, { channel: "post", audience: "default", claims: [], rules: [], evidence: [], firstTouch: false });
     expect(v.checks.find((c) => c.id === "post_len")?.ok).toBe(false);
     expect(v.blocking.map((c) => c.id)).not.toContain("post_len");
@@ -304,7 +304,7 @@ describe("Agent interface", () => {
   it("exposes the read and safe-write tools, and nothing that approves, overrides, commits or sends", () => {
     const names = Object.keys((buildServer(gtm) as unknown as { _registeredTools: Record<string, unknown> })._registeredTools ?? {});
     expect(names).toEqual(expect.arrayContaining(["get_offer", "get_signals", "get_coherence_alerts", "get_assets", "suggest_asset", "propose_offer_change"]));
-    expect(names).toEqual(expect.arrayContaining(["get_architecture", "propose_architecture", "link_evidence", "resolve_agent_request"]));
+    expect(names).toEqual(expect.arrayContaining(["get_architecture", "propose_architecture", "link_evidence", "resolve_agent_request", "get_channels", "get_channel"]));
     expect(names.some((x) => /approve|override|commit|confirm|send|execute|deliver|merge|mail|gmail/.test(x))).toBe(false);
     for (const gone of ["stage_action_batch", "get_account", "record_result", "record_buyer_signal", "find", "draft_frame", "list_frames", "get_canvas_frame", "add_note", "get_agent_requests", "capture_market_snapshot"]) expect(names).not.toContain(gone);
   });
@@ -433,10 +433,10 @@ describe("Distribution architecture", () => {
     expect(() => gtm.truth.saveProduction("alpha", { ...a, edges: [...a.edges, { from: "home", to: "nowhere" }] })).toThrow(/nowhere/);
   });
 
-  it("scores the board and counts evidence", () => {
+  it("pins evidence to a card", () => {
     const s = gtm.signal.addSignal({ product: "alpha", kind: "person", title: "Need agents to stop breaking client sites", sourceName: "manual" }).signal;
     gtm.truth.linkEvidence("alpha", "mcp-registry", s.id);
-    expect(gtm.truth.scores("alpha").withEvidence).toBe(1);
+    expect(gtm.truth.evidence("alpha").get("mcp-registry")).toEqual([s.id]);
   });
 
   it("applies Claude's suggestion sets from older files once, each one undoable", () => {

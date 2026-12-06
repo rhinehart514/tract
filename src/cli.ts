@@ -11,6 +11,7 @@
 //   tract connect                 how to add the tract MCP to Codex, Cursor, T3 Code or any other agent
 //   tract watch [product]         every write to a product as it happens, in plain words
 //   tract ci [product]            the GTM's checks (bet, copy, facts, links, numbers, frames); exits 1 on a red
+//   tract channels [id|query] [--json]   how each channel works: limits, delivery links, rules, APIs, with sources
 //   tract doctor                  check the setup
 
 import { execFile, spawnSync } from "node:child_process";
@@ -27,6 +28,7 @@ import { defaultDbPath, openDb } from "./shared/db.ts";
 import { quoted } from "./core/claimtext.ts";
 import { checkOffer, factState, FIX_IN_APP } from "./truth/check.ts";
 import { expandHome, installHook, startRepo } from "./truth/start.ts";
+import { channelRecord, INDEX_VERSION, resolveChannels, type ChannelRecord } from "./core/distribution.ts";
 
 const [cmd = "open", ...args] = process.argv.slice(2);
 const cwd = process.cwd();
@@ -349,6 +351,34 @@ switch (cmd) {
     out(`Registered ${o.product}.`);
     break;
   }
+  case "channels": {
+    const json = args.includes("--json");
+    const ask = args.filter((a) => a !== "--json").join(" ");
+    const one = ask ? (channelRecord(ask) ?? null) : null;
+    const found: ChannelRecord[] = one ? [one] : resolveChannels(ask);
+    if (!found.length) fail(`No channel matches "${ask}". Try: tract channels`);
+    if (json) {
+      out(JSON.stringify(one ? { version: INDEX_VERSION, channel: one } : { version: INDEX_VERSION, channels: found }, null, 2));
+      break;
+    }
+    // A list is one line each; one channel (or a single match) shows everything.
+    if (found.length > 1) {
+      for (const c of found) out(`${c.id.padEnd(8)} ${c.summary}`);
+      out(`\nIndex ${INDEX_VERSION}. tract channels <id> for limits, rules and APIs.`);
+      break;
+    }
+    const c = found[0] as ChannelRecord;
+    out(`${c.label} (${c.id}, version ${c.version}): ${c.summary}`);
+    if (c.limits.length) out("\nLimits");
+    for (const l of c.limits) out(`  ${l.label}: ${l.max} ${l.unit === "graphemes" ? "chars" : l.unit}${l.where ? ` on ${l.where}` : ""}${l.hard ? ", blocks approval" : ""} (${l.basis}; ${l.source}, checked ${l.checkedAt})`);
+    if (c.delivery.length) out("\nDelivered by hand");
+    for (const d of c.delivery) out(`  ${d.label}${d.link ? `: ${d.link}` : ""}`);
+    if (c.rules.length) out("\nRules");
+    for (const r of c.rules) out(`  ${r.text} (${r.source}, checked ${r.checkedAt})`);
+    if (c.bindings.length) out("\nAPIs and tools");
+    for (const b of c.bindings) out(`  ${b.name} [${b.kind}, ${b.does}]: ${b.rateLimit}; ${b.unitCost}. Scopes: ${b.scopes.join(", ")} (${b.source}, checked ${b.checkedAt})`);
+    break;
+  }
   case "doctor": {
     const g = gtm();
     out(`Data: ${defaultDbPath()}`);
@@ -378,5 +408,5 @@ switch (cmd) {
     break;
   }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, init, open, status, check, ci, watch, hooks, facts, mcp, connect, register, doctor.`);
+    fail(`Unknown command "${cmd}". Try: setup, init, open, status, check, ci, watch, hooks, facts, mcp, connect, register, channels, doctor.`);
 }

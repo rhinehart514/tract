@@ -53,7 +53,8 @@ What it lacks is what the architecture adds:
 7. **The app is the only place for most decisions.** You can't set the bet, approve copy, decide on
    proposals, keep or undo runs, manage GTMs or edit your profile from the CLI. That breaks the
    headless-first rule. Keeping these off MCP is right (ADR 0001); the CLI is where they belong.
-8. **MCP returns text only:** no `outputSchema`, no `structuredContent`, no resources.
+8. **MCP returns text only:** no `outputSchema`, no `structuredContent`, no resources. (Started 2026-12-06:
+   `get_channels` and `get_channel` return typed structured content; the rest is still text.)
 
 ## Backend
 
@@ -73,17 +74,17 @@ What it lacks is what the architecture adds:
 | Truth version hash | truth/files.ts | 8-character hash stamped on signals and runs | Time | Merge | 4 | Almost nothing reads it |
 | Copy checks | core/checks.ts, claimtext.ts | Facts confirmed, paraphrase, contradiction, unbacked figures, buyer words | Proof on assets | Keep | 3,8 | Figures matched as strings, with no trail to evidence |
 | Citations `{claim.id}` | claimtext.ts | Renders a fact's words into copy | Named values | Replace | 8 | Rendered at write time, so a change can't flow |
-| Channels | core/channels.ts, lint.ts, compose.ts | Six channels with limits and prefilled links | Subject (channel) | Extend | 5 | No cost or reach; Bluesky's limit is 280 in code but 300 on Bluesky |
+| Channels | core/channels.ts, lint.ts, compose.ts | Six channels with limits and prefilled links | Subject (channel) | Extend | 5 | Done 2026-12-06: seeded the distribution index (`core/distribution.ts`) with sourced, dated limits, rules and bindings; Bluesky fixed to 300. Still no reach or outcomes |
 | Ref tagging | core/ref.ts | Adds `?ref=` to links | Attribution | Extend | 6 | Only Gmail drafts are tagged; nothing reads refs back |
 | Copy save and suggest | truth/assets.ts | Person edits; agent fills one suggestion slot | Asset | Keep | 8 | One slot, not tracked changes |
 | Approve bound to hash | truth/assets.ts | Hash of words and recipient; facts never overridden | Asset, safety | Extend | 1,8 | No template approval; no "what it touches" line |
 | Publish to repo | truth/assets.ts | Writes approved text into a repo file safely | Asset | Extend | 8 | Writes the working tree, not a PR; no refs |
 | Deliver | truth/assets.ts | Marks a send; answered finds close | Asset to outcome | Extend | 6 | No outcome row |
 | Gmail draft run | canvas/runner.ts | Spawns the CLI with only `create_draft` | Safety | Replace | 1 | Becomes an Agent SDK deferred tool call |
-| Coherence alerts | canvas/index.ts, coherence.ts | Stale claims and copy the code no longer backs | Proof | Merge | 3,4 | Copy only, not bets or cards; two alert kinds are never raised |
+| Coherence alerts | canvas/index.ts, coherence.ts | Stale claims and copy the code no longer backs | Proof | Merge | 3,4 | Copy only, not bets or cards. The two kinds never raised are deleted (2026-12-06) |
 | Event bus | shared/events.ts | Persists events, calls handlers | Time | Merge | 4 | The events table is written and never read |
 | Board graph | core/architecture.ts, truth/architecture.ts | Nine card kinds, edges, frames; validate, lay out | None (cards should reference) | Replace | 5,9 | Cards own their data |
-| Board metrics | core/architecture.ts | Surfaces, loops, orphans | None | Delete | - | Used only in one MCP response |
+| Board metrics | core/architecture.ts | Surfaces, loops, orphans | None | Delete | - | Done 2026-12-06: deleted, and `scores` dropped from `get_architecture` |
 | Card shapes and areas | core/shapes.ts | Look derived from kind | View | Keep | 9 | |
 | Agent edits and ownership | truth/architecture.ts | Agent edits land; your cards untouchable | Safety | Keep | 9 | Ownership per card, not per object |
 | Undo and keep agent change | truth/architecture.ts | 20 earlier boards in `.tract` | Time | Merge | 4 | One of three histories |
@@ -220,13 +221,13 @@ What it lacks is what the architecture adds:
 
 Each of these is safe once its replacement lands. Asterisked items are API contracts or data shapes, so
 ask first.
-- the alert kinds that are never raised (`cross_channel_drift`, `category_overlap`)
+- ~~the alert kinds that are never raised (`cross_channel_drift`, `category_overlap`)~~ done 2026-12-06
 - the write-only events log, or give it a reader
-- board metrics
+- ~~board metrics~~ done 2026-12-06
 - `entities.owner_product`
 - the truth-version stamps on signals and runs
 - `agent_requests.branch`*
-- the dangling comment in `start.ts`
+- ~~the dangling comment in `start.ts`~~ done 2026-12-06
 - the `clicks` table, once dismissals feed memory
 - unused API routes*
 - Getting started, Layers and the card look pickers
@@ -234,7 +235,7 @@ ask first.
 ## Bugs found along the way
 
 - Copy is always checked against the `default` audience (`src/app.ts`).
-- Bluesky's limit is coded as 280; it's 300.
+- ~~Bluesky's limit is coded as 280; it's 300.~~ Fixed 2026-12-06: Bluesky posts up to 300 open in Bluesky; the check still warns past X's 280.
 - "1 cards".
 - Quote cards show double quote marks.
 - "Replay today" includes yesterday.
