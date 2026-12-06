@@ -5,6 +5,7 @@
 import { hasStatus } from "@core/architecture.ts";
 import { excerpt, unquote, writtenOnly } from "@core/claimtext.ts";
 import type { ArchNode, Bet, Claim, NodeKind, NodeStatus, Reading, Workspace } from "@core/types.ts";
+import { cameBackWords, dayWords, shortLine, type Totals } from "@core/outcomes.ts";
 
 export type Group = { kind: NodeKind; label: string | null };
 export type Column = { title: string; groups: Group[] };
@@ -114,9 +115,30 @@ export const proofWord = (c: Claim): string => (writtenOnly(c) ? "Only written i
 
 export type Signal = { kind: "number"; r: Reading; activity: boolean } | { kind: "text"; text: string; warn: boolean };
 
+// What came back by ref on the links in a card's copy, added up across its pieces; null when nothing did.
+export function cardResults(n: Pick<ArchNode, "id">, ws: Pick<Workspace, "assets" | "results">): Totals | null {
+  const all = ws.assets.flatMap((a) => {
+    const r = a.card === n.id ? ws.results[a.id] : undefined;
+    return r?.totals.outcomes ? [r.totals] : [];
+  });
+  if (!all.length) return null;
+  const t: Totals = { n: { visit: 0, signup: 0, payment: 0, reply: 0, install: 0, other: 0 }, money: {}, first: null, last: null, outcomes: 0 };
+  for (const x of all) {
+    for (const k of Object.keys(t.n) as (keyof Totals["n"])[]) t.n[k] += x.n[k];
+    for (const [cur, v] of Object.entries(x.money)) t.money[cur] = (t.money[cur] ?? 0) + v;
+    if (x.first && (!t.first || x.first < t.first)) t.first = x.first;
+    if (x.last && (!t.last || x.last > t.last)) t.last = x.last;
+    t.outcomes += x.outcomes;
+  }
+  return t;
+}
+
 export function signalOf(n: ArchNode, ws: Workspace, proofs: Claim[]): Signal | null {
   const r = ws.readings[n.id]?.[0];
   if (r) return { kind: "number", r, activity: isActivity(r) };
+  // Results that came back on the links in its copy count it as well as a tool's reading.
+  const back = cardResults(n, ws);
+  if (back) return { kind: "text", text: `${shortLine(back)} from its copy`, warn: false };
   if (isBuilt(n.kind) && n.status !== "live") {
     const where = n.status === "building" ? "Being built" : "Idea, not built yet";
     if (n.kind === "conversion") return { kind: "text", text: `${where}. Nobody can sign up yet.`, warn: true };
@@ -144,6 +166,8 @@ export function isWorking(n: ArchNode, ws: Workspace, proofs: Claim[]): string {
     if (r.before === null) return "Measured once. Nothing earlier to compare with.";
     return r.value > r.before ? `Up from ${r.before} the period before.` : r.value < r.before ? `Down from ${r.before} the period before.` : "Flat since the period before.";
   }
+  const back = cardResults(n, ws);
+  if (back) return `${n.status === "live" ? "Live. " : ""}${cameBackWords(back)} came back on the links in its copy${back.first ? ` since ${dayWords(back.first)}` : ""}.`;
   if (isBuilt(n.kind) && n.status !== "live") {
     const base = n.status === "idea" ? "Not yet. It isn't built." : "Not yet. It's still being built.";
     return n.kind === "conversion" ? `${base} Nobody can sign up or pay through it.` : base;
