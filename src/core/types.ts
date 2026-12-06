@@ -181,7 +181,7 @@ export interface ClaimUse {
   how: "cited" | "matched" | "paraphrased";
 }
 
-export const ALERT_KINDS = ["claim_changed", "promise_vs_product", "cross_channel_drift", "category_overlap"] as const;
+export const ALERT_KINDS = ["claim_changed", "promise_vs_product"] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 
 export interface CoherenceAlert {
@@ -285,19 +285,6 @@ export interface Architecture {
   nodes: ArchNode[];
   edges: ArchEdge[];
   frames?: BoardFrame[];
-}
-
-
-export interface ArchMetrics {
-  surfaces: number;
-  liveSurfaces: number;
-  agentReadable: number;
-  loops: number;
-  audiencesReached: number;
-  audiences: number;
-  withEvidence: number;
-  orphans: number;
-  ideas: number;
 }
 
 export interface SurfacePreview {

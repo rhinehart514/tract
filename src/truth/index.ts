@@ -3,9 +3,8 @@
 // code, strategy rules, and proposals. Agents can propose; only a person commits.
 
 import { z } from "zod";
-import { metrics } from "../core/architecture.ts";
 import { withHistory } from "../core/bet.ts";
-import type { ArchMetrics, Architecture, Bet, PageInfo, BoardChange, Claim, ClaimStatus, Offer, Proposal, RuleKind, RuleScope, StrategyRule } from "../core/types.ts";
+import type { Architecture, Bet, PageInfo, BoardChange, Claim, ClaimStatus, Offer, Proposal, RuleKind, RuleScope, StrategyRule } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import type { EventBus } from "../shared/events.ts";
 import { json, num, str, type Sql } from "../shared/sql.ts";
@@ -76,8 +75,6 @@ export interface ProductTruth {
   addPage(product: string, name: string, copy: boolean): string;
   renamePage(product: string, id: string, name: string): void;
   removePage(product: string, id: string): void;
-  // How the board scores: lit loops, live surfaces, evidence.
-  scores(product: string): ArchMetrics;
   linkEvidence(product: string, nodeId: string, signalId: number): void;
   unlinkEvidence(product: string, nodeId: string, signalId: number): void;
   evidence(product: string): Map<string, number[]>;
@@ -335,7 +332,6 @@ export const createProductTruth = (db: Sql, events: EventBus): ProductTruth => {
     addPage: (product, name, copy) => addPage(fileOf(product), name, copy),
     renamePage: (product, id, name) => renamePage(fileOf(product), id, name),
     removePage: (product, id) => removePage(fileOf(product), id),
-    scores: (product) => metrics(architecture(product), new Set(evidence(product).keys())),
     linkEvidence: (product, nodeId, signalId) => void db.run("insert or ignore into arch_evidence (product, node_id, signal_id) values (?, ?, ?)", product, nodeId, signalId),
     unlinkEvidence: (product, nodeId, signalId) => void db.run("delete from arch_evidence where product = ? and node_id = ? and signal_id = ?", product, nodeId, signalId),
     evidence,

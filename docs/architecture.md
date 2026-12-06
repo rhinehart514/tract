@@ -72,8 +72,9 @@ channel:
 
 - **Mechanics and rules:** limits, formats, submission steps, community rules, deliverability thresholds,
   and what ranking or review requires. Each entry has a source and the date it was checked. Today's six
-  hard-coded channels in `src/core/channels.ts` are the seed. Bluesky's limit there is already out of
-  date (280, not 300), which is exactly the problem the index solves.
+  hard-coded channels in `src/core/channels.ts` are the seed. Bluesky's limit there was out of date
+  (coded as 280; Bluesky takes 300), which is exactly the problem the index solves. Seeded in
+  `src/core/distribution.ts` and served by `get_channels`, `get_channel` and `tract channels`.
 - **Bindings:** which MCP server, CLI or API acts on or measures the channel, with its auth scopes, rate
   limits and unit costs.
 - **What happened:** cost floors, bounce rates and conversion from the studio's own outcomes. Each entry

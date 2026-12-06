@@ -1,6 +1,25 @@
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 import reactHooks from "eslint-plugin-react-hooks";
+import { builtinModules } from "node:module";
+
+// The core is the pure kernel the web app shares (docs/adr/0017): no Node, no shell.
+const coreBoundary = {
+  files: ["src/core/**/*.ts"],
+  rules: {
+    "no-restricted-imports": [
+      "error",
+      {
+        patterns: [
+          { group: ["node:*", ...builtinModules, ...builtinModules.map((m) => `${m}/*`)], message: "src/core stays pure: no Node imports (the web app uses it)." },
+          { regex: "^(\\.\\./)+(truth|signal|canvas|server|mcp|shared)(/|$)", message: "src/core can't import the shell: truth, signal, canvas, server, mcp or shared." },
+          { regex: "^(\\.\\./)+(app|cli)(\\.ts)?$", message: "src/core can't import src/app.ts or src/cli.ts." },
+          { regex: "^(\\.\\./)+web(/|$)", message: "src/core can't import the web app." },
+        ],
+      },
+    ],
+  },
+};
 
 export default tseslint.config(
   { ignores: ["dist", "node_modules"] },
@@ -17,5 +36,6 @@ export default tseslint.config(
       ],
     },
   },
+  coreBoundary,
   { files: ["bin/**/*.mjs"], languageOptions: { globals: { process: "readonly", URL: "readonly" } } },
 );
