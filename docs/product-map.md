@@ -137,7 +137,7 @@ Each section is explored on its own, then all of them are reconciled into one pr
 
 | Order | Exploration | What it decides | Status |
 |---|---|---|---|
-| 1 | Research | What Tract knows | Explored, 3 calls open: [explorations/research.md](./explorations/research.md) |
+| 1 | Research | What Tract knows | Explored, calls open: [research.md](./explorations/research.md), [research-opportunity.md](./explorations/research-opportunity.md) |
 | 2 | Strategy | How Tract reasons | Not started |
 | 3 | Distribution | How Tract reaches markets | Not started |
 | 4 | Creative | What Tract produces | Not started |

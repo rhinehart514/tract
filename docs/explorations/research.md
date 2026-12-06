@@ -69,6 +69,9 @@ Checked in the code during this round:
   evidence is filed again for each product. Audiences are free text, so product A's buyer can't be matched
   to product B's. Readings don't record what produced them.
 - **Signals never expire,** and their strength never decays.
+- **Results by ref have nowhere to land.** The `results` table was dropped in v3 (`src/shared/db.ts`),
+  so the path ADR 0005 describes no longer exists. Found in the second round
+  ([research-opportunity.md](./research-opportunity.md)).
 
 ## Ideas, by horizon
 
