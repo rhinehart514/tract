@@ -86,6 +86,9 @@ const unblocks = (t: GateItem): number => {
       return t.ref?.claim ? 70 : 55;
     case "find":
       return 45;
+    case "asked":
+      // People who asked for what shipped: replies drafted for all of them weigh more than one piece of copy.
+      return t.ref?.asset ? 66 : 58;
     case "ship":
       return 40;
     case "setup":

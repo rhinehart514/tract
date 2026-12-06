@@ -17,6 +17,7 @@
 //   tract outcomes add <ref> <kind> [value] [--currency USD] [--on YYYY-MM-DD] [--source you] [--source-ref id] [--product p]
 //                                 log one result by hand (visit, signup, payment, reply, install, other)
 //   tract results pull [product]  read the tools you granted for results by ref since the last pull (Haiku, $0.10 cap)
+//   tract people [product] [--json]     where each person or company stands: asked, told, tried, paid, left, quiet
 //   tract subjects [product] [--json]   the real things the GTM is about: audiences, rivals, partners, channels, markets
 //   tract subjects merge <a> <b> [--product p]   a and b are one thing: fold a into b (every reference moves; a's id stays in b's history)
 //   tract store                   where people data lives (Postgres), and the SQLite file it came from
@@ -49,6 +50,7 @@ import { channelRecord, INDEX_VERSION, resolveChannels, type ChannelRecord } fro
 import { OUTCOME_KINDS, kindWords, moneyWords, totalsLine, type OutcomeKind } from "./core/outcomes.ts";
 import { pullNow, startResultsSchedule } from "./canvas/schedule.ts";
 import { likelySame } from "./core/subjects.ts";
+import { countsOf, peopleLine, RELATIONSHIP_STAGES } from "./core/relationships.ts";
 import { SUBJECT_KIND_WORDS, SUBJECT_KINDS } from "./core/types.ts";
 
 const [cmd = "open", ...args] = process.argv.slice(2);
@@ -524,6 +526,37 @@ switch (cmd) {
     out(last ? `Last pulled ${last.at.slice(0, 16)}.` : "Never pulled: tract results pull.");
     break;
   }
+  case "people": {
+    const g = await gtm();
+    if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
+    const known = await g.truth.list();
+    const product = args.find((a) => !a.startsWith("--")) ?? known.find((p) => p.dir === cwd)?.id;
+    if (!product) fail(`Run this in a product's repo, or name one: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
+    const P = product as string;
+    await attempt(() => g.truth.repoOf(P));
+    const rels = await g.relationships(P);
+    // People data: printed here, on this machine, and never written to a file.
+    if (args.includes("--json")) {
+      out(JSON.stringify(rels, null, 2));
+      break;
+    }
+    if (!rels.length) {
+      out(`Nobody yet for ${P}. A find with a person on it, copy that goes to someone, or a payment a tool ties to someone starts one.`);
+      break;
+    }
+    out(`${P}: ${peopleLine(countsOf(rels)) ?? ""}`);
+    for (const stage of RELATIONSHIP_STAGES) {
+      const here = rels.filter((r) => r.stage === stage);
+      if (!here.length) continue;
+      out(`\n${stage[0]?.toUpperCase()}${stage.slice(1)} (${here.length})`);
+      for (const r of here) {
+        const who = `${r.entity.name}${r.entity.email ? ` <${r.entity.email}>` : ""}`;
+        const latest = r.steps.at(-1);
+        out(`  ${who.slice(0, 44).padEnd(46)} ${shortDay(r.last)}${r.quiet ? " · quiet" : ""}  ${latest?.what ?? ""}`);
+      }
+    }
+    break;
+  }
   case "subjects": {
     const g = await gtm();
     if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
@@ -630,5 +663,5 @@ switch (cmd) {
     break;
   }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, init, open, status, check, ci, watch, hooks, facts, mcp, connect, register, channels, outcomes, results, subjects, store, doctor.`);
+    fail(`Unknown command "${cmd}". Try: setup, init, open, status, check, ci, watch, hooks, facts, mcp, connect, register, channels, outcomes, results, people, subjects, store, doctor.`);
 }

@@ -23,6 +23,7 @@ import { api } from "@/lib/api";
 import { keys } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { mainOf } from "./Gate";
+import { PeopleSheet } from "./People";
 
 // How many decisions show before "more": five on a wide screen, three on a phone.
 const SHOWN_WIDE = 5;
@@ -95,6 +96,8 @@ export function PortfolioHome({ products: summaries, onOpen, onStart }: { produc
   const [all, setAll] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The product whose people list is open.
+  const [people, setPeople] = useState<{ product: string; name: string } | null>(null);
 
   const decisions = query.data?.decisions ?? [];
   // Products in the order of their first decision, so the table reads like the list above it.
@@ -290,6 +293,11 @@ export function PortfolioHome({ products: summaries, onOpen, onStart }: { produc
                   <button type="button" onClick={(e) => { e.stopPropagation(); onOpen(r.product); }} className="text-left text-sm font-medium text-foreground outline-none hover:underline focus-visible:underline">
                     {r.name}
                   </button>
+                  {r.people && (
+                    <button type="button" onClick={(e) => { e.stopPropagation(); setPeople({ product: r.product, name: r.name }); }} className="block text-left text-xs text-muted-foreground tabular-nums outline-none hover:text-foreground hover:underline focus-visible:underline">
+                      {r.people}
+                    </button>
+                  )}
                 </th>
                 <td className="max-w-80 px-3 py-4">
                   <p className="text-foreground">{r.bet?.says || "No bet yet"}</p>
@@ -339,6 +347,11 @@ export function PortfolioHome({ products: summaries, onOpen, onStart }: { produc
             </span>
             <span className="shrink-0 text-sm text-foreground">{chanceOf(r)}</span>
           </button>
+          {r.people && (
+            <button type="button" onClick={() => setPeople({ product: r.product, name: r.name })} className="-mt-2 block w-full px-4 pb-3 text-left text-xs text-muted-foreground tabular-nums outline-none hover:text-foreground focus-visible:bg-muted">
+              {r.people}
+            </button>
+          )}
         </li>
       ))}
       {broken.map((p) => (
@@ -372,6 +385,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart }: { produc
           </section>
         </div>
       </main>
+      {people && <PeopleSheet product={people.product} name={people.name} open onOpenChange={(o) => !o && setPeople(null)} />}
     </div>
   );
 }

@@ -14,12 +14,13 @@ Tract is go-to-market as code: each product's strategy in a `.tract` file next t
 - **Product Truth → Strategy Canvas**: `ClaimRevised` (a person changed a fact's words or proof, or dropped it) resolves that fact's alert, and flags copy already out that still says the old words until it goes out again
 - **Live Signal → Product Truth**: `SignalsDismissed` (the same reason three times) becomes a rule proposal
 - **Copy → Live Signal**: sending a reply marks the signals it answers
+- **Live Signal + Product Truth → relationships**: a person's stage (asked, told, tried, paid, left, quiet) is derived in `src/core/relationships.ts` from their signals, the copy that went to them and the results tied to them, joined in `src/app.ts` when read; nothing about it is stored or typed
 - **Shared**: contexts reference each other by id only (signal, entity, copy); queries go through narrow ports
 - **Product Truth ↔ Live Signal**: a rival or partner subject (in the `.tract` file) matches a company entity (in the database) by domain, joined in `src/app.ts` when read
 
 ## Words people see
 
-The app uses plain words for someone new to GTM: a Signal is a **find**, an Asset is **copy**, dismissing is **not for us**, a claim is a **fact**, a claim's anchor is its **proof**, the gate is **waiting on you**, and a claim that is verified is **backed**, an audience subject is a **group of buyers**, and a rival is an **alternative**.
+The app uses plain words for someone new to GTM: a Signal is a **find**, an Asset is **copy**, dismissing is **not for us**, a claim is a **fact**, a claim's anchor is its **proof**, the gate is **waiting on you**, and a claim that is verified is **backed**, an audience subject is a **group of buyers**, and a rival is an **alternative**. Relationships are **people**, listed by stage (**asked**, **told**, **tried it**, **paid**, **left**, **quiet**); a shipped change that answers asks is **N people asked for X. It shipped**.
 
 On the board, after a design file: the product's file holds **GTMs** (pages; one is open), each with **frames** (named regions you draw) holding cards. A card's **shape** is how it looks (a person or company, a quote, a page, a number, a bet, a statement, stages, a channel, a group, a note) and its **area** is which part of the go-to-market it's in (portfolio, intelligence, strategy, distribution, creative, revenue, customer, experiments, operations), shown as one pastel dot.
 

@@ -122,7 +122,7 @@ export function cardResults(n: Pick<ArchNode, "id">, ws: Pick<Workspace, "assets
     return r?.totals.outcomes ? [r.totals] : [];
   });
   if (!all.length) return null;
-  const t: Totals = { n: { visit: 0, signup: 0, payment: 0, reply: 0, install: 0, other: 0 }, money: {}, first: null, last: null, outcomes: 0 };
+  const t: Totals = { n: { visit: 0, signup: 0, payment: 0, reply: 0, install: 0, cancel: 0, other: 0 }, money: {}, first: null, last: null, outcomes: 0 };
   for (const x of all) {
     for (const k of Object.keys(t.n) as (keyof Totals["n"])[]) t.n[k] += x.n[k];
     for (const [cur, v] of Object.entries(x.money)) t.money[cur] = (t.money[cur] ?? 0) + v;

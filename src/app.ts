@@ -30,6 +30,8 @@ import { createShots, type Shoot, type Shots } from "./signal/shots.ts";
 import { claimSentences, pageChanges, type ThingRival, type Things, type ThingShot } from "./core/things.ts";
 import { createReadings, type Readings } from "./signal/readings.ts";
 import { createOutcomes, type OutcomeInput, type Outcomes } from "./signal/outcomes.ts";
+import type { EntityInput } from "./signal/entities.ts";
+import { answeredAsks, askedAssetId, countsOf, peopleLine, relationshipsOf, type Relationship, type Shipped } from "./core/relationships.ts";
 import { atMs, betCountOf, countWords, PULL_CEILING_USD, shortLine, spentInDay, totalsByAsset, totalsLine, totalsOf, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
 import { SAVED_IN_GMAIL } from "./canvas/runner.ts";
 import { approveAsset, approveTemplate, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, itemValues, listAssets, publishAsPullRequest, publishAsset, saveAsset, suggestAsset, type ItemInput } from "./truth/assets.ts";
@@ -64,7 +66,12 @@ export interface Gtm {
   store: WorkspaceStore;
 
   // A result that came back by ref: tied to the copy the ref names, kept once per tool and its id.
-  recordOutcome(o: Omit<OutcomeInput, "asset">): Promise<{ outcome: Outcome; duplicate: boolean }>;
+  // `who`: the person or company a tool said it was (a Stripe customer's email), matched to an entity
+  // here and tied to the result in Postgres; the result itself never carries it.
+  recordOutcome(o: Omit<OutcomeInput, "asset">, who?: EntityInput): Promise<{ outcome: Outcome; duplicate: boolean; entity: number | null }>;
+  // Where each person or company stands with a product, derived from signals, copy that went to them
+  // and results tied to them (core/relationships.ts). People data: for this machine only.
+  relationships(product: string, today?: string): Promise<Relationship[]>;
   // What came back for a product: every outcome, totals per copy, and the bet's count from them.
   results(product: string, o?: { ref?: string }): Promise<{ outcomes: Outcome[]; byAsset: Record<string, Totals>; bet: (BetCount & { says: string }) | null }>;
 
@@ -360,6 +367,46 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     return end ? t.slice(0, end.index + 1) : t;
   };
 
+  // Where each person or company stands with the product, read fresh each time from what happened.
+  const relationshipsFor = async (product: string, today = new Date().toISOString().slice(0, 10), given?: Asset[]): Promise<Relationship[]> => {
+    const whose = await outcomes.whose(product);
+    return relationshipsOf({
+      product,
+      today,
+      entities: await signal.entities(),
+      signals: await signal.signals({ product }),
+      copy: (given ?? (await assetsOf(product))).map((a) => ({ id: a.id, title: a.title, to: a.to, replies: a.replies, delivered: a.delivered, items: a.items.map((i) => ({ key: i.key, to: i.to, delivered: i.delivered })) })),
+      outcomes: (await outcomes.list(product)).flatMap((o) => (whose.has(o.id) ? [{ ...o, entityId: whose.get(o.id) ?? null }] : [])),
+    });
+  };
+  // You asked, we shipped: people still at "asked" whose theme a commit or copy that went out since
+  // names. One decision per theme, in place of a find per person; once Claude drafts the replies (one
+  // email filled in for each), the decision opens them, and the person still says yes.
+  const askedOf = async (product: string, assets: Asset[], repo: string, today: string): Promise<GateItem[]> => {
+    const rels = (await relationshipsFor(product, today, assets)).filter((r) => r.stage === "asked" && r.asks.some((a) => a.themes.length));
+    if (!rels.length) return [];
+    const oldest = rels.flatMap((r) => r.asks.map((a) => a.on)).sort()[0] ?? null;
+    const shipped: Shipped[] = [
+      ...unannounced(repo, oldest).commits.map((c): Shipped => ({ kind: "commit", id: c.sha, text: c.subject, on: c.at })),
+      ...assets.flatMap((a): Shipped[] => {
+        const on = a.published?.on ?? (a.kind !== "email" ? a.delivered?.on : undefined);
+        return on && !a.id.startsWith("asked-") ? [{ kind: "copy", id: a.id, text: `${a.title}\n${a.body}`, on }] : [];
+      }),
+    ];
+    return answeredAsks(rels, shipped).map((g) => {
+      const id = askedAssetId(g.theme);
+      const draft = assets.find((a) => a.id === id && !a.delivered && (a.suggested || a.body.trim()));
+      const n = g.people.length;
+      const who = n === 1 ? "1 person" : `${n} people`;
+      const noEmail = g.people.filter((p) => !p.email).length;
+      const what = g.shipped.kind === "commit" ? quoted(g.shipped.text) : quoted(assets.find((a) => a.id === g.shipped.id)?.title.trim() || g.shipped.id);
+      const lead = !draft ? `${what} went out ${day(g.shipped.on)}.` : draft.approved ? "Approved. Send each from your own account." : `Read one, then say yes to ${n === 1 ? "it" : "all of them"}.`;
+      const sub = [lead, noEmail ? `${noEmail === 1 ? "1 has" : `${noEmail} have`} no email: reply where they asked.` : ""].filter(Boolean).join(" ");
+      const state = !draft ? "" : draft.approved ? "; the replies are approved" : "; the replies are drafted";
+      return { id, kind: "asked" as const, title: `${who} asked for ${g.theme}. It shipped${state}`, sub, ref: { ...(draft ? { asset: id } : {}), signals: g.people.flatMap((p) => p.signals), theme: g.theme } };
+    });
+  };
+
   const waiting = async (product: string, today = new Date().toISOString().slice(0, 10)): Promise<GateItem[]> => {
     const offer = await truth.offer(product);
     const bet = offer.bet;
@@ -433,9 +480,15 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const shipped = unannounced(repo, assets.find((a) => a.kind === "changelog" && a.published)?.published?.on ?? null);
     if (shipped.commits.length && !(await announcing(product, assets)))
       items.push({ id: "ship", kind: "ship", title: `Tell people what you shipped: ${shipped.commits.length >= 50 ? "50+" : shipped.commits.length} ${shipped.commits.length === 1 ? "change" : "changes"}`, sub: `Latest: “${shipped.commits[0]?.subject ?? ""}”.`, ref: null });
+    // People who asked for what shipped: one decision per theme, and their drafted replies inside it.
+    const asked = await askedOf(product, assets, repo, today);
+    const answering = new Set(asked.flatMap((t) => t.ref?.signals ?? []));
+    const inAsked = new Set(asked.flatMap((t) => (t.ref?.asset ? [t.ref.asset] : [])));
+    for (let i = items.length - 1; i >= 0; i -= 1) if (items[i]?.kind === "copy" && inAsked.has(items[i]?.ref?.asset ?? "")) items.splice(i, 1);
+    items.push(...asked);
     // What someone said that isn't pinned to a card or answered yet.
     const pinned = new Set([...(await truth.evidence(product)).values()].flat());
-    for (const sig of (await signal.signals({ product, status: "open" })).filter((x) => PEOPLE_KINDS.has(x.kind) && !isDraftNote(x) && !pinned.has(x.id)).slice(0, 8))
+    for (const sig of (await signal.signals({ product, status: "open" })).filter((x) => PEOPLE_KINDS.has(x.kind) && !isDraftNote(x) && !pinned.has(x.id) && !answering.has(x.id)).slice(0, 8))
       items.push({ id: `find-${sig.id}`, kind: "find", title: sig.kind === "product" ? sig.title : `“${(sig.evidence || sig.title).slice(0, 160)}”`, sub: sig.sourceName, ref: { signal: sig.id } });
     const named = new Map((await truth.subjects(product)).map((x) => [x.id, x.name]));
     const title = (pr: Proposal): string => {
@@ -629,7 +682,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const all = await outcomes.list(p.id);
       const pulled = await outcomes.lastPull(p.id);
       const uncounted = b?.stage === "testing" && !(await everCounted(p.id, b));
-      rows.push({ uncounted, results: shortLine(totalsOf(all)), pulled: pulled?.at ?? null, waiting: items.length, next: items[0]?.title ?? null, product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due });
+      const people = peopleLine(countsOf(await relationshipsFor(p.id, today)));
+      rows.push({ people, uncounted, results: shortLine(totalsOf(all)), pulled: pulled?.at ?? null, waiting: items.length, next: items[0]?.title ?? null, product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due });
     }
     return { products: rows, decisions: rankDecisions(sources) };
   };
@@ -701,11 +755,19 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     readings,
     outcomes,
     connectors,
-    async recordOutcome(o) {
+    async recordOutcome(o, who) {
       // The ref is the copy's id: the result lands on that copy when there is one.
       const asset = (await assetsOf(o.product)).some((a) => a.id === o.ref.trim()) ? o.ref.trim() : null;
-      return outcomes.record({ ...o, asset });
+      const r = await outcomes.record({ ...o, asset });
+      // Who it was, matched to an entity by email or profile URL (a new one when nobody matches).
+      let entity: number | null = null;
+      if (who && (who.email?.trim() || who.url?.trim())) {
+        entity = await signal.resolveEntity({ ...who, name: who.name?.trim() || who.email?.trim() || who.url?.trim() || "" }, o.product);
+        await outcomes.tie(r.outcome.id, entity);
+      }
+      return { ...r, entity };
     },
+    relationships: (product, today) => relationshipsFor(product, today),
     async results(product, o = {}) {
       const all = await outcomes.list(product, o);
       return { outcomes: all, byAsset: totalsByAsset(all), bet: o.ref ? null : await betCount(product) };

@@ -204,6 +204,18 @@ create table truth_recipients (
 create trigger truth_recipients_changed after insert or update or delete on truth_recipients for each statement execute function tract_changed();
 `;
 
+// Which person or company a result was, when the tool that saw it said who (a Stripe customer's email,
+// matched to an entity here). The result row itself stays free of people; this is the only place the
+// two meet, and it never leaves this machine (docs/adr/0014). Not in TABLES, like recipients.
+const OUTCOME_PEOPLE = `
+create table signal_outcome_people (
+  outcome bigint primary key references signal_outcomes(id) on delete cascade,
+  entity bigint not null references entities(id)
+);
+create index signal_outcome_people_entity on signal_outcome_people (entity);
+create trigger signal_outcome_people_changed after insert or update or delete on signal_outcome_people for each statement execute function tract_changed();
+`;
+
 // Page pictures (step 9): what a page looked like when a snapshot of it was taken, for looking at.
 // A small JPEG kept as base64 text, keyed by its own hash and the page snapshot (evidence) it goes
 // with. Like evidence, a picture is only ever added. Not in TABLES: the old SQLite schema had none.
@@ -224,5 +236,6 @@ export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
   { version: 3, name: "recipients", sql: RECIPIENTS },
-  { version: 4, name: "page pictures", sql: SHOTS },
+  { version: 4, name: "outcome people", sql: OUTCOME_PEOPLE },
+  { version: 5, name: "page pictures", sql: SHOTS },
 ];

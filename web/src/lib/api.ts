@@ -6,6 +6,7 @@ import { hc } from "hono/client";
 import { z } from "zod";
 import type { Verdict } from "@core/checks.ts";
 import type { Decision } from "@core/decide.ts";
+import type { Relationship } from "@core/relationships.ts";
 import type { Things } from "@core/things.ts";
 import type { Asset, AssetKind, AgentRequest, Bet, Connector, GtmChecks, PortfolioRow, Snapshot, You, Architecture, SurfacePreview, Workspace, Offer, Proposal, Signal, State, StrategyRule } from "@core/types.ts";
 import type { AppType } from "../../../src/server/http.ts";
@@ -53,6 +54,8 @@ export const api = {
   dismiss: (signalIds: number[], reason: string): Promise<Signal[]> => call(r.signals.dismiss.$post({ json: { signalIds, reason } })),
   reopen: (id: number): Promise<Signal> => call(r.signals[":id"].reopen.$post({ param: { id: String(id) } })),
 
+  // Where each person or company stands with a product: people data, read from this machine only.
+  people: (product: string): Promise<{ product: string; relationships: Relationship[] }> => call(r.products[":product"].people.$get({ param: { product } })),
   workspace: (product: string): Promise<Workspace> => call(r.products[":product"].workspace.$get({ param: { product } })),
   // `base` is the board the edit was made on: the server writes only what changed, onto the board as it is now.
   saveArchitecture: (product: string, architecture: Architecture, base?: Architecture): Promise<Workspace> => call(r.products[":product"].architecture.$put({ param: { product }, json: base ? { architecture, base } : { architecture } })),

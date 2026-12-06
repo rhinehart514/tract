@@ -23,7 +23,7 @@ const OutcomeSchema = z.object({
   createdAt: z.string(),
 });
 const TotalsSchema = z.object({
-  n: z.object({ visit: z.number(), signup: z.number(), payment: z.number(), reply: z.number(), install: z.number(), other: z.number() }),
+  n: z.object({ visit: z.number(), signup: z.number(), payment: z.number(), reply: z.number(), install: z.number(), cancel: z.number(), other: z.number() }),
   money: z.record(z.string(), z.number()),
   first: z.string().nullable(),
   last: z.string().nullable(),
@@ -40,7 +40,7 @@ const BetCountSchema = z.object({
   says: z.string(),
 });
 
-const RecordOut = z.object({ outcome: OutcomeSchema, duplicate: z.boolean(), asset: z.string().nullable(), line: z.string().nullable(), note: z.string() });
+const RecordOut = z.object({ outcome: OutcomeSchema, duplicate: z.boolean(), person: z.boolean().describe("Whether it was tied to a person or company on this machine."), asset: z.string().nullable(), line: z.string().nullable(), note: z.string() });
 const GetOut = z.object({
   product: z.string(),
   outcomes: z.array(OutcomeSchema),
@@ -59,7 +59,7 @@ export const registerOutcomeTools = (server: McpServer, gtm: Gtm, who: (agent: s
     {
       title: "Record a result by ref",
       description:
-        "Store one result that came back for a piece of copy, by its ref (the copy's id, carried as ?ref= on its links and as client_reference_id on Stripe Payment Links): a visit, sign-up, payment, reply or install. kind payment with currency is one payment of that amount (value 29 and currency USD); any other is a count (value 12 visits). observed_at is when it happened (YYYY-MM-DD or a full time). source is the tool (Stripe, Vercel, PostHog, Gmail) and source_ref the tool's own id for it (the Checkout Session id, or the query and day for a count) so pulling it twice keeps it once. Never a name or an email: results carry no people. Only record what a tool returned; never estimate. Storing a result changes no copy and sends nothing.",
+        "Store one result that came back for a piece of copy, by its ref (the copy's id, carried as ?ref= on its links and as client_reference_id on Stripe Payment Links): a visit, sign-up, payment, reply or install. kind payment with currency is one payment of that amount (value 29 and currency USD); any other is a count (value 12 visits). observed_at is when it happened (YYYY-MM-DD or a full time). source is the tool (Stripe, Vercel, PostHog, Gmail) and source_ref the tool's own id for it (the Checkout Session id, or the query and day for a count) so pulling it twice keeps it once. The result itself never carries a name or an email. When the tool says who it was (a Stripe customer's email), pass it as who: it's matched to a person or company on this machine, kept in Tract's local store apart from the result, and moves their relationship (get_relationships); it never goes into a file. kind cancel is a subscription someone ended. Only record what a tool returned; never estimate. Storing a result changes no copy and sends nothing.",
       inputSchema: z.object({
         product: z.string(),
         ref: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/, "The copy's id, as it rides on the link."),
@@ -69,6 +69,7 @@ export const registerOutcomeTools = (server: McpServer, gtm: Gtm, who: (agent: s
         observed_at: z.string().regex(/^\d{4}-\d{2}-\d{2}/),
         source: NoEmail(60).pipe(z.string().min(1)),
         source_ref: NoEmail(200).optional(),
+        who: z.object({ email: z.email().optional(), name: z.string().max(200).optional(), url: z.url().optional(), kind: z.enum(["person", "company"]).default("person") }).optional().describe("Who it was, as the tool said: stays on this machine."),
         agent: z.string().default("agent"),
       }),
       outputSchema: RecordOut,
@@ -76,7 +77,7 @@ export const registerOutcomeTools = (server: McpServer, gtm: Gtm, who: (agent: s
     },
     async (a) => {
       const by = who(a.agent);
-      const r = await gtm.recordOutcome({ product: a.product, ref: a.ref, kind: a.kind, value: a.value, currency: a.currency ?? null, observedAt: a.observed_at, source: a.source, sourceRef: a.source_ref ?? null, createdBy: by });
+      const r = await gtm.recordOutcome({ product: a.product, ref: a.ref, kind: a.kind, value: a.value, currency: a.currency ?? null, observedAt: a.observed_at, source: a.source, sourceRef: a.source_ref ?? null, createdBy: by }, a.who ? { kind: a.who.kind, name: a.who.name ?? "", ...(a.who.email ? { email: a.who.email } : {}), ...(a.who.url ? { url: a.who.url } : {}) } : undefined);
       const mine = r.outcome.asset ? (await gtm.results(a.product, { ref: a.ref })).outcomes : [];
       const line = r.outcome.asset ? totalsLine((await gtm.results(a.product)).byAsset[r.outcome.asset] as Totals) : null;
       if (!r.duplicate) await gtm.logRun(a.product, a.agent, [`source:${a.source}`], [`outcome:${r.outcome.id}`]);
@@ -87,6 +88,7 @@ export const registerOutcomeTools = (server: McpServer, gtm: Gtm, who: (agent: s
       return structured({
         outcome: r.outcome,
         duplicate: r.duplicate,
+        person: r.entity !== null,
         asset: r.outcome.asset,
         line,
         note: r.duplicate ? "Already recorded: this tool's id for it was seen before." : r.outcome.asset ? "Recorded on the copy it came from." : `Recorded, but no copy is called "${a.ref}" yet, so it counts only once that copy exists.`,

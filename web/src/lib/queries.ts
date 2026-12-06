@@ -11,6 +11,7 @@ export const keys = {
   things: (product: string) => ["things", product] as const,
   repos: ["repos"] as const,
   portfolio: ["portfolio"] as const,
+  people: (product: string) => ["people", product] as const,
   connectors: (product: string) => ["connectors", product] as const,
   start: (dir: string) => ["start", dir] as const,
   // A save of a product's board in flight (useWorkspace).
