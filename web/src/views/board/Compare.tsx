@@ -1,7 +1,11 @@
-// Every GTM in the file side by side: what each bets, how far its test has got, how long it has
-// left, and how much is on its board. Open one to work on it or make the call on it.
+// Every GTM in the file side by side: what each bets, what it offers (its own promise, price and
+// groups of buyers, or the product's), how far its test has got, how long it has left, and how much is
+// on its board. Open one to work on it or make the call on it; change its offer in place.
 
 import { useState } from "react";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { api } from "@/lib/api";
 import type { PageInfo } from "@core/types.ts";
 import { isAmount, paceDetail, paceOf, paceWords } from "@core/bet.ts";
 import { oddsWords, sameDates } from "@core/chance.ts";
@@ -11,7 +15,22 @@ import { cn, plural } from "@/lib/utils";
 
 const STAGE: Record<string, string> = { testing: "Testing", holding: "Holding", scaling: "Scaling", killed: "Killed" };
 
-export function Compare({ pages, open, onOpen }: { pages: PageInfo[]; open: string; onOpen: (id: string) => void }) {
+export function Compare({
+  pages,
+  open,
+  onOpen,
+  product,
+  groups = [],
+  onChanged,
+}: {
+  pages: PageInfo[];
+  open: string;
+  onOpen: (id: string) => void;
+  // To change a GTM's offer in place: the product, its groups of buyers, and what to do after.
+  product?: string;
+  groups?: { id: string; name: string }[];
+  onChanged?: () => void;
+}) {
   const [now] = useState(() => Date.now());
   const today = new Date(now).toLocaleDateString("en-CA");
   const paceFor = (p: PageInfo) => (p.bet && p.bet.stage === "testing" ? paceOf({ n: p.bet.n ?? 0, of: p.bet.of, start: p.bet.start, by: p.bet.by, amount: isAmount({ pass: p.bet.pass }) }, today) : null);
@@ -58,6 +77,7 @@ export function Compare({ pages, open, onOpen }: { pages: PageInfo[]; open: stri
               <p className="text-sm leading-snug font-medium">{b?.says || "Nothing written yet."}</p>
               {b?.pass && <p className="text-xs text-muted-foreground">Stop if fewer than {b.pass}</p>}
             </header>
+            <OfferBlock page={p} product={product} groups={groups} onChanged={onChanged} />
             <div className="flex items-end gap-3">
               <p className="min-w-0 flex-1 leading-none">
                 <span className={cn("text-2xl font-medium tracking-tight tabular-nums", dead && "text-destructive")}>{b?.n ?? 0}</span>
@@ -86,6 +106,115 @@ export function Compare({ pages, open, onOpen }: { pages: PageInfo[]; open: stri
           </section>
         );
       })}
+    </div>
+  );
+}
+
+// Who it sells to, short: two groups by name, then how many more.
+const groupsLine = (groups: { who: string }[]): string => {
+  const names = groups.map((g) => (g.who.length > 40 ? `${g.who.slice(0, 39).trim()}…` : g.who));
+  return names.length > 2 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(", ");
+};
+
+// What a GTM offers: its own promise, price and groups of buyers where it sets them, the product's
+// where it doesn't. Changing it here changes only this GTM.
+function OfferBlock({ page, product, groups, onChanged }: { page: PageInfo; product?: string; groups: { id: string; name: string }[]; onChanged?: () => void }) {
+  const o = page.offer;
+  const [editing, setEditing] = useState(false);
+  // Each field holds only what this GTM sets; left empty, the product's shows through.
+  const [promise, setPromise] = useState(o.own.includes("promise") ? o.promise : "");
+  const [price, setPrice] = useState(o.own.includes("price") ? o.price : "");
+  const [line, setLine] = useState(o.own.includes("offer") ? o.offer : "");
+  const [chosen, setChosen] = useState<string[]>(o.own.includes("audiences") ? o.audiences.map((a) => a.id) : []);
+  const [error, setError] = useState<string | null>(null);
+  const own = (f: (typeof o.own)[number]) => o.own.includes(f);
+  const theirs = o.own.length ? `Its own ${o.own.map((f) => ({ promise: "promise", price: "price", offer: "offer line", audiences: "buyers" })[f]).join(", ").replace(/, ([^,]*)$/, " and $1")}` : "The product's offer";
+  const save = () => {
+    if (!product) return;
+    // A field left as the product's says stays the product's; clearing one takes it back.
+    api.setGtmOffer(product, page.id, { message: promise.trim(), price: price.trim(), offer: line.trim(), audiences: chosen }).then(
+      () => {
+        setEditing(false);
+        setError(null);
+        onChanged?.();
+      },
+      (e: Error) => setError(e.message),
+    );
+  };
+  if (editing)
+    return (
+      <form
+        aria-label={`Offer for ${page.name}`}
+        className="space-y-2.5 border-t border-border pt-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <label className="block space-y-1">
+          <span className="text-xs text-muted-foreground">Promise</span>
+          <Input value={promise} maxLength={600} placeholder={o.own.includes("promise") ? "" : o.promise} onChange={(e) => setPromise(e.target.value)} />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-xs text-muted-foreground">Price</span>
+          <Input value={price} maxLength={200} placeholder={(!o.own.includes("price") && o.price) || "$49 a month"} onChange={(e) => setPrice(e.target.value)} />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-xs text-muted-foreground">Offer line</span>
+          <Textarea value={line} maxLength={600} className="min-h-16" placeholder={o.own.includes("offer") ? "" : o.offer} onChange={(e) => setLine(e.target.value)} />
+        </label>
+        {groups.length > 0 && (
+          <fieldset className="space-y-1">
+            <legend className="text-xs text-muted-foreground">Sells to (none picked: the product's buyers)</legend>
+            <div className="flex flex-wrap gap-1.5">
+              {groups.map((g) => {
+                const on = chosen.includes(g.id);
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setChosen((c) => (on ? c.filter((x) => x !== g.id) : [...c, g.id]))}
+                    className={cn("rounded-tile px-2 py-1 text-xs ring-1 transition-colors", on ? "bg-foreground text-background ring-foreground" : "text-muted-foreground ring-border hover:text-foreground")}
+                  >
+                    {g.name}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+        )}
+        {error && (
+          <p role="alert" className="text-xs text-destructive">
+            {error}
+          </p>
+        )}
+        <div className="flex gap-1.5">
+          <Button size="sm" type="submit">
+            Save for this GTM
+          </Button>
+          <Button size="sm" variant="ghost" type="button" onClick={() => setEditing(false)}>
+            Cancel
+          </Button>
+        </div>
+        <p className="text-xs text-muted-foreground">Left empty, a field stays the product's. Copy on this GTM is checked against this offer, and {"{price}"} in its words becomes this price.</p>
+      </form>
+    );
+  return (
+    <div className="space-y-1.5 border-t border-border pt-3">
+      <div className="flex items-baseline gap-2 text-xs text-muted-foreground">
+        <span className="min-w-0 flex-1 truncate">{theirs}</span>
+        {product && (
+          <button type="button" className="shrink-0 underline-offset-2 hover:text-foreground hover:underline" onClick={() => setEditing(true)}>
+            Change
+          </button>
+        )}
+      </div>
+      <p className={cn("text-sm leading-snug", own("promise") ? "text-foreground" : "text-muted-foreground")}>“{o.promise}”</p>
+      <p className="text-xs text-muted-foreground">
+        <span className={cn("tabular-nums", own("price") && "text-foreground")}>{o.price || "No price yet"}</span>
+        {o.audiences.length > 0 && <span className={cn(own("audiences") && "text-foreground")}> · {groupsLine(o.audiences)}</span>}
+      </p>
     </div>
   );
 }

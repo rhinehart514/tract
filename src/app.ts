@@ -15,7 +15,7 @@ import { createBoard, type Board } from "./canvas/board.ts";
 import { channelInfo, outgoing } from "./core/channels.ts";
 import { checkCopy, knownOf, type Verdict } from "./core/checks.ts";
 import { audienceOf } from "./core/rulecheck.ts";
-import { ASSET_CHANNEL, ASSET_KIND_LABEL, CLAIM_KIND_WORD, isDraftNote, type AgentRequest, type Asset, type AssetKind, type Claim, type GateItem, type Quote, type CLAIM_STATUSES, type PortfolioRow, type Workspace, type ProductSummary, type Proposal, type Run, type State, type SubjectView, type SurfacePreview } from "./core/types.ts";
+import { ASSET_CHANNEL, ASSET_KIND_LABEL, CLAIM_KIND_WORD, isDraftNote, type AgentRequest, type Asset, type AssetItem, type AssetKind, type Claim, type GateItem, type Quote, type CLAIM_STATUSES, type PortfolioRow, type Workspace, type ProductSummary, type Proposal, type Run, type State, type SubjectView, type SurfacePreview } from "./core/types.ts";
 import { domainOf } from "./core/subjects.ts";
 import { GtmError } from "./shared/errors.ts";
 import { eventBus, type EventBus } from "./shared/events.ts";
@@ -29,7 +29,9 @@ import { createReadings, type Readings } from "./signal/readings.ts";
 import { createOutcomes, type OutcomeInput, type Outcomes } from "./signal/outcomes.ts";
 import { atMs, betCountOf, countWords, PULL_CEILING_USD, spentInDay, totalsByAsset, totalsLine, totalsOf, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
 import { SAVED_IN_GMAIL } from "./canvas/runner.ts";
-import { approveAsset, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, listAssets, publishAsset, saveAsset, suggestAsset } from "./truth/assets.ts";
+import { approveAsset, approveTemplate, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, itemValues, listAssets, publishAsPullRequest, publishAsset, saveAsset, suggestAsset, type ItemInput } from "./truth/assets.ts";
+import type { GhRun } from "./truth/pullrequest.ts";
+import { namedValues, offerOn, ownAudiences } from "./core/offers.ts";
 import { createProductTruth, type ProductTruth } from "./truth/index.ts";
 import { unannounced } from "./truth/shipped.ts";
 import { findLost } from "./truth/lost.ts";
@@ -105,18 +107,27 @@ export interface Gtm {
 // then publishes it into the repo or sends it themselves.
 export interface Assets {
   list(product: string): Promise<Asset[]>;
-  verdict(product: string, a: Pick<Asset, "kind" | "title" | "body"> & { to?: string | null; replies?: number[]; card?: string | null }): Promise<Verdict>;
-  save(product: string, id: string, patch: { kind?: AssetKind; card?: string | null; title?: string; body?: string; file?: string | null; to?: string | null }): Promise<Asset>;
-  suggest(product: string, id: string, s: { kind?: AssetKind; card?: string | null; file?: string | null; to?: string | null; replies?: number[]; title: string; body: string; why: string; by: string }): Promise<Asset>;
+  // Checked against the offer of the GTM it's for (`gtm`), with its named values filled in. A template
+  // is checked as its first item reads; `item` checks one item.
+  verdict(product: string, a: Pick<Asset, "kind" | "title" | "body"> & { to?: string | null; replies?: number[]; card?: string | null; gtm?: string | null; items?: Pick<AssetItem, "key" | "to" | "with">[] }, item?: string): Promise<Verdict>;
+  save(product: string, id: string, patch: { kind?: AssetKind; card?: string | null; title?: string; body?: string; file?: string | null; to?: string | null; items?: ItemInput[] | null }): Promise<Asset>;
+  suggest(product: string, id: string, s: { kind?: AssetKind; card?: string | null; file?: string | null; to?: string | null; replies?: number[]; items?: ItemInput[]; title: string; body: string; why: string; by: string }): Promise<Asset>;
   decide(product: string, id: string, accept: boolean): Promise<Asset>;
-  // `expect`: the hash of the words the person read. `override`: their reason to approve past a limit.
-  approve(product: string, id: string, expect: string, override?: string): Promise<Asset>;
+  // `expect`: the hash of the words the person read; `reads`: of the words as they read, values filled
+  // in. `override`: their reason to approve past a limit.
+  approve(product: string, id: string, expect: string, override?: string, reads?: string): Promise<Asset>;
+  // Human-only: a template approved once, after its sample and what it touches were shown. Every item
+  // is checked; any that fails comes back on its own.
+  approveTemplate(product: string, id: string, seen: { hash: string; sample: string[]; touches: string }): Promise<{ asset: Asset; approved: string[]; held: { key: string; why: string[] }[] }>;
   // Files the request that puts an approved email in Gmail drafts. Tract never sends.
   mail(product: string, id: string): Promise<AgentRequest>;
-  // The person sent an approved post or email: Gmail confirmed the draft, or they copied it.
-  deliver(product: string, id: string, via: "gmail" | "copied"): Promise<Asset>;
+  // The person sent an approved post or email (or one item of a template): Gmail confirmed the draft, or they copied it.
+  deliver(product: string, id: string, via: "gmail" | "copied", item?: string): Promise<Asset>;
   // `replace`: the person said to overwrite a file holding words Tract didn't write.
   publish(product: string, id: string, replace?: boolean): Promise<Asset>;
+  // Human-only: write the file on a new branch and open a pull request through the person's own gh.
+  // Merging it is their yes. `run`: how git and gh run (tests pass a fake gh).
+  publishPullRequest(product: string, id: string, run?: GhRun): Promise<Asset>;
   remove(product: string, id: string): Promise<void>;
 }
 
@@ -213,8 +224,20 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   const quotesOf = async (product: string): Promise<Quote[]> => Object.values(await saidOf(product)).flat();
 
   // A verdict on copy, given what it's checked against (read once when many pieces are checked).
-  type VerdictInput = { offer: Offer; buyerWords: string[]; board: Architecture };
-  const verdictWith = async (i: VerdictInput, a: Parameters<Assets["verdict"]>[1]): Promise<Verdict> => {
+  type VerdictInput = { offer: Offer; buyerWords: string[]; board: Architecture; boards: Record<string, Pick<Architecture, "nodes" | "edges">> };
+  const verdictWith = async (i: VerdictInput, a: Parameters<Assets["verdict"]>[1], item?: string): Promise<Verdict> => {
+    // Copy is checked against the offer of the GTM it's for, and finds its card on that GTM's board.
+    // With no group of its own, it's for the groups that GTM chose, so their rules apply only there.
+    const offer = offerOn(i.offer, a.gtm);
+    const board = (a.gtm && i.boards[a.gtm]) || i.board;
+    const card = audienceOf(board, a.card);
+    const groups = ownAudiences(i.offer, a.gtm);
+    const audience = card === "default" && groups.length ? groups : card;
+    // A template reads as one item: the one asked for, else the first.
+    const it = a.items?.find((x) => x.key === item) ?? a.items?.[0];
+    const values = [...(it ? itemValues({ to: it.to, with: it.with }) : []), ...namedValues(offer, a.gtm)];
+    const to = it ? (it.to ?? "") : (a.to ?? "");
+    // An item's own words name people and companies, so those names are known; its numbers still need a trail.
     // A reply may also lean on what the person it answers said.
     const answered: string[] = [];
     for (const id of a.replies ?? []) {
@@ -222,8 +245,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       answered.push(sig.evidence, sig.whyNow, sig.title);
     }
     const v = checkCopy(
-      { to: a.to ?? "", subject: a.kind === "email" ? a.title : "", title: a.kind === "email" ? "" : a.title, body: a.body },
-      { channel: ASSET_CHANNEL[a.kind], audience: audienceOf(i.board, a.card), claims: i.offer.claims, rules: i.offer.rules, evidence: [...i.buyerWords, ...answered], firstTouch: a.kind === "email", known: knownOf(i.offer), buyerWords: i.buyerWords },
+      { to, subject: a.kind === "email" ? a.title : "", title: a.kind === "email" ? "" : a.title, body: a.body },
+      { channel: ASSET_CHANNEL[a.kind], audience, claims: offer.claims, values, rules: offer.rules, evidence: [...i.buyerWords, ...answered], firstTouch: a.kind === "email", known: [...knownOf(offer), ...(it ? Object.values(it.with).map((v) => v.replace(/\d/g, " ")) : [])], buyerWords: i.buyerWords },
     );
     // A changelog or post may have no title, and a changelog isn't an article: its length and
     // a page title's length don't apply.
@@ -234,22 +257,38 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   };
   // What people said, pinned to a card: what copy should sound like, and the only outside
   // backing a number gets. A quote taken off its card stops counting.
-  const verdictInput = async (product: string): Promise<VerdictInput> => ({ offer: await truth.offer(product), buyerWords: (await quotesOf(product)).map((q) => q.quote), board: await truth.architecture(product) });
+  const verdictInput = async (product: string): Promise<VerdictInput> => ({ offer: await truth.offer(product), buyerWords: (await quotesOf(product)).map((q) => q.quote), board: await truth.architecture(product), boards: await truth.boards(product) });
+  const factsOf = (blocking: Verdict["blocking"]) => blocking.filter((c) => c.id.startsWith("claims_")).map((c) => `${c.label} (${c.value})`);
 
   const assets: Assets = {
     list: assetsOf,
-    verdict: async (product, a) => verdictWith(await verdictInput(product), a),
+    verdict: async (product, a, item) => verdictWith(await verdictInput(product), a, item),
     save: async (product, id, patch) => saveAsset(await truth.fileOf(product), await truth.repoOf(product), id, patch),
     suggest: async (product, id, s) => suggestAsset(await truth.fileOf(product), await truth.repoOf(product), id, s),
     decide: async (product, id, accept) => decideSuggestion(await truth.fileOf(product), id, accept),
-    async approve(product, id, expect, override) {
+    async approve(product, id, expect, override, reads) {
       const a = await one(product, id);
       const blocking = (await assets.verdict(product, a)).blocking;
       const said = (c: { label: string; value: string }) => `${c.label} (${c.value})`;
       // A fact the code doesn't back is never approved past; a limit can be, with a reason.
-      return approveAsset(await truth.fileOf(product), id, expect, { facts: blocking.filter((c) => c.id.startsWith("claims_")).map(said), limits: blocking.filter((c) => !c.id.startsWith("claims_")).map(said) }, override);
+      return approveAsset(await truth.fileOf(product), id, expect, { facts: factsOf(blocking), limits: blocking.filter((c) => !c.id.startsWith("claims_")).map(said) }, override, reads);
+    },
+    async approveTemplate(product, id, seen) {
+      const a = await one(product, id);
+      // Every item is checked on its own, as it reads; any hard check it fails holds it back.
+      const input = await verdictInput(product);
+      const failing: Record<string, string[]> = {};
+      for (const it of a.items.filter((x) => x.state !== "sent")) {
+        const blocking = (await verdictWith(input, a, it.key)).blocking;
+        if (blocking.length) failing[it.key] = blocking.map((c) => `${c.label} (${c.value})`);
+      }
+      return approveTemplate(await truth.fileOf(product), id, seen, failing);
     },
     publish: async (product, id, replace) => publishAsset(await truth.fileOf(product), await truth.repoOf(product), id, replace),
+    async publishPullRequest(product, id, run) {
+      const a = await one(product, id);
+      return publishAsPullRequest(await truth.fileOf(product), await truth.repoOf(product), id, factsOf((await assets.verdict(product, a)).blocking), run);
+    },
     remove: async (product, id) => deleteAsset(await truth.fileOf(product), id),
     async mail(product, id) {
       const a = await sendable(product, id);
@@ -260,7 +299,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const same = (await gmailRequests(product, a, instruction)).find((r) => r.status === "open" || r.status === "running" || (r.status === "done" && r.steps.includes(SAVED_IN_GMAIL)));
       return same ?? requests.file(product, [`asset:${a.id}`], instruction, GMAIL_ASKED);
     },
-    async deliver(product, id, via) {
+    async deliver(product, id, via, item) {
+      // One item of a template: approved with it, sent on its own.
+      if (item !== undefined) return deliverAsset(await truth.fileOf(product), id, via, item);
       const a = await sendable(product, id);
       // Only Gmail's own answer counts: Claude saying it's done isn't proof the draft exists.
       if (via === "gmail" && !(await gmailRequests(product, a, await gmailInstruction(product, a))).some((r) => r.status === "done" && r.steps.includes(SAVED_IN_GMAIL))) throw new GtmError("Gmail hasn't confirmed the draft yet.", 409, "not_confirmed");
@@ -285,7 +326,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   };
   // The one thing the Gmail run is told: make this single draft, never send.
   const gmailInstruction = async (product: string, a: Asset): Promise<string> => {
-    const t = outgoing({ to: a.to ?? "", subject: a.title, title: "", body: a.body }, a.id, (await truth.offer(product)).claims);
+    // The words as they read, every named value filled in from the copy's own GTM.
+    const t = outgoing({ to: a.to ?? "", subject: a.shown.title, title: "", body: a.shown.body }, a.id, []);
     return ["Create exactly ONE Gmail draft with the values below. Never send it, and never create a second draft.", `To: ${t.to}`, `Subject: ${t.subject}`, "Body (use it exactly as written):", t.body].join("\n").trim();
   };
   const gmailRequests = async (product: string, a: Asset, instruction: string): Promise<AgentRequest[]> => (await requests.list(product)).filter((r) => r.asked === GMAIL_ASKED && r.selection.includes(`asset:${a.id}`) && r.instruction === instruction);

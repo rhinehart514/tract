@@ -17,7 +17,7 @@ They change each other only through domain events (`CodeClaimChanged`, `SignalsD
 
 ## Invariants the system enforces
 
-- A product has exactly one promise.
+- Each GTM has exactly one promise: the product's, unless the GTM sets its own (docs/adr/0013).
 - A fact proven by code is checked the first time Tract sees it, and stays confirmed only while that proof matches. When code changes it, the fact goes stale, copy using it can't be approved, and an alert appears. A fact only docs back waits for a person.
 - Copy can't be approved on an unverified fact (never overridable) or past a word or length limit (unless a person gives a reason). Any edit, or a new recipient, takes the approval back.
 - Tract never sends. An approved email goes into your Gmail drafts (through Claude's Gmail connector, allowed only to create that one draft); anything else you copy and post yourself.

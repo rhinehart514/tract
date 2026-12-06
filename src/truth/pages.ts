@@ -4,9 +4,10 @@
 // keeps its board and Claude's changes to it.
 
 import { startOf, targetOf } from "../core/bet.ts";
+import type { GtmOffer } from "../core/offers.ts";
 import type { PageInfo } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
-import { MAIN_PAGE, readDoc, updateDoc, type Tract } from "./files.ts";
+import { MAIN_PAGE, offerParts, readDoc, updateDoc, type Tract } from "./files.ts";
 
 const slug = (s: string): string =>
   s
@@ -28,9 +29,14 @@ export const listPages = (file: string): { pages: PageInfo[]; page: string } => 
   const d = readDoc(file);
   const pages = withPages(d);
   const page = pages.some((p) => p.id === d.page) ? d.page : (pages[0]?.id ?? MAIN_PAGE);
+  const { base, gtms } = offerParts(d);
+  const offerOf = (id: string): PageInfo["offer"] => {
+    const g = gtms.find((x) => x.id === id) ?? { ...base, own: [] as GtmOffer["own"] };
+    return { promise: g.promise, price: g.price, offer: g.offer, audiences: g.audiences.filter((a) => a.id !== "default" || g.own.includes("audiences")), own: g.own };
+  };
   return {
     page,
-    pages: pages.map((p) => (p.id === page ? { id: p.id, name: p.name, cards: d.board.nodes.length, bet: betInfo(d.bet) } : { id: p.id, name: p.name, cards: p.board?.nodes.length ?? 0, bet: betInfo(p.bet) })),
+    pages: pages.map((p) => (p.id === page ? { id: p.id, name: p.name, cards: d.board.nodes.length, bet: betInfo(d.bet), offer: offerOf(p.id) } : { id: p.id, name: p.name, cards: p.board?.nodes.length ?? 0, bet: betInfo(p.bet), offer: offerOf(p.id) })),
   };
 };
 
@@ -41,7 +47,9 @@ const swap = (d: Tract, id: string): void => {
   if (!to) throw new GtmError(`No GTM "${id}" in this file.`, 404, "no_page");
   if (id === d.page) return;
   // Each GTM keeps its own board, Claude's changes to it, and its own bet.
-  d.pages = pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name, board: d.board, history: d.history, ...(d.bet ? { bet: d.bet } : {}) } : p.id === id ? { id: p.id, name: p.name } : p));
+  // A page's own offer stays on its entry, open or not.
+  const own = (p: Tract["pages"][number]) => (p.offer ? { offer: p.offer } : {});
+  d.pages = pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name, ...own(p), board: d.board, history: d.history, ...(d.bet ? { bet: d.bet } : {}) } : p.id === id ? { id: p.id, name: p.name, ...own(p) } : p));
   d.board = to.board ?? { nodes: [], edges: [] };
   d.history = to.history ?? [];
   d.bet = to.bet;
@@ -61,7 +69,9 @@ export const addPage = (file: string, name: string, copy: boolean): string => {
     const board = copy ? structuredClone(d.board) : { nodes: [], edges: [] };
     // A copy starts from the same bet, with its count and calls cleared; a blank one has none yet.
     const bet = copy && d.bet ? { ...structuredClone(d.bet), count: undefined, log: [] } : undefined;
-    d.pages = [...pages, { id, name: name.trim() || "Untitled GTM", board, ...(bet ? { bet } : {}) }];
+    // A copy takes the open GTM's own offer with it; a blank one starts from the product's.
+    const offer = copy ? pages.find((p) => p.id === d.page)?.offer : undefined;
+    d.pages = [...pages, { id, name: name.trim() || "Untitled GTM", board, ...(bet ? { bet } : {}), ...(offer ? { offer: structuredClone(offer) } : {}) }];
     swap(d, id);
   });
   return id;

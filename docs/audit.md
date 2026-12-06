@@ -40,8 +40,11 @@ What it lacks is what the architecture adds:
    that leaves, outcomes by ref land in `signal_outcomes`, and while Tract is open it pulls them once a
    day per product with a granted tool, within $0.25 a day (`src/canvas/schedule.ts`). They show on the
    copy's chip, in the catch-up and under the bet's count. Readings are still keyed by label.
-2. **Copy stores rendered words, not references.** Citations are rendered into text at write time
-   (`src/mcp/server.ts`), so a fact change can't flow into copy, and named values have nowhere to attach.
+2. ~~**Copy stores rendered words, not references.** Citations are rendered into text at write time
+   (`src/mcp/server.ts`), so a fact change can't flow into copy, and named values have nowhere to attach.~~
+   Done 2026-12-06 (step 8): copy keeps `{fact-id}`, `{price}` and the other named values as references;
+   they render when the words are read, checked, published or sent, and an approval keeps what each said,
+   so a change asks for a fresh look.
 3. **History lives in three places and change shows in six.**
    - Stored in: `.tract` history (20 entries), activity rows (pruned at 800), checkpoints.
    - Shown in: History, Every write, Replay, Change review, catch-up, checkpoints.
@@ -82,15 +85,15 @@ What it lacks is what the architecture adds:
 | Rule and offer proposals | truth_proposals | Wait for a person | Safety | Keep | 1 | ~~The offer payload is an unvalidated cast~~ Done 2026-12-06: offer and rule payloads are validated when proposed and accepted |
 | Strategy rules | core/rulecheck.ts | avoid, replace, max words, max items, note, by scope | Claim (decision) | Keep | 5 | ~~The audience scope never runs~~ Done. `audience:<id>` names a subject; merging subjects moves the scope |
 | Rules from edits | core/edits.ts | Turns your edits into suggested rules | Memory | Keep | - | Only the app calls it |
-| Offer | truth/files.ts | Promise, buyer, offer, audiences, pillars, product-wide | Claims and subjects | Replace | 5,8 | ~~Audiences are their own list~~ Done 2026-12-06: they're subjects of kind audience, same ids. A "default" audience is still made up from the buyer; no offer per GTM |
+| Offer | truth/files.ts, core/offers.ts | Promise, buyer, offer, price, audiences, pillars; each GTM can override promise, audiences, price and offer line | Claims and subjects | Replace | 5,8 | ~~Audiences are their own list~~ Done 2026-12-06: they're subjects of kind audience, same ids. ~~No offer per GTM~~ Done 2026-12-06 (step 8): `pages[].offer` over the base; copy is checked against its GTM's offer and groups. A "default" audience is still made up from the buyer |
 | Truth version hash | truth/files.ts | 8-character hash stamped on signals and runs | Time | Merge | 4 | Almost nothing reads it |
 | Copy checks | core/checks.ts, claimtext.ts | Facts confirmed, paraphrase, contradiction, unbacked figures, buyer words | Proof on assets | Keep | 3,8 | Figures matched as strings, with no trail to evidence |
-| Citations `{claim.id}` | claimtext.ts | Renders a fact's words into copy | Named values | Replace | 8 | Rendered at write time, so a change can't flow |
+| Citations `{claim.id}` | claimtext.ts, core/offers.ts | Renders facts and offer lines (`{price}`, `{price.<gtm>}`) into copy | Named values | Replace | 8 | ~~Rendered at write time, so a change can't flow~~ Done 2026-12-06: stored as references, rendered on read and publish; a change lapses the approval |
 | Channels | core/channels.ts, lint.ts, compose.ts | Six channels with limits and prefilled links | Subject (channel) | Extend | 5 | Done 2026-12-06: seeded the distribution index (`core/distribution.ts`) with sourced, dated limits, rules and bindings; Bluesky fixed to 300. Still no reach or outcomes |
 | Ref tagging | core/ref.ts | Adds `?ref=` to links; Stripe Payment Links also get `client_reference_id` | Attribution | Extend | 6 | Done 2026-12-06: published files, copied posts, Gmail drafts and Open in Gmail all carry the ref, idempotently; `refsIn` reads them back. Outcomes by ref land in `signal_outcomes` |
 | Copy save and suggest | truth/assets.ts | Person edits; agent fills one suggestion slot | Asset | Keep | 8 | One slot, not tracked changes |
-| Approve bound to hash | truth/assets.ts | Hash of words and recipient; facts never overridden | Asset, safety | Extend | 1,8 | No template approval; no "what it touches" line |
-| Publish to repo | truth/assets.ts | Writes approved text into a repo file safely | Asset | Extend | 8 | Writes the working tree, not a PR. ~~No refs~~ Done: links carry the ref |
+| Approve bound to hash | truth/assets.ts | Hash of words and recipient, plus what each named value said; facts never overridden | Asset, safety | Extend | 1,8 | ~~No template approval; no "what it touches" line~~ Done 2026-12-06: a template is approved once after a sample of up to three items and a line saying what it touches and that sends can't be undone; every item is still checked and a failing one is held back on its own. Person-only (HTTP, no MCP tool) |
+| Publish to repo | truth/assets.ts, truth/pullrequest.ts | Writes approved text into a repo file safely, or opens a pull request through the person's `gh` | Asset | Extend | 8 | ~~Writes the working tree, not a PR~~ Done 2026-12-06: "Open a pull request" writes the file on a `tract/` branch from a throwaway worktree off origin's default branch and opens the PR; merging is the yes, Tract never merges or pushes the default branch. The merge itself isn't read back yet. ~~No refs~~ Done: links carry the ref |
 | Deliver | truth/assets.ts | Marks a send; answered finds close | Asset to outcome | Extend | 6 | ~~No outcome row~~ Done 2026-12-06: results come back by the copy's ref as outcomes (`signal/outcomes.ts`, `record_outcome`, `tract outcomes`), totalled per piece in `core/outcomes.ts` |
 | Gmail draft run | canvas/runner.ts | Agent SDK run (Haiku, $0.25 cap) with only `create_draft` allowed; saved only on Gmail's own result | Safety | Replace | 1 | Done: on the SDK. Next: a PreToolUse `defer` so the person's yes resumes the run |
 | Coherence alerts | canvas/index.ts, coherence.ts | Stale claims and copy the code no longer backs | Proof | Merge | 3,4 | Copy only, not bets or cards. The two kinds never raised are deleted (2026-12-06) |

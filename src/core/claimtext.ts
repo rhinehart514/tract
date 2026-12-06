@@ -9,8 +9,8 @@ const FIGURE = /\$?\d[\d,]*(?:\.\d+)?%?(?:\/\w+)?/g;
 
 // Turn {claim.id} into words. A tag after a sentence that already says the claim is a
 // footnote and goes; anywhere else it stands in for the claim's text. Unknown ids stay
-// visible so a check catches them.
-export const renderCitations = (text: string, claims: Claim[]): string =>
+// visible so a check catches them. Named values ({price}, {promise}) render the same way.
+export const renderCitations = (text: string, claims: Pick<Claim, "id" | "text">[]): string =>
   text
     .replace(CITE, (m, id: string, at: number, all: string) => {
       const c = claims.find((x) => x.id === id);
@@ -152,7 +152,7 @@ const hasFigure = (text: string, figure: string): boolean => {
   return new RegExp(`(?<![\\w.,])\\$?${f}(?![\\w%])`).test(bare(text));
 };
 
-export const unknownCitations = (text: string, claims: Claim[]): string[] => citedIds(text).filter((id) => !claims.some((c) => c.id === id));
+export const unknownCitations = (text: string, claims: Pick<Claim, "id">[]): string[] => citedIds(text).filter((id) => !claims.some((c) => c.id === id));
 
 // Words without the quote marks around them, so wrapping them in new ones never doubles up:
 // a quote card labelled "Who's hiring?" reads “Who's hiring?”, not “"Who's hiring?"”.

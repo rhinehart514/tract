@@ -8,7 +8,7 @@
 // words saying it's a guess); a checkpoint the bet set on the way isn't missed; no frame is empty.
 
 import { checkpointsOf, checkpointWords, type Tally } from "../core/bet.ts";
-import { renderCitations, untracedFigures } from "../core/claimtext.ts";
+import { untracedFigures } from "../core/claimtext.ts";
 import type { Architecture, Asset, Bet, Claim, GtmCheck, GtmChecks, Reading } from "../core/types.ts";
 
 export interface ChecksInput {
@@ -117,7 +117,8 @@ export const runChecks = (i: ChecksInput): GtmChecks => {
   }
   for (const a of i.assets) {
     if (!a.delivered && a.failing.some((f) => f.startsWith("Numbers backed"))) continue;
-    const figures = untracedFigures(renderCitations([a.title, a.body].join("\n"), i.claims), trail);
+    // The words as they read, named values filled in.
+    const figures = untracedFigures([a.shown.title, a.shown.body].join("\n"), trail);
     if (figures.length) loose.push({ where: a.title.trim() ? quote(a.title.trim()) : `The ${a.kind}`, figures, card: a.card, asset: a.id });
   }
   if (loose.length) {

@@ -1658,6 +1658,9 @@ export function ProductView({
           <Compare
             pages={ws.pages}
             open={ws.page}
+            product={ws.product}
+            groups={ws.subjects.filter((x) => x.kind === "audience").map((x) => ({ id: x.id, name: x.name }))}
+            onChanged={onReload}
             onOpen={(id) => {
               setComparing(false);
               if (id !== ws.page) void api.openPage(ws.product, id).then(onReload, (e: Error) => setError(e.message));
