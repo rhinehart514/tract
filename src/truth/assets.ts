@@ -58,6 +58,9 @@ export const valuesOf = (d: Tract): ((gtm: string | null | undefined) => NamedVa
 export const itemValues = (i: { to?: string | null; with: Record<string, string> }): NamedValue[] => [...Object.entries(i.with).map(([k, v]) => ({ id: `item.${k.toLowerCase()}`, text: v })), ...(i.to ? [{ id: "item.to", text: i.to }] : [])];
 
 const fillIn = (text: string, values: NamedValue[]): string => (/\{[a-z0-9_.-]+\}/i.test(text) ? renderCitations(text, values) : text);
+// A template item's words: its own fill-ins first, then every named value, so a fact or price named
+// inside a fill-in ("… {agents-cant-send}") is filled in too instead of going out in braces.
+export const fillItem = (text: string, item: { to?: string | null; with: Record<string, string> }, values: NamedValue[]): string => fillIn(fillIn(text, itemValues(item)), values);
 
 // The items a person reads before approving a template: all of them up to three, else the first, the
 // middle and the last, so the sample spans the list.
@@ -81,9 +84,8 @@ const toAsset = (id: string, a: Stored, values: NamedValue[], p: People = NOBODY
   const lapsed = Object.entries(bound?.values ?? {}).flatMap(([vid, was]) => (current(vid) === was ? [] : [{ id: vid, was, now: current(vid) }]));
   const approved = bound && !lapsed.length ? bound : null;
   const items = p.items.map((i): AssetItem => {
-    const all = [...itemValues(i), ...values];
-    const title = fillIn(a.title, all);
-    const body = fillIn(a.body, all);
+    const title = fillItem(a.title, i, values);
+    const body = fillItem(a.body, i, values);
     const h = assetHash(title, body, i.to);
     // An item's own yes counts only while the template's does.
     const t = approved?.template;

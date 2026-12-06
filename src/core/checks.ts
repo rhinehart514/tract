@@ -4,7 +4,7 @@
 // enforces at staging.
 
 import { CHANNEL_DEFS, type CopyText } from "./channels.ts";
-import { claimsUsed, mayContradict, renderCitations, sharesWords, writtenOnly, unbackedFigures, unknownCitations, unknownNames } from "./claimtext.ts";
+import { claimsUsed, mayContradict, renderCitations, sharesWords, writtenOnly, unbackedFigures, unfilled, unknownNames } from "./claimtext.ts";
 import { ruleChecks } from "./rulecheck.ts";
 import type { NamedValue } from "./offers.ts";
 import type { Check, Claim, ChannelId, ClaimUse, Offer, StrategyRule } from "./types.ts";
@@ -26,6 +26,8 @@ export interface CheckContext {
   known?: string[];
   // What buyers said, word for word (quotes pinned to cards). Copy that uses none of it is guessing.
   buyerWords?: string[];
+  // The places the copy is meant for (X, Bluesky), from what it's called: their limits block approval.
+  meant?: string[];
 }
 
 // What the product already says about itself, so its names and numbers count as known.
@@ -58,7 +60,9 @@ export const checkCopy = (t: CopyText, ctx: CheckContext): Verdict => {
   });
   // Your own offer and bet (the price you charge) back a number as well as a fact does.
   const unbacked = unbackedFigures(rendered, [...ctx.claims.map((c) => c.text), ...ctx.evidence, ...(ctx.known ?? [])]);
-  const unknown = unknownCitations(text, named);
+  // Any {name} still in the words once every value is filled in: a fact id that doesn't exist, a value with
+  // nothing in it, an {item.*} no item fills. Never overridable: it would go out with braces in it.
+  const left = unfilled(rendered);
   const names = unknownNames(rendered, [...ctx.claims.map((c) => c.text), ...ctx.evidence, ...(ctx.known ?? []), t.to ?? ""]);
 
   const theirs = (ctx.buyerWords ?? []).filter((q) => q.trim());
@@ -119,12 +123,20 @@ export const checkCopy = (t: CopyText, ctx: CheckContext): Verdict => {
     {
       id: "claims_backed",
       label: "Numbers backed",
-      value: [...unbacked, ...unknown.map((u) => `{${u}}`)].join(", ") || "all",
-      ok: unbacked.length === 0 && unknown.length === 0,
+      value: unbacked.join(", ") || "all",
+      ok: unbacked.length === 0,
       hint: "Every number needs a fact or your offer behind it. Add it as a fact first, or cut it.",
       hard: true,
     },
+    {
+      id: "claims_filled",
+      label: "Every name filled in",
+      value: left.join(", ") || "yes",
+      ok: left.length === 0,
+      hint: "These names don't match a fact, an offer line or what fills in each item, so the words would go out with braces in them. Fix the name or write the words out.",
+      hard: true,
+    },
   ];
-  const checks = [...ch.limits(shown), ...claimChecks, ...ruleChecks(ctx.rules, ctx.channel, ctx.audience, rendered), ...ch.craft(shown, ctx.firstTouch)];
+  const checks = [...ch.limits(shown, ctx.meant), ...claimChecks, ...ruleChecks(ctx.rules, ctx.channel, ctx.audience, rendered), ...ch.craft(shown, ctx.firstTouch)];
   return { checks, claims: uses, blocking: checks.filter((c) => c.hard && !c.ok) };
 };

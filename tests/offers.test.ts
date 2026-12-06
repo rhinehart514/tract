@@ -175,7 +175,7 @@ describe("named values", () => {
 
   it("flags a value that names nothing", async () => {
     await gtm.assets.save(P, "post", { kind: "post", body: "Only {price.nowhere}." });
-    expect((await failing("post")).find((c) => c.id === "claims_backed")?.value).toContain("{price.nowhere}");
+    expect((await failing("post")).find((c) => c.id === "claims_filled")?.value).toContain("{price.nowhere}");
   });
 });
 

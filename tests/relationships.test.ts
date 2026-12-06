@@ -197,8 +197,9 @@ describe("relationships, end to end", () => {
       asked.push(signal.id);
     }
     expect((await gtm.relationships(P)).map((r) => r.stage)).toEqual(["asked", "asked", "asked"]);
-    // Each is a find on its own until something ships.
-    expect((await gtm.waiting(P)).filter((t) => t.kind === "find")).toHaveLength(3);
+    // Three asking about one thing are one decision, not three, even before anything ships.
+    const finds = (await gtm.waiting(P)).filter((t) => t.kind === "find");
+    expect(finds).toEqual([expect.objectContaining({ id: "finds-csv-export", title: "3 people asked about csv export", ref: { signals: [...asked].reverse(), theme: "csv export" } })]);
 
     // It ships.
     writeFileSync(join(dir, "export.ts"), "export const toCsv = () => '';\n");

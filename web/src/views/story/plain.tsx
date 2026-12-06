@@ -308,16 +308,8 @@ function guessNext(n: ArchNode, ws: Workspace, bet: Bet | null, proofs: Claim[])
   }
 }
 
-// What Claude is told to announce what shipped: these commits, as a changelog entry and a launch post.
-export const shipAsk = (commits: { sha: string; subject: string }[]): string =>
-  [
-    `Announce what I shipped. These commits haven't been announced yet:`,
-    ...commits.slice(0, 30).map((c) => `- ${c.sha} ${c.subject}`),
-    `Read what they changed with git show (stat and the parts users see); skip anything users won't notice.`,
-    `Call get_assets. Suggest the changelog with suggest_asset (asset_id "changelog", kind changelog, file "CHANGELOG.md" if it's new): today's date and what a user can now do, in one or two plain sentences, above the earlier entries. If a CHANGELOG.md already exists in the repo, keep its entries below the new one.`,
-    `If one change is worth telling people about, also suggest one launch post with suggest_asset (a new asset_id like launch-<short-name>, kind post): what changed, who it's for, one proof stated as its fact says it, one ask, in the buyers' words from get_signals where they fit.`,
-    `If a change makes a fact untrue, say which in your answer. Don't send or publish anything.`,
-  ].join("\n");
+// What Claude is told to announce what shipped: in the shared kernel, so a test holds it under the cap.
+export { shipAsk } from "@core/asks.ts";
 
 // What Claude is told when an empty board asks it to draft one.
 export const DRAFT_BOARD =
