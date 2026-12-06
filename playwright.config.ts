@@ -1,8 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
 
 // Browser tests run the built app (pnpm build first) against a throwaway fixture.
-// E2E_PORT lets two checkouts run the gate at once.
-export const PORT = Number(process.env.E2E_PORT ?? 4357);
+// Each checkout gets its own port, derived from its path, so worktrees running the gate at the
+// same time don't collide. E2E_PORT still overrides it.
+const portOf = (path: string): number => 4400 + ([...path].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 500);
+export const PORT = Number(process.env.E2E_PORT ?? portOf(new URL(".", import.meta.url).pathname));
 export const RUN_DIR = new URL("./e2e/.run/", import.meta.url).pathname;
 
 export default defineConfig({
