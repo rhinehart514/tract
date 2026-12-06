@@ -5,7 +5,9 @@
 import type { Claim, ClaimUse } from "./types.ts";
 
 const CITE = /\s*\{([a-z0-9_.-]+)\}/gi;
-const FIGURE = /\$?\d[\d,]*(?:\.\d+)?%?(?:\/\w+)?/g;
+// A figure: "$295", "1,000", "$1,295.50", "40%", "$25/month". Commas only between groups of three
+// digits and a point only before more digits, so the comma or full stop after "$295, and" isn't part of it.
+const FIGURE = /\$?\d+(?:,\d{3})*(?:\.\d+)?%?(?:\/\w+)?/g;
 
 // Turn {claim.id} into words. A tag after a sentence that already says the claim is a
 // footnote and goes; anywhere else it stands in for the claim's text. Unknown ids stay
