@@ -510,7 +510,7 @@ describe("Agents answering requests", () => {
   type Tool = { handler: (args: unknown) => Promise<{ content: { text: string }[] }> };
   const tool = (name: string) => (buildServer(gtm) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools[name] as Tool;
 
-  it("a running request shows progress and closes when the agent changes the board", async () => {
+  it("a running request shows progress; a board change joins it and the run's end closes it", async () => {
     const r = await gtm.requests.file("alpha", [], "Add a podcast");
     await gtm.requests.start(r.id, "claude");
     await expect(gtm.requests.start(r.id, "other")).rejects.toThrow(GtmError);
@@ -527,7 +527,9 @@ describe("Agents answering requests", () => {
       agent: "claude",
       request_id: r.id,
     });
-    expect(await gtm.requests.get(r.id)).toMatchObject({ status: "done", agent: "claude" });
+    expect(await gtm.requests.get(r.id)).toMatchObject({ status: "running", agent: "claude", steps: ["Reading the map", "Reading the code", expect.stringMatching(/^Podcast \(added 1/) as unknown] });
+    await gtm.requests.progress(r.id, "Writing the answer");
+    expect((await gtm.requests.resolve(r.id, "Added a podcast.")).status).toBe("done");
     expect((await gtm.requests.fail(r.id, "late")).status).toBe("done");
     // A new card from an agent lands in its column, never on top of another.
     const placed = await gtm.truth.architecture("alpha");

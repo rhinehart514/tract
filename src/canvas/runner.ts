@@ -395,8 +395,10 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
         // Stopped by the person: the request may already be gone, and there's nothing to record.
         if (stopped.has(request.id) || !(await requests.exists(request.id))) return;
         await requests.spent(request.id, { costUsd: o.costUsd, durationMs: o.durationMs, model: o.model });
-        if ((await requests.get(request.id)).status !== "running") return; // it resolved itself through MCP
-        const answer = o.error ? null : finish(o);
+        // The run's end closes the request: its structured answer, or the reply it gave through MCP.
+        const r = await requests.get(request.id);
+        if (r.status !== "running") return;
+        const answer = o.error ? null : finish(o) || r.response || null;
         if (answer) await requests.resolve(request.id, answer.slice(0, 1000));
         else await requests.fail(request.id, o.error || "The agent finished without an answer.");
       })
