@@ -53,6 +53,21 @@ create table if not exists signal_readings (
   period text not null default '', source text not null, at text not null default (datetime('now'))
 );
 create table if not exists connector_grants (product text not null, name text not null, primary key (product, name));
+-- v4.2: results that came back by ref (a visit, a sign-up, a payment, a reply), tied to the copy
+-- the ref names. No people in them: a count or an amount, when, and which tool saw it. The
+-- same result from the same tool (its source_ref: a Checkout Session id, a query and day) is kept once.
+create table if not exists signal_outcomes (
+  id integer primary key, product text not null, ref text not null, asset text, kind text not null,
+  value real not null, currency text, observed_at text not null, source text not null, source_ref text,
+  created_by text not null, created_at text not null default (datetime('now')),
+  unique (product, source, source_ref)
+);
+create index if not exists signal_outcomes_product on signal_outcomes (product, observed_at);
+-- Each time an agent pulled results for a product, so the next pull starts where it stopped.
+create table if not exists signal_pulls (
+  id integer primary key, product text not null, at text not null default (datetime('now')), recorded integer not null default 0,
+  note text not null default '', missing text not null default '[]', cost_usd real, ok integer not null default 1
+);
 
 
 -- Evidence: what the world said or showed, kept as it was (content-hashed, never changed or deleted).

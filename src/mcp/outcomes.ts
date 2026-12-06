@@ -1,0 +1,120 @@
+// Results by ref over MCP (docs/adr/0005, 0014). An agent with a person's read-only tools
+// (Stripe, Vercel, PostHog, Gmail) records what came back for a piece of copy; it never sends,
+// approves or confirms anything. Typed outputSchema, so harnesses get structuredContent back.
+
+import type { McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import type { Gtm } from "../app.ts";
+import { OUTCOME_KINDS, totalsLine, type Totals } from "../core/outcomes.ts";
+
+const Kind = z.enum(OUTCOME_KINDS);
+const OutcomeSchema = z.object({
+  id: z.number().int(),
+  product: z.string(),
+  ref: z.string(),
+  asset: z.string().nullable(),
+  kind: Kind,
+  value: z.number(),
+  currency: z.string().nullable(),
+  observedAt: z.string(),
+  source: z.string(),
+  sourceRef: z.string().nullable(),
+  createdBy: z.string(),
+  createdAt: z.string(),
+});
+const TotalsSchema = z.object({
+  n: z.object({ visit: z.number(), signup: z.number(), payment: z.number(), reply: z.number(), install: z.number(), other: z.number() }),
+  money: z.record(z.string(), z.number()),
+  first: z.string().nullable(),
+  last: z.string().nullable(),
+  outcomes: z.number().int(),
+}) satisfies z.ZodType<Totals>;
+const BetCountSchema = z.object({
+  n: z.number(),
+  on: z.string(),
+  from: z.enum(["you", "results"]),
+  measure: z.object({ kind: Kind, money: z.boolean() }),
+  tally: z.array(z.object({ on: z.string(), n: z.number(), from: z.enum(["you", "results"]), outcomes: z.array(z.number().int()) })),
+  since: z.number(),
+  outcomes: z.array(z.number().int()),
+  says: z.string(),
+});
+
+const RecordOut = z.object({ outcome: OutcomeSchema, duplicate: z.boolean(), asset: z.string().nullable(), line: z.string().nullable(), note: z.string() });
+const GetOut = z.object({
+  product: z.string(),
+  outcomes: z.array(OutcomeSchema),
+  byAsset: z.record(z.string(), z.object({ totals: TotalsSchema, line: z.string().nullable() })),
+  bet: BetCountSchema.nullable(),
+  lastPull: z.string().nullable(),
+});
+
+const structured = <T extends object>(v: T) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }], structuredContent: v });
+// No people: a ref, a source and its id are never an email address.
+const NoEmail = (max: number) => z.string().max(max).refine((s) => !/[^\s@]+@[^\s@]+\.[^\s@]+/.test(s), "Never an email address.");
+
+export const registerOutcomeTools = (server: McpServer, gtm: Gtm, who: (agent: string) => string): void => {
+  server.registerTool(
+    "record_outcome",
+    {
+      title: "Record a result by ref",
+      description:
+        "Store one result that came back for a piece of copy, by its ref (the copy's id, carried as ?ref= on its links and as client_reference_id on Stripe Payment Links): a visit, sign-up, payment, reply or install. kind payment with currency is one payment of that amount (value 29 and currency USD); any other is a count (value 12 visits). observed_at is when it happened (YYYY-MM-DD or a full time). source is the tool (Stripe, Vercel, PostHog, Gmail) and source_ref the tool's own id for it (the Checkout Session id, or the query and day for a count) so pulling it twice keeps it once. Never a name or an email: results carry no people. Only record what a tool returned; never estimate. Storing a result changes no copy and sends nothing.",
+      inputSchema: z.object({
+        product: z.string(),
+        ref: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/, "The copy's id, as it rides on the link."),
+        kind: Kind,
+        value: z.number().positive().finite().default(1),
+        currency: z.string().regex(/^[A-Za-z]{3}$/).optional().describe("Only for a payment's amount: USD, EUR…"),
+        observed_at: z.string().regex(/^\d{4}-\d{2}-\d{2}/),
+        source: NoEmail(60).pipe(z.string().min(1)),
+        source_ref: NoEmail(200).optional(),
+        agent: z.string().default("agent"),
+      }),
+      outputSchema: RecordOut,
+      annotations: { readOnlyHint: false, idempotentHint: true, destructiveHint: false, openWorldHint: false },
+    },
+    async (a) => {
+      const by = who(a.agent);
+      const r = gtm.recordOutcome({ product: a.product, ref: a.ref, kind: a.kind, value: a.value, currency: a.currency ?? null, observedAt: a.observed_at, source: a.source, sourceRef: a.source_ref ?? null, createdBy: by });
+      const mine = r.outcome.asset ? gtm.results(a.product, { ref: a.ref }).outcomes : [];
+      const line = r.outcome.asset ? totalsLine(gtm.results(a.product).byAsset[r.outcome.asset] as Totals) : null;
+      if (!r.duplicate) gtm.logRun(a.product, a.agent, [`source:${a.source}`], [`outcome:${r.outcome.id}`]);
+      if (!r.duplicate && r.outcome.asset) {
+        const asset = gtm.assets.list(a.product).find((x) => x.id === r.outcome.asset);
+        gtm.activity.record(a.product, { page: gtm.truth.pages(a.product).page, who: a.source, kind: "number", said: `${asset?.title.trim() ? `“${asset.title.trim()}”` : a.ref}: ${line ?? `${mine.length} results`}`, cards: asset?.card ? [asset.card] : [] });
+      }
+      return structured({
+        outcome: r.outcome,
+        duplicate: r.duplicate,
+        asset: r.outcome.asset,
+        line,
+        note: r.duplicate ? "Already recorded: this tool's id for it was seen before." : r.outcome.asset ? "Recorded on the copy it came from." : `Recorded, but no copy is called "${a.ref}" yet, so it counts only once that copy exists.`,
+      });
+    },
+  );
+
+  server.registerTool(
+    "get_outcomes",
+    {
+      title: "Get results by ref",
+      description:
+        "What came back for a product by ref: every result (visits, sign-ups, payments, replies, installs), totals per piece of copy in one line each, the bet's count filled in from them with each step traced to its results, and when results were last pulled. Pass ref for one piece of copy.",
+      inputSchema: z.object({ product: z.string(), ref: z.string().max(200).optional() }),
+      outputSchema: GetOut,
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ product, ref }) => {
+      gtm.truth.repoOf(product);
+      const r = gtm.results(product, { ref });
+      const copy = gtm.assets.list(product);
+      const byAsset = Object.fromEntries(
+        Object.entries(r.byAsset).map(([id, t]) => {
+          const a = copy.find((x) => x.id === id);
+          return [id, { totals: t, line: totalsLine(t, a?.delivered?.on ?? a?.published?.on ?? null) }];
+        }),
+      );
+      return structured({ product, outcomes: r.outcomes, byAsset, bet: r.bet, lastPull: gtm.outcomes.lastPull(product)?.at ?? null });
+    },
+  );
+};

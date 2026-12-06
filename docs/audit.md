@@ -78,11 +78,11 @@ What it lacks is what the architecture adds:
 | Copy checks | core/checks.ts, claimtext.ts | Facts confirmed, paraphrase, contradiction, unbacked figures, buyer words | Proof on assets | Keep | 3,8 | Figures matched as strings, with no trail to evidence |
 | Citations `{claim.id}` | claimtext.ts | Renders a fact's words into copy | Named values | Replace | 8 | Rendered at write time, so a change can't flow |
 | Channels | core/channels.ts, lint.ts, compose.ts | Six channels with limits and prefilled links | Subject (channel) | Extend | 5 | Done 2026-12-06: seeded the distribution index (`core/distribution.ts`) with sourced, dated limits, rules and bindings; Bluesky fixed to 300. Still no reach or outcomes |
-| Ref tagging | core/ref.ts | Adds `?ref=` to links | Attribution | Extend | 6 | Only Gmail drafts are tagged; nothing reads refs back |
+| Ref tagging | core/ref.ts | Adds `?ref=` to links; Stripe Payment Links also get `client_reference_id` | Attribution | Extend | 6 | Done 2026-12-06: published files, copied posts, Gmail drafts and Open in Gmail all carry the ref, idempotently; `refsIn` reads them back. Outcomes by ref land in `signal_outcomes` |
 | Copy save and suggest | truth/assets.ts | Person edits; agent fills one suggestion slot | Asset | Keep | 8 | One slot, not tracked changes |
 | Approve bound to hash | truth/assets.ts | Hash of words and recipient; facts never overridden | Asset, safety | Extend | 1,8 | No template approval; no "what it touches" line |
-| Publish to repo | truth/assets.ts | Writes approved text into a repo file safely | Asset | Extend | 8 | Writes the working tree, not a PR; no refs |
-| Deliver | truth/assets.ts | Marks a send; answered finds close | Asset to outcome | Extend | 6 | No outcome row |
+| Publish to repo | truth/assets.ts | Writes approved text into a repo file safely | Asset | Extend | 8 | Writes the working tree, not a PR. ~~No refs~~ Done: links carry the ref |
+| Deliver | truth/assets.ts | Marks a send; answered finds close | Asset to outcome | Extend | 6 | ~~No outcome row~~ Done 2026-12-06: results come back by the copy's ref as outcomes (`signal/outcomes.ts`, `record_outcome`, `tract outcomes`), totalled per piece in `core/outcomes.ts` |
 | Gmail draft run | canvas/runner.ts | Agent SDK run (Haiku, $0.25 cap) with only `create_draft` allowed; saved only on Gmail's own result | Safety | Replace | 1 | Done: on the SDK. Next: a PreToolUse `defer` so the person's yes resumes the run |
 | Coherence alerts | canvas/index.ts, coherence.ts | Stale claims and copy the code no longer backs | Proof | Merge | 3,4 | Copy only, not bets or cards. The two kinds never raised are deleted (2026-12-06) |
 | Event bus | shared/events.ts | Persists events, calls handlers | Time | Merge | 4 | The events table is written and never read |
@@ -93,8 +93,8 @@ What it lacks is what the architecture adds:
 | Undo and keep agent change | truth/architecture.ts | 20 earlier boards in `.tract` | Time | Merge | 4 | One of three histories |
 | Trust switch | product_settings | Agents' board changes settle as they land | Safety | Keep | 1 | |
 | GTM pages | truth/pages.ts | Swaps board, history and bet | Bet arms | Extend | 8 | No offer per page; opening a page rewrites the file |
-| Bet | core/bet.ts | Stage, says, test, primary, count, tally, log | Bet | Extend | 6,7 | No linked claims, assets, channel or forecast; target read from prose |
-| Pace and moments | core/bet.ts | Straight-line projection; copy within 7 days gets credit | Math | Replace | 7 | Guessed credit, not by ref |
+| Bet | core/bet.ts | Stage, says, test, primary, count, tally, log | Bet | Extend | 6,7 | No linked claims, assets, channel or forecast; target read from prose. Done 2026-12-06: the count and tally fill in from outcomes whose kind the primary names (`measureOf`, `betCountOf`), each step traced to its outcomes; a typed count wins on its day |
+| Pace and moments | core/bet.ts | Straight-line projection; copy within 7 days gets credit | Math | Replace | 7 | Guessed credit, not by ref. Pace now reads the count from outcomes; moments still guess credit |
 | Bet suggestion and dates | core/dates.ts | Starting bet from the buyer and price | Math | Keep | 7 | App only |
 | Briefs | canvas/board.ts | Agent's read and next step per card | Claim (belief) | Merge | 4 | No proof or confidence |
 | Agent requests | canvas/requests.ts | File, dedupe, run, recover | Agents | Merge | 1 | The `branch` column is always "production" |
@@ -111,7 +111,7 @@ What it lacks is what the architecture adds:
 | Dismiss to rule | signal/index.ts | Three dismissals with one reason propose a rule | Memory | Merge | - | The rule says "score down" but nothing scores |
 | Card evidence links | arch_evidence | Pins finds to cards | Link | Replace | 5 | Points at a card, not an object; not time-bounded. `add_signal` now takes `card`, so adding and pinning is one call (`link_evidence` kept) |
 | Entities | signal/entities.ts | People and companies by email or URL | Subject | Extend | 5,6 | No merge history; hardly read |
-| Readings | signal/readings.ts | Numbers per card and label | Outcome, evidence | Extend | 6 | Keyed by free text, not ref |
+| Readings | signal/readings.ts | Numbers per card and label | Outcome, evidence | Extend | 6 | Keyed by free text, not ref. Outcomes by ref now sit beside them; folding readings into outcomes is open |
 | Previews | signal/previews.ts | Open Graph fetch, overwritten | Evidence | Replace | 3 | ~~Becomes a kept page snapshot~~ Done: every distinct version is kept as evidence, the preview is the latest; `get_evidence` diffs the last two. Playwright `ariaSnapshot()` is the planned extractor |
 | Connectors and filter | signal/connectors.ts | Lists servers; name-based read-only filter | Safety | Replace | - | The per-server trust policy needs your yes |
 | Unannounced commits | truth/shipped.ts | Commits since the last changelog | Evidence (code) | Keep | 3 | Runs on every read |

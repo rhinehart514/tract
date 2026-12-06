@@ -25,6 +25,8 @@ import { createConnectors, discoverWithClaude, type Connectors, type Discover } 
 import { createEvidence } from "./signal/evidence.ts";
 import { createPreviews, pageExcerpt, type FetchHtml, type Previews } from "./signal/previews.ts";
 import { createReadings, type Readings } from "./signal/readings.ts";
+import { createOutcomes, type OutcomeInput, type Outcomes } from "./signal/outcomes.ts";
+import { betCountOf, countWords, totalsByAsset, totalsLine, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
 import { SAVED_IN_GMAIL } from "./canvas/runner.ts";
 import { approveAsset, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, listAssets, publishAsset, saveAsset, suggestAsset } from "./truth/assets.ts";
 import { createProductTruth, type ProductTruth } from "./truth/index.ts";
@@ -45,9 +47,15 @@ export interface Gtm {
   previews: Previews;
   requests: AgentRequests;
   readings: Readings;
+  outcomes: Outcomes;
   connectors: Connectors;
   board: Board;
   assets: Assets;
+
+  // A result that came back by ref: tied to the copy the ref names, kept once per tool and its id.
+  recordOutcome(o: Omit<OutcomeInput, "asset">): { outcome: Outcome; duplicate: boolean };
+  // What came back for a product: every outcome, totals per copy, and the bet's count from them.
+  results(product: string, o?: { ref?: string }): { outcomes: Outcome[]; byAsset: Record<string, Totals>; bet: (BetCount & { says: string }) | null };
 
   activity: Activity;
 
@@ -128,6 +136,7 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
   });
   const requests = createAgentRequests(db);
   const readings = createReadings(db);
+  const outcomes = createOutcomes(db);
   const connectors = createConnectors(db, discover);
   const board = createBoard((p) => truth.fileOf(p));
   const activity = createActivity(db);
@@ -282,7 +291,7 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
     // A call: the test's date has passed, or it's been killed.
     if (bet?.stage === "killed") return [{ id: "call", kind: "call", title: "You killed this", sub: [...bet.log].reverse().find((e) => e.stage === "killed")?.why ?? "", ref: null }];
     if (bet?.stage === "testing" && bet.test?.by && bet.test.by < today)
-      items.push({ id: "call", kind: "call", title: `The test ended ${day(bet.test.by)}. Keep it or kill it?`, sub: bet.count ? `${bet.count.n} so far${bet.test.pass ? `, against ${bet.test.pass}` : ""}.` : `Nothing counted${bet.test.pass ? ` against ${bet.test.pass}` : ""}.`, ref: null });
+      items.push({ id: "call", kind: "call", title: `The test ended ${day(bet.test.by)}. Keep it or kill it?`, sub: bet.count || betCount(product, bet) ? `${countNow(product, bet)} so far${bet.test.pass ? `, against ${bet.test.pass}` : ""}.` : `Nothing counted${bet.test.pass ? ` against ${bet.test.pass}` : ""}.`, ref: null });
     if (!bet?.says) items.push({ id: "bet", kind: "bet", title: "Write the bet", sub: "", ref: null });
     // Words ready to go out, then words Claude wrote for you to read.
     const assets = listAssets(truth.fileOf(product));
@@ -361,6 +370,17 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
   };
   const checks = (product: string): GtmChecks => runChecks(checksInput(product));
   const pageProofs = (product: string): string[] => truth.offer(product).claims.flatMap((c) => (c.anchor?.kind === "url" ? [c.anchor.url] : []));
+
+  // The bet's count from what came back by ref, with where it came from in words.
+  const betCount = (product: string, bet = truth.offer(product).bet): (BetCount & { says: string }) | null => {
+    const c = betCountOf(bet, outcomes.list(product));
+    return c ? { ...c, says: countWords(c) } : null;
+  };
+  // The count the bet stands at: a tool's reading its number names, else results by ref, else the person's count.
+  const countNow = (product: string, bet = truth.offer(product).bet): number => {
+    const hit = primaryOf(bet?.primary, Object.values(readings.latest(product)).flat());
+    return hit?.value ?? betCount(product, bet)?.n ?? bet?.count?.n ?? 0;
+  };
   const runChanges = (product: string, run: string) => truth.history(product).filter((h) => h.run === run);
 
   return {
@@ -410,7 +430,18 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
     previews,
     requests,
     readings,
+    outcomes,
     connectors,
+    recordOutcome(o) {
+      truth.repoOf(o.product);
+      // The ref is the copy's id: the result lands on that copy when there is one.
+      const asset = listAssets(truth.fileOf(o.product)).some((a) => a.id === o.ref.trim()) ? o.ref.trim() : null;
+      return outcomes.record({ ...o, asset });
+    },
+    results(product, o = {}) {
+      const all = outcomes.list(product, o);
+      return { outcomes: all, byAsset: totalsByAsset(all), bet: o.ref ? null : betCount(product) };
+    },
     board,
     assets,
     signal,
@@ -442,9 +473,12 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
       const urls = new Set(architecture.nodes.flatMap((n) => (n.url ? [n.url] : [])));
       const { pages: listed, page } = truth.pages(product);
       const latest = readings.latest(product);
-      // The open GTM's bet counts itself when its primary number is a tool's reading.
+      // The open GTM's bet counts itself when its primary number is a tool's reading, or results by ref.
       const counted = primaryOf(truth.offer(product).bet?.primary, Object.values(latest).flat());
-      const pages = listed.map((p) => (p.id === page && p.bet && counted ? { ...p, bet: { ...p.bet, n: counted.value } } : p));
+      const byRef = betCount(product);
+      const pages = listed.map((p) => (p.id === page && p.bet && (counted || byRef) ? { ...p, bet: { ...p.bet, n: counted?.value ?? byRef?.n ?? p.bet.n, tally: counted ? p.bet.tally : (byRef?.tally.map(({ on, n }) => ({ on, n })) ?? p.bet.tally) } } : p));
+      const copy = listAssets(truth.fileOf(product));
+      const totals = totalsByAsset(outcomes.list(product));
       return {
         product,
         pages,
@@ -458,7 +492,14 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
         readings: latest,
         runner: null,
         briefs: board.briefs(product),
-        assets: listAssets(truth.fileOf(product)),
+        assets: copy,
+        results: Object.fromEntries(
+          Object.entries(totals).map(([id, t]) => {
+            const a = copy.find((x) => x.id === id);
+            return [id, { totals: t, line: totalsLine(t, a?.delivered?.on ?? a?.published?.on ?? null) }];
+          }),
+        ),
+        betCount: byRef,
         // Commits since the changelog was last published: what you shipped that nobody's heard about.
         unshipped: unannounced(truth.repoOf(product), listAssets(truth.fileOf(product)).find((a) => a.kind === "changelog" && a.published)?.published?.on ?? null),
         said: saidOf(product),
@@ -483,7 +524,8 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
         const daysLeft = b?.test?.by ? Math.round((Date.parse(b.test.by) - Date.parse(today)) / 86_400_000) : null;
         // The primary number is the reading whose label the bet names, if a tool measured it.
         const hit = primaryOf(b?.primary, Object.values(readings.latest(p.id)).flat());
-        const pace = b && b.stage === "testing" ? paceOf({ n: hit?.value ?? b.count?.n ?? 0, of: targetOf(b.test?.pass), start: startOf(b), by: b.test?.by ?? "" }, today) : null;
+        const byRef = hit ? null : betCount(p.id, b);
+        const pace = b && b.stage === "testing" ? paceOf({ n: hit?.value ?? byRef?.n ?? b.count?.n ?? 0, of: targetOf(b.test?.pass), start: startOf(b), by: b.test?.by ?? "" }, today) : null;
         const factsToCheck = o.claims.filter((c) => c.status !== "verified").length;
         const due =
           b?.stage === "killed"
@@ -499,7 +541,7 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
                 : !b?.says
                   ? "Write the bet"
                   : null;
-        return { product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace) } : null, factsToCheck, due };
+        return { product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace) } : null, factsToCheck, due };
       });
     },
 

@@ -88,6 +88,8 @@ export interface PortfolioRow {
   daysLeft: number | null;
   // The primary number's latest reading, when a tool has measured it.
   primary: { label: string; value: number; before: number | null; period: string } | null;
+  // The bet's count from results that came back by ref, and where it came from, when they count it.
+  counted: { n: number; says: string } | null;
   // How the test is going at the rate so far, in one plain line, or null with no bet.
   pace: { verdict: import("./bet.ts").PaceVerdict; says: string } | null;
   factsToCheck: number;
@@ -400,6 +402,11 @@ export interface Workspace {
   trusted: boolean;
   // How many writes touched each card in the last day.
   heat: Record<string, number>;
+  // What came back by ref, per piece of copy (no people in it), and its line for the copy's panel.
+  results: Record<string, { totals: import("./outcomes.ts").Totals; line: string | null }>;
+  // The open bet's count filled in from those results, each step traced to its outcomes; null
+  // when its number names no kind of result or nothing came back.
+  betCount: (import("./outcomes.ts").BetCount & { says: string }) | null;
 }
 
 export interface Quote {
