@@ -192,6 +192,7 @@ export const createCodeChanges = (db: Sql, requests: AgentRequests, ports: Chang
         await failed(c, request, run.error || "The agent finished without saying what it changed.", run.costUsd);
         return;
       }
+      // Each attempt gets its own branch (the request's id), so a retry never collides with an earlier push.
       // Only code: a .tract file the run changed anyway goes back to what it was.
       const lines = (out: string) => out.split("\n").map((l) => l.trim()).filter((l) => /\.tract$/i.test(l));
       for (const path of lines(ports.git(["diff", "--name-only", "HEAD"], wt.work))) ports.git(["checkout", "--quiet", "HEAD", "--", path], wt.work);
@@ -205,7 +206,7 @@ export const createCodeChanges = (db: Sql, requests: AgentRequests, ports: Chang
       await requests.progress(request.id, `Opening the pull request (${files.length} ${files.length === 1 ? "file" : "files"})`);
       const after = await ports.factProblems(wt.work).catch(() => null);
       const body = changeBody(c, ctx, { summary: run.output.summary, tested: run.output.tested, costUsd: run.costUsd, base: wt.base }, before && after ? { before, after } : null);
-      const pr = ports.open(repo, wt, { branch: `tract/change-${c.id}-${slug(run.output.title)}`, title: run.output.title, body, noVerify: true });
+      const pr = ports.open(repo, wt, { branch: `tract/change-${c.id}-${request.id}-${slug(run.output.title)}`, title: run.output.title, body, noVerify: true });
       await set(c.id, { status: "waiting", pr_url: pr.url, branch: pr.branch, base: pr.base, summary: run.output.summary, tested: run.output.tested, error: "", cost_usd: run.costUsd });
       if (await requests.exists(request.id)) await requests.resolve(request.id, `The pull request is ready: ${pr.url}. Merging it is your yes.`, "claude");
     } catch (e) {

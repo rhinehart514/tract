@@ -3,7 +3,7 @@
 // query() stream, a real temp repo with a local bare origin, and a fake gh that writes down what it
 // was asked. Never a real repo, never a real GitHub.
 
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -76,7 +76,7 @@ describe("Changing the product", () => {
     await gtm.changes.settled(c.id);
     const done = await gtm.changes.get(c.id);
     expect(done).toMatchObject({ status: "waiting", pr: { url: "https://github.com/example/kitshop/pull/12", base: "main" }, costUsd: 0.42, error: "" });
-    expect(done.pr?.branch).toMatch(/^tract\/change-\d+-carry-ref-through-checkout-to-stripe$/);
+    expect(done.pr?.branch).toMatch(/^tract\/change-\d+-\d+-carry-ref-through-checkout-to-stripe$/);
 
     // The run: Sonnet, $2 cap, write tools only inside a copy that isn't the person's, no MCP at all.
     const o = seen[0] ?? {};
@@ -233,6 +233,12 @@ describe("A code change's limits", () => {
     expect(policy("Grep", { pattern: "x" })).toBeNull();
     expect(policy("Grep", { pattern: "x", path: "/Users" })).toMatch(/outside/);
     expect(policy("Write", {})).toMatch(/Name the file/);
+    // A folder in the repo that links outside it: a new file under it is outside too.
+    const outside = mkdtempSync(join(tmpdir(), "tract-outside-"));
+    symlinkSync(outside, join(work, "linked"));
+    expect(policy("Write", { file_path: join(work, "linked/new.txt") })).toMatch(/outside/);
+    expect(policy("Write", { file_path: join(work, "linked/deeper/new.txt") })).toMatch(/outside/);
+    expect(policy("Write", { file_path: join(work, "fresh/dir/new.txt") })).toBeNull();
   });
 
   it("finds the repo's own test command", () => {

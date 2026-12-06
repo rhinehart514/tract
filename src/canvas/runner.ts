@@ -18,7 +18,7 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { query as sdkQuery, type CanUseTool, type HookCallbackMatcher, type HookInput, type Options, type SDKMessage, type SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentRequest } from "../core/types.ts";
@@ -289,18 +289,23 @@ export const bashAllowed = (command: string, test: string | null): boolean => {
   return !parts.slice(2).some((p) => GIT_BAD_OPTION.test(p.replace(/^['"]|['"]$/g, "")));
 };
 
+// Where a path really lands: its nearest folder that exists, symlinks resolved, plus what's to be made.
+const landsAt = (path: string): string => {
+  let near = path;
+  while (!existsSync(near) && dirname(near) !== near) near = dirname(near);
+  return existsSync(near) ? join(realpathSync(near), relative(near, path)) : path;
+};
+
 // Where every path a code change touches must be: inside the fresh copy, never git's own folder,
 // never the .tract file (strategy changes through Tract, not in a code change).
 export const changePolicy =
   (work: string, test: string | null): Policy =>
   (tool, input) => {
-    const root = existsSync(work) ? realpathSync(work) : work;
+    const root = landsAt(work);
     const inside = (p: unknown, write: boolean): string | null => {
       if (p === undefined || p === null || p === "") return write ? "Name the file." : null;
       if (typeof p !== "string") return "Name the file.";
-      let full = resolve(work, p);
-      if (existsSync(full)) full = realpathSync(full);
-      else if (full.startsWith(work)) full = root + full.slice(work.length);
+      const full = landsAt(resolve(work, p));
       const rel = relative(root, full);
       if (rel.startsWith("..") || isAbsolute(rel)) return `${p} is outside this copy of the repo. Only files in it can be read or changed.`;
       if (rel === ".git" || rel.startsWith(`.git${sep}`)) return "Git's own files are off limits.";
