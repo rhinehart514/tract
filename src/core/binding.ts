@@ -404,6 +404,9 @@ const labelOf = (name: string) => name.replace(/^claude\.ai /i, "").trim();
 // Tract's proposal: the binding the words describe, and where its number comes from. A granted tool
 // that can see it wins; then one connected to Claude but not granted ("Grant Stripe to RodentRadar");
 // then one the code already uses; then the smallest new step ("Add PostHog to buffaloprojects.com").
+// What people do on a site is seen only by a tool the site loads: a connected Vercel can't count a site
+// Firebase serves, and a connected PostHog can't count a site without its snippet. PostHog is the step
+// to suggest there because Tract can read it (src/core/readpolicy.ts).
 // Null when the bet has no number in its words yet.
 export const proposeBinding = (bet: Pick<Bet, "primary" | "test">, ctx: { name: string; granted: string[]; connected: string[]; code: CodeHints }): CountProposal | null => {
   const words = bindingFromWords(bet);
@@ -413,16 +416,27 @@ export const proposeBinding = (bet: Pick<Bet, "primary" | "test">, ctx: { name: 
   const need: Need = words.how === "returning" ? "returning" : "event" in words.what ? "event" : (words.what.kinds[0] ?? "other");
   const r = READERS[need];
   const plural = midUnit(words.unit || unitOne(words));
-  const granted = ctx.granted.map(labelOf).find((l) => r.tools.test(l));
+  // On a site, only the tools its code loads can see it; elsewhere any tool that reads the kind.
+  const onSite = ctx.code.tools.filter((t) => r.tools.test(t));
+  const fits = (label: string) => r.tools.test(label) && (!r.site || onSite.some((t) => sameTool(t, label)));
+  const granted = ctx.granted.map(labelOf).find(fits);
   if (granted) return { binding: { ...words, from: granted }, step: null, why: `${granted} is granted and can see ${plural}.` };
-  const connected = ctx.connected.map(labelOf).find((l) => r.tools.test(l));
+  const connected = ctx.connected.map(labelOf).find(fits);
   if (connected) return { binding: { ...words, from: connected }, step: `Grant ${connected} to ${ctx.name}`, why: `${connected} is connected to Claude but not granted to ${ctx.name}.` };
+  // Google Analytics has no reader here, so it never counts on its own.
   const inCode = ctx.code.tools.find((t) => r.tools.test(t) && !/google analytics/i.test(t));
   if (inCode) return { binding: { ...words, from: inCode }, step: `Grant ${inCode} to ${ctx.name}`, why: `${ctx.name}'s code uses ${inCode}, which can count ${plural}.` };
   if (r.site) {
-    const ga = ctx.code.tools.some((t) => /google analytics/i.test(t));
     const where = ctx.code.site ?? ctx.name;
-    return { binding: { ...words, from: r.say }, step: `Add ${r.say} to ${where}`, why: ga ? `Google Analytics is on ${where}, but no tool here can read it.` : `Nothing on ${where} counts ${plural} yet.` };
+    const unread = onSite.filter((t) => /google analytics/i.test(t));
+    return { binding: { ...words, from: r.say }, step: `Add ${r.say} to ${where}`, why: unread.length ? `${unread.join(" and ")} is on ${where}, but no tool here can read it.` : `Nothing on ${where} counts ${plural} yet.` };
   }
   return { binding: { ...words, from: r.say }, step: `Grant ${r.say} to ${ctx.name}`, why: `No connected tool can see ${plural} yet.` };
+};
+
+// The same tool by two names: "PostHog" in code and "claude.ai PostHog" as a connector.
+const sameTool = (a: string, b: string): boolean => {
+  const x = a.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const y = b.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return x.length > 0 && y.length > 0 && (x.includes(y) || y.includes(x));
 };

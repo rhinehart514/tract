@@ -82,6 +82,39 @@ describe("Numbers that only order things", () => {
   });
 });
 
+describe("Punctuation after a figure", () => {
+  // RodentRadar's drafted Brownstoner reply in round 2 (docs/evaluation/round-2.md), word for word. "$295," was read
+  // as a figure with its comma, so no fact backed it and the hard check blocked approval.
+  const reply = [
+    "Mice only need a gap about the size of a dime, so the hunt is for small gaps, not holes. Here's how I'd find them:",
+    "",
+    "1. Start where pipes, wires and gas lines enter the house: under sinks, behind the stove and fridge, around the boiler or water heater. Gaps around these are the most common way in.",
+    "2. Go down to the basement or cellar and look along the top of the foundation wall and where the sill meets the stone or brick. Old brownstone masonry with crumbling mortar is a favorite.",
+    "3. Look for rub marks (greasy smudges along baseboards and wall edges), droppings, and gnawed edges. The heaviest trail usually points to the entry.",
+    "4. Use a flashlight held low and sideways against the wall. Light from outside shows through any gap you can't see in daylight. Have a second person check from outside.",
+    "5. Dust flour or baby powder lightly along a wall overnight and look for tracks in the morning.",
+    "6. Seal with steel wool or copper mesh packed in tight, then caulk or mortar over it. Foam alone gets chewed through.",
+    "7. Check outside too: vents, the roofline and cornice, dryer vents, and the gaps around the front stoop and area-way.",
+    "",
+    "If you can't pin it down after that, I work on RodentRadar. It's a kit of eight motion sensors that records overnight movement on a floorplan, so you know where to look. It costs $295, and you can return it for $100 back: https://rodentradar.com/?ref=brownstoner-mice-reply",
+  ].join("\n");
+  const facts = ["A kit costs $295 at checkout.", "Send the kit back within 60 days of delivery and we refund $100, so your total is $195."];
+
+  it("passes RodentRadar's reply: the comma after $295 isn't part of the figure", () => {
+    expect(unbackedFigures(reply, facts)).toEqual([]);
+  });
+
+  it("leaves a comma, full stop, semicolon, colon, bracket or quote off the figure", () => {
+    for (const end of [",", ".", ";", ":", ")", "]", "\"", "”", "'"]) expect(unbackedFigures(`It costs $295${end} and more`, [])).toEqual(["$295"]);
+    expect(unbackedFigures("(it's $295), or 40%; then 7.", [])).toEqual(["$295", "40%", "7"]);
+  });
+
+  it("still reads 1,000 and $1,295.50 as one number each", () => {
+    expect(unbackedFigures("1,000 homes, at $1,295.50, and $25/month.", [])).toEqual(["1,000", "$1,295.50", "$25/month"]);
+    expect(unbackedFigures("1,000 homes, at $1,295.50.", ["1000 homes paid $1295.50"])).toEqual([]);
+  });
+});
+
 describe("A post meant for X", () => {
   const long = `${"Every change your agent makes now waits for the owner's yes on the exact version they saw. ".repeat(5)}`.trim();
 
