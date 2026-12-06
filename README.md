@@ -72,6 +72,8 @@ tract connect         # what to paste to add the MCP to Codex, T3 Code, Cursor, 
 tract watch           # every write to this product as it lands, in plain words, with the run it belongs to
 tract ci              # the GTM's checks (bet, copy, facts, links, numbers, frames); exits 1 on a red, GitHub annotations in Actions
 tract channels [id]   # how each channel works today: limits, rules, APIs, each with its source
+tract subjects        # the real things the GTM is about (audiences, rivals, partners, channels, markets), each kept once
+tract subjects merge <a> <b>   # a and b are one thing: every card, rule and claim on a moves to b; a's id stays in b's history
 tract doctor          # data, app build, Tract app, and the MCP in Claude Code and Codex
 ```
 
@@ -101,8 +103,8 @@ settings) works the same board, and Tract shows who did what:
   and sending always wait for you. No agent tool can turn it on.
 
 Agents (added by `tract setup`): `{ "tract": { "command": "node", "args": ["<tract>/bin/tract.mjs", "mcp"] } }`. Start: `list_products`, `get_portfolio`, `start_product`, `open_board`, and the prompts `start`, `ship` and `status`. Read: `get_offer`, `get_signals`, `get_coherence_alerts`,
-`get_architecture`, `get_assets`, `get_channels`, `get_channel` (the distribution index, typed output). Safe writes: `add_signal` (something seen that matters), `suggest_asset` (copy, including replies, waiting for a yes),
-`propose_offer_change`, `propose_rule`, `propose_fact_change` (new words, a new proof or dropping a fact the code moved; a person accepts it), `propose_architecture` (changes the board; undoable, never a person's cards; answers with the checks it left), `link_evidence`, `record_reading`, `write_brief`, `resolve_agent_request`.
+`get_architecture`, `get_assets`, `get_channels`, `get_channel` (the distribution index, typed output), `get_subjects` (audiences, rivals, partners, channels and markets, each once, with the cards, rules and claims on it; typed). Safe writes: `add_signal` (something seen that matters), `suggest_asset` (copy, including replies, waiting for a yes),
+`propose_offer_change`, `propose_rule`, `propose_same_subject` (two subjects are one thing; a person folds them), `propose_fact_change` (new words, a new proof or dropping a fact the code moved; a person accepts it), `propose_architecture` (changes the board; undoable, never a person's cards; answers with the checks it left), `link_evidence`, `record_reading`, `write_brief`, `resolve_agent_request`.
 Working fast: `begin_run`, `get_activity` (since an id), `get_runs`, `get_checks`, `save_checkpoint`, `list_checkpoints`, `restore_checkpoint` (agents' cards only), `fork_gtm`. The server's instructions tell every harness this loop.
 Never exposed: approve, override, commit, confirm, send.
 

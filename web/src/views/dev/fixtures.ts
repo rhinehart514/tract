@@ -119,6 +119,7 @@ export const ws: Workspace = {
   ],
   page: "main",
   file: "strelva.tract",
+  subjects: [],
   architecture: {
     nodes,
     edges: [

@@ -9,7 +9,7 @@ Something observed that matters to a product, with evidence. Shown as a "find".
 _Avoid_: lead, prospect
 
 **Entity**:
-Who or what a signal is about: a person, a company, a surface such as a directory, or a query. Shared by every product.
+Who or what a signal is about: a person, a company, a surface such as a directory, or a query. Shared by every product. A rival or partner subject in a product's file matches a company entity by domain; the match is read each time, never copied into the file.
 _Avoid_: contact, lead
 
 **Connector**:

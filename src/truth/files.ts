@@ -9,7 +9,8 @@ import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileS
 import { join } from "node:path";
 import { parse, stringify } from "yaml";
 import { z } from "zod";
-import { AREAS, ASSET_KINDS, CLAIM_KINDS, CONFIDENCES, type ClaimKind, type ClaimVersion, type Confidence, NODE_KINDS, SHAPES, NODE_STATUSES, RULE_KINDS, STAGES, SURFACE_TYPES, type Audience, type Bet, type StrategyRule } from "../core/types.ts";
+import { AREAS, ASSET_KINDS, CHANNELS, CLAIM_KINDS, CONFIDENCES, type ClaimKind, type ClaimVersion, type Confidence, NODE_KINDS, SHAPES, NODE_STATUSES, RULE_KINDS, STAGES, SUBJECT_KINDS, SURFACE_TYPES, type Audience, type Bet, type StrategyRule, type Subject } from "../core/types.ts";
+import { cardText, domainOf, findSubject, freeSubjectId, mergeSubjects, SUBJECT_OF_CARD, subjectFromCard } from "../core/subjects.ts";
 import { TruthError } from "../shared/errors.ts";
 
 const Slug = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "use lowercase-with-dashes");
@@ -21,7 +22,9 @@ export const BoardSchema = z.object({
       z.object({
         id: Slug,
         kind: z.enum(NODE_KINDS),
-        label: z.string().min(1),
+        // A card that shows a subject has no label of its own in the file: it's the subject's name.
+        label: z.string().default(""),
+        subject: Slug.optional(),
         status: z.enum(NODE_STATUSES).default("idea"),
         surface: z.enum(SURFACE_TYPES).optional(),
         url: z.url().optional(),
@@ -36,7 +39,8 @@ export const BoardSchema = z.object({
         shape: z.enum(SHAPES).optional(),
         area: z.enum(AREAS).optional(),
         image: z.string().optional(),
-      }),
+      })
+      .refine((n) => n.label.trim() || n.subject, { message: "a card needs a label (or a subject to show)", path: ["label"] }),
     )
     .default([]),
   edges: z.array(z.object({ from: z.string(), to: z.string(), label: z.string().optional() })).default([]),
@@ -92,6 +96,7 @@ const PastSchema = z.object({
   evidence: z.array(z.number().int()).optional(),
   value: z.number().optional(),
   unit: z.string().optional(),
+  subject: z.string().optional(),
 });
 
 const FactSchema = z.object({
@@ -105,6 +110,8 @@ const FactSchema = z.object({
   value: z.number().optional(),
   unit: z.string().optional(),
   confidence: z.enum(CONFIDENCES).optional(),
+  // The subject it's about (an audience, a rival), by id.
+  subject: z.string().optional(),
   // When this version started and who made it. Unset in older files: the day it was confirmed (else
   // the file's date), by you.
   since: z.string().optional(),
@@ -115,6 +122,20 @@ const FactSchema = z.object({
   was: z.array(PastSchema).optional(),
 });
 type Fact = z.output<typeof FactSchema>;
+
+// A real thing that isn't a person (docs/adr/0012): a group of buyers, a rival, a partner, a channel,
+// a market. Cards, rule scopes and claims reference it by id.
+const SubjectSchema = z.object({
+  id: Slug,
+  kind: z.enum(SUBJECT_KINDS),
+  name: z.string().min(1),
+  about: z.string().optional(),
+  url: z.url().optional(),
+  domain: z.string().optional(),
+  channel: z.enum(CHANNELS).optional(),
+  // Subjects folded into this one: their ids still resolve here.
+  mergedFrom: z.array(z.object({ id: Slug, name: z.string(), on: z.string() })).optional(),
+});
 
 // The page that's open has no board here: it's the file's `board`.
 export const MAIN_PAGE = "main";
@@ -127,7 +148,9 @@ const DocSchema = z.object({
   promise: z.string({ error: "promise must be one sentence: a product has exactly one promise" }),
   buyer: z.string().default(""),
   offer: z.string().default(""),
+  // Read only to bring old files forward: the offer's audiences became subjects of kind audience, same ids.
   audiences: z.array(z.object({ id: Slug, who: z.string() })).default([]),
+  subjects: z.array(SubjectSchema).default([]),
   pillars: z.array(z.string()).max(3).default([]),
   disqualifiers: z.array(z.string()).default([]),
   // What the open GTM is betting on, the test that decides it, and the one number to watch.
@@ -204,22 +227,184 @@ export const readDoc = (path: string): Tract => {
   }
   const r = DocSchema.safeParse(raw ?? {});
   if (!r.success) throw new TruthError(`${path}: ${r.error.issues.map((i) => `${i.path.join(".") || "file"} ${i.message}`).join("; ")}`);
+  withSubjects(r.data);
+  READ.set(r.data, shown(r.data));
   return r.data;
 };
+
+// ------------------------------------------------------------------ subjects
+// Every subject lives once, in `subjects`. Reading fills each card that shows one with its name, line
+// and address; writing leaves them out of the card again, so the file holds each thing once. Older
+// files (offer `audiences`, cards that own their words, `audience:` written as free text) are brought
+// forward in memory on every read, and written in the new shape only when the file is next written.
+
+type Node = Tract["board"]["nodes"][number];
+const boardsOf = (d: Tract): Tract["board"][] => [d.board, ...d.pages.flatMap((p) => (p.board ? [p.board] : []))];
+
+// What each card on the open board showed of its subject when the file was read, so a write can
+// tell a card someone edited (its words become the subject's) from one that only came along.
+type Shown = Map<string, { subject: string; label: string; notes?: string; url?: string }>;
+const READ = new WeakMap<object, Shown>();
+const shown = (d: Tract): Shown => new Map(d.board.nodes.flatMap((n) => (n.subject ? [[n.id, { subject: n.subject, label: n.label, notes: n.notes, url: n.url }] as const] : [])));
+
+const fill = (n: Node, s: Subject): void => {
+  const t = cardText(s);
+  n.label = t.label;
+  if (t.notes) n.notes = t.notes;
+  else delete n.notes;
+  if (t.url) n.url = t.url;
+  else delete n.url;
+};
+
+// Bring a file forward and fill every card from its subject. Run on every read and before every
+// write; running it twice changes nothing.
+const withSubjects = (d: Tract): void => {
+  const subjects = d.subjects as Subject[];
+  const byId = (id: string) => subjects.find((s) => s.id === id);
+  // The offer's audiences are subjects of kind audience, with the same ids.
+  for (const a of d.audiences) if (!byId(a.id)) subjects.push({ id: a.id, kind: "audience", name: a.who.trim() || a.id });
+  d.audiences = [];
+  const boards = boardsOf(d);
+  for (const b of boards)
+    for (const n of b.nodes) {
+      const want = SUBJECT_OF_CARD[n.kind];
+      if (!want) {
+        delete n.subject;
+        continue;
+      }
+      // Its own reference (or one merged since), else a subject with the card's id: the same group,
+      // drawn before cards referenced anything. A card of another kind than its subject gets its own.
+      const named = n.subject ? findSubject(subjects, n.subject) : null;
+      const found = named ?? (!n.subject ? (byId(n.id) ?? subjects.find((s) => s.mergedFrom?.some((m) => m.id === n.id))) : undefined);
+      if (found && found.kind === want) {
+        if (!n.subject && n.label.trim()) {
+          // A card from before subjects: it's what the person sees, so its words win; the offer's line stays as the about.
+          if (found.name !== n.label.trim()) {
+            if (!found.about && !n.notes?.trim()) found.about = found.name;
+            found.name = n.label.trim();
+          }
+          if (n.notes?.trim()) found.about = n.notes.trim();
+          if (n.url) Object.assign(found, { url: n.url, domain: domainOf(n.url) ?? undefined });
+        }
+        n.subject = found.id;
+        continue;
+      }
+      const id = n.subject && !found && !byId(n.subject) ? n.subject : freeSubjectId(subjects, n.subject && !found ? n.subject : n.id);
+      subjects.push(subjectFromCard({ label: n.label || n.subject || n.id, notes: n.notes, url: n.url }, id, want));
+      n.subject = id;
+    }
+  // `audience:` names a subject by id. Older files wrote a card's id or the group's name.
+  for (const b of boards)
+    for (const n of b.nodes) {
+      const said = n.audience?.trim();
+      if (!said) continue;
+      const card = b.nodes.find((x) => x.id === said && x.kind === "audience" && x.subject);
+      const s = card ? byId(card.subject ?? "") : findSubject(subjects.filter((x) => x.kind === "audience"), said);
+      if (s) n.audience = s.id;
+      else {
+        const id = freeSubjectId(subjects, said);
+        subjects.push({ id, kind: "audience", name: said });
+        n.audience = id;
+      }
+    }
+  for (const b of boards)
+    for (const n of b.nodes) {
+      const s = n.subject ? byId(n.subject) : undefined;
+      if (s) fill(n, s);
+    }
+  for (const f of d.facts) {
+    const s = f.subject ? findSubject(subjects, f.subject) : null;
+    if (s) f.subject = s.id;
+  }
+};
+
+// A card on the open board whose words someone changed since the file was read changes its subject.
+const takeEdits = (d: Tract, before: Shown | undefined): void => {
+  if (!before) return;
+  for (const n of d.board.nodes) {
+    const was = before.get(n.id);
+    const s = n.subject ? (d.subjects as Subject[]).find((x) => x.id === n.subject) : undefined;
+    if (!was || !s || was.subject !== n.subject || SUBJECT_OF_CARD[n.kind] !== s.kind) continue;
+    if (n.label.trim() && n.label !== was.label) s.name = n.label.trim();
+    if ((n.notes ?? "") !== (was.notes ?? "")) {
+      if (n.notes?.trim()) s.about = n.notes.trim();
+      else delete s.about;
+    }
+    if ((n.url ?? "") !== (was.url ?? "")) {
+      const domain = domainOf(n.url);
+      if (n.url) s.url = n.url;
+      else delete s.url;
+      if (domain) s.domain = domain;
+      else delete s.domain;
+    }
+  }
+};
+
+// A card as the file holds it: a card that shows a subject keeps only the reference.
+const stored = (n: Node): Record<string, unknown> => {
+  const out = Object.fromEntries(Object.entries(n).filter(([, v]) => v !== undefined && v !== ""));
+  if (n.subject) {
+    delete out.label;
+    delete out.notes;
+    delete out.url;
+  }
+  return out;
+};
+const storedBoard = (b: Tract["board"]) => ({ ...(b.frames?.length ? { frames: b.frames } : {}), nodes: b.nodes.map(stored), edges: b.edges });
+const storedSubject = (s: Subject) => Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined && v !== "" && !(Array.isArray(v) && !v.length)));
+
+// Fold one subject into another everywhere in the file: cards on every GTM and in Claude's history,
+// audience links, rule scopes and claims. Returns the subject that's left.
+export const mergeSubjectsIn = (path: string, from: string, into: string, on = today()): Subject => {
+  let left: Subject | undefined;
+  updateDoc(path, (d) => {
+    const histories = [d.history, ...d.pages.map((p) => p.history ?? [])].flat().map((h) => h.board);
+    const boards = [...boardsOf(d), ...histories];
+    const w = mergeSubjects({ subjects: d.subjects as Subject[], boards, rules: d.rules, claims: d.facts }, from, into, on);
+    d.subjects = w.subjects;
+    boards.forEach((b, i) => (b.nodes = (w.boards[i]?.nodes ?? b.nodes) as Node[]));
+    d.rules = w.rules;
+    d.facts = w.claims;
+    // Every card now shows the subject that's left.
+    for (const b of boardsOf(d)) for (const n of b.nodes) if (n.subject === into) fill(n, w.subjects.find((s) => s.id === into) as Subject);
+    READ.delete(d);
+    left = w.subjects.find((s) => s.id === into);
+  });
+  return left as Subject;
+};
+
+// Subjects a person or agent adds by hand (a channel, a market): new ids only; an id that's taken is left alone.
+export const addSubjects = (path: string, add: Subject[]): string[] => {
+  const added: string[] = [];
+  updateDoc(path, (d) => {
+    for (const s of add) {
+      if (findSubject(d.subjects as Subject[], s.id)) continue;
+      const domain = s.domain ?? domainOf(s.url) ?? undefined;
+      d.subjects.push({ ...s, ...(domain ? { domain } : {}) });
+      added.push(s.id);
+    }
+  });
+  return added;
+};
+
+export const readSubjects = (path: string): Subject[] => readDoc(path).subjects as Subject[];
 
 const HEADER = "# Go-to-market for this product, kept by Tract. Change it in the Tract app or through the tract MCP.\n";
 
 // Written in a fixed order so diffs stay small and readable; empty sections are left out.
 export const writeDoc = (path: string, doc: TractDoc): void => {
   const d = DocSchema.parse(doc);
+  takeEdits(d, READ.get(doc));
+  withSubjects(d);
   const out: Record<string, unknown> = { tract: 1, product: d.product, name: d.name, promise: d.promise, buyer: d.buyer, offer: d.offer };
   if (d.bet) out.bet = d.bet;
-  for (const k of ["audiences", "pillars", "disqualifiers", "facts", "dropped", "rules"] as const) if (d[k].length) out[k] = d[k];
+  if (d.subjects.length) out.subjects = (d.subjects as Subject[]).map(storedSubject);
+  for (const k of ["pillars", "disqualifiers", "facts", "dropped", "rules"] as const) if (d[k].length) out[k] = d[k];
   if (d.pages.length) {
     out.page = d.page;
-    out.pages = d.pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name } : { id: p.id, name: p.name, ...(p.board ? { board: p.board } : {}), ...(p.history?.length ? { history: p.history } : {}), ...(p.bet ? { bet: p.bet } : {}) }));
+    out.pages = d.pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name } : { id: p.id, name: p.name, ...(p.board ? { board: storedBoard(p.board) } : {}), ...(p.history?.length ? { history: p.history } : {}), ...(p.bet ? { bet: p.bet } : {}) }));
   }
-  out.board = { ...(d.board.frames?.length ? { frames: d.board.frames } : {}), nodes: d.board.nodes.map((n) => Object.fromEntries(Object.entries(n).filter(([, v]) => v !== undefined && v !== ""))), edges: d.board.edges };
+  out.board = storedBoard(d.board);
   if (Object.keys(d.versions).length) out.versions = d.versions;
   if (Object.keys(d.assets).length) out.assets = d.assets;
   if (d.history.length) out.history = d.history;
@@ -249,6 +434,7 @@ export interface RawClaim {
   evidence?: number[];
   value?: number;
   unit?: string;
+  subject?: string;
   versions: number;
 }
 
@@ -270,6 +456,7 @@ const toRaw = (f: Fact, fileDay: string): RawClaim => ({
   ...(f.evidence?.length ? { evidence: f.evidence } : {}),
   ...(f.value !== undefined ? { value: f.value } : {}),
   ...(f.unit ? { unit: f.unit } : {}),
+  ...(f.subject ? { subject: f.subject } : {}),
   versions: f.was?.length ?? 0,
 });
 
@@ -303,7 +490,8 @@ export const readTruth = (repo: string): TruthFiles => {
   const fileDay = fileDayOf(path);
   // The version covers what a person says to the market, not confirmations or the
   // board: confirming a fact must not make every open find look old.
-  const said = JSON.stringify([d.product, d.name, d.promise, d.buyer, d.offer, d.audiences, d.pillars, d.disqualifiers, d.facts.filter((f) => !f.kind || f.kind === "fact").map((f) => [f.id, f.says, f.proof]), d.rules]);
+  const audiences = d.subjects.filter((s) => s.kind === "audience" && s.id !== "default").map((s): Audience => ({ id: s.id, who: s.name }));
+  const said = JSON.stringify([d.product, d.name, d.promise, d.buyer, d.offer, audiences, d.pillars, d.disqualifiers, d.facts.filter((f) => !f.kind || f.kind === "fact").map((f) => [f.id, f.says, f.proof]), d.rules]);
   return {
     dir: path,
     repo,
@@ -311,7 +499,7 @@ export const readTruth = (repo: string): TruthFiles => {
     name: d.name,
     message: d.promise,
     pillars: d.pillars,
-    audiences: [{ id: "default", who: d.buyer }, ...d.audiences.filter((a) => a.id !== "default")],
+    audiences: [{ id: "default", who: d.buyer }, ...audiences],
     disqualifiers: d.disqualifiers,
     offer: d.offer,
     claims: d.facts.map((f) => toRaw(f, fileDay)),
@@ -357,6 +545,7 @@ export interface ClaimDraft {
   value?: number;
   unit?: string;
   confidence?: Confidence;
+  subject?: string;
   by?: string;
 }
 
@@ -371,6 +560,7 @@ const pastOf = (f: Fact, until: string, fileDay: string): z.output<typeof PastSc
   ...(f.evidence?.length ? { evidence: f.evidence } : {}),
   ...(f.value !== undefined ? { value: f.value } : {}),
   ...(f.unit ? { unit: f.unit } : {}),
+  ...(f.subject ? { subject: f.subject } : {}),
 });
 
 // Supersede, never overwrite: the claim's current version ends today and the new one starts,
@@ -395,6 +585,7 @@ export const supersedeClaim = (t: TruthFiles, id: string, draft: ClaimDraft): vo
         ...(draft.value !== undefined ? { value: draft.value } : {}),
         ...(draft.unit?.trim() ? { unit: draft.unit.trim() } : {}),
         ...(draft.confidence ? { confidence: draft.confidence } : {}),
+        ...(draft.subject ? { subject: draft.subject } : {}),
         since: on,
         by,
       });
@@ -409,10 +600,11 @@ export const supersedeClaim = (t: TruthFiles, id: string, draft: ClaimDraft): vo
       ...((draft.value ?? f.value) !== undefined ? { value: draft.value ?? f.value } : {}),
       ...((draft.unit?.trim() || f.unit) ? { unit: draft.unit?.trim() || f.unit } : {}),
       ...((draft.confidence ?? f.confidence) ? { confidence: draft.confidence ?? f.confidence } : {}),
+      ...((draft.subject ?? f.subject) ? { subject: draft.subject ?? f.subject } : {}),
       since: on,
       by,
     };
-    const same = (["says", "proof", "value", "unit", "confidence"] as const).every((k) => next[k] === f[k]) && JSON.stringify(next.evidence ?? []) === JSON.stringify(f.evidence ?? []);
+    const same = (["says", "proof", "value", "unit", "confidence", "subject"] as const).every((k) => next[k] === f[k]) && JSON.stringify(next.evidence ?? []) === JSON.stringify(f.evidence ?? []);
     if (same) return;
     // Only the words a person checked stay checked: new words or proof are checked again. A belief's
     // or assumption's lock means nothing, so it simply goes with the old version.

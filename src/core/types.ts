@@ -53,6 +53,8 @@ export interface Claim {
   evidence?: number[];
   value?: number;
   unit?: string;
+  // The subject it's about (an audience, a rival), by id.
+  subject?: string;
   // How many earlier versions it has.
   versions?: number;
   // What the anchor said when a person last confirmed it, and what it says now.
@@ -63,9 +65,37 @@ export interface Claim {
   unchecked?: string;
 }
 
+// An audience in the offer. Its id is its subject's id (kind audience), so `audience:<id>` rule
+// scopes, cards and copy all name the same group.
 export interface Audience {
   id: string;
   who: string;
+}
+
+// A real thing that isn't a person, kept once in the .tract file with a stable id (docs/adr/0012).
+// Cards reference it; renaming it renames every card that does. People stay out of the file
+// (docs/adr/0002, 0011): a rival's company record stays in the local database, joined by domain.
+export const SUBJECT_KINDS = ["audience", "rival", "channel", "market", "partner"] as const;
+export type SubjectKind = (typeof SUBJECT_KINDS)[number];
+// How the app says each kind (docs/adr/0004).
+export const SUBJECT_KIND_WORD: Record<SubjectKind, string> = { audience: "group of buyers", rival: "alternative", channel: "channel", market: "market", partner: "partner" };
+export const SUBJECT_KIND_WORDS: Record<SubjectKind, string> = { audience: "Groups of buyers", rival: "Alternatives", channel: "Channels", market: "Markets", partner: "Partners" };
+// "a group of buyers", "an alternative".
+export const aSubjectKind = (k: SubjectKind): string => `${/^[aeiou]/.test(SUBJECT_KIND_WORD[k]) ? "an" : "a"} ${SUBJECT_KIND_WORD[k]}`;
+
+export interface Subject {
+  id: string;
+  kind: SubjectKind;
+  name: string;
+  // One short line about it.
+  about?: string;
+  // External ids where known: a rival's or partner's address and its domain, a channel's id in the
+  // distribution index.
+  url?: string;
+  domain?: string;
+  channel?: ChannelId;
+  // Subjects folded into this one, oldest first: their ids still resolve here.
+  mergedFrom?: { id: string; name: string; on: string }[];
 }
 
 // "replace" holds "old -> new": say the new words instead of the old ones (learned from your edits).
@@ -162,7 +192,8 @@ export interface Proposal {
   product: string;
   // A claim change: { claim, kind?, text?, proof?, evidence?, value?, unit?, confidence?, drop? }
   // (ClaimChange in src/truth/index.ts). "fact" is the older name for the same thing.
-  kind: "rule" | "offer" | "fact" | "claim";
+  // "subject": two subjects are the same thing ({ from, into }); accepting folds `from` into `into`.
+  kind: "rule" | "offer" | "fact" | "claim" | "subject";
   payload: Record<string, unknown>;
   rationale: string;
   proposedBy: string;
@@ -270,7 +301,11 @@ export interface ArchNode {
   status: NodeStatus;
   surface?: SurfaceType;
   url?: string;
+  // The audience it's for, by subject id.
   audience?: string;
+  // The subject an audience, competitor or partner card shows. Its label, line and address are the
+  // subject's: editing them edits the subject; deleting the card leaves the subject.
+  subject?: string;
   // What someone should believe after meeting it.
   perception?: string;
   // Agents and machines can find and use it (MCP, API, structured data).
@@ -416,6 +451,8 @@ export interface Workspace {
   // The .tract file's name, as it sits in the repo.
   file: string;
   architecture: Architecture;
+  // The real things the board's cards reference, each with the company record it matches, if any.
+  subjects: SubjectView[];
   // Claude's last changes to the board, newest first; each can be undone.
   history: BoardChange[];
   evidence: Record<string, number[]>;
@@ -456,6 +493,18 @@ export interface Workspace {
   recentResults: import("./outcomes.ts").Outcome[];
   // The last pull of results, and what pulls spent in the last 24 hours against the daily ceiling.
   pulls: import("./outcomes.ts").PullSummary;
+}
+
+// A subject as readers see it: where it's referenced, and the local company record it matches by domain.
+export interface SubjectView extends Subject {
+  // Card ids that show it, on the open GTM.
+  cards: string[];
+  // Rule ids scoped to it.
+  rules: string[];
+  // Claim ids about it.
+  claims: string[];
+  // The company entity in the local database with the same domain, by id.
+  entity: number | null;
 }
 
 export interface Quote {

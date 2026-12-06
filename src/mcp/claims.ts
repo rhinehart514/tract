@@ -27,6 +27,7 @@ export const ClaimSchema = z.object({
   evidence: z.array(z.number().int()).optional().describe("A belief's evidence ids (get_evidence)."),
   value: z.number().optional(),
   unit: z.string().optional(),
+  subject: z.string().optional().describe("The subject it's about (get_subjects), by id."),
   anchor: AnchorSchema.nullable(),
   confirmedExcerpt: z.string().nullable(),
   currentExcerpt: z.string().nullable(),
@@ -49,7 +50,7 @@ export const OfferSchema = z.object({
   name: z.string(),
   primaryPromise: z.string(),
   pillars: z.array(z.string()),
-  audiences: z.array(z.object({ id: z.string(), who: z.string() })),
+  audiences: z.array(z.object({ id: z.string().describe("The audience's subject id (get_subjects); rules scope it as audience:<id>."), who: z.string() })),
   offer: z.string(),
   disqualifiers: z.array(z.string()),
   claims: z.array(ClaimSchema).describe("Facts: what copy may say. Only verified ones can ship."),
@@ -75,7 +76,7 @@ export const registerClaimTools = (server: McpServer, gtm: Gtm, o: { who: (agent
     {
       title: "Get the offer",
       description:
-        "Product Truth for one product: the one primary promise, audiences, offer, claims with status (verified, stale, removed, unverified) and their code anchors, pricing tiers and strategy rules. Every claim says its kind (fact, belief, assumption, decision), since when it has said this and who made it. `claims` are the facts; `held` are beliefs about buyers, numbers to plan with and decisions. Drafts state facts in plain words, the way the claim says them; only verified claims can ship.",
+        "Product Truth for one product: the one primary promise, audiences, offer, claims with status (verified, stale, removed, unverified) and their code anchors, pricing tiers and strategy rules. Each audience's id is its subject id (get_subjects), the same id cards and audience:<id> rules use. Every claim says its kind (fact, belief, assumption, decision), since when it has said this and who made it. `claims` are the facts; `held` are beliefs about buyers, numbers to plan with and decisions. Drafts state facts in plain words, the way the claim says them; only verified claims can ship.",
       inputSchema: z.object({ product: z.string() }),
       outputSchema: OfferSchema,
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
@@ -88,7 +89,7 @@ export const registerClaimTools = (server: McpServer, gtm: Gtm, o: { who: (agent
     {
       title: "Propose a change to a claim",
       description:
-        "Propose any change to a claim, or a new one. Kinds: fact (proven by the code: proof is path#phrase, like src/billing.ts#PRO_PRICE), belief (about buyers or the market: evidence is ids from get_evidence or get_signals), assumption (a number used in math: value and unit), decision (a call for the person to lock). Give the claim id from get_offer with new text, proof, evidence, value/unit or confidence, or drop: true; for a new claim give a new id (lowercase, dots or dashes) with its kind. A person accepts it; then the old version ends and the new one starts, with the old kept as history. Only a person confirms a fact or locks a decision. It's checked now, so a proof that isn't in the code or evidence that doesn't exist is refused. Say in rationale, in one plain sentence first, why.",
+        "Propose any change to a claim, or a new one. Kinds: fact (proven by the code: proof is path#phrase, like src/billing.ts#PRO_PRICE), belief (about buyers or the market: evidence is ids from get_evidence or get_signals), assumption (a number used in math: value and unit), decision (a call for the person to lock). Give the claim id from get_offer with new text, proof, evidence, value/unit, confidence or the subject it's about (get_subjects), or drop: true; for a new claim give a new id (lowercase, dots or dashes) with its kind. A person accepts it; then the old version ends and the new one starts, with the old kept as history. Only a person confirms a fact or locks a decision. It's checked now, so a proof that isn't in the code or evidence that doesn't exist is refused. Say in rationale, in one plain sentence first, why.",
       inputSchema: z.object({
         product: z.string(),
         claim: z.string().min(1).max(80),
@@ -99,14 +100,15 @@ export const registerClaimTools = (server: McpServer, gtm: Gtm, o: { who: (agent
         value: z.number().optional(),
         unit: z.string().max(40).optional(),
         confidence: z.enum(CONFIDENCES).optional(),
+        subject: z.string().max(40).optional().describe("The subject the claim is about: an audience, rival or partner id from get_subjects."),
         drop: z.literal(true).optional(),
         rationale: z.string().min(1).max(1000),
         agent: z.string().default("agent"),
         request_id: z.number().int().optional(),
       }),
     },
-    async ({ product, claim, kind, text, proof, evidence, value, unit, confidence, drop, rationale, agent, request_id }) => {
-      const change = ClaimChange.parse({ claim, kind, text, proof, evidence, value, unit, confidence, drop });
+    async ({ product, claim, kind, text, proof, evidence, value, unit, confidence, subject, drop, rationale, agent, request_id }) => {
+      const change = ClaimChange.parse({ claim, kind, text, proof, evidence, value, unit, confidence, subject, drop });
       const by = o.who(agent);
       const p = gtm.truth.propose(product, "claim", change, rationale, by);
       if (request_id) gtm.requests.resolve(request_id, drop ? `Suggested dropping it: ${rationale}` : `Suggested a change: ${rationale}`, agent);

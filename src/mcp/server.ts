@@ -22,6 +22,8 @@ import { UNTRUSTED_NOTE } from "../core/evidence.ts";
 import { GtmError } from "../shared/errors.ts";
 import { registerOutcomeTools } from "./outcomes.ts";
 import { registerClaimTools } from "./claims.ts";
+import { registerSubjectTools } from "./subjects.ts";
+import { CHANNELS, SUBJECT_KINDS } from "../core/types.ts";
 
 // What every harness (Claude Code, Codex, Cursor, T3 Code) is told when it connects.
 const INSTRUCTIONS = `Tract holds a product's go-to-market in its .tract file: the bet, the board of cards, copy, facts tied to the code. The person watches every change live in the Tract app.
@@ -69,6 +71,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
   registerEvidenceTools(server, gtm);
   registerOutcomeTools(server, gtm, (agent) => who(agent));
   registerClaimTools(server, gtm, { who, logRun: run });
+  registerSubjectTools(server, gtm, { who, logRun: run });
 
   // ------------------------------------------------------------------ start
 
@@ -309,7 +312,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
     {
       title: "Get the board",
       description:
-        "How the product reaches people, as a graph: audiences, intents, surfaces (owned, programmatic, external, machine, embedded, generated, human, emergent), value, conversions, loops, partners and competitors, with edges between them. Each card says who wrote it (by: you or claude), and may set its shape (entity, quote, page, metric, bet, statement, stage, channel, container, note) and area (portfolio, intelligence, strategy, distribution, creative, revenue, customer, experiments, operations); unset, both follow from its words and kind. Frames are named regions the person drew; a card is in the frame that holds its top-left corner. The product's file holds several GTMs as pages: this is the open one (page, pages). Also returns evidence (signal ids per card), numbers, briefs and your last changes.",
+        "How the product reaches people, as a graph: audiences, intents, surfaces (owned, programmatic, external, machine, embedded, generated, human, emergent), value, conversions, loops, partners and competitors, with edges between them. Audience, competitor and partner cards reference a subject (subject: its id, from get_subjects): their label, line and url are the subject's, so renaming one renames the subject everywhere, and deleting the card leaves the subject. A surface's audience is a subject id; subjects lists them all. Each card says who wrote it (by: you or claude), and may set its shape (entity, quote, page, metric, bet, statement, stage, channel, container, note) and area (portfolio, intelligence, strategy, distribution, creative, revenue, customer, experiments, operations); unset, both follow from its words and kind. Frames are named regions the person drew; a card is in the frame that holds its top-left corner. The product's file holds several GTMs as pages: this is the open one (page, pages). Also returns evidence (signal ids per card), numbers, briefs and your last changes.",
       inputSchema: z.object({ product: z.string() }),
     },
     async ({ product }) => {
@@ -334,19 +337,34 @@ export const buildServer = (gtm: Gtm): McpServer => {
     {
       title: "Change the board",
       description:
-        "Change the product's board: send the whole board as you want it (start from get_architecture and change it: add surfaces, loops, partners; mark ideas). It applies right away and the person can undo it. Cards a person wrote or edited (by: you) are never changed or removed: if you'd change one, say how in your answer instead. Node ids are lowercase-with-dashes; every surface needs a surface type; edges must join existing cards. It changes the GTM that's open (the page the person is looking at). Keep the frames you got unless the person asked you to change them; to group new cards, place them inside a frame or add one. Say in description what you changed and why, in one plain sentence.",
+        "Change the product's board: send the whole board as you want it (start from get_architecture and change it: add surfaces, loops, partners; mark ideas). It applies right away and the person can undo it. Cards a person wrote or edited (by: you) are never changed or removed: if you'd change one, say how in your answer instead. Node ids are lowercase-with-dashes; every surface needs a surface type; edges must join existing cards. To show a group of buyers, rival or partner that's already a subject, give the card subject: <id> (no label needed) instead of writing it again; set a surface's audience to a subject id. A new audience, competitor or partner card with no subject becomes a new subject. To add a channel or market subject, pass it in subjects. It changes the GTM that's open (the page the person is looking at). Keep the frames you got unless the person asked you to change them; to group new cards, place them inside a frame or add one. Say in description what you changed and why, in one plain sentence.",
       inputSchema: z.object({
         product: z.string(),
         description: z.string().max(300),
         architecture: ArchitectureSchema,
+        subjects: z
+          .array(
+            z.object({
+              id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "use lowercase-with-dashes"),
+              kind: z.enum(SUBJECT_KINDS),
+              name: z.string().min(1).max(120),
+              about: z.string().max(300).optional(),
+              url: z.url().optional(),
+              channel: z.enum(CHANNELS).optional(),
+            }),
+          )
+          .max(20)
+          .optional()
+          .describe("New subjects to add (a channel, a market, a rival not on the board). Ids already taken are left as they are."),
         agent: z.string().default("agent"),
         request_id: z.number().int().optional(),
       }),
     },
-    async ({ product, description, architecture, agent: named, request_id }) => {
+    async ({ product, description, architecture, subjects, agent: named, request_id }) => {
       const agent = who(named);
       const runId = runOf(product, agent, request_id);
       gtm.baseline(product);
+      const addedSubjects = subjects?.length ? gtm.truth.addSubjects(product, subjects) : [];
       // The file's history keeps the agent's own name for itself, as it always has; the feed shows who it is.
       const change = gtm.truth.applyByAgent(product, architecture, named, description, { run: runId, settled: gtm.trusted(product) });
       gtm.observe(product, agent, { run: runId });
@@ -354,7 +372,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
       const left = change.kept.length ? ` Left ${change.kept.length} of the person's cards as they are: ${change.kept.join(", ")}.` : "";
       if (request_id) gtm.requests.resolve(request_id, `${description} (${did}.)${left}`, named);
       run(product, named, [], [`board:${change.at || "unchanged"}`]);
-      return text({ ...change, summary: `${did}.${left}`, checks: checkLine(product) });
+      return text({ ...change, ...(subjects?.length ? { addedSubjects } : {}), summary: `${did}.${left}`, checks: checkLine(product) });
     },
   );
 
