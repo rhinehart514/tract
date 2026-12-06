@@ -114,6 +114,10 @@ export const openDb = (path = defaultDbPath()): DatabaseSync => {
   if (!hasColumn(db, "agent_requests", "agent")) db.exec("alter table agent_requests add column agent text not null default ''");
   if (!hasColumn(db, "agent_requests", "steps")) db.exec("alter table agent_requests add column steps text not null default '[]'");
   if (!hasColumn(db, "agent_requests", "asked")) db.exec("alter table agent_requests add column asked text not null default ''");
+  // v4.1: what each run Tract started cost, how long it took and on which model (Agent SDK runner).
+  if (!hasColumn(db, "agent_requests", "cost_usd")) db.exec("alter table agent_requests add column cost_usd real");
+  if (!hasColumn(db, "agent_requests", "duration_ms")) db.exec("alter table agent_requests add column duration_ms integer");
+  if (!hasColumn(db, "agent_requests", "model")) db.exec("alter table agent_requests add column model text not null default ''");
   // v3: Tract never sends. The outbound ledger, batches, buyer objections and results are gone.
   for (const t of ["batch_items", "batches", "touches", "exclusions", "accounts", "buyer_signals", "results"]) db.exec(`drop table if exists ${t}`);
   migrateV4(db, path);

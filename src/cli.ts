@@ -201,7 +201,7 @@ switch (cmd) {
     // Only this server runs agents, so anything still marked running lost its agent when it last stopped.
     g.requests.recover();
     // TRACT_CLAUDE names the Claude Code binary (a path, or a name that does not exist to run without an agent).
-    const runner = createAgentRunner(g.requests, g.connectors, defaultDbPath(), process.env.TRACT_CLAUDE ?? "claude");
+    const runner = createAgentRunner(g.requests, g.connectors, defaultDbPath(), { bin: process.env.TRACT_CLAUDE ?? "claude" });
     const url = await startServer(g, Number(process.env.TRACT_PORT ?? process.env.GTM_PORT ?? 4317), runner);
     out(`Tract is running at ${url}  (data: ${defaultDbPath()})`);
     out(runner ? "Claude Code answers requests from the board." : "Claude Code not found: requests wait for an agent connected with `tract mcp`.");

@@ -14,6 +14,24 @@ import { cn } from "@/lib/utils";
 // The agent's answer, without the "Proposed on branch x:" prefix older answers carry.
 const answerOf = (r: AgentRequest) => r.response.replace(/^Proposed on branch [a-z0-9-]+:\s*/, "");
 
+// What a run Tract started cost, in plain words: "Cost $0.04 · 38s". Nothing for an MCP agent's answer.
+export const costOf = (r: AgentRequest): string | null => {
+  if (r.costUsd === null) return null;
+  const usd = r.costUsd < 0.01 ? "under $0.01" : `$${r.costUsd.toFixed(2)}`;
+  const secs = r.durationMs === null ? "" : r.durationMs < 60_000 ? ` · ${Math.max(1, Math.round(r.durationMs / 1000))}s` : ` · ${Math.round(r.durationMs / 60_000)} min`;
+  return `Cost ${usd}${secs}`;
+};
+
+export function Cost({ r }: { r: AgentRequest }) {
+  const said = costOf(r);
+  if (!said) return null;
+  return (
+    <p className="mt-1 text-xs text-muted-foreground tabular-nums" title={r.model ? `Ran on ${r.model}` : undefined}>
+      {said}
+    </p>
+  );
+}
+
 // What a step was, as an icon: the board, the code, finds, a connected tool, a number, or writing.
 function StepIcon({ step, className }: { step: string; className?: string }) {
   const c = cn("size-3.5", className);
@@ -114,11 +132,13 @@ function Turn({
             <>
               <p className="mt-1 max-w-[65ch] whitespace-pre-wrap text-foreground">{answerOf(r)}</p>
               <Steps steps={r.steps} live={false} />
+              <Cost r={r} />
             </>
           )}
           {r.status === "failed" && (
             <>
               <p className="mt-1 text-destructive">{r.response}</p>
+              <Cost r={r} />
               <Button size="sm" variant="ghost" className="-ml-2.5 h-7" onClick={onRetry}>
                 <RotateCw /> Try again
               </Button>

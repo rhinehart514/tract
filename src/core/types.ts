@@ -314,6 +314,11 @@ export interface AgentRequest {
   agent: string;
   response: string;
   createdAt: string;
+  // A run Tract started: what it cost in US dollars, how long it took, and the model. Null
+  // for a request answered by an agent connected over MCP.
+  costUsd: number | null;
+  durationMs: number | null;
+  model: string;
 }
 
 // Copy that speaks for the product in public, kept in its .tract file so every change is a
