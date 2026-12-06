@@ -10,6 +10,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { memoryStore } from "../src/shared/store.ts";
+import { parse, stringify } from "yaml";
+import { assetHash } from "../src/truth/assets.ts";
 import { readDoc } from "../src/truth/files.ts";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/strelva", import.meta.url));
@@ -197,7 +199,10 @@ describe("a template approved once after a sample", () => {
   it("shows a sample first, checks every item, and returns the ones that fail on their own", async () => {
     const a = await start();
     expect(a.items).toHaveLength(5);
-    expect(a.template?.sample).toEqual(["ana-agency-test", "cy-agency-test", "eve-agency-test"]);
+    // Keys say nothing about who an item goes to.
+    const [ana, ben, cy, dee, eve] = a.items.map((i) => i.key);
+    expect(a.items.every((i) => /^to-[0-9a-f]{10}$/.test(i.key))).toBe(true);
+    expect(a.template?.sample).toEqual([ana, cy, eve]);
     expect(a.template?.touches).toBe("This approves 5 emails to 5 people, each sent from your own account. Sends can't be undone.");
     expect(a.items[0]?.title).toBe("A yes for Ana");
     // The per-piece yes doesn't apply to a template.
@@ -207,17 +212,97 @@ describe("a template approved once after a sample", () => {
     await expect(gtm.assets.approveTemplate(P, "invite", { hash: a.hash, sample: a.template?.sample ?? [], touches: "ok" })).rejects.toThrow(/touches changed/);
     const r = await gtm.assets.approveTemplate(P, "invite", { hash: a.hash, sample: a.template?.sample ?? [], touches: a.template?.touches ?? "" });
     // Cy's line carries a number nothing backs: Cy comes back on its own, the rest are approved.
-    expect(r.approved).toEqual(["ana-agency-test", "ben-agency-test", "dee-agency-test", "eve-agency-test"]);
-    expect(r.held.map((h) => h.key)).toEqual(["cy-agency-test"]);
+    expect(r.approved).toEqual([ana, ben, dee, eve]);
+    expect(r.held.map((h) => h.key)).toEqual([cy]);
     expect(r.held[0]?.why.join(" ")).toMatch(/Numbers backed/);
     expect(r.asset.items.map((i) => i.state)).toEqual(["approved", "approved", "held", "approved", "approved"]);
     // A held item can't be sent; an approved one can, on its own.
-    await expect(gtm.assets.deliver(P, "invite", "copied", "cy-agency-test")).rejects.toThrow(/held back/);
-    const sent = await gtm.assets.deliver(P, "invite", "copied", "ana-agency-test");
+    await expect(gtm.assets.deliver(P, "invite", "copied", cy as string)).rejects.toThrow(/held back/);
+    const sent = await gtm.assets.deliver(P, "invite", "copied", ana as string);
     expect(sent.items[0]?.state).toBe("sent");
     // Changing an item's words takes its yes back, and only its.
     const again = await gtm.assets.save(P, "invite", { items: [items[0], { to: "ben@agency.test", with: { name: "Benjamin" } }, items[2], items[3], { to: "eve@agency.test", with: { name: "Eve" } }].map((i) => ({ ...i })) });
     expect(again.items.map((i) => i.state)).toEqual(["sent", "waiting", "held", "approved", "approved"]);
+  });
+
+  it("keeps every recipient and fill-in out of the .tract file, in the store instead", async () => {
+    const a = await start();
+    await gtm.assets.approveTemplate(P, "invite", { hash: a.hash, sample: a.template?.sample ?? [], touches: a.template?.touches ?? "" });
+    await gtm.assets.deliver(P, "invite", "copied", a.items[0]?.key as string);
+    await gtm.assets.save(P, "intro", { kind: "email", title: "Hello", body: "Nothing goes live without the owner's yes.", to: "zed@client.test" });
+    const intro = (await gtm.assets.list(P)).find((x) => x.id === "intro");
+    await gtm.assets.approve(P, "intro", intro?.hash as string);
+    await gtm.assets.suggest(P, "reply", { kind: "email", to: "yan@client.test", items: [{ to: "xi@client.test", with: { name: "Xi" } }], title: "Re", body: "Hi {item.name}, thanks.", why: "a reply", by: "claude" });
+    const text = readFileSync(file(), "utf8");
+    expect(text).not.toMatch(/@/);
+    for (const word of ["agency\\.test", "client\\.test", "Ana", "Ben", "Benjamin", "Cy", "Dee", "Eve", "Xi", "zed", "yan"]) expect(text, word).not.toMatch(new RegExp(`\\b${word}\\b`));
+    // The words keep their placeholders, and the approval its counts.
+    expect(text).toContain("{item.name}");
+    expect(readDoc(file()).assets.invite?.approved?.template?.count).toEqual({ approved: 4, held: 1 });
+    // Everything still reads back whole, from the store.
+    const all = await gtm.assets.list(P);
+    expect(all.find((x) => x.id === "intro")).toMatchObject({ to: "zed@client.test", approved: { hash: intro?.hash } });
+    const invite = all.find((x) => x.id === "invite");
+    expect(invite?.items.map((i) => [i.to, i.with.name, i.state])).toEqual([
+      ["ana@agency.test", "Ana", "sent"],
+      ["ben@agency.test", "Ben", "approved"],
+      ["cy@agency.test", "Cy, who saves 40 hours", "held"],
+      ["dee@agency.test", "Dee", "approved"],
+      ["eve@agency.test", "Eve", "approved"],
+    ]);
+    expect(all.find((x) => x.id === "reply")).toMatchObject({ to: "yan@client.test", items: [{ to: "xi@client.test", with: { name: "Xi" } }] });
+    // The approval still binds the recipient: the same words to someone else need a new yes.
+    const moved = await gtm.assets.save(P, "intro", { to: "other@client.test" });
+    expect(moved.approved).toBeNull();
+  });
+
+  it("moves people an older file holds into the store, losing none, and takes them out of the file", async () => {
+    // A file written before: an email's recipient, and a template with items keyed by address, one sent,
+    // its approval covering one and holding one back.
+    await gtm.assets.save(P, "invite", { kind: "email", title: "A yes for {item.name}", body: "Hi {item.name}, nothing goes live without the owner's yes." });
+    await gtm.assets.save(P, "intro", { kind: "email", title: "Hello", body: "Nothing goes live without the owner's yes." });
+    const now = await gtm.assets.list(P);
+    const hashOf = (title: string, body: string, to: string) => assetHash(title, body, to);
+    const invite = now.find((x) => x.id === "invite");
+    const sentHash = hashOf("A yes for Ana", "Hi Ana, nothing goes live without the owner's yes.", "ana@agency.test");
+    const benHash = hashOf("A yes for Ben", "Hi Ben, nothing goes live without the owner's yes.", "ben@agency.test");
+    const introHash = hashOf("Hello", "Nothing goes live without the owner's yes.", "zed@client.test");
+    const raw = parse(readFileSync(file(), "utf8")) as { assets: Record<string, Record<string, unknown>> };
+    raw.assets.intro = { ...raw.assets.intro, to: "zed@client.test", approved: { hash: introHash, on: "2026-12-01T00:00:00.000Z" } };
+    raw.assets.invite = {
+      ...raw.assets.invite,
+      items: [
+        { key: "ana-agency-test", to: "ana@agency.test", with: { name: "Ana" }, delivered: { via: "copied", on: "2026-12-02T00:00:00.000Z", hash: sentHash } },
+        { key: "ben-agency-test", to: "ben@agency.test", with: { name: "Ben" } },
+        { key: "cy-agency-test", to: "cy@agency.test", with: { name: "Cy" } },
+        { key: "vip", with: { name: "Dee" } },
+      ],
+      approved: { hash: invite?.hash, on: "2026-12-01T00:00:00.000Z", template: { sample: ["ana-agency-test", "ben-agency-test", "vip"], touches: "old", items: { "ben-agency-test": benHash }, held: { "cy-agency-test": ["Numbers backed (40)"] } } },
+    };
+    writeFileSync(file(), stringify(raw));
+    // A write that isn't about copy leaves them where they are: nothing is dropped before it's moved.
+    await gtm.truth.setGtmOffer(P, "main", { price: "$59 a month" });
+    expect(readFileSync(file(), "utf8")).toContain("ana@agency.test");
+    const all = await gtm.assets.list(P);
+    const text = readFileSync(file(), "utf8");
+    expect(text).not.toMatch(/@|agency\.test|agency-test|Ana|Dee/);
+    const moved = all.find((x) => x.id === "invite");
+    expect(moved?.items.map((i) => [i.to, i.with.name, i.state, i.delivered?.hash ?? null])).toEqual([
+      ["ana@agency.test", "Ana", "sent", sentHash],
+      ["ben@agency.test", "Ben", "approved", null],
+      ["cy@agency.test", "Cy", "held", null],
+      [null, "Dee", "waiting", null],
+    ]);
+    expect(moved?.items[2]?.why).toEqual(["Numbers backed (40)"]);
+    // Keys that spelled an address are renamed, the sample with them; a key of its own stays.
+    const keys = moved?.items.map((i) => i.key) ?? [];
+    expect(keys[3]).toBe("vip");
+    expect(keys.slice(0, 3).every((k) => /^to-[0-9a-f]{10}$/.test(k))).toBe(true);
+    expect(readDoc(file()).assets.invite?.approved?.template).toEqual({ sample: [keys[0], keys[1], "vip"], touches: "old", count: { approved: 1, held: 1 } });
+    // The email keeps its recipient and its approval, which still binds that recipient.
+    expect(all.find((x) => x.id === "intro")).toMatchObject({ to: "zed@client.test", approved: { hash: introHash } });
+    // Reading again moves nothing twice.
+    expect(await gtm.assets.list(P)).toEqual(all);
   });
 
   it("can't be approved by any agent tool", () => {

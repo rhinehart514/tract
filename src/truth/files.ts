@@ -149,7 +149,8 @@ const OfferOverrideSchema = z.object({
   offer: z.string().optional(),
 });
 
-// A template's item: who it goes to and the words that fill it in ({item.name}).
+// Read only to bring old files forward: a template's item, who it went to and the words that filled it
+// in. People live in Postgres now (src/truth/recipients.ts); the copy module moves them there.
 const ItemSchema = z.object({
   key: Slug,
   to: z.string().optional(),
@@ -211,22 +212,23 @@ const DocSchema = z.object({
         body: z.string().default(""),
         file: z.string().optional(),
         // `values`: what each named value it uses said when it was approved; a change asks for a fresh look.
-        // `template`: a template approved once after its sample: the items it covered, each by the hash
-        // of its filled-in words, and the ones a check held back.
+        // `template`: a template approved once after its sample, and how many items it covered and held
+        // back. Which items, and who they go to, live in Postgres; `items` and `held` are read only to
+        // bring old files forward.
         approved: z
           .object({
             hash: z.string(),
             on: z.string(),
             override: z.string().optional(),
             values: z.record(z.string(), z.string()).optional(),
-            template: z.object({ sample: z.array(z.string()), touches: z.string(), items: z.record(z.string(), z.string()), held: z.record(z.string(), z.array(z.string())).default({}) }).optional(),
+            template: z.object({ sample: z.array(z.string()), touches: z.string(), count: z.object({ approved: z.number().int(), held: z.number().int() }).optional(), items: z.record(z.string(), z.string()).optional(), held: z.record(z.string(), z.array(z.string())).optional() }).optional(),
           })
           .optional(),
         // `print`: what the file held right after Tract wrote it, to tell your own edits there from ours.
         // `reads`: the words as they read, values filled in, when they went out.
         published: z.object({ hash: z.string(), reads: z.string().optional(), on: z.string(), file: z.string(), print: z.string().optional() }).optional(),
         suggested: z.object({ title: z.string().default(""), body: z.string(), why: z.string().default(""), by: z.string(), at: z.string(), base: z.string() }).optional(),
-        // An email's recipient.
+        // Read only to bring old files forward: an email's recipient, in Postgres now.
         to: z.string().optional(),
         // The finds (by id) this answers.
         replies: z.array(z.number().int()).optional(),
@@ -234,7 +236,7 @@ const DocSchema = z.object({
         delivered: z.object({ via: z.enum(["gmail", "copied"]), on: z.string(), hash: z.string() }).optional(),
         // The GTM it's for, by page id.
         gtm: Slug.optional(),
-        // A template's items, each filled in and sent on its own.
+        // Read only to bring old files forward: a template's items, in Postgres now.
         items: z.array(ItemSchema).optional(),
         // The pull request Tract opened for it through the person's gh. Merging it is the yes.
         pr: z.object({ url: z.string(), branch: z.string(), base: z.string(), file: z.string(), hash: z.string(), on: z.string() }).optional(),

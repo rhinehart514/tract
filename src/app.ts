@@ -160,7 +160,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   const board = createBoard((p) => truth.fileOf(p));
   const activity = createActivity(db);
   const links = createLinkCheck();
-  const assetsOf = async (product: string): Promise<Asset[]> => listAssets(await truth.fileOf(product));
+  // Where a product's copy lives: its words in the .tract file, who it goes to in the store.
+  const copyOf = async (product: string) => ({ db, product, file: await truth.fileOf(product) });
+  const assetsOf = async (product: string): Promise<Asset[]> => listAssets(await copyOf(product));
 
   const logRun: Gtm["logRun"] = async (product, agent, inputs, outputs) => {
     const version = (await truth.offer(product)).version;
@@ -263,15 +265,15 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   const assets: Assets = {
     list: assetsOf,
     verdict: async (product, a, item) => verdictWith(await verdictInput(product), a, item),
-    save: async (product, id, patch) => saveAsset(await truth.fileOf(product), await truth.repoOf(product), id, patch),
-    suggest: async (product, id, s) => suggestAsset(await truth.fileOf(product), await truth.repoOf(product), id, s),
-    decide: async (product, id, accept) => decideSuggestion(await truth.fileOf(product), id, accept),
+    save: async (product, id, patch) => saveAsset(await copyOf(product), await truth.repoOf(product), id, patch),
+    suggest: async (product, id, s) => suggestAsset(await copyOf(product), await truth.repoOf(product), id, s),
+    decide: async (product, id, accept) => decideSuggestion(await copyOf(product), id, accept),
     async approve(product, id, expect, override, reads) {
       const a = await one(product, id);
       const blocking = (await assets.verdict(product, a)).blocking;
       const said = (c: { label: string; value: string }) => `${c.label} (${c.value})`;
       // A fact the code doesn't back is never approved past; a limit can be, with a reason.
-      return approveAsset(await truth.fileOf(product), id, expect, { facts: factsOf(blocking), limits: blocking.filter((c) => !c.id.startsWith("claims_")).map(said) }, override, reads);
+      return approveAsset(await copyOf(product), id, expect, { facts: factsOf(blocking), limits: blocking.filter((c) => !c.id.startsWith("claims_")).map(said) }, override, reads);
     },
     async approveTemplate(product, id, seen) {
       const a = await one(product, id);
@@ -282,14 +284,14 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         const blocking = (await verdictWith(input, a, it.key)).blocking;
         if (blocking.length) failing[it.key] = blocking.map((c) => `${c.label} (${c.value})`);
       }
-      return approveTemplate(await truth.fileOf(product), id, seen, failing);
+      return approveTemplate(await copyOf(product), id, seen, failing);
     },
-    publish: async (product, id, replace) => publishAsset(await truth.fileOf(product), await truth.repoOf(product), id, replace),
+    publish: async (product, id, replace) => publishAsset(await copyOf(product), await truth.repoOf(product), id, replace),
     async publishPullRequest(product, id, run) {
       const a = await one(product, id);
-      return publishAsPullRequest(await truth.fileOf(product), await truth.repoOf(product), id, factsOf((await assets.verdict(product, a)).blocking), run);
+      return publishAsPullRequest(await copyOf(product), await truth.repoOf(product), id, factsOf((await assets.verdict(product, a)).blocking), run);
     },
-    remove: async (product, id) => deleteAsset(await truth.fileOf(product), id),
+    remove: async (product, id) => deleteAsset(await copyOf(product), id),
     async mail(product, id) {
       const a = await sendable(product, id);
       if (a.kind !== "email") throw new GtmError("Only an email goes to Gmail drafts. Copy the text and post it yourself.", 409, "not_email");
@@ -301,11 +303,11 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     },
     async deliver(product, id, via, item) {
       // One item of a template: approved with it, sent on its own.
-      if (item !== undefined) return deliverAsset(await truth.fileOf(product), id, via, item);
+      if (item !== undefined) return deliverAsset(await copyOf(product), id, via, item);
       const a = await sendable(product, id);
       // Only Gmail's own answer counts: Claude saying it's done isn't proof the draft exists.
       if (via === "gmail" && !(await gmailRequests(product, a, await gmailInstruction(product, a))).some((r) => r.status === "done" && r.steps.includes(SAVED_IN_GMAIL))) throw new GtmError("Gmail hasn't confirmed the draft yet.", 409, "not_confirmed");
-      const done = deliverAsset(await truth.fileOf(product), id, via);
+      const done = await deliverAsset(await copyOf(product), id, via);
       // A reply sent answers the finds it was written for.
       if (done.replies.length) await signal.setStatus(done.replies, "answered");
       return done;
@@ -554,9 +556,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     outcomes,
     connectors,
     async recordOutcome(o) {
-      const file = await truth.fileOf(o.product);
       // The ref is the copy's id: the result lands on that copy when there is one.
-      const asset = listAssets(file).some((a) => a.id === o.ref.trim()) ? o.ref.trim() : null;
+      const asset = (await assetsOf(o.product)).some((a) => a.id === o.ref.trim()) ? o.ref.trim() : null;
       return outcomes.record({ ...o, asset });
     },
     async results(product, o = {}) {
