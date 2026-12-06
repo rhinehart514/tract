@@ -19,7 +19,7 @@ its tests, then cross-checked. Nothing was changed.
 A local app, CLI and MCP server that keeps one product's go-to-market in a `.tract` file next to its code.
 Facts are anchored to code and re-checked on every commit, and copy is checked against them before a
 person approves it. Agents edit a canvas of strategy cards with keep and undo. Findings, numbers and
-people live in a local SQLite file. What it does well matches the architecture's core:
+people live in Postgres on the machine (PGlite, since step 2). What it does well matches the architecture's core:
 - proof anchored to code
 - copy checks
 - approval bound to the exact words
@@ -128,8 +128,8 @@ What it lacks is what the architecture adds:
 | You file | truth/portfolio.ts | Shared buyer, channels, voice | Subject | Replace | 5 | Not touched in step 5: the shared buyer is still a copy, not a subject. Moves to Postgres (0011) |
 | Portfolio rows | src/app.ts | Bet, days left, number, pace | Portfolio | Extend | 9 | |
 | Gate | src/app.ts | Ranked waiting items | Decide | Extend | 9 | Runs `git log` per product on every call |
-| Storage and migrations | shared/db.ts, sql.ts | One SQLite file; sync calls | Storage | Replace | 2 | 76 sync call sites; v3 dropped what 0014 brings back |
-| Live updates | server/live.ts | File watch and polling | Surfaces | Replace | 2 | Tied to SQLite. Outcomes and pulls now push to the board too, so a scheduled pull lands while it's open |
+| Storage and migrations | core/store.ts, shared/store.ts, schema.ts, storehost.ts, import.ts | ~~One SQLite file; sync calls~~ Done (step 2): Postgres through PGlite behind `WorkspaceStore`, numbered migrations, one host process per folder for every Tract process, the SQLite file moved in once and kept as the backup | Storage | Replaced | 2 | The old SQLite migrations stay in `shared/sqlite.ts` only to read an old file on import. A host started by an older Tract keeps its schema until it stops (idle) |
+| Live updates | server/live.ts | ~~File watch and polling~~ File watch for `.tract`; Postgres NOTIFY for the store (no polling) | Surfaces | Replaced | 2 | Outcomes and pulls push to the board too, so a scheduled pull lands while it's open |
 | Results schedule | canvas/schedule.ts | Pulls results once a day per product with a granted tool (and on startup if the last pull is a day old); $0.25 a day per product, enforced on every pull and recorded | Monitor | Extend | 6 | Runs only while Tract is open: no launchd job yet |
 
 ## Interfaces
@@ -222,7 +222,8 @@ What it lacks is what the architecture adds:
 
 | Suite | Protects | Survives the change? |
 |---|---|---|
-| tests/domain.test.ts (92 tests) | Claims, anchors, the approval gate, sending, rules, MCP names, migrations, undo | Mostly; storage tests move to PGlite |
+| tests/domain.test.ts (92 tests) | Claims, anchors, the approval gate, sending, rules, MCP names, migrations, undo | Mostly; on PGlite since step 2 |
+| tests/store.test.ts, import.test.ts, multiprocess.test.ts | The store's dialect, transactions, evidence guards, NOTIFY, pgvector; the SQLite import and export; the server, CLI and MCP writing at once on one host | Yes |
 | tests/watch.test.ts | Feed wording, runs, trust, checkpoints, checks | Runs, trust and checks yes; feed rewritten for one history |
 | tests/pages.test.ts | Pages, frames, shapes, bet per GTM, recovery | Partly; offer per GTM changes it |
 | tests/bet.test.ts, dates.test.ts | Bet number, pace, dates, starting bet | Yes; moves to the math module |

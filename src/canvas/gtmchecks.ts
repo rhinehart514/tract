@@ -172,7 +172,7 @@ export const createLinkCheck = (fetcher: typeof fetch = fetch) => {
     get(url: string): LinkState | undefined {
       if (!/^https?:\/\//.test(url)) return undefined;
       const s = cache.get(url);
-      if (!s || Date.now() - s.at > FRESH_MS) void check(url);
+      if (!s || Date.now() - s.at > FRESH_MS) check(url).catch(() => undefined);
       return s;
     },
     // Check these now (each at most once per ten minutes), waiting up to `ms`.

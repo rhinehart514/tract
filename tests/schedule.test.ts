@@ -6,12 +6,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { cameBackWords, PULL_CEILING_USD, pullWords, shortLine, spentInDay, totalsOf } from "../src/core/outcomes.ts";
 import { BUDGETS_USD, createAgentRunner, type AgentRunner, type QueryFn } from "../src/canvas/runner.ts";
 import { DAY_MS, pullDue, pullNow, startResultsSchedule, tickOnce } from "../src/canvas/schedule.ts";
-import { openDb } from "../src/shared/db.ts";
+import { memoryStore } from "../src/shared/store.ts";
 import type { Discovered } from "../src/signal/connectors.ts";
 
 const EXAMPLE = fileURLToPath(new URL("./fixtures/strelva", import.meta.url));
@@ -28,13 +28,13 @@ let runs: Options[];
 let cost: number;
 let runner: AgentRunner;
 
-beforeEach(() => {
-  gtm = createGtm(openDb(":memory:"), () => Promise.resolve([STRIPE]));
+beforeEach(async () => {
+  gtm = await createGtm(await memoryStore(), () => Promise.resolve([STRIPE]));
   dir = mkdtempSync(join(tmpdir(), "tract-schedule-"));
   cpSync(EXAMPLE, dir, { recursive: true });
   const p = join(dir, "strelva.tract");
   writeFileSync(p, readFileSync(p, "utf8").replace("product: strelva", "product: alpha"));
-  gtm.truth.register(dir);
+  await gtm.truth.register(dir);
   runs = [];
   cost = 0.04;
   const query: QueryFn = ({ options = {} }) => {
@@ -43,13 +43,16 @@ beforeEach(() => {
       yield result(cost);
     })();
   };
-  runner = createAgentRunner(gtm.requests, gtm.connectors, ":memory:", { query }) as AgentRunner;
+  runner = createAgentRunner(gtm.requests, gtm.connectors, { dir: ":memory:", sqlite: ":memory:" }, { query }) as AgentRunner;
+});
+afterEach(async () => {
+  await gtm.close();
 });
 
-const grant = () => gtm.connectors.grant("alpha", dir, "claude.ai Stripe", true);
+const grant = async () => (await gtm.connectors.grant("alpha", dir, "claude.ai Stripe", true));
 
 describe("when a pull is due", () => {
-  it("is due when nothing was tried, and again once a day has passed since the last try", () => {
+  it("is due when nothing was tried, and again once a day has passed since the last try", async () => {
     const now = Date.parse("2026-12-06T12:00:00Z");
     expect(pullDue(null, now)).toBe(true);
     expect(pullDue("2026-12-06 00:00:00", now)).toBe(false);
@@ -64,7 +67,7 @@ describe("the daily schedule", () => {
     const ticks = await tickOnce(gtm, runner);
     expect(ticks).toEqual([{ product: "alpha", did: "nothing_granted" }]);
     expect(runs).toHaveLength(0);
-    expect(gtm.outcomes.pulls("alpha")).toHaveLength(0);
+    expect(await gtm.outcomes.pulls("alpha")).toHaveLength(0);
   });
 
   it("pulls on startup when the last pull is over a day old, then waits a day, then pulls again", async () => {
@@ -101,10 +104,10 @@ describe("the daily schedule", () => {
     expect(runs).toHaveLength(3);
     expect(r).toMatchObject({ ok: false, costUsd: null });
     expect(r.note).toMatch(/\$0\.25 for pulling alpha's results is spent/);
-    expect(gtm.outcomes.pulls("alpha")[0]).toMatchObject({ ok: false, costUsd: null });
-    expect(spentInDay(gtm.outcomes.pulls("alpha"), now)).toBe(0.25);
+    expect((await gtm.outcomes.pulls("alpha"))[0]).toMatchObject({ ok: false, costUsd: null });
+    expect(spentInDay((await gtm.outcomes.pulls("alpha")), now)).toBe(0.25);
     // The app shows the same.
-    expect(gtm.workspace("alpha").pulls).toMatchObject({ spent: 0.25, ceiling: 0.25, last: { ok: false } });
+    expect((await gtm.workspace("alpha")).pulls).toMatchObject({ spent: 0.25, ceiling: 0.25, last: { ok: false } });
     // A day later the ceiling is back.
     await pullNow(gtm, runner, "alpha", now + DAY_MS + HOUR);
     expect(runs).toHaveLength(4);
@@ -125,17 +128,17 @@ describe("results in plain words", () => {
     { kind: "payment", value: 49, currency: "USD", observedAt: "2026-12-05" },
   ]);
 
-  it("says a piece's results in one quiet line, and nothing when nothing came back", () => {
+  it("says a piece's results in one quiet line, and nothing when nothing came back", async () => {
     expect(shortLine(t)).toBe("31 visits · $98");
     expect(shortLine(totalsOf([]))).toBeNull();
   });
 
-  it("says what came back as counts for the catch-up", () => {
+  it("says what came back as counts for the catch-up", async () => {
     expect(cameBackWords(t)).toBe("2 payments ($98) · 31 visits");
     expect(cameBackWords(totalsOf([]))).toBeNull();
   });
 
-  it("says the last pull, its cost and the day's ceiling", () => {
+  it("says the last pull, its cost and the day's ceiling", async () => {
     const now = Date.parse("2026-12-06T12:00:00Z");
     expect(pullWords({ last: null, spent: 0, ceiling: 0.25 }, now)).toBe("Not pulled yet");
     expect(pullWords({ last: { at: "2026-12-06 09:00:00", ok: true, recorded: 2, note: "", missing: [], costUsd: 0.031 }, spent: 0.031, ceiling: 0.25 }, now)).toBe("Pulled 3 hours ago · 2 new · $0.03 of $0.25 a day");

@@ -22,19 +22,22 @@ export const toEntity = (r: Row): Entity => ({
   ownerProduct: str(r.owner_product),
 });
 
-// The same email, or the same profile URL, is the same entity.
-export const resolveEntity = (db: Sql, e: EntityInput, product: string): number => {
-  const email = e.email?.trim().toLowerCase() || null;
-  if (email) {
-    const found = db.one("select id from entities where email = ?", email);
-    if (found) return num(found.id);
-  }
-  if (e.url) {
-    const found = db.one("select id from entities where url = ?", e.url);
-    if (found) {
-      if (email) db.run("update entities set email = ? where id = ? and email is null", email, num(found.id));
-      return num(found.id);
+// The same email, or the same profile URL, is the same entity. Looking and adding are one
+// transaction, so the same person arriving twice at once is one entity.
+export const resolveEntity = (db: Sql, e: EntityInput, product: string): Promise<number> =>
+  db.tx(async () => {
+    const email = e.email?.trim().toLowerCase() || null;
+    if (email) {
+      const found = await db.one("select id from entities where email = ?", email);
+      if (found) return num(found.id);
     }
-  }
-  return db.run("insert into entities (kind, name, email, org, url, owner_product) values (?, ?, ?, ?, ?, ?)", e.kind ?? "person", e.name, email, e.org ?? null, e.url ?? null, product).id;
-};
+    if (e.url) {
+      const found = await db.one("select id from entities where url = ?", e.url);
+      if (found) {
+        if (email) await db.run("update entities set email = ? where id = ? and email is null", email, num(found.id));
+        return num(found.id);
+      }
+    }
+    const made = await db.one("insert into entities (kind, name, email, org, url, owner_product) values (?, ?, ?, ?, ?, ?) returning id", e.kind ?? "person", e.name, email, e.org ?? null, e.url ?? null, product);
+    return num(made?.id);
+  });

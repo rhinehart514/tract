@@ -11,88 +11,94 @@ import { clamp, cleanThemes, evidenceKindOf, toSignal, type SignalInput } from "
 
 // What Live Signal needs from the other contexts, and nothing more.
 export interface SignalPorts {
-  offer(product: string): Offer;
+  offer(product: string): Promise<Offer>;
 }
 
 export interface LiveSignal {
   // What was said, kept as it was: each signal points at its record.
   evidence: EvidenceStore;
-  addSignal(input: SignalInput): { signal: Signal; created: boolean };
-  signal(id: number): Signal;
-  signals(filter?: { product?: string; status?: SignalStatus }): Signal[];
-  dismiss(ids: number[], reason: string): Signal[];
-  reopen(id: number): Signal;
-  setStatus(ids: number[], status: SignalStatus): void;
+  addSignal(input: SignalInput): Promise<{ signal: Signal; created: boolean }>;
+  signal(id: number): Promise<Signal>;
+  signals(filter?: { product?: string; status?: SignalStatus }): Promise<Signal[]>;
+  dismiss(ids: number[], reason: string): Promise<Signal[]>;
+  reopen(id: number): Promise<Signal>;
+  setStatus(ids: number[], status: SignalStatus): Promise<void>;
 
-  entity(id: number): Entity | null;
-  resolveEntity(e: EntityInput, product: string): number;
-  entities(): Entity[];
+  entity(id: number): Promise<Entity | null>;
+  resolveEntity(e: EntityInput, product: string): Promise<number>;
+  entities(): Promise<Entity[]>;
 }
 
 // A signal's words as evidence: the quote, or the title when nothing was quoted.
-const recordOf = (evidence: EvidenceStore, i: Pick<SignalInput, "product" | "kind" | "title" | "evidence" | "sourceName" | "sourceUrl">) =>
-  evidence.put({
-    kind: evidenceKindOf(i.kind, i.sourceUrl),
-    source: i.sourceUrl ?? i.sourceName ?? "manual",
-    content: i.evidence?.trim() ? i.evidence : i.title,
-    summary: i.title,
-    untrusted: true,
-    product: i.product,
-  }).evidence;
+const recordOf = async (evidence: EvidenceStore, i: Pick<SignalInput, "product" | "kind" | "title" | "evidence" | "sourceName" | "sourceUrl">) =>
+  (
+    await evidence.put({
+      kind: evidenceKindOf(i.kind, i.sourceUrl),
+      source: i.sourceUrl ?? i.sourceName ?? "manual",
+      content: i.evidence?.trim() ? i.evidence : i.title,
+      summary: i.title,
+      untrusted: true,
+      product: i.product,
+    })
+  ).evidence;
 
-export const createLiveSignal = (db: Sql, events: EventBus, ports: SignalPorts, evidence: EvidenceStore = createEvidence(db)): LiveSignal => {
-  // Signals from before evidence get their record once.
-  db.tx(() => {
-    for (const r of db.all("select * from signals where evidence_id is null")) {
+// Signals from before evidence get their record once (run when the app starts).
+export const backfillSignalEvidence = (db: Sql, evidence: EvidenceStore): Promise<void> =>
+  db.tx(async () => {
+    for (const r of await db.all("select * from signals where evidence_id is null order by id")) {
       const s = toSignal(r);
-      const e = recordOf(evidence, { product: s.product, kind: s.kind, title: s.title, evidence: s.evidence, sourceName: s.sourceName, sourceUrl: s.sourceUrl ?? undefined });
-      db.run("update signals set evidence_id = ? where id = ?", e.id, s.id);
+      const e = await recordOf(evidence, { product: s.product, kind: s.kind, title: s.title, evidence: s.evidence, sourceName: s.sourceName, sourceUrl: s.sourceUrl ?? undefined });
+      await db.run("update signals set evidence_id = ? where id = ?", e.id, s.id);
     }
   });
 
-  const signal = (id: number): Signal => {
-    const r = db.one("select * from signals where id = ?", id);
+export const createLiveSignal = (db: Sql, events: EventBus, ports: SignalPorts, evidence: EvidenceStore = createEvidence(db)): LiveSignal => {
+  const signal = async (id: number): Promise<Signal> => {
+    const r = await db.one("select * from signals where id = ?", id);
     if (!r) throw new GtmError(`No signal ${id}.`, 404, "unknown_signal");
     return toSignal(r);
   };
 
-  const addSignal: LiveSignal["addSignal"] = (input) => {
-    const offer = ports.offer(input.product);
-    if (input.sourceUrl) {
-      const dup = db.one("select * from signals where product = ? and source_url = ?", input.product, input.sourceUrl);
-      if (dup) return { signal: toSignal(dup), created: false };
-    }
-    // The same words from the same place are one record, and one signal.
-    const record = recordOf(evidence, input);
-    const same = db.one("select * from signals where product = ? and evidence_id = ?", input.product, record.id);
-    if (same) return { signal: toSignal(same), created: false };
-    const entityId = input.entity ? resolveEntity(db, input.entity, input.product) : null;
-    const id = db.run(
-      `insert into signals (product, kind, title, evidence, why_now, source_name, source_url, play, strength, observed_at, themes, entity_id, truth_version, evidence_id)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, coalesce(?, datetime('now')), ?, ?, ?, ?)`,
-      input.product,
-      input.kind ?? "person",
-      input.title,
-      input.evidence ?? "",
-      input.whyNow ?? "",
-      input.sourceName ?? "manual",
-      input.sourceUrl ?? null,
-      input.play ?? null,
-      clamp(input.strength, 50),
-      input.observedAt ?? null,
-      JSON.stringify(cleanThemes(input.themes)),
-      entityId,
-      offer.version,
-      record.id,
-    ).id;
-    return { signal: signal(id), created: true };
+  const addSignal: LiveSignal["addSignal"] = async (input) => {
+    const offer = await ports.offer(input.product);
+    // Looking for the same signal and adding it are one transaction: the same find twice at once is one signal.
+    return db.tx(async () => {
+      if (input.sourceUrl) {
+        const dup = await db.one("select * from signals where product = ? and source_url = ?", input.product, input.sourceUrl);
+        if (dup) return { signal: toSignal(dup), created: false };
+      }
+      // The same words from the same place are one record, and one signal.
+      const record = await recordOf(evidence, input);
+      const same = await db.one("select * from signals where product = ? and evidence_id = ?", input.product, record.id);
+      if (same) return { signal: toSignal(same), created: false };
+      const entityId = input.entity ? await resolveEntity(db, input.entity, input.product) : null;
+      const made = await db.one(
+        `insert into signals (product, kind, title, evidence, why_now, source_name, source_url, play, strength, observed_at, themes, entity_id, truth_version, evidence_id)
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, coalesce(?, tract_now()), ?, ?, ?, ?) returning id`,
+        input.product,
+        input.kind ?? "person",
+        input.title,
+        input.evidence ?? "",
+        input.whyNow ?? "",
+        input.sourceName ?? "manual",
+        input.sourceUrl ?? null,
+        input.play ?? null,
+        clamp(input.strength, 50),
+        input.observedAt ?? null,
+        JSON.stringify(cleanThemes(input.themes)),
+        entityId,
+        offer.version,
+        record.id,
+      );
+      return { signal: await signal(num(made?.id)), created: true };
+    });
   };
 
   return {
     evidence,
     addSignal,
     signal,
-    signals: (f = {}) => {
+    signals: async (f = {}) => {
       const where: string[] = [];
       const args: string[] = [];
       if (f.product) {
@@ -103,35 +109,36 @@ export const createLiveSignal = (db: Sql, events: EventBus, ports: SignalPorts, 
         where.push("status = ?");
         args.push(f.status);
       }
-      return db.all(`select * from signals ${where.length ? `where ${where.join(" and ")}` : ""} order by strength desc, observed_at desc limit 2000`, ...args).map(toSignal);
+      return (await db.all(`select * from signals ${where.length ? `where ${where.join(" and ")}` : ""} order by strength desc, observed_at desc, id limit 2000`, ...args)).map(toSignal);
     },
-    dismiss(ids, reason) {
-      const out = ids.map((id) => {
-        const s = signal(id);
-        db.run("update signals set status = 'dismissed' where id = ?", id);
-        db.run("insert into clicks (product, target, action, reason) values (?, ?, 'dismiss', ?)", s.product, `signal:${id}`, reason);
-        return signal(id);
-      });
+    async dismiss(ids, reason) {
+      const out: Signal[] = [];
+      for (const id of ids) {
+        const s = await signal(id);
+        await db.run("update signals set status = 'dismissed' where id = ?", id);
+        await db.run("insert into clicks (product, target, action, reason) values (?, ?, 'dismiss', ?)", s.product, `signal:${id}`, reason);
+        out.push(await signal(id));
+      }
       const product = out[0]?.product;
       if (product) {
-        const count = num(db.one("select count(*) as c from clicks where product = ? and action = 'dismiss' and reason = ?", product, reason)?.c);
-        if (count >= 3 && count - ids.length < 3) events.emit({ type: "SignalsDismissed", product, reason, count });
+        const count = num((await db.one("select count(*) as c from clicks where product = ? and action = 'dismiss' and reason = ?", product, reason))?.c);
+        if (count >= 3 && count - ids.length < 3) await events.emit({ type: "SignalsDismissed", product, reason, count });
       }
       return out;
     },
-    reopen(id) {
-      db.run("update signals set status = 'open' where id = ?", id);
+    async reopen(id) {
+      await db.run("update signals set status = 'open' where id = ?", id);
       return signal(id);
     },
-    setStatus(ids, status) {
-      for (const id of ids) db.run("update signals set status = ? where id = ? and status = 'open'", status, id);
+    async setStatus(ids, status) {
+      for (const id of ids) await db.run("update signals set status = ? where id = ? and status = 'open'", status, id);
     },
 
-    entity: (id) => {
-      const r = db.one("select * from entities where id = ?", id);
+    entity: async (id) => {
+      const r = await db.one("select * from entities where id = ?", id);
       return r ? toEntity(r) : null;
     },
     resolveEntity: (e, product) => resolveEntity(db, e, product),
-    entities: () => db.all("select * from entities").map(toEntity),
+    entities: async () => (await db.all("select * from entities order by id")).map(toEntity),
   };
 };

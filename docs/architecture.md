@@ -198,11 +198,18 @@ A sequence of foundations, each keeping today's entry points: MCP tool names, ro
 file.
 
 1. **The Agent SDK runner** (0009): structured results, spend caps, recorded cost, safety hooks.
-2. **Postgres through PGlite** (0011). This moves the sync `node:sqlite` calls, about 76 of them, to
-   async, and adds pgvector.
+2. **Postgres through PGlite** (0011). Built 2026-12-06: the `WorkspaceStore` interface in
+   `src/core/store.ts` (async; a studio's shared Postgres can implement it later), PGlite behind it
+   (`src/shared/store.ts`), the schema as numbered migrations (`src/shared/schema.ts`) with evidence's
+   immutability as triggers, pgvector and an `embeddings` table nothing uses yet. One host process owns
+   the PGlite folder and the server, CLI, `tract mcp` and the hook reach it over a local socket
+   (`src/shared/storehost.ts`); it starts on first use and stops when idle. The old SQLite file moves in
+   once, on first start, in one transaction with counts checked, and is left untouched as the backup
+   (`src/shared/import.ts`; `tract store export` writes it back out). The live feed listens to
+   Postgres's NOTIFY instead of polling SQLite.
 3. **Evidence:** immutable, with url proof fingerprinting content. `add_signal` and previews write it.
-   Built on SQLite (2026-12-06): `src/signal/evidence.ts`, page snapshots in `src/signal/previews.ts`,
-   `get_evidence`. It moves to Postgres with step 2.
+   Built 2026-12-06: `src/signal/evidence.ts`, page snapshots in `src/signal/previews.ts`,
+   `get_evidence`. In Postgres since step 2.
 4. **Claims with time, confidence and authorship;** supersede instead of delete. Built 2026-12-06 in the
    `.tract` file: `kind`, `since`, `by`, `confidence` and `was` on each claim (`valid_from` and `valid_to`
    are written `since` and `until`), dropped claims in `dropped`, `propose_claim_change`, briefs kept as
@@ -215,7 +222,7 @@ file.
    `propose_same_subject`, `tract subjects [merge]`. Rivals join company entities by domain at read time.
 6. **Outcomes by ref,** and relationship state. Started 2026-12-06 ahead of step 2: refs on every link that
    leaves (and `client_reference_id` on Stripe Payment Links), outcome rows with no people in them in
-   SQLite's `signal_outcomes` (they move with step 2), `record_outcome` and `get_outcomes`, a Haiku
+   `signal_outcomes` (in Postgres since step 2), `record_outcome` and `get_outcomes`, a Haiku
    pull over the person's granted read-only tools (once a day while Tract is open, within $0.25 a day per
    product, `src/canvas/schedule.ts`), and the bet's count filled in from them.
    Relationship state is still to come.

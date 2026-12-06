@@ -21,7 +21,7 @@ const SMALLEST_RUN_USD = 0.01;
 export const pullDue = (lastAt: string | null, now: number): boolean => !lastAt || now - atMs(lastAt) >= DAY_MS;
 
 // What's left of the day's ceiling for one product, after the pulls of the last 24 hours.
-export const budgetLeft = (gtm: Gtm, product: string, now: number, ceiling = PULL_CEILING_USD): number => Math.max(0, Math.round((ceiling - spentInDay(gtm.outcomes.pulls(product), now)) * 10_000) / 10_000);
+export const budgetLeft = async (gtm: Gtm, product: string, now: number, ceiling = PULL_CEILING_USD): Promise<number> => Math.max(0, Math.round((ceiling - spentInDay(await gtm.outcomes.pulls(product), now)) * 10_000) / 10_000);
 
 // One pull at a time per product: a click while the schedule is pulling waits for the same pull.
 const inFlight = new Map<string, Promise<PullResult>>();
@@ -30,11 +30,11 @@ export const pullNow = (gtm: Gtm, runner: AgentRunner | null, product: string, n
   const running = inFlight.get(product);
   if (running) return running;
   const p = (async (): Promise<PullResult> => {
-    const left = budgetLeft(gtm, product, now, ceiling);
+    const left = await budgetLeft(gtm, product, now, ceiling);
     const today = new Date(now).toISOString().slice(0, 10);
     if (left < SMALLEST_RUN_USD) {
       const r = { ok: false, recorded: 0, note: `Today's $${ceiling.toFixed(2)} for pulling ${product}'s results is spent. It pulls again once a day has passed.`, missing: [], costUsd: null, calls: [] };
-      return { ...r, since: today, pull: gtm.outcomes.pulled(product, { recorded: 0, note: r.note, missing: [], costUsd: null, ok: false }) };
+      return { ...r, since: today, pull: await gtm.outcomes.pulled(product, { recorded: 0, note: r.note, missing: [], costUsd: null, ok: false }) };
     }
     return pullResults(gtm, runner, product, today, { budgetUsd: Math.min(left, BUDGETS_USD.results) });
   })();
@@ -52,14 +52,14 @@ export interface Tick {
 // One pass over every product: pull the ones that are due and have a granted tool.
 export const tickOnce = async (gtm: Gtm, runner: AgentRunner, now = Date.now()): Promise<Tick[]> => {
   const out: Tick[] = [];
-  for (const { id } of gtm.truth.list()) {
+  for (const { id } of await gtm.truth.list()) {
     try {
-      if (!pullDue(gtm.outcomes.pulls(id, 1)[0]?.at ?? null, now)) {
+      if (!pullDue((await gtm.outcomes.pulls(id, 1))[0]?.at ?? null, now)) {
         out.push({ product: id, did: "not_due" });
         continue;
       }
       // Asked only once due, so an hourly check never wakes the connector list for nothing.
-      const open = await gtm.connectors.granted(id, gtm.truth.repoOf(id));
+      const open = await gtm.connectors.granted(id, await gtm.truth.repoOf(id));
       if (!open.length) {
         out.push({ product: id, did: "nothing_granted" });
         continue;
@@ -84,14 +84,20 @@ export const startResultsSchedule = (gtm: Gtm, runner: AgentRunner, o: { every?:
   let busy: Promise<Tick[]> = Promise.resolve([]);
   let stopped = false;
   const pass = () => {
-    busy = busy.then(() => (stopped ? [] : tickOnce(gtm, runner, now()))).then((t) => {
-      o.onTick?.(t);
-      return t;
-    });
+    busy = busy
+      .then(() => (stopped ? [] : tickOnce(gtm, runner, now())))
+      // The store was out of reach for this pass: the next hour tries again.
+      .catch((): Tick[] => [])
+      .then((t) => {
+        o.onTick?.(t);
+        return t;
+      });
     return busy;
   };
   const ready = pass();
-  const timer = setInterval(() => void pass(), o.every ?? TICK_MS);
+  const timer = setInterval(() => {
+    pass().catch(() => undefined);
+  }, o.every ?? TICK_MS);
   timer.unref();
   return {
     ready,

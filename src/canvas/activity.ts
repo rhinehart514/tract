@@ -118,24 +118,24 @@ export const agentName = (client: string | undefined): string => {
 };
 
 export interface Activity {
-  record(product: string, e: { page?: string; who: string; kind: ActivityKind; said: string; cards?: string[]; run?: string | null; board?: Architecture }): ActivityEntry;
+  record(product: string, e: { page?: string; who: string; kind: ActivityKind; said: string; cards?: string[]; run?: string | null; board?: Architecture }): Promise<ActivityEntry>;
   // The board as Tract first sees a page, so the first write after it has something to compare with.
-  baseline(product: string, page: string, board: Architecture): void;
+  baseline(product: string, page: string, board: Architecture): Promise<void>;
   // A board write: compares it with the last board seen for that page and records what changed, if anything.
-  observe(product: string, page: string, who: string, board: Architecture, o?: { run?: string | null; lead?: string }): ActivityEntry | null;
-  list(product: string, o?: { since?: number; limit?: number }): ActivityEntry[];
-  snapshots(product: string, page: string, sinceIso: string): Snapshot[];
+  observe(product: string, page: string, who: string, board: Architecture, o?: { run?: string | null; lead?: string }): Promise<ActivityEntry | null>;
+  list(product: string, o?: { since?: number; limit?: number }): Promise<ActivityEntry[]>;
+  snapshots(product: string, page: string, sinceIso: string): Promise<Snapshot[]>;
   // How many writes touched each card since then.
-  heat(product: string, sinceIso: string): Record<string, number>;
+  heat(product: string, sinceIso: string): Promise<Record<string, number>>;
   // A new run for one prompt; `run` keeps an agent's writes together when it didn't name one.
-  beginRun(product: string, agent: string, prompt: string): string;
-  run(product: string, agent: string, current: string | null): string;
-  runs(product: string, history: BoardChange[], limit?: number): AgentRun[];
-  saveCheckpoint(product: string, page: string, name: string, by: string, board: Architecture): Checkpoint;
-  checkpoints(product: string): Checkpoint[];
-  checkpoint(product: string, idOrName: number | string): Checkpoint & { board: Architecture };
-  setting(product: string, key: string): string | null;
-  setSetting(product: string, key: string, value: string | null): void;
+  beginRun(product: string, agent: string, prompt: string): Promise<string>;
+  run(product: string, agent: string, current: string | null): Promise<string>;
+  runs(product: string, history: BoardChange[], limit?: number): Promise<AgentRun[]>;
+  saveCheckpoint(product: string, page: string, name: string, by: string, board: Architecture): Promise<Checkpoint>;
+  checkpoints(product: string): Promise<Checkpoint[]>;
+  checkpoint(product: string, idOrName: number | string): Promise<Checkpoint & { board: Architecture }>;
+  setting(product: string, key: string): Promise<string | null>;
+  setSetting(product: string, key: string, value: string | null): Promise<void>;
 }
 
 export const createActivity = (db: Sql): Activity => {
@@ -149,76 +149,90 @@ export const createActivity = (db: Sql): Activity => {
     cards: json<string[]>(r.cards, []),
     run: r.run == null ? null : str(r.run),
   });
-  const lastBoard = (product: string, page: string): Architecture | null => {
-    const r = db.one("select board from activity where product = ? and page = ? and board is not null order by id desc limit 1", product, page);
+  const lastBoard = async (product: string, page: string): Promise<Architecture | null> => {
+    const r = await db.one("select board from activity where product = ? and page = ? and board is not null order by id desc limit 1", product, page);
     return r ? json<Architecture | null>(r.board, null) : null;
   };
-  const record: Activity["record"] = (product, e) => {
-    const at = now();
-    const { id } = db.run(
-      "insert into activity (product, page, at, who, kind, said, cards, run, board) values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      product,
-      e.page ?? "",
-      at,
-      e.who,
-      e.kind,
-      e.said,
-      JSON.stringify(e.cards ?? []),
-      e.run ?? null,
-      e.board ? JSON.stringify(e.board) : null,
-    );
-    if (e.run) db.run("update agent_runs set last_at = ? where id = ?", at, e.run);
-    // Old lines go; the newest KEEP_ROWS stay.
-    if (id % 50 === 0) db.run("delete from activity where product = ? and id <= (select id from activity where product = ? order by id desc limit 1 offset ?)", product, product, KEEP_ROWS);
-    return { id, page: e.page ?? "", at, who: e.who, kind: e.kind, said: e.said, cards: e.cards ?? [], run: e.run ?? null };
-  };
+  const record: Activity["record"] = (product, e) =>
+    db.tx(async () => {
+      const at = now();
+      const made = await db.one(
+        "insert into activity (product, page, at, who, kind, said, cards, run, board) values (?, ?, ?, ?, ?, ?, ?, ?, ?) returning id",
+        product,
+        e.page ?? "",
+        at,
+        e.who,
+        e.kind,
+        e.said,
+        JSON.stringify(e.cards ?? []),
+        e.run ?? null,
+        e.board ? JSON.stringify(e.board) : null,
+      );
+      const id = num(made?.id);
+      if (e.run) await db.run("update agent_runs set last_at = ? where id = ?", at, e.run);
+      // Old lines go; the newest KEEP_ROWS stay.
+      if (id % 50 === 0) await db.run("delete from activity where product = ? and id <= (select id from activity where product = ? order by id desc limit 1 offset ?)", product, product, KEEP_ROWS);
+      return { id, page: e.page ?? "", at, who: e.who, kind: e.kind, said: e.said, cards: e.cards ?? [], run: e.run ?? null };
+    });
 
   const checkpointOf = (r: Row): Checkpoint & { board: Architecture } => {
     const board = json<Architecture>(r.board, { nodes: [], edges: [] });
     return { id: num(r.id), page: str(r.page), name: str(r.name), by: str(r.by), at: str(r.at), cards: board.nodes.length, board };
   };
 
+  const beginRun: Activity["beginRun"] = async (product, agent, prompt) => {
+    const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const at = now();
+    await db.run("insert into agent_runs (id, product, agent, prompt, started_at, last_at) values (?, ?, ?, ?, ?, ?)", id, product, agent, prompt.trim().slice(0, 300), at, at);
+    return id;
+  };
+
+  // Reading the last board and writing the next line is one transaction, so two writers (the app
+  // and an agent, at once) never both compare with the same board.
   return {
     record,
-    baseline(product, page, board) {
-      if (!lastBoard(product, page)) record(product, { page, who: "Tract", kind: "board", said: `Started following ${cards(board.nodes.length)}`, board });
-    },
-    observe(product, page, who, board, o = {}) {
-      const before = lastBoard(product, page);
-      const d = diffBoards(before, board);
-      if (before && emptyDiff(d)) return null;
-      // The first board seen for a page is where its story starts, not something that just happened.
-      const said = before ? sayDiff(d, before, board) : `Started following ${cards(board.nodes.length)}`;
-      return record(product, { page, who, kind: "board", said: o.lead ? `${o.lead}: ${said.charAt(0).toLowerCase()}${said.slice(1)}` : said, cards: before ? touched(d) : [], run: o.run ?? null, board });
-    },
-    list: (product, o = {}) => db.all("select * from activity where product = ? and id > ? order by id desc limit ?", product, o.since ?? 0, o.limit ?? 100).map(toEntry),
-    snapshots: (product, page, sinceIso) =>
-      db
-        .all("select id, at, who, said, board from activity where product = ? and page = ? and board is not null and at >= ? order by id", product, page, sinceIso)
-        .map((r) => ({ id: num(r.id), at: str(r.at), who: str(r.who), said: str(r.said), board: json<Architecture>(r.board, { nodes: [], edges: [] }) })),
-    heat(product, sinceIso) {
+    baseline: (product, page, board) =>
+      db.tx(async () => {
+        if (!(await lastBoard(product, page))) await record(product, { page, who: "Tract", kind: "board", said: `Started following ${cards(board.nodes.length)}`, board });
+      }),
+    observe: (product, page, who, board, o = {}) =>
+      db.tx(async () => {
+        const before = await lastBoard(product, page);
+        const d = diffBoards(before, board);
+        if (before && emptyDiff(d)) return null;
+        // The first board seen for a page is where its story starts, not something that just happened.
+        const said = before ? sayDiff(d, before, board) : `Started following ${cards(board.nodes.length)}`;
+        return record(product, { page, who, kind: "board", said: o.lead ? `${o.lead}: ${said.charAt(0).toLowerCase()}${said.slice(1)}` : said, cards: before ? touched(d) : [], run: o.run ?? null, board });
+      }),
+    list: async (product, o = {}) => (await db.all("select * from activity where product = ? and id > ? order by id desc limit ?", product, o.since ?? 0, o.limit ?? 100)).map(toEntry),
+    snapshots: async (product, page, sinceIso) =>
+      (await db.all("select id, at, who, said, board from activity where product = ? and page = ? and board is not null and at >= ? order by id", product, page, sinceIso)).map((r) => ({
+        id: num(r.id),
+        at: str(r.at),
+        who: str(r.who),
+        said: str(r.said),
+        board: json<Architecture>(r.board, { nodes: [], edges: [] }),
+      })),
+    async heat(product, sinceIso) {
       const out: Record<string, number> = {};
-      for (const r of db.all("select cards from activity where product = ? and kind = 'board' and at >= ?", product, sinceIso)) for (const c of json<string[]>(r.cards, [])) out[c] = (out[c] ?? 0) + 1;
+      for (const r of await db.all("select cards from activity where product = ? and kind = 'board' and at >= ?", product, sinceIso)) for (const c of json<string[]>(r.cards, [])) out[c] = (out[c] ?? 0) + 1;
       return out;
     },
-    beginRun(product, agent, prompt) {
-      const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-      const at = now();
-      db.run("insert into agent_runs (id, product, agent, prompt, started_at, last_at) values (?, ?, ?, ?, ?, ?)", id, product, agent, prompt.trim().slice(0, 300), at, at);
-      return id;
-    },
-    run(product, agent, current) {
-      if (current) {
-        const r = db.one("select product from agent_runs where id = ?", current);
-        if (r && str(r.product) === product) return current;
-      }
-      // The same agent writing again soon after is still the same piece of work.
-      const last = db.one("select id, last_at from agent_runs where product = ? and agent = ? order by last_at desc limit 1", product, agent);
-      if (last && Date.now() - Date.parse(str(last.last_at)) < RUN_GAP_MS) return str(last.id);
-      return this.beginRun(product, agent, "");
-    },
-    runs(product, history, limit = 12) {
-      return db.all("select * from agent_runs where product = ? order by last_at desc limit ?", product, limit).map((r) => {
+    beginRun,
+    run: (product, agent, current) =>
+      db.tx(async () => {
+        if (current) {
+          const r = await db.one("select product from agent_runs where id = ?", current);
+          if (r && str(r.product) === product) return current;
+        }
+        // The same agent writing again soon after is still the same piece of work.
+        const last = await db.one("select id, last_at from agent_runs where product = ? and agent = ? order by last_at desc limit 1", product, agent);
+        if (last && Date.now() - Date.parse(str(last.last_at)) < RUN_GAP_MS) return str(last.id);
+        return beginRun(product, agent, "");
+      }),
+    async runs(product, history, limit = 12) {
+      const out: AgentRun[] = [];
+      for (const r of await db.all("select * from agent_runs where product = ? order by last_at desc limit ?", product, limit)) {
         const id = str(r.id);
         // History is newest first; a run's changes are read oldest first.
         const mine = history.filter((h) => h.run === id).reverse();
@@ -236,7 +250,7 @@ export const createActivity = (db: Sql): Activity => {
             }
           }
         }
-        return {
+        const run: AgentRun = {
           id,
           agent: str(r.agent),
           prompt: str(r.prompt),
@@ -247,34 +261,36 @@ export const createActivity = (db: Sql): Activity => {
           removed: [...removed],
           changes: mine.map((h) => h.at),
           settled: mine.every((h) => h.settled),
-          lines: db.all("select * from activity where product = ? and run = ? order by id desc limit 40", product, id).map(toEntry),
+          lines: (await db.all("select * from activity where product = ? and run = ? order by id desc limit 40", product, id)).map(toEntry),
         };
-      }).filter((r) => r.lines.length || r.changes.length);
+        if (run.lines.length || run.changes.length) out.push(run);
+      }
+      return out;
     },
-    saveCheckpoint(product, page, name, by, board) {
+    async saveCheckpoint(product, page, name, by, board) {
       const at = now();
       const n = name.trim() || `Checkpoint ${new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
-      const { id } = db.run("insert into checkpoints (product, page, name, by, at, board) values (?, ?, ?, ?, ?, ?)", product, page, n, by, at, JSON.stringify(board));
-      record(product, { page, who: by, kind: "checkpoint", said: `Saved a checkpoint, “${n}”` });
-      return { id, page, name: n, by, at, cards: board.nodes.length };
+      const made = await db.one("insert into checkpoints (product, page, name, by, at, board) values (?, ?, ?, ?, ?, ?) returning id", product, page, n, by, at, JSON.stringify(board));
+      await record(product, { page, who: by, kind: "checkpoint", said: `Saved a checkpoint, “${n}”` });
+      return { id: num(made?.id), page, name: n, by, at, cards: board.nodes.length };
     },
-    checkpoints: (product) =>
-      db.all("select * from checkpoints where product = ? order by id desc limit 50", product).map((r) => {
+    checkpoints: async (product) =>
+      (await db.all("select * from checkpoints where product = ? order by id desc limit 50", product)).map((r) => {
         const c = checkpointOf(r);
         return { id: c.id, page: c.page, name: c.name, by: c.by, at: c.at, cards: c.cards };
       }),
-    checkpoint(product, idOrName) {
-      const r = typeof idOrName === "number" ? db.one("select * from checkpoints where product = ? and id = ?", product, idOrName) : db.one("select * from checkpoints where product = ? and lower(name) = lower(?) order by id desc limit 1", product, idOrName);
+    async checkpoint(product, idOrName) {
+      const r = typeof idOrName === "number" ? await db.one("select * from checkpoints where product = ? and id = ?", product, idOrName) : await db.one("select * from checkpoints where product = ? and lower(name) = lower(?) order by id desc limit 1", product, idOrName);
       if (!r) throw new Error(`No checkpoint ${typeof idOrName === "number" ? `#${idOrName}` : `“${idOrName}”`}. list_checkpoints says which there are.`);
       return checkpointOf(r);
     },
-    setting: (product, key) => {
-      const r = db.one("select value from product_settings where product = ? and key = ?", product, key);
+    setting: async (product, key) => {
+      const r = await db.one("select value from product_settings where product = ? and key = ?", product, key);
       return r ? str(r.value) : null;
     },
-    setSetting(product, key, value) {
-      if (value === null) db.run("delete from product_settings where product = ? and key = ?", product, key);
-      else db.run("insert into product_settings (product, key, value) values (?, ?, ?) on conflict (product, key) do update set value = excluded.value", product, key, value);
+    async setSetting(product, key, value) {
+      if (value === null) await db.run("delete from product_settings where product = ? and key = ?", product, key);
+      else await db.run("insert into product_settings (product, key, value) values (?, ?, ?) on conflict (product, key) do update set value = excluded.value", product, key, value);
     },
   };
 };

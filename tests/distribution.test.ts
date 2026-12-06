@@ -87,7 +87,7 @@ const connect = async () => {
     new Promise<Record<string, unknown>>((done) => {
       const id = ++n;
       waiting.set(id, (m) => done(m as unknown as Record<string, unknown>));
-      void client.send({ jsonrpc: "2.0", id, method, params });
+      client.send({ jsonrpc: "2.0", id, method, params }).catch(() => undefined);
     });
   await call("initialize", { protocolVersion: LATEST_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "test", version: "0" } });
   await client.send({ jsonrpc: "2.0", method: "notifications/initialized" });

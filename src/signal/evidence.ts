@@ -24,15 +24,15 @@ export interface Sighting {
 }
 
 export interface EvidenceStore {
-  put(input: EvidenceInput): { evidence: Evidence; created: boolean };
+  put(input: EvidenceInput): Promise<{ evidence: Evidence; created: boolean }>;
   // put(), then note that the source shows this version now (if it didn't already).
-  capture(input: EvidenceInput): { evidence: Evidence; created: boolean; changed: boolean };
-  get(id: number): Evidence;
-  find(id: number): Evidence | null;
+  capture(input: EvidenceInput): Promise<{ evidence: Evidence; created: boolean; changed: boolean }>;
+  get(id: number): Promise<Evidence>;
+  find(id: number): Promise<Evidence | null>;
   // What the source shows now, and every version it showed, newest first.
-  latest(source: string, o?: { product?: string; kind?: EvidenceKind }): Sighting | null;
-  history(source: string, o?: { product?: string; kind?: EvidenceKind; limit?: number }): Sighting[];
-  sources(o?: { product?: string; kind?: EvidenceKind }): string[];
+  latest(source: string, o?: { product?: string; kind?: EvidenceKind }): Promise<Sighting | null>;
+  history(source: string, o?: { product?: string; kind?: EvidenceKind; limit?: number }): Promise<Sighting[]>;
+  sources(o?: { product?: string; kind?: EvidenceKind }): Promise<string[]>;
 }
 
 export const hashEvidence = (content: string): string => createHash("sha256").update(normalizeEvidence(content)).digest("hex");
@@ -53,41 +53,43 @@ const toEvidence = (r: Row): Evidence => ({
 });
 
 export const createEvidence = (db: Sql): EvidenceStore => {
-  const find = (id: number): Evidence | null => {
-    const r = db.one("select * from evidence where id = ?", id);
+  const find = async (id: number): Promise<Evidence | null> => {
+    const r = await db.one("select * from evidence where id = ?", id);
     return r ? toEvidence(r) : null;
   };
-  const get = (id: number): Evidence => {
-    const e = find(id);
+  const get = async (id: number): Promise<Evidence> => {
+    const e = await find(id);
     if (!e) throw new GtmError(`No evidence ${id}.`, 404, "unknown_evidence");
     return e;
   };
 
-  const put: EvidenceStore["put"] = (input) => {
-    const content = normalizeEvidence(input.content);
-    const hash = hashEvidence(content);
-    const product = input.product ?? "";
-    const key = [product, input.kind, input.source, hash] as const;
-    const same = db.one("select * from evidence where product = ? and kind = ? and source = ? and hash = ?", ...key);
-    if (same) return { evidence: toEvidence(same), created: false };
-    const id = db.run(
-      "insert into evidence (hash, kind, source, captured_at, content, summary, meta, untrusted, product) values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      hash,
-      input.kind,
-      input.source,
-      now(),
-      content,
-      normalizeEvidence(input.summary ?? "").slice(0, 500),
-      JSON.stringify(input.meta ?? {}),
-      input.untrusted === false ? 0 : 1,
-      product,
-    ).id;
-    return { evidence: get(id), created: true };
-  };
+  // Looking for the same record and adding it is one transaction: the same content twice at once is kept once.
+  const put: EvidenceStore["put"] = (input) =>
+    db.tx(async () => {
+      const content = normalizeEvidence(input.content);
+      const hash = hashEvidence(content);
+      const product = input.product ?? "";
+      const key = [product, input.kind, input.source, hash] as const;
+      const same = await db.one("select * from evidence where product = ? and kind = ? and source = ? and hash = ?", ...key);
+      if (same) return { evidence: toEvidence(same), created: false };
+      const made = await db.one(
+        "insert into evidence (hash, kind, source, captured_at, content, summary, meta, untrusted, product) values (?, ?, ?, ?, ?, ?, ?, ?, ?) returning id",
+        hash,
+        input.kind,
+        input.source,
+        now(),
+        content,
+        normalizeEvidence(input.summary ?? "").slice(0, 500),
+        JSON.stringify(input.meta ?? {}),
+        input.untrusted === false ? 0 : 1,
+        product,
+      );
+      return { evidence: await get(num(made?.id)), created: true };
+    });
 
-  const sightings = (source: string, o: { product?: string; kind?: EvidenceKind; limit?: number } = {}): Sighting[] =>
-    db
-      .all(
+  const sightings = async (source: string, o: { product?: string; kind?: EvidenceKind; limit?: number } = {}): Promise<Sighting[]> =>
+    (
+      await db.all(
         `select e.*, s.at as seen_at from evidence_seen s join evidence e on e.id = s.evidence_id
          where e.source = ? and e.product = ? ${o.kind ? "and e.kind = ?" : ""} order by s.id desc limit ?`,
         source,
@@ -95,26 +97,23 @@ export const createEvidence = (db: Sql): EvidenceStore => {
         ...(o.kind ? [o.kind] : []),
         o.limit ?? 50,
       )
-      .map((r) => ({ evidence: toEvidence(r), seenAt: str(r.seen_at) }));
+    ).map((r) => ({ evidence: toEvidence(r), seenAt: str(r.seen_at) }));
 
   return {
     put,
-    capture(input) {
-      return db.tx(() => {
-        const r = put(input);
-        const last = sightings(input.source, { product: input.product, kind: input.kind, limit: 1 })[0];
+    capture: (input) =>
+      db.tx(async () => {
+        const r = await put(input);
+        const last = (await sightings(input.source, { product: input.product, kind: input.kind, limit: 1 }))[0];
         const changed = last?.evidence.id !== r.evidence.id;
-        if (changed) db.run("insert into evidence_seen (evidence_id, at) values (?, ?)", r.evidence.id, now());
+        if (changed) await db.run("insert into evidence_seen (evidence_id, at) values (?, ?)", r.evidence.id, now());
         return { ...r, changed };
-      });
-    },
+      }),
     get,
     find,
-    latest: (source, o = {}) => sightings(source, { ...o, limit: 1 })[0] ?? null,
+    latest: async (source, o = {}) => (await sightings(source, { ...o, limit: 1 }))[0] ?? null,
     history: sightings,
-    sources: (o = {}) =>
-      db
-        .all(`select distinct e.source from evidence_seen s join evidence e on e.id = s.evidence_id where e.product = ? ${o.kind ? "and e.kind = ?" : ""}`, o.product ?? "", ...(o.kind ? [o.kind] : []))
-        .map((r) => str(r.source)),
+    sources: async (o = {}) =>
+      (await db.all(`select e.source from evidence_seen s join evidence e on e.id = s.evidence_id where e.product = ? ${o.kind ? "and e.kind = ?" : ""} group by e.source order by min(s.id)`, o.product ?? "", ...(o.kind ? [o.kind] : []))).map((r) => str(r.source)),
   };
 };

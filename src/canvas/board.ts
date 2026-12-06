@@ -7,16 +7,16 @@ import { readDoc, updateDoc } from "../truth/files.ts";
 
 export interface Board {
   // Claude's read on one card ("" is the whole product). A new one replaces the old.
-  brief(product: string, nodeId: string, text: string, agent: string, next?: string): Brief;
+  brief(product: string, nodeId: string, text: string, agent: string, next?: string): Promise<Brief>;
   // A person makes Claude's suggested next step their own.
-  adopt(product: string, nodeId: string): void;
-  briefs(product: string): Record<string, Brief>;
+  adopt(product: string, nodeId: string): Promise<void>;
+  briefs(product: string): Promise<Record<string, Brief>>;
 }
 
 // `fileOf` finds a product's .tract file.
-export const createBoard = (fileOf: (product: string) => string): Board => ({
-  brief(product, nodeId, text, agent, next) {
-    const d = updateDoc(fileOf(product), (doc) => {
+export const createBoard = (fileOf: (product: string) => Promise<string>): Board => ({
+  async brief(product, nodeId, text, agent, next) {
+    const d = updateDoc(await fileOf(product), (doc) => {
       const was = doc.briefs[nodeId];
       // Either half can come alone; the other half stays. An empty next clears the advice.
       const step = next === undefined ? was?.next : next.trim();
@@ -28,12 +28,12 @@ export const createBoard = (fileOf: (product: string) => string): Board => ({
     if (!b) throw new GtmError("The brief wasn't saved.", 500);
     return { nodeId, text: b.text, next: b.next, adopted: b.adopted, agent: b.by, at: b.at };
   },
-  adopt(product, nodeId) {
-    updateDoc(fileOf(product), (doc) => {
+  async adopt(product, nodeId) {
+    updateDoc(await fileOf(product), (doc) => {
       const b = doc.briefs[nodeId];
       if (!b?.next) throw new GtmError("Claude hasn't suggested a next step here.", 404, "no_advice");
       b.adopted = true;
     });
   },
-  briefs: (product) => Object.fromEntries(Object.entries(readDoc(fileOf(product)).briefs).map(([id, b]) => [id, { nodeId: id, text: b.text, next: b.next, adopted: b.adopted, agent: b.by, at: b.at }])),
+  briefs: async (product) => Object.fromEntries(Object.entries(readDoc(await fileOf(product)).briefs).map(([id, b]) => [id, { nodeId: id, text: b.text, next: b.next, adopted: b.adopted, agent: b.by, at: b.at }])),
 });

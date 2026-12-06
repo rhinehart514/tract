@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { betCountOf, countWords, measureOf, totalsByAsset, totalsLine, totalsOf, type Outcome } from "../src/core/outcomes.ts";
 import { isRef, refsIn, tagLinks, tagUrl } from "../src/core/ref.ts";
@@ -15,26 +15,26 @@ import type { Bet } from "../src/core/types.ts";
 import { BUDGETS_USD, MODELS, createAgentRunner, type QueryFn } from "../src/canvas/runner.ts";
 import { missingFor, pullResults } from "../src/canvas/results.ts";
 import { buildServer } from "../src/mcp/server.ts";
-import { openDb } from "../src/shared/db.ts";
+import { memoryStore } from "../src/shared/store.ts";
 import type { Discovered } from "../src/signal/connectors.ts";
 
 const EXAMPLE = fileURLToPath(new URL("./fixtures/strelva", import.meta.url));
 
 describe("refs on every link", () => {
-  it("adds ?ref= to each link, keeping its query and the sentence's punctuation", () => {
+  it("adds ?ref= to each link, keeping its query and the sentence's punctuation", async () => {
     expect(tagLinks("See https://strelva.dev/pricing?plan=pro.", "launch-post")).toBe("See https://strelva.dev/pricing?plan=pro&ref=launch-post.");
     expect(tagLinks("[Try it](https://strelva.dev) now", "hero")).toBe("[Try it](https://strelva.dev/?ref=hero) now");
     expect(tagLinks("no links here", "hero")).toBe("no links here");
   });
 
-  it("never tags twice and never overwrites a ref someone already put there", () => {
+  it("never tags twice and never overwrites a ref someone already put there", async () => {
     const once = tagLinks("Go to https://a.dev/x and https://b.dev/?ref=partner", "post-1");
     expect(once).toBe("Go to https://a.dev/x?ref=post-1 and https://b.dev/?ref=partner");
     expect(tagLinks(once, "post-1")).toBe(once);
     expect(tagLinks(once, "other")).toBe(once);
   });
 
-  it("gives a Stripe Payment Link client_reference_id too, so the payment comes back with its ref", () => {
+  it("gives a Stripe Payment Link client_reference_id too, so the payment comes back with its ref", async () => {
     const t = tagLinks("Buy: https://buy.stripe.com/test_eVa3do41l4Ye6KkcMN", "kit-launch");
     const u = new URL(t.slice(5));
     expect(u.searchParams.get("ref")).toBe("kit-launch");
@@ -44,7 +44,7 @@ describe("refs on every link", () => {
     expect(tagUrl("https://buy.stripe.com/x?client_reference_id=cart_9", "kit")).toBe("https://buy.stripe.com/x?client_reference_id=cart_9&ref=kit");
   });
 
-  it("only uses refs Stripe keeps: letters, numbers, dashes, underscores, at most 200", () => {
+  it("only uses refs Stripe keeps: letters, numbers, dashes, underscores, at most 200", async () => {
     expect(isRef("launch-post_2")).toBe(true);
     expect(isRef("a".repeat(200))).toBe(true);
     expect(isRef("a".repeat(201))).toBe(false);
@@ -54,11 +54,11 @@ describe("refs on every link", () => {
     expect(isRef("z".repeat(61))).toBe(true);
   });
 
-  it("reads refs back out of text", () => {
+  it("reads refs back out of text", async () => {
     expect(refsIn("https://a.dev/?ref=one and https://buy.stripe.com/x?client_reference_id=two, https://c.dev")).toEqual(["one", "two"]);
   });
 
-  it("goes out on a Gmail draft's body through the one outgoing path", () => {
+  it("goes out on a Gmail draft's body through the one outgoing path", async () => {
     expect(outgoing({ to: "a@b.co", subject: "Hi", title: "", body: "See https://a.dev" }, "first-email", []).body).toBe("See https://a.dev/?ref=first-email");
   });
 });
@@ -66,7 +66,7 @@ describe("refs on every link", () => {
 const o = (over: Partial<Outcome>): Outcome => ({ id: 1, product: "p", ref: "r", asset: "r", kind: "visit", value: 1, currency: null, observedAt: "2026-12-06", source: "Vercel", sourceRef: null, createdBy: "claude", createdAt: "", ...over });
 
 describe("totals", () => {
-  it("adds counts and money per piece of copy, and says them in one line", () => {
+  it("adds counts and money per piece of copy, and says them in one line", async () => {
     const all = [o({ id: 1, kind: "visit", value: 12 }), o({ id: 2, kind: "signup", value: 2, observedAt: "2026-12-07" }), o({ id: 3, kind: "payment", value: 245, currency: "USD" }), o({ id: 4, kind: "payment", value: 50, currency: "usd" }), o({ id: 5, asset: null, ref: "gone", value: 9 })];
     const by = totalsByAsset(all);
     expect(Object.keys(by)).toEqual(["r"]);
@@ -82,7 +82,7 @@ describe("totals", () => {
 });
 
 describe("which results a bet's number counts", () => {
-  it("is a short, explicit rule on its words", () => {
+  it("is a short, explicit rule on its words", async () => {
     expect(measureOf("Kits sold")).toEqual({ kind: "payment", money: false });
     expect(measureOf("Paying landlords")).toEqual({ kind: "payment", money: false });
     expect(measureOf("MRR")).toEqual({ kind: "payment", money: true });
@@ -100,7 +100,7 @@ describe("the bet counts itself from results", () => {
   const bet = (over: Partial<Bet> = {}): Bet => ({ stage: "testing", says: "Makers buy kits", test: { by: "2027-01-31", pass: "10 kits" }, primary: "Kits sold", log: [{ on: "2026-12-01", stage: "testing", why: "" }], ...over });
   const pay = (id: number, on: string) => o({ id, kind: "payment", value: 49, currency: "USD", observedAt: on });
 
-  it("counts matching results since the test began, each day traced to its results", () => {
+  it("counts matching results since the test began, each day traced to its results", async () => {
     const c = betCountOf(bet(), [pay(1, "2026-11-20"), pay(2, "2026-12-02"), pay(3, "2026-12-02"), pay(4, "2026-12-05"), o({ id: 5, kind: "visit", value: 40, observedAt: "2026-12-03" })]);
     expect(c).toMatchObject({ n: 3, on: "2026-12-05", from: "results", outcomes: [2, 3, 4] });
     expect(c?.tally).toEqual([
@@ -110,7 +110,7 @@ describe("the bet counts itself from results", () => {
     expect(countWords(c as NonNullable<typeof c>)).toBe("From 3 payments that came back by ref");
   });
 
-  it("lets the count a person typed win on its day, and adds what came back after it", () => {
+  it("lets the count a person typed win on its day, and adds what came back after it", async () => {
     const typed = bet({ count: { n: 5, on: "2026-12-03" }, tally: [{ on: "2026-12-03", n: 5 }] });
     const c = betCountOf(typed, [pay(1, "2026-12-02"), pay(2, "2026-12-03"), pay(3, "2026-12-04"), pay(4, "2026-12-06")]);
     expect(c?.tally.map(({ on, n, from }) => ({ on, n, from }))).toEqual([
@@ -125,7 +125,7 @@ describe("the bet counts itself from results", () => {
     expect(today).toMatchObject({ n: 9, from: "you" });
   });
 
-  it("sums the money when the number is money, and steps aside when nothing matches", () => {
+  it("sums the money when the number is money, and steps aside when nothing matches", async () => {
     expect(betCountOf(bet({ primary: "Revenue" }), [pay(1, "2026-12-02"), pay(2, "2026-12-03"), o({ id: 3, kind: "payment", value: 1, observedAt: "2026-12-03" })])?.n).toBe(98);
     expect(betCountOf(bet({ primary: "NPS" }), [pay(1, "2026-12-02")])).toBeNull();
     expect(betCountOf(bet(), [o({ kind: "visit", value: 3 })])).toBeNull();
@@ -137,66 +137,70 @@ const STRIPE: Discovered = { name: "claude.ai Stripe", label: "Stripe", status: 
 
 let gtm: Gtm;
 let dir: string;
-beforeEach(() => {
-  gtm = createGtm(openDb(":memory:"), () => Promise.resolve([STRIPE]));
+beforeEach(async () => {
+  gtm = await createGtm(await memoryStore(), () => Promise.resolve([STRIPE]));
   dir = mkdtempSync(join(tmpdir(), "tract-outcomes-"));
   cpSync(EXAMPLE, dir, { recursive: true });
   const p = join(dir, "strelva.tract");
   writeFileSync(p, readFileSync(p, "utf8").replace("product: strelva", "product: alpha"));
-  gtm.truth.register(dir);
+  await gtm.truth.register(dir);
+});
+afterEach(async () => {
+  await gtm.close();
 });
 
-const approved = (id: string, kind: "page" | "post", body: string, file?: string) => {
-  gtm.assets.save("alpha", id, { kind, title: kind === "page" ? "Kits" : "", body, ...(file ? { file } : {}) });
-  const hash = gtm.assets.list("alpha").find((a) => a.id === id)?.hash ?? "";
+const approved = async (id: string, kind: "page" | "post", body: string, file?: string) => {
+  await gtm.assets.save("alpha", id, { kind, title: kind === "page" ? "Kits" : "", body, ...(file ? { file } : {}) });
+  const hash = (await gtm.assets.list("alpha")).find((a) => a.id === id)?.hash ?? "";
   // Past the word limits with a reason: these tests are about links, not length.
-  return gtm.assets.approve("alpha", id, hash, "Testing links");
+  return await gtm.assets.approve("alpha", id, hash, "Testing links");
 };
 
 describe("the outcome store", () => {
-  it("ties a result to the copy its ref names, and keeps the same result from the same tool once", () => {
-    approved("launch-post", "post", "Kits are out: https://strelva.dev/kits");
-    const a = gtm.recordOutcome({ product: "alpha", ref: "launch-post", kind: "payment", value: 49, currency: "usd", observedAt: "2026-12-06", source: "Stripe", sourceRef: "cs_test_1", createdBy: "claude" });
+  it("ties a result to the copy its ref names, and keeps the same result from the same tool once", async () => {
+    await approved("launch-post", "post", "Kits are out: https://strelva.dev/kits");
+    const a = await gtm.recordOutcome({ product: "alpha", ref: "launch-post", kind: "payment", value: 49, currency: "usd", observedAt: "2026-12-06", source: "Stripe", sourceRef: "cs_test_1", createdBy: "claude" });
     expect(a).toMatchObject({ duplicate: false, outcome: { asset: "launch-post", currency: "USD", value: 49 } });
-    const again = gtm.recordOutcome({ product: "alpha", ref: "launch-post", kind: "payment", value: 49, currency: "USD", observedAt: "2026-12-06", source: "Stripe", sourceRef: "cs_test_1", createdBy: "claude" });
+    const again = await gtm.recordOutcome({ product: "alpha", ref: "launch-post", kind: "payment", value: 49, currency: "USD", observedAt: "2026-12-06", source: "Stripe", sourceRef: "cs_test_1", createdBy: "claude" });
     expect(again).toMatchObject({ duplicate: true, outcome: { id: a.outcome.id } });
     // Another tool may see a result with the same id; by hand, with no id, each one counts.
-    gtm.recordOutcome({ product: "alpha", ref: "launch-post", kind: "visit", value: 3, observedAt: "2026-12-06", source: "you", createdBy: "you" });
-    gtm.recordOutcome({ product: "alpha", ref: "launch-post", kind: "visit", value: 3, observedAt: "2026-12-06", source: "you", createdBy: "you" });
-    expect(gtm.outcomes.list("alpha")).toHaveLength(3);
+    await gtm.recordOutcome({ product: "alpha", ref: "launch-post", kind: "visit", value: 3, observedAt: "2026-12-06", source: "you", createdBy: "you" });
+    await gtm.recordOutcome({ product: "alpha", ref: "launch-post", kind: "visit", value: 3, observedAt: "2026-12-06", source: "you", createdBy: "you" });
+    expect(await gtm.outcomes.list("alpha")).toHaveLength(3);
     // A ref that names no copy is kept, unattached.
-    expect(gtm.recordOutcome({ product: "alpha", ref: "nope", kind: "visit", observedAt: "2026-12-06", source: "Vercel", createdBy: "claude" }).outcome.asset).toBeNull();
+    expect((await gtm.recordOutcome({ product: "alpha", ref: "nope", kind: "visit", observedAt: "2026-12-06", source: "Vercel", createdBy: "claude" })).outcome.asset).toBeNull();
   });
 
-  it("refuses anything about a person, and values that don't make sense", () => {
+  it("refuses anything about a person, and values that don't make sense", async () => {
     const base = { product: "alpha", ref: "launch-post", kind: "reply" as const, observedAt: "2026-12-06", source: "Gmail", createdBy: "claude" };
-    expect(() => gtm.recordOutcome({ ...base, sourceRef: "jane@acme.com" })).toThrow(/email/);
-    expect(() => gtm.recordOutcome({ ...base, source: "jane@acme.com" })).toThrow(/email/);
-    expect(() => gtm.recordOutcome({ ...base, value: 0 })).toThrow(/above zero/);
-    expect(() => gtm.recordOutcome({ ...base, value: 1.5 })).toThrow(/whole number/);
-    expect(() => gtm.recordOutcome({ ...base, currency: "USD" })).toThrow(/Only a payment/);
-    expect(() => gtm.recordOutcome({ ...base, kind: "payment", currency: "dollars" })).toThrow(/three-letter/);
-    expect(() => gtm.recordOutcome({ ...base, observedAt: "yesterday" })).toThrow(/when it happened/);
-    expect(() => gtm.recordOutcome({ ...base, ref: "has space" })).toThrow(/copy's id/);
-    expect(() => gtm.recordOutcome({ ...base, kind: "hug" as never })).toThrow(/one of/);
+    await expect(gtm.recordOutcome({ ...base, sourceRef: "jane@acme.com" })).rejects.toThrow(/email/);
+    await expect(gtm.recordOutcome({ ...base, source: "jane@acme.com" })).rejects.toThrow(/email/);
+    await expect(gtm.recordOutcome({ ...base, value: 0 })).rejects.toThrow(/above zero/);
+    await expect(gtm.recordOutcome({ ...base, value: 1.5 })).rejects.toThrow(/whole number/);
+    await expect(gtm.recordOutcome({ ...base, currency: "USD" })).rejects.toThrow(/Only a payment/);
+    await expect(gtm.recordOutcome({ ...base, kind: "payment", currency: "dollars" })).rejects.toThrow(/three-letter/);
+    await expect(gtm.recordOutcome({ ...base, observedAt: "yesterday" })).rejects.toThrow(/when it happened/);
+    await expect(gtm.recordOutcome({ ...base, ref: "has space" })).rejects.toThrow(/copy's id/);
+    await expect(gtm.recordOutcome({ ...base, kind: "hug" as never })).rejects.toThrow(/one of/);
   });
 
-  it("is a new table: opening an existing database again adds it and loses nothing", () => {
-    const raw = openDb(":memory:");
-    expect(raw.prepare("select name from sqlite_master where name in ('signal_outcomes', 'signal_pulls') order by name").all()).toEqual([{ name: "signal_outcomes" }, { name: "signal_pulls" }]);
+  it("is a new table: opening an existing database again adds it and loses nothing", async () => {
+    const raw = await memoryStore();
+    expect(await raw.all("select table_name as name from information_schema.tables where table_schema = 'public' and table_name in ('signal_outcomes', 'signal_pulls') order by table_name")).toEqual([{ name: "signal_outcomes" }, { name: "signal_pulls" }]);
+    await raw.close();
   });
 });
 
 describe("publishing carries the ref", () => {
-  it("writes every link in the published file with the copy's ref, and a Stripe link with client_reference_id", () => {
-    approved("kits-page", "page", "Order a kit at https://buy.stripe.com/test_abc or read https://strelva.dev/kits.", "content/kits.md");
-    gtm.assets.publish("alpha", "kits-page");
+  it("writes every link in the published file with the copy's ref, and a Stripe link with client_reference_id", async () => {
+    await approved("kits-page", "page", "Order a kit at https://buy.stripe.com/test_abc or read https://strelva.dev/kits.", "content/kits.md");
+    await gtm.assets.publish("alpha", "kits-page");
     const text = readFileSync(join(dir, "content", "kits.md"), "utf8");
     expect(text).toContain("https://buy.stripe.com/test_abc?ref=kits-page&client_reference_id=kits-page");
     expect(text).toContain("https://strelva.dev/kits?ref=kits-page.");
     // The approved words in the .tract file are untouched, so the approval still holds; publishing again is a no-op.
-    expect(gtm.assets.list("alpha").find((a) => a.id === "kits-page")?.approved).not.toBeNull();
-    gtm.assets.publish("alpha", "kits-page");
+    expect((await gtm.assets.list("alpha")).find((a) => a.id === "kits-page")?.approved).not.toBeNull();
+    await gtm.assets.publish("alpha", "kits-page");
     expect(readFileSync(join(dir, "content", "kits.md"), "utf8")).toBe(text);
   });
 });
@@ -206,11 +210,11 @@ const tool = (name: string) => (buildServer(gtm) as unknown as { _registeredTool
 
 describe("the loop, end to end on a copy of the fixture", () => {
   it("tags a piece, records results for its ref over MCP, and the copy's totals and the bet's count fill in", async () => {
-    gtm.truth.setBet("alpha", { stage: "testing", says: "Agencies buy the kit", test: { by: "2027-01-31", pass: "10 kits" }, primary: "Kits sold", log: [{ on: "2026-12-01", stage: "testing", why: "" }] });
-    approved("kit-post", "post", "The kit is here: https://buy.stripe.com/test_kit");
+    await gtm.truth.setBet("alpha", { stage: "testing", says: "Agencies buy the kit", test: { by: "2027-01-31", pass: "10 kits" }, primary: "Kits sold", log: [{ on: "2026-12-01", stage: "testing", why: "" }] });
+    await approved("kit-post", "post", "The kit is here: https://buy.stripe.com/test_kit");
     // The words that leave carry the ref.
-    expect(outgoing({ to: "", subject: "", title: "", body: gtm.assets.list("alpha").find((a) => a.id === "kit-post")?.body ?? "" }, "kit-post", []).body).toBe("The kit is here: https://buy.stripe.com/test_kit?ref=kit-post&client_reference_id=kit-post");
-    gtm.assets.deliver("alpha", "kit-post", "copied");
+    expect(outgoing({ to: "", subject: "", title: "", body: (await gtm.assets.list("alpha")).find((a) => a.id === "kit-post")?.body ?? "" }, "kit-post", []).body).toBe("The kit is here: https://buy.stripe.com/test_kit?ref=kit-post&client_reference_id=kit-post");
+    await gtm.assets.deliver("alpha", "kit-post", "copied");
     expect(tool("record_outcome").outputSchema).toBeDefined();
     const rec = (args: Record<string, unknown>) => tool("record_outcome").handler({ product: "alpha", ref: "kit-post", value: 1, agent: "claude", ...args });
     const first = await rec({ kind: "payment", value: 49, currency: "USD", observed_at: "2026-12-04", source: "Stripe", source_ref: "cs_1" });
@@ -228,18 +232,18 @@ describe("the loop, end to end on a copy of the fixture", () => {
     expect(got.bet.tally.flatMap((t) => t.outcomes)).toHaveLength(2);
 
     // The app sees the same: the copy's line, the bet's count, the portfolio's pace.
-    const ws = gtm.workspace("alpha");
+    const ws = await gtm.workspace("alpha");
     expect(ws.results["kit-post"]?.line).toBe(got.byAsset["kit-post"]?.line);
     expect(ws.betCount?.n).toBe(2);
     expect(ws.pages.find((p) => p.id === ws.page)?.bet?.n).toBe(2);
-    expect(gtm.portfolio("2026-12-06").find((r) => r.product === "alpha")?.counted).toEqual({ n: 2, says: "From 2 payments that came back by ref" });
+    expect((await gtm.portfolio("2026-12-06")).find((r) => r.product === "alpha")?.counted).toEqual({ n: 2, says: "From 2 payments that came back by ref" });
 
     // A person's +1 still works and wins today; tomorrow's payments add to it.
-    gtm.truth.setBet("alpha", { ...(gtm.truth.offer("alpha").bet as Bet), count: { n: 3, on: "2026-12-06" } });
-    expect(gtm.workspace("alpha").betCount).toMatchObject({ n: 3, from: "you" });
+    await gtm.truth.setBet("alpha", { ...((await gtm.truth.offer("alpha")).bet as Bet), count: { n: 3, on: "2026-12-06" } });
+    expect((await gtm.workspace("alpha")).betCount).toMatchObject({ n: 3, from: "you" });
     await rec({ kind: "payment", value: 49, currency: "USD", observed_at: "2026-12-07", source: "Stripe", source_ref: "cs_3" });
-    expect(gtm.workspace("alpha").betCount).toMatchObject({ n: 4, from: "results", says: "You counted 3 Dec 6, + 1 payment since" });
-    expect(gtm.truth.offer("alpha").bet?.count).toEqual({ n: 3, on: "2026-12-06" });
+    expect((await gtm.workspace("alpha")).betCount).toMatchObject({ n: 4, from: "results", says: "You counted 3 Dec 6, + 1 payment since" });
+    expect((await gtm.truth.offer("alpha")).bet?.count).toEqual({ n: 3, on: "2026-12-06" });
   });
 });
 
@@ -254,8 +258,8 @@ describe("pulling results with an agent", () => {
       seen.push(options);
       return (async function* () {})();
     };
-    gtm.truth.setBet("alpha", { stage: "testing", says: "x", test: null, primary: "Kits sold", log: [] });
-    const r = await pullResults(gtm, createAgentRunner(gtm.requests, gtm.connectors, ":memory:", { query }), "alpha", "2026-12-06");
+    await gtm.truth.setBet("alpha", { stage: "testing", says: "x", test: null, primary: "Kits sold", log: [] });
+    const r = await pullResults(gtm, createAgentRunner(gtm.requests, gtm.connectors, { dir: ":memory:", sqlite: ":memory:" }, { query }), "alpha", "2026-12-06");
     expect(r.ok).toBe(false);
     expect(r.missing).toEqual(["Grant Stripe for alpha to count payments"]);
     expect(r.note).toMatch(/Grant Stripe for alpha/);
@@ -264,8 +268,8 @@ describe("pulling results with an agent", () => {
 
   it("runs Haiku on a small cap with only the granted read tools and record_outcome, and counts what it stored", async () => {
     await gtm.connectors.grant("alpha", dir, "claude.ai Stripe", true);
-    approved("kit-post", "post", "https://buy.stripe.com/test_kit");
-    gtm.assets.deliver("alpha", "kit-post", "copied");
+    await approved("kit-post", "post", "https://buy.stripe.com/test_kit");
+    await gtm.assets.deliver("alpha", "kit-post", "copied");
     let prompt = "";
     const seen: Options[] = [];
     const query: QueryFn = ({ prompt: p, options = {} }) => {
@@ -275,11 +279,11 @@ describe("pulling results with an agent", () => {
         yield toolUse("mcp__claude_ai_Stripe__list_checkout_sessions");
         yield toolUse("mcp__tract__record_outcome");
         // What the MCP tool does in a real run.
-        gtm.recordOutcome({ product: "alpha", ref: "kit-post", kind: "payment", value: 49, currency: "USD", observedAt: "2026-12-05", source: "Stripe", sourceRef: "cs_9", createdBy: "Claude Code" });
+        await gtm.recordOutcome({ product: "alpha", ref: "kit-post", kind: "payment", value: 49, currency: "USD", observedAt: "2026-12-05", source: "Stripe", sourceRef: "cs_9", createdBy: "Claude Code" });
         yield result({ structured_output: { recorded: 1, note: "1 payment came back for the kit post.", missing: ["PostHog"] } });
       })();
     };
-    const r = await pullResults(gtm, createAgentRunner(gtm.requests, gtm.connectors, ":memory:", { query }), "alpha", "2026-12-06");
+    const r = await pullResults(gtm, createAgentRunner(gtm.requests, gtm.connectors, { dir: ":memory:", sqlite: ":memory:" }, { query }), "alpha", "2026-12-06");
     expect(r).toMatchObject({ ok: true, recorded: 1, note: "1 payment came back for the kit post.", costUsd: 0.004, since: "2026-11-06" });
     // Visits need a tool too; the agent naming PostHog again doesn't say it twice.
     expect(r.missing).toEqual(["Grant Vercel or PostHog for alpha to count visits"]);
@@ -296,10 +300,10 @@ describe("pulling results with an agent", () => {
     for (const t of ["mcp__tract__record_outcome", "mcp__tract__get_outcomes", "mcp__claude_ai_Stripe__list_checkout_sessions"]) expect(await may(t)).toBe("allow");
     for (const t of ["mcp__claude_ai_Stripe__create_payment_link", "mcp__tract__suggest_asset", "mcp__tract__propose_architecture", "Bash", "Read", "WebFetch"]) expect(await may(t)).toBe("deny");
     // The next pull starts the day before this one.
-    expect(gtm.outcomes.lastPull("alpha")?.recorded).toBe(1);
+    expect((await gtm.outcomes.lastPull("alpha"))?.recorded).toBe(1);
   });
 
-  it("names the tool a kind of result needs", () => {
+  it("names the tool a kind of result needs", async () => {
     expect(missingFor("p", ["payment", "visit", "reply"], [{ name: "claude.ai Vercel", label: "Vercel" }])).toEqual(["Grant Stripe for p to count payments", "Grant Gmail for p to count replies"]);
   });
 });

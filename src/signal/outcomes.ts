@@ -32,13 +32,13 @@ export interface Pull {
 }
 
 export interface Outcomes {
-  record(o: OutcomeInput): { outcome: Outcome; duplicate: boolean };
-  list(product: string, o?: { ref?: string; since?: string }): Outcome[];
+  record(o: OutcomeInput): Promise<{ outcome: Outcome; duplicate: boolean }>;
+  list(product: string, o?: { ref?: string; since?: string }): Promise<Outcome[]>;
   // When results were last pulled for a product, and how it went.
-  pulled(product: string, p: Omit<Pull, "id" | "at" | "product">): Pull;
-  lastPull(product: string): Pull | null;
+  pulled(product: string, p: Omit<Pull, "id" | "at" | "product">): Promise<Pull>;
+  lastPull(product: string): Promise<Pull | null>;
   // The latest pulls, worked or not, newest first: what the schedule and the daily ceiling read.
-  pulls(product: string, limit?: number): Pull[];
+  pulls(product: string, limit?: number): Promise<Pull[]>;
 }
 
 const EMAILISH = /[^\s@]+@[^\s@]+\.[^\s@]+/;
@@ -85,26 +85,29 @@ export const checkOutcome = (o: OutcomeInput): Required<Omit<OutcomeInput, "asse
 export const createOutcomes = (db: Sql): Outcomes => ({
   record(input) {
     const o = checkOutcome(input);
-    if (o.sourceRef) {
-      const dup = db.one("select * from signal_outcomes where product = ? and source = ? and source_ref = ?", o.product, o.source, o.sourceRef);
-      if (dup) return { outcome: toOutcome(dup), duplicate: true };
-    }
-    const { id } = db.run(
-      "insert into signal_outcomes (product, ref, asset, kind, value, currency, observed_at, source, source_ref, created_by) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      o.product,
-      o.ref,
-      o.asset,
-      o.kind,
-      o.value,
-      o.currency,
-      o.observedAt,
-      o.source,
-      o.sourceRef,
-      o.createdBy,
-    );
-    return { outcome: toOutcome(db.one("select * from signal_outcomes where id = ?", id) as Row), duplicate: false };
+    // The same result twice at once is kept once: looking and adding are one transaction.
+    return db.tx(async () => {
+      if (o.sourceRef) {
+        const dup = await db.one("select * from signal_outcomes where product = ? and source = ? and source_ref = ?", o.product, o.source, o.sourceRef);
+        if (dup) return { outcome: toOutcome(dup), duplicate: true };
+      }
+      const made = await db.one(
+        "insert into signal_outcomes (product, ref, asset, kind, value, currency, observed_at, source, source_ref, created_by) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning *",
+        o.product,
+        o.ref,
+        o.asset,
+        o.kind,
+        o.value,
+        o.currency,
+        o.observedAt,
+        o.source,
+        o.sourceRef,
+        o.createdBy,
+      );
+      return { outcome: toOutcome(made as Row), duplicate: false };
+    });
   },
-  list(product, f = {}) {
+  async list(product, f = {}) {
     const where = ["product = ?"];
     const args: string[] = [product];
     if (f.ref) {
@@ -115,17 +118,17 @@ export const createOutcomes = (db: Sql): Outcomes => ({
       where.push("observed_at >= ?");
       args.push(f.since);
     }
-    return db.all(`select * from signal_outcomes where ${where.join(" and ")} order by observed_at, id limit 20000`, ...args).map(toOutcome);
+    return (await db.all(`select * from signal_outcomes where ${where.join(" and ")} order by observed_at, id limit 20000`, ...args)).map(toOutcome);
   },
-  pulled(product, p) {
-    const { id } = db.run("insert into signal_pulls (product, recorded, note, missing, cost_usd, ok) values (?, ?, ?, ?, ?, ?)", product, p.recorded, p.note.slice(0, 1000), JSON.stringify(p.missing), p.costUsd, p.ok ? 1 : 0);
-    return toPull(db.one("select * from signal_pulls where id = ?", id) as Row);
+  async pulled(product, p) {
+    const made = await db.one("insert into signal_pulls (product, recorded, note, missing, cost_usd, ok) values (?, ?, ?, ?, ?, ?) returning *", product, p.recorded, p.note.slice(0, 1000), JSON.stringify(p.missing), p.costUsd, p.ok ? 1 : 0);
+    return toPull(made as Row);
   },
-  lastPull(product) {
-    const r = db.one("select * from signal_pulls where product = ? and ok = 1 order by id desc limit 1", product);
+  async lastPull(product) {
+    const r = await db.one("select * from signal_pulls where product = ? and ok = 1 order by id desc limit 1", product);
     return r ? toPull(r) : null;
   },
-  pulls(product, limit = 50) {
-    return db.all("select * from signal_pulls where product = ? order by id desc limit ?", product, limit).map(toPull);
+  async pulls(product, limit = 50) {
+    return (await db.all("select * from signal_pulls where product = ? order by id desc limit ?", product, limit)).map(toPull);
   },
 });

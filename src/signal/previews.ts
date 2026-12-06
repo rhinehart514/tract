@@ -95,14 +95,15 @@ export interface PageState {
 }
 
 export interface Previews {
-  get(url: string): SurfacePreview | null;
-  all(): SurfacePreview[];
+  get(url: string): Promise<SurfacePreview | null>;
+  all(): Promise<SurfacePreview[]>;
   // Read the page now and keep a new snapshot if it changed. Throws when the page can't be read.
   refresh(url: string): Promise<SurfacePreview>;
-  state(url: string): PageState;
-  history(url: string, limit?: number): Sighting[];
-  // Read the page in the background unless it was read within the cache window.
-  watch(url: string): void;
+  state(url: string): Promise<PageState>;
+  history(url: string, limit?: number): Promise<Sighting[]>;
+  // Read the page in the background unless it was read within the cache window. Resolves once
+  // that's decided, not when the page is read.
+  watch(url: string): Promise<void>;
   // Read these now (each at most once per cache window), waiting up to `ms`.
   settle(urls: string[], ms?: number): Promise<void>;
 }
@@ -123,15 +124,15 @@ export const createPreviews = (db: Sql, evidence: EvidenceStore, fetchHtml: Fetc
     fetchedAt,
   });
 
-  const state = (url: string): PageState => {
-    const c = db.one("select * from page_checks where url = ?", url);
-    return { url, latest: evidence.latest(url, { kind: "page" }), okAt: c ? strOrNull(c.ok_at) : null, checkedAt: c ? str(c.checked_at) : null, error: c ? strOrNull(c.error) : null };
+  const state = async (url: string): Promise<PageState> => {
+    const c = await db.one("select * from page_checks where url = ?", url);
+    return { url, latest: await evidence.latest(url, { kind: "page" }), okAt: c ? strOrNull(c.ok_at) : null, checkedAt: c ? str(c.checked_at) : null, error: c ? strOrNull(c.error) : null };
   };
 
-  const get = (url: string): SurfacePreview | null => {
-    const s = state(url);
+  const get = async (url: string): Promise<SurfacePreview | null> => {
+    const s = await state(url);
     if (s.latest) return toPreview(url, s.latest.evidence, s.okAt ?? s.latest.seenAt);
-    const r = db.one("select * from surface_previews where url = ?", url);
+    const r = await db.one("select * from surface_previews where url = ?", url);
     return r ? legacy(r) : null;
   };
 
@@ -150,7 +151,7 @@ export const createPreviews = (db: Sql, evidence: EvidenceStore, fetchHtml: Fetc
     const p = (async () => {
       try {
         const page = capturePage(url, await fetchHtml(url, o.timeoutMs ?? 15000));
-        evidence.capture({
+        await evidence.capture({
           kind: "page",
           source: url,
           content: page.text,
@@ -158,10 +159,10 @@ export const createPreviews = (db: Sql, evidence: EvidenceStore, fetchHtml: Fetc
           meta: { title: page.preview.title, description: page.preview.description, image: page.preview.image },
           untrusted: true,
         });
-        checked(url, null);
-        return get(url) as SurfacePreview;
+        await checked(url, null);
+        return (await get(url)) as SurfacePreview;
       } catch (e) {
-        checked(url, e instanceof Error ? (e.name === "TimeoutError" ? "it didn't answer in time" : e.message) : String(e));
+        await checked(url, e instanceof Error ? (e.name === "TimeoutError" ? "it didn't answer in time" : e.message) : String(e)).catch(() => undefined);
         throw e;
       } finally {
         pending.delete(url);
@@ -171,29 +172,34 @@ export const createPreviews = (db: Sql, evidence: EvidenceStore, fetchHtml: Fetc
     return p;
   };
 
-  const due = (url: string): boolean => {
+  const due = async (url: string): Promise<boolean> => {
     if (!/^https?:\/\//i.test(url)) return false;
-    const at = state(url).checkedAt;
+    const r = await db.one("select checked_at from page_checks where url = ?", url);
+    const at = r ? str(r.checked_at) : null;
     return !at || Date.now() - Date.parse(at) > freshMs;
   };
 
   return {
     get,
-    all: () => {
-      const urls = new Set([...evidence.sources({ kind: "page" }), ...db.all("select url from surface_previews").map((r) => str(r.url))]);
-      return [...urls].flatMap((u) => {
-        const p = get(u);
-        return p ? [p] : [];
-      });
+    all: async () => {
+      const urls = new Set([...(await evidence.sources({ kind: "page" })), ...(await db.all("select url from surface_previews order by url")).map((r) => str(r.url))]);
+      const out: SurfacePreview[] = [];
+      for (const u of urls) {
+        const p = await get(u);
+        if (p) out.push(p);
+      }
+      return out;
     },
     refresh,
     state,
     history: (url, limit = 50) => evidence.history(url, { kind: "page", limit }),
-    watch(url) {
-      if (due(url) && !pending.has(url)) refresh(url).catch(() => undefined);
+    async watch(url) {
+      if (!pending.has(url) && (await due(url)) && !pending.has(url)) refresh(url).catch(() => undefined);
     },
     async settle(urls, ms = 9000) {
-      const todo = [...new Set(urls)].filter(due).map((u) => refresh(u).catch(() => undefined));
+      const unique = [...new Set(urls)];
+      const dueNow = await Promise.all(unique.map(due));
+      const todo = unique.filter((_, i) => dueNow[i]).map((u) => refresh(u).catch(() => undefined));
       if (!todo.length) return;
       let timer: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([Promise.all(todo), new Promise((r) => (timer = setTimeout(r, ms)))]);
