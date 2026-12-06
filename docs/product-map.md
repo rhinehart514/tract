@@ -138,12 +138,15 @@ Each section is explored on its own, then all of them are reconciled into one pr
 | Order | Exploration | What it decides | Status |
 |---|---|---|---|
 | 1 | Research | What Tract knows | Explored, calls open: [research.md](./explorations/research.md), [research-opportunity.md](./explorations/research-opportunity.md) |
-| 2 | Strategy | How Tract reasons | Not started |
-| 3 | Distribution | How Tract reaches markets | Not started |
-| 4 | Creative | What Tract produces | Not started |
-| 5 | Customers | How Tract creates and keeps commercial value | Not started |
-| 6 | Performance | How Tract learns | Not started |
-| 7 | Portfolio | How everything compounds | Not started |
-| 8 | Unified experience | How it all feels like one product | Not started |
+| 2 | Strategy | How Tract reasons | First pass: [strategy.md](./explorations/strategy.md) |
+| 3 | Distribution | How Tract reaches markets | First pass: [distribution.md](./explorations/distribution.md) |
+| 4 | Creative | What Tract produces | First pass: [creative.md](./explorations/creative.md) |
+| 5 | Customers and Revenue | How Tract creates and keeps commercial value | First pass: [revenue-and-customers.md](./explorations/revenue-and-customers.md) |
+| 6 | Experiments and Performance | How Tract learns | First pass: [experiments-and-performance.md](./explorations/experiments-and-performance.md) |
+| 7 | Portfolio and Overview | How everything compounds | First pass: [portfolio-and-overview.md](./explorations/portfolio-and-overview.md) |
+| 8 | Unified experience | How it all feels like one product | First pass: [experience.md](./explorations/experience.md) |
+| | Across all of them | Primitives, horizontal capabilities, business, synthesis | [primitives-and-capabilities.md](./explorations/primitives-and-capabilities.md), [business.md](./explorations/business.md), [synthesis.md](./explorations/synthesis.md) |
 
-Each exploration writes its result to `docs/explorations/<section>.md` and updates its status here.
+Each exploration writes its result to `docs/explorations/<section>.md` and updates its status here. The
+synthesis suggests redrawing some boundaries: Revenue and Customers as one lifecycle, Experiments and
+Performance as one loop, and a missing domain for starting and ending products. None of that is decided.
