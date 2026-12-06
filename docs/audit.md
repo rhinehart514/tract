@@ -361,3 +361,38 @@ live `tests/posthog.smoke.test.ts` (`TRACT_SMOKE=1`).
   and had a delete refused before it reached PostHog, for $0.08.
 - Open: no real pull has counted a visitor yet (the project has no events). A query tool's breakdown by a
   person property isn't read by the SQL rule; the prompt and `record_outcome`'s no-email check cover it.
+
+## Round 2 fixes (2026-12-06)
+
+From [round 2](./evaluation/round-2.md), "Tract should fix". Tests: `tests/execute.test.ts`, `tests/codetools.test.ts`,
+`tests/reddit.test.ts`, `tests/runner.test.ts`.
+- ~~"Numbers backed" reads "$295," as a figure and blocks RodentRadar's reply, with no override.~~ A figure's
+  commas sit only between groups of three digits, and its point only before more digits, so a comma, full
+  stop, semicolon, colon, bracket or quote after it is left off. "1,000" and "$1,295.50" still read whole.
+  The test runs the drafted Brownstoner reply word for word against its two facts.
+- ~~Count it told Buffalo "Grant Vercel", and before that "Add PostHog" while PostHog couldn't be read.~~ A
+  site's visits, returning visitors, events and signups are proposed only from a tool the site loads: a
+  connected Vercel can't count a site Firebase serves. Buffalo gets "Add PostHog to buffaloprojects.com"
+  (Google Analytics is on it, and nothing here reads GA) until its code loads posthog-js, then "Grant PostHog".
+- ~~The code scan matches substrings: "implausible" is Plausible, a `"stripe"` provider name is a checkout,
+  and Tract "uses" all 21 tools.~~ `src/truth/codetools.ts` reads what the code does: a dependency in a
+  package.json, a script's address, an import, an SDK call (`\Stripe\Checkout`). Tests, fixtures,
+  integrations (code that reaches other people's accounts) and a file using four or more tools (a list of
+  them) don't count. It also reads the host from deploy config (vercel.json, apphosting.yaml, firebase.json
+  hosting, netlify.toml, wrangler, fly, render), and Vercel Web Analytics counts only when Vercel serves the
+  site or no other host is configured. On the round-2 clones: RodentRadar Stripe and Google Analytics;
+  Buffalo Google Analytics, Supabase and Firebase on Firebase App Hosting; Tract none.
+- ~~Research runs can't read Reddit, so two of three find runs found nobody.~~ Reddit refuses unsigned
+  requests from this machine (403 on every `.json` endpoint) and old.reddit.com redirects to a login, so
+  allowing WebFetch there wouldn't help. Board runs get two read-only tools from an in-process server
+  (`src/signal/reddit.ts`): search recent threads in up to five named subreddits, and read one thread with
+  its comments. Each tries Reddit's public JSON first, then Arctic Shift (a public archive, hours behind;
+  its title search is retried, then its newest posts are matched by hand), then PullPush (older, steady).
+  Only threads from the last 90 days come back, and an older thread is marked "don't answer it". Their
+  output goes through the untrusted-content hook. A real run capped at $0.15 searched r/pestcontrol, read a
+  thread and recorded two people for $0.06 (an earlier run, before the retries, found the archive busy: $0.14).
+- ~~`begin_run` is blocked in every in-app run.~~ Board runs may call it: it only names the run their writes
+  are grouped under. Writes that carry the request id were already grouped under the ask.
+- Open: Reddit-wide search (no subreddit) works only where Reddit answers directly; elsewhere the agent is
+  told to find the subreddits with WebSearch first. The archives are third-party services with no promise
+  of uptime. Non-site counts (a Stripe payment) still say "Grant Stripe" when no Stripe connector exists.
