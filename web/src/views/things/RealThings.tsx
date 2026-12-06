@@ -10,6 +10,7 @@
 // suggested edits to copy, show in place as tracked changes with keep and undo; approving and sending
 // stay where they were. What's selected is what Claude's ask box is about.
 
+import { localDay } from "@core/dates.ts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, Quote as QuoteIcon } from "lucide-react";
 import { useMemo, useState, type ReactNode, type Ref } from "react";
@@ -633,7 +634,7 @@ export function RealThings({
       <div className="min-w-0 flex-1">
         <BetLine tally={ws.betCount?.tally ?? bet.tally ?? []} n={count ?? 0} of={of} start={startOf(bet)} by={bet.test?.by ?? ""} height={28} />
         <div className="mt-1 flex justify-between gap-3 text-xs whitespace-nowrap text-muted-foreground">
-          <span>Today, {day(new Date().toLocaleDateString("en-CA"))}</span>
+          <span>Today, {day(localDay())}</span>
           <span>{bet.test?.pass ? `${bet.test.pass}${bet.test.by ? ` by ${day(bet.test.by)}` : ""}` : "No target yet"}</span>
         </div>
       </div>

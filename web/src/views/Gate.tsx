@@ -3,6 +3,7 @@
 // a fact nothing proves, something someone said, a rule Claude proposes); each row has
 // one obvious action. The first row's action is the screen's one solid button.
 
+import { localDay } from "@core/dates.ts";
 import { useState } from "react";
 import type { Bet, GateItem, Stage } from "@core/types.ts";
 import { Button } from "@/components/ui/button";
@@ -19,7 +20,7 @@ export type GateActions = {
   count: () => void;
 };
 
-const todayIso = () => new Date().toLocaleDateString("en-CA");
+const todayIso = () => localDay();
 
 // Claude writes a reply to what someone said, as copy waiting for your yes. It never sends.
 const replyAsk = (id: number): string =>

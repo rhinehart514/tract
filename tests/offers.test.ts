@@ -13,6 +13,7 @@ import { memoryStore } from "../src/shared/store.ts";
 import { parse, stringify } from "yaml";
 import { assetHash } from "../src/truth/assets.ts";
 import { readDoc } from "../src/truth/files.ts";
+import { lookWithGh, watchPullRequests, type PullRequestState } from "../src/truth/pullrequest.ts";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/strelva", import.meta.url));
 const P = "strelva";
@@ -369,6 +370,77 @@ describe("publishing as a pull request", () => {
     expect(asked.some((l) => /^(pr merge|pr review|api)\b/.test(l))).toBe(false);
     // The same words twice is the same pull request.
     await expect(gtm.assets.publishPullRequest(P, "hero")).rejects.toThrow(/already a pull request/);
+  });
+
+  it("learns the pull request merged and counts the copy published, so the decision doesn't come back", async () => {
+    setup();
+    // gh, as the person's: open, then merged a minute from now.
+    let now: PullRequestState | null = { state: "open", at: null };
+    const asked: string[] = [];
+    await gtm.close();
+    gtm = await createGtm(await memoryStore(), undefined, {
+      pullRequests: (url) => {
+        asked.push(url);
+        return Promise.resolve(now);
+      },
+    });
+    await gtm.truth.register(dir);
+    const ship = async () => (await gtm.waiting(P)).some((i) => i.kind === "ship");
+    expect(await ship()).toBe(true);
+    await gtm.assets.save(P, "changelog", { kind: "changelog", title: "What's new", body: "Owners approve by email now.", file: "CHANGELOG.md" });
+    const opened = await gtm.assets.publishPullRequest(P, "changelog");
+    expect(opened.pr?.state).toBeUndefined();
+    // Still open: nothing changes, and it's still waiting on the merge.
+    expect((await gtm.assets.list(P)).find((a) => a.id === "changelog")).toMatchObject({ published: null, pr: { url: opened.pr?.url } });
+    expect(await ship()).toBe(true);
+    const merged = new Date(Date.now() + 60_000).toISOString();
+    now = { state: "merged", at: merged };
+    const after = (await gtm.assets.list(P)).find((a) => a.id === "changelog");
+    expect(after?.pr).toMatchObject({ state: "merged", ended: merged });
+    expect(after?.published).toMatchObject({ on: merged, file: "CHANGELOG.md", hash: after?.hash, reads: after?.reads });
+    expect(readDoc(file()).assets.changelog?.pr?.state).toBe("merged");
+    expect(await ship()).toBe(false);
+    // Once it merged it's never asked about again, and the same words can't be opened twice.
+    const before = asked.length;
+    await gtm.assets.list(P);
+    expect(asked.length).toBe(before);
+    await expect(gtm.assets.publishPullRequest(P, "changelog")).rejects.toThrow(/already merged/);
+  });
+
+  it("says when a pull request was closed without merging, and lets a new one open", async () => {
+    setup();
+    let now: PullRequestState | null = null; // gh can't say: nothing changes
+    await gtm.close();
+    gtm = await createGtm(await memoryStore(), undefined, { pullRequests: () => Promise.resolve(now) });
+    await gtm.truth.register(dir);
+    await gtm.assets.save(P, "changelog", { kind: "changelog", title: "What's new", body: "Owners approve by email now.", file: "CHANGELOG.md" });
+    await gtm.assets.publishPullRequest(P, "changelog");
+    expect((await gtm.assets.list(P)).find((a) => a.id === "changelog")?.pr?.state).toBeUndefined();
+    now = { state: "closed", at: "2026-12-06T10:00:00Z" };
+    const closed = (await gtm.assets.list(P)).find((a) => a.id === "changelog");
+    expect(closed).toMatchObject({ published: null, pr: { state: "closed", ended: "2026-12-06T10:00:00Z" } });
+    expect((await gtm.waiting(P)).some((i) => i.kind === "ship")).toBe(true);
+    const again = await gtm.assets.publishPullRequest(P, "changelog");
+    expect(again.pr?.state).toBeUndefined();
+  });
+
+  it("asks the person's gh, read-only, at most once every few minutes per pull request", async () => {
+    const bin = mkdtempSync(join(tmpdir(), "tract-gh-view-"));
+    const log = join(bin, "log");
+    const script = join(bin, "gh");
+    writeFileSync(script, `#!/bin/sh\necho "$@" >> "${log}"\necho '{"state":"MERGED","mergedAt":"2026-12-05T09:00:00Z","closedAt":"2026-12-05T09:00:00Z"}'\n`);
+    chmodSync(script, 0o755);
+    process.env.TRACT_GH = script;
+    const url = "https://github.com/example/strelva/pull/7";
+    expect(await lookWithGh(url, dir)).toEqual({ state: "merged", at: "2026-12-05T09:00:00Z" });
+    expect(readFileSync(log, "utf8").trim()).toBe(`pr view ${url} --json state,mergedAt,closedAt`);
+    const look = watchPullRequests(lookWithGh, 60_000);
+    await look(url, dir);
+    await look(url, dir);
+    expect(readFileSync(log, "utf8").trim().split("\n")).toHaveLength(2);
+    // No gh, or gh that says something else: it can't tell, and says nothing.
+    process.env.TRACT_GH = join(bin, "missing-gh");
+    expect(await lookWithGh(url, dir)).toBeNull();
   });
 
   it("says what's missing when gh isn't there or isn't signed in", async () => {

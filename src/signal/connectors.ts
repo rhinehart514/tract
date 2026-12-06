@@ -1,10 +1,10 @@
 // Connectors: the tools a person has already connected to Claude Code (Vercel,
-// Gmail, Stripe, HubSpot…). gtm builds no integrations of its own. It asks the
-// Claude Code CLI which connectors exist, and the person picks which ones agents
+// Gmail, Stripe, HubSpot…). gtm builds no integrations of its own. It asks
+// Claude Code, through the Agent SDK, which connectors exist, and the person picks which ones agents
 // may read for a product. Agents only ever get a connector's read-only tools, by
 // exact name; a tool whose name could change anything is never handed over.
 
-import { spawn } from "node:child_process";
+import { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import { CONNECTOR_STATUSES, type Connector } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { str, type Sql } from "../shared/sql.ts";
@@ -61,47 +61,87 @@ export const fromInit = (servers: { name: string; status: string }[], tools: str
     })
     .sort((a, b) => Number(b.status === "connected") - Number(a.status === "connected") || a.label.localeCompare(b.label));
 
-// Starts the CLI exactly as the runner does and stops it as soon as it reports
-// its servers and tools, before any model call.
-export const discoverWithClaude =
-  (bin = "claude"): Discover =>
-  (cwd) =>
-    new Promise((resolve, reject) => {
-      const child = spawn(bin, ["-p", "List nothing.", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--restricted", "--tools", ""], { cwd, stdio: ["ignore", "pipe", "pipe"] });
-      const timer = setTimeout(() => child.kill("SIGTERM"), 30_000);
-      let buffer = "";
-      let errors = "";
-      let done = false;
-      child.stdout.on("data", (chunk: Buffer) => {
-        buffer += chunk.toString();
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-        for (const line of lines) {
-          let ev: { subtype?: string; mcp_servers?: { name: string; status: string }[]; tools?: string[] };
-          try {
-            ev = JSON.parse(line) as typeof ev;
-          } catch {
-            continue; // not a JSON event line
-          }
-          if (ev.subtype !== "init" || done) continue;
-          done = true;
-          clearTimeout(timer);
-          child.kill("SIGTERM");
-          resolve(fromInit(ev.mcp_servers ?? [], ev.tools ?? []));
-        }
+// A server as the Agent SDK reports it: its name, how it's connected, and (when connected) its
+// tools by their short names.
+export interface ServerStatus {
+  name: string;
+  status: string;
+  tools?: { name: string }[];
+}
+
+// The SDK's statuses, read as a list of connectors: full tool names, then the same read-only filter.
+export const fromStatus = (servers: ServerStatus[]): Discovered[] =>
+  fromInit(
+    servers.map((s) => ({ name: s.name, status: s.status })),
+    servers.flatMap((s) => (s.tools ?? []).map((t) => `${prefixOf(s.name)}${t.name}`)),
+  );
+
+// What discovery needs from the SDK's query(): start it, ask for the servers, and stop it.
+export interface StatusQuery {
+  mcpServerStatus(): Promise<ServerStatus[]>;
+  initializationResult(): Promise<unknown>;
+  [Symbol.asyncIterator](): AsyncIterator<{ type: string; subtype?: string }>;
+}
+export type StatusQueryFn = (args: { prompt: AsyncIterable<never>; options: Record<string, unknown> }) => StatusQuery;
+
+// Asks Claude Code which connectors exist the way the runner starts it (src/canvas/runner.ts): through
+// the Agent SDK, with none of the person's settings files, so what it lists is what a run can be
+// granted. The prompt never sends a message, so no model is called and nothing is spent: the SDK
+// starts, its servers connect, their statuses and tools are read, and it's stopped. A server still
+// connecting is waited on for up to `waitMs`.
+export const discoverWithSdk =
+  (query: StatusQueryFn, o: { waitMs?: number; pollMs?: number } = {}): Discover =>
+  async (cwd) => {
+    const abort = new AbortController();
+    const stopped = new Promise<void>((resolve) => abort.signal.addEventListener("abort", () => resolve()));
+    // A prompt that never says anything: the session stays open with no turn taken, and ends when stopped.
+    const silent: AsyncIterable<never> = { [Symbol.asyncIterator]: () => ({ next: () => stopped.then(() => ({ done: true as const, value: undefined })) }) };
+    let q: StatusQuery;
+    try {
+      q = query({
+        prompt: silent,
+        options: { abortController: abort, cwd, settingSources: [], tools: [], persistSession: false, permissionMode: "default", canUseTool: () => Promise.resolve({ behavior: "deny", message: "Tract only lists connectors." }) },
       });
-      child.stderr.on("data", (chunk: Buffer) => {
-        errors = (errors + chunk.toString()).slice(-1000);
-      });
-      child.on("error", () => {
-        clearTimeout(timer);
-        reject(new GtmError("Claude Code isn't installed, so gtm can't see your connectors.", 409, "no_claude"));
-      });
-      child.on("close", () => {
-        clearTimeout(timer);
-        if (!done) reject(new GtmError(errors.trim().split("\n").pop() || "Claude Code didn't list its connectors.", 502, "no_connectors"));
-      });
-    });
+    } catch {
+      throw new GtmError("Claude Code isn't installed, so Tract can't see your connectors.", 409, "no_claude");
+    }
+    // Drain the stream so the SDK isn't held up; a model's answer here would be a bug, so it's counted.
+    let spoke = 0;
+    const drained = (async () => {
+      try {
+        for await (const m of q) if (m.type === "assistant" || m.type === "result") spoke += 1;
+      } catch {
+        // Stopped on purpose.
+      }
+    })();
+    const waitMs = o.waitMs ?? 15_000;
+    const pollMs = o.pollMs ?? 500;
+    try {
+      await q.initializationResult();
+      const began = Date.now();
+      let servers = await q.mcpServerStatus();
+      // Connectors from claude.ai arrive a moment after start, and each one connects on its own.
+      // With none listed yet, a few seconds is enough to tell "nothing connected" from "not there yet".
+      const waiting = () => (servers.length ? servers.some((s) => s.status === "pending") && Date.now() - began < waitMs : Date.now() - began < Math.min(waitMs, 5_000));
+      while (waiting()) {
+        await new Promise((r) => setTimeout(r, pollMs));
+        servers = await q.mcpServerStatus();
+      }
+      if (spoke) throw new GtmError("Claude answered while Tract was only listing connectors.", 502, "no_connectors");
+      return fromStatus(servers);
+    } catch (e) {
+      if (e instanceof GtmError) throw e;
+      const said = e instanceof Error ? e.message : String(e);
+      if (/ENOENT|not found|spawn/i.test(said)) throw new GtmError("Claude Code isn't installed, so Tract can't see your connectors.", 409, "no_claude");
+      throw new GtmError(said.split("\n").pop() || "Claude Code didn't list its connectors.", 502, "no_connectors");
+    } finally {
+      abort.abort();
+      await drained;
+    }
+  };
+
+// The default: the Agent SDK's own query().
+export const discoverWithClaude = (): Discover => discoverWithSdk(sdkQuery as unknown as StatusQueryFn);
 
 export interface Connectors {
   list(product: string, repo: string, refresh?: boolean): Promise<Connector[]>;

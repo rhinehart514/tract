@@ -59,6 +59,19 @@ describe("the portfolio home", () => {
     expect((await gtm.waiting("gamma", TODAY)).map((i) => i.kind)).not.toContain("count");
   });
 
+  it("counts a bet on products with results from every product's results by ref", async () => {
+    await gtm.truth.setBet("gamma", { stage: "testing", says: "Running GTM through Tract makes results visible", test: { by: "2027-02-01", pass: "3 products with results tied to their links" }, primary: "Products with results", log: [{ on: "2026-12-01", stage: "testing", why: "" }] });
+    expect((await gtm.waiting("gamma", TODAY)).map((i) => i.kind)).toContain("count");
+    // Alpha's result names a piece of its copy; beta's ref names none, so it traces to nothing.
+    await gtm.assets.save("alpha", "launch-post", { kind: "post", title: "", body: "Out now: https://alpha.dev" });
+    await gtm.recordOutcome({ product: "alpha", ref: "launch-post", kind: "signup", value: 1, observedAt: "2026-12-04", source: "you", createdBy: "you" });
+    await gtm.recordOutcome({ product: "beta", ref: "nothing-by-this-name", kind: "visit", value: 4, observedAt: "2026-12-04", source: "you", createdBy: "you" });
+    const res = await gtm.results("gamma");
+    expect(res.bet).toMatchObject({ n: 1, products: ["alpha"], says: "1 product with a result by ref" });
+    expect((await gtm.waiting("gamma", TODAY)).map((i) => i.kind)).not.toContain("count");
+    expect((await gtm.portfolio(TODAY)).find((r) => r.product === "gamma")).toMatchObject({ uncounted: false, counted: { n: 1 } });
+  });
+
   it("ranks the never-counted bet that ends first above everything else", async () => {
     const { decisions } = await gtm.home(TODAY);
     // The counts first, the sooner end first; gamma's missing bet has no end to hurry it.

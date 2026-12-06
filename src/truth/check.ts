@@ -2,6 +2,7 @@
 // or a decision that is due. Fails are for CI and the commit hook; warnings inform.
 // Facts are named by their words and described the way the app says it.
 
+import { localDay } from "../core/dates.ts";
 import { quoted, writtenOnly } from "../core/claimtext.ts";
 import type { Claim, Offer } from "../core/types.ts";
 
@@ -17,7 +18,7 @@ export const factState = (c: Pick<Claim, "status" | "anchor">): string =>
 // What to do about a fact that stopped a commit.
 export const FIX_IN_APP = "Open Tract: the fact waits there — ask Claude to fix it, or drop it.";
 
-export const checkOffer = (o: Offer, today = new Date().toISOString().slice(0, 10)): Finding[] => {
+export const checkOffer = (o: Offer, today = localDay()): Finding[] => {
   const out: Finding[] = [];
   for (const c of o.claims) {
     const fact = quoted(c.text);

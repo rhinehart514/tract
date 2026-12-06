@@ -94,11 +94,17 @@ export const totalsLine = (t: Totals, since?: string | null): string | null => {
 // ---- The bet counts itself ----
 
 // Which outcomes a bet's primary number counts, by its words. Simple and explicit, tried in
-// this order: money first ("MRR", "Revenue", "$"), then paying ("Kits sold", "Paying
+// this order: products with results first ("Products with results": a count across the
+// portfolio, below), then money ("MRR", "Revenue", "$"), paying ("Kits sold", "Paying
 // landlords"), sign-ups, replies, installs, visits. Null when its words name none of these:
 // the person keeps counting by hand.
-export type Measure = { kind: OutcomeKind; money: boolean };
+// kind "product": how many products in the portfolio have a result by ref (portfolioCountOf).
+export type Measure = { kind: OutcomeKind | "product"; money: boolean };
+// "Products with results", "products that got results", "products with outcomes": products, then
+// with/that have/that got, then results or outcomes. Nothing looser: "Product sign-ups" is sign-ups.
+export const PRODUCTS_WITH_RESULTS = /\bproducts?\b.*\b(with|having|that have|that got|that get)\b.*\b(results?|outcomes?)\b/;
 const RULES: [RegExp, Measure][] = [
+  [PRODUCTS_WITH_RESULTS, { kind: "product", money: false }],
   [/\$|€|£|\b(revenue|mrr|arr|income|earned|dollars?|gmv)\b/, { kind: "payment", money: true }],
   [/\b(sold|sales?|paid|paying|payers?|payments?|purchases?|orders?|customers?|subscribers?|pre-?orders?)\b/, { kind: "payment", money: false }],
   [/\b(sign-?ups?|signed up|registrations?|registered|trials?|accounts?|users?|waitlist)\b/, { kind: "signup", money: false }],
@@ -134,27 +140,29 @@ export interface BetCount {
   since: number;
   // Every outcome that counts toward it.
   outcomes: number[];
+  // For a count of products: the products counted, by id.
+  products?: string[];
 }
 
-// The bet's count from outcomes. A count a person typed wins on the day it was typed; outcomes
-// seen after that day add to it. Outcomes before the test began don't count. Null when the
-// primary number names no outcome kind, or none came back and nobody counted.
-export const betCountOf = (bet: Pick<Bet, "primary" | "count" | "tally" | "log"> | null, outcomes: Pick<Outcome, "id" | "kind" | "value" | "currency" | "observedAt">[]): BetCount | null => {
-  const measure = measureOf(bet?.primary);
-  if (!bet || !measure) return null;
-  const typedDays = [...(bet.tally ?? []), ...(bet.count ? [bet.count] : [])];
-  const typed = new Map(typedDays.map((t) => [t.on.slice(0, 10), t.n]));
-  // The test's start: its first call, else the first typed count. With neither, everything counts.
-  const start = [bet.log[0]?.on, ...typedDays.map((t) => t.on)].filter((d): d is string => Boolean(d)).map((d) => d.slice(0, 10)).sort()[0] ?? "";
-  const counts = outcomes.filter((o) => o.kind === measure.kind && (!measure.money || o.currency) && o.observedAt.slice(0, 10) >= start);
-  if (!counts.length) return null;
+type Counted = { id: number; day: string; add: number };
+type BetIn = Pick<Bet, "primary" | "count" | "tally" | "log">;
+
+// The test's start: its first call, else the first typed count. With neither, everything counts.
+const typedOf = (bet: BetIn) => [...(bet.tally ?? []), ...(bet.count ? [bet.count] : [])];
+const startDay = (bet: BetIn): string =>
+  [bet.log[0]?.on, ...typedOf(bet).map((t) => t.on)].filter((d): d is string => Boolean(d)).map((d) => d.slice(0, 10)).sort()[0] ?? "";
+
+// Typed counts and what came back, day by day. A count a person typed wins on its day; what came
+// back after adds to it. Null when nothing came back.
+const tallied = (bet: BetIn, measure: Measure, counted: Counted[]): BetCount | null => {
+  if (!counted.length) return null;
+  const typed = new Map(typedOf(bet).map((t) => [t.on.slice(0, 10), t.n]));
   const byDay = new Map<string, { add: number; ids: number[] }>();
-  for (const o of counts) {
-    const d = o.observedAt.slice(0, 10);
-    const cur = byDay.get(d) ?? { add: 0, ids: [] };
-    cur.add += measure.money ? o.value : countOf(o);
+  for (const o of counted) {
+    const cur = byDay.get(o.day) ?? { add: 0, ids: [] };
+    cur.add += o.add;
     cur.ids.push(o.id);
-    byDay.set(d, cur);
+    byDay.set(o.day, cur);
   }
   const days = [...new Set([...typed.keys(), ...byDay.keys()])].sort();
   const tally: CountStep[] = [];
@@ -174,14 +182,48 @@ export const betCountOf = (bet: Pick<Bet, "primary" | "count" | "tally" | "log">
     }
   }
   const last = tally.at(-1) as CountStep;
-  return { n: last.n, on: last.on, from: last.from, measure, tally, since, outcomes: counts.map((o) => o.id) };
+  return { n: last.n, on: last.on, from: last.from, measure, tally, since, outcomes: counted.map((o) => o.id) };
+};
+
+// The bet's count from outcomes. A count a person typed wins on the day it was typed; outcomes
+// seen after that day add to it. Outcomes before the test began don't count. Null when the
+// primary number names no outcome kind (or counts products: portfolioCountOf), or none came back.
+export const betCountOf = (bet: BetIn | null, outcomes: Pick<Outcome, "id" | "kind" | "value" | "currency" | "observedAt">[]): BetCount | null => {
+  const measure = measureOf(bet?.primary);
+  if (!bet || !measure || measure.kind === "product") return null;
+  const start = startDay(bet);
+  const counts = outcomes.filter((o) => o.kind === measure.kind && (!measure.money || o.currency) && o.observedAt.slice(0, 10) >= start);
+  return tallied(bet, measure, counts.map((o) => ({ id: o.id, day: o.observedAt.slice(0, 10), add: measure.money ? o.value : countOf(o) })));
+};
+
+// Does this result count toward "products with results"? It came back by ref on that product's own
+// copy (its ref names a piece of copy, so it traces to words that went out), and it's something
+// gained: a cancellation isn't a result.
+export const tracesToCopy = (o: Pick<Outcome, "asset" | "kind">): boolean => o.asset !== null && o.kind !== "cancel";
+
+// A bet that counts products ("3 products with results"): each product in the portfolio counts
+// once, on the day of its first result that traces to its copy (tracesToCopy) since the test
+// began. Null unless the bet's number counts products, or when no product has one yet.
+export const portfolioCountOf = (bet: BetIn | null, products: { product: string; outcomes: Pick<Outcome, "id" | "kind" | "asset" | "observedAt">[] }[]): BetCount | null => {
+  const measure = measureOf(bet?.primary);
+  if (!bet || measure?.kind !== "product") return null;
+  const start = startDay(bet);
+  const firsts = products.flatMap((p) => {
+    const first = p.outcomes
+      .filter((o) => tracesToCopy(o) && o.observedAt.slice(0, 10) >= start)
+      .sort((a, b) => a.observedAt.localeCompare(b.observedAt) || a.id - b.id)[0];
+    return first ? [{ product: p.product, id: first.id, day: first.observedAt.slice(0, 10), add: 1 }] : [];
+  });
+  const c = tallied(bet, measure, firsts);
+  return c ? { ...c, products: firsts.map((f) => f.product) } : null;
 };
 
 // Where the count came from, in a line: "3 payments came back by ref" or "You counted 5 Dec 3, + 2 payments since".
 export const countWords = (c: BetCount): string => {
-  const what = (n: number) => (c.measure.money ? `${n === 1 ? "1 payment" : `${n} payments`}` : kindWords(c.measure.kind, n));
+  const kind = c.measure.kind;
+  const what = (n: number) => (c.measure.money ? `${n === 1 ? "1 payment" : `${n} payments`}` : kind === "product" ? (n === 1 ? "1 product with a result" : `${n} products with results`) : kindWords(kind, n));
   const typedAt = [...c.tally].reverse().find((s) => s.from === "you");
-  if (!typedAt) return `From ${what(c.since)} that came back by ref`;
+  if (!typedAt) return kind === "product" ? `${what(c.since)} by ref` : `From ${what(c.since)} that came back by ref`;
   return c.since ? `You counted ${typedAt.n} ${dayWords(typedAt.on)}, + ${what(c.since)} since` : `You counted it ${dayWords(typedAt.on)}`;
 };
 

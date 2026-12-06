@@ -4,7 +4,7 @@
 // never merges, and never touches the person's working tree or their checked-out branch: the commit is
 // made in a throwaway worktree off the remote's default branch, which is removed after.
 
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -64,6 +64,45 @@ export interface PullRequestDraft {
   title: string;
   body: string;
 }
+
+// ---- Learning that it merged ----
+
+// Where a pull request stands, as the person's gh reports it.
+export type PullRequestState = { state: "open" | "merged" | "closed"; at: string | null };
+export type PullRequestLook = (url: string, repo: string) => Promise<PullRequestState | null>;
+
+// Asks the person's gh (read-only: `gh pr view`). Null when gh can't say (not installed, signed
+// out, offline): the pull request stays as it was, and it's asked again later.
+export const lookWithGh: PullRequestLook = (url, repo) =>
+  new Promise((resolve) => {
+    execFile(ghBin(), ["pr", "view", url, "--json", "state,mergedAt,closedAt"], { cwd: repo, timeout: 10_000, encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1" } }, (err, stdout) => {
+      if (err) return resolve(null);
+      try {
+        const j = JSON.parse(stdout) as { state?: string; mergedAt?: string | null; closedAt?: string | null };
+        const state = j.state?.toLowerCase();
+        if (state === "merged") return resolve({ state, at: j.mergedAt ?? null });
+        if (state === "closed") return resolve({ state, at: j.closedAt ?? null });
+        if (state === "open") return resolve({ state, at: null });
+        resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+  });
+
+// Asks about each pull request at most once per `ttlMs`, however often the app reads: one gh call
+// every few minutes per open pull request. Once it has merged or closed, that's written to the
+// .tract file and never asked again.
+export const watchPullRequests = (look: PullRequestLook = lookWithGh, ttlMs = 5 * 60_000): PullRequestLook => {
+  const asked = new Map<string, { at: number; answer: Promise<PullRequestState | null> }>();
+  return (url, repo) => {
+    const hit = asked.get(url);
+    if (hit && Date.now() - hit.at < ttlMs) return hit.answer;
+    const answer = look(url, repo).catch(() => null);
+    asked.set(url, { at: Date.now(), answer });
+    return answer;
+  };
+};
 
 export const openPullRequest = (repo: string, draft: PullRequestDraft, run: GhRun = runCommand): { url: string; branch: string; base: string } => {
   const missing = pullRequestReady(repo, run);
