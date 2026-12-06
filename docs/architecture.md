@@ -201,6 +201,8 @@ file.
 2. **Postgres through PGlite** (0011). This moves the sync `node:sqlite` calls, about 76 of them, to
    async, and adds pgvector.
 3. **Evidence:** immutable, with url proof fingerprinting content. `add_signal` and previews write it.
+   Built on SQLite (2026-12-06): `src/signal/evidence.ts`, page snapshots in `src/signal/previews.ts`,
+   `get_evidence`. It moves to Postgres with step 2.
 4. **Claims with time, confidence and authorship;** supersede instead of delete.
 5. **Subjects with stable ids.** Audiences and rivals become shared objects that cards reference. This
    also fixes copy being checked against the "default" audience.

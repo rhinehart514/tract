@@ -70,6 +70,26 @@ create table if not exists signal_pulls (
 );
 
 
+-- Evidence: what the world said or showed, kept as it was (content-hashed, never changed or deleted).
+-- product '' is a public page any product shares. Sightings say when a source showed which version,
+-- so "the page now" is the latest sighting and every earlier version survives.
+create table if not exists evidence (
+  id integer primary key, hash text not null, kind text not null, source text not null default '',
+  captured_at text not null, content text not null, summary text not null default '', meta text not null default '{}',
+  untrusted integer not null default 1, product text not null default '',
+  unique (product, kind, source, hash)
+);
+create index if not exists evidence_source on evidence (source, product, kind);
+create table if not exists evidence_seen (id integer primary key, evidence_id integer not null references evidence(id), at text not null);
+create index if not exists evidence_seen_record on evidence_seen (evidence_id);
+create trigger if not exists evidence_never_changes before update on evidence begin select raise(abort, 'Evidence is never changed: add a new record.'); end;
+create trigger if not exists evidence_never_deleted before delete on evidence begin select raise(abort, 'Evidence is never deleted.'); end;
+create trigger if not exists evidence_seen_never_changes before update on evidence_seen begin select raise(abort, 'Evidence is never changed.'); end;
+create trigger if not exists evidence_seen_never_deleted before delete on evidence_seen begin select raise(abort, 'Evidence is never deleted.'); end;
+-- When each page was last read, and why the last try failed. Check state, not evidence.
+create table if not exists page_checks (url text primary key, checked_at text not null, ok_at text, error text);
+
+-- Before page snapshots: one overwritten row per URL. Read only as a fallback now.
 create table if not exists surface_previews (url text primary key, title text not null default '', description text not null default '', image text, fetched_at text not null default (datetime('now')));
 
 -- Alerts raised by events (a fact whose proof changed).
@@ -133,10 +153,12 @@ export const openDb = (path = defaultDbPath()): DatabaseSync => {
   if (!hasColumn(db, "agent_requests", "cost_usd")) db.exec("alter table agent_requests add column cost_usd real");
   if (!hasColumn(db, "agent_requests", "duration_ms")) db.exec("alter table agent_requests add column duration_ms integer");
   if (!hasColumn(db, "agent_requests", "model")) db.exec("alter table agent_requests add column model text not null default ''");
+  // v5: a signal points at the evidence it came with.
+  if (!hasColumn(db, "signals", "evidence_id")) db.exec("alter table signals add column evidence_id integer references evidence(id)");
   // v3: Tract never sends. The outbound ledger, batches, buyer objections and results are gone.
   for (const t of ["batch_items", "batches", "touches", "exclusions", "accounts", "buyer_signals", "results"]) db.exec(`drop table if exists ${t}`);
   migrateV4(db, path);
-  db.exec("insert or replace into meta (key, value) values ('schema', '4')");
+  db.exec("insert or replace into meta (key, value) values ('schema', '5')");
   db.exec("pragma foreign_keys = on;");
   return db;
 };

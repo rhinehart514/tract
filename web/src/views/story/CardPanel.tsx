@@ -165,6 +165,11 @@ function Proof({ claim, onConfirm }: { claim: Claim; onConfirm: () => Promise<vo
           <ConfirmFact claim={claim} busy={state.s === "saving"} onConfirm={confirm} />
         )}
       </div>
+      {claim.unchecked && (
+        <p className="max-w-[65ch] text-sm text-muted-foreground">
+          {claim.unchecked.charAt(0).toUpperCase() + claim.unchecked.slice(1)}.
+        </p>
+      )}
       {state.s === "error" && (
         <p role="alert" className="text-sm text-destructive">
           {state.message}

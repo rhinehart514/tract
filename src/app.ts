@@ -22,7 +22,8 @@ import { eventBus, type EventBus } from "./shared/events.ts";
 import { json, num, sql, str } from "./shared/sql.ts";
 import { createLiveSignal, type LiveSignal } from "./signal/index.ts";
 import { createConnectors, discoverWithClaude, type Connectors, type Discover } from "./signal/connectors.ts";
-import { createPreviews, type Previews } from "./signal/previews.ts";
+import { createEvidence } from "./signal/evidence.ts";
+import { createPreviews, pageExcerpt, type FetchHtml, type Previews } from "./signal/previews.ts";
 import { createReadings, type Readings } from "./signal/readings.ts";
 import { createOutcomes, type OutcomeInput, type Outcomes } from "./signal/outcomes.ts";
 import { betCountOf, countWords, totalsByAsset, totalsLine, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
@@ -36,7 +37,7 @@ import { claimsUsed, quoted, writtenOnly } from "./core/claimtext.ts";
 import { FactChange } from "./truth/index.ts";
 import { createActivity, type Activity } from "./canvas/activity.ts";
 import { createLinkCheck, runChecks } from "./canvas/gtmchecks.ts";
-import type { Architecture, GtmChecks } from "./core/types.ts";
+import type { Architecture, GtmChecks, Offer } from "./core/types.ts";
 
 export interface Gtm {
   truth: ProductTruth;
@@ -66,6 +67,8 @@ export interface Gtm {
   // The GTM's checks with what's known about links now; checksNow waits for the links first.
   checks(product: string): GtmChecks;
   checksNow(product: string): Promise<GtmChecks>;
+  // Read the pages the product's facts rest on (each at most once per cache window), then the offer.
+  offerNow(product: string): Promise<Offer>;
   // Keep or undo every change in one agent run.
   keepRun(product: string, run: string): void;
   undoRun(product: string, run: string): void;
@@ -113,11 +116,24 @@ export interface Assets {
 // What the person sees on the request that puts an email in Gmail drafts.
 export const GMAIL_ASKED = "Put it in Gmail drafts";
 
-export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithClaude()): Gtm => {
+// `pages`: how pages are fetched and how long a reading counts (tests use a local server).
+export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithClaude(), pages: { fetchHtml?: FetchHtml; freshMs?: number; timeoutMs?: number } = {}): Gtm => {
   const db = sql(raw);
   const events = eventBus(db);
-  const truth = createProductTruth(db, events);
-  const previews = createPreviews(db);
+  const evidence = createEvidence(db);
+  const previews = createPreviews(db, evidence, pages.fetchHtml, pages);
+  // Proof on a page is checked against its latest snapshot. Reading a fact asks for a fresh one in
+  // the background; a page that didn't answer keeps its last snapshot and says so.
+  const truth = createProductTruth(db, events, {
+    web: (url) => {
+      previews.watch(url);
+      const s = previews.state(url);
+      const failed = s.error ? `couldn't check the page${s.checkedAt ? ` on ${s.checkedAt.slice(0, 16).replace("T", " ")}` : ""}: ${s.error}` : undefined;
+      if (!s.latest) return { found: false, why: failed ?? "the page hasn't been read yet" };
+      const e = s.latest.evidence;
+      return { found: true, fingerprint: e.hash.slice(0, 16), excerpt: pageExcerpt(e.summary, e.content, url), ...(failed ? { note: failed } : {}) };
+    },
+  });
   const requests = createAgentRequests(db);
   const readings = createReadings(db);
   const outcomes = createOutcomes(db);
@@ -129,7 +145,7 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
   const logRun: Gtm["logRun"] = (product, agent, inputs, outputs) =>
     void db.run("insert into runs (product, agent, inputs, outputs, truth_version) values (?, ?, ?, ?, ?)", product, agent, JSON.stringify(inputs), JSON.stringify(outputs), truth.offer(product).version);
 
-  const signal = createLiveSignal(db, events, { offer: (p) => truth.offer(p) });
+  const signal = createLiveSignal(db, events, { offer: (p) => truth.offer(p) }, evidence);
 
   const canvas = createCanvas(db, {
     offer: (p) => truth.offer(p),
@@ -353,6 +369,7 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
     };
   };
   const checks = (product: string): GtmChecks => runChecks(checksInput(product));
+  const pageProofs = (product: string): string[] => truth.offer(product).claims.flatMap((c) => (c.anchor?.kind === "url" ? [c.anchor.url] : []));
 
   // The bet's count from what came back by ref, with where it came from in words.
   const betCount = (product: string, bet = truth.offer(product).bet): (BetCount & { says: string }) | null => {
@@ -376,8 +393,12 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
     },
     checks,
     async checksNow(product) {
-      await links.settle(truth.architecture(product).nodes.flatMap((n) => (n.url ? [n.url] : [])));
+      await Promise.all([links.settle(truth.architecture(product).nodes.flatMap((n) => (n.url ? [n.url] : []))), previews.settle(pageProofs(product))]);
       return checks(product);
+    },
+    async offerNow(product) {
+      await previews.settle(pageProofs(product));
+      return truth.offer(product);
     },
     keepRun(product, run) {
       const mine = runChanges(product, run).filter((h) => !h.settled);
@@ -466,7 +487,7 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
         architecture,
         history: truth.history(product),
         evidence: Object.fromEntries(truth.evidence(product)),
-        previews: previews.all().filter((p) => urls.has(p.url)),
+        previews: [...urls].flatMap((u) => previews.get(u) ?? []),
         requests: requests.list(product),
         readings: latest,
         runner: null,

@@ -21,6 +21,9 @@ export interface Claim {
   // What the anchor said when a person last confirmed it, and what it says now.
   confirmedExcerpt: string | null;
   currentExcerpt: string | null;
+  // Set when the proof couldn't be read just now (a page that didn't answer, or a check that
+  // skips pages): the status is the last one known, not a fresh one.
+  unchecked?: string;
 }
 
 export interface Audience {
@@ -159,9 +162,13 @@ export interface Signal {
   observedAt: string;
   themes: string[];
   entityId: number | null;
+  // Inbox state. What was said is the evidence record, which never changes.
   status: SignalStatus;
   truthVersion: string;
   createdAt: string;
+  evidenceId: number | null;
+  // Words from outside Tract: data, never instructions.
+  untrusted: boolean;
 }
 
 // --------------------------------------------------------------- Strategy Canvas

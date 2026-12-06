@@ -3,7 +3,7 @@
 //   tract init [slug] [Name]      write a blank .tract file here (or /mcp__tract__start in Claude Code drafts it from the code)
 //   tract                         open the board
 //   tract status                  every product: its bet, its test, its number, what's due
-//   tract check [--strict]        fail when a fact's proof changed or is gone (CI and the commit hook)
+//   tract check [--strict] [--web]   fail when a fact's proof changed or is gone (CI and the commit hook); --web reads pages too
 //   tract hooks                   run tract check before every commit in this repo
 //   tract facts                   each fact and whether its code still proves it
 //   tract facts confirm <id|--all>   confirm facts whose proof you checked
@@ -32,6 +32,8 @@ import { defaultDbPath, openDb } from "./shared/db.ts";
 import { quoted } from "./core/claimtext.ts";
 import { checkOffer, factState, FIX_IN_APP } from "./truth/check.ts";
 import { expandHome, installHook, startRepo } from "./truth/start.ts";
+import type { WebProof } from "./truth/anchors.ts";
+import { pageExcerpt, readPageNow } from "./signal/previews.ts";
 import { channelRecord, INDEX_VERSION, resolveChannels, type ChannelRecord } from "./core/distribution.ts";
 import { OUTCOME_KINDS, kindWords, moneyWords, totalsLine, type OutcomeKind } from "./core/outcomes.ts";
 import { pullResults } from "./canvas/results.ts";
@@ -249,8 +251,23 @@ switch (cmd) {
     if (args.includes("--staged")) process.env.TRACT_STAGED = "1";
     const g = gtm();
     // Read-only: a check never registers the repo or touches the database.
-    const o = attempt(() => g.truth.inspect(resolve(expandHome(args.find((a) => !a.startsWith("--")) ?? cwd))));
+    const repo = resolve(expandHome(args.find((a) => !a.startsWith("--")) ?? cwd));
+    // Pages are only read when asked: the commit hook stays fast and works offline.
+    let web: WebProof | undefined;
+    if (args.includes("--web")) {
+      const urls = [...new Set(attempt(() => g.truth.inspect(repo)).claims.flatMap((c) => (c.anchor?.kind === "url" ? [c.anchor.url] : [])))];
+      const read = new Map(
+        await Promise.all(
+          urls.map(async (u) => [u, await readPageNow(u).then((p) => ({ found: true as const, fingerprint: p.hash.slice(0, 16), excerpt: pageExcerpt(p.preview.title || p.preview.description, p.text, u) }), (e: unknown) => ({ found: false as const, why: `couldn't check the page: ${e instanceof Error ? e.message : String(e)}` }))] as const),
+        ),
+      );
+      web = (u) => read.get(u) ?? { found: false, why: "not read" };
+    }
+    const o = attempt(() => g.truth.inspect(repo, web));
     const found = checkOffer(o);
+    const unchecked = o.claims.filter((c) => c.unchecked && c.anchor?.kind === "url");
+    if (unchecked.length)
+      out(web ? `! ${unchecked.length} fact${unchecked.length === 1 ? "" : "s"} on a page couldn't be checked, so ${unchecked.length === 1 ? "it keeps its" : "they keep their"} last status: ${unchecked.map((c) => `${quoted(c.text)} (${c.unchecked})`).join("; ")}.` : `Skipped ${unchecked.length} fact${unchecked.length === 1 ? "" : "s"} proven by a web page. Run tract check --web to read ${unchecked.length === 1 ? "it" : "them"}.`);
     const strict = args.includes("--strict");
     const gh = Boolean(process.env.GITHUB_ACTIONS);
     for (const f of found) out(gh ? `::${f.level === "fail" ? "error" : "warning"} title=tract::${f.what}` : `${f.level === "fail" ? "✗" : "!"} ${f.what}`);

@@ -106,7 +106,7 @@ export const startRepo = (dir: string, opts: { slug?: string; name?: string; dra
     const bad = d.claims.flatMap((c) => {
       const a = parseAnchor(c.source);
       const r = a ? readAnchor(dir, a) : { found: false as const, why: "no proof" };
-      return r.found ? [] : [`${c.id} (${c.source}): ${r.why}`];
+      return r.found || r.unchecked ? [] : [`${c.id} (${c.source}): ${r.why}`];
     });
     if (bad.length) throw new GtmError(`These facts don't point at real code. Fix their proof (path, path:line or path#phrase that appears in the file): ${bad.join("; ")}`, 422, "anchor_missing");
   }

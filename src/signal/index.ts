@@ -6,7 +6,8 @@ import { GtmError } from "../shared/errors.ts";
 import type { EventBus } from "../shared/events.ts";
 import { num, type Sql } from "../shared/sql.ts";
 import { resolveEntity, toEntity, type EntityInput } from "./entities.ts";
-import { clamp, cleanThemes, toSignal, type SignalInput } from "./signals.ts";
+import { createEvidence, type EvidenceStore } from "./evidence.ts";
+import { clamp, cleanThemes, evidenceKindOf, toSignal, type SignalInput } from "./signals.ts";
 
 // What Live Signal needs from the other contexts, and nothing more.
 export interface SignalPorts {
@@ -14,6 +15,8 @@ export interface SignalPorts {
 }
 
 export interface LiveSignal {
+  // What was said, kept as it was: each signal points at its record.
+  evidence: EvidenceStore;
   addSignal(input: SignalInput): { signal: Signal; created: boolean };
   signal(id: number): Signal;
   signals(filter?: { product?: string; status?: SignalStatus }): Signal[];
@@ -26,7 +29,27 @@ export interface LiveSignal {
   entities(): Entity[];
 }
 
-export const createLiveSignal = (db: Sql, events: EventBus, ports: SignalPorts): LiveSignal => {
+// A signal's words as evidence: the quote, or the title when nothing was quoted.
+const recordOf = (evidence: EvidenceStore, i: Pick<SignalInput, "product" | "kind" | "title" | "evidence" | "sourceName" | "sourceUrl">) =>
+  evidence.put({
+    kind: evidenceKindOf(i.kind, i.sourceUrl),
+    source: i.sourceUrl ?? i.sourceName ?? "manual",
+    content: i.evidence?.trim() ? i.evidence : i.title,
+    summary: i.title,
+    untrusted: true,
+    product: i.product,
+  }).evidence;
+
+export const createLiveSignal = (db: Sql, events: EventBus, ports: SignalPorts, evidence: EvidenceStore = createEvidence(db)): LiveSignal => {
+  // Signals from before evidence get their record once.
+  db.tx(() => {
+    for (const r of db.all("select * from signals where evidence_id is null")) {
+      const s = toSignal(r);
+      const e = recordOf(evidence, { product: s.product, kind: s.kind, title: s.title, evidence: s.evidence, sourceName: s.sourceName, sourceUrl: s.sourceUrl ?? undefined });
+      db.run("update signals set evidence_id = ? where id = ?", e.id, s.id);
+    }
+  });
+
   const signal = (id: number): Signal => {
     const r = db.one("select * from signals where id = ?", id);
     if (!r) throw new GtmError(`No signal ${id}.`, 404, "unknown_signal");
@@ -39,10 +62,14 @@ export const createLiveSignal = (db: Sql, events: EventBus, ports: SignalPorts):
       const dup = db.one("select * from signals where product = ? and source_url = ?", input.product, input.sourceUrl);
       if (dup) return { signal: toSignal(dup), created: false };
     }
+    // The same words from the same place are one record, and one signal.
+    const record = recordOf(evidence, input);
+    const same = db.one("select * from signals where product = ? and evidence_id = ?", input.product, record.id);
+    if (same) return { signal: toSignal(same), created: false };
     const entityId = input.entity ? resolveEntity(db, input.entity, input.product) : null;
     const id = db.run(
-      `insert into signals (product, kind, title, evidence, why_now, source_name, source_url, play, strength, observed_at, themes, entity_id, truth_version)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, coalesce(?, datetime('now')), ?, ?, ?)`,
+      `insert into signals (product, kind, title, evidence, why_now, source_name, source_url, play, strength, observed_at, themes, entity_id, truth_version, evidence_id)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, coalesce(?, datetime('now')), ?, ?, ?, ?)`,
       input.product,
       input.kind ?? "person",
       input.title,
@@ -56,11 +83,13 @@ export const createLiveSignal = (db: Sql, events: EventBus, ports: SignalPorts):
       JSON.stringify(cleanThemes(input.themes)),
       entityId,
       offer.version,
+      record.id,
     ).id;
     return { signal: signal(id), created: true };
   };
 
   return {
+    evidence,
     addSignal,
     signal,
     signals: (f = {}) => {
