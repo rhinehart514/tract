@@ -10,6 +10,7 @@
 import { basename } from "node:path";
 import { checkpointsOf, checkpointWords, chanceShort, isAmount, nextCheckpoint, paceOf, paceWords, perWeek, primaryOf, startOf, targetOf } from "./core/bet.ts";
 import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
+import { daysLeftOf, rankDecisions, rankItems, type Decision, type DecisionSource } from "./core/decide.ts";
 import { createAgentRequests, type AgentRequests } from "./canvas/requests.ts";
 import { createBoard, type Board } from "./canvas/board.ts";
 import { channelInfo, outgoing } from "./core/channels.ts";
@@ -27,7 +28,7 @@ import { createEvidence } from "./signal/evidence.ts";
 import { createPreviews, pageExcerpt, type FetchHtml, type Previews } from "./signal/previews.ts";
 import { createReadings, type Readings } from "./signal/readings.ts";
 import { createOutcomes, type OutcomeInput, type Outcomes } from "./signal/outcomes.ts";
-import { atMs, betCountOf, countWords, PULL_CEILING_USD, spentInDay, totalsByAsset, totalsLine, totalsOf, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
+import { atMs, betCountOf, countWords, PULL_CEILING_USD, shortLine, spentInDay, totalsByAsset, totalsLine, totalsOf, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
 import { SAVED_IN_GMAIL } from "./canvas/runner.ts";
 import { approveAsset, approveTemplate, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, itemValues, listAssets, publishAsPullRequest, publishAsset, saveAsset, suggestAsset, type ItemInput } from "./truth/assets.ts";
 import type { GhRun } from "./truth/pullrequest.ts";
@@ -100,6 +101,9 @@ export interface Gtm {
   subjects(product: string): Promise<SubjectView[]>;
   // Every product as the weekly review sees it: its bet, its test, its number, what's due.
   portfolio(today?: string): Promise<PortfolioRow[]>;
+  // What to decide first across every product, ranked (core/decide.ts): each product's waiting
+  // items in one list, with the portfolio rows, read once.
+  home(today?: string): Promise<{ products: PortfolioRow[]; decisions: Decision[] }>;
   close(): Promise<void>;
 }
 
@@ -354,6 +358,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     if (bet?.stage === "testing" && bet.test?.by && bet.test.by < today)
       items.push({ id: "call", kind: "call", title: `The test ended ${day(bet.test.by)}. Keep it or kill it?`, sub: bet.count || (await betCount(product, bet)) ? `${await countNow(product, bet)} so far${bet.test.pass ? `, against ${bet.test.pass}` : ""}.` : `Nothing counted${bet.test.pass ? ` against ${bet.test.pass}` : ""}.`, ref: null });
     if (!bet?.says) items.push({ id: "bet", kind: "bet", title: "Write the bet", sub: "", ref: null });
+    // A bet under test that nothing has ever counted shows no line and no chance: count it once.
+    else if (bet.stage === "testing" && bet.test?.by && bet.test.by >= today && !(await everCounted(product, bet)))
+      items.push({ id: "count", kind: "count", title: "The bet has never been counted", sub: `Ends ${day(bet.test.by)}. Nothing counts ${bet.primary ? bet.primary.toLowerCase() : "it"} yet, so there's no chance to show.`, ref: null });
     // Words ready to go out, then words Claude wrote for you to read.
     const assets = await assetsOf(product);
     for (const a of assets) {
@@ -392,7 +399,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         const sub = c.status === "removed" ? "Its proof is gone from the code." : c.status === "stale" ? "Its proof changed in the code." : !c.anchor ? "Nothing in the code proves it." : writtenOnly(c) ? "Only your docs say it." : "Tract couldn't check its proof.";
         // A fact with nothing left to point at can't be vouched for: it needs new proof, or to go.
         const lost = c.status === "removed" || !c.anchor;
-        items.push({ id: `${lost ? "fact-lost" : "fact"}-${c.id}`, kind: "fact", title: lost ? `${quoted(c.text)} has no proof` : `Is this true? ${quoted(c.text)}`, sub, ref: { claim: c.id } });
+        const places = assets.filter((a) => claimsUsed(`${a.title}\n${a.body}`, offer.claims).some((u) => u.claimId === c.id)).length;
+        items.push({ id: `${lost ? "fact-lost" : "fact"}-${c.id}`, kind: "fact", title: lost ? `${quoted(c.text)} has no proof` : `Is this true? ${quoted(c.text)}`, sub: places > 1 ? `${sub} Your copy says it in ${places} places.` : sub, ref: { claim: c.id }, places });
       }
       items.push(...(factFixes.get(c.id) ?? []));
       factFixes.delete(c.id);
@@ -429,7 +437,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     if (!hookInstalled(repo)) items.push({ id: "setup-commit-check", kind: "setup", title: "Check facts on every commit", sub: "A commit that makes a fact untrue will stop.", ref: null });
     const brief = (await board.briefs(product))[""];
     if (brief?.next) items.push({ id: brief.adopted ? "advice-taken" : "advice", kind: "advice", title: brief.next, sub: brief.adopted ? "You took this advice" : "Claude's advice", ref: null });
-    return items;
+    // The same order the portfolio's ranked list puts them in (core/decide.ts).
+    return rankItems(items, bet?.stage === "testing" ? daysLeftOf(bet.test?.by, today) : null);
   };
 
   const pageOf = async (product: string): Promise<string> => (await truth.pages(product)).page;
@@ -492,6 +501,58 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const hit = primaryOf(bet?.primary, Object.values(await readings.latest(product)).flat());
     return hit?.value ?? (await betCount(product, bet))?.n ?? bet?.count?.n ?? 0;
   };
+  // Every product as the weekly review sees it, and what waits on you across all of them, ranked.
+  // A product whose file can't be read is left out of both: the app shows it its own way.
+  const homeOf = async (today: string): Promise<{ products: PortfolioRow[]; decisions: Decision[] }> => {
+    const rows: PortfolioRow[] = [];
+    const sources: DecisionSource[] = [];
+    for (const p of await truth.list()) {
+      let o: Offer;
+      try {
+        o = await truth.offer(p.id);
+      } catch {
+        continue;
+      }
+      const b = o.bet;
+      const daysLeft = daysLeftOf(b?.test?.by, today);
+      // The primary number is the reading whose label the bet names, if a tool measured it.
+      const hit = primaryOf(b?.primary, Object.values(await readings.latest(p.id)).flat());
+      const byRef = hit ? null : await betCount(p.id, b);
+      const n = hit?.value ?? byRef?.n ?? b?.count?.n ?? 0;
+      // A tool's reading has no day-by-day history here: today's count stands in for a checkpoint's day.
+      const tally = hit ? [] : (byRef?.tally ?? b?.tally ?? []);
+      const pace = b && b.stage === "testing" ? paceOf({ n, of: targetOf(b.test?.pass), start: startOf(b), by: b.test?.by ?? "", amount: isAmount({ pass: b.test?.pass, primary: b.primary }) }, today) : null;
+      const cp = b?.stage === "testing" ? nextCheckpoint(checkpointsOf(b, n, today, tally)) : null;
+      const factsToCheck = o.claims.filter((c) => c.status !== "verified").length;
+      const due =
+        b?.stage === "killed"
+          ? null
+          : b?.stage === "testing" && daysLeft !== null && daysLeft < 0
+          ? `The test ended ${-daysLeft}d ago. Keep, kill or scale?`
+          : pace?.verdict === "passed"
+          ? "It passed. Keep and scale?"
+          : cp?.state === "missed"
+          ? `${checkpointWords(cp)} Kill it, or say why it goes on?`
+          : pace?.verdict === "behind"
+          ? `${chanceShort(pace) ? `Only ${chanceShort(pace)} to pass` : "Behind"}: needs ${perWeek(pace.need ?? 0)} a week, getting ${perWeek(pace.rate ?? 0)}. Change the plan or the bet?`
+          : factsToCheck
+              ? `Check ${factsToCheck} fact${factsToCheck === 1 ? "" : "s"}`
+              : !b?.says
+                ? "Write the bet"
+                : null;
+      const items = await waiting(p.id, today);
+      sources.push({ product: p.id, name: p.name, daysLeft: b?.stage === "testing" ? daysLeft : null, items });
+      const all = await outcomes.list(p.id);
+      const pulled = await outcomes.lastPull(p.id);
+      const uncounted = b?.stage === "testing" && !(await everCounted(p.id, b));
+      rows.push({ uncounted, results: shortLine(totalsOf(all)), pulled: pulled?.at ?? null, waiting: items.length, next: items[0]?.title ?? null, product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due });
+    }
+    return { products: rows, decisions: rankDecisions(sources) };
+  };
+
+  // Whether anything has ever counted the bet: a tool's reading it names, a result by ref, or a count by hand.
+  const everCounted = async (product: string, bet: NonNullable<Offer["bet"]>): Promise<boolean> =>
+    Boolean(bet.count || bet.tally?.length || primaryOf(bet.primary, Object.values(await readings.latest(product)).flat()) || (await betCount(product, bet)));
   const runChanges = async (product: string, run: string) => (await truth.history(product)).filter((h) => h.run === run);
   const runsNow = async (): Promise<Run[]> =>
     (await db.all("select * from runs order by id desc limit 300")).map((r) => ({
@@ -646,41 +707,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       };
     },
 
-    async portfolio(today = new Date().toISOString().slice(0, 10)) {
-      const rows: PortfolioRow[] = [];
-      for (const p of await truth.list()) {
-        const o = await truth.offer(p.id);
-        const b = o.bet;
-        const daysLeft = b?.test?.by ? Math.round((Date.parse(b.test.by) - Date.parse(today)) / 86_400_000) : null;
-        // The primary number is the reading whose label the bet names, if a tool measured it.
-        const hit = primaryOf(b?.primary, Object.values(await readings.latest(p.id)).flat());
-        const byRef = hit ? null : await betCount(p.id, b);
-        const n = hit?.value ?? byRef?.n ?? b?.count?.n ?? 0;
-        // A tool's reading has no day-by-day history here: today's count stands in for a checkpoint's day.
-        const tally = hit ? [] : (byRef?.tally ?? b?.tally ?? []);
-        const pace = b && b.stage === "testing" ? paceOf({ n, of: targetOf(b.test?.pass), start: startOf(b), by: b.test?.by ?? "", amount: isAmount({ pass: b.test?.pass, primary: b.primary }) }, today) : null;
-        const cp = b?.stage === "testing" ? nextCheckpoint(checkpointsOf(b, n, today, tally)) : null;
-        const factsToCheck = o.claims.filter((c) => c.status !== "verified").length;
-        const due =
-          b?.stage === "killed"
-            ? null
-            : b?.stage === "testing" && daysLeft !== null && daysLeft < 0
-            ? `The test ended ${-daysLeft}d ago. Keep, kill or scale?`
-            : pace?.verdict === "passed"
-            ? "It passed. Keep and scale?"
-            : cp?.state === "missed"
-            ? `${checkpointWords(cp)} Kill it, or say why it goes on?`
-            : pace?.verdict === "behind"
-            ? `${chanceShort(pace) ? `Only ${chanceShort(pace)} to pass` : "Behind"}: needs ${perWeek(pace.need ?? 0)} a week, getting ${perWeek(pace.rate ?? 0)}. Change the plan or the bet?`
-            : factsToCheck
-                ? `Check ${factsToCheck} fact${factsToCheck === 1 ? "" : "s"}`
-                : !b?.says
-                  ? "Write the bet"
-                  : null;
-        rows.push({ product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due });
-      }
-      return rows;
-    },
+    portfolio: async (today = new Date().toISOString().slice(0, 10)) => (await homeOf(today)).products,
+    home: (today = new Date().toISOString().slice(0, 10)) => homeOf(today),
 
     async state() {
       const products: ProductSummary[] = [];

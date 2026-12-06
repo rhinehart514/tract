@@ -1,4 +1,5 @@
-// The app's address: #/p/<product>[/b/<card>][/s/settings|start]. Pure functions, so
+// The app's address: #/ is the portfolio home; #/p/<product>[/b/<card>] a product and its card;
+// either can end in /s/settings|start for a sheet. Pure functions, so
 // what Back does is testable without a browser (tests/route.test.ts).
 
 export type SheetId = "settings" | "start";
@@ -17,10 +18,10 @@ export const linkOf = (hash: string): { product: string; block: string | null } 
   return m ? { product: decodeURIComponent(m[1] ?? ""), block: m[2] ? decodeURIComponent(m[2]) : null } : null;
 };
 
-// The address for what's on screen ("" when no product is shown yet).
+// The address for what's on screen: a product and its card, or the portfolio home.
 export const addressOf = (product: string | null, selected: string | null, sheet: SheetId | null): string => {
-  const base = product ? `#/p/${encodeURIComponent(product)}${selected ? `/b/${encodeURIComponent(selected)}` : ""}` : "";
-  return base && sheet ? `${base}/s/${sheet}` : base;
+  const base = product ? `#/p/${encodeURIComponent(product)}${selected ? `/b/${encodeURIComponent(selected)}` : ""}` : "#";
+  return sheet ? `${base}/s/${sheet}` : product ? base : "#/";
 };
 
 type HistoryStep = { action: "none" | "back" | "replace" | "push"; sheetPushed: boolean };
@@ -31,10 +32,12 @@ type HistoryStep = { action: "none" | "back" | "replace" | "push"; sheetPushed: 
 // `sheetPushed`: the current entry is a sheet this app pushed.
 export const historyStep = (current: string, address: string, sheetPushed: boolean): HistoryStep => {
   if (!address || current === address) return { action: "none", sheetPushed };
+  // Opening the app with no address: it's the home, not a step.
+  if (!current || current === "#") return { action: "replace", sheetPushed };
   const at = (h: string) => h.replace(/\/(b|s)\/.*$/, "").replace(/\/$/, "");
   const adds = (part: string) => !current.includes(part) && address.includes(part);
   const opening = at(current) === at(address) && (adds("/b/") || adds("/s/"));
-  if (sheetPushed && current.includes("/s/") && !address.includes("/s/") && current.replace(/\/s\/[a-z]+$/, "") === address) return { action: "back", sheetPushed: false };
+  if (sheetPushed && current.includes("/s/") && !address.includes("/s/") && current.replace(/\/s\/[a-z]+$/, "") === address.replace(/\/$/, "")) return { action: "back", sheetPushed: false };
   if (at(current) === at(address) && !opening) return { action: "replace", sheetPushed };
   return { action: "push", sheetPushed: opening && adds("/s/") };
 };

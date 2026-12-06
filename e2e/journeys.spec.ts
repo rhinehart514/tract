@@ -237,6 +237,59 @@ test("coming back after a while: the catch-up pass until you finish it, then the
   await expect(pass).toBeHidden();
 });
 
+test("the app opens on the portfolio home: one count, ranked decisions, rows that open products, Back comes home", async ({ page, request }) => {
+  const state = (await (await request.get("/api/state")).json()) as { products: { id: string; waiting: number }[] };
+  const total = state.products.reduce((n, p) => n + p.waiting, 0);
+  await page.goto("/");
+  await expect(page).toHaveURL(/#\/$/);
+  // One count: the home's heading says what the product menu's numbers add up to.
+  await expect(page.getByRole("heading", { level: 2, name: total ? new RegExp(`^${total} things? to decide$`) : "Nothing to decide" })).toBeVisible();
+  const decisions = page.getByRole("list", { name: "Decisions, first things first" });
+  await expect(decisions.getByRole("listitem").first()).toBeVisible();
+  // A product's row opens its board; Back comes home.
+  await page.getByRole("table").getByRole("button", { name: "Strelva" }).click();
+  await expect(page).toHaveURL(/#\/p\/strelva$/);
+  await expect(cardNamed(page, "Agency owners")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("list", { name: "Decisions, first things first" })).toBeVisible();
+  // The product menu goes home too, with the same count.
+  await page.goto("/#/p/strelva");
+  await page.getByRole("button", { name: "Strelva" }).first().click();
+  const home = page.getByRole("menuitem", { name: /Portfolio/ });
+  if (total) await expect(home).toContainText(String(total));
+  await home.click();
+  await expect(page).toHaveURL(/#\/$/);
+  // J moves to the next decision; Enter acts on it, on its product's board when it needs one.
+  const second = decisions.getByRole("listitem").nth(1);
+  if (await second.count()) {
+    await page.keyboard.press("j");
+    await expect(second).toHaveAttribute("aria-current", "true");
+    await page.keyboard.press("k");
+  }
+  const first = decisions.getByRole("listitem").first();
+  await expect(first).toHaveAttribute("aria-current", "true");
+  const name = (await first.getByRole("button").first().textContent()) ?? "";
+  const id = state.products.find((p) => p.id === name.toLowerCase())?.id ?? "";
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`#/p/${id || "[^/]+"}$`));
+});
+
+test("deep links still open a product and its card, not the home", async ({ page }) => {
+  await page.goto("/#/p/strelva/b/agency-owners");
+  await expect(cardNamed(page, "Agency owners")).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(/#\/p\/strelva\/b\/agency-owners$/);
+});
+
+test("on a phone the home is the decisions as cards, then the products", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(page.getByText(/^\d+ to decide · \d+ products?$/)).toBeVisible();
+  await expect(page.getByRole("list", { name: "Decisions, first things first" }).getByRole("button").first()).toBeVisible();
+  await page.getByRole("list", { name: "Products" }).getByRole("button", { name: /Strelva/ }).click();
+  await expect(page).toHaveURL(/#\/p\/strelva$/);
+  await expect(page.getByRole("button", { name: /^Portfolio/ })).toBeVisible();
+});
+
 test("on a phone: what waits on you is a deck, and See all shows the list", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const deck = page.getByRole("region", { name: "Waiting on you" });

@@ -5,6 +5,7 @@
 import { hc } from "hono/client";
 import { z } from "zod";
 import type { Verdict } from "@core/checks.ts";
+import type { Decision } from "@core/decide.ts";
 import type { Asset, AssetKind, AgentRequest, Bet, Connector, GtmChecks, PortfolioRow, Snapshot, You, Architecture, SurfacePreview, Workspace, Offer, Proposal, Signal, State, StrategyRule } from "@core/types.ts";
 import type { AppType } from "../../../src/server/http.ts";
 
@@ -85,7 +86,7 @@ export const api = {
   connectors: (product: string, refresh = false): Promise<Connector[]> => call(r.products[":product"].connectors.$get({ param: { product }, query: refresh ? { refresh: "1" } : {} })),
   connect: (product: string, name: string, on: boolean): Promise<Connector[]> => call(r.products[":product"].connectors.$post({ param: { product }, json: { name, on } })),
 
-  portfolio: (): Promise<{ you: You; products: PortfolioRow[] }> => call(r.portfolio.$get()),
+  portfolio: (): Promise<{ you: You; products: PortfolioRow[]; decisions: Decision[] }> => call(r.portfolio.$get()),
   saveYou: (you: You): Promise<You> => call(r.you.$put({ json: you })),
   doneAdvice: (product: string, node = ""): Promise<{ ok: true }> => call(r.products[":product"].advice.$delete({ param: { product }, query: { node } })),
   adoptAdvice: (product: string, node = ""): Promise<{ ok: true }> => call(r.products[":product"].advice.adopt.$post({ param: { product }, query: { node } })),

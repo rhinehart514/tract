@@ -2,7 +2,7 @@
 //   tract setup                   once per computer: tract on your PATH, the app built, Tract in Applications, the MCP in Claude Code
 //   tract init [slug] [Name]      write a blank .tract file here (or /mcp__tract__start in Claude Code drafts it from the code)
 //   tract                         open the board
-//   tract status                  every product: its bet, its test, its number, what's due
+//   tract status                  what to decide first across every product, then each product: its bet, its test, its number
 //   tract check [--strict] [--web]   fail when a fact's proof changed or is gone (CI and the commit hook); --web reads pages too
 //   tract hooks                   run tract check before every commit in this repo
 //   tract facts                   each fact and whether its code still proves it
@@ -248,25 +248,35 @@ switch (cmd) {
   case "status": {
     const g = await gtm();
     if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
-    const rows = await g.portfolio();
+    const { products: rows, decisions } = await g.home();
     if (!rows.length) fail("No products yet. Run /mcp__tract__start in Claude Code, or `tract init` in a repo.");
-    // What waits on you, exactly as the app lists it: how many, and the most pressing.
-    const now = async (product: string): Promise<string | null> => {
-      const items = await g.waiting(product);
-      const first = items[0];
-      return first ? `${first.title}${items.length > 1 ? ` (${items.length} waiting on you)` : ""}` : null;
+    // What to decide first across every product, in the app home's order (core/decide.ts).
+    if (decisions.length) {
+      out(`${decisions.length} ${decisions.length === 1 ? "thing" : "things"} to decide, first things first:`);
+      decisions.forEach((d, i) => {
+        out(`${String(i + 1).padStart(3)}. ${d.name.padEnd(18)} ${d.title}`);
+        if (d.sub) out(`${"".padEnd(24)}${d.sub.length > 140 ? `${d.sub.slice(0, 139).trimEnd()}…` : d.sub}`);
+      });
+    } else out("Nothing to decide.");
+    out("");
+    // Products in the order of their first decision, as the app's table lists them.
+    const firstAt = (product: string) => {
+      const i = decisions.findIndex((d) => d.product === product);
+      return i < 0 ? decisions.length : i;
     };
-    for (const r of rows) {
+    for (const r of [...rows].sort((a, b) => firstAt(a.product) - firstAt(b.product))) {
       const b = r.bet;
       const left = r.daysLeft === null ? "" : r.daysLeft < 0 ? ` (${-r.daysLeft}d over)` : ` (${r.daysLeft}d left)`;
       const num = r.primary ? `${r.primary.label} ${r.primary.value}${r.primary.before !== null ? ` (was ${r.primary.before})` : ""}` : r.counted ? `${b?.primary ?? "Count"} ${r.counted.n} (${r.counted.says})` : b?.primary ? `${b.primary}: not measured yet` : "no number";
       out(`${r.name.padEnd(18)} ${(b?.stage ?? "testing").padEnd(8)} ${num}`);
       out(`${"".padEnd(19)}bet: ${b?.says || "not written"}`);
       out(`${"".padEnd(19)}test: ${b?.test ? `${b.test.pass || "no pass line"} by ${b.test.by || "no date"}${left}` : "none"}`);
-      if (r.pace) out(`${"".padEnd(19)}chance: ${r.pace.says}`);
+      if (r.pace && !r.uncounted) out(`${"".padEnd(19)}chance: ${r.pace.says}`);
       if (r.checkpoint) out(`${"".padEnd(19)}check: ${r.checkpoint.says}`);
-      const next = await now(r.product);
-      if (next) out(`${"".padEnd(19)}now: ${next}`);
+      // Until it's counted, a row leads with what to decide instead of numbers.
+      if (r.uncounted) out(`${"".padEnd(19)}chance: too early (not counted)`);
+      out(`${"".padEnd(19)}results: ${r.results ?? "none yet"} · ${r.pulled ? `pulled ${r.pulled.slice(0, 10)}` : "not pulled yet"}`);
+      if (r.next) out(`${"".padEnd(19)}now: ${r.next}${r.waiting > 1 ? ` (${r.waiting} waiting on you)` : ""}`);
     }
     break;
   }

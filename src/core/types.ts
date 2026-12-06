@@ -169,6 +169,16 @@ export interface PortfolioRow {
   factsToCheck: number;
   // What needs your call now, in plain words, or null.
   due: string | null;
+  // Nothing has ever counted the bet: no reading, no result by ref, no count by hand. Until then
+  // the row leads with its next decision instead of numbers.
+  uncounted: boolean;
+  // Everything that came back by ref, in a line ("31 visits · $98"), or null when nothing has.
+  results: string | null;
+  // When results were last pulled for it, or null when they never have been.
+  pulled: string | null;
+  // How many decisions wait on you here, and the first of them: the same list the Inbox shows.
+  waiting: number;
+  next: string | null;
 }
 
 export interface Offer {
@@ -624,7 +634,7 @@ export interface ProductSummary {
 
 // One thing waiting on the person, most pressing first: a call to make, words to send or
 // publish, a fact to vouch for, something someone said. `ref` names what it's about.
-export const GATE_KINDS = ["call", "bet", "copy", "fact", "alert", "ship", "find", "proposal", "advice", "setup"] as const;
+export const GATE_KINDS = ["call", "bet", "count", "copy", "fact", "alert", "ship", "find", "proposal", "advice", "setup"] as const;
 export type GateKind = (typeof GATE_KINDS)[number];
 export interface GateItem {
   id: string;
@@ -632,6 +642,8 @@ export interface GateItem {
   title: string;
   sub: string;
   ref: { asset?: string; claim?: string; signal?: number; proposal?: number; card?: string } | null;
+  // A fact's: how many pieces of copy state it, so one said in many places ranks higher.
+  places?: number;
 }
 
 export interface ChannelInfo {

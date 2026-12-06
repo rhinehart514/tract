@@ -45,7 +45,7 @@ import { api } from "@/lib/api";
 import { amount } from "@/lib/arch";
 import { cn, plural } from "@/lib/utils";
 import { AgentThread, Conversation } from "./AgentThread";
-import { Gate } from "./Gate";
+import { Gate, mainOf } from "./Gate";
 import { ADD_KINDS, AssetChip, AssetPanel, KIND_LABEL, newAssetId } from "./story/AssetPanel";
 import { BetSentence } from "./story/BetSentence";
 import { CardPanel, type CardEdits } from "./story/CardPanel";
@@ -129,6 +129,8 @@ export function ProductView({
   onTools,
   onStart,
   switcher,
+  act = null,
+  onActed,
 }: {
   ws: Workspace;
   offer: Offer | null;
@@ -144,6 +146,9 @@ export function ProductView({
   onStart: () => void;
   // Which product, as a menu: top left on wide screens.
   switcher?: ReactNode;
+  // A decision picked on the portfolio home that needs this board: its one action runs on arrival.
+  act?: string | null;
+  onActed?: () => void;
 }) {
   const wide = useMedia(WIDE);
   // Replaying the day: the board as it was after one write, read-only, until Esc.
@@ -648,7 +653,35 @@ export function ProductView({
       void askAbout([], shipAsk(ws.unshipped.commits), "Write up what I shipped");
       setPop("talk");
     },
+    count: () => {
+      setPop(null);
+      // The bet's card sits in the Claude tab with nothing selected; it's where you count.
+      setInboxOpen(null);
+      setTab("claude");
+      setEditingBet(false);
+      select([]);
+      requestAnimationFrame(() => {
+        const card = document.getElementById("bet-card");
+        card?.scrollIntoView({ block: "nearest" });
+        card?.focus();
+      });
+    },
   };
+  // A decision picked on the portfolio home: run its one action here, once.
+  // It runs on the next frame, once the board has drawn, and a frame cancelled before it runs never acts.
+  useEffect(() => {
+    if (!act) return;
+    const frame = requestAnimationFrame(() => {
+      const t = ws.waiting.find((x) => x.id === act);
+      const main = t ? mainOf(t, ws.product, bet) : null;
+      if (main?.open) main.open(gateActions);
+      else if (t) setInboxOpen(t.id);
+      onActed?.();
+    });
+    return () => cancelAnimationFrame(frame);
+    // Only when a new decision arrives; the actions are rebuilt every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [act]);
   // A lens dims every card it doesn't name.
   const lens = pop === "copy" ? new Set(ws.assets.flatMap((a) => (a.card ? [a.card] : []))) : pop === "facts" ? new Set([...proofs.byNode].filter(([, list]) => list.length > 0).map(([id]) => id)) : null;
   // A lens that names no card leaves the board alone.
@@ -1352,6 +1385,13 @@ export function ProductView({
         {claudeScope.length > 3 && <span>+{claudeScope.length - 3}</span>}
       </div>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        {/* Until the bet's first count there are no numbers to lead with: the next decision leads. */}
+        {claudeScope.length === 0 && !editingBet && ws.waiting.some((t) => t.id === "count") && ws.waiting[0] && (
+          <section aria-label="Next decision" className="space-y-2 rounded-panel bg-background p-4 shadow-card ring-1 ring-border/60">
+            <p className="text-xs text-muted-foreground">Next · 1 of {ws.waiting.length}</p>
+            <Gate flat product={ws.product} items={[ws.waiting[0]]} bet={bet} onChanged={onReload} actions={gateActions} />
+          </section>
+        )}
         {claudeScope.length === 0 &&
           (bet && !editingBet && (bet.says || bet.test?.pass) ? (
             <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} byRef={ws.betCount}>
@@ -1453,7 +1493,7 @@ export function ProductView({
           </span>
           <span className="min-w-0 leading-tight">
             <span className="block truncate text-sm font-medium text-foreground">{gtmName}</span>
-            {bet?.says && <span className="block max-w-[60ch] truncate text-[11px] text-muted-foreground">{bet.says}{page?.bet?.of ? ` · ${page.bet.n ?? 0} of ${page.bet.of}` : ""}{dueWords(daysTo(bet.test?.by ?? "", now)) ? ` · ${dueWords(daysTo(bet.test?.by ?? "", now))}` : ""}</span>}
+            {bet?.says && <span className="block max-w-[60ch] truncate text-[11px] text-muted-foreground">{bet.says}{ws.waiting.some((t) => t.id === "count") ? " · not counted" : page?.bet?.of ? ` · ${page.bet.n ?? 0} of ${page.bet.of}` : ""}{dueWords(daysTo(bet.test?.by ?? "", now)) ? ` · ${dueWords(daysTo(bet.test?.by ?? "", now))}` : ""}</span>}
           </span>
           <span className="flex-1" />
           {running.length > 0 && (
@@ -1733,7 +1773,7 @@ export function ProductView({
                 className={cn("flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-selection", p.id === ws.page ? "bg-foreground font-medium text-background" : "bg-muted text-foreground")}
               >
                 {p.name}
-                {p.bet?.of ? <span className={cn("text-[11px] tabular-nums", p.id === ws.page ? "text-background/70" : "text-muted-foreground")}>{p.bet.n ?? 0}/{p.bet.of}</span> : null}
+                {p.bet?.of && (p.bet.n !== null || p.bet.tally.length > 0) ? <span className={cn("text-[11px] tabular-nums", p.id === ws.page ? "text-background/70" : "text-muted-foreground")}>{p.bet.n ?? 0}/{p.bet.of}</span> : null}
               </button>
             ))}
           </nav>
@@ -1744,6 +1784,12 @@ export function ProductView({
         <div className="border-b border-border px-4 py-3">
           <BetSentence key={ws.product} product={ws.product} bet={bet} onSaved={onReload} />
         </div>
+        {/* A bet under test is counted on its card, on a phone too: "Count it" in the deck brings you here. */}
+        {bet?.stage === "testing" && bet.says && (
+          <div className="border-b border-border px-4 py-4">
+            <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} byRef={ws.betCount} />
+          </div>
+        )}
         {(errorLine || trail) && (
           <div className="flex flex-col gap-2 px-4 pt-3">
             <AnimatePresence initial={false}>

@@ -235,7 +235,11 @@ file.
    when read, checked, published or sent; an approval keeps what each said, so a change asks for a fresh
    look. A template is approved once after a sample, with every item still checked; and copy can publish as
    a pull request through the person's own `gh` (`src/truth/pullrequest.ts`).
-9. **The canvas of real things and the portfolio table.**
+9. **The canvas of real things and the portfolio table.** Started 2026-12-06 with the portfolio home:
+   the app opens on one ranked list of decisions across every product (`src/core/decide.ts`: what each
+   unblocks, how soon its bet ends) over the products table; each Inbox and the phone deck read the same
+   list; until a bet's first count, its row and board lead with the next decision. `tract status` and a
+   typed `get_portfolio` give the same list. The canvas of real things is still to come.
 
 ## Not decided yet
 
