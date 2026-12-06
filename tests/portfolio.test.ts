@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
+import { flatDecisions, withProduct, type Decision } from "../src/core/decide.ts";
 import { PortfolioOut } from "../src/mcp/portfolio.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { createApp } from "../src/server/http.ts";
@@ -75,11 +76,66 @@ describe("the portfolio home", () => {
   it("ranks the never-counted bet that ends first above everything else", async () => {
     const { decisions } = await gtm.home(TODAY);
     // The counts first, the sooner end first; gamma's missing bet has no end to hurry it.
-    expect(decisions.slice(0, 3).map((d) => `${d.product}:${d.kind}`)).toEqual(["alpha:count", "beta:count", "gamma:bet"]);
+    expect(flatDecisions(decisions).slice(0, 3).map((d) => `${d.product}:${d.kind}`)).toEqual(["alpha:count", "beta:count", "gamma:bet"]);
+    // Alpha's and beta's uncounted bets are one decision of one shape, in the place of the first.
+    expect(decisions[0]).toMatchObject({ id: "group-count", product: "", name: "2 products", title: "2 bets have never been counted" });
+    expect(decisions[0]?.group?.map((d) => d.product)).toEqual(["alpha", "beta"]);
+  });
+
+  it("folds the same setup across products into one step for all, and leaves killed bets out", async () => {
+    const { decisions } = await gtm.home(TODAY);
+    const setup = decisions.find((d) => d.id === "group-setup-commit-check");
+    expect(setup).toMatchObject({ batch: "commit-check", title: "3 products: check facts on every commit. Set it up for all?" });
+    // A killed bet is settled: nothing of it waits on you, so nothing on the home can bring it back.
+    await gtm.truth.setBet("beta", { stage: "killed", says: "Agencies pay", test: { by: "2027-03-01", pass: "10 paying agencies" }, primary: "Paying agencies", log: [{ on: TODAY, stage: "killed", why: "Nobody paid" }] });
+    expect(flatDecisions((await gtm.home(TODAY)).decisions).some((d) => d.product === "beta" && d.kind === "call")).toBe(false);
+    expect(await gtm.waiting("beta", TODAY)).toEqual([]);
+  });
+
+  it("keeps each product's row, and works out again only the product that changed", async () => {
+    await gtm.home(TODAY);
+    const kept = async () => Object.fromEntries((await gtm.store.all("select product, key from portfolio_rows")).map((r) => [String(r.product), String(r.key)]));
+    const before = await kept();
+    expect(Object.keys(before).sort()).toEqual(["alpha", "beta", "gamma"]);
+    // A result for alpha changes only alpha's key.
+    await gtm.recordOutcome({ product: "alpha", ref: "launch-post", kind: "visit", value: 3, observedAt: TODAY, source: "you", createdBy: "you" });
+    const one = await gtm.portfolioRow("alpha", TODAY);
+    expect(one.row?.results).toMatch(/3 visit/);
+    const after = await kept();
+    expect(after.alpha).not.toBe(before.alpha);
+    expect([after.beta, after.gamma]).toEqual([before.beta, before.gamma]);
+    // An edit to gamma's file shows on the next read, and the home and the one-product read agree.
+    await gtm.truth.setBet("gamma", { stage: "testing", says: "Shops pay", test: { by: "2027-04-01", pass: "5 shops" }, primary: "Paying shops", log: [] });
+    const home = await gtm.home(TODAY);
+    expect(home.products.find((r) => r.product === "gamma")?.bet?.says).toBe("Shops pay");
+    expect((await gtm.portfolioRow("gamma", TODAY)).row).toEqual(home.products.find((r) => r.product === "gamma"));
+    // Swapping one product's answer into the home gives what reading the whole home gives.
+    const was = await gtm.home(TODAY);
+    await gtm.recordOutcome({ product: "beta", ref: "launch-post", kind: "signup", value: 1, observedAt: TODAY, source: "you", createdBy: "you" });
+    const b = await gtm.portfolioRow("beta", TODAY);
+    expect(withProduct(was, "beta", b.row, b.source)).toEqual(await gtm.home(TODAY));
+  });
+
+  it("works a row out again when a code change or who a result is about changes", async () => {
+    await gtm.home(TODAY);
+    const keyOf = async (p: string) => String((await gtm.store.one("select key from portfolio_rows where product = ?", p))?.key);
+    const before = await keyOf("beta");
+    await gtm.store.run("insert into code_changes (product, title, change) values ('beta', 'Add pricing', 'Add a pricing page')");
+    const home = await gtm.home(TODAY);
+    expect(await keyOf("beta")).not.toBe(before);
+    expect(flatDecisions(home.decisions).some((d) => d.product === "beta" && d.title === "Change the product: Add pricing")).toBe(true);
+    const o = await gtm.recordOutcome({ product: "beta", ref: "launch-post", kind: "signup", value: 1, observedAt: TODAY, source: "you", createdBy: "you" });
+    await gtm.home(TODAY);
+    const counted = await keyOf("beta");
+    const e = await gtm.store.one("insert into entities (kind, name, owner_product) values ('person', 'Ada', 'beta') returning id");
+    await gtm.store.run("insert into signal_outcome_people (outcome, entity) values (?, ?)", o.outcome.id, Number(e?.id));
+    await gtm.home(TODAY);
+    expect(await keyOf("beta")).not.toBe(counted);
   });
 
   it("says one count everywhere: the menu, each Inbox, the home, the API and MCP", async () => {
-    const { products, decisions } = await gtm.home(TODAY);
+    const { products, decisions: grouped } = await gtm.home(TODAY);
+    const decisions = flatDecisions(grouped);
     const state = await gtm.state();
     const menu = state.products.reduce((n, p) => n + p.waiting, 0);
     expect(decisions.length).toBe(menu);
@@ -92,13 +148,18 @@ describe("the portfolio home", () => {
       // The Inbox is the ranked list, filtered to its product, in the same order.
       expect(decisions.filter((d) => d.product === p.id).map((d) => d.id)).toEqual(inbox.map((i) => i.id));
     }
-    const api = (await (await createApp(gtm).request("/api/portfolio")).json()) as { decisions: unknown[]; products: unknown[] };
-    expect(api.decisions).toHaveLength(menu);
+    const api = (await (await createApp(gtm).request("/api/portfolio")).json()) as { decisions: Decision[]; products: unknown[] };
+    expect(flatDecisions(api.decisions)).toHaveLength(menu);
     const out = PortfolioOut.parse((await tools(gtm).get_portfolio?.handler({}))?.structuredContent);
-    expect(out.decisions).toHaveLength(menu);
+    expect(out.total?.decisions).toBe(menu);
+    expect(out.decisions).toHaveLength(Math.min(grouped.length, 25));
     expect(out.decisions.map((d) => d.rank)).toEqual(out.decisions.map((_, i) => i + 1));
-    expect(out.decisions[0]?.link).toMatch(/#\/p\/alpha$/);
+    expect(out.decisions[0]?.members?.[0]?.product).toBe("alpha");
     expect(out.products.map((r) => r.product).sort()).toEqual(["alpha", "beta", "gamma"]);
+    // One product, groups opened: its own decisions, linked to its board.
+    const mine = PortfolioOut.parse((await tools(gtm).get_portfolio?.handler({ product: "alpha", detail: true }))?.structuredContent);
+    expect(mine.decisions.map((d) => d.id)).toEqual((await gtm.waiting("alpha", TODAY)).map((i) => i.id));
+    expect(mine.decisions[0]?.link).toMatch(/#\/p\/alpha$/);
   });
 
   it("weighs a fact by how many pieces of copy state it", async () => {

@@ -5,11 +5,14 @@
 import { hc } from "hono/client";
 import { z } from "zod";
 import type { Verdict } from "@core/checks.ts";
-import type { Decision } from "@core/decide.ts";
+import type { Decision, DecisionSource } from "@core/decide.ts";
 import type { Relationship } from "@core/relationships.ts";
 import type { Things } from "@core/things.ts";
-import type { Asset, AssetKind, AgentRequest, CodeChange, Bet, Connector, GtmChecks, PortfolioRow, Snapshot, You, Architecture, SurfacePreview, Workspace, Offer, Proposal, Signal, State, StrategyRule } from "@core/types.ts";
+import type { Asset, AssetKind, AgentRequest, CodeChange, Bet, Connector, GtmChecks, PortfolioRow, Snapshot, You, Architecture, SurfacePreview, Workspace, Offer, ProductSummary, Proposal, Signal, State, StrategyRule } from "@core/types.ts";
 import type { AppType } from "../../../src/server/http.ts";
+
+export type Spend = { daily: number; spent: number; held: number; left: number };
+export type Portfolio = { you: You; products: PortfolioRow[]; decisions: Decision[]; budget: Spend };
 
 export type Repo = { dir: string; name: string; active: number; tract: boolean; product: string | null };
 
@@ -43,7 +46,8 @@ export const startOfDay = (at = new Date()): Date => new Date(at.getFullYear(), 
 const asset = (product: string, id: string) => ({ param: { product, asset: id } });
 
 export const api = {
-  state: (): Promise<State> => call(r.state.$get()),
+  // The menu only: finds and people stay on the server.
+  state: (): Promise<State> => call(r.state.$get({ query: { lean: "1" } })),
   offer: (product: string): Promise<Offer> => call(r.products[":product"].offer.$get({ param: { product } })),
   confirmClaim: (product: string, claim: string): Promise<Offer> => call(r.products[":product"].claims[":claim"].confirm.$post({ param: { product, claim: encodeURIComponent(claim) } })),
   // Drop a fact the product no longer backs.
@@ -97,7 +101,13 @@ export const api = {
   connectors: (product: string, refresh = false): Promise<Connector[]> => call(r.products[":product"].connectors.$get({ param: { product }, query: refresh ? { refresh: "1" } : {} })),
   connect: (product: string, name: string, on: boolean): Promise<Connector[]> => call(r.products[":product"].connectors.$post({ param: { product }, json: { name, on } })),
 
-  portfolio: (): Promise<{ you: You; products: PortfolioRow[]; decisions: Decision[] }> => call(r.portfolio.$get()),
+  portfolio: (): Promise<Portfolio> => call(r.portfolio.$get()),
+  // One product's row, decisions and menu line, after a change to that product only.
+  portfolioRow: (product: string): Promise<{ row: PortfolioRow | null; source: DecisionSource | null; summary: ProductSummary }> => call(r.portfolio[":product"].$get({ param: { product } })),
+  // Setup for the products the person chose, in one step.
+  commitCheckMany: (products: string[]): Promise<{ done: string[]; skipped: { product: string; why: string }[] }> => call(r.portfolio["commit-check"].$post({ json: { products } })),
+  grantMany: (name: string, on: boolean, products: string[]): Promise<{ granted: number }> => call(r.portfolio.connectors.$post({ json: { name, on, products } })),
+  setBudget: (daily: number): Promise<Spend> => call(r.portfolio.budget.$put({ json: { daily } })),
   saveYou: (you: You): Promise<You> => call(r.you.$put({ json: you })),
   doneAdvice: (product: string, node = ""): Promise<{ ok: true }> => call(r.products[":product"].advice.$delete({ param: { product }, query: { node } })),
   adoptAdvice: (product: string, node = ""): Promise<{ ok: true }> => call(r.products[":product"].advice.adopt.$post({ param: { product }, query: { node } })),

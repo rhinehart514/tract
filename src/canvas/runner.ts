@@ -25,6 +25,7 @@ import type { AgentRequest } from "../core/types.ts";
 import type { Connectors, Discovered } from "../signal/connectors.ts";
 import type { AgentRequests } from "./requests.ts";
 import { startSteps } from "../mcp/prompts.ts";
+import type { Budget } from "./budget.ts";
 
 const CLI = fileURLToPath(new URL("../cli.ts", import.meta.url));
 const LIMIT_MS = 6 * 60 * 1000;
@@ -367,7 +368,8 @@ export interface AgentRunner {
   // and git plus the repo's test command, nothing else. Resolves when the run ends; Tract commits.
   change(request: AgentRequest, work: string, prompt: string, test: string | null): Promise<ChangeRun>;
   // Looks for where the code makes each fact true (or says otherwise). Reads only.
-  prove(prompt: string, repo: string, budgetUsd?: number): Promise<ProveRun>;
+  // `product`: whose facts, so its spend counts against the portfolio's day.
+  prove(prompt: string, repo: string, budgetUsd?: number, product?: string): Promise<ProveRun>;
   // Resolves once the request is taken (it throws if someone already is on it); the run goes on.
   run(request: AgentRequest, repo: string): Promise<void>;
   stop(id: number): void;
@@ -377,7 +379,8 @@ export interface AgentRunner {
   mail(request: AgentRequest, repo: string): Promise<void>;
   // Pulls results by ref: the granted connectors' read tools, record_outcome and get_outcomes, nothing else.
   // budgetUsd lowers this run's cap (what's left of the product's daily ceiling).
-  collect(prompt: string, repo: string, open: Discovered[], budgetUsd?: number): Promise<CollectRun>;
+  // `product`: whose results, so its spend counts against the portfolio's day and its MCP reads stay its own.
+  collect(prompt: string, repo: string, open: Discovered[], budgetUsd?: number, product?: string): Promise<CollectRun>;
 }
 
 export interface CollectRun {
@@ -398,10 +401,14 @@ export interface RunnerOptions {
   model?: string;
   budgetUsd?: number;
   limitMs?: number;
+  // The portfolio's daily budget: every run asks it for its cap, and keeps what it cost there.
+  budget?: Budget;
 }
 
 interface Spec {
   kind: RunKind;
+  // The product the run is for: its MCP server reads only this product's people (src/mcp/scope.ts).
+  product: string;
   prompt: string;
   cwd: string;
   builtins: string[];
@@ -440,7 +447,8 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
   const running = new Map<number, AbortController>();
   const starts = new Map<string, StartRun>();
   const stopped = new Set<number>();
-  const mcpServers: Options["mcpServers"] = { tract: { type: "stdio", command: process.execPath, args: [CLI, "mcp"], env: { TRACT_STORE: store.dir, TRACT_DB: store.sqlite } } };
+  // Each run's MCP server is told the product it's for: people data of any other product is refused.
+  const mcpServers = (product: string): Options["mcpServers"] => ({ tract: { type: "stdio", command: process.execPath, args: [CLI, "mcp"], env: { TRACT_STORE: store.dir, TRACT_DB: store.sqlite, TRACT_PRODUCT: product } } });
 
   const labelOf = (tool: string, open: Discovered[]): string => {
     const said = SAYS[tool.replace("mcp__tract__", "")];
@@ -463,7 +471,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       // The person's own settings, CLAUDE.md, hooks and allow rules don't load.
       settingSources: [],
       strictMcpConfig: spec.noMcp ? true : spec.strict,
-      mcpServers: spec.noMcp ? {} : mcpServers,
+      mcpServers: spec.noMcp ? {} : mcpServers(spec.product),
       tools: spec.builtins,
       // No allowedTools: a bare entry there auto-approves the tool before canUseTool is asked,
       // so the list is enforced by the gate on every call instead, and again by PreToolUse.
@@ -481,8 +489,20 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
   }
 
   // Runs one query to its end. `each` sees every message (progress, Gmail's answer).
-  const drive = async (spec: Spec, abort: AbortController, each: (m: SDKMessage) => void, onDenied: (tool: string) => void): Promise<Outcome> => {
-    const model = opts.model ?? MODELS[spec.kind];
+  const drive = async (asked: Spec, abort: AbortController, each: (m: SDKMessage) => void, onDenied: (tool: string) => void): Promise<Outcome> => {
+    const model = opts.model ?? MODELS[asked.kind];
+    // The portfolio's day comes first: a run gets at most what's left of it, and none once it's spent.
+    const grant = opts.budget ? await opts.budget.take(asked.product, asked.kind, capOf(asked)) : null;
+    if (grant && grant.cap <= 0) {
+      await grant.done(null);
+      return { output: null, error: opts.budget?.spentWords(await opts.budget.daily()) ?? "", costUsd: null, durationMs: 0, model };
+    }
+    const spec = grant ? { ...asked, budgetUsd: grant.cap } : asked;
+    const o = await driveCapped(spec, abort, each, onDenied, model);
+    await grant?.done(o.costUsd).catch(() => undefined);
+    return o;
+  };
+  const driveCapped = async (spec: Spec, abort: AbortController, each: (m: SDKMessage) => void, onDenied: (tool: string) => void, model: string): Promise<Outcome> => {
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
@@ -583,7 +603,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
           const reads = open.flatMap((c) => c.reads);
           runRequest(
             request,
-            { kind: "board", prompt: promptFor(request, earlier, open), cwd: repo, builtins: [...READERS, ...WEB], allowed: [...tract(TOOLS), ...reads, ...READERS, ...WEB], reads, strict: open.length === 0, schema: ANSWER_SCHEMA },
+            { kind: "board", product: request.product, prompt: promptFor(request, earlier, open), cwd: repo, builtins: [...READERS, ...WEB], allowed: [...tract(TOOLS), ...reads, ...READERS, ...WEB], reads, strict: open.length === 0, schema: ANSWER_SCHEMA },
             open,
             answerOf,
           );
@@ -606,6 +626,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
             request,
             {
               kind: "mail",
+              product: request.product,
               prompt: `${request.instruction}\nCall ${tool} exactly once with these values. Never send anything. Then give your structured answer: saved is true only if the tool returned without an error, and note is one line saying the draft is in Gmail Drafts (or why not).`,
               cwd: repo,
               builtins: [],
@@ -624,11 +645,11 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
         })
         .catch((e: unknown) => requests.fail(request.id, e instanceof Error ? e.message : String(e)).catch(() => undefined));
     },
-    async collect(prompt, repo, open, budgetUsd) {
+    async collect(prompt, repo, open, budgetUsd, product = "") {
       const reads = open.flatMap((c) => c.reads);
       const calls: string[] = [];
       const o = await drive(
-        { kind: "results", prompt, cwd: repo, builtins: [], allowed: [...tract(RESULTS_TOOLS), ...reads], reads, strict: open.length === 0, schema: RESULTS_SCHEMA, ...(budgetUsd === undefined ? {} : { budgetUsd }) },
+        { kind: "results", product, prompt, cwd: repo, builtins: [], allowed: [...tract(RESULTS_TOOLS), ...reads], reads, strict: open.length === 0, schema: RESULTS_SCHEMA, ...(budgetUsd === undefined ? {} : { budgetUsd }) },
         new AbortController(),
         (m) => {
           for (const t of toolUses(m)) calls.push(t.name);
@@ -650,7 +671,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       };
       try {
         const o = await drive(
-          { kind: "change", prompt, cwd: work, builtins: CHANGERS, allowed: CHANGERS, reads: [], strict: true, noMcp: true, schema: CHANGE_SCHEMA, policy: changePolicy(work, test), limitMs: opts.limitMs ?? CHANGE_LIMIT_MS },
+          { kind: "change", product: request.product, prompt, cwd: work, builtins: CHANGERS, allowed: CHANGERS, reads: [], strict: true, noMcp: true, schema: CHANGE_SCHEMA, policy: changePolicy(work, test), limitMs: opts.limitMs ?? CHANGE_LIMIT_MS },
           abort,
           (m) => {
             for (const t of toolUses(m)) {
@@ -672,10 +693,10 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
         running.delete(request.id);
       }
     },
-    async prove(prompt, repo, budgetUsd) {
+    async prove(prompt, repo, budgetUsd, product = "") {
       const calls: string[] = [];
       const o = await drive(
-        { kind: "prove", prompt, cwd: repo, builtins: READERS, allowed: READERS, reads: [], strict: true, noMcp: true, schema: PROVE_SCHEMA, policy: changePolicy(repo, null), ...(budgetUsd === undefined ? {} : { budgetUsd }) },
+        { kind: "prove", product, prompt, cwd: repo, builtins: READERS, allowed: READERS, reads: [], strict: true, noMcp: true, schema: PROVE_SCHEMA, policy: changePolicy(repo, null), ...(budgetUsd === undefined ? {} : { budgetUsd }) },
         new AbortController(),
         (m) => {
           for (const t of toolUses(m)) calls.push(t.name);
@@ -705,6 +726,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       starts.set(dir, s);
       const spec: Spec = {
         kind: "start",
+        product: "",
         prompt: `${startSteps(dir)}\nWhen the board is proposed, stop: the person is already looking at the app, so skip open_board. Give your structured answer: \`answer\` in one line, \`changed\` listing what you wrote.`,
         cwd: dir,
         builtins: READERS,

@@ -3,6 +3,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { api } from "@/lib/api";
 import { apply, Change, parsed } from "@/lib/changes";
 
 export function useLiveEvents(): void {
@@ -18,7 +19,7 @@ export function useLiveEvents(): void {
       source = s;
       s.addEventListener("change", (m) => {
         const e = Change.safeParse(parsed(String(m.data)));
-        if (e.success) apply(qc, e.data);
+        if (e.success) apply(qc, e.data, api.portfolioRow);
       });
       // After a drop (the server restarted, the laptop slept), anything could have changed.
       s.addEventListener("ready", () => {

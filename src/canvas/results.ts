@@ -98,7 +98,7 @@ export const pullResults = async (gtm: Gtm, runner: AgentRunner | null, product:
   if (!open.length)
     return done({ ok: false, recorded: 0, note: `No tools are granted for ${product}, so there's nothing to read results from. ${missing[0] ?? "Grant a tool like Stripe, Vercel or PostHog"} in Tract's settings, then pull again.`, missing: missing.length ? missing : [`Grant Stripe, Vercel or PostHog for ${product}`], costUsd: null, calls: [] }, false);
   const before = (await gtm.outcomes.list(product)).length;
-  const run = await runner.collect(await resultsPrompt(gtm, product, since, open, today), repo, open, o.budgetUsd);
+  const run = await runner.collect(await resultsPrompt(gtm, product, since, open, today), repo, open, o.budgetUsd, product);
   const recorded = (await gtm.outcomes.list(product)).length - before;
   const said = [...missing, ...(run.output?.missing ?? []).filter((m) => !missing.some((x) => x.toLowerCase().includes(m.toLowerCase()))).map((m) => `Grant ${m} for ${product}`)];
   if (run.error) return done({ ok: false, recorded, note: run.error, missing: said, costUsd: run.costUsd, calls: run.calls });

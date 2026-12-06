@@ -33,7 +33,7 @@ import { serial } from "../shared/serial.ts";
 import type { WorkspaceStore } from "../core/store.ts";
 
 // Writes that wait on the outside world, so they don't queue behind each other or hold others up.
-const OUTSIDE = /^\/api\/(previews$|products\/[^/]+\/(results\/pull|connectors)$)/;
+const OUTSIDE = /^\/api\/(previews$|portfolio\/connectors$|products\/[^/]+\/(results\/pull|connectors)$)/;
 
 const WEB_DIR = fileURLToPath(new URL("../../dist/web/", import.meta.url));
 const HEARTBEAT_MS = 20_000;
@@ -141,7 +141,8 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       return writes(() => next());
     })
 
-    .get("/api/state", async (c) => c.json(await gtm.state()))
+    // lean=1: the menu only (what the app reads); without it, every find and person too, as before.
+    .get("/api/state", valid("query", z.object({ lean: z.string().optional() })), async (c) => c.json(await gtm.state({ lean: c.req.valid("query").lean === "1" })))
 
     // What changed, pushed: { product, kind } per change (see live.ts), and a comment every 20s.
     .get("/api/events", (c) =>
@@ -333,7 +334,34 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       return c.json(await gtm.connectors.grant(P, await gtm.truth.repoOf(P), b.name, b.on));
     })
     // The portfolio: you across every product, and where each one stands.
-    .get("/api/portfolio", async (c) => c.json({ you: readYou(), ...(await gtm.home()) }))
+    .get("/api/portfolio", async (c) => c.json({ you: readYou(), ...(await gtm.home()), budget: await gtm.budget.today() }))
+    // One product's row, its decisions and its menu line: what the home reads again when only it changed.
+    .get("/api/portfolio/:product", async (c) => c.json(await gtm.portfolioRow(c.req.param("product"))))
+    // Setup for many products in one step, for the products the person chose.
+    .post("/api/portfolio/commit-check", valid("json", z.object({ products: z.array(z.string().min(1).max(120)).min(1).max(1000) })), async (c) => {
+      const done: string[] = [];
+      const skipped: { product: string; why: string }[] = [];
+      for (const p of c.req.valid("json").products) {
+        try {
+          if (installHook(await gtm.truth.repoOf(p)) === "no-git") skipped.push({ product: p, why: "not a git repo" });
+          else done.push(p);
+        } catch (e) {
+          skipped.push({ product: p, why: e instanceof Error ? e.message : String(e) });
+        }
+      }
+      return c.json({ done, skipped });
+    })
+    .post("/api/portfolio/connectors", valid("json", z.object({ name: z.string().min(1).max(120), on: z.boolean(), products: z.array(z.string().min(1).max(120)).min(1).max(1000) })), async (c) => {
+      const b = c.req.valid("json");
+      const products = [];
+      for (const p of b.products) products.push({ id: p, repo: await gtm.truth.repoOf(p) });
+      return c.json({ granted: await gtm.connectors.grantMany(products, b.name, b.on) });
+    })
+    // One daily budget for agent work across every product.
+    .put("/api/portfolio/budget", valid("json", z.object({ daily: z.number().min(0).max(10_000) })), async (c) => {
+      await gtm.budget.setDaily(c.req.valid("json").daily);
+      return c.json(await gtm.budget.today());
+    })
     .put(
       "/api/you",
       valid(

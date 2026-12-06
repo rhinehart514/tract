@@ -226,9 +226,9 @@ test("fast arrow nudges all count, and undo takes the burst back in one go", asy
     // The card stays selected with its editor open; the keys go to the board.
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     for (let i = 0; i < 15; i++) await page.keyboard.press("Shift+ArrowRight");
-    // 15 saves go one at a time through the store; under a full run that can pass 5s. Slow saves are
-    // tracked in docs/evaluation/hundred.md; this test is about every nudge counting, not speed.
-    await expect.poll(xOf, { timeout: 15000 }).toBe(x0 + 150);
+    // Nudges made while a save is in flight go out together as the next save, so the burst lands in
+    // a write or two, not fifteen.
+    await expect.poll(xOf, { timeout: 5000 }).toBe(x0 + 150);
     await page.waitForTimeout(500);
     expect(await xOf()).toBe(x0 + 150);
     await page.keyboard.press("ControlOrMeta+z");

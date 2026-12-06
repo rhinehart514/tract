@@ -13,7 +13,7 @@ import { bindingOf, boundWords, countBet, countsProducts, proposeBinding, type B
 import { codeTools, codeToolsNow } from "./truth/codetools.ts";
 import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
 import { localDay } from "./core/dates.ts";
-import { daysLeftOf, findDecisions, rankDecisions, rankItems, reconfirmDue, reconfirmItem, type Decision, type DecisionSource } from "./core/decide.ts";
+import { daysLeftOf, findDecisions, groupDecisions, rankDecisions, rankItems, reconfirmDue, reconfirmItem, type Decision, type DecisionSource } from "./core/decide.ts";
 import { createAgentRequests, type AgentRequests } from "./canvas/requests.ts";
 import { createBoard, type Board } from "./canvas/board.ts";
 import { channelInfo, outgoing, TOO_LONG_FOR } from "./core/channels.ts";
@@ -25,6 +25,7 @@ import { GtmError } from "./shared/errors.ts";
 import { eventBus, type EventBus } from "./shared/events.ts";
 import { json, num, str } from "./shared/sql.ts";
 import type { WorkspaceStore } from "./core/store.ts";
+import { createRows, type RowEntry } from "./home.ts";
 import { backfillSignalEvidence, createLiveSignal, type LiveSignal } from "./signal/index.ts";
 import { createConnectors, discoverWithClaude, type Connectors, type Discover } from "./signal/connectors.ts";
 import { createEvidence } from "./signal/evidence.ts";
@@ -54,6 +55,7 @@ import { INDEX, placesNamed } from "./core/distribution.ts";
 const LIMIT_IDS = new Set(Object.values(INDEX).flatMap((r) => r.limits.map((l) => l.id)));
 import { ClaimChange } from "./truth/index.ts";
 import { createActivity, type Activity } from "./canvas/activity.ts";
+import { createBudget, type Budget } from "./canvas/budget.ts";
 import { createLinkCheck, runChecks } from "./canvas/gtmchecks.ts";
 import type { Architecture, GtmChecks, Offer } from "./core/types.ts";
 
@@ -69,6 +71,8 @@ export interface Gtm {
   readings: Readings;
   outcomes: Outcomes;
   connectors: Connectors;
+  // One daily budget for agent work across every product (src/canvas/budget.ts).
+  budget: Budget;
   board: Board;
   assets: Assets;
   // Changes to the product's own code, prepared as pull requests (src/canvas/changes.ts).
@@ -119,7 +123,11 @@ export interface Gtm {
   // Take a fact out of the .tract file, and any alert about it with it.
   dropClaim(product: string, claimId: string): Promise<void>;
 
-  state(): Promise<State>;
+  // `lean`: the menu only, with no finds or people (what the app reads).
+  state(o?: { lean?: boolean }): Promise<State>;
+  // One product's row, its decisions and its menu line: what the app reads again when only that
+  // product changed.
+  portfolioRow(product: string, today?: string): Promise<{ row: PortfolioRow | null; source: DecisionSource | null; summary: ProductSummary }>;
   // What waits on the person for one product, most pressing first. Nothing else asks for a click.
   waiting(product: string, today?: string): Promise<GateItem[]>;
   // Everything the app needs for one product.
@@ -467,8 +475,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const offer = await truth.offer(product);
     const bet = offer.bet;
     const items: GateItem[] = [];
-    // A call: the test's date has passed, or it's been killed.
-    if (bet?.stage === "killed") return [{ id: "call", kind: "call", title: "You killed this", sub: [...bet.log].reverse().find((e) => e.stage === "killed")?.why ?? "", ref: null }];
+    // A killed bet is settled: nothing about it waits on you, and nothing here brings it back (the
+    // bet card does, on purpose). A call is a test whose date has passed.
+    if (bet?.stage === "killed") return [];
     if (bet?.stage === "testing" && bet.test?.by && bet.test.by < today)
       items.push({ id: "call", kind: "call", title: `The test ended ${day(bet.test.by)}. Keep it or kill it?`, sub: bet.count || (await betCount(product, bet)) ? `${await countNow(product, bet)} so far${bet.test.pass ? `, against ${bet.test.pass}` : ""}.` : `Nothing counted${bet.test.pass ? ` against ${bet.test.pass}` : ""}.`, ref: null });
     if (!bet?.says) items.push({ id: "bet", kind: "bet", title: "Write the bet", sub: "", ref: null });
@@ -759,54 +768,69 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const hit = primaryOf(bet?.primary, Object.values(await readings.latest(product)).flat());
     return hit?.value ?? (await betCount(product, bet))?.n ?? bet?.count?.n ?? 0;
   };
-  // Every product as the weekly review sees it, and what waits on you across all of them, ranked.
-  // A product whose file can't be read is left out of both: the app shows it its own way.
-  const homeOf = async (today: string): Promise<{ products: PortfolioRow[]; decisions: Decision[] }> => {
-    const rows: PortfolioRow[] = [];
-    const sources: DecisionSource[] = [];
-    for (const p of await truth.list()) {
-      let o: Offer;
-      try {
-        o = await truth.offer(p.id);
-      } catch {
-        continue;
-      }
-      const b = o.bet;
-      const daysLeft = daysLeftOf(b?.test?.by, today);
-      // The primary number is the reading whose label the bet names, if a tool measured it.
-      const hit = primaryOf(b?.primary, Object.values(await readings.latest(p.id)).flat());
-      const byRef = hit ? null : await betCount(p.id, b, today);
-      const n = hit?.value ?? byRef?.n ?? b?.count?.n ?? 0;
-      // A tool's reading has no day-by-day history here: today's count stands in for a checkpoint's day.
-      const tally = hit ? [] : (byRef?.tally ?? b?.tally ?? []);
-      const pace = b && b.stage === "testing" ? paceOf(paceInput(b, n, byRef?.weeks?.map((w) => w.n)), today) : null;
-      const cp = b?.stage === "testing" ? nextCheckpoint(checkpointsOf(b, n, today, tally)) : null;
-      const factsToCheck = o.claims.filter((c) => c.status !== "verified").length;
-      const due =
-        b?.stage === "killed"
-          ? null
-          : b?.stage === "testing" && daysLeft !== null && daysLeft < 0
-          ? `The test ended ${-daysLeft}d ago. Keep, kill or scale?`
-          : pace?.verdict === "passed"
-          ? "It passed. Keep and scale?"
-          : cp?.state === "missed"
-          ? `${checkpointWords(cp)} Kill it, or say why it goes on?`
-          : pace?.verdict === "behind"
-          ? `${chanceShort(pace) ? `Only ${chanceShort(pace)} to pass` : "Behind"}: needs ${perWeek(pace.need ?? 0)} a week, getting ${perWeek(pace.rate ?? 0)}. Change the plan or the bet?`
-          : factsToCheck
-              ? `Check ${factsToCheck} fact${factsToCheck === 1 ? "" : "s"}`
-              : !b?.says
-                ? "Write the bet"
-                : null;
-      const items = await waiting(p.id, today);
-      sources.push({ product: p.id, name: p.name, daysLeft: b?.stage === "testing" ? daysLeft : null, items });
-      const all = await outcomes.list(p.id);
-      const pulled = await outcomes.lastPull(p.id);
-      const uncounted = b?.stage === "testing" && !(await everCounted(p.id, b));
-      const people = peopleLine(countsOf(await relationshipsFor(p.id, today)));
-      rows.push({ people, uncounted, results: shortLine(totalsOf(all)), pulled: pulled?.at ?? null, waiting: items.length, next: items[0]?.title ?? null, product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due });
+  // One product as the weekly review sees it, what waits on you for it, and its line in the menu
+  // (src/home.ts keeps it until something it reads changes). A product whose file can't be read
+  // has no row: the app shows it its own way.
+  const entryOf = async (p: { id: string; name: string; dir: string }, today: string): Promise<RowEntry> => {
+    const claimCounts = { verified: 0, stale: 0, removed: 0, unverified: 0 } as Record<(typeof CLAIM_STATUSES)[number], number>;
+    let o: Offer;
+    try {
+      o = await truth.offer(p.id);
+    } catch (e) {
+      // A file that's gone may be one commit away: git says which commit deleted it.
+      const problem = e instanceof Error ? e.message : String(e);
+      return { row: null, source: null, watch: [], wide: false, web: false, summary: { truthVersion: "", open: 0, claims: claimCounts, waiting: 0, problem, ...(e instanceof Error && /^No \.tract file/.test(e.message) ? { missing: true, lost: findLost(p.dir) } : {}) } };
     }
-    return { products: rows, decisions: rankDecisions(sources) };
+    for (const c of o.claims) claimCounts[c.status] += 1;
+    const b = o.bet;
+    const daysLeft = daysLeftOf(b?.test?.by, today);
+    // The primary number is the reading whose label the bet names, if a tool measured it.
+    const hit = primaryOf(b?.primary, Object.values(await readings.latest(p.id)).flat());
+    const byRef = hit ? null : await betCount(p.id, b, today);
+    const n = hit?.value ?? byRef?.n ?? b?.count?.n ?? 0;
+    // A tool's reading has no day-by-day history here: today's count stands in for a checkpoint's day.
+    const tally = hit ? [] : (byRef?.tally ?? b?.tally ?? []);
+    const pace = b && b.stage === "testing" ? paceOf(paceInput(b, n, byRef?.weeks?.map((w) => w.n)), today) : null;
+    const cp = b?.stage === "testing" ? nextCheckpoint(checkpointsOf(b, n, today, tally)) : null;
+    const factsToCheck = o.claims.filter((c) => c.status !== "verified").length;
+    const due =
+      b?.stage === "killed"
+        ? null
+        : b?.stage === "testing" && daysLeft !== null && daysLeft < 0
+        ? `The test ended ${-daysLeft}d ago. Keep, kill or scale?`
+        : pace?.verdict === "passed"
+        ? "It passed. Keep and scale?"
+        : cp?.state === "missed"
+        ? `${checkpointWords(cp)} Kill it, or say why it goes on?`
+        : pace?.verdict === "behind"
+        ? `${chanceShort(pace) ? `Only ${chanceShort(pace)} to pass` : "Behind"}: needs ${perWeek(pace.need ?? 0)} a week, getting ${perWeek(pace.rate ?? 0)}. Change the plan or the bet?`
+        : factsToCheck
+            ? `Check ${factsToCheck} fact${factsToCheck === 1 ? "" : "s"}`
+            : !b?.says
+              ? "Write the bet"
+              : null;
+    const items = await waiting(p.id, today);
+    const all = await outcomes.list(p.id);
+    const pulled = await outcomes.lastPull(p.id);
+    const uncounted = b?.stage === "testing" && !(await everCounted(p.id, b));
+    const people = peopleLine(countsOf(await relationshipsFor(p.id, today)));
+    const anchors = [...o.claims, ...o.held].flatMap((c) => (c.anchor ? [c.anchor] : []));
+    return {
+      row: { people, uncounted, results: shortLine(totalsOf(all)), pulled: pulled?.at ?? null, waiting: items.length, next: items[0]?.title ?? null, product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due },
+      source: { product: p.id, name: p.name, daysLeft: b?.stage === "testing" ? daysLeft : null, items },
+      summary: { truthVersion: o.version, open: (await signal.signals({ product: p.id, status: "open" })).length, claims: claimCounts, waiting: items.length },
+      watch: [...new Set(anchors.flatMap((a) => (a.kind === "url" ? [] : [a.path])))],
+      wide: countsProducts(bindingOf(b)),
+      web: anchors.some((a) => a.kind === "url"),
+    };
+  };
+  const rows = createRows(db, entryOf);
+  // Every product as the weekly review sees it, and what waits on you across all of them, ranked,
+  // with alike decisions across products folded into one.
+  const homeOf = async (today: string): Promise<{ products: PortfolioRow[]; decisions: Decision[] }> => {
+    const entries = await rows.all(await truth.list(), today);
+    const kept = [...entries.values()];
+    return { products: kept.flatMap((e) => (e.row ? [e.row] : [])), decisions: groupDecisions(rankDecisions(kept.flatMap((e) => (e.source ? [e.source] : [])))) };
   };
 
   // Whether anything has ever counted the bet: a tool's reading it names, a result by ref, or a count by hand.
@@ -905,6 +929,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     readings,
     outcomes,
     connectors,
+    budget: createBudget(db),
     async recordOutcome(o, who) {
       // The ref is the copy's id: the result lands on that copy when there is one.
       const asset = (await assetsOf(o.product)).some((a) => a.id === o.ref.trim()) ? o.ref.trim() : null;
@@ -1017,20 +1042,12 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     portfolio: async (today = localDay()) => (await homeOf(today)).products,
     home: (today = localDay()) => homeOf(today),
 
-    async state() {
-      const products: ProductSummary[] = [];
-      for (const p of await truth.list()) {
-        const claims = { verified: 0, stale: 0, removed: 0, unverified: 0 } as Record<(typeof CLAIM_STATUSES)[number], number>;
-        // One product whose file is gone or broken mustn't take every other product down with it.
-        try {
-          const offer = await truth.offer(p.id);
-          for (const c of offer.claims) claims[c.status] += 1;
-          products.push({ id: p.id, name: p.name, dir: p.dir, truthVersion: offer.version, open: (await signal.signals({ product: p.id, status: "open" })).length, claims, waiting: (await waiting(p.id)).length });
-        } catch (e) {
-          // A file that's gone may be one commit away: git says which commit deleted it.
-          products.push({ id: p.id, name: p.name, dir: p.dir, truthVersion: "", open: 0, claims, waiting: 0, problem: e instanceof Error ? e.message : String(e), ...(e instanceof Error && /^No \.tract file/.test(e.message) ? { missing: true, lost: findLost(p.dir) } : {}) });
-        }
-      }
+    async state(o = {}) {
+      const list = await truth.list();
+      const entries = await rows.all(list, localDay());
+      const products: ProductSummary[] = list.map((p) => ({ id: p.id, name: p.name, dir: p.dir, ...(entries.get(p.id)?.summary ?? { truthVersion: "", open: 0, claims: { verified: 0, stale: 0, removed: 0, unverified: 0 }, waiting: 0 }) }));
+      // Lean: the menu only. Every find and person across every product stays on the server.
+      if (o.lean) return { products, signals: [], entities: [], alerts: [], proposals: [], runs: [], channels: channelInfo() };
       return {
         products,
         signals: await signal.signals(),
@@ -1040,6 +1057,12 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         runs: await runsNow(),
         channels: channelInfo(),
       };
+    },
+    async portfolioRow(product, today = localDay()) {
+      const p = (await truth.list()).find((x) => x.id === product);
+      if (!p) throw new GtmError(`No product "${product}".`, 404, "unknown_product");
+      const e = await rows.one(p, today);
+      return { row: e.row, source: e.source, summary: { id: p.id, name: p.name, dir: p.dir, ...e.summary } };
     },
     close: () => db.close(),
   };

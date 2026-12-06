@@ -21,6 +21,9 @@
 //                                 log one result by hand (visit, signup, payment, reply, install, booking, call, donation, listing, subscriber, other)
 //   tract results pull [product]  read the tools you granted for results by ref since the last pull (Haiku, $0.10 cap)
 //   tract people [product] [--json]     where each person or company stands: asked, told, tried, paid, left, quiet
+//   tract share <product> <product>...  these products are one business: their agents may read each other's people
+//   tract share --off <product>   take a product out of its group again (`tract share` lists the groups)
+//   tract budget [dollars]        the daily budget for agent work across every product, and what's spent today
 //   tract subjects [product] [--json]   the real things the GTM is about: audiences, rivals, partners, channels, markets
 //   tract subjects merge <a> <b> [--product p]   a and b are one thing: fold a into b (every reference moves; a's id stays in b's history)
 //   tract store                   where people data lives (Postgres), and the SQLite file it came from
@@ -33,6 +36,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createGtm, type Gtm } from "./app.ts";
+import { peopleGroups, setPeopleGroup } from "./mcp/scope.ts";
 import { shootWithPlaywright, type Shoot } from "./signal/shots.ts";
 import { createAgentRunner } from "./canvas/runner.ts";
 import { startMcp } from "./mcp/server.ts";
@@ -234,9 +238,14 @@ switch (cmd) {
     await g.requests.recover();
     await g.changes.recover();
     // TRACT_CLAUDE names the Claude Code binary (a path, or a name that does not exist to run without an agent).
-    const runner = createAgentRunner(g.requests, g.connectors, { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, { bin: process.env.TRACT_CLAUDE ?? "claude" });
+    const runner = createAgentRunner(g.requests, g.connectors, { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, { bin: process.env.TRACT_CLAUDE ?? "claude", budget: g.budget });
     const url = await startServer(g, Number(process.env.TRACT_PORT ?? process.env.GTM_PORT ?? 4317), runner);
     out(`Tract is running at ${url}  (data: ${g.store.where})`);
+    // Keep the portfolio's rows worked out (src/home.ts): now, and again through the day, so the home
+    // opens at once, even on the first look of a new day.
+    const warm = () => void g.home().catch(() => undefined);
+    warm();
+    setInterval(warm, 15 * 60_000).unref();
     const host = await hostInfo();
     if (host?.imported && host.imported.at >= host.started) out(`Moved your data from ${host.imported.from} into Postgres. That file is untouched: it's your backup.`);
     out(runner ? "Claude Code answers requests from the board." : "Claude Code not found: requests wait for an agent connected with `tract mcp`.");
@@ -569,7 +578,7 @@ switch (cmd) {
       break;
     }
     if (sub === "pull") {
-      const runner = createAgentRunner(g.requests, g.connectors, { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, { bin: process.env.TRACT_CLAUDE ?? "claude", ...(process.env.TRACT_BUDGET ? { budgetUsd: Number(process.env.TRACT_BUDGET) } : {}) });
+      const runner = createAgentRunner(g.requests, g.connectors, { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, { bin: process.env.TRACT_CLAUDE ?? "claude", budget: g.budget, ...(process.env.TRACT_BUDGET ? { budgetUsd: Number(process.env.TRACT_BUDGET) } : {}) });
       out(`… Pulling results for ${P} by ref`);
       const r = await pullNow(g, runner, P);
       out(`${r.ok ? "✓" : "!"} ${r.note}`);
@@ -629,6 +638,31 @@ switch (cmd) {
         out(`  ${who.slice(0, 44).padEnd(46)} ${shortDay(r.last)}${r.quiet ? " · quiet" : ""}  ${latest?.what ?? ""}`);
       }
     }
+    break;
+  }
+  case "share": {
+    // Only the person groups products: an agent on one product never reads another's people otherwise (src/mcp/scope.ts).
+    const g = await gtm();
+    const known = new Set((await g.truth.list()).map((p) => p.id));
+    const named = args.filter((a) => !a.startsWith("--"));
+    for (const p of named) if (!known.has(p)) fail(`No product "${p}". Products: ${[...known].join(", ") || "none yet"}.`);
+    if (args.includes("--off")) await setPeopleGroup(g, (await peopleGroups(g)).find((x) => x.includes(named[0] ?? ""))?.filter((p) => p !== named[0]) ?? []);
+    else if (named.length === 1) fail("Name two or more products that are one business: tract share shop-a shop-b.");
+    else if (named.length > 1) await setPeopleGroup(g, named);
+    const groups = await peopleGroups(g);
+    out(groups.length ? groups.map((x) => `Share people: ${x.join(", ")}`).join("\n") : "Every product keeps its people to itself.");
+    break;
+  }
+  case "budget": {
+    const g = await gtm();
+    const set = args.find((a) => !a.startsWith("--"));
+    if (set !== undefined) {
+      const v = Number(set.replace(/^\$/, ""));
+      if (!Number.isFinite(v) || v < 0) fail("Say the daily budget in dollars: tract budget 5.");
+      await g.budget.setDaily(v);
+    }
+    const t = await g.budget.today();
+    out(`$${t.spent.toFixed(2)} of $${t.daily.toFixed(2)} spent today on agent work across every product.`);
     break;
   }
   case "subjects": {

@@ -115,7 +115,7 @@ export const proveFacts = async (ports: ProvePorts, runner: AgentRunner | null, 
     return ports.setSetting(product, SETTING, JSON.stringify({ head: moved || !was ? head : was.head, at: moved || !was ? now : was.at, seen }));
   };
   out.checked = facts.length;
-  const run = await runner.prove(provePrompt(offer, facts), repo, Math.min(o.budgetUsd ?? BUDGETS_USD.prove, BUDGETS_USD.prove));
+  const run = await runner.prove(provePrompt(offer, facts), repo, Math.min(o.budgetUsd ?? BUDGETS_USD.prove, BUDGETS_USD.prove), product);
   out.costUsd = run.costUsd;
   if (run.error || !run.output) {
     out.error = run.error || "The agent finished without an answer.";

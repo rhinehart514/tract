@@ -232,6 +232,21 @@ create trigger page_shots_never_truncated before truncate on page_shots for each
 create trigger page_shots_changed after insert on page_shots for each statement execute function tract_changed();
 `;
 
+// Each product's portfolio row and decisions, kept until what they read changes (src/home.ts). A
+// cache: deleting a row only means it's worked out again. No trigger: keeping a row isn't a change
+// anyone needs to see.
+const PORTFOLIO_ROWS = `
+create table portfolio_rows (product text primary key, key text not null, data text not null);
+`;
+
+// What every agent run cost, whatever its kind (a board request, a start, a Gmail draft, a results
+// pull), so one daily budget holds across the portfolio (src/canvas/budget.ts).
+const AGENT_SPEND = `
+create table agent_spend (id ${ID}, product text not null, kind text not null, cost_usd double precision not null, at text not null default ${NOW});
+create index agent_spend_at on agent_spend (at);
+create trigger agent_spend_changed after insert or update or delete on agent_spend for each statement execute function tract_changed();
+`;
+
 // Changes to the product's own code (docs/adr/0010): proposed by an agent or asked for by the person,
 // prepared as a pull request in the product's repo, done once the person merges it. The run itself
 // is an agent request (its steps, cost); this row is the lever's life. Not in TABLES: the old SQLite
@@ -264,4 +279,6 @@ export const MIGRATIONS: Migration[] = [
   { version: 5, name: "page pictures", sql: SHOTS },
   { version: 6, name: "code changes", sql: CODE_CHANGES },
   { version: 7, name: "outcome keys", sql: OUTCOME_KEYS },
+  { version: 8, name: "portfolio rows", sql: PORTFOLIO_ROWS },
+  { version: 9, name: "agent spend", sql: AGENT_SPEND },
 ];
