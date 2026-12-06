@@ -251,7 +251,21 @@ file.
    the app opens on one ranked list of decisions across every product (`src/core/decide.ts`: what each
    unblocks, how soon its bet ends) over the products table; each Inbox and the phone deck read the same
    list; until a bet's first count, its row and board lead with the next decision. `tract status` and a
-   typed `get_portfolio` give the same list. The canvas of real things is still to come.
+   typed `get_portfolio` give the same list. The canvas of real things built 2026-12-06: a product
+   opens on its pages (`views/things/RealThings.tsx`), each shown as a picture taken with Playwright's
+   Chromium when its snapshot is (`src/signal/shots.ts`, the `page_shots` table: a small JPEG, content
+   hashed, never changed, like evidence; without a browser the page shows its link preview and says
+   so). Every sentence on a page that states a fact is listed under it with its proof, read from the
+   page's text in its latest snapshot (`src/core/things.ts`); selecting one opens where it's said,
+   what proves it and when, and It's true, fix the wording, or drop it. Audiences show in their own
+   words, rivals with what changed between their last two snapshots, and copy waiting on you as the
+   real draft. Claude's new words for a fact and its suggested copy show in place as tracked changes
+   with Keep edit and Undo. Until the bet's first count the canvas leads with the next decision. Where
+   you put things is kept per product; the board of strategy cards stays as the Map. A fact only you
+   can vouch for asks for your yes again after 90 days (`reconfirmDue` in `src/core/decide.ts`).
+   Of the thirteen interactions, select (and multi-select), open, ask (the selection is sent with the
+   request), check and history work on the canvas; edit, connect, compare, make, watch, fork, decide
+   and publish are still to come there.
 
 ## Not decided yet
 

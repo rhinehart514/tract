@@ -62,6 +62,8 @@ export interface Claim {
   // What the anchor said when a person last confirmed it, and what it says now.
   confirmedExcerpt: string | null;
   currentExcerpt: string | null;
+  // When a person (or the code check, the first time it found the proof) last said yes.
+  confirmedOn?: string;
   // Set when the proof couldn't be read just now (a page that didn't answer, or a check that
   // skips pages): the status is the last one known, not a fresh one.
   unchecked?: string;

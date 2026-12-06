@@ -10,7 +10,7 @@
 import { basename } from "node:path";
 import { checkpointsOf, checkpointWords, chanceShort, isAmount, nextCheckpoint, paceOf, paceWords, perWeek, primaryOf, startOf, targetOf } from "./core/bet.ts";
 import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
-import { daysLeftOf, rankDecisions, rankItems, type Decision, type DecisionSource } from "./core/decide.ts";
+import { daysLeftOf, rankDecisions, rankItems, reconfirmDue, reconfirmItem, type Decision, type DecisionSource } from "./core/decide.ts";
 import { createAgentRequests, type AgentRequests } from "./canvas/requests.ts";
 import { createBoard, type Board } from "./canvas/board.ts";
 import { channelInfo, outgoing } from "./core/channels.ts";
@@ -26,6 +26,8 @@ import { backfillSignalEvidence, createLiveSignal, type LiveSignal } from "./sig
 import { createConnectors, discoverWithClaude, type Connectors, type Discover } from "./signal/connectors.ts";
 import { createEvidence } from "./signal/evidence.ts";
 import { createPreviews, pageExcerpt, type FetchHtml, type Previews } from "./signal/previews.ts";
+import { createShots, type Shoot, type Shots } from "./signal/shots.ts";
+import { claimSentences, pageChanges, type ThingRival, type Things, type ThingShot } from "./core/things.ts";
 import { createReadings, type Readings } from "./signal/readings.ts";
 import { createOutcomes, type OutcomeInput, type Outcomes } from "./signal/outcomes.ts";
 import type { EntityInput } from "./signal/entities.ts";
@@ -51,6 +53,8 @@ export interface Gtm {
   canvas: StrategyCanvas;
   events: EventBus;
   previews: Previews;
+  // Pictures of pages, taken when a snapshot is (when this machine has a browser for it).
+  shots: Shots;
   requests: AgentRequests;
   readings: Readings;
   outcomes: Outcomes;
@@ -104,6 +108,10 @@ export interface Gtm {
   waiting(product: string, today?: string): Promise<GateItem[]>;
   // Everything the app needs for one product.
   workspace(product: string): Promise<Workspace>;
+  // The product's real things: its pages with proof under each sentence that states a fact, its
+  // rivals' pages and what changed on them, and where you put each on the canvas.
+  things(product: string): Promise<Things>;
+  setThingsLayout(product: string, moves: Record<string, [number, number]>): Promise<Things["layout"]>;
   // The product's subjects, each with what references it and the company record it matches by domain.
   subjects(product: string): Promise<SubjectView[]>;
   // Every product as the weekly review sees it: its bet, its test, its number, what's due.
@@ -147,10 +155,13 @@ export const GMAIL_ASKED = "Put it in Gmail drafts";
 
 
 // `pages`: how pages are fetched and how long a reading counts (tests use a local server).
-export const createGtm = async (db: WorkspaceStore, discover: Discover = discoverWithClaude(), pages: { fetchHtml?: FetchHtml; freshMs?: number; timeoutMs?: number } = {}): Promise<Gtm> => {
+// `pages.shoot`: how a page's picture is taken (the app passes Playwright's; without it, pages show
+// their link preview).
+export const createGtm = async (db: WorkspaceStore, discover: Discover = discoverWithClaude(), pages: { fetchHtml?: FetchHtml; freshMs?: number; timeoutMs?: number; shoot?: Shoot | null } = {}): Promise<Gtm> => {
   const events = eventBus(db);
   const evidence = createEvidence(db);
-  const previews = createPreviews(db, evidence, pages.fetchHtml, pages);
+  const shots = createShots(db, pages.shoot ?? null);
+  const previews = createPreviews(db, evidence, pages.fetchHtml, { ...pages, shots });
   // Proof on a page is checked against its latest snapshot. Reading a fact asks for a fresh one in
   // the background; a page that didn't answer keeps its last snapshot and says so.
   const truth = createProductTruth(db, events, {
@@ -449,6 +460,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         const places = assets.filter((a) => claimsUsed(`${a.title}\n${a.body}`, offer.claims).some((u) => u.claimId === c.id)).length;
         items.push({ id: `${lost ? "fact-lost" : "fact"}-${c.id}`, kind: "fact", title: lost ? `${quoted(c.text)} has no proof` : `Is this true? ${quoted(c.text)}`, sub: places > 1 ? `${sub} Your copy says it in ${places} places.` : sub, ref: { claim: c.id }, places });
       }
+      // A yes only you could give, gone old: asked again (core/decide.ts).
+      const again = factFixes.has(c.id) ? null : reconfirmDue(c, today);
+      if (again !== null) items.push(reconfirmItem(c, again, assets.filter((a) => claimsUsed(`${a.title}\n${a.body}`, offer.claims).some((u) => u.claimId === c.id)).length));
       items.push(...(factFixes.get(c.id) ?? []));
       factFixes.delete(c.id);
     }
@@ -495,6 +509,76 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   };
 
   const pageOf = async (product: string): Promise<string> => (await truth.pages(product)).page;
+
+  // ------------------------------------------------------------- the canvas of real things
+
+  const THINGS_LAYOUT = "things-layout";
+  const layoutOf = async (product: string): Promise<Things["layout"]> => {
+    try {
+      const raw = JSON.parse((await activity.setting(product, THINGS_LAYOUT)) ?? "{}") as Record<string, unknown>;
+      return Object.fromEntries(Object.entries(raw).filter((e): e is [string, [number, number]] => Array.isArray(e[1]) && e[1].length === 2 && e[1].every((n) => typeof n === "number" && Number.isFinite(n))));
+    } catch {
+      return {};
+    }
+  };
+  const shotOf = async (url: string): Promise<ThingShot | null> => {
+    const s = await shots.latest(url);
+    return s ? { id: s.id, at: s.takenAt, width: s.width, height: s.height } : null;
+  };
+  const pageNow = async (url: string) => {
+    // Opening the canvas asks for a fresh read (at most once per cache window), in the background.
+    await previews.watch(url);
+    const st = await previews.state(url);
+    const versions = st.latest ? (await previews.history(url, 50)).length : 0;
+    const shot = await shotOf(url);
+    // A snapshot with no picture yet gets one taken now (in the background).
+    if (st.latest && !shot) shots.take(url, st.latest.evidence.id).catch(() => undefined);
+    return {
+      state: st,
+      snapshot: st.latest ? { at: st.okAt ?? st.latest.seenAt, title: st.latest.evidence.meta.title ?? st.latest.evidence.summary, versions } : null,
+      shot,
+      shotNote: shot ? null : (shots.problem(url) ?? (st.latest ? "Taking the page's picture." : null)),
+      error: st.error,
+      checkedAt: st.checkedAt,
+    };
+  };
+  const thingsOf = async (product: string): Promise<Things> => {
+    const board = await truth.architecture(product);
+    const offer = await truth.offer(product);
+    const claims = offer.claims;
+    const pagesOut: Things["pages"] = [];
+    for (const n of board.nodes.filter((x) => x.kind === "surface" && x.url && /^https?:\/\//i.test(x.url))) {
+      const url = n.url ?? "";
+      const p = await pageNow(url);
+      const { state, ...seen } = p;
+      pagesOut.push({ card: n.id, url, label: n.label, audience: n.audience ?? null, ...seen, sentences: state.latest ? claimSentences(state.latest.evidence.content, claims) : [] });
+    }
+    const rivals: ThingRival[] = [];
+    const subjectsNow = await truth.subjects(product);
+    const cardFor = new Map(board.nodes.filter((x) => x.subject).map((x) => [x.subject ?? "", x]));
+    const seen = new Set<string>();
+    const addRival = async (id: string, card: string | null, name: string, url: string | null) => {
+      if (seen.has(id)) return;
+      seen.add(id);
+      if (!url || !/^https?:\/\//i.test(url)) return void rivals.push({ id, card, name, url: null, snapshot: null, shot: null, shotNote: null, error: null, changed: null });
+      const p = await pageNow(url);
+      const hist = await previews.history(url, 2);
+      const [now, before] = hist;
+      rivals.push({ id, card, name, url, snapshot: p.snapshot, shot: p.shot, shotNote: p.shotNote, error: p.error, changed: now && before ? { since: before.seenAt, ...pageChanges(before.evidence.content, now.evidence.content) } : null });
+    };
+    for (const x of subjectsNow.filter((y) => y.kind === "rival")) {
+      const card = cardFor.get(x.id);
+      await addRival(card?.id ?? x.id, card?.id ?? null, x.name, x.url ?? card?.url ?? null);
+    }
+    for (const n of board.nodes.filter((x) => x.kind === "competitor")) await addRival(n.id, n.id, n.label, n.url ?? null);
+    const unaddressed = board.nodes.filter((x) => x.kind === "surface" && !(x.url && /^https?:\/\//i.test(x.url))).map((x) => ({ id: x.id, label: x.label }));
+    const edits: Things["edits"] = [];
+    for (const pr of (await truth.proposals(product)).filter((x) => x.status === "open" && (x.kind === "fact" || x.kind === "claim"))) {
+      const fix = ClaimChange.safeParse(pr.payload);
+      if (fix.success && fix.data.text && !fix.data.drop) edits.push({ proposal: pr.id, claim: fix.data.claim, text: fix.data.text, why: pr.rationale });
+    }
+    return { pages: pagesOut, rivals, unaddressed, edits, layout: await layoutOf(product) };
+  };
 
   // Each subject with the cards that show it on the open GTM, the rules scoped to it, the claims about
   // it, and the company record (Live Signal) with its domain. The join is by domain, read each time,
@@ -666,6 +750,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     },
     truth,
     previews,
+    shots,
     requests,
     readings,
     outcomes,
@@ -767,6 +852,13 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         // the cards that keep changing are the ones under-specified.
         heat: await activity.heat(product, new Date(new Date().setHours(0, 0, 0, 0)).toISOString()),
       };
+    },
+
+    things: (product) => thingsOf(product),
+    async setThingsLayout(product, moves) {
+      const now = { ...(await layoutOf(product)), ...moves };
+      await activity.setSetting(product, THINGS_LAYOUT, JSON.stringify(now));
+      return now;
     },
 
     portfolio: async (today = new Date().toISOString().slice(0, 10)) => (await homeOf(today)).products,

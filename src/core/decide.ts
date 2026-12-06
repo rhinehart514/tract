@@ -12,7 +12,8 @@
 // Ties keep the order they came in (each product's own order, then the products' order), so the
 // list is stable as you work through it.
 
-import type { GateItem } from "./types.ts";
+import { writtenOnly } from "./claimtext.ts";
+import type { Claim, GateItem } from "./types.ts";
 
 export interface DecisionSource {
   product: string;
@@ -35,6 +36,28 @@ export const daysLeftOf = (by: string | null | undefined, today: string): number
   return Number.isNaN(t) ? null : Math.round((t - Date.parse(today)) / 86_400_000);
 };
 
+// A yes only the person can give (a fact no file can prove: a service, support hours, a review by
+// a person) is asked for again after this many days. A fact the code proves never expires: the
+// commit check re-reads it.
+export const RECONFIRM_DAYS = 90;
+
+// A verified fact you vouched for, with your yes older than RECONFIRM_DAYS on `today`: the days since.
+export const reconfirmDue = (c: Claim, today: string): number | null => {
+  if (c.status !== "verified" || !c.confirmedOn || !writtenOnly(c)) return null;
+  const days = daysLeftOf(today, c.confirmedOn.slice(0, 10));
+  return days !== null && days >= RECONFIRM_DAYS ? days : null;
+};
+
+// The decision that asks for it: kind "fact", its id `fact-again-<claim>`.
+export const reconfirmItem = (c: Claim, days: number, places = 0): GateItem => ({
+  id: `fact-again-${c.id}`,
+  kind: "fact",
+  title: `Still true? “${c.text}”`,
+  sub: `You said yes ${Math.floor(days / 30)} months ago. Only you can vouch for it.${places > 1 ? ` Your copy says it in ${places} places.` : ""}`,
+  ref: { claim: c.id },
+  places,
+});
+
 // How much a fact you vouch for weighs per place that states it, and the most that adds.
 const PER_PLACE = 8;
 const PLACES_CAP = 4;
@@ -56,7 +79,8 @@ const unblocks = (t: GateItem): number => {
     case "fact":
       // One with nothing left to point at needs new proof or to go; one only you can vouch for
       // weighs more the more places state it.
-      return t.id.startsWith("fact-lost-") ? 70 : 50 + PER_PLACE * Math.min(t.places ?? 0, PLACES_CAP);
+      // A yes that's gone old weighs a little less than one never given.
+      return t.id.startsWith("fact-lost-") ? 70 : (t.id.startsWith("fact-again-") ? 42 : 50) + PER_PLACE * Math.min(t.places ?? 0, PLACES_CAP);
     case "proposal":
       // Claude's fix to a fact stands in for the fact itself.
       return t.ref?.claim ? 70 : 55;

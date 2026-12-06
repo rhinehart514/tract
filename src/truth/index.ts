@@ -224,7 +224,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       .map((c): Claim => {
         const lock = t.lock[c.id];
         const status: ClaimStatus = c.kind === "decision" && lock ? (lock.fingerprint === wordsPrint(c.text) ? "verified" : "stale") : "unverified";
-        return { id: c.id, text: c.text, anchor: null, status, confirmedExcerpt: lock?.excerpt ?? null, currentExcerpt: null, ...timeOf(c) };
+        return { id: c.id, text: c.text, anchor: null, status, confirmedExcerpt: lock?.excerpt ?? null, currentExcerpt: null, ...(lock?.confirmedAt ? { confirmedOn: lock.confirmedAt } : {}), ...timeOf(c) };
       });
 
   const verify = async (t: TruthFiles, record: boolean, web: WebProof | undefined): Promise<Claim[]> => {
@@ -246,7 +246,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       else if (!now?.found) status = "removed";
       else status = now.fingerprint === locked.fingerprint || addressLock(anchor, locked.fingerprint) ? "verified" : "stale";
 
-      const claim: Claim = { id: c.id, text: c.text, anchor, status, confirmedExcerpt: locked?.excerpt ?? null, currentExcerpt: now?.found ? now.excerpt : null, ...(unchecked ? { unchecked } : {}), ...timeOf(c) };
+      const claim: Claim = { id: c.id, text: c.text, anchor, status, confirmedExcerpt: locked?.excerpt ?? null, currentExcerpt: now?.found ? now.excerpt : null, ...(locked?.confirmedAt ? { confirmedOn: locked.confirmedAt } : {}), ...(unchecked ? { unchecked } : {}), ...timeOf(c) };
       if (!record || (now && !now.found && now.unchecked)) return claim;
       const seenKey = now?.found ? now.fingerprint : "missing";
       // Two readers at once see the first sighting once: the insert keeps the first and the second

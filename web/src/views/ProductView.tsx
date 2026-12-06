@@ -52,6 +52,8 @@ import { CardPanel, type CardEdits } from "./story/CardPanel";
 import { COLUMNS, NEW_LABEL, nextFor, placeClaims, shipAsk, writtenOnly } from "./story/plain";
 import { StoryCard, type Card } from "./story/StoryCard";
 import { unquote } from "@core/claimtext.ts";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { RealThings } from "./things/RealThings";
 
 const slug = (s: string) =>
   s
@@ -186,6 +188,14 @@ export function ProductView({
   const bet = ws.bet ?? offer?.bet ?? null;
   const empty = prod.nodes.length === 0;
   const canvas = useRef<CanvasHandle>(null);
+  // The product opens on its real things; the board of strategy cards is the Map.
+  const [view, setViewState] = useState<"things" | "map">(() => (localStorage.getItem("tract:view") === "map" ? "map" : "things"));
+  const setView = (v: "things" | "map") => {
+    localStorage.setItem("tract:view", v);
+    setViewState(v);
+    setSelection([]);
+    onSelect(null);
+  };
 
   // What's selected on the canvas: one card (its id is in the address) or several.
   const [selection, setSelection] = useState<string[]>(() => (selected ? [selected] : []));
@@ -1270,6 +1280,31 @@ export function ProductView({
       </div>
     );
   };
+  // On the canvas of real things: ask about it, read its pages again now, open it, its history.
+  const thingsBar = (ids: string[]) => {
+    const urls = ids.flatMap((id) => {
+      const n = prod.nodes.find((x) => x.id === id);
+      return n?.url && /^https?:\/\//.test(n.url) ? [n.url] : [];
+    });
+    const one = ids.length === 1 ? ids[0] ?? "" : "";
+    return (
+      <div role="toolbar" aria-label="Selection" className="flex items-center gap-0.5 rounded-[12px] bg-background p-1 shadow-float ring-1 ring-border">
+        {ids.length > 1 && <span className="px-1.5 text-xs text-muted-foreground">{ids.length} selected</span>}
+        {barButton("Ask Claude", "A", askAboutSelection)}
+        {urls.length > 0 &&
+          barButton(urls.length === 1 ? "Check the page" : `Check ${urls.length} pages`, null, () => {
+            void Promise.allSettled(urls.map((u) => api.preview(u))).then((rs) => {
+              const failed = rs.filter((x) => x.status === "rejected").length;
+              toast.show(failed ? `Couldn't read ${plural(failed, "page")} just now` : urls.length === 1 ? "Read the page again" : `Read ${urls.length} pages again`);
+              onReload();
+            });
+          })}
+        {one && prod.nodes.some((x) => x.id === one) && barButton("Open", "2×click", () => openCard(one))}
+        {one.startsWith("asset:") && barButton("Open", "2×click", () => showAsset(one.slice(6)))}
+        {barButton("History", null, () => setHistoryOpen(true))}
+      </div>
+    );
+  };
   // Everything you can do to what was right-clicked, with its key.
   const menuActions = (t: ContextTarget): { title: string; actions: MenuAction[] } => {
     if (t.kind === "card") {
@@ -1372,7 +1407,7 @@ export function ProductView({
           <span className="rounded-[6px] bg-muted px-2 py-0.5 text-foreground">{gtmName}</span>
         ) : (
           claudeScope.slice(0, 3).map((id) => {
-            const n = prod.nodes.find((x) => x.id === id);
+            const n = prod.nodes.find((x) => x.id === id) ?? (id.startsWith("claim:") ? { label: offer?.claims.find((c) => c.id === id.slice(6))?.text ?? id.slice(6), kind: "value" as const, id } : id.startsWith("asset:") ? { label: ws.assets.find((a) => a.id === id.slice(6))?.title || "Copy", kind: "value" as const, id } : id.startsWith("subject:") ? { label: ws.subjects.find((x) => x.id === id.slice(8))?.name ?? id, kind: "audience" as const, id } : undefined);
             const a = n ? areaOf(n) : null;
             return (
               <span key={id} className="flex max-w-[150px] items-center gap-1.5 rounded-[6px] bg-selection/10 px-2 py-0.5 text-foreground">
@@ -1459,7 +1494,7 @@ export function ProductView({
               }
             }}
             rows={2}
-            placeholder={selection.length === 0 ? `Ask about ${gtmName}` : placeholder.replace(", or / for anything", "")}
+            placeholder={selection.length === 0 ? `Ask about ${gtmName}` : selection.every((id) => id.startsWith("claim:")) ? (selection.length === 1 ? "Ask about this sentence" : `Ask about these ${selection.length} sentences`) : placeholder.replace(", or / for anything", "")}
             aria-label="Ask Claude"
             className="block w-full resize-none bg-transparent px-3.5 pt-3 text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
           />
@@ -1495,11 +1530,18 @@ export function ProductView({
             <span className="block truncate text-sm font-medium text-foreground">{gtmName}</span>
             {bet?.says && <span className="block max-w-[60ch] truncate text-[11px] text-muted-foreground">{bet.says}{ws.waiting.some((t) => t.id === "count") ? " · not counted" : page?.bet?.of ? ` · ${page.bet.n ?? 0} of ${page.bet.of}` : ""}{dueWords(daysTo(bet.test?.by ?? "", now)) ? ` · ${dueWords(daysTo(bet.test?.by ?? "", now))}` : ""}</span>}
           </span>
+          <SegmentedControl label="View" className="ml-3" options={[{ value: "things", label: "Things" }, { value: "map", label: "Map" }]} value={view} onValueChange={setView} />
           <span className="flex-1" />
           {running.length > 0 && (
             <button type="button" onClick={() => setTab("claude")} className="flex h-7 items-center gap-2 rounded-full bg-muted px-3 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-selection">
               <span className="size-1.5 animate-pulse rounded-full bg-selection" aria-hidden="true" />
               Claude is working{running[0]?.selection.length ? ` on ${running[0].selection.length} card${running[0].selection.length === 1 ? "" : "s"}` : ""}
+            </button>
+          )}
+          {view === "things" && !empty && ws.waiting.length > 0 && (
+            <button type="button" onClick={() => openInbox(inboxOpen ? null : (ws.waiting[0]?.id ?? null))} className="flex h-7 items-center gap-2 rounded-full px-3 text-xs text-foreground ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-selection">
+              <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" />
+              {ws.waiting.length} wait on you
             </button>
           )}
           <ChecksPill checks={checks} onClick={() => setChecksOpen(true)} />
@@ -1520,7 +1562,8 @@ export function ProductView({
         </header>
         <NumbersStrip readings={ws.readings} nodes={ws.architecture.nodes} bet={bet} activity={ws.activity} onCard={(id) => showCards([id])} />
         <div className="flex min-h-0 min-w-0 flex-1">
-          <aside aria-label="GTMs, inbox and layers" className="w-64 shrink-0 overflow-y-auto border-r border-border bg-background">
+          {/* The real things fill the width, as the design draws them; the GTMs, Inbox and layers are the Map's. */}
+          <aside aria-label="GTMs, inbox and layers" className={cn("w-64 shrink-0 overflow-y-auto border-r border-border bg-background", view === "things" && !empty && "hidden")}>
             <PagesList
               ws={ws}
               onCompare={() => setComparing(true)}
@@ -1567,7 +1610,38 @@ export function ProductView({
           </aside>
           <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
             <div className="absolute inset-0">
-              {empty ? (
+              {view === "things" && !empty ? (
+                <RealThings
+                  ws={ws}
+                  offer={offer}
+                  selection={selection}
+                  handle={canvas}
+                  onSelect={(ids) => {
+                    select(ids);
+                    if (ids.length) {
+                      openInbox(null);
+                      setTab(ids.length === 1 && prod.nodes.some((x) => x.id === ids[0]) ? "card" : "claude");
+                    }
+                  }}
+                  onOpenInbox={(id) => openInbox(id)}
+                  onOpenAsset={(id) => {
+                    showAsset(id);
+                    setTab("card");
+                  }}
+                  onOpenCard={openCard}
+                  onAsk={askAbout}
+                  onMap={() => setView("map")}
+                  onError={setError}
+                  onReload={onReload}
+                  selectionBar={thingsBar}
+                  bar={(tools) => (
+                    <div className="flex flex-col items-center gap-2">
+                      <AnimatePresence initial={false}>{[errorLine, popped].filter(Boolean)}</AnimatePresence>
+                      <div className="pointer-events-auto flex items-center gap-1 rounded-[14px] bg-background p-1 shadow-float ring-1 ring-border">{tools}</div>
+                    </div>
+                  )}
+                />
+              ) : empty ? (
                 <div className="canvas-fill grid h-full place-items-center p-6">
                   <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} onAdd={(st) => (st ? addNamed(st.kind, st.label, st.at) : add("audience", [0, 0]))} />
                 </div>

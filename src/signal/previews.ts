@@ -11,6 +11,7 @@ import type { SurfacePreview } from "../core/types.ts";
 import { str, strOrNull, type Row, type Sql } from "../shared/sql.ts";
 import type { EvidenceStore, Sighting } from "./evidence.ts";
 import { hashEvidence } from "./evidence.ts";
+import type { Shots } from "./shots.ts";
 
 export type FetchHtml = (url: string, timeoutMs?: number) => Promise<string>;
 
@@ -111,7 +112,8 @@ export interface Previews {
 // How long a reading of a page counts as current.
 export const PAGE_FRESH_MS = 10 * 60_000;
 
-export const createPreviews = (db: Sql, evidence: EvidenceStore, fetchHtml: FetchHtml = fetchPage, o: { freshMs?: number; timeoutMs?: number } = {}): Previews => {
+// `shots`: where a snapshot's picture is taken and kept (in the background, never holding up the read).
+export const createPreviews = (db: Sql, evidence: EvidenceStore, fetchHtml: FetchHtml = fetchPage, o: { freshMs?: number; timeoutMs?: number; shots?: Shots } = {}): Previews => {
   const freshMs = o.freshMs ?? PAGE_FRESH_MS;
   const pending = new Map<string, Promise<SurfacePreview>>();
 
@@ -151,7 +153,7 @@ export const createPreviews = (db: Sql, evidence: EvidenceStore, fetchHtml: Fetc
     const p = (async () => {
       try {
         const page = capturePage(url, await fetchHtml(url, o.timeoutMs ?? 15000));
-        await evidence.capture({
+        const kept = await evidence.capture({
           kind: "page",
           source: url,
           content: page.text,
@@ -160,6 +162,7 @@ export const createPreviews = (db: Sql, evidence: EvidenceStore, fetchHtml: Fetc
           untrusted: true,
         });
         await checked(url, null);
+        if (o.shots) o.shots.take(url, kept.evidence.id).catch(() => undefined);
         return (await get(url)) as SurfacePreview;
       } catch (e) {
         await checked(url, e instanceof Error ? (e.name === "TimeoutError" ? "it didn't answer in time" : e.message) : String(e)).catch(() => undefined);

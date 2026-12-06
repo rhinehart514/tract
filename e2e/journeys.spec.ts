@@ -31,6 +31,8 @@ test.beforeAll(async ({ request }) => {
 });
 // Every journey starts from the same file.
 test.beforeEach(async ({ page }) => {
+  // These journeys are on the Map, the board of strategy cards; a product opens on its real things.
+  await page.addInitScript(() => localStorage.setItem("tract:view", "map"));
   writeFileSync(FILE, original);
   await page.goto("/#/p/strelva");
   await expect(cardNamed(page, "Agency owners")).toBeVisible();
@@ -215,6 +217,7 @@ test("without Claude Code, a repo starts blank and gets its first card", async (
 
 test("coming back after a while: the catch-up pass until you finish it, then the board", async ({ page, context }) => {
   await context.addInitScript(() => {
+    localStorage.setItem("tract:view", "map");
     if (!sessionStorage.getItem("seeded")) {
       localStorage.setItem("tract:seen:strelva", String(Date.now() - 2 * 86_400_000));
       sessionStorage.setItem("seeded", "1");
@@ -438,6 +441,8 @@ test("results come back by ref: on the copy's chip, in the catch-up, and a pull 
   try {
     // Away for two days: the catch-up has a step for what came back.
     await context.addInitScript(() => {
+      localStorage.setItem("tract:view", "map");
+    localStorage.setItem("tract:view", "map");
       if (!sessionStorage.getItem("seeded-results")) {
         localStorage.setItem("tract:seen:strelva", String(Date.now() - 2 * 86_400_000));
         sessionStorage.setItem("seeded-results", "1");

@@ -30,6 +30,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createGtm, type Gtm } from "./app.ts";
+import { shootWithPlaywright, type Shoot } from "./signal/shots.ts";
 import { createAgentRunner } from "./canvas/runner.ts";
 import { startMcp } from "./mcp/server.ts";
 import { startServer } from "./server/http.ts";
@@ -107,7 +108,8 @@ const mcpAdded = (name = "tract"): boolean | "stale" | null => {
 
 // People data lives in Postgres, owned by one background host every Tract process shares
 // (src/shared/storehost.ts). The first command that needs it starts it.
-const gtm = async (): Promise<Gtm> => createGtm(await attempt(() => connectStore()));
+// The app's own server also takes pictures of pages (Playwright's Chromium, when it's installed).
+const gtm = async (o: { shoot?: Shoot | null } = {}): Promise<Gtm> => createGtm(await attempt(() => connectStore()), undefined, o);
 const hasTract = (dir: string): boolean => existsSync(dir) && readdirSync(dir).some((f) => f.endsWith(".tract"));
 
 const lstat = (path: string): Stats | null => {
@@ -220,7 +222,7 @@ switch (cmd) {
   }
   case "open":
   case "app": {
-    const g = await gtm();
+    const g = await gtm({ shoot: process.env.TRACT_PAGE_PICTURES === "off" ? null : shootWithPlaywright() });
     if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
     // Only this server runs agents, so anything still marked running lost its agent when it last stopped.
     await g.requests.recover();

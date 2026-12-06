@@ -53,6 +53,8 @@ export const apply = (qc: QueryClient, e: Change) => {
   }
   // The .tract file holds the offer too, and proposals and alerts change it.
   if (e.kind === "file" || e.kind === "offer" || e.kind === "products") void qc.invalidateQueries({ queryKey: keys.offer(e.product) });
+  // The real things read the board, the facts and the copy.
+  void qc.invalidateQueries({ queryKey: keys.things(e.product) });
   // A save in flight answers with the board itself; a load now could land under it, so it waits.
   afterSaves(qc, e.product);
 };

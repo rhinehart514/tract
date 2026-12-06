@@ -27,6 +27,8 @@ const writes = (page: Page): string[] => {
 };
 
 test.beforeEach(async ({ page }) => {
+  // These journeys are on the Map, the board of strategy cards; a product opens on its real things.
+  await page.addInitScript(() => localStorage.setItem("tract:view", "map"));
   await page.goto("/#/p/strelva");
   await expect(cardNamed(page, "Agency owners")).toBeVisible();
 });

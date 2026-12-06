@@ -7,6 +7,8 @@ export const keys = {
   state: ["state"] as const,
   offer: (product: string) => ["offer", product] as const,
   workspace: (product: string) => ["workspace", product] as const,
+  // The canvas of real things: pages with proof under their sentences, rivals, where you put them.
+  things: (product: string) => ["things", product] as const,
   repos: ["repos"] as const,
   portfolio: ["portfolio"] as const,
   people: (product: string) => ["people", product] as const,
