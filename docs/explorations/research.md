@@ -1,165 +1,166 @@
 # Exploration: research
 
-A worked example of [the exploration method](../exploration.md). The question isn't "how do we make
-research better?" It's what happens when intelligence about a market is continuous, cheap and shared.
-The answer may not look like research software at all.
+Explored with [the method](../exploration.md). Section 1 of [the product map](../product-map.md).
 
-## Present reality
+## The answer, in short
 
-What exists in the code today:
+Research doesn't produce a market model, a report or a page. It produces three things, all attached to
+what Tract already has:
 
-- **Signals.** Agents record what they find, with evidence and a link. Duplicates by link are dropped
-  (`add_signal` in `src/mcp/server.ts`).
-- **People and companies.** They're shared across products (`src/signal/entities.ts`).
-- **Competitor pages.** Kept as snapshots, with a diff from the last one.
-- **Numbers.** Agents record them from connected tools (`record_reading`). Results come back through the
-  `?ref=` on links (ADR 0005).
-- **Connectors.** Any connector the person has added to Claude can be read by agents. Only its read-only
-  tools are handed over (`src/signal/connectors.ts`).
-- **Agent runs.** Background runs start the Claude CLI with a restricted tool list
-  (`src/canvas/runner.ts`).
+1. **Proof for what we believe about the market.** Beliefs like "landlords pay $200–400 for this", "rival
+   X has no offline mode" or the bet's "what has to be true" become claims with outside proof: quotes,
+   dated page snapshots, readings. They go stale when the evidence ages or contradicts them, the same way
+   facts go stale when their code changes. Copy and bets built on a stale belief get flagged.
+2. **A record of what was tried and what happened.** Every piece that went out stores its audience,
+   channel, format, the claims it used, its timing, its agent cost, the person's minutes on it, and its
+   result by ref. No people in it. This is the asset that compounds across products, and it can't be
+   bought or searched for later.
+3. **Delivery into the work.** The right evidence reaches the agent or person at the moment of a
+   decision: the coding agent opening a file, the agent drafting copy, the weekly call. Nobody opens
+   research.
 
-What doesn't exist:
-- Research runs on a schedule.
-- Findings grouped into a few asks with a count.
-- A check of each ask against the code.
-- Any memory of what worked that carries across products.
+A view of a market ("who's in it, what they pay") is generated when someone asks for it, from 1 and 2,
+and cached with an expiry. It's never a source of truth.
 
-## External capabilities checked
+**Status:** recommended. All five explorers reached it independently. It waits on the three calls at the
+end of this doc.
 
-These were checked in current docs through Context7, December 2026.
+## How this round ran
 
-- **Exa search monitors:** a query, an interval, an output schema, and results with citations and
-  confidence.
-- **Exa Websets:** find companies or people by criteria, add enrichments, and keep searching on a cron.
-- **Firecrawl monitors:** pages scraped on a schedule, with field-level change tracking against a JSON
-  schema.
-- **Claude Agent SDK:** structured output against a schema, `maxBudgetUsd`, `total_cost_usd`, and
-  parallel subagents with concurrency limits.
-- **MCP spec 2026-07-28:** clients subscribe to resource changes with `subscriptions/listen`. Long-running
-  work moved to the official tasks extension, which clients poll with `tasks/get`.
-- **Perplexity Sonar:** answers come with citations and search results.
-- **PostHog:** surveys created through the API, targeted at people with given properties or events, with
-  responses readable afterwards.
-- **Context7 for library owners:** a `context7.json` in the repo with a description and rules for agents,
-  a way to claim the library, and a refresh API that can run from a GitHub Action.
+Five agents explored independently, one lens each, following the method:
+- first principles and paradigm
+- agent-native interaction
+- economics and portfolio compounding
+- external infrastructure, checked through Context7
+- desirability and red team
 
-Already connected in a typical session: the Playwright browser, Gmail, Stripe, PostHog and Vercel.
+The hypothesis they tested was that Research maintains a living model of each market. All five rejected
+it as a separate object, and all five landed on the same alternative.
+
+Why the model lost:
+- **Public market facts are cheap to rebuild and go stale fast.** An agent re-gathers who's in a market
+  and their prices in minutes. Storing a synthesized version adds upkeep and confident, stale answers.
+- **"What they pay" and "what moves them" can't be verified** for small markets. An agent would fill the
+  gaps with unsourced text. That's the first thing in Tract with no proof behind it.
+- **It duplicates what exists.** The board already holds audiences, needs, places, competitors and
+  partners, with evidence attached per card. The offer and the shared buyer already live in Product
+  Truth. A second model adds a concept and removes none.
+- **What's actually scarce is first-party.** The founder's outcomes, their calls, and buyers' exact words
+  only come from doing the work.
+
+## Corrections to what we thought existed
+
+Checked in the code during this round:
+
+- **Competitor page snapshots are gone.** The `market_snapshots` table was dropped in the v4 migration
+  (`src/shared/db.ts`). `src/signal/previews.ts` only caches a page's title, description and image. The
+  Live Signal glossary still defines "market snapshot".
+- **The read-only filter blocks research tools** (`isReadOnly` in `src/signal/connectors.ts`). Tool names
+  like `web_search_exa`, `firecrawl_scrape`, `perplexity_ask` and `search_issues` are rejected. "web" and
+  "issue" are treated as unsafe, and "scrape" and "ask" aren't treated as reads. `firecrawl_search` and
+  `get_posts` pass. (The Exa and Perplexity names are typical names, not checked against their servers.)
+- **Nothing runs on a schedule.** The only timers are in `src/cli.ts` and `src/server/live.ts`.
+- **Agent runs have no spend cap and no recorded cost.** They're capped at 6 minutes (`src/canvas/runner.ts`).
+- **The MCP server logs writes, not reads** (`src/mcp/server.ts`). We can't measure how often agents
+  reuse stored evidence.
+- **`get_signals` returns the 50 strongest open signals,** with no sense of relevance or age. `get_architecture`
+  returns the whole workspace.
+- **Evidence doesn't carry across products.** Signals are unique per product and link, so the same
+  evidence is filed again for each product. Audiences are free text, so product A's buyer can't be matched
+  to product B's. Readings don't record what produced them.
+- **Signals never expire,** and their strength never decays.
+- **Results by ref have nowhere to land.** The `results` table was dropped in v3 (`src/shared/db.ts`),
+  so the path ADR 0005 describes no longer exists. Found in the second round
+  ([research-opportunity.md](./research-opportunity.md)).
+
+## Ideas, by horizon
+
+| Idea | Level | Horizon | Where it stands |
+|---|---|---|---|
+| Let research tools through the read-only filter: add scrape, ask, crawl as reads; stop treating "web" and "issue" as unsafe whole words | Functional | H1 | Near-term: `src/signal/connectors.ts` |
+| Record every run's cost and the person's minutes on it. Without this, human minutes per outcome can't be measured | Economic | H1 | Near-term: Agent SDK `total_cost_usd` and `maxBudgetUsd`, the `runs` and `clicks` tables |
+| Evidence expires by kind (about 14 days for a community post, 30 for a person, 90 for a market fact). Agents see "already known, as of" before searching again | Functional | H1 | Near-term: `observed_at` exists |
+| Log what agents read, so unused evidence can be dropped and reuse can be measured | Systemic | H1 | Near-term: `run()` in `src/mcp/server.ts` |
+| One `get_context` read tool: given a product plus a file path, card, audience or task, return a short ranked bundle with ids. It replaces whole-workspace dumps | Experiential | H1 | Near-term: claim anchors map file to fact, `link_evidence` maps fact to evidence |
+| The gate shows grouped asks that come with finished work ("14 asked for offline mode: it shipped, here are the replies and a post"), not one row per finding | Experiential | H1 | Near-term: signal `themes`, Gate in `src/app.ts` |
+| Beliefs about the market become claims with outside proof that go stale. The bet's "what has to be true" shows evidence for and against | Systemic | H2 | Near-term: `Claim` and its `url` anchor kind, the stale-fact alert path |
+| Copy that compares you to a rival ("cheaper than", "only") can't be approved without a dated snapshot of the rival's page as proof | Systemic | H2 | Near-term: page change tracking (Firecrawl, or our own), the claim checks |
+| Re-checks come from the claims. Every outside claim implies how it stays true, the way code facts re-check on commit. Money is spent only where a decision is waiting, and a re-check that changed nothing in 30 days pauses itself | Economic | H2 | Near-term: replaces a free-standing `monitors:` block |
+| Push context into coding agents: a Claude Code hook on Read and Edit runs `tract context --path`, and the result lands in the agent's context with no tool call | Experiential | H2 | Near-term: `additionalContext` in Claude Code hooks (checked through Context7), installed by `tract setup` |
+| Catch-up gets an "outside since you last looked" step: "Rival X went to $19 on Tuesday. Your page says you're cheaper. Here's the edit" | Experiential | H2 | Near-term: `web/src/views/board/CatchUp.tsx` |
+| When an agent's `get_context` comes back thin, it logs the question. Questions that repeat become re-checks with a budget. Research runs on what the work needed | Systemic | H2 | Near-term |
+| The outcome record: audience type, channel, format, claims used, timing, cost, minutes, result by ref. No people fields, from day one | Economic | H2 | Near-term: ADR 0005, `suggest_asset` |
+| A public "you asked, we shipped" changelog. Each entry links to the thread where someone asked, with replies waiting for a yes | Distribution | H2 | Near-term: changelog copy, grouped asks |
+| A new product starts from a fork of the nearest existing one, matched by buyer, with what worked and didn't attached | Paradigm | H2 | Near-term: `fork_gtm`, `start_product` |
+| Launch product 101 as a diff: "what we'd do differently from product 37, and why". You review only the differences | Paradigm | H3 | Longer-term. First step: the nearest-product fork; measure minutes to first approved copy against a blank start |
+| Starting estimates per buyer type, channel and format, from the whole portfolio's outcome record | Paradigm | H3 | Longer-term. Needs: enough scored outcomes. First step: record which evidence ids each piece used, and join them to its results |
+| Agents find their own sources: when a question can't be answered, search Smithery for it and show the top three verified servers with their read-only tool counts | Paradigm | H3 | Longer-term. Needs: a found server can be granted read-only without a person reading every tool. First step: the Smithery lookup, person turns one on |
+| Opt-in sharing of outcome rows across businesses, in coarse bands, shown only when enough businesses contribute | Paradigm | H3 | Longer-term. Needs: a network, and a format nobody can be identified from. First step: keep the outcome record free of people |
+
+## Deferred, and why
+
+- **Predictions with a track record.** With a handful of outcomes per product the sample means nothing,
+  and a shown track record would hurt trust. Revisit when the outcome record holds enough rows.
+- **Experiments triggered by a rival's change.** They react to noise and carry legal risk. Replaced by
+  "a comparison needs dated proof".
+- **Agents proposing new sources.** Each proposal costs the person a decision. Cap it at about one a
+  month when it ships.
+- **Sharing across businesses.** Kept only as a design rule for now: the outcome record never holds
+  people.
+- **Scheduled research with no decision attached.** It spends money and attention without changing
+  anything.
 
 ## Limits
 
-**Domain limits:**
-- People's privacy and consent.
-- Platform terms on scraping and automation.
-- Buyers' attention.
+**Domain:**
 - Evidence goes stale.
-- A published claim about a competitor has to be true.
+- Claims about competitors have to be true.
+- Consent and platform terms apply to scraping people. People found in public posts stay local and keep
+  their source.
+- Buyers' attention: replying to a months-old thread reads as spam, so asks need a recency cut.
+- Small samples. One founder's products give noisy estimates.
+- Confounding: later launches do better partly because the founder's own audience has grown. A falling
+  cost per launch can't be credited to Tract without a comparison.
 
-**Inherited limits:**
-- Research as a separate phase, done before execution.
-- Research as a report a person reads.
-- Research tools a person picks and sets up.
-- Each product researching alone.
-- A local desktop app can't receive webhooks. That's a limit of the current architecture, not of the
-  domain.
+**Inherited:**
+- Research as a section, report or phase.
+- Re-checks a person has to set up.
+- The name-based read-only filter.
+- Signals stored per product.
+- Free-text audiences.
+- Readings with no record of what produced them.
+- No schedule, no spend cap, no read logging.
+- A local app can't receive webhooks, so pull-based sources come first. Exa search monitors require a
+  webhook URL. Firecrawl diffs and the MCP Registry's `updated_since` don't.
+- Runs only while the laptop is awake. Public-page checks could run in a GitHub Action, but people data
+  stays local.
 
-## Eight questions, three horizons
+## Tests, in order
 
-### 1. Every product has continuously updated market intelligence
+1. **Decision audit and head-to-head.** Take one product's last 15–20 decisions (bet calls, accepted
+   proposals, approved copy) and sort what decided each one into public facts, buyers' words, outcomes
+   and the founder's calls. Then run 10 upcoming drafts twice: once with stored evidence and outcomes,
+   once researching fresh. Rate them blind.
+   *Changes our mind if:* the stored side wins mainly on public market facts, or wins 7 of 10. That would
+   mean a maintained market view beats rebuilding it.
+2. **`get_context` behind a path hook, on Tract's own repo, for two weeks.** Count pushed evidence that
+   shows up in what agents do: a cited signal id, a fact fix, a "built and never said" turning into copy.
+   *Changes our mind if:* agents ignore it, in which case we keep one pull tool and put the effort into
+   execution. If agents keep asking the same unanswered questions, a stored per-audience view gets a
+   second look.
+3. **Backtest across the portfolio.** Hide the most recent launch's results. One agent plans it from cold
+   research, the other from the other products' evidence and outcomes. Score both against what happened,
+   and time the approval.
+   *Changes our mind if:* the stored side doesn't win. Then compounding doesn't hold at one founder's
+   scale, and research should stay stateless and on demand.
 
-- **H1, near-term:** One building block, the monitor: a question, its sources, how often, the shape of
-  the answer, and a budget. Monitors live in the `.tract` file and agents write them from a sentence.
-  They run on the Agent SDK, with a spend cap and the real cost of each run recorded.
-- **H2, near-term:** Monitors are templates per kind of product, so a new product starts with
-  intelligence on day one and nobody sets anything up.
-- **H3, longer-term:** Tract keeps a model of each market: who's in it, what they want, what they pay,
-  what moves them. It updates continuously and is queryable by any agent. *Has to become true first:*
-  evidence volume and quality high enough that the model beats an agent researching from scratch.
-  *First step:* the H1 monitors, and a measure of how often agents reuse stored evidence instead of
-  searching again.
+## Calls waiting on Jacob
 
-### 2. Research identifies distribution opportunities on its own
+Each one changes a data shape or the person's own setup, so none can go ahead without a yes.
 
-- **H1, near-term:** Findings are grouped into asks, and each ask is checked against the code. The four
-  outcomes:
-  - asked for and built: say it
-  - asked for and not built: build it
-  - built and never asked for: lead with it or drop it
-  - neither: ignore it
-- **H2, near-term:** Every opportunity arrives as finished work waiting for a yes: the replies to the 14
-  people who asked, the page, the post. It's never a finding that waits for someone to act on it.
-- **H3, longer-term:** Tract looks for channels nobody named: a directory, a registry, a community, an
-  integration partner. It ranks them by the outcomes similar products got there.
-
-### 3. Every execution generates reusable knowledge
-
-- **H1, exists in part:** Results come back by ref (ADR 0005). *Near-term:* store each result with what
-  produced it (audience, channel, format, claim used, timing) so it can be queried later.
-- **H2, near-term:** Every new draft starts from that record: "posts about undo brought 40 visits, setup
-  posts brought 3." Every edit a person makes to a draft becomes a rule.
-- **H3, longer-term:** The record is portable across products. That's the base for question 4.
-
-### 4. Research from one business benefits 100 others
-
-- **Domain limit:** people's data, quotes and contacts never leave the machine without consent (ADR 0002).
-- **H3, longer-term:** Opt-in sharing of outcomes only, with no people in them: "a launch post about a
-  devtool on HN at 8am PT, first-week installs per 1,000 visits". Every business that shares improves the
-  starting point for every new one. *Has to become true first:* enough businesses, and an outcome format
-  that can't identify anyone. *First step:* the H1 outcome record from question 3, designed from day one
-  so it holds no people data.
-- **H2, near-term:** Across one person's own portfolio this needs no consent question. A win in product A
-  is proposed to products with a similar buyer, with the evidence attached.
-
-### 5. Agents discover datasets and capabilities on their own
-
-- **H1, near-term:** Any MCP server is a source. When a question can't be answered, Tract names the
-  source that would answer it, what it costs, and the one step to connect it.
-- **H2, near-term:** Agents search MCP registries and Context7 for a source that fits a question, read its
-  current docs, and propose adding it with a budget. The person says yes once.
-- **H3, longer-term:** The set of sources grows with use. A source that never changes an outcome is
-  dropped automatically, and one that does is suggested to similar products.
-
-### 6. Market changes trigger experiments without manual work
-
-- **Domain limit:** anything that reaches a buyer needs a person's yes (ADR 0001).
-- **H2, near-term:** The person approves an experiment template once, for example "when a rival raises
-  prices, put up a comparison page variant behind a flag." When the monitor fires, the PR, the flag and
-  the stop rule are already written. Merging is the yes.
-- **H3, longer-term:** Experiments on surfaces the person owns and can roll back (their site, in-product
-  text, listings through PRs) run inside a weekly budget with automatic stop rules. Only messages to
-  people still wait for a yes, one by one or as a batch.
-
-### 7. Evidence accumulates into an understanding of how markets behave
-
-- **H2, near-term:** Tract makes predictions before things ship ("headline B beats A with solo devs") and
-  scores them against what actually happened. Its track record is shown next to every prediction.
-- **H3, longer-term:** Starting estimates per audience, channel and format, drawn from the whole
-  portfolio, and from shared outcomes once question 4 exists. A new product starts with estimates instead
-  of guesses.
-
-### 8. Users never do conventional research
-
-- **H2, near-term:** Information comes to the work. When a coding agent opens `src/sync.ts`, Tract's MCP
-  tells it that 14 people asked for offline mode, that it shipped in v0.9, and that nobody has been told.
-  When a draft is being written, the buyers' exact words are already in its context. The person never
-  opens research. It shows up where the decision is being made.
-- **Systemic:** Research stops being a section of the app. It becomes a property of every other part:
-  copy, the goal, the board, the coding agent's context.
-
-## What research might become
-
-Not a research tool. A continuously updated understanding of each market, shared across every product,
-that any agent can query and that turns into finished work waiting for a yes. Measure it by human minutes
-per outcome, and by how much less work the next product's launch takes.
-
-## What to test first
-
-1. Monitors on the Agent SDK with a budget. One product, three monitors. Does anything they find change
-   a decision within two weeks?
-2. Grouping asks and checking them against the code, on Tract's own repo. Do the "built and never said"
-   items turn into copy that moves the number?
-3. Information coming to the work: one read-only MCP tool that returns the evidence relevant to a file
-   path. Do coding agents use it without being told to?
-
-If none of the three changes what the person ships, research is the wrong place to invest and the
-effort belongs in execution.
+1. **Beliefs about the market become claims with outside proof.** This extends the `Claim` shape beyond
+   code anchors, and the gate gets a new kind of stale item.
+2. **Evidence stored once for the portfolio and linked to each product.** This changes the signals
+   uniqueness rule (product plus link).
+3. **`tract setup` installs a Claude Code hook** that pushes context on file reads and edits. This touches
+   the person's Claude Code settings.

@@ -118,7 +118,7 @@ Present reality, so explorations start from what exists.
 | Section | What exists |
 |---|---|
 | Overview | The gate, catch-up, `tract status` |
-| Research | Signals, people and companies, competitor snapshots (`src/signal`) |
+| Research | Signals, people and companies, link previews (`src/signal`). Competitor snapshots were dropped in v4 |
 | Strategy | One promise, audiences, offer, bet with test and stop rule, rules (`src/truth`, `src/core/bet.ts`) |
 | Distribution | Board lanes and surfaces, channels with hard limits (`src/core/channels.ts`) |
 | Creative | Copy with checks, suggestions, publishing to the repo |
@@ -137,7 +137,7 @@ Each section is explored on its own, then all of them are reconciled into one pr
 
 | Order | Exploration | What it decides | Status |
 |---|---|---|---|
-| 1 | Research | What Tract knows | First pass: [explorations/research.md](./explorations/research.md) |
+| 1 | Research | What Tract knows | Explored, calls open: [research.md](./explorations/research.md), [research-opportunity.md](./explorations/research-opportunity.md) |
 | 2 | Strategy | How Tract reasons | Not started |
 | 3 | Distribution | How Tract reaches markets | Not started |
 | 4 | Creative | What Tract produces | Not started |
