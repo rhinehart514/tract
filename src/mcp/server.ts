@@ -75,7 +75,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
     {
       title: "Get the portfolio",
       description:
-        "You across every product: the one buyer they share, the channels and communities you post in, your voice; and for each product its stage (testing, holding, scaling, killed), its bet, the test date and what passing means, its primary number, facts to confirm, versions waiting, and what's due. Use it for the weekly keep/kill/scale review and for where to post a ship.",
+        "You across every product: the one buyer they share, the channels and communities you post in, your voice; and for each product its stage (testing, holding, scaling, killed), its bet, the test date and what passing means, its primary number, its chance of passing by the date (pace.says, pace.chance; \"too early to tell\" below a minimum of evidence), its next checkpoint, facts to confirm, versions waiting, and what's due. Use it for the weekly keep/kill/scale review and for where to post a ship.",
       inputSchema: z.object({}),
     },
     async () => text({ you: readYou(), products: gtm.portfolio() }),

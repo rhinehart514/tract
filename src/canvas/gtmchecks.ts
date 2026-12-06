@@ -4,8 +4,11 @@
 //
 // The checks: the bet has a stop rule and a date; copy passes its own checks and isn't out with
 // a fact the code no longer backs; facts have proof; every card's link loads; live cards have a
-// number; no frame is empty.
+// number; every number on a card or in copy has a trail (a fact, a result, a reading, the offer, or
+// words saying it's a guess); a checkpoint the bet set on the way isn't missed; no frame is empty.
 
+import { checkpointsOf, checkpointWords, type Tally } from "../core/bet.ts";
+import { renderCitations, untracedFigures } from "../core/claimtext.ts";
 import type { Architecture, Asset, Bet, Claim, GtmCheck, GtmChecks, Reading } from "../core/types.ts";
 
 export interface ChecksInput {
@@ -19,6 +22,12 @@ export interface ChecksInput {
   // What each card's link answered, when it's been checked.
   links: (url: string) => LinkState | undefined;
   today: string;
+  // The bet's count now and its day-by-day history (from results when they count it), for checkpoints.
+  count?: number;
+  tally?: Tally[];
+  // What else gives a number its trail besides facts and readings: the offer and bet, what buyers
+  // said, totals of what came back by ref.
+  trail?: string[];
 }
 
 export type LinkState = { ok: boolean; status: number | null; at: number };
@@ -46,6 +55,15 @@ export const runChecks = (i: ChecksInput): GtmChecks => {
       failedKind("Bet");
     } else if (b.stage === "testing" && b.test.by < i.today) {
       add({ id: "bet-due", level: "warn", title: `The test ended ${b.test.by}`, detail: "Keep it, test longer, or kill it." });
+      failedKind("Bet");
+    }
+  }
+
+  // A checkpoint on the way that the count fell short of, with no call since.
+  if (b && b.stage === "testing") {
+    for (const c of checkpointsOf(b, i.count ?? b.count?.n ?? 0, i.today, i.tally ?? b.tally ?? [])) {
+      if (c.state !== "missed") continue;
+      add({ id: `bet-checkpoint-${c.by}`, level: "warn", title: checkpointWords(c), detail: "Kill it, or test longer and say why." });
       failedKind("Bet");
     }
   }
@@ -84,6 +102,34 @@ export const runChecks = (i: ChecksInput): GtmChecks => {
   const blind = i.board.nodes.filter((n) => n.status === "live" && (n.kind === "surface" || n.kind === "conversion" || n.kind === "loop") && !measured.has(n.id));
   if (blind.length) {
     add({ id: "numbers", level: "warn", title: `${blind.length} live card${blind.length === 1 ? " has" : "s have"} no number`, detail: `${blind.slice(0, 3).map((n) => quote(n.label)).join(", ")}. Connect a tool that counts ${blind.length === 1 ? "it" : "them"}.`, card: blind[0]?.id ?? null });
+    failedKind("Numbers");
+  }
+
+  // Every number has a trail: a fact, a result, a reading, the offer, or words saying it's a guess.
+  // Copy already red for unbacked numbers isn't flagged twice.
+  const trail = [...i.claims.map((c) => c.text), ...(i.trail ?? []), ...Object.values(i.readings).flat().flatMap((r) => [String(r.value), ...(r.before === null || r.before === undefined ? [] : [String(r.before)])])];
+  const loose: { where: string; figures: string[]; card: string | null; asset: string | null }[] = [];
+  // An audience card's numbers say who you chose to sell to ("run 5-50 client sites"): a choice, not a claim.
+  for (const n of i.board.nodes) {
+    if (n.kind === "audience") continue;
+    const figures = untracedFigures([n.label, n.notes ?? "", n.perception ?? ""].join("\n"), trail);
+    if (figures.length) loose.push({ where: quote(n.label), figures, card: n.id, asset: null });
+  }
+  for (const a of i.assets) {
+    if (!a.delivered && a.failing.some((f) => f.startsWith("Numbers backed"))) continue;
+    const figures = untracedFigures(renderCitations([a.title, a.body].join("\n"), i.claims), trail);
+    if (figures.length) loose.push({ where: a.title.trim() ? quote(a.title.trim()) : `The ${a.kind}`, figures, card: a.card, asset: a.id });
+  }
+  if (loose.length) {
+    const first = loose[0];
+    add({
+      id: "numbers-trail",
+      level: "warn",
+      title: `${loose.length === 1 ? "A number has" : `Numbers in ${loose.length} places have`} no trail`,
+      detail: `${loose.slice(0, 3).map((l) => `${l.figures.slice(0, 3).join(", ")} on ${l.where}`).join("; ")}. Point each at a fact or a result, or say it's a guess.`,
+      card: first?.card ?? null,
+      asset: first?.asset ?? null,
+    });
     failedKind("Numbers");
   }
 

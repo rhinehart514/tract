@@ -94,14 +94,14 @@ What it lacks is what the architecture adds:
 | Trust switch | product_settings | Agents' board changes settle as they land | Safety | Keep | 1 | |
 | GTM pages | truth/pages.ts | Swaps board, history and bet | Bet arms | Extend | 8 | No offer per page; opening a page rewrites the file |
 | Bet | core/bet.ts | Stage, says, test, primary, count, tally, log | Bet | Extend | 6,7 | No linked claims, assets, channel or forecast; target read from prose. Done 2026-12-06: the count and tally fill in from outcomes whose kind the primary names (`measureOf`, `betCountOf`), each step traced to its outcomes; a typed count wins on its day |
-| Pace and moments | core/bet.ts | Straight-line projection; copy within 7 days gets credit | Math | Replace | 7 | Guessed credit, not by ref. Pace now reads the count from outcomes; moments still guess credit |
+| Pace and moments | core/bet.ts, chance.ts | Chance of passing; copy within 7 days gets credit | Math | Replace | 7 | Guessed credit, not by ref. Pace now reads the count from outcomes; moments still guess credit. Done 2026-12-06: the straight line is replaced by the chance of passing (Poisson rate, gamma posterior, `core/chance.ts`), "too early to tell" below a minimum, no odds on money; checkpoints on the way are kept in the bet and shown on the card, in `tract status` and the portfolio |
 | Bet suggestion and dates | core/dates.ts | Starting bet from the buyer and price | Math | Keep | 7 | App only |
 | Briefs | canvas/board.ts | Agent's read and next step per card | Claim (belief) | Merge | 4 | No proof or confidence |
 | Agent requests | canvas/requests.ts | File, dedupe, run, recover | Agents | Merge | 1 | The `branch` column is always "production" |
 | Runner | canvas/runner.ts | Agent SDK `query()`: allow-list enforced by canUseTool and PreToolUse, outside content fenced by PostToolUse, `maxBudgetUsd`, JSON-schema answer, 6-minute abort | Agents | Replace | 1 | Done. Cost, time and model are kept on the request and shown under the answer |
 | Start a product | truth/start.ts | Draft checked against anchors; hook, rules | Subject, claims | Keep | 1 | |
 | `tract check` and commit hook | truth/check.ts | Stale or removed facts fail | Proof (instant) | Keep | 3 | |
-| GTM checks (CI) | canvas/gtmchecks.ts | Bet, copy, facts, links, numbers, frames | Verifier | Extend | 7 | No unsourced-number check |
+| GTM checks (CI) | canvas/gtmchecks.ts | Bet, copy, facts, links, numbers, frames | Verifier | Extend | 7 | ~~No unsourced-number check~~ Done 2026-12-06: numbers on cards and in copy with no fact, result, reading, offer line or "guess" behind them warn (`untracedFigures`); a missed checkpoint warns |
 | Link check | canvas/gtmchecks.ts | Fetches card URLs, cached 10 minutes | Evidence | Merge | 3 | Results never stored |
 | Activity and heat | canvas/activity.ts | Every write in words with a board copy; pruned at 800 | Time | Merge | 4 | Lossy, and duplicates the board per row |
 | Agent runs | canvas/activity.ts | Writes grouped into keep or undo | Agents | Merge | 1 | |
@@ -186,7 +186,7 @@ What it lacks is what the architecture adds:
 | Facts lens | Replace | Proof under sentences | |
 | Copy panel | Extend | Tracked changes | |
 | Bet sentence, starting bet, bet card | Keep | Inspector and portfolio row | The starting bet is hidden in a tab |
-| Compare GTMs | Merge | Portfolio table | |
+| Compare GTMs | Merge | Portfolio table | Done 2026-12-06: ranks by chance of passing; "Best chance" only when the tests ran over the same dates |
 | Claude tab and thread | Replace | Ask in the inspector, plus history | Agent work lives only in chat; raw "exit 1" |
 | Claude's dashed cards, Keep and Undo | Extend | Tracked changes | |
 | Change review, History, Activity, Replay, Checkpoints, Catch-up | Merge | One history you can scrub | Six surfaces, six undo paths; ~~catch-up barely triggers~~ Done |

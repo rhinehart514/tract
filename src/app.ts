@@ -9,7 +9,7 @@
 
 import type { DatabaseSync } from "node:sqlite";
 import { basename } from "node:path";
-import { paceOf, paceWords, perWeek, primaryOf, startOf, targetOf } from "./core/bet.ts";
+import { checkpointsOf, checkpointWords, chanceShort, isAmount, nextCheckpoint, paceOf, paceWords, perWeek, primaryOf, startOf, targetOf } from "./core/bet.ts";
 import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
 import { createAgentRequests, type AgentRequests } from "./canvas/requests.ts";
 import { createBoard, type Board } from "./canvas/board.ts";
@@ -26,7 +26,7 @@ import { createEvidence } from "./signal/evidence.ts";
 import { createPreviews, pageExcerpt, type FetchHtml, type Previews } from "./signal/previews.ts";
 import { createReadings, type Readings } from "./signal/readings.ts";
 import { createOutcomes, type OutcomeInput, type Outcomes } from "./signal/outcomes.ts";
-import { betCountOf, countWords, totalsByAsset, totalsLine, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
+import { betCountOf, countWords, totalsByAsset, totalsLine, totalsOf, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
 import { SAVED_IN_GMAIL } from "./canvas/runner.ts";
 import { approveAsset, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, listAssets, publishAsset, saveAsset, suggestAsset } from "./truth/assets.ts";
 import { createProductTruth, type ProductTruth } from "./truth/index.ts";
@@ -366,7 +366,17 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
       readings: readings.latest(product),
       links: (url: string) => links.get(url),
       today: new Date().toISOString().slice(0, 10),
+      count: countNow(product, offer.bet),
+      tally: betCount(product, offer.bet)?.tally ?? offer.bet?.tally ?? [],
+      trail: trailOf(product),
     };
+  };
+  // What gives a number a trail besides facts and readings: the offer and bet, what buyers said,
+  // and every total of what came back by ref (all of it, and per piece of copy).
+  const trailOf = (product: string): string[] => {
+    const all = outcomes.list(product);
+    const totals = [totalsOf(all), ...Object.values(totalsByAsset(all))];
+    return [...knownOf(truth.offer(product)), ...quotesOf(product).map((q) => q.quote), ...totals.flatMap((t) => [...Object.values(t.n), ...Object.values(t.money)].filter((v) => v > 0).map(String))];
   };
   const checks = (product: string): GtmChecks => runChecks(checksInput(product));
   const pageProofs = (product: string): string[] => truth.offer(product).claims.flatMap((c) => (c.anchor?.kind === "url" ? [c.anchor.url] : []));
@@ -525,7 +535,11 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
         // The primary number is the reading whose label the bet names, if a tool measured it.
         const hit = primaryOf(b?.primary, Object.values(readings.latest(p.id)).flat());
         const byRef = hit ? null : betCount(p.id, b);
-        const pace = b && b.stage === "testing" ? paceOf({ n: hit?.value ?? byRef?.n ?? b.count?.n ?? 0, of: targetOf(b.test?.pass), start: startOf(b), by: b.test?.by ?? "" }, today) : null;
+        const n = hit?.value ?? byRef?.n ?? b?.count?.n ?? 0;
+        // A tool's reading has no day-by-day history here: today's count stands in for a checkpoint's day.
+        const tally = hit ? [] : (byRef?.tally ?? b?.tally ?? []);
+        const pace = b && b.stage === "testing" ? paceOf({ n, of: targetOf(b.test?.pass), start: startOf(b), by: b.test?.by ?? "", amount: isAmount({ pass: b.test?.pass, primary: b.primary }) }, today) : null;
+        const cp = b?.stage === "testing" ? nextCheckpoint(checkpointsOf(b, n, today, tally)) : null;
         const factsToCheck = o.claims.filter((c) => c.status !== "verified").length;
         const due =
           b?.stage === "killed"
@@ -534,14 +548,16 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
             ? `The test ended ${-daysLeft}d ago. Keep, kill or scale?`
             : pace?.verdict === "passed"
             ? "It passed. Keep and scale?"
+            : cp?.state === "missed"
+            ? `${checkpointWords(cp)} Kill it, or say why it goes on?`
             : pace?.verdict === "behind"
-            ? `Behind pace: needs ${perWeek(pace.need ?? 0)} a week, getting ${perWeek(pace.rate ?? 0)}. Change the plan or the bet?`
+            ? `${chanceShort(pace) ? `Only ${chanceShort(pace)} to pass` : "Behind"}: needs ${perWeek(pace.need ?? 0)} a week, getting ${perWeek(pace.rate ?? 0)}. Change the plan or the bet?`
             : factsToCheck
                 ? `Check ${factsToCheck} fact${factsToCheck === 1 ? "" : "s"}`
                 : !b?.says
                   ? "Write the bet"
                   : null;
-        return { product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace) } : null, factsToCheck, due };
+        return { product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due };
       });
     },
 

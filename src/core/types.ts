@@ -66,6 +66,8 @@ export interface Bet {
   tally?: { on: string; n: number }[];
   // Every call you made on it, oldest first: the stage you chose, when, why, and the count it was made at.
   log: { on: string; stage: Stage; why: string; n?: number }[];
+  // Earlier checks on the way, oldest first: "at least 3 by Jan 15, or stop". Optional.
+  checkpoints?: { by: string; atLeast: number }[];
 }
 
 // The person behind every product: the one buyer they share, where they post, their voice.
@@ -91,7 +93,10 @@ export interface PortfolioRow {
   // The bet's count from results that came back by ref, and where it came from, when they count it.
   counted: { n: number; says: string } | null;
   // How the test is going at the rate so far, in one plain line, or null with no bet.
-  pace: { verdict: import("./bet.ts").PaceVerdict; says: string } | null;
+  // `chance`: of passing by the date, 0 to 1, from the counts so far; null when it's too early or money.
+  pace: { verdict: import("./bet.ts").PaceVerdict; says: string; chance: number | null } | null;
+  // The bet's next checkpoint, or one it missed that waits on a call.
+  checkpoint: { by: string; atLeast: number; n: number | null; state: "later" | "missed"; says: string } | null;
   factsToCheck: number;
   // What needs your call now, in plain words, or null.
   due: string | null;

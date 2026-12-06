@@ -15,6 +15,7 @@ export const startSteps = (dir?: string): string =>
 export const STATUS_STEPS = [
   "Run my weekly go-to-market review across every product.",
   "Call get_portfolio. For each product that isn't killed, give one line: its name, keep, kill or scale, and the number or fact behind the call. A product whose test date has passed without meeting its pass line is a kill unless something real says otherwise; one that passed is a hold; scale only what keeps growing.",
+  "Say how a test is going with its chance of passing and its count, as pace.says words it (\"about 1 in 8 chance of reaching 10 by Jan 20, 3 so far\"), never a straight-line projection. When it says too early to tell, say that. A missed checkpoint is the person's own stop rule: name it.",
   "For the product the person is in (match the current directory), also use get_architecture (readings with the value before, briefs, notes), get_signals for new finds and get_assets for copy waiting for a yes.",
   "Then: what waits for my yes, and the one next move across the whole portfolio most likely to bring sign-ups, with open_board's link to that block.",
   "At most ten short plain lines in total. Never recommend more than one next move.",

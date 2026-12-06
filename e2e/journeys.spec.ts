@@ -50,13 +50,24 @@ test("the bet: written in place, counted by hand, tested longer, killed with a r
   await expect.poll(() => fileHas("says: Agency owners pay $49/mo for owner approval"), { timeout: 8000 }).toBe(true);
   // A year-less date is the next one, never 2001.
   expect(fileHas(/by: "?20(2[6-9]|3\d)-01-15/)).toBe(true);
+  // A checkpoint on the way: fewer than 3 by Jan 5, stop early. The written bet shows as its card; open it to change it.
+  await page.getByRole("region", { name: /^The bet/ }).getByRole("button", { name: /Stop if fewer than/ }).click();
+  await page.getByLabel("Checkpoint count").click();
+  await page.keyboard.type("3");
+  await page.getByLabel("Checkpoint date").click();
+  await page.keyboard.type("Jan 5");
+  await page.keyboard.press("Tab");
+  await expect.poll(() => fileHas(/checkpoints:\n\s+- by: "?20\d\d-01-05"?\n\s+atLeast: 3/), { timeout: 8000 }).toBe(true);
 
   await page.reload();
   const bet = page.getByRole("region", { name: /^The bet/ });
   await expect(bet).toBeVisible();
+  await expect(bet.getByText("Next check: at least 3 by Jan 5, or stop.")).toBeVisible();
   await bet.getByRole("button", { name: /^\+ 1/ }).click();
   await expect.poll(() => fileHas(/count:\n\s+n: 1/), { timeout: 5000 }).toBe(true);
   await expect(page.getByRole("region", { name: "GTMs" }).getByText(/^1 of 10/)).toBeVisible();
+  // Saving a count keeps the checkpoint.
+  expect(fileHas("atLeast: 3")).toBe(true);
 
   await bet.getByRole("button", { name: /^Test longer/ }).click();
   await expect.poll(() => fileHas("why: Testing 14 more days."), { timeout: 5000 }).toBe(true);
