@@ -21,10 +21,12 @@ const CLI = fileURLToPath(new URL("../cli.ts", import.meta.url));
 const LIMIT_MS = 6 * 60 * 1000;
 
 // Which model and spend cap each kind of run gets. One place: board work is Sonnet-class,
-// the one-tool background work (a Gmail draft) is Haiku-class.
-export type RunKind = "board" | "start" | "mail";
-export const MODELS: Record<RunKind, string> = { board: "claude-sonnet-5-5", start: "claude-sonnet-5-5", mail: "claude-haiku-5-5" };
-export const BUDGETS_USD: Record<RunKind, number> = { board: 1, start: 1, mail: 0.25 };
+// the narrow background work (a Gmail draft, pulling results by ref) is Haiku-class.
+export type RunKind = "board" | "start" | "mail" | "results";
+export const MODELS: Record<RunKind, string> = { board: "claude-sonnet-5-5", start: "claude-sonnet-5-5", mail: "claude-haiku-5-5", results: "claude-haiku-5-5" };
+export const BUDGETS_USD: Record<RunKind, number> = { board: 1, start: 1, mail: 0.25, results: 0.1 };
+// The only Tract tools a results pull gets: store a result by ref, and read what's stored.
+export const RESULTS_TOOLS = ["record_outcome", "get_outcomes"];
 
 // The read and propose tools an agent needs for the board. Nothing that sends.
 const TOOLS = ["get_architecture", "get_offer", "get_signals", "get_coherence_alerts", "propose_architecture", "link_evidence", "add_signal", "record_reading", "write_brief", "get_assets", "suggest_asset", "propose_fact_change", "resolve_agent_request"];
@@ -66,6 +68,16 @@ const ANSWER_SCHEMA = {
     changed: { type: "array", items: { type: "string" }, description: "Each change made, in a few plain words (\"Added the card 'Podcast guests'\"). Empty when nothing changed." },
   },
   required: ["answer", "changed"],
+  additionalProperties: false,
+} as const;
+export const RESULTS_SCHEMA = {
+  type: "object",
+  properties: {
+    recorded: { type: "integer", description: "How many record_outcome calls stored a new result (not duplicates)." },
+    note: { type: "string", description: "One plain line for the person: what came back, or why nothing could be found." },
+    missing: { type: "array", items: { type: "string" }, description: "Tools that would be needed to find a kind of result and weren't available, by name (\"Stripe\")." },
+  },
+  required: ["recorded", "note", "missing"],
   additionalProperties: false,
 } as const;
 const MAIL_SCHEMA = {
@@ -201,6 +213,17 @@ export interface AgentRunner {
   starting(dir: string): StartRun | null;
   // Puts an approved email in Gmail Drafts: the run may use Gmail's create-draft tool and nothing else.
   mail(request: AgentRequest, repo: string): void;
+  // Pulls results by ref: the granted connectors' read tools, record_outcome and get_outcomes, nothing else.
+  collect(prompt: string, repo: string, open: Discovered[]): Promise<CollectRun>;
+}
+
+export interface CollectRun {
+  output: { recorded: number; note: string; missing: string[] } | null;
+  error: string;
+  costUsd: number | null;
+  model: string;
+  // Every tool it called, by name, in order: so a test or the person can see it only read.
+  calls: string[];
 }
 
 export interface RunnerOptions {
@@ -411,6 +434,21 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
           );
         })
         .catch((e: unknown) => requests.fail(request.id, e instanceof Error ? e.message : String(e)));
+    },
+    async collect(prompt, repo, open) {
+      const reads = open.flatMap((c) => c.reads);
+      const calls: string[] = [];
+      const o = await drive(
+        { kind: "results", prompt, cwd: repo, builtins: [], allowed: [...tract(RESULTS_TOOLS), ...reads], reads, strict: open.length === 0, schema: RESULTS_SCHEMA },
+        new AbortController(),
+        (m) => {
+          for (const t of toolUses(m)) calls.push(t.name);
+        },
+        (tool) => calls.push(`denied:${tool}`),
+      );
+      const out = o.output as { recorded?: unknown; note?: unknown; missing?: unknown } | null;
+      const output = out && typeof out.note === "string" ? { recorded: typeof out.recorded === "number" ? out.recorded : 0, note: out.note, missing: Array.isArray(out.missing) ? out.missing.filter((x): x is string => typeof x === "string") : [] } : null;
+      return { output, error: o.error, costUsd: o.costUsd, model: o.model, calls };
     },
     stop(id) {
       stopped.add(id);

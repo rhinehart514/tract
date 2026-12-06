@@ -17,6 +17,7 @@ import { ASSET_KIND_LABEL, ASSET_KINDS, ENTITY_KINDS, RULE_KINDS, SIGNAL_KINDS }
 import { FactChange } from "../truth/index.ts";
 import { agentName } from "../canvas/activity.ts";
 import { registerChannelTools } from "./channels.ts";
+import { registerOutcomeTools } from "./outcomes.ts";
 
 // What every harness (Claude Code, Codex, Cursor, T3 Code) is told when it connects.
 const INSTRUCTIONS = `Tract holds a product's go-to-market in its .tract file: the bet, the board of cards, copy, facts tied to the code. The person watches every change live in the Tract app.
@@ -26,6 +27,7 @@ Working fast:
 - After a batch of changes, call get_checks and fix the reds (a bet with no stop rule, copy that fails its checks, a link that doesn't load).
 - Before writing copy for a channel, get_channels gives its current limits and rules, each with a source and date.
 - get_activity shows what changed since you last looked, from anyone: the person, other agents, the file edited by hand.
+- Results come back by ref: every link in copy carries ?ref=<copy id>. With a read-only tool (Stripe, Vercel, PostHog, Gmail), record what came back with record_outcome; get_outcomes shows the totals and the bet's count.
 You never approve copy, confirm facts, keep your own changes or send anything; the person does that in the app.`;
 
 const text = (v: unknown) => ({ content: [{ type: "text" as const, text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });
@@ -60,6 +62,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
   // ------------------------------------------------------------------ read
 
   registerChannelTools(server);
+  registerOutcomeTools(server, gtm, (agent) => who(agent));
 
   // ------------------------------------------------------------------ start
 

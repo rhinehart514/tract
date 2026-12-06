@@ -121,7 +121,10 @@ export function Ring({ value, size = 28, stroke = 3, tone = "ink", children, lab
 // A number a connected tool reports (a reading), offered as the bet's count.
 export type Counter = { label: string; value: number; source: string };
 
-export function BetCard({ product, bet, gtm, onChanged, onEdit, counters = [], assets = [] }: { product: string; bet: Bet; gtm: string; onChanged: () => void; onEdit: () => void; counters?: Counter[]; assets?: Asset[] }) {
+// byRef: the count filled in from results that came back by ref, and where it came from.
+export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters = [], assets = [], byRef = null }: { product: string; bet: Bet; gtm: string; onChanged: () => void; onEdit: () => void; counters?: Counter[]; assets?: Asset[]; byRef?: { n: number; says: string; tally: { on: string; n: number }[] } | null }) {
+  // Pace and what moved it read the count filled in from results; saving sends the person's own.
+  const bet: Bet = byRef ? { ...typed, tally: byRef.tally.map(({ on, n }) => ({ on, n })) } : typed;
   const [now] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const [killing, setKilling] = useState(false);
@@ -130,7 +133,7 @@ export function BetCard({ product, bet, gtm, onChanged, onEdit, counters = [], a
   const of = targetOf(bet.test?.pass);
   // A bet whose primary number is a tool's reading counts itself; otherwise you count by hand.
   const auto = primaryOf(bet.primary, counters);
-  const n = auto ? auto.value : (bet.count?.n ?? 0);
+  const n = auto ? auto.value : (byRef?.n ?? bet.count?.n ?? 0);
   const [picking, setPicking] = useState(false);
   const days = daysTo(bet.test?.by ?? "", now);
   const dead = bet.stage === "killed";
@@ -145,7 +148,7 @@ export function BetCard({ product, bet, gtm, onChanged, onEdit, counters = [], a
       .then(onChanged, (e: Error) => setError(e.message))
       .finally(() => setBusy(false));
   };
-  const call = (stage: Stage, reason: string, test = bet.test) => save({ ...bet, stage, test, log: [...bet.log, { on: todayIso(), stage, why: reason, n }] });
+  const call = (stage: Stage, reason: string, test = bet.test) => save({ ...typed, stage, test, log: [...bet.log, { on: todayIso(), stage, why: reason, n }] });
   const longer = () => {
     const from = bet.test?.by && !Number.isNaN(Date.parse(bet.test.by)) ? Date.parse(`${bet.test.by}T12:00:00`) : now;
     const by = new Date(from + 14 * DAY).toLocaleDateString("en-CA");
@@ -201,7 +204,7 @@ export function BetCard({ product, bet, gtm, onChanged, onEdit, counters = [], a
           <span className="min-w-0 flex-1 truncate">
             Counting {auto.label.toLowerCase()} from {auto.source}, live
           </span>
-          <button type="button" disabled={busy} onClick={() => save({ ...bet, primary: "" })} className="text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
+          <button type="button" disabled={busy} onClick={() => save({ ...typed, primary: "" })} className="text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
             Count by hand
           </button>
         </div>
@@ -211,7 +214,7 @@ export function BetCard({ product, bet, gtm, onChanged, onEdit, counters = [], a
           {counters.map((c) => (
             <button key={`${c.source}-${c.label}`} type="button" onClick={() => {
               setPicking(false);
-              save({ ...bet, primary: c.label });
+              save({ ...typed, primary: c.label });
             }} className="h-7 rounded-full bg-muted px-2.5 text-foreground outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection">
               {c.label} · {c.value.toLocaleString()} <span className="text-muted-foreground">({c.source})</span>
             </button>
@@ -228,13 +231,13 @@ export function BetCard({ product, bet, gtm, onChanged, onEdit, counters = [], a
               Count it from a tool
             </button>
           )}
-          <span className="min-w-0 flex-1 truncate">{bet.count?.on ? `Last counted ${new Date(`${bet.count.on}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : "Not counted yet"}</span>
+          <span className="min-w-0 flex-1 truncate">{byRef ? byRef.says : bet.count?.on ? `Last counted ${new Date(`${bet.count.on}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : "Not counted yet"}</span>
           {n > 0 && (
-            <button type="button" disabled={busy} onClick={() => save({ ...bet, count: { n: n - 1, on: todayIso() } })} aria-label="One fewer" className="grid size-7 place-items-center rounded-full ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-selection disabled:opacity-45">
+            <button type="button" disabled={busy} onClick={() => save({ ...typed, count: { n: n - 1, on: todayIso() } })} aria-label="One fewer" className="grid size-7 place-items-center rounded-full ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-selection disabled:opacity-45">
               −
             </button>
           )}
-          <button type="button" disabled={busy} onClick={() => save({ ...bet, count: { n: n + 1, on: todayIso() } })} className="flex h-7 items-center gap-1 rounded-full bg-muted px-3 font-medium text-foreground outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">
+          <button type="button" disabled={busy} onClick={() => save({ ...typed, count: { n: n + 1, on: todayIso() } })} className="flex h-7 items-center gap-1 rounded-full bg-muted px-3 font-medium text-foreground outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">
             + 1 {of ? "more" : ""}
           </button>
         </div>

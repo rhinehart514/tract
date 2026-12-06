@@ -12,6 +12,10 @@
 //   tract watch [product]         every write to a product as it happens, in plain words
 //   tract ci [product]            the GTM's checks (bet, copy, facts, links, numbers, frames); exits 1 on a red
 //   tract channels [id|query] [--json]   how each channel works: limits, delivery links, rules, APIs, with sources
+//   tract outcomes [product] [--json]     what came back by ref: totals per piece of copy, and the bet's count
+//   tract outcomes add <ref> <kind> [value] [--currency USD] [--on YYYY-MM-DD] [--source you] [--source-ref id] [--product p]
+//                                 log one result by hand (visit, signup, payment, reply, install, other)
+//   tract results pull [product]  read the tools you granted for results by ref since the last pull (Haiku, $0.10 cap)
 //   tract doctor                  check the setup
 
 import { execFile, spawnSync } from "node:child_process";
@@ -29,6 +33,8 @@ import { quoted } from "./core/claimtext.ts";
 import { checkOffer, factState, FIX_IN_APP } from "./truth/check.ts";
 import { expandHome, installHook, startRepo } from "./truth/start.ts";
 import { channelRecord, INDEX_VERSION, resolveChannels, type ChannelRecord } from "./core/distribution.ts";
+import { OUTCOME_KINDS, kindWords, moneyWords, totalsLine, type OutcomeKind } from "./core/outcomes.ts";
+import { pullResults } from "./canvas/results.ts";
 
 const [cmd = "open", ...args] = process.argv.slice(2);
 const cwd = process.cwd();
@@ -228,7 +234,7 @@ switch (cmd) {
     for (const r of rows) {
       const b = r.bet;
       const left = r.daysLeft === null ? "" : r.daysLeft < 0 ? ` (${-r.daysLeft}d over)` : ` (${r.daysLeft}d left)`;
-      const num = r.primary ? `${r.primary.label} ${r.primary.value}${r.primary.before !== null ? ` (was ${r.primary.before})` : ""}` : b?.primary ? `${b.primary}: not measured yet` : "no number";
+      const num = r.primary ? `${r.primary.label} ${r.primary.value}${r.primary.before !== null ? ` (was ${r.primary.before})` : ""}` : r.counted ? `${b?.primary ?? "Count"} ${r.counted.n} (${r.counted.says})` : b?.primary ? `${b.primary}: not measured yet` : "no number";
       out(`${r.name.padEnd(18)} ${(b?.stage ?? "testing").padEnd(8)} ${num}`);
       out(`${"".padEnd(19)}bet: ${b?.says || "not written"}`);
       out(`${"".padEnd(19)}test: ${b?.test ? `${b.test.pass || "no pass line"} by ${b.test.by || "no date"}${left}` : "none"}`);
@@ -379,6 +385,65 @@ switch (cmd) {
     for (const b of c.bindings) out(`  ${b.name} [${b.kind}, ${b.does}]: ${b.rateLimit}; ${b.unitCost}. Scopes: ${b.scopes.join(", ")} (${b.source}, checked ${b.checkedAt})`);
     break;
   }
+  case "outcomes":
+  case "results": {
+    const g = gtm();
+    if (hasTract(cwd)) attempt(() => g.truth.register(cwd));
+    const here = g.truth.list().find((p) => p.dir === cwd)?.id;
+    const flag = (name: string): string | undefined => {
+      const i = args.indexOf(`--${name}`);
+      return i >= 0 ? args[i + 1] : undefined;
+    };
+    const flagged = new Set(["--currency", "--on", "--source", "--source-ref", "--product"]);
+    const plain = args.filter((a, i) => !a.startsWith("--") && !flagged.has(args[i - 1] ?? ""));
+    const sub = plain[0] === "add" || plain[0] === "pull" ? plain.shift() : undefined;
+    if (cmd === "results" && sub !== "pull") fail("Try: tract results pull [product]");
+    const product = (sub === "add" ? flag("product") : plain[0]) ?? here;
+    if (!product) fail(`Run this in a product's repo, or name one: ${g.truth.list().map((p) => p.id).join(", ") || "none yet"}.`);
+    const P = product as string;
+    attempt(() => g.truth.repoOf(P));
+    if (sub === "add") {
+      const [ref, kind, value] = plain;
+      if (!ref || !kind) fail(`Say the copy's ref and what came back: tract outcomes add launch-post signup [count]. Kinds: ${OUTCOME_KINDS.join(", ")}.`);
+      const r = attempt(() =>
+        g.recordOutcome({ product: P, ref: ref as string, kind: kind as OutcomeKind, value: value === undefined ? 1 : Number(value), currency: flag("currency") ?? null, observedAt: flag("on") ?? new Date().toISOString().slice(0, 10), source: flag("source") ?? "you", sourceRef: flag("source-ref") ?? null, createdBy: "you" }),
+      );
+      if (r.duplicate) out(`Already recorded (${r.outcome.source} ${r.outcome.sourceRef}).`);
+      else out(`Recorded ${r.outcome.currency ? moneyWords(r.outcome.currency, r.outcome.value) : kindWords(r.outcome.kind, r.outcome.value)} for ${r.outcome.ref}${r.outcome.asset ? "" : ` (no copy is called "${r.outcome.ref}" yet)`}.`);
+      break;
+    }
+    if (sub === "pull") {
+      const runner = createAgentRunner(g.requests, g.connectors, defaultDbPath(), { bin: process.env.TRACT_CLAUDE ?? "claude", ...(process.env.TRACT_BUDGET ? { budgetUsd: Number(process.env.TRACT_BUDGET) } : {}) });
+      out(`… Pulling results for ${P} by ref`);
+      const r = await pullResults(g, runner, P);
+      out(`${r.ok ? "✓" : "!"} ${r.note}`);
+      for (const m of r.missing) out(`  ${m}`);
+      out(`  ${r.recorded} new since ${r.since}${r.costUsd !== null ? ` · $${r.costUsd.toFixed(3)}` : ""}`);
+      if (!r.ok) process.exitCode = 1;
+      break;
+    }
+    const res = g.results(P);
+    if (args.includes("--json")) {
+      out(JSON.stringify(res, null, 2));
+      break;
+    }
+    if (!res.outcomes.length) {
+      out(`Nothing has come back for ${P} yet. Links in copy carry ?ref=<copy id>; tract results pull reads your tools, or tract outcomes add logs one by hand.`);
+      break;
+    }
+    const copy = g.assets.list(P);
+    for (const [id, t] of Object.entries(res.byAsset)) {
+      const a = copy.find((x) => x.id === id);
+      out(`${(a?.title.trim() || id).slice(0, 40).padEnd(42)} ${totalsLine(t, a?.delivered?.on ?? a?.published?.on ?? null)}`);
+    }
+    const loose = res.outcomes.filter((o) => !o.asset);
+    if (loose.length) out(`${"No copy by that ref".padEnd(42)} ${[...new Set(loose.map((o) => o.ref))].join(", ")}`);
+    const bet = g.truth.offer(P).bet;
+    if (res.bet && bet) out(`\nThe bet: ${bet.primary} ${res.bet.n}${bet.test?.pass ? ` (pass: ${bet.test.pass})` : ""}. ${res.bet.says}.`);
+    const last = g.outcomes.lastPull(P);
+    out(last ? `Last pulled ${last.at.slice(0, 16)}.` : "Never pulled: tract results pull.");
+    break;
+  }
   case "doctor": {
     const g = gtm();
     out(`Data: ${defaultDbPath()}`);
@@ -408,5 +473,5 @@ switch (cmd) {
     break;
   }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, init, open, status, check, ci, watch, hooks, facts, mcp, connect, register, channels, doctor.`);
+    fail(`Unknown command "${cmd}". Try: setup, init, open, status, check, ci, watch, hooks, facts, mcp, connect, register, channels, outcomes, results, doctor.`);
 }

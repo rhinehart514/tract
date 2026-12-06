@@ -551,6 +551,7 @@ export function ProductView({
         return url && pv ? { url, title: pv.title, description: pv.description } : null;
       })()}
       untrue={untrue.has(a.id)}
+      results={ws.results[a.id]?.line ?? null}
       requests={ws.requests}
       onAsk={(i, asked) => void askAbout(a.card ? [a.card] : [], i, asked)}
       onChanged={onReload}
@@ -1314,7 +1315,7 @@ export function ProductView({
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
         {claudeScope.length === 0 &&
           (bet && !editingBet && (bet.says || bet.test?.pass) ? (
-            <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} />
+            <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} byRef={ws.betCount} />
           ) : (
             <section aria-label="Write the bet" className="space-y-2 rounded-[18px] bg-background p-4 shadow-card ring-1 ring-border/60">
               <h3 className="text-sm font-semibold">{bet?.says ? "Change the bet" : `What is ${gtmName} betting on?`}</h3>

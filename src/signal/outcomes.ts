@@ -1,0 +1,126 @@
+// Outcomes: results that came back from the world by ref (docs/adr/0005, 0014). Agents with a
+// person's read-only tools, or the person by hand, record them; the same result from the same
+// tool is kept once. Storing what happened isn't sending. No people: never a name or an email.
+
+import { OUTCOME_KINDS, type Outcome, type OutcomeKind } from "../core/outcomes.ts";
+import { isRef } from "../core/ref.ts";
+import { GtmError } from "../shared/errors.ts";
+import { num, str, type Row, type Sql } from "../shared/sql.ts";
+
+export interface OutcomeInput {
+  product: string;
+  ref: string;
+  asset: string | null;
+  kind: OutcomeKind;
+  value?: number;
+  currency?: string | null;
+  observedAt: string;
+  source: string;
+  sourceRef?: string | null;
+  createdBy: string;
+}
+
+export interface Pull {
+  id: number;
+  product: string;
+  at: string;
+  recorded: number;
+  note: string;
+  missing: string[];
+  costUsd: number | null;
+  ok: boolean;
+}
+
+export interface Outcomes {
+  record(o: OutcomeInput): { outcome: Outcome; duplicate: boolean };
+  list(product: string, o?: { ref?: string; since?: string }): Outcome[];
+  // When results were last pulled for a product, and how it went.
+  pulled(product: string, p: Omit<Pull, "id" | "at" | "product">): Pull;
+  lastPull(product: string): Pull | null;
+}
+
+const EMAILISH = /[^\s@]+@[^\s@]+\.[^\s@]+/;
+const DAY = /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/;
+
+const toOutcome = (r: Row): Outcome => ({
+  id: num(r.id),
+  product: str(r.product),
+  ref: str(r.ref),
+  asset: r.asset === null ? null : str(r.asset),
+  kind: str(r.kind) as OutcomeKind,
+  value: num(r.value),
+  currency: r.currency === null ? null : str(r.currency),
+  observedAt: str(r.observed_at),
+  source: str(r.source),
+  sourceRef: r.source_ref === null ? null : str(r.source_ref),
+  createdBy: str(r.created_by),
+  createdAt: str(r.created_at),
+});
+
+const toPull = (r: Row): Pull => ({ id: num(r.id), product: str(r.product), at: str(r.at), recorded: num(r.recorded), note: str(r.note), missing: JSON.parse(str(r.missing) || "[]") as string[], costUsd: r.cost_usd === null ? null : num(r.cost_usd), ok: num(r.ok) === 1 });
+
+// Checked at the door, so nothing about a person gets in and a bad row never lands.
+export const checkOutcome = (o: OutcomeInput): Required<Omit<OutcomeInput, "asset">> & { asset: string | null } => {
+  const ref = o.ref.trim();
+  if (!isRef(ref)) throw new GtmError("A ref is the copy's id: letters, numbers, dashes or underscores.", 400, "bad_ref");
+  if (!(OUTCOME_KINDS as readonly string[]).includes(o.kind)) throw new GtmError(`A result is one of: ${OUTCOME_KINDS.join(", ")}.`, 400, "bad_kind");
+  const value = o.value ?? 1;
+  if (!Number.isFinite(value) || value <= 0) throw new GtmError("A result's value is a count or an amount above zero.", 400, "bad_value");
+  const currency = o.currency?.trim() ? o.currency.trim().toUpperCase() : null;
+  if (currency && !/^[A-Z]{3}$/.test(currency)) throw new GtmError("A currency is its three-letter code, like USD.", 400, "bad_currency");
+  if (currency && o.kind !== "payment") throw new GtmError("Only a payment has an amount of money.", 400, "bad_currency");
+  if (!currency && !Number.isInteger(value)) throw new GtmError("A count is a whole number. For money, give the currency.", 400, "bad_value");
+  const observedAt = o.observedAt.trim();
+  if (!DAY.test(observedAt) || Number.isNaN(Date.parse(observedAt.slice(0, 10)))) throw new GtmError("Say when it happened, like 2026-12-06.", 400, "bad_date");
+  const source = o.source.trim();
+  if (!source || source.length > 60) throw new GtmError("Say which tool or person saw it, in a few letters.", 400, "no_source");
+  const sourceRef = o.sourceRef?.trim() || null;
+  if (sourceRef && sourceRef.length > 200) throw new GtmError("The tool's id for it is too long.", 400, "bad_source_ref");
+  for (const v of [ref, source, sourceRef ?? "", o.createdBy]) if (EMAILISH.test(v)) throw new GtmError("Results never carry an email address. Use the tool's id for it instead.", 400, "people_data");
+  return { product: o.product, ref, asset: o.asset, kind: o.kind, value, currency, observedAt, source, sourceRef, createdBy: o.createdBy.trim() || "agent" };
+};
+
+export const createOutcomes = (db: Sql): Outcomes => ({
+  record(input) {
+    const o = checkOutcome(input);
+    if (o.sourceRef) {
+      const dup = db.one("select * from signal_outcomes where product = ? and source = ? and source_ref = ?", o.product, o.source, o.sourceRef);
+      if (dup) return { outcome: toOutcome(dup), duplicate: true };
+    }
+    const { id } = db.run(
+      "insert into signal_outcomes (product, ref, asset, kind, value, currency, observed_at, source, source_ref, created_by) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      o.product,
+      o.ref,
+      o.asset,
+      o.kind,
+      o.value,
+      o.currency,
+      o.observedAt,
+      o.source,
+      o.sourceRef,
+      o.createdBy,
+    );
+    return { outcome: toOutcome(db.one("select * from signal_outcomes where id = ?", id) as Row), duplicate: false };
+  },
+  list(product, f = {}) {
+    const where = ["product = ?"];
+    const args: string[] = [product];
+    if (f.ref) {
+      where.push("ref = ?");
+      args.push(f.ref);
+    }
+    if (f.since) {
+      where.push("observed_at >= ?");
+      args.push(f.since);
+    }
+    return db.all(`select * from signal_outcomes where ${where.join(" and ")} order by observed_at, id limit 20000`, ...args).map(toOutcome);
+  },
+  pulled(product, p) {
+    const { id } = db.run("insert into signal_pulls (product, recorded, note, missing, cost_usd, ok) values (?, ?, ?, ?, ?, ?)", product, p.recorded, p.note.slice(0, 1000), JSON.stringify(p.missing), p.costUsd, p.ok ? 1 : 0);
+    return toPull(db.one("select * from signal_pulls where id = ?", id) as Row);
+  },
+  lastPull(product) {
+    const r = db.one("select * from signal_pulls where product = ? and ok = 1 order by id desc limit 1", product);
+    return r ? toPull(r) : null;
+  },
+});

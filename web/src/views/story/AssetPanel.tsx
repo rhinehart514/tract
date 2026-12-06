@@ -10,6 +10,7 @@ import type { Verdict } from "@core/checks.ts";
 import { removedPhrases, swappedPhrases } from "@core/edits.ts";
 import type { AgentRequest, Asset, AssetKind } from "@core/types.ts";
 import { gmailComposeUrl } from "@core/compose.ts";
+import { tagLinks } from "@core/ref.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -79,6 +80,7 @@ export function AssetPanel({
   asking,
   live,
   untrue = false,
+  results = null,
   requests,
   onAsk,
   onChanged,
@@ -93,6 +95,8 @@ export function AssetPanel({
   live: { url: string; title: string; description: string } | null;
   // An open alert says a fact in these words is no longer true.
   untrue?: boolean;
+  // What came back by ref for these words, in one line: "12 visits · 2 sign-ups · $295 since Dec 6".
+  results?: string | null;
   // This product's requests to Claude: its meaning check and the Gmail draft show from these.
   requests: AgentRequest[];
   onAsk: (instruction: string, asked: string) => void;
@@ -270,8 +274,10 @@ export function AssetPanel({
     if (confirm !== "delete") return setConfirm("delete");
     api.deleteAsset(product, asset.id).then(onDeleted, (e: Error) => setError(e.message));
   };
+  // Approved words leave with their ref on every link, so what comes back lands here.
+  const out = (text: string) => (approved ? tagLinks(text, asset.id) : text);
   const copy = () =>
-    navigator.clipboard.writeText([title, body].filter((x) => x.trim()).join("\n\n")).then(
+    navigator.clipboard.writeText(out([title, body].filter((x) => x.trim()).join("\n\n"))).then(
       () => setCopied(true),
       (e: Error) => setError(`Couldn't copy: ${e.message}`),
     );
@@ -297,6 +303,7 @@ export function AssetPanel({
         <span className={cn(st.tone === "warn" ? "text-warning" : st.tone === "ok" ? "text-success" : undefined)}>{dirty ? "Saving…" : st.text}</span>
         {saved.published && <span> · {agoWords(saved.published.on)}</span>}
       </p>
+      {results && <p className="-mt-4 text-sm text-foreground tabular-nums">{results}</p>}
 
       {saved.suggested && (
         <section aria-label="Claude's suggestion" className="space-y-3 rounded-panel bg-surface p-4 ring-1 ring-border">
@@ -463,7 +470,7 @@ export function AssetPanel({
                 <Copy /> {copied ? "Copied" : "Copy text"}
               </Button>
               {asset.kind === "email" && approved && (
-                <Button variant="ghost" render={<a href={gmailComposeUrl(to, title, body)} target="_blank" rel="noreferrer" />}>
+                <Button variant="ghost" render={<a href={gmailComposeUrl(to, title, out(body))} target="_blank" rel="noreferrer" />}>
                   <ExternalLink /> Open in Gmail
                 </Button>
               )}
