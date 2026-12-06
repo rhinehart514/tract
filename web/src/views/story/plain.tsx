@@ -5,7 +5,7 @@
 import { hasStatus } from "@core/architecture.ts";
 import { excerpt, unquote, writtenOnly } from "@core/claimtext.ts";
 import type { ArchNode, Bet, Claim, NodeKind, NodeStatus, Reading, Workspace } from "@core/types.ts";
-import { cameBackWords, dayWords, shortLine, type Totals } from "@core/outcomes.ts";
+import { cameBackWords, dayWords, OUTCOME_KINDS, shortLine, type Totals } from "@core/outcomes.ts";
 
 export type Group = { kind: NodeKind; label: string | null };
 export type Column = { title: string; groups: Group[] };
@@ -122,9 +122,9 @@ export function cardResults(n: Pick<ArchNode, "id">, ws: Pick<Workspace, "assets
     return r?.totals.outcomes ? [r.totals] : [];
   });
   if (!all.length) return null;
-  const t: Totals = { n: { visit: 0, signup: 0, payment: 0, reply: 0, install: 0, cancel: 0, other: 0 }, money: {}, first: null, last: null, outcomes: 0 };
+  const t: Totals = { n: Object.fromEntries(OUTCOME_KINDS.map((k) => [k, 0])) as Totals["n"], money: {}, first: null, last: null, outcomes: 0 };
   for (const x of all) {
-    for (const k of Object.keys(t.n) as (keyof Totals["n"])[]) t.n[k] += x.n[k];
+    for (const k of OUTCOME_KINDS) t.n[k] += x.n[k] ?? 0;
     for (const [cur, v] of Object.entries(x.money)) t.money[cur] = (t.money[cur] ?? 0) + v;
     if (x.first && (!t.first || x.first < t.first)) t.first = x.first;
     if (x.last && (!t.last || x.last > t.last)) t.last = x.last;

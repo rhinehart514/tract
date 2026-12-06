@@ -145,9 +145,9 @@ const betLine = (bet: PageInfo["bet"], cards: number): string => {
   if (bet.stage === "scaling") return "Scaling";
   // Nothing has counted it yet: say so, never a 0 nobody counted.
   if (bet.n === null && !bet.tally.length) return ["Not counted", dueWords(daysTo(bet.by))].filter(Boolean).join(" · ");
-  const count = bet.of ? `${bet.n ?? 0} of ${bet.of}` : "Testing";
+  const count = bet.of ? `${bet.n ?? 0} of ${bet.of}${bet.per ? " a week" : ""}` : "Testing";
   const due = dueWords(daysTo(bet.by));
-  const p = paceOf({ n: bet.n ?? 0, of: bet.of, start: bet.start, by: bet.by, amount: isAmount({ pass: bet.pass }) }, localDay());
+  const p = paceOf({ n: bet.n ?? 0, of: bet.of, start: bet.start, by: bet.by, amount: isAmount({ pass: bet.pass }), per: bet.per ?? null, weeks: bet.n !== null ? [bet.n] : [] }, localDay());
   const pace = p.verdict === "passed" ? "passed" : (chanceShort(p) ?? (p.verdict === "early" ? "too early to tell" : ""));
   return [count, pace, due].filter(Boolean).join(" · ");
 };

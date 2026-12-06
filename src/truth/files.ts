@@ -14,6 +14,7 @@ import { AREAS, ASSET_KINDS, CHANNELS, CLAIM_KINDS, CONFIDENCES, type ClaimKind,
 import { cardText, domainOf, findSubject, freeSubjectId, mergeSubjects, SUBJECT_OF_CARD, subjectFromCard } from "../core/subjects.ts";
 import { ownFields, resolveGtm, type BaseOffer, type GtmOffer, type OfferOverride } from "../core/offers.ts";
 import { TruthError } from "../shared/errors.ts";
+import { OUTCOME_KINDS } from "../core/outcomes.ts";
 
 const Slug = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "use lowercase-with-dashes");
 const Point = z.tuple([z.number(), z.number()]);
@@ -50,6 +51,17 @@ export const BoardSchema = z.object({
   frames: z.array(z.object({ id: Slug, label: z.string(), at: Point, size: Point, area: z.enum(AREAS).optional() })).optional(),
 });
 
+// What counts toward the bet's number, how, and from where (src/core/binding.ts). Older files have none.
+export const BindingSchema = z.object({
+  what: z.union([z.object({ kinds: z.array(z.enum(OUTCOME_KINDS)).min(1).max(6) }), z.object({ event: z.string().regex(/^[A-Za-z0-9_.:$ -]{1,80}$/) }), z.object({ products: z.literal(true) })]),
+  how: z.enum(["total", "people", "returning", "mrr", "revenue"]).default("total"),
+  per: z.literal("week").optional(),
+  judge: z.enum(["latest", "average"]).optional(),
+  from: z.string().max(60).default(""),
+  unit: z.string().max(120).default(""),
+  on: z.string().optional(),
+});
+
 // What a GTM is betting on, the test that decides it, and the one number to watch.
 const BetSchema = z.object({
   stage: z.enum(STAGES).default("testing"),
@@ -65,6 +77,8 @@ const BetSchema = z.object({
   log: z.array(z.object({ on: z.string(), stage: z.enum(STAGES), why: z.string().default(""), n: z.number().int().min(0).optional() })).default([]),
   // Earlier checks on the way: "at least 3 by 2027-01-15, or stop". Older files have none.
   checkpoints: z.array(z.object({ by: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a checkpoint's by is a date like 2027-01-15"), atLeast: z.number().int().min(0) })).optional(),
+  // What counts toward the number, how, and from where. Without one, the bet's words stand in.
+  binding: BindingSchema.optional(),
 });
 
 // One of Claude's changes, with the board as it was before, so it can be undone.
@@ -571,7 +585,7 @@ export const readTruth = (repo: string): TruthFiles => {
     claims: d.facts.map((f) => toRaw(f, fileDay)),
     lock: Object.fromEntries(d.facts.flatMap((f) => (f.confirmed ? [[f.id.toLowerCase(), { fingerprint: f.confirmed.print, excerpt: f.confirmed.excerpt, confirmedAt: f.confirmed.on }]] : []))),
     rules: d.rules as StrategyRule[],
-    bet: d.bet ? { stage: d.bet.stage, says: d.bet.says, test: d.bet.test ?? null, primary: d.bet.primary, count: d.bet.count ?? null, ...(d.bet.tally?.length ? { tally: d.bet.tally } : {}), log: d.bet.log, ...(d.bet.checkpoints?.length ? { checkpoints: d.bet.checkpoints } : {}) } : null,
+    bet: d.bet ? { stage: d.bet.stage, says: d.bet.says, test: d.bet.test ?? null, primary: d.bet.primary, count: d.bet.count ?? null, ...(d.bet.tally?.length ? { tally: d.bet.tally } : {}), log: d.bet.log, ...(d.bet.checkpoints?.length ? { checkpoints: d.bet.checkpoints } : {}), ...(d.bet.binding ? { binding: d.bet.binding } : {}) } : null,
     version: createHash("sha256").update(said).digest("hex").slice(0, 8),
   };
 };
@@ -634,7 +648,7 @@ export const applyOfferFields = (d: Tract, fields: OfferFields): void => {
 
 export const writeBet = (t: TruthFiles, bet: Bet | null): void =>
   void updateDoc(t.dir, (d) => {
-    d.bet = bet ? { stage: bet.stage, says: bet.says, primary: bet.primary, log: bet.log, ...(bet.test ? { test: bet.test } : {}), ...(bet.count ? { count: bet.count } : {}), ...(bet.tally?.length ? { tally: bet.tally } : {}), ...(bet.checkpoints?.length ? { checkpoints: bet.checkpoints } : {}) } : undefined;
+    d.bet = bet ? { stage: bet.stage, says: bet.says, primary: bet.primary, log: bet.log, ...(bet.test ? { test: bet.test } : {}), ...(bet.count ? { count: bet.count } : {}), ...(bet.tally?.length ? { tally: bet.tally } : {}), ...(bet.checkpoints?.length ? { checkpoints: bet.checkpoints } : {}), ...(bet.binding ? { binding: bet.binding } : {}) } : undefined;
   });
 
 // What a new version of a claim carries. Unset fields keep the current version's.

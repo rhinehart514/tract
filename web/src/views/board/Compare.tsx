@@ -34,7 +34,7 @@ export function Compare({
 }) {
   const [now] = useState(() => Date.now());
   const today = localDay(now);
-  const paceFor = (p: PageInfo) => (p.bet && p.bet.stage === "testing" ? paceOf({ n: p.bet.n ?? 0, of: p.bet.of, start: p.bet.start, by: p.bet.by, amount: isAmount({ pass: p.bet.pass }) }, today) : null);
+  const paceFor = (p: PageInfo) => (p.bet && p.bet.stage === "testing" ? paceOf({ n: p.bet.n ?? 0, of: p.bet.of, start: p.bet.start, by: p.bet.by, amount: isAmount({ pass: p.bet.pass }), per: p.bet.per ?? null, weeks: p.bet.n !== null ? [p.bet.n] : [] }, today) : null);
   // The chance of passing leads the ranking (a test that passed is certain); one too early to say
   // ranks by how far along it is, below every one with odds.
   const rank = (p: PageInfo) => {
@@ -82,7 +82,7 @@ export function Compare({
             <div className="flex items-end gap-3">
               <p className="min-w-0 flex-1 leading-none">
                 <span className={cn("text-2xl font-medium tracking-tight tabular-nums", dead && "text-destructive")}>{b?.n ?? 0}</span>
-                <span className="ml-1.5 text-sm text-muted-foreground tabular-nums">{b?.of ? `of ${b.of}` : "so far"}</span>
+                <span className="ml-1.5 text-sm text-muted-foreground tabular-nums">{b?.of ? `of ${b.of}${b.per ? " a week" : ""}` : "so far"}</span>
               </p>
               {odds(pace) && (
                 <p className="text-right leading-tight">

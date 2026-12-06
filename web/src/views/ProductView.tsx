@@ -30,6 +30,8 @@ import { atMs, cameBackWords, shortLine, totalsOf } from "@core/outcomes.ts";
 import { AREA_BG } from "./story/StoryCard";
 import { areaOf } from "@core/shapes.ts";
 import { sinceLine, suggestBet } from "@core/dates.ts";
+import { primaryOf } from "@core/bet.ts";
+import { bindingOf, unitOne } from "@core/binding.ts";
 import { Above, AboveLine, BAR_INPUT, type Command } from "./board/Bar";
 import { cardTag, LANE_COPY, laneSlot, PLACEABLE } from "./board/lanes";
 import { rebase } from "@core/architecture.ts";
@@ -1390,7 +1392,8 @@ export function ProductView({
   const checklist = [
     { id: "bet", label: "Write the bet", done: Boolean(bet?.says), run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true })) },
     { id: "board", label: "Keep Claude's first board", done: prod.nodes.length > 0 && (!last || settled), run: () => (last && !settled ? keep() : undefined) },
-    { id: "count", label: "Count your first sale", done: (bet?.count?.n ?? 0) > 0 || Boolean(bet?.primary), run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true })) },
+    // In the bet's own unit ("Count your first visitor"), ticked only once something has counted it.
+    { id: "count", label: `Count your first ${unitOne(bindingOf(bet))}`, done: Boolean(bet?.count || bet?.tally?.length || ws.betCount || primaryOf(bet?.primary, counters)), run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true })) },
     { id: "copy", label: "Publish or send one piece of copy", done: ws.assets.some((a) => a.published || a.delivered), run: () => (ws.assets[0] ? showAsset(ws.assets[0].id) : setPop("copy")) },
   ];
   const checklistShown = wide && !checklistHidden && checklist.some((c) => !c.done);
@@ -1429,7 +1432,7 @@ export function ProductView({
         )}
         {claudeScope.length === 0 &&
           (bet && !editingBet && (bet.says || bet.test?.pass) ? (
-            <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} byRef={ws.betCount}>
+            <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} byRef={ws.betCount} proposal={ws.countProposal}>
               {ws.pulls.last || ws.betCount || ws.assets.some((a) => a.published || a.delivered) ? <ResultsPull product={ws.product} pulls={ws.pulls} onPulled={onReload} /> : null}
             </BetCard>
           ) : (
@@ -1528,7 +1531,7 @@ export function ProductView({
           </span>
           <span className="min-w-0 leading-tight">
             <span className="block truncate text-sm font-medium text-foreground">{gtmName}</span>
-            {bet?.says && <span className="block max-w-[60ch] truncate text-[11px] text-muted-foreground">{bet.says}{ws.waiting.some((t) => t.id === "count") ? " · not counted" : page?.bet?.of ? ` · ${page.bet.n ?? 0} of ${page.bet.of}` : ""}{dueWords(daysTo(bet.test?.by ?? "", now)) ? ` · ${dueWords(daysTo(bet.test?.by ?? "", now))}` : ""}</span>}
+            {bet?.says && <span className="block max-w-[60ch] truncate text-[11px] text-muted-foreground">{bet.says}{ws.waiting.some((t) => t.id === "count") ? " · not counted" : page?.bet?.of ? ` · ${page.bet.n ?? 0} of ${page.bet.of}${page.bet.per ? " a week" : ""}` : ""}{dueWords(daysTo(bet.test?.by ?? "", now)) ? ` · ${dueWords(daysTo(bet.test?.by ?? "", now))}` : ""}</span>}
           </span>
           <SegmentedControl label="View" className="ml-3" options={[{ value: "things", label: "Things" }, { value: "map", label: "Map" }]} value={view} onValueChange={setView} />
           <span className="flex-1" />
@@ -1861,7 +1864,7 @@ export function ProductView({
         {/* A bet under test is counted on its card, on a phone too: "Count it" in the deck brings you here. */}
         {bet?.stage === "testing" && bet.says && (
           <div className="border-b border-border px-4 py-4">
-            <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} byRef={ws.betCount} />
+            <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} byRef={ws.betCount} proposal={ws.countProposal} />
           </div>
         )}
         {(errorLine || trail) && (

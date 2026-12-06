@@ -232,10 +232,19 @@ create trigger page_shots_never_truncated before truncate on page_shots for each
 create trigger page_shots_changed after insert on page_shots for each statement execute function tract_changed();
 `;
 
+// Counting a bet by its binding (src/core/binding.ts): the tool's own anonymous id for who or what a
+// result is about (a visitor id, a subscription id), so people count once, returning visitors can be
+// told apart and MRR follows each subscription; and a tool's own event by name. Never a name or an email.
+const OUTCOME_KEYS = `
+alter table signal_outcomes add column key text;
+alter table signal_outcomes add column event text;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
   { version: 3, name: "recipients", sql: RECIPIENTS },
   { version: 4, name: "outcome people", sql: OUTCOME_PEOPLE },
   { version: 5, name: "page pictures", sql: SHOTS },
+  { version: 6, name: "outcome keys", sql: OUTCOME_KEYS },
 ];

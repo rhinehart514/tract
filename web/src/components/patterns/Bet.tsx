@@ -7,7 +7,9 @@ import { modalOpen, typing } from "@/components/patterns/FloatPanel";
 import type { Asset, Bet, Stage } from "@core/types.ts";
 import { oddsWords } from "@core/chance.ts";
 import { daysLeft, localDay } from "@core/dates.ts";
-import { checkpointsOf, checkpointWords, isAmount, momentsOf, nextCheckpoint, paceDetail, paceOf, paceWords, primaryOf, startOf, targetOf, type Moment, type PaceVerdict, type Tally } from "@core/bet.ts";
+import { checkpointsOf, checkpointWords, isAmount, momentsOf, nextCheckpoint, paceDetail, paceInput, paceOf, paceWords, primaryOf, startOf, targetOf, type Moment, type PaceVerdict, type Tally } from "@core/bet.ts";
+import { bindingOf, bindingWords, howWords, kindsOf, type CountProposal } from "@core/binding.ts";
+import { moneyWords } from "@core/outcomes.ts";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useKeys } from "@/hooks/useKeys";
@@ -148,7 +150,8 @@ const HEADLINE: Partial<Record<PaceVerdict, string>> = { passed: "Passed", over:
 
 // byRef: the count filled in from results that came back by ref, and where it came from.
 // children: the quieter row under the bet (when results were last pulled, and pulling them now).
-export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters = [], assets = [], byRef = null, children }: { product: string; bet: Bet; gtm: string; onChanged: () => void; onEdit: () => void; counters?: Counter[]; assets?: Asset[]; byRef?: { n: number; says: string; tally: { on: string; n: number }[] } | null; children?: React.ReactNode }) {
+// proposal: what Tract would count the bet by, and from where, until the person accepts it.
+export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters = [], assets = [], byRef = null, proposal = null, children }: { product: string; bet: Bet; gtm: string; onChanged: () => void; onEdit: () => void; counters?: Counter[]; assets?: Asset[]; byRef?: { n: number; says: string; tally: { on: string; n: number }[]; weeks?: { from: string; n: number }[]; currency?: string | null } | null; proposal?: CountProposal | null; children?: React.ReactNode }) {
   // Pace and what moved it read the count filled in from results; saving sends the person's own.
   const bet: Bet = byRef ? { ...typed, tally: byRef.tally.map(({ on, n }) => ({ on, n })) } : typed;
   const [now] = useState(() => Date.now());
@@ -167,7 +170,13 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
   const dead = bet.stage === "killed";
   const start = startOf(bet);
   const today = localDay(now);
-  const pace = bet.stage === "testing" ? paceOf({ n, of, start, by: bet.test?.by ?? "", amount: isAmount({ pass: bet.test?.pass, primary: bet.primary }) }, today) : null;
+  const pace = bet.stage === "testing" ? paceOf(paceInput(bet, n, byRef?.weeks?.map((w) => w.n)), today) : null;
+  // What counts it: the binding you accepted, else the bet's words. A weekly rate is judged per
+  // week, so its count is a week's number and "+ 1" doesn't fit; nor does it for visits.
+  const binding = bindingOf(bet);
+  const weekly = binding?.per === "week";
+  const oneAtATime = !weekly && binding?.how !== "mrr" && binding?.how !== "revenue" && !kindsOf(binding).includes("visit");
+  const amount = isAmount({ pass: bet.test?.pass, primary: bet.primary, binding: bet.binding });
   const detail = pace ? paceDetail(pace) : null;
   // A tool's reading has no day-by-day history here, so today's count stands in for a checkpoint's day.
   const checkpoint = bet.stage === "testing" ? nextCheckpoint(checkpointsOf(bet, n, today, auto ? [] : (bet.tally ?? []))) : null;
@@ -214,7 +223,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
   const verdictWord = pace ? (odds ? null : (HEADLINE[pace.verdict] ?? (pace.amount && pace.projected !== null && pace.verdict !== "unknown" ? `On track for ${pace.projected}` : null))) : null;
   // Under the line: the detail when the chance leads, else the plain sentence on how it's going.
   const status = pace ? (odds ? detail : pace.verdict === "unknown" || pace.verdict === "over" || pace.verdict === "early" || pace.amount || pace.daysLeft === 0 ? paceWords(pace) : detail) : null;
-  const sourceWords = auto ? `Counting ${auto.label.toLowerCase()} from ${auto.source}, live` : byRef ? byRef.says : bet.count?.on ? `You counted it ${dayOf(bet.count.on)}` : "Nothing counts it yet";
+  const sourceWords = auto ? `Counting ${auto.label.toLowerCase()} from ${auto.source}, live` : byRef ? byRef.says : bet.count?.on ? `You counted it ${dayOf(bet.count.on)}` : proposal && !bet.binding ? "Or by hand:" : "Nothing counts it yet";
   const stop = bet.test?.pass ? `Stop if fewer than ${bet.test.pass}${bet.test.by ? ` by ${dayOf(bet.test.by)}` : ""}.` : "No stop rule yet. Click to write one.";
   // Nothing has ever counted it: no number to lead with, no line to draw, no chance to give.
   const never = !dead && !auto && !byRef && !bet.count && !bet.tally?.length;
@@ -246,8 +255,8 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
               <p className="min-w-0 flex-1 text-base font-medium text-foreground">Not counted</p>
             ) : (
               <p className="min-w-0 flex-1 leading-none">
-                <span className={cn("text-2xl font-medium tracking-tight tabular-nums", dead ? "text-destructive" : "text-foreground")}>{isAmount({ pass: bet.test?.pass, primary: bet.primary }) ? n.toLocaleString() : n}</span>
-                <span className="ml-1.5 text-sm text-muted-foreground tabular-nums">{of ? `of ${of}` : "so far"}</span>
+                <span className={cn("text-2xl font-medium tracking-tight tabular-nums", dead ? "text-destructive" : "text-foreground")}>{byRef?.currency ? moneyWords(byRef.currency, n) : amount ? n.toLocaleString() : n}</span>
+                <span className="ml-1.5 text-sm text-muted-foreground tabular-nums">{of ? `of ${byRef?.currency ? moneyWords(byRef.currency, of) : of}${weekly ? " a week" : ""}` : weekly ? "a week" : "so far"}</span>
               </p>
             )}
             {never && <p className="pb-0.5 text-sm text-muted-foreground">Too early</p>}
@@ -295,7 +304,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
                         onKeyDown={(e) => {
                           if (e.key === "Escape") setSetting(null);
                         }}
-                        aria-label="The count today"
+                        aria-label={weekly ? "This week's count" : "The count today"}
                         className="h-7 w-16 rounded-full bg-surface px-2.5 text-center text-xs text-foreground tabular-nums ring-1 ring-border outline-none focus:ring-selection"
                       />
                       <button type="submit" disabled={busy} className="flex h-7 items-center rounded-full bg-muted px-3 font-medium text-foreground outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">
@@ -309,16 +318,18 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
                           It's 0 today
                         </button>
                       )}
-                      {n > 0 && (
+                      {n > 0 && oneAtATime && (
                         <button type="button" disabled={busy} onClick={() => save({ ...typed, count: { n: n - 1, on: todayIso() } })} aria-label="One fewer" className="grid size-7 place-items-center rounded-full ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-selection disabled:opacity-45">
                           −
                         </button>
                       )}
-                      <button type="button" disabled={busy} onClick={() => save({ ...typed, count: { n: n + 1, on: todayIso() } })} className="flex h-7 items-center gap-1 rounded-full bg-muted px-3 font-medium text-foreground outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">
-                        + 1 {of && !never ? "more" : ""}
-                      </button>
-                      <button type="button" disabled={busy} onClick={() => setSetting(never ? "" : String(n))} aria-label="Set the count" className="h-7 px-1 outline-none hover:text-foreground focus-visible:underline disabled:opacity-45">
-                        Set
+                      {oneAtATime && (
+                        <button type="button" disabled={busy} onClick={() => save({ ...typed, count: { n: n + 1, on: todayIso() } })} className="flex h-7 items-center gap-1 rounded-full bg-muted px-3 font-medium text-foreground outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">
+                          + 1 {of && !never ? "more" : ""}
+                        </button>
+                      )}
+                      <button type="button" disabled={busy} onClick={() => setSetting(never ? "" : String(n))} aria-label={weekly ? "Set this week's count" : "Set the count"} className={cn("h-7 outline-none disabled:opacity-45", oneAtATime ? "px-1 hover:text-foreground focus-visible:underline" : "flex items-center rounded-full bg-muted px-3 font-medium text-foreground hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection")}>
+                        {weekly ? "Set this week" : "Set"}
                       </button>
                     </>
                   )}
@@ -352,6 +363,8 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
             </div>
           )}
         </div>
+
+        {!dead && !auto && <Binding bet={typed} proposal={proposal} counted={Boolean(byRef)} busy={busy} onSave={save} />}
 
         {lineShown && of && bet.test?.by && (
           <figure aria-label={`The count so far, on its way to ${of} by ${dayOf(bet.test.by)}`} className="space-y-1">
@@ -436,5 +449,61 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
       </div>
       {!dead && children && <div className="border-t border-border px-4 py-3">{children}</div>}
     </section>
+  );
+}
+
+// What counts the bet, on the card itself. Accepted: one line saying what counts it and from where,
+// with Change. Not yet: Tract's proposal and Use this, one click. When no granted tool can see it,
+// the one smallest step that makes it countable ("Add PostHog to buffaloprojects.com"), with
+// counting by hand as the way to start today. Never a silent "not measured".
+function Binding({ bet, proposal, counted, busy, onSave }: { bet: Bet; proposal: CountProposal | null; counted: boolean; busy: boolean; onSave: (b: Bet) => void }) {
+  const accept = (b: NonNullable<Bet["binding"]>) => onSave({ ...bet, binding: { ...b, on: localDay() } });
+  if (bet.binding) {
+    // Accepted but nothing has come back from it yet: the step that starts it, until results arrive.
+    const waiting = !counted && proposal?.step && proposal.binding.from === bet.binding.from ? proposal.step : null;
+    return (
+      <div aria-label="What counts it" className="space-y-1 text-xs leading-relaxed">
+        <p className="flex items-start gap-2 text-muted-foreground">
+          <span className="min-w-0 flex-1">{bindingWords(bet.binding)}</span>
+          <button type="button" disabled={busy} onClick={() => onSave({ ...bet, binding: null })} className="shrink-0 outline-none hover:text-foreground focus-visible:underline disabled:opacity-45">
+            Change
+          </button>
+        </p>
+        {waiting && bet.binding.from !== "you" && <p className="font-medium text-warning">To start counting: {waiting}.</p>}
+      </div>
+    );
+  }
+  if (!proposal) return null;
+  const p = proposal.binding;
+  const products = "products" in p.what;
+  const where = products ? "from every product's results by ref" : p.from === "you" ? "counted by hand" : p.from ? `from ${p.from}` : "from any tool that reports it";
+  return (
+    <div role="group" aria-label="What counts it" className="space-y-2 rounded-tile bg-muted/50 px-3 py-2.5 text-xs leading-relaxed">
+      {proposal.step ? (
+        <>
+          <p className="text-sm font-medium text-foreground">{proposal.step}</p>
+          <p className="text-muted-foreground">
+            {proposal.why} Then Tract counts {howWords(p)}.
+          </p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button type="button" disabled={busy} onClick={() => accept(p)} className="flex h-7 items-center rounded-full bg-foreground px-3 font-medium text-background outline-none hover:bg-foreground/90 focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">
+              Count it from {p.from}
+            </button>
+            <button type="button" disabled={busy} onClick={() => accept({ ...p, from: "you" })} className="flex h-7 items-center rounded-full px-3 font-medium text-foreground ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">
+              Count by hand for now
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="flex items-start gap-2">
+          <p className="min-w-0 flex-1 text-muted-foreground">
+            <span className="font-medium text-foreground">Count {howWords(p)}</span> {where}.{!products && <span> {proposal.why}</span>}
+          </p>
+          <button type="button" disabled={busy} onClick={() => accept(p)} className="flex h-7 shrink-0 items-center rounded-full bg-foreground px-3 font-medium text-background outline-none hover:bg-foreground/90 focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">
+            Use this
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

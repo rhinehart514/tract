@@ -6,7 +6,9 @@
 import type { Bet } from "./types.ts";
 
 // "cancel": a subscription someone ended (it moves their relationship to "left", src/core/relationships.ts).
-export const OUTCOME_KINDS = ["visit", "signup", "payment", "reply", "install", "cancel", "other"] as const;
+// booking, call, donation, listing and subscriber: what bets that aren't sales count. A donation
+// can carry an amount, like a payment.
+export const OUTCOME_KINDS = ["visit", "signup", "payment", "reply", "install", "cancel", "booking", "call", "donation", "listing", "subscriber", "other"] as const;
 export type OutcomeKind = (typeof OUTCOME_KINDS)[number];
 
 export interface Outcome {
@@ -25,9 +27,17 @@ export interface Outcome {
   // same result pulled twice is kept once.
   source: string;
   sourceRef: string | null;
+  // The tool's own anonymous id for who or what it's about (a visitor id, a subscription id), so
+  // people can be counted once and a subscription followed. Never a name or an email.
+  key?: string | null;
+  // A tool's own event by name ("saved_search"), when a bet counts one.
+  event?: string | null;
   createdBy: string;
   createdAt: string;
 }
+
+// Kinds that can carry an amount of money.
+export const MONEY_KINDS: readonly OutcomeKind[] = ["payment", "donation"];
 
 // How many of something one outcome is: a payment with an amount is one payment.
 export const countOf = (o: Pick<Outcome, "value" | "currency">): number => (o.currency ? 1 : o.value);
@@ -42,7 +52,7 @@ export interface Totals {
   outcomes: number;
 }
 
-const empty = (): Totals => ({ n: { visit: 0, signup: 0, payment: 0, reply: 0, install: 0, cancel: 0, other: 0 }, money: {}, first: null, last: null, outcomes: 0 });
+const empty = (): Totals => ({ n: Object.fromEntries(OUTCOME_KINDS.map((k) => [k, 0])) as Record<OutcomeKind, number>, money: {}, first: null, last: null, outcomes: 0 });
 
 export const totalsOf = (outcomes: Pick<Outcome, "kind" | "value" | "currency" | "observedAt">[]): Totals => {
   const t = empty();
@@ -64,7 +74,20 @@ export const totalsByAsset = (outcomes: Outcome[]): Record<string, Totals> => {
   return Object.fromEntries([...by].map(([a, os]) => [a, totalsOf(os)]));
 };
 
-const WORD: Record<OutcomeKind, [string, string]> = { visit: ["visit", "visits"], signup: ["sign-up", "sign-ups"], payment: ["payment", "payments"], reply: ["reply", "replies"], install: ["install", "installs"], cancel: ["cancellation", "cancellations"], other: ["other result", "other results"] };
+const WORD: Record<OutcomeKind, [string, string]> = {
+  visit: ["visit", "visits"],
+  signup: ["sign-up", "sign-ups"],
+  payment: ["payment", "payments"],
+  reply: ["reply", "replies"],
+  install: ["install", "installs"],
+  cancel: ["cancellation", "cancellations"],
+  booking: ["booking", "bookings"],
+  call: ["call", "calls"],
+  donation: ["donation", "donations"],
+  listing: ["listing", "listings"],
+  subscriber: ["subscriber", "subscribers"],
+  other: ["other result", "other results"],
+};
 const SYMBOL: Record<string, string> = { USD: "$", EUR: "€", GBP: "£", CAD: "CA$", AUD: "A$", JPY: "¥" };
 const round = (v: number) => (Number.isInteger(v) ? v.toLocaleString("en-US") : v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 export const moneyWords = (cur: string, v: number): string => (SYMBOL[cur] ? `${SYMBOL[cur]}${round(v)}` : `${round(v)} ${cur}`);
@@ -144,17 +167,17 @@ export interface BetCount {
   products?: string[];
 }
 
-type Counted = { id: number; day: string; add: number };
-type BetIn = Pick<Bet, "primary" | "count" | "tally" | "log">;
+export type Counted = { id: number; day: string; add: number };
+export type BetIn = Pick<Bet, "primary" | "count" | "tally" | "log">;
 
 // The test's start: its first call, else the first typed count. With neither, everything counts.
-const typedOf = (bet: BetIn) => [...(bet.tally ?? []), ...(bet.count ? [bet.count] : [])];
-const startDay = (bet: BetIn): string =>
+export const typedOf = (bet: BetIn) => [...(bet.tally ?? []), ...(bet.count ? [bet.count] : [])];
+export const startDay = (bet: BetIn): string =>
   [bet.log[0]?.on, ...typedOf(bet).map((t) => t.on)].filter((d): d is string => Boolean(d)).map((d) => d.slice(0, 10)).sort()[0] ?? "";
 
 // Typed counts and what came back, day by day. A count a person typed wins on its day; what came
 // back after adds to it. Null when nothing came back.
-const tallied = (bet: BetIn, measure: Measure, counted: Counted[]): BetCount | null => {
+export const tallied = (bet: BetIn, measure: Measure, counted: Counted[]): BetCount | null => {
   if (!counted.length) return null;
   const typed = new Map(typedOf(bet).map((t) => [t.on.slice(0, 10), t.n]));
   const byDay = new Map<string, { add: number; ids: number[] }>();
@@ -240,7 +263,7 @@ export const cameBackWords = (t: Totals): string | null => {
   if (!t.outcomes) return null;
   const money = Object.entries(t.money).map(([cur, v]) => moneyWords(cur, v));
   // What matters most first: money, then people who signed up or answered, then traffic.
-  const order: OutcomeKind[] = ["payment", "signup", "reply", "install", "visit", "cancel", "other"];
+  const order: OutcomeKind[] = ["payment", "donation", "subscriber", "signup", "booking", "call", "reply", "listing", "install", "visit", "cancel", "other"];
   return order.filter((k) => t.n[k])
     .map((k) => (k === "payment" && money.length ? `${kindWords(k, t.n[k])} (${money.join(", ")})` : kindWords(k, t.n[k])))
     .join(" · ");

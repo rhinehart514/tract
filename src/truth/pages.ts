@@ -3,7 +3,7 @@
 // undo) works on the GTM you're looking at. Opening another swaps it in; the one you leave
 // keeps its board and Claude's changes to it.
 
-import { startOf, targetOf } from "../core/bet.ts";
+import { perOf, startOf, targetOf } from "../core/bet.ts";
 import type { GtmOffer } from "../core/offers.ts";
 import type { PageInfo } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
@@ -22,7 +22,7 @@ const withPages = (d: Tract): Tract["pages"] => (d.pages.length ? d.pages : [{ i
 // A bet, short, for the list: how far its test has got against the number its pass line names.
 const betInfo = (b: Tract["bet"]): PageInfo["bet"] => {
   if (!b || (!b.says && !b.test?.pass)) return null;
-  return { says: b.says, stage: b.stage, n: b.count?.n ?? null, of: targetOf(b.test?.pass), by: b.test?.by ?? "", pass: b.test?.pass ?? "", tally: b.tally ?? [], start: startOf({ log: b.log, tally: b.tally }) };
+  return { says: b.says, stage: b.stage, n: b.count?.n ?? null, of: targetOf(b.test?.pass), by: b.test?.by ?? "", pass: b.test?.pass ?? "", tally: b.tally ?? [], start: startOf({ log: b.log, tally: b.tally }), per: perOf({ pass: b.test?.pass, primary: b.primary, binding: b.binding }).per };
 };
 
 export const listPages = (file: string): { pages: PageInfo[]; page: string } => {
