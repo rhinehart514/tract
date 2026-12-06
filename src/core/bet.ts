@@ -4,7 +4,8 @@
 
 import type { Asset, Bet } from "./types.ts";
 import { chanceToGet, likelyRange, oddsWords, tooEarly } from "./chance.ts";
-import { dayWords, measureOf } from "./outcomes.ts";
+import { dayWords } from "./outcomes.ts";
+import { bindingOf, isMoney } from "./binding.ts";
 
 const DAY = 86_400_000;
 export type Tally = { on: string; n: number };
@@ -75,20 +76,42 @@ export interface Pace {
   daysLeft: number | null;
   // The number is money: amounts aren't counts, so there are no odds, only the straight line.
   amount: boolean;
+  // A weekly rate: n is the week it's judged on (the latest full one, or the average of the last 4),
+  // passing means a week at the target, and the chance is that the judged week reaches it.
+  per: "week" | null;
+  // A rate: how many full weeks are in.
+  weeksIn: number | null;
 }
 
 const days = (from: string, to: string) => Math.round((Date.parse(`${to.slice(0, 10)}T12:00:00`) - Date.parse(`${from.slice(0, 10)}T12:00:00`)) / DAY);
 
 // Money in the pass line or the number ("$500 MRR", "Revenue"): a total of amounts, not a count.
-export const isAmount = (bet: { pass?: string; primary?: string } | null | undefined): boolean => /[$€£]/.test(bet?.pass ?? "") || Boolean(measureOf(bet?.primary)?.money);
+export const isAmount = (bet: { pass?: string; primary?: string; binding?: Bet["binding"] } | null | undefined): boolean =>
+  /[$€£]/.test(bet?.pass ?? "") || isMoney(bindingOf({ primary: bet?.primary ?? "", test: { by: "", pass: bet?.pass ?? "" }, binding: bet?.binding }));
+
+// How the bet's number is judged over time: a weekly rate, or a total. From its binding, else its words.
+export const perOf = (bet: { pass?: string; primary?: string; binding?: Bet["binding"] } | null | undefined): { per: "week" | null; judge: "latest" | "average" } => {
+  const b = bindingOf({ primary: bet?.primary ?? "", test: { by: "", pass: bet?.pass ?? "" }, binding: bet?.binding });
+  return { per: b?.per ?? null, judge: b?.judge ?? "latest" };
+};
+
+// paceOf's input for a bet, read the same way everywhere: its target, its start, its date, money or
+// not, and for a rate the full weeks counted (a count typed by hand is one week's number).
+export const paceInput = (bet: Pick<Bet, "primary" | "test" | "log" | "tally"> & { binding?: Bet["binding"] }, n: number, weeks?: number[] | null) => {
+  const { per, judge } = perOf({ pass: bet.test?.pass, primary: bet.primary, binding: bet.binding });
+  return { n, of: targetOf(bet.test?.pass), start: startOf(bet), by: bet.test?.by ?? "", amount: isAmount({ pass: bet.test?.pass, primary: bet.primary, binding: bet.binding }), per, judge, weeks: per ? (weeks ?? (bet.tally?.length || n ? [n] : [])) : null };
+};
 
 // How the test is going. The verdict is the chance of passing (ahead: likely, behind: unlikely);
 // under a minimum of evidence it's "early" and says nothing more.
-export const paceOf = (x: { n: number; of: number | null; start: string | null; by: string; amount?: boolean }, today: string): Pace => {
+export const paceOf = (x: { n: number; of: number | null; start: string | null; by: string; amount?: boolean; per?: "week" | null; judge?: "latest" | "average"; weeks?: number[] | null }, today: string): Pace => {
   const daysLeft = x.by ? days(today, x.by) : null;
   const daysIn = x.start ? Math.max(0, days(x.start, today)) : null;
   const amount = Boolean(x.amount);
-  const base = { n: x.n, of: x.of, by: x.by, daysIn, daysLeft, chance: null, likely: null, projected: null, rate: null, need: null, amount };
+  const per = x.per ?? null;
+  const weeks = per ? (x.weeks ?? []) : [];
+  const base = { n: x.n, of: x.of, by: x.by, daysIn, daysLeft, chance: null, likely: null, projected: null, rate: null, need: null, amount, per, weeksIn: per ? weeks.length : null };
+  if (per) return ratePace(x, base, weeks, x.judge ?? "latest");
   if (x.of && x.n >= x.of) return { ...base, verdict: "passed", chance: 1 };
   if (daysLeft !== null && daysLeft < 0) return { ...base, verdict: "over" };
   if (!x.of || daysLeft === null || daysIn === null) return { ...base, verdict: "unknown" };
@@ -106,6 +129,27 @@ export const paceOf = (x: { n: number; of: number | null; start: string | null; 
 const LIKELY = 0.75;
 const EVEN = 0.4;
 
+// A weekly rate is judged per week, never summed: five weeks of 100 is 100 a week, not 500. It
+// passes when the week it's judged on (a full one) reaches the target. The chance is that the judged
+// week does, at the rate so far: the same Poisson-Gamma model over the weeks counted (chance.ts).
+const ratePace = (x: { n: number; of: number | null; by: string }, base: Omit<Pace, "verdict">, weeks: number[], judge: "latest" | "average"): Pace => {
+  const W = weeks.length;
+  const S = weeks.reduce((s, v) => s + v, 0);
+  if (x.of && W > 0 && x.n >= x.of) return { ...base, verdict: "passed", chance: 1 };
+  if (base.daysLeft !== null && base.daysLeft < 0) return { ...base, verdict: "over" };
+  if (!x.of || base.daysLeft === null) return { ...base, verdict: "unknown" };
+  if (W === 0) return { ...base, verdict: "early", need: x.of };
+  const rate = S / W;
+  const shown = { ...base, rate, need: x.of };
+  if (base.amount) return { ...shown, verdict: rate >= x.of ? "on-pace" : "behind" };
+  if (tooEarly(S, W * 7)) return { ...shown, verdict: "early" };
+  const k = judge === "average" ? 4 : 1;
+  const chance = chanceToGet(S, W * 7, 7 * k, x.of * k);
+  const [lo, hi] = likelyRange(S, W * 7, 7 * k);
+  const likely: [number, number] = [Math.round((lo - S) / k), Math.round((hi - S) / k)];
+  return { ...shown, chance, likely, verdict: chance >= LIKELY ? "ahead" : chance >= EVEN ? "on-pace" : "behind" };
+};
+
 export const perWeek = (v: number) => (v >= 10 ? Math.round(v).toString() : v >= 1 ? v.toFixed(1).replace(/\.0$/, "") : v.toFixed(1));
 
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -115,6 +159,7 @@ export const chanceShort = (p: Pace): string | null => (p.chance === null || p.v
 
 // One line on how it's going, plain: "About 1 in 8 chance of reaching 10 by Jan 20. 3 so far, in 14 days."
 export const paceWords = (p: Pace): string => {
+  if (p.per === "week") return rateWords(p);
   switch (p.verdict) {
     case "passed":
       return `Passed: ${p.n} of ${p.of}.`;
@@ -131,11 +176,30 @@ export const paceWords = (p: Pace): string => {
   }
 };
 
+const rateWords = (p: Pace): string => {
+  switch (p.verdict) {
+    case "passed":
+      return `Passed: ${p.n} in a full week, against ${p.of} a week.`;
+    case "over":
+      return `The test is over at ${p.n} a week${p.of ? `, against ${p.of}` : ""}. Make the call.`;
+    case "early":
+      if (p.weeksIn) return `Too early to tell: ${p.n} a week so far.`;
+      // Weeks have gone by with nothing counted: say what it takes, not "too early".
+      return p.daysIn !== null && p.daysIn >= 7 ? "Count a full week to see the chance of passing." : `Too early to tell: no full week yet, ${p.n} so far this week.`;
+    case "unknown":
+      return !p.of ? "Write a number in the stop rule to see the chance of passing." : "Give the test a date to see the chance of passing.";
+    default:
+      if (p.amount || p.chance === null) return `${p.n} in the latest full week, against ${p.of} a week.`;
+      return `${upper(oddsWords(p.chance))} chance a week reaches ${p.of} by ${dayWords(p.by)}. ${p.n} in the latest full week.`;
+  }
+};
+
 // The secondary detail under the chance: where it likely ends, and the rate it needs.
 // "Likely ends between 4 and 9. Needs 3.5 a week, getting 1.5."
 export const paceDetail = (p: Pace): string | null => {
   if (!p.likely || p.need === null || p.rate === null || (p.verdict !== "ahead" && p.verdict !== "on-pace" && p.verdict !== "behind")) return null;
   const [lo, hi] = p.likely;
+  if (p.per === "week") return `${lo === hi ? `A week likely brings ${lo}.` : `A week likely brings ${lo} to ${hi}.`}${p.need > p.rate ? ` Needs ${perWeek(p.need)} a week, averaging ${perWeek(p.rate)}.` : ""}`;
   const range = lo === hi ? `Likely ends at ${lo}.` : `Likely ends between ${lo} and ${hi}.`;
   return p.need > p.rate ? `${range} Needs ${perWeek(p.need)} a week, getting ${perWeek(p.rate)}.` : range;
 };

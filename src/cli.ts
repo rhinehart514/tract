@@ -17,8 +17,8 @@
 //   tract ci [product]            the GTM's checks (bet, copy, facts, links, numbers, frames); exits 1 on a red
 //   tract channels [id|query] [--json]   how each channel works: limits, delivery links, rules, APIs, with sources
 //   tract outcomes [product] [--json]     what came back by ref: totals per piece of copy, and the bet's count
-//   tract outcomes add <ref> <kind> [value] [--currency USD] [--on YYYY-MM-DD] [--source you] [--source-ref id] [--product p]
-//                                 log one result by hand (visit, signup, payment, reply, install, other)
+//   tract outcomes add <ref> <kind> [value] [--currency USD] [--on YYYY-MM-DD] [--source you] [--source-ref id] [--key id] [--event name] [--product p]
+//                                 log one result by hand (visit, signup, payment, reply, install, booking, call, donation, listing, subscriber, other)
 //   tract results pull [product]  read the tools you granted for results by ref since the last pull (Haiku, $0.10 cap)
 //   tract people [product] [--json]     where each person or company stands: asked, told, tried, paid, left, quiet
 //   tract subjects [product] [--json]   the real things the GTM is about: audiences, rivals, partners, channels, markets
@@ -562,7 +562,7 @@ switch (cmd) {
       const [ref, kind, value] = plain;
       if (!ref || !kind) fail(`Say the copy's ref and what came back: tract outcomes add launch-post signup [count]. Kinds: ${OUTCOME_KINDS.join(", ")}.`);
       const r = await attempt(() =>
-        g.recordOutcome({ product: P, ref: ref as string, kind: kind as OutcomeKind, value: value === undefined ? 1 : Number(value), currency: flag("currency") ?? null, observedAt: flag("on") ?? localDay(), source: flag("source") ?? "you", sourceRef: flag("source-ref") ?? null, createdBy: "you" }),
+        g.recordOutcome({ product: P, ref: ref as string, kind: kind as OutcomeKind, value: value === undefined ? 1 : Number(value), currency: flag("currency") ?? null, observedAt: flag("on") ?? localDay(), source: flag("source") ?? "you", sourceRef: flag("source-ref") ?? null, key: flag("key") ?? null, event: flag("event") ?? null, createdBy: "you" }),
       );
       if (r.duplicate) out(`Already recorded (${r.outcome.source} ${r.outcome.sourceRef}).`);
       else out(`Recorded ${r.outcome.currency ? moneyWords(r.outcome.currency, r.outcome.value) : kindWords(r.outcome.kind, r.outcome.value)} for ${r.outcome.ref}${r.outcome.asset ? "" : ` (no copy is called "${r.outcome.ref}" yet)`}.`);

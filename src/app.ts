@@ -8,7 +8,9 @@
 //   Copy delivered (a reply sent) ─────────────▶ Live Signal (the finds it answers, answered)
 
 import { basename } from "node:path";
-import { checkpointsOf, checkpointWords, chanceShort, isAmount, nextCheckpoint, paceOf, paceWords, perWeek, primaryOf, startOf, targetOf } from "./core/bet.ts";
+import { checkpointsOf, checkpointWords, chanceShort, nextCheckpoint, paceInput, paceOf, paceWords, perWeek, primaryOf } from "./core/bet.ts";
+import { bindingOf, boundWords, countBet, countsProducts, proposeBinding, type BoundCount, type CountProposal } from "./core/binding.ts";
+import { codeTools, codeToolsNow } from "./truth/codetools.ts";
 import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
 import { localDay } from "./core/dates.ts";
 import { daysLeftOf, findDecisions, rankDecisions, rankItems, reconfirmDue, reconfirmItem, type Decision, type DecisionSource } from "./core/decide.ts";
@@ -33,7 +35,7 @@ import { createReadings, type Readings } from "./signal/readings.ts";
 import { createOutcomes, type OutcomeInput, type Outcomes } from "./signal/outcomes.ts";
 import type { EntityInput } from "./signal/entities.ts";
 import { answeredAsks, askedAssetId, countsOf, peopleLine, relationshipsOf, type Relationship, type Shipped } from "./core/relationships.ts";
-import { atMs, betCountOf, countWords, measureOf, portfolioCountOf, PULL_CEILING_USD, shortLine, spentInDay, totalsByAsset, totalsLine, totalsOf, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
+import { atMs, countWords, PULL_CEILING_USD, shortLine, spentInDay, totalsByAsset, totalsLine, totalsOf, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
 import { SAVED_IN_GMAIL, type AgentRunner } from "./canvas/runner.ts";
 import { createCodeChanges, type CodeChanges } from "./canvas/changes.ts";
 import { proveFacts, type ProveResult } from "./canvas/proving.ts";
@@ -471,8 +473,13 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       items.push({ id: "call", kind: "call", title: `The test ended ${day(bet.test.by)}. Keep it or kill it?`, sub: bet.count || (await betCount(product, bet)) ? `${await countNow(product, bet)} so far${bet.test.pass ? `, against ${bet.test.pass}` : ""}.` : `Nothing counted${bet.test.pass ? ` against ${bet.test.pass}` : ""}.`, ref: null });
     if (!bet?.says) items.push({ id: "bet", kind: "bet", title: "Write the bet", sub: "", ref: null });
     // A bet under test that nothing has ever counted shows no line and no chance: count it once.
-    else if (bet.stage === "testing" && bet.test?.by && bet.test.by >= today && !(await everCounted(product, bet)))
-      items.push({ id: "count", kind: "count", title: "The bet has never been counted", sub: `Ends ${day(bet.test.by)}. Nothing counts ${bet.primary ? bet.primary.toLowerCase() : "it"} yet, so there's no chance to show.`, ref: null });
+    else if (bet.stage === "testing" && bet.test?.by && bet.test.by >= today && !(await everCounted(product, bet))) {
+      // Never a silent "not measured": the one smallest step that makes it countable, when there is one.
+      const proposed = bet.binding?.from === "you" ? null : await proposalFor(product, bet);
+      const step = proposed?.step ?? null;
+      const what = bet.primary ? bet.primary.toLowerCase() : "it";
+      items.push({ id: "count", kind: "count", title: step ? `${step} to count ${what}` : "The bet has never been counted", sub: step ? `${proposed?.why ?? ""} Or count it by hand on the bet. Ends ${day(bet.test.by)}.`.trim() : `Ends ${day(bet.test.by)}. Nothing counts ${what} yet, so there's no chance to show.`, ref: null });
+    }
     // Words ready to go out, then words Claude wrote for you to read.
     const assets = await assetsOf(product);
     for (const a of assets) {
@@ -725,12 +732,26 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   const checks = async (product: string): Promise<GtmChecks> => runChecks(await checksInput(product));
   const pageProofs = async (product: string): Promise<string[]> => (await truth.offer(product)).claims.flatMap((c) => (c.anchor?.kind === "url" ? [c.anchor.url] : []));
 
-  // The bet's count from what came back by ref, with where it came from in words.
-  const betCount = async (product: string, given?: Offer["bet"]): Promise<(BetCount & { says: string }) | null> => {
+  // The bet's count from what came back by ref, by its binding (or its words), with where it came
+  // from in words. A rate is judged per week; people count once; MRR is subscriptions still active.
+  const betCount = async (product: string, given?: Offer["bet"], today = localDay()): Promise<(BoundCount & { says: string }) | null> => {
     const bet = given === undefined ? (await truth.offer(product)).bet : given;
+    if (!bet) return null;
     // "Products with results" counts across the portfolio: every product's results by ref.
-    const c = measureOf(bet?.primary)?.kind === "product" ? portfolioCountOf(bet ?? null, await Promise.all((await truth.list()).map(async (p) => ({ product: p.id, outcomes: await outcomes.list(p.id) })))) : betCountOf(bet ?? null, await outcomes.list(product));
-    return c ? { ...c, says: countWords(c) } : null;
+    const products = countsProducts(bindingOf(bet)) ? await Promise.all((await truth.list()).map(async (p) => ({ product: p.id, outcomes: await outcomes.list(p.id) }))) : [];
+    const c = countBet(bet, await outcomes.list(product), today, { whose: await outcomes.whose(product), products });
+    return c ? { ...c, says: boundWords(c) || countWords(c) } : null;
+  };
+  // Tract's proposal for what counts the bet and from where, and the one smallest step that makes it
+  // countable. `wait`: read the product's code now (the bet card); otherwise use what's cached (home).
+  const proposalFor = async (product: string, bet: Offer["bet"], o: { wait?: boolean } = {}): Promise<CountProposal | null> => {
+    if (!bet) return null;
+    const repo = await truth.repoOf(product);
+    const name = (await truth.list()).find((p) => p.id === product)?.name ?? product;
+    const tools = o.wait ? await codeTools(repo) : (codeToolsNow(repo) ?? []);
+    const site = (await truth.architecture(product)).nodes.flatMap((n) => (n.url ? [n.url] : [])).map((u) => /^https?:\/\/(?:www\.)?([^/:?#]+)/i.exec(u)?.[1] ?? "").find((h) => h && !/localhost|127\.0\.0\.1|github\.com|stripe\.com/.test(h)) ?? null;
+    const { granted, connected } = await connectors.peek(product, repo);
+    return proposeBinding(bet, { name, granted, connected: connected ?? [], code: { tools, site } });
   };
   // The count the bet stands at: a tool's reading its number names, else results by ref, else the person's count.
   const countNow = async (product: string, given?: Offer["bet"]): Promise<number> => {
@@ -754,11 +775,11 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const daysLeft = daysLeftOf(b?.test?.by, today);
       // The primary number is the reading whose label the bet names, if a tool measured it.
       const hit = primaryOf(b?.primary, Object.values(await readings.latest(p.id)).flat());
-      const byRef = hit ? null : await betCount(p.id, b);
+      const byRef = hit ? null : await betCount(p.id, b, today);
       const n = hit?.value ?? byRef?.n ?? b?.count?.n ?? 0;
       // A tool's reading has no day-by-day history here: today's count stands in for a checkpoint's day.
       const tally = hit ? [] : (byRef?.tally ?? b?.tally ?? []);
-      const pace = b && b.stage === "testing" ? paceOf({ n, of: targetOf(b.test?.pass), start: startOf(b), by: b.test?.by ?? "", amount: isAmount({ pass: b.test?.pass, primary: b.primary }) }, today) : null;
+      const pace = b && b.stage === "testing" ? paceOf(paceInput(b, n, byRef?.weeks?.map((w) => w.n)), today) : null;
       const cp = b?.stage === "testing" ? nextCheckpoint(checkpointsOf(b, n, today, tally)) : null;
       const factsToCheck = o.claims.filter((c) => c.status !== "verified").length;
       const due =
@@ -929,6 +950,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       // The open GTM's bet counts itself when its primary number is a tool's reading, or results by ref.
       const counted = primaryOf(offer.bet?.primary, Object.values(latest).flat());
       const byRef = await betCount(product, offer.bet);
+      // What Tract would count the bet by, and from where, until the person accepts or changes it.
+      const countProposal = offer.bet && !counted ? await proposalFor(product, offer.bet, { wait: true }) : null;
       const pages = listed.map((p) => (p.id === page && p.bet && (counted || byRef) ? { ...p, bet: { ...p.bet, n: counted?.value ?? byRef?.n ?? p.bet.n, tally: counted ? p.bet.tally : (byRef?.tally.map(({ on, n }) => ({ on, n })) ?? p.bet.tally) } } : p));
       const copy = await assetsOf(product);
       const allOutcomes = await outcomes.list(product);
@@ -964,6 +987,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
           }),
         ),
         betCount: byRef,
+        countProposal,
         recentResults: allOutcomes.filter((o) => Date.now() - atMs(o.createdAt) < 30 * 86_400_000).slice(-500),
         pulls: { last: last ? { at: last.at, ok: last.ok, recorded: last.recorded, note: last.note, missing: last.missing, costUsd: last.costUsd } : null, spent: spentInDay(recent, Date.now()), ceiling: PULL_CEILING_USD },
         // Commits since the changelog was last published: what you shipped that nobody's heard about.

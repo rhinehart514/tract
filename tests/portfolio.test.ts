@@ -47,7 +47,7 @@ afterEach(async () => {
 describe("the portfolio home", () => {
   it("asks for the first count of a bet nothing has counted, and stops asking once it's counted", async () => {
     const count = async () => (await gtm.waiting("alpha", TODAY)).find((i) => i.kind === "count");
-    expect(await count()).toMatchObject({ id: "count", title: "The bet has never been counted", sub: "Ends Jan 31. Nothing counts weekly visitors yet, so there's no chance to show." });
+    expect(await count()).toMatchObject({ id: "count", title: "Add PostHog to strelva.com to count weekly visitors", sub: "Nothing on strelva.com counts weekly visitors yet. Or count it by hand on the bet. Ends Jan 31." });
     expect((await gtm.portfolio(TODAY)).find((r) => r.product === "alpha")).toMatchObject({ uncounted: true, results: null, pulled: null });
     const bet = (await gtm.truth.offer("alpha")).bet;
     if (!bet) throw new Error("no bet");

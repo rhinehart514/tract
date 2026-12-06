@@ -14,7 +14,7 @@ import { localDay } from "@core/dates.ts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, Quote as QuoteIcon } from "lucide-react";
 import { useMemo, useState, type ReactNode, type Ref } from "react";
-import { startOf, targetOf } from "@core/bet.ts";
+import { perOf, startOf, targetOf } from "@core/bet.ts";
 import { claimsUsed } from "@core/claimtext.ts";
 import { diffLines } from "@core/diff.ts";
 import { areaOf } from "@core/shapes.ts";
@@ -634,13 +634,13 @@ export function RealThings({
       <div className="min-w-0 flex-1">
         <BetLine tally={ws.betCount?.tally ?? bet.tally ?? []} n={count ?? 0} of={of} start={startOf(bet)} by={bet.test?.by ?? ""} height={28} />
         <div className="mt-1 flex justify-between gap-3 text-xs whitespace-nowrap text-muted-foreground">
-          <span>Today, {day(localDay())}</span>
-          <span>{bet.test?.pass ? `${bet.test.pass}${bet.test.by ? ` by ${day(bet.test.by)}` : ""}` : "No target yet"}</span>
+          <span className="shrink-0">Today, {day(localDay())}</span>
+          <span className="min-w-0 truncate">{bet.test?.pass ? `${bet.test.pass}${bet.test.by ? ` by ${day(bet.test.by)}` : ""}` : "No target yet"}</span>
         </div>
       </div>
       <div className="w-[24%] min-w-0">
         <p className="text-base text-foreground">
-          {uncounted ? "Not counted" : `${count ?? 0}${of ? ` of ${of}` : ""}`} {left !== null && <span className="text-sm text-muted-foreground tabular-nums">{left < 0 ? `${-left} days over` : `${left} days left`}</span>}
+          {uncounted ? "Not counted" : `${count ?? 0}${of ? ` of ${of}` : ""}${perOf({ pass: bet.test?.pass, primary: bet.primary, binding: bet.binding }).per ? " a week" : ""}`} {left !== null && <span className="text-sm text-muted-foreground tabular-nums">{left < 0 ? `${-left} days over` : `${left} days left`}</span>}
         </p>
         <p className="truncate text-sm text-muted-foreground">{uncounted ? "Count once to see the chance of passing." : (bet.primary ?? "")}</p>
       </div>

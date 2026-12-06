@@ -11,7 +11,7 @@ import { FileX, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Decision } from "@core/decide.ts";
 import type { PortfolioRow, ProductSummary } from "@core/types.ts";
-import { chanceShort, isAmount, paceOf, startOf, targetOf } from "@core/bet.ts";
+import { chanceShort, paceInput, paceOf, perOf, startOf, targetOf } from "@core/bet.ts";
 import { BetLine, daysTo } from "@/components/patterns/Bet";
 import { ErrorState } from "@/components/patterns/ErrorState";
 import { modalOpen, typing } from "@/components/patterns/FloatPanel";
@@ -46,7 +46,7 @@ const chanceOf = (r: PortfolioRow): string => {
   if (r.pace.verdict === "over") return "Ended";
   if (r.pace.verdict === "early" || r.pace.chance === null) return "Too early";
   const n = r.primary?.value ?? r.counted?.n ?? b.count?.n ?? 0;
-  const p = paceOf({ n, of: targetOf(b.test?.pass), start: startOf(b), by: b.test?.by ?? "", amount: isAmount({ pass: b.test?.pass, primary: b.primary }) }, localDay());
+  const p = paceOf(paceInput(b, n), localDay());
   return chanceShort(p) ?? "Too early";
 };
 
@@ -80,7 +80,7 @@ function TowardTarget({ r }: { r: PortfolioRow }) {
         <BetLine tally={b.tally ?? []} n={n} of={of} start={startOf(b)} by={b.test.by} height={24} />
       )}
       <p className="text-xs text-muted-foreground tabular-nums">
-        {n === null ? "Not counted" : `${n.toLocaleString()} of ${of.toLocaleString()}`} · {endsWords(r)}
+        {n === null ? "Not counted" : `${n.toLocaleString()} of ${of.toLocaleString()}${perOf({ pass: b.test?.pass, primary: b.primary, binding: b.binding }).per ? " a week" : ""}`} · {endsWords(r)}
       </p>
     </div>
   );

@@ -150,16 +150,23 @@ export interface Connectors {
   granted(product: string, repo: string): Promise<Discovered[]>;
   // The connected Gmail's draft tool, if there is one.
   mailDraft(repo: string): Promise<string | null>;
+  // Without waiting on discovery: the tools granted for this product (by name, from the database),
+  // and the ones discovery already found connected for this repo (null until it has run once).
+  peek(product: string, repo: string): Promise<{ granted: string[]; connected: string[] | null }>;
 }
 
 export const createConnectors = (db: Sql, discover: Discover): Connectors => {
   const cache = new Map<string, Promise<Discovered[]>>();
+  const settled = new Map<string, Discovered[]>();
   const found = (repo: string, refresh = false): Promise<Discovered[]> => {
     const hit = cache.get(repo);
     if (hit && !refresh) return hit;
     const p = discover(repo);
     cache.set(repo, p);
-    p.catch(() => cache.delete(repo));
+    p.then(
+      (d) => settled.set(repo, d),
+      () => cache.delete(repo),
+    );
     return p;
   };
   const grants = async (product: string): Promise<Set<string>> => new Set((await db.all("select name from connector_grants where product = ?", product)).map((r) => str(r.name)));
@@ -184,5 +191,10 @@ export const createConnectors = (db: Sql, discover: Discover): Connectors => {
       return (await found(repo)).filter((d) => on.has(d.name) && d.status === "connected" && d.reads.length > 0);
     },
     mailDraft: async (repo) => (await found(repo)).find((d) => d.status === "connected" && d.mailDraft)?.mailDraft ?? null,
+    async peek(product, repo) {
+      const on = await grants(product);
+      const known = settled.get(repo);
+      return { granted: [...on].map(labelOf), connected: known ? known.filter((d) => d.status === "connected" && d.reads.length > 0).map((d) => d.label) : null };
+    },
   };
 };
