@@ -39,6 +39,7 @@ const RowSchema = z.object({
   pulled: z.string().nullable().describe("When results were last pulled; null when never."),
   waiting: z.number().describe("How many decisions wait on the person for this product."),
   next: z.string().nullable().describe("The first of them."),
+  people: z.string().nullable().describe("Where people stand with it, counts only: \"3 asked · 1 paid\". get_relationships has who."),
 }) satisfies z.ZodType<PortfolioRow>;
 
 const DecisionSchema = z.object({
@@ -49,7 +50,7 @@ const DecisionSchema = z.object({
   kind: z.enum(GATE_KINDS),
   title: z.string(),
   sub: z.string(),
-  ref: z.object({ asset: z.string().optional(), claim: z.string().optional(), signal: z.number().optional(), proposal: z.number().optional(), card: z.string().optional() }).nullable(),
+  ref: z.object({ asset: z.string().optional(), claim: z.string().optional(), signal: z.number().optional(), signals: z.array(z.number()).optional(), theme: z.string().optional(), proposal: z.number().optional(), card: z.string().optional() }).nullable(),
   places: z.number().optional(),
   score: z.number().describe("What it unblocks plus how soon its bet ends; higher goes first."),
   link: z.string().describe("Where the person decides it: the product's board in the app."),

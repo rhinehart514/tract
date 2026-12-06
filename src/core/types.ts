@@ -179,6 +179,8 @@ export interface PortfolioRow {
   // How many decisions wait on you here, and the first of them: the same list the Inbox shows.
   waiting: number;
   next: string | null;
+  // Where people stand with it, counts only ("3 asked · 1 paid"), or null with nobody yet.
+  people: string | null;
 }
 
 export interface Offer {
@@ -634,14 +636,16 @@ export interface ProductSummary {
 
 // One thing waiting on the person, most pressing first: a call to make, words to send or
 // publish, a fact to vouch for, something someone said. `ref` names what it's about.
-export const GATE_KINDS = ["call", "bet", "count", "copy", "fact", "alert", "ship", "find", "proposal", "advice", "setup"] as const;
+// "asked": people asked for something, it shipped, and they haven't heard (src/core/relationships.ts).
+export const GATE_KINDS = ["call", "bet", "count", "copy", "fact", "alert", "ship", "asked", "find", "proposal", "advice", "setup"] as const;
 export type GateKind = (typeof GATE_KINDS)[number];
 export interface GateItem {
   id: string;
   kind: GateKind;
   title: string;
   sub: string;
-  ref: { asset?: string; claim?: string; signal?: number; proposal?: number; card?: string } | null;
+  // An "asked" item's: the signals it answers and their theme (and `asset`, once the replies are drafted).
+  ref: { asset?: string; claim?: string; signal?: number; signals?: number[]; theme?: string; proposal?: number; card?: string } | null;
   // A fact's: how many pieces of copy state it, so one said in many places ranks higher.
   places?: number;
 }

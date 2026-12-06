@@ -5,7 +5,8 @@
 
 import type { Bet } from "./types.ts";
 
-export const OUTCOME_KINDS = ["visit", "signup", "payment", "reply", "install", "other"] as const;
+// "cancel": a subscription someone ended (it moves their relationship to "left", src/core/relationships.ts).
+export const OUTCOME_KINDS = ["visit", "signup", "payment", "reply", "install", "cancel", "other"] as const;
 export type OutcomeKind = (typeof OUTCOME_KINDS)[number];
 
 export interface Outcome {
@@ -41,7 +42,7 @@ export interface Totals {
   outcomes: number;
 }
 
-const empty = (): Totals => ({ n: { visit: 0, signup: 0, payment: 0, reply: 0, install: 0, other: 0 }, money: {}, first: null, last: null, outcomes: 0 });
+const empty = (): Totals => ({ n: { visit: 0, signup: 0, payment: 0, reply: 0, install: 0, cancel: 0, other: 0 }, money: {}, first: null, last: null, outcomes: 0 });
 
 export const totalsOf = (outcomes: Pick<Outcome, "kind" | "value" | "currency" | "observedAt">[]): Totals => {
   const t = empty();
@@ -63,7 +64,7 @@ export const totalsByAsset = (outcomes: Outcome[]): Record<string, Totals> => {
   return Object.fromEntries([...by].map(([a, os]) => [a, totalsOf(os)]));
 };
 
-const WORD: Record<OutcomeKind, [string, string]> = { visit: ["visit", "visits"], signup: ["sign-up", "sign-ups"], payment: ["payment", "payments"], reply: ["reply", "replies"], install: ["install", "installs"], other: ["other result", "other results"] };
+const WORD: Record<OutcomeKind, [string, string]> = { visit: ["visit", "visits"], signup: ["sign-up", "sign-ups"], payment: ["payment", "payments"], reply: ["reply", "replies"], install: ["install", "installs"], cancel: ["cancellation", "cancellations"], other: ["other result", "other results"] };
 const SYMBOL: Record<string, string> = { USD: "$", EUR: "€", GBP: "£", CAD: "CA$", AUD: "A$", JPY: "¥" };
 const round = (v: number) => (Number.isInteger(v) ? v.toLocaleString("en-US") : v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 export const moneyWords = (cur: string, v: number): string => (SYMBOL[cur] ? `${SYMBOL[cur]}${round(v)}` : `${round(v)} ${cur}`);
@@ -197,7 +198,7 @@ export const cameBackWords = (t: Totals): string | null => {
   if (!t.outcomes) return null;
   const money = Object.entries(t.money).map(([cur, v]) => moneyWords(cur, v));
   // What matters most first: money, then people who signed up or answered, then traffic.
-  const order: OutcomeKind[] = ["payment", "signup", "reply", "install", "visit", "other"];
+  const order: OutcomeKind[] = ["payment", "signup", "reply", "install", "visit", "cancel", "other"];
   return order.filter((k) => t.n[k])
     .map((k) => (k === "payment" && money.length ? `${kindWords(k, t.n[k])} (${money.join(", ")})` : kindWords(k, t.n[k])))
     .join(" · ");

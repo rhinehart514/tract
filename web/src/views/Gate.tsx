@@ -28,6 +28,14 @@ const replyAsk = (id: number): string =>
     `Then call suggest_asset with a new asset_id "reply-${id}", kind post (or email, with their address as to, if they gave one), and replies [${id}]. Plain and short, in their words where they fit, facts as worded, one ask. Don't send or post anything.`,
   ].join(" ");
 
+// People asked for something and it shipped: Claude drafts one email filled in for each of them, as
+// copy waiting for your yes (read a sample, approve the template). It never sends.
+const askedAsk = (theme: string, signals: number[], asset: string): string =>
+  [
+    `People asked for "${theme}" (signals ${signals.join(", ")}) and it just shipped. Read what each said with get_signals, and who they are with get_relationships (stage asked).`,
+    `Then call suggest_asset once with asset_id "${asset}", kind email, replies [${signals.join(", ")}], and items: one per person with an email address (to: their address, with: { name: their first name }). One short email that tells them it shipped, in their words where they fit, facts as worded, {item.name} where the name goes. Never put a name or an address in the title or body. Don't send anything.`,
+  ].join(" ");
+
 // A fact whose proof left the code: Claude finds where the code does it now and proposes the fix,
 // which comes back here as a proposal to accept or reject.
 const proofAsk = (claim: string): string =>
@@ -61,6 +69,14 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null): MainActio
       return t.id.startsWith("fact-lost-") ? { label: "Ask Claude to fix it", open: (a) => a.ask(proofAsk(claim), "Fix this fact") } : { label: "It's true", run: () => api.confirmClaim(product, claim) };
     case "ship":
       return { label: "Write it up", open: (a) => a.ship() };
+    case "asked": {
+      if (t.ref?.asset) {
+        const asset = t.ref.asset;
+        return { label: t.sub.startsWith("Approved") ? "Send them" : "Read the replies", open: (a) => a.openAsset(asset) };
+      }
+      const { theme = "", signals = [] } = t.ref ?? {};
+      return { label: "Draft the replies", open: (a) => a.ask(askedAsk(theme, signals, t.id), "Draft the replies") };
+    }
     case "find": {
       const signal = t.ref?.signal;
       return signal === undefined ? null : { label: "Write a reply", open: (a) => a.ask(replyAsk(signal), "Write a reply") };

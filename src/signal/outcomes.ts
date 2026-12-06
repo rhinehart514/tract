@@ -39,6 +39,11 @@ export interface Outcomes {
   lastPull(product: string): Promise<Pull | null>;
   // The latest pulls, worked or not, newest first: what the schedule and the daily ceiling read.
   pulls(product: string, limit?: number): Promise<Pull[]>;
+  // Which person or company a result was, when the tool said who. Kept apart from the result,
+  // which stays free of people; tying it again to the same one is a no-op.
+  tie(outcome: number, entity: number): Promise<void>;
+  // Every tied result for a product: outcome id to entity id.
+  whose(product: string): Promise<Map<number, number>>;
 }
 
 const EMAILISH = /[^\s@]+@[^\s@]+\.[^\s@]+/;
@@ -130,5 +135,12 @@ export const createOutcomes = (db: Sql): Outcomes => ({
   },
   async pulls(product, limit = 50) {
     return (await db.all("select * from signal_pulls where product = ? order by id desc limit ?", product, limit)).map(toPull);
+  },
+  async tie(outcome, entity) {
+    await db.run("insert into signal_outcome_people (outcome, entity) values (?, ?) on conflict (outcome) do update set entity = excluded.entity", outcome, entity);
+  },
+  async whose(product) {
+    const rows = await db.all("select p.outcome, p.entity from signal_outcome_people p join signal_outcomes o on o.id = p.outcome where o.product = ?", product);
+    return new Map(rows.map((r) => [num(r.outcome), num(r.entity)]));
   },
 });

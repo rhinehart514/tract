@@ -40,6 +40,10 @@ What it lacks is what the architecture adds:
    that leaves, outcomes by ref land in `signal_outcomes`, and while Tract is open it pulls them once a
    day per product with a granted tool, within $0.25 a day (`src/canvas/schedule.ts`). They show on the
    copy's chip, in the catch-up and under the bet's count. Readings are still keyed by label.
+   Relationships came back the same day: where each person or company stands with a product (asked, told,
+   tried, paid, left, quiet) is derived on read from signals, copy that went to them and results a tool
+   tied to them (`src/core/relationships.ts`), never typed; the only new row is which person a result was
+   (`signal_outcome_people`, local only).
 2. ~~**Copy stores rendered words, not references.** Citations are rendered into text at write time
    (`src/mcp/server.ts`), so a fact change can't flow into copy, and named values have nowhere to attach.~~
    Done 2026-12-06 (step 8): copy keeps `{fact-id}`, `{price}` and the other named values as references;
@@ -123,6 +127,7 @@ What it lacks is what the architecture adds:
 | Dismiss to rule | signal/index.ts | Three dismissals with one reason propose a rule | Memory | Merge | - | The rule says "score down" but nothing scores |
 | Card evidence links | arch_evidence | Pins finds to cards | Link | Replace | 5 | Points at a card, not an object (a card's subject is now known, so the link can move to it); not time-bounded. `add_signal` now takes `card`, so adding and pinning is one call (`link_evidence` kept) |
 | Entities | signal/entities.ts | People and companies by email or URL | Subject | Extend | 5,6 | Rival and partner subjects keep their domain and join a company entity by it (`get_subjects` `entity`), nothing copied into the file. Entities themselves still have no merge history |
+| Relationships | core/relationships.ts | Where each person or company stands with a product, with the evidence behind each stage | Relationship | Keep | 6 | Done 2026-12-06: asked, told, tried, paid, left and quiet, computed on read; `record_outcome` takes `who` (a Stripe customer's email) and ties the result to an entity in `signal_outcome_people`; `cancel` is an outcome kind. Read by `get_relationships`, `tract people` and the portfolio row's people line. "You asked, we shipped": asks a commit or published copy answers become one ranked `asked` decision per theme, replacing a find per person, and open the drafted template once Claude writes it. A test runs the whole flow and scans every file in the repo for names and addresses |
 | Readings | signal/readings.ts | Numbers per card and label | Outcome, evidence | Extend | 6 | Keyed by free text, not ref. Outcomes by ref now sit beside them; folding readings into outcomes is open |
 | Previews | signal/previews.ts | Open Graph fetch, overwritten | Evidence | Replace | 3 | ~~Becomes a kept page snapshot~~ Done: every distinct version is kept as evidence, the preview is the latest; `get_evidence` diffs the last two. Playwright `ariaSnapshot()` is the planned extractor |
 | Connectors and filter | signal/connectors.ts | Lists servers; name-based read-only filter | Safety | Replace | - | The per-server trust policy needs your yes |
