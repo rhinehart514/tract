@@ -5,7 +5,7 @@
 // request left running when Tract stopped is marked failed so it can be asked again.
 
 import type { AgentRequest } from "../core/types.ts";
-import { GtmError } from "../shared/errors.ts";
+import { GtmError } from "../shared/sql.ts";
 import { json, num, numOrNull, str, type Row, type Sql } from "../shared/sql.ts";
 
 export interface AgentRequests {

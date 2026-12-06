@@ -1,44 +1,34 @@
 // The invariants of Tract's three contexts, tested through the public interfaces.
 
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createGtm, GMAIL_ASKED, type Gtm } from "../src/app.ts";
 import { checkCopy } from "../src/core/checks.ts";
 import { claimsUsed, excerpt, renderCitations, unbackedFigures } from "../src/core/claimtext.ts";
 import { removedPhrases, swappedPhrases } from "../src/core/edits.ts";
-import { tagLinks } from "../src/core/ref.ts";
+import { tagLinks } from "../src/core/channels.ts";
 import { buildServer } from "../src/mcp/server.ts";
+import { call, EXAMPLE, fixture, tmp, toolsOf, type Tool } from "./helpers.ts";
 import { createApp } from "../src/server/http.ts";
 import { SAVED_IN_GMAIL } from "../src/canvas/runner.ts";
 import { openDb } from "../src/shared/db.ts";
-import { GtmError } from "../src/shared/errors.ts";
+import { GtmError } from "../src/shared/sql.ts";
 import { readPreview } from "../src/signal/previews.ts";
 import { fromInit, isReadOnly } from "../src/signal/connectors.ts";
-import { findTract, readDoc, updateDoc } from "../src/truth/files.ts";
+import { findTract, readDoc, readYou, updateDoc, writeYou } from "../src/truth/files.ts";
 import { expandHome, hookInstalled, installHook } from "../src/truth/start.ts";
 import { parseAnchor, readAnchor } from "../src/truth/anchors.ts";
-import { unannounced } from "../src/truth/shipped.ts";
+import { unannounced } from "../src/truth/git.ts";
 import { execFileSync } from "node:child_process";
 import { findRepos } from "../src/server/repos.ts";
 import { checkOffer } from "../src/truth/check.ts";
-import { readYou, writeYou } from "../src/truth/portfolio.ts";
 import { layout, problems } from "../src/core/architecture.ts";
 import type { AssetKind, Offer } from "../src/core/types.ts";
 import type { AgentRunner } from "../src/canvas/runner.ts";
 
-const EXAMPLE = fileURLToPath(new URL("./fixtures/strelva", import.meta.url));
-
-const copyProduct = (slug: string): string => {
-  const dir = mkdtempSync(join(tmpdir(), `gtm-${slug}-`));
-  cpSync(EXAMPLE, dir, { recursive: true });
-  const p = join(dir, "strelva.tract");
-  writeFileSync(p, readFileSync(p, "utf8").replace("product: strelva", `product: ${slug}`));
-  return dir;
-};
+const copyProduct = fixture;
 
 let gtm: Gtm;
 let raw: DatabaseSync;
@@ -78,17 +68,21 @@ describe("Product Truth", () => {
     expect(() => gtm.truth.offer("alpha")).toThrow(/exactly one promise/);
   });
 
-  it("verifies claims against their anchors, emits CodeClaimChanged once, and recovers on confirm", () => {
+  it("verifies claims against their anchors, raises one alert when proof moves, and recovers on confirm", () => {
     expect(gtm.truth.offer("alpha").claims.every((c) => c.status === "verified")).toBe(true);
     editDecisions("A change is done only when Strelva sees it live", "A change is done only when Strelva sees it live and logged");
     const claim = () => gtm.truth.offer("alpha").claims.find((c) => c.id === "check");
     expect(claim()?.status).toBe("stale");
     claim();
-    expect(gtm.events.recent("alpha").filter((e) => e.type === "CodeClaimChanged")).toHaveLength(1);
-    expect(gtm.canvas.alerts("alpha").some((a) => a.kind === "claim_changed")).toBe(true);
+    expect(gtm.alerts("alpha").filter((a) => a.kind === "claim_changed")).toHaveLength(1);
+    // Seen once: resolving it by hand and reading again doesn't raise it a second time.
+    raw.exec("update canvas_alerts set resolved_at = datetime('now')");
+    claim();
+    expect(gtm.alerts("alpha").some((a) => a.kind === "claim_changed")).toBe(false);
+    raw.exec("update canvas_alerts set resolved_at = null");
     gtm.confirmClaim("alpha", "check");
     expect(claim()?.status).toBe("verified");
-    expect(gtm.canvas.alerts("alpha").some((a) => a.kind === "claim_changed")).toBe(false);
+    expect(gtm.alerts("alpha").some((a) => a.kind === "claim_changed")).toBe(false);
   });
 
   it("marks a claim removed when its phrase disappears, and refuses anchors outside the repo", () => {
@@ -107,7 +101,7 @@ describe("Product Truth", () => {
   });
 
   it("commits rules to git only by a person, and enforces them as hard checks", () => {
-    const p = gtm.truth.propose("alpha", "rule", { scope: "global", kind: "avoid", value: "synergy" }, "Buyers mock it.", "agent");
+    const p = gtm.truth.propose("alpha", { kind: "rule", payload: { scope: "global", kind: "avoid", value: "synergy" } }, "Buyers mock it.", "agent");
     expect(gtm.truth.offer("alpha").rules.some((r) => r.value === "synergy")).toBe(false);
     gtm.truth.decide(p.id, "accepted");
     expect(readFileSync(findTract(dirA), "utf8")).toMatch(/synergy/);
@@ -116,7 +110,7 @@ describe("Product Truth", () => {
   });
 
   it("rewrites the promise only when a person accepts an offer change", () => {
-    const p = gtm.truth.propose("alpha", "offer", { message: "Ship client changes with the owner's yes." }, "Replies say this.", "agent");
+    const p = gtm.truth.propose("alpha", { kind: "offer", payload: { message: "Ship client changes with the owner's yes." } }, "Replies say this.", "agent");
     expect(gtm.truth.offer("alpha").primaryPromise).not.toMatch(/owner's yes\.$/);
     gtm.truth.decide(p.id, "accepted");
     expect(gtm.truth.offer("alpha").primaryPromise).toBe("Ship client changes with the owner's yes.");
@@ -138,47 +132,32 @@ describe("Approving words that go out", () => {
     expect(approve("alpha", "long-page", "Long title on purpose").approved).toMatchObject({ override: "Long title on purpose" });
   });
 
-  it("lets a long post through: X stops at 280, Bluesky at 300", () => {
-    const v = checkCopy({ to: "", subject: "", title: "", body: "Show HN: a thing. ".repeat(30) }, { channel: "post", audience: "default", claims: [], rules: [], evidence: [], firstTouch: false });
-    expect(v.checks.find((c) => c.id === "post_len")?.ok).toBe(false);
+  // Copy checked on its own: [what it protects, the facts, the words, the check, whether it passes].
+  const fact = (id: string, text: string, status = "verified", anchor: unknown = null) => ({ id, text, status, anchor });
+  const creds = [fact("no-creds", "The agent never handles a client's credentials.")];
+  const byEmail = [fact("by-email", "Owners approve every change by email before it ships.")];
+  it.each([
+    ["a long post: X stops at 280 but it isn't a hard stop", [], "Show HN: a thing. ".repeat(30), "post_len", false],
+    ["a fact only your docs state", [fact("approval", "Owners approve every change by email.", "verified", { kind: "file", raw: "README.md", path: "README.md" })], "Owners approve every change by email.", "facts_on_paper", false],
+    ["a draft that might contradict a fact", creds, "The agent sees your client's passwords so it can log in for you.", "claims_contradict", false],
+    ["the fact itself isn't a contradiction", creds, "Good news: the agent never handles a client's credentials.", "claims_contradict", true],
+    ["the fact itself isn't reworded", creds, "Good news: the agent never handles a client's credentials.", "claims_reworded", true],
+    ["a reworded fact asks a person to check", byEmail, "Owners approve every change by text message before it ships.", "claims_reworded", false],
+  ])("checks %s", (_what, claims, body, id, ok) => {
+    const v = checkCopy({ to: "", subject: "", title: "", body }, { channel: "post", audience: "default", claims: claims as never, rules: [], evidence: [], firstTouch: false });
+    expect(v.checks.find((c) => c.id === id)?.ok).toBe(ok);
     expect(v.blocking.map((c) => c.id)).not.toContain("post_len");
   });
 
-  it("warns about a fact only your docs state", () => {
-    const claims = [{ id: "approval", text: "Owners approve every change by email.", status: "verified", anchor: { kind: "file", raw: "README.md", path: "README.md" } }] as never;
-    const v = checkCopy({ to: "", subject: "", title: "", body: "Owners approve every change by email." }, { channel: "post", audience: "default", claims, rules: [], evidence: [], firstTouch: false });
-    expect(v.checks.find((c) => c.id === "facts_on_paper")?.ok).toBe(false);
-  });
-
-  it("matches numbers whole, and keeps a citation that stands in for the claim", () => {
-    const claims = [
-      { id: "setup", text: "Setup takes 5 minutes", status: "verified" },
-      { id: "teams", text: "Used by 50 teams", status: "unverified" },
-      { id: "saved", text: "Teams save 6 hours a week", status: "verified" },
-    ] as never;
+  it("matches numbers whole, prints a cited fact once, and keeps a citation that stands in for the claim", () => {
+    const claims = [fact("setup", "Setup takes 5 minutes"), fact("teams", "Used by 50 teams", "unverified"), fact("saved", "Teams save 6 hours a week"), ...byEmail] as never;
     expect(claimsUsed("Fast: {setup}.", claims).map((u) => u.claimId)).toEqual(["setup"]);
     expect(unbackedFigures("3x faster", ["SOC 2 since 2023"])).toEqual(["3"]);
     expect(unbackedFigures("Dec 2: receipts. 2026-12-02. v1.4.0 shipped in 2026.", [])).toEqual([]);
     expect(unbackedFigures("$1,200 a year", ["costs $1200 a year"])).toEqual([]);
     expect(renderCitations("Teams that use Tract save time: {saved}", claims)).toBe("Teams that use Tract save time: Teams save 6 hours a week");
-  });
-
-  it("asks a person to look when a draft might contradict a fact, and lets the fact itself through", () => {
-    const claims = [{ id: "no-creds", text: "The agent never handles a client's credentials.", status: "verified" }] as never;
-    const ctx = { channel: "post" as const, audience: "default", claims, rules: [], evidence: [], firstTouch: false };
-    const against = checkCopy({ to: "", subject: "", title: "", body: "The agent sees your client's passwords so it can log in for you." }, ctx);
-    expect(against.checks.find((c) => c.id === "claims_contradict")?.ok).toBe(false);
-    const quoted = checkCopy({ to: "", subject: "", title: "", body: "Good news: the agent never handles a client's credentials." }, ctx);
-    expect(quoted.checks.find((c) => c.id === "claims_contradict")?.ok).toBe(true);
-    expect(quoted.checks.find((c) => c.id === "claims_reworded")?.ok).toBe(true);
-  });
-
-  it("prints a cited fact once, and asks a person to check a reworded one", () => {
-    const claims = [{ id: "by-email", text: "Owners approve every change by email before it ships.", status: "verified" }] as never;
     expect(renderCitations("Owners approve every change by email before it ships {by-email}. That's it.", claims)).toBe("Owners approve every change by email before it ships. That's it.");
     expect(renderCitations("Here's how: {by-email}", claims)).toBe("Here's how: Owners approve every change by email before it ships.");
-    const v = checkCopy({ to: "", subject: "", title: "", body: "Owners approve every change by text message before it ships." }, { channel: "post", audience: "default", claims, rules: [], evidence: [], firstTouch: false });
-    expect(v.checks.find((c) => c.id === "claims_reworded")?.ok).toBe(false);
   });
 
   it("takes the approval back on any edit, and won't send what changed", () => {
@@ -203,7 +182,7 @@ describe("Approving words that go out", () => {
     gtm.assets.deliver("alpha", "says-check", "copied");
     editDecisions("A change is done only when Strelva sees it live", "Done means merged");
     gtm.truth.offer("alpha");
-    const pvp = gtm.canvas.alerts("alpha").find((a) => a.kind === "promise_vs_product");
+    const pvp = gtm.alerts("alpha").find((a) => a.kind === "promise_vs_product");
     expect(pvp).toMatchObject({ severity: "block" });
     expect(pvp?.message).toMatch(/already out/);
   });
@@ -302,7 +281,7 @@ describe("Memory", () => {
 
 describe("Agent interface", () => {
   it("exposes the read and safe-write tools, and nothing that approves, overrides, commits or sends", () => {
-    const names = Object.keys((buildServer(gtm) as unknown as { _registeredTools: Record<string, unknown> })._registeredTools ?? {});
+    const names = Object.keys(toolsOf(buildServer(gtm)));
     expect(names).toEqual(expect.arrayContaining(["get_offer", "get_signals", "get_coherence_alerts", "get_assets", "suggest_asset", "propose_offer_change"]));
     expect(names).toEqual(expect.arrayContaining(["get_architecture", "propose_architecture", "link_evidence", "resolve_agent_request", "get_channels", "get_channel"]));
     expect(names.some((x) => /approve|override|commit|confirm|send|execute|deliver|merge|mail|gmail/.test(x))).toBe(false);
@@ -322,7 +301,7 @@ describe("Agent interface", () => {
 
 describe("Storage", () => {
   it("v4 drops the drafts and snapshot tables, keeping any rows beside the database first", () => {
-    const path = join(mkdtempSync(join(tmpdir(), "tract-v3-")), "v3.db");
+    const path = join(tmp("tract-v3-"), "v3.db");
     const old = new DatabaseSync(path);
     old.exec(`
       create table frames (id integer primary key, product text not null, body text not null default '');
@@ -350,8 +329,7 @@ describe("Storage", () => {
 });
 
 describe("Distribution architecture", () => {
-  type Tool = { handler: (args: unknown) => Promise<{ content: { text: string }[] }> };
-  const tool = (name: string) => (buildServer(gtm) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools[name] as Tool;
+  const tool = (name: string) => toolsOf(buildServer(gtm))[name] as Tool;
 
   it("reads the board from the .tract file and places every block", () => {
     const a = gtm.truth.architecture("alpha");
@@ -400,8 +378,8 @@ describe("Distribution architecture", () => {
     expect(gtm.truth.history("alpha")).toHaveLength(earlier);
 
     // Claude's own card it can change and remove; an undo takes that back too.
-    const mine = gtm.truth.applyByAgent("alpha", { ...before, nodes: [...before.nodes, { id: "pod2", kind: "surface", surface: "human", label: "Pod", status: "idea" }] }, "claude", "Add");
-    gtm.truth.applyByAgent("alpha", before, "claude", "Take it out again");
+    const mine = gtm.truth.applyByAgent("alpha", { ...before, nodes: [...before.nodes, { id: "pod2", kind: "surface", surface: "human", label: "Pod", status: "idea" }] }, { by: "claude", why: "Add" });
+    gtm.truth.applyByAgent("alpha", before, { by: "claude", why: "Take it out again" });
     expect(gtm.truth.architecture("alpha").nodes.some((n) => n.id === "pod2")).toBe(false);
     gtm.truth.undo("alpha", gtm.truth.history("alpha")[0]?.at ?? "");
     expect(gtm.truth.architecture("alpha").nodes.some((n) => n.id === "pod2")).toBe(true);
@@ -411,7 +389,7 @@ describe("Distribution architecture", () => {
 
   it("keeping Claude's change is saved in the .tract file, for every window, and it stays undoable", () => {
     const before = gtm.truth.architecture("alpha");
-    gtm.truth.applyByAgent("alpha", { ...before, nodes: [...before.nodes, { id: "pod3", kind: "surface", surface: "human", label: "Pod", status: "idea" }] }, "claude", "Add a pod");
+    gtm.truth.applyByAgent("alpha", { ...before, nodes: [...before.nodes, { id: "pod3", kind: "surface", surface: "human", label: "Pod", status: "idea" }] }, { by: "claude", why: "Add a pod" });
     const [change] = gtm.truth.history("alpha");
     expect(change?.settled).toBeUndefined();
     expect(readFileSync(gtm.truth.fileOf("alpha"), "utf8")).not.toMatch(/settled/);
@@ -429,7 +407,7 @@ describe("Distribution architecture", () => {
 
   it("refuses a broken board", () => {
     const a = gtm.truth.architecture("alpha");
-    expect(() => gtm.truth.applyByAgent("alpha", { ...a, edges: [...a.edges, { from: "home", to: "nowhere" }] }, "claude", "x")).toThrow(/nowhere/);
+    expect(() => gtm.truth.applyByAgent("alpha", { ...a, edges: [...a.edges, { from: "home", to: "nowhere" }] }, { by: "claude", why: "x" })).toThrow(/nowhere/);
     expect(() => gtm.truth.saveProduction("alpha", { ...a, edges: [...a.edges, { from: "home", to: "nowhere" }] })).toThrow(/nowhere/);
   });
 
@@ -461,8 +439,7 @@ describe("Distribution architecture", () => {
 const unplaced = <T extends { at?: unknown }>(n: T): Omit<T, "at"> => Object.fromEntries(Object.entries(n).filter(([k]) => k !== "at")) as Omit<T, "at">;
 
 describe("Agents answering requests", () => {
-  type Tool = { handler: (args: unknown) => Promise<{ content: { text: string }[] }> };
-  const tool = (name: string) => (buildServer(gtm) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools[name] as Tool;
+  const tool = (name: string) => toolsOf(buildServer(gtm))[name] as Tool;
 
   it("a running request shows progress and closes when the agent changes the board", async () => {
     const r = gtm.requests.file("alpha", [], "Add a podcast");
@@ -566,7 +543,7 @@ describe("Connectors and readings", () => {
 
   it("an agent puts numbers on production nodes, and the map shows the latest beside the one before", async () => {
     const server = buildServer(gtm);
-    const tools = (server as unknown as { _registeredTools: Record<string, { handler: (a: unknown) => Promise<unknown> }> })._registeredTools;
+    const tools = toolsOf(server);
     const node = gtm.workspace("alpha").architecture.nodes[0]?.id ?? "";
     const rec = (value: number) => tools.record_reading?.handler({ product: "alpha", node_id: node, label: "Visits", value, period: "last 7 days", source: "Vercel", agent: "claude" });
     await rec(120);
@@ -588,7 +565,7 @@ describe("Connectors and readings", () => {
 });
 
 describe("The board around the map", () => {
-  const handlers = () => (buildServer(gtm) as unknown as { _registeredTools: Record<string, { handler: (a: unknown) => Promise<unknown> }> })._registeredTools;
+  const handlers = () => toolsOf(buildServer(gtm));
   const first = () => gtm.workspace("alpha").architecture.nodes[0]?.id ?? "";
 
   it("Claude's brief on a block replaces the last one, and only lands on real blocks", async () => {
@@ -605,9 +582,9 @@ describe("The board around the map", () => {
 });
 
 describe("Starting a product", () => {
-  const handlers = () => (buildServer(gtm) as unknown as { _registeredTools: Record<string, { handler: (a: unknown) => Promise<{ content: { text: string }[] }> }> })._registeredTools;
+  const handlers = () => toolsOf(buildServer(gtm));
   const bareRepo = (): string => {
-    const dir = mkdtempSync(join(tmpdir(), "gtm-bare-"));
+    const dir = tmp("gtm-bare-");
     writeFileSync(join(dir, "README.md"), "# Tidy\nTidy checks every client site every night and emails the owner a fix.\n");
     writeFileSync(join(dir, "pricing.ts"), "export const PRO = 49; // dollars a month per agency\n");
     return dir;
@@ -675,7 +652,7 @@ describe("The .tract file", () => {
   });
 
   it("you.tract holds the buyer every product shares, and starts empty", () => {
-    const path = join(mkdtempSync(join(tmpdir(), "gtm-you-")), "you.tract");
+    const path = join(tmp("gtm-you-"), "you.tract");
     expect(readYou(path)).toEqual({ name: "", buyer: "", channels: [], communities: [], voice: [] });
     writeYou({ name: "Jacob", buyer: "Agency owners running client sites", channels: ["X"], communities: ["r/webdev"], voice: ["Plain words"] }, path);
     expect(readYou(path).buyer).toBe("Agency owners running client sites");
@@ -684,7 +661,7 @@ describe("The .tract file", () => {
 
 describe("Finding your repos", () => {
   it("lists real repos from Claude Code's history and your code folders, newest first, skipping worktrees and scratch", () => {
-    const home = mkdtempSync(join(tmpdir(), "gtm-home-"));
+    const home = tmp("gtm-home-");
     const repo = (p: string) => {
       mkdirSync(join(home, p, ".git", "hooks"), { recursive: true });
       return join(home, p);
@@ -737,10 +714,10 @@ describe("Facts and their warnings agree", () => {
   it("a warning about a fact goes away once its proof matches again", () => {
     editDecisions("Owners take part without signing up", "Owners sign up");
     gtm.truth.offer("alpha");
-    expect(gtm.canvas.alerts("alpha").some((a) => a.kind === "claim_changed")).toBe(true);
+    expect(gtm.alerts("alpha").some((a) => a.kind === "claim_changed")).toBe(true);
     editDecisions("Owners sign up", "Owners take part without signing up");
     gtm.truth.offer("alpha");
-    expect(gtm.canvas.alerts("alpha").some((a) => a.kind === "claim_changed")).toBe(false);
+    expect(gtm.alerts("alpha").some((a) => a.kind === "claim_changed")).toBe(false);
   });
 });
 
@@ -838,7 +815,7 @@ describe("Public copy in the .tract file", () => {
   it("only publishes inside the repo", () => {
     gtm.assets.save("alpha", "page", { kind: "page", body: "Hello." });
     for (const bad of ["../outside.md", "/etc/x.md", ".git/hooks/x", "alpha.tract", "a/../../x.md"]) expect(() => gtm.assets.save("alpha", "page", { file: bad }), bad).toThrow(GtmError);
-    const elsewhere = mkdtempSync(join(tmpdir(), "tract-out-"));
+    const elsewhere = tmp("tract-out-");
     symlinkSync(elsewhere, join(dirA, "linked"));
     expect(() => gtm.assets.save("alpha", "page", { file: "linked/x.md" })).toThrow(/outside the repo/);
   });
@@ -855,8 +832,6 @@ describe("Public copy in the .tract file", () => {
 });
 
 describe("Customer words and the live product, over HTTP", () => {
-  const call = (app: ReturnType<typeof createApp>, method: string, path: string, body?: unknown) =>
-    app.request(path, { method, headers: { "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
 
   it("pins a buyer's exact words to a card, keeps them out of Finds, and lets copy be checked against them", async () => {
     const app = createApp(gtm);
@@ -910,7 +885,7 @@ describe("Customer words and the live product, over HTTP", () => {
 
 describe("The commit gate", () => {
   it("never registers the repo it checks, so a copy can't take over the real product", () => {
-    const copy = mkdtempSync(join(tmpdir(), "tract-copy-"));
+    const copy = tmp("tract-copy-");
     cpSync(dirA, copy, { recursive: true });
     const before = gtm.truth.list().find((p) => p.id === "alpha")?.dir;
     expect(gtm.truth.inspect(copy).product).toBe("alpha");
@@ -918,7 +893,7 @@ describe("The commit gate", () => {
   });
 
   it("judges what's being committed, not the files on disk", () => {
-    const repo = mkdtempSync(join(tmpdir(), "tract-gate-"));
+    const repo = tmp("tract-gate-");
     const git = (...a: string[]) => execFileSync("git", ["-C", repo, ...a], { stdio: "ignore", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" } });
     git("init", "-q");
     writeFileSync(join(repo, "pricing.ts"), "export const KIT = '$295 at checkout';\n");
@@ -942,7 +917,7 @@ describe("The commit gate", () => {
 
 describe("What you shipped", () => {
   it("lists commits since the changelog went out, without merges or housekeeping", () => {
-    const repo = mkdtempSync(join(tmpdir(), "tract-git-"));
+    const repo = tmp("tract-git-");
     const git = (...a: string[]) => execFileSync("git", ["-C", repo, ...a], { stdio: "ignore", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" } });
     git("init", "-q");
     for (const m of ["Add receipts for every change", "chore: bump deps", "test: cover receipts", "Let owners undo a change"]) {
@@ -954,7 +929,7 @@ describe("What you shipped", () => {
     expect(r.problem).toBeNull();
     expect(r.commits.map((c) => c.subject)).toEqual(["Let owners undo a change", "Add receipts for every change"]);
     expect(unannounced(repo, new Date(Date.now() + 60_000).toISOString()).commits).toEqual([]);
-    expect(unannounced(mkdtempSync(join(tmpdir(), "tract-nogit-")), null)).toEqual({ commits: [], problem: null });
+    expect(unannounced(tmp("tract-nogit-"), null)).toEqual({ commits: [], problem: null });
   });
 });
 
@@ -988,8 +963,6 @@ describe("Approving after an edit", () => {
 });
 
 describe("Delivering over HTTP", () => {
-  const call = (app: ReturnType<typeof createApp>, method: string, path: string, body?: unknown) =>
-    app.request(path, { method, headers: { "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
 
   it("approves in one step, and without Claude Code says plainly that Gmail can't be used", async () => {
     const app = createApp(gtm);
@@ -1036,7 +1009,7 @@ describe("the inspector's proof and the top bar's commit check", () => {
   });
 
   it("knows whether a repo's commits run tract check", () => {
-    const dir = mkdtempSync(join(tmpdir(), "tract-gate-"));
+    const dir = tmp("tract-gate-");
     expect(hookInstalled(dir)).toBe(false);
     mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
     expect(hookInstalled(dir)).toBe(false);
@@ -1097,10 +1070,7 @@ describe("rebase", () => {
 });
 
 describe("Fixing a fact the code moved", () => {
-  type Tool = { handler: (args: unknown) => Promise<{ content: { text: string }[] }>; description?: string };
-  const tools = () => (buildServer(gtm) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools;
-  const call = (app: ReturnType<typeof createApp>, method: string, path: string, body?: unknown) =>
-    app.request(path, { method, headers: { "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const tools = () => toolsOf(buildServer(gtm));
   const code = (file: string, text: string) => {
     mkdirSync(join(dirA, "src"), { recursive: true });
     writeFileSync(join(dirA, "src", file), text);
@@ -1120,28 +1090,28 @@ describe("Fixing a fact the code moved", () => {
   });
 
   it("accepting a new proof rewrites the fact, checks it again like a new one, and clears its alert", () => {
-    expect(gtm.canvas.alerts("alpha").some((a) => a.kind === "claim_changed" && a.refs.includes("claim:drops-noise"))).toBe(true);
-    const p = gtm.truth.propose("alpha", "fact", { claim: "drops-noise", proof: "src/clean.ts#skipNoise", text: "Skips the noise in every feed" }, "The filter moved to clean.ts. It now skips instead of drops.", "claude");
+    expect(gtm.alerts("alpha").some((a) => a.kind === "claim_changed" && a.refs.includes("claim:drops-noise"))).toBe(true);
+    const p = gtm.truth.propose("alpha", { kind: "fact", payload: { claim: "drops-noise", proof: "src/clean.ts#skipNoise", text: "Skips the noise in every feed" } }, "The filter moved to clean.ts. It now skips instead of drops.", "claude");
     // Nothing changes until a person accepts.
     expect(fact()?.anchor?.raw).toBe("src/filter.ts#dropNoise");
     gtm.truth.decide(p.id, "accepted");
     expect(fact()).toMatchObject({ text: "Skips the noise in every feed", status: "verified", anchor: { raw: "src/clean.ts#skipNoise" } });
     expect(readDoc(findTract(dirA)).facts.find((f) => f.id === "drops-noise")).toMatchObject({ proof: "src/clean.ts#skipNoise", confirmed: { excerpt: expect.stringContaining("skipNoise") } });
-    expect(gtm.canvas.alerts("alpha").some((a) => a.kind === "claim_changed" && a.refs.includes("claim:drops-noise"))).toBe(false);
+    expect(gtm.alerts("alpha").some((a) => a.kind === "claim_changed" && a.refs.includes("claim:drops-noise"))).toBe(false);
     expect(gtm.truth.proposals("alpha").find((x) => x.id === p.id)?.status).toBe("accepted");
   });
 
   it("a proof only docs back waits for a person after it's accepted", () => {
-    const p = gtm.truth.propose("alpha", "fact", { claim: "drops-noise", proof: "DECISIONS.md#Owners take part without signing up" }, "Only the decisions say it now.", "claude");
+    const p = gtm.truth.propose("alpha", { kind: "fact", payload: { claim: "drops-noise", proof: "DECISIONS.md#Owners take part without signing up" } }, "Only the decisions say it now.", "claude");
     gtm.truth.decide(p.id, "accepted");
     expect(fact()?.status).toBe("unverified");
     expect(gtm.waiting("alpha").find((i) => i.ref?.claim === "drops-noise")?.title).toMatch(/^Is this true\?/);
   });
 
   it("refuses a proof that isn't in the code, at once and again when accepting, and keeps it open", () => {
-    expect(() => gtm.truth.propose("alpha", "fact", { claim: "drops-noise", proof: "src/clean.ts#notThere" }, "x", "claude")).toThrow(/isn't in the code/);
-    expect(() => gtm.truth.propose("alpha", "fact", { claim: "nope", drop: true }, "x", "claude")).toThrow(/isn't in the .tract file/);
-    const p = gtm.truth.propose("alpha", "fact", { claim: "drops-noise", proof: "src/clean.ts#skipNoise" }, "Moved.", "claude");
+    expect(() => gtm.truth.propose("alpha", { kind: "fact", payload: { claim: "drops-noise", proof: "src/clean.ts#notThere" } }, "x", "claude")).toThrow(/isn't in the code/);
+    expect(() => gtm.truth.propose("alpha", { kind: "fact", payload: { claim: "nope", drop: true } }, "x", "claude")).toThrow(/isn't in the .tract file/);
+    const p = gtm.truth.propose("alpha", { kind: "fact", payload: { claim: "drops-noise", proof: "src/clean.ts#skipNoise" } }, "Moved.", "claude");
     code("clean.ts", "export const gone = 1;\n");
     const err = (() => {
       try {
@@ -1158,24 +1128,24 @@ describe("Fixing a fact the code moved", () => {
   });
 
   it("dropping takes the fact out of the file; rejecting just closes it", () => {
-    const keep = gtm.truth.propose("alpha", "fact", { claim: "drops-noise", text: "Filters the feed" }, "Reworded.", "claude");
+    const keep = gtm.truth.propose("alpha", { kind: "fact", payload: { claim: "drops-noise", text: "Filters the feed" } }, "Reworded.", "claude");
     gtm.truth.decide(keep.id, "rejected");
     expect(fact()?.text).toBe("Drops the noise from every feed");
-    const other = gtm.truth.propose("alpha", "fact", { claim: "drops-noise", text: "Filters the feed" }, "Reworded.", "claude");
-    const drop = gtm.truth.propose("alpha", "fact", { claim: "drops-noise", drop: true }, "The product stopped doing it.", "claude");
+    const other = gtm.truth.propose("alpha", { kind: "fact", payload: { claim: "drops-noise", text: "Filters the feed" } }, "Reworded.", "claude");
+    const drop = gtm.truth.propose("alpha", { kind: "fact", payload: { claim: "drops-noise", drop: true } }, "The product stopped doing it.", "claude");
     gtm.truth.decide(drop.id, "accepted");
     expect(fact()).toBeUndefined();
     expect(readFileSync(findTract(dirA), "utf8")).not.toMatch(/drops-noise/);
     // A suggestion about a fact that's gone has nothing left to change.
     expect(gtm.truth.proposals("alpha").find((x) => x.id === other.id)?.status).toBe("rejected");
-    expect(gtm.canvas.alerts("alpha").some((a) => a.refs.includes("claim:drops-noise"))).toBe(false);
+    expect(gtm.alerts("alpha").some((a) => a.refs.includes("claim:drops-noise"))).toBe(false);
   });
 
   it("while Claude's fix waits, the fix stands in for the fact; copy already out that says the old words stays flagged until it goes out again", () => {
     updateDoc(findTract(dirA), (d) => {
       d.assets = { ...d.assets, "launch-post": { kind: "post", title: "", body: "Tract drops the noise from every feed.", published: { hash: "out-1", on: "2026-12-01", file: "posts/launch.md" } } };
     });
-    const p = gtm.truth.propose("alpha", "fact", { claim: "drops-noise", proof: "src/clean.ts#skipNoise", text: "Skips the noise in every feed" }, "Moved.", "claude");
+    const p = gtm.truth.propose("alpha", { kind: "fact", payload: { claim: "drops-noise", proof: "src/clean.ts#skipNoise", text: "Skips the noise in every feed" } }, "Moved.", "claude");
     const ids = gtm.waiting("alpha").map((i) => i.id);
     expect(ids).toContain(`proposal-${p.id}`);
     expect(ids).not.toContain("fact-lost-drops-noise");
@@ -1212,8 +1182,8 @@ describe("Fixing a fact the code moved", () => {
   });
 
   it("the gate shows Claude's fixes in the fact's place, in words, never an id", () => {
-    gtm.truth.propose("alpha", "fact", { claim: "drops-noise", proof: "src/clean.ts#skipNoise" }, "It moved to clean.ts. Same behaviour otherwise.", "claude");
-    gtm.truth.propose("alpha", "fact", { claim: "drops-noise", drop: true }, "Gone from the product.", "claude");
+    gtm.truth.propose("alpha", { kind: "fact", payload: { claim: "drops-noise", proof: "src/clean.ts#skipNoise" } }, "It moved to clean.ts. Same behaviour otherwise.", "claude");
+    gtm.truth.propose("alpha", { kind: "fact", payload: { claim: "drops-noise", drop: true } }, "Gone from the product.", "claude");
     // Copy that states the fact, and copy Claude wrote with no title yet.
     write("alpha", "homepage-hero", "hero", { body: "Drops the noise from every feed." });
     gtm.assets.suggest("alpha", "launch-post", { kind: "post", title: "", body: "New: drops the noise from every feed.", why: "A launch post.", by: "claude" });
@@ -1226,7 +1196,7 @@ describe("Fixing a fact the code moved", () => {
     expect(items.find((i) => i.ref?.asset === "launch-post" && i.kind === "copy")?.title).toBe("Read Claude's words for the post");
     expect(items.find((i) => i.kind === "alert")?.title).toMatch(/^The homepage hero says “Drops the noise from every feed”, but its proof is gone/);
     for (const i of items) expect(`${i.title} ${i.sub}`).not.toMatch(/drops-noise|homepage-hero|launch-post/);
-    for (const a of gtm.canvas.alerts("alpha")) expect(a.message).not.toMatch(/drops-noise|homepage-hero/);
+    for (const a of gtm.alerts("alpha")) expect(a.message).not.toMatch(/drops-noise|homepage-hero/);
   });
 
   it("a person drops a fact over HTTP and gets the offer back", async () => {
@@ -1242,10 +1212,8 @@ describe("Fixing a fact the code moved", () => {
 });
 
 describe("Paths as people type them", () => {
-  const call = (app: ReturnType<typeof createApp>, method: string, path: string, body?: unknown) =>
-    app.request(path, { method, headers: { "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
   const withHome = async (f: (home: string) => Promise<void>) => {
-    const home = mkdtempSync(join(tmpdir(), "tract-home-"));
+    const home = tmp("tract-home-");
     const was = process.env.HOME;
     process.env.HOME = home;
     try {

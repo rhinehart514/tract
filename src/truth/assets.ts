@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
 import type { Asset, AssetKind } from "../core/types.ts";
-import { GtmError } from "../shared/errors.ts";
+import { GtmError } from "../shared/sql.ts";
 import { readDoc, updateDoc, type Tract } from "./files.ts";
 
 type Stored = Tract["assets"][string];
@@ -71,52 +71,73 @@ export const checkTarget = (repo: string, file: string): string => {
 
 export const listAssets = (tractFile: string): Asset[] => Object.entries(readDoc(tractFile).assets).map(([id, a]) => toAsset(id, a));
 
+const target = (repo: string, file: string | null | undefined): string | undefined => (file ? checkTarget(repo, file) : undefined);
+
+const cardOnBoard = (doc: Tract, card: string | null | undefined): void => {
+  if (card && !doc.board.nodes.some((n) => n.id === card)) throw new GtmError(`No card "${card}" on the board.`, 400, "no_card");
+};
+
+export interface AssetPatch {
+  kind?: AssetKind;
+  card?: string | null;
+  title?: string;
+  body?: string;
+  file?: string | null;
+  to?: string | null;
+}
+
 // A person's edit (or a new piece of copy). Changing the words takes back the approval
 // on its own (the hash no longer matches); a suggestion stays, now marked as stale.
-export const saveAsset = (tractFile: string, repo: string, id: string, patch: { kind?: AssetKind; card?: string | null; title?: string; body?: string; file?: string | null; to?: string | null }): Asset => {
+const patched = (was: Stored | undefined, patch: AssetPatch, file: string | undefined): Stored => ({
+  ...was,
+  kind: patch.kind ?? was?.kind ?? "page",
+  title: patch.title ?? was?.title ?? "",
+  body: patch.body ?? was?.body ?? "",
+  ...(patch.card === undefined ? {} : { card: patch.card ?? undefined }),
+  ...(patch.to === undefined ? {} : { to: patch.to?.trim() || undefined }),
+  file,
+});
+
+export const saveAsset = (tractFile: string, repo: string, id: string, patch: AssetPatch): Asset => {
   const d = updateDoc(tractFile, (doc) => {
     const was = doc.assets[id];
     if (!was && !patch.kind) throw new GtmError("Say what kind of copy this is.", 400, "no_kind");
-    if (patch.card && !doc.board.nodes.some((n) => n.id === patch.card)) throw new GtmError(`No card "${patch.card}" on the board.`, 400, "no_card");
+    cardOnBoard(doc, patch.card);
     if (was?.delivered) throw new GtmError("This one is out. Start a new one.", 409, "delivered");
-    const file = patch.file === undefined ? was?.file : patch.file ? checkTarget(repo, patch.file) : undefined;
-    doc.assets[id] = {
-      ...was,
-      kind: patch.kind ?? was?.kind ?? "page",
-      title: patch.title ?? was?.title ?? "",
-      body: patch.body ?? was?.body ?? "",
-      ...(patch.card === undefined ? {} : { card: patch.card ?? undefined }),
-      ...(patch.to === undefined ? {} : { to: patch.to?.trim() || undefined }),
-      file,
-    };
+    doc.assets[id] = patched(was, patch, patch.file === undefined ? was?.file : target(repo, patch.file));
   });
   return toAsset(id, get(d, id));
 };
 
+export interface Suggestion extends Omit<AssetPatch, "title" | "body"> {
+  replies?: number[];
+  title: string;
+  body: string;
+  why: string;
+  by: string;
+}
+
+// New copy may name where it publishes (CHANGELOG.md), who an email goes to, and the finds it
+// answers; the person still reads and approves before anything happens.
+const newAsset = (repo: string, s: Suggestion): Stored => {
+  const file = target(repo, s.file) ?? (s.kind === "changelog" ? "CHANGELOG.md" : undefined);
+  return { kind: s.kind ?? "page", title: "", body: "", ...(s.card ? { card: s.card } : {}), ...(file ? { file } : {}), ...(s.to?.trim() ? { to: s.to.trim() } : {}), ...(s.replies?.length ? { replies: s.replies } : {}) };
+};
+
 // Claude's version, beside yours. Creating new copy this way leaves it empty until you accept.
-export const suggestAsset = (tractFile: string, repo: string, id: string, s: { kind?: AssetKind; card?: string | null; file?: string | null; to?: string | null; replies?: number[]; title: string; body: string; why: string; by: string }): Asset => {
-  if (!s.body.trim()) throw new GtmError("A suggestion needs the words.", 400, "empty");
+export const suggestAsset = (tractFile: string, repo: string, id: string, s: Suggestion): Asset => {
   // A headline repeated as the body's first line would print twice.
   const title = s.title.trim();
-  const body = title && s.body.trim().toLowerCase().startsWith(title.toLowerCase()) ? s.body.trim().slice(title.length).trim() : s.body.trim();
+  const words = s.body.trim();
+  const body = title && words.toLowerCase().startsWith(title.toLowerCase()) ? words.slice(title.length).trim() : words;
+  if (!words) throw new GtmError("A suggestion needs the words.", 400, "empty");
   if (!body) throw new GtmError("A suggestion needs words beyond the headline.", 400, "empty");
   const d = updateDoc(tractFile, (doc) => {
     const was = doc.assets[id];
     if (!was && !s.kind) throw new GtmError(`No copy "${id}" yet: give its kind (hero, pricing, page, post, email, changelog) to start it.`, 400, "no_kind");
-    if (s.card && !doc.board.nodes.some((n) => n.id === s.card)) throw new GtmError(`No card "${s.card}" on the board.`, 400, "no_card");
-    // New copy may name where it publishes (CHANGELOG.md); the person still approves before anything is written.
+    cardOnBoard(doc, s.card);
     if (was?.delivered) throw new GtmError(`"${id}" is already out. Suggest a new one under a new id.`, 409, "delivered");
-    // New copy may name where it publishes (CHANGELOG.md), who an email goes to, and the finds it
-    // answers; the person still reads and approves before anything happens.
-    const base = was ?? {
-      kind: s.kind ?? "page",
-      title: "",
-      body: "",
-      ...(s.card ? { card: s.card } : {}),
-      ...(s.file ? { file: checkTarget(repo, s.file) } : s.kind === "changelog" ? { file: "CHANGELOG.md" } : {}),
-      ...(s.to?.trim() ? { to: s.to.trim() } : {}),
-      ...(s.replies?.length ? { replies: s.replies } : {}),
-    };
+    const base = was ?? newAsset(repo, s);
     doc.assets[id] = { ...base, suggested: { title, body, why: s.why.trim(), by: s.by, at: new Date().toISOString(), base: assetHash(base.title, base.body, base.to) } };
   });
   return toAsset(id, get(d, id));
@@ -133,18 +154,25 @@ export const decideSuggestion = (tractFile: string, id: string, accept: boolean)
 
 // `expect` is the hash the person saw: approving words that changed under them is refused.
 // `facts`: checks a fact fails, which nothing overrides. `limits`: word and length limits,
-// which a reason can override.
-export const approveAsset = (tractFile: string, id: string, expect: string, failing: { facts: string[]; limits: string[] }, override?: string): Asset => {
+// which `override` (the person's reason) can.
+export interface Approval {
+  expect: string;
+  facts: string[];
+  limits: string[];
+  override?: string;
+}
+
+export const approveAsset = (tractFile: string, id: string, ok: Approval): Asset => {
   const d = updateDoc(tractFile, (doc) => {
     const a = get(doc, id);
     const hash = assetHash(a.title, a.body, a.to);
-    if (hash !== expect) throw new GtmError("The words changed since you read them. Read them again, then approve.", 409, "changed");
+    const reason = ok.override?.trim();
+    if (hash !== ok.expect) throw new GtmError("The words changed since you read them. Read them again, then approve.", 409, "changed");
     if (!a.body.trim()) throw new GtmError("There's nothing to approve yet.", 400, "empty");
     if (a.kind === "email" && !EMAIL.test(a.to ?? "")) throw new GtmError("Add the recipient's email.", 422, "no_recipient");
-    if (failing.facts.length) throw new GtmError(`Fix these first: ${failing.facts.join("; ")}.`, 422, "claims_blocked");
-    const reason = override?.trim();
-    if (failing.limits.length && !reason) throw new GtmError(`${failing.limits.join("; ")}. Fix it, or approve anyway with a reason.`, 422, "limits_blocked");
-    doc.assets[id] = { ...a, approved: { hash, on: new Date().toISOString(), ...(failing.limits.length && reason ? { override: reason } : {}) } };
+    if (ok.facts.length) throw new GtmError(`Fix these first: ${ok.facts.join("; ")}.`, 422, "claims_blocked");
+    if (ok.limits.length && !reason) throw new GtmError(`${ok.limits.join("; ")}. Fix it, or approve anyway with a reason.`, 422, "limits_blocked");
+    doc.assets[id] = { ...a, approved: { hash, on: new Date().toISOString(), ...(ok.limits.length && reason ? { override: reason } : {}) } };
   });
   return toAsset(id, get(d, id));
 };

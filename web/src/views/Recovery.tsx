@@ -8,11 +8,13 @@ import type { ProductSummary } from "@core/types.ts";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/alert-dialog";
 import { api } from "@/lib/api";
+import { messageOf, plural } from "@/lib/utils";
 
 const home = (dir: string) => dir.replace(/^\/Users\/[^/]+/, "~");
-const ago = (at: string): string => {
+const daysAgo = (at: string): string => {
   const d = Math.round((Date.now() - Date.parse(at)) / 86_400_000);
-  return d <= 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`;
+  if (d <= 0) return "today";
+  return d === 1 ? "yesterday" : `${d} days ago`;
 };
 
 export function Recovery({ product, onDone, onDraft }: { product: ProductSummary; onDone: () => void; onDraft: () => void }) {
@@ -23,7 +25,7 @@ export function Recovery({ product, onDone, onDraft }: { product: ProductSummary
   const act = (p: Promise<unknown>) => {
     setBusy(true);
     setError(null);
-    p.then(onDone, (e: Error) => setError(e.message)).finally(() => setBusy(false));
+    p.then(onDone, (e: unknown) => setError(messageOf(e))).finally(() => setBusy(false));
   };
   return (
     <main className="canvas-fill grid min-h-0 flex-1 place-items-center p-6">
@@ -44,10 +46,10 @@ export function Recovery({ product, onDone, onDraft }: { product: ProductSummary
             <GitCommitHorizontal className="size-4.5 shrink-0 text-foreground" aria-hidden="true" />
             <div className="min-w-0">
               <p className="text-sm font-medium">
-                Deleted {ago(lost.at)} in <span className="font-mono text-[13px]">{lost.sha}</span>
+                Deleted {daysAgo(lost.at)} in <span className="font-mono text-[13px]">{lost.sha}</span>
               </p>
               <p className="truncate text-xs text-muted-foreground">
-                “{lost.subject}” · {lost.cards} cards on its open GTM
+                “{lost.subject}” · {plural(lost.cards, "card")} on its open GTM
               </p>
             </div>
           </div>

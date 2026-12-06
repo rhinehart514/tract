@@ -6,6 +6,7 @@
 // a fact the code no longer backs; facts have proof; every card's link loads; live cards have a
 // number; no frame is empty.
 
+import { assetName } from "../core/claimtext.ts";
 import type { Architecture, Asset, Bet, Claim, GtmCheck, GtmChecks, Reading } from "../core/types.ts";
 
 export interface ChecksInput {
@@ -24,82 +25,59 @@ export interface ChecksInput {
 export type LinkState = { ok: boolean; status: number | null; at: number };
 
 const quote = (s: string) => `“${s.length > 60 ? `${s.slice(0, 58)}…` : s}”`;
+type Found = Omit<GtmCheck, "card" | "asset"> & Partial<Pick<GtmCheck, "card" | "asset">>;
+const inside = (at: [number, number] | undefined, f: { at: [number, number]; size: [number, number] }) => Boolean(at && at[0] >= f.at[0] && at[1] >= f.at[1] && at[0] <= f.at[0] + f.size[0] && at[1] <= f.at[1] + f.size[1]);
+
+const bet = ({ bet: b, today }: ChecksInput): Found[] => {
+  if (!b?.says) return [{ id: "bet-none", level: "warn", title: "No bet written", detail: "Say what has to be true, the number that decides it and by when." }];
+  if (b.stage === "killed") return [];
+  const stop: Found[] = b.test?.pass ? [] : [{ id: "bet-stop", level: "fail", title: "The bet has no stop rule", detail: "Without a number that kills it, the test never ends." }];
+  if (!b.test?.by) return [...stop, { id: "bet-date", level: "fail", title: "The bet has no test date", detail: "Pick the day you'll call it." }];
+  return b.stage === "testing" && b.test.by < today ? [...stop, { id: "bet-due", level: "warn", title: `The test ended ${b.test.by}`, detail: "Keep it, test longer, or kill it." }] : stop;
+};
+
+const copy = (i: ChecksInput): Found[] => [
+  ...i.assets
+    .filter((a) => !a.delivered && a.failing.length)
+    .map((a): Found => ({ id: `copy-${a.id}`, level: "fail", title: `${assetName(a, "The")} fails ${a.failing.length === 1 ? "a check" : `${a.failing.length} checks`}`, detail: a.failing.slice(0, 3).join("; "), card: a.card, asset: a.id })),
+  ...i.outdated.map((o, n): Found => ({ id: `outdated-${n}`, level: "fail", title: "Copy that's out says something no longer true", detail: o.message, asset: o.asset })),
+];
+
+const facts = ({ claims }: ChecksInput): Found[] => {
+  const lost = claims.filter((c) => c.status === "removed" || !c.anchor);
+  const unsure = claims.filter((c) => c.status !== "verified" && !lost.includes(c));
+  return [
+    ...lost.map((c): Found => ({ id: `fact-${c.id}`, level: "fail", title: `${quote(c.text)} has no proof in the code`, detail: "Give it new proof or drop it." })),
+    ...(unsure.length ? [{ id: "facts-unsure", level: "warn" as const, title: `${unsure.length} fact${unsure.length === 1 ? " isn't" : "s aren't"} confirmed`, detail: unsure.slice(0, 3).map((c) => quote(c.text)).join(", ") }] : []),
+  ];
+};
+
+const links = (i: ChecksInput): Found[] =>
+  i.board.nodes.flatMap((n) => {
+    const s = n.url ? i.links(n.url) : undefined;
+    return s && !s.ok ? [{ id: `link-${n.id}`, level: "fail" as const, title: `${quote(n.label)}'s link doesn't load`, detail: `${n.url ?? ""} ${s.status ? `answered ${s.status}` : "didn't answer"}.`, card: n.id }] : [];
+  });
+
+// A live card nobody measures is a guess.
+const numbers = (i: ChecksInput): Found[] => {
+  const blind = i.board.nodes.filter((n) => n.status === "live" && ["surface", "conversion", "loop"].includes(n.kind) && !Object.hasOwn(i.readings, n.id));
+  if (!blind.length) return [];
+  const names = blind.slice(0, 3).map((n) => quote(n.label)).join(", ");
+  return [{ id: "numbers", level: "warn", title: `${blind.length} live card${blind.length === 1 ? " has" : "s have"} no number`, detail: `${names}. Connect a tool that counts ${blind.length === 1 ? "it" : "them"}.`, card: blind[0]?.id ?? null }];
+};
+
+const frames = (i: ChecksInput): Found[] =>
+  (i.board.frames ?? []).filter((f) => !i.board.nodes.some((n) => inside(n.at, f))).map((f) => ({ id: `frame-${f.id}`, level: "warn", title: `The frame ${quote(f.label)} is empty`, detail: "Drag cards into it, or remove it." }));
+
+const KINDS: [string, (i: ChecksInput) => Found[]][] = [["Bet", bet], ["Copy", copy], ["Facts", facts], ["Links", links], ["Numbers", numbers], ["Frames", frames]];
 
 export const runChecks = (i: ChecksInput): GtmChecks => {
-  const out: GtmCheck[] = [];
-  const add = (c: Omit<GtmCheck, "card" | "asset"> & Partial<Pick<GtmCheck, "card" | "asset">>) => out.push({ card: null, asset: null, ...c });
-  const kinds = new Set<string>();
-  const failedKind = (k: string) => kinds.add(k);
-
-  // The bet.
-  const b = i.bet;
-  if (!b?.says) {
-    add({ id: "bet-none", level: "warn", title: "No bet written", detail: "Say what has to be true, the number that decides it and by when." });
-    failedKind("Bet");
-  } else if (b.stage !== "killed") {
-    if (!b.test?.pass) {
-      add({ id: "bet-stop", level: "fail", title: "The bet has no stop rule", detail: "Without a number that kills it, the test never ends." });
-      failedKind("Bet");
-    }
-    if (!b.test?.by) {
-      add({ id: "bet-date", level: "fail", title: "The bet has no test date", detail: "Pick the day you'll call it." });
-      failedKind("Bet");
-    } else if (b.stage === "testing" && b.test.by < i.today) {
-      add({ id: "bet-due", level: "warn", title: `The test ended ${b.test.by}`, detail: "Keep it, test longer, or kill it." });
-      failedKind("Bet");
-    }
-  }
-
-  // Copy.
-  for (const a of i.assets) {
-    if (a.delivered || !a.failing.length) continue;
-    const name = a.title.trim() ? quote(a.title.trim()) : `The ${a.kind}`;
-    add({ id: `copy-${a.id}`, level: "fail", title: `${name} fails ${a.failing.length === 1 ? "a check" : `${a.failing.length} checks`}`, detail: a.failing.slice(0, 3).join("; "), card: a.card, asset: a.id });
-    failedKind("Copy");
-  }
-  for (const [n, o] of i.outdated.entries()) {
-    add({ id: `outdated-${n}`, level: "fail", title: "Copy that's out says something no longer true", detail: o.message, asset: o.asset });
-    failedKind("Copy");
-  }
-
-  // Facts.
-  const lost = i.claims.filter((c) => c.status === "removed" || !c.anchor);
-  const unsure = i.claims.filter((c) => c.status !== "verified" && !lost.includes(c));
-  for (const c of lost) add({ id: `fact-${c.id}`, level: "fail", title: `${quote(c.text)} has no proof in the code`, detail: "Give it new proof or drop it." });
-  if (unsure.length) add({ id: "facts-unsure", level: "warn", title: `${unsure.length} fact${unsure.length === 1 ? " isn't" : "s aren't"} confirmed`, detail: unsure.slice(0, 3).map((c) => quote(c.text)).join(", ") });
-  if (lost.length || unsure.length) failedKind("Facts");
-
-  // Links.
-  for (const n of i.board.nodes) {
-    if (!n.url) continue;
-    const s = i.links(n.url);
-    if (s && !s.ok) {
-      add({ id: `link-${n.id}`, level: "fail", title: `${quote(n.label)}'s link doesn't load`, detail: `${n.url} ${s.status ? `answered ${s.status}` : "didn't answer"}.`, card: n.id });
-      failedKind("Links");
-    }
-  }
-
-  // Numbers: a live card nobody measures is a guess.
-  const measured = new Set(Object.keys(i.readings));
-  const blind = i.board.nodes.filter((n) => n.status === "live" && (n.kind === "surface" || n.kind === "conversion" || n.kind === "loop") && !measured.has(n.id));
-  if (blind.length) {
-    add({ id: "numbers", level: "warn", title: `${blind.length} live card${blind.length === 1 ? " has" : "s have"} no number`, detail: `${blind.slice(0, 3).map((n) => quote(n.label)).join(", ")}. Connect a tool that counts ${blind.length === 1 ? "it" : "them"}.`, card: blind[0]?.id ?? null });
-    failedKind("Numbers");
-  }
-
-  // Frames.
-  for (const f of i.board.frames ?? []) {
-    const inside = i.board.nodes.some((n) => n.at && n.at[0] >= f.at[0] && n.at[1] >= f.at[1] && n.at[0] <= f.at[0] + f.size[0] && n.at[1] <= f.at[1] + f.size[1]);
-    if (!inside) {
-      add({ id: `frame-${f.id}`, level: "warn", title: `The frame ${quote(f.label)} is empty`, detail: "Drag cards into it, or remove it." });
-      failedKind("Frames");
-    }
-  }
-
-  const status = out.some((c) => c.level === "fail") ? "fail" : out.length ? "warn" : "pass";
+  const found = KINDS.map(([kind, f]) => ({ kind, checks: f(i).map((c): GtmCheck => ({ card: null, asset: null, ...c })) }));
+  const out = found.flatMap((k) => k.checks);
   // Reds first.
-  out.sort((a, b) => (a.level === b.level ? 0 : a.level === "fail" ? -1 : 1));
-  return { status, checks: out, passed: ["Bet", "Copy", "Facts", "Links", "Numbers", "Frames"].filter((k) => !kinds.has(k)) };
+  out.sort((a, b) => Number(b.level === "fail") - Number(a.level === "fail"));
+  const status = out.some((c) => c.level === "fail") ? "fail" : "warn";
+  return { status: out.length ? status : "pass", checks: out, passed: found.filter((k) => !k.checks.length).map((k) => k.kind) };
 };
 
 // Whether each card's link loads, checked in the background and remembered for ten minutes.

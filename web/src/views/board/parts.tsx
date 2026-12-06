@@ -1,16 +1,17 @@
-// The small pieces of a product's view: writing a note in place, the add buttons, the
+// The small pieces of a product's view: writing a note or a card in place, the add buttons, the
 // empty board, and the loading shape.
 
 import { Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { AgentRequest, AssetKind } from "@core/types.ts";
+import type { AgentRequest, AssetKind, NodeKind } from "@core/types.ts";
 import { EmptyState } from "@/components/patterns/EmptyState";
 import { Skeleton } from "@/components/patterns/Skeleton";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { api } from "@/lib/api";
+import { messageOf } from "@/lib/utils";
 import { KIND_LABEL } from "../story/AssetPanel";
-import { COLUMNS, DRAFT_BOARD } from "../story/plain";
+import { DRAFT_BOARD } from "../story/plain";
 
 // Writing a sticky note right on the canvas: it saves as you pause and when you leave it.
 export function NoteEditor({ text, onSave, onDone }: { text: string; onSave: (text: string) => void; onDone: () => void }) {
@@ -42,15 +43,15 @@ export function NoteEditor({ text, onSave, onDone }: { text: string; onSave: (te
   );
 }
 
-// A card edited where it sits: its name, then its one line. Enter (or leaving) saves; Esc keeps
-// what was there.
+// A card edited where it sits: its name, then its one line. Enter (or leaving) saves; Esc keeps what was there.
 export function CardEditor({ label, line, onSave, onDone }: { label: string; line: string; onSave: (label: string, line: string) => void; onDone: () => void }) {
   const [name, setName] = useState(label);
   const [about, setAbout] = useState(line);
   const box = useRef<HTMLDivElement>(null);
   const cancelled = useRef(false);
   const done = () => {
-    if (!cancelled.current && name.trim() && (name.trim() !== label || about.trim() !== line)) onSave(name.trim(), about.trim());
+    const changed = name.trim() !== label || about.trim() !== line;
+    if (!cancelled.current && name.trim() && changed) onSave(name.trim(), about.trim());
     onDone();
   };
   return (
@@ -58,17 +59,13 @@ export function CardEditor({ label, line, onSave, onDone }: { label: string; lin
       ref={box}
       className="space-y-1 rounded-[14px] bg-background p-3 shadow-card ring-2 ring-selection"
       onBlur={(e) => {
-        if (!box.current?.contains(e.relatedTarget as Node)) done();
+        if (!(e.relatedTarget instanceof Node && box.current?.contains(e.relatedTarget))) done();
       }}
       onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          cancelled.current = true;
-          (e.target as HTMLElement).blur();
-        }
-        if (e.key === "Enter" && !e.shiftKey) {
-          e.preventDefault();
-          (e.target as HTMLElement).blur();
-        }
+        if (e.key === "Escape") cancelled.current = true;
+        if (e.key !== "Escape" && (e.key !== "Enter" || e.shiftKey)) return;
+        e.preventDefault();
+        if (e.target instanceof HTMLElement) e.target.blur();
       }}
     >
       <input autoFocus aria-label="Card name" value={name} onChange={(e) => setName(e.target.value)} onFocus={(e) => e.currentTarget.select()} className="block w-full bg-transparent text-sm font-medium text-foreground outline-none" />
@@ -102,59 +99,55 @@ export function AddButton({ column, onAdd }: { column: string; onAdd: () => void
   );
 }
 
-// Claude drafting this board right now: the draft it was asked for, or whatever runs about
-// the whole product while the board is still empty (right after Start).
-export const draftingRequest = (requests: AgentRequest[]): AgentRequest | null =>
-  requests.find((r) => ((r.status === "open" || r.status === "running") && r.instruction.trim() === DRAFT_BOARD.trim()) || (r.status === "running" && r.selection.length === 0)) ?? null;
-
 // Where a board usually starts, as three cards you can place in one click and rename.
-const STARTERS: { kind: "audience" | "surface" | "conversion"; label: string; at: [number, number] }[] = [
+export type Starter = { kind: NodeKind; label: string; at: [number, number] };
+const STARTERS: Starter[] = [
   { kind: "audience", label: "Who you sell to", at: [0, 0] },
   { kind: "surface", label: "Where they find you", at: [330, 0] },
   { kind: "conversion", label: "What they pay", at: [660, 0] },
 ];
 
-export function EmptyBoard({ product, runner, requests, onReload, onAdd }: { product: string; runner: string | null; requests: AgentRequest[]; onReload: () => void; onAdd?: (starter?: { kind: "audience" | "surface" | "conversion"; label: string; at: [number, number] }) => void }) {
+// Claude drafting this board right now: the draft it was asked for, or whatever runs about the
+// whole product while the board is still empty (right after Start).
+const drafting = (requests: AgentRequest[]): AgentRequest | null => requests.find((r) => ((r.status === "open" || r.status === "running") && r.instruction.trim() === DRAFT_BOARD.trim()) || (r.status === "running" && r.selection.length === 0)) ?? null;
+
+const draftLine = (r: AgentRequest, runner: string | null): string => {
+  const step = r.progress || r.steps.at(-1) || "";
+  if (r.status === "running") return step ? `Claude is reading your code · ${step}` : "Claude is reading your code. Its board shows up here.";
+  return runner ? "Claude is starting to read your code. Its board shows up here." : "Claude will draft your board when it picks this up: in Claude Code inside this repo, type /mcp__tract__start.";
+};
+
+export function EmptyBoard({ product, runner, requests, onReload, onAdd }: { product: string; runner: string | null; requests: AgentRequest[]; onReload: () => void; onAdd?: (starter: Starter) => void }) {
   const [state, setState] = useState<{ s: "idle" } | { s: "asking" } | { s: "error"; message: string }>({ s: "idle" });
-  const drafting = draftingRequest(requests);
-  const draft = () => {
+  const draft = drafting(requests);
+  if (draft)
+    return (
+      <div role="status" aria-live="polite" className="flex h-full min-h-40 flex-col items-center justify-center p-6 text-center">
+        <p className="max-w-[65ch] text-sm text-muted-foreground">{draftLine(draft, runner)}</p>
+      </div>
+    );
+  // Filing it starts Claude when it's installed; otherwise it waits for an agent on tract mcp.
+  const ask = () => {
     setState({ s: "asking" });
-    // Filing it starts Claude when it's installed; otherwise it waits for an agent on tract mcp.
     api.request(product, [], DRAFT_BOARD, "Draft from the code").then(
       () => {
         setState({ s: "idle" });
         onReload();
       },
-      (e: Error) => setState({ s: "error", message: e.message }),
+      (e: unknown) => setState({ s: "error", message: messageOf(e) }),
     );
   };
-  if (drafting) {
-    const step = drafting.progress || drafting.steps.at(-1) || "";
-    const line =
-      drafting.status === "running"
-        ? step
-          ? `Claude is reading your code · ${step}`
-          : "Claude is reading your code. Its board shows up here."
-        : runner
-          ? "Claude is starting to read your code. Its board shows up here."
-          : "Claude will draft your board when it picks this up: in Claude Code inside this repo, type /mcp__tract__start.";
-    return (
-      <div role="status" aria-live="polite" className="flex h-full min-h-40 flex-col items-center justify-center p-6 text-center">
-        <p className="max-w-[65ch] text-sm text-muted-foreground">{line}</p>
-      </div>
-    );
-  }
   return (
     <div>
       <EmptyState
         title={runner ? "Claude reads the repo and lays out who buys, where they find you, and what you charge. Or start with one card." : "Claude drafts it from your code once an agent picks it up (in Claude Code, /mcp__tract__start). Or start with one card."}
         action={
           <div className="flex flex-wrap justify-center gap-2">
-            <Button disabled={state.s === "asking"} onClick={draft}>
+            <Button disabled={state.s === "asking"} onClick={ask}>
               {state.s === "asking" ? "Asking Claude…" : "Draft from the code"}
             </Button>
             {onAdd && (
-              <Button variant="outline" onClick={() => onAdd()}>
+              <Button variant="outline" onClick={() => onAdd({ kind: "audience", label: "New group of people", at: [0, 0] })}>
                 Add the first card
               </Button>
             )}
@@ -180,46 +173,17 @@ export function EmptyBoard({ product, runner, requests, onReload, onAdd }: { pro
   );
 }
 
-// The page's shape while the workspace loads: the canvas with a few cards in their lanes, the
-// product menu and bet top left, and the bar at the foot. No side panel: the editor opens
-// beside a card. Below 1024px it's the stacked lists.
+// The page's shape while the workspace loads.
 export function ProductViewSkeleton() {
   return (
-    <div aria-busy="true" aria-label="Loading the product" className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="hidden min-h-0 flex-1 lg:block">
-        <div className="canvas-fill absolute inset-0" />
-        <div className="absolute top-3 left-3 w-[min(560px,calc(100%-2rem))] space-y-2 px-4 pt-2">
-          <Skeleton className="h-6 w-40" />
-          <Skeleton className="h-5 w-full" />
-        </div>
-        <div className="absolute inset-x-0 top-40 flex justify-center gap-[72px] px-8">
-          {COLUMNS.map((c, col) => (
-            <div key={c.title} className="w-[260px] space-y-3.5">
-              {[0, 1, 2].slice(0, 3 - (col % 2)).map((i) => (
-                <Skeleton key={i} className="h-20 w-full rounded-panel" />
-              ))}
-            </div>
+    <div aria-busy="true" aria-label="Loading the product" className="canvas-fill flex min-h-0 flex-1 items-start justify-center gap-[72px] p-10">
+      {[3, 2, 3, 2].map((n, col) => (
+        <div key={col} className="w-[260px] space-y-3.5">
+          {Array.from({ length: n }, (_, i) => (
+            <Skeleton key={i} className="h-20 w-full rounded-panel" />
           ))}
         </div>
-        <div className="absolute bottom-4 left-1/2 flex w-[min(760px,calc(100%-2rem))] -translate-x-1/2 items-center gap-1 rounded-panel bg-background p-1 ring-1 ring-border">
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="size-8 rounded-tile" />
-          ))}
-          <Skeleton className="mx-1 h-5 w-px" />
-          <Skeleton className="h-4 flex-1" />
-          <Skeleton className="h-8 w-24 rounded-tile" />
-        </div>
-      </div>
-      <div className="space-y-6 p-4 lg:hidden">
-        <Skeleton className="h-16 w-full rounded-panel" />
-        <Skeleton className="h-5 w-3/4" />
-        {COLUMNS.map((c) => (
-          <div key={c.title} className="space-y-2">
-            <Skeleton className="h-4 w-24" />
-            <Skeleton className="h-20 w-full rounded-panel" />
-          </div>
-        ))}
-      </div>
+      ))}
     </div>
   );
 }

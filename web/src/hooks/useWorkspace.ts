@@ -12,43 +12,35 @@ import { keys } from "@/lib/queries";
 // would win on disk. Each carries the board it was made on, so the server writes only what
 // it changed. Only the newest save's answer is shown.
 let saves = 0;
-const nextSave = () => ++saves;
-const lastSave = () => saves;
 
 type Save = { product: string; architecture: Architecture; base: Architecture };
 
 export function useWorkspace(product: string | null) {
   const qc = useQueryClient();
-  const query = useQuery({
-    queryKey: keys.workspace(product ?? ""),
-    queryFn: () => api.workspace(product ?? ""),
-    enabled: product !== null,
-  });
+  const query = useQuery({ queryKey: keys.workspace(product ?? ""), queryFn: () => api.workspace(product ?? ""), enabled: product !== null });
   // A save's failure, until the next save lands.
   const [saveError, setSaveError] = useState<string | null>(null);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
-  const mutation = useMutation({
+  const { mutateAsync } = useMutation({
     mutationKey: keys.save(product ?? ""),
     // Waits for the save before it; runs even if that one failed.
     mutationFn: ({ product: p, architecture, base }: Save) => {
-      const run = queue.current.then(
-        () => api.saveArchitecture(p, architecture, base),
-        () => api.saveArchitecture(p, architecture, base),
-      );
+      const go = () => api.saveArchitecture(p, architecture, base);
+      const run = queue.current.then(go, go);
       queue.current = run;
       return run;
     },
     onMutate: async ({ product: p, architecture, base }: Save) => {
-      const mine = nextSave();
+      const mine = ++saves;
       // A load already on its way would land on top of the edit.
       await qc.cancelQueries({ queryKey: keys.workspace(p) });
       const before = qc.getQueryData<Workspace>(keys.workspace(p));
       if (before) qc.setQueryData<Workspace>(keys.workspace(p), { ...before, architecture: rebase(before.architecture, base, architecture) });
-      return { mine, before };
+      return { mine };
     },
     onSuccess: (w, { product: p }, ctx) => {
-      if (ctx.mine !== lastSave()) return;
+      if (ctx.mine !== saves) return;
       qc.setQueryData(keys.workspace(p), w);
       setSaveError(null);
     },
@@ -58,20 +50,20 @@ export function useWorkspace(product: string | null) {
       void qc.invalidateQueries({ queryKey: keys.workspace(p) });
     },
   });
-  const { mutateAsync } = mutation;
 
   const ws = query.data && query.data.product === product ? query.data : null;
+  const ready = ws !== null;
 
+  // `base` is the board the edit was made on. Resolves once the server has it (or refused it).
   const save = useCallback(
-    // `base` is the board the edit was made on. Resolves once the server has it (or refused it).
     (architecture: Architecture, base: Architecture): Promise<void> => {
-      if (!product || !ws) return Promise.resolve();
+      if (!product || !ready) return Promise.resolve();
       return mutateAsync({ product, architecture, base }).then(
         () => undefined,
         () => undefined,
       );
     },
-    [product, ws, mutateAsync],
+    [product, ready, mutateAsync],
   );
 
   const { refetch } = query;

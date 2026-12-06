@@ -28,7 +28,7 @@ const cwdOf = (file: string): string | null => {
     const buf = Buffer.alloc(65536);
     const n = readSync(fd, buf, 0, buf.length, 0);
     const m = /"cwd":"((?:[^"\\]|\\.)*)"/.exec(buf.subarray(0, n).toString("utf8"));
-    return m?.[1] ? JSON.parse(`"${m[1]}"`) : null;
+    return m?.[1] ? (JSON.parse(`"${m[1]}"`) as string) : null;
   } finally {
     closeSync(fd);
   }

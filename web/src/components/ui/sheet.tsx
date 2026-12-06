@@ -26,7 +26,10 @@ function useFocusInside(open: boolean, popup: React.RefObject<HTMLDivElement | n
       if (!all.length) return;
       e.preventDefault();
       const at = all.indexOf(document.activeElement as HTMLElement);
-      const next = at === -1 ? (e.shiftKey ? all.length - 1 : 0) : (at + (e.shiftKey ? -1 : 1) + all.length) % all.length;
+      const step = e.shiftKey ? -1 : 1;
+      // Nothing inside focused yet: Shift+Tab starts from the end, Tab from the start.
+      const from = at !== -1 ? at : Number(e.shiftKey) - 1;
+      const next = (from + step + all.length) % all.length;
       all[next]?.focus();
     };
     document.addEventListener("keydown", on);

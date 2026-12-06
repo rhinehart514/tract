@@ -3,7 +3,7 @@
 
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { GtmError } from "../shared/errors.ts";
+import { GtmError } from "../shared/sql.ts";
 
 const CLI = fileURLToPath(new URL("../cli.ts", import.meta.url));
 

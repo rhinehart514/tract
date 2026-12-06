@@ -1,17 +1,13 @@
 // How a bet is going: one number everywhere, every count kept, the pace, and what happened.
 
-import { cpSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createGtm } from "../src/app.ts";
 import { momentsOf, paceOf, paceWords, primaryOf, startOf, withHistory } from "../src/core/bet.ts";
 import type { Bet } from "../src/core/types.ts";
 import { why } from "../src/canvas/runner.ts";
 import { openDb } from "../src/shared/db.ts";
+import { fixture } from "./helpers.ts";
 
-const EXAMPLE = fileURLToPath(new URL("./fixtures/strelva", import.meta.url));
 const bet = (over: Partial<Bet> = {}): Bet => ({ stage: "testing", says: "Agencies pay", test: { by: "2027-01-31", pass: "10 paying" }, primary: "", log: [{ on: "2027-01-01", stage: "testing", why: "" }], ...over });
 
 describe("the bet's number", () => {
@@ -38,8 +34,7 @@ describe("the count's history", () => {
   });
 
   it("survives a save through the file, and a page's bet carries its line to the list", () => {
-    const dir = mkdtempSync(join(tmpdir(), "tract-bet-"));
-    cpSync(EXAMPLE, dir, { recursive: true });
+    const dir = fixture();
     const gtm = createGtm(openDb(":memory:"));
     gtm.truth.register(dir);
     gtm.truth.setBet("strelva", bet({ count: { n: 1, on: "2027-01-02" } }));
@@ -72,8 +67,7 @@ describe("the pace", () => {
   });
 
   it("the portfolio says behind before the date, not only after it", () => {
-    const dir = mkdtempSync(join(tmpdir(), "tract-bet-"));
-    cpSync(EXAMPLE, dir, { recursive: true });
+    const dir = fixture();
     const gtm = createGtm(openDb(":memory:"));
     gtm.truth.register(dir);
     gtm.truth.setBet("strelva", bet({ count: { n: 1, on: "2027-01-05" } }));

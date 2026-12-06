@@ -1,4 +1,4 @@
-// The published language of Tract's three contexts. Pure types, no Node imports,
+// The published language of Tract. Pure types, no Node imports,
 // so the server, the MCP and the web app all speak exactly the same shapes.
 // See GLOSSARY.md for what each term means.
 
@@ -108,17 +108,14 @@ export interface Offer {
   dir: string;
 }
 
-export interface Proposal {
-  id: number;
-  product: string;
-  // A fact change: { claim, text?, proof?, drop? } (see FactChange in src/truth/index.ts).
-  kind: "rule" | "offer" | "fact";
-  payload: Record<string, unknown>;
-  rationale: string;
-  proposedBy: string;
-  status: "open" | "accepted" | "rejected";
-  createdAt: string;
-}
+// What an agent proposes and a person accepts or rejects: a strategy rule, new offer lines, or
+// a fix to a fact (new words, new proof as path#phrase, or dropping it).
+export type ProposalChange =
+  | { kind: "rule"; payload: { scope: RuleScope; kind: RuleKind; value: string } }
+  | { kind: "offer"; payload: { message?: string; buyer?: string; offer?: string } }
+  | { kind: "fact"; payload: { claim: string; text?: string; proof?: string; drop?: true } };
+
+export type Proposal = ProposalChange & { id: number; product: string; rationale: string; proposedBy: string; status: "open" | "accepted" | "rejected"; createdAt: string };
 
 // ------------------------------------------------------------------ Live Signal
 
@@ -181,8 +178,7 @@ export interface ClaimUse {
   how: "cited" | "matched" | "paraphrased";
 }
 
-export const ALERT_KINDS = ["claim_changed", "promise_vs_product"] as const;
-export type AlertKind = (typeof ALERT_KINDS)[number];
+export type AlertKind = "claim_changed" | "promise_vs_product";
 
 export interface CoherenceAlert {
   id: number;
@@ -441,16 +437,6 @@ export interface Connector {
   on: boolean;
 }
 
-// --------------------------------------------------------------- Domain events
-
-export type DomainEvent =
-  | { type: "CodeClaimChanged"; product: string; claimId: string; status: ClaimStatus; text?: string }
-  // A person changed a fact's words or proof, or dropped it (directly, or by accepting Claude's suggestion).
-  // `was` is what the fact said before, so copy already out that still says it can be found.
-  | { type: "ClaimRevised"; product: string; claimId: string; dropped: boolean; was: string }
-  | { type: "HumanRuleUpdated"; product: string; ruleId: string; version: number }
-  | { type: "SignalsDismissed"; product: string; reason: string; count: number };
-
 // ----------------------------------------------------------------- Read models
 
 export interface ProductSummary {
@@ -472,8 +458,7 @@ export interface ProductSummary {
 
 // One thing waiting on the person, most pressing first: a call to make, words to send or
 // publish, a fact to vouch for, something someone said. `ref` names what it's about.
-export const GATE_KINDS = ["call", "bet", "copy", "fact", "alert", "ship", "find", "proposal", "advice", "setup"] as const;
-export type GateKind = (typeof GATE_KINDS)[number];
+export type GateKind = "call" | "bet" | "copy" | "fact" | "alert" | "ship" | "find" | "proposal" | "advice" | "setup";
 export interface GateItem {
   id: string;
   kind: GateKind;

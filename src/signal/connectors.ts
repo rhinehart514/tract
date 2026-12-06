@@ -6,7 +6,7 @@
 
 import { spawn } from "node:child_process";
 import { CONNECTOR_STATUSES, type Connector } from "../core/types.ts";
-import { GtmError } from "../shared/errors.ts";
+import { GtmError } from "../shared/sql.ts";
 import { str, type Sql } from "../shared/sql.ts";
 
 export interface Discovered {

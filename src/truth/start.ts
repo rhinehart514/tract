@@ -7,7 +7,7 @@
 import { appendFileSync, chmodSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
-import { GtmError } from "../shared/errors.ts";
+import { GtmError } from "../shared/sql.ts";
 import { parseAnchor, readAnchor } from "./anchors.ts";
 import { writeDoc, type TractDoc } from "./files.ts";
 
@@ -36,7 +36,7 @@ const hasTract = (dir: string): boolean => readdirSync(dir).some((f) => f.endsWi
 // A path as a person types it: a leading ~ is their home folder. Trailing slashes go.
 export const expandHome = (raw: string): string => {
   const p = raw.trim();
-  const full = p === "~" ? homedir() : p.startsWith("~/") ? join(homedir(), p.slice(2)) : p;
+  const full = p === "~" || p.startsWith("~/") ? join(homedir(), p.slice(2)) : p;
   return full.length > 1 ? full.replace(/\/+$/, "") || "/" : full;
 };
 

@@ -78,8 +78,6 @@
   --z-index-canvas: 0;
   --z-index-card-selected: 5;
   --z-index-card-drag: 6;
-  --z-index-editor: 10;
-  --z-index-chrome: 15;
   --z-index-bar: 20;
   --z-index-overlay: 40;
   --z-index-sheet: 45;

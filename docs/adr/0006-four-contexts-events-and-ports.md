@@ -1,3 +1,5 @@
 # Four bounded contexts, joined by events and narrow ports
 
 gtm is split into Product Truth, Live Signal, Strategy Canvas and Execution & Safety. Each owns its tables in the one local SQLite file and its own module; state changes cross contexts only as domain events (persisted, then handled in the same transaction), and reads cross through ports the composition root (`src/app.ts`) passes in. We chose one process and one database over services because a solo founder runs this on a laptop; the boundaries are in the code so the contexts can be split later without rewriting their rules.
+
+**Status: superseded (2026-12-06).** The event bus and the ports are gone. They added a hop to every cross-context change and the events log was written but never read. Modules now call each other directly: a fact whose proof moved raises its alert inside `src/truth/index.ts`, a revised fact resolves it and flags copy already out, and `src/app.ts` turns three dismissals for one reason into a rule proposal. The `domain_events` table stays in the schema but is no longer written.

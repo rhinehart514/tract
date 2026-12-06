@@ -54,42 +54,92 @@ const SIGNATURES: { kind: LiveKind; sql: string }[] = [
   { kind: "activity", sql: "select product, group_concat(key || '=' || value) v from product_settings group by product" },
 ];
 
-export const createLive = (src: LiveSources): Live => {
-  const listeners = new Set<(e: LiveEvent) => void>();
-  const watchers = new Map<string, { dir: string; watcher: FSWatcher | null; file: string | null; mtime: number }>();
-  const starts = new Map<string, string>();
-  const sigs = new Map<string, string>();
-  const pending = new Map<string, ReturnType<typeof setTimeout>>();
+const tractOf = (dir: string): string | null => {
+  try {
+    return findTract(dir);
+  } catch {
+    // No .tract file (yet, or any more): nothing to watch until one appears.
+    return null;
+  }
+};
+const mtimeOf = (file: string | null): number => {
+  try {
+    return file ? statSync(file).mtimeMs : 0;
+  } catch {
+    // Gone between the listing and the stat: treat as absent.
+    return 0;
+  }
+};
+
+// A watched product folder: the watch itself (null when the folder can't be watched; the mtime
+// check still covers it), and its .tract file's mtime when last seen.
+interface Watched {
+  dir: string;
+  watcher: FSWatcher | null;
+  file: string | null;
+  mtime: number;
+}
+
+const watchDir = (dir: string, changed: () => void): FSWatcher | null => {
+  try {
+    const w = watch(dir, { persistent: false }, (_event, name) => {
+      if (!name || name.endsWith(".tract")) changed();
+    });
+    // The folder went away; the mtime check covers it until the product list changes.
+    w.on("error", () => w.close());
+    return w;
+  } catch {
+    return null;
+  }
+};
+
+// The database's per-product signatures. Only when another connection committed (data_version
+// moved) are they compared; a row that changed or went is a change of its query's kind.
+const createSignatures = (path: string, emit: (e: LiveEvent) => void) => {
   let db: DatabaseSync | null = null;
   let version = -1;
-  let timer: ReturnType<typeof setInterval> | null = null;
+  const sigs = new Map<string, string>();
+  const read = (announce: boolean) => {
+    if (!db) return;
+    const v = Number(db.prepare("pragma data_version").get()?.data_version ?? 0);
+    if (v === version) return;
+    version = v;
+    const now = new Map<string, string>(SIGNATURES.flatMap((q, i) => (db?.prepare(q.sql).all() ?? []).map((row) => [`${i}:${String(row.product)}`, JSON.stringify(row)] as const)));
+    const changed = new Map<string, LiveEvent>();
+    for (const key of new Set([...now.keys(), ...sigs.keys()])) {
+      if (now.get(key) === sigs.get(key)) continue;
+      const [i = "", product = ""] = key.split(/:(.*)/s);
+      const kind = SIGNATURES[Number(i)]?.kind ?? "products";
+      changed.set(`${kind}:${product}`, { product, kind });
+    }
+    sigs.clear();
+    for (const [k, sig] of now) sigs.set(k, sig);
+    if (announce) for (const e of changed.values()) emit(e);
+  };
+  try {
+    db = new DatabaseSync(path, { readOnly: true });
+    read(false);
+  } catch {
+    // No database file yet: file and start changes still arrive.
+    db = null;
+  }
+  return { read: () => read(true), close: () => db?.close() };
+};
 
+export const createLive = (src: LiveSources): Live => {
+  const listeners = new Set<(e: LiveEvent) => void>();
+  const watchers = new Map<string, Watched>();
+  const starts = new Map<string, string>();
+  const pending = new Map<string, ReturnType<typeof setTimeout>>();
+  let db: ReturnType<typeof createSignatures> | null = null;
+  let timer: ReturnType<typeof setInterval> | null = null;
   const emit = (e: LiveEvent) => {
     for (const l of listeners) l(e);
   };
 
-  const tractOf = (dir: string): string | null => {
-    try {
-      return findTract(dir);
-    } catch {
-      // No .tract file (yet, or any more): nothing to watch until one appears.
-      return null;
-    }
-  };
-  const mtimeOf = (file: string | null): number => {
-    if (!file) return 0;
-    try {
-      return statSync(file).mtimeMs;
-    } catch {
-      // Gone between the listing and the stat: treat as absent.
-      return 0;
-    }
-  };
-
   // Several writes in a row (temp file, rename) are one change.
   const fileChanged = (product: string) => {
-    const t = pending.get(product);
-    if (t) clearTimeout(t);
+    clearTimeout(pending.get(product));
     pending.set(
       product,
       setTimeout(() => {
@@ -105,100 +155,45 @@ export const createLive = (src: LiveSources): Live => {
 
   const watchProducts = () => {
     const now = src.products();
-    const ids = new Set(now.map((p) => p.id));
     for (const [id, w] of watchers) {
-      if (ids.has(id)) continue;
+      if (now.some((p) => p.id === id)) continue;
       w.watcher?.close();
       watchers.delete(id);
     }
     for (const p of now) {
       const had = watchers.get(p.id);
-      if (had && had.dir === p.dir) {
-        // The safety net: a change the watch didn't report. Not while one is already on its way:
-        // re-arming the wait on every tick (faster than the wait) would hold the change back forever.
-        const file = had.file ?? tractOf(p.dir);
-        if (!pending.has(p.id) && mtimeOf(file) !== had.mtime) fileChanged(p.id);
+      // The safety net: a change the watch didn't report. Not while one is already on its way:
+      // re-arming the wait on every tick (faster than the wait) would hold the change back forever.
+      if (had?.dir === p.dir) {
+        if (!pending.has(p.id) && mtimeOf(had.file ?? tractOf(p.dir)) !== had.mtime) fileChanged(p.id);
         continue;
       }
       had?.watcher?.close();
-      let watcher: FSWatcher | null = null;
-      try {
-        watcher = watch(p.dir, { persistent: false }, (_event, name) => {
-          if (!name || String(name).endsWith(".tract")) fileChanged(p.id);
-        });
-        watcher.on("error", () => {
-          // The folder went away; the mtime check covers it until the product list changes.
-          watcher?.close();
-        });
-      } catch {
-        // A folder that can't be watched still gets the once-a-second mtime check.
-        watcher = null;
-      }
       const file = tractOf(p.dir);
-      watchers.set(p.id, { dir: p.dir, watcher, file, mtime: mtimeOf(file) });
+      watchers.set(p.id, { dir: p.dir, watcher: watchDir(p.dir, () => fileChanged(p.id)), file, mtime: mtimeOf(file) });
     }
   };
 
-  const signatures = (announce: boolean) => {
-    if (!db) return;
-    const v = Number(db.prepare("pragma data_version").get()?.data_version ?? 0);
-    if (v === version) return;
-    version = v;
-    const seen = new Set<string>();
-    const changed = new Map<string, LiveEvent>();
-    SIGNATURES.forEach((q, i) => {
-      for (const row of db?.prepare(q.sql).all() ?? []) {
-        const product = String(row.product);
-        const key = `${i}:${product}`;
-        const sig = JSON.stringify(row);
-        seen.add(key);
-        if (sigs.get(key) !== sig) {
-          sigs.set(key, sig);
-          changed.set(`${q.kind}:${product}`, { product, kind: q.kind });
-        }
-      }
-    });
-    for (const key of [...sigs.keys()]) {
-      if (seen.has(key)) continue;
-      sigs.delete(key);
-      const [i, product = ""] = key.split(/:(.*)/s);
-      const kind = SIGNATURES[Number(i)]?.kind ?? "products";
-      changed.set(`${kind}:${product}`, { product, kind });
-    }
-    if (announce) for (const e of changed.values()) emit(e);
-  };
-
+  // Starting a product, which only the runner in this process knows about.
   const followStarts = () => {
-    if (!src.starting) return;
     for (const [dir, last] of starts) {
-      const run = src.starting(dir);
+      const run = src.starting?.(dir);
       const sig = JSON.stringify(run ?? null);
       if (sig === last) continue;
       starts.set(dir, sig);
       emit({ product: null, kind: "start", dir });
-      const status = run && typeof run === "object" && "status" in run ? run.status : null;
-      if (status !== "running") starts.delete(dir);
+      if (!(run && typeof run === "object" && "status" in run && run.status === "running")) starts.delete(dir);
     }
-  };
-
-  const tick = () => {
-    watchProducts();
-    signatures(true);
-    followStarts();
   };
 
   const begin = () => {
-    if (src.dbPath) {
-      try {
-        db = new DatabaseSync(src.dbPath, { readOnly: true });
-        signatures(false);
-      } catch {
-        // No database file yet: file and start changes still arrive.
-        db = null;
-      }
-    }
+    db = src.dbPath ? createSignatures(src.dbPath, emit) : null;
     watchProducts();
-    timer = setInterval(tick, src.every ?? 1000);
+    timer = setInterval(() => {
+      watchProducts();
+      db?.read();
+      followStarts();
+    }, src.every ?? 1000);
     timer.unref();
   };
 
@@ -209,8 +204,6 @@ export const createLive = (src: LiveSources): Live => {
     watchers.clear();
     for (const t of pending.values()) clearTimeout(t);
     pending.clear();
-    sigs.clear();
-    version = -1;
     db?.close();
     db = null;
   };
@@ -220,13 +213,10 @@ export const createLive = (src: LiveSources): Live => {
       listeners.add(listener);
       if (listeners.size === 1) begin();
       return () => {
-        if (!listeners.delete(listener)) return;
-        if (listeners.size === 0) end();
+        if (listeners.delete(listener) && listeners.size === 0) end();
       };
     },
-    track(dir) {
-      starts.set(dir, "");
-    },
+    track: (dir) => void starts.set(dir, ""),
     close() {
       listeners.clear();
       end();

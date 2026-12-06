@@ -38,42 +38,19 @@ const tract = (names: string[]) => names.map((t) => `mcp__tract__${t}`);
 
 // Tool calls, said plainly, for the agent bar.
 const SAYS: Record<string, string> = {
-  get_architecture: "Reading the board",
-  get_offer: "Reading the offer and claims",
-  get_signals: "Looking at finds",
-  get_coherence_alerts: "Checking alerts",
-  ToolSearch: "Getting ready",
-  StructuredOutput: "Writing the answer",
-  propose_architecture: "Writing suggestions",
-  link_evidence: "Linking proof",
-  add_signal: "Saving a find",
-  record_reading: "Putting a number on the map",
-  write_brief: "Saving the next step",
-  get_assets: "Reading your copy",
-  suggest_asset: "Suggesting new words",
-  propose_fact_change: "Suggesting a fix to the fact",
-  resolve_agent_request: "Wrapping up",
-  Read: "Reading the code",
-  Grep: "Searching the code",
-  Glob: "Looking through the repo",
+  get_architecture: "Reading the board", get_offer: "Reading the offer and claims", get_signals: "Looking at finds", get_coherence_alerts: "Checking alerts", ToolSearch: "Getting ready",
+  StructuredOutput: "Writing the answer", propose_architecture: "Writing suggestions", link_evidence: "Linking proof", add_signal: "Saving a find", record_reading: "Putting a number on the map",
+  write_brief: "Saving the next step", get_assets: "Reading your copy", suggest_asset: "Suggesting new words", propose_fact_change: "Suggesting a fix to the fact", resolve_agent_request: "Wrapping up",
+  Read: "Reading the code", Grep: "Searching the code", Glob: "Looking through the repo",
 };
 
 // What the runner reads back instead of free text.
-const ANSWER_SCHEMA = {
-  type: "object",
-  properties: {
-    answer: { type: "string", description: "What the person reads: plain words, at most three short sentences, the answer first." },
-    changed: { type: "array", items: { type: "string" }, description: "Each change made, in a few plain words (\"Added the card 'Podcast guests'\"). Empty when nothing changed." },
-  },
-  required: ["answer", "changed"],
-  additionalProperties: false,
-} as const;
-const MAIL_SCHEMA = {
-  type: "object",
-  properties: { saved: { type: "boolean", description: "True only if the create-draft tool returned without an error." }, note: { type: "string", description: "One line for the person." } },
-  required: ["saved", "note"],
-  additionalProperties: false,
-} as const;
+const object = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
+const ANSWER_SCHEMA = object({
+  answer: { type: "string", description: "What the person reads: plain words, at most three short sentences, the answer first." },
+  changed: { type: "array", items: { type: "string" }, description: "Each change made, in a few plain words (\"Added the card 'Podcast guests'\"). Empty when nothing changed." },
+});
+const MAIL_SCHEMA = object({ saved: { type: "boolean", description: "True only if the create-draft tool returned without an error." }, note: { type: "string", description: "One line for the person." } });
 
 // The conversation so far, oldest first, so a follow-up means what the person meant.
 const historyOf = (earlier: AgentRequest[]): string[] =>
@@ -193,16 +170,6 @@ export interface StartRun {
 // The step a Gmail run records once Gmail itself confirmed the draft.
 export const SAVED_IN_GMAIL = "Draft saved in Gmail";
 
-export interface AgentRunner {
-  name: string;
-  run(request: AgentRequest, repo: string): void;
-  stop(id: number): void;
-  start(dir: string): StartRun;
-  starting(dir: string): StartRun | null;
-  // Puts an approved email in Gmail Drafts: the run may use Gmail's create-draft tool and nothing else.
-  mail(request: AgentRequest, repo: string): void;
-}
-
 export interface RunnerOptions {
   // The Claude Code binary whose presence turns the local agent on (TRACT_CLAUDE).
   bin?: string;
@@ -227,240 +194,218 @@ interface Spec {
   schema: Record<string, unknown>;
 }
 
+// How a run ended: its structured answer, or why it failed in a line a person can act on
+// ("" when it succeeded), and what it cost.
 interface Outcome {
-  // The run's structured answer, if it gave one.
   output: unknown;
-  // Why it failed, in a line a person can act on; "" when it succeeded.
   error: string;
   costUsd: number | null;
   durationMs: number | null;
   model: string;
 }
 
-export const createAgentRunner = (requests: AgentRequests, connectors: Connectors, dbPath: string, opts: RunnerOptions = {}): AgentRunner | null => {
-  const bin = opts.bin ?? "claude";
-  if (!opts.query && spawnSync(bin, ["--version"], { stdio: "ignore" }).status !== 0) return null;
+interface Run {
+  spec: Spec;
+  abort: AbortController;
+  // Sees every message as it streams (progress, Gmail's answer).
+  each: (m: SDKMessage) => void;
+  onDenied: (tool: string) => void;
+}
+
+const optionsFor = (r: Run, opts: RunnerOptions, mcpServers: Options["mcpServers"]): Options => {
+  const allowed = new Set([...r.spec.allowed, ...HARNESS]);
+  return {
+    abortController: r.abort,
+    cwd: r.spec.cwd,
+    model: opts.model ?? MODELS[r.spec.kind],
+    maxBudgetUsd: opts.budgetUsd ?? BUDGETS_USD[r.spec.kind],
+    // The person's own settings, CLAUDE.md, hooks and allow rules don't load.
+    settingSources: [],
+    strictMcpConfig: r.spec.strict,
+    mcpServers,
+    tools: r.spec.builtins,
+    // No allowedTools: a bare entry there auto-approves the tool before canUseTool is asked,
+    // so the list is enforced by the gate on every call instead, and again by PreToolUse.
+    permissionMode: "default",
+    canUseTool: gate(allowed, r.onDenied),
+    hooks: { PreToolUse: [{ hooks: [preGate(allowed, r.onDenied)] }], PostToolUse: [{ hooks: [outsideHook(r.spec.reads)] }] } satisfies Partial<Record<"PreToolUse" | "PostToolUse", HookCallbackMatcher[]>>,
+    outputFormat: { type: "json_schema", schema: r.spec.schema },
+    persistSession: false,
+  };
+};
+
+// The run's last message, as an outcome.
+const outcomeOf = (m: SDKMessage & { type: "result" }, model: string, cap: number): Outcome => {
+  const spent = { costUsd: m.total_cost_usd, durationMs: m.duration_ms, model };
+  const fail = (error: string): Outcome => ({ output: null, error, ...spent });
+  switch (m.subtype) {
+    case "success":
+      return m.is_error ? fail(why("", m.result, m.subtype)) : { output: m.structured_output ?? null, error: "", ...spent };
+    case "error_max_budget_usd":
+      return fail(`It hit its spend cap ($${cap.toFixed(2)}) before finishing.`);
+    case "error_max_turns":
+      return fail("It ran out of turns before finishing.");
+    case "error_max_structured_output_retries":
+      return fail("It couldn't put its answer in the expected shape.");
+    case "error_during_execution":
+      return fail(why("", m.errors.join(" "), m.subtype));
+  }
+};
+
+// Runs one query to its end.
+const drive = async (query: QueryFn, opts: RunnerOptions, r: Run, mcpServers: Options["mcpServers"]): Promise<Outcome> => {
+  const model = opts.model ?? MODELS[r.spec.kind];
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    r.abort.abort();
+  }, opts.limitMs ?? LIMIT_MS);
+  const began = Date.now();
+  const ended = (detail: string): Outcome => {
+    const error = r.abort.signal.aborted ? "Stopped." : why(detail, "", detail ? "error" : "no result");
+    return { output: null, error: timedOut ? "The agent took too long and was stopped." : error, costUsd: null, durationMs: Date.now() - began, model };
+  };
+  try {
+    for await (const m of query({ prompt: r.spec.prompt, options: optionsFor(r, opts, mcpServers) })) {
+      r.each(m);
+      if (m.type === "result") return outcomeOf(m, model, opts.budgetUsd ?? BUDGETS_USD[r.spec.kind]);
+    }
+    return ended("");
+  } catch (e) {
+    return ended(e instanceof Error ? e.message : String(e));
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+// Steps from the stream: each tool call said plainly, text as "Thinking".
+const toolUses = (m: SDKMessage): { name: string; id: string }[] => (m.type === "assistant" ? m.message.content.flatMap((c) => (c.type === "tool_use" || c.type === "mcp_tool_use" ? [{ name: c.name, id: c.id }] : [])) : []);
+const saidText = (m: SDKMessage): boolean => m.type === "assistant" && m.message.content.some((c) => c.type === "text" && c.text.trim().length > 0);
+const toolResults = (m: SDKMessage): { id: string; error: boolean }[] => (m.type !== "user" || typeof m.message.content === "string" ? [] : m.message.content.flatMap((c) => (c.type === "tool_result" ? [{ id: c.tool_use_id, error: Boolean(c.is_error) }] : [])));
+const labelOf = (tool: string, open: Discovered[]): string => {
+  const c = open.find((x) => x.reads.includes(tool));
+  return SAYS[tool.replace("mcp__tract__", "")] ?? (c ? `Reading ${c.label}` : "Working");
+};
+const answerOf = (o: Outcome): string | null => {
+  const out = o.output as { answer?: unknown } | null;
+  return typeof out?.answer === "string" && out.answer.trim() ? out.answer.trim() : null;
+};
+const errorOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+// A request's run, start to end: steps as it goes, then its answer or why it failed, and what it
+// cost. `confirm`: the tool whose own successful result (not the model's word) is recorded.
+interface RequestRun {
+  request: AgentRequest;
+  spec: Spec;
+  open: Discovered[];
+  finish: (o: Outcome) => string | null;
+  confirm?: string;
+}
+
+// run: answer a request. mail: put an approved email in Gmail Drafts, with Gmail's create-draft
+// tool and nothing else. start: draft a product from its repo. Null without Claude Code.
+export const createAgentRunner = (requests: AgentRequests, connectors: Connectors, dbPath: string, opts: RunnerOptions = {}) => {
+  if (!opts.query && spawnSync(opts.bin ?? "claude", ["--version"], { stdio: "ignore" }).status !== 0) return null;
   const query: QueryFn = opts.query ?? sdkQuery;
-  const limitMs = opts.limitMs ?? LIMIT_MS;
   const running = new Map<number, AbortController>();
   const starts = new Map<string, StartRun>();
   const stopped = new Set<number>();
   const mcpServers: Options["mcpServers"] = { tract: { type: "stdio", command: process.execPath, args: [CLI, "mcp"], env: { TRACT_DB: dbPath } } };
 
-  const labelOf = (tool: string, open: Discovered[]): string => {
-    const said = SAYS[tool.replace("mcp__tract__", "")];
-    if (said) return said;
-    const c = open.find((x) => x.reads.includes(tool));
-    return c ? `Reading ${c.label}` : "Working";
-  };
-
-  const optionsFor = (spec: Spec, abort: AbortController, onDenied: (tool: string) => void): Options => {
-    const allowed = new Set([...spec.allowed, ...HARNESS]);
-    const hooks: Partial<Record<"PreToolUse" | "PostToolUse", HookCallbackMatcher[]>> = {
-      PreToolUse: [{ hooks: [preGate(allowed, onDenied)] }],
-      PostToolUse: [{ hooks: [outsideHook(spec.reads)] }],
-    };
-    return {
-      abortController: abort,
-      cwd: spec.cwd,
-      model: opts.model ?? MODELS[spec.kind],
-      maxBudgetUsd: opts.budgetUsd ?? BUDGETS_USD[spec.kind],
-      // The person's own settings, CLAUDE.md, hooks and allow rules don't load.
-      settingSources: [],
-      strictMcpConfig: spec.strict,
-      mcpServers,
-      tools: spec.builtins,
-      // No allowedTools: a bare entry there auto-approves the tool before canUseTool is asked,
-      // so the list is enforced by the gate on every call instead, and again by PreToolUse.
-      permissionMode: "default",
-      canUseTool: gate(allowed, onDenied),
-      hooks,
-      outputFormat: { type: "json_schema", schema: spec.schema },
-      persistSession: false,
-    };
-  };
-
-  // Runs one query to its end. `each` sees every message (progress, Gmail's answer).
-  const drive = async (spec: Spec, abort: AbortController, each: (m: SDKMessage) => void, onDenied: (tool: string) => void): Promise<Outcome> => {
-    const model = opts.model ?? MODELS[spec.kind];
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      abort.abort();
-    }, limitMs);
-    const began = Date.now();
-    try {
-      for await (const m of query({ prompt: spec.prompt, options: optionsFor(spec, abort, onDenied) })) {
-        each(m);
-        if (m.type !== "result") continue;
-        const spent = { costUsd: m.total_cost_usd, durationMs: m.duration_ms, model };
-        if (m.subtype === "success" && !m.is_error) return { output: m.structured_output ?? null, error: "", ...spent };
-        if (m.subtype === "error_max_budget_usd") return { output: null, error: `It hit its spend cap ($${(opts.budgetUsd ?? BUDGETS_USD[spec.kind]).toFixed(2)}) before finishing.`, ...spent };
-        if (m.subtype === "error_max_turns") return { output: null, error: "It ran out of turns before finishing.", ...spent };
-        if (m.subtype === "error_max_structured_output_retries") return { output: null, error: "It couldn't put its answer in the expected shape.", ...spent };
-        const said = m.subtype === "success" ? m.result : m.errors.join(" ");
-        return { output: null, error: why("", said, m.subtype), ...spent };
-      }
-      return { output: null, error: timedOut ? "The agent took too long and was stopped." : abort.signal.aborted ? "Stopped." : why("", "", "no result"), costUsd: null, durationMs: Date.now() - began, model };
-    } catch (e) {
-      if (timedOut) return { output: null, error: "The agent took too long and was stopped.", costUsd: null, durationMs: Date.now() - began, model };
-      if (abort.signal.aborted) return { output: null, error: "Stopped.", costUsd: null, durationMs: Date.now() - began, model };
-      return { output: null, error: why(e instanceof Error ? e.message : String(e), "", "error"), costUsd: null, durationMs: Date.now() - began, model };
-    } finally {
-      clearTimeout(timer);
-    }
-  };
-
-  // Steps from the stream: each tool call said plainly, text as "Thinking".
-  const toolUses = (m: SDKMessage): { name: string; id: string }[] =>
-    m.type === "assistant" ? m.message.content.flatMap((c) => (c.type === "tool_use" || c.type === "mcp_tool_use" ? [{ name: c.name, id: c.id }] : [])) : [];
-  const saidText = (m: SDKMessage): boolean => m.type === "assistant" && m.message.content.some((c) => c.type === "text" && c.text.trim().length > 0);
-  const toolResults = (m: SDKMessage): { id: string; error: boolean }[] => {
-    if (m.type !== "user" || typeof m.message.content === "string") return [];
-    return m.message.content.flatMap((c) => (c.type === "tool_result" ? [{ id: c.tool_use_id, error: Boolean(c.is_error) }] : []));
-  };
-
-  // A request's run, start to end: steps as it goes, then its answer or why it failed, and what it cost.
-  const runRequest = (request: AgentRequest, spec: Spec, open: Discovered[], finish: (o: Outcome) => string | null, confirm?: string): void => {
+  const runRequest = ({ request, spec, open, finish, confirm }: RequestRun): void => {
+    const id = request.id;
     const abort = new AbortController();
-    running.set(request.id, abort);
+    running.set(id, abort);
     let callId: string | null = null;
-    const onDenied = (tool: string) => requests.progress(request.id, `Blocked ${tool.split("__").pop() ?? tool}: not allowed`);
-    void drive(
-      spec,
-      abort,
-      (m) => {
-        for (const t of toolUses(m)) {
-          requests.progress(request.id, labelOf(t.name, open));
-          if (confirm && t.name === confirm) callId = t.id;
-        }
-        if (confirm && callId && toolResults(m).some((r) => r.id === callId && !r.error)) requests.progress(request.id, SAVED_IN_GMAIL);
-        if (saidText(m)) requests.progress(request.id, "Thinking");
-      },
-      onDenied,
-    ).then((o) => {
-      running.delete(request.id);
+    const each = (m: SDKMessage) => {
+      for (const t of toolUses(m)) {
+        requests.progress(id, labelOf(t.name, open));
+        if (confirm && t.name === confirm) callId = t.id;
+      }
+      if (confirm && toolResults(m).some((r) => r.id === callId && !r.error)) requests.progress(id, SAVED_IN_GMAIL);
+      if (saidText(m)) requests.progress(id, "Thinking");
+    };
+    const onDenied = (tool: string) => requests.progress(id, `Blocked ${tool.split("__").pop() ?? tool}: not allowed`);
+    void drive(query, opts, { spec, abort, each, onDenied }, mcpServers).then((o) => {
+      running.delete(id);
       // Stopped by the person: the request may already be gone, and there's nothing to record.
-      if (stopped.has(request.id) || !requests.exists(request.id)) return;
-      requests.spent(request.id, { costUsd: o.costUsd, durationMs: o.durationMs, model: o.model });
-      if (requests.get(request.id).status !== "running") return; // it resolved itself through MCP
+      if (stopped.has(id) || !requests.exists(id)) return;
+      requests.spent(id, { costUsd: o.costUsd, durationMs: o.durationMs, model: o.model });
+      // It may have answered itself through MCP already.
+      if (requests.get(id).status !== "running") return;
       const answer = o.error ? null : finish(o);
-      if (answer) requests.resolve(request.id, answer.slice(0, 1000));
-      else requests.fail(request.id, o.error || "The agent finished without an answer.");
+      if (answer) requests.resolve(id, answer.slice(0, 1000));
+      else requests.fail(id, o.error || "The agent finished without an answer.");
     });
   };
-
-  const answerOf = (o: Outcome): string | null => {
-    const out = o.output as { answer?: unknown; changed?: unknown } | null;
-    const answer = typeof out?.answer === "string" ? out.answer.trim() : "";
-    return answer || null;
+  // Claims the request, then runs `go` once whatever it waits on is ready, unless the person stopped it first.
+  const begin = <T>(request: AgentRequest, ready: Promise<T>, go: (v: T) => void): void => {
+    requests.start(request.id, "claude");
+    stopped.delete(request.id);
+    void ready.then((v) => (stopped.has(request.id) ? undefined : go(v))).catch((e: unknown) => requests.fail(request.id, errorOf(e)));
   };
 
   return {
     name: "claude",
-    run(request, repo) {
-      requests.start(request.id, "claude");
-      stopped.delete(request.id);
-      void connectors
-        .granted(request.product, repo)
-        .then((open) => {
-          if (stopped.has(request.id)) return;
-          if (open.length) requests.progress(request.id, `Opening ${open.map((c) => c.label).join(", ")}`);
-          const earlier = requests
-            .list(request.product)
-            .filter((e) => e.id < request.id && (e.status === "done" || e.status === "failed"))
-            .slice(0, 6)
-            .reverse();
-          const reads = open.flatMap((c) => c.reads);
-          runRequest(
-            request,
-            { kind: "board", prompt: promptFor(request, earlier, open), cwd: repo, builtins: READERS, allowed: [...tract(TOOLS), ...reads, ...READERS], reads, strict: open.length === 0, schema: ANSWER_SCHEMA },
-            open,
-            answerOf,
-          );
-        })
-        .catch((e: unknown) => requests.fail(request.id, e instanceof Error ? e.message : String(e)));
-    },
-    mail(request, repo) {
-      requests.start(request.id, "claude");
-      stopped.delete(request.id);
-      void connectors
-        .mailDraft(repo)
-        .then((tool) => {
-          if (stopped.has(request.id)) return;
-          if (!tool) return requests.fail(request.id, "Gmail isn't connected to Claude. Connect it at claude.ai/settings/connectors, then try again.");
-          requests.progress(request.id, "Opening Gmail");
-          runRequest(
-            request,
-            {
-              kind: "mail",
-              prompt: `${request.instruction}\nCall ${tool} exactly once with these values. Never send anything. Then give your structured answer: saved is true only if the tool returned without an error, and note is one line saying the draft is in Gmail Drafts (or why not).`,
-              cwd: repo,
-              builtins: [],
-              allowed: [tool],
-              reads: [],
-              strict: false,
-              schema: MAIL_SCHEMA,
-            },
-            [],
-            (o) => {
-              const out = o.output as { note?: unknown } | null;
-              return (typeof out?.note === "string" && out.note.trim()) || "Done.";
-            },
-            tool,
-          );
-        })
-        .catch((e: unknown) => requests.fail(request.id, e instanceof Error ? e.message : String(e)));
-    },
-    stop(id) {
+    run: (request: AgentRequest, repo: string) =>
+      begin(request, connectors.granted(request.product, repo), (open) => {
+        if (open.length) requests.progress(request.id, `Opening ${open.map((c) => c.label).join(", ")}`);
+        // The conversation so far: the last few answered requests, oldest first.
+        const earlier = requests.list(request.product).filter((e) => e.id < request.id && (e.status === "done" || e.status === "failed")).slice(0, 6).reverse();
+        const reads = open.flatMap((c) => c.reads);
+        const spec: Spec = { kind: "board", prompt: promptFor(request, earlier, open), cwd: repo, builtins: READERS, allowed: [...tract(TOOLS), ...reads, ...READERS], reads, strict: open.length === 0, schema: ANSWER_SCHEMA };
+        runRequest({ request, spec, open, finish: answerOf });
+      }),
+    mail: (request: AgentRequest, repo: string) =>
+      begin(request, connectors.mailDraft(repo), (tool) => {
+        if (!tool) return void requests.fail(request.id, "Gmail isn't connected to Claude. Connect it at claude.ai/settings/connectors, then try again.");
+        requests.progress(request.id, "Opening Gmail");
+        const prompt = `${request.instruction}\nCall ${tool} exactly once with these values. Never send anything. Then give your structured answer: saved is true only if the tool returned without an error, and note is one line saying the draft is in Gmail Drafts (or why not).`;
+        const note = (o: Outcome) => {
+          const out = o.output as { note?: unknown } | null;
+          return (typeof out?.note === "string" && out.note.trim()) || "Done.";
+        };
+        runRequest({ request, spec: { kind: "mail", prompt, cwd: repo, builtins: [], allowed: [tool], reads: [], strict: false, schema: MAIL_SCHEMA }, open: [], finish: note, confirm: tool });
+      }),
+    stop(id: number) {
       stopped.add(id);
       running.get(id)?.abort();
     },
-    start(dir) {
+    start(dir: string): StartRun {
       const was = starts.get(dir);
       if (was?.status === "running") return was;
       const s: StartRun = { dir, status: "running", step: "Reading the repo", error: "" };
       starts.set(dir, s);
-      const spec: Spec = {
-        kind: "start",
-        prompt: `${startSteps(dir)}\nWhen the board is proposed, stop: the person is already looking at the app, so skip open_board. Give your structured answer: \`answer\` in one line, \`changed\` listing what you wrote.`,
-        cwd: dir,
-        builtins: READERS,
-        allowed: [...tract(START_TOOLS), ...READERS],
-        reads: [],
-        strict: true,
-        schema: ANSWER_SCHEMA,
+      const prompt = `${startSteps(dir)}\nWhen the board is proposed, stop: the person is already looking at the app, so skip open_board. Give your structured answer: \`answer\` in one line, \`changed\` listing what you wrote.`;
+      const spec: Spec = { kind: "start", prompt, cwd: dir, builtins: READERS, allowed: [...tract(START_TOOLS), ...READERS], reads: [], strict: true, schema: ANSWER_SCHEMA };
+      const each = (m: SDKMessage) => {
+        for (const t of toolUses(m)) s.step = START_STEPS.find(([end]) => t.name.endsWith(end))?.[1] ?? (t.name.startsWith("mcp__") ? "Reading the board" : "Reading the repo");
       };
-      void drive(
-        spec,
-        new AbortController(),
-        (m) => {
-          for (const t of toolUses(m)) s.step = t.name.endsWith("start_product") ? "Writing the .tract file" : t.name.endsWith("propose_architecture") ? "Drafting the board" : t.name.startsWith("mcp__") ? "Reading the board" : "Reading the repo";
-        },
-        () => undefined,
-      ).then((o) => {
-        if (o.error) {
-          s.status = "failed";
-          s.error = o.error;
-        } else {
-          s.status = "done";
-          s.step = answerOf(o)?.slice(0, 300) || "Ready";
-        }
+      void drive(query, opts, { spec, abort: new AbortController(), each, onDenied: () => undefined }, mcpServers).then((o) => {
+        s.status = o.error ? "failed" : "done";
+        if (o.error) s.error = o.error;
+        else s.step = answerOf(o)?.slice(0, 300) ?? "Ready";
       });
       return s;
     },
-    starting: (dir) => starts.get(dir) ?? null,
+    starting: (dir: string): StartRun | null => starts.get(dir) ?? null,
   };
 };
 
+export type AgentRunner = NonNullable<ReturnType<typeof createAgentRunner>>;
+
+// What a start is doing, by the tool it called last.
+const START_STEPS: [tool: string, step: string][] = [["start_product", "Writing the .tract file"], ["propose_architecture", "Drafting the board"]];
+
 // Why an agent run failed, in a line a person can act on: what it said last, else what usually
 // causes that exit, never just a number.
+const CAUSES: [RegExp, (line: string) => string][] = [
+  [/api key|unauthori[sz]ed|401|log ?in|authenticat/i, (l) => `Claude Code isn't signed in: ${l.slice(0, 200)} Run \`claude\` in a terminal to sign in, then try again.`],
+  [/credit|quota|rate.?limit|429|overloaded|529/i, (l) => `Claude is out of usage or busy: ${l.slice(0, 200)}`],
+  [/ENOENT|not found|command not found/i, (l) => `Claude Code wasn't found: ${l.slice(0, 200)} Run \`tract doctor\`.`],
+];
 export const why = (stderr: string, said: string, code: number | string | null): string => {
-  const last = stderr.trim().split("\n").filter((l) => l.trim()).pop()?.trim() ?? "";
-  const line = last || said.trim();
-  if (/api key|unauthori[sz]ed|401|log ?in|authenticat/i.test(line)) return `Claude Code isn't signed in: ${line.slice(0, 200)} Run \`claude\` in a terminal to sign in, then try again.`;
-  if (/credit|quota|rate.?limit|429|overloaded|529/i.test(line)) return `Claude is out of usage or busy: ${line.slice(0, 200)}`;
-  if (/ENOENT|not found|command not found/i.test(line)) return `Claude Code wasn't found: ${line.slice(0, 200)} Run \`tract doctor\`.`;
-  if (line) return line.slice(0, 300);
-  return `The agent stopped (exit ${code}) without saying why. Run \`tract doctor\` to check Claude Code and the MCP.`;
+  const line = stderr.trim().split("\n").filter((l) => l.trim()).pop()?.trim() || said.trim();
+  if (!line) return `The agent stopped (exit ${String(code)}) without saying why. Run \`tract doctor\` to check Claude Code and the MCP.`;
+  return CAUSES.find(([re]) => re.test(line))?.[1](line) ?? line.slice(0, 300);
 };

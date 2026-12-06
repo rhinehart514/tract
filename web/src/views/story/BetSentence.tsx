@@ -1,14 +1,13 @@
-// The bet as one sentence with blanks you fill in place. Each blank saves as you
-// type; every save starts from the latest bet and waits for the one before, so a
-// quick run of edits lands in order and none is lost. A date Tract can't read shows
-// an inline error and leaves the other blanks alone.
+// The bet as one sentence with blanks you fill in place. Each blank saves as you type; every
+// save starts from the latest bet and waits for the one before, so a quick run of edits lands
+// in order and none is lost. A date Tract can't read says so and leaves the other blanks alone.
 
 import { useEffect, useRef, useState } from "react";
-import type { Bet } from "@core/types.ts";
 import { readDate } from "@core/dates.ts";
+import type { Bet } from "@core/types.ts";
 import { api } from "@/lib/api";
-import { cn } from "@/lib/utils";
-import { dateOf, lowerFirst, upperFirst } from "./plain";
+import { cn, dateOf, messageOf } from "@/lib/utils";
+import { lowerFirst, upperFirst } from "./plain";
 
 const EMPTY: Bet = { stage: "testing", says: "", test: null, primary: "", log: [] };
 
@@ -24,30 +23,18 @@ const passShown = (pass: string): string => pass.replace(/\s*\bpaying\b\s*/i, " 
 const passStored = (text: string): string => {
   const m = /^(\d+)\s*(.*)$/.exec(text.trim());
   if (!m) return text.trim();
-  return m[2] ? `${m[1]} paying ${m[2].replace(/^paying\s+/i, "")}` : `${m[1]} paying`;
+  return m[2] ? `${m[1] ?? ""} paying ${m[2].replace(/^paying\s+/i, "")}` : `${m[1] ?? ""} paying`;
 };
 
-type Status = { s: "idle" } | { s: "saving" } | { s: "saved" } | { s: "error"; message: string };
+type Status = { s: "idle" } | { s: "saving" } | { s: "saved" } | { s: "bad-date" } | { s: "error"; message: string };
+const STATUS: Record<Exclude<Status["s"], "error">, { text: string; alert: boolean }> = { idle: { text: "", alert: false }, saving: { text: "Saving…", alert: false }, saved: { text: "Saved", alert: false }, "bad-date": { text: "Couldn't read that date. Try “Jan 5, 2027”.", alert: true } };
 
-export function BetSentence({ product, bet, onSaved }: { product: string; bet: Bet | null; onSaved: () => void }) {
-  const [now] = useState(() => Date.now());
-  // The blanks are uncontrolled: they start from the saved bet and keep what you type.
-  const [initial] = useState(() => ({ ...split(bet?.says ?? ""), pass: passShown(bet?.test?.pass ?? "") }));
-  const [by, setBy] = useState(bet?.test?.by ?? "");
-  const [dateError, setDateError] = useState(false);
+// Saves in order, each from the latest bet; the status says when the last one lands.
+function useBetSaves(product: string, bet: Bet | null, onSaved: () => void) {
   const [status, setStatus] = useState<Status>({ s: "idle" });
-
   const latest = useRef<Bet>(bet ?? EMPTY);
-  const parts = useRef(split(bet?.says ?? ""));
   const queue = useRef<Promise<void>>(Promise.resolve());
   const waiting = useRef(0);
-  const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
-
-  useEffect(() => {
-    const t = timers.current;
-    return () => Object.values(t).forEach(clearTimeout);
-  }, []);
-
   const save = (change: (b: Bet) => Bet) => {
     const next = change(latest.current);
     if (JSON.stringify(next) === JSON.stringify(latest.current)) return;
@@ -58,18 +45,27 @@ export function BetSentence({ product, bet, onSaved }: { product: string; bet: B
       api.setBet(product, { ...next, count: undefined }).then(
         () => {
           waiting.current -= 1;
-          if (waiting.current === 0) {
-            setStatus({ s: "saved" });
-            onSaved();
-          }
+          if (waiting.current > 0) return;
+          setStatus({ s: "saved" });
+          onSaved();
         },
-        (e: Error) => {
+        (e: unknown) => {
           waiting.current -= 1;
-          setStatus({ s: "error", message: e.message });
+          setStatus({ s: "error", message: messageOf(e) });
         },
       ),
     );
   };
+  return { status, setStatus, save };
+}
+
+export function BetSentence({ product, bet, onSaved }: { product: string; bet: Bet | null; onSaved: () => void }) {
+  const [now] = useState(() => Date.now());
+  // The blanks are uncontrolled: they start from the saved bet and keep what you type.
+  const [initial] = useState(() => ({ ...split(bet?.says ?? ""), pass: passShown(bet?.test?.pass ?? "") }));
+  const [by, setBy] = useState(bet?.test?.by ?? "");
+  const { status, setStatus, save } = useBetSaves(product, bet, onSaved);
+  const parts = useRef(split(bet?.says ?? ""));
 
   const saveSays = (part: "who" | "what", text: string) => {
     parts.current = { ...parts.current, [part]: text };
@@ -79,61 +75,46 @@ export function BetSentence({ product, bet, onSaved }: { product: string; bet: B
   const savePass = (text: string) => save((b) => ({ ...b, test: { by: b.test?.by ?? "", pass: passStored(text) } }));
   const saveDate = (text: string) => {
     const iso = readDate(text);
-    if (iso === null) return setDateError(true);
-    setDateError(false);
+    if (iso === null) {
+      setStatus({ s: "bad-date" });
+      return;
+    }
     setBy(iso);
     save((b) => ({ ...b, test: { by: iso, pass: b.test?.pass ?? "" } }));
   };
-
-  // Typing saves after a short pause; leaving the blank saves at once.
-  const typed = (key: string, run: () => void, wait = 500) => {
-    clearTimeout(timers.current[key]);
-    timers.current[key] = setTimeout(run, wait);
-  };
-  const left = (key: string, run: () => void) => {
-    clearTimeout(timers.current[key]);
-    run();
-  };
-
   const days = by ? Math.ceil((Date.parse(`${by}T00:00:00`) - now) / 86_400_000) : null;
-
+  const shown = status.s === "error" ? { text: `Couldn't save the bet: ${status.message}`, alert: true } : STATUS[status.s];
   return (
     <div className="space-y-2">
       <p className="text-lede font-medium tracking-tight text-muted-foreground">
-        I'm betting <Blank initial={initial.who} label="Who will pay" hint="who" onType={(v) => typed("who", () => saveSays("who", v))} onDone={(v) => left("who", () => saveSays("who", v))} /> will pay{" "}
-        <Blank initial={initial.what} label="What they pay for" hint="what" onType={(v) => typed("what", () => saveSays("what", v))} onDone={(v) => left("what", () => saveSays("what", v))} />. I'll decide by{" "}
-        <Blank key={by} initial={by ? dateOf(by, true) : ""} label="Decision date" invalid={dateError} onType={() => setDateError(false)} onDone={saveDate} />
-        {days !== null && <span className="tabular-nums"> ({days >= 0 ? `${days} ${days === 1 ? "day" : "days"} left` : `${-days} days ago`})</span>}: if fewer than{" "}
-        <Blank initial={initial.pass} label="How many must pay" hint="how many" onType={(v) => typed("pass", () => savePass(v))} onDone={(v) => left("pass", () => savePass(v))} /> pay, I stop.
+        I'm betting <Blank initial={initial.who} label="Who will pay" hint="who" onSave={(v) => saveSays("who", v)} /> will pay <Blank initial={initial.what} label="What they pay for" hint="what" onSave={(v) => saveSays("what", v)} />. I'll decide by{" "}
+        <Blank key={by} initial={by ? dateOf(by, true) : ""} label="Decision date" hint="when" invalid={status.s === "bad-date"} onType={() => setStatus({ s: "idle" })} onSave={saveDate} />
+        {days !== null && <span className="tabular-nums"> ({days >= 0 ? `${days} ${days === 1 ? "day" : "days"} left` : `${-days} days ago`})</span>}: if fewer than <Blank initial={initial.pass} label="How many must pay" hint="how many" onSave={savePass} /> pay, I stop.
       </p>
-      <div className="text-xs empty:hidden" aria-live="polite">
-        {dateError ? (
-          <p role="alert" className="text-destructive">
-            Couldn't read that date. Try “Jan 5, 2027”.
-          </p>
-        ) : status.s === "error" ? (
-          <p role="alert" className="text-destructive">
-            Couldn't save the bet: {status.message}
-          </p>
-        ) : status.s === "saving" ? (
-          <p className="text-muted-foreground">Saving…</p>
-        ) : status.s === "saved" ? (
-          <p className="text-muted-foreground">Saved</p>
-        ) : null}
-      </div>
+      <p role={shown.alert ? "alert" : undefined} aria-live="polite" className={cn("text-xs empty:hidden", shown.alert ? "text-destructive" : "text-muted-foreground")}>
+        {shown.text}
+      </p>
     </div>
   );
 }
 
-// A blank inside the sentence: it wraps with the text, Enter or leaving it saves.
-function Blank({ initial, label, hint, invalid, onType, onDone }: { initial: string; label: string; hint?: string; invalid?: boolean; onType: (v: string) => void; onDone: (v: string) => void }) {
+// A blank inside the sentence: it wraps with the text. Typing saves after a short pause (unless
+// `onType` says otherwise); Enter or leaving it saves at once.
+function Blank({ initial, label, hint, invalid = false, onType, onSave }: { initial: string; label: string; hint: string; invalid?: boolean; onType?: (v: string) => void; onSave: (v: string) => void }) {
   const [empty, setEmpty] = useState(!initial);
-  const read = (el: HTMLElement) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const typed = (v: string) => {
+    window.clearTimeout(timer.current);
+    if (onType) onType(v);
+    else timer.current = window.setTimeout(() => onSave(v), 500);
+  };
+  const read = (el: HTMLElement) => (el.textContent).replace(/\s+/g, " ").trim();
   return (
     <span
       role="textbox"
       aria-label={label}
-      data-placeholder={hint ?? label.toLowerCase()}
+      data-placeholder={hint}
       aria-invalid={invalid || undefined}
       tabIndex={0}
       contentEditable="plaintext-only"
@@ -141,21 +122,18 @@ function Blank({ initial, label, hint, invalid, onType, onDone }: { initial: str
       onInput={(e) => {
         const v = read(e.currentTarget);
         setEmpty(!v);
-        onType(v);
+        typed(v);
       }}
-      onBlur={(e) => onDone(read(e.currentTarget))}
+      onBlur={(e) => {
+        window.clearTimeout(timer.current);
+        onSave(read(e.currentTarget));
+      }}
       onKeyDown={(e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          e.currentTarget.blur();
-        }
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        e.currentTarget.blur();
       }}
-      className={cn(
-        "rounded-item text-foreground underline decoration-border decoration-2 underline-offset-4 transition-colors duration-150 outline-none hover:bg-muted/60 focus:bg-muted focus:decoration-foreground focus:ring-2 focus:ring-ring/60",
-        "blank",
-        empty && "inline-block min-w-16 align-bottom",
-        invalid && "decoration-destructive",
-      )}
+      className={cn("blank rounded-item text-foreground underline decoration-border decoration-2 underline-offset-4 transition-colors duration-150 outline-none hover:bg-muted/60 focus:bg-muted focus:decoration-foreground focus:ring-2 focus:ring-ring/60", empty && "inline-block min-w-16 align-bottom", invalid && "decoration-destructive")}
     >
       {initial}
     </span>

@@ -2,26 +2,23 @@
 // when a run succeeds, hits its spend cap, times out, is stopped, or reaches for a tool
 // it wasn't given. And the hook that fences outside content.
 
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { HookInput, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { BUDGETS_USD, MODELS, REMOVED_LINE, SAVED_IN_GMAIL, UNTRUSTED_CLOSE, UNTRUSTED_OPEN, cleanOutside, createAgentRunner, fenceOutside, gate, isOutside, outsideHook, promptFor, type QueryFn } from "../src/canvas/runner.ts";
 import { openDb } from "../src/shared/db.ts";
+import { fixture } from "./helpers.ts";
 import type { Discovered } from "../src/signal/connectors.ts";
 
-const EXAMPLE = fileURLToPath(new URL("./fixtures/strelva", import.meta.url));
 const GMAIL: Discovered = { name: "claude.ai Gmail", label: "Gmail", status: "connected", reads: ["mcp__claude_ai_Gmail__search_threads"], tools: 3, mailDraft: "mcp__claude_ai_Gmail__create_draft" };
 
 let gtm: Gtm;
 let dir: string;
 beforeEach(() => {
   gtm = createGtm(openDb(":memory:"), () => Promise.resolve([GMAIL]));
-  dir = mkdtempSync(join(tmpdir(), "tract-runner-"));
-  cpSync(EXAMPLE, dir, { recursive: true });
+  dir = fixture();
   const p = join(dir, "strelva.tract");
   writeFileSync(p, readFileSync(p, "utf8").replace("product: strelva", "product: alpha"));
   gtm.truth.register(dir);

@@ -5,9 +5,7 @@
 
 import { renderCitations } from "./claimtext.ts";
 import { gmailComposeUrl } from "./compose.ts";
-import { emailCraft } from "./lint.ts";
 import { graphemes, limitOf, xLength } from "./distribution.ts";
-import { tagLinks } from "./ref.ts";
 import type { ChannelId, ChannelInfo, Check, Claim } from "./types.ts";
 
 export interface CopyText {
@@ -30,13 +28,44 @@ export interface Channel extends ChannelInfo {
   deliveries: (t: CopyText, sourceUrl: string | null) => Delivery[];
 }
 
-const words = (t: string): number => (t.match(/\S+/g) ?? []).length;
+const count = (s: string, re: RegExp): number => (s.match(re) ?? []).length;
+const words = (t: string): number => count(t, /\S+/g);
 // A check against one of the channel's indexed limits.
 const limit = (channel: ChannelId, id: string, n: number): Check => {
   const l = limitOf(channel, id);
   return { id, label: l.label, value: `${n}/${l.max} ${l.unit === "graphemes" ? "chars" : l.unit}`, ok: n > 0 && n <= l.max, hint: l.hint, hard: l.hard };
 };
 const fits = (channel: ChannelId, id: string, n: number): boolean => n <= limitOf(channel, id).max;
+
+// Craft checks for a one-to-one email: soft advice from public reply-rate data
+// (Gong, Instantly 2026). They never block; hard limits come from the index.
+const BUZZ = /\b(free|guarantee|quick|synergy|revolutionary|game.?changer|unlock|leverage|boost)\b|!/i;
+const emailCraft = (subject: string, body: string, firstTouch: boolean): Check[] => {
+  const [w, sentences, asks, links] = [words(body), count(body, /[.!?](\s|$)/g), count(body, /\?/g), count(body, /https?:\/\/|www\./g)];
+  const [me, you, sw] = [count(body, /\b(I|we|our|my|us)\b/gi), count(body, /\b(you|your)\b/gi), words(subject)];
+  const rows: [id: string, label: string, value: string, ok: boolean, hint: string][] = [
+    ["words", "Words", String(w), w > 0 && w <= 100, "Replies peak under 100 words."],
+    ["sentences", "Sentences", String(sentences), sentences <= 5, "Three or four read best on a phone."],
+    ["asks", "One ask", String(asks), asks === 1, "End on one easy question."],
+    ["links", "Links", String(links), !firstTouch || links === 0, "No links in a first email."],
+    ["you", "You vs I", `${you}:${me}`, you >= me, "About them more than you."],
+    ["subject_words", "Subject", `${sw} words`, sw > 0 && sw <= 5 && !/\d/.test(subject) && !BUZZ.test(subject), "Short and plain."],
+  ];
+  return rows.map(([id, label, value, ok, hint]) => ({ id, label, value, ok, hint, hard: false }));
+};
+
+// A copy's ref (its id) rides along in its links (?ref=launch-post) so a visit can be traced
+// back to the words that caused it. Any query string a link already has is kept.
+export const tagLinks = (text: string, ref: string): string =>
+  text.replace(/https?:\/\/[^\s)>\]]+/g, (url) => {
+    try {
+      const u = new URL(url);
+      if (!u.searchParams.has("ref")) u.searchParams.set("ref", ref);
+      return u.toString();
+    } catch {
+      return url;
+    }
+  });
 
 const email: Channel = {
   id: "email",
@@ -113,17 +142,7 @@ const hero: Channel = {
   deliveries: () => [],
 };
 
-const note: Channel = {
-  id: "note",
-  label: "Note",
-  verb: "Log",
-  oneToOne: false,
-  fields: { to: false, subject: false, title: false },
-  placeholder: "A call or a word in person. What happened?",
-  limits: () => [],
-  craft: () => [],
-  deliveries: () => [],
-};
+const note: Channel = { id: "note", label: "Note", verb: "Log", oneToOne: false, fields: { to: false, subject: false, title: false }, placeholder: "A call or a word in person. What happened?", limits: () => [], craft: () => [], deliveries: () => [] };
 
 // The text exactly as it reaches the world: facts in words, links carrying the copy's ref.
 export const outgoing = (t: CopyText, ref: string, claims: Claim[]): CopyText => ({

@@ -1,66 +1,44 @@
 // Whole journeys a person takes, end to end against the Strelva fixture and the real server: the
-// bet from blank to called, copy from empty to published in the repo, GTMs as pages, frames, ⌘K,
-// a number that counts the bet, a file lost and brought back from git, and starting with no agent.
+// bet from blank to killed, copy from empty to published in the repo, GTMs, frames, ⌘K, a number
+// that counts the bet, a file lost and brought back from git, starting with no agent, an agent's
+// run landing live, and the checks and trust switch.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { RUN_DIR } from "../playwright.config.ts";
 import { openDb } from "../src/shared/db.ts";
 import { createGtm } from "../src/app.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import type { Architecture, ArchNode } from "../src/core/types.ts";
 import { createReadings } from "../src/signal/readings.ts";
-import { sql } from "../src/shared/sql.ts";
+import { cardNamed, db, FILE, fileHas, onStrelva, original, REPO } from "./helpers.ts";
 
-const REPO = `${RUN_DIR}strelva`;
-const FILE = `${REPO}/strelva.tract`;
-const cardNamed = (page: Page, label: string) => page.getByRole("button", { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( |$)`) });
-const fileHas = (text: string | RegExp) => {
-  const f = readFileSync(FILE, "utf8");
-  return typeof text === "string" ? f.includes(text) : text.test(f);
-};
-
-let original = "";
-test.beforeAll(async ({ request }) => {
-  const r = await request.post("/api/register", { data: { dir: REPO } });
-  expect(r.ok()).toBe(true);
-  original = readFileSync(FILE, "utf8");
-});
-// Every journey starts from the same file.
-test.beforeEach(async ({ page }) => {
-  writeFileSync(FILE, original);
-  await page.goto("/#/p/strelva");
-  await expect(cardNamed(page, "Agency owners")).toBeVisible();
-});
-test.afterAll(() => writeFileSync(FILE, original));
+onStrelva();
 
 test("the bet: written in place, counted by hand, tested longer, killed with a reason", async ({ page }) => {
-  await page.mouse.click(700, 120);
-  await page.getByLabel("Who will pay").click();
-  await page.keyboard.type("agency owners");
-  await page.getByLabel("What they pay for").click();
-  await page.keyboard.type("$49/mo for owner approval");
-  await page.getByLabel("Decision date").click();
-  await page.keyboard.type("Jan 15");
-  await page.getByLabel("How many must pay").click();
-  await page.keyboard.type("10 agencies");
+  const blanks: [string, string][] = [
+    ["Who will pay", "agency owners"],
+    ["What they pay for", "$49/mo for owner approval"],
+    ["Decision date", "Jan 15"],
+    ["How many must pay", "10 agencies"],
+  ];
+  for (const [label, text] of blanks) {
+    await page.getByLabel(label).click();
+    await page.keyboard.type(text);
+  }
   await page.keyboard.press("Tab");
   await expect.poll(() => fileHas("says: Agency owners pay $49/mo for owner approval"), { timeout: 8000 }).toBe(true);
   // A year-less date is the next one, never 2001.
-  expect(fileHas(/by: "?20(2[6-9]|3\d)-01-15/)).toBe(true);
-
+  await expect.poll(() => fileHas(/by: "?20(2[6-9]|3\d)-01-15/), { timeout: 5000 }).toBe(true);
   await page.reload();
   const bet = page.getByRole("region", { name: /^The bet/ });
-  await expect(bet).toBeVisible();
   await bet.getByRole("button", { name: /^\+ 1/ }).click();
   await expect.poll(() => fileHas(/count:\n\s+n: 1/), { timeout: 5000 }).toBe(true);
   await expect(page.getByRole("region", { name: "GTMs" }).getByText(/^1 of 10/)).toBeVisible();
-
   await bet.getByRole("button", { name: /^Test longer/ }).click();
   await expect.poll(() => fileHas("why: Testing 14 more days."), { timeout: 5000 }).toBe(true);
-
   await bet.getByRole("button", { name: /^Kill it/ }).click();
   await bet.getByLabel("Why you're killing it").fill("Agencies want it free");
   await bet.getByRole("button", { name: "Kill it", exact: true }).click();
@@ -70,17 +48,16 @@ test("the bet: written in place, counted by hand, tested longer, killed with a r
 
 test("copy: written on a card, approved, published into the repo", async ({ page }) => {
   const target = join(REPO, "content", "hero.md");
-  rmSync(target, { force: true });
+  rmSync(join(REPO, "content"), { recursive: true, force: true });
   await cardNamed(page, "Free website check").first().click();
-  const panel = page.getByRole("dialog", { name: /Free website check/ });
-  await panel.getByRole("button", { name: "Add copy" }).click();
+  await page.getByRole("dialog", { name: /Free website check/ }).getByRole("button", { name: "Add copy" }).click();
   await page.getByRole("menuitem", { name: "Homepage hero" }).click();
-  // The right panel: named after the copy's headline once it has one.
   const copy = page.locator('aside[role="dialog"]');
   await expect(copy.getByRole("tab", { name: "Copy" })).toHaveAttribute("aria-selected", "true");
   await copy.getByLabel("Headline").fill("Know when a client site breaks");
   await copy.getByPlaceholder(/Write it here/).fill("Know the moment a client site breaks. One check, one link.");
   await expect.poll(() => fileHas("Know the moment a client site breaks."), { timeout: 5000 }).toBe(true);
+  // Soft checks take a second click naming what you vouch for.
   const approve = copy.getByRole("button", { name: /^(Approve|Yes, approve these words)$/ });
   await expect(approve).toBeEnabled({ timeout: 5000 });
   await approve.click();
@@ -93,10 +70,9 @@ test("copy: written on a card, approved, published into the repo", async ({ page
   await copy.getByRole("button", { name: /^Yes, write it to/ }).click();
   await expect.poll(() => existsSync(target) && readFileSync(target, "utf8").includes("Know the moment a client site breaks."), { timeout: 5000 }).toBe(true);
   await expect(copy.getByText(/Published to content\/hero\.md/)).toBeVisible();
-  rmSync(join(REPO, "content"), { recursive: true, force: true });
 });
 
-test("GTMs: a blank one named as it's made, compared, opened, and removed", async ({ page }) => {
+test("GTMs: a blank one named as it's made, opened, and removed", async ({ page }) => {
   await page.getByRole("button", { name: "New GTM" }).click();
   await page.getByRole("menuitem", { name: /Blank GTM/ }).click();
   const name = page.getByLabel("GTM name");
@@ -104,22 +80,16 @@ test("GTMs: a blank one named as it's made, compared, opened, and removed", asyn
   await name.fill("Pest pros, packs of 40");
   await name.press("Enter");
   await expect(page.getByRole("button", { name: /^Pest pros, packs of 40, / })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByText("Nothing on this GTM yet.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Draft from the code" })).toBeVisible();
   await expect.poll(() => fileHas("name: Pest pros, packs of 40"), { timeout: 5000 }).toBe(true);
-
-  await page.getByRole("button", { name: "Compare" }).click();
-  const compare = page.getByRole("dialog", { name: /^Compare 2 GTMs/ });
-  await expect(compare.getByRole("region")).toHaveCount(2);
-  await compare.getByRole("region", { name: "Main" }).getByRole("button", { name: "Open" }).click();
+  await page.getByRole("button", { name: /^Main, / }).click();
   await expect(cardNamed(page, "Agency owners")).toBeVisible();
-
   await page.getByRole("button", { name: "More for Pest pros, packs of 40" }).click();
   await page.getByRole("menuitem", { name: /Delete GTM/ }).click();
-  await expect(page.getByRole("button", { name: /^Pest pros/ })).toHaveCount(0);
   await expect.poll(() => fileHas("Pest pros, packs of 40"), { timeout: 5000 }).toBe(false);
 });
 
-test("frames: draw one around a selection, name it, remove it", async ({ page }) => {
+test("frames: draw one around a selection, name it, remove it; ⌘K tidies the board into lanes", async ({ page }) => {
   await cardNamed(page, "Agency owners").first().click();
   await cardNamed(page, "Freelance developers").first().click({ modifiers: ["Shift"] });
   await page.keyboard.press("f");
@@ -128,17 +98,18 @@ test("frames: draw one around a selection, name it, remove it", async ({ page })
   await name.fill("Buyers");
   await name.press("Enter");
   await expect.poll(() => fileHas("label: Buyers"), { timeout: 5000 }).toBe(true);
-  await expect(page.getByRole("region", { name: "Layers" }).getByText("Buyers")).toBeVisible();
   await page.getByRole("button", { name: /^Frame Buyers/ }).click();
   await page.keyboard.press("Backspace");
   await expect.poll(() => fileHas("label: Buyers"), { timeout: 5000 }).toBe(false);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("Tidy");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => fileHas("id: lane-0"), { timeout: 5000 }).toBe(true);
 });
 
 test("⌘K finds a card and opens it", async ({ page }) => {
-  await page.mouse.click(700, 120);
   await page.keyboard.press("ControlOrMeta+k");
   const palette = page.getByRole("dialog", { name: "Find anything" });
-  await expect(palette).toBeVisible();
   await page.keyboard.type("guides");
   await expect(palette.getByRole("option", { name: /Guides/ }).first()).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Enter");
@@ -146,21 +117,20 @@ test("⌘K finds a card and opens it", async ({ page }) => {
   await expect(page.getByRole("dialog", { name: /^Guides/ })).toBeVisible();
 });
 
-test("a number from a connected tool counts the bet by itself", async ({ page, request }) => {
-  await request.put("/api/products/strelva/bet", { data: { stage: "testing", says: "Agencies sign up", test: { by: "2027-06-01", pass: "30 sign-ups" }, primary: "", log: [] } });
-  const db = sql(openDb(`${RUN_DIR}tract.db`));
-  const readings = createReadings(db);
-  readings.record({ product: "strelva", nodeId: "waitlist", label: "sign-ups", value: 22, period: "this week", source: "Vercel" });
+test("a number from a connected tool counts the bet by itself", async ({ page }) => {
+  await page.request.put("/api/products/strelva/bet", { data: { stage: "testing", says: "Agencies sign up", test: { by: "2027-06-01", pass: "30 sign-ups" }, primary: "", log: [] } });
+  const readings = createReadings(db());
+  const count = (value: number) => readings.record({ product: "strelva", nodeId: "waitlist", label: "sign-ups", value, period: "this week", source: "Vercel" });
+  count(22);
   await page.reload();
   const bet = page.getByRole("region", { name: /^The bet/ });
   await bet.getByRole("button", { name: "Count it from a tool" }).click();
   await bet.getByRole("button", { name: /^sign-ups · 22/ }).click();
   await expect(bet.getByText(/Counting sign-ups from Vercel, live/)).toBeVisible({ timeout: 5000 });
   await expect(page.getByRole("region", { name: "GTMs" }).getByText(/^22 of 30/)).toBeVisible();
-  readings.record({ product: "strelva", nodeId: "waitlist", label: "sign-ups", value: 25, period: "this week", source: "Vercel" });
+  count(25);
   await page.reload();
   await expect(page.getByRole("region", { name: "GTMs" }).getByText(/^25 of 30/)).toBeVisible();
-  db.run("delete from signal_readings where product = 'strelva'");
 });
 
 test("a .tract file deleted in a commit comes back from git", async ({ page }) => {
@@ -175,9 +145,8 @@ test("a .tract file deleted in a commit comes back from git", async ({ page }) =
     await expect(page.getByText("“Move notes into docs”", { exact: false })).toBeVisible();
     await page.getByRole("button", { name: "Bring it back from git" }).click();
     await expect(cardNamed(page, "Agency owners")).toBeVisible({ timeout: 8000 });
-    expect(existsSync(FILE)).toBe(true);
   } finally {
-    if (!existsSync(FILE)) writeFileSync(FILE, original);
+    if (!existsSync(FILE)) writeFileSync(FILE, original.text);
   }
 });
 
@@ -190,161 +159,51 @@ test("without Claude Code, a repo starts blank and gets its first card", async (
   await page.getByRole("button", { name: "Start", exact: true }).click();
   await page.getByRole("button", { name: "Start blank" }).click();
   await expect(page.getByRole("button", { name: "Add the first card" })).toBeVisible({ timeout: 8000 });
-  // Or start from one of three cards most GTMs begin with.
+  // Or start from one of three cards most GTMs begin with; it opens named, and Enter keeps the name.
   await page.getByRole("button", { name: "Who you sell to" }).click();
   await expect(page.locator("[data-card]")).toHaveCount(1, { timeout: 5000 });
-  // It opens named and ready to rename; Enter keeps the name.
   await page.keyboard.press("Enter");
   await expect(cardNamed(page, "Who you sell to")).toBeVisible();
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("coming back after a while: the catch-up pass, then the board", async ({ page, context }) => {
-  await context.addInitScript(() => {
-    if (!sessionStorage.getItem("seeded")) {
-      localStorage.setItem("tract:seen:strelva", String(Date.now() - 2 * 86_400_000));
-      sessionStorage.setItem("seeded", "1");
-    }
-  });
-  await page.reload();
-  const pass = page.getByRole("region", { name: "Catch up" });
-  await expect(pass).toBeVisible();
-  await expect(pass.getByText(/^1 of \d+$/)).toBeVisible();
-  await page.keyboard.press("ArrowRight");
-  await expect(pass.getByText(/^2 of \d+$/)).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(pass).toBeHidden();
-});
-
-test("on a phone: what waits on you is a deck, and See all shows the list", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const deck = page.getByRole("region", { name: "Waiting on you" });
-  await expect(deck.getByText(/^Needs you · \d+/)).toBeVisible();
-  await deck.getByRole("button", { name: "See all" }).click();
-  await expect(deck.getByRole("list", { name: /Waiting on you/ })).toBeVisible();
-});
-
-test("the selection bar says what a selected card can do, and right-click says the rest", async ({ page }) => {
-  await cardNamed(page, "Vercel partner directory").first().click();
-  const bar = page.getByRole("toolbar", { name: "Selection" });
-  await expect(bar).toBeVisible();
-  await bar.getByRole("button", { name: /Ask Claude/ }).click();
-  await expect(page.locator("#bar-ask")).toBeFocused();
-  await cardNamed(page, "Vercel partner directory").first().click({ button: "right" });
-  const menu = page.getByRole("menu", { name: "Vercel partner directory" });
-  await expect(menu).toBeVisible();
-  const saved = page.waitForResponse((r) => r.request().method() === "PUT");
-  await menu.getByRole("menuitem", { name: /^Delete/ }).click();
-  await expect(menu).toBeHidden();
-  await expect(cardNamed(page, "Vercel partner directory")).toHaveCount(0);
-  // Saved: gone after a reload too (the file keeps it only in history, for undo).
-  await saved;
-  await page.reload();
-  await expect(cardNamed(page, "Agency owners")).toBeVisible();
-  await expect(cardNamed(page, "Vercel partner directory")).toHaveCount(0);
-});
-
-test("a card from Claude offers Keep and Undo over it, and the hint says the keys", async ({ page }) => {
-  writeFileSync(FILE, original.replace(/\n {4}settled: true/g, ""));
-  await expect(page.getByRole("note").filter({ hasText: "Tab keeps them" })).toBeVisible({ timeout: 5000 });
-  await cardNamed(page, "Change receipt").first().click();
-  const bar = page.getByRole("toolbar", { name: "Selection" });
-  await expect(bar.getByText("From Claude")).toBeVisible();
-  await bar.getByRole("button", { name: /^Keep/ }).click();
-  await expect.poll(() => fileHas("settled: true"), { timeout: 5000 }).toBe(true);
-  await expect(page.getByRole("note").filter({ hasText: "Tab keeps them" })).toBeHidden();
-});
-
-test("the board's own menu tidies it into frames, then shows each frame's totals", async ({ page }) => {
-  await page.mouse.click(1000, 800, { button: "right" });
-  const menu = page.getByRole("menu", { name: "The board" });
-  await menu.getByRole("menuitem", { name: "Tidy into frames" }).click();
-  await expect.poll(() => fileHas("frames:"), { timeout: 5000 }).toBe(true);
-  await page.mouse.click(1000, 800, { button: "right" });
-  await page.getByRole("menuitem", { name: /Overview/ }).click();
-  await expect(page.getByText(/^\d+ cards?$/).first()).toBeVisible({ timeout: 5000 });
-});
-
-test("getting started lists four first steps, and Hide puts it away for good", async ({ page }) => {
-  const list = page.getByRole("region", { name: "Getting started" });
-  await expect(list.getByRole("heading", { name: /Getting started · \d of 4/ })).toBeVisible();
-  await expect(list.getByRole("button", { name: "Write the bet" })).toBeEnabled();
-  await list.getByRole("button", { name: "Hide" }).click();
-  await expect(list).toBeHidden();
-  await page.reload();
-  await expect(cardNamed(page, "Agency owners")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Getting started" })).toBeHidden();
-});
-
-test("an agent's run from any harness lands live: the run, the feed, a number that dropped, kept as one", async ({ page }) => {
+test("an agent's run from any harness lands live in the feed, with its checkpoint, and is kept as one", async ({ page }) => {
   // Codex on tract mcp, in another process: the same database, the real tools.
   const gtm = createGtm(openDb(`${RUN_DIR}tract.db`));
-  type Tool = { handler: (a: unknown) => Promise<{ content: { text: string }[] }> };
+  type Tool = { handler: (a: unknown) => Promise<unknown> };
   const tools = (buildServer(gtm) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools;
-  const call = async (name: string, args: Record<string, unknown>) => (tools[name] as Tool).handler(args);
-  const surface = (id: string, label: string, y: number): ArchNode => ({ id, kind: "surface", surface: "machine", label, status: "idea", at: [700, y] });
-  const plus = (...n: ArchNode[]): Architecture => {
+  const call = async (name: string, args: Record<string, unknown>) => (tools[name] as Tool).handler({ product: "strelva", agent: "Codex", ...args });
+  const plus = (id: string, label: string, y: number): Architecture => {
     const a = gtm.truth.architecture("strelva");
-    return { ...a, nodes: [...a.nodes, ...n] };
+    const card: ArchNode = { id, kind: "surface", surface: "machine", label, status: "idea", at: [700, y] };
+    return { ...a, nodes: [...a.nodes, card] };
   };
-  try {
-    gtm.observe("strelva", "you");
-    await call("begin_run", { product: "strelva", prompt: "make agents the front door", agent: "Codex" });
-    await call("save_checkpoint", { product: "strelva", name: "Before agents", agent: "Codex" });
-    await call("propose_architecture", { product: "strelva", description: "a", architecture: plus(surface("mcp-tool", "Website check as an MCP tool", 900)), agent: "Codex" });
-    await call("propose_architecture", { product: "strelva", description: "b", architecture: plus(surface("receipt", "Change receipt", 1000)), agent: "Codex" });
-    gtm.readings.record({ product: "strelva", nodeId: "waitlist", label: "sign-ups", value: 41, period: "this week", source: "Vercel" });
-    gtm.readings.record({ product: "strelva", nodeId: "waitlist", label: "sign-ups", value: 22, period: "this week", source: "Vercel" });
-
-    // It shows without a reload: the numbers strip flags the drop and names the change before it.
-    await expect(page.getByRole("region", { name: "Numbers" }).getByText(/down 46% since Codex's change/)).toBeVisible({ timeout: 8000 });
-    await expect(page.getByRole("button", { name: /^Checks:/ })).toBeVisible();
-    await page.getByRole("tab", { name: /Activity · 1/ }).click();
-    const run = page.getByRole("article", { name: "Run by Codex" });
-    await expect(run.getByText("“make agents the front door”")).toBeVisible();
-    await expect(run.getByText("Added 2")).toBeVisible();
-    await expect(page.getByRole("region", { name: "Every write" }).getByText(/added “Change receipt”/)).toBeVisible();
-    await expect(page.getByRole("region", { name: "Checkpoints" }).getByText("Before agents")).toBeVisible();
-    // Kept as one: both changes in the run settle.
-    await run.getByRole("button", { name: "Keep the run" }).click();
-    await expect.poll(() => (readFileSync(FILE, "utf8").match(/settled: true/g) ?? []).length, { timeout: 5000 }).toBeGreaterThanOrEqual(2);
-    await expect(run).toBeHidden();
-  } finally {
-    const db = sql(openDb(`${RUN_DIR}tract.db`));
-    for (const t of ["activity", "agent_runs", "checkpoints", "product_settings", "signal_readings"]) db.run(`delete from ${t} where product = 'strelva'`);
-  }
+  gtm.observe("strelva", "you");
+  await call("begin_run", { prompt: "make agents the front door" });
+  await call("save_checkpoint", { name: "Before agents" });
+  await call("propose_architecture", { description: "a", architecture: plus("mcp-tool", "Website check as an MCP tool", 900) });
+  await call("propose_architecture", { description: "b", architecture: plus("receipt", "Change receipt", 1000) });
+  // It shows without a reload: the line over the tools, and the run in the feed.
+  await expect(page.getByRole("note").filter({ hasText: "Codex added 2 cards" })).toBeVisible({ timeout: 8000 });
+  await page.getByRole("tab", { name: /Activity · 1/ }).click();
+  const run = page.getByRole("article", { name: "Run by Codex" });
+  await expect(run.getByText("“make agents the front door”")).toBeVisible();
+  await expect(run.getByText("Added 2")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Every write" }).getByText(/added “Change receipt”/)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Checkpoints" }).getByText("Before agents")).toBeVisible();
+  await run.getByRole("button", { name: "Keep the run" }).click();
+  await expect.poll(() => (readFileSync(FILE, "utf8").match(/settled: true/g) ?? []).length, { timeout: 5000 }).toBeGreaterThanOrEqual(2);
+  await expect(run).toBeHidden();
 });
 
-test("replay steps through the day read-only; checks list what to fix; the trust switch is the person's", async ({ page }) => {
-  await cardNamed(page, "Agency owners").first().click();
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("Escape");
-  // Two edits of yours make a day to replay.
-  await page.mouse.click(700, 120);
-  await cardNamed(page, "Guides").first().click();
-  await page.keyboard.press("ArrowRight");
-  await expect.poll(() => fileHas(/id: guides[\s\S]*?at:\n\s+- \d+/), { timeout: 5000 }).toBe(true);
-  await page.getByRole("tab", { name: /^Activity/ }).click();
-  await expect(page.getByRole("region", { name: "Every write" }).getByText(/moved “Guides”/)).toBeVisible({ timeout: 5000 });
-  await page.getByRole("button", { name: "Replay today" }).click();
-  const replay = page.getByRole("region", { name: "Replay" });
-  await expect(replay).toBeVisible();
-  await page.keyboard.press("ArrowRight");
-  await expect(replay.getByText(/^\d+ of \d+$/)).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(replay).toBeHidden();
-
+test("checks list what to fix in the Activity tab; the trust switch in Settings is the person's", async ({ page }) => {
   await page.getByRole("button", { name: /^Checks:/ }).click();
-  const checks = page.getByRole("dialog", { name: "Checks" });
-  await expect(checks.getByText("No bet written")).toBeVisible();
-  await page.keyboard.press("Escape");
-
+  await expect(page.getByRole("region", { name: "Checks" }).getByText("No bet written")).toBeVisible();
+  await page.goto("/#/p/strelva/s/settings");
   const trust = page.getByRole("switch", { name: "Keep agents' board changes as they land" });
   await expect(trust).not.toBeChecked();
   await trust.click();
   await expect(trust).toBeChecked();
   await trust.click();
   await expect(trust).not.toBeChecked();
-  const db = sql(openDb(`${RUN_DIR}tract.db`));
-  for (const t of ["activity", "agent_runs", "checkpoints", "product_settings"]) db.run(`delete from ${t} where product = 'strelva'`);
 });

@@ -1,29 +1,26 @@
 // GTMs as pages of one file, frames on the board, and how a card picks its shape.
 
-import { cpSync, mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { rebase } from "../src/core/architecture.ts";
 import { areaOf, frameOf, shapeOf } from "../src/core/shapes.ts";
 import type { Architecture } from "../src/core/types.ts";
 import { openDb } from "../src/shared/db.ts";
+import { fixture } from "./helpers.ts";
 import { readDoc, updateDoc } from "../src/truth/files.ts";
-import { findLost, restoreLost } from "../src/truth/lost.ts";
+import { findLost, restoreLost } from "../src/truth/git.ts";
 import { execFileSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 
-const EXAMPLE = fileURLToPath(new URL("./fixtures/strelva", import.meta.url));
 
 let gtm: Gtm;
 let dir: string;
 const file = () => join(dir, "strelva.tract");
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "tract-pages-"));
-  cpSync(EXAMPLE, dir, { recursive: true });
+  dir = fixture();
   gtm = createGtm(openDb(":memory:"));
   gtm.truth.register(dir);
 });
@@ -55,7 +52,7 @@ describe("GTMs as pages", () => {
 
   it("copies the open GTM without Claude's changes to undo, and keeps each page's own undo", () => {
     const had = gtm.truth.history("strelva").length;
-    gtm.truth.applyByAgent("strelva", { ...gtm.truth.architecture("strelva"), nodes: [...gtm.truth.architecture("strelva").nodes, { id: "c1", kind: "note", label: "From Claude", status: "idea" }] }, "claude", "a note");
+    gtm.truth.applyByAgent("strelva", { ...gtm.truth.architecture("strelva"), nodes: [...gtm.truth.architecture("strelva").nodes, { id: "c1", kind: "note", label: "From Claude", status: "idea" }] }, { by: "claude", why: "a note" });
     expect(gtm.truth.history("strelva")).toHaveLength(had + 1);
     gtm.truth.addPage("strelva", "Copy", true);
     expect(gtm.truth.history("strelva")).toHaveLength(0);
@@ -120,7 +117,7 @@ describe("Frames", () => {
   it("are left alone by Claude unless it sends its own", () => {
     const a = gtm.truth.architecture("strelva");
     gtm.truth.saveProduction("strelva", { ...a, frames: [{ id: "mine", label: "Mine", at: [0, 0], size: [10, 10] }] }, a);
-    gtm.truth.applyByAgent("strelva", { nodes: [...a.nodes, { id: "c2", kind: "note", label: "x", status: "idea" }], edges: a.edges }, "claude", "note");
+    gtm.truth.applyByAgent("strelva", { nodes: [...a.nodes, { id: "c2", kind: "note", label: "x", status: "idea" }], edges: a.edges }, { by: "claude", why: "note" });
     expect(gtm.truth.architecture("strelva").frames?.map((f) => f.id)).toEqual(["mine"]);
   });
 });
@@ -191,15 +188,15 @@ describe("A product that lost its file", () => {
 describe("Claude's first draft", () => {
   it("is kept as it lands on an empty board, and still undoes", () => {
     gtm.truth.addPage("strelva", "Blank", false);
-    const change = gtm.truth.applyByAgent("strelva", { nodes: [{ id: "who", kind: "audience", label: "Founders", status: "idea" }], edges: [] }, "claude", "first board");
+    const change = gtm.truth.applyByAgent("strelva", { nodes: [{ id: "who", kind: "audience", label: "Founders", status: "idea" }], edges: [] }, { by: "claude", why: "first board" });
     expect(change.settled).toBe(true);
     expect(gtm.truth.history("strelva")[0]?.settled).toBe(true);
     gtm.truth.undo("strelva", change.at);
     expect(gtm.truth.architecture("strelva").nodes).toEqual([]);
     // A second change on a board that has cards waits for your keep.
-    const next = gtm.truth.applyByAgent("strelva", { nodes: [{ id: "who", kind: "audience", label: "Founders", status: "idea" }], edges: [] }, "claude", "again");
+    const next = gtm.truth.applyByAgent("strelva", { nodes: [{ id: "who", kind: "audience", label: "Founders", status: "idea" }], edges: [] }, { by: "claude", why: "again" });
     expect(next.settled).toBe(true);
-    const third = gtm.truth.applyByAgent("strelva", { nodes: [{ id: "who", kind: "audience", label: "Founders", status: "idea" }, { id: "x", kind: "note", label: "x", status: "idea" }], edges: [] }, "claude", "more");
+    const third = gtm.truth.applyByAgent("strelva", { nodes: [{ id: "who", kind: "audience", label: "Founders", status: "idea" }, { id: "x", kind: "note", label: "x", status: "idea" }], edges: [] }, { by: "claude", why: "more" });
     expect(third.settled).toBeUndefined();
   });
 });

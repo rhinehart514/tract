@@ -83,59 +83,16 @@ export const INDEX: Record<ChannelId, ChannelRecord> = {
     aka: ["gmail", "cold email", "outreach", "inbox", "follow-up", "intro"],
     formats: ["plain text", "one to one"],
     limits: [
-      {
-        id: "subject_len",
-        label: "Subject fits a phone",
-        measures: "subject",
-        max: 35,
-        unit: "chars",
-        basis: "convention",
-        hard: true,
-        hint: "Phones cut subjects past 35 characters.",
-        source: "https://www.buzzstream.com/blog/email-subject-line-length/",
-        checkedAt: CHECKED,
-      },
-      {
-        id: "body_len",
-        label: "Length",
-        measures: "body",
-        max: 150,
-        unit: "words",
-        basis: "convention",
-        hard: true,
-        hint: "Over 150 words, nobody reads it.",
-        source: "https://blog.boomerangapp.com/2016/02/7-tips-for-getting-more-responses-to-your-emails-with-data/",
-        checkedAt: CHECKED,
-      },
+      { id: "subject_len", label: "Subject fits a phone", measures: "subject", max: 35, unit: "chars", basis: "convention", hard: true, hint: "Phones cut subjects past 35 characters.", source: "https://www.buzzstream.com/blog/email-subject-line-length/", checkedAt: CHECKED },
+      { id: "body_len", label: "Length", measures: "body", max: 150, unit: "words", basis: "convention", hard: true, hint: "Over 150 words, nobody reads it.", source: "https://blog.boomerangapp.com/2016/02/7-tips-for-getting-more-responses-to-your-emails-with-data/", checkedAt: CHECKED },
     ],
     delivery: [{ label: "Open in Gmail", link: "https://mail.google.com/mail/?view=cm&fs=1&to={to}&su={subject}&body={text}" }],
     rules: [
-      {
-        id: "bulk-spam-rate",
-        text: "Gmail wants a reported spam rate under 0.1% and never 0.3% or more; above 0.3% a sender loses Google's help with delivery.",
-        basis: "platform",
-        source: "https://support.google.com/mail/answer/81126",
-        checkedAt: CHECKED,
-      },
-      {
-        id: "bulk-unsubscribe",
-        text: "Sending more than 5,000 messages a day to Gmail, marketing mail needs one-click unsubscribe headers.",
-        basis: "platform",
-        source: "https://support.google.com/mail/answer/14229414",
-        checkedAt: CHECKED,
-      },
+      { id: "bulk-spam-rate", text: "Gmail wants a reported spam rate under 0.1% and never 0.3% or more; above 0.3% a sender loses Google's help with delivery.", basis: "platform", source: "https://support.google.com/mail/answer/81126", checkedAt: CHECKED },
+      { id: "bulk-unsubscribe", text: "Sending more than 5,000 messages a day to Gmail, marketing mail needs one-click unsubscribe headers.", basis: "platform", source: "https://support.google.com/mail/answer/14229414", checkedAt: CHECKED },
     ],
     bindings: [
-      {
-        name: "Gmail API (users.drafts.create)",
-        kind: "api",
-        does: "drafts",
-        scopes: ["https://www.googleapis.com/auth/gmail.compose"],
-        rateLimit: "6,000 quota units per user per minute",
-        unitCost: "10 quota units per draft; no charge",
-        source: "https://developers.google.com/workspace/gmail/api/reference/quota",
-        checkedAt: CHECKED,
-      },
+      { name: "Gmail API (users.drafts.create)", kind: "api", does: "drafts", scopes: ["https://www.googleapis.com/auth/gmail.compose"], rateLimit: "6,000 quota units per user per minute", unitCost: "10 quota units per draft; no charge", source: "https://developers.google.com/workspace/gmail/api/reference/quota", checkedAt: CHECKED },
     ],
   },
   post: {
@@ -146,32 +103,8 @@ export const INDEX: Record<ChannelId, ChannelRecord> = {
     aka: ["x", "twitter", "tweet", "bluesky", "bsky", "skeet", "hacker news", "hn", "linkedin", "reddit", "reply", "thread", "social"],
     formats: ["plain text", "one link at most"],
     limits: [
-      {
-        id: "post_len",
-        label: "Fits X",
-        measures: "body",
-        max: 280,
-        unit: "chars",
-        basis: "platform",
-        hard: false,
-        where: "X",
-        hint: "X stops at 280 (a link counts as 23). Bluesky takes 300; Hacker News, LinkedIn and Reddit take longer.",
-        source: X_COUNTING,
-        checkedAt: CHECKED,
-      },
-      {
-        id: "bluesky_len",
-        label: "Fits Bluesky",
-        measures: "body",
-        max: 300,
-        unit: "graphemes",
-        basis: "platform",
-        hard: false,
-        where: "Bluesky",
-        hint: "Bluesky stops at 300 characters as you see them, and 3,000 bytes.",
-        source: BSKY_LEXICON,
-        checkedAt: CHECKED,
-      },
+      { id: "post_len", label: "Fits X", measures: "body", max: 280, unit: "chars", basis: "platform", hard: false, where: "X", hint: "X stops at 280 (a link counts as 23). Bluesky takes 300; Hacker News, LinkedIn and Reddit take longer.", source: X_COUNTING, checkedAt: CHECKED },
+      { id: "bluesky_len", label: "Fits Bluesky", measures: "body", max: 300, unit: "graphemes", basis: "platform", hard: false, where: "Bluesky", hint: "Bluesky stops at 300 characters as you see them, and 3,000 bytes.", source: BSKY_LEXICON, checkedAt: CHECKED },
     ],
     delivery: [
       { label: "Open the thread to reply", link: null },
@@ -179,49 +112,13 @@ export const INDEX: Record<ChannelId, ChannelRecord> = {
       { label: "Open Bluesky", link: "https://bsky.app/intent/compose?text={text}", fitsLimit: "bluesky_len", source: "https://docs.bsky.app/docs/advanced-guides/intent-links", checkedAt: CHECKED },
     ],
     rules: [
-      {
-        id: "x-weighting",
-        text: "On X every link counts as 23 characters, and emoji and Chinese, Japanese or Korean characters count as 2.",
-        basis: "platform",
-        source: X_COUNTING,
-        checkedAt: CHECKED,
-      },
-      {
-        id: "bluesky-graphemes",
-        text: "Bluesky counts characters as you see them: an emoji is one. A post must also fit in 3,000 bytes.",
-        basis: "platform",
-        source: BSKY_LEXICON,
-        checkedAt: CHECKED,
-      },
-      {
-        id: "intent-confirms",
-        text: "Intent links only fill the composer; the person still presses post.",
-        basis: "platform",
-        source: "https://docs.bsky.app/docs/advanced-guides/intent-links",
-        checkedAt: CHECKED,
-      },
+      { id: "x-weighting", text: "On X every link counts as 23 characters, and emoji and Chinese, Japanese or Korean characters count as 2.", basis: "platform", source: X_COUNTING, checkedAt: CHECKED },
+      { id: "bluesky-graphemes", text: "Bluesky counts characters as you see them: an emoji is one. A post must also fit in 3,000 bytes.", basis: "platform", source: BSKY_LEXICON, checkedAt: CHECKED },
+      { id: "intent-confirms", text: "Intent links only fill the composer; the person still presses post.", basis: "platform", source: "https://docs.bsky.app/docs/advanced-guides/intent-links", checkedAt: CHECKED },
     ],
     bindings: [
-      {
-        name: "X API (POST /2/tweets)",
-        kind: "api",
-        does: "posts",
-        scopes: ["tweet.write", "tweet.read", "users.read"],
-        rateLimit: "pay per use; 3 million post reads a month",
-        unitCost: "$0.015 per post, $0.20 per post with a link",
-        source: "https://docs.x.com/x-api/getting-started/pricing",
-        checkedAt: CHECKED,
-      },
-      {
-        name: "Bluesky (com.atproto.repo.createRecord)",
-        kind: "api",
-        does: "posts",
-        scopes: ["app password or OAuth atproto scope"],
-        rateLimit: "5,000 points an hour, 35,000 a day per account; a post costs 3",
-        unitCost: "free",
-        source: "https://docs.bsky.app/docs/advanced-guides/rate-limits",
-        checkedAt: CHECKED,
-      },
+      { name: "X API (POST /2/tweets)", kind: "api", does: "posts", scopes: ["tweet.write", "tweet.read", "users.read"], rateLimit: "pay per use; 3 million post reads a month", unitCost: "$0.015 per post, $0.20 per post with a link", source: "https://docs.x.com/x-api/getting-started/pricing", checkedAt: CHECKED },
+      { name: "Bluesky (com.atproto.repo.createRecord)", kind: "api", does: "posts", scopes: ["app password or OAuth atproto scope"], rateLimit: "5,000 points an hour, 35,000 a day per account; a post costs 3", unitCost: "free", source: "https://docs.bsky.app/docs/advanced-guides/rate-limits", checkedAt: CHECKED },
     ],
   },
   page: {
@@ -231,41 +128,13 @@ export const INDEX: Record<ChannelId, ChannelRecord> = {
     summary: "A page on your site that answers one question, for search and for AI answers.",
     aka: ["seo", "blog", "article", "landing page", "docs", "search", "answer page"],
     formats: ["markdown", "html"],
-    limits: [
-      {
-        id: "title_len",
-        label: "Title",
-        measures: "title",
-        max: 70,
-        unit: "chars",
-        basis: "convention",
-        hard: true,
-        hint: "Search cuts titles past 70.",
-        source: "https://zyppy.com/title-tags/meta-title-tag-length/",
-        checkedAt: CHECKED,
-      },
-    ],
+    limits: [{ id: "title_len", label: "Title", measures: "title", max: 70, unit: "chars", basis: "convention", hard: true, hint: "Search cuts titles past 70.", source: "https://zyppy.com/title-tags/meta-title-tag-length/", checkedAt: CHECKED }],
     delivery: [],
     rules: [
-      {
-        id: "title-truncation",
-        text: "Google sets no title limit; it cuts the title link to fit the screen, and sometimes writes its own from the page's main heading.",
-        basis: "platform",
-        source: "https://developers.google.com/search/docs/appearance/title-link",
-        checkedAt: CHECKED,
-      },
+      { id: "title-truncation", text: "Google sets no title limit; it cuts the title link to fit the screen, and sometimes writes its own from the page's main heading.", basis: "platform", source: "https://developers.google.com/search/docs/appearance/title-link", checkedAt: CHECKED },
     ],
     bindings: [
-      {
-        name: "Google Search Console API (searchanalytics.query)",
-        kind: "api",
-        does: "measures",
-        scopes: ["https://www.googleapis.com/auth/webmasters.readonly"],
-        rateLimit: "1,200 queries per minute per site and user",
-        unitCost: "free",
-        source: "https://developers.google.com/webmaster-tools/limits",
-        checkedAt: CHECKED,
-      },
+      { name: "Google Search Console API (searchanalytics.query)", kind: "api", does: "measures", scopes: ["https://www.googleapis.com/auth/webmasters.readonly"], rateLimit: "1,200 queries per minute per site and user", unitCost: "free", source: "https://developers.google.com/webmaster-tools/limits", checkedAt: CHECKED },
     ],
   },
   listing: {
@@ -276,30 +145,10 @@ export const INDEX: Record<ChannelId, ChannelRecord> = {
     aka: ["directory", "product hunt", "marketplace", "registry", "launch", "app store"],
     formats: ["plain text"],
     limits: [
-      {
-        id: "listing_len",
-        label: "Fits a listing",
-        measures: "body",
-        max: 500,
-        unit: "chars",
-        basis: "platform",
-        hard: true,
-        where: "Product Hunt",
-        hint: "Directories cut at 500.",
-        source: "https://www.producthunt.com/launch/preparing-for-launch",
-        checkedAt: CHECKED,
-      },
+      { id: "listing_len", label: "Fits a listing", measures: "body", max: 500, unit: "chars", basis: "platform", hard: true, where: "Product Hunt", hint: "Directories cut at 500.", source: "https://www.producthunt.com/launch/preparing-for-launch", checkedAt: CHECKED },
     ],
     delivery: [{ label: "Open the directory", link: null }],
-    rules: [
-      {
-        id: "ph-tagline",
-        text: "Product Hunt taglines stop at 60 characters, and only the first 260 of a description show before it's opened.",
-        basis: "platform",
-        source: "https://www.producthunt.com/launch/preparing-for-launch",
-        checkedAt: CHECKED,
-      },
-    ],
+    rules: [{ id: "ph-tagline", text: "Product Hunt taglines stop at 60 characters, and only the first 260 of a description show before it's opened.", basis: "platform", source: "https://www.producthunt.com/launch/preparing-for-launch", checkedAt: CHECKED }],
     bindings: [],
   },
   hero: {
@@ -315,15 +164,7 @@ export const INDEX: Record<ChannelId, ChannelRecord> = {
       { id: "hero_words", label: "Total words", measures: "title+body", max: 45, unit: "words", basis: "convention", hard: true, hint: "Heroes that need scrolling don't work.", source: NNG_READING, checkedAt: CHECKED },
     ],
     delivery: [],
-    rules: [
-      {
-        id: "scanning",
-        text: "Most people scan a new page rather than read it, so the first words of the headline carry it.",
-        basis: "convention",
-        source: NNG_READING,
-        checkedAt: CHECKED,
-      },
-    ],
+    rules: [{ id: "scanning", text: "Most people scan a new page rather than read it, so the first words of the headline carry it.", basis: "convention", source: NNG_READING, checkedAt: CHECKED }],
     bindings: [],
   },
   note: {
@@ -361,7 +202,7 @@ export const resolveChannels = (query: string): ChannelRecord[] => {
     if (r.aka.includes(q)) return 80;
     const names = [r.id, r.label.toLowerCase(), ...r.aka];
     const body = [r.summary, ...r.formats, ...r.rules.map((x) => x.text), ...r.limits.map((x) => `${x.label} ${x.where ?? ""}`), ...r.bindings.map((b) => b.name)].join(" ").toLowerCase();
-    return terms.reduce((s, t) => s + (names.some((n) => n.split(/\s+/).includes(t)) ? 10 : body.includes(t) ? 1 : 0), 0);
+    return terms.reduce((s, t) => s + (names.some((n) => n.split(/\s+/).includes(t)) ? 10 : Number(body.includes(t))), 0);
   };
   return channelRecords()
     .map((r) => ({ r, s: score(r) }))

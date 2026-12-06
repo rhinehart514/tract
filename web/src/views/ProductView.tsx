@@ -1,1705 +1,317 @@
-// A product: the canvas and one bar, like a design tool. Cards and sticky notes go anywhere;
-// select many, move, link, delete, tidy them back into lanes (who, where, proof, pay). A card
-// opens its editor right beside it, never in another place. The bar at the foot holds the
-// tools, a box that asks Claude about what's selected (or runs a command after "/"), and
-// what waits on you, one at a time. Claude edits the board directly: its new cards arrive
-// dashed until you keep them, and its last change undoes in one click. Top left: which
-// product, and what it's betting. Below 1024px it stacks into lists.
+// A product, laid out like a design tool. From 1024px: the top bar (which product, the open GTM
+// and its bet, Claude at work, the checks, ⌘K, the file), the left panel (the GTMs, then what
+// waits on you as one ranked list), the canvas (FreeCanvas, with Claude's change and any error
+// on a line above the tools), and the right panel: the inspector for what's selected (or the
+// GTM's bet) with the conversation and the ask box, and the Activity tab, the one history.
+// Below 1024px it stacks: GTM chips, what waits on you, the bet, the lanes as lists; a card or
+// copy opens as a sheet. ⌘Z undoes your last edit, then Claude's change.
 
-import { AnimatePresence } from "motion/react";
-import { ArrowUp, Check, History as History2, Search, Undo2, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useMedia } from "@/hooks/useMedia";
-import { useKeys } from "@/hooks/useKeys";
-import { ContextMenu, type MenuAction } from "@/components/patterns/ContextMenu";
-import { hintLearned, hintUsed } from "@/lib/hints";
-import { frameOf } from "@core/shapes.ts";
-import type { ContextTarget } from "@/components/signature/FreeCanvas";
-import { AddButton, AddCopy, CardEditor, EmptyBoard, NoteEditor } from "./board/parts";
-import { CardLook, InboxList, LayersList, PagesList } from "./board/Panels";
-import { ChangeReview } from "./board/ChangeReview";
-import { InboxDeck } from "./board/InboxDeck";
-import { Compare } from "./board/Compare";
-import { History, type HistoryRow } from "./board/History";
-import { awayLongEnough, CatchUp, lastSeen, markSeen, type CatchUpStep } from "./board/CatchUp";
-import { CommandPalette, type PaletteItem } from "./board/CommandPalette";
-import { ActivityPanel, ChecksPanel, ChecksPill, NumbersStrip, ReplayBar, useNotify } from "./board/Watch";
-import { BetCard, daysTo, dueWords } from "@/components/patterns/Bet";
-import { AREA_BG } from "./story/StoryCard";
-import { areaOf } from "@core/shapes.ts";
-import { suggestBet } from "@core/dates.ts";
-import { Above, AboveLine, BAR_INPUT, type Command } from "./board/Bar";
-import { cardTag, LANE_COPY, laneSlot, PLACEABLE } from "./board/lanes";
-import { rebase } from "@core/architecture.ts";
-import type { AgentRequest, ArchNode, Architecture, BoardFrame, Asset, AssetKind, BoardChange, GtmChecks, NodeKind, NodeStatus, Offer, Snapshot, Workspace } from "@core/types.ts";
-import { modalOpen, typing } from "@/components/patterns/FloatPanel";
+import { Search } from "lucide-react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import type { Architecture, AssetKind, GtmCheck, Offer, Workspace } from "@core/types.ts";
+import { daysTo, dueWords } from "@/components/patterns/Bet";
+import type { CanvasHandle } from "@/components/signature/FreeCanvas";
 import { ConfirmDialog } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
-import { Sheet } from "@/components/ui/sheet";
-import { toast, Toaster } from "@/components/ui/toast";
+import { Toaster } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
-import { FreeCanvas, type CanvasHandle } from "@/components/signature/FreeCanvas";
+import { modalOpen, modded, typing, useKeys } from "@/hooks/useKeys";
+import { useMedia } from "@/hooks/useMedia";
 import { api } from "@/lib/api";
-import { cn } from "@/lib/utils";
-import { AgentThread, Conversation } from "./AgentThread";
-import { Gate } from "./Gate";
-import { ADD_KINDS, AssetChip, AssetPanel, KIND_LABEL, newAssetId } from "./story/AssetPanel";
-import { BetSentence } from "./story/BetSentence";
-import { CardPanel, type CardEdits } from "./story/CardPanel";
-import { COLUMNS, NEW_LABEL, nextFor, placeClaims, shipAsk, writtenOnly } from "./story/plain";
-import { StoryCard, type Card } from "./story/StoryCard";
+import { cn, freeId, messageOf, plural } from "@/lib/utils";
+import { ActivityPanel, ChecksPill, useNotify } from "./board/Activity";
+import { CommandPalette } from "./board/CommandPalette";
+import { GtmList } from "./board/GtmList";
+import { EmptyBoard, type Starter } from "./board/parts";
+import { ASK_BOX } from "./Conversation";
+import { Gate, type GateActions } from "./Gate";
+import { Board, Notices } from "./product/Board";
+import { cardOf, NONE, tally, useAgentChange, useBoard, type Sel } from "./product/hooks";
+import { Inspector, titleOf, type Ctx } from "./product/Inspector";
+import { paletteItems, type Verbs } from "./product/palette";
+import { Phone } from "./product/Phone";
+import { placeClaims, shipAsk } from "./story/plain";
 
-const slug = (s: string) =>
-  s
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 40) || "card";
-
-const WIDE = "(min-width: 1024px)";
-const UNDO_EVENT = "tract:undo";
-// The agents Tract names by the client they connect with (src/canvas/activity.ts agentName).
-const AGENTS = new Set(["Claude Code", "Codex", "Cursor", "T3 Code", "Windsurf", "Zed", "Gemini"]);
-
-// Claude's change, counted in the words given ("#" is the number), skipping what's zero:
-// "added 2, removed 1", or "2 new cards, 1 removals".
-const tally = (c: BoardChange, [added, changed, removed]: [string, string, string]): string =>
-  (
-    [
-      [c.added.length, added],
-      [c.changed.length, changed],
-      [c.removed.length, removed],
-    ] as const
-  )
-    .flatMap(([n, words]) => (n ? [words.replace("#", String(n))] : []))
-    .join(", ");
-
-// Undo entries need ids that never repeat, across products and remounts.
-let entries = 0;
-const nextEntry = () => ++entries;
-// When an edit happened; only read from event handlers.
-const clock = () => Date.now();
-
-// What a conversation is about: the whole product, one card, or several together.
-const scopeOf = (requests: AgentRequest[], ids: string[]) =>
-  requests.filter((r) => (ids.length === 0 ? r.selection.length === 0 : ids.length === 1 ? r.selection.includes(ids[0] ?? "") : r.selection.length > 1 && r.selection.every((id) => ids.includes(id))));
-
-type Pop = "queue" | "talk" | "copy" | "facts" | null;
-
-// Every key the board answers to, grouped the way you'd reach for them. "?" opens it.
-const KEYS: [string, [string, string][]][] = [
-  ["Find and ask", [["Right-click", "Every action for what's under the pointer, with its key"], ["⌘K or /", "Find a card, GTM, fact or command (History, Compare, Keys too)"], ["A", "Ask Claude about what's selected"], ["B", "The bet (then K, T or X to make the call)"], ["?", "These keys"]]],
-  ["Claude's change", [["Tab or K", "Keep it"], ["U", "Undo it"], ["⌘Z", "Undo your last edit, then Claude's change"]]],
-  ["Cards", [["Click, Shift-click", "Select, add to the selection"], ["Double-click", "Edit it where it sits"], ["Enter", "Open it in the Card tab"], ["Alt + arrows", "Jump to the next card that way"], ["Arrows", "Nudge (Shift for 10)"], ["⌫", "Delete"]]],
-  ["Board", [["V, H, C, N", "Select, pan, card, note"], ["F", "Frame the selection"], ["⇧1, ⇧2", "Fit everything, fit the selection"], ["⌘ + / ⌘ −", "Zoom; zoomed out, frames show their totals (or Overview in the zoom menu)"], ["L", "Step through the selection's links"]]],
-];
-
-function KeysList() {
-  return (
-    <div className="space-y-5 px-4 pb-6">
-      {KEYS.map(([group, rows]) => (
-        <section key={group} className="space-y-1.5">
-          <h3 className="text-xs font-medium text-muted-foreground">{group}</h3>
-          <dl className="divide-y divide-border rounded-tile ring-1 ring-border">
-            {rows.map(([k, what]) => (
-              <div key={k} className="flex items-center gap-3 px-3 py-2 text-sm">
-                <dt className="w-32 shrink-0 font-mono text-xs text-foreground">{k}</dt>
-                <dd className="text-muted-foreground">{what}</dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      ))}
-    </div>
-  );
-}
-
-export function ProductView({
-  ws,
-  offer,
-  selected,
-  onSelect,
-  onChange,
-  wsError,
-  onReload,
-  onTools,
-  onStart,
-  switcher,
-}: {
+type Props = {
   ws: Workspace;
   offer: Offer | null;
+  // The card in the address, and telling the address which card is open.
   selected: string | null;
   onSelect: (id: string | null) => void;
   // The edited board, and the board it was made on.
   onChange: (a: Architecture, base: Architecture) => Promise<void>;
-  // The board's own trouble (a refused save, a .tract file that won't load), shown on the
-  // same line as this view's errors.
+  // The board's own trouble (a refused save, a .tract file that won't load).
   wsError: string | null;
   onReload: () => void;
   onTools: () => void;
   onStart: () => void;
   // Which product, as a menu: top left on wide screens.
-  switcher?: ReactNode;
-}) {
-  const wide = useMedia(WIDE);
-  // Replaying the day: the board as it was after one write, read-only, until Esc.
-  const [replay, setReplay] = useState<{ snaps: Snapshot[]; i: number } | null>(null);
-  const shown = replay ? (replay.snaps[replay.i]?.board ?? ws.architecture) : ws.architecture;
-  const prod = shown;
-  const newest = ws.history[0] ?? null;
-  // An agent's change that belongs to a run is judged with the rest of its run: one prompt, kept or undone as one.
-  const lastRun = newest?.run ? (ws.runs.find((r) => r.id === newest.run) ?? null) : null;
-  const last: BoardChange | null = useMemo(
-    () => (newest && lastRun ? { ...newest, by: lastRun.agent, why: lastRun.prompt || newest.why, added: lastRun.added, changed: lastRun.changed, removed: lastRun.removed, ...(lastRun.settled ? { settled: true as const } : {}) } : newest),
-    [newest, lastRun],
-  );
-  // Who made it, by the harness it ran in (Codex, Cursor…); older changes and unnamed agents were Claude.
-  const agentLabel = last && AGENTS.has(last.by) ? last.by : "Claude";
-  // Kept is saved in the .tract file, so every window stops marking it.
-  const [keeping, setKeeping] = useState<string | null>(null);
-  const settled = !last || last.settled === true || keeping === last.at;
-  // Claude's last change marks the cards it touched until you keep it, when that's a few
-  // cards; a whole new board needs no marks, the line above the bar says it.
-  const marked = last && !settled && last.added.length + last.changed.length <= 6 ? last : null;
-  const cards: Card[] = useMemo(
-    () => prod.nodes.map((node) => ({ node, fresh: node.by === "claude" && marked ? (marked.added.includes(node.id) ? "added" : marked.changed.includes(node.id) ? "changed" : null) : null })),
-    [prod, marked],
-  );
-  const facts = useMemo(() => offer?.claims ?? [], [offer]);
-  const proofs = useMemo(
-    () =>
-      placeClaims(
-        facts,
-        cards.map((c) => c.node),
-      ),
-    [facts, cards],
-  );
-  const bet = ws.bet ?? offer?.bet ?? null;
-  const empty = prod.nodes.length === 0;
-  const canvas = useRef<CanvasHandle>(null);
+  switcher: ReactNode;
+};
 
-  // What's selected on the canvas: one card (its id is in the address) or several.
-  const [selection, setSelection] = useState<string[]>(() => (selected ? [selected] : []));
-  const [seen, setSeen] = useState(selected);
-  if (selected !== seen) {
-    setSeen(selected);
-    if (selected && !(selection.length === 1 && selection[0] === selected)) setSelection([selected]);
-    if (!selected && selection.length === 1) setSelection([]);
-  }
-  const current = selection.length === 1 ? (cards.find((c) => c.node.id === selection[0]) ?? null) : null;
-  const many = selection.length > 1 ? cards.filter((c) => selection.includes(c.node.id)) : [];
+type Tab = "inspect" | "activity";
+type Overlay = "none" | "palette";
 
-  // What's stacked above the bar, and where the queue is.
-  const [pop, setPop] = useState<Pop>(null);
-  // Wide layout: the right panel's tab, the waiting item it shows, ⌘K, the ask box, and the bet editor.
-  const [tab, setTab] = useState<"card" | "claude" | "activity">("claude");
-  const [inboxOpen, setInboxOpen] = useState<string | null>(null);
-  const [palette, setPalette] = useState(false);
-  const [comparing, setComparing] = useState(false);
-  const [keysOpen, setKeysOpen] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [menu, setMenu] = useState<{ target: ContextTarget; x: number; y: number } | null>(null);
-  const [zoomedOut, setZoomedOut] = useState(false);
-  const [checklistHidden, setChecklistHidden] = useState(() => localStorage.getItem(`tract:checklist:${ws.product}`) === "hidden");
-  // Back after a while: a catch-up pass through what happened, before the board. The first visit
-  // just marks the time.
-  const [catchUpFor, setCatchUpFor] = useState<string | null>(() => {
-    if (!lastSeen(ws.product)) {
-      markSeen(ws.product);
-      return null;
-    }
-    return awayLongEnough(ws.product, Date.now()) ? ws.product : null;
-  });
-  const [catchUpSince] = useState(() => lastSeen(ws.product));
-  useEffect(() => {
-    if (catchUpFor !== ws.product) markSeen(ws.product);
-    const leave = () => markSeen(ws.product);
-    window.addEventListener("pagehide", leave);
-    return () => window.removeEventListener("pagehide", leave);
-  }, [ws.product, catchUpFor]);
-  // A number that rises on a card (a sale, a visit, a reply counted) floats up off it as "+N".
-  const [seenReadings, setSeenReadings] = useState(ws.readings);
-  const [flashes, setFlashes] = useState<Record<string, string>>({});
-  if (ws.readings !== seenReadings) {
-    const next: Record<string, string> = {};
-    for (const [id, list] of Object.entries(ws.readings)) {
-      const now = list[0];
-      const was = seenReadings[id]?.find((r) => r.label === now?.label);
-      if (now && was && now.value > was.value) next[id] = `+${(now.value - was.value).toLocaleString()} ${now.label.toLowerCase()}`;
-    }
-    setSeenReadings(ws.readings);
-    if (Object.keys(next).length) setFlashes(next);
-  }
-  useEffect(() => {
-    if (!Object.keys(flashes).length) return;
-    const t = window.setTimeout(() => setFlashes({}), 3200);
-    return () => window.clearTimeout(t);
-  }, [flashes]);
-  const [ask, setAsk] = useState("");
-  const [editingBet, setEditingBet] = useState(false);
-  const [now] = useState(() => Date.now());
-  // On wide screens the queue and the conversation live in the panels, not above the bar.
-  if (wide && pop === "talk") {
-    setPop(null);
-    setTab("claude");
-  }
-  if (wide && pop === "queue") {
-    setPop(null);
-    setInboxOpen(ws.waiting[0]?.id ?? null);
-  }
-  const [openAsset, setOpenAsset] = useState<string | null>(null);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [prodSeen, setProdSeen] = useState(ws.product);
-  if (ws.product !== prodSeen) {
-    setProdSeen(ws.product);
-    setPop(null);
-    setOpenAsset(null);
-    setEditing(null);
-  }
-  const asset = ws.assets.find((a) => a.id === openAsset) ?? null;
+const focusLater = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.focus());
 
-  // ---------------------------------------------------------------- your edits, undo and redo
-
+// This view's errors, and the board's own (a refused save, a file that won't load). The board
+// error you dismissed stays hidden until it clears; the same one coming back after that shows again.
+function useErrors(wsError: string | null) {
   const [error, setError] = useState<string | null>(null);
-  // The board error you dismissed stays hidden until it clears; the same one coming back after that shows again.
   const [dismissed, setDismissed] = useState<string | null>(null);
   if (dismissed !== null && wsError === null) setDismissed(null);
-  const [fresh, setFresh] = useState<string | null>(null);
-  // Each entry keeps the board before and after your edit. Undo carries back only what that
-  // edit changed, onto the board as it is now, so Claude's later changes stay.
-  type Snap = { id: number; before: Architecture; after: Architecture; said: string; at: number };
-  const [history, setHistory] = useState<{ undos: Snap[]; redos: Snap[] }>({ undos: [], redos: [] });
-  // A toast says what changed, with Undo; a quiet edit (a move, a rename) takes any toast
-  // away, so an Undo button only ever undoes the latest edit.
-  // `from`: the board this edit replaces, when it isn't the one on screen (going back from a replay).
-  const commit = (next: Architecture, said: string, quiet = false, from?: Architecture) => {
-    const prod = from ?? shown;
-    if (replay && !from) {
-      toast.show("You're replaying the day. Esc goes back to now, where you can edit.");
-      return;
-    }
-    const id = nextEntry();
-    const at = clock();
-    setHistory((h) => {
-      // Moving the same cards again within a moment (a run of nudges) is one step to undo.
-      const prev = h.undos.at(-1);
-      if (prev && said.startsWith("Moved") && prev.said === said && at - prev.at < 1500) return { undos: [...h.undos.slice(0, -1), { ...prev, after: next, at }], redos: [] };
-      return { undos: [...h.undos.slice(-49), { id, before: prod, after: next, said, at }], redos: [] };
-    });
-    void onChange(next, prod);
-    if (quiet) toast.clear();
-    else toast.show(said, { label: "Undo", run: () => window.dispatchEvent(new Event(UNDO_EVENT)) });
+  return {
+    setError,
+    shownError: error ?? (wsError === dismissed ? null : wsError),
+    dismiss: () => {
+      setError(null);
+      setDismissed(wsError);
+    },
   };
-  const step = (back: boolean) => {
-    const s = (back ? history.undos : history.redos).at(-1);
-    if (!s) return false;
-    void onChange(back ? rebase(prod, s.after, s.before) : rebase(prod, s.before, s.after), prod);
-    setHistory((h) => (back ? { undos: h.undos.slice(0, -1), redos: [...h.redos, s] } : { undos: [...h.undos, s], redos: h.redos.slice(0, -1) }));
-    toast.show(`${back ? "Undid" : "Redid"}: ${s.said}`);
-    return true;
-  };
-  // Back to just before one of your edits: that one and everything you did after it, in order.
-  const undoTo = (id: number) => {
-    const i = history.undos.findIndex((x) => x.id === id);
-    if (i < 0) return;
-    const gone = history.undos.slice(i).reverse();
-    let arch = prod;
-    for (const sn of gone) arch = rebase(arch, sn.after, sn.before);
-    void onChange(arch, prod);
-    setHistory((h) => ({ undos: h.undos.slice(0, i), redos: [...h.redos, ...gone] }));
-    toast.show(gone.length === 1 ? `Undid: ${gone[0]?.said}` : `Undid ${gone.length} edits`);
-  };
-  // The toast's Undo runs after renders it didn't see, so it asks through an event the page
-  // answers with its newest history.
-  useEffect(() => {
-    const on = () => step(true);
-    window.addEventListener(UNDO_EVENT, on);
-    return () => window.removeEventListener(UNDO_EVENT, on);
-  });
+}
 
-  const labelOf = (id: string) => prod.nodes.find((n) => n.id === id)?.label ?? id;
-  const patch = (id: string, change: Partial<ArchNode>, said: string) => commit({ ...prod, nodes: prod.nodes.map((n) => (n.id === id ? { ...n, ...change } : n)) }, said, true);
-  const select = (ids: string[]) => {
-    setSelection(ids);
-    onSelect(ids.length === 1 ? (ids[0] ?? null) : null);
-    if (ids.length) setOpenAsset(null);
-    if (ids.length && pop === "talk") setPop(null);
-  };
-  // A new card or note where you put it (or at the foot of its lane, from the lists).
-  const add = (kind: NodeKind, at?: [number, number]) => {
-    const label = NEW_LABEL[kind];
-    let id = slug(label);
-    const taken = new Set(prod.nodes.map((n) => n.id));
-    for (let i = 2; taken.has(id); i++) id = `${slug(label)}-${i}`;
-    commit({ ...prod, nodes: [...prod.nodes, { id, kind, label, status: "idea", ...(at ? { at } : {}), ...(kind === "surface" ? { surface: "owned" as const } : {}) }] }, `Added “${label}”`, true);
-    setFresh(id);
-    select([id]);
-    if (kind === "note") setEditing(id);
-  };
-  // A starter card, already named, so the first board reads like a sentence.
-  const addNamed = (kind: NodeKind, label: string, at: [number, number]) => {
-    let id = slug(label);
-    const taken = new Set(prod.nodes.map((n) => n.id));
-    for (let i = 2; taken.has(id); i++) id = `${slug(label)}-${i}`;
-    commit({ ...prod, nodes: [...prod.nodes, { id, kind, label, status: "idea", at, ...(kind === "surface" ? { surface: "owned" as const } : {}) }] }, `Added “${label}”`, true);
-    select([id]);
-    setEditing(id);
-  };
-  const removeMany = (ids: string[]) => {
-    const gone = new Set(ids);
-    commit({ ...prod, nodes: prod.nodes.filter((m) => !gone.has(m.id)), edges: prod.edges.filter((e) => !gone.has(e.from) && !gone.has(e.to)) }, ids.length === 1 ? `Deleted “${labelOf(ids[0] ?? "")}”` : `Deleted ${ids.length} cards`);
-    select([]);
-  };
-  const remove = (n: ArchNode) => removeMany([n.id]);
-  const moveTo = (to: Record<string, [number, number]>) => commit({ ...prod, nodes: prod.nodes.map((n) => (to[n.id] ? { ...n, at: to[n.id] } : n)) }, Object.keys(to).length === 1 ? `Moved “${labelOf(Object.keys(to)[0] ?? "")}”` : `Moved ${Object.keys(to).length} cards`, true);
-  // Frames change as one list, with any cards that moved along (a frame dragged with its cards, Tidy).
-  const setFrames = (frames: BoardFrame[], moves: Record<string, [number, number]>) => {
-    const was = prod.frames ?? [];
-    const said = Object.keys(moves).length && frames.length >= was.length ? (frames.some((f) => f.id.startsWith("lane-")) && !was.some((f) => f.id.startsWith("lane-")) ? "Tidied into frames" : "Moved a frame") : frames.length > was.length ? "Added a frame" : frames.length < was.length ? "Removed a frame" : "Changed a frame";
-    commit({ ...prod, frames, nodes: prod.nodes.map((n) => (moves[n.id] ? { ...n, at: moves[n.id] } : n)) }, said, said === "Moved a frame" || said === "Changed a frame");
-  };
-  const link = (from: string, to: string) => commit({ ...prod, edges: [...prod.edges, { from, to }] }, `Linked “${labelOf(from)}” to “${labelOf(to)}”`);
-  const unlink = (e: { from: string; to: string }) => commit({ ...prod, edges: prod.edges.filter((x) => !(x.from === e.from && x.to === e.to)) }, `Removed the link from “${labelOf(e.from)}” to “${labelOf(e.to)}”`);
-
-  // Claude's last change: keep it (the marks go solid), or undo it in one click; your own
-  // cards stay. Undoing a big change asks first, in a dialog that says how much goes.
-  const [undoing, setUndoing] = useState(false);
-  const lastSize = last ? last.added.length + last.changed.length + last.removed.length : 0;
-  const big = lastSize > 6;
-  const [sure, setSure] = useState(false);
-  const keep = () => {
-    if (!last) return;
-    const at = last.at;
-    setKeeping(at);
-    (lastRun ? api.keepRun(ws.product, lastRun.id) : api.keepChange(ws.product, at)).then(onReload, (e: Error) => {
-      setKeeping(null);
-      setError(e.message);
-    });
-  };
-  const undoClaude = () => {
-    if (!last) return;
-    if (big && !sure) return setSure(true);
-    setUndoing(true);
-    (lastRun ? api.undoRun(ws.product, lastRun.id) : api.undo(ws.product, last.at))
-      .then(onReload, (e: Error) => setError(e.message))
-      .finally(() => {
-        setUndoing(false);
-        setSure(false);
-      });
-  };
-
-  // ---------------------------------------------------------------- Claude
-
+function useProduct(p: Props) {
+  const { ws } = p;
+  const canvas = useRef<CanvasHandle>(null);
+  const [tab, setTab] = useState<Tab>("inspect");
+  const [overlay, setOverlay] = useState<Overlay>("none");
+  const { setError, shownError, dismiss } = useErrors(p.wsError);
   const [asking, setAsking] = useState(false);
-  const busy = asking || ws.requests.some((r) => r.status === "running");
-  const askAbout = (sel: string[], instruction: string, asked: string) => {
+  // What's selected. A card named in the address (a link, Back) wins; another product clears it.
+  const [sel, setSel] = useState<Sel>(p.selected ? { kind: "cards", ids: [p.selected] } : NONE);
+  const [seen, setSeen] = useState({ selected: p.selected, product: ws.product });
+  if (seen.selected !== p.selected || seen.product !== ws.product) {
+    setSeen({ selected: p.selected, product: ws.product });
+    if (p.selected !== cardOf(sel)) setSel(p.selected ? { kind: "cards", ids: [p.selected] } : NONE);
+  }
+  const select = (s: Sel) => {
+    setSel(s);
+    setTab("inspect");
+    p.onSelect(cardOf(s));
+  };
+  const reload = p.onReload;
+  const board = useBoard(ws.architecture, p.onChange);
+  const agent = useAgentChange(ws, reload, setError);
+  const notify = useNotify(ws);
+  const claims = p.offer?.claims;
+  const proofs = useMemo(() => placeClaims(claims ?? [], ws.architecture.nodes), [claims, ws.architecture.nodes]);
+  const ask = (cards: string[], instruction: string, asked: string) => {
+    notify();
     setAsking(true);
     return api
-      .request(ws.product, sel, instruction, asked)
-      .then(onReload, (e: Error) => setError(e.message))
+      .request(ws.product, cards, instruction, asked)
+      .then(reload, (e: unknown) => setError(messageOf(e)))
       .finally(() => setAsking(false));
   };
-
-  // ---------------------------------------------------------------- copy
-
-  const showAsset = (id: string | null) => {
-    setOpenAsset(id);
-    if (id) {
-      setSelection([]);
-      onSelect(null);
-    }
-  };
   const startCopy = (kind: AssetKind, card: string | null) => {
-    const id = newAssetId(kind, card, new Set(ws.assets.map((a) => a.id)));
-    api.saveAsset(ws.product, id, { kind, card, body: "" }).then(
-      () => {
-        onReload();
-        showAsset(id);
-      },
-      (e: Error) => setError(e.message),
-    );
+    const id = freeId(`${kind}${card ? `-${card}` : ""}`.slice(0, 50), new Set(ws.assets.map((a) => a.id)));
+    api.saveAsset(ws.product, id, { kind, card, body: "" }).then(() => {
+      reload();
+      select({ kind: "copy", id });
+    }, (e: unknown) => setError(messageOf(e)));
   };
-  // Copy an open alert says carries a fact that's no longer true: its chip says so too.
-  const untrue = new Set(ws.waiting.flatMap((t) => (t.kind === "alert" && t.ref?.asset ? [t.ref.asset] : [])));
-  const chips = (list: Asset[], indent = true) =>
-    list.length > 0 && (
-      <ul className={cn("space-y-1.5", indent && "mt-1.5 pl-3")}>
-        {list.map((a) => (
-          <li key={a.id}>
-            <AssetChip asset={a} open={openAsset === a.id} untrue={untrue.has(a.id)} onOpen={() => showAsset(openAsset === a.id ? null : a.id)} />
-          </li>
-        ))}
-      </ul>
-    );
-  // Facts, each with where the code proves it and whether that still holds.
-  const factWord = (f: (typeof facts)[number]): [string, string] =>
-    f.status === "removed" ? ["Proof gone", "bg-destructive"] : f.status === "stale" ? ["Code changed", "bg-warning"] : writtenOnly(f) ? ["Only your docs say it", "bg-warning"] : f.status === "verified" ? ["Proven by code", "bg-success"] : ["Not checked yet", "bg-border"];
-  const factList = (
-    <ul className="space-y-1.5">
-      {facts.map((f) => {
-        const [word, dot] = factWord(f);
-        return (
-          <li key={f.id} className="space-y-1 rounded-tile px-3 py-2 ring-1 ring-border">
-            <p className="text-sm text-foreground">{f.text}</p>
-            <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-              <span className={cn("size-1.5 shrink-0 rounded-full", dot)} aria-hidden="true" />
-              <span className="shrink-0">{word}</span>
-              {f.anchor?.raw && <span className="min-w-0 truncate font-mono text-[11px]">· {f.anchor.raw}</span>}
-            </p>
-          </li>
-        );
-      })}
-    </ul>
-  );
-
-  // ---------------------------------------------------------------- what a card shows when open
-
-  const cardView = (c: Card) =>
-    c.node.kind === "note" && editing === c.node.id ? (
-      <NoteEditor
-        key={c.node.id}
-        text={c.node.label === NEW_LABEL.note ? "" : c.node.label}
-        onSave={(text) => {
-          const v = text.trim() || NEW_LABEL.note;
-          if (v !== c.node.label) patch(c.node.id, { label: v }, "Wrote a note");
-        }}
-        onDone={() => setEditing(null)}
-      />
-    ) : editing === c.node.id ? (
-      <CardEditor
-        key={c.node.id}
-        label={c.node.label}
-        line={c.node.notes ?? ""}
-        onSave={(label, line) => patch(c.node.id, { label, notes: line || undefined }, `Edited “${label}”`)}
-        onDone={() => setEditing(null)}
-      />
-    ) : (
-      <>
-        <StoryCard card={c} ws={ws} proofs={proofs.byNode.get(c.node.id) ?? []} lane={cardTag(c.node.kind)} selected={selection.includes(c.node.id)} onOpen={() => select([c.node.id])} />
-        {chips(ws.assets.filter((a) => a.card === c.node.id))}
-        {replay && (ws.heat[c.node.id] ?? 0) >= 2 && (
-          // How often this card changed today: the warmer, the more it was rewritten.
-          <span aria-label={`Changed ${ws.heat[c.node.id]} times today`} className="pointer-events-none absolute -inset-1 rounded-[18px] ring-2 ring-claude/50" style={{ boxShadow: `0 0 ${Math.min(36, (ws.heat[c.node.id] ?? 0) * 6)}px color-mix(in oklab, var(--claude) 45%, transparent)` }}>
-            <span className="absolute -top-2.5 -right-2 rounded-full bg-claude px-1.5 py-px text-[10px] font-medium text-background">{ws.heat[c.node.id]}×</span>
-          </span>
-        )}
-      </>
-    );
-
-  // A sticky note: its words, and one button that hands them to Claude.
-  const noteBody = (n: ArchNode) => (ask: (instruction: string, asked?: string) => void, working: boolean) => (
-    <div className="space-y-3">
-      <p className={cn("text-sm whitespace-pre-wrap", n.label === NEW_LABEL.note ? "text-muted-foreground" : "text-foreground")}>{n.label === NEW_LABEL.note ? "Empty note" : n.label}</p>
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={working || n.label === NEW_LABEL.note} onClick={() => ask(`A note on the board says: "${n.label}". Do what it asks, or answer it, using the board, the facts and the code. Change the board or suggest copy if that's what it takes.`, n.label)}>
-          Send to Claude
-        </Button>
-        <Button size="sm" variant="ghost" onClick={() => setEditing(n.id)}>
-          Edit
-        </Button>
-        <Button size="sm" variant="ghost" onClick={() => remove(n)}>
-          Delete
-        </Button>
-      </div>
-    </div>
-  );
-  const cardBody = (c: Card) => (ask: (instruction: string, asked?: string) => void, working: boolean) => {
-    const n = c.node;
-    if (n.kind === "note") return noteBody(n)(ask, working);
-    const mine = proofs.byNode.get(n.id) ?? [];
-    const edits: CardEdits = {
-      rename: (label) => patch(n.id, { label }, `Renamed “${n.label}”`),
-      setLink: (url) => {
-        patch(n.id, url ? { url } : { url: undefined }, url ? `Linked “${n.label}” to its page` : `Took the link off “${n.label}”`);
-        if (url) api.preview(url).then(onReload, (e: Error) => setError(`Saved the link, but couldn't reach the page: ${e.message}`));
-      },
-      checkLive: (url) => api.preview(url).then(onReload),
-      addSaid: (quote, source) => api.addSaid(ws.product, n.id, quote, source).then(onReload),
-      removeSaid: (id) => api.removeSaid(ws.product, id, n.id).then(onReload),
-      describe: (notes) => patch(n.id, notes ? { notes } : { notes: undefined }, `Edited “${n.label}”`),
-      setStatus: (status: NodeStatus) => patch(n.id, { status }, `Status of “${n.label}”`),
-      remove: () => remove(n),
-    };
-    return (
-      <CardPanel
-        card={c}
-        ws={ws}
-        proofs={mine}
-        next={nextFor(n, ws, bet, mine)}
-        ask={ask}
-        busy={working}
-        fresh={fresh === n.id}
-        edits={edits}
-        onTools={onTools}
-        onConfirm={(claim) => api.confirmClaim(ws.product, claim).then(onReload)}
-        copy={
-          <section aria-label="Copy for this card" className="space-y-2">
-            {chips(ws.assets.filter((a) => a.card === n.id), false)}
-            <AddCopy kinds={ADD_KINDS} onAdd={(k) => startCopy(k, n.id)} />
-          </section>
-        }
-      />
-    );
+  const c: Ctx = {
+    ws,
+    offer: p.offer,
+    bet: ws.bet ?? p.offer?.bet ?? null,
+    gtm: ws.pages.find((x) => x.id === ws.page)?.name ?? "Main",
+    proofs,
+    board,
+    agent,
+    sel,
+    select,
+    ask,
+    busy: asking || ws.requests.some((r) => r.status === "running"),
+    untrue: new Set(ws.waiting.flatMap((t) => (t.kind === "alert" && t.ref?.asset ? [t.ref.asset] : []))),
+    startCopy,
+    reload,
+    fail: setError,
+    onTools: p.onTools,
+    canvas,
   };
-  const assetBody = (a: Asset) => (
-    <AssetPanel
-      key={a.id}
-      product={ws.product}
-      asset={a}
-      cards={prod.nodes.map((n) => ({ id: n.id, label: n.label }))}
-      asking={ws.requests.some((r) => (r.status === "running" || r.status === "open") && r.instruction.includes(`"${a.id}"`))}
-      live={(() => {
-        const url = prod.nodes.find((n) => n.id === a.card)?.url;
-        const pv = url ? ws.previews.find((x) => x.url === url) : undefined;
-        return url && pv ? { url, title: pv.title, description: pv.description } : null;
-      })()}
-      untrue={untrue.has(a.id)}
-      requests={ws.requests}
-      onAsk={(i, asked) => void askAbout(a.card ? [a.card] : [], i, asked)}
-      onChanged={onReload}
-      onDeleted={() => {
-        showAsset(null);
-        onReload();
-      }}
-    />
-  );
+  const focusAsk = () => {
+    setTab("inspect");
+    focusLater(ASK_BOX);
+  };
+  // The bet lives in the inspector with nothing selected: its card, or the sentence to write it.
+  const focusBet = () => {
+    select(NONE);
+    requestAnimationFrame(() => (document.getElementById("bet-card") ?? document.querySelector<HTMLElement>('[aria-label="Who will pay"]'))?.focus());
+  };
+  const verbs: Verbs = { activity: () => setTab("activity"), ask: focusAsk, bet: focusBet, settings: p.onTools, start: p.onStart };
+  const gate: GateActions = { bet: focusBet, openAsset: (id) => select({ kind: "copy", id }), ask: (i, asked) => void ask([], i, asked), ship: () => void ask([], shipAsk(ws.unshipped.commits), "Write up what I shipped"), showCard: (id) => select({ kind: "cards", ids: [id] }) };
+  return { c, tab, setTab, overlay, setOverlay, verbs, gate, shownError, dismiss };
+}
 
-  // The editor beside the open card (or the open copy), with the card's conversation under it.
-  const head = (title: string, close: () => void) => (
-    <header className="sticky top-0 z-raised flex h-11 shrink-0 items-center gap-2 bg-background pr-1.5 pl-4">
-      <h2 className="min-w-0 flex-1 truncate text-sm font-medium">{title}</h2>
-      <Tooltip label="Close" keys="Esc">
-        <Button variant="ghost" size="icon" className="size-8" aria-label="Close" onClick={close}>
-          <X />
-        </Button>
+type X = ReturnType<typeof useProduct>;
+
+export function ProductView(p: Props) {
+  const wide = useMedia("(min-width: 1024px)");
+  const x = useProduct(p);
+  useProductKeys(x, wide);
+  return (
+    <>
+      {wide ? <Wide x={x} switcher={p.switcher} /> : <Phone c={x.c} gate={x.gate} notices={<Notices c={x.c} error={x.shownError} onDismiss={x.dismiss} />} />}
+      <ConfirmDialog open={x.c.agent.sure} onOpenChange={x.c.agent.setSure} title={`Undo all ${x.c.agent.size} of ${x.c.agent.who}'s changes?`} description={`This takes back everything in its last change${x.c.agent.open ? `: ${tally(x.c.agent.open)}` : ""}. Your own cards stay.`} confirm={`Undo all ${x.c.agent.size}`} busy={x.c.agent.undoing} onConfirm={() => x.c.agent.undo(true)} />
+      <Toaster />
+    </>
+  );
+}
+
+// "mod+shift+z", "tab", "a": a key as the page's keys are named; "" for ones it never takes.
+const keyName = (e: KeyboardEvent): string => {
+  const mod = e.metaKey || e.ctrlKey;
+  if ((!mod && modded(e)) || (e.shiftKey && !mod && e.key === "Tab")) return "";
+  return `${mod ? "mod+" : ""}${mod && e.shiftKey ? "shift+" : ""}${e.key.toLowerCase()}`;
+};
+
+// While typing, a dialog or ⌘K is open, or the bet card has focus (its own K, T, X), the page's keys stand down.
+const standsDown = (e: KeyboardEvent, overlay: Overlay): boolean => {
+  // ⌘K fading out still holds the focus for a moment: that isn't typing.
+  const closing = overlay !== "palette" && e.target instanceof HTMLElement && e.target.closest("[data-palette]");
+  if ((typing(e.target) && !closing) || modalOpen() || overlay === "palette") return true;
+  return Boolean(document.activeElement?.closest("#bet-card")) && !e.metaKey && !e.ctrlKey && e.key !== "Escape";
+};
+
+// The page's keys. ⌘K and the dialogs keep their own; with the bet card focused, its keys win.
+function useProductKeys(x: X, wide: boolean) {
+  const { c } = x;
+  const keys: Record<string, (() => void) | undefined> = {
+    // Your own edits first; then Claude's change, if you haven't kept it.
+    "mod+z": () => {
+      if (!c.board.step(true)) c.agent.undo();
+    },
+    "mod+shift+z": () => c.board.step(false),
+    "mod+k": wide ? () => x.setOverlay("palette") : undefined,
+    // Tab or K keeps Claude's change (its ghost cards go solid); U undoes it.
+    tab: c.agent.open && wide ? c.agent.keep : undefined,
+    k: c.agent.open && wide ? c.agent.keep : undefined,
+    u: c.agent.open && wide ? () => c.agent.undo() : undefined,
+    a: wide ? x.verbs.ask : undefined,
+    b: wide ? x.verbs.bet : undefined,
+    escape: c.sel.kind === "none" ? undefined : () => c.select(NONE),
+  };
+  useKeys(
+    (e) => {
+      const run = standsDown(e, x.overlay) ? undefined : keys[keyName(e)];
+      if (!run) return;
+      e.preventDefault();
+      run();
+    },
+    // Capture: a dialog still fading out (⌘K just ran a command) stops Escape before it bubbles.
+    { capture: true },
+  );
+}
+
+function TopBar({ x, switcher }: { x: X; switcher: ReactNode }) {
+  const { ws, bet } = x.c;
+  const page = ws.pages.find((p) => p.id === ws.page);
+  const running = ws.requests.find((r) => r.status === "running");
+  const sub = [bet?.says, page?.bet?.of ? `${page.bet.n ?? 0} of ${page.bet.of}` : "", dueWords(daysTo(bet?.test?.by ?? ""))].filter(Boolean).join(" · ");
+  return (
+    <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border bg-background pr-3 pl-2">
+      {switcher}
+      <span className="text-sm text-border" aria-hidden="true">
+        /
+      </span>
+      <span className="min-w-0 flex-1 leading-tight">
+        <span className="block truncate text-sm font-medium text-foreground">{x.c.gtm}</span>
+        {sub && <span className="block max-w-[60ch] truncate text-[11px] text-muted-foreground">{sub}</span>}
+      </span>
+      {running && (
+        <button type="button" onClick={() => x.c.select({ kind: "cards", ids: running.selection })} className="flex h-7 items-center gap-2 rounded-full bg-muted px-3 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-selection">
+          <span className="size-1.5 animate-pulse rounded-full bg-selection" aria-hidden="true" />
+          Claude is working{running.selection.length ? ` on ${plural(running.selection.length, "card")}` : ""}
+        </button>
+      )}
+      <ChecksPill checks={ws.checks} onClick={() => x.setTab("activity")} />
+      <button type="button" onClick={() => x.setOverlay("palette")} className="flex h-7 items-center gap-2 rounded-full px-2.5 text-xs text-muted-foreground ring-1 ring-border outline-none hover:text-foreground focus-visible:ring-selection">
+        <Search className="size-3.5" aria-hidden="true" /> Find <kbd className="font-sans">⌘K</kbd>
+      </button>
+      <Tooltip label="Where this GTM lives: one plain file in the repo, read by your coding agent">
+        <span className="flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 font-mono text-[11px] text-muted-foreground ring-1 ring-border">
+          <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
+          {ws.file}
+        </span>
       </Tooltip>
     </header>
   );
-  const editor = (() => {
-    if (asset) {
-      const onBoard = asset.card && prod.nodes.some((n) => n.id === asset.card) ? asset.card : null;
-      return {
-        card: onBoard,
-        label: asset.title || KIND_LABEL[asset.kind],
-        content: (
-          <>
-            {head(asset.title || KIND_LABEL[asset.kind], () => showAsset(null))}
-            <div className="px-4 pb-4">{assetBody(asset)}</div>
-          </>
-        ),
-      };
-    }
-    if (!current || editing === current.node.id) return null;
-    const talk = scopeOf(ws.requests, [current.node.id]);
-    return {
-      card: current.node.id,
-      label: current.node.kind === "note" ? "Note" : current.node.label,
-      content: (
-        <>
-          {head(current.node.kind === "note" ? "Note" : current.node.label, () => select([]))}
-          <div className="space-y-6 px-4 pb-4">
-            {current.node.kind !== "note" && <CardLook node={current.node} onChange={(change, said) => patch(current.node.id, change, said)} />}
-            {cardBody(current)((i, asked) => void askAbout([current.node.id], i, asked ?? ""), busy)}
-            {talk.length > 0 && (
-              <section aria-label="Conversation" className="space-y-3 border-t border-border pt-4">
-                <Conversation requests={talk} arch={prod} runner={ws.runner} onChanged={onReload} onError={setError} />
-              </section>
-            )}
-          </div>
-        </>
-      ),
-    };
-  })();
+}
 
-  // ---------------------------------------------------------------- the bar
-
-  const queue = ws.waiting;
-  const gateActions = {
-    bet: () => {
-      setPop(null);
-      // The bet is written in the Claude tab: open it there, on the GTM, with nothing selected.
-      setInboxOpen(null);
-      setTab("claude");
-      setEditingBet(true);
-      select([]);
-      requestAnimationFrame(() => document.querySelector<HTMLElement>('[aria-label="Who will pay"]')?.focus());
-    },
-    openAsset: (id: string) => {
-      setPop(null);
-      setInboxOpen(null);
-      setTab("card");
-      showAsset(id);
-    },
-    ask: (i: string, asked: string) => {
-      setInboxOpen(null);
-      setTab("claude");
-      void askAbout([], i, asked);
-      setPop("talk");
-    },
-    ship: () => {
-      setInboxOpen(null);
-      setTab("claude");
-      void askAbout([], shipAsk(ws.unshipped.commits), "Write up what I shipped");
-      setPop("talk");
-    },
-  };
-  // A lens dims every card it doesn't name.
-  const lens = pop === "copy" ? new Set(ws.assets.flatMap((a) => (a.card ? [a.card] : []))) : pop === "facts" ? new Set([...proofs.byNode].filter(([, list]) => list.length > 0).map(([id]) => id)) : null;
-  // A lens that names no card leaves the board alone.
-  const dim = lens && lens.size > 0 ? lens : null;
-
-  // ---------------------------------------------------------------- watching it change
-
-  const askToNotify = useNotify(ws);
-  // The checks come with every workspace; "Check links now" waits for the links and shows that answer until the next write.
-  const [checked, setChecked] = useState<{ for: Workspace; checks: GtmChecks } | null>(null);
-  const checks = checked && checked.for === ws ? checked.checks : ws.checks;
-  const [checksOpen, setChecksOpen] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const checkNow = () => {
-    setChecking(true);
-    api
-      .checks(ws.product)
-      .then((c) => setChecked({ for: ws, checks: c }), (e: Error) => setError(e.message))
-      .finally(() => setChecking(false));
-  };
-  // Bring cards into view and select them, from the feed, a number or a check.
-  const showCards = (ids: string[]) => {
-    const here = ids.filter((id) => ws.architecture.nodes.some((n) => n.id === id));
-    if (!here.length) return;
-    select(here);
-    canvas.current?.focus(here[0] ?? "");
-  };
-  const waitingRuns = ws.runs.filter((r) => !r.settled && r.changes.length).length;
-  const startReplay = () => {
-    api.replay(ws.product).then(
-      (snaps) => {
-        if (snaps.length < 2) return toast.show("Nothing to replay yet: the day starts with the next change.");
-        select([]);
-        setReplay({ snaps, i: 0 });
-      },
-      (e: Error) => setError(e.message),
-    );
-  };
-  const replayTo = useCallback((i: number) => setReplay((r) => (r ? { ...r, i: Math.max(0, Math.min(r.snaps.length - 1, i)) } : r)), []);
-  // Going back to a board from the replay is a person's edit like any other, so ⌘Z takes it back.
-  const restoreReplay = () => {
-    const snap = replay?.snaps[replay.i];
-    if (!snap) return;
-    setReplay(null);
-    commit(snap.board, `Went back to the board at ${new Date(snap.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`, false, ws.architecture);
-  };
-  const activityPanel = (
-    <ActivityPanel
-      ws={ws}
-      busy={undoing || keeping !== null}
-      onCard={showCards}
-      onKeepRun={(run) => void api.keepRun(ws.product, run).then(onReload, (e: Error) => setError(e.message))}
-      onUndoRun={(run) => void api.undoRun(ws.product, run).then(onReload, (e: Error) => setError(e.message))}
-      onReplay={startReplay}
-      onTrust={(on) => void api.setTrust(ws.product, on).then(onReload, (e: Error) => setError(e.message))}
-      onSaveCheckpoint={(name) => void api.saveCheckpoint(ws.product, name).then(() => (onReload(), toast.show("Checkpoint saved")), (e: Error) => setError(e.message))}
-      onRestoreCheckpoint={(id, name) => void api.restoreCheckpoint(ws.product, id).then(() => (onReload(), toast.show(`Back to “${name}”. ⌘Z or History takes it back.`)), (e: Error) => setError(e.message))}
-      onAsk={(cards, instruction, asked) => {
-        askToNotify();
-        setTab("claude");
-        void askAbout(cards, instruction, asked);
-      }}
-    />
-  );
-
-  const commands: Command[] = [
-    { id: "copy", label: "Copy", run: () => setPop("copy") },
-    { id: "facts", label: "Facts", run: () => setPop("facts") },
-    { id: "waiting", label: "Waiting on you", run: () => setPop("queue") },
-    { id: "talk", label: "Conversation", run: () => setPop("talk") },
-    { id: "note", label: "New note", keys: "N", run: () => canvas.current?.place("note") },
-    { id: "tidy", label: "Tidy into frames", run: () => canvas.current?.tidy() },
-    ...(ws.pages.length > 1 ? [{ id: "compare", label: "Compare GTMs", run: () => setComparing(true) }] : []),
-    { id: "history", label: "History: undo to any point", run: () => setHistoryOpen(true) },
-    { id: "overview", label: "Overview: zoom out to each frame's totals", keys: "⌘−", run: () => canvas.current?.overview() },
-    { id: "ask", label: "Ask Claude about what's selected", keys: "A", run: () => askAboutSelection() },
-    { id: "bet", label: "The bet: keep, test longer, or kill it", keys: "B", run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true })) },
-    ...(selection.length === 1 ? [{ id: "edit", label: "Edit the selected card here", keys: "2×click", run: () => editCard(selection[0] ?? "") }] : []),
-    ...(last && !settled && last.added.length ? [{ id: "keep", label: "Keep Claude's change", keys: "Tab", run: keep }, { id: "undo-ghost", label: "Undo Claude's change", keys: "U", run: undoClaude }] : []),
-    { id: "link", label: "Link two cards: drag from a card's edge dot", run: () => toast.show("Select a card, then drag from the dot on its right edge to another card.") },
-    { id: "count", label: "Count the bet from a connected tool", run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true })) },
-    { id: "add-card", label: "Add a card", keys: "C", run: () => canvas.current?.place("audience") },
-    { id: "keys", label: "Keys", keys: "?", run: () => setKeysOpen(true) },
-    ...(selection.length ? [{ id: "frame", label: "Frame the selection", keys: "F", run: () => canvas.current?.frame() }] : []),
-    { id: "fit", label: "Fit everything", keys: "⇧1", run: () => canvas.current?.fit() },
-    ...(last ? [{ id: "undo-claude", label: "Undo Claude's last change", run: undoClaude }] : []),
-    { id: "checks", label: `Checks: ${checks.status === "pass" ? "all pass" : `${checks.checks.length} to look at`}`, run: () => setChecksOpen(true) },
-    { id: "activity", label: "Activity: every write, runs, checkpoints", run: () => setTab("activity") },
-    { id: "replay", label: "Replay today", run: startReplay },
-    { id: "checkpoint", label: "Save a checkpoint", run: () => void api.saveCheckpoint(ws.product, "").then(() => (onReload(), toast.show("Checkpoint saved")), (e: Error) => setError(e.message)) },
-    { id: "fork", label: "Fork this GTM to try something", run: () => void api.addPage(ws.product, `${ws.pages.find((x) => x.id === ws.page)?.name ?? "Main"} (fork)`, true).then(onReload, (e: Error) => setError(e.message)) },
-    { id: "settings", label: "Settings", run: onTools },
-    { id: "start", label: "Start another product", run: onStart },
-  ];
-
-  const placeholder = asset ? `Ask about this ${KIND_LABEL[asset.kind].toLowerCase()}` : current ? (current.node.kind === "note" ? "Ask about this note" : `Ask about ${current.node.label}`) : many.length ? `Ask about these ${many.length}` : "Ask, or / for anything";
-  const onAsk = (text: string) => {
-    if (asset) return askAbout(asset.card ? [asset.card] : [], `About the copy "${asset.id}" (get_assets): ${text}`, text);
-    if (selection.length !== 1) setPop("talk");
-    return askAbout(selection, text, text);
-  };
-
-  const trail = last && !settled && (
-    <AboveLine key="trail">
-      <Tooltip label={last.why || "Claude's last change"} disabled={!last.why}>
-        <span className="min-w-0 truncate">
-          Claude {tally(last, ["added # cards", "changed # cards", "removed # cards"]).replace(/\b1 cards\b/g, "1 card") || "changed the board"}
-        </span>
-      </Tooltip>
-      <Button size="sm" variant="ghost" onClick={keep}>
-        Keep them
-      </Button>
-      <Button size="sm" variant="ghost" disabled={undoing} onClick={undoClaude}>
-        <Undo2 /> {undoing ? "Undoing…" : "Undo"}
-      </Button>
-    </AboveLine>
-  );
-  const shownError = error ?? (wsError !== dismissed ? wsError : null);
-  const errorLine = shownError && (
-    <AboveLine key="error" tone="error" className="w-full justify-between">
-      <span className="min-w-0 break-words">{shownError}</span>
-      <Button
-        size="sm"
-        variant="ghost"
-        onClick={() => {
-          setError(null);
-          setDismissed(wsError);
-        }}
-      >
-        Dismiss
-      </Button>
-    </AboveLine>
-  );
-  const undoDialog = last && (
-    <ConfirmDialog
-      open={sure}
-      onOpenChange={setSure}
-      title={`Undo all ${lastSize} of Claude's changes?`}
-      description={
-        <>
-          This takes back everything in Claude's last change: {tally(last, ["# new cards", "# edits", "# removals"])}. Your own cards stay.
-        </>
-      }
-      confirm={undoing ? "Undoing…" : `Undo all ${lastSize}`}
-      busy={undoing}
-      onConfirm={undoClaude}
-    />
-  );
-  const popped =
-    pop === "copy" ? (
-      <Above key="copy" id="copy" title={`Copy · ${ws.assets.length}`} onClose={() => setPop(null)} actions={<AddCopy kinds={ADD_KINDS} onAdd={(k) => startCopy(k, null)} />}>
-        {ws.assets.length ? chips(ws.assets, false) : <p className="text-sm text-muted-foreground">No copy yet.</p>}
-      </Above>
-    ) : pop === "facts" ? (
-      <Above key="facts" id="facts" title={`Facts · ${facts.length}`} onClose={() => setPop(null)}>
-        {facts.length ? factList : <p className="text-sm text-muted-foreground">No facts yet.</p>}
-      </Above>
-    ) : null;
-
-
-  // ---------------------------------------------------------------- keys
-
-  useKeys(
-    (e: KeyboardEvent) => {
-      // ⌘K handles its own keys while it's open; once closed it may still be fading out, and that
-      // mustn't swallow the next Escape. Any other dialog that's open does.
-      const otherModal = document.querySelector('[role="dialog"]:not([data-canvas-panel]):not([data-palette]):not([aria-modal="false"]), [role="alertdialog"]');
-      const inClosingPalette = !palette && e.target instanceof HTMLElement && Boolean(e.target.closest("[data-palette]"));
-      if ((typing(e.target) && !inClosingPalette) || palette || (otherModal && modalOpen())) return;
-      // With the bet card focused, its own keys (K, T, X) win.
-      if (document.activeElement?.closest("#bet-card") && !e.metaKey && !e.ctrlKey && e.key !== "Escape") return;
-      // A right-click menu that's open owns the keys.
-      if (menu) return;
-      // Replaying: the arrows step through the day, Esc comes back to now.
-      if (replay) {
-        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-          e.preventDefault();
-          replayTo(replay.i + (e.key === "ArrowRight" ? 1 : -1));
-        } else if (e.key === "Escape") {
-          e.preventDefault();
-          setReplay(null);
-        }
-        return;
-      }
-      // Using a key is how a hint gets learned.
-      if (!e.metaKey && !e.ctrlKey && !e.altKey && selection.length) {
-        const k = e.key.toLowerCase();
-        if (k === "f") hintUsed(selection.length > 1 ? "multi" : "select");
-        if (k === "a" || (k === "enter" && selection.length === 1)) hintUsed("select");
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
-        e.preventDefault();
-        // Your own edits first; then Claude's last change, if you haven't kept it.
-        if (!step(!e.shiftKey) && !e.shiftKey && last && !settled) undoClaude();
-      } else if (wide && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setPalette(true);
-      } else if (e.key === "/" && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        if (wide) setPalette(true);
-        else document.getElementById(BAR_INPUT)?.focus();
-      } else if (wide && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "Tab" || e.key.toLowerCase() === "k") && ghosts?.size && !e.shiftKey) {
-        hintUsed("keep");
-        // Tab or K keeps Claude's change (its ghost cards go solid); U undoes it.
-        e.preventDefault();
-        keep();
-      } else if (wide && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "u" && last && !settled) {
-        e.preventDefault();
-        hintUsed("keep");
-        undoClaude();
-      } else if (wide && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "a") {
-        // A: ask Claude about what's selected.
-        e.preventDefault();
-        setInboxOpen(null);
-        setTab("claude");
-        requestAnimationFrame(() => document.getElementById(BAR_INPUT)?.focus());
-      } else if (wide && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "b") {
-        // B: the bet, with its keys live (K keep and scale, T test longer, X kill it).
-        e.preventDefault();
-        select([]);
-        setInboxOpen(null);
-        setTab("claude");
-        requestAnimationFrame(() => document.getElementById("bet-card")?.focus());
-      } else if (wide && e.key === "Enter" && selection.length === 1 && !e.metaKey) {
-        e.preventDefault();
-        setInboxOpen(null);
-        setTab("card");
-      } else if (wide && e.key === "?") {
-        e.preventDefault();
-        setKeysOpen(true);
-      } else if (e.key === "Escape") {
-        if (pop) setPop(null);
-        else {
-          select([]);
-          setOpenAsset(null);
-        }
-      }
-    },
-    // Capture: a dialog that's still fading out (⌘K just ran a command) stops Escape before it
-    // bubbles, so the board listens first; the checks above keep real dialogs in charge of their keys.
-    { capture: true },
-  );
-
-  // ---------------------------------------------------------------- narrow screens: lists
-
-  const laneFooter = (title: string) => {
-    if (title === "Proof") return facts.length > 0 ? factList : null;
-    const kinds = LANE_COPY[title];
-    if (!kinds) return null;
-    const loose = ws.assets.filter((a) => (!a.card || !prod.nodes.some((n) => n.id === a.card)) && kinds.includes(a.kind));
-    return (
-      <div className="space-y-2 pt-3">
-        <h3 className="px-1 text-sm text-muted-foreground">Copy</h3>
-        {chips(loose, false)}
-        <AddCopy kinds={kinds} onAdd={(k) => startCopy(k, null)} />
-      </div>
-    );
-  };
-  const lists = (
-    <ol className="grid gap-y-8 px-4 pt-5 pb-20">
-      {COLUMNS.map((col) => (
-        <li key={col.title} className="min-w-0 space-y-3">
-          <h2 className="px-1 text-sm font-medium text-foreground">{col.title}</h2>
-          {col.groups.map((g, gi) => {
-            const here = cards.filter((c) => c.node.kind === g.kind);
-            if (gi > 0 && here.length === 0) return null;
-            return (
-              <div key={g.kind} className={cn("space-y-2", gi > 0 && "pt-3")}>
-                {g.label && <h3 className="px-1 text-sm text-muted-foreground">{g.label}</h3>}
-                {here.length > 0 && (
-                  <ul className="space-y-2">
-                    {here.map((c) => (
-                      <li key={c.node.id}>{cardView(c)}</li>
-                    ))}
-                  </ul>
-                )}
-                <AddButton column={g.label ?? col.title} onAdd={() => add(g.kind)} />
-              </div>
-            );
-          })}
-          {laneFooter(col.title)}
-        </li>
-      ))}
-      <li className="min-w-0 space-y-3">
-        <h2 className="px-1 text-sm font-medium text-foreground">Notes</h2>
-        {cards.some((c) => c.node.kind === "note") && (
-          <ul className="space-y-2">
-            {cards
-              .filter((c) => c.node.kind === "note")
-              .map((c) => (
-                <li key={c.node.id}>{cardView(c)}</li>
-              ))}
-          </ul>
-        )}
-        <AddButton column="Notes" onAdd={() => add("note")} />
-      </li>
-    </ol>
-  );
-  // On a phone a card opens as a sheet, with its own box to ask Claude.
-  const sheetThread = (c: Card) => (
-    <AgentThread
-      key={c.node.id}
-      product={ws.product}
-      runner={ws.runner}
-      requests={scopeOf(ws.requests, [c.node.id])}
-      arch={prod}
-      selection={[c.node.id]}
-      onClearSelection={() => select([])}
-      onChanged={onReload}
-      placeholder={c.node.kind === "note" ? "Ask about this note" : `Ask about ${c.node.label}`}
-      rundown={cardBody(c)}
-    />
-  );
-
-  // ---------------------------------------------------------------- wide: the pen.dev layout
-
-  const page = ws.pages.find((p) => p.id === ws.page) ?? null;
-  const gtmName = page?.name ?? "Main";
-  const running = ws.requests.filter((r) => r.status === "running");
-  // The waiting item open in the right panel (from the Inbox or a pin on a card).
-  const inboxItem = ws.waiting.find((t) => t.id === inboxOpen) ?? null;
-  // How many things wait on you about each card: the pins on the canvas.
-  const pins: Record<string, number> = {};
-  for (const t of ws.waiting) if (t.ref?.card) pins[t.ref.card] = (pins[t.ref.card] ?? 0) + 1;
-  const openInbox = (id: string | null) => {
-    setInboxOpen(id);
-    if (id) setOpenAsset(null);
-  };
-
-  // ⌘K: cards, GTMs, facts and commands, each with a preview.
-  const paletteItems: PaletteItem[] = [
-    ...cards
-      .filter((c) => c.node.kind !== "note")
-      .map((c): PaletteItem => {
-        const a = areaOf(c.node);
-        return {
-          id: `card-${c.node.id}`,
-          group: "Cards",
-          label: c.node.label,
-          meta: cardTag(c.node.kind) || undefined,
-          dot: a ? AREA_BG[a] : "bg-border",
-          preview: <div className="w-[260px]">{cardView(c)}</div>,
-          run: () => {
-            openInbox(null);
-            select([c.node.id]);
-            setTab("card");
-          },
-          ask: () => {
-            select([c.node.id]);
-            setTab("claude");
-          },
-        };
-      }),
-    ...ws.pages.map(
-      (p): PaletteItem => ({
-        id: `gtm-${p.id}`,
-        group: "GTMs",
-        label: p.id === ws.page ? `${p.name} (open)` : `Open GTM: ${p.name}`,
-        meta: p.bet?.says || `${p.cards} cards`,
-        icon: "gtm",
-        preview: (
-          <div className="w-full max-w-[280px] space-y-1 text-center">
-            <p className="text-sm font-medium">{p.name}</p>
-            <p className="text-xs text-muted-foreground">{p.bet?.says || "No bet yet"}</p>
-            <p className="text-xs text-muted-foreground">{p.cards} cards</p>
-          </div>
-        ),
-        run: () => {
-          if (p.id !== ws.page) void api.openPage(ws.product, p.id).then(onReload, (e: Error) => setError(e.message));
-        },
-      }),
-    ),
-    ...facts.map(
-      (f): PaletteItem => ({
-        id: `fact-${f.id}`,
-        group: "Facts",
-        label: f.text,
-        meta: f.anchor?.raw.split("#")[0] ?? "no proof",
-        icon: "fact",
-        preview: (
-          <div className="w-full max-w-[300px] space-y-2">
-            <p className="text-sm text-foreground">{f.text}</p>
-            <p className="font-mono text-[11px] text-muted-foreground">{f.anchor?.raw ?? "No proof in the code yet"}</p>
-          </div>
-        ),
-        run: () => setPop("facts"),
-      }),
-    ),
-  ];
-
-  const setLinkKind = (e: { from: string; to: string }, kind: string | null) =>
-    commit({ ...prod, edges: prod.edges.map((x) => (x.from === e.from && x.to === e.to ? { from: x.from, to: x.to, ...(kind ? { label: kind } : {}) } : x)) }, kind ? `Marked the link “${kind}”` : "Cleared the link's kind", true);
-
-  // Claude's unkept change: its new cards are ghosts until you keep them (Tab or K), and its cursor
-  // sits on them. While Claude works, the cursor sits on what it's working on.
-  const ghosts = last && !settled ? new Set(last.added) : null;
-  const working = running[0] ?? null;
-  const claudeCursor = working
-    ? { on: working.selection, label: `Claude · ${working.progress || working.steps.at(-1) || "reading"}`.slice(0, 48) }
-    : ghosts?.size
-      ? { on: last?.added ?? [], label: `${agentLabel === "Claude Code" ? "Claude" : agentLabel} · Tab to keep, U to undo` }
-      : null;
-  // A link between two cards that each have a number carries the share that got through.
-  const latest = (id: string) => ws.readings[id]?.[0] ?? null;
-  const linkNote = (e: { from: string; to: string }) => {
-    const a = latest(e.from);
-    const b = latest(e.to);
-    return a && b && a.value > 0 ? `${((b.value / a.value) * 100).toFixed(b.value / a.value < 0.1 ? 1 : 0)}%` : null;
-  };
-  // Every number a connected tool reports, once per label: what a bet can count itself from.
-  const counters = [...new Map(Object.values(ws.readings).flat().map((r) => [r.label.toLowerCase(), { label: r.label, value: r.value, source: r.source }])).values()];
-  // A frame's totals when zoomed out: each number its cards carry, added up by label.
-  const frameSummary = (ids: string[]) => {
-    const sums = new Map<string, number>();
-    for (const id of ids) {
-      const r = latest(id);
-      if (r) sums.set(r.label.toLowerCase(), (sums.get(r.label.toLowerCase()) ?? 0) + r.value);
-    }
-    const parts = [...sums].slice(0, 2).map(([label, v]) => `${v.toLocaleString()} ${label}`);
-    return parts.length ? parts.join(" · ") : `${ids.length} ${ids.length === 1 ? "card" : "cards"}`;
-  };
-
-  // What the catch-up pass walks through: Claude's change, what waits on you, and numbers that moved.
-  const catchUpSteps: CatchUpStep[] = [];
-  if (last && !settled)
-    catchUpSteps.push({
-      id: `change-${last.at}`,
-      card: last.added[0] ?? last.changed[0] ?? null,
-      kicker: "Claude changed the board",
-      body: (
-        <div className="space-y-3">
-          <p className="text-sm">{last.why || `Claude ${tally(last, ["added # cards", "changed # cards", "removed # cards"])}.`}</p>
-          <div className="flex gap-2">
-            <Button size="sm" onClick={keep}>Keep it</Button>
-            <Button size="sm" variant="ghost" onClick={undoClaude}>Undo</Button>
-          </div>
-        </div>
-      ),
-    });
-  for (const t of ws.waiting.slice(0, 6))
-    catchUpSteps.push({ id: `wait-${t.id}`, card: t.ref?.card ?? null, kicker: "Waiting on you", body: <Gate flat product={ws.product} items={[t]} bet={bet} onChanged={onReload} actions={gateActions} /> });
-  for (const [id, list] of Object.entries(ws.readings)) {
-    const r = list[0];
-    const n = prod.nodes.find((x) => x.id === id);
-    if (!r || !n || Date.parse(r.at) <= catchUpSince) continue;
-    const moved = r.before !== null ? r.value - r.before : null;
-    catchUpSteps.push({
-      id: `num-${id}-${r.label}`,
-      card: id,
-      kicker: `New number from ${r.source}`,
-      body: (
-        <p className="text-sm">
-          <span className="font-medium">{n.label}</span>: {r.value.toLocaleString()} {r.label.toLowerCase()} {r.period}
-          {moved ? <span className={moved > 0 ? "text-success" : "text-destructive"}> ({moved > 0 ? "+" : ""}{moved.toLocaleString()})</span> : null}
-        </p>
-      ),
-    });
-  }
-  const focusCard = useCallback((id: string | null) => {
-    if (!id) return;
-    canvas.current?.focus(id);
-  }, []);
-  const catchingUp = wide && catchUpFor === ws.product && catchUpSteps.length > 0 && !empty;
-
-  // ---------------------------------------------------------------- discoverability
-
-  const askAboutSelection = () => {
-    hintUsed("select");
-    setInboxOpen(null);
-    setTab("claude");
-    requestAnimationFrame(() => document.getElementById(BAR_INPUT)?.focus());
-  };
-  const editCard = (id: string) => {
-    hintUsed("select");
-    select([id]);
-    setEditing(id);
-  };
-  const openCard = (id: string) => {
-    select([id]);
-    setInboxOpen(null);
-    setTab("card");
-  };
-  const frameIt = () => {
-    hintUsed("select", "multi");
-    canvas.current?.frame();
-  };
-  const barButton = (label: string, keys: string | null, run: () => void, tone: "solid" | "plain" | "danger" = "plain") => (
-    <button
-      key={label}
-      type="button"
-      onClick={run}
-      className={cn(
-        "flex h-7 items-center gap-1.5 rounded-[8px] px-2 text-xs whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-selection",
-        tone === "solid" ? "bg-foreground text-background hover:bg-foreground/90" : tone === "danger" ? "text-destructive hover:bg-destructive/10" : "text-foreground hover:bg-muted",
-      )}
-    >
-      {label}
-      {keys && <kbd className={cn("font-mono text-[10px]", tone === "solid" ? "text-background/60" : "text-muted-foreground")}>{keys}</kbd>}
-    </button>
-  );
-  // What floats over the selection: the actions you'd otherwise have to know the keys for.
-  const selectionBar = (ids: string[]) => {
-    const ghost = ids.length === 1 && ghosts?.has(ids[0] ?? "");
-    return (
-      <div role="toolbar" aria-label="Selection" className="flex items-center gap-0.5 rounded-[12px] bg-background p-1 shadow-float ring-1 ring-border">
-        {ghost ? (
-          <>
-            <span className="px-1.5 text-xs text-muted-foreground">From Claude</span>
-            {barButton("Keep", "Tab", () => {
-              hintUsed("keep");
-              keep();
-            }, "solid")}
-            {barButton("Undo", "U", () => {
-              hintUsed("keep");
-              undoClaude();
-            })}
-          </>
-        ) : ids.length === 1 ? (
-          <>
-            {barButton("Edit", "2×click", () => editCard(ids[0] ?? ""))}
-            {barButton("Ask Claude", "A", askAboutSelection)}
-            {barButton("Frame", "F", frameIt)}
-            {barButton("Open", "↵", () => openCard(ids[0] ?? ""))}
-            {barButton("More", null, () => {
-              const el = document.querySelector<HTMLElement>(`[data-card="${ids[0]}"]`)?.getBoundingClientRect();
-              setMenu({ target: { kind: "card", id: ids[0] ?? "" }, x: (el?.right ?? 400) - 40, y: (el?.top ?? 200) - 4 });
-            })}
-          </>
-        ) : (
-          <>
-            <span className="px-1.5 text-xs text-muted-foreground">{ids.length} selected</span>
-            {barButton("Frame them", "F", frameIt)}
-            {barButton("Ask Claude", "A", askAboutSelection)}
-            {barButton(`Delete ${ids.length}`, "⌫", () => removeMany(ids), "danger")}
-          </>
-        )}
-      </div>
-    );
-  };
-  // Everything you can do to what was right-clicked, with its key.
-  const menuActions = (t: ContextTarget): { title: string; actions: MenuAction[] } => {
-    if (t.kind === "card") {
-      const n = prod.nodes.find((x) => x.id === t.id);
-      const many = selection.length > 1 && selection.includes(t.id);
-      if (many)
-        return {
-          title: `${selection.length} cards`,
-          actions: [{ label: "Frame them", keys: "F", run: frameIt }, { label: "Ask Claude about them", keys: "A", run: askAboutSelection }, "-", { label: `Delete ${selection.length}`, keys: "⌫", danger: true, run: () => removeMany(selection) }],
-        };
-      return {
-        title: n?.label ?? "Card",
-        actions: [
-          ...(ghosts?.has(t.id) ? ([{ label: "Keep Claude's change", keys: "Tab", run: keep }, { label: "Undo Claude's change", keys: "U", run: undoClaude }, "-"] as MenuAction[]) : []),
-          { label: "Edit here", keys: "2×click", run: () => editCard(t.id) },
-          { label: "Open in the panel", keys: "↵", run: () => openCard(t.id) },
-          { label: "Ask Claude about it", keys: "A", run: askAboutSelection },
-          { label: "Put it in a frame", keys: "F", run: frameIt },
-          { label: "Center it", keys: "⇧2", run: () => canvas.current?.focus(t.id) },
-          "-",
-          { label: "Delete", keys: "⌫", danger: true, run: () => removeMany([t.id]) },
-        ],
-      };
-    }
-    if (t.kind === "link") {
-      const e = t.edge;
-      return {
-        title: `${labelOf(e.from)} to ${labelOf(e.to)}`,
-        actions: [
-          ...(["finds", "tries", "pays"] as const).map((k) => ({ label: e.label === k ? `Is “${k}” (clear it)` : `Mark it “${k}”`, run: () => setLinkKind(e, e.label === k ? null : k) })),
-          "-",
-          { label: "Remove the link", keys: "⌫", danger: true, run: () => unlink(e) },
-        ],
-      };
-    }
-    if (t.kind === "frame") {
-      const f = (prod.frames ?? []).find((x) => x.id === t.id);
-      const inside = prod.nodes.filter((n) => frameOf(n.at, prod.frames)?.id === t.id).map((n) => n.id);
-      return {
-        title: f?.label ?? "Frame",
-        actions: [
-          { label: "Rename", keys: "2×click", run: () => canvas.current?.renameFrame(t.id) },
-          { label: `Select its ${inside.length} cards`, disabled: !inside.length, run: () => select(inside) },
-          { label: "Ask Claude about it", disabled: !inside.length, run: () => {
-            select(inside);
-            askAboutSelection();
-          } },
-          "-",
-          { label: "Remove the frame (cards stay)", danger: true, run: () => setFrames((prod.frames ?? []).filter((x) => x.id !== t.id), {}) },
-        ],
-      };
-    }
-    return {
-      title: "The board",
-      actions: [
-        { label: "Add a card here", keys: "C", run: () => add("audience", t.at) },
-        { label: "Add a note here", keys: "N", run: () => add("note", t.at) },
-        "-",
-        { label: "Tidy into frames", run: () => canvas.current?.tidy() },
-        { label: "Fit everything", keys: "⇧1", run: () => canvas.current?.fit() },
-        { label: "Overview: each frame's totals", keys: "⌘−", disabled: !(prod.frames ?? []).length, run: () => canvas.current?.overview() },
-        "-",
-        { label: "Save a checkpoint", run: () => void api.saveCheckpoint(ws.product, "").then(() => (onReload(), toast.show("Checkpoint saved")), (e: Error) => setError(e.message)) },
-        { label: "Replay today", run: startReplay },
-        "-",
-        { label: "Find anything", keys: "⌘K", run: () => setPalette(true) },
-        { label: "History", run: () => setHistoryOpen(true) },
-        { label: "Keys", keys: "?", run: () => setKeysOpen(true) },
-      ],
-    };
-  };
-  // One line at the foot of the canvas that teaches the next thing, until you've done it three times.
-  const hint = (() => {
-    const pick = (id: string, text: string) => (hintLearned(id) ? null : { id, text });
-    if (ghosts?.size) return pick("keep", `${agentLabel === "Claude Code" ? "Claude" : agentLabel}'s new cards are faded: Tab keeps them, U undoes`);
-    if (zoomedOut) return pick("far", "Each frame shows its totals; zoom in to see its cards");
-    if (selection.length > 1) return pick("multi", "F frames them · A asks Claude about them · ⌫ deletes · right-click for more");
-    if (selection.length === 1) return pick("select", "Double-click to edit · A asks Claude · F frames it · right-click for more");
-    if ((prod.frames ?? []).length > 1 && prod.nodes.length > 8) return pick("overview", "Zoom out (⌘ −) to see each frame's totals");
-    return pick("start", "Click a card to select it · double-click the board for a note · ⌘K finds anything · ? lists the keys");
-  })();
-  // First run, in the GTM's own terms: four things that make Tract useful, each a click away.
-  const checklist = [
-    { id: "bet", label: "Write the bet", done: Boolean(bet?.says), run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true })) },
-    { id: "board", label: "Keep Claude's first board", done: prod.nodes.length > 0 && (!last || settled), run: () => (last && !settled ? keep() : undefined) },
-    { id: "count", label: "Count your first sale", done: (bet?.count?.n ?? 0) > 0 || Boolean(bet?.primary), run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true })) },
-    { id: "copy", label: "Publish or send one piece of copy", done: ws.assets.some((a) => a.published || a.delivered), run: () => (ws.assets[0] ? showAsset(ws.assets[0].id) : setPop("copy")) },
-  ];
-  const checklistShown = wide && !checklistHidden && checklist.some((c) => !c.done);
-
-  // The Claude tab: about the selection, or the whole GTM when nothing is selected.
-  const claudeScope = selection;
-  const claudeTalk = scopeOf(ws.requests, claudeScope);
-  const suggested = offer ? suggestBet(offer, new Date(now)) : null;
-  const claudePanel = (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-4 py-2.5 text-xs text-muted-foreground">
-        <span>About</span>
-        {claudeScope.length === 0 ? (
-          <span className="rounded-[6px] bg-muted px-2 py-0.5 text-foreground">{gtmName}</span>
-        ) : (
-          claudeScope.slice(0, 3).map((id) => {
-            const n = prod.nodes.find((x) => x.id === id);
-            const a = n ? areaOf(n) : null;
-            return (
-              <span key={id} className="flex max-w-[150px] items-center gap-1.5 rounded-[6px] bg-selection/10 px-2 py-0.5 text-foreground">
-                {a && <span className={cn("size-1.5 shrink-0 rounded-full", AREA_BG[a])} aria-hidden="true" />}
-                <span className="truncate">{n?.label ?? id}</span>
-              </span>
-            );
-          })
-        )}
-        {claudeScope.length > 3 && <span>+{claudeScope.length - 3}</span>}
-      </div>
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-        {claudeScope.length === 0 &&
-          (bet && !editingBet && (bet.says || bet.test?.pass) ? (
-            <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} />
-          ) : (
-            <section aria-label="Write the bet" className="space-y-2 rounded-[18px] bg-background p-4 shadow-card ring-1 ring-border/60">
-              <h3 className="text-sm font-semibold">{bet?.says ? "Change the bet" : `What is ${gtmName} betting on?`}</h3>
-              {!bet?.says && suggested && (
-                <div className="space-y-2.5 rounded-tile bg-surface p-3 ring-1 ring-border">
-                  <p className="text-xs text-muted-foreground">From your file</p>
-                  <p className="text-sm text-foreground">
-                    {suggested.says}. Stop if fewer than {suggested.test.pass} by {new Date(`${suggested.test.by}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}.
-                  </p>
-                  <Button
-                    size="sm"
-                    onClick={() => void api.setBet(ws.product, { stage: "testing", says: suggested.says, test: suggested.test, primary: "", log: [] }).then(onReload, (e: Error) => setError(e.message))}
-                  >
-                    Use this bet
-                  </Button>
-                  <p className="text-xs text-muted-foreground">Or write your own below.</p>
-                </div>
-              )}
-              <BetSentence key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} onSaved={onReload} />
-              {editingBet && (
-                <Button size="sm" variant="ghost" onClick={() => setEditingBet(false)}>
-                  Done
-                </Button>
-              )}
-            </section>
-          ))}
-        {last && !settled && claudeScope.length > 0 && (
-          <div className="flex items-center gap-2 rounded-[12px] bg-muted px-3 py-2 text-xs">
-            <span className="min-w-0 flex-1 truncate text-muted-foreground">Claude's last change: {last.added.length + last.changed.length + last.removed.length} edits</span>
-            <button type="button" onClick={undoClaude} disabled={undoing} className="text-muted-foreground hover:text-foreground">
-              Undo
-            </button>
-            <button type="button" onClick={keep} className="font-medium text-foreground">
-              Keep
-            </button>
-          </div>
-        )}
-        {last && !settled && claudeScope.length === 0 && <ChangeReview who={agentLabel} change={last} nodes={prod.nodes} settled={false} busy={undoing} now={now} onSelect={(id) => select([id])} onKeep={keep} onUndo={undoClaude} />}
-        {claudeTalk.length > 0 ? <Conversation requests={claudeTalk} arch={prod} runner={ws.runner} onChanged={onReload} onError={setError} /> : <p className="text-sm text-muted-foreground">{claudeScope.length ? "Ask Claude anything about what's selected." : `Ask Claude anything about ${gtmName}.`}</p>}
-      </div>
-      <form
-        className="border-t border-border p-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const t = ask.trim();
-          if (!t || asking) return;
-          askToNotify();
-          void onAsk(t).then(() => setAsk(""));
-        }}
-      >
-        <div className="overflow-hidden rounded-[16px] bg-background ring-1 ring-border focus-within:ring-selection">
-          <textarea
-            id={BAR_INPUT}
-            value={ask}
-            onChange={(e) => setAsk(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                e.currentTarget.form?.requestSubmit();
-              }
-            }}
-            rows={2}
-            placeholder={selection.length === 0 ? `Ask about ${gtmName}` : placeholder.replace(", or / for anything", "")}
-            aria-label="Ask Claude"
-            className="block w-full resize-none bg-transparent px-3.5 pt-3 text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
-          />
-          <div className="flex items-center gap-2 border-t border-border px-2 py-1.5">
-            <span className="text-[11px] text-muted-foreground">{busy ? "Claude is working · ↵ queues another" : "↵ to send · ⇧↵ new line"}</span>
-            <Button type="submit" size="icon" disabled={!ask.trim() || asking} className="ml-auto size-7" aria-label="Send">
-              <ArrowUp />
-            </Button>
-          </div>
-        </div>
-      </form>
-    </div>
-  );
-
-  // With no card open there's only the Claude tab, whatever was last picked.
-  const shownTab = editor ? tab : tab === "card" ? "claude" : tab;
-  // "Write the bet" is always in the Claude tab here, so the Inbox doesn't repeat it.
-  const inboxItems = ws.waiting.filter((t) => t.kind !== "bet");
-  const tabBtn = (id: "card" | "claude" | "activity", label: string) => (
-    <button type="button" role="tab" aria-selected={shownTab === id} onClick={() => setTab(id)} className={cn("relative h-11 text-[13px] outline-none focus-visible:text-foreground", shownTab === id ? "font-medium text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-foreground" : "text-muted-foreground hover:text-foreground")}>
-      {label}
-    </button>
-  );
-
-  if (wide)
-    return (
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {/* The top bar, after pen.dev: which product, which GTM and its bet, what Claude is doing, the file. */}
-        <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border bg-background pr-3 pl-2">
-          {switcher}
-          <span className="text-sm text-border" aria-hidden="true">
-            /
-          </span>
-          <span className="min-w-0 leading-tight">
-            <span className="block truncate text-sm font-medium text-foreground">{gtmName}</span>
-            {bet?.says && <span className="block max-w-[60ch] truncate text-[11px] text-muted-foreground">{bet.says}{page?.bet?.of ? ` · ${page.bet.n ?? 0} of ${page.bet.of}` : ""}{dueWords(daysTo(bet.test?.by ?? "", now)) ? ` · ${dueWords(daysTo(bet.test?.by ?? "", now))}` : ""}</span>}
-          </span>
-          <span className="flex-1" />
-          {running.length > 0 && (
-            <button type="button" onClick={() => setTab("claude")} className="flex h-7 items-center gap-2 rounded-full bg-muted px-3 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-selection">
-              <span className="size-1.5 animate-pulse rounded-full bg-selection" aria-hidden="true" />
-              Claude is working{running[0]?.selection.length ? ` on ${running[0].selection.length} card${running[0].selection.length === 1 ? "" : "s"}` : ""}
-            </button>
-          )}
-          <ChecksPill checks={checks} onClick={() => setChecksOpen(true)} />
-          <Tooltip label="History: yours and Claude's, undo to any point">
-            <Button variant="ghost" size="sm" className="h-7 gap-1.5 px-2.5 text-xs text-muted-foreground" aria-label="History" onClick={() => setHistoryOpen(true)}>
-              <History2 className="size-3.5" /> History
-            </Button>
-          </Tooltip>
-          <button type="button" onClick={() => setPalette(true)} className="flex h-7 items-center gap-2 rounded-full px-2.5 text-xs text-muted-foreground ring-1 ring-border outline-none hover:text-foreground focus-visible:ring-selection">
-            <Search className="size-3.5" aria-hidden="true" /> Find <kbd className="font-sans">⌘K</kbd>
-          </button>
-          <Tooltip label="Where this GTM lives: one plain file in the repo, read by your coding agent">
-            <span className="flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 font-mono text-[11px] text-muted-foreground ring-1 ring-border">
-              <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
-              {ws.file}
-            </span>
-          </Tooltip>
-        </header>
-        <NumbersStrip readings={ws.readings} nodes={ws.architecture.nodes} bet={bet} activity={ws.activity} onCard={(id) => showCards([id])} />
-        <div className="flex min-h-0 min-w-0 flex-1">
-          <aside aria-label="GTMs, inbox and layers" className="w-64 shrink-0 overflow-y-auto border-r border-border bg-background">
-            <PagesList
-              ws={ws}
-              onCompare={() => setComparing(true)}
-              onChanged={() => {
-                select([]);
-                openInbox(null);
-                onReload();
-              }}
-              onError={setError}
-            />
-            {checklistShown && (
-              <section aria-label="Getting started" className="border-t border-border px-2 pt-2 pb-3">
-                <div className="flex h-8 items-center justify-between pr-1 pl-2">
-                  <h2 className="text-xs font-medium text-muted-foreground">
-                    Getting started · {checklist.filter((c) => c.done).length} of {checklist.length}
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      localStorage.setItem(`tract:checklist:${ws.product}`, "hidden");
-                      setChecklistHidden(true);
-                    }}
-                    className="text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:underline"
-                  >
-                    Hide
-                  </button>
-                </div>
-                <ul className="space-y-px">
-                  {checklist.map((c) => (
-                    <li key={c.id}>
-                      <button type="button" disabled={c.done} onClick={c.run} className="flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left text-[12.5px] outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-selection disabled:hover:bg-transparent">
-                        <span className={cn("grid size-4 shrink-0 place-items-center rounded-full ring-1", c.done ? "bg-success text-background ring-success" : "ring-border")} aria-hidden="true">
-                          {c.done && <Check className="size-2.5" strokeWidth={3} />}
-                        </span>
-                        <span className={c.done ? "text-muted-foreground line-through" : "text-foreground"}>{c.label}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
-            <InboxList items={inboxItems} open={inboxOpen} onOpen={(t) => openInbox(inboxOpen === t.id ? null : t.id)} />
-            <LayersList arch={prod} selected={selection} onSelect={select} />
-          </aside>
-          <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
-            <div className="absolute inset-0">
-              {empty ? (
-                <div className="canvas-fill grid h-full place-items-center p-6">
-                  <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} onAdd={(st) => (st ? addNamed(st.kind, st.label, st.at) : add("audience", [0, 0]))} />
-                </div>
-              ) : (
-                <FreeCanvas
-                  handle={canvas}
-                  fitKey={`${ws.product}/${ws.page}`}
-                  focus={selected ? { id: selected } : null}
-                  items={cards.map((c) => ({ id: c.node.id, label: c.node.label, kind: c.node.kind, at: c.node.at ?? [0, 0] }))}
-                  edges={prod.edges}
-                  selected={selection}
-                  kinds={PLACEABLE}
-                  renderCard={(id) => {
-                    const c = cards.find((x) => x.node.id === id);
-                    return c ? cardView(c) : null;
-                  }}
-                  onSelect={(ids) => {
-                    select(ids);
-                    if (ids.length) {
-                      openInbox(null);
-                      setTab(ids.length === 1 ? "card" : "claude");
-                    }
-                  }}
-                  onMove={moveTo}
-                  onCreate={(kind, at) => add(kind, at)}
-                  onDelete={removeMany}
-                  onOpen={(id) => {
-                    // Double-click: edit it where it sits.
-                    hintUsed("select");
-                    select([id]);
-                    setEditing(id);
-                  }}
-                  onLink={link}
-                  onUnlink={unlink}
-                  laneOf={laneSlot}
-                  laneTitle={(col) => COLUMNS[col]?.title ?? "Notes"}
-                  ghosts={ghosts}
-                  claude={claudeCursor}
-                  linkNote={linkNote}
-                  onLinkKind={setLinkKind}
-                  selectionBar={selectionBar}
-                  onContext={(target, x, y) => setMenu({ target, x, y })}
-                  onZoomChange={(k) => {
-                    setZoomedOut(k < 0.55);
-                    if (k < 0.55) hintUsed("overview");
-                  }}
-                  frameSummary={frameSummary}
-                  flashes={flashes}
-                  frames={prod.frames ?? []}
-                  onFrames={setFrames}
-                  pins={pins}
-                  onPin={(id) => openInbox(ws.waiting.find((t) => t.ref?.card === id)?.id ?? null)}
-                  open={null}
-                  dim={dim}
-                  bar={(tools) => (
-                    <div className="flex flex-col items-center gap-2">
-                      {catchingUp && (
-                        <CatchUp
-                          product={ws.product}
-                          steps={catchUpSteps}
-                          onFocus={focusCard}
-                          onDone={() => {
-                            setCatchUpFor(null);
-                            canvas.current?.fit();
-                          }}
-                        />
-                      )}
-                      <AnimatePresence initial={false}>{[errorLine, popped].filter(Boolean)}</AnimatePresence>
-                      {replay && <ReplayBar snaps={replay.snaps} i={replay.i} onIndex={replayTo} onExit={() => setReplay(null)} onRestore={restoreReplay} />}
-                      {hint && !catchingUp && !replay && (
-                        <p key={hint.id} role="note" className="pointer-events-none rounded-full bg-background/85 px-3 py-1 text-xs text-muted-foreground shadow-card backdrop-blur-sm">
-                          {hint.text}
-                        </p>
-                      )}
-                      <div className="pointer-events-auto flex items-center gap-1 rounded-[14px] bg-background p-1 shadow-float ring-1 ring-border">
-                        {tools}
-                        {many.length > 0 && (
-                          <Button size="sm" variant="ghost" className="h-8 rounded-tile text-destructive hover:text-destructive" onClick={() => removeMany(many.map((c) => c.node.id))}>
-                            Delete {many.length}
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                />
-              )}
-            </div>
-          </main>
-          <aside aria-label={inboxItem ? "Waiting on you" : shownTab === "card" && editor ? editor.label : "Claude"} role="dialog" data-canvas-panel className="flex w-[320px] shrink-0 flex-col border-l border-border bg-background 2xl:w-[360px]">
-            {inboxItem ? (
-              <div className="min-h-0 flex-1 overflow-y-auto">
-                {head("Waiting on you", () => openInbox(null))}
-                <div className="space-y-4 px-4 pb-4">
-                  <Gate flat product={ws.product} items={[inboxItem]} bet={bet} onChanged={onReload} actions={gateActions} />
-                  {inboxItem.ref?.card && prod.nodes.some((n) => n.id === inboxItem.ref?.card) && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        const id = inboxItem.ref?.card ?? "";
-                        openInbox(null);
-                        select([id]);
-                        setTab("card");
-                      }}
-                    >
-                      Show the card
-                    </Button>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <>
-                <div role="tablist" aria-label="Right panel" className="flex shrink-0 items-center gap-5 border-b border-border px-4">
-                  {editor && tabBtn("card", asset ? "Copy" : current?.node.kind === "note" ? "Note" : "Card")}
-                  {tabBtn("claude", "Claude")}
-                  {tabBtn("activity", waitingRuns ? `Activity · ${waitingRuns}` : "Activity")}
-                </div>
-                {shownTab === "card" && editor ? <div className="min-h-0 flex-1 overflow-y-auto">{editor.content}</div> : shownTab === "activity" ? activityPanel : claudePanel}
-              </>
-            )}
-          </aside>
-        </div>
-        <Sheet open={comparing} onOpenChange={setComparing} title={`Compare ${ws.pages.length} GTMs`} className="max-w-3xl">
-          <Compare
-            pages={ws.pages}
-            open={ws.page}
-            onOpen={(id) => {
-              setComparing(false);
-              if (id !== ws.page) void api.openPage(ws.product, id).then(onReload, (e: Error) => setError(e.message));
-            }}
-          />
-        </Sheet>
-        {menu && (() => {
-          const m = menuActions(menu.target);
-          return <ContextMenu x={menu.x} y={menu.y} title={m.title} actions={m.actions} onClose={() => setMenu(null)} />;
-        })()}
-        <Sheet open={historyOpen} onOpenChange={setHistoryOpen} title="History" className="max-w-md">
-          <History
-            now={now}
-            rows={[
-              ...history.undos.map((h): HistoryRow => ({ key: `you-${h.id}`, who: "you", said: h.said, at: h.at, undo: () => undoTo(h.id) })),
-              ...ws.history.map((h): HistoryRow => ({
-                key: `claude-${h.at}`,
-                who: "claude",
-                said: h.why || `Changed ${h.added.length + h.changed.length + h.removed.length} cards`,
-                at: Date.parse(h.at),
-                kept: h.settled === true,
-                undo: () => void api.undo(ws.product, h.at).then(onReload, (e: Error) => setError(e.message)),
-              })),
-            ].sort((a, b) => b.at - a.at)}
-          />
-        </Sheet>
-        <Sheet open={checksOpen} onOpenChange={setChecksOpen} title="Checks" className="max-w-md">
-          <ChecksPanel
-            checks={checks}
-            checking={checking}
-            onCheck={checkNow}
-            onOpen={(c) => {
-              setChecksOpen(false);
-              const a = c.asset ? ws.assets.find((x) => x.id === c.asset) : null;
-              if (a) showAsset(a.id);
-              else if (c.card) showCards([c.card]);
-            }}
-            onFix={
-              ws.runner
-                ? () => {
-                    setChecksOpen(false);
-                    const reds = checks.checks.filter((c) => c.level === "fail");
-                    void askAbout([...new Set(reds.flatMap((c) => (c.card ? [c.card] : [])))], `Fix these red checks on the GTM, then call get_checks to confirm they pass. Say which you couldn't fix and why.\n${reds.map((c) => `- ${c.title}. ${c.detail}`).join("\n")}`, `Fix the ${reds.length === 1 ? "red check" : `${reds.length} red checks`}`);
-                    setTab("claude");
-                  }
-                : null
-            }
-          />
-        </Sheet>
-        <Sheet open={keysOpen} onOpenChange={setKeysOpen} title="Keys" className="max-w-md">
-          <KeysList />
-        </Sheet>
-        <CommandPalette open={palette} onOpenChange={setPalette} items={paletteItems} commands={commands} hide={["waiting", "talk"]} />
-        {undoDialog}
-        <Toaster />
-      </div>
-    );
-
+function Wide({ x, switcher }: { x: X; switcher: ReactNode }) {
+  const { c } = x;
+  const empty = c.ws.architecture.nodes.length === 0;
+  const addStarter = (st: Starter) => c.select({ kind: "edit", id: c.board.add(st.kind, st.at, st.label) });
   return (
-    <div className="flex min-h-0 min-w-0 flex-1">
-      <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
-        {ws.pages.length > 1 && (
-          <nav aria-label="GTMs" className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-border px-4 py-2.5">
-            {ws.pages.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                aria-current={p.id === ws.page ? "page" : undefined}
-                onClick={() => p.id !== ws.page && void api.openPage(ws.product, p.id).then(onReload, (e: Error) => setError(e.message))}
-                className={cn("flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-selection", p.id === ws.page ? "bg-foreground font-medium text-background" : "bg-muted text-foreground")}
-              >
-                {p.name}
-                {p.bet?.of ? <span className={cn("text-[11px] tabular-nums", p.id === ws.page ? "text-background/70" : "text-muted-foreground")}>{p.bet.n ?? 0}/{p.bet.of}</span> : null}
-              </button>
-            ))}
-          </nav>
-        )}
-        <section aria-label="Waiting on you" className="shrink-0 space-y-2 border-b border-border px-4 py-4">
-          <InboxDeck product={ws.product} items={queue} bet={bet} onChanged={onReload} actions={gateActions} />
-        </section>
-        <div className="border-b border-border px-4 py-3">
-          <BetSentence key={ws.product} product={ws.product} bet={bet} onSaved={onReload} />
-        </div>
-        {(errorLine || trail) && (
-          <div className="flex flex-col gap-2 px-4 pt-3">
-            <AnimatePresence initial={false}>
-              {errorLine}
-              {trail}
-            </AnimatePresence>
-          </div>
-        )}
-        {empty ? <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} /> : lists}
-      </main>
-      <Sheet open={Boolean(current)} onOpenChange={(o) => !o && select([])} title={current ? (current.node.kind === "note" ? "Note" : current.node.label) : ""} className="max-w-md">
-        {current && sheetThread(current)}
-      </Sheet>
-      <Sheet open={Boolean(asset) && !current} onOpenChange={(o) => !o && showAsset(null)} title={asset ? asset.title || KIND_LABEL[asset.kind] : ""} className="max-w-md">
-        {asset && <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-3">{assetBody(asset)}</div>}
-      </Sheet>
-      {undoDialog}
-      <Toaster />
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <TopBar x={x} switcher={switcher} />
+      <div className="flex min-h-0 min-w-0 flex-1">
+        <aside aria-label="GTMs and what waits on you" className="w-64 shrink-0 overflow-y-auto border-r border-border bg-background">
+          <GtmList
+            ws={c.ws}
+            onChanged={() => {
+              c.select(NONE);
+              c.reload();
+            }}
+            onError={c.fail}
+          />
+          <section aria-label="Waiting on you" className="border-t border-border px-2 pt-2 pb-3">
+            <h2 className="flex h-8 items-center pl-2 text-xs font-medium text-muted-foreground">Waiting on you{c.ws.waiting.length ? ` · ${c.ws.waiting.length}` : ""}</h2>
+            <Gate product={c.ws.product} items={c.ws.waiting} actions={x.gate} onChanged={c.reload} />
+          </section>
+        </aside>
+        <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+          {empty ? (
+            <div className="canvas-fill grid h-full place-items-center p-6">
+              <EmptyBoard product={c.ws.product} runner={c.ws.runner} requests={c.ws.requests} onReload={c.reload} onAdd={addStarter} />
+            </div>
+          ) : (
+            <Board c={c} notices={<Notices c={c} error={x.shownError} onDismiss={x.dismiss} />} />
+          )}
+        </main>
+        <RightPanel x={x} />
+      </div>
+      <CommandPalette open={x.overlay === "palette"} onOpenChange={(o) => x.setOverlay(o ? "palette" : "none")} items={paletteItems(c, x.verbs)} />
     </div>
   );
 }
+
+function RightPanel({ x }: { x: X }) {
+  const { c } = x;
+  const title = titleOf(c);
+  const runs = c.ws.runs.filter((r) => !r.settled && r.changes.length).length;
+  const tabs: [Tab, string][] = [
+    ["inspect", title.tab],
+    ["activity", runs ? `Activity · ${runs}` : "Activity"],
+  ];
+  const feed = {
+    card: (ids: string[]) => {
+      const here = ids.filter((id) => c.ws.architecture.nodes.some((n) => n.id === id));
+      if (here[0]) c.canvas.current?.focus(here[0]);
+      if (here.length) c.select({ kind: "cards", ids: here });
+    },
+    keepRun: (run: string) => void api.keepRun(c.ws.product, run).then(c.reload, (e: unknown) => c.fail(messageOf(e))),
+    undoRun: (run: string) => void api.undoRun(c.ws.product, run).then(c.reload, (e: unknown) => c.fail(messageOf(e))),
+    saveCheckpoint: (name: string) => void api.saveCheckpoint(c.ws.product, name).then(c.reload, (e: unknown) => c.fail(messageOf(e))),
+    restoreCheckpoint: (id: number) => void api.restoreCheckpoint(c.ws.product, id).then(c.reload, (e: unknown) => c.fail(messageOf(e))),
+    openCheck: (k: GtmCheck) => {
+      if (k.asset) c.select({ kind: "copy", id: k.asset });
+      else if (k.card) x.gate.showCard(k.card);
+    },
+    fix: c.ws.runner ? (reds: GtmCheck[]) => void c.ask([...new Set(reds.flatMap((k) => (k.card ? [k.card] : [])))], `Fix these red checks on the GTM, then call get_checks to confirm they pass. Say which you couldn't fix and why.\n${reds.map((k) => `- ${k.title}. ${k.detail}`).join("\n")}`, `Fix the ${plural(reds.length, "red check")}`) : null,
+    fail: c.fail,
+  };
+  return (
+    <aside aria-label={x.tab === "activity" ? "Activity" : title.name} role="dialog" data-canvas-panel className="flex w-[320px] shrink-0 flex-col border-l border-border bg-background 2xl:w-[360px]">
+      <div role="tablist" aria-label="Right panel" className="flex shrink-0 items-center gap-5 border-b border-border px-4">
+        {tabs.map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={x.tab === id} onClick={() => x.setTab(id)} className={cn("relative h-11 text-[13px] outline-none focus-visible:text-foreground", x.tab === id ? "font-medium text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-foreground" : "text-muted-foreground hover:text-foreground")}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {x.tab === "activity" ? <ActivityPanel ws={c.ws} busy={c.agent.undoing} on={feed} /> : <Inspector c={c} />}
+    </aside>
+  );
+}
+
+

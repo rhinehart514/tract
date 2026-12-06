@@ -1,10 +1,6 @@
 // Watching a GTM change fast: the feed in words, agents' writes grouped into runs (kept or undone
 // as one), the trust switch, checkpoints, and the checks that run on every write.
 
-import { cpSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { diffBoards, sayDiff } from "../src/canvas/activity.ts";
@@ -12,33 +8,21 @@ import { createLinkCheck, runChecks, type ChecksInput } from "../src/canvas/gtmc
 import type { Architecture, ArchNode } from "../src/core/types.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { openDb } from "../src/shared/db.ts";
+import { fixture, session, toolsOf } from "./helpers.ts";
 
-const EXAMPLE = fileURLToPath(new URL("./fixtures/strelva", import.meta.url));
 const P = "strelva";
 
 let gtm: Gtm;
 beforeEach(() => {
-  const dir = mkdtempSync(join(tmpdir(), "tract-watch-"));
-  cpSync(EXAMPLE, dir, { recursive: true });
   gtm = createGtm(openDb(":memory:"));
-  gtm.truth.register(dir);
+  gtm.truth.register(fixture());
   // The board as Tract first sees it is where the feed starts.
   gtm.observe(P, "you");
 });
 
-type Tool = { handler: (a: unknown) => Promise<{ content: { text: string }[] }> };
-const call = async (name: string, args: Record<string, unknown>) => {
-  const tools = (buildServer(gtm) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools;
-  const t = tools[name];
-  if (!t) throw new Error(`no tool ${name}`);
-  const r = await t.handler(args);
-  return JSON.parse(r.content[0]?.text ?? "null") as Record<string, unknown>;
-};
-// One server for a whole conversation, the way a harness holds one connection.
-const session = () => {
-  const tools = (buildServer(gtm) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools;
-  return async (name: string, args: Record<string, unknown>) => JSON.parse((await (tools[name] as Tool).handler(args)).content[0]?.text ?? "null") as Record<string, unknown>;
-};
+// A new connection per call; `conversation()` holds one for a whole conversation.
+const call = (name: string, args: Record<string, unknown>) => session(buildServer(gtm))(name, args);
+const conversation = () => session(buildServer(gtm));
 const card = (id: string, label: string, at: [number, number] = [2000, 2000]): ArchNode => ({ id, kind: "audience", label, status: "idea", at });
 const withCards = (...extra: ArchNode[]): Architecture => {
   const a = gtm.truth.architecture(P);
@@ -71,7 +55,7 @@ describe("the feed", () => {
 
 describe("runs", () => {
   it("groups an agent's writes under the prompt it began with, and keeps them as one", async () => {
-    const mcp = session();
+    const mcp = conversation();
     await mcp("begin_run", { product: P, prompt: "find two new audiences", agent: "Codex" });
     await mcp("propose_architecture", { product: P, description: "Added pest pros", architecture: withCards(card("pros", "Pest pros")), agent: "Codex" });
     await mcp("propose_architecture", { product: P, description: "Renamed and added vets", architecture: withCards(card("pros", "Pest control pros"), card("vets", "Vets")), agent: "Codex" });
@@ -84,7 +68,7 @@ describe("runs", () => {
 
   it("undoes a run as one, back to the board before it", async () => {
     const before = gtm.truth.architecture(P).nodes.map((n) => n.id).sort();
-    const mcp = session();
+    const mcp = conversation();
     await mcp("begin_run", { product: P, prompt: "go wild", agent: "Codex" });
     await mcp("propose_architecture", { product: P, description: "one", architecture: withCards(card("x1", "One")), agent: "Codex" });
     await mcp("propose_architecture", { product: P, description: "two", architecture: withCards(card("x1", "One"), card("x2", "Two")), agent: "Codex" });
@@ -126,7 +110,7 @@ describe("the trust switch", () => {
   });
 
   it("can't be set, and runs can't be kept, by any agent tool", () => {
-    const names = Object.keys((buildServer(gtm) as unknown as { _registeredTools: Record<string, unknown> })._registeredTools);
+    const names = Object.keys(toolsOf(buildServer(gtm)));
     expect(names).toEqual(expect.arrayContaining(["begin_run", "get_activity", "get_runs", "get_checks", "save_checkpoint", "list_checkpoints", "restore_checkpoint", "fork_gtm"]));
     expect(names.some((n) => /trust|keep|settle|approve|undo_run/.test(n))).toBe(false);
   });
@@ -134,7 +118,7 @@ describe("the trust switch", () => {
 
 describe("checkpoints", () => {
   it("an agent going back to one takes back agents' cards and never a person's", async () => {
-    const mcp = session();
+    const mcp = conversation();
     await mcp("save_checkpoint", { product: P, name: "before the blitz", agent: "Codex" });
     await mcp("propose_architecture", { product: P, description: "blitz", architecture: withCards(card("b1", "Blitz")), agent: "Codex" });
     // The person adds a card of their own during the run.

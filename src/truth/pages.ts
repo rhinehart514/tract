@@ -5,7 +5,7 @@
 
 import { startOf, targetOf } from "../core/bet.ts";
 import type { PageInfo } from "../core/types.ts";
-import { GtmError } from "../shared/errors.ts";
+import { GtmError } from "../shared/sql.ts";
 import { MAIN_PAGE, readDoc, updateDoc, type Tract } from "./files.ts";
 
 const slug = (s: string): string =>
@@ -41,7 +41,8 @@ const swap = (d: Tract, id: string): void => {
   if (!to) throw new GtmError(`No GTM "${id}" in this file.`, 404, "no_page");
   if (id === d.page) return;
   // Each GTM keeps its own board, Claude's changes to it, and its own bet.
-  d.pages = pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name, board: d.board, history: d.history, ...(d.bet ? { bet: d.bet } : {}) } : p.id === id ? { id: p.id, name: p.name } : p));
+  const left = { board: d.board, history: d.history, ...(d.bet ? { bet: d.bet } : {}) };
+  d.pages = pages.map((p) => (p.id === d.page || p.id === id ? { id: p.id, name: p.name, ...(p.id === d.page ? left : {}) } : p));
   d.board = to.board ?? { nodes: [], edges: [] };
   d.history = to.history ?? [];
   d.bet = to.bet;

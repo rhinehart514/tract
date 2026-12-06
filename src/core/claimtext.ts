@@ -2,7 +2,7 @@
 // plain figures. Either way, every figure must map to a claim, and every claim a
 // copy uses must be verified before the copy can be approved.
 
-import type { Claim, ClaimUse } from "./types.ts";
+import { ASSET_KIND_LABEL, type AssetKind, type Claim, type ClaimUse } from "./types.ts";
 
 const CITE = /\s*\{([a-z0-9_.-]+)\}/gi;
 const FIGURE = /\$?\d[\d,]*(?:\.\d+)?%?(?:\/\w+)?/g;
@@ -173,3 +173,6 @@ export const excerpt = (raw: string | null): string => {
   const cut = t.slice(0, 170);
   return `${cut.slice(0, cut.lastIndexOf(" "))}…`;
 };
+
+// Copy as a person knows it: its title in quotes, else what kind it is ("the post"). Never its id.
+export const assetName = (a: { title: string; kind: AssetKind }, the = "the"): string => (a.title.trim() ? quoted(a.title) : `${the} ${ASSET_KIND_LABEL[a.kind].toLowerCase()}`);

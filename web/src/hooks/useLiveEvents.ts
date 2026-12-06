@@ -22,21 +22,20 @@ const parsed = (text: string): unknown => {
 };
 
 const apply = (qc: QueryClient, e: Change) => {
+  const bust = (queryKey: readonly string[]) => void qc.invalidateQueries({ queryKey });
   if (e.kind === "start") {
-    if (e.dir) void qc.invalidateQueries({ queryKey: keys.start(e.dir) });
-    void qc.invalidateQueries({ queryKey: keys.repos });
+    if (e.dir) bust(keys.start(e.dir));
+    bust(keys.repos);
     return;
   }
-  // What waits on you, per product, sits on the tabs: every change can move it.
-  void qc.invalidateQueries({ queryKey: keys.state });
-  if (e.kind === "products" || !e.product) {
-    void qc.invalidateQueries({ queryKey: keys.repos });
-    if (!e.product) return;
-  }
+  // What waits on you, per product, sits in the product menu: every change can move it.
+  bust(keys.state);
+  if (e.kind === "products" || !e.product) bust(keys.repos);
+  if (!e.product) return;
   // The .tract file holds the offer too, and proposals and alerts change it.
-  if (e.kind === "file" || e.kind === "offer" || e.kind === "products") void qc.invalidateQueries({ queryKey: keys.offer(e.product) });
+  if (e.kind === "file" || e.kind === "offer" || e.kind === "products") bust(keys.offer(e.product));
   // A save in flight answers with the board itself; a load now could land under it.
-  if (qc.isMutating({ mutationKey: keys.save(e.product) }) === 0) void qc.invalidateQueries({ queryKey: keys.workspace(e.product) });
+  if (qc.isMutating({ mutationKey: keys.save(e.product) }) === 0) bust(keys.workspace(e.product));
 };
 
 export function useLiveEvents(): void {
@@ -60,10 +59,10 @@ export function useLiveEvents(): void {
         dropped = false;
         wait = 1000;
       });
+      // The browser retries a dropped connection itself, but gives up for good after an error
+      // answer (a 503, a proxy page). Then we open a new one, waiting longer each time.
       s.addEventListener("error", () => {
         dropped = true;
-        // The browser retries a dropped connection itself, but gives up for good after an
-        // error answer (a 503, a proxy page). Then we open a new one, waiting longer each time.
         if (s.readyState !== EventSource.CLOSED || stopped) return;
         s.close();
         timer = window.setTimeout(open, wait);

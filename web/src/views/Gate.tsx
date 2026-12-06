@@ -1,23 +1,27 @@
-// What waits on you, for one product: the only list in Tract that asks for a click. The
-// server decides what's on it (a call to make, a bet to write, words to send or publish,
-// a fact nothing proves, something someone said, a rule Claude proposes); each row has
-// one obvious action. The first row's action is the screen's one solid button.
+// What waits on you, for one product, most pressing first: the only list in Tract that asks for
+// a click. The server decides what's on it (Workspace.waiting, the same count the product menu
+// shows): a call on the bet, a bet to write, words to read or fix, a fact nothing proves,
+// something someone said, a rule Claude proposes, what shipped, Claude's advice. Each row has
+// its actions; the first row's main one is the screen's solid button. A row about a card shows it.
 
+import { CircleDot, CircleHelp, FileText, GitPullRequest, Lightbulb, MessageSquareQuote, PenLine, Rocket, Settings2, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import type { Bet, GateItem, Stage } from "@core/types.ts";
+import type { GateItem, GateKind } from "@core/types.ts";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
+import { cn, messageOf } from "@/lib/utils";
 
 export type GateActions = {
-  // Put the cursor in the bet's first blank.
+  // Bring the bet up to write it, or to make the call on it.
   bet: () => void;
   openAsset: (id: string) => void;
   ask: (instruction: string, asked: string) => void;
   ship: () => void;
+  showCard: (id: string) => void;
 };
 
-const todayIso = () => new Date().toLocaleDateString("en-CA");
+const ICON: Record<GateKind, typeof CircleDot> = { call: CircleDot, bet: PenLine, copy: FileText, fact: CircleHelp, alert: TriangleAlert, ship: Rocket, find: MessageSquareQuote, proposal: GitPullRequest, advice: Lightbulb, setup: Settings2 };
+const TONE: Partial<Record<GateKind, string>> = { alert: "text-destructive", call: "text-warning", fact: "text-warning" };
 
 // Claude writes a reply to what someone said, as copy waiting for your yes. It never sends.
 const replyAsk = (id: number): string =>
@@ -35,166 +39,109 @@ const proofAsk = (claim: string): string =>
     `Don't change anything else.`,
   ].join(" ");
 
-// flat: one item inside the bar's queue, without its own frame.
-export function Gate({ product, items, bet, actions, onChanged, flat = false }: { product: string; items: GateItem[]; bet: Bet | null; actions: GateActions; onChanged: () => void; flat?: boolean }) {
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [killing, setKilling] = useState(false);
-  const [why, setWhy] = useState("");
+type Act = { label: string; run: () => void; quiet?: boolean };
+type RowCtx = { product: string; actions: GateActions; run: (work: () => Promise<unknown>) => void };
 
-  const run = (id: string, work: () => Promise<unknown>) => {
-    setBusy(id);
+const factActs = (t: GateItem, c: RowCtx): Act[] => {
+  const claim = t.ref?.claim ?? "";
+  const drop: Act = { label: "Drop it", run: () => c.run(() => api.dropClaim(c.product, claim)), quiet: true };
+  if (t.id.startsWith("fact-lost-")) return [{ label: "Ask Claude to fix it", run: () => c.actions.ask(proofAsk(claim), "Fix this fact") }, drop];
+  return [{ label: "It's true", run: () => c.run(() => api.confirmClaim(c.product, claim)) }, drop];
+};
+
+const findActs = (signal: number, c: RowCtx): Act[] => [
+  { label: "Write a reply", run: () => c.actions.ask(replyAsk(signal), "Write a reply") },
+  { label: "Not for us", run: () => c.run(() => api.dismiss([signal], "Not for us")), quiet: true },
+];
+const proposalActs = (id: number, c: RowCtx): Act[] => [
+  { label: "Accept", run: () => c.run(() => api.decide(id, "accepted")) },
+  { label: "Reject", run: () => c.run(() => api.decide(id, "rejected")), quiet: true },
+];
+
+const copyLabel = (t: GateItem): string => {
+  if (t.kind === "alert") return "Fix the words";
+  return t.title.startsWith("Read") ? "Read" : "Open";
+};
+
+// Each kind of thing that waits, and what you can do about it.
+const assetActs = (t: GateItem, c: RowCtx): Act[] => (t.ref?.asset ? [{ label: copyLabel(t), run: () => c.actions.openAsset(t.ref?.asset ?? "") }] : []);
+const ACTS: Record<GateKind, (t: GateItem, c: RowCtx) => Act[]> = {
+  // The call itself is made on the bet card (keep and scale, test longer, kill it), with its keys.
+  call: (_t, c) => [{ label: "Make the call", run: c.actions.bet }],
+  bet: (_t, c) => [{ label: "Write it", run: c.actions.bet }],
+  copy: assetActs,
+  alert: assetActs,
+  fact: (t, c) => (t.ref?.claim ? factActs(t, c) : []),
+  ship: (_t, c) => [{ label: "Write it up", run: c.actions.ship }],
+  find: (t, c) => (t.ref?.signal === undefined ? [] : findActs(t.ref.signal, c)),
+  proposal: (t, c) => (t.ref?.proposal === undefined ? [] : proposalActs(t.ref.proposal, c)),
+  setup: (_t, c) => [{ label: "Turn it on", run: () => c.run(() => api.commitCheck(c.product)) }],
+  advice: (t, c) => {
+    const dismiss = () => c.run(() => api.doneAdvice(c.product));
+    return t.id === "advice-taken" ? [{ label: "Done", run: dismiss }] : [{ label: "Take it", run: () => c.run(() => api.adoptAdvice(c.product)) }, { label: "Dismiss", run: dismiss, quiet: true }];
+  },
+};
+
+export function Gate({ product, items, actions, onChanged }: { product: string; items: GateItem[]; actions: GateActions; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = (work: () => Promise<unknown>) => {
+    setBusy(true);
     setError(null);
     work()
-      .then(onChanged, (e: Error) => setError(e.message))
-      .finally(() => setBusy(null));
+      .then(onChanged, (e: unknown) => setError(messageOf(e)))
+      .finally(() => setBusy(false));
   };
-  // A call on the bet, kept in its log with the date and why.
-  const call = (stage: Stage, reason: string) => {
-    const b: Bet = bet ?? { stage, says: "", test: null, primary: "", log: [] };
-    run("call", () => api.setBet(product, { ...b, count: undefined, stage, log: [...b.log, { on: todayIso(), stage, why: reason }] }));
-  };
-  const before = [...(bet?.log ?? [])].reverse().find((e, i) => i > 0 && e.stage !== "killed")?.stage ?? "holding";
-
-  if (items.length === 0)
-    return (
-      <p className="rounded-panel px-4 py-5 text-sm text-muted-foreground ring-1 ring-border">
-        All clear.
-      </p>
-    );
-
+  const ctx: RowCtx = { product, actions, run };
+  if (items.length === 0) return <p className="px-2 text-xs text-muted-foreground">Nothing waits on you.</p>;
   return (
     <div className="space-y-2">
-      <ol className={flat ? "" : "divide-y divide-border rounded-panel ring-1 ring-border"} aria-label="Waiting on you, most pressing first">
-        {items.map((t, i) => {
-          const main = i === 0 ? "default" : "outline";
-          const off = busy === t.id;
-          return (
-            <li key={t.id} className={flat ? "space-y-3" : "space-y-2 px-3.5 py-3"}>
-              <div className="min-w-0">
-                <p className={flat ? "text-base font-medium break-words text-foreground" : "text-sm font-medium break-words text-foreground"}>{t.title}</p>
-                {t.sub && <p className="line-clamp-2 text-xs text-muted-foreground">{t.sub}</p>}
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {t.kind === "call" &&
-                  (bet?.stage === "killed" ? (
-                    <Button size="sm" variant={main} disabled={off} onClick={() => call(before, "Brought back.")}>
-                      Bring it back
-                    </Button>
-                  ) : killing ? (
-                    <form
-                      className="flex w-full flex-wrap gap-1.5"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        if (why.trim()) call("killed", why.trim());
-                      }}
-                    >
-                      <Input autoFocus aria-label="Why kill it" className="h-8 min-w-40 flex-1" value={why} placeholder="No one asked for it" onChange={(e) => setWhy(e.target.value)} />
-                      <Button size="sm" type="submit" variant="destructive" disabled={!why.trim() || off}>
-                        Kill it
-                      </Button>
-                      <Button size="sm" type="button" variant="ghost" onClick={() => setKilling(false)}>
-                        Cancel
-                      </Button>
-                    </form>
-                  ) : (
-                    <>
-                      <Button size="sm" variant={main} disabled={off} onClick={() => call("scaling", "Kept it: scale it.")}>
-                        Keep and scale
-                      </Button>
-                      <Button size="sm" variant="ghost" disabled={off} onClick={actions.bet}>
-                        Test longer
-                      </Button>
-                      <Button size="sm" variant="ghost" disabled={off} onClick={() => setKilling(true)}>
-                        Kill it
-                      </Button>
-                    </>
-                  ))}
-                {t.kind === "bet" && (
-                  <Button size="sm" variant={main} onClick={actions.bet}>
-                    Write it
-                  </Button>
-                )}
-                {(t.kind === "copy" || t.kind === "alert") && t.ref?.asset && (
-                  <Button size="sm" variant={main} onClick={() => actions.openAsset(t.ref?.asset ?? "")}>
-                    {t.kind === "alert" ? "Fix the words" : t.title.startsWith("Read") ? "Read" : "Open"}
-                  </Button>
-                )}
-                {t.kind === "fact" &&
-                  t.ref?.claim &&
-                  (t.id.startsWith("fact-lost-") ? (
-                    <>
-                      <Button size="sm" variant={main} onClick={() => actions.ask(proofAsk(t.ref?.claim ?? ""), "Fix this fact")}>
-                        Ask Claude to fix it
-                      </Button>
-                      <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.dropClaim(product, t.ref?.claim ?? ""))}>
-                        Drop it
-                      </Button>
-                    </>
-                  ) : (
-                    <>
-                      <Button size="sm" variant={main} disabled={off} onClick={() => run(t.id, () => api.confirmClaim(product, t.ref?.claim ?? ""))}>
-                        It's true
-                      </Button>
-                      <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.dropClaim(product, t.ref?.claim ?? ""))}>
-                        Drop it
-                      </Button>
-                    </>
-                  ))}
-                {t.kind === "ship" && (
-                  <Button size="sm" variant={main} onClick={actions.ship}>
-                    Write it up
-                  </Button>
-                )}
-                {t.kind === "find" && t.ref?.signal !== undefined && (
-                  <>
-                    <Button size="sm" variant={main} onClick={() => actions.ask(replyAsk(t.ref?.signal ?? 0), "Write a reply")}>
-                      Write a reply
-                    </Button>
-                    <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.dismiss([t.ref?.signal ?? 0], "Not for us"))}>
-                      Not for us
-                    </Button>
-                  </>
-                )}
-                {t.kind === "proposal" && t.ref?.proposal !== undefined && (
-                  <>
-                    <Button size="sm" variant={main} disabled={off} onClick={() => run(t.id, () => api.decide(t.ref?.proposal ?? 0, "accepted"))}>
-                      Accept
-                    </Button>
-                    <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.decide(t.ref?.proposal ?? 0, "rejected"))}>
-                      Reject
-                    </Button>
-                  </>
-                )}
-                {t.kind === "setup" && (
-                  <Button size="sm" variant={main} disabled={off} onClick={() => run(t.id, () => api.commitCheck(product))}>
-                    Turn it on
-                  </Button>
-                )}
-                {t.kind === "advice" &&
-                  (t.id === "advice-taken" ? (
-                    <Button size="sm" variant={main} disabled={off} onClick={() => run(t.id, () => api.doneAdvice(product))}>
-                      Done
-                    </Button>
-                  ) : (
-                    <>
-                      <Button size="sm" variant={main} disabled={off} onClick={() => run(t.id, () => api.adoptAdvice(product))}>
-                        Take it
-                      </Button>
-                      <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.doneAdvice(product))}>
-                        Dismiss
-                      </Button>
-                    </>
-                  ))}
-              </div>
-            </li>
-          );
-        })}
+      <ol className="space-y-1" aria-label="Waiting on you, most pressing first">
+        {items.map((t, i) => (
+          <li key={t.id} className="space-y-2 rounded-[10px] px-2 py-2 hover:bg-muted/40">
+            <Title item={t} onShow={actions.showCard} />
+            <div className="flex flex-wrap gap-1.5 pl-6">
+              {ACTS[t.kind](t, ctx).map((a, j) => (
+                <Button key={a.label} size="sm" variant={mainVariant(a, i + j)} disabled={busy} onClick={a.run}>
+                  {a.label}
+                </Button>
+              ))}
+            </div>
+          </li>
+        ))}
       </ol>
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="px-2 text-sm text-destructive">
           {error}
         </p>
+      )}
+    </div>
+  );
+}
+
+const mainVariant = (a: Act, at: number): "default" | "outline" | "ghost" => {
+  if (a.quiet) return "ghost";
+  return at === 0 ? "default" : "outline";
+};
+
+function Title({ item: t, onShow }: { item: GateItem; onShow: (id: string) => void }) {
+  const Icon = ICON[t.kind];
+  const card = t.ref?.card;
+  const text = (
+    <span className="min-w-0 flex-1">
+      <span className="block text-[13px] leading-snug font-medium break-words text-foreground">{t.title}</span>
+      {t.sub && <span className="line-clamp-2 block text-xs text-muted-foreground">{t.sub}</span>}
+    </span>
+  );
+  return (
+    <div className="flex items-start gap-2">
+      <Icon className={cn("mt-0.5 size-4 shrink-0", TONE[t.kind] ?? "text-muted-foreground")} aria-hidden="true" />
+      {card ? (
+        <button type="button" onClick={() => onShow(card)} className="min-w-0 flex-1 rounded-item text-left outline-none focus-visible:ring-2 focus-visible:ring-selection">
+          {text}
+        </button>
+      ) : (
+        text
       )}
     </div>
   );

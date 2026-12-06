@@ -1,5 +1,4 @@
-// One local SQLite file holds every context's private state. Each context owns
-// its own tables (prefixed by context) and no context writes another's tables.
+// One local SQLite file holds Tract's private state: people data, requests, activity.
 // Committed strategy (each product's .tract file) lives in its repo, never here.
 
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -53,8 +52,6 @@ create table if not exists signal_readings (
   period text not null default '', source text not null, at text not null default (datetime('now'))
 );
 create table if not exists connector_grants (product text not null, name text not null, primary key (product, name));
-
-
 create table if not exists surface_previews (url text primary key, title text not null default '', description text not null default '', image text, fetched_at text not null default (datetime('now')));
 
 -- Alerts raised by events (a fact whose proof changed).
@@ -69,7 +66,7 @@ create table if not exists agent_requests (
   created_at text not null default (datetime('now'))
 );
 
--- Shared: the domain event log, agent runs, and every click (the labels agents learn from).
+-- Agent tool calls over MCP, and every click (the labels agents learn from). domain_events is no longer written.
 create table if not exists domain_events (id integer primary key, type text not null, product text not null, payload text not null, at text not null default (datetime('now')));
 create table if not exists runs (id integer primary key, product text not null, agent text not null, inputs text not null, outputs text not null, truth_version text not null, created_at text not null default (datetime('now')));
 create table if not exists clicks (id integer primary key, product text not null, target text not null, action text not null, reason text, created_at text not null default (datetime('now')));
@@ -104,20 +101,24 @@ const migrateV4 = (db: DatabaseSync, path: string): void => {
   db.exec("delete from canvas_alerts where kind != 'claim_changed'");
 };
 
+// Columns added since a table was first made: v2.1, requests run by an agent Tract starts; v4.1,
+// what each run cost, how long it took and on which model (Agent SDK runner).
+const ADDED: [table: string, column: string, type: string][] = [
+  ["agent_requests", "progress", "text not null default ''"],
+  ["agent_requests", "agent", "text not null default ''"],
+  ["agent_requests", "steps", "text not null default '[]'"],
+  ["agent_requests", "asked", "text not null default ''"],
+  ["agent_requests", "cost_usd", "real"],
+  ["agent_requests", "duration_ms", "integer"],
+  ["agent_requests", "model", "text not null default ''"],
+];
+
 export const openDb = (path = defaultDbPath()): DatabaseSync => {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   db.exec("pragma journal_mode = wal; pragma foreign_keys = off;");
   db.exec(SCHEMA);
-  // v2.1: requests can be run by an agent gtm starts.
-  if (!hasColumn(db, "agent_requests", "progress")) db.exec("alter table agent_requests add column progress text not null default ''");
-  if (!hasColumn(db, "agent_requests", "agent")) db.exec("alter table agent_requests add column agent text not null default ''");
-  if (!hasColumn(db, "agent_requests", "steps")) db.exec("alter table agent_requests add column steps text not null default '[]'");
-  if (!hasColumn(db, "agent_requests", "asked")) db.exec("alter table agent_requests add column asked text not null default ''");
-  // v4.1: what each run Tract started cost, how long it took and on which model (Agent SDK runner).
-  if (!hasColumn(db, "agent_requests", "cost_usd")) db.exec("alter table agent_requests add column cost_usd real");
-  if (!hasColumn(db, "agent_requests", "duration_ms")) db.exec("alter table agent_requests add column duration_ms integer");
-  if (!hasColumn(db, "agent_requests", "model")) db.exec("alter table agent_requests add column model text not null default ''");
+  for (const [t, col, type] of ADDED) if (!hasColumn(db, t, col)) db.exec(`alter table ${t} add column ${col} ${type}`);
   // v3: Tract never sends. The outbound ledger, batches, buyer objections and results are gone.
   for (const t of ["batch_items", "batches", "touches", "exclusions", "accounts", "buyer_signals", "results"]) db.exec(`drop table if exists ${t}`);
   migrateV4(db, path);

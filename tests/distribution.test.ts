@@ -1,10 +1,13 @@
-import { InMemoryTransport, LATEST_PROTOCOL_VERSION, McpServer, type JSONRPCMessage } from "@modelcontextprotocol/server";
+import { InMemoryTransport, LATEST_PROTOCOL_VERSION, type JSONRPCMessage } from "@modelcontextprotocol/server";
 import { describe, expect, it } from "vitest";
 import { CHANNEL_DEFS } from "../src/core/channels.ts";
 import { checkCopy } from "../src/core/checks.ts";
 import { channelRecord, channelRecords, graphemes, INDEX, resolveChannels, xLength } from "../src/core/distribution.ts";
 import { CHANNELS } from "../src/core/types.ts";
-import { ChannelRecordSchema, registerChannelTools } from "../src/mcp/channels.ts";
+import { createGtm } from "../src/app.ts";
+import { ChannelRecordSchema } from "../src/mcp/channels.ts";
+import { buildServer } from "../src/mcp/server.ts";
+import { openDb } from "../src/shared/db.ts";
 
 const blank = { to: "", subject: "", title: "", body: "" };
 const check = (channel: (typeof CHANNELS)[number], t: Partial<typeof blank>) =>
@@ -73,8 +76,7 @@ describe("the distribution index", () => {
 
 // A real MCP round trip: tools/list carries the output schema, tools/call the structured content.
 const connect = async () => {
-  const server = new McpServer({ name: "t", version: "0" }, { capabilities: { tools: {} } });
-  registerChannelTools(server);
+  const server = buildServer(createGtm(openDb(":memory:"), () => Promise.resolve([])));
   const [client, end] = InMemoryTransport.createLinkedPair();
   const waiting = new Map<number, (m: JSONRPCMessage) => void>();
   client.onmessage = (m) => {

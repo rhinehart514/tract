@@ -4,18 +4,7 @@
 
 import type { Area, ArchNode, BoardFrame, NodeKind, Shape } from "./types.ts";
 
-export const SHAPE_LABEL: Record<Shape, string> = {
-  entity: "Person or company",
-  quote: "Quote",
-  page: "Page",
-  metric: "Number",
-  bet: "Bet",
-  statement: "Statement",
-  stage: "Stages",
-  channel: "Channel",
-  container: "Group",
-  note: "Note",
-};
+export const SHAPE_LABEL: Record<Shape, string> = { entity: "Person or company", quote: "Quote", page: "Page", metric: "Number", bet: "Bet", statement: "Statement", stage: "Stages", channel: "Channel", container: "Group", note: "Note" };
 
 export const AREA_LABEL: Record<Area, string> = {
   portfolio: "Portfolio",
@@ -29,29 +18,9 @@ export const AREA_LABEL: Record<Area, string> = {
   operations: "Operations",
 };
 
-const KIND_SHAPE: Record<NodeKind, Shape> = {
-  audience: "entity",
-  intent: "quote",
-  competitor: "entity",
-  surface: "page",
-  partner: "entity",
-  value: "statement",
-  conversion: "stage",
-  loop: "stage",
-  note: "note",
-};
+const KIND_SHAPE: Record<NodeKind, Shape> = { audience: "entity", intent: "quote", competitor: "entity", surface: "page", partner: "entity", value: "statement", conversion: "stage", loop: "stage", note: "note" };
 
-const KIND_AREA: Record<NodeKind, Area | null> = {
-  audience: "intelligence",
-  intent: "intelligence",
-  competitor: "intelligence",
-  surface: "distribution",
-  partner: "distribution",
-  value: "strategy",
-  conversion: "revenue",
-  loop: "customer",
-  note: null,
-};
+const KIND_AREA: Record<NodeKind, Area | null> = { audience: "intelligence", intent: "intelligence", competitor: "intelligence", surface: "distribution", partner: "distribution", value: "strategy", conversion: "revenue", loop: "customer", note: null };
 
 // A number leads the words: $295, 4.2%, 1,204, +38%.
 const NUMBER = /^[+-]?[$€£]?\d[\d,.]*\s*(k|m|%|\/\s*mo)?\b/i;

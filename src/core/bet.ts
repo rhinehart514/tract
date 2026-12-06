@@ -25,20 +25,21 @@ export const primaryOf = <R extends { label: string }>(primary: string | undefin
 
 // A bet as it's about to be saved, keeping what only the server keeps: every count it's had
 // (one per day, the day's last), and on each call the count it was made at.
-export const withHistory = (prev: Bet | null, next: Bet): Bet => {
+// Every count it's had, one per day (the day's last): a new count replaces today's.
+const tallied = (prev: Bet | null, c: Bet["count"]): Tally[] => {
   const tally = [...(prev?.tally ?? [])];
-  const c = next.count;
-  if (c && (c.n !== prev?.count?.n || c.on !== prev?.count?.on)) {
-    if (tally.at(-1)?.on === c.on) tally[tally.length - 1] = { on: c.on, n: c.n };
-    else tally.push({ on: c.on, n: c.n });
-  }
-  const at = c?.n ?? prev?.count?.n;
+  if (!c || (c.n === prev?.count?.n && c.on === prev.count.on)) return tally;
+  return tally.at(-1)?.on === c.on ? [...tally.slice(0, -1), { on: c.on, n: c.n }] : [...tally, { on: c.on, n: c.n }];
+};
+
+export const withHistory = (prev: Bet | null, next: Bet): Bet => {
+  const tally = tallied(prev, next.count);
+  const latest = next.count ?? prev?.count;
   const log = next.log.map((e, i) => {
     const was = prev?.log[i];
     // A new call is made at the latest count, unless that count came after it.
-    const counted = (c ?? prev?.count)?.on ?? "";
-    const fresh = i >= (prev?.log.length ?? 0) && counted.slice(0, 10) <= e.on.slice(0, 10) ? at : undefined;
-    const n = e.n ?? (was && was.on === e.on && was.stage === e.stage ? was.n : fresh);
+    const fresh = i >= (prev?.log.length ?? 0) && (latest?.on ?? "").slice(0, 10) <= e.on.slice(0, 10) ? latest?.n : undefined;
+    const n = e.n ?? (was?.on === e.on && was.stage === e.stage ? was.n : fresh);
     return n === undefined ? e : { ...e, n };
   });
   return { ...next, log, ...(tally.length ? { tally: tally.slice(-400) } : {}) };
@@ -69,6 +70,11 @@ export interface Pace {
 
 const days = (from: string, to: string) => Math.round((Date.parse(`${to.slice(0, 10)}T12:00:00`) - Date.parse(`${from.slice(0, 10)}T12:00:00`)) / DAY);
 
+const judged = (projected: number, of: number): PaceVerdict => {
+  if (projected >= of * 1.2) return "ahead";
+  return projected >= of ? "on-pace" : "behind";
+};
+
 export const paceOf = (x: { n: number; of: number | null; start: string | null; by: string }, today: string): Pace => {
   const daysLeft = x.by ? days(today, x.by) : null;
   const daysIn = x.start ? Math.max(0, days(x.start, today)) : null;
@@ -78,14 +84,15 @@ export const paceOf = (x: { n: number; of: number | null; start: string | null; 
   if (!x.of || daysLeft === null || daysIn === null) return { ...base, verdict: "unknown" };
   const perDay = x.n / Math.max(daysIn, 1);
   const projected = Math.round(x.n + perDay * daysLeft);
-  const need = daysLeft > 0 ? ((x.of - x.n) / daysLeft) * 7 : x.of - x.n;
-  const shown = { ...base, projected, rate: perDay * 7, need };
+  const shown = { ...base, projected, rate: perDay * 7, need: daysLeft > 0 ? ((x.of - x.n) / daysLeft) * 7 : x.of - x.n };
   // Under three days, or a week with nothing counted, says nothing about the rate yet.
-  if (daysIn < 3 || (x.n === 0 && daysIn < 7)) return { ...shown, verdict: "early" };
-  return { ...shown, verdict: projected >= x.of * 1.2 ? "ahead" : projected >= x.of ? "on-pace" : "behind" };
+  return { ...shown, verdict: daysIn < 3 || (x.n === 0 && daysIn < 7) ? "early" : judged(projected, x.of) };
 };
 
-export const perWeek = (v: number) => (v >= 10 ? Math.round(v).toString() : v >= 1 ? v.toFixed(1).replace(/\.0$/, "") : v.toFixed(1));
+export const perWeek = (v: number) => {
+  if (v >= 10) return Math.round(v).toString();
+  return v >= 1 ? v.toFixed(1).replace(/\.0$/, "") : v.toFixed(1);
+};
 
 // One line on how it's going, plain: "Behind: on pace for 4 of 10. Needs 2 a week, getting 0.5."
 export const paceWords = (p: Pace): string => {
@@ -97,7 +104,8 @@ export const paceWords = (p: Pace): string => {
     case "early":
       return `Too early to tell: ${p.daysIn}d in, ${p.n} so far.`;
     case "unknown":
-      return !p.of ? "Write a number in the stop rule to see the pace." : p.daysLeft === null ? "Give the test a date to see the pace." : "Count once to see the pace.";
+      if (!p.of) return "Write a number in the stop rule to see the pace.";
+      return p.daysLeft === null ? "Give the test a date to see the pace." : "Count once to see the pace.";
     case "behind":
       return `Behind: on pace for ${p.projected} of ${p.of}. Needs ${perWeek(p.need ?? 0)} a week, getting ${perWeek(p.rate ?? 0)}.`;
     case "on-pace":
@@ -128,3 +136,6 @@ export const momentsOf = (bet: Pick<Bet, "log" | "tally">, assets: Pick<Asset, "
   const rank = { call: 0, count: 1, published: 2 };
   return out.sort((a, b) => b.on.localeCompare(a.on) || rank[a.kind] - rank[b.kind]);
 };
+
+// A test still running whose date has passed: the call is due.
+export const testEnded = (b: Pick<Bet, "stage" | "test"> | null | undefined, today: string): boolean => b?.stage === "testing" && Boolean(b.test?.by) && (b.test?.by ?? "") < today;

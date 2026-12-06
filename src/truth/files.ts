@@ -5,12 +5,13 @@
 // app and MCP; coding agents leave it alone (setup adds *.tract to .ignore).
 
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import { parse, stringify } from "yaml";
 import { z } from "zod";
-import { AREAS, ASSET_KINDS, NODE_KINDS, SHAPES, NODE_STATUSES, RULE_KINDS, STAGES, SURFACE_TYPES, type Audience, type Bet, type StrategyRule } from "../core/types.ts";
-import { TruthError } from "../shared/errors.ts";
+import { AREAS, ASSET_KINDS, NODE_KINDS, SHAPES, NODE_STATUSES, RULE_KINDS, STAGES, SURFACE_TYPES, type You } from "../core/types.ts";
+import { truthError } from "../shared/sql.ts";
 
 const Slug = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "use lowercase-with-dashes");
 const Point = z.tuple([z.number(), z.number()]);
@@ -161,8 +162,8 @@ export type Tract = z.output<typeof DocSchema>;
 export const findTract = (repo: string): string => {
   const files = existsSync(repo) ? readdirSync(repo).filter((f) => f.endsWith(".tract")) : [];
   if (files.length === 1) return join(repo, files[0] ?? "");
-  if (files.length > 1) throw new TruthError(`${repo} has ${files.length} .tract files. Keep one per repo.`);
-  throw new TruthError(`No .tract file in ${repo}. Run \`tract init\` there, or /mcp__tract__start in Claude Code.`);
+  if (files.length > 1) throw truthError(`${repo} has ${files.length} .tract files. Keep one per repo.`);
+  throw truthError(`No .tract file in ${repo}. Run \`tract init\` there, or /mcp__tract__start in Claude Code.`);
 };
 
 export const readDoc = (path: string): Tract => {
@@ -170,14 +171,17 @@ export const readDoc = (path: string): Tract => {
   try {
     raw = parse(readFileSync(path, "utf8"));
   } catch (e) {
-    throw new TruthError(`${path} isn't valid YAML: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+    throw truthError(`${path} isn't valid YAML: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
   }
   const r = DocSchema.safeParse(raw ?? {});
-  if (!r.success) throw new TruthError(`${path}: ${r.error.issues.map((i) => `${i.path.join(".") || "file"} ${i.message}`).join("; ")}`);
+  if (!r.success) throw truthError(`${path}: ${r.error.issues.map((i) => `${i.path.join(".") || "file"} ${i.message}`).join("; ")}`);
   return r.data;
 };
 
 const HEADER = "# Go-to-market for this product, kept by Tract. Change it in the Tract app or through the tract MCP.\n";
+
+// A card without its unset and empty fields, as the file writes it.
+export const filled = <T extends object>(n: T): T => Object.fromEntries(Object.entries(n).filter(([, v]: [string, unknown]) => v !== undefined && v !== "")) as T;
 
 // Written in a fixed order so diffs stay small and readable; empty sections are left out.
 export const writeDoc = (path: string, doc: TractDoc): void => {
@@ -189,7 +193,7 @@ export const writeDoc = (path: string, doc: TractDoc): void => {
     out.page = d.page;
     out.pages = d.pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name } : { id: p.id, name: p.name, ...(p.board ? { board: p.board } : {}), ...(p.history?.length ? { history: p.history } : {}), ...(p.bet ? { bet: p.bet } : {}) }));
   }
-  out.board = { ...(d.board.frames?.length ? { frames: d.board.frames } : {}), nodes: d.board.nodes.map((n) => Object.fromEntries(Object.entries(n).filter(([, v]) => v !== undefined && v !== ""))), edges: d.board.edges };
+  out.board = { ...(d.board.frames?.length ? { frames: d.board.frames } : {}), nodes: d.board.nodes.map(filled), edges: d.board.edges };
   if (Object.keys(d.versions).length) out.versions = d.versions;
   if (Object.keys(d.assets).length) out.assets = d.assets;
   if (d.history.length) out.history = d.history;
@@ -208,98 +212,46 @@ export const updateDoc = (path: string, change: (d: Tract) => void): Tract => {
   return readDoc(path);
 };
 
-export interface RawClaim {
-  id: string;
-  text: string;
-  source: string | null;
-}
-
-export interface LockEntry {
-  fingerprint: string;
-  excerpt: string;
-  confirmedAt: string;
-}
-
-export interface TruthFiles {
-  // The .tract file's path.
-  dir: string;
+// A repo's .tract file, read: where it is, what it says, and the version of what it says to the
+// market. The version leaves out confirmations and the board: confirming a fact must not make
+// every open find look old.
+export interface TruthFile {
+  file: string;
   repo: string;
-  product: string;
-  name: string;
-  message: string;
-  pillars: string[];
-  audiences: Audience[];
-  disqualifiers: string[];
-  offer: string;
-  claims: RawClaim[];
-  lock: Record<string, LockEntry>;
-  rules: StrategyRule[];
-  bet: Bet | null;
+  doc: Tract;
   version: string;
 }
 
-export const readTruth = (repo: string): TruthFiles => {
-  const path = findTract(repo);
-  const d = readDoc(path);
-  // The version covers what a person says to the market, not confirmations or the
-  // board: confirming a fact must not make every open find look old.
+export const readTruth = (repo: string): TruthFile => {
+  const file = findTract(repo);
+  const d = readDoc(file);
   const said = JSON.stringify([d.product, d.name, d.promise, d.buyer, d.offer, d.audiences, d.pillars, d.disqualifiers, d.facts.map((f) => [f.id, f.says, f.proof]), d.rules]);
-  return {
-    dir: path,
-    repo,
-    product: d.product,
-    name: d.name,
-    message: d.promise,
-    pillars: d.pillars,
-    audiences: [{ id: "default", who: d.buyer }, ...d.audiences.filter((a) => a.id !== "default")],
-    disqualifiers: d.disqualifiers,
-    offer: d.offer,
-    claims: d.facts.map((f) => ({ id: f.id.toLowerCase(), text: f.says, source: f.proof ?? null })),
-    lock: Object.fromEntries(d.facts.flatMap((f) => (f.confirmed ? [[f.id.toLowerCase(), { fingerprint: f.confirmed.print, excerpt: f.confirmed.excerpt, confirmedAt: f.confirmed.on }]] : []))),
-    rules: d.rules as StrategyRule[],
-    bet: d.bet ? { stage: d.bet.stage, says: d.bet.says, test: d.bet.test ?? null, primary: d.bet.primary, count: d.bet.count ?? null, ...(d.bet.tally?.length ? { tally: d.bet.tally } : {}), log: d.bet.log } : null,
-    version: createHash("sha256").update(said).digest("hex").slice(0, 8),
-  };
+  return { file, repo, doc: d, version: createHash("sha256").update(said).digest("hex").slice(0, 8) };
 };
 
-export const writeLock = (t: TruthFiles, lock: Record<string, LockEntry>): void =>
-  void updateDoc(t.dir, (d) => {
-    d.facts = d.facts.map((f) => {
-      const l = lock[f.id.toLowerCase()];
-      return l ? { ...f, confirmed: { print: l.fingerprint, excerpt: l.excerpt, on: l.confirmedAt } } : f;
-    });
-  });
+// You across every product: the one buyer they share, where you post, and your voice, in
+// ~/.tract/you.tract. Each product's file says what it bets on; this is what the bets share.
+const YouSchema = z.object({
+  tract: z.literal(1).default(1),
+  name: z.string().default(""),
+  buyer: z.string().default(""),
+  channels: z.array(z.string()).default([]),
+  communities: z.array(z.string()).default([]),
+  voice: z.array(z.string()).default([]),
+});
 
-export const writeRules = (t: TruthFiles, rules: StrategyRule[]): void =>
-  void updateDoc(t.dir, (d) => {
-    d.rules = rules.map((r) => ({ ...r }));
-  });
+export const youPath = (): string => process.env.TRACT_YOU ?? join(homedir(), ".tract", "you.tract");
 
-// An accepted offer change rewrites only the named fields.
-export const writeOfferFields = (t: TruthFiles, fields: Partial<{ message: string; buyer: string; offer: string }>): void =>
-  void updateDoc(t.dir, (d) => {
-    if (fields.message?.trim()) d.promise = fields.message.trim();
-    if (fields.buyer?.trim()) d.buyer = fields.buyer.trim();
-    if (fields.offer?.trim()) d.offer = fields.offer.trim();
-  });
+export const readYou = (path = youPath()): You => {
+  if (!existsSync(path)) return { name: "", buyer: "", channels: [], communities: [], voice: [] };
+  const r = YouSchema.safeParse(parse(readFileSync(path, "utf8")) ?? {});
+  if (!r.success) throw truthError(`${path}: ${r.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}`);
+  const { name, buyer, channels, communities, voice } = r.data;
+  return { name, buyer, channels, communities, voice };
+};
 
-export const writeBet = (t: TruthFiles, bet: Bet | null): void =>
-  void updateDoc(t.dir, (d) => {
-    d.bet = bet ? { stage: bet.stage, says: bet.says, primary: bet.primary, log: bet.log, ...(bet.test ? { test: bet.test } : {}), ...(bet.count ? { count: bet.count } : {}), ...(bet.tally?.length ? { tally: bet.tally } : {}) } : undefined;
-  });
-
-// A fact's new words or proof. Either one changing takes its check back: it's checked again
-// like a new fact (a proof found in the code is confirmed; one only docs back waits for a person).
-export const writeFact = (t: TruthFiles, id: string, change: { says?: string; proof?: string }): void =>
-  void updateDoc(t.dir, (d) => {
-    d.facts = d.facts.map((f) => {
-      if (f.id.toLowerCase() !== id) return f;
-      const proof = change.proof?.trim() || f.proof;
-      return { id: f.id, says: change.says?.trim() || f.says, ...(proof ? { proof } : {}) };
-    });
-  });
-
-export const dropFact = (t: TruthFiles, id: string): void =>
-  void updateDoc(t.dir, (d) => {
-    d.facts = d.facts.filter((f) => f.id.toLowerCase() !== id);
-  });
+export const writeYou = (you: You, path = youPath()): You => {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `# You, across every product: the buyer they share, where you post, your voice. Kept by Tract.\n${stringify(YouSchema.parse({ tract: 1, ...you }), { lineWidth: 0 })}`);
+  return readYou(path);
+};
