@@ -2,6 +2,7 @@
 // groups of buyers, or the product's), how far its test has got, how long it has left, and how much is
 // on its board. Open one to work on it or make the call on it; change its offer in place.
 
+import { localDay } from "@core/dates.ts";
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -32,7 +33,7 @@ export function Compare({
   onChanged?: () => void;
 }) {
   const [now] = useState(() => Date.now());
-  const today = new Date(now).toLocaleDateString("en-CA");
+  const today = localDay(now);
   const paceFor = (p: PageInfo) => (p.bet && p.bet.stage === "testing" ? paceOf({ n: p.bet.n ?? 0, of: p.bet.of, start: p.bet.start, by: p.bet.by, amount: isAmount({ pass: p.bet.pass }) }, today) : null);
   // The chance of passing leads the ranking (a test that passed is certain); one too early to say
   // ranks by how far along it is, below every one with odds.

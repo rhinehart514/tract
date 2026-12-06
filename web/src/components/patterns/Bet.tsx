@@ -6,20 +6,18 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { modalOpen, typing } from "@/components/patterns/FloatPanel";
 import type { Asset, Bet, Stage } from "@core/types.ts";
 import { oddsWords } from "@core/chance.ts";
+import { daysLeft, localDay } from "@core/dates.ts";
 import { checkpointsOf, checkpointWords, isAmount, momentsOf, nextCheckpoint, paceDetail, paceOf, paceWords, primaryOf, startOf, targetOf, type Moment, type PaceVerdict, type Tally } from "@core/bet.ts";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useKeys } from "@/hooks/useKeys";
 
-const todayIso = () => new Date().toLocaleDateString("en-CA");
+const todayIso = () => localDay();
 const DAY = 86_400_000;
 
-// Whole days from today to a YYYY-MM-DD date; negative once it's passed.
-export const daysTo = (by: string, now = Date.now()): number | null => {
-  if (!by) return null;
-  const t = Date.parse(`${by}T23:59:59`);
-  return Number.isNaN(t) ? null : Math.ceil((t - now) / DAY);
-};
+// Whole days from today to a YYYY-MM-DD date; negative once it's passed. The same count the CLI
+// and the server give (core/dates.ts), from the same local day.
+export const daysTo = (by: string, now = Date.now()): number | null => daysLeft(by, now);
 
 export const dueWords = (days: number | null): string => (days === null ? "" : days < 0 ? `${-days}d over` : days === 0 ? "ends today" : `${days}d left`);
 
@@ -46,7 +44,7 @@ export function BetLine({ tally, n, of, start, by, likely = null, checkpoint = n
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const today = new Date().toLocaleDateString("en-CA");
+  const today = localDay();
   const pts = [...tally];
   const last = pts.at(-1);
   if (!last || last.n !== n || last.on !== today) pts.push({ on: today, n });
@@ -163,10 +161,12 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
   const auto = primaryOf(bet.primary, counters);
   const n = auto ? auto.value : (byRef?.n ?? bet.count?.n ?? 0);
   const [picking, setPicking] = useState(false);
+  // The count being typed in: any number, 0 included. Null when not typing one.
+  const [setting, setSetting] = useState<string | null>(null);
   const days = daysTo(bet.test?.by ?? "", now);
   const dead = bet.stage === "killed";
   const start = startOf(bet);
-  const today = new Date(now).toLocaleDateString("en-CA");
+  const today = localDay(now);
   const pace = bet.stage === "testing" ? paceOf({ n, of, start, by: bet.test?.by ?? "", amount: isAmount({ pass: bet.test?.pass, primary: bet.primary }) }, today) : null;
   const detail = pace ? paceDetail(pace) : null;
   // A tool's reading has no day-by-day history here, so today's count stands in for a checkpoint's day.
@@ -183,7 +183,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
   const call = (stage: Stage, reason: string, test = bet.test) => save({ ...typed, stage, test, log: [...bet.log, { on: todayIso(), stage, why: reason, n }] });
   const longer = () => {
     const from = bet.test?.by && !Number.isNaN(Date.parse(bet.test.by)) ? Date.parse(`${bet.test.by}T12:00:00`) : now;
-    const by = new Date(from + 14 * DAY).toLocaleDateString("en-CA");
+    const by = localDay(from + 14 * DAY);
     call("testing", "Testing 14 more days.", { by, pass: bet.test?.pass ?? "" });
   };
   const options: { id: string; label: string; sub: string; key: string; run: () => void }[] = dead
@@ -275,14 +275,53 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
                 </button>
               ) : (
                 <span className="flex shrink-0 items-center gap-1.5">
-                  {n > 0 && (
-                    <button type="button" disabled={busy} onClick={() => save({ ...typed, count: { n: n - 1, on: todayIso() } })} aria-label="One fewer" className="grid size-7 place-items-center rounded-full ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-selection disabled:opacity-45">
-                      −
-                    </button>
+                  {setting !== null ? (
+                    <form
+                      className="flex items-center gap-1.5"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const v = Number(setting.trim());
+                        if (!/^\d+$/.test(setting.trim())) return setError("Write the count as a whole number, like 0 or 4.");
+                        setError(null);
+                        setSetting(null);
+                        save({ ...typed, count: { n: v, on: todayIso() } });
+                      }}
+                    >
+                      <input
+                        autoFocus
+                        inputMode="numeric"
+                        value={setting}
+                        onChange={(e) => setSetting(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") setSetting(null);
+                        }}
+                        aria-label="The count today"
+                        className="h-7 w-16 rounded-full bg-surface px-2.5 text-center text-xs text-foreground tabular-nums ring-1 ring-border outline-none focus:ring-selection"
+                      />
+                      <button type="submit" disabled={busy} className="flex h-7 items-center rounded-full bg-muted px-3 font-medium text-foreground outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">
+                        Save
+                      </button>
+                    </form>
+                  ) : (
+                    <>
+                      {never && (
+                        <button type="button" disabled={busy} onClick={() => save({ ...typed, count: { n: 0, on: todayIso() } })} className="flex h-7 items-center rounded-full px-3 font-medium text-foreground ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">
+                          It's 0 today
+                        </button>
+                      )}
+                      {n > 0 && (
+                        <button type="button" disabled={busy} onClick={() => save({ ...typed, count: { n: n - 1, on: todayIso() } })} aria-label="One fewer" className="grid size-7 place-items-center rounded-full ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-selection disabled:opacity-45">
+                          −
+                        </button>
+                      )}
+                      <button type="button" disabled={busy} onClick={() => save({ ...typed, count: { n: n + 1, on: todayIso() } })} className="flex h-7 items-center gap-1 rounded-full bg-muted px-3 font-medium text-foreground outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">
+                        + 1 {of && !never ? "more" : ""}
+                      </button>
+                      <button type="button" disabled={busy} onClick={() => setSetting(never ? "" : String(n))} aria-label="Set the count" className="h-7 px-1 outline-none hover:text-foreground focus-visible:underline disabled:opacity-45">
+                        Set
+                      </button>
+                    </>
                   )}
-                  <button type="button" disabled={busy} onClick={() => save({ ...typed, count: { n: n + 1, on: todayIso() } })} className="flex h-7 items-center gap-1 rounded-full bg-muted px-3 font-medium text-foreground outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">
-                    + 1 {of ? "more" : ""}
-                  </button>
                 </span>
               )}
             </div>

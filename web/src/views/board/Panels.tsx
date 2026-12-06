@@ -3,6 +3,7 @@
 // open card: how it looks (its shape), which part of the go-to-market it's in (its area) and
 // its picture, above the rest of the card.
 
+import { localDay } from "@core/dates.ts";
 import { chanceShort, isAmount, paceOf } from "@core/bet.ts";
 import { ChevronRight, CircleDot, CircleHelp, Copy, FileText, Frame, GitPullRequest, Hash, Lightbulb, MessageSquareQuote, MoreHorizontal, PenLine, Plus, Rocket, Settings2, Trash2, TriangleAlert, Users } from "lucide-react";
 import { useState } from "react";
@@ -146,7 +147,7 @@ const betLine = (bet: PageInfo["bet"], cards: number): string => {
   if (bet.n === null && !bet.tally.length) return ["Not counted", dueWords(daysTo(bet.by))].filter(Boolean).join(" · ");
   const count = bet.of ? `${bet.n ?? 0} of ${bet.of}` : "Testing";
   const due = dueWords(daysTo(bet.by));
-  const p = paceOf({ n: bet.n ?? 0, of: bet.of, start: bet.start, by: bet.by, amount: isAmount({ pass: bet.pass }) }, new Date().toLocaleDateString("en-CA"));
+  const p = paceOf({ n: bet.n ?? 0, of: bet.of, start: bet.start, by: bet.by, amount: isAmount({ pass: bet.pass }) }, localDay());
   const pace = p.verdict === "passed" ? "passed" : (chanceShort(p) ?? (p.verdict === "early" ? "too early to tell" : ""));
   return [count, pace, due].filter(Boolean).join(" · ");
 };

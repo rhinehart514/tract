@@ -27,7 +27,7 @@ import type { WorkspaceStore } from "../core/store.ts";
 import type { Asset, AssetItem, AssetKind } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { offerParts, readDoc, updateDoc, type Tract } from "./files.ts";
-import { openPullRequest, type GhRun } from "./pullrequest.ts";
+import { openPullRequest, type GhRun, type PullRequestLook } from "./pullrequest.ts";
 import { NOBODY, peopleOf, setPeople, type Item, type People } from "./recipients.ts";
 
 type Stored = Tract["assets"][string];
@@ -463,7 +463,8 @@ export const publishAsPullRequest = async (c: CopyPlace, repo: string, id: strin
   if (!now.body.trim()) throw new GtmError("There's nothing to publish yet.", 400, "empty");
   if (!now.file) throw new GtmError("Choose the file in the repo to write it to first.", 400, "no_file");
   if (facts.length) throw new GtmError(`Fix these first: ${facts.join("; ")}.`, 422, "claims_blocked");
-  if (now.pr && now.pr.hash === now.reads) throw new GtmError(`There's already a pull request for these words: ${now.pr.url}`, 409, "pr_open");
+  // A pull request closed without merging can be opened again; one open or merged for these words can't.
+  if (now.pr && now.pr.hash === now.reads && now.pr.state !== "closed") throw new GtmError(now.pr.state === "merged" ? `These words are already merged: ${now.pr.url}` : `There's already a pull request for these words: ${now.pr.url}`, 409, "pr_open");
   const rel = checkTarget(repo, now.file);
   const name = now.shown.title.trim() ? `“${now.shown.title.trim()}”` : `the ${now.kind}`;
   const pr = openPullRequest(
@@ -481,6 +482,44 @@ export const publishAsPullRequest = async (c: CopyPlace, repo: string, id: strin
     x.assets[id] = { ...get(x, id), pr: { ...pr, file: rel, hash: now.reads, on: new Date().toISOString() } };
   });
   return one(d, people, id);
+};
+
+// Learns how each open pull request ended, through `look` (the person's gh, cached: see
+// watchPullRequests). Merged: the words it carried went out, so the copy is published, on the day it
+// merged, to the file it wrote. Closed without merging: it says so, and a new one can be opened.
+// Still open, or gh can't say: nothing changes. Returns whether anything did.
+export const settlePullRequests = async (c: CopyPlace, repo: string, look: PullRequestLook): Promise<boolean> => {
+  const { doc, people } = await state(c);
+  const open = Object.keys(doc.assets).flatMap((id) => {
+    const pr = doc.assets[id]?.pr;
+    return pr && !pr.state ? [{ id, url: pr.url }] : [];
+  });
+  if (!open.length) return false;
+  const ended = (await Promise.all(open.map(async (o) => ({ ...o, now: await look(o.url, repo) })))).filter((o) => o.now && o.now.state !== "open");
+  if (!ended.length) return false;
+  updateDoc(c.file, (x) => {
+    for (const e of ended) {
+      const a = x.assets[e.id];
+      // Gone, or a newer pull request replaced it while gh was asked: leave it.
+      if (!a?.pr || a.pr.url !== e.url || a.pr.state || !e.now) continue;
+      const on = e.now.at ?? new Date().toISOString();
+      const pr = { ...a.pr, state: e.now.state as "merged" | "closed", ended: on };
+      if (e.now.state !== "merged") {
+        x.assets[e.id] = { ...a, pr };
+        continue;
+      }
+      // The words as they read now are the words it carried, unless they've changed since.
+      // Published by hand since the pull request was opened: that's the later word.
+      if (a.published && a.published.on > on) {
+        x.assets[e.id] = { ...a, pr };
+        continue;
+      }
+      const now = one(x, people, e.id);
+      const same = now.reads === a.pr.hash;
+      x.assets[e.id] = { ...a, pr, published: { hash: same ? now.hash : a.pr.hash, reads: a.pr.hash, on, file: a.pr.file, ...(same ? { print: print(fileText(now)) } : {}) } };
+    }
+  });
+  return true;
 };
 
 export const deleteAsset = async (c: CopyPlace, id: string): Promise<void> => {

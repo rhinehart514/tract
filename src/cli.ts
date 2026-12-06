@@ -42,7 +42,7 @@ import { eventBus } from "./shared/events.ts";
 import { createProductTruth } from "./truth/index.ts";
 import { quoted } from "./core/claimtext.ts";
 import { checkOffer, factState, FIX_IN_APP } from "./truth/check.ts";
-import { shortDay, sinceLine } from "./core/dates.ts";
+import { localDay, shortDay, sinceLine } from "./core/dates.ts";
 import { expandHome, installHook, startRepo } from "./truth/start.ts";
 import type { WebProof } from "./truth/anchors.ts";
 import { pageExcerpt, readPageNow } from "./signal/previews.ts";
@@ -271,7 +271,7 @@ switch (cmd) {
     for (const r of [...rows].sort((a, b) => firstAt(a.product) - firstAt(b.product))) {
       const b = r.bet;
       const left = r.daysLeft === null ? "" : r.daysLeft < 0 ? ` (${-r.daysLeft}d over)` : ` (${r.daysLeft}d left)`;
-      const num = r.primary ? `${r.primary.label} ${r.primary.value}${r.primary.before !== null ? ` (was ${r.primary.before})` : ""}` : r.counted ? `${b?.primary ?? "Count"} ${r.counted.n} (${r.counted.says})` : b?.primary ? `${b.primary}: not measured yet` : "no number";
+      const num = r.primary ? `${r.primary.label} ${r.primary.value}${r.primary.before !== null ? ` (was ${r.primary.before})` : ""}` : r.counted ? `${b?.primary ?? "Count"} ${r.counted.n} (${r.counted.says})` : b?.count ? `${b.primary || "Count"} ${b.count.n} (you counted it ${shortDay(b.count.on)})` : b?.primary ? `${b.primary}: not measured yet` : "no number";
       out(`${r.name.padEnd(18)} ${(b?.stage ?? "testing").padEnd(8)} ${num}`);
       out(`${"".padEnd(19)}bet: ${b?.says || "not written"}`);
       out(`${"".padEnd(19)}test: ${b?.test ? `${b.test.pass || "no pass line"} by ${b.test.by || "no date"}${left}` : "none"}`);
@@ -488,7 +488,7 @@ switch (cmd) {
       const [ref, kind, value] = plain;
       if (!ref || !kind) fail(`Say the copy's ref and what came back: tract outcomes add launch-post signup [count]. Kinds: ${OUTCOME_KINDS.join(", ")}.`);
       const r = await attempt(() =>
-        g.recordOutcome({ product: P, ref: ref as string, kind: kind as OutcomeKind, value: value === undefined ? 1 : Number(value), currency: flag("currency") ?? null, observedAt: flag("on") ?? new Date().toISOString().slice(0, 10), source: flag("source") ?? "you", sourceRef: flag("source-ref") ?? null, createdBy: "you" }),
+        g.recordOutcome({ product: P, ref: ref as string, kind: kind as OutcomeKind, value: value === undefined ? 1 : Number(value), currency: flag("currency") ?? null, observedAt: flag("on") ?? localDay(), source: flag("source") ?? "you", sourceRef: flag("source-ref") ?? null, createdBy: "you" }),
       );
       if (r.duplicate) out(`Already recorded (${r.outcome.source} ${r.outcome.sourceRef}).`);
       else out(`Recorded ${r.outcome.currency ? moneyWords(r.outcome.currency, r.outcome.value) : kindWords(r.outcome.kind, r.outcome.value)} for ${r.outcome.ref}${r.outcome.asset ? "" : ` (no copy is called "${r.outcome.ref}" yet)`}.`);

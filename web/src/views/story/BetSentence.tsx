@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Bet } from "@core/types.ts";
-import { readDate } from "@core/dates.ts";
+import { daysLeft, readDate } from "@core/dates.ts";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { dateOf, lowerFirst, upperFirst } from "./plain";
@@ -118,7 +118,7 @@ export function BetSentence({ product, bet, onSaved }: { product: string; bet: B
     save((b) => ({ ...b, checkpoints: [...(cb && cn ? [{ by: cb, atLeast: Number(cn) }] : []), ...(b.checkpoints ?? []).slice(1)] }));
   };
 
-  const days = by ? Math.ceil((Date.parse(`${by}T00:00:00`) - now) / 86_400_000) : null;
+  const days = daysLeft(by, now);
 
   return (
     <div className="space-y-2">
