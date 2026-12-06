@@ -54,6 +54,8 @@ const SIGNATURES: { kind: LiveKind; table: string; sql: string }[] = [
   { kind: "offer", table: "canvas_alerts", sql: "select product, count(*) n, count(*) filter (where resolved_at is null) o from canvas_alerts group by product" },
   // Who copy goes to lives here, its words in the file: a change to either is a change to the copy.
   { kind: "file", table: "truth_recipients", sql: "select product, count(*) n, md5(string_agg(asset || '|' || item || '|' || coalesce(recipient, '') || '|' || fill || '|' || coalesce(approved, '') || '|' || held || '|' || coalesce(delivered, ''), ';' order by asset, item)) h from truth_recipients group by product" },
+  // A change to the product's code: proposed, prepared, waiting on the merge, merged.
+  { kind: "offer", table: "code_changes", sql: "select product, count(*) n, md5(string_agg(id || ':' || status || ':' || pr_url, ';' order by id)) h from code_changes group by product" },
   { kind: "products", table: "products", sql: "select id product, name, dir, truth_version from products" },
   // The feed: lines any process wrote (an agent on tract mcp, the CLI), runs, checkpoints, switches.
   { kind: "activity", table: "activity", sql: "select product, max(id) m from activity group by product" },

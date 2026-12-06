@@ -8,6 +8,9 @@
 //   tract facts                   each fact and whether its code still proves it
 //   tract facts confirm <id|--all>   confirm facts whose proof you checked
 //   tract facts --history <id>    every version a fact (or belief, number, decision) has had, and who made each
+//   tract facts prove [--force]   look in the code for proof of facts only your docs back (Haiku, $0.10 cap)
+//   tract change "<what>" [--card id] [--why "..."]   Claude prepares a pull request that changes the product ($2 cap)
+//   tract changes [--start <id>]  changes to the product's code: proposed, waiting on your merge, merged
 //   tract mcp                     serve the agent interface over stdio
 //   tract connect                 how to add the tract MCP to Codex, Cursor, T3 Code or any other agent
 //   tract watch [product]         every write to a product as it happens, in plain words
@@ -48,7 +51,8 @@ import type { WebProof } from "./truth/anchors.ts";
 import { pageExcerpt, readPageNow } from "./signal/previews.ts";
 import { channelRecord, INDEX_VERSION, resolveChannels, type ChannelRecord } from "./core/distribution.ts";
 import { OUTCOME_KINDS, kindWords, moneyWords, totalsLine, type OutcomeKind } from "./core/outcomes.ts";
-import { pullNow, startResultsSchedule } from "./canvas/schedule.ts";
+import { pullNow, startCodeSchedule, startResultsSchedule } from "./canvas/schedule.ts";
+import { proveLine } from "./canvas/proving.ts";
 import { likelySame } from "./core/subjects.ts";
 import { countsOf, peopleLine, RELATIONSHIP_STAGES } from "./core/relationships.ts";
 import { SUBJECT_KIND_WORDS, SUBJECT_KINDS } from "./core/types.ts";
@@ -111,6 +115,8 @@ const mcpAdded = (name = "tract"): boolean | "stale" | null => {
 // The app's own server also takes pictures of pages (Playwright's Chromium, when it's installed).
 const gtm = async (o: { shoot?: Shoot | null } = {}): Promise<Gtm> => createGtm(await attempt(() => connectStore()), undefined, o);
 const hasTract = (dir: string): boolean => existsSync(dir) && readdirSync(dir).some((f) => f.endsWith(".tract"));
+// The local agent for a command that runs one (null without Claude Code).
+const localRunner = (g: Gtm) => createAgentRunner(g.requests, g.connectors, { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, { bin: process.env.TRACT_CLAUDE ?? "claude", ...(process.env.TRACT_BUDGET ? { budgetUsd: Number(process.env.TRACT_BUDGET) } : {}) });
 
 const lstat = (path: string): Stats | null => {
   try {
@@ -226,6 +232,7 @@ switch (cmd) {
     if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
     // Only this server runs agents, so anything still marked running lost its agent when it last stopped.
     await g.requests.recover();
+    await g.changes.recover();
     // TRACT_CLAUDE names the Claude Code binary (a path, or a name that does not exist to run without an agent).
     const runner = createAgentRunner(g.requests, g.connectors, { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, { bin: process.env.TRACT_CLAUDE ?? "claude" });
     const url = await startServer(g, Number(process.env.TRACT_PORT ?? process.env.GTM_PORT ?? 4317), runner);
@@ -238,6 +245,16 @@ switch (cmd) {
       startResultsSchedule(g, runner, {
         onTick: (ticks) => {
           for (const t of ticks) if (t.result) out(`${t.result.ok ? "✓" : "!"} Results for ${t.product}: ${t.result.note}${t.result.costUsd !== null ? ` ($${t.result.costUsd.toFixed(3)})` : ""}`);
+        },
+      });
+    // While it runs: merged pull requests are noticed, and facts are re-proved when the code moves (TRACT_PROVE=off stops proving).
+    if (process.env.TRACT_PULLS !== "off")
+      startCodeSchedule(g, process.env.TRACT_PROVE === "off" ? null : runner, {
+        onTick: (ticks) => {
+          for (const t of ticks) {
+            for (const m of t.merged) out(`✓ ${t.product}: you merged “${m}”.`);
+            if (t.proved && !t.proved.skipped) out(`${t.proved.error ? "!" : "✓"} Facts for ${t.product}: ${proveLine(t.proved)}`);
+          }
         },
       });
     if (!args.includes("--no-open")) openWindow(url);
@@ -342,6 +359,17 @@ switch (cmd) {
       }
       break;
     }
+    if (args[0] === "prove") {
+      const runner = localRunner(g);
+      if (!runner) fail("Proving facts needs Claude Code on this computer.");
+      out(`… Looking in the code for proof of ${product}'s facts`);
+      const r = await attempt(() => g.proveFacts(product, runner, { force: args.includes("--force") }));
+      out(`${r.error ? "!" : "✓"} ${proveLine(r)}`);
+      for (const x of r.refused) out(`  not proposed: ${x}`);
+      if (r.proven.length || r.contradicted.length) out("Open Tract to accept them: one yes covers the proofs; a fact the code contradicts is yours to call.");
+      if (r.error) process.exitCode = 1;
+      break;
+    }
     if (args[0] === "--history" || args[0] === "history") {
       const id = (args[1] ?? "").toLowerCase();
       if (!id) fail("Name a fact id: tract facts --history <id>.");
@@ -434,8 +462,54 @@ switch (cmd) {
   }
   case "register": {
     const g = await gtm();
-    const o = await attempt(() => g.truth.register(resolve(expandHome(args[0] ?? cwd))));
+    const o = await attempt(() => g.truth.register(resolve(expandHome(args.find((a) => !a.startsWith("--")) ?? cwd))));
     out(`Registered ${o.product}.`);
+    // Facts only the docs back are looked for in the code once (again only when the code moves).
+    if (!args.includes("--no-prove") && process.env.TRACT_PROVE !== "off") {
+      const runner = localRunner(g);
+      if (runner) {
+        const r = await g.proveFacts(o.product, runner);
+        if (r.checked) out(`${r.error ? "!" : "✓"} Facts: ${proveLine(r)}`);
+      }
+    }
+    break;
+  }
+  case "change":
+  case "changes": {
+    const g = await gtm();
+    const product = hasTract(cwd) ? (await attempt(() => g.truth.register(cwd))).product : fail("Run this in a repo with a .tract file.");
+    const flag = (name: string): string | undefined => {
+      const i = args.indexOf(`--${name}`);
+      return i >= 0 ? args[i + 1] : undefined;
+    };
+    const flagged = new Set(["--card", "--why", "--start"]);
+    const words = args
+      .filter((a, i) => !a.startsWith("--") && !flagged.has(args[i - 1] ?? ""))
+      .join(" ")
+      .trim();
+    const start = flag("start");
+    // Asking for one (or saying yes to one an agent proposed) runs it here and waits for the pull request.
+    if (cmd === "change" || start) {
+      const runner = localRunner(g);
+      const title = (words.split(/[.\n]/)[0] ?? words).slice(0, 120);
+      const c = start ? await attempt(() => g.changes.get(Number(start))) : words ? await attempt(() => g.changes.propose(product, { title, change: words, why: flag("why") ?? "", card: flag("card") ?? "", by: "you" })) : fail('Say what to change: tract change "carry ?ref= through checkout".');
+      out(`… Claude is preparing “${c.title}” in a fresh copy of the repo (cap $2)`);
+      await attempt(() => g.changes.start(c.id, runner));
+      await g.changes.settled(c.id);
+      const done = await g.changes.get(c.id);
+      if (done.status === "waiting") out(`✓ Waiting on your merge: ${done.pr?.url ?? ""}${done.costUsd !== null ? ` ($${done.costUsd.toFixed(2)})` : ""}`);
+      else fail(done.error || "It didn't finish.");
+      break;
+    }
+    await g.changes.refresh(product);
+    const all = await g.changes.list(product);
+    if (!all.length) out('No changes to the code yet. tract change "<what>" asks Claude for one.');
+    const said: Record<string, string> = { proposed: "proposed", running: "being prepared", waiting: "waiting on your merge", merged: "merged", closed: "closed unmerged", failed: "failed", dismissed: "let go" };
+    for (const c of all) {
+      out(`${String(c.id).padStart(4)}  ${(said[c.status] ?? c.status).padEnd(22)} ${c.title}`);
+      if (c.pr) out(`${"".padEnd(29)}${c.pr.url}`);
+      if (c.status === "failed" && c.error) out(`${"".padEnd(29)}${c.error}`);
+    }
     break;
   }
   case "channels": {
@@ -663,5 +737,5 @@ switch (cmd) {
     break;
   }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, init, open, status, check, ci, watch, hooks, facts, mcp, connect, register, channels, outcomes, results, people, subjects, store, doctor.`);
+    fail(`Unknown command "${cmd}". Try: setup, init, open, status, check, ci, watch, hooks, facts, change, changes, mcp, connect, register, channels, outcomes, results, people, subjects, store, doctor.`);
 }

@@ -232,6 +232,22 @@ create trigger page_shots_never_truncated before truncate on page_shots for each
 create trigger page_shots_changed after insert on page_shots for each statement execute function tract_changed();
 `;
 
+// Changes to the product's own code (docs/adr/0010): proposed by an agent or asked for by the person,
+// prepared as a pull request in the product's repo, done once the person merges it. The run itself
+// is an agent request (its steps, cost); this row is the lever's life. Not in TABLES: the old SQLite
+// schema had no place for it.
+const CODE_CHANGES = `
+create table code_changes (
+  id ${ID}, product text not null, card text not null default '', title text not null, change text not null,
+  why text not null default '', status text not null default 'proposed', proposed_by text not null default '',
+  request bigint, pr_url text not null default '', branch text not null default '', base text not null default '',
+  summary text not null default '', tested text not null default '', error text not null default '',
+  cost_usd double precision, created_at text not null default ${NOW}, checked_at text, done_at text
+);
+create index code_changes_by_product on code_changes (product, id);
+create trigger code_changes_changed after insert or update or delete on code_changes for each statement execute function tract_changed();
+`;
+
 // Counting a bet by its binding (src/core/binding.ts): the tool's own anonymous id for who or what a
 // result is about (a visitor id, a subscription id), so people count once, returning visitors can be
 // told apart and MRR follows each subscription; and a tool's own event by name. Never a name or an email.
@@ -246,5 +262,6 @@ export const MIGRATIONS: Migration[] = [
   { version: 3, name: "recipients", sql: RECIPIENTS },
   { version: 4, name: "outcome people", sql: OUTCOME_PEOPLE },
   { version: 5, name: "page pictures", sql: SHOTS },
-  { version: 6, name: "outcome keys", sql: OUTCOME_KEYS },
+  { version: 6, name: "code changes", sql: CODE_CHANGES },
+  { version: 7, name: "outcome keys", sql: OUTCOME_KEYS },
 ];

@@ -8,7 +8,7 @@ import type { Verdict } from "@core/checks.ts";
 import type { Decision } from "@core/decide.ts";
 import type { Relationship } from "@core/relationships.ts";
 import type { Things } from "@core/things.ts";
-import type { Asset, AssetKind, AgentRequest, Bet, Connector, GtmChecks, PortfolioRow, Snapshot, You, Architecture, SurfacePreview, Workspace, Offer, Proposal, Signal, State, StrategyRule } from "@core/types.ts";
+import type { Asset, AssetKind, AgentRequest, CodeChange, Bet, Connector, GtmChecks, PortfolioRow, Snapshot, You, Architecture, SurfacePreview, Workspace, Offer, Proposal, Signal, State, StrategyRule } from "@core/types.ts";
 import type { AppType } from "../../../src/server/http.ts";
 
 export type Repo = { dir: string; name: string; active: number; tract: boolean; product: string | null };
@@ -49,6 +49,9 @@ export const api = {
   // Drop a fact the product no longer backs.
   dropClaim: (product: string, claim: string): Promise<Offer> => call(r.products[":product"].claims[":claim"].$delete({ param: { product, claim: encodeURIComponent(claim) } })),
   commitRule: (product: string, rule: Pick<StrategyRule, "scope" | "kind" | "value">): Promise<StrategyRule> => call(r.products[":product"].rules.$post({ param: { product }, json: rule })),
+  // Say yes to preparing a change to the product's code (a pull request), or let it go.
+  startChange: (id: number): Promise<CodeChange> => call(r.changes[":id"].start.$post({ param: { id: String(id) } })),
+  dropChange: (id: number): Promise<CodeChange> => call(r.changes[":id"].$delete({ param: { id: String(id) } })),
   decide: (id: number, decision: "accepted" | "rejected"): Promise<Proposal> => call(r.proposals[":id"].$post({ param: { id: String(id) }, json: { decision } })),
 
   dismiss: (signalIds: number[], reason: string): Promise<Signal[]> => call(r.signals.dismiss.$post({ json: { signalIds, reason } })),

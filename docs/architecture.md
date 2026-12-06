@@ -124,11 +124,18 @@ flowchart TB
 the same core ([AGENTS.md](../AGENTS.md) already keeps business logic out of React). MCP results are
 typed (`outputSchema`, `structuredContent`), with objects exposed as resources an agent can subscribe to.
 
-**Agents** have three roles, all on the Agent SDK:
+**Agents** have these roles, all on the Agent SDK:
 - **Collaborators** work on the person's selection.
 - **Watchers** run on a schedule, write evidence and surface only material changes.
 - **Verifiers** run deterministic checks, plus an adversarial pass that looks for missing stop rules and
   counter-evidence.
+- **Builders** change the product's own code when that's the lever for a bet. They work in a fresh
+  worktree with edits held inside it and a shell limited to git and the repo's tests, and hand back a
+  pull request; the person's merge is the yes (ADR 0010). Agents may propose one; only the person
+  starts it. Landed 2026-12-06 (`src/canvas/changes.ts`).
+- **Provers** are the verifiers' code half: they look for the line of code behind each fact only docs
+  back, and Tract checks the phrase before proposing it. Only a fact the code contradicts reaches the
+  person as a call. Landed 2026-12-06 (`src/canvas/proving.ts`).
 
 **Outside.** Tract builds no integrations of its own. It uses the person's connectors under a per-server
 trust policy, which replaces the name filter. Sources are optional and come through the person's keys:
