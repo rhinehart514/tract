@@ -17,7 +17,7 @@
 
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
@@ -126,6 +126,15 @@ const prepare = async (dir: string, sqlite: string): Promise<ImportReport | null
   return report;
 };
 
+// The old SQLite file (or its -wal) written after the move: an older Tract still running wrote
+// there, and those writes aren't in Postgres. Null when nothing changed after the import.
+export const sqliteChangedAfter = (report: ImportReport | null): string | null => {
+  if (!report) return null;
+  const at = Date.parse(report.at);
+  const latest = Math.max(...[report.from, `${report.from}-wal`].map((f) => (existsSync(f) ? statSync(f).mtimeMs : 0)));
+  return latest > at + 1000 ? new Date(latest).toISOString() : null;
+};
+
 const readReport = (dir: string): ImportReport | null => {
   try {
     return JSON.parse(readFileSync(importReportOf(dir), "utf8")) as ImportReport;
@@ -162,6 +171,8 @@ export const host = async (dir: string, o: { sqlite?: string; idleMs?: number } 
     throw e;
   }
   const info: HostInfo = { dir: resolve(dir), pid: process.pid, started: new Date().toISOString(), imported: imported ?? readReport(dir) };
+  const drift = sqliteChangedAfter(info.imported);
+  if (drift) log(dir, `the old SQLite file was written at ${drift}, after the move: an older Tract may still be running, and those writes aren't in Postgres`);
   const path = socketOf(dir);
   rmSync(path, { force: true });
 

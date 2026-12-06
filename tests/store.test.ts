@@ -113,3 +113,22 @@ describe("the store", () => {
     expect((await store.all("select name from products order by name")).map((r) => r.name)).toEqual(["B", "Z", "_x", "a", "b"]);
   });
 });
+
+describe("the old SQLite file after the move", () => {
+  it("says when an older Tract wrote to it after the import", async () => {
+    const { mkdtempSync, writeFileSync, utimesSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { sqliteChangedAfter } = await import("../src/shared/storehost.ts");
+    const file = join(mkdtempSync(join(tmpdir(), "tract-drift-")), "tract.db");
+    writeFileSync(file, "");
+    const at = new Date("2026-12-06T12:00:00Z");
+    utimesSync(file, at, at);
+    const report = { from: file, at: at.toISOString(), tables: {}, skipped: [], dangling: [] };
+    expect(sqliteChangedAfter(report)).toBeNull();
+    const later = new Date("2026-12-06T12:05:00Z");
+    utimesSync(file, later, later);
+    expect(sqliteChangedAfter(report)).toBe(later.toISOString());
+    expect(sqliteChangedAfter(null)).toBeNull();
+  });
+});

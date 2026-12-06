@@ -34,7 +34,7 @@ import { startMcp } from "./mcp/server.ts";
 import { startServer } from "./server/http.ts";
 import { appUrl, ensureApp } from "./server/launch.ts";
 import { defaultSqlitePath, defaultStorePath } from "./shared/store.ts";
-import { connectStore, hostInfo, importReportOf } from "./shared/storehost.ts";
+import { connectStore, hostInfo, importReportOf, sqliteChangedAfter } from "./shared/storehost.ts";
 import { exportSqlite } from "./shared/import.ts";
 import { eventBus } from "./shared/events.ts";
 import { createProductTruth } from "./truth/index.ts";
@@ -606,6 +606,8 @@ switch (cmd) {
     const report = existsSync(importReportOf(defaultStorePath())) ? info?.imported : null;
     if (report) {
       out(`Moved in from ${report.from} on ${report.at.slice(0, 10)}. That file is untouched: it's your backup.`);
+      const drift = sqliteChangedAfter(report);
+      if (drift) out(`! The old file changed at ${drift.slice(0, 19).replace("T", " ")}, after the move. An older Tract may still be running and writing there; those writes aren't here. Quit it, then restart Tract.`);
       for (const [t, n] of Object.entries(report.tables)) if (n) out(`  ${t.padEnd(20)} ${n}`);
       const unused = report.skipped.filter((s) => s.rows);
       if (unused.length) out(`  Tables Tract no longer uses, kept as JSON beside the store: ${unused.map((s) => `${s.table} (${s.rows})`).join(", ")}`);
