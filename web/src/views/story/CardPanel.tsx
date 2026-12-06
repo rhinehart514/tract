@@ -14,7 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { amount, Sparkline, Trend } from "@/lib/arch";
 import { cn } from "@/lib/utils";
-import { excerpt, hasStatus, isActivity, isWorking, proofWord, sourceOf, STATUS_IN_WORDS, writtenOnly, type NextStep } from "./plain";
+import { cardResults, excerpt, hasStatus, isActivity, isWorking, proofWord, sourceOf, STATUS_IN_WORDS, writtenOnly, type NextStep } from "./plain";
 import type { Card } from "./StoryCard";
 
 export type CardEdits = {
@@ -86,7 +86,7 @@ export function CardPanel({
           </div>
         )}
         <p className="max-w-[65ch] text-sm text-muted-foreground">{isWorking(n, ws, proofs)}</p>
-        {!r && n.status === "live" && (n.kind === "surface" || n.kind === "conversion" || n.kind === "loop") && (
+        {!r && !cardResults(n, ws) && n.status === "live" && (n.kind === "surface" || n.kind === "conversion" || n.kind === "loop") && (
           <Button variant="ghost" size="sm" className="-ml-3" onClick={onTools}>
             Connect a tool that counts it
           </Button>

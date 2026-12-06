@@ -1,12 +1,11 @@
-// A GTM's bet, drawn the way the GTM list and the right panel show it. After uibrik Progress
-// (ring, pips) and SmoothUI AI Approval (the call as option rows) on 21st.dev.
-// Ring: how far the test has got. BetCard: the bet, its stop rule, the pips, and the call
-// (keep and scale, test longer, kill it) as three rows with their keys.
+// A GTM's bet, drawn the way the GTM list, Compare and the right panel show it.
+// Ring: how far the test has got, small, in lists. BetLine: the bet's own look, a line toward its
+// target ending on its date. BetCard: the open GTM's bet as one object, with the call on it.
 
-import { Hourglass } from "lucide-react";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { modalOpen, typing } from "@/components/patterns/FloatPanel";
 import type { Asset, Bet, Stage } from "@core/types.ts";
+import { oddsWords } from "@core/chance.ts";
 import { checkpointsOf, checkpointWords, isAmount, momentsOf, nextCheckpoint, paceDetail, paceOf, paceWords, primaryOf, startOf, targetOf, type Moment, type PaceVerdict, type Tally } from "@core/bet.ts";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -26,14 +25,27 @@ export const dueWords = (days: number | null): string => (days === null ? "" : d
 
 export { targetOf };
 
-const short = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+const dayOf = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
 // The tone a pace verdict reads in: behind warns, passed and ahead go green, the rest stay quiet.
 export const paceTone = (v: PaceVerdict | undefined): string => (v === "behind" || v === "over" ? "text-warning" : v === "passed" || v === "ahead" ? "text-success" : "text-muted-foreground");
 
-// The count over the test, step by step, against the straight line it needs to pass by its
-// date. Above the dashed line is on pace. Shape only; the numbers sit beside it.
-export function PaceLine({ tally, n, of, start, by, className, width = 240, height = 48 }: { tally: Tally[]; n: number; of: number | null; start: string | null; by: string; className?: string; width?: number; height?: number }) {
+// The bet's own look: a line toward its target, ending on its date. The count steps up from the
+// test's start to today (ink, ending on a dot); a dashed line shows the straight way to the target;
+// the target sits as a ring at the date, with where the count likely ends drawn as a soft fan from
+// today to the date; a checkpoint is a small ring on the way (filled in warning when it was missed). Shape only;
+// the numbers sit beside it.
+export function BetLine({ tally, n, of, start, by, likely = null, checkpoint = null, className, height = 56 }: { tally: Tally[]; n: number; of: number | null; start: string | null; by: string; likely?: [number, number] | null; checkpoint?: { by: string; atLeast: number; missed: boolean } | null; className?: string; height?: number }) {
+  // Drawn at its real width, so its dots stay round however wide the panel is.
+  const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(240);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWidth(Math.max(80, el.clientWidth)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const today = new Date().toLocaleDateString("en-CA");
   const pts = [...tally];
   const last = pts.at(-1);
@@ -42,19 +54,28 @@ export function PaceLine({ tally, n, of, start, by, className, width = 240, heig
   const to = by && by > today ? by : today;
   const t = (d: string) => Date.parse(`${d.slice(0, 10)}T12:00:00`);
   const span = Math.max(t(to) - t(from), 1);
-  const top = Math.max(of ?? 0, ...pts.map((p) => p.n), 1);
-  const x = (d: string) => Math.max(0, Math.min(1, (t(d) - t(from)) / span)) * width;
-  const y = (v: number) => height - 2 - (v / top) * (height - 4);
+  // Room at the right for the target's ring, at the top and foot for the dots.
+  const pad = 5;
+  const top = Math.max(of ?? 0, likely?.[1] ?? 0, checkpoint?.atLeast ?? 0, ...pts.map((p) => p.n), 1);
+  const x = (d: string) => pad + Math.max(0, Math.min(1, (t(d) - t(from)) / span)) * (width - pad * 2);
+  const y = (v: number) => height - pad - (v / top) * (height - pad * 2);
   // A step line: the count holds until the day it changes.
-  let path = `M0,${y(0)}`;
+  let path = `M${pad},${y(0)}`;
   for (const p of pts) path += ` H${x(p.on).toFixed(1)} V${y(p.n).toFixed(1)}`;
   path += ` H${x(today).toFixed(1)}`;
+  const ended = !by || by <= today;
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} className={cn("w-full overflow-visible", className)} preserveAspectRatio="none" aria-hidden="true">
-      {of && by && <line x1={0} y1={y(0)} x2={x(by)} y2={y(of)} className="stroke-border" strokeWidth={1.5} strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
-      {by && by > today && <line x1={x(today)} y1={0} x2={x(today)} y2={height} className="stroke-border/70" strokeWidth={1} vectorEffect="non-scaling-stroke" />}
-      <path d={path} fill="none" className="stroke-foreground" strokeWidth={2} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-    </svg>
+    <div ref={box} className={className}>
+      <svg viewBox={`0 0 ${width} ${height}`} width="100%" height={height} className="block overflow-visible" aria-hidden="true">
+        <line x1={pad} y1={y(0)} x2={width - pad} y2={y(0)} className="stroke-border" strokeWidth={1} />
+        {of && by && <line x1={pad} y1={y(0)} x2={x(by)} y2={y(of)} className="stroke-muted-foreground/35" strokeWidth={1.25} strokeDasharray="3 3" />}
+        {likely && by && !ended && <polygon points={`${x(today)},${y(n)} ${x(by)},${y(likely[0])} ${x(by)},${y(likely[1])}`} className="fill-muted-foreground/10" />}
+        {checkpoint && <circle cx={x(checkpoint.by)} cy={y(checkpoint.atLeast)} r={3} strokeWidth={1.25} className={checkpoint.missed ? "fill-warning stroke-warning" : "fill-background stroke-muted-foreground"} />}
+        <path d={path} fill="none" className="stroke-foreground" strokeWidth={2} strokeLinejoin="round" />
+        {of && by && <circle cx={x(by)} cy={y(of)} r={4} strokeWidth={1.5} className="fill-background stroke-foreground" />}
+        {!ended && <circle cx={x(today)} cy={y(n)} r={3} className="fill-foreground" />}
+      </svg>
+    </div>
   );
 }
 
@@ -72,7 +93,7 @@ export function Moments({ moments }: { moments: Moment[] }) {
         {shown.map((m, i) => (
           <li key={`${m.kind}-${m.on}-${i}`} className="relative text-xs leading-relaxed">
             <span className={cn("absolute top-1.5 -left-[15.5px] size-1.5 rounded-full", m.kind === "count" ? (m.n > m.was ? "bg-foreground" : "bg-warning") : m.kind === "call" ? (m.stage === "killed" ? "bg-destructive" : "bg-success") : "bg-border")} aria-hidden="true" />
-            <span className="mr-1.5 text-muted-foreground tabular-nums">{short(m.on)}</span>
+            <span className="mr-1.5 text-muted-foreground tabular-nums">{dayOf(m.on)}</span>
             {m.kind === "count" && (
               <>
                 <span className="font-medium text-foreground tabular-nums">
@@ -117,12 +138,18 @@ export function Ring({ value, size = 28, stroke = 3, tone = "ink", children, lab
   );
 }
 
-// The bet of the GTM that's open, and the call on it.
+// The bet of the GTM that's open, as one object: the bet as a line toward its target ending on its
+// date; the count and its chance of passing as the headline; where the count came from in one line;
+// the next checkpoint; and the call. The call stands out (keep and scale, test longer, kill it,
+// each with its key) only when one is due: the test ended or passed, or a checkpoint was missed.
+// Otherwise the same three sit as a quiet row. Pulling results (children) is a quieter row below.
 // A number a connected tool reports (a reading), offered as the bet's count.
 export type Counter = { label: string; value: number; source: string };
 
+const HEADLINE: Partial<Record<PaceVerdict, string>> = { passed: "Passed", over: "Test over", early: "Too early to tell" };
+
 // byRef: the count filled in from results that came back by ref, and where it came from.
-// children: shown under the line that says where the count came from (when results were last pulled).
+// children: the quieter row under the bet (when results were last pulled, and pulling them now).
 export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters = [], assets = [], byRef = null, children }: { product: string; bet: Bet; gtm: string; onChanged: () => void; onEdit: () => void; counters?: Counter[]; assets?: Asset[]; byRef?: { n: number; says: string; tally: { on: string; n: number }[] } | null; children?: React.ReactNode }) {
   // Pace and what moved it read the count filled in from results; saving sends the person's own.
   const bet: Bet = byRef ? { ...typed, tally: byRef.tally.map(({ on, n }) => ({ on, n })) } : typed;
@@ -167,157 +194,201 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
         { id: "kill", label: "Kill it", sub: "Say why; the board stays as a record", key: "X", run: () => setKilling(true) },
       ];
   // The test is over short of its number: the stop rule says kill, so that's the one to press.
-  if (!dead && ((pace?.verdict === "over" && of !== null && n < of) || checkpoint?.state === "missed")) options.unshift(...options.splice(2, 1));
+  const fellShort = (pace?.verdict === "over" && of !== null && n < of) || checkpoint?.state === "missed";
+  if (!dead && fellShort) options.unshift(...options.splice(2, 1));
+  // A call is due when the test has ended or passed, or a checkpoint says stop.
+  const due = !dead && (pace?.verdict === "over" || pace?.verdict === "passed" || checkpoint?.state === "missed");
   // The keys on the rows work while the bet card has focus (B on the board brings it there), so
   // they never collide with the board's own keys.
   const card = useRef<HTMLElement>(null);
   useKeys((e: KeyboardEvent) => {
-      if (!card.current?.contains(document.activeElement)) return;
-      if (typing(e.target) || modalOpen() || e.metaKey || e.ctrlKey || e.altKey || busy || killing) return;
-      const o = options.find((x) => x.key.toLowerCase() === e.key.toLowerCase());
-      if (!o) return;
-      e.preventDefault();
-      o.run();
+    if (!card.current?.contains(document.activeElement)) return;
+    if (typing(e.target) || modalOpen() || e.metaKey || e.ctrlKey || e.altKey || busy || killing) return;
+    const o = options.find((x) => x.key.toLowerCase() === e.key.toLowerCase());
+    if (!o) return;
+    e.preventDefault();
+    o.run();
   });
+  // The headline's right side: the chance of passing, or what stands in for it.
+  const odds = pace?.chance != null && !pace.amount && pace.verdict !== "passed" && pace.verdict !== "over" && pace.daysLeft !== 0 ? oddsWords(pace.chance).replace(/^about /, "") : null;
+  const verdictWord = pace ? (odds ? null : (HEADLINE[pace.verdict] ?? (pace.amount && pace.projected !== null && pace.verdict !== "unknown" ? `On track for ${pace.projected}` : null))) : null;
+  // Under the line: the detail when the chance leads, else the plain sentence on how it's going.
+  const status = pace ? (odds ? detail : pace.verdict === "unknown" || pace.verdict === "over" || pace.verdict === "early" || pace.amount || pace.daysLeft === 0 ? paceWords(pace) : detail) : null;
+  const sourceWords = auto ? `Counting ${auto.label.toLowerCase()} from ${auto.source}, live` : byRef ? byRef.says : bet.count?.on ? `You counted it ${dayOf(bet.count.on)}` : "Not counted yet";
+  const stop = bet.test?.pass ? `Stop if fewer than ${bet.test.pass}${bet.test.by ? ` by ${dayOf(bet.test.by)}` : ""}.` : "No stop rule yet. Click to write one.";
+  const lineShown = Boolean(of && bet.test?.by && !dead);
   return (
-    <section ref={card} tabIndex={-1} id="bet-card" aria-label={`The bet: ${gtm}`} className="space-y-4 rounded-[20px] bg-background p-4 shadow-card ring-1 ring-border/60 outline-none focus-visible:ring-2 focus-visible:ring-selection">
-      <header className="flex items-center gap-2">
-        <h3 className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">{gtm}</h3>
-        {days !== null && !dead && (
-          <span className={cn("flex h-6 items-center gap-1.5 rounded-full px-2 text-xs font-medium", days <= 7 ? "bg-warning/12 text-warning" : "bg-muted text-muted-foreground")}>
-            <Hourglass className="size-3" aria-hidden="true" />
-            {dueWords(days)}
-          </span>
-        )}
-        {dead && <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">Killed</span>}
-      </header>
-      <div className="flex items-center gap-4">
-        <Ring value={of ? n / of : 0} size={88} stroke={8} tone={dead ? "dead" : "ink"} label={of ? `${n} of ${of}` : "No target yet"}>
-          <span className="text-center leading-none">
-            <span className="block text-[28px] font-semibold tracking-tight text-foreground tabular-nums">{n}</span>
-            <span className="mt-1 block text-[11px] text-muted-foreground">{of ? `of ${of}` : "so far"}</span>
-          </span>
-        </Ring>
-        <button type="button" onClick={onEdit} className="min-w-0 flex-1 space-y-1 rounded-item text-left outline-none focus-visible:ring-2 focus-visible:ring-selection">
-          <span className="block text-[15px] leading-snug font-medium text-foreground">{bet.says || "Write what has to be true"}</span>
-          <span className="block text-xs leading-relaxed text-muted-foreground">{bet.test?.pass ? `Stop if fewer than ${bet.test.pass}${bet.test.by ? ` by ${new Date(`${bet.test.by}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : ""}.` : "No stop rule yet. Click to write one."}</span>
-        </button>
-      </div>
-      {!dead && auto && (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span className="size-1.5 animate-pulse rounded-full bg-success" aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate">
-            Counting {auto.label.toLowerCase()} from {auto.source}, live
-          </span>
-          <button type="button" disabled={busy} onClick={() => save({ ...typed, primary: "" })} className="text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
-            Count by hand
+    <section ref={card} tabIndex={-1} id="bet-card" aria-label={`The bet: ${gtm}`} className="rounded-panel bg-background shadow-card ring-1 ring-border/60 outline-none focus-visible:ring-2 focus-visible:ring-selection">
+      <div className="space-y-4 p-4">
+        <header className="space-y-1">
+          <div className="flex items-baseline gap-2 text-xs text-muted-foreground">
+            <h3 className="min-w-0 flex-1 truncate">{gtm}</h3>
+            {dead ? (
+              <span className="flex items-center gap-1.5 font-medium text-destructive">
+                <span className="size-1.5 rounded-full bg-destructive" aria-hidden="true" />
+                Killed
+              </span>
+            ) : (
+              days !== null && <span className={cn("tabular-nums", days <= 7 && "font-medium text-warning")}>{dueWords(days)}</span>
+            )}
+          </div>
+          <button type="button" onClick={onEdit} className="-mx-1 block w-[calc(100%+0.5rem)] space-y-0.5 rounded-item px-1 py-0.5 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-selection">
+            <span className="block text-base leading-snug font-medium text-foreground">{bet.says || "Write what has to be true"}</span>
+            <span className="block text-xs leading-relaxed text-muted-foreground">{stop}</span>
           </button>
-        </div>
-      )}
-      {!dead && !auto && picking && (
-        <div role="group" aria-label="Count it from a tool" className="flex flex-wrap items-center gap-1.5 text-xs">
-          {counters.map((c) => (
-            <button key={`${c.source}-${c.label}`} type="button" onClick={() => {
-              setPicking(false);
-              save({ ...typed, primary: c.label });
-            }} className="h-7 rounded-full bg-muted px-2.5 text-foreground outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection">
-              {c.label} · {c.value.toLocaleString()} <span className="text-muted-foreground">({c.source})</span>
-            </button>
-          ))}
-          <button type="button" onClick={() => setPicking(false)} className="h-7 px-2 text-muted-foreground hover:text-foreground">
-            Cancel
-          </button>
-        </div>
-      )}
-      {!dead && !auto && !picking && (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          {counters.length > 0 && (
-            <button type="button" onClick={() => setPicking(true)} className="shrink-0 font-medium text-foreground outline-none hover:underline focus-visible:underline">
+        </header>
+
+        <div className="space-y-1">
+          <div className="flex items-end gap-3" aria-label={pace ? paceWords(pace) : undefined} role={pace ? "group" : undefined}>
+            <p className="min-w-0 flex-1 leading-none">
+              <span className={cn("text-2xl font-medium tracking-tight tabular-nums", dead ? "text-destructive" : "text-foreground")}>{isAmount({ pass: bet.test?.pass, primary: bet.primary }) ? n.toLocaleString() : n}</span>
+              <span className="ml-1.5 text-sm text-muted-foreground tabular-nums">{of ? `of ${of}` : "so far"}</span>
+            </p>
+            {(odds || verdictWord) && (
+              <p className="pb-0.5 text-right leading-tight">
+                {odds && <span className="block text-sm font-medium text-foreground tabular-nums">{odds}</span>}
+                {odds ? (
+                  <span className="flex items-center justify-end gap-1.5 text-xs text-muted-foreground">
+                    <span className={cn("size-1.5 rounded-full", pace?.verdict === "behind" ? "bg-warning" : pace?.verdict === "ahead" ? "bg-success" : "bg-muted-foreground/50")} aria-hidden="true" />
+                    chance of passing
+                  </span>
+                ) : (
+                  <span className={cn("text-sm font-medium", paceTone(pace?.verdict))}>{verdictWord}</span>
+                )}
+              </p>
+            )}
+          </div>
+          {!dead && !picking && (
+            <div className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
+              {auto && <span className="mt-[7px] size-1.5 shrink-0 animate-pulse rounded-full bg-success" aria-hidden="true" />}
+              <span className="min-w-0 flex-1 pt-1">{sourceWords}</span>
+              {auto ? (
+                <button type="button" disabled={busy} onClick={() => save({ ...typed, primary: "" })} className="shrink-0 pt-1 outline-none hover:text-foreground focus-visible:underline">
+                  Count by hand
+                </button>
+              ) : (
+                <span className="flex shrink-0 items-center gap-1.5">
+                  {n > 0 && (
+                    <button type="button" disabled={busy} onClick={() => save({ ...typed, count: { n: n - 1, on: todayIso() } })} aria-label="One fewer" className="grid size-7 place-items-center rounded-full ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-selection disabled:opacity-45">
+                      −
+                    </button>
+                  )}
+                  <button type="button" disabled={busy} onClick={() => save({ ...typed, count: { n: n + 1, on: todayIso() } })} className="flex h-7 items-center gap-1 rounded-full bg-muted px-3 font-medium text-foreground outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">
+                    + 1 {of ? "more" : ""}
+                  </button>
+                </span>
+              )}
+            </div>
+          )}
+          {!dead && !auto && counters.length > 0 && !picking && (
+            <button type="button" onClick={() => setPicking(true)} className="text-xs font-medium text-foreground outline-none hover:underline focus-visible:underline">
               Count it from a tool
             </button>
           )}
-          <span className="min-w-0 flex-1 truncate">{byRef ? byRef.says : bet.count?.on ? `Last counted ${new Date(`${bet.count.on}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : "Not counted yet"}</span>
-          {n > 0 && (
-            <button type="button" disabled={busy} onClick={() => save({ ...typed, count: { n: n - 1, on: todayIso() } })} aria-label="One fewer" className="grid size-7 place-items-center rounded-full ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-selection disabled:opacity-45">
-              −
-            </button>
+          {!dead && !auto && picking && (
+            <div role="group" aria-label="Count it from a tool" className="flex flex-wrap items-center gap-1.5 pt-1 text-xs">
+              {counters.map((c) => (
+                <button
+                  key={`${c.source}-${c.label}`}
+                  type="button"
+                  onClick={() => {
+                    setPicking(false);
+                    save({ ...typed, primary: c.label });
+                  }}
+                  className="h-7 rounded-full bg-muted px-2.5 text-foreground outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection"
+                >
+                  {c.label} · {c.value.toLocaleString()} <span className="text-muted-foreground">({c.source})</span>
+                </button>
+              ))}
+              <button type="button" onClick={() => setPicking(false)} className="h-7 px-2 text-muted-foreground hover:text-foreground">
+                Cancel
+              </button>
+            </div>
           )}
-          <button type="button" disabled={busy} onClick={() => save({ ...typed, count: { n: n + 1, on: todayIso() } })} className="flex h-7 items-center gap-1 rounded-full bg-muted px-3 font-medium text-foreground outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">
-            + 1 {of ? "more" : ""}
-          </button>
         </div>
-      )}
-      {!dead && children}
-      {of && of <= 40 && (
-        <div className="flex gap-1" aria-hidden="true">
-          {Array.from({ length: of }, (_, i) => (
-            <span key={i} className={cn("h-1.5 flex-1 rounded-full", i < n ? (dead ? "bg-destructive" : "bg-foreground") : "bg-muted")} />
-          ))}
-        </div>
-      )}
-      {pace && (
-        <div className="space-y-1.5">
-          {(bet.tally?.length ?? 0) > 0 && of && bet.test?.by && (
-            <figure aria-label={`The count so far against the line it needs to pass by ${short(bet.test.by)}`} className="space-y-1">
-              <PaceLine tally={bet.tally ?? []} n={n} of={of} start={start} by={bet.test.by} className="h-12" />
-              <figcaption className="flex justify-between text-[10.5px] text-muted-foreground tabular-nums">
-                <span>{start ? short(start) : ""}</span>
-                <span>Needs {of} by {short(bet.test.by)}</span>
-              </figcaption>
-            </figure>
-          )}
-          <p role="status" className={cn("text-xs leading-relaxed", paceTone(pace.verdict))}>{paceWords(pace)}</p>
-          {detail && <p className="text-xs leading-relaxed text-muted-foreground tabular-nums">{detail}</p>}
-        </div>
-      )}
-      {checkpoint && (
-        <p className={cn("flex items-start gap-2 text-xs leading-relaxed", checkpoint.state === "missed" ? "text-warning" : "text-muted-foreground")}>
-          <span className={cn("mt-[5px] size-1.5 shrink-0 rounded-full", checkpoint.state === "missed" ? "bg-warning" : "ring-1 ring-muted-foreground")} aria-hidden="true" />
-          {checkpointWords(checkpoint)}
-        </p>
-      )}
-      {killing ? (
-        <form
-          className="space-y-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (why.trim()) call("killed", why.trim());
-          }}
-        >
-          <input autoFocus value={why} onChange={(e) => setWhy(e.target.value)} placeholder="Why it didn't work, in a line" aria-label="Why you're killing it" className="h-9 w-full rounded-tile bg-surface px-3 text-sm ring-1 ring-border outline-none focus:ring-selection" />
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setKilling(false)} className="h-8 rounded-full px-3 text-sm text-muted-foreground hover:text-foreground">
-              Cancel
-            </button>
-            <button type="submit" disabled={!why.trim() || busy} className="h-8 rounded-full bg-destructive px-3.5 text-sm font-medium text-background disabled:opacity-45">
-              Kill it
-            </button>
-          </div>
-        </form>
-      ) : (
-        <div role="group" aria-label="Your call" className="space-y-1.5">
-          {options.map((o, i) => (
-            <button
-              key={o.id}
-              type="button"
-              disabled={busy}
-              onClick={o.run}
-              className={cn(
-                "flex w-full items-center gap-3 rounded-tile px-3 py-2 text-left outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45",
-                i === 0 ? "bg-foreground text-background hover:bg-foreground/90" : "ring-1 ring-border hover:bg-muted/60",
-              )}
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium">{o.label}</span>
-                <span className={cn("block text-xs", i === 0 ? "text-background/65" : "text-muted-foreground")}>{o.sub}</span>
+
+        {lineShown && of && bet.test?.by && (
+          <figure aria-label={`The count so far, on its way to ${of} by ${dayOf(bet.test.by)}`} className="space-y-1">
+            <BetLine tally={bet.tally ?? []} n={n} of={of} start={start} by={bet.test.by} likely={pace?.likely ?? null} checkpoint={checkpoint && checkpoint.state !== "met" ? { by: checkpoint.by, atLeast: checkpoint.atLeast, missed: checkpoint.state === "missed" } : null} height={56} />
+            <figcaption className="flex justify-between text-xs text-muted-foreground tabular-nums">
+              <span>{start ? dayOf(start) : ""}</span>
+              <span>
+                {of} by {dayOf(bet.test.by)}
               </span>
-              <kbd className={cn("grid size-5 place-items-center rounded-[5px] font-mono text-[10.5px] ring-1", i === 0 ? "text-background/70 ring-background/30" : "text-muted-foreground ring-border")}>{o.key}</kbd>
-            </button>
-          ))}
-        </div>
-      )}
-      {error && <p className="text-xs text-destructive">{error}</p>}
-      <Moments moments={moments} />
+            </figcaption>
+          </figure>
+        )}
+
+        {(status || checkpoint) && (
+          <div className="space-y-1">
+            {status && (
+              <p role="status" className={cn("text-xs leading-relaxed", odds ? "text-muted-foreground" : paceTone(pace?.verdict))}>
+                {status}
+              </p>
+            )}
+            {checkpoint && (
+              <p className={cn("flex items-start gap-2 text-xs leading-relaxed", checkpoint.state === "missed" ? "text-warning" : "text-muted-foreground")}>
+                <span className={cn("mt-[5px] size-1.5 shrink-0 rounded-full", checkpoint.state === "missed" ? "bg-warning" : "ring-1 ring-muted-foreground")} aria-hidden="true" />
+                {checkpointWords(checkpoint)}
+              </p>
+            )}
+          </div>
+        )}
+
+        {killing ? (
+          <form
+            className="space-y-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (why.trim()) call("killed", why.trim());
+            }}
+          >
+            <input autoFocus value={why} onChange={(e) => setWhy(e.target.value)} placeholder="Why it didn't work, in a line" aria-label="Why you're killing it" className="h-9 w-full rounded-tile bg-surface px-3 text-sm ring-1 ring-border outline-none focus:ring-selection" />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setKilling(false)} className="h-8 rounded-full px-3 text-sm text-muted-foreground hover:text-foreground">
+                Cancel
+              </button>
+              <button type="submit" disabled={!why.trim() || busy} className="h-8 rounded-full bg-destructive px-3.5 text-sm font-medium text-background disabled:opacity-45">
+                Kill it
+              </button>
+            </div>
+          </form>
+        ) : due || dead ? (
+          <div role="group" aria-label="Your call" className="space-y-1.5">
+            {due && <p className="text-sm font-medium text-foreground">Time to make the call</p>}
+            {options.map((o, i) => (
+              <button
+                key={o.id}
+                type="button"
+                disabled={busy}
+                onClick={o.run}
+                className={cn(
+                  "flex w-full items-center gap-3 rounded-tile px-3 py-2 text-left outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45",
+                  i === 0 && due ? "bg-foreground text-background hover:bg-foreground/90" : "ring-1 ring-border hover:bg-muted/60",
+                )}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium">{o.label}</span>
+                  <span className={cn("block text-xs", i === 0 && due ? "text-background/65" : "text-muted-foreground")}>{o.sub}</span>
+                </span>
+                <kbd className={cn("grid size-5 place-items-center rounded-[5px] font-mono text-xs ring-1", i === 0 && due ? "text-background/70 ring-background/30" : "text-muted-foreground ring-border")}>{o.key}</kbd>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div role="group" aria-label="Your call" className="-mx-2 flex flex-wrap items-center justify-between gap-y-1 text-xs">
+            {options.map((o) => (
+              <button key={o.id} type="button" disabled={busy} onClick={o.run} aria-keyshortcuts={o.key} className="flex h-7 items-center gap-1.5 rounded-full px-2 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">
+                {o.label}
+                <kbd className="font-mono text-muted-foreground">{o.key}</kbd>
+              </button>
+            ))}
+          </div>
+        )}
+        {error && <p className="text-xs text-destructive">{error}</p>}
+        <Moments moments={moments} />
+      </div>
+      {!dead && children && <div className="border-t border-border px-4 py-3">{children}</div>}
     </section>
   );
 }

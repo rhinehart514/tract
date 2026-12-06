@@ -18,7 +18,7 @@
 import { Toolbar } from "@base-ui/react/toolbar";
 import { animate, AnimatePresence, motion, MotionConfig, useIsPresent, useReducedMotion, type AnimationPlaybackControls } from "motion/react";
 import { MousePointer2, Plus, StickyNote, X } from "lucide-react";
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode, type Ref } from "react";
 import { frameOf } from "@core/shapes.ts";
 import type { ArchEdge, BoardFrame, NodeKind } from "@core/types.ts";
 import { FloatPanel, modalOpen, typing } from "@/components/patterns/FloatPanel";
@@ -73,10 +73,62 @@ const GLIDE = { type: "spring", stiffness: 260, damping: 30, mass: 0.9 } as cons
 const HAND = { duration: 0 } as const;
 const clampK = (k: number) => Math.min(2, Math.max(0.25, k));
 const edgeKey = (e: ArchEdge) => `${e.from}->${e.to}`;
+// Room between stacked cards, as Tidy leaves it.
+const FLOW_GAP = 14;
+// A zoomed-out card's face, on screen: wide enough for a short name, tall enough for three lines.
+const FACE_W = 168;
+const FACE_H = 52;
+// Does a card at x share a column with one at x2?
+const sameColumn = (x: number, x2: number) => Math.abs(x - x2) < CARD_W;
+
+// Cards that grew (copy under them, a longer name) push the cards under them in the same column
+// down, on screen only: stacked cards never overlap, and nothing is written until a card is moved.
+// Until the cards are measured, they show where they were put.
+export const flow = <T extends { id: string; at: [number, number] }>(items: T[], heights: Record<string, number>): T[] => {
+  if (!Object.keys(heights).length) return items;
+  const placed: { x: number; y: number; h: number }[] = [];
+  const at = new Map<string, number>();
+  for (const it of [...items].sort((a, b) => a.at[1] - b.at[1] || a.at[0] - b.at[0])) {
+    const h = heights[it.id] ?? 0;
+    let y = it.at[1];
+    for (let moved = true; moved; ) {
+      moved = false;
+      for (const p of placed) {
+        if (sameColumn(p.x, it.at[0]) && p.y < y + Math.max(h, 1) && y < p.y + p.h + FLOW_GAP) {
+          y = p.y + p.h + FLOW_GAP;
+          moved = true;
+        }
+      }
+    }
+    placed.push({ x: it.at[0], y, h });
+    at.set(it.id, y);
+  }
+  return items.map((it) => (at.get(it.id) === it.at[1] ? it : { ...it, at: [it.at[0], at.get(it.id) ?? it.at[1]] }));
+};
+
+// For each card, the board to its right before the next card that sits level with it, and under it
+// before the next card in its column: the room a zoomed-out face can grow into.
+const roomOf = (items: { id: string; at: [number, number] }[], heights: Record<string, number>): Map<string, { w: number; h: number }> => {
+  const out = new Map<string, { w: number; h: number }>();
+  for (const a of items) {
+    const ah = heights[a.id] ?? 72;
+    let w = Infinity;
+    let h = Infinity;
+    for (const b of items) {
+      if (b === a) continue;
+      const bh = heights[b.id] ?? 72;
+      // Level with it, to its right (a face only grows right and down).
+      if (b.at[0] > a.at[0] && b.at[1] < a.at[1] + Math.max(ah, FACE_H * 2) && a.at[1] < b.at[1] + bh) w = Math.min(w, b.at[0] - a.at[0]);
+      if (b.at[1] > a.at[1] && sameColumn(a.at[0], b.at[0])) h = Math.min(h, b.at[1] - a.at[1]);
+    }
+    out.set(a.id, { w, h });
+  }
+  return out;
+};
 const lerp = (a: View, b: View, t: number): View => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, k: a.k + (b.k - a.k) * t });
 
 export function FreeCanvas({
-  items,
+  items: stored,
   edges,
   selected,
   fitKey,
@@ -202,6 +254,10 @@ export function FreeCanvas({
   const [nudge, setNudge] = useState<ReadonlyMap<string, [number, number]> | null>(null);
   const nudging = useRef<{ to: Map<string, [number, number]>; unsent: boolean; timer: number } | null>(null);
   const [heights, setHeights] = useState<Record<string, number>>({});
+  // Where each card shows: where it was put, pushed down past any card above it that grew.
+  const items = useMemo(() => flow(stored, heights), [stored, heights]);
+  // Zoomed out, how much room each card's name has on the board before the next card over or under.
+  const room = useMemo(() => roomOf(items, heights), [items, heights]);
   const [hover, setHover] = useState<string | null>(null);
   const [picked, setPicked] = useState<ArchEdge | null>(null);
   const dragged = useRef(false);
@@ -380,6 +436,9 @@ export function FreeCanvas({
   // the trip and come back where the cards land. hand: the cards your last drag or nudge moved.
   const [hand, setHand] = useState<ReadonlySet<string>>(() => new Set());
   const where = items.map((i) => `${i.id}@${i.at[0]},${i.at[1]}`).join("|");
+  // Where the board put the cards, before any card that grew pushed others down: only a move
+  // the board made ends a burst of nudges, never a card changing height.
+  const put = stored.map((i) => `${i.id}@${i.at[0]},${i.at[1]}`).join("|");
   const [track, setTrack] = useState(() => ({ where, at: new Map(items.map((i) => [i.id, `${i.at[0]},${i.at[1]}`])), glides: 0 }));
   if (where !== track.where) {
     const at = new Map(items.map((i) => [i.id, `${i.at[0]},${i.at[1]}`]));
@@ -425,7 +484,7 @@ export function FreeCanvas({
     if (!n || n.unsent) return;
     nudging.current = null;
     setNudge(null);
-  }, [where]);
+  }, [put]);
   // Leaving the board sends what's waiting.
   const sendNow = useRef(sendNudges);
   useLayoutEffect(() => {
@@ -1012,7 +1071,7 @@ export function FreeCanvas({
                     <>
                       {/* The card stays (its size, its button, its name for assistive tech); its face shows at screen size on top. */}
                       <div className="opacity-0">{renderCard(it.id)}</div>
-                      <CompactFace label={it.label} figure={figureOf?.(it.id) ?? null} k={view.k} h={r.h} on={on} />
+                      <CompactFace label={it.label} figure={figureOf?.(it.id) ?? null} k={view.k} h={r.h} room={room.get(it.id) ?? null} on={on} />
                     </>
                   ) : (
                     renderCard(it.id)
@@ -1184,16 +1243,24 @@ function CardShell({ id, x, y, held, className, face, onPointerDown, children }:
   );
 }
 
-// A card zoomed out past reading: its name, and its number when the card has room for a second
-// line, set at screen size inside the card's own box so the text stays legible however far out.
-function CompactFace({ label, figure, k, h, on }: { label: string; figure: string | null; k: number; h: number; on: boolean }) {
-  // Two 16px lines fit: the name and its number, or a name that needs both.
-  const roomy = h * k >= 34;
+// A card zoomed out past reading: its name, and its number when there's room for a second line,
+// set at screen size so the text stays legible however far out. The face may grow past the card's
+// own box into the empty board beside and under it (never onto the next card), so a short name
+// reads whole and a longer one wraps to two lines.
+function CompactFace({ label, figure, k, h, room, on }: { label: string; figure: string | null; k: number; h: number; room: { w: number; h: number } | null; on: boolean }) {
+  // On screen: at least the card's own box; at most a readable width and three 16px lines, within
+  // the room it has. In between, as big as the name needs.
+  const min = CARD_W * k;
+  const maxW = Math.max(min, Math.min(FACE_W, (room?.w ?? COL) * k - 12));
+  const maxH = Math.max(h * k, Math.min(FACE_H, (room?.h ?? Infinity) * k - 6));
+  const lines = Math.max(1, Math.floor((maxH - 4) / 16));
+  const nameLines = figure && lines >= 2 ? lines - 1 : lines;
   return (
-    <div aria-hidden="true" className={cn("pointer-events-none absolute inset-0 overflow-hidden rounded-panel bg-background shadow-card", on && "ring-2 ring-selection")}>
-      <div className="flex origin-top-left flex-col justify-center px-2" style={{ width: CARD_W * k, height: h * k, transform: `scale(${1 / k})` }}>
-        <p className={cn("text-xs leading-4 font-medium text-foreground", roomy && !figure ? "line-clamp-2" : "truncate")}>{label}</p>
-        {figure && roomy && <p className="truncate text-xs leading-4 text-muted-foreground tabular-nums">{figure}</p>}
+    <div aria-hidden="true" className={cn("pointer-events-none absolute top-0 left-0 z-raised overflow-hidden rounded-panel bg-background shadow-card", on && "ring-2 ring-selection")}>
+      {/* zoom, not a transform, so the face's box follows the name at screen size. */}
+      <div className="flex w-max flex-col justify-center px-2 py-0.5" style={{ zoom: 1 / k, minWidth: min, maxWidth: maxW, minHeight: h * k, maxHeight: maxH }}>
+        <p className={cn("text-xs leading-4 font-medium text-foreground", nameLines >= 3 ? "line-clamp-3" : nameLines === 2 ? "line-clamp-2" : "truncate")}>{label}</p>
+        {figure && lines >= 2 && <p className="truncate text-xs leading-4 text-muted-foreground tabular-nums">{figure}</p>}
       </div>
     </div>
   );
