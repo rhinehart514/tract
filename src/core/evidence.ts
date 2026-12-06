@@ -28,6 +28,8 @@ export interface Evidence {
 // blank lines don't count as a change.
 export const normalizeEvidence = (text: string): string =>
   text
+    // A NUL byte isn't text (Postgres can't store it): it goes before anything is hashed.
+    .replaceAll("\u0000", "")
     .replace(/\r\n?/g, "\n")
     .split("\n")
     .map((l) => l.replace(/[ \t\u00a0]+/g, " ").trim())

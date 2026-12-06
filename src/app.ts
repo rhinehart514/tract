@@ -7,7 +7,6 @@
 //   Live Signal ───SignalsDismissed───────────▶ Product Truth (rule proposal)
 //   Copy delivered (a reply sent) ─────────────▶ Live Signal (the finds it answers, answered)
 
-import type { DatabaseSync } from "node:sqlite";
 import { basename } from "node:path";
 import { checkpointsOf, checkpointWords, chanceShort, isAmount, nextCheckpoint, paceOf, paceWords, perWeek, primaryOf, startOf, targetOf } from "./core/bet.ts";
 import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
@@ -16,12 +15,13 @@ import { createBoard, type Board } from "./canvas/board.ts";
 import { channelInfo, outgoing } from "./core/channels.ts";
 import { checkCopy, knownOf, type Verdict } from "./core/checks.ts";
 import { audienceOf } from "./core/rulecheck.ts";
-import { ASSET_CHANNEL, ASSET_KIND_LABEL, CLAIM_KIND_WORD, isDraftNote, type AgentRequest, type Asset, type AssetKind, type Claim, type GateItem, type Quote, type CLAIM_STATUSES, type PortfolioRow, type Workspace, type ProductSummary, type Proposal, type Run, type State, type SubjectView } from "./core/types.ts";
+import { ASSET_CHANNEL, ASSET_KIND_LABEL, CLAIM_KIND_WORD, isDraftNote, type AgentRequest, type Asset, type AssetKind, type Claim, type GateItem, type Quote, type CLAIM_STATUSES, type PortfolioRow, type Workspace, type ProductSummary, type Proposal, type Run, type State, type SubjectView, type SurfacePreview } from "./core/types.ts";
 import { domainOf } from "./core/subjects.ts";
 import { GtmError } from "./shared/errors.ts";
 import { eventBus, type EventBus } from "./shared/events.ts";
-import { json, num, sql, str } from "./shared/sql.ts";
-import { createLiveSignal, type LiveSignal } from "./signal/index.ts";
+import { json, num, str } from "./shared/sql.ts";
+import type { WorkspaceStore } from "./core/store.ts";
+import { backfillSignalEvidence, createLiveSignal, type LiveSignal } from "./signal/index.ts";
 import { createConnectors, discoverWithClaude, type Connectors, type Discover } from "./signal/connectors.ts";
 import { createEvidence } from "./signal/evidence.ts";
 import { createPreviews, pageExcerpt, type FetchHtml, type Previews } from "./signal/previews.ts";
@@ -53,85 +53,89 @@ export interface Gtm {
   board: Board;
   assets: Assets;
 
+  // Where people data lives (Postgres): the app's live feed listens to it.
+  store: WorkspaceStore;
+
   // A result that came back by ref: tied to the copy the ref names, kept once per tool and its id.
-  recordOutcome(o: Omit<OutcomeInput, "asset">): { outcome: Outcome; duplicate: boolean };
+  recordOutcome(o: Omit<OutcomeInput, "asset">): Promise<{ outcome: Outcome; duplicate: boolean }>;
   // What came back for a product: every outcome, totals per copy, and the bet's count from them.
-  results(product: string, o?: { ref?: string }): { outcomes: Outcome[]; byAsset: Record<string, Totals>; bet: (BetCount & { says: string }) | null };
+  results(product: string, o?: { ref?: string }): Promise<{ outcomes: Outcome[]; byAsset: Record<string, Totals>; bet: (BetCount & { says: string }) | null }>;
 
   activity: Activity;
 
-  logRun(product: string, agent: string, inputs: string[], outputs: string[]): void;
+  logRun(product: string, agent: string, inputs: string[], outputs: string[]): Promise<void>;
   // The board as it is now, compared with the last one seen: what changed goes in the feed.
-  observe(product: string, who: string, o?: { run?: string | null; lead?: string }): void;
+  observe(product: string, who: string, o?: { run?: string | null; lead?: string }): Promise<void>;
   // Remember the board as it is before a write, the first time Tract sees this GTM.
-  baseline(product: string): void;
+  baseline(product: string): Promise<void>;
   // The GTM's checks with what's known about links now; checksNow waits for the links first.
-  checks(product: string): GtmChecks;
+  checks(product: string): Promise<GtmChecks>;
   checksNow(product: string): Promise<GtmChecks>;
   // Read the pages the product's facts rest on (each at most once per cache window), then the offer.
   offerNow(product: string): Promise<Offer>;
   // Keep or undo every change in one agent run.
-  keepRun(product: string, run: string): void;
-  undoRun(product: string, run: string): void;
+  keepRun(product: string, run: string): Promise<void>;
+  undoRun(product: string, run: string): Promise<void>;
   // The person's switch: Claude's board changes are kept as they land. Off unless they turn it on.
-  trusted(product: string): boolean;
-  setTrusted(product: string, on: boolean): void;
+  trusted(product: string): Promise<boolean>;
+  setTrusted(product: string, on: boolean): Promise<void>;
   // Put a checkpoint's board back. A person's restore takes the whole board back; an agent's
   // only takes back agents' cards, like any agent change.
-  restoreCheckpoint(product: string, checkpoint: number | string, by: string, o?: { run?: string | null }): Architecture;
-  runs(): Run[];
+  restoreCheckpoint(product: string, checkpoint: number | string, by: string, o?: { run?: string | null }): Promise<Architecture>;
+  runs(): Promise<Run[]>;
 
   // Human use cases that cross contexts.
-  confirmClaim(product: string, claimId: string): void;
+  confirmClaim(product: string, claimId: string): Promise<void>;
   // Take a fact out of the .tract file, and any alert about it with it.
-  dropClaim(product: string, claimId: string): void;
+  dropClaim(product: string, claimId: string): Promise<void>;
 
-  state(): State;
+  state(): Promise<State>;
   // What waits on the person for one product, most pressing first. Nothing else asks for a click.
-  waiting(product: string, today?: string): GateItem[];
+  waiting(product: string, today?: string): Promise<GateItem[]>;
   // Everything the app needs for one product.
-  workspace(product: string): Workspace;
+  workspace(product: string): Promise<Workspace>;
   // The product's subjects, each with what references it and the company record it matches by domain.
-  subjects(product: string): SubjectView[];
+  subjects(product: string): Promise<SubjectView[]>;
   // Every product as the weekly review sees it: its bet, its test, its number, what's due.
-  portfolio(today?: string): PortfolioRow[];
+  portfolio(today?: string): Promise<PortfolioRow[]>;
+  close(): Promise<void>;
 }
 
 // Every word that goes out, in the .tract file. Agents only suggest; a person approves,
 // then publishes it into the repo or sends it themselves.
 export interface Assets {
-  list(product: string): Asset[];
-  verdict(product: string, a: Pick<Asset, "kind" | "title" | "body"> & { to?: string | null; replies?: number[]; card?: string | null }): Verdict;
-  save(product: string, id: string, patch: { kind?: AssetKind; card?: string | null; title?: string; body?: string; file?: string | null; to?: string | null }): Asset;
-  suggest(product: string, id: string, s: { kind?: AssetKind; card?: string | null; file?: string | null; to?: string | null; replies?: number[]; title: string; body: string; why: string; by: string }): Asset;
-  decide(product: string, id: string, accept: boolean): Asset;
+  list(product: string): Promise<Asset[]>;
+  verdict(product: string, a: Pick<Asset, "kind" | "title" | "body"> & { to?: string | null; replies?: number[]; card?: string | null }): Promise<Verdict>;
+  save(product: string, id: string, patch: { kind?: AssetKind; card?: string | null; title?: string; body?: string; file?: string | null; to?: string | null }): Promise<Asset>;
+  suggest(product: string, id: string, s: { kind?: AssetKind; card?: string | null; file?: string | null; to?: string | null; replies?: number[]; title: string; body: string; why: string; by: string }): Promise<Asset>;
+  decide(product: string, id: string, accept: boolean): Promise<Asset>;
   // `expect`: the hash of the words the person read. `override`: their reason to approve past a limit.
-  approve(product: string, id: string, expect: string, override?: string): Asset;
+  approve(product: string, id: string, expect: string, override?: string): Promise<Asset>;
   // Files the request that puts an approved email in Gmail drafts. Tract never sends.
-  mail(product: string, id: string): AgentRequest;
+  mail(product: string, id: string): Promise<AgentRequest>;
   // The person sent an approved post or email: Gmail confirmed the draft, or they copied it.
-  deliver(product: string, id: string, via: "gmail" | "copied"): Asset;
+  deliver(product: string, id: string, via: "gmail" | "copied"): Promise<Asset>;
   // `replace`: the person said to overwrite a file holding words Tract didn't write.
-  publish(product: string, id: string, replace?: boolean): Asset;
-  remove(product: string, id: string): void;
+  publish(product: string, id: string, replace?: boolean): Promise<Asset>;
+  remove(product: string, id: string): Promise<void>;
 }
 
 // What the person sees on the request that puts an email in Gmail drafts.
 export const GMAIL_ASKED = "Put it in Gmail drafts";
 
+
 // `pages`: how pages are fetched and how long a reading counts (tests use a local server).
-export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithClaude(), pages: { fetchHtml?: FetchHtml; freshMs?: number; timeoutMs?: number } = {}): Gtm => {
-  const db = sql(raw);
+export const createGtm = async (db: WorkspaceStore, discover: Discover = discoverWithClaude(), pages: { fetchHtml?: FetchHtml; freshMs?: number; timeoutMs?: number } = {}): Promise<Gtm> => {
   const events = eventBus(db);
   const evidence = createEvidence(db);
   const previews = createPreviews(db, evidence, pages.fetchHtml, pages);
   // Proof on a page is checked against its latest snapshot. Reading a fact asks for a fresh one in
   // the background; a page that didn't answer keeps its last snapshot and says so.
   const truth = createProductTruth(db, events, {
-    evidence: (id) => evidence.find(id) !== null,
-    web: (url) => {
-      previews.watch(url);
-      const s = previews.state(url);
+    evidence: async (id) => (await evidence.find(id)) !== null,
+    web: async (url) => {
+      await previews.watch(url);
+      const s = await previews.state(url);
       const failed = s.error ? `couldn't check the page${s.checkedAt ? ` on ${s.checkedAt.slice(0, 16).replace("T", " ")}` : ""}: ${s.error}` : undefined;
       if (!s.latest) return { found: false, why: failed ?? "the page hasn't been read yet" };
       const e = s.latest.evidence;
@@ -145,44 +149,48 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
   const board = createBoard((p) => truth.fileOf(p));
   const activity = createActivity(db);
   const links = createLinkCheck();
+  const assetsOf = async (product: string): Promise<Asset[]> => listAssets(await truth.fileOf(product));
 
-  const logRun: Gtm["logRun"] = (product, agent, inputs, outputs) =>
-    void db.run("insert into runs (product, agent, inputs, outputs, truth_version) values (?, ?, ?, ?, ?)", product, agent, JSON.stringify(inputs), JSON.stringify(outputs), truth.offer(product).version);
+  const logRun: Gtm["logRun"] = async (product, agent, inputs, outputs) => {
+    const version = (await truth.offer(product)).version;
+    await db.run("insert into runs (product, agent, inputs, outputs, truth_version) values (?, ?, ?, ?, ?)", product, agent, JSON.stringify(inputs), JSON.stringify(outputs), version);
+  };
 
+  await backfillSignalEvidence(db, evidence);
   const signal = createLiveSignal(db, events, { offer: (p) => truth.offer(p) }, evidence);
 
   const canvas = createCanvas(db, {
     offer: (p) => truth.offer(p),
-    assets: (p) => listAssets(truth.fileOf(p)),
-    products: () => truth.list().map((p) => p.id),
+    assets: assetsOf,
+    products: async () => (await truth.list()).map((p) => p.id),
   });
 
   // ------------------------------------------------------------- event wiring
 
-  events.on("CodeClaimChanged", (e) => {
+  events.on("CodeClaimChanged", async (e) => {
     const fact = e.text ? quoted(e.text) : "A fact";
-    canvas.raise(e.product, "claim_changed", `claim:${e.product}:${e.claimId}`, "block", `${fact}: ${e.status === "removed" ? "its proof is gone from the code" : "its proof changed in the code"}. Check it still holds and confirm it, or fix its proof.`, [
+    await canvas.raise(e.product, "claim_changed", `claim:${e.product}:${e.claimId}`, "block", `${fact}: ${e.status === "removed" ? "its proof is gone from the code" : "its proof changed in the code"}. Check it still holds and confirm it, or fix its proof.`, [
       `claim:${e.claimId}`,
     ]);
   });
 
-  events.on("ClaimRevised", (e) => {
-    canvas.resolve(`claim:${e.product}:${e.claimId}`);
+  events.on("ClaimRevised", async (e) => {
+    await canvas.resolve(`claim:${e.product}:${e.claimId}`);
     // Copy already out that still says the old words now says something the product doesn't
     // back. It stays flagged until that copy goes out again (its published or sent words change).
-    const now = truth.offer(e.product).claims.find((c) => c.id === e.claimId);
+    const now = (await truth.offer(e.product)).claims.find((c) => c.id === e.claimId);
     if (now && now.text === e.was && !e.dropped) return;
     const old: Claim = { id: e.claimId, text: e.was, anchor: null, status: "removed", confirmedExcerpt: null, currentExcerpt: null };
-    for (const a of listAssets(truth.fileOf(e.product))) {
+    for (const a of await assetsOf(e.product)) {
       const out = a.published?.hash ?? a.delivered?.hash;
       if (!out || claimsUsed(`${a.title}\n${a.body}`, [old]).length === 0) continue;
       const name = a.title.trim() ? `“${a.title.trim()}”` : `The ${ASSET_KIND_LABEL[a.kind].toLowerCase()}`;
-      canvas.raise(e.product, "promise_vs_product", `outdated:${e.product}:${a.id}:${e.claimId}:${out}`, "block", `${name} is out and still says ${quoted(e.was)}, which is no longer true. Update it and put it out again.`, [`asset:${a.id}`, `claim:${e.claimId}`, `out:${out}`]);
+      await canvas.raise(e.product, "promise_vs_product", `outdated:${e.product}:${a.id}:${e.claimId}:${out}`, "block", `${name} is out and still says ${quoted(e.was)}, which is no longer true. Update it and put it out again.`, [`asset:${a.id}`, `claim:${e.claimId}`, `out:${out}`]);
     }
   });
 
-  events.on("SignalsDismissed", (e) => {
-    truth.propose(e.product, "rule", { scope: "global", kind: "note", value: `Score down signals like these: "${e.reason}".` }, `Dismissed ${e.count} times as "${e.reason}".`, "gtm");
+  events.on("SignalsDismissed", async (e) => {
+    await truth.propose(e.product, "rule", { scope: "global", kind: "note", value: `Score down signals like these: "${e.reason}".` }, `Dismissed ${e.count} times as "${e.reason}".`, "gtm");
   });
 
   // ------------------------------------------------------------- read models
@@ -190,10 +198,10 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
   // What people said, word for word, by the card it's pinned to. Notes from tools (error logs,
   // deploys) and Claude's own summaries are kept, but they aren't anyone's words.
   const PEOPLE = new Set(["person", "inbound", "community", "search"]);
-  const saidOf = (product: string): Record<string, Quote[]> => {
-    const found = new Map(signal.signals({ product }).map((s) => [s.id, s]));
+  const saidOf = async (product: string): Promise<Record<string, Quote[]>> => {
+    const found = new Map((await signal.signals({ product })).map((s) => [s.id, s]));
     return Object.fromEntries(
-      [...truth.evidence(product)].map(([node, ids]) => [
+      [...(await truth.evidence(product))].map(([node, ids]) => [
         node,
         ids.flatMap((id) => {
           const s = found.get(id);
@@ -202,84 +210,89 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
       ]),
     );
   };
-  const quotesOf = (product: string): Quote[] => Object.values(saidOf(product)).flat();
+  const quotesOf = async (product: string): Promise<Quote[]> => Object.values(await saidOf(product)).flat();
+
+  // A verdict on copy, given what it's checked against (read once when many pieces are checked).
+  type VerdictInput = { offer: Offer; buyerWords: string[]; board: Architecture };
+  const verdictWith = async (i: VerdictInput, a: Parameters<Assets["verdict"]>[1]): Promise<Verdict> => {
+    // A reply may also lean on what the person it answers said.
+    const answered: string[] = [];
+    for (const id of a.replies ?? []) {
+      const sig = await signal.signal(id);
+      answered.push(sig.evidence, sig.whyNow, sig.title);
+    }
+    const v = checkCopy(
+      { to: a.to ?? "", subject: a.kind === "email" ? a.title : "", title: a.kind === "email" ? "" : a.title, body: a.body },
+      { channel: ASSET_CHANNEL[a.kind], audience: audienceOf(i.board, a.card), claims: i.offer.claims, rules: i.offer.rules, evidence: [...i.buyerWords, ...answered], firstTouch: a.kind === "email", known: knownOf(i.offer), buyerWords: i.buyerWords },
+    );
+    // A changelog or post may have no title, and a changelog isn't an article: its length and
+    // a page title's length don't apply.
+    const skip = new Set([...(a.title.trim() || a.kind === "page" || a.kind === "hero" ? [] : ["title_len"]), ...(a.kind === "changelog" ? ["depth"] : [])]);
+    if (!skip.size) return v;
+    const checks = v.checks.filter((c) => !skip.has(c.id));
+    return { ...v, checks, blocking: checks.filter((c) => c.hard && !c.ok) };
+  };
+  // What people said, pinned to a card: what copy should sound like, and the only outside
+  // backing a number gets. A quote taken off its card stops counting.
+  const verdictInput = async (product: string): Promise<VerdictInput> => ({ offer: await truth.offer(product), buyerWords: (await quotesOf(product)).map((q) => q.quote), board: await truth.architecture(product) });
 
   const assets: Assets = {
-    list: (product) => listAssets(truth.fileOf(product)),
-    verdict(product, a) {
-      const offer = truth.offer(product);
-      // What people said, pinned to a card: what copy should sound like, and the only outside
-      // backing a number gets. A quote taken off its card stops counting.
-      const buyerWords = quotesOf(product).map((q) => q.quote);
-      // A reply may also lean on what the person it answers said.
-      const answered = (a.replies ?? []).flatMap((id) => {
-        const sig = signal.signal(id);
-        return [sig.evidence, sig.whyNow, sig.title];
-      });
-      const v = checkCopy(
-        { to: a.to ?? "", subject: a.kind === "email" ? a.title : "", title: a.kind === "email" ? "" : a.title, body: a.body },
-        { channel: ASSET_CHANNEL[a.kind], audience: audienceOf(truth.architecture(product), a.card), claims: offer.claims, rules: offer.rules, evidence: [...buyerWords, ...answered], firstTouch: a.kind === "email", known: knownOf(offer), buyerWords },
-      );
-      // A changelog or post may have no title, and a changelog isn't an article: its length and
-      // a page title's length don't apply.
-      const skip = new Set([...(a.title.trim() || a.kind === "page" || a.kind === "hero" ? [] : ["title_len"]), ...(a.kind === "changelog" ? ["depth"] : [])]);
-      if (!skip.size) return v;
-      const checks = v.checks.filter((c) => !skip.has(c.id));
-      return { ...v, checks, blocking: checks.filter((c) => c.hard && !c.ok) };
-    },
-    save: (product, id, patch) => saveAsset(truth.fileOf(product), truth.repoOf(product), id, patch),
-    suggest: (product, id, s) => suggestAsset(truth.fileOf(product), truth.repoOf(product), id, s),
-    decide: (product, id, accept) => decideSuggestion(truth.fileOf(product), id, accept),
-    approve(product, id, expect, override) {
-      const a = one(product, id);
-      const blocking = assets.verdict(product, a).blocking;
+    list: assetsOf,
+    verdict: async (product, a) => verdictWith(await verdictInput(product), a),
+    save: async (product, id, patch) => saveAsset(await truth.fileOf(product), await truth.repoOf(product), id, patch),
+    suggest: async (product, id, s) => suggestAsset(await truth.fileOf(product), await truth.repoOf(product), id, s),
+    decide: async (product, id, accept) => decideSuggestion(await truth.fileOf(product), id, accept),
+    async approve(product, id, expect, override) {
+      const a = await one(product, id);
+      const blocking = (await assets.verdict(product, a)).blocking;
       const said = (c: { label: string; value: string }) => `${c.label} (${c.value})`;
       // A fact the code doesn't back is never approved past; a limit can be, with a reason.
-      return approveAsset(truth.fileOf(product), id, expect, { facts: blocking.filter((c) => c.id.startsWith("claims_")).map(said), limits: blocking.filter((c) => !c.id.startsWith("claims_")).map(said) }, override);
+      return approveAsset(await truth.fileOf(product), id, expect, { facts: blocking.filter((c) => c.id.startsWith("claims_")).map(said), limits: blocking.filter((c) => !c.id.startsWith("claims_")).map(said) }, override);
     },
-    publish: (product, id, replace) => publishAsset(truth.fileOf(product), truth.repoOf(product), id, replace),
-    remove: (product, id) => deleteAsset(truth.fileOf(product), id),
-    mail(product, id) {
-      const a = sendable(product, id);
+    publish: async (product, id, replace) => publishAsset(await truth.fileOf(product), await truth.repoOf(product), id, replace),
+    remove: async (product, id) => deleteAsset(await truth.fileOf(product), id),
+    async mail(product, id) {
+      const a = await sendable(product, id);
       if (a.kind !== "email") throw new GtmError("Only an email goes to Gmail drafts. Copy the text and post it yourself.", 409, "not_email");
       // A request for these exact words that is on its way, or that Gmail confirmed, is never filed
       // twice: one draft, not two. One that failed or ended without Gmail's word can be tried again.
-      const same = gmailRequests(product, a).find((r) => r.status === "open" || r.status === "running" || (r.status === "done" && r.steps.includes(SAVED_IN_GMAIL)));
-      return same ?? requests.file(product, [`asset:${a.id}`], gmailInstruction(product, a), GMAIL_ASKED);
+      const instruction = await gmailInstruction(product, a);
+      const same = (await gmailRequests(product, a, instruction)).find((r) => r.status === "open" || r.status === "running" || (r.status === "done" && r.steps.includes(SAVED_IN_GMAIL)));
+      return same ?? requests.file(product, [`asset:${a.id}`], instruction, GMAIL_ASKED);
     },
-    deliver(product, id, via) {
-      const a = sendable(product, id);
+    async deliver(product, id, via) {
+      const a = await sendable(product, id);
       // Only Gmail's own answer counts: Claude saying it's done isn't proof the draft exists.
-      if (via === "gmail" && !gmailRequests(product, a).some((r) => r.status === "done" && r.steps.includes(SAVED_IN_GMAIL))) throw new GtmError("Gmail hasn't confirmed the draft yet.", 409, "not_confirmed");
-      const done = deliverAsset(truth.fileOf(product), id, via);
+      if (via === "gmail" && !(await gmailRequests(product, a, await gmailInstruction(product, a))).some((r) => r.status === "done" && r.steps.includes(SAVED_IN_GMAIL))) throw new GtmError("Gmail hasn't confirmed the draft yet.", 409, "not_confirmed");
+      const done = deliverAsset(await truth.fileOf(product), id, via);
       // A reply sent answers the finds it was written for.
-      if (done.replies.length) signal.setStatus(done.replies, "answered");
+      if (done.replies.length) await signal.setStatus(done.replies, "answered");
       return done;
     },
   };
 
-  const one = (product: string, id: string): Asset => {
-    const a = listAssets(truth.fileOf(product)).find((x) => x.id === id);
+  const one = async (product: string, id: string): Promise<Asset> => {
+    const a = (await assetsOf(product)).find((x) => x.id === id);
     if (!a) throw new GtmError(`No copy called "${id}".`, 404, "no_asset");
     return a;
   };
   // Approved, still exactly the words approved, and not sent yet.
-  const sendable = (product: string, id: string): Asset => {
-    const a = one(product, id);
+  const sendable = async (product: string, id: string): Promise<Asset> => {
+    const a = await one(product, id);
     if (a.delivered) throw new GtmError("Already sent.", 409, "delivered");
     if (!a.approved) throw new GtmError("Approve it first. Editing takes the approval back.", 409, "not_approved");
     return a;
   };
   // The one thing the Gmail run is told: make this single draft, never send.
-  const gmailInstruction = (product: string, a: Asset): string => {
-    const t = outgoing({ to: a.to ?? "", subject: a.title, title: "", body: a.body }, a.id, truth.offer(product).claims);
+  const gmailInstruction = async (product: string, a: Asset): Promise<string> => {
+    const t = outgoing({ to: a.to ?? "", subject: a.title, title: "", body: a.body }, a.id, (await truth.offer(product)).claims);
     return ["Create exactly ONE Gmail draft with the values below. Never send it, and never create a second draft.", `To: ${t.to}`, `Subject: ${t.subject}`, "Body (use it exactly as written):", t.body].join("\n").trim();
   };
-  const gmailRequests = (product: string, a: Asset): AgentRequest[] => requests.list(product).filter((r) => r.asked === GMAIL_ASKED && r.selection.includes(`asset:${a.id}`) && r.instruction === gmailInstruction(product, a));
+  const gmailRequests = async (product: string, a: Asset, instruction: string): Promise<AgentRequest[]> => (await requests.list(product)).filter((r) => r.asked === GMAIL_ASKED && r.selection.includes(`asset:${a.id}`) && r.instruction === instruction);
 
   // Asking Claude to announce what shipped, or a changelog it already wrote, settles the ask.
-  const announcing = (product: string, assets: Asset[]): boolean =>
-    requests.list(product).some((r) => (r.status === "running" || r.status === "open") && r.instruction.startsWith("Announce what I shipped")) || assets.some((a) => a.kind === "changelog" && a.suggested !== null);
+  const announcing = async (product: string, assets: Asset[]): Promise<boolean> =>
+    (await requests.list(product)).some((r) => (r.status === "running" || r.status === "open") && r.instruction.startsWith("Announce what I shipped")) || assets.some((a) => a.kind === "changelog" && a.suggested !== null);
   const day = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
   const PEOPLE_KINDS = new Set(["person", "inbound", "community", "search", "product"]);
   const firstSentence = (s: string): string => {
@@ -288,17 +301,17 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
     return end ? t.slice(0, end.index + 1) : t;
   };
 
-  const waiting = (product: string, today = new Date().toISOString().slice(0, 10)): GateItem[] => {
-    const offer = truth.offer(product);
+  const waiting = async (product: string, today = new Date().toISOString().slice(0, 10)): Promise<GateItem[]> => {
+    const offer = await truth.offer(product);
     const bet = offer.bet;
     const items: GateItem[] = [];
     // A call: the test's date has passed, or it's been killed.
     if (bet?.stage === "killed") return [{ id: "call", kind: "call", title: "You killed this", sub: [...bet.log].reverse().find((e) => e.stage === "killed")?.why ?? "", ref: null }];
     if (bet?.stage === "testing" && bet.test?.by && bet.test.by < today)
-      items.push({ id: "call", kind: "call", title: `The test ended ${day(bet.test.by)}. Keep it or kill it?`, sub: bet.count || betCount(product, bet) ? `${countNow(product, bet)} so far${bet.test.pass ? `, against ${bet.test.pass}` : ""}.` : `Nothing counted${bet.test.pass ? ` against ${bet.test.pass}` : ""}.`, ref: null });
+      items.push({ id: "call", kind: "call", title: `The test ended ${day(bet.test.by)}. Keep it or kill it?`, sub: bet.count || (await betCount(product, bet)) ? `${await countNow(product, bet)} so far${bet.test.pass ? `, against ${bet.test.pass}` : ""}.` : `Nothing counted${bet.test.pass ? ` against ${bet.test.pass}` : ""}.`, ref: null });
     if (!bet?.says) items.push({ id: "bet", kind: "bet", title: "Write the bet", sub: "", ref: null });
     // Words ready to go out, then words Claude wrote for you to read.
-    const assets = listAssets(truth.fileOf(product));
+    const assets = await assetsOf(product);
     for (const a of assets) {
       // Its title, else what kind it is: "Send the post". Never its id.
       const name = a.title.trim() ? quoted(a.title) : `the ${ASSET_KIND_LABEL[a.kind].toLowerCase()}`;
@@ -307,7 +320,7 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
       else if (a.suggested && !a.suggested.stale) items.push({ id: `copy-${a.id}`, kind: "copy", title: `Read Claude's words for ${name}`, sub: a.suggested.why, ref: { asset: a.id } });
     }
     // Claude's suggested fixes to facts sit right under the fact they fix.
-    const open = truth.proposals(product).filter((x) => x.status === "open");
+    const open = (await truth.proposals(product)).filter((x) => x.status === "open");
     const factFixes = new Map<string, GateItem[]>();
     for (const pr of open.filter((x) => x.kind === "fact" || x.kind === "claim").sort((a, b) => a.id - b.id)) {
       const parsed = ClaimChange.safeParse(pr.payload);
@@ -349,15 +362,16 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
       const asset = al.refs.find((r) => r.startsWith("asset:"))?.slice(6) ?? "";
       return out === undefined || outNow.get(asset) === out;
     };
-    for (const al of canvas.alerts(product).filter((x) => x.kind === "promise_vs_product" && current(x))) items.push({ id: `alert-${al.id}`, kind: "alert", title: al.message, sub: "", ref: { asset: al.refs.find((r) => r.startsWith("asset:"))?.slice(6) } });
-    const shipped = unannounced(truth.repoOf(product), assets.find((a) => a.kind === "changelog" && a.published)?.published?.on ?? null);
-    if (shipped.commits.length && !announcing(product, assets))
+    for (const al of (await canvas.alerts(product)).filter((x) => x.kind === "promise_vs_product" && current(x))) items.push({ id: `alert-${al.id}`, kind: "alert", title: al.message, sub: "", ref: { asset: al.refs.find((r) => r.startsWith("asset:"))?.slice(6) } });
+    const repo = await truth.repoOf(product);
+    const shipped = unannounced(repo, assets.find((a) => a.kind === "changelog" && a.published)?.published?.on ?? null);
+    if (shipped.commits.length && !(await announcing(product, assets)))
       items.push({ id: "ship", kind: "ship", title: `Tell people what you shipped: ${shipped.commits.length >= 50 ? "50+" : shipped.commits.length} ${shipped.commits.length === 1 ? "change" : "changes"}`, sub: `Latest: “${shipped.commits[0]?.subject ?? ""}”.`, ref: null });
     // What someone said that isn't pinned to a card or answered yet.
-    const pinned = new Set([...truth.evidence(product).values()].flat());
-    for (const sig of signal.signals({ product, status: "open" }).filter((x) => PEOPLE_KINDS.has(x.kind) && !isDraftNote(x) && !pinned.has(x.id)).slice(0, 8))
+    const pinned = new Set([...(await truth.evidence(product)).values()].flat());
+    for (const sig of (await signal.signals({ product, status: "open" })).filter((x) => PEOPLE_KINDS.has(x.kind) && !isDraftNote(x) && !pinned.has(x.id)).slice(0, 8))
       items.push({ id: `find-${sig.id}`, kind: "find", title: sig.kind === "product" ? sig.title : `“${(sig.evidence || sig.title).slice(0, 160)}”`, sub: sig.sourceName, ref: { signal: sig.id } });
-    const named = new Map(truth.subjects(product).map((x) => [x.id, x.name]));
+    const named = new Map((await truth.subjects(product)).map((x) => [x.id, x.name]));
     const title = (pr: Proposal): string => {
       if (pr.kind === "rule") return `New rule: ${String((pr.payload as { value?: string }).value ?? "")}`;
       if (pr.kind === "subject") {
@@ -368,21 +382,22 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
     };
     for (const pr of open.filter((x) => x.kind !== "fact" && x.kind !== "claim")) items.push({ id: `proposal-${pr.id}`, kind: "proposal", title: title(pr), sub: pr.rationale, ref: { proposal: pr.id } });
     // Setup is a to-do like any other, not a status light: once it's done it's gone.
-    if (!hookInstalled(truth.repoOf(product))) items.push({ id: "setup-commit-check", kind: "setup", title: "Check facts on every commit", sub: "A commit that makes a fact untrue will stop.", ref: null });
-    const brief = board.briefs(product)[""];
+    if (!hookInstalled(repo)) items.push({ id: "setup-commit-check", kind: "setup", title: "Check facts on every commit", sub: "A commit that makes a fact untrue will stop.", ref: null });
+    const brief = (await board.briefs(product))[""];
     if (brief?.next) items.push({ id: brief.adopted ? "advice-taken" : "advice", kind: "advice", title: brief.next, sub: brief.adopted ? "You took this advice" : "Claude's advice", ref: null });
     return items;
   };
 
-  const pageOf = (product: string): string => truth.pages(product).page;
+  const pageOf = async (product: string): Promise<string> => (await truth.pages(product)).page;
 
   // Each subject with the cards that show it on the open GTM, the rules scoped to it, the claims about
   // it, and the company record (Live Signal) with its domain. The join is by domain, read each time,
   // so nothing about a company is copied into the file.
-  const subjects = (product: string, board: Architecture = truth.architecture(product)): SubjectView[] => {
-    const offer = truth.offer(product);
-    const companies = new Map(signal.entities().flatMap((e) => (e.kind === "company" && domainOf(e.url) ? [[domainOf(e.url) as string, e.id] as const] : [])));
-    return truth.subjects(product).map((x) => ({
+  const subjects = async (product: string, given?: Architecture): Promise<SubjectView[]> => {
+    const board = given ?? (await truth.architecture(product));
+    const offer = await truth.offer(product);
+    const companies = new Map((await signal.entities()).flatMap((e) => (e.kind === "company" && domainOf(e.url) ? [[domainOf(e.url) as string, e.id] as const] : [])));
+    return (await truth.subjects(product)).map((x) => ({
       ...x,
       cards: board.nodes.filter((n) => n.subject === x.id).map((n) => n.id),
       rules: offer.rules.filter((r) => r.scope === `audience:${x.id}`).map((r) => r.id),
@@ -390,86 +405,104 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
       entity: x.domain ? (companies.get(x.domain) ?? null) : null,
     }));
   };
-  const checksInput = (product: string) => {
-    const offer = truth.offer(product);
-    const all = listAssets(truth.fileOf(product));
+  const checksInput = async (product: string) => {
+    const offer = await truth.offer(product);
+    const all = await assetsOf(product);
+    const v = await verdictInput(product);
+    const withFailing: (Asset & { failing: string[] })[] = [];
+    for (const a of all) withFailing.push({ ...a, failing: (await verdictWith(v, a)).blocking.map((c) => `${c.label}: ${c.value}`) });
+    const latest = await readings.latest(product);
     return {
       bet: offer.bet,
-      board: truth.architecture(product),
-      assets: all.map((a) => ({ ...a, failing: assets.verdict(product, a).blocking.map((c) => `${c.label}: ${c.value}`) })),
-      outdated: canvas.alerts(product).filter((al) => al.kind === "promise_vs_product").map((al) => ({ message: al.message, asset: al.refs.find((r) => r.startsWith("asset:"))?.slice(6) ?? null })),
+      board: await truth.architecture(product),
+      assets: withFailing,
+      outdated: (await canvas.alerts(product)).filter((al) => al.kind === "promise_vs_product").map((al) => ({ message: al.message, asset: al.refs.find((r) => r.startsWith("asset:"))?.slice(6) ?? null })),
       claims: offer.claims,
-      readings: readings.latest(product),
+      readings: latest,
       links: (url: string) => links.get(url),
       today: new Date().toISOString().slice(0, 10),
-      count: countNow(product, offer.bet),
-      tally: betCount(product, offer.bet)?.tally ?? offer.bet?.tally ?? [],
-      trail: trailOf(product),
+      count: await countNow(product, offer.bet),
+      tally: (await betCount(product, offer.bet))?.tally ?? offer.bet?.tally ?? [],
+      trail: await trailOf(product),
     };
   };
   // What gives a number a trail besides facts and readings: the offer and bet, what buyers said,
   // and every total of what came back by ref (all of it, and per piece of copy).
-  const trailOf = (product: string): string[] => {
-    const all = outcomes.list(product);
+  const trailOf = async (product: string): Promise<string[]> => {
+    const all = await outcomes.list(product);
     const totals = [totalsOf(all), ...Object.values(totalsByAsset(all))];
-    return [...knownOf(truth.offer(product)), ...quotesOf(product).map((q) => q.quote), ...totals.flatMap((t) => [...Object.values(t.n), ...Object.values(t.money)].filter((v) => v > 0).map(String))];
+    return [...knownOf(await truth.offer(product)), ...(await quotesOf(product)).map((q) => q.quote), ...totals.flatMap((t) => [...Object.values(t.n), ...Object.values(t.money)].filter((v) => v > 0).map(String))];
   };
-  const checks = (product: string): GtmChecks => runChecks(checksInput(product));
-  const pageProofs = (product: string): string[] => truth.offer(product).claims.flatMap((c) => (c.anchor?.kind === "url" ? [c.anchor.url] : []));
+  const checks = async (product: string): Promise<GtmChecks> => runChecks(await checksInput(product));
+  const pageProofs = async (product: string): Promise<string[]> => (await truth.offer(product)).claims.flatMap((c) => (c.anchor?.kind === "url" ? [c.anchor.url] : []));
 
   // The bet's count from what came back by ref, with where it came from in words.
-  const betCount = (product: string, bet = truth.offer(product).bet): (BetCount & { says: string }) | null => {
-    const c = betCountOf(bet, outcomes.list(product));
+  const betCount = async (product: string, given?: Offer["bet"]): Promise<(BetCount & { says: string }) | null> => {
+    const bet = given === undefined ? (await truth.offer(product)).bet : given;
+    const c = betCountOf(bet, await outcomes.list(product));
     return c ? { ...c, says: countWords(c) } : null;
   };
   // The count the bet stands at: a tool's reading its number names, else results by ref, else the person's count.
-  const countNow = (product: string, bet = truth.offer(product).bet): number => {
-    const hit = primaryOf(bet?.primary, Object.values(readings.latest(product)).flat());
-    return hit?.value ?? betCount(product, bet)?.n ?? bet?.count?.n ?? 0;
+  const countNow = async (product: string, given?: Offer["bet"]): Promise<number> => {
+    const bet = given === undefined ? (await truth.offer(product)).bet : given;
+    const hit = primaryOf(bet?.primary, Object.values(await readings.latest(product)).flat());
+    return hit?.value ?? (await betCount(product, bet))?.n ?? bet?.count?.n ?? 0;
   };
-  const runChanges = (product: string, run: string) => truth.history(product).filter((h) => h.run === run);
+  const runChanges = async (product: string, run: string) => (await truth.history(product)).filter((h) => h.run === run);
+  const runsNow = async (): Promise<Run[]> =>
+    (await db.all("select * from runs order by id desc limit 300")).map((r) => ({
+      id: num(r.id),
+      product: str(r.product),
+      agent: str(r.agent),
+      inputs: json<string[]>(r.inputs, []),
+      outputs: json<string[]>(r.outputs, []),
+      truthVersion: str(r.truth_version),
+      createdAt: str(r.created_at),
+    }));
 
   return {
+    store: db,
     activity,
-    observe(product, who, o = {}) {
-      activity.observe(product, pageOf(product), who, truth.architecture(product), o);
+    async observe(product, who, o = {}) {
+      await activity.observe(product, await pageOf(product), who, await truth.architecture(product), o);
     },
-    baseline(product) {
-      activity.baseline(product, pageOf(product), truth.architecture(product));
+    async baseline(product) {
+      await activity.baseline(product, await pageOf(product), await truth.architecture(product));
     },
     checks,
     async checksNow(product) {
-      await Promise.all([links.settle(truth.architecture(product).nodes.flatMap((n) => (n.url ? [n.url] : []))), previews.settle(pageProofs(product))]);
+      await Promise.all([links.settle((await truth.architecture(product)).nodes.flatMap((n) => (n.url ? [n.url] : []))), previews.settle(await pageProofs(product))]);
       return checks(product);
     },
     async offerNow(product) {
-      await previews.settle(pageProofs(product));
+      await previews.settle(await pageProofs(product));
       return truth.offer(product);
     },
-    keepRun(product, run) {
-      const mine = runChanges(product, run).filter((h) => !h.settled);
+    async keepRun(product, run) {
+      const mine = (await runChanges(product, run)).filter((h) => !h.settled);
       if (!mine.length) throw new GtmError("Nothing in that run is waiting to be kept.", 404, "no_change");
-      for (const h of mine) truth.keep(product, h.at);
-      activity.record(product, { page: pageOf(product), who: "you", kind: "keep", said: `Kept ${mine.length === 1 ? "a change" : `${mine.length} changes`} from ${activity.runs(product, truth.history(product), 40).find((r) => r.id === run)?.agent ?? "an agent"}`, run });
+      for (const h of mine) await truth.keep(product, h.at);
+      const agent = (await activity.runs(product, await truth.history(product), 40)).find((r) => r.id === run)?.agent ?? "an agent";
+      await activity.record(product, { page: await pageOf(product), who: "you", kind: "keep", said: `Kept ${mine.length === 1 ? "a change" : `${mine.length} changes`} from ${agent}`, run });
     },
-    undoRun(product, run) {
+    async undoRun(product, run) {
       // History is newest first: the run's oldest change is the last of its entries. Undoing it takes every later change with it.
-      const oldest = runChanges(product, run).at(-1);
+      const oldest = (await runChanges(product, run)).at(-1);
       if (!oldest) throw new GtmError("That run's changes can't be undone any more.", 404, "no_change");
-      truth.undo(product, oldest.at);
-      activity.observe(product, pageOf(product), "you", truth.architecture(product), { lead: "Undid a run", run });
+      await truth.undo(product, oldest.at);
+      await activity.observe(product, await pageOf(product), "you", await truth.architecture(product), { lead: "Undid a run", run });
     },
-    trusted: (product) => activity.setting(product, "trust") === "on",
-    setTrusted(product, on) {
-      activity.setSetting(product, "trust", on ? "on" : null);
-      activity.record(product, { page: pageOf(product), who: "you", kind: "keep", said: on ? "Turned on: keep agents' board changes as they land" : "Turned off: agents' board changes wait for you again" });
+    trusted: async (product) => (await activity.setting(product, "trust")) === "on",
+    async setTrusted(product, on) {
+      await activity.setSetting(product, "trust", on ? "on" : null);
+      await activity.record(product, { page: await pageOf(product), who: "you", kind: "keep", said: on ? "Turned on: keep agents' board changes as they land" : "Turned off: agents' board changes wait for you again" });
     },
-    restoreCheckpoint(product, which, by, o = {}) {
-      const c = activity.checkpoint(product, which);
-      if (c.page !== pageOf(product)) throw new GtmError(`“${c.name}” is a checkpoint of another GTM. Open that one first.`, 409, "other_page");
-      if (by === "you") truth.saveProduction(product, c.board);
-      else truth.applyByAgent(product, c.board, by, `Went back to the checkpoint “${c.name}”`, { run: o.run ?? undefined });
-      activity.observe(product, c.page, by, truth.architecture(product), { lead: `Went back to “${c.name}”`, run: o.run ?? null });
+    async restoreCheckpoint(product, which, by, o = {}) {
+      const c = await activity.checkpoint(product, which);
+      if (c.page !== (await pageOf(product))) throw new GtmError(`“${c.name}” is a checkpoint of another GTM. Open that one first.`, 409, "other_page");
+      if (by === "you") await truth.saveProduction(product, c.board);
+      else await truth.applyByAgent(product, c.board, by, `Went back to the checkpoint “${c.name}”`, { run: o.run ?? undefined });
+      await activity.observe(product, c.page, by, await truth.architecture(product), { lead: `Went back to “${c.name}”`, run: o.run ?? null });
       return truth.architecture(product);
     },
     truth,
@@ -478,15 +511,15 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
     readings,
     outcomes,
     connectors,
-    recordOutcome(o) {
-      truth.repoOf(o.product);
+    async recordOutcome(o) {
+      const file = await truth.fileOf(o.product);
       // The ref is the copy's id: the result lands on that copy when there is one.
-      const asset = listAssets(truth.fileOf(o.product)).some((a) => a.id === o.ref.trim()) ? o.ref.trim() : null;
+      const asset = listAssets(file).some((a) => a.id === o.ref.trim()) ? o.ref.trim() : null;
       return outcomes.record({ ...o, asset });
     },
-    results(product, o = {}) {
-      const all = outcomes.list(product, o);
-      return { outcomes: all, byAsset: totalsByAsset(all), bet: o.ref ? null : betCount(product) };
+    async results(product, o = {}) {
+      const all = await outcomes.list(product, o);
+      return { outcomes: all, byAsset: totalsByAsset(all), bet: o.ref ? null : await betCount(product) };
     },
     board,
     assets,
@@ -494,53 +527,55 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
     canvas,
     events,
     logRun,
-    runs: () =>
-      db.all("select * from runs order by id desc limit 300").map((r) => ({
-        id: num(r.id),
-        product: str(r.product),
-        agent: str(r.agent),
-        inputs: json<string[]>(r.inputs, []),
-        outputs: json<string[]>(r.outputs, []),
-        truthVersion: str(r.truth_version),
-        createdAt: str(r.created_at),
-      })),
+    runs: runsNow,
 
     waiting,
 
-    confirmClaim(product, claimId) {
-      truth.confirmClaim(product, claimId);
-      canvas.resolve(`claim:${product}:${claimId}`);
+    async confirmClaim(product, claimId) {
+      await truth.confirmClaim(product, claimId);
+      await canvas.resolve(`claim:${product}:${claimId}`);
     },
 
     dropClaim: (product, claimId) => truth.dropClaim(product, claimId),
 
-    subjects,
+    subjects: (product) => subjects(product),
 
-    workspace(product) {
-      const architecture = truth.architecture(product);
+    async workspace(product) {
+      const architecture = await truth.architecture(product);
       const urls = new Set(architecture.nodes.flatMap((n) => (n.url ? [n.url] : [])));
-      const { pages: listed, page } = truth.pages(product);
-      const latest = readings.latest(product);
+      const { pages: listed, page } = await truth.pages(product);
+      const latest = await readings.latest(product);
+      const offer = await truth.offer(product);
       // The open GTM's bet counts itself when its primary number is a tool's reading, or results by ref.
-      const counted = primaryOf(truth.offer(product).bet?.primary, Object.values(latest).flat());
-      const byRef = betCount(product);
+      const counted = primaryOf(offer.bet?.primary, Object.values(latest).flat());
+      const byRef = await betCount(product, offer.bet);
       const pages = listed.map((p) => (p.id === page && p.bet && (counted || byRef) ? { ...p, bet: { ...p.bet, n: counted?.value ?? byRef?.n ?? p.bet.n, tally: counted ? p.bet.tally : (byRef?.tally.map(({ on, n }) => ({ on, n })) ?? p.bet.tally) } } : p));
-      const copy = listAssets(truth.fileOf(product));
-      const totals = totalsByAsset(outcomes.list(product));
+      const copy = await assetsOf(product);
+      const allOutcomes = await outcomes.list(product);
+      const totals = totalsByAsset(allOutcomes);
+      const previewsOf: SurfacePreview[] = [];
+      for (const u of urls) {
+        const p = await previews.get(u);
+        if (p) previewsOf.push(p);
+      }
+      const recent = await outcomes.pulls(product);
+      const last = recent[0];
+      const repo = await truth.repoOf(product);
+      const history = await truth.history(product);
       return {
         product,
         pages,
         page,
-        file: basename(truth.fileOf(product)),
+        file: basename(await truth.fileOf(product)),
         architecture,
-        subjects: subjects(product, architecture),
-        history: truth.history(product),
-        evidence: Object.fromEntries(truth.evidence(product)),
-        previews: [...urls].flatMap((u) => previews.get(u) ?? []),
-        requests: requests.list(product),
+        subjects: await subjects(product, architecture),
+        history,
+        evidence: Object.fromEntries(await truth.evidence(product)),
+        previews: previewsOf,
+        requests: await requests.list(product),
         readings: latest,
         runner: null,
-        briefs: board.briefs(product),
+        briefs: await board.briefs(product),
         assets: copy,
         results: Object.fromEntries(
           Object.entries(totals).map(([id, t]) => {
@@ -549,37 +584,34 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
           }),
         ),
         betCount: byRef,
-        recentResults: outcomes.list(product).filter((o) => Date.now() - atMs(o.createdAt) < 30 * 86_400_000).slice(-500),
-        pulls: (() => {
-          const recent = outcomes.pulls(product);
-          const last = recent[0];
-          return { last: last ? { at: last.at, ok: last.ok, recorded: last.recorded, note: last.note, missing: last.missing, costUsd: last.costUsd } : null, spent: spentInDay(recent, Date.now()), ceiling: PULL_CEILING_USD };
-        })(),
+        recentResults: allOutcomes.filter((o) => Date.now() - atMs(o.createdAt) < 30 * 86_400_000).slice(-500),
+        pulls: { last: last ? { at: last.at, ok: last.ok, recorded: last.recorded, note: last.note, missing: last.missing, costUsd: last.costUsd } : null, spent: spentInDay(recent, Date.now()), ceiling: PULL_CEILING_USD },
         // Commits since the changelog was last published: what you shipped that nobody's heard about.
-        unshipped: unannounced(truth.repoOf(product), listAssets(truth.fileOf(product)).find((a) => a.kind === "changelog" && a.published)?.published?.on ?? null),
-        said: saidOf(product),
-        bet: truth.offer(product).bet,
-        commitCheck: hookInstalled(truth.repoOf(product)),
-        waiting: waiting(product),
-        activity: activity.list(product, { limit: 80 }),
-        runs: activity.runs(product, truth.history(product)),
-        checks: checks(product),
-        checkpoints: activity.checkpoints(product).filter((c) => c.page === page),
-        trusted: activity.setting(product, "trust") === "on",
+        unshipped: unannounced(repo, copy.find((a) => a.kind === "changelog" && a.published)?.published?.on ?? null),
+        said: await saidOf(product),
+        bet: offer.bet,
+        commitCheck: hookInstalled(repo),
+        waiting: await waiting(product),
+        activity: await activity.list(product, { limit: 80 }),
+        runs: await activity.runs(product, history),
+        checks: await checks(product),
+        checkpoints: (await activity.checkpoints(product)).filter((c) => c.page === page),
+        trusted: (await activity.setting(product, "trust")) === "on",
         // How often each card changed today (since local midnight; Tract runs on the person's machine):
         // the cards that keep changing are the ones under-specified.
-        heat: activity.heat(product, new Date(new Date().setHours(0, 0, 0, 0)).toISOString()),
+        heat: await activity.heat(product, new Date(new Date().setHours(0, 0, 0, 0)).toISOString()),
       };
     },
 
-    portfolio(today = new Date().toISOString().slice(0, 10)) {
-      return truth.list().map((p): PortfolioRow => {
-        const o = truth.offer(p.id);
+    async portfolio(today = new Date().toISOString().slice(0, 10)) {
+      const rows: PortfolioRow[] = [];
+      for (const p of await truth.list()) {
+        const o = await truth.offer(p.id);
         const b = o.bet;
         const daysLeft = b?.test?.by ? Math.round((Date.parse(b.test.by) - Date.parse(today)) / 86_400_000) : null;
         // The primary number is the reading whose label the bet names, if a tool measured it.
-        const hit = primaryOf(b?.primary, Object.values(readings.latest(p.id)).flat());
-        const byRef = hit ? null : betCount(p.id, b);
+        const hit = primaryOf(b?.primary, Object.values(await readings.latest(p.id)).flat());
+        const byRef = hit ? null : await betCount(p.id, b);
         const n = hit?.value ?? byRef?.n ?? b?.count?.n ?? 0;
         // A tool's reading has no day-by-day history here: today's count stands in for a checkpoint's day.
         const tally = hit ? [] : (byRef?.tally ?? b?.tally ?? []);
@@ -602,42 +634,35 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
                 : !b?.says
                   ? "Write the bet"
                   : null;
-        return { product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due };
-      });
+        rows.push({ product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due });
+      }
+      return rows;
     },
 
-    state() {
-      const products: ProductSummary[] = truth.list().map((p) => {
+    async state() {
+      const products: ProductSummary[] = [];
+      for (const p of await truth.list()) {
         const claims = { verified: 0, stale: 0, removed: 0, unverified: 0 } as Record<(typeof CLAIM_STATUSES)[number], number>;
         // One product whose file is gone or broken mustn't take every other product down with it.
         try {
-          const offer = truth.offer(p.id);
+          const offer = await truth.offer(p.id);
           for (const c of offer.claims) claims[c.status] += 1;
-          return { id: p.id, name: p.name, dir: p.dir, truthVersion: offer.version, open: signal.signals({ product: p.id, status: "open" }).length, claims, waiting: waiting(p.id).length };
+          products.push({ id: p.id, name: p.name, dir: p.dir, truthVersion: offer.version, open: (await signal.signals({ product: p.id, status: "open" })).length, claims, waiting: (await waiting(p.id)).length });
         } catch (e) {
           // A file that's gone may be one commit away: git says which commit deleted it.
-          return { id: p.id, name: p.name, dir: p.dir, truthVersion: "", open: 0, claims, waiting: 0, problem: e instanceof Error ? e.message : String(e), ...(e instanceof Error && /^No \.tract file/.test(e.message) ? { missing: true, lost: findLost(p.dir) } : {}) };
+          products.push({ id: p.id, name: p.name, dir: p.dir, truthVersion: "", open: 0, claims, waiting: 0, problem: e instanceof Error ? e.message : String(e), ...(e instanceof Error && /^No \.tract file/.test(e.message) ? { missing: true, lost: findLost(p.dir) } : {}) });
         }
-      });
+      }
       return {
         products,
-        signals: signal.signals(),
-        entities: signal.entities(),
-        alerts: canvas.alerts(),
-        proposals: truth.proposals().filter((p) => p.status === "open"),
-        runs: db
-          .all("select * from runs order by id desc limit 300")
-          .map((r) => ({
-            id: num(r.id),
-            product: str(r.product),
-            agent: str(r.agent),
-            inputs: json<string[]>(r.inputs, []),
-            outputs: json<string[]>(r.outputs, []),
-            truthVersion: str(r.truth_version),
-            createdAt: str(r.created_at),
-          })),
+        signals: await signal.signals(),
+        entities: await signal.entities(),
+        alerts: await canvas.alerts(),
+        proposals: (await truth.proposals()).filter((p) => p.status === "open"),
+        runs: await runsNow(),
         channels: channelInfo(),
       };
     },
+    close: () => db.close(),
   };
 };

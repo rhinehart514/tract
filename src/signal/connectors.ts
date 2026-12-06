@@ -122,9 +122,9 @@ export const createConnectors = (db: Sql, discover: Discover): Connectors => {
     p.catch(() => cache.delete(repo));
     return p;
   };
-  const grants = (product: string): Set<string> => new Set(db.all("select name from connector_grants where product = ?", product).map((r) => str(r.name)));
+  const grants = async (product: string): Promise<Set<string>> => new Set((await db.all("select name from connector_grants where product = ?", product)).map((r) => str(r.name)));
   const list = async (product: string, repo: string, refresh = false): Promise<Connector[]> => {
-    const on = grants(product);
+    const on = await grants(product);
     return (await found(repo, refresh)).map((d) => ({ name: d.name, label: d.label, status: d.status, reads: d.reads.length, tools: d.tools, on: on.has(d.name) }));
   };
 
@@ -134,12 +134,12 @@ export const createConnectors = (db: Sql, discover: Discover): Connectors => {
       const d = (await found(repo)).find((x) => x.name === name);
       if (!d) throw new GtmError(`No connector "${name}" in Claude Code.`, 404, "unknown_connector");
       if (on && d.reads.length === 0) throw new GtmError(`${d.label} can't be limited to reading, so agents can't use it.`, 409, "not_read_only");
-      if (on) db.run("insert or ignore into connector_grants (product, name) values (?, ?)", product, name);
-      else db.run("delete from connector_grants where product = ? and name = ?", product, name);
+      if (on) await db.run("insert into connector_grants (product, name) values (?, ?) on conflict do nothing", product, name);
+      else await db.run("delete from connector_grants where product = ? and name = ?", product, name);
       return list(product, repo);
     },
     async granted(product, repo) {
-      const on = grants(product);
+      const on = await grants(product);
       if (on.size === 0) return [];
       return (await found(repo)).filter((d) => on.has(d.name) && d.status === "connected" && d.reads.length > 0);
     },

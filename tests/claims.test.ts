@@ -4,15 +4,14 @@
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { shortDay, sinceLine } from "../src/core/dates.ts";
 import { OfferSchema } from "../src/mcp/claims.ts";
 import { buildServer } from "../src/mcp/server.ts";
-import { openDb } from "../src/shared/db.ts";
+import { memoryStore } from "../src/shared/store.ts";
 import { findTract, readDoc, readTruth, updateDoc, writeDoc } from "../src/truth/files.ts";
 
 const STRELVA = fileURLToPath(new URL("./fixtures/strelva", import.meta.url));
@@ -31,19 +30,20 @@ type Tool = { handler: (args: unknown) => Promise<{ content: { text: string }[];
 const tools = (g: Gtm) => (buildServer(g) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools;
 
 let gtm: Gtm;
-let raw: DatabaseSync;
 let dir: string;
 const file = () => findTract(dir);
-const claim = (id: string) => {
-  const o = gtm.truth.offer("alpha");
+const claim = async (id: string) => {
+  const o = await gtm.truth.offer("alpha");
   return [...o.claims, ...o.held].find((c) => c.id === id);
 };
 
-beforeEach(() => {
-  raw = openDb(":memory:");
-  gtm = createGtm(raw);
+beforeEach(async () => {
+  gtm = await createGtm(await memoryStore());
   dir = copyOf(STRELVA, "alpha");
-  gtm.truth.register(dir);
+  await gtm.truth.register(dir);
+});
+afterEach(async () => {
+  await gtm.close();
 });
 
 describe("older files load unchanged", () => {
@@ -72,7 +72,7 @@ describe("older files load unchanged", () => {
     expect(written.dropped).toBeUndefined();
   });
 
-  it("a fact with no confirmation is since the file's date", () => {
+  it("a fact with no confirmation is since the file's date", async () => {
     updateDoc(file(), (d) => {
       d.facts.push({ id: "new-one", says: "A fact nobody checked yet", proof: "NOPE.md#nothing" });
     });
@@ -83,28 +83,28 @@ describe("older files load unchanged", () => {
 describe("supersede, never overwrite", () => {
   const id = () => readTruth(dir).claims[0]?.id ?? "";
 
-  it("new words end the old version and keep it under the fact, with since, until and by", () => {
+  it("new words end the old version and keep it under the fact, with since, until and by", async () => {
     const c = id();
-    const before = claim(c);
-    const p = gtm.truth.propose("alpha", "claim", { claim: c, text: "Nothing ships without the owner saying yes" }, "Shorter.", "Claude Code");
-    gtm.truth.decide(p.id, "accepted");
+    const before = await claim(c);
+    const p = await gtm.truth.propose("alpha", "claim", { claim: c, text: "Nothing ships without the owner saying yes" }, "Shorter.", "Claude Code");
+    await gtm.truth.decide(p.id, "accepted");
     const f = readDoc(file()).facts.find((x) => x.id === c);
     expect(f).toMatchObject({ says: "Nothing ships without the owner saying yes", since: today, by: "Claude Code" });
     expect(f?.was).toEqual([{ says: before?.text, proof: before?.anchor?.raw, since: before?.since, until: today, by: "you" }]);
-    expect(claim(c)).toMatchObject({ since: today, by: "Claude Code", versions: 1 });
+    expect(await claim(c)).toMatchObject({ since: today, by: "Claude Code", versions: 1 });
     // The event still fires, with the words copy may still be saying.
-    expect(gtm.events.recent("alpha").find((e) => e.type === "ClaimRevised")).toMatchObject({ claimId: c, dropped: false, was: before?.text });
+    expect((await gtm.events.recent("alpha")).find((e) => e.type === "ClaimRevised")).toMatchObject({ claimId: c, dropped: false, was: before?.text });
   });
 
-  it("history lists every version oldest first, a drop included, and a claim made again after", () => {
+  it("history lists every version oldest first, a drop included, and a claim made again after", async () => {
     const c = id();
-    const first = claim(c)?.text;
-    gtm.truth.decide(gtm.truth.propose("alpha", "claim", { claim: c, text: "Second wording of it" }, "x", "Codex").id, "accepted");
-    gtm.dropClaim("alpha", c);
+    const first = (await claim(c))?.text;
+    await gtm.truth.decide((await gtm.truth.propose("alpha", "claim", { claim: c, text: "Second wording of it" }, "x", "Codex")).id, "accepted");
+    await gtm.dropClaim("alpha", c);
     updateDoc(file(), (d) => {
       d.facts.push({ id: c, says: "Back again", proof: "DECISIONS.md#Nothing goes live without it", since: today, by: "you" });
     });
-    const h = gtm.truth.claimHistory("alpha", c);
+    const h = await gtm.truth.claimHistory("alpha", c);
     expect(h.map((v) => [v.text, v.by, v.until, v.dropped ?? false])).toEqual([
       [first, "you", today, false],
       ["Second wording of it", "Codex", today, true],
@@ -112,10 +112,10 @@ describe("supersede, never overwrite", () => {
     ]);
   });
 
-  it("the same words again change nothing", () => {
+  it("the same words again change nothing", async () => {
     const c = id();
-    const p = gtm.truth.propose("alpha", "claim", { claim: c, text: claim(c)?.text ?? "" }, "Same.", "Codex");
-    gtm.truth.decide(p.id, "accepted");
+    const p = await gtm.truth.propose("alpha", "claim", { claim: c, text: (await claim(c))?.text ?? "" }, "Same.", "Codex");
+    await gtm.truth.decide(p.id, "accepted");
     expect(readDoc(file()).facts.find((x) => x.id === c)?.was).toBeUndefined();
   });
 
@@ -124,63 +124,63 @@ describe("supersede, never overwrite", () => {
     const out = await tools(gtm).propose_fact_change?.handler({ product: "alpha", claim: c, text: "Owners say yes before anything goes live", rationale: "Plainer.", agent: "claude" });
     const p = (JSON.parse(out?.content[0]?.text ?? "{}") as { proposed: { id: number; kind: string } }).proposed;
     expect(p.kind).toBe("fact");
-    gtm.truth.decide(p.id, "accepted");
+    await gtm.truth.decide(p.id, "accepted");
     expect(readDoc(file()).facts.find((x) => x.id === c)?.was).toHaveLength(1);
   });
 });
 
 describe("kinds of claim", () => {
   // What a buyer said is kept as evidence; a belief points at it.
-  const evidenceId = () => {
-    const id = gtm.signal.addSignal({ product: "alpha", kind: "person", title: "Agency post", evidence: "We lose a day a week chasing client approvals.", sourceUrl: "https://e.example/1", entity: { name: "Dana", email: "dana@e.example" } }).signal.evidenceId;
+  const evidenceId = async () => {
+    const id = (await gtm.signal.addSignal({ product: "alpha", kind: "person", title: "Agency post", evidence: "We lose a day a week chasing client approvals.", sourceUrl: "https://e.example/1", entity: { name: "Dana", email: "dana@e.example" } })).signal.evidenceId;
     if (!id) throw new Error("no evidence kept");
     return id;
   };
 
-  it("a belief needs evidence that exists; accepted, it's held by its maker, not a fact", () => {
-    expect(() => gtm.truth.propose("alpha", "claim", { claim: "agencies-hate-approvals", kind: "belief", text: "Agencies lose time to approvals" }, "x", "Claude Code")).toThrow(/evidence ids/);
-    expect(() => gtm.truth.propose("alpha", "claim", { claim: "agencies-hate-approvals", kind: "belief", text: "Agencies lose time to approvals", evidence: [9999] }, "x", "Claude Code")).toThrow(/No evidence 9999/);
+  it("a belief needs evidence that exists; accepted, it's held by its maker, not a fact", async () => {
+    await expect(gtm.truth.propose("alpha", "claim", { claim: "agencies-hate-approvals", kind: "belief", text: "Agencies lose time to approvals" }, "x", "Claude Code")).rejects.toThrow(/evidence ids/);
+    await expect(gtm.truth.propose("alpha", "claim", { claim: "agencies-hate-approvals", kind: "belief", text: "Agencies lose time to approvals", evidence: [9999] }, "x", "Claude Code")).rejects.toThrow(/No evidence 9999/);
     const version = readTruth(dir).version;
-    const p = gtm.truth.propose("alpha", "claim", { claim: "agencies-hate-approvals", kind: "belief", text: "Agencies lose time to approvals", evidence: [evidenceId()], confidence: "medium" }, "Three agencies said it.", "Claude Code");
-    gtm.truth.decide(p.id, "accepted");
-    const o = gtm.truth.offer("alpha");
+    const p = await gtm.truth.propose("alpha", "claim", { claim: "agencies-hate-approvals", kind: "belief", text: "Agencies lose time to approvals", evidence: [await evidenceId()], confidence: "medium" }, "Three agencies said it.", "Claude Code");
+    await gtm.truth.decide(p.id, "accepted");
+    const o = await gtm.truth.offer("alpha");
     expect(o.claims.some((c) => c.id === "agencies-hate-approvals")).toBe(false);
     expect(o.held.find((c) => c.id === "agencies-hate-approvals")).toMatchObject({ kind: "belief", by: "Claude Code", since: today, confidence: "medium", status: "unverified" });
     // What's said to the market didn't change, so nothing open looks old.
     expect(readTruth(dir).version).toBe(version);
-    expect(() => gtm.confirmClaim("alpha", "agencies-hate-approvals")).toThrow(/only facts are confirmed and decisions locked/);
+    await expect(gtm.confirmClaim("alpha", "agencies-hate-approvals")).rejects.toThrow(/only facts are confirmed and decisions locked/);
   });
 
-  it("an assumption needs a number and its unit", () => {
-    expect(() => gtm.truth.propose("alpha", "claim", { claim: "close-rate", kind: "assumption", text: "One in ten demos closes" }, "x", "Codex")).toThrow(/value and a unit/);
-    gtm.truth.decide(gtm.truth.propose("alpha", "claim", { claim: "close-rate", kind: "assumption", text: "One in ten demos closes", value: 0.1, unit: "of demos" }, "x", "Codex").id, "accepted");
-    expect(claim("close-rate")).toMatchObject({ kind: "assumption", value: 0.1, unit: "of demos" });
-    gtm.truth.decide(gtm.truth.propose("alpha", "claim", { claim: "close-rate", value: 0.2 }, "Better month.", "Codex").id, "accepted");
-    expect(gtm.truth.claimHistory("alpha", "close-rate").map((v) => v.value)).toEqual([0.1, 0.2]);
+  it("an assumption needs a number and its unit", async () => {
+    await expect(gtm.truth.propose("alpha", "claim", { claim: "close-rate", kind: "assumption", text: "One in ten demos closes" }, "x", "Codex")).rejects.toThrow(/value and a unit/);
+    await gtm.truth.decide((await gtm.truth.propose("alpha", "claim", { claim: "close-rate", kind: "assumption", text: "One in ten demos closes", value: 0.1, unit: "of demos" }, "x", "Codex")).id, "accepted");
+    expect(await claim("close-rate")).toMatchObject({ kind: "assumption", value: 0.1, unit: "of demos" });
+    await gtm.truth.decide((await gtm.truth.propose("alpha", "claim", { claim: "close-rate", value: 0.2 }, "Better month.", "Codex")).id, "accepted");
+    expect((await gtm.truth.claimHistory("alpha", "close-rate")).map((v) => v.value)).toEqual([0.1, 0.2]);
   });
 
-  it("a decision is locked by the person who accepts it, and goes stale if its words change by hand", () => {
-    gtm.truth.decide(gtm.truth.propose("alpha", "claim", { claim: "price-per-seat", kind: "decision", text: "We charge per seat, not per client" }, "x", "Claude Code").id, "accepted");
-    expect(claim("price-per-seat")).toMatchObject({ kind: "decision", status: "verified" });
+  it("a decision is locked by the person who accepts it, and goes stale if its words change by hand", async () => {
+    await gtm.truth.decide((await gtm.truth.propose("alpha", "claim", { claim: "price-per-seat", kind: "decision", text: "We charge per seat, not per client" }, "x", "Claude Code")).id, "accepted");
+    expect(await claim("price-per-seat")).toMatchObject({ kind: "decision", status: "verified" });
     updateDoc(file(), (d) => {
       const f = d.facts.find((x) => x.id === "price-per-seat");
       if (f) f.says = "We charge per client";
     });
-    expect(claim("price-per-seat")?.status).toBe("stale");
-    gtm.confirmClaim("alpha", "price-per-seat");
-    expect(claim("price-per-seat")?.status).toBe("verified");
+    expect((await claim("price-per-seat"))?.status).toBe("stale");
+    await gtm.confirmClaim("alpha", "price-per-seat");
+    expect((await claim("price-per-seat"))?.status).toBe("verified");
   });
 
-  it("refuses a kind that doesn't fit what's given, or changing a claim's kind", () => {
+  it("refuses a kind that doesn't fit what's given, or changing a claim's kind", async () => {
     const fact = readTruth(dir).claims[0]?.id ?? "";
-    expect(() => gtm.truth.propose("alpha", "claim", { claim: fact, evidence: [evidenceId()] }, "x", "Codex")).toThrow(/Only a belief/);
-    expect(() => gtm.truth.propose("alpha", "claim", { claim: fact, kind: "belief", text: "Something else entirely" }, "x", "Codex")).toThrow(/is a fact/);
-    expect(() => gtm.truth.propose("alpha", "claim", { claim: "new-fact", kind: "fact", text: "Brand new fact here" }, "x", "Codex")).toThrow(/needs its proof/);
+    await expect(gtm.truth.propose("alpha", "claim", { claim: fact, evidence: [await evidenceId()] }, "x", "Codex")).rejects.toThrow(/Only a belief/);
+    await expect(gtm.truth.propose("alpha", "claim", { claim: fact, kind: "belief", text: "Something else entirely" }, "x", "Codex")).rejects.toThrow(/is a fact/);
+    await expect(gtm.truth.propose("alpha", "claim", { claim: "new-fact", kind: "fact", text: "Brand new fact here" }, "x", "Codex")).rejects.toThrow(/needs its proof/);
   });
 
-  it("the gate names a suggested new claim in plain words", () => {
-    gtm.truth.propose("alpha", "claim", { claim: "close-rate", kind: "assumption", text: "One in ten demos closes", value: 0.1, unit: "of demos" }, "From last month.", "Codex");
-    expect(gtm.waiting("alpha").find((i) => i.kind === "proposal")?.title).toBe("Claude suggests a new number to plan with: “One in ten demos closes”");
+  it("the gate names a suggested new claim in plain words", async () => {
+    await gtm.truth.propose("alpha", "claim", { claim: "close-rate", kind: "assumption", text: "One in ten demos closes", value: 0.1, unit: "of demos" }, "From last month.", "Codex");
+    expect((await gtm.waiting("alpha")).find((i) => i.kind === "proposal")?.title).toBe("Claude suggests a new number to plan with: “One in ten demos closes”");
   });
 });
 
@@ -190,9 +190,9 @@ describe("over MCP", () => {
     const out = await t.propose_claim_change?.handler({ product: "alpha", claim: "close-rate", kind: "assumption", text: "One in ten demos closes", value: 0.1, unit: "of demos", rationale: "From last month.", agent: "claude" });
     const p = (JSON.parse(out?.content[0]?.text ?? "{}") as { proposed: { id: number; kind: string; status: string; proposedBy: string } }).proposed;
     expect(p).toMatchObject({ kind: "claim", status: "open", proposedBy: "Claude Code" });
-    expect(claim("close-rate")).toBeUndefined();
-    gtm.truth.decide(p.id, "accepted");
-    expect(claim("close-rate")).toMatchObject({ by: "Claude Code" });
+    expect(await claim("close-rate")).toBeUndefined();
+    await gtm.truth.decide(p.id, "accepted");
+    expect(await claim("close-rate")).toMatchObject({ by: "Claude Code" });
   });
 
   it("get_offer returns each claim's kind, since and by, matching its schema", async () => {
@@ -204,14 +204,14 @@ describe("over MCP", () => {
 
   it("write_brief still writes the brief, and keeps each read as a belief by the agent", async () => {
     const t = tools(gtm);
-    const card = gtm.truth.architecture("alpha").nodes[0]?.id ?? "";
+    const card = (await gtm.truth.architecture("alpha")).nodes[0]?.id ?? "";
     await t.write_brief?.handler({ product: "alpha", node_id: card, text: "Agencies are the buyer; owners only approve.", confidence: "high", agent: "claude" });
     await t.write_brief?.handler({ product: "alpha", node_id: card, text: "Owners pay when the agency asks them to.", agent: "claude" });
     // Only the next step changing keeps the read as it is.
     await t.write_brief?.handler({ product: "alpha", node_id: card, text: "", next: "Ask three owners who pays.", agent: "claude" });
-    expect(gtm.board.briefs("alpha")[card]?.text).toBe("Owners pay when the agency asks them to.");
-    expect(claim(`brief.${card}`)).toMatchObject({ kind: "belief", by: "Claude Code", text: "Owners pay when the agency asks them to." });
-    expect(gtm.truth.claimHistory("alpha", `brief.${card}`).map((v) => [v.text, v.confidence ?? null, v.until === null])).toEqual([
+    expect((await gtm.board.briefs("alpha"))[card]?.text).toBe("Owners pay when the agency asks them to.");
+    expect(await claim(`brief.${card}`)).toMatchObject({ kind: "belief", by: "Claude Code", text: "Owners pay when the agency asks them to." });
+    expect((await gtm.truth.claimHistory("alpha", `brief.${card}`)).map((v) => [v.text, v.confidence ?? null, v.until === null])).toEqual([
       ["Agencies are the buyer; owners only approve.", "high", false],
       ["Owners pay when the agency asks them to.", "high", true],
     ]);
@@ -220,7 +220,7 @@ describe("over MCP", () => {
 
 describe("in plain words", () => {
   const now = new Date("2026-12-06T12:00:00");
-  it("says since when and by whom", () => {
+  it("says since when and by whom", async () => {
     expect(sinceLine({ since: "2026-12-06", by: "you" }, now)).toBe("since Dec 6, by you");
     expect(sinceLine({ since: "2025-03-01T10:00:00Z", by: "Claude Code" }, now)).toBe("since Mar 1, 2025, by Claude Code");
     expect(sinceLine({}, now)).toBe("");

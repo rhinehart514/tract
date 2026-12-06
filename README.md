@@ -34,8 +34,11 @@ your-repo/
 ~/.tract/you.tract the buyer every product shares, where you post, your voice
 ```
 
-People data (finds, drafts, readings, tool permissions) lives in
-`~/.local/share/tract/tract.db`, never in git.
+People data (finds, drafts, readings, results, tool permissions) lives in Postgres, embedded on your
+machine through PGlite, in `~/.local/share/tract/tract.pg`, never in git. A small background process
+keeps it open while Tract, the CLI or an agent uses it, and stops on its own after. The first start
+moves everything from the old `tract.db` into it and leaves that file untouched as a backup; `tract store`
+says where things are, and `tract store export <file.db>` writes every row back into a SQLite file.
 
 ## Use
 

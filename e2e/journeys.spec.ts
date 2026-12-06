@@ -7,14 +7,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { RUN_DIR } from "../playwright.config.ts";
-import { openDb } from "../src/shared/db.ts";
 import { createGtm } from "../src/app.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import type { Architecture, ArchNode } from "../src/core/types.ts";
 import { createReadings } from "../src/signal/readings.ts";
-import { sql } from "../src/shared/sql.ts";
+import { connectStore } from "../src/shared/storehost.ts";
 
 const REPO = `${RUN_DIR}strelva`;
+// The same store the server uses, reached through the host that owns it (one owner per folder).
+const storeOf = () => connectStore(`${RUN_DIR}tract.pg`, { sqlite: `${RUN_DIR}tract.db` });
 const FILE = `${REPO}/strelva.tract`;
 const cardNamed = (page: Page, label: string) => page.getByRole("button", { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( |$)`) });
 const fileHas = (text: string | RegExp) => {
@@ -49,7 +50,8 @@ test("the bet: written in place, counted by hand, tested longer, killed with a r
   await page.keyboard.press("Tab");
   await expect.poll(() => fileHas("says: Agency owners pay $49/mo for owner approval"), { timeout: 8000 }).toBe(true);
   // A year-less date is the next one, never 2001.
-  expect(fileHas(/by: "?20(2[6-9]|3\d)-01-15/)).toBe(true);
+  // (Its own save, a moment after the words: wait for it the same way.)
+  await expect.poll(() => fileHas(/by: "?20(2[6-9]|3\d)-01-15/), { timeout: 8000 }).toBe(true);
   // A checkpoint on the way: fewer than 3 by Jan 5, stop early. The written bet shows as its card; open it to change it.
   await page.getByRole("region", { name: /^The bet/ }).getByRole("button", { name: /Stop if fewer than/ }).click();
   await page.getByLabel("Checkpoint count").click();
@@ -159,19 +161,20 @@ test("⌘K finds a card and opens it", async ({ page }) => {
 
 test("a number from a connected tool counts the bet by itself", async ({ page, request }) => {
   await request.put("/api/products/strelva/bet", { data: { stage: "testing", says: "Agencies sign up", test: { by: "2027-06-01", pass: "30 sign-ups" }, primary: "", log: [] } });
-  const db = sql(openDb(`${RUN_DIR}tract.db`));
+  const db = await storeOf();
   const readings = createReadings(db);
-  readings.record({ product: "strelva", nodeId: "waitlist", label: "sign-ups", value: 22, period: "this week", source: "Vercel" });
+  await readings.record({ product: "strelva", nodeId: "waitlist", label: "sign-ups", value: 22, period: "this week", source: "Vercel" });
   await page.reload();
   const bet = page.getByRole("region", { name: /^The bet/ });
   await bet.getByRole("button", { name: "Count it from a tool" }).click();
   await bet.getByRole("button", { name: /^sign-ups · 22/ }).click();
   await expect(bet.getByText(/Counting sign-ups from Vercel, live/)).toBeVisible({ timeout: 5000 });
   await expect(page.getByRole("region", { name: "GTMs" }).getByText(/^22 of 30/)).toBeVisible();
-  readings.record({ product: "strelva", nodeId: "waitlist", label: "sign-ups", value: 25, period: "this week", source: "Vercel" });
+  await readings.record({ product: "strelva", nodeId: "waitlist", label: "sign-ups", value: 25, period: "this week", source: "Vercel" });
   await page.reload();
   await expect(page.getByRole("region", { name: "GTMs" }).getByText(/^25 of 30/)).toBeVisible();
-  db.run("delete from signal_readings where product = 'strelva'");
+  await db.run("delete from signal_readings where product = 'strelva'");
+  await db.close();
 });
 
 test("a .tract file deleted in a commit comes back from git", async ({ page }) => {
@@ -296,23 +299,23 @@ test("getting started lists four first steps, and Hide puts it away for good", a
 
 test("an agent's run from any harness lands live: the run, the feed, a number that dropped, kept as one", async ({ page }) => {
   // Codex on tract mcp, in another process: the same database, the real tools.
-  const gtm = createGtm(openDb(`${RUN_DIR}tract.db`));
+  const gtm = await createGtm(await storeOf());
   type Tool = { handler: (a: unknown) => Promise<{ content: { text: string }[] }> };
   const tools = (buildServer(gtm) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools;
   const call = async (name: string, args: Record<string, unknown>) => (tools[name] as Tool).handler(args);
   const surface = (id: string, label: string, y: number): ArchNode => ({ id, kind: "surface", surface: "machine", label, status: "idea", at: [700, y] });
-  const plus = (...n: ArchNode[]): Architecture => {
-    const a = gtm.truth.architecture("strelva");
+  const plus = async (...n: ArchNode[]): Promise<Architecture> => {
+    const a = await gtm.truth.architecture("strelva");
     return { ...a, nodes: [...a.nodes, ...n] };
   };
   try {
-    gtm.observe("strelva", "you");
+    await gtm.observe("strelva", "you");
     await call("begin_run", { product: "strelva", prompt: "make agents the front door", agent: "Codex" });
     await call("save_checkpoint", { product: "strelva", name: "Before agents", agent: "Codex" });
-    await call("propose_architecture", { product: "strelva", description: "a", architecture: plus(surface("mcp-tool", "Website check as an MCP tool", 900)), agent: "Codex" });
-    await call("propose_architecture", { product: "strelva", description: "b", architecture: plus(surface("receipt", "Change receipt", 1000)), agent: "Codex" });
-    gtm.readings.record({ product: "strelva", nodeId: "waitlist", label: "sign-ups", value: 41, period: "this week", source: "Vercel" });
-    gtm.readings.record({ product: "strelva", nodeId: "waitlist", label: "sign-ups", value: 22, period: "this week", source: "Vercel" });
+    await call("propose_architecture", { product: "strelva", description: "a", architecture: await plus(surface("mcp-tool", "Website check as an MCP tool", 900)), agent: "Codex" });
+    await call("propose_architecture", { product: "strelva", description: "b", architecture: await plus(surface("receipt", "Change receipt", 1000)), agent: "Codex" });
+    await gtm.readings.record({ product: "strelva", nodeId: "waitlist", label: "sign-ups", value: 41, period: "this week", source: "Vercel" });
+    await gtm.readings.record({ product: "strelva", nodeId: "waitlist", label: "sign-ups", value: 22, period: "this week", source: "Vercel" });
 
     // It shows without a reload: the numbers strip flags the drop (41 to 22 is more than chance) and says which change came before it.
     await expect(page.getByRole("region", { name: "Numbers" }).getByText(/down 46%, after Codex's change/)).toBeVisible({ timeout: 8000 });
@@ -328,8 +331,8 @@ test("an agent's run from any harness lands live: the run, the feed, a number th
     await expect.poll(() => (readFileSync(FILE, "utf8").match(/settled: true/g) ?? []).length, { timeout: 5000 }).toBeGreaterThanOrEqual(2);
     await expect(run).toBeHidden();
   } finally {
-    const db = sql(openDb(`${RUN_DIR}tract.db`));
-    for (const t of ["activity", "agent_runs", "checkpoints", "product_settings", "signal_readings"]) db.run(`delete from ${t} where product = 'strelva'`);
+    for (const t of ["activity", "agent_runs", "checkpoints", "product_settings", "signal_readings"]) await gtm.store.run(`delete from ${t} where product = 'strelva'`);
+    await gtm.close();
   }
 });
 
@@ -363,21 +366,22 @@ test("replay steps through the day read-only; checks list what to fix; the trust
   await expect(trust).toBeChecked();
   await trust.click();
   await expect(trust).not.toBeChecked();
-  const db = sql(openDb(`${RUN_DIR}tract.db`));
-  for (const t of ["activity", "agent_runs", "checkpoints", "product_settings"]) db.run(`delete from ${t} where product = 'strelva'`);
+  const db = await storeOf();
+  for (const t of ["activity", "agent_runs", "checkpoints", "product_settings"]) await db.run(`delete from ${t} where product = 'strelva'`);
+  await db.close();
 });
 
 test("results come back by ref: on the copy's chip, in the catch-up, and a pull from the bet says what it needs", async ({ page, context }) => {
   // Copy on the strelva.com card went out; an agent with Stripe and Vercel recorded what came back.
-  const gtm = createGtm(openDb(`${RUN_DIR}tract.db`));
-  gtm.truth.setBet("strelva", { stage: "testing", says: "Agencies buy the kit", test: { by: "2027-01-15", pass: "10 kits" }, primary: "Kits sold", log: [{ on: "2026-12-01", stage: "testing", why: "Started" }] });
-  gtm.assets.save("strelva", "kit-post", { kind: "post", card: "home", title: "Agency kit", body: "The agency kit: https://buy.stripe.com/test_kit" });
-  gtm.assets.approve("strelva", "kit-post", gtm.assets.list("strelva").find((a) => a.id === "kit-post")?.hash ?? "", "Testing results");
-  gtm.assets.deliver("strelva", "kit-post", "copied");
-  const rec = (kind: "visit" | "payment", value: number, currency: string | null, sourceRef: string) => gtm.recordOutcome({ product: "strelva", ref: "kit-post", kind, value, currency, observedAt: "2026-12-05", source: currency ? "Stripe" : "Vercel", sourceRef, createdBy: "claude" });
-  rec("visit", 31, null, "e2e-v1");
-  rec("payment", 49, "USD", "e2e-cs1");
-  rec("payment", 49, "USD", "e2e-cs2");
+  const gtm = await createGtm(await storeOf());
+  await gtm.truth.setBet("strelva", { stage: "testing", says: "Agencies buy the kit", test: { by: "2027-01-15", pass: "10 kits" }, primary: "Kits sold", log: [{ on: "2026-12-01", stage: "testing", why: "Started" }] });
+  await gtm.assets.save("strelva", "kit-post", { kind: "post", card: "home", title: "Agency kit", body: "The agency kit: https://buy.stripe.com/test_kit" });
+  await gtm.assets.approve("strelva", "kit-post", (await gtm.assets.list("strelva")).find((a) => a.id === "kit-post")?.hash ?? "", "Testing results");
+  await gtm.assets.deliver("strelva", "kit-post", "copied");
+  const rec = async (kind: "visit" | "payment", value: number, currency: string | null, sourceRef: string) => (await gtm.recordOutcome({ product: "strelva", ref: "kit-post", kind, value, currency, observedAt: "2026-12-05", source: currency ? "Stripe" : "Vercel", sourceRef, createdBy: "claude" }));
+  await rec("visit", 31, null, "e2e-v1");
+  await rec("payment", 49, "USD", "e2e-cs1");
+  await rec("payment", 49, "USD", "e2e-cs2");
   try {
     // Away for two days: the catch-up has a step for what came back.
     await context.addInitScript(() => {
@@ -402,7 +406,7 @@ test("results come back by ref: on the copy's chip, in the catch-up, and a pull 
     await bet.getByRole("button", { name: "Pull results now" }).click();
     await expect(bet.getByText(/Pulling results needs Claude Code/)).toBeVisible();
   } finally {
-    const db = sql(openDb(`${RUN_DIR}tract.db`));
-    for (const t of ["signal_outcomes", "signal_pulls", "activity"]) db.run(`delete from ${t} where product = 'strelva'`);
+    for (const t of ["signal_outcomes", "signal_pulls", "activity"]) await gtm.store.run(`delete from ${t} where product = 'strelva'`);
+    await gtm.close();
   }
 });

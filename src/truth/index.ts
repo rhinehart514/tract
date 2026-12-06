@@ -5,15 +5,16 @@
 import { z } from "zod";
 import { withHistory } from "../core/bet.ts";
 import { createHash } from "node:crypto";
+import { statSync } from "node:fs";
 import { CLAIM_KINDS, CONFIDENCES, RULE_KINDS, type Architecture, type Bet, type PageInfo, type BoardChange, type Claim, type ClaimStatus, type ClaimVersion, type Confidence, type Offer, type Proposal, type RuleKind, type RuleScope, type StrategyRule } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import type { EventBus } from "../shared/events.ts";
 import { json, num, str, type Sql } from "../shared/sql.ts";
 import { writtenOnly } from "../core/claimtext.ts";
-import { addressFingerprint, parseAnchor, readAnchor, type WebProof } from "./anchors.ts";
+import { addressFingerprint, parseAnchor, readAnchor, type WebProof, type WebRead } from "./anchors.ts";
 import { applyByAgent, keepChange, listHistory, readProduction, undoAgent, writeProduction } from "./architecture.ts";
 import { addPage, listPages, openPage, removePage, renamePage } from "./pages.ts";
-import { addSubjects, claimHistory, dropClaimVersion, mergeSubjectsIn, readDoc, readSubjects, readTruth, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
+import { addSubjects, claimHistory, dropClaimVersion, findTract, mergeSubjectsIn, readDoc, readSubjects, readTruth, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
 import { findSubject } from "../core/subjects.ts";
 import { aSubjectKind, type Subject } from "../core/types.ts";
 
@@ -76,58 +77,58 @@ export const briefClaimId = (nodeId: string): string => (nodeId ? `brief.${nodeI
 const wordsPrint = (text: string): string => createHash("sha256").update(text.trim()).digest("hex").slice(0, 16);
 
 export interface ProductTruth {
-  register(repo: string): Offer;
+  register(repo: string): Promise<Offer>;
   // Read-only: the offer as the repo's .tract file says, with nothing written anywhere. Facts proven
   // by a page are only checked when `web` is given (`tract check --web`).
-  inspect(repo: string, web?: WebProof): Offer;
-  offer(product: string): Offer;
-  list(): { id: string; name: string; dir: string }[];
+  inspect(repo: string, web?: WebProof): Promise<Offer>;
+  offer(product: string): Promise<Offer>;
+  list(): Promise<{ id: string; name: string; dir: string }[]>;
   // Stop tracking a product: its row goes; its repo and its .tract file are left alone.
-  forget(product: string): void;
+  forget(product: string): Promise<void>;
   // Human-only commands.
-  confirmClaim(product: string, claimId: string): Claim;
+  confirmClaim(product: string, claimId: string): Promise<Claim>;
   // Take a fact out of the .tract file: its current version ends; its history stays.
-  dropClaim(product: string, claimId: string, by?: string): void;
+  dropClaim(product: string, claimId: string, by?: string): Promise<void>;
   // Every version a claim has had, oldest first (the current one last, with until null).
-  claimHistory(product: string, claimId: string): ClaimVersion[];
+  claimHistory(product: string, claimId: string): Promise<ClaimVersion[]>;
   // An agent's own read, kept as a belief by that agent (Claude's brief on a card). A new one
   // supersedes the last; the same words again change nothing.
-  recordBelief(product: string, claimId: string, text: string, by: string, confidence?: Confidence): void;
-  commitRule(product: string, rule: { scope: RuleScope; kind: RuleKind; value: string }, source?: StrategyRule["source"]): StrategyRule;
-  decide(proposalId: number, decision: "accepted" | "rejected"): Proposal;
+  recordBelief(product: string, claimId: string, text: string, by: string, confidence?: Confidence): Promise<void>;
+  commitRule(product: string, rule: { scope: RuleScope; kind: RuleKind; value: string }, source?: StrategyRule["source"]): Promise<StrategyRule>;
+  decide(proposalId: number, decision: "accepted" | "rejected"): Promise<Proposal>;
   // Agents and people can propose.
-  propose(product: string, kind: Proposal["kind"], payload: Record<string, unknown>, rationale: string, by: string): Proposal;
-  proposals(product?: string): Proposal[];
-  repoOf(product: string): string;
+  propose(product: string, kind: Proposal["kind"], payload: Record<string, unknown>, rationale: string, by: string): Promise<Proposal>;
+  proposals(product?: string): Promise<Proposal[]>;
+  repoOf(product: string): Promise<string>;
   // The product's .tract file.
-  fileOf(product: string): string;
+  fileOf(product: string): Promise<string>;
   // Human-only: the bet a product is making and the test that decides it.
-  setBet(product: string, bet: Bet | null): Offer;
+  setBet(product: string, bet: Bet | null): Promise<Offer>;
 
   // The board. A person's edits make cards theirs; Claude's edits apply directly, never to a
   // person's cards, and each one can be undone.
-  architecture(product: string): Architecture;
-  saveProduction(product: string, a: Architecture, base?: Architecture): Architecture;
-  applyByAgent(product: string, a: Architecture, by: string, why: string, o?: { run?: string; settled?: boolean }): BoardChange;
-  history(product: string): BoardChange[];
-  undo(product: string, at: string): Architecture;
+  architecture(product: string): Promise<Architecture>;
+  saveProduction(product: string, a: Architecture, base?: Architecture): Promise<Architecture>;
+  applyByAgent(product: string, a: Architecture, by: string, why: string, o?: { run?: string; settled?: boolean }): Promise<BoardChange>;
+  history(product: string): Promise<BoardChange[]>;
+  undo(product: string, at: string): Promise<Architecture>;
   // Keep one of Claude's changes: it stops being marked, in every window.
-  keep(product: string, at: string): void;
+  keep(product: string, at: string): Promise<void>;
   // The GTMs in the product's file (its pages) and the one that's open. The board is the open one's.
-  pages(product: string): { pages: PageInfo[]; page: string };
-  openPage(product: string, id: string): void;
-  addPage(product: string, name: string, copy: boolean): string;
-  renamePage(product: string, id: string, name: string): void;
-  removePage(product: string, id: string): void;
+  pages(product: string): Promise<{ pages: PageInfo[]; page: string }>;
+  openPage(product: string, id: string): Promise<void>;
+  addPage(product: string, name: string, copy: boolean): Promise<string>;
+  renamePage(product: string, id: string, name: string): Promise<void>;
+  removePage(product: string, id: string): Promise<void>;
   // The real things this product's GTM is about (audiences, rivals, partners, channels, markets).
-  subjects(product: string): Subject[];
+  subjects(product: string): Promise<Subject[]>;
   // A person's call: fold one subject into another. Every reference moves; the history is kept.
-  mergeSubjects(product: string, from: string, into: string): Subject;
+  mergeSubjects(product: string, from: string, into: string): Promise<Subject>;
   // New subjects by hand (a channel, a market); ids already taken are left alone. Returns the ids added.
-  addSubjects(product: string, subjects: Subject[]): string[];
-  linkEvidence(product: string, nodeId: string, signalId: number): void;
-  unlinkEvidence(product: string, nodeId: string, signalId: number): void;
-  evidence(product: string): Map<string, number[]>;
+  addSubjects(product: string, subjects: Subject[]): Promise<string[]>;
+  linkEvidence(product: string, nodeId: string, signalId: number): Promise<void>;
+  unlinkEvidence(product: string, nodeId: string, signalId: number): Promise<void>;
+  evidence(product: string): Promise<Map<string, number[]>>;
 }
 
 const toProposal = (r: Record<string, unknown>): Proposal => ({
@@ -143,17 +144,33 @@ const toProposal = (r: Record<string, unknown>): Proposal => ({
 
 // What Product Truth reads from outside the repo: the latest snapshot of a page proof points at.
 export interface TruthPorts {
-  web?: WebProof;
+  web?: (url: string) => Promise<WebRead>;
   // Whether an evidence id is in the evidence store (a belief's proof).
-  evidence?: (id: number) => boolean;
+  evidence?: (id: number) => Promise<boolean>;
 }
+
+// A file is just as it was when it's the same file (atomic writes make a new one), size and time.
+const fileSig = (path: string): string => {
+  const s = statSync(path);
+  return `${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
+};
+
+// Every page the file's facts rest on, read from the store up front. What reads and writes the
+// .tract file then runs start to end with nothing awaited in between, so two writers in one
+// process can't interleave inside one read-modify-write.
+const pagesOf = (t: TruthFiles): string[] => [...new Set(t.claims.flatMap((c) => (c.kind === "fact" ? [parseAnchor(c.source)] : [])).flatMap((a) => (a?.kind === "url" ? [a.url] : [])))];
+const readPages = async (urls: string[], web?: (url: string) => Promise<WebRead>): Promise<WebProof | undefined> => {
+  if (!web) return undefined;
+  const read = new Map(await Promise.all(urls.map(async (u) => [u, await web(u)] as const)));
+  return (url) => read.get(url) ?? { found: false, why: "the page hasn't been read yet" };
+};
 
 // A lock on a page from before pages were read: it holds the address, not what the page said.
 const addressLock = (anchor: ReturnType<typeof parseAnchor>, fingerprint: string): boolean => anchor?.kind === "url" && fingerprint === addressFingerprint(anchor.url);
 
 export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts = {}): ProductTruth => {
-  const repoOf = (product: string): string => {
-    const r = db.one("select dir from products where id = ?", product);
+  const repoOf = async (product: string): Promise<string> => {
+    const r = await db.one("select dir from products where id = ?", product);
     if (!r) throw new GtmError(`Unknown product "${product}". Run \`tract init\` in its repo, or /mcp__tract__start.`, 404, "unknown_product");
     return str(r.dir);
   };
@@ -188,12 +205,16 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
         return { id: c.id, text: c.text, anchor: null, status, confirmedExcerpt: lock?.excerpt ?? null, currentExcerpt: null, ...timeOf(c) };
       });
 
-  const verify = (t: TruthFiles, record = true, web: WebProof | undefined = record ? ports.web : undefined): Claim[] =>
-    t.claims.filter((c) => c.kind === "fact").map((c): Claim => {
+  const verify = async (t: TruthFiles, record: boolean, web: WebProof | undefined): Promise<Claim[]> => {
+    const out: Claim[] = [];
+    for (const c of t.claims.filter((x) => x.kind === "fact")) out.push(await verifyOne(t, c, record, web));
+    return out;
+  };
+  const verifyOne = async (t: TruthFiles, c: RawClaim, record: boolean, web: WebProof | undefined): Promise<Claim> => {
       const anchor = parseAnchor(c.source);
       const locked = t.lock[c.id] ?? null;
       const now = anchor ? readAnchor(t.repo, anchor, web) : null;
-      const seen = record ? db.one("select fingerprint from truth_claims_seen where product = ? and claim_id = ?", t.product, c.id) : undefined;
+      const seen = record ? await db.one("select fingerprint from truth_claims_seen where product = ? and claim_id = ?", t.product, c.id) : undefined;
       let status: ClaimStatus;
       const unchecked = now && (now.found ? now.unchecked : now.unchecked ? now.why : undefined);
       if (now && !now.found && now.unchecked) {
@@ -206,26 +227,29 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       const claim: Claim = { id: c.id, text: c.text, anchor, status, confirmedExcerpt: locked?.excerpt ?? null, currentExcerpt: now?.found ? now.excerpt : null, ...(unchecked ? { unchecked } : {}), ...timeOf(c) };
       if (!record || (now && !now.found && now.unchecked)) return claim;
       const seenKey = now?.found ? now.fingerprint : "missing";
-      if (!seen) db.run("insert into truth_claims_seen (product, claim_id, fingerprint) values (?, ?, ?)", t.product, c.id, seenKey);
+      // Two readers at once see the first sighting once: the insert keeps the first and the second
+      // changes nothing, as when reads ran one after another.
+      if (!seen) await db.run("insert into truth_claims_seen (product, claim_id, fingerprint) values (?, ?, ?) on conflict (product, claim_id) do nothing", t.product, c.id, seenKey);
       else if (str(seen.fingerprint) !== seenKey) {
-        db.run("update truth_claims_seen set fingerprint = ? where product = ? and claim_id = ?", seenKey, t.product, c.id);
-        if (status === "stale" || status === "removed") events.emit({ type: "CodeClaimChanged", product: t.product, claimId: c.id, status, text: c.text });
+        // Only the reader that moves the fingerprint raises the change, so it's raised exactly once.
+        const moved = await db.run("update truth_claims_seen set fingerprint = ? where product = ? and claim_id = ? and fingerprint = ?", seenKey, t.product, c.id, str(seen.fingerprint));
+        if (moved.changes && (status === "stale" || status === "removed")) await events.emit({ type: "CodeClaimChanged", product: t.product, claimId: c.id, status, text: c.text });
       }
       return claim;
-    });
+  };
 
   // A fact proven by code needs no one's click: the first time Tract finds its proof, that proof
   // is what the fact is checked against from then on, and the commit check guards it. Facts only
   // docs back (README, llms.txt) still wait for a person, because docs can say anything.
   // A page's proof is locked to the first snapshot Tract reads of it, and so is a lock from before
   // pages were read (it held only the address).
-  const lockCodeFacts = (t: TruthFiles): TruthFiles => {
+  const lockCodeFacts = (t: TruthFiles, web: WebProof | undefined): TruthFiles => {
     const fresh = t.claims.flatMap((c) => {
       if (c.kind !== "fact") return [];
       const anchor = parseAnchor(c.source);
       const lock = t.lock[c.id];
       if ((lock && !addressLock(anchor, lock.fingerprint)) || !anchor || writtenOnly({ anchor })) return [];
-      const now = readAnchor(t.repo, anchor, ports.web);
+      const now = readAnchor(t.repo, anchor, web);
       return now.found ? [[c.id, { fingerprint: now.fingerprint, excerpt: now.excerpt, confirmedAt: new Date().toISOString() }] as const] : [];
     });
     if (!fresh.length) return t;
@@ -233,8 +257,8 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     return readTruth(t.repo);
   };
 
-  const toOffer = (t: TruthFiles, record = true, web?: WebProof): Offer => {
-    const claims = record ? verify(t) : verify(t, false, web);
+  const toOffer = async (t: TruthFiles, record: boolean, web: WebProof | undefined): Promise<Offer> => {
+    const claims = await verify(t, record, web);
     return {
       product: t.product,
       name: t.name,
@@ -254,7 +278,21 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
   };
 
   // What a repo's .tract file says right now, without registering it or recording anything.
-  const inspect = (repo: string, web?: WebProof): Offer => toOffer(readTruth(repo), false, web);
+  const inspect = (repo: string, web?: WebProof): Promise<Offer> => toOffer(readTruth(repo), false, web);
+  // The pages a repo's facts rest on, as the store knows them now.
+  const pagesNow = (repo: string): Promise<WebProof | undefined> => readPages(pagesOf(readTruth(repo)), ports.web);
+
+  // The file read once with the pages its facts rest on, then brought forward (old suggestion sets,
+  // code facts locked) with nothing awaited in between. The first read is used again when the file
+  // is just as it was (the same file, size and time), so a read parses it as few times as before.
+  const current = async (repo: string): Promise<{ t: TruthFiles; web: WebProof | undefined }> => {
+    const before = fileSig(findTract(repo));
+    const first = readTruth(repo);
+    const web = await readPages(pagesOf(first), ports.web);
+    adoptVersions(first.dir);
+    const t = fileSig(first.dir) === before ? first : readTruth(repo);
+    return { t: lockCodeFacts(t, web), web };
+  };
 
   // Files from before pages hold other plans as versions. Claude's suggestions are applied now,
   // each as one change you can undo; a version a person made becomes a GTM of its own (a page).
@@ -280,10 +318,9 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     });
   };
 
-  const register = (repo: string): Offer => {
-    adoptVersions(readTruth(repo).dir);
-    const t = lockCodeFacts(readTruth(repo));
-    db.run(
+  const register = async (repo: string): Promise<Offer> => {
+    const { t, web } = await current(repo);
+    await db.run(
       `insert into products (id, name, dir, truth_version) values (?, ?, ?, ?)
        on conflict(id) do update set name = excluded.name, dir = excluded.dir, truth_version = excluded.truth_version`,
       t.product,
@@ -291,26 +328,27 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       repo,
       t.version,
     );
-    return toOffer(t);
+    return toOffer(t, true, web);
   };
 
-  const commitRule: ProductTruth["commitRule"] = (product, rule, source = "human") => {
-    const t = readTruth(repoOf(product));
+  const commitRule: ProductTruth["commitRule"] = async (product, rule, source = "human") => {
+    const t = readTruth(await repoOf(product));
     const same = t.rules.find((r) => r.scope === rule.scope && r.kind === rule.kind && r.value.toLowerCase() === rule.value.toLowerCase());
     if (same) return same;
     const n = Math.max(0, ...t.rules.map((r) => Number(/^r(\d+)$/.exec(r.id)?.[1] ?? 0))) + 1;
     const next: StrategyRule = { id: `r${n}`, scope: rule.scope, kind: rule.kind, value: rule.value.trim(), source, version: 1 };
     writeRules(t, [...t.rules, next]);
-    events.emit({ type: "HumanRuleUpdated", product, ruleId: next.id, version: next.version });
+    await events.emit({ type: "HumanRuleUpdated", product, ruleId: next.id, version: next.version });
     return next;
   };
 
-  const fileOf = (product: string): string => readTruth(repoOf(product)).dir;
-  const architecture: ProductTruth["architecture"] = (product) => readProduction(fileOf(product));
+  // Where the file is; what it says is read by whoever reads it next.
+  const fileOf = async (product: string): Promise<string> => findTract(await repoOf(product));
+  const architecture: ProductTruth["architecture"] = async (product) => readProduction(await fileOf(product));
 
-  const evidence: ProductTruth["evidence"] = (product) => {
+  const evidence: ProductTruth["evidence"] = async (product) => {
     const m = new Map<string, number[]>();
-    for (const r of db.all("select node_id, signal_id from arch_evidence where product = ? order by signal_id", product)) m.set(str(r.node_id), [...(m.get(str(r.node_id)) ?? []), num(r.signal_id)]);
+    for (const r of await db.all("select node_id, signal_id from arch_evidence where product = ? order by signal_id, node_id", product)) m.set(str(r.node_id), [...(m.get(str(r.node_id)) ?? []), num(r.signal_id)]);
     return m;
   };
 
@@ -329,7 +367,8 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
 
   // A change is checked when it's proposed and again when it's accepted (the file may have moved
   // on): the claim is there (or it's new, with what its kind needs), and its proof is real.
-  const checkChange = (t: TruthFiles, c: ClaimChange): void => {
+  // `missing`: evidence ids the store doesn't have (missingEvidence, looked up before the file is read).
+  const checkChange = (t: TruthFiles, c: ClaimChange, missing: number[]): void => {
     const was = t.claims.find((x) => x.id === c.claim);
     const kind = c.kind ?? was?.kind;
     if (!was) {
@@ -354,23 +393,29 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       const subjects = readSubjects(t.dir);
       need(!!findSubject(subjects, c.subject), `No subject "${c.subject}". Subjects: ${subjects.map((x) => x.id).join(", ") || "none yet"} (get_subjects).`);
     }
-    const missing = ports.evidence ? (c.evidence ?? []).filter((id) => !ports.evidence?.(id)) : [];
     need(!missing.length, `No evidence ${missing.join(", ")}. Use ids from get_evidence or get_signals.`);
+  };
+  const missingEvidence = async (c: ClaimChange): Promise<number[]> => {
+    const has = ports.evidence;
+    if (!has || c.drop) return [];
+    const ids = c.evidence ?? [];
+    const found = await Promise.all(ids.map((id) => has(id)));
+    return ids.filter((_, i) => !found[i]);
   };
 
   // After a fact's words or proof change, or it goes, it's checked from scratch, like a new one.
-  const revised = (product: string, claimId: string, dropped: boolean, was: string): void => {
-    db.run("delete from truth_claims_seen where product = ? and claim_id = ?", product, claimId);
-    events.emit({ type: "ClaimRevised", product, claimId, dropped, was });
+  const revised = async (product: string, claimId: string, dropped: boolean, was: string): Promise<void> => {
+    await db.run("delete from truth_claims_seen where product = ? and claim_id = ?", product, claimId);
+    await events.emit({ type: "ClaimRevised", product, claimId, dropped, was });
   };
 
-  const dropClaim = (product: string, claimId: string, except = 0, by = "you"): void => {
-    const t = readTruth(repoOf(product));
+  const dropClaim = async (product: string, claimId: string, except = 0, by = "you"): Promise<void> => {
+    const t = readTruth(await repoOf(product));
     const was = rawClaim(t, claimId).text;
     dropClaimVersion(t, claimId, by);
     // Other suggestions about a claim that's gone have nothing left to change.
-    db.run("update truth_proposals set status = 'rejected', decided_at = datetime('now') where product = ? and kind in ('fact', 'claim') and status = 'open' and json_extract(payload, '$.claim') = ? and id != ?", product, claimId, except);
-    revised(product, claimId, true, was);
+    await db.run("update truth_proposals set status = 'rejected', decided_at = tract_now() where product = ? and kind in ('fact', 'claim') and status = 'open' and payload::jsonb ->> 'claim' = ? and id != ?", product, claimId, except);
+    await revised(product, claimId, true, was);
   };
 
   // Lock a decision on its words: only a person does (accepting one is that person's yes).
@@ -379,28 +424,31 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     writeLock(t, { ...t.lock, [claimId]: { fingerprint: wordsPrint(raw.text), excerpt: raw.text, confirmedAt: new Date().toISOString() } });
   };
 
-  const applyClaim = (product: string, c: ClaimChange, proposal: number, by: string): void => {
-    const repo = repoOf(product);
+  const applyClaim = async (product: string, c: ClaimChange, proposal: number, by: string): Promise<void> => {
+    const repo = await repoOf(product);
     if (c.drop) {
       // Already gone (a person dropped it by hand): there's nothing left to do.
       if (!readTruth(repo).claims.some((x) => x.id === c.claim)) return;
-      dropClaim(product, c.claim, proposal, by);
+      await dropClaim(product, c.claim, proposal, by);
       return;
     }
+    const missing = await missingEvidence(c);
+    const web = await pagesNow(repo);
     const t = readTruth(repo);
-    checkChange(t, c);
+    checkChange(t, c, missing);
     const before = t.claims.find((x) => x.id === c.claim);
     const subject = c.subject ? (findSubject(readSubjects(t.dir), c.subject)?.id ?? c.subject) : undefined;
     supersedeClaim(t, c.claim, { says: c.text, proof: c.proof, kind: c.kind, evidence: c.evidence, value: c.value, unit: c.unit, confidence: c.confidence, subject, by });
     const after = readTruth(repo);
     if ((c.kind ?? before?.kind) === "decision") lockDecision(after, c.claim);
-    else lockCodeFacts(after);
-    if (before) revised(product, c.claim, false, before.text);
+    else lockCodeFacts(after, web);
+    if (before) await revised(product, c.claim, false, before.text);
   };
 
   // Both are subjects, of the same kind. Checked when proposed and again when accepted.
-  const checkMerge = (product: string, m: z.output<typeof SubjectMerge>): { from: Subject; into: Subject } => {
-    const subjects = readSubjects(fileOf(product));
+  const checkMerge = async (product: string, m: z.output<typeof SubjectMerge>): Promise<{ from: Subject; into: Subject; file: string }> => {
+    const file = await fileOf(product);
+    const subjects = readSubjects(file);
     const from = findSubject(subjects, m.from);
     const into = findSubject(subjects, m.into);
     const ids = subjects.map((x) => x.id).join(", ") || "none yet";
@@ -408,15 +456,23 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     if (!into) throw new GtmError(`No subject "${m.into}". Subjects: ${ids}.`, 404, "unknown_subject");
     if (from.id === into.id) throw new GtmError(`"${m.from}" was already folded into "${into.id}".`, 409, "same_subject");
     if (from.kind !== into.kind) throw new GtmError(`"${from.name}" is ${aSubjectKind(from.kind)} and "${into.name}" is ${aSubjectKind(into.kind)}: only two of the same kind can be one.`, 422, "subject_kind");
-    return { from, into };
+    return { from, into, file };
   };
 
-  const mergeSubjects = (product: string, a: string, b: string, except = 0): Subject => {
-    const { from, into } = checkMerge(product, SubjectMerge.parse({ from: a, into: b }));
-    const left = mergeSubjectsIn(fileOf(product), from.id, into.id);
+  const mergeSubjects = async (product: string, a: string, b: string, except = 0): Promise<Subject> => {
+    const { from, into, file } = await checkMerge(product, SubjectMerge.parse({ from: a, into: b }));
+    const left = mergeSubjectsIn(file, from.id, into.id);
     // Other suggestions to fold the subject that's gone have nothing left to do.
-    db.run("update truth_proposals set status = 'rejected', decided_at = datetime('now') where product = ? and kind = 'subject' and status = 'open' and (json_extract(payload, '$.from') = ? or json_extract(payload, '$.into') = ?) and id != ?", product, from.id, from.id, except);
+    await db.run("update truth_proposals set status = 'rejected', decided_at = tract_now() where product = ? and kind = 'subject' and status = 'open' and (payload::jsonb ->> 'from' = ? or payload::jsonb ->> 'into' = ?) and id != ?", product, from.id, from.id, except);
     return left;
+  };
+
+  // Re-read every time: edits in the repo show up at once.
+  // A read: no registering. Bringing old suggestion sets forward and checking facts the code
+  // proves happen once, the first time a file has them; after that a read writes nothing.
+  const offer: ProductTruth["offer"] = async (product) => {
+    const { t, web } = await current(await repoOf(product));
+    return toOffer(t, true, web);
   };
 
   return {
@@ -424,48 +480,46 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     repoOf,
     inspect,
     fileOf,
-    setBet(product, bet) {
-      const t = readTruth(repoOf(product));
-      writeBet(t, bet ? withHistory(toOffer(t, false).bet, bet) : null);
-      return register(repoOf(product));
+    async setBet(product, bet) {
+      const repo = await repoOf(product);
+      const t = readTruth(repo);
+      writeBet(t, bet ? withHistory((await toOffer(t, false, undefined)).bet, bet) : null);
+      return register(repo);
     },
-    // Re-read every time: edits in the repo show up at once.
-    // A read: no registering. Bringing old suggestion sets forward and checking facts the code
-    // proves happen once, the first time a file has them; after that a read writes nothing.
-    offer: (product) => {
-      const repo = repoOf(product);
-      adoptVersions(readTruth(repo).dir);
-      return toOffer(lockCodeFacts(readTruth(repo)));
+    offer,
+    list: async () => (await db.all("select id, name, dir from products order by name, id")).map((r) => ({ id: str(r.id), name: str(r.name), dir: str(r.dir) })),
+    async forget(product) {
+      await db.run("delete from products where id = ?", product);
     },
-    list: () => db.all("select id, name, dir from products order by name").map((r) => ({ id: str(r.id), name: str(r.name), dir: str(r.dir) })),
-    forget: (product) => void db.run("delete from products where id = ?", product),
 
-    confirmClaim(product, claimId) {
-      const t = readTruth(repoOf(product));
+    async confirmClaim(product, claimId) {
+      const repo = await repoOf(product);
+      const web = await pagesNow(repo);
+      const t = readTruth(repo);
       const raw = t.claims.find((c) => c.id === claimId);
       if (!raw) throw new GtmError(`No fact "${claimId}" in the .tract file.`, 404, "unknown_claim");
       if (raw.kind === "decision") {
         lockDecision(t, claimId);
-        const d = toOffer(readTruth(t.repo)).held.find((c) => c.id === claimId);
+        const d = (await toOffer(readTruth(t.repo), true, web)).held.find((c) => c.id === claimId);
         if (!d) throw new GtmError("Claim vanished while locking.", 500);
         return d;
       }
       if (raw.kind !== "fact") throw new GtmError(`"${claimId}" is a ${raw.kind}: only facts are confirmed and decisions locked.`, 422, "not_a_fact");
       const anchor = parseAnchor(raw.source);
       if (!anchor) throw new GtmError(`Fact "${claimId}" has no proof. Add proof: path#phrase to it first.`, 422, "no_anchor");
-      const now = readAnchor(t.repo, anchor, ports.web);
+      const now = readAnchor(t.repo, anchor, web);
       if (!now.found) throw new GtmError(now.unchecked ? `Can't confirm "${claimId}" yet: ${now.why}. Try again in a moment.` : `Can't confirm "${claimId}": ${now.why}. Fix its proof in the .tract file.`, 422, "anchor_missing");
       writeLock(t, { ...t.lock, [claimId]: { fingerprint: now.fingerprint, excerpt: now.excerpt, confirmedAt: new Date().toISOString() } });
-      db.run("insert into truth_claims_seen (product, claim_id, fingerprint) values (?, ?, ?) on conflict do update set fingerprint = excluded.fingerprint", product, claimId, now.fingerprint);
-      const claim = toOffer(readTruth(t.repo)).claims.find((c) => c.id === claimId);
+      await db.run("insert into truth_claims_seen (product, claim_id, fingerprint) values (?, ?, ?) on conflict (product, claim_id) do update set fingerprint = excluded.fingerprint", product, claimId, now.fingerprint);
+      const claim = (await toOffer(readTruth(t.repo), true, web)).claims.find((c) => c.id === claimId);
       if (!claim) throw new GtmError("Claim vanished while confirming.", 500);
       return claim;
     },
 
     dropClaim: (product, claimId, by) => dropClaim(product, claimId, 0, by),
-    claimHistory: (product, claimId) => claimHistory(fileOf(product), claimId),
-    recordBelief(product, claimId, text, by, confidence) {
-      const t = readTruth(repoOf(product));
+    claimHistory: async (product, claimId) => claimHistory(await fileOf(product), claimId),
+    async recordBelief(product, claimId, text, by, confidence) {
+      const t = readTruth(await repoOf(product));
       const was = t.claims.find((c) => c.id === claimId);
       if (was && was.kind !== "belief") throw new GtmError(`"${claimId}" is a ${was.kind}, not a belief.`, 409, "claim_kind");
       if (!text.trim() || (was && was.text === text.trim() && was.by === by && (!confidence || was.confidence === confidence))) return;
@@ -474,48 +528,52 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
 
     commitRule,
 
-    propose(product, kind, payload, rationale, by) {
-      const repo = repoOf(product);
+    async propose(product, kind, payload, rationale, by) {
+      const repo = await repoOf(product);
       // Checked now, so an agent hears at once about a claim that isn't there, a proof that isn't in
       // the code, or a proposal missing what it needs. A fact change is a claim change.
       const claimChange = kind === "fact" || kind === "claim" ? ClaimChange.parse(payload) : null;
-      if (claimChange) checkChange(readTruth(repo), claimChange);
+      if (claimChange) checkChange(readTruth(repo), claimChange, await missingEvidence(claimChange));
       const merge = kind === "subject" ? SubjectMerge.parse(payload) : null;
       if (merge) {
-        const { from, into } = checkMerge(product, merge);
+        const { from, into } = await checkMerge(product, merge);
         merge.from = from.id;
         merge.into = into.id;
       }
       const body = claimChange ?? merge ?? (kind === "offer" ? OfferChange.parse(payload) : RuleChange.parse(payload));
-      const id = db.run("insert into truth_proposals (product, kind, payload, rationale, proposed_by) values (?, ?, ?, ?, ?)", product, kind, JSON.stringify(body), rationale, by).id;
-      return toProposal(db.one("select * from truth_proposals where id = ?", id) as Record<string, unknown>);
+      const made = await db.one("insert into truth_proposals (product, kind, payload, rationale, proposed_by) values (?, ?, ?, ?, ?) returning *", product, kind, JSON.stringify(body), rationale, by);
+      return toProposal(made as Record<string, unknown>);
     },
 
-    proposals: (product) => (product ? db.all("select * from truth_proposals where product = ? order by id desc", product) : db.all("select * from truth_proposals order by id desc")).map((r) => toProposal(r)),
+    proposals: async (product) => (product ? await db.all("select * from truth_proposals where product = ? order by id desc", product) : await db.all("select * from truth_proposals order by id desc")).map((r) => toProposal(r)),
 
     architecture,
-    saveProduction(product, a, base) {
-      writeProduction(fileOf(product), a, base);
+    async saveProduction(product, a, base) {
+      writeProduction(await fileOf(product), a, base);
       return architecture(product);
     },
-    applyByAgent: (product, a, by, why, o) => applyByAgent(fileOf(product), a, by, why, o),
-    history: (product) => listHistory(fileOf(product)),
-    undo: (product, at) => undoAgent(fileOf(product), at),
-    keep: (product, at) => keepChange(fileOf(product), at),
-    pages: (product) => listPages(fileOf(product)),
-    openPage: (product, id) => openPage(fileOf(product), id),
-    addPage: (product, name, copy) => addPage(fileOf(product), name, copy),
-    renamePage: (product, id, name) => renamePage(fileOf(product), id, name),
-    removePage: (product, id) => removePage(fileOf(product), id),
-    subjects: (product) => readSubjects(fileOf(product)),
+    applyByAgent: async (product, a, by, why, o) => applyByAgent(await fileOf(product), a, by, why, o),
+    history: async (product) => listHistory(await fileOf(product)),
+    undo: async (product, at) => undoAgent(await fileOf(product), at),
+    keep: async (product, at) => keepChange(await fileOf(product), at),
+    pages: async (product) => listPages(await fileOf(product)),
+    openPage: async (product, id) => openPage(await fileOf(product), id),
+    addPage: async (product, name, copy) => addPage(await fileOf(product), name, copy),
+    renamePage: async (product, id, name) => renamePage(await fileOf(product), id, name),
+    removePage: async (product, id) => removePage(await fileOf(product), id),
+    subjects: async (product) => readSubjects(await fileOf(product)),
     mergeSubjects: (product, a, b) => mergeSubjects(product, a, b),
-    addSubjects: (product, add) => addSubjects(fileOf(product), add),
-    linkEvidence: (product, nodeId, signalId) => void db.run("insert or ignore into arch_evidence (product, node_id, signal_id) values (?, ?, ?)", product, nodeId, signalId),
-    unlinkEvidence: (product, nodeId, signalId) => void db.run("delete from arch_evidence where product = ? and node_id = ? and signal_id = ?", product, nodeId, signalId),
+    addSubjects: async (product, add) => addSubjects(await fileOf(product), add),
+    async linkEvidence(product, nodeId, signalId) {
+      await db.run("insert into arch_evidence (product, node_id, signal_id) values (?, ?, ?) on conflict do nothing", product, nodeId, signalId);
+    },
+    async unlinkEvidence(product, nodeId, signalId) {
+      await db.run("delete from arch_evidence where product = ? and node_id = ? and signal_id = ?", product, nodeId, signalId);
+    },
     evidence,
 
-    decide(id, decision) {
-      const r = db.one("select * from truth_proposals where id = ?", id);
+    async decide(id, decision) {
+      const r = await db.one("select * from truth_proposals where id = ?", id);
       if (!r) throw new GtmError(`No proposal ${id}.`, 404);
       const p = toProposal(r);
       if (p.status !== "open") throw new GtmError("Already decided.", 409, "decided");
@@ -523,17 +581,17 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
         if (p.kind === "rule") {
           const { scope, kind, value } = p.payload as { scope?: RuleScope; kind?: RuleKind; value?: string };
           if (!scope || !kind || !value) throw new GtmError("This rule proposal is incomplete.", 422);
-          commitRule(p.product, { scope, kind, value }, "signal");
+          await commitRule(p.product, { scope, kind, value }, "signal");
         } else if (p.kind === "fact" || p.kind === "claim") {
-          applyClaim(p.product, ClaimChange.parse(p.payload), p.id, p.proposedBy || "you");
+          await applyClaim(p.product, ClaimChange.parse(p.payload), p.id, p.proposedBy || "you");
         } else if (p.kind === "subject") {
           const m = SubjectMerge.parse(p.payload);
-          mergeSubjects(p.product, m.from, m.into, p.id);
+          await mergeSubjects(p.product, m.from, m.into, p.id);
         } else {
-          writeOfferFields(readTruth(repoOf(p.product)), OfferChange.parse(p.payload));
+          writeOfferFields(readTruth(await repoOf(p.product)), OfferChange.parse(p.payload));
         }
       }
-      db.run("update truth_proposals set status = ?, decided_at = datetime('now') where id = ?", decision, id);
+      await db.run("update truth_proposals set status = ?, decided_at = tract_now() where id = ?", decision, id);
       return { ...p, status: decision };
     },
   };

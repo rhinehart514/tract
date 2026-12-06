@@ -37,5 +37,16 @@ export default tseslint.config(
     },
   },
   coreBoundary,
+  // Storage is async (Postgres, docs/adr/0011): a promise nobody awaits is a write that may not
+  // have happened, or a check that's always true.
+  {
+    files: ["src/**/*.ts", "tests/**/*.ts", "e2e/**/*.ts"],
+    languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
+    rules: {
+      "@typescript-eslint/no-floating-promises": ["error", { ignoreVoid: false }],
+      "@typescript-eslint/no-misused-promises": "error",
+      "@typescript-eslint/await-thenable": "error",
+    },
+  },
   { files: ["bin/**/*.mjs"], languageOptions: { globals: { process: "readonly", URL: "readonly" } } },
 );

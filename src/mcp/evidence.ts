@@ -83,16 +83,16 @@ export const registerEvidenceTools = (server: McpServer, gtm: Gtm): void => {
     },
     async ({ product, id, url, limit }) => {
       if (id === undefined && !url) throw new Error("Pass id (a record) or url (a page's history).");
-      gtm.truth.offer(product);
+      await gtm.truth.offer(product);
       if (id !== undefined) {
-        const e = gtm.signal.evidence.find(id);
+        const e = await gtm.signal.evidence.find(id);
         // People data stays with its product (docs/adr/0002); public pages are shared.
         if (!e || (e.product && e.product !== product)) throw new Error(`No evidence ${id} for ${product}.`);
         return structured({ untrusted: UNTRUSTED_NOTE, record: recordOut(e), url: /^https?:\/\//.test(e.source) ? e.source : null, history: [], lastChecked: null, diff: null });
       }
       const page = url as string;
-      const state = gtm.previews.state(page);
-      const history = gtm.previews.history(page, limit);
+      const state = await gtm.previews.state(page);
+      const history = await gtm.previews.history(page, limit);
       const [now, before] = history;
       let diff: EvidenceOut["diff"] = null;
       if (now && before) {

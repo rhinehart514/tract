@@ -27,7 +27,11 @@ import { findRepos } from "./repos.ts";
 import { createLive } from "./live.ts";
 import { ASSET_KINDS, STAGES, RULE_KINDS } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
-import { defaultDbPath } from "../shared/db.ts";
+import { serial } from "../shared/serial.ts";
+import type { WorkspaceStore } from "../core/store.ts";
+
+// Writes that wait on the outside world, so they don't queue behind each other or hold others up.
+const OUTSIDE = /^\/api\/(previews$|products\/[^/]+\/(results\/pull|connectors)$)/;
 
 const WEB_DIR = fileURLToPath(new URL("../../dist/web/", import.meta.url));
 const HEARTBEAT_MS = 20_000;
@@ -81,21 +85,23 @@ const anyJson: MiddlewareHandler = async (c, next) => {
   return next();
 };
 
-// `dbPath` is the database /api/events watches; null (tests) watches the products' .tract files only.
-export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: string | null = null) => {
-  const live = createLive({ products: () => gtm.truth.list(), dbPath, starting: (dir) => runner?.starting(dir) ?? null });
-  const ws = (product: string) => ({ ...gtm.workspace(product), runner: runner?.name ?? null });
+// `store`: the store /api/events listens to; null (tests) watches the products' .tract files only.
+export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: WorkspaceStore | null = null) => {
+  const writes = serial();
+  const live = createLive({ products: () => gtm.truth.list(), store, starting: (dir) => runner?.starting(dir) ?? null });
+  const ws = async (product: string) => ({ ...(await gtm.workspace(product)), runner: runner?.name ?? null });
+  const pageOf = async (product: string) => (await gtm.truth.pages(product)).page;
   // A .tract file that changed and nobody here wrote it (a git checkout, a hand edit, an agent
   // editing the YAML): once writes settle, the feed says what changed. Writers that record their
   // own line (this server, tract mcp) leave nothing new to say.
   const settling = new Map<string, ReturnType<typeof setTimeout>>();
   let watching = false;
-  const watchOutside = () => {
+  const watchOutside = async () => {
     if (watching) return;
     watching = true;
-    for (const p of gtm.truth.list()) {
+    for (const p of await gtm.truth.list()) {
       try {
-        gtm.baseline(p.id);
+        await gtm.baseline(p.id);
       } catch {
         // A product whose file is gone or broken says so on its own; there's no board to remember.
       }
@@ -108,18 +114,15 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: s
         p,
         setTimeout(() => {
           settling.delete(p);
-          try {
-            gtm.observe(p, "file", { lead: "The file changed outside Tract" });
-          } catch {
-            // A file mid-edit or broken says so on the board; the feed waits for a readable one.
-          }
+          // A file mid-edit or broken says so on the board; the feed waits for a readable one.
+          gtm.observe(p, "file", { lead: "The file changed outside Tract" }).catch(() => undefined);
         }, 1500),
       );
     });
   };
   // Starting a product from the app: Claude reads the repo and drafts its .tract file and the first board.
   // `hook`: commits in that repo are now checked against the facts (starting turns it on).
-  const startOf = (dir: string) => ({ run: runner?.starting(dir) ?? null, product: gtm.truth.list().find((p) => p.dir === dir)?.id ?? null, hook: isAbsolute(dir) && hookInstalled(dir) });
+  const startOf = async (dir: string) => ({ run: runner?.starting(dir) ?? null, product: (await gtm.truth.list()).find((p) => p.dir === dir)?.id ?? null, hook: isAbsolute(dir) && hookInstalled(dir) });
 
   const app = new Hono()
     .onError((err, c) => {
@@ -129,14 +132,22 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: s
       return c.json({ error: err.message || "Something broke.", code: "internal" }, 500);
     })
     .use("/api/*", anyJson)
+    // Writes run one at a time, in order (src/shared/serial.ts), except the few that wait on the
+    // outside world (an agent's pull, a page, the connector list): those never held the others up.
+    .use("/api/*", async (c, next) => {
+      if (c.req.method === "GET" || c.req.method === "HEAD" || OUTSIDE.test(c.req.path)) return next();
+      return writes(() => next());
+    })
 
-    .get("/api/state", (c) => c.json(gtm.state()))
+    .get("/api/state", async (c) => c.json(await gtm.state()))
 
     // What changed, pushed: { product, kind } per change (see live.ts), and a comment every 20s.
     .get("/api/events", (c) =>
       streamSSE(c, async (stream) => {
-        watchOutside();
-        const off = live.subscribe((e) => void stream.writeSSE({ event: "change", data: JSON.stringify(e) }));
+        await watchOutside();
+        const off = live.subscribe((e) => {
+          stream.writeSSE({ event: "change", data: JSON.stringify(e) }).catch(() => undefined);
+        });
         stream.onAbort(off);
         await stream.writeSSE({ event: "ready", data: "{}" });
         while (!stream.aborted) {
@@ -148,148 +159,150 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: s
     )
 
     // Product Truth
-    .get("/api/products/:product/offer", (c) => c.json(gtm.truth.offer(c.req.param("product"))))
-    .post("/api/products/:product/claims/:claim/confirm", (c) => {
-      gtm.confirmClaim(c.req.param("product"), c.req.param("claim"));
-      return c.json(gtm.truth.offer(c.req.param("product")));
+    .get("/api/products/:product/offer", async (c) => c.json(await gtm.truth.offer(c.req.param("product"))))
+    .post("/api/products/:product/claims/:claim/confirm", async (c) => {
+      await gtm.confirmClaim(c.req.param("product"), c.req.param("claim"));
+      return c.json(await gtm.truth.offer(c.req.param("product")));
     })
     // A person takes a fact out of the .tract file. Agents can only suggest it (propose_fact_change).
-    .delete("/api/products/:product/claims/:claim", (c) => {
-      gtm.dropClaim(c.req.param("product"), c.req.param("claim").toLowerCase());
-      return c.json(gtm.truth.offer(c.req.param("product")));
+    .delete("/api/products/:product/claims/:claim", async (c) => {
+      await gtm.dropClaim(c.req.param("product"), c.req.param("claim").toLowerCase());
+      return c.json(await gtm.truth.offer(c.req.param("product")));
     })
-    .post("/api/products/:product/rules", valid("json", z.object({ scope: Scope.default("global"), kind: z.enum(RULE_KINDS), value: z.string().min(1).max(300) })), (c) => {
+    .post("/api/products/:product/rules", valid("json", z.object({ scope: Scope.default("global"), kind: z.enum(RULE_KINDS), value: z.string().min(1).max(300) })), async (c) => {
       const b = c.req.valid("json");
-      return c.json(gtm.truth.commitRule(c.req.param("product"), { scope: b.scope as "global", kind: b.kind, value: b.value }));
+      return c.json(await gtm.truth.commitRule(c.req.param("product"), { scope: b.scope as "global", kind: b.kind, value: b.value }));
     })
-    .post("/api/proposals/:id", valid("json", z.object({ decision: z.enum(["accepted", "rejected"]) })), (c) => c.json(gtm.truth.decide(id(c.req.param("id")), c.req.valid("json").decision)))
+    .post("/api/proposals/:id", valid("json", z.object({ decision: z.enum(["accepted", "rejected"]) })), async (c) => c.json(await gtm.truth.decide(id(c.req.param("id")), c.req.valid("json").decision)))
 
     // The board. People edit it here; Claude edits it over MCP, and its edits can be undone here.
-    .get("/api/products/:product/workspace", (c) => c.json(ws(c.req.param("product"))))
+    .get("/api/products/:product/workspace", async (c) => c.json(await ws(c.req.param("product"))))
     // A person's edit: cards they change become theirs, and Claude leaves those alone.
     // With `base`, the board the edit was made on, only what the edit changed is written.
-    .put("/api/products/:product/architecture", valid("json", z.object({ architecture: ArchitectureSchema, base: ArchitectureSchema.optional() })), (c) => {
+    .put("/api/products/:product/architecture", valid("json", z.object({ architecture: ArchitectureSchema, base: ArchitectureSchema.optional() })), async (c) => {
       const b = c.req.valid("json");
-      gtm.baseline(c.req.param("product"));
-      gtm.truth.saveProduction(c.req.param("product"), b.architecture, b.base);
-      gtm.observe(c.req.param("product"), "you");
-      return c.json(ws(c.req.param("product")));
+      await gtm.baseline(c.req.param("product"));
+      await gtm.truth.saveProduction(c.req.param("product"), b.architecture, b.base);
+      await gtm.observe(c.req.param("product"), "you");
+      return c.json(await ws(c.req.param("product")));
     })
     // A product whose .tract file was deleted: put it back from git (working tree only), or stop tracking it.
-    .post("/api/products/:product/restore", (c) => {
-      const lost = restoreLost(gtm.truth.repoOf(c.req.param("product")));
-      gtm.truth.register(gtm.truth.repoOf(c.req.param("product")));
+    .post("/api/products/:product/restore", async (c) => {
+      const repo = await gtm.truth.repoOf(c.req.param("product"));
+      const lost = restoreLost(repo);
+      await gtm.truth.register(repo);
       return c.json(lost);
     })
-    .delete("/api/products/:product", (c) => {
-      gtm.truth.forget(c.req.param("product"));
+    .delete("/api/products/:product", async (c) => {
+      await gtm.truth.forget(c.req.param("product"));
       return c.json({ ok: true });
     })
     // The GTMs in the product's file, like pages in a design file. Opening one makes it the board
     // everything works on (this app, and Claude over MCP).
-    .post("/api/products/:product/pages", valid("json", z.object({ name: z.string().min(1).max(80), copy: z.boolean().default(false) })), (c) => {
+    .post("/api/products/:product/pages", valid("json", z.object({ name: z.string().min(1).max(80), copy: z.boolean().default(false) })), async (c) => {
       const b = c.req.valid("json");
       const P = c.req.param("product");
-      const from = gtm.truth.pages(P).pages.find((x) => x.id === gtm.truth.pages(P).page)?.name ?? "";
-      gtm.truth.addPage(P, b.name, b.copy);
-      gtm.activity.record(P, { page: gtm.truth.pages(P).page, who: "you", kind: "page", said: b.copy ? `Forked “${from}” into “${b.name.trim()}”` : `Made a new GTM, “${b.name.trim()}”` });
-      gtm.observe(P, "you");
-      return c.json(ws(P));
+      const was = await gtm.truth.pages(P);
+      const from = was.pages.find((x) => x.id === was.page)?.name ?? "";
+      await gtm.truth.addPage(P, b.name, b.copy);
+      await gtm.activity.record(P, { page: await pageOf(P), who: "you", kind: "page", said: b.copy ? `Forked “${from}” into “${b.name.trim()}”` : `Made a new GTM, “${b.name.trim()}”` });
+      await gtm.observe(P, "you");
+      return c.json(await ws(P));
     })
-    .post("/api/products/:product/pages/:page/open", (c) => {
-      gtm.truth.openPage(c.req.param("product"), c.req.param("page"));
-      gtm.observe(c.req.param("product"), "you");
-      return c.json(ws(c.req.param("product")));
+    .post("/api/products/:product/pages/:page/open", async (c) => {
+      await gtm.truth.openPage(c.req.param("product"), c.req.param("page"));
+      await gtm.observe(c.req.param("product"), "you");
+      return c.json(await ws(c.req.param("product")));
     })
-    .patch("/api/products/:product/pages/:page", valid("json", z.object({ name: z.string().min(1).max(80) })), (c) => {
-      gtm.truth.renamePage(c.req.param("product"), c.req.param("page"), c.req.valid("json").name);
-      return c.json(ws(c.req.param("product")));
+    .patch("/api/products/:product/pages/:page", valid("json", z.object({ name: z.string().min(1).max(80) })), async (c) => {
+      await gtm.truth.renamePage(c.req.param("product"), c.req.param("page"), c.req.valid("json").name);
+      return c.json(await ws(c.req.param("product")));
     })
-    .delete("/api/products/:product/pages/:page", (c) => {
-      gtm.truth.removePage(c.req.param("product"), c.req.param("page"));
-      return c.json(ws(c.req.param("product")));
+    .delete("/api/products/:product/pages/:page", async (c) => {
+      await gtm.truth.removePage(c.req.param("product"), c.req.param("page"));
+      return c.json(await ws(c.req.param("product")));
     })
     // The person turns on the commit check for a product's repo (a pre-commit hook; nothing else changes).
-    .post("/api/products/:product/commit-check", (c) => {
-      const r = installHook(gtm.truth.repoOf(c.req.param("product")));
+    .post("/api/products/:product/commit-check", async (c) => {
+      const r = installHook(await gtm.truth.repoOf(c.req.param("product")));
       if (r === "no-git") throw new GtmError("This folder isn't a git repo, so there's no commit to check.", 409, "no_git");
-      return c.json(ws(c.req.param("product")));
+      return c.json(await ws(c.req.param("product")));
     })
     // Undo one of Claude's changes to the board (and any it made after).
-    .post("/api/products/:product/history/undo", valid("json", z.object({ at: z.string().max(40) })), (c) => {
-      gtm.truth.undo(c.req.param("product"), c.req.valid("json").at);
-      gtm.observe(c.req.param("product"), "you", { lead: "Undid an agent's change" });
-      return c.json(ws(c.req.param("product")));
+    .post("/api/products/:product/history/undo", valid("json", z.object({ at: z.string().max(40) })), async (c) => {
+      await gtm.truth.undo(c.req.param("product"), c.req.valid("json").at);
+      await gtm.observe(c.req.param("product"), "you", { lead: "Undid an agent's change" });
+      return c.json(await ws(c.req.param("product")));
     })
     // Keep one of Claude's changes: its cards stop being marked, in every window.
-    .post("/api/products/:product/history/keep", valid("json", z.object({ at: z.string().max(40) })), (c) => {
-      gtm.truth.keep(c.req.param("product"), c.req.valid("json").at);
-      gtm.activity.record(c.req.param("product"), { page: gtm.truth.pages(c.req.param("product")).page, who: "you", kind: "keep", said: "Kept an agent's change" });
-      return c.json(ws(c.req.param("product")));
+    .post("/api/products/:product/history/keep", valid("json", z.object({ at: z.string().max(40) })), async (c) => {
+      await gtm.truth.keep(c.req.param("product"), c.req.valid("json").at);
+      await gtm.activity.record(c.req.param("product"), { page: await pageOf(c.req.param("product")), who: "you", kind: "keep", said: "Kept an agent's change" });
+      return c.json(await ws(c.req.param("product")));
     })
     // Watching the GTM: its checks (links checked now, up to a few seconds), a run kept or undone
     // as one, the trust switch, checkpoints, and the day's boards to replay.
     .get("/api/products/:product/checks", async (c) => c.json(await gtm.checksNow(c.req.param("product"))))
-    .post("/api/products/:product/runs/:run/keep", (c) => {
-      gtm.keepRun(c.req.param("product"), c.req.param("run"));
-      return c.json(ws(c.req.param("product")));
+    .post("/api/products/:product/runs/:run/keep", async (c) => {
+      await gtm.keepRun(c.req.param("product"), c.req.param("run"));
+      return c.json(await ws(c.req.param("product")));
     })
-    .post("/api/products/:product/runs/:run/undo", (c) => {
-      gtm.undoRun(c.req.param("product"), c.req.param("run"));
-      return c.json(ws(c.req.param("product")));
+    .post("/api/products/:product/runs/:run/undo", async (c) => {
+      await gtm.undoRun(c.req.param("product"), c.req.param("run"));
+      return c.json(await ws(c.req.param("product")));
     })
     // Only a person sets this, here. No agent tool can.
-    .put("/api/products/:product/trust", valid("json", z.object({ on: z.boolean() })), (c) => {
-      gtm.setTrusted(c.req.param("product"), c.req.valid("json").on);
-      return c.json(ws(c.req.param("product")));
+    .put("/api/products/:product/trust", valid("json", z.object({ on: z.boolean() })), async (c) => {
+      await gtm.setTrusted(c.req.param("product"), c.req.valid("json").on);
+      return c.json(await ws(c.req.param("product")));
     })
-    .post("/api/products/:product/checkpoints", valid("json", z.object({ name: z.string().max(80).default("") })), (c) => {
+    .post("/api/products/:product/checkpoints", valid("json", z.object({ name: z.string().max(80).default("") })), async (c) => {
       const P = c.req.param("product");
-      gtm.activity.saveCheckpoint(P, gtm.truth.pages(P).page, c.req.valid("json").name, "you", gtm.truth.architecture(P));
-      return c.json(ws(P));
+      await gtm.activity.saveCheckpoint(P, await pageOf(P), c.req.valid("json").name, "you", await gtm.truth.architecture(P));
+      return c.json(await ws(P));
     })
-    .post("/api/products/:product/checkpoints/:id/restore", (c) => {
-      gtm.restoreCheckpoint(c.req.param("product"), id(c.req.param("id")), "you");
-      return c.json(ws(c.req.param("product")));
+    .post("/api/products/:product/checkpoints/:id/restore", async (c) => {
+      await gtm.restoreCheckpoint(c.req.param("product"), id(c.req.param("id")), "you");
+      return c.json(await ws(c.req.param("product")));
     })
     // From `since` (the start of the person's own day, which only their browser knows), else the last `hours`.
-    .get("/api/products/:product/replay", valid("query", z.object({ hours: z.coerce.number().min(1).max(24 * 14).default(24), since: z.iso.datetime({ offset: true }).optional() })), (c) => {
+    .get("/api/products/:product/replay", valid("query", z.object({ hours: z.coerce.number().min(1).max(24 * 14).default(24), since: z.iso.datetime({ offset: true }).optional() })), async (c) => {
       const P = c.req.param("product");
       const q = c.req.valid("query");
-      return c.json(gtm.activity.snapshots(P, gtm.truth.pages(P).page, q.since ? new Date(q.since).toISOString() : new Date(Date.now() - q.hours * 3600_000).toISOString()));
+      return c.json(await gtm.activity.snapshots(P, await pageOf(P), q.since ? new Date(q.since).toISOString() : new Date(Date.now() - q.hours * 3600_000).toISOString()));
     })
     .post("/api/previews", valid("json", z.object({ url: z.url() })), async (c) => c.json(await gtm.previews.refresh(c.req.valid("json").url)))
     .post(
       "/api/products/:product/requests",
       valid("json", z.object({ selection: z.array(z.string()).max(50).default([]), instruction: z.string().min(1).max(2000), asked: z.string().max(300).default("") })),
-      (c) => {
+      async (c) => {
         const P = c.req.param("product");
         const b = c.req.valid("json");
-        const r = gtm.requests.file(P, b.selection, b.instruction, b.asked);
-        runner?.run(r, gtm.truth.repoOf(P));
-        return c.json(gtm.requests.get(r.id));
+        const r = await gtm.requests.file(P, b.selection, b.instruction, b.asked);
+        await runner?.run(r, await gtm.truth.repoOf(P));
+        return c.json(await gtm.requests.get(r.id));
       },
     )
     // A request that waited (filed while no agent could run) can be started later.
-    .post("/api/requests/:id/run", (c) => {
+    .post("/api/requests/:id/run", async (c) => {
       if (!runner) throw new GtmError("No local agent: install Claude Code, or answer it from an agent on tract mcp.", 409, "no_runner");
-      const r = gtm.requests.get(id(c.req.param("id")));
-      runner.run(r, gtm.truth.repoOf(r.product));
-      return c.json(gtm.requests.get(r.id));
+      const r = await gtm.requests.get(id(c.req.param("id")));
+      await runner.run(r, await gtm.truth.repoOf(r.product));
+      return c.json(await gtm.requests.get(r.id));
     })
     // Connectors: which of the person's Claude Code tools agents may read for a product.
     // A person's click only: no MCP tool can grant an agent access.
     .get("/api/products/:product/connectors", valid("query", z.object({ refresh: z.string().optional() })), async (c) => {
       const P = c.req.param("product");
-      return c.json(await gtm.connectors.list(P, gtm.truth.repoOf(P), c.req.valid("query").refresh === "1"));
+      return c.json(await gtm.connectors.list(P, await gtm.truth.repoOf(P), c.req.valid("query").refresh === "1"));
     })
     .post("/api/products/:product/connectors", valid("json", z.object({ name: z.string().min(1).max(120), on: z.boolean() })), async (c) => {
       const P = c.req.param("product");
       const b = c.req.valid("json");
-      return c.json(await gtm.connectors.grant(P, gtm.truth.repoOf(P), b.name, b.on));
+      return c.json(await gtm.connectors.grant(P, await gtm.truth.repoOf(P), b.name, b.on));
     })
     // The portfolio: you across every product, and where each one stands.
-    .get("/api/portfolio", (c) => c.json({ you: readYou(), products: gtm.portfolio() }))
+    .get("/api/portfolio", async (c) => c.json({ you: readYou(), products: await gtm.portfolio() }))
     .put(
       "/api/you",
       valid(
@@ -302,9 +315,11 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: s
         return c.json(writeYou({ ...b, channels: clean(b.channels), communities: clean(b.communities), voice: clean(b.voice) }));
       },
     )
-    .get("/api/products/:product/assets", (c) => {
+    .get("/api/products/:product/assets", async (c) => {
       const P = c.req.param("product");
-      return c.json(gtm.assets.list(P).map((a) => ({ ...a, verdict: gtm.assets.verdict(P, a) })));
+      const out = [];
+      for (const a of await gtm.assets.list(P)) out.push({ ...a, verdict: await gtm.assets.verdict(P, a) });
+      return c.json(out);
     })
     .put(
       "/api/products/:product/assets/:asset",
@@ -319,31 +334,31 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: s
           to: z.string().max(320).nullable().optional(),
         }),
       ),
-      (c) => c.json(gtm.assets.save(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.valid("json"))),
+      async (c) => c.json(await gtm.assets.save(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.valid("json"))),
     )
-    .delete("/api/products/:product/assets/:asset", (c) => {
-      gtm.assets.remove(c.req.param("product"), AssetId.parse(c.req.param("asset")));
+    .delete("/api/products/:product/assets/:asset", async (c) => {
+      await gtm.assets.remove(c.req.param("product"), AssetId.parse(c.req.param("asset")));
       return c.json({ ok: true as const });
     })
-    .post("/api/products/:product/assets/:asset/suggestion", valid("json", z.object({ accept: z.boolean() })), (c) =>
-      c.json(gtm.assets.decide(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.valid("json").accept)),
+    .post("/api/products/:product/assets/:asset/suggestion", valid("json", z.object({ accept: z.boolean() })), async (c) =>
+      c.json(await gtm.assets.decide(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.valid("json").accept)),
     )
-    .post("/api/products/:product/assets/:asset/approve", valid("json", z.object({ hash: z.string().regex(/^[0-9a-f]{16}$/), override: z.string().max(300).optional() })), (c) => {
+    .post("/api/products/:product/assets/:asset/approve", valid("json", z.object({ hash: z.string().regex(/^[0-9a-f]{16}$/), override: z.string().max(300).optional() })), async (c) => {
       const b = c.req.valid("json");
-      return c.json(gtm.assets.approve(c.req.param("product"), AssetId.parse(c.req.param("asset")), b.hash, b.override));
+      return c.json(await gtm.assets.approve(c.req.param("product"), AssetId.parse(c.req.param("asset")), b.hash, b.override));
     })
     // An approved email goes into the person's Gmail drafts through Claude's Gmail connector. Never sent.
-    .post("/api/products/:product/assets/:asset/gmail", (c) => {
+    .post("/api/products/:product/assets/:asset/gmail", async (c) => {
       if (!runner) throw new GtmError("Putting it in Gmail needs Claude Code on this computer. Copy the text or open it in Gmail instead.", 409, "no_runner");
-      const r = gtm.assets.mail(c.req.param("product"), AssetId.parse(c.req.param("asset")));
-      if (r.status === "open") runner.mail(r, gtm.truth.repoOf(r.product));
-      return c.json(gtm.requests.get(r.id));
+      const r = await gtm.assets.mail(c.req.param("product"), AssetId.parse(c.req.param("asset")));
+      if (r.status === "open") await runner.mail(r, await gtm.truth.repoOf(r.product));
+      return c.json(await gtm.requests.get(r.id));
     })
-    .post("/api/products/:product/assets/:asset/delivered", valid("json", z.object({ via: z.enum(["gmail", "copied"]) })), (c) =>
-      c.json(gtm.assets.deliver(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.valid("json").via)),
+    .post("/api/products/:product/assets/:asset/delivered", valid("json", z.object({ via: z.enum(["gmail", "copied"]) })), async (c) =>
+      c.json(await gtm.assets.deliver(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.valid("json").via)),
     )
-    .post("/api/products/:product/assets/:asset/publish", valid("json", z.object({ replace: z.boolean().default(false) })), (c) =>
-      c.json(gtm.assets.publish(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.valid("json").replace)),
+    .post("/api/products/:product/assets/:asset/publish", valid("json", z.object({ replace: z.boolean().default(false) })), async (c) =>
+      c.json(await gtm.assets.publish(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.valid("json").replace)),
     )
 
     // What buyers said, in their exact words, pinned to the card it's about. A quote you
@@ -351,28 +366,28 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: s
     .post(
       "/api/products/:product/said",
       valid("json", z.object({ card: z.string().max(80), quote: z.string().trim().min(3, "Paste what they said, in their words.").max(1000), source: z.string().trim().max(120).default(""), url: z.url().optional() })),
-      (c) => {
+      async (c) => {
         const P = c.req.param("product");
         const b = c.req.valid("json");
-        if (!gtm.truth.architecture(P).nodes.some((n) => n.id === b.card)) throw new GtmError(`No card "${b.card}" on the board.`, 400, "no_card");
-        const { signal } = gtm.signal.addSignal({ product: P, kind: "inbound", title: b.quote.slice(0, 80), evidence: b.quote, sourceName: b.source || "you", ...(b.url ? { sourceUrl: b.url } : {}) });
-        gtm.signal.setStatus([signal.id], "answered");
-        gtm.truth.linkEvidence(P, b.card, signal.id);
+        if (!(await gtm.truth.architecture(P)).nodes.some((n) => n.id === b.card)) throw new GtmError(`No card "${b.card}" on the board.`, 400, "no_card");
+        const { signal } = await gtm.signal.addSignal({ product: P, kind: "inbound", title: b.quote.slice(0, 80), evidence: b.quote, sourceName: b.source || "you", ...(b.url ? { sourceUrl: b.url } : {}) });
+        await gtm.signal.setStatus([signal.id], "answered");
+        await gtm.truth.linkEvidence(P, b.card, signal.id);
         return c.json({ id: signal.id });
       },
     )
-    .delete("/api/products/:product/said/:id", valid("query", z.object({ card: z.string().max(80).default("") })), (c) => {
-      gtm.truth.unlinkEvidence(c.req.param("product"), c.req.valid("query").card, id(c.req.param("id")));
+    .delete("/api/products/:product/said/:id", valid("query", z.object({ card: z.string().max(80).default("") })), async (c) => {
+      await gtm.truth.unlinkEvidence(c.req.param("product"), c.req.valid("query").card, id(c.req.param("id")));
       return c.json({ ok: true as const });
     })
 
     // You did Claude's advised next step (or don't want it): Today goes back to its own.
-    .delete("/api/products/:product/advice", valid("query", z.object({ node: z.string().max(80).default("") })), (c) => {
-      gtm.board.brief(c.req.param("product"), c.req.valid("query").node, "", "you", "");
+    .delete("/api/products/:product/advice", valid("query", z.object({ node: z.string().max(80).default("") })), async (c) => {
+      await gtm.board.brief(c.req.param("product"), c.req.valid("query").node, "", "you", "");
       return c.json({ ok: true as const });
     })
-    .post("/api/products/:product/advice/adopt", valid("query", z.object({ node: z.string().max(80).default("") })), (c) => {
-      gtm.board.adopt(c.req.param("product"), c.req.valid("query").node);
+    .post("/api/products/:product/advice/adopt", valid("query", z.object({ node: z.string().max(80).default("") })), async (c) => {
+      await gtm.board.adopt(c.req.param("product"), c.req.valid("query").node);
       return c.json({ ok: true as const });
     })
     // A person's call: the bet a product makes, the test that decides it, keep, kill or scale.
@@ -395,18 +410,18 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: s
           checkpoints: z.array(z.object({ by: Day, atLeast: z.number().int().min(0).max(1_000_000) })).max(12).optional(),
         }),
       ),
-      (c) => {
+      async (c) => {
         const P = c.req.param("product");
         const b = c.req.valid("json");
-        const was = gtm.truth.offer(P).bet;
+        const was = (await gtm.truth.offer(P)).bet;
         // A call on a bet a tool counts is made at the tool's number, not the last hand count.
-        const reading = primaryOf(b.primary, Object.values(gtm.readings.latest(P)).flat());
+        const reading = primaryOf(b.primary, Object.values(await gtm.readings.latest(P)).flat());
         const log = reading ? b.log.map((e, i) => (i >= (was?.log.length ?? 0) && e.n === undefined ? { ...e, n: reading.value } : e)) : b.log;
         const checkpoints = b.checkpoints ?? was?.checkpoints;
-        const saved = gtm.truth.setBet(P, { ...b, log, count: b.count === undefined ? (was?.count ?? null) : b.count, checkpoints: checkpoints?.length ? checkpoints : undefined });
+        const saved = await gtm.truth.setBet(P, { ...b, log, count: b.count === undefined ? (was?.count ?? null) : b.count, checkpoints: checkpoints?.length ? checkpoints : undefined });
         const said =
           b.stage !== (was?.stage ?? "testing") ? `Called the bet: ${b.stage === "killed" ? "killed it" : b.stage === "scaling" ? "keep and scale" : b.stage}` : b.count && b.count.n !== was?.count?.n ? `Counted ${b.count.n} for the bet` : b.says !== (was?.says ?? "") ? "Rewrote the bet" : (b.test?.pass ?? "") !== (was?.test?.pass ?? "") || (b.test?.by ?? "") !== (was?.test?.by ?? "") ? "Changed the bet's test" : "";
-        if (said) gtm.activity.record(P, { page: gtm.truth.pages(P).page, who: "you", kind: "bet", said });
+        if (said) await gtm.activity.record(P, { page: await pageOf(P), who: "you", kind: "bet", said });
         return c.json(saved);
       },
     )
@@ -416,7 +431,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: s
     // bet's count fills in from them.
     .post("/api/products/:product/results/pull", async (c) => {
       const P = c.req.param("product");
-      gtm.truth.repoOf(P);
+      await gtm.truth.repoOf(P);
       const r = await pullNow(gtm, runner, P);
       return c.json({ ok: r.ok, recorded: r.recorded, note: r.note, missing: r.missing, costUsd: r.costUsd, since: r.since });
     })
@@ -427,42 +442,42 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: s
         "json",
         z.object({ dir: Dir }),
       ),
-      (c) => {
+      async (c) => {
         const { dir } = c.req.valid("json");
         if (!runner) throw new GtmError("Starting from the app needs Claude Code on this computer. Or run `tract init` in the repo.", 409, "no_runner");
         checkStartable(dir);
         runner.start(dir);
         live.track(dir);
-        return c.json(startOf(dir));
+        return c.json(await startOf(dir));
       },
     )
     // Without Claude Code (or by choice): a blank .tract file and an empty board to fill by hand.
-    .post("/api/start/blank", valid("json", z.object({ dir: Dir })), (c) => {
+    .post("/api/start/blank", valid("json", z.object({ dir: Dir })), async (c) => {
       const { dir } = c.req.valid("json");
       startRepo(dir);
-      return c.json({ product: gtm.truth.register(dir).product });
+      return c.json({ product: (await gtm.truth.register(dir)).product });
     })
     // Your repos, most recently used first, with the product each one already is.
-    .get("/api/repos", (c) => {
-      const products = gtm.truth.list();
+    .get("/api/repos", async (c) => {
+      const products = await gtm.truth.list();
       return c.json(findRepos().map((r) => ({ ...r, product: products.find((p) => p.dir.toLowerCase() === r.dir.toLowerCase())?.id ?? null })));
     })
     // A repo that already has a .tract file joins in one click.
-    .post("/api/register", valid("json", z.object({ dir: Dir })), (c) => c.json({ product: gtm.truth.register(c.req.valid("json").dir).product }))
-    .get("/api/start", valid("query", z.object({ dir: z.string().max(500).default("").transform(expandHome) })), (c) => c.json(startOf(c.req.valid("query").dir)))
+    .post("/api/register", valid("json", z.object({ dir: Dir })), async (c) => c.json({ product: (await gtm.truth.register(c.req.valid("json").dir)).product }))
+    .get("/api/start", valid("query", z.object({ dir: z.string().max(500).default("").transform(expandHome) })), async (c) => c.json(await startOf(c.req.valid("query").dir)))
 
-    .delete("/api/requests/:id", (c) => {
+    .delete("/api/requests/:id", async (c) => {
       runner?.stop(id(c.req.param("id")));
-      gtm.requests.cancel(id(c.req.param("id")));
+      await gtm.requests.cancel(id(c.req.param("id")));
       return c.json({ ok: true as const });
     })
 
     // Live Signal
-    .post("/api/signals/dismiss", valid("json", z.object({ signalIds: Ids, reason: z.string().min(1).max(100) })), (c) => {
+    .post("/api/signals/dismiss", valid("json", z.object({ signalIds: Ids, reason: z.string().min(1).max(100) })), async (c) => {
       const b = c.req.valid("json");
-      return c.json(gtm.signal.dismiss(b.signalIds, b.reason));
+      return c.json(await gtm.signal.dismiss(b.signalIds, b.reason));
     })
-    .post("/api/signals/:id/reopen", (c) => c.json(gtm.signal.reopen(id(c.req.param("id")))));
+    .post("/api/signals/:id/reopen", async (c) => c.json(await gtm.signal.reopen(id(c.req.param("id")))));
 
   // The built web app. Hashed files under /assets never change, so they cache for a year;
   // index.html always revalidates so a new build shows on the next load. Any other path
@@ -489,7 +504,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: s
 
 export type AppType = ReturnType<typeof createApp>;
 
-export const startServer = (gtm: Gtm, port: number, runner: AgentRunner | null = null, dbPath: string = defaultDbPath()): Promise<string> =>
+export const startServer = (gtm: Gtm, port: number, runner: AgentRunner | null = null): Promise<string> =>
   new Promise((resolve) => {
-    serve({ fetch: createApp(gtm, runner, dbPath).fetch, hostname: "127.0.0.1", port }, (info) => resolve(`http://127.0.0.1:${info.port}`));
+    serve({ fetch: createApp(gtm, runner, gtm.store).fetch, hostname: "127.0.0.1", port }, (info) => resolve(`http://127.0.0.1:${info.port}`));
   });

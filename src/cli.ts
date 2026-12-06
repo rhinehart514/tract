@@ -19,6 +19,8 @@
 //   tract results pull [product]  read the tools you granted for results by ref since the last pull (Haiku, $0.10 cap)
 //   tract subjects [product] [--json]   the real things the GTM is about: audiences, rivals, partners, channels, markets
 //   tract subjects merge <a> <b> [--product p]   a and b are one thing: fold a into b (every reference moves; a's id stays in b's history)
+//   tract store                   where people data lives (Postgres), and the SQLite file it came from
+//   tract store export <file.db>  every row written back into a new SQLite file (a backup, or the way back)
 //   tract doctor                  check the setup
 
 import { execFile, spawnSync } from "node:child_process";
@@ -31,7 +33,11 @@ import { createAgentRunner } from "./canvas/runner.ts";
 import { startMcp } from "./mcp/server.ts";
 import { startServer } from "./server/http.ts";
 import { appUrl, ensureApp } from "./server/launch.ts";
-import { defaultDbPath, openDb } from "./shared/db.ts";
+import { defaultSqlitePath, defaultStorePath } from "./shared/store.ts";
+import { connectStore, hostInfo, importReportOf } from "./shared/storehost.ts";
+import { exportSqlite } from "./shared/import.ts";
+import { eventBus } from "./shared/events.ts";
+import { createProductTruth } from "./truth/index.ts";
 import { quoted } from "./core/claimtext.ts";
 import { checkOffer, factState, FIX_IN_APP } from "./truth/check.ts";
 import { shortDay, sinceLine } from "./core/dates.ts";
@@ -52,9 +58,9 @@ const fail = (s: string): never => {
   process.exit(1);
 };
 // Run a step whose errors are meant for the person: print the reason and stop.
-const attempt = <T>(f: () => T): T => {
+const attempt = async <T>(f: () => T | Promise<T>): Promise<T> => {
   try {
-    return f();
+    return await f();
   } catch (e) {
     return fail(e instanceof Error ? e.message : String(e));
   }
@@ -97,7 +103,9 @@ const mcpAdded = (name = "tract"): boolean | "stale" | null => {
   return r.stdout.includes(`Command: ${NODE}`) && r.stdout.includes(`Args: ${BIN} mcp`) ? true : "stale";
 };
 
-const gtm = (): Gtm => createGtm(openDb());
+// People data lives in Postgres, owned by one background host every Tract process shares
+// (src/shared/storehost.ts). The first command that needs it starts it.
+const gtm = async (): Promise<Gtm> => createGtm(await attempt(() => connectStore()));
 const hasTract = (dir: string): boolean => existsSync(dir) && readdirSync(dir).some((f) => f.endsWith(".tract"));
 
 const lstat = (path: string): Stats | null => {
@@ -201,8 +209,8 @@ switch (cmd) {
     break;
   }
   case "init": {
-    const { slug, file, hook } = attempt(() => startRepo(cwd, { slug: args[0], name: args[1] }));
-    gtm().truth.register(cwd);
+    const { slug, file, hook } = await attempt(() => startRepo(cwd, { slug: args[0], name: args[1] }));
+    await (await gtm()).truth.register(cwd);
     out(`Wrote ${file} for "${slug}". Fill in the promise, the buyer and the bet, or open the board with \`tract\`.`);
     if (hook) out("Commits are now checked against the facts.");
     out("Or skip the writing: in Claude Code, type /mcp__tract__start and it drafts the file and the board from your code.");
@@ -210,14 +218,16 @@ switch (cmd) {
   }
   case "open":
   case "app": {
-    const g = gtm();
-    if (hasTract(cwd)) attempt(() => g.truth.register(cwd));
+    const g = await gtm();
+    if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
     // Only this server runs agents, so anything still marked running lost its agent when it last stopped.
-    g.requests.recover();
+    await g.requests.recover();
     // TRACT_CLAUDE names the Claude Code binary (a path, or a name that does not exist to run without an agent).
-    const runner = createAgentRunner(g.requests, g.connectors, defaultDbPath(), { bin: process.env.TRACT_CLAUDE ?? "claude" });
+    const runner = createAgentRunner(g.requests, g.connectors, { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, { bin: process.env.TRACT_CLAUDE ?? "claude" });
     const url = await startServer(g, Number(process.env.TRACT_PORT ?? process.env.GTM_PORT ?? 4317), runner);
-    out(`Tract is running at ${url}  (data: ${defaultDbPath()})`);
+    out(`Tract is running at ${url}  (data: ${g.store.where})`);
+    const host = await hostInfo();
+    if (host?.imported && host.imported.at >= host.started) out(`Moved your data from ${host.imported.from} into Postgres. That file is untouched: it's your backup.`);
     out(runner ? "Claude Code answers requests from the board." : "Claude Code not found: requests wait for an agent connected with `tract mcp`.");
     // While it runs, results come back once a day for products with a granted tool (TRACT_PULLS=off stops it).
     if (runner && process.env.TRACT_PULLS !== "off")
@@ -236,13 +246,13 @@ switch (cmd) {
     break;
   }
   case "status": {
-    const g = gtm();
-    if (hasTract(cwd)) attempt(() => g.truth.register(cwd));
-    const rows = g.portfolio();
+    const g = await gtm();
+    if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
+    const rows = await g.portfolio();
     if (!rows.length) fail("No products yet. Run /mcp__tract__start in Claude Code, or `tract init` in a repo.");
     // What waits on you, exactly as the app lists it: how many, and the most pressing.
-    const now = (product: string): string | null => {
-      const items = g.waiting(product);
+    const now = async (product: string): Promise<string | null> => {
+      const items = await g.waiting(product);
       const first = items[0];
       return first ? `${first.title}${items.length > 1 ? ` (${items.length} waiting on you)` : ""}` : null;
     };
@@ -255,7 +265,7 @@ switch (cmd) {
       out(`${"".padEnd(19)}test: ${b?.test ? `${b.test.pass || "no pass line"} by ${b.test.by || "no date"}${left}` : "none"}`);
       if (r.pace) out(`${"".padEnd(19)}chance: ${r.pace.says}`);
       if (r.checkpoint) out(`${"".padEnd(19)}check: ${r.checkpoint.says}`);
-      const next = now(r.product);
+      const next = await now(r.product);
       if (next) out(`${"".padEnd(19)}now: ${next}`);
     }
     break;
@@ -263,13 +273,15 @@ switch (cmd) {
   case "check": {
     // --staged (the pre-commit hook): judge what's being committed, not what's on disk.
     if (args.includes("--staged")) process.env.TRACT_STAGED = "1";
-    const g = gtm();
-    // Read-only: a check never registers the repo or touches the database.
+    // Read-only: a check never registers the repo or touches the store, so the commit hook is
+    // fast and works with no store running. Its truth reads the file and nothing else.
+    const store = await connectStore();
+    const truth = createProductTruth(store, eventBus(store));
     const repo = resolve(expandHome(args.find((a) => !a.startsWith("--")) ?? cwd));
     // Pages are only read when asked: the commit hook stays fast and works offline.
     let web: WebProof | undefined;
     if (args.includes("--web")) {
-      const urls = [...new Set(attempt(() => g.truth.inspect(repo)).claims.flatMap((c) => (c.anchor?.kind === "url" ? [c.anchor.url] : [])))];
+      const urls = [...new Set((await attempt(() => truth.inspect(repo))).claims.flatMap((c) => (c.anchor?.kind === "url" ? [c.anchor.url] : [])))];
       const read = new Map(
         await Promise.all(
           urls.map(async (u) => [u, await readPageNow(u).then((p) => ({ found: true as const, fingerprint: p.hash.slice(0, 16), excerpt: pageExcerpt(p.preview.title || p.preview.description, p.text, u) }), (e: unknown) => ({ found: false as const, why: `couldn't check the page: ${e instanceof Error ? e.message : String(e)}` }))] as const),
@@ -277,7 +289,7 @@ switch (cmd) {
       );
       web = (u) => read.get(u) ?? { found: false, why: "not read" };
     }
-    const o = attempt(() => g.truth.inspect(repo, web));
+    const o = await attempt(() => truth.inspect(repo, web));
     const found = checkOffer(o);
     const unchecked = o.claims.filter((c) => c.unchecked && c.anchor?.kind === "url");
     if (unchecked.length)
@@ -300,15 +312,15 @@ switch (cmd) {
   }
   case "facts":
   case "claims": {
-    const g = gtm();
-    const product = hasTract(cwd) ? attempt(() => g.truth.register(cwd).product) : fail("Run this in a repo with a .tract file.");
+    const g = await gtm();
+    const product = hasTract(cwd) ? (await attempt(() => g.truth.register(cwd))).product : fail("Run this in a repo with a .tract file.");
     if (args[0] === "confirm") {
-      const offer = g.truth.offer(product);
+      const offer = await g.truth.offer(product);
       const ids = args[1] === "--all" ? offer.claims.filter((c) => c.status !== "verified" && c.anchor).map((c) => c.id) : args.slice(1);
       if (!ids.length) fail("Name a fact id, or --all.");
       for (const id of ids) {
         try {
-          g.confirmClaim(product, id);
+          await g.confirmClaim(product, id);
           out(`confirmed ${id}`);
         } catch (e) {
           out(`  ${id}: ${e instanceof Error ? e.message : e}`);
@@ -319,7 +331,7 @@ switch (cmd) {
     if (args[0] === "--history" || args[0] === "history") {
       const id = (args[1] ?? "").toLowerCase();
       if (!id) fail("Name a fact id: tract facts --history <id>.");
-      const versions = g.truth.claimHistory(product, id);
+      const versions = await g.truth.claimHistory(product, id);
       if (!versions.length) fail(`No fact "${id}" in the .tract file, now or before.`);
       // Oldest first, like the file: what it said, from when to when, who said it, and its proof.
       for (const v of versions) {
@@ -331,7 +343,7 @@ switch (cmd) {
       break;
     }
     // Each fact in the app's words, then its id (for `tract facts confirm <id>`), its proof, and since when.
-    for (const c of g.truth.offer(product).claims) {
+    for (const c of (await g.truth.offer(product)).claims) {
       out(`${factState(c).padEnd(26)} ${quoted(c.text)}`);
       out(`${"".padEnd(27)}${c.id} · ${c.anchor?.raw ?? "no proof"} · ${sinceLine(c)}${c.versions ? ` · ${c.versions + 1} versions` : ""}`);
       if (c.status === "stale") out(`${"".padEnd(27)}was: ${c.confirmedExcerpt}\n${"".padEnd(27)}now: ${c.currentExcerpt}`);
@@ -349,13 +361,14 @@ switch (cmd) {
   }
   case "watch":
   case "ci": {
-    const g = gtm();
-    if (hasTract(cwd)) attempt(() => g.truth.register(cwd));
-    const here = g.truth.list().find((p) => p.dir === cwd)?.id;
+    const g = await gtm();
+    if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
+    const known = await g.truth.list();
+    const here = known.find((p) => p.dir === cwd)?.id;
     const product = args.find((a) => !a.startsWith("--")) ?? here;
-    if (!product) fail(`Run this in a product's repo, or name one: ${g.truth.list().map((p) => p.id).join(", ") || "none yet"}.`);
+    if (!product) fail(`Run this in a product's repo, or name one: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
     const P = product as string;
-    attempt(() => g.truth.repoOf(P));
+    await attempt(() => g.truth.repoOf(P));
     if (cmd === "ci") {
       const c = await g.checksNow(P);
       const gh = Boolean(process.env.GITHUB_ACTIONS);
@@ -367,38 +380,47 @@ switch (cmd) {
     // A line per write, as it lands. The last few first, so there's context.
     const time = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" });
     const runs = new Map<string, string>();
-    const prompt = (run: string | null): string => {
+    const prompt = async (run: string | null): Promise<string> => {
       if (!run) return "";
-      if (!runs.has(run)) runs.set(run, g.activity.runs(P, g.truth.history(P), 40).find((r) => r.id === run)?.prompt ?? "");
+      if (!runs.has(run)) runs.set(run, (await g.activity.runs(P, await g.truth.history(P), 40)).find((r) => r.id === run)?.prompt ?? "");
       const p = runs.get(run) ?? "";
       return p ? `  (${p})` : "";
     };
-    const show = (l: { at: string; who: string; said: string; run: string | null }) => out(`${time(l.at).padEnd(12)} ${l.who.padEnd(12)} ${l.said}${prompt(l.run)}`);
-    const first = g.activity.list(P, { limit: 8 }).reverse();
-    for (const l of first) show(l);
+    const show = async (l: { at: string; who: string; said: string; run: string | null }) => out(`${time(l.at).padEnd(12)} ${l.who.padEnd(12)} ${l.said}${await prompt(l.run)}`);
+    const first = (await g.activity.list(P, { limit: 8 })).reverse();
+    for (const l of first) await show(l);
     let last = first.at(-1)?.id ?? 0;
-    let status = g.checks(P).status;
+    let status = (await g.checks(P)).status;
     out(`— watching ${P} (checks: ${status}). Ctrl-C stops.`);
-    setInterval(() => {
-      const fresh = g.activity.list(P, { since: last, limit: 100 }).reverse();
-      for (const l of fresh) show(l);
+    // A line as each write lands: the store says when the feed changed.
+    let reading: Promise<void> = Promise.resolve();
+    const catchUp = async () => {
+      const fresh = (await g.activity.list(P, { since: last, limit: 100 })).reverse();
+      for (const l of fresh) await show(l);
       if (fresh.length) {
         last = fresh.at(-1)?.id ?? last;
-        const now = g.checks(P);
+        const now = await g.checks(P);
         if (now.status !== status) out(`${"".padEnd(12)} ${"checks".padEnd(12)} ${now.status === "pass" ? "✓ all pass" : `${now.status === "fail" ? "✗" : "!"} ${now.checks[0]?.title ?? ""}`}`);
         status = now.status;
       }
-    }, 1000);
+    };
+    await g.store.changes((table) => {
+      if (table !== "activity" && table !== "*") return;
+      reading = reading.then(catchUp).catch(() => undefined);
+    });
+    // Stay open until Ctrl-C.
+    setInterval(() => undefined, 60_000);
     break;
   }
   case "mcp": {
-    const g = gtm();
-    if (hasTract(cwd)) attempt(() => g.truth.register(cwd));
+    const g = await gtm();
+    if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
     startMcp(g);
     break;
   }
   case "register": {
-    const o = attempt(() => gtm().truth.register(resolve(expandHome(args[0] ?? cwd))));
+    const g = await gtm();
+    const o = await attempt(() => g.truth.register(resolve(expandHome(args[0] ?? cwd))));
     out(`Registered ${o.product}.`);
     break;
   }
@@ -432,9 +454,10 @@ switch (cmd) {
   }
   case "outcomes":
   case "results": {
-    const g = gtm();
-    if (hasTract(cwd)) attempt(() => g.truth.register(cwd));
-    const here = g.truth.list().find((p) => p.dir === cwd)?.id;
+    const g = await gtm();
+    if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
+    const known = await g.truth.list();
+    const here = known.find((p) => p.dir === cwd)?.id;
     const flag = (name: string): string | undefined => {
       const i = args.indexOf(`--${name}`);
       return i >= 0 ? args[i + 1] : undefined;
@@ -444,13 +467,13 @@ switch (cmd) {
     const sub = plain[0] === "add" || plain[0] === "pull" ? plain.shift() : undefined;
     if (cmd === "results" && sub !== "pull") fail("Try: tract results pull [product]");
     const product = (sub === "add" ? flag("product") : plain[0]) ?? here;
-    if (!product) fail(`Run this in a product's repo, or name one: ${g.truth.list().map((p) => p.id).join(", ") || "none yet"}.`);
+    if (!product) fail(`Run this in a product's repo, or name one: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
     const P = product as string;
-    attempt(() => g.truth.repoOf(P));
+    await attempt(() => g.truth.repoOf(P));
     if (sub === "add") {
       const [ref, kind, value] = plain;
       if (!ref || !kind) fail(`Say the copy's ref and what came back: tract outcomes add launch-post signup [count]. Kinds: ${OUTCOME_KINDS.join(", ")}.`);
-      const r = attempt(() =>
+      const r = await attempt(() =>
         g.recordOutcome({ product: P, ref: ref as string, kind: kind as OutcomeKind, value: value === undefined ? 1 : Number(value), currency: flag("currency") ?? null, observedAt: flag("on") ?? new Date().toISOString().slice(0, 10), source: flag("source") ?? "you", sourceRef: flag("source-ref") ?? null, createdBy: "you" }),
       );
       if (r.duplicate) out(`Already recorded (${r.outcome.source} ${r.outcome.sourceRef}).`);
@@ -458,7 +481,7 @@ switch (cmd) {
       break;
     }
     if (sub === "pull") {
-      const runner = createAgentRunner(g.requests, g.connectors, defaultDbPath(), { bin: process.env.TRACT_CLAUDE ?? "claude", ...(process.env.TRACT_BUDGET ? { budgetUsd: Number(process.env.TRACT_BUDGET) } : {}) });
+      const runner = createAgentRunner(g.requests, g.connectors, { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, { bin: process.env.TRACT_CLAUDE ?? "claude", ...(process.env.TRACT_BUDGET ? { budgetUsd: Number(process.env.TRACT_BUDGET) } : {}) });
       out(`… Pulling results for ${P} by ref`);
       const r = await pullNow(g, runner, P);
       out(`${r.ok ? "✓" : "!"} ${r.note}`);
@@ -467,7 +490,7 @@ switch (cmd) {
       if (!r.ok) process.exitCode = 1;
       break;
     }
-    const res = g.results(P);
+    const res = await g.results(P);
     if (args.includes("--json")) {
       out(JSON.stringify(res, null, 2));
       break;
@@ -476,23 +499,24 @@ switch (cmd) {
       out(`Nothing has come back for ${P} yet. Links in copy carry ?ref=<copy id>; tract results pull reads your tools, or tract outcomes add logs one by hand.`);
       break;
     }
-    const copy = g.assets.list(P);
+    const copy = await g.assets.list(P);
     for (const [id, t] of Object.entries(res.byAsset)) {
       const a = copy.find((x) => x.id === id);
       out(`${(a?.title.trim() || id).slice(0, 40).padEnd(42)} ${totalsLine(t, a?.delivered?.on ?? a?.published?.on ?? null)}`);
     }
     const loose = res.outcomes.filter((o) => !o.asset);
     if (loose.length) out(`${"No copy by that ref".padEnd(42)} ${[...new Set(loose.map((o) => o.ref))].join(", ")}`);
-    const bet = g.truth.offer(P).bet;
+    const bet = (await g.truth.offer(P)).bet;
     if (res.bet && bet) out(`\nThe bet: ${bet.primary} ${res.bet.n}${bet.test?.pass ? ` (pass: ${bet.test.pass})` : ""}. ${res.bet.says}.`);
-    const last = g.outcomes.lastPull(P);
+    const last = await g.outcomes.lastPull(P);
     out(last ? `Last pulled ${last.at.slice(0, 16)}.` : "Never pulled: tract results pull.");
     break;
   }
   case "subjects": {
-    const g = gtm();
-    if (hasTract(cwd)) attempt(() => g.truth.register(cwd));
-    const here = g.truth.list().find((p) => p.dir === cwd)?.id;
+    const g = await gtm();
+    if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
+    const known = await g.truth.list();
+    const here = known.find((p) => p.dir === cwd)?.id;
     const at = args.indexOf("--product");
     const named = at >= 0 ? args[at + 1] : undefined;
     const plain = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--product");
@@ -500,15 +524,15 @@ switch (cmd) {
       const [, from, into] = plain;
       if (!from || !into) fail("Say which two: tract subjects merge <the one that goes> <the one that stays>.");
       const P = named ?? here;
-      if (!P) fail(`Run this in a product's repo, or pass --product: ${g.truth.list().map((p) => p.id).join(", ") || "none yet"}.`);
-      const left = attempt(() => g.truth.mergeSubjects(P as string, from as string, into as string));
-      const view = g.subjects(P as string).find((x) => x.id === left.id);
+      if (!P) fail(`Run this in a product's repo, or pass --product: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
+      const left = await attempt(() => g.truth.mergeSubjects(P as string, from as string, into as string));
+      const view = (await g.subjects(P as string)).find((x) => x.id === left.id);
       out(`✓ “${from}” is now part of “${left.name}” (${left.id}). ${view ? `${view.cards.length} ${view.cards.length === 1 ? "card shows" : "cards show"} it; ${view.rules.length} ${view.rules.length === 1 ? "rule" : "rules"} on it.` : ""}`.trim());
       break;
     }
     const P = named ?? plain[0] ?? here;
-    if (!P) fail(`Run this in a product's repo, or name one: ${g.truth.list().map((p) => p.id).join(", ") || "none yet"}.`);
-    const list = attempt(() => g.subjects(P as string));
+    if (!P) fail(`Run this in a product's repo, or name one: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
+    const list = await attempt(() => g.subjects(P as string));
     const same = likelySame(list);
     if (args.includes("--json")) {
       out(JSON.stringify({ product: P, subjects: list, maybeSame: same.map(([a, b]) => ({ a, b })) }, null, 2));
@@ -534,11 +558,11 @@ switch (cmd) {
     break;
   }
   case "doctor": {
-    const g = gtm();
-    out(`Data: ${defaultDbPath()}`);
-    for (const p of g.truth.list()) {
+    const g = await gtm();
+    out(`Data: ${g.store.where} (Postgres)${existsSync(defaultSqlitePath()) ? `; the SQLite file it came from is kept at ${defaultSqlitePath()}` : ""}`);
+    for (const p of await g.truth.list()) {
       try {
-        const o = g.truth.offer(p.id);
+        const o = await g.truth.offer(p.id);
         const bad = o.claims.filter((c) => c.status !== "verified").length;
         out(`  ${p.id}  ${bad ? bad === 1 ? "1 fact needs a look" : `${bad} facts need a look` : "facts ok"}  ${p.dir}`);
       } catch (e) {
@@ -561,6 +585,36 @@ switch (cmd) {
     if (codex !== null) out(codex ? "Codex: has the tract MCP" : "Codex: no tract MCP yet (run tract setup)");
     break;
   }
+  case "store": {
+    // Where people data lives, what came in from SQLite, and the way back out.
+    if (args[0] === "export") {
+      const file = args[1] ? resolve(expandHome(args[1])) : fail("Name a new file: tract store export ~/tract-backup.db");
+      const store = await attempt(() => connectStore());
+      const counts = await attempt(() => exportSqlite(store, file));
+      const rows = Object.values(counts).reduce((a, b) => a + b, 0);
+      out(`✓ Wrote ${rows} rows to ${file}, in the SQLite schema Tract used before Postgres.`);
+      out(`  To go back to an older Tract: TRACT_DB=${file} (or copy it over ${defaultSqlitePath()}).`);
+      await store.close();
+      break;
+    }
+    if (args[0]) fail("Try: tract store, or tract store export <file.db>");
+    const store = await attempt(() => connectStore());
+    await store.one("select 1");
+    const info = await hostInfo();
+    out(`Data: ${store.where} (Postgres, through PGlite)`);
+    if (info) out(`Kept open by process ${info.pid} since ${info.started.slice(0, 19).replace("T", " ")}; it stops on its own when nothing uses it.`);
+    const report = existsSync(importReportOf(defaultStorePath())) ? info?.imported : null;
+    if (report) {
+      out(`Moved in from ${report.from} on ${report.at.slice(0, 10)}. That file is untouched: it's your backup.`);
+      for (const [t, n] of Object.entries(report.tables)) if (n) out(`  ${t.padEnd(20)} ${n}`);
+      const unused = report.skipped.filter((s) => s.rows);
+      if (unused.length) out(`  Tables Tract no longer uses, kept as JSON beside the store: ${unused.map((s) => `${s.table} (${s.rows})`).join(", ")}`);
+      if (report.dangling.length) out(`  Copied as they were: ${report.dangling.join("; ")}`);
+    } else if (existsSync(defaultSqlitePath())) out(`The old SQLite file is at ${defaultSqlitePath()}.`);
+    out("tract store export <file.db> writes every row back into a SQLite file.");
+    await store.close();
+    break;
+  }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, init, open, status, check, ci, watch, hooks, facts, mcp, connect, register, channels, outcomes, results, subjects, doctor.`);
+    fail(`Unknown command "${cmd}". Try: setup, init, open, status, check, ci, watch, hooks, facts, mcp, connect, register, channels, outcomes, results, subjects, store, doctor.`);
 }

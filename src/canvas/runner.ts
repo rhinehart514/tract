@@ -207,12 +207,13 @@ export const SAVED_IN_GMAIL = "Draft saved in Gmail";
 
 export interface AgentRunner {
   name: string;
-  run(request: AgentRequest, repo: string): void;
+  // Resolves once the request is taken (it throws if someone already is on it); the run goes on.
+  run(request: AgentRequest, repo: string): Promise<void>;
   stop(id: number): void;
   start(dir: string): StartRun;
   starting(dir: string): StartRun | null;
   // Puts an approved email in Gmail Drafts: the run may use Gmail's create-draft tool and nothing else.
-  mail(request: AgentRequest, repo: string): void;
+  mail(request: AgentRequest, repo: string): Promise<void>;
   // Pulls results by ref: the granted connectors' read tools, record_outcome and get_outcomes, nothing else.
   // budgetUsd lowers this run's cap (what's left of the product's daily ceiling).
   collect(prompt: string, repo: string, open: Discovered[], budgetUsd?: number): Promise<CollectRun>;
@@ -263,7 +264,9 @@ interface Outcome {
   model: string;
 }
 
-export const createAgentRunner = (requests: AgentRequests, connectors: Connectors, dbPath: string, opts: RunnerOptions = {}): AgentRunner | null => {
+// `store`: the store's folder and the old SQLite file, handed to `tract mcp` so the agent's MCP
+// server reaches the same store this process does.
+export const createAgentRunner = (requests: AgentRequests, connectors: Connectors, store: { dir: string; sqlite: string }, opts: RunnerOptions = {}): AgentRunner | null => {
   const bin = opts.bin ?? "claude";
   if (!opts.query && spawnSync(bin, ["--version"], { stdio: "ignore" }).status !== 0) return null;
   const query: QueryFn = opts.query ?? sdkQuery;
@@ -271,7 +274,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
   const running = new Map<number, AbortController>();
   const starts = new Map<string, StartRun>();
   const stopped = new Set<number>();
-  const mcpServers: Options["mcpServers"] = { tract: { type: "stdio", command: process.execPath, args: [CLI, "mcp"], env: { TRACT_DB: dbPath } } };
+  const mcpServers: Options["mcpServers"] = { tract: { type: "stdio", command: process.execPath, args: [CLI, "mcp"], env: { TRACT_STORE: store.dir, TRACT_DB: store.sqlite } } };
 
   const labelOf = (tool: string, open: Discovered[]): string => {
     const said = SAYS[tool.replace("mcp__tract__", "")];
@@ -356,29 +359,37 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
     const abort = new AbortController();
     running.set(request.id, abort);
     let callId: string | null = null;
-    const onDenied = (tool: string) => requests.progress(request.id, `Blocked ${tool.split("__").pop() ?? tool}: not allowed`);
-    void drive(
+    // Steps are written one after another, in the order they happened.
+    let steps: Promise<void> = Promise.resolve();
+    const step = (text: string) => {
+      steps = steps.then(() => requests.progress(request.id, text)).catch(() => undefined);
+    };
+    const onDenied = (tool: string) => step(`Blocked ${tool.split("__").pop() ?? tool}: not allowed`);
+    drive(
       spec,
       abort,
       (m) => {
         for (const t of toolUses(m)) {
-          requests.progress(request.id, labelOf(t.name, open));
+          step(labelOf(t.name, open));
           if (confirm && t.name === confirm) callId = t.id;
         }
-        if (confirm && callId && toolResults(m).some((r) => r.id === callId && !r.error)) requests.progress(request.id, SAVED_IN_GMAIL);
-        if (saidText(m)) requests.progress(request.id, "Thinking");
+        if (confirm && callId && toolResults(m).some((r) => r.id === callId && !r.error)) step(SAVED_IN_GMAIL);
+        if (saidText(m)) step("Thinking");
       },
       onDenied,
-    ).then((o) => {
-      running.delete(request.id);
-      // Stopped by the person: the request may already be gone, and there's nothing to record.
-      if (stopped.has(request.id) || !requests.exists(request.id)) return;
-      requests.spent(request.id, { costUsd: o.costUsd, durationMs: o.durationMs, model: o.model });
-      if (requests.get(request.id).status !== "running") return; // it resolved itself through MCP
-      const answer = o.error ? null : finish(o);
-      if (answer) requests.resolve(request.id, answer.slice(0, 1000));
-      else requests.fail(request.id, o.error || "The agent finished without an answer.");
-    });
+    )
+      .then(async (o) => {
+        await steps;
+        running.delete(request.id);
+        // Stopped by the person: the request may already be gone, and there's nothing to record.
+        if (stopped.has(request.id) || !(await requests.exists(request.id))) return;
+        await requests.spent(request.id, { costUsd: o.costUsd, durationMs: o.durationMs, model: o.model });
+        if ((await requests.get(request.id)).status !== "running") return; // it resolved itself through MCP
+        const answer = o.error ? null : finish(o);
+        if (answer) await requests.resolve(request.id, answer.slice(0, 1000));
+        else await requests.fail(request.id, o.error || "The agent finished without an answer.");
+      })
+      .catch(() => undefined);
   };
 
   const answerOf = (o: Outcome): string | null => {
@@ -389,16 +400,15 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
 
   return {
     name: "claude",
-    run(request, repo) {
-      requests.start(request.id, "claude");
+    async run(request, repo) {
+      await requests.start(request.id, "claude");
       stopped.delete(request.id);
-      void connectors
+      connectors
         .granted(request.product, repo)
-        .then((open) => {
+        .then(async (open) => {
           if (stopped.has(request.id)) return;
-          if (open.length) requests.progress(request.id, `Opening ${open.map((c) => c.label).join(", ")}`);
-          const earlier = requests
-            .list(request.product)
+          if (open.length) await requests.progress(request.id, `Opening ${open.map((c) => c.label).join(", ")}`);
+          const earlier = (await requests.list(request.product))
             .filter((e) => e.id < request.id && (e.status === "done" || e.status === "failed"))
             .slice(0, 6)
             .reverse();
@@ -410,17 +420,20 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
             answerOf,
           );
         })
-        .catch((e: unknown) => requests.fail(request.id, e instanceof Error ? e.message : String(e)));
+        .catch((e: unknown) => requests.fail(request.id, e instanceof Error ? e.message : String(e)).catch(() => undefined));
     },
-    mail(request, repo) {
-      requests.start(request.id, "claude");
+    async mail(request, repo) {
+      await requests.start(request.id, "claude");
       stopped.delete(request.id);
-      void connectors
+      connectors
         .mailDraft(repo)
-        .then((tool) => {
+        .then(async (tool) => {
           if (stopped.has(request.id)) return;
-          if (!tool) return requests.fail(request.id, "Gmail isn't connected to Claude. Connect it at claude.ai/settings/connectors, then try again.");
-          requests.progress(request.id, "Opening Gmail");
+          if (!tool) {
+            await requests.fail(request.id, "Gmail isn't connected to Claude. Connect it at claude.ai/settings/connectors, then try again.");
+            return;
+          }
+          await requests.progress(request.id, "Opening Gmail");
           runRequest(
             request,
             {
@@ -441,7 +454,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
             tool,
           );
         })
-        .catch((e: unknown) => requests.fail(request.id, e instanceof Error ? e.message : String(e)));
+        .catch((e: unknown) => requests.fail(request.id, e instanceof Error ? e.message : String(e)).catch(() => undefined));
     },
     async collect(prompt, repo, open, budgetUsd) {
       const reads = open.flatMap((c) => c.reads);
@@ -477,7 +490,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
         strict: true,
         schema: ANSWER_SCHEMA,
       };
-      void drive(
+      drive(
         spec,
         new AbortController(),
         (m) => {
@@ -492,7 +505,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
           s.status = "done";
           s.step = answerOf(o)?.slice(0, 300) || "Ready";
         }
-      });
+      }).catch(() => undefined);
       return s;
     },
     starting: (dir) => starts.get(dir) ?? null,

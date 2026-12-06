@@ -1,26 +1,11 @@
-// One local SQLite file holds every context's private state. Each context owns
-// its own tables (prefixed by context) and no context writes another's tables.
-// Committed strategy (each product's .tract file) lives in its repo, never here.
+// The SQLite file people data lived in before Postgres (docs/adr/0011). Kept only to read an old
+// file once, on a copy, when its rows move into Postgres (src/shared/import.ts), and to write one
+// back for the way back (`tract store export`). Nothing in the app reads or writes it any more.
+// These are the old migrations, unchanged, so a file from any earlier version reads the same.
 
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-
-const DATA = process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share");
-// TRACT_DB wins; GTM_DB is the name from before the rename.
-export const defaultDbPath = (): string => {
-  const set = process.env.TRACT_DB ?? process.env.GTM_DB;
-  if (set) return set;
-  const path = join(DATA, "tract", "tract.db");
-  // Carry private data over from before the rename, once.
-  const old = join(DATA, "gtm", "gtm.db");
-  if (!existsSync(path) && existsSync(old)) {
-    mkdirSync(dirname(path), { recursive: true });
-    copyFileSync(old, path);
-  }
-  return path;
-};
 
 const SCHEMA = `
 create table if not exists meta (key text primary key, value text not null);
@@ -139,7 +124,7 @@ const migrateV4 = (db: DatabaseSync, path: string): void => {
   db.exec("delete from canvas_alerts where kind != 'claim_changed'");
 };
 
-export const openDb = (path = defaultDbPath()): DatabaseSync => {
+export const openSqlite = (path: string): DatabaseSync => {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   db.exec("pragma journal_mode = wal; pragma foreign_keys = off;");

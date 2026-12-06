@@ -20,6 +20,7 @@ import { registerChannelTools } from "./channels.ts";
 import { registerEvidenceTools } from "./evidence.ts";
 import { UNTRUSTED_NOTE } from "../core/evidence.ts";
 import { GtmError } from "../shared/errors.ts";
+import { serial } from "../shared/serial.ts";
 import { registerOutcomeTools } from "./outcomes.ts";
 import { registerClaimTools } from "./claims.ts";
 import { registerSubjectTools } from "./subjects.ts";
@@ -41,27 +42,34 @@ const scope = z.string().regex(/^(global|audience:[a-z0-9-]+|channel:[a-z]+)$/, 
 
 export const buildServer = (gtm: Gtm): McpServer => {
   const server = new McpServer({ name: "tract", version: "0.5.0" }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
+  // Tool calls run one at a time, in order (src/shared/serial.ts): an agent's parallel calls can't
+  // overtake each other mid-write. Calls that wait on the outside world (links, opening the app) don't queue.
+  const calls = serial();
+  const OUTSIDE = new Set(["get_checks", "open_board"]);
+  const register = server.registerTool.bind(server);
+  server.registerTool = ((name: string, config: unknown, handler: (...a: unknown[]) => Promise<unknown>) =>
+    register(name, config as never, (OUTSIDE.has(name) ? handler : (...a: unknown[]) => calls(() => handler(...a))) as never)) as typeof server.registerTool;
   const run = (product: string, agent: string, inputs: string[], outputs: string[]) => gtm.logRun(product, agent, inputs, outputs);
   // Who's on the other end: an agent that names itself is that name; otherwise its client's ("Codex").
   const who = (agent: string): string => (agent && agent !== "agent" ? (agent.toLowerCase() === "claude" ? "Claude Code" : agent) : agentName(server.server.getClientVersion()?.name));
   // This connection's run per product: begin_run starts one; writes without one join the agent's recent run.
   const current = new Map<string, string>();
   // Answering an ask from the app: the run is named after what the person asked.
-  const runOf = (product: string, agent: string, request?: number): string => {
+  const runOf = async (product: string, agent: string, request?: number): Promise<string> => {
     if (request && !current.has(product)) {
-      const r = gtm.requests.get(request);
-      const named = gtm.activity.beginRun(product, agent, r.asked || r.instruction.slice(0, 140));
+      const r = await gtm.requests.get(request);
+      const named = await gtm.activity.beginRun(product, agent, r.asked || r.instruction.slice(0, 140));
       current.set(product, named);
       return named;
     }
-    const id = gtm.activity.run(product, agent, current.get(product) ?? null);
+    const id = await gtm.activity.run(product, agent, current.get(product) ?? null);
     current.set(product, id);
     return id;
   };
-  const pageOf = (product: string) => gtm.truth.pages(product).page;
+  const pageOf = async (product: string) => (await gtm.truth.pages(product)).page;
   // The reds and ambers after a write, so an agent sees what it broke without asking.
-  const checkLine = (product: string) => {
-    const c = gtm.checks(product);
+  const checkLine = async (product: string) => {
+    const c = await gtm.checks(product);
     return { status: c.status, toFix: c.checks.slice(0, 6).map((x) => `${x.level === "fail" ? "RED" : "amber"}: ${x.title}${x.detail ? `. ${x.detail}` : ""}${x.card ? ` [card ${x.card}]` : ""}`) };
   };
 
@@ -83,7 +91,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
         "You across every product: the one buyer they share, the channels and communities you post in, your voice; and for each product its stage (testing, holding, scaling, killed), its bet, the test date and what passing means, its primary number, its chance of passing by the date (pace.says, pace.chance; \"too early to tell\" below a minimum of evidence), its next checkpoint, facts to confirm, versions waiting, and what's due. Use it for the weekly keep/kill/scale review and for where to post a ship.",
       inputSchema: z.object({}),
     },
-    async () => text({ you: readYou(), products: gtm.portfolio() }),
+    async () => text({ you: readYou(), products: await gtm.portfolio() }),
   );
 
   server.registerTool(
@@ -93,13 +101,14 @@ export const buildServer = (gtm: Gtm): McpServer => {
       description: "Every product Tract knows, with its repo folder, how many facts need a person's check, and a link to its board. Call this first to find the product for the current repo.",
       inputSchema: z.object({}),
     },
-    async () =>
-      text(
-        gtm.truth.list().map((p) => {
-          const o = gtm.truth.offer(p.id);
-          return { id: p.id, name: p.name, dir: p.dir, promise: o.primaryPromise, claimsToCheck: o.claims.filter((c) => c.status !== "verified").length, board: boardLink(p.id) };
-        }),
-      ),
+    async () => {
+      const out = [];
+      for (const p of await gtm.truth.list()) {
+        const o = await gtm.truth.offer(p.id);
+        out.push({ id: p.id, name: p.name, dir: p.dir, promise: o.primaryPromise, claimsToCheck: o.claims.filter((c) => c.status !== "verified").length, board: boardLink(p.id) });
+      }
+      return text(out);
+    },
   );
 
   server.registerTool(
@@ -127,11 +136,11 @@ export const buildServer = (gtm: Gtm): McpServer => {
     },
     async ({ dir, agent, ...draft }) => {
       const at = dir ?? process.cwd();
-      const taken = gtm.truth.list().find((p) => p.id === slugOf(draft.name) && p.dir !== at);
+      const taken = (await gtm.truth.list()).find((p) => p.id === slugOf(draft.name) && p.dir !== at);
       if (taken) throw new Error(`A product called "${taken.id}" already lives at ${taken.dir}. Give this one a different name.`);
       const { dir: repo, hook } = startRepo(at, { draft });
-      const o = gtm.truth.register(repo);
-      run(o.product, agent, [`repo:${repo}`], [`${o.product}.tract`]);
+      const o = await gtm.truth.register(repo);
+      await run(o.product, agent, [`repo:${repo}`], [`${o.product}.tract`]);
       return text({
         product: o.product,
         promise: o.primaryPromise,
@@ -152,8 +161,8 @@ export const buildServer = (gtm: Gtm): McpServer => {
       inputSchema: z.object({ product: z.string(), block: z.string().optional() }),
     },
     async ({ product, block }) => {
-      gtm.truth.repoOf(product);
-      if (block && !gtm.truth.architecture(product).nodes.some((n) => n.id === block)) throw new Error(`No block "${block}" on the board. Use an id from get_architecture.`);
+      await gtm.truth.repoOf(product);
+      if (block && !(await gtm.truth.architecture(product)).nodes.some((n) => n.id === block)) throw new Error(`No block "${block}" on the board. Use an id from get_architecture.`);
       await ensureApp();
       return text({ link: boardLink(product, block) });
     },
@@ -203,9 +212,8 @@ export const buildServer = (gtm: Gtm): McpServer => {
     async ({ product, kind, limit }) =>
       text({
         untrusted: UNTRUSTED_NOTE,
-        said: Object.fromEntries(Object.entries(gtm.workspace(product).said).map(([card, quotes]) => [card, quotes.map((q) => ({ ...q, untrusted: true }))])),
-        signals: gtm.signal
-          .signals({ product, status: "open" })
+        said: Object.fromEntries(Object.entries((await gtm.workspace(product)).said).map(([card, quotes]) => [card, quotes.map((q) => ({ ...q, untrusted: true }))])),
+        signals: (await gtm.signal.signals({ product, status: "open" }))
           .filter((s) => !kind || s.kind === kind)
           .slice(0, limit),
       }),
@@ -218,7 +226,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
       description: "Open alerts: a fact whose proof changed in the code, and copy that states a fact the code no longer backs.",
       inputSchema: z.object({ product: z.string() }),
     },
-    async ({ product }) => text(gtm.canvas.alerts(product)),
+    async ({ product }) => text(await gtm.canvas.alerts(product)),
   );
 
   server.registerTool(
@@ -243,8 +251,8 @@ export const buildServer = (gtm: Gtm): McpServer => {
       }),
     },
     async (a) => {
-      if (a.card && !gtm.truth.architecture(a.product).nodes.some((n) => n.id === a.card)) throw new GtmError(`No card "${a.card}" on the board. get_architecture lists the cards.`, 400, "no_card");
-      const r = gtm.signal.addSignal({
+      if (a.card && !(await gtm.truth.architecture(a.product)).nodes.some((n) => n.id === a.card)) throw new GtmError(`No card "${a.card}" on the board. get_architecture lists the cards.`, 400, "no_card");
+      const r = await gtm.signal.addSignal({
         product: a.product,
         kind: a.kind,
         title: a.title,
@@ -256,8 +264,8 @@ export const buildServer = (gtm: Gtm): McpServer => {
         themes: a.themes,
         entity: a.entity,
       });
-      if (a.card) gtm.truth.linkEvidence(a.product, a.card, r.signal.id);
-      run(a.product, a.agent, [`source:${a.source_name}`], [...(r.created ? [`signal:${r.signal.id}`] : []), ...(a.card ? [`card:${a.card}`] : [])]);
+      if (a.card) await gtm.truth.linkEvidence(a.product, a.card, r.signal.id);
+      await run(a.product, a.agent, [`source:${a.source_name}`], [...(r.created ? [`signal:${r.signal.id}`] : []), ...(a.card ? [`card:${a.card}`] : [])]);
       return text({ ...(r.created ? { added: r.signal } : { duplicate: r.signal }), ...(a.card ? { pinned: a.card } : {}), untrusted: UNTRUSTED_NOTE });
     },
   );
@@ -270,7 +278,11 @@ export const buildServer = (gtm: Gtm): McpServer => {
         "The product's public copy from its .tract file: homepage hero, pricing, pages, launch posts, onboarding emails, the changelog. Each with its words, the card it belongs to, whether a person approved this exact text, where it publishes, any suggestion waiting, and the checks it fails right now.",
       inputSchema: z.object({ product: z.string() }),
     },
-    async ({ product }) => text(gtm.assets.list(product).map((a) => ({ ...a, failing: gtm.assets.verdict(product, a).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) }))),
+    async ({ product }) => {
+      const out = [];
+      for (const a of await gtm.assets.list(product)) out.push({ ...a, failing: (await gtm.assets.verdict(product, a)).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
+      return text(out);
+    },
   );
 
   server.registerTool(
@@ -297,13 +309,16 @@ export const buildServer = (gtm: Gtm): McpServer => {
       }),
     },
     async (a) => {
-      for (const id of a.replies ?? []) if (gtm.signal.signal(id).product !== a.product) throw new Error(`Signal ${id} belongs to another product.`);
-      const asset = gtm.assets.suggest(a.product, a.asset_id, { kind: a.kind, card: a.card ?? null, file: a.file ?? null, to: a.to ?? null, replies: a.replies, title: renderCitations(a.title, gtm.truth.offer(a.product).claims), body: renderCitations(a.body, gtm.truth.offer(a.product).claims), why: a.why, by: a.agent });
-      if (a.request_id) gtm.requests.resolve(a.request_id, `Suggested new words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}: ${a.why}`, a.agent);
-      run(a.product, a.agent, [], [`asset:${a.asset_id}`]);
+      for (const id of a.replies ?? []) if ((await gtm.signal.signal(id)).product !== a.product) throw new Error(`Signal ${id} belongs to another product.`);
+      const claims = (await gtm.truth.offer(a.product)).claims;
+      const asset = await gtm.assets.suggest(a.product, a.asset_id, { kind: a.kind, card: a.card ?? null, file: a.file ?? null, to: a.to ?? null, replies: a.replies, title: renderCitations(a.title, claims), body: renderCitations(a.body, claims), why: a.why, by: a.agent });
+      if (a.request_id) await gtm.requests.resolve(a.request_id, `Suggested new words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}: ${a.why}`, a.agent);
+      await run(a.product, a.agent, [], [`asset:${a.asset_id}`]);
       const agent = who(a.agent);
-      gtm.activity.record(a.product, { page: pageOf(a.product), who: agent, kind: "copy", said: `Suggested words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}`, cards: asset.card ? [asset.card] : [], run: runOf(a.product, agent, a.request_id) });
-      return text({ suggested: asset, failing: gtm.assets.verdict(a.product, { kind: asset.kind, card: asset.card, title: asset.suggested?.title ?? "", body: asset.suggested?.body ?? "" }).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
+      const page = await pageOf(a.product);
+      const runId = await runOf(a.product, agent, a.request_id);
+      await gtm.activity.record(a.product, { page, who: agent, kind: "copy", said: `Suggested words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}`, cards: asset.card ? [asset.card] : [], run: runId });
+      return text({ suggested: asset, failing: (await gtm.assets.verdict(a.product, { kind: asset.kind, card: asset.card, title: asset.suggested?.title ?? "", body: asset.suggested?.body ?? "" })).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
     },
   );
 
@@ -317,7 +332,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
     },
     async ({ product }) => {
       // The feed, runs and replay data are for watching; get_activity and get_runs serve them.
-      const ws: Partial<ReturnType<Gtm["workspace"]>> = gtm.workspace(product);
+      const ws: Partial<Awaited<ReturnType<Gtm["workspace"]>>> = await gtm.workspace(product);
       delete ws.activity;
       delete ws.runs;
       delete ws.heat;
@@ -362,17 +377,18 @@ export const buildServer = (gtm: Gtm): McpServer => {
     },
     async ({ product, description, architecture, subjects, agent: named, request_id }) => {
       const agent = who(named);
-      const runId = runOf(product, agent, request_id);
-      gtm.baseline(product);
-      const addedSubjects = subjects?.length ? gtm.truth.addSubjects(product, subjects) : [];
+      const runId = await runOf(product, agent, request_id);
+      await gtm.baseline(product);
+      const addedSubjects = subjects?.length ? await gtm.truth.addSubjects(product, subjects) : [];
       // The file's history keeps the agent's own name for itself, as it always has; the feed shows who it is.
-      const change = gtm.truth.applyByAgent(product, architecture, named, description, { run: runId, settled: gtm.trusted(product) });
-      gtm.observe(product, agent, { run: runId });
+      const settled = await gtm.trusted(product);
+      const change = await gtm.truth.applyByAgent(product, architecture, named, description, { run: runId, settled });
+      await gtm.observe(product, agent, { run: runId });
       const did = [change.added.length && `added ${change.added.length}`, change.changed.length && `changed ${change.changed.length}`, change.removed.length && `removed ${change.removed.length}`].filter(Boolean).join(", ") || "changed nothing";
       const left = change.kept.length ? ` Left ${change.kept.length} of the person's cards as they are: ${change.kept.join(", ")}.` : "";
-      if (request_id) gtm.requests.resolve(request_id, `${description} (${did}.)${left}`, named);
-      run(product, named, [], [`board:${change.at || "unchanged"}`]);
-      return text({ ...change, ...(subjects?.length ? { addedSubjects } : {}), summary: `${did}.${left}`, checks: checkLine(product) });
+      if (request_id) await gtm.requests.resolve(request_id, `${description} (${did}.)${left}`, named);
+      await run(product, named, [], [`board:${change.at || "unchanged"}`]);
+      return text({ ...change, ...(subjects?.length ? { addedSubjects } : {}), summary: `${did}.${left}`, checks: await checkLine(product) });
     },
   );
 
@@ -384,8 +400,8 @@ export const buildServer = (gtm: Gtm): McpServer => {
       inputSchema: z.object({ product: z.string(), node_id: z.string(), signal_id: z.number().int() }),
     },
     async ({ product, node_id, signal_id }) => {
-      gtm.signal.signal(signal_id);
-      gtm.truth.linkEvidence(product, node_id, signal_id);
+      await gtm.signal.signal(signal_id);
+      await gtm.truth.linkEvidence(product, node_id, signal_id);
       return text({ ok: true });
     },
   );
@@ -407,11 +423,11 @@ export const buildServer = (gtm: Gtm): McpServer => {
       }),
     },
     async ({ product, node_id, label, value, period, source, agent }) => {
-      if (!gtm.truth.architecture(product).nodes.some((n) => n.id === node_id)) throw new Error(`No node "${node_id}" in production. Use an id from get_architecture.`);
-      const r = gtm.readings.record({ product, nodeId: node_id, label, value, period, source });
-      run(product, agent, [`source:${source}`], [`reading:${node_id}:${label}`]);
+      if (!(await gtm.truth.architecture(product)).nodes.some((n) => n.id === node_id)) throw new Error(`No node "${node_id}" in production. Use an id from get_architecture.`);
+      const r = await gtm.readings.record({ product, nodeId: node_id, label, value, period, source });
+      await run(product, agent, [`source:${source}`], [`reading:${node_id}:${label}`]);
       const moved = r.before === null ? "" : r.value > r.before ? `, up from ${r.before}` : r.value < r.before ? `, down from ${r.before}` : ", no change";
-      gtm.activity.record(product, { page: pageOf(product), who: source, kind: "number", said: `${label}: ${r.value}${period ? ` ${period}` : ""}${moved}`, cards: [node_id] });
+      await gtm.activity.record(product, { page: await pageOf(product), who: source, kind: "number", said: `${label}: ${r.value}${period ? ` ${period}` : ""}${moved}`, cards: [node_id] });
       return text(r);
     },
   );
@@ -434,13 +450,17 @@ export const buildServer = (gtm: Gtm): McpServer => {
         .refine((b) => b.text.trim() || b.next !== undefined, "Give text, next, or both."),
     },
     async ({ product, node_id, text: t, next, confidence, agent }) => {
-      if (node_id && !gtm.truth.architecture(product).nodes.some((n) => n.id === node_id))
+      if (node_id && !(await gtm.truth.architecture(product)).nodes.some((n) => n.id === node_id))
         throw new Error(`No node "${node_id}" in production. Use an id from get_architecture, or "" for the whole product.`);
-      const b = gtm.board.brief(product, node_id, t, agent, next);
+      const b = await gtm.board.brief(product, node_id, t, agent, next);
       // The read itself is a belief by this agent: its history stays when the next brief replaces it.
-      if (t.trim()) gtm.truth.recordBelief(product, briefClaimId(node_id), b.text, who(agent), confidence);
-      run(product, agent, [], [`brief:${node_id || "product"}`]);
-      if (next) gtm.activity.record(product, { page: pageOf(product), who: who(agent), kind: "advice", said: `Advises: ${next}`, cards: node_id ? [node_id] : [], run: runOf(product, who(agent)) });
+      if (t.trim()) await gtm.truth.recordBelief(product, briefClaimId(node_id), b.text, who(agent), confidence);
+      await run(product, agent, [], [`brief:${node_id || "product"}`]);
+      if (next) {
+        const page = await pageOf(product);
+        const runId = await runOf(product, who(agent));
+        await gtm.activity.record(product, { page, who: who(agent), kind: "advice", said: `Advises: ${next}`, cards: node_id ? [node_id] : [], run: runId });
+      }
       return text(b);
     },
   );
@@ -448,7 +468,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
   server.registerTool(
     "resolve_agent_request",
     { title: "Answer a request", description: "Mark a request answered with a short reply the person will see.", inputSchema: z.object({ request_id: z.number().int(), response: z.string().min(1).max(2000) }) },
-    async ({ request_id, response }) => text(gtm.requests.resolve(request_id, response)),
+    async ({ request_id, response }) => text(await gtm.requests.resolve(request_id, response)),
   );
 
   server.registerTool(
@@ -458,7 +478,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
       description: "Propose a new primary promise, buyer or offer line, with the evidence behind it. A person accepts or rejects it; accepting rewrites those lines in the product's .tract file.",
       inputSchema: z.object({ product: z.string(), message: z.string().optional(), buyer: z.string().optional(), offer: z.string().optional(), rationale: z.string().max(2000), agent: z.string().default("agent") }),
     },
-    async ({ product, message, buyer, offer, rationale, agent }) => text(gtm.truth.propose(product, "offer", Object.fromEntries(Object.entries({ message, buyer, offer }).filter(([, v]) => v)), rationale, agent)),
+    async ({ product, message, buyer, offer, rationale, agent }) => text(await gtm.truth.propose(product, "offer", Object.fromEntries(Object.entries({ message, buyer, offer }).filter(([, v]) => v)), rationale, agent)),
   );
 
   server.registerTool(
@@ -468,7 +488,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
       description: "Propose a rule (avoid a phrase, a word or item budget, or a note for agents) for a scope. Only a person can accept it; then it's added to the rules in the product's .tract file.",
       inputSchema: z.object({ product: z.string(), scope, kind: z.enum(RULE_KINDS), value: z.string().max(300), rationale: z.string().max(1000), agent: z.string().default("agent") }),
     },
-    async ({ product, scope: sc, kind, value, rationale, agent }) => text(gtm.truth.propose(product, "rule", { scope: sc, kind, value }, rationale, agent)),
+    async ({ product, scope: sc, kind, value, rationale, agent }) => text(await gtm.truth.propose(product, "rule", { scope: sc, kind, value }, rationale, agent)),
   );
 
   server.registerTool(
@@ -494,9 +514,9 @@ export const buildServer = (gtm: Gtm): McpServer => {
       // The same check the proposal itself gets, so a bad one is refused here, in plain words. A fact
       // change is a claim change (propose_claim_change): accepting it supersedes the fact.
       const change = FactChange.parse({ claim, text: words, proof, drop });
-      const p = gtm.truth.propose(product, "fact", change, rationale, agent);
-      if (request_id) gtm.requests.resolve(request_id, drop ? `Suggested dropping the fact: ${rationale}` : `Suggested a fix to the fact: ${rationale}`, agent);
-      run(product, agent, [`claim:${change.claim}`], [`proposal:${p.id}`]);
+      const p = await gtm.truth.propose(product, "fact", change, rationale, agent);
+      if (request_id) await gtm.requests.resolve(request_id, drop ? `Suggested dropping the fact: ${rationale}` : `Suggested a fix to the fact: ${rationale}`, agent);
+      await run(product, agent, [`claim:${change.claim}`], [`proposal:${p.id}`]);
       return text({ proposed: p, next: "A person accepts or rejects it in the app." });
     },
   );
@@ -512,8 +532,8 @@ export const buildServer = (gtm: Gtm): McpServer => {
       inputSchema: z.object({ product: z.string(), prompt: z.string().min(1).max(300), agent: z.string().default("agent") }),
     },
     async ({ product, prompt, agent }) => {
-      gtm.truth.repoOf(product);
-      const id = gtm.activity.beginRun(product, who(agent), prompt);
+      await gtm.truth.repoOf(product);
+      const id = await gtm.activity.beginRun(product, who(agent), prompt);
       current.set(product, id);
       return text({ run: id, as: who(agent), next: "Make your changes; get_checks when you're done." });
     },
@@ -528,7 +548,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
       inputSchema: z.object({ product: z.string(), since: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(200).default(40) }),
     },
     async ({ product, since, limit }) => {
-      const lines = gtm.activity.list(product, { since, limit });
+      const lines = await gtm.activity.list(product, { since, limit });
       return text({ last: lines[0]?.id ?? since, lines: lines.map((l) => ({ id: l.id, at: l.at, who: l.who, said: l.said, cards: l.cards, run: l.run })) });
     },
   );
@@ -540,7 +560,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
       description: "The latest runs on this product, one per prompt: who, what was asked, what it did to the board in the end (added, changed, removed), and whether the person kept it.",
       inputSchema: z.object({ product: z.string() }),
     },
-    async ({ product }) => text(gtm.activity.runs(product, gtm.truth.history(product)).map(({ lines, ...r }) => ({ ...r, lines: lines.slice(0, 10).map((l) => l.said) }))),
+    async ({ product }) => text((await gtm.activity.runs(product, await gtm.truth.history(product))).map(({ lines, ...r }) => ({ ...r, lines: lines.slice(0, 10).map((l) => l.said) }))),
   );
 
   server.registerTool(
@@ -561,13 +581,13 @@ export const buildServer = (gtm: Gtm): McpServer => {
       description: "Save the open GTM's board under a name before a big or risky pass, so you (or the person) can go back to it.",
       inputSchema: z.object({ product: z.string(), name: z.string().min(1).max(80), agent: z.string().default("agent") }),
     },
-    async ({ product, name, agent }) => text(gtm.activity.saveCheckpoint(product, pageOf(product), name, who(agent), gtm.truth.architecture(product))),
+    async ({ product, name, agent }) => text(await gtm.activity.saveCheckpoint(product, await pageOf(product), name, who(agent), await gtm.truth.architecture(product))),
   );
 
   server.registerTool(
     "list_checkpoints",
     { title: "List checkpoints", description: "Saved boards for this product, newest first, with the GTM each belongs to.", inputSchema: z.object({ product: z.string() }) },
-    async ({ product }) => text(gtm.activity.checkpoints(product)),
+    async ({ product }) => text(await gtm.activity.checkpoints(product)),
   );
 
   server.registerTool(
@@ -580,8 +600,8 @@ export const buildServer = (gtm: Gtm): McpServer => {
     },
     async ({ product, checkpoint, agent }) => {
       const as = who(agent);
-      gtm.restoreCheckpoint(product, checkpoint, as, { run: runOf(product, as) });
-      return text({ ok: true, checks: checkLine(product) });
+      await gtm.restoreCheckpoint(product, checkpoint, as, { run: await runOf(product, as) });
+      return text({ ok: true, checks: await checkLine(product) });
     },
   );
 
@@ -594,10 +614,12 @@ export const buildServer = (gtm: Gtm): McpServer => {
       inputSchema: z.object({ product: z.string(), name: z.string().min(1).max(80), agent: z.string().default("agent") }),
     },
     async ({ product, name, agent }) => {
-      const from = gtm.truth.pages(product).pages.find((p) => p.id === pageOf(product))?.name ?? "";
-      const id = gtm.truth.addPage(product, name, true);
-      gtm.activity.record(product, { page: id, who: who(agent), kind: "page", said: `Forked “${from}” into “${name.trim()}”`, run: runOf(product, who(agent)) });
-      gtm.observe(product, who(agent));
+      const pages = await gtm.truth.pages(product);
+      const from = pages.pages.find((p) => p.id === pages.page)?.name ?? "";
+      const id = await gtm.truth.addPage(product, name, true);
+      const runId = await runOf(product, who(agent));
+      await gtm.activity.record(product, { page: id, who: who(agent), kind: "page", said: `Forked “${from}” into “${name.trim()}”`, run: runId });
+      await gtm.observe(product, who(agent));
       return text({ page: id, from, next: "Your changes now land on the fork." });
     },
   );

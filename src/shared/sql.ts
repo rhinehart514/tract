@@ -1,48 +1,16 @@
-// A thin, typed wrapper over node:sqlite so modules read rows the same way.
+// How the contexts read rows: the workspace store (src/core/store.ts) and small typed readers for
+// the values that come back.
 
-import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { Row, Value, WorkspaceStore } from "../core/store.ts";
 
-export type Row = Record<string, SQLInputValue>;
+export type { Row, Value };
+export type Sql = WorkspaceStore;
 
-export interface Sql {
-  all(sql: string, ...p: SQLInputValue[]): Row[];
-  one(sql: string, ...p: SQLInputValue[]): Row | undefined;
-  run(sql: string, ...p: SQLInputValue[]): { id: number; changes: number };
-  tx<T>(fn: () => T): T;
-}
-
-export const sql = (db: DatabaseSync): Sql => {
-  let depth = 0;
-  return {
-    all: (q, ...p) => db.prepare(q).all(...p) as Row[],
-    one: (q, ...p) => db.prepare(q).get(...p) as Row | undefined,
-    run: (q, ...p) => {
-      const r = db.prepare(q).run(...p);
-      return { id: Number(r.lastInsertRowid), changes: Number(r.changes) };
-    },
-    tx: (fn) => {
-      if (depth > 0) return fn();
-      depth += 1;
-      db.exec("begin immediate");
-      try {
-        const out = fn();
-        db.exec("commit");
-        return out;
-      } catch (e) {
-        db.exec("rollback");
-        throw e;
-      } finally {
-        depth -= 1;
-      }
-    },
-  };
-};
-
-export const str = (v: SQLInputValue | undefined): string => (v === null || v === undefined ? "" : String(v));
-export const strOrNull = (v: SQLInputValue | undefined): string | null => (v === null || v === undefined ? null : String(v));
-export const num = (v: SQLInputValue | undefined): number => Number(v ?? 0);
-export const numOrNull = (v: SQLInputValue | undefined): number | null => (v === null || v === undefined ? null : Number(v));
-export const json = <T>(v: SQLInputValue | undefined, fallback: T): T => {
+export const str = (v: Value | undefined): string => (v === null || v === undefined ? "" : String(v));
+export const strOrNull = (v: Value | undefined): string | null => (v === null || v === undefined ? null : String(v));
+export const num = (v: Value | undefined): number => Number(v ?? 0);
+export const numOrNull = (v: Value | undefined): number | null => (v === null || v === undefined ? null : Number(v));
+export const json = <T>(v: Value | undefined, fallback: T): T => {
   try {
     return v === null || v === undefined ? fallback : (JSON.parse(String(v)) as T);
   } catch {

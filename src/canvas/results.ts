@@ -39,11 +39,11 @@ const isoDay = (t: number) => new Date(t).toISOString().slice(0, 10);
 
 // The kinds of result worth looking for: the bet's number, payments when copy links to a
 // Stripe Payment Link, replies when an email went out, and visits whenever copy has links.
-export const wantedKinds = (gtm: Gtm, product: string): OutcomeKind[] => {
+export const wantedKinds = async (gtm: Gtm, product: string): Promise<OutcomeKind[]> => {
   const want = new Set<OutcomeKind>();
-  const m = measureOf(gtm.truth.offer(product).bet?.primary);
+  const m = measureOf((await gtm.truth.offer(product)).bet?.primary);
   if (m && m.kind !== "other") want.add(m.kind);
-  for (const a of gtm.assets.list(product)) {
+  for (const a of await gtm.assets.list(product)) {
     if (!(a.published || a.delivered)) continue;
     if (/https?:\/\/(buy|checkout)\.stripe\.com\//i.test(a.body)) want.add("payment");
     if (/https?:\/\//.test(a.body)) want.add("visit");
@@ -59,8 +59,8 @@ export const missingFor = (product: string, want: OutcomeKind[], open: Pick<Disc
     return open.some((c) => m.tools.test(c.label) || m.tools.test(c.name)) ? [] : [`Grant ${m.say} for ${product} to count ${k === "reply" ? "replies" : `${k}s`}`];
   });
 
-export const resultsPrompt = (gtm: Gtm, product: string, since: string, open: Discovered[], today: string): string => {
-  const out = gtm.assets.list(product).filter((a) => a.published || a.delivered);
+export const resultsPrompt = async (gtm: Gtm, product: string, since: string, open: Discovered[], today: string): Promise<string> => {
+  const out = (await gtm.assets.list(product)).filter((a) => a.published || a.delivered);
   const lines = out.map((a) => {
     const went = (a.delivered?.on ?? a.published?.on ?? "").slice(0, 10);
     const links = [...a.body.matchAll(/https?:\/\/[^\s)>\]<"']+/g)].map((m) => m[0]).slice(0, 4);
@@ -80,20 +80,20 @@ export const resultsPrompt = (gtm: Gtm, product: string, since: string, open: Di
 };
 
 export const pullResults = async (gtm: Gtm, runner: AgentRunner | null, product: string, today = isoDay(Date.now()), o: { budgetUsd?: number } = {}): Promise<PullResult> => {
-  const repo = gtm.truth.repoOf(product);
-  const last = gtm.outcomes.lastPull(product);
+  const repo = await gtm.truth.repoOf(product);
+  const last = await gtm.outcomes.lastPull(product);
   // From the day before the last pull (a result pulled twice is kept once), else the last 30 days.
   const since = last ? isoDay(Date.parse(`${last.at.slice(0, 10)}T12:00:00Z`) - DAY) : isoDay(Date.parse(`${today}T12:00:00Z`) - 30 * DAY);
-  const want = wantedKinds(gtm, product);
-  const done = (r: Omit<PullResult, "pull" | "since">, store = true): PullResult => ({ ...r, since, pull: store ? gtm.outcomes.pulled(product, { recorded: r.recorded, note: r.note, missing: r.missing, costUsd: r.costUsd, ok: r.ok }) : null });
+  const want = await wantedKinds(gtm, product);
+  const done = async (r: Omit<PullResult, "pull" | "since">, store = true): Promise<PullResult> => ({ ...r, since, pull: store ? await gtm.outcomes.pulled(product, { recorded: r.recorded, note: r.note, missing: r.missing, costUsd: r.costUsd, ok: r.ok }) : null });
   if (!runner) return done({ ok: false, recorded: 0, note: "Pulling results needs Claude Code on this computer. Or record one by hand: tract outcomes add.", missing: [], costUsd: null, calls: [] }, false);
   const open = await gtm.connectors.granted(product, repo);
   const missing = missingFor(product, want, open);
   if (!open.length)
     return done({ ok: false, recorded: 0, note: `No tools are granted for ${product}, so there's nothing to read results from. ${missing[0] ?? "Grant a tool like Stripe, Vercel or PostHog"} in Tract's settings, then pull again.`, missing: missing.length ? missing : [`Grant Stripe, Vercel or PostHog for ${product}`], costUsd: null, calls: [] }, false);
-  const before = gtm.outcomes.list(product).length;
-  const run = await runner.collect(resultsPrompt(gtm, product, since, open, today), repo, open, o.budgetUsd);
-  const recorded = gtm.outcomes.list(product).length - before;
+  const before = (await gtm.outcomes.list(product)).length;
+  const run = await runner.collect(await resultsPrompt(gtm, product, since, open, today), repo, open, o.budgetUsd);
+  const recorded = (await gtm.outcomes.list(product)).length - before;
   const said = [...missing, ...(run.output?.missing ?? []).filter((m) => !missing.some((x) => x.toLowerCase().includes(m.toLowerCase()))).map((m) => `Grant ${m} for ${product}`)];
   if (run.error) return done({ ok: false, recorded, note: run.error, missing: said, costUsd: run.costUsd, calls: run.calls });
   return done({ ok: true, recorded, note: run.output?.note ?? (recorded ? `${recorded} new results.` : "Nothing new came back."), missing: said, costUsd: run.costUsd, calls: run.calls });

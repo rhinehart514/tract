@@ -76,13 +76,13 @@ export const registerOutcomeTools = (server: McpServer, gtm: Gtm, who: (agent: s
     },
     async (a) => {
       const by = who(a.agent);
-      const r = gtm.recordOutcome({ product: a.product, ref: a.ref, kind: a.kind, value: a.value, currency: a.currency ?? null, observedAt: a.observed_at, source: a.source, sourceRef: a.source_ref ?? null, createdBy: by });
-      const mine = r.outcome.asset ? gtm.results(a.product, { ref: a.ref }).outcomes : [];
-      const line = r.outcome.asset ? totalsLine(gtm.results(a.product).byAsset[r.outcome.asset] as Totals) : null;
-      if (!r.duplicate) gtm.logRun(a.product, a.agent, [`source:${a.source}`], [`outcome:${r.outcome.id}`]);
+      const r = await gtm.recordOutcome({ product: a.product, ref: a.ref, kind: a.kind, value: a.value, currency: a.currency ?? null, observedAt: a.observed_at, source: a.source, sourceRef: a.source_ref ?? null, createdBy: by });
+      const mine = r.outcome.asset ? (await gtm.results(a.product, { ref: a.ref })).outcomes : [];
+      const line = r.outcome.asset ? totalsLine((await gtm.results(a.product)).byAsset[r.outcome.asset] as Totals) : null;
+      if (!r.duplicate) await gtm.logRun(a.product, a.agent, [`source:${a.source}`], [`outcome:${r.outcome.id}`]);
       if (!r.duplicate && r.outcome.asset) {
-        const asset = gtm.assets.list(a.product).find((x) => x.id === r.outcome.asset);
-        gtm.activity.record(a.product, { page: gtm.truth.pages(a.product).page, who: a.source, kind: "number", said: `${asset?.title.trim() ? `“${asset.title.trim()}”` : a.ref}: ${line ?? `${mine.length} results`}`, cards: asset?.card ? [asset.card] : [] });
+        const asset = (await gtm.assets.list(a.product)).find((x) => x.id === r.outcome.asset);
+        await gtm.activity.record(a.product, { page: (await gtm.truth.pages(a.product)).page, who: a.source, kind: "number", said: `${asset?.title.trim() ? `“${asset.title.trim()}”` : a.ref}: ${line ?? `${mine.length} results`}`, cards: asset?.card ? [asset.card] : [] });
       }
       return structured({
         outcome: r.outcome,
@@ -105,16 +105,16 @@ export const registerOutcomeTools = (server: McpServer, gtm: Gtm, who: (agent: s
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
     async ({ product, ref }) => {
-      gtm.truth.repoOf(product);
-      const r = gtm.results(product, { ref });
-      const copy = gtm.assets.list(product);
+      await gtm.truth.repoOf(product);
+      const r = await gtm.results(product, { ref });
+      const copy = await gtm.assets.list(product);
       const byAsset = Object.fromEntries(
         Object.entries(r.byAsset).map(([id, t]) => {
           const a = copy.find((x) => x.id === id);
           return [id, { totals: t, line: totalsLine(t, a?.delivered?.on ?? a?.published?.on ?? null) }];
         }),
       );
-      return structured({ product, outcomes: r.outcomes, byAsset, bet: r.bet, lastPull: gtm.outcomes.lastPull(product)?.at ?? null });
+      return structured({ product, outcomes: r.outcomes, byAsset, bet: r.bet, lastPull: (await gtm.outcomes.lastPull(product))?.at ?? null });
     },
   );
 };

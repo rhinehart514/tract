@@ -15,13 +15,13 @@ export interface ReadingInput {
 }
 
 export interface Readings {
-  record(r: ReadingInput): Reading;
-  latest(product: string): Record<string, Reading[]>;
+  record(r: ReadingInput): Promise<Reading>;
+  latest(product: string): Promise<Record<string, Reading[]>>;
 }
 
 export const createReadings = (db: Sql): Readings => {
-  const latest = (product: string): Record<string, Reading[]> => {
-    const rows = db.all(
+  const latest = async (product: string): Promise<Record<string, Reading[]>> => {
+    const rows = await db.all(
       `select r.*, (select value from signal_readings p where p.product = r.product and p.node_id = r.node_id and p.label = r.label and p.period = r.period and p.id < r.id order by p.id desc limit 1) as before
        from signal_readings r
        where r.product = ? and r.id in (select max(id) from signal_readings where product = ? group by node_id, label)
@@ -31,8 +31,7 @@ export const createReadings = (db: Sql): Readings => {
     );
     const out: Record<string, Reading[]> = {};
     for (const r of rows) {
-      const history = db
-        .all("select value from signal_readings where product = ? and node_id = ? and label = ? and period = ? and id <= ? order by id desc limit 12", product, r.node_id ?? "", r.label ?? "", r.period ?? "", r.id ?? 0)
+      const history = (await db.all("select value from signal_readings where product = ? and node_id = ? and label = ? and period = ? and id <= ? order by id desc limit 12", product, r.node_id ?? "", r.label ?? "", r.period ?? "", r.id ?? 0))
         .map((h) => num(h.value))
         .reverse();
       const reading: Reading = { nodeId: str(r.node_id), label: str(r.label), value: num(r.value), period: str(r.period), source: str(r.source), at: str(r.at), before: numOrNull(r.before), history };
@@ -42,9 +41,9 @@ export const createReadings = (db: Sql): Readings => {
   };
 
   return {
-    record(r) {
-      db.run("insert into signal_readings (product, node_id, label, value, period, source) values (?, ?, ?, ?, ?, ?)", r.product, r.nodeId, r.label.trim(), r.value, r.period.trim(), r.source.trim());
-      const mine = latest(r.product)[r.nodeId]?.find((x) => x.label === r.label.trim());
+    async record(r) {
+      await db.run("insert into signal_readings (product, node_id, label, value, period, source) values (?, ?, ?, ?, ?, ?)", r.product, r.nodeId, r.label.trim(), r.value, r.period.trim(), r.source.trim());
+      const mine = (await latest(r.product))[r.nodeId]?.find((x) => x.label === r.label.trim());
       if (!mine) throw new Error("The reading wasn't stored.");
       return mine;
     },
