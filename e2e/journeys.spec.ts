@@ -179,6 +179,27 @@ test("a number from a connected tool counts the bet by itself", async ({ page, r
   await db.close();
 });
 
+test("a bet nothing has counted can be counted as 0 today, then set to any number", async ({ page, request }) => {
+  await request.put("/api/products/strelva/bet", { data: { stage: "testing", says: "Agencies pay", test: { by: "2027-06-01", pass: "10 agencies" }, primary: "Paying agencies", log: [] } });
+  const decisions = async () => ((await (await request.get("/api/portfolio")).json()) as { decisions: { product: string; kind: string }[] }).decisions.filter((d) => d.product === "strelva").map((d) => d.kind);
+  expect(await decisions()).toContain("count");
+  await page.reload();
+  const bet = page.getByRole("region", { name: /^The bet/ });
+  await expect(bet.getByText("Not counted")).toBeVisible();
+  // Counting zero is a count: the decision goes, and the chance math has a start.
+  await bet.getByRole("button", { name: "It's 0 today" }).click();
+  await expect.poll(() => fileHas(/count:\s*\n\s*n: 0/), { timeout: 5000 }).toBe(true);
+  await expect(bet.getByText("Not counted")).toBeHidden();
+  await expect(bet.getByText(/^0$/)).toBeVisible();
+  expect(await decisions()).not.toContain("count");
+  // Any count, typed in.
+  await bet.getByRole("button", { name: "Set the count" }).click();
+  await bet.getByLabel("The count today").fill("4");
+  await bet.getByLabel("The count today").press("Enter");
+  await expect.poll(() => fileHas(/count:\s*\n\s*n: 4/), { timeout: 5000 }).toBe(true);
+  await expect(bet.getByText(/^4$/)).toBeVisible();
+});
+
 test("a .tract file deleted in a commit comes back from git", async ({ page }) => {
   const git = (...a: string[]) => execFileSync("git", ["-C", REPO, "-c", "user.email=t@t", "-c", "user.name=t", ...a], { stdio: "pipe" });
   git("add", "strelva.tract");

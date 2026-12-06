@@ -2,6 +2,19 @@
 
 const iso = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
+// The day it is where the person is (YYYY-MM-DD, local time), now or at a given moment. The one
+// "today" every surface uses: the server, the CLI, MCP and the app. Never the UTC day: in the
+// evening west of Greenwich that's already tomorrow, and days left would disagree by one.
+export const localDay = (at: Date | number = new Date()): string => iso(new Date(at));
+
+// Whole days from today (local) to `by` (YYYY-MM-DD); negative once it's passed; null with no date.
+// The one count of days left: "71d left" in the CLI is "71d left" in the app.
+export const daysLeft = (by: string | null | undefined, at: Date | number = new Date()): number | null => {
+  if (!by) return null;
+  const t = Date.parse(by.slice(0, 10));
+  return Number.isNaN(t) ? null : Math.round((t - Date.parse(localDay(at))) / 86_400_000);
+};
+
 // A typed date as YYYY-MM-DD, "" when cleared, or null when it can't be read. A date with no year
 // ("Jan 15", "3/2") is the next time that day comes round: browsers read it as 2001 otherwise.
 export const readDate = (text: string, now: Date = new Date()): string | null => {

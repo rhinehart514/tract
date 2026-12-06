@@ -10,6 +10,7 @@
 import { basename } from "node:path";
 import { checkpointsOf, checkpointWords, chanceShort, isAmount, nextCheckpoint, paceOf, paceWords, perWeek, primaryOf, startOf, targetOf } from "./core/bet.ts";
 import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
+import { localDay } from "./core/dates.ts";
 import { daysLeftOf, findDecisions, rankDecisions, rankItems, reconfirmDue, reconfirmItem, type Decision, type DecisionSource } from "./core/decide.ts";
 import { createAgentRequests, type AgentRequests } from "./canvas/requests.ts";
 import { createBoard, type Board } from "./canvas/board.ts";
@@ -32,10 +33,10 @@ import { createReadings, type Readings } from "./signal/readings.ts";
 import { createOutcomes, type OutcomeInput, type Outcomes } from "./signal/outcomes.ts";
 import type { EntityInput } from "./signal/entities.ts";
 import { answeredAsks, askedAssetId, countsOf, peopleLine, relationshipsOf, type Relationship, type Shipped } from "./core/relationships.ts";
-import { atMs, betCountOf, countWords, PULL_CEILING_USD, shortLine, spentInDay, totalsByAsset, totalsLine, totalsOf, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
+import { atMs, betCountOf, countWords, measureOf, portfolioCountOf, PULL_CEILING_USD, shortLine, spentInDay, totalsByAsset, totalsLine, totalsOf, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
 import { SAVED_IN_GMAIL } from "./canvas/runner.ts";
-import { approveAsset, approveTemplate, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, itemValues, listAssets, publishAsPullRequest, publishAsset, saveAsset, suggestAsset, type ItemInput } from "./truth/assets.ts";
-import type { GhRun } from "./truth/pullrequest.ts";
+import { approveAsset, approveTemplate, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, itemValues, listAssets, publishAsPullRequest, publishAsset, saveAsset, settlePullRequests, suggestAsset, type ItemInput } from "./truth/assets.ts";
+import { lookWithGh, watchPullRequests, type GhRun, type PullRequestLook } from "./truth/pullrequest.ts";
 import { namedValues, offerOn, ownAudiences } from "./core/offers.ts";
 import { createProductTruth, type ProductTruth } from "./truth/index.ts";
 import { unannounced, unannouncedDetail, type ShippedDetail } from "./truth/shipped.ts";
@@ -162,7 +163,7 @@ export const GMAIL_ASKED = "Put it in Gmail drafts";
 // `pages`: how pages are fetched and how long a reading counts (tests use a local server).
 // `pages.shoot`: how a page's picture is taken (the app passes Playwright's; without it, pages show
 // their link preview).
-export const createGtm = async (db: WorkspaceStore, discover: Discover = discoverWithClaude(), pages: { fetchHtml?: FetchHtml; freshMs?: number; timeoutMs?: number; shoot?: Shoot | null } = {}): Promise<Gtm> => {
+export const createGtm = async (db: WorkspaceStore, discover: Discover = discoverWithClaude(), pages: { fetchHtml?: FetchHtml; freshMs?: number; timeoutMs?: number; shoot?: Shoot | null; pullRequests?: PullRequestLook } = {}): Promise<Gtm> => {
   const events = eventBus(db);
   const evidence = createEvidence(db);
   const shots = createShots(db, pages.shoot ?? null);
@@ -189,7 +190,15 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   const links = createLinkCheck();
   // Where a product's copy lives: its words in the .tract file, who it goes to in the store.
   const copyOf = async (product: string) => ({ db, product, file: await truth.fileOf(product) });
-  const assetsOf = async (product: string): Promise<Asset[]> => listAssets(await copyOf(product));
+  // A pull request Tract opened is checked through the person's gh (cached) whenever copy is read,
+  // so a merge publishes the copy and a close says so, without anyone coming back to tell Tract.
+  // (A test passes its own look, asked every time.)
+  const prLook = pages.pullRequests ?? watchPullRequests(lookWithGh);
+  const assetsOf = async (product: string): Promise<Asset[]> => {
+    const copy = await copyOf(product);
+    await settlePullRequests(copy, await truth.repoOf(product), prLook).catch(() => false);
+    return listAssets(copy);
+  };
 
   const logRun: Gtm["logRun"] = async (product, agent, inputs, outputs) => {
     const version = (await truth.offer(product)).version;
@@ -387,7 +396,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   };
 
   // Where each person or company stands with the product, read fresh each time from what happened.
-  const relationshipsFor = async (product: string, today = new Date().toISOString().slice(0, 10), given?: Asset[]): Promise<Relationship[]> => {
+  const relationshipsFor = async (product: string, today = localDay(), given?: Asset[]): Promise<Relationship[]> => {
     const whose = await outcomes.whose(product);
     return relationshipsOf({
       product,
@@ -426,7 +435,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     });
   };
 
-  const waiting = async (product: string, today = new Date().toISOString().slice(0, 10)): Promise<GateItem[]> => {
+  const waiting = async (product: string, today = localDay()): Promise<GateItem[]> => {
     const offer = await truth.offer(product);
     const bet = offer.bet;
     const items: GateItem[] = [];
@@ -638,7 +647,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       claims: offer.claims,
       readings: latest,
       links: (url: string) => links.get(url),
-      today: new Date().toISOString().slice(0, 10),
+      today: localDay(),
       count: await countNow(product, offer.bet),
       tally: (await betCount(product, offer.bet))?.tally ?? offer.bet?.tally ?? [],
       trail: await trailOf(product),
@@ -657,7 +666,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   // The bet's count from what came back by ref, with where it came from in words.
   const betCount = async (product: string, given?: Offer["bet"]): Promise<(BetCount & { says: string }) | null> => {
     const bet = given === undefined ? (await truth.offer(product)).bet : given;
-    const c = betCountOf(bet, await outcomes.list(product));
+    // "Products with results" counts across the portfolio: every product's results by ref.
+    const c = measureOf(bet?.primary)?.kind === "product" ? portfolioCountOf(bet ?? null, await Promise.all((await truth.list()).map(async (p) => ({ product: p.id, outcomes: await outcomes.list(p.id) })))) : betCountOf(bet ?? null, await outcomes.list(product));
     return c ? { ...c, says: countWords(c) } : null;
   };
   // The count the bet stands at: a tool's reading its number names, else results by ref, else the person's count.
@@ -893,8 +903,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       return now;
     },
 
-    portfolio: async (today = new Date().toISOString().slice(0, 10)) => (await homeOf(today)).products,
-    home: (today = new Date().toISOString().slice(0, 10)) => homeOf(today),
+    portfolio: async (today = localDay()) => (await homeOf(today)).products,
+    home: (today = localDay()) => homeOf(today),
 
     async state() {
       const products: ProductSummary[] = [];

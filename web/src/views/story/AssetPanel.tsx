@@ -307,7 +307,8 @@ export function AssetPanel({
       )
       .finally(() => setPrBusy(false));
   };
-  const prCurrent = saved.pr && saved.pr.hash === saved.reads;
+  // Open or merged for these words: there's nothing to open again. Closed without merging: open a new one.
+  const prCurrent = saved.pr && saved.pr.hash === saved.reads && saved.pr.state !== "closed";
   const remove = () => {
     if (confirm !== "delete") return setConfirm("delete");
     api.deleteAsset(product, asset.id).then(onDeleted, (e: Error) => setError(e.message));
@@ -588,7 +589,7 @@ export function AssetPanel({
               Pull request for {saved.pr.file}
             </a>
             <span className="text-muted-foreground">
-              · {prCurrent ? "merge it to publish" : "the words changed since; open a new one"} · {agoWords(saved.pr.on)}
+              · {saved.pr.state === "merged" ? `merged ${agoWords(saved.pr.ended ?? saved.pr.on)}${prCurrent ? "" : "; the words changed since"}` : saved.pr.state === "closed" ? `closed without merging ${agoWords(saved.pr.ended ?? saved.pr.on)}, so these words didn't go out` : `${prCurrent ? "merge it to publish" : "the words changed since; open a new one"} · ${agoWords(saved.pr.on)}`}
             </span>
           </p>
         )}
