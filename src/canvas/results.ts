@@ -5,6 +5,7 @@
 // `tract results pull`, the app's route and the daily schedule (src/canvas/schedule.ts) start it,
 // always through pullNow there, which holds each product to its daily spend ceiling.
 
+import { localDay } from "../core/dates.ts";
 import type { Gtm } from "../app.ts";
 import type { Discovered } from "../signal/connectors.ts";
 import type { Pull } from "../signal/outcomes.ts";
@@ -43,7 +44,8 @@ const isoDay = (t: number) => new Date(t).toISOString().slice(0, 10);
 export const wantedKinds = async (gtm: Gtm, product: string): Promise<OutcomeKind[]> => {
   const want = new Set<OutcomeKind>();
   const m = measureOf((await gtm.truth.offer(product)).bet?.primary);
-  if (m && m.kind !== "other") want.add(m.kind);
+  // A count of products is read from every product's own results, not pulled for this one.
+  if (m && m.kind !== "other" && m.kind !== "product") want.add(m.kind);
   for (const a of await gtm.assets.list(product)) {
     if (!(a.published || a.delivered)) continue;
     if (/https?:\/\/(buy|checkout)\.stripe\.com\//i.test(a.body)) want.add("payment");
@@ -80,7 +82,7 @@ export const resultsPrompt = async (gtm: Gtm, product: string, since: string, op
   ].join("\n");
 };
 
-export const pullResults = async (gtm: Gtm, runner: AgentRunner | null, product: string, today = isoDay(Date.now()), o: { budgetUsd?: number } = {}): Promise<PullResult> => {
+export const pullResults = async (gtm: Gtm, runner: AgentRunner | null, product: string, today = localDay(), o: { budgetUsd?: number } = {}): Promise<PullResult> => {
   const repo = await gtm.truth.repoOf(product);
   const last = await gtm.outcomes.lastPull(product);
   // From the day before the last pull (a result pulled twice is kept once), else the last 30 days.

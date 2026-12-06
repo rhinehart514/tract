@@ -132,7 +132,7 @@ What it lacks is what the architecture adds:
 | Relationships | core/relationships.ts | Where each person or company stands with a product, with the evidence behind each stage | Relationship | Keep | 6 | Done 2026-12-06: asked, told, tried, paid, left and quiet, computed on read; `record_outcome` takes `who` (a Stripe customer's email) and ties the result to an entity in `signal_outcome_people`; `cancel` is an outcome kind. Read by `get_relationships`, `tract people` and the portfolio row's people line. "You asked, we shipped": asks a commit or published copy answers become one ranked `asked` decision per theme, replacing a find per person, and open the drafted template once Claude writes it. A test runs the whole flow and scans every file in the repo for names and addresses |
 | Readings | signal/readings.ts | Numbers per card and label | Outcome, evidence | Extend | 6 | Keyed by free text, not ref. Outcomes by ref now sit beside them; folding readings into outcomes is open |
 | Previews | signal/previews.ts | Open Graph fetch, overwritten | Evidence | Replace | 3 | ~~Becomes a kept page snapshot~~ Done: every distinct version is kept as evidence, the preview is the latest; `get_evidence` diffs the last two. Playwright `ariaSnapshot()` is the planned extractor |
-| Connectors and filter | signal/connectors.ts | Lists servers; name-based read-only filter | Safety | Replace | - | The per-server trust policy needs your yes |
+| Connectors and filter | signal/connectors.ts | Lists servers through the Agent SDK (no message, no model call, no settings files, the same way a run starts); name-based read-only filter | Safety | Replace | - | The per-server trust policy needs your yes. Fixed 2026-12-06: discovery ran `claude --restricted`, which in Claude Code 2.1.332 loads no servers, so nothing could be granted. claude.ai PostHog exposes one `exec` tool, so the filter still can't grant it |
 | Unannounced commits | truth/shipped.ts | Commits since the last changelog | Evidence (code) | Keep | 3 | Runs on every read |
 | Lost file recovery | truth/lost.ts | Restores a deleted `.tract` from git | None | Keep | - | |
 | You file | truth/portfolio.ts | Shared buyer, channels, voice | Subject | Replace | 5 | Not touched in step 5: the shared buyer is still a copy, not a subject. Moves to Postgres (0011) |
@@ -270,3 +270,38 @@ ask first.
 - ~~Fit-to-board stops at 60%, so titles drop to about 9px.~~ Done: fit goes to 25%; below 75% cards show name and number at 12px.
 - Opening a GTM page rewrites the `.tract` file.
 - `state()` runs `git log` for every product on every call.
+
+## The execute loop (2026-12-06)
+
+Fixed from [the agent evaluation](./evaluation/tract-and-agents.md) and [the RodentRadar run](./evaluation/rodentradar.md).
+Tests: `tests/execute.test.ts`, and the runner's options in `tests/runner.test.ts`.
+- ~~In-app agents can't search the web, so research asks you to paste links.~~ Board runs (research
+  included) get `WebSearch` and `WebFetch`. Their output goes through the untrusted-content hook, and the
+  rest of the allow-list and the $1 cap are unchanged. Mail and results runs still get no web.
+- ~~A ship run drafts from commit titles because it has no shell.~~ `get_shipped`, a read-only MCP tool,
+  lists every unannounced commit with a short body and the files it touched. Board runs may call it, and
+  the prompt tells them to before any changelog or post.
+- ~~"Write it up" fails above about 10 commits (3,376 characters against the 2,000 cap).~~ The ask no
+  longer carries the commits, only their count, and the agent reads them with `get_shipped`. It's now
+  `src/core/asks.ts`.
+- ~~"Numbers backed" reads a list's "1." and "2)", "step 3", "3rd", "9am" and dates as unbacked figures,
+  and no reason can approve past it.~~ They're left out. Prices, counts and percentages are still checked.
+- ~~A 447-character post says "Checks pass" for X.~~ A post called for X (`launch-x`, a title or a card
+  naming X or Twitter) fails plainly: "447/280 chars: too long for X". This blocks approval like a hard
+  limit. `suggest_asset` refuses it until the agent shortens it, so it's fixed in the same run before you
+  see it. A suggestion waiting for a yes that fails a check now keeps the header off "Checks pass". Other
+  posts still only show X's limit.
+- ~~A template item was approved with a literal `{agents-cant-send}`.~~ A fill-in's named values are
+  filled in too. Any `{name}` still left (an unknown fact, an empty value, an `{item.*}` no item fills)
+  fails "Every name filled in", a hard check with no override. It holds single copy and template items
+  alike, and `suggest_asset` refuses it.
+- ~~One research run took the list from 3 decisions to 13.~~ Two or more open finds that share a theme are
+  one decision: "8 people asked about pricing", then ": replies drafted" once the drafts exist. It opens
+  the replies, and "Not for us" dismisses them all. The drafts' own rows fold into it (`findDecisions` in
+  `src/core/decide.ts`).
+- ~~Connector discovery finds nothing (`claude --restricted` loads no servers in Claude Code 2.1.332), so no tool can be granted and no result comes back.~~ Fixed 2026-12-06: discovered through the Agent SDK's server status, with no message sent.
+- ~~A bet on "Products with results" maps to no result kind, so Tract's own bet can never count itself.~~ Fixed 2026-12-06: it counts products in the portfolio with a result by ref on their own copy (`portfolioCountOf`, `src/core/outcomes.ts`).
+- ~~"The bet has never been counted" can't be cleared: the bet card only offers "+ 1".~~ Fixed 2026-12-06: "It's 0 today", and "Set" for any count.
+- ~~Days left disagree: 71 in the CLI, 72 in the app.~~ Fixed 2026-12-06: one local day (`localDay`, `daysLeft` in `src/core/dates.ts`) on every surface.
+- ~~A pull request Tract opened never counts as published when it merges, so "Tell people what you shipped" comes straight back.~~ Fixed 2026-12-06: the person's gh is asked (cached five minutes per pull request) when copy is read; merged publishes the copy, closed says so.
+- ~~Dismissing isn't atomic, and a rule said "Dismissed 5 times" for 3 signals.~~ Fixed 2026-12-06: one transaction, and each signal counts once toward its reason.

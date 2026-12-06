@@ -111,19 +111,27 @@ export const createLiveSignal = (db: Sql, events: EventBus, ports: SignalPorts, 
       }
       return (await db.all(`select * from signals ${where.length ? `where ${where.join(" and ")}` : ""} order by strength desc, observed_at desc, id limit 2000`, ...args)).map(toSignal);
     },
+    // One transaction: every signal is found first, so an unknown id writes nothing. A signal counts
+    // once toward its reason however often it's dismissed, so "Dismissed 3 times" means 3 signals.
     async dismiss(ids, reason) {
-      const out: Signal[] = [];
-      for (const id of ids) {
-        const s = await signal(id);
-        await db.run("update signals set status = 'dismissed' where id = ?", id);
-        await db.run("insert into clicks (product, target, action, reason) values (?, ?, 'dismiss', ?)", s.product, `signal:${id}`, reason);
-        out.push(await signal(id));
-      }
+      const unique = [...new Set(ids)];
+      const distinct = async (product: string) => num((await db.one("select count(distinct target) as c from clicks where product = ? and action = 'dismiss' and reason = ?", product, reason))?.c);
+      const { out, before, after } = await db.tx(async () => {
+        const found = [];
+        for (const id of unique) found.push(await signal(id));
+        const product = found[0]?.product;
+        const was = product ? await distinct(product) : 0;
+        for (const s of found) {
+          await db.run("update signals set status = 'dismissed' where id = ?", s.id);
+          const seen = await db.one("select 1 as x from clicks where product = ? and target = ? and action = 'dismiss' and reason = ?", s.product, `signal:${s.id}`, reason);
+          if (!seen) await db.run("insert into clicks (product, target, action, reason) values (?, ?, 'dismiss', ?)", s.product, `signal:${s.id}`, reason);
+        }
+        const out: Signal[] = [];
+        for (const s of found) out.push(await signal(s.id));
+        return { out, before: was, after: product ? await distinct(product) : 0 };
+      });
       const product = out[0]?.product;
-      if (product) {
-        const count = num((await db.one("select count(*) as c from clicks where product = ? and action = 'dismiss' and reason = ?", product, reason))?.c);
-        if (count >= 3 && count - ids.length < 3) await events.emit({ type: "SignalsDismissed", product, reason, count });
-      }
+      if (product && after >= 3 && before < 3) await events.emit({ type: "SignalsDismissed", product, reason, count: after });
       return out;
     },
     async reopen(id) {

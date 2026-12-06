@@ -85,7 +85,8 @@ const unblocks = (t: GateItem): number => {
       // Claude's fix to a fact stands in for the fact itself.
       return t.ref?.claim || t.ref?.proposals ? 70 : 55;
     case "find":
-      return 45;
+      // People asking about one thing, with their replies drafted, weigh like copy waiting to be read.
+      return t.ref?.signals ? (t.ref.asset ? 62 : 50) : 45;
     case "change":
       // A pull request waiting on your merge is the lever already built; a proposal to start comes next.
       return t.title.startsWith("Waiting on your merge") ? 68 : t.title.startsWith("Change the product") ? 62 : 48;
@@ -119,3 +120,75 @@ export const rankItems = <T extends GateItem>(items: T[], daysLeft: number | nul
     .map((t) => ({ t, score: scoreOf(t, daysLeft) }))
     .sort((a, b) => b.score - a.score)
     .map((x) => x.t);
+
+// ------------------------------------------------------------------ finds, by what they ask about
+
+// What someone said that waits for an answer, with the themes it was tagged with.
+export interface OpenFind {
+  id: number;
+  kind: string;
+  title: string;
+  evidence: string;
+  sourceName: string;
+  themes: string[];
+}
+
+// A reply drafted for one or more finds: the copy's id, the finds it answers, and whether it's approved.
+export interface DraftedReply {
+  asset: string;
+  replies: number[];
+  approved: boolean;
+}
+
+const themeWords = (t: string): string => t.replace(/[-_]+/g, " ").trim();
+
+// Finds as decisions. Two or more about the same theme are one decision ("8 people asked about
+// pricing: replies drafted"), with their drafted replies inside, never one "Write a reply" each: a
+// research run can't flood the list. Each find joins the biggest group it belongs to. Anything left
+// stands alone, at most `alone` of them. `inside`: the drafts the groups hold, so their own "Read
+// Claude's words" rows can go.
+export const findDecisions = (finds: OpenFind[], drafts: DraftedReply[], alone = 8): { items: GateItem[]; inside: Set<string> } => {
+  const count = new Map<string, number>();
+  // Themes match whatever their case; each reads the way it was first written.
+  const said = new Map<string, string>();
+  for (const f of finds)
+    for (const t of new Set(f.themes.map((x) => x.trim()).filter(Boolean))) {
+      const k = t.toLowerCase();
+      count.set(k, (count.get(k) ?? 0) + 1);
+      if (!said.has(k)) said.set(k, t);
+    }
+  const groups = new Map<string, OpenFind[]>();
+  const single: OpenFind[] = [];
+  for (const f of finds) {
+    const best = [...new Set(f.themes.map((x) => x.trim().toLowerCase()))].filter((t) => (count.get(t) ?? 0) >= 2).sort((a, b) => (count.get(b) ?? 0) - (count.get(a) ?? 0))[0];
+    if (best) groups.set(best, [...(groups.get(best) ?? []), f]);
+    else single.push(f);
+  }
+  // A theme left with one find (its others joined a bigger group) stands alone too.
+  for (const [t, fs] of [...groups]) if (fs.length < 2) {
+    groups.delete(t);
+    single.push(...fs);
+  }
+  const inside = new Set<string>();
+  const items: GateItem[] = [...groups]
+    .sort((a, b) => b[1].length - a[1].length)
+    .map(([theme, fs]) => {
+      const ids = fs.map((f) => f.id);
+      const mine = drafts.filter((d) => d.replies.some((r) => ids.includes(r)));
+      for (const d of mine) inside.add(d.asset);
+      const covered = ids.filter((id) => mine.some((d) => d.replies.includes(id))).length;
+      // The draft to open first: one still waiting for a yes, else the first.
+      const open = mine.find((d) => !d.approved) ?? mine[0];
+      const state = !covered ? "" : covered === ids.length ? ": replies drafted" : `: ${covered} of ${ids.length} replies drafted`;
+      const first = fs[0];
+      return {
+        id: `finds-${theme.replace(/[^a-z0-9]+/g, "-")}`,
+        kind: "find" as const,
+        title: `${ids.length} people asked about ${themeWords(said.get(theme) ?? theme)}${state}`,
+        sub: first ? `“${(first.evidence || first.title).slice(0, 140)}”${first.sourceName ? ` · ${first.sourceName}` : ""}` : "",
+        ref: { signals: ids, theme, ...(open ? { asset: open.asset } : {}) },
+      };
+    });
+  for (const f of single.slice(0, alone)) items.push({ id: `find-${f.id}`, kind: "find", title: f.kind === "product" ? f.title : `“${(f.evidence || f.title).slice(0, 160)}”`, sub: f.sourceName, ref: { signal: f.id } });
+  return { items, inside };
+};

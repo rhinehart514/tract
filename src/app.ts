@@ -10,10 +10,11 @@
 import { basename } from "node:path";
 import { checkpointsOf, checkpointWords, chanceShort, isAmount, nextCheckpoint, paceOf, paceWords, perWeek, primaryOf, startOf, targetOf } from "./core/bet.ts";
 import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
-import { daysLeftOf, rankDecisions, rankItems, reconfirmDue, reconfirmItem, type Decision, type DecisionSource } from "./core/decide.ts";
+import { localDay } from "./core/dates.ts";
+import { daysLeftOf, findDecisions, rankDecisions, rankItems, reconfirmDue, reconfirmItem, type Decision, type DecisionSource } from "./core/decide.ts";
 import { createAgentRequests, type AgentRequests } from "./canvas/requests.ts";
 import { createBoard, type Board } from "./canvas/board.ts";
-import { channelInfo, outgoing } from "./core/channels.ts";
+import { channelInfo, outgoing, TOO_LONG_FOR } from "./core/channels.ts";
 import { checkCopy, knownOf, type Verdict } from "./core/checks.ts";
 import { audienceOf } from "./core/rulecheck.ts";
 import { ASSET_CHANNEL, ASSET_KIND_LABEL, CLAIM_KIND_WORD, isDraftNote, type AgentRequest, type Asset, type AssetItem, type AssetKind, type Claim, type GateItem, type Quote, type CLAIM_STATUSES, type PortfolioRow, type Workspace, type ProductSummary, type Proposal, type Run, type State, type SubjectView, type SurfacePreview } from "./core/types.ts";
@@ -32,20 +33,23 @@ import { createReadings, type Readings } from "./signal/readings.ts";
 import { createOutcomes, type OutcomeInput, type Outcomes } from "./signal/outcomes.ts";
 import type { EntityInput } from "./signal/entities.ts";
 import { answeredAsks, askedAssetId, countsOf, peopleLine, relationshipsOf, type Relationship, type Shipped } from "./core/relationships.ts";
-import { atMs, betCountOf, countWords, PULL_CEILING_USD, shortLine, spentInDay, totalsByAsset, totalsLine, totalsOf, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
+import { atMs, betCountOf, countWords, measureOf, portfolioCountOf, PULL_CEILING_USD, shortLine, spentInDay, totalsByAsset, totalsLine, totalsOf, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
 import { SAVED_IN_GMAIL, type AgentRunner } from "./canvas/runner.ts";
 import { createCodeChanges, type CodeChanges } from "./canvas/changes.ts";
 import { proveFacts, type ProveResult } from "./canvas/proving.ts";
 import { checkOffer } from "./truth/check.ts";
 import { parseAnchor, readAnchor } from "./truth/anchors.ts";
-import { approveAsset, approveTemplate, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, itemValues, listAssets, publishAsPullRequest, publishAsset, saveAsset, suggestAsset, type ItemInput } from "./truth/assets.ts";
-import { freshWorktree, pullRequestReady, pullRequestState, pushAndOpen, runCommand, type GhRun } from "./truth/pullrequest.ts";
+import { approveAsset, approveTemplate, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, itemValues, listAssets, publishAsPullRequest, publishAsset, saveAsset, settlePullRequests, suggestAsset, type ItemInput } from "./truth/assets.ts";
+import { freshWorktree, lookWithGh, pullRequestReady, pushAndOpen, runCommand, watchPullRequests, type GhRun, type PullRequestLook } from "./truth/pullrequest.ts";
 import { namedValues, offerOn, ownAudiences } from "./core/offers.ts";
 import { createProductTruth, type ProductTruth } from "./truth/index.ts";
-import { unannounced } from "./truth/shipped.ts";
+import { unannounced, unannouncedDetail, type ShippedDetail } from "./truth/shipped.ts";
 import { findLost } from "./truth/lost.ts";
 import { hookInstalled } from "./truth/start.ts";
-import { claimsUsed, quoted, writtenOnly } from "./core/claimtext.ts";
+import { claimsUsed, quoted, renderCitations, writtenOnly } from "./core/claimtext.ts";
+import { INDEX, placesNamed } from "./core/distribution.ts";
+// Every channel's length and count limits, by check id.
+const LIMIT_IDS = new Set(Object.values(INDEX).flatMap((r) => r.limits.map((l) => l.id)));
 import { ClaimChange } from "./truth/index.ts";
 import { createActivity, type Activity } from "./canvas/activity.ts";
 import { createLinkCheck, runChecks } from "./canvas/gtmchecks.ts";
@@ -92,6 +96,8 @@ export interface Gtm {
   baseline(product: string): Promise<void>;
   // The GTM's checks with what's known about links now; checksNow waits for the links first.
   checks(product: string): Promise<GtmChecks>;
+  // What shipped since the changelog last went out, each commit with a short body and the files it touched.
+  shipped(product: string): Promise<{ commits: ShippedDetail[]; problem: string | null }>;
   checksNow(product: string): Promise<GtmChecks>;
   // Read the pages the product's facts rest on (each at most once per cache window), then the offer.
   offerNow(product: string): Promise<Offer>;
@@ -136,7 +142,7 @@ export interface Assets {
   list(product: string): Promise<Asset[]>;
   // Checked against the offer of the GTM it's for (`gtm`), with its named values filled in. A template
   // is checked as its first item reads; `item` checks one item.
-  verdict(product: string, a: Pick<Asset, "kind" | "title" | "body"> & { to?: string | null; replies?: number[]; card?: string | null; gtm?: string | null; items?: Pick<AssetItem, "key" | "to" | "with">[] }, item?: string): Promise<Verdict>;
+  verdict(product: string, a: Pick<Asset, "kind" | "title" | "body"> & { id?: string; to?: string | null; replies?: number[]; card?: string | null; gtm?: string | null; items?: Pick<AssetItem, "key" | "to" | "with">[] }, item?: string): Promise<Verdict>;
   save(product: string, id: string, patch: { kind?: AssetKind; card?: string | null; title?: string; body?: string; file?: string | null; to?: string | null; items?: ItemInput[] | null }): Promise<Asset>;
   suggest(product: string, id: string, s: { kind?: AssetKind; card?: string | null; file?: string | null; to?: string | null; replies?: number[]; items?: ItemInput[]; title: string; body: string; why: string; by: string }): Promise<Asset>;
   decide(product: string, id: string, accept: boolean): Promise<Asset>;
@@ -166,7 +172,8 @@ export const GMAIL_ASKED = "Put it in Gmail drafts";
 // `pages.shoot`: how a page's picture is taken (the app passes Playwright's; without it, pages show
 // their link preview).
 // `gh`: how git and gh run for pull requests (tests pass one that records what it was asked).
-export const createGtm = async (db: WorkspaceStore, discover: Discover = discoverWithClaude(), pages: { fetchHtml?: FetchHtml; freshMs?: number; timeoutMs?: number; shoot?: Shoot | null; gh?: GhRun } = {}): Promise<Gtm> => {
+// `pullRequests`: how a pull request's state is read (gh pr view).
+export const createGtm = async (db: WorkspaceStore, discover: Discover = discoverWithClaude(), pages: { fetchHtml?: FetchHtml; freshMs?: number; timeoutMs?: number; shoot?: Shoot | null; pullRequests?: PullRequestLook; gh?: GhRun } = {}): Promise<Gtm> => {
   const events = eventBus(db);
   const evidence = createEvidence(db);
   const shots = createShots(db, pages.shoot ?? null);
@@ -202,13 +209,22 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     ready: (repo) => pullRequestReady(repo, gh),
     worktree: (repo) => freshWorktree(repo, gh),
     open: (repo, wt, pr) => pushAndOpen(repo, wt, pr, gh),
-    state: (repo, url) => pullRequestState(repo, url, gh),
+    // The same gh pr view the copy's pull requests are read with, uncached: the schedule paces it.
+    state: async (repo, url) => (await (pages.pullRequests ?? lookWithGh)(url, repo))?.state ?? null,
     git: (args, cwd) => gh("git", args, cwd),
     factProblems: async (dir) => checkOffer(await truth.inspect(dir)).flatMap((f) => (f.level === "fail" ? [f.what] : [])),
   });
   // Where a product's copy lives: its words in the .tract file, who it goes to in the store.
   const copyOf = async (product: string) => ({ db, product, file: await truth.fileOf(product) });
-  const assetsOf = async (product: string): Promise<Asset[]> => listAssets(await copyOf(product));
+  // A pull request Tract opened is checked through the person's gh (cached) whenever copy is read,
+  // so a merge publishes the copy and a close says so, without anyone coming back to tell Tract.
+  // (A test passes its own look, asked every time.)
+  const prLook = pages.pullRequests ?? watchPullRequests(lookWithGh);
+  const assetsOf = async (product: string): Promise<Asset[]> => {
+    const copy = await copyOf(product);
+    await settlePullRequests(copy, await truth.repoOf(product), prLook).catch(() => false);
+    return listAssets(copy);
+  };
 
   const logRun: Gtm["logRun"] = async (product, agent, inputs, outputs) => {
     const version = (await truth.offer(product)).version;
@@ -283,7 +299,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const audience = card === "default" && groups.length ? groups : card;
     // A template reads as one item: the one asked for, else the first.
     const it = a.items?.find((x) => x.key === item) ?? a.items?.[0];
-    const values = [...(it ? itemValues({ to: it.to, with: it.with }) : []), ...namedValues(offer, a.gtm)];
+    // An item's own words go in first, so a value named inside them is checked like one in the body.
+    const values = namedValues(offer, a.gtm);
+    const own = (s: string) => (it ? renderCitations(s, itemValues({ to: it.to, with: it.with })) : s);
     const to = it ? (it.to ?? "") : (a.to ?? "");
     // An item's own words name people and companies, so those names are known; its numbers still need a trail.
     // A reply may also lean on what the person it answers said.
@@ -293,8 +311,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       answered.push(sig.evidence, sig.whyNow, sig.title);
     }
     const v = checkCopy(
-      { to, subject: a.kind === "email" ? a.title : "", title: a.kind === "email" ? "" : a.title, body: a.body },
-      { channel: ASSET_CHANNEL[a.kind], audience, claims: offer.claims, values, rules: offer.rules, evidence: [...i.buyerWords, ...answered], firstTouch: a.kind === "email", known: [...knownOf(offer), ...(it ? Object.values(it.with).map((v) => v.replace(/\d/g, " ")) : [])], buyerWords: i.buyerWords },
+      { to, subject: a.kind === "email" ? own(a.title) : "", title: a.kind === "email" ? "" : own(a.title), body: own(a.body) },
+      { channel: ASSET_CHANNEL[a.kind], meant: placesNamed(ASSET_CHANNEL[a.kind], [a.id ?? "", a.title, board.nodes.find((n) => n.id === a.card)?.label ?? ""]), audience, claims: offer.claims, values, rules: offer.rules, evidence: [...i.buyerWords, ...answered], firstTouch: a.kind === "email", known: [...knownOf(offer), ...(it ? Object.values(it.with).map((v) => v.replace(/\d/g, " ")) : [])], buyerWords: i.buyerWords },
     );
     // A changelog or post may have no title, and a changelog isn't an article: its length and
     // a page title's length don't apply.
@@ -312,7 +330,19 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     list: assetsOf,
     verdict: async (product, a, item) => verdictWith(await verdictInput(product), a, item),
     save: async (product, id, patch) => saveAsset(await copyOf(product), await truth.repoOf(product), id, patch),
-    suggest: async (product, id, s) => suggestAsset(await copyOf(product), await truth.repoOf(product), id, s),
+    async suggest(product, id, s) {
+      // Re-checked before anyone sees it: words over a hard limit (too long for X, a subject past its
+      // budget) or with a name left in braces go back to the agent to fix in the same run, never to the person.
+      const was = (await assetsOf(product)).find((a) => a.id === id);
+      const kind = s.kind ?? was?.kind;
+      if (kind) {
+        const items = s.items?.length ? s.items.map((i, n) => ({ key: i.key ?? String(n), to: i.to ?? null, with: i.with ?? {} })) : (was?.items ?? []);
+        const v = await assets.verdict(product, { id, kind, card: s.card ?? was?.card ?? null, gtm: was ? was.gtm : await pageOf(product), items, to: s.to ?? was?.to ?? null, replies: s.replies ?? was?.replies ?? [], title: s.title, body: s.body });
+        const fix = v.blocking.filter((c) => c.id === "claims_filled" || (LIMIT_IDS.has(c.id) && c.value.includes(TOO_LONG_FOR)));
+        if (fix.length) throw new GtmError(`Not offered yet: ${fix.map((c) => `${c.label} (${c.value})`).join("; ")}. Fix it and call suggest_asset again; the person only sees words that pass.`, 422, "fix_first");
+      }
+      return suggestAsset(await copyOf(product), await truth.repoOf(product), id, s);
+    },
     decide: async (product, id, accept) => decideSuggestion(await copyOf(product), id, accept),
     async approve(product, id, expect, override, reads) {
       const a = await one(product, id);
@@ -392,7 +422,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   };
 
   // Where each person or company stands with the product, read fresh each time from what happened.
-  const relationshipsFor = async (product: string, today = new Date().toISOString().slice(0, 10), given?: Asset[]): Promise<Relationship[]> => {
+  const relationshipsFor = async (product: string, today = localDay(), given?: Asset[]): Promise<Relationship[]> => {
     const whose = await outcomes.whose(product);
     return relationshipsOf({
       product,
@@ -431,7 +461,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     });
   };
 
-  const waiting = async (product: string, today = new Date().toISOString().slice(0, 10)): Promise<GateItem[]> => {
+  const waiting = async (product: string, today = localDay()): Promise<GateItem[]> => {
     const offer = await truth.offer(product);
     const bet = offer.bet;
     const items: GateItem[] = [];
@@ -468,9 +498,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       if (writtenOnly({ anchor: { kind: "file", raw: path, path } }) || !(writtenOnly(current) || !current.anchor)) continue;
       proofs.push({ id: pr.id, claim: current.id, text: current.text, path });
     }
-    const grouped = new Set(proofs.length > 1 ? proofs.map((x) => x.id) : []);
+    const proofGroup = new Set(proofs.length > 1 ? proofs.map((x) => x.id) : []);
     const provenByCode = new Set(proofs.length > 1 ? proofs.map((x) => x.claim) : []);
-    if (grouped.size)
+    if (proofGroup.size)
       items.push({
         id: `proofs-${proofs.map((x) => x.id).join("-")}`,
         kind: "proposal",
@@ -478,7 +508,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         sub: `${proofs.map((x) => `${quoted(x.text)} in ${x.path}`).join("; ")}. Accept them all as proof.`,
         ref: { proposals: proofs.map((x) => x.id) },
       });
-    for (const pr of open.filter((x) => (x.kind === "fact" || x.kind === "claim") && !grouped.has(x.id)).sort((a, b) => a.id - b.id)) {
+    for (const pr of open.filter((x) => (x.kind === "fact" || x.kind === "claim") && !proofGroup.has(x.id)).sort((a, b) => a.id - b.id)) {
       const parsed = ClaimChange.safeParse(pr.payload);
       if (!parsed.success) continue;
       const fix = parsed.data;
@@ -548,8 +578,12 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     items.push(...asked);
     // What someone said that isn't pinned to a card or answered yet.
     const pinned = new Set([...(await truth.evidence(product)).values()].flat());
-    for (const sig of (await signal.signals({ product, status: "open" })).filter((x) => PEOPLE_KINDS.has(x.kind) && !isDraftNote(x) && !pinned.has(x.id) && !answering.has(x.id)).slice(0, 8))
-      items.push({ id: `find-${sig.id}`, kind: "find", title: sig.kind === "product" ? sig.title : `“${(sig.evidence || sig.title).slice(0, 160)}”`, sub: sig.sourceName, ref: { signal: sig.id } });
+    // People asking about the same thing are one decision, with the replies drafted for them inside it.
+    const finds = (await signal.signals({ product, status: "open" })).filter((x) => PEOPLE_KINDS.has(x.kind) && !isDraftNote(x) && !pinned.has(x.id) && !answering.has(x.id));
+    const replies = assets.filter((a) => a.replies.length && !a.delivered && (a.suggested || a.body.trim())).map((a) => ({ asset: a.id, replies: a.replies, approved: Boolean(a.approved) }));
+    const grouped = findDecisions(finds, replies);
+    for (let i = items.length - 1; i >= 0; i -= 1) if (items[i]?.kind === "copy" && grouped.inside.has(items[i]?.ref?.asset ?? "") && !items[i]?.sub.startsWith("Approved")) items.splice(i, 1);
+    items.push(...grouped.items);
     const named = new Map((await truth.subjects(product)).map((x) => [x.id, x.name]));
     const title = (pr: Proposal): string => {
       if (pr.kind === "rule") return `New rule: ${String((pr.payload as { value?: string }).value ?? "")}`;
@@ -660,7 +694,12 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const all = await assetsOf(product);
     const v = await verdictInput(product);
     const withFailing: (Asset & { failing: string[] })[] = [];
-    for (const a of all) withFailing.push({ ...a, failing: (await verdictWith(v, a)).blocking.map((c) => `${c.label}: ${c.value}`) });
+    for (const a of all) {
+      const failing = (await verdictWith(v, a)).blocking.map((c) => `${c.label}: ${c.value}`);
+      // Words waiting for a yes count too: "Checks pass" never sits above a suggestion that fails one.
+      const waiting = a.suggested && !a.suggested.stale ? (await verdictWith(v, { ...a, title: a.suggested.title, body: a.suggested.body })).blocking.map((c) => `Suggested words, ${c.label}: ${c.value}`) : [];
+      withFailing.push({ ...a, failing: [...failing, ...waiting] });
+    }
     const latest = await readings.latest(product);
     return {
       bet: offer.bet,
@@ -670,7 +709,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       claims: offer.claims,
       readings: latest,
       links: (url: string) => links.get(url),
-      today: new Date().toISOString().slice(0, 10),
+      today: localDay(),
       count: await countNow(product, offer.bet),
       tally: (await betCount(product, offer.bet))?.tally ?? offer.bet?.tally ?? [],
       trail: await trailOf(product),
@@ -689,7 +728,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   // The bet's count from what came back by ref, with where it came from in words.
   const betCount = async (product: string, given?: Offer["bet"]): Promise<(BetCount & { says: string }) | null> => {
     const bet = given === undefined ? (await truth.offer(product)).bet : given;
-    const c = betCountOf(bet, await outcomes.list(product));
+    // "Products with results" counts across the portfolio: every product's results by ref.
+    const c = measureOf(bet?.primary)?.kind === "product" ? portfolioCountOf(bet ?? null, await Promise.all((await truth.list()).map(async (p) => ({ product: p.id, outcomes: await outcomes.list(p.id) })))) : betCountOf(bet ?? null, await outcomes.list(product));
     return c ? { ...c, says: countWords(c) } : null;
   };
   // The count the bet stands at: a tool's reading its number names, else results by ref, else the person's count.
@@ -798,6 +838,10 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       await activity.baseline(product, await pageOf(product), await truth.architecture(product));
     },
     checks,
+    async shipped(product) {
+      const published = (await assetsOf(product)).find((a) => a.kind === "changelog" && a.published)?.published?.on ?? null;
+      return unannouncedDetail(await truth.repoOf(product), published);
+    },
     async checksNow(product) {
       await Promise.all([links.settle((await truth.architecture(product)).nodes.flatMap((n) => (n.url ? [n.url] : []))), previews.settle(await pageProofs(product))]);
       return checks(product);
@@ -946,8 +990,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       return now;
     },
 
-    portfolio: async (today = new Date().toISOString().slice(0, 10)) => (await homeOf(today)).products,
-    home: (today = new Date().toISOString().slice(0, 10)) => homeOf(today),
+    portfolio: async (today = localDay()) => (await homeOf(today)).products,
+    home: (today = localDay()) => homeOf(today),
 
     async state() {
       const products: ProductSummary[] = [];

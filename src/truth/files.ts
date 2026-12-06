@@ -4,6 +4,7 @@
 // brief on each card. People and agents change it through the
 // app and MCP; coding agents leave it alone (setup adds *.tract to .ignore).
 
+import { localDay } from "../core/dates.ts";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -239,7 +240,19 @@ const DocSchema = z.object({
         // Read only to bring old files forward: a template's items, in Postgres now.
         items: z.array(ItemSchema).optional(),
         // The pull request Tract opened for it through the person's gh. Merging it is the yes.
-        pr: z.object({ url: z.string(), branch: z.string(), base: z.string(), file: z.string(), hash: z.string(), on: z.string() }).optional(),
+        pr: z
+          .object({
+            url: z.string(),
+            branch: z.string(),
+            base: z.string(),
+            file: z.string(),
+            hash: z.string(),
+            on: z.string(),
+            // How it ended, once gh says so: merged (the words went out) or closed without merging.
+            state: z.enum(["merged", "closed"]).optional(),
+            ended: z.string().optional(),
+          })
+          .optional(),
       }),
     )
     .default({}),
@@ -484,7 +497,7 @@ export interface RawClaim {
 }
 
 const day = (iso: string): string => iso.slice(0, 10);
-const today = (): string => day(new Date().toISOString());
+const today = (): string => localDay();
 
 // When a claim from an older file started: the day a person confirmed it, else the file's date.
 const sinceOf = (f: Fact, fileDay: string): string => f.since ?? (f.confirmed ? day(f.confirmed.on) : fileDay);

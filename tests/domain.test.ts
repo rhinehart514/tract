@@ -20,7 +20,7 @@ import { memoryStore } from "../src/shared/store.ts";
 import type { WorkspaceStore } from "../src/core/store.ts";
 import { GtmError } from "../src/shared/errors.ts";
 import { readPreview } from "../src/signal/previews.ts";
-import { fromInit, isReadOnly } from "../src/signal/connectors.ts";
+import { discoverWithSdk, fromInit, isReadOnly, type StatusQueryFn } from "../src/signal/connectors.ts";
 import { findTract, readDoc, updateDoc } from "../src/truth/files.ts";
 import { expandHome, hookInstalled, installHook } from "../src/truth/start.ts";
 import { parseAnchor, readAnchor } from "../src/truth/anchors.ts";
@@ -306,6 +306,25 @@ describe("Live Signal", () => {
     await gtm.signal.dismiss(ids, "Not our buyer");
     expect((await gtm.truth.proposals("alpha"))[0]?.rationale).toMatch(/Not our buyer/);
   });
+
+  it("dismisses all or nothing, and counts each signal once toward its reason", async () => {
+    const ids: number[] = [];
+    for (let i = 0; i < 3; i++) ids.push((await gtm.signal.addSignal({ product: "alpha", title: "x", sourceUrl: `https://e.example/d${(n += 1)}` })).signal.id);
+    const [a = 0, b = 0, c = 0] = ids;
+    // One bad id: nothing is written, not even for the good ones before it.
+    await expect(gtm.signal.dismiss([a, b, 999_999], "Not our buyer")).rejects.toThrow(/No signal 999999/);
+    expect((await gtm.signal.signal(a)).status).toBe("open");
+    expect(await gtm.store.all("select * from clicks where action = 'dismiss'")).toHaveLength(0);
+    // The same signals twice, and one id repeated in a call: still two signals.
+    await gtm.signal.dismiss([a, b, b], "Not our buyer");
+    await gtm.signal.dismiss([a], "Not our buyer");
+    expect(await gtm.truth.proposals("alpha")).toHaveLength(0);
+    // The third signal is the third: the rule is proposed once, and says 3.
+    await gtm.signal.dismiss([c, a], "Not our buyer");
+    const rules = (await gtm.truth.proposals("alpha")).filter((p) => p.kind === "rule");
+    expect(rules).toHaveLength(1);
+    expect(rules[0]?.rationale).toBe('Dismissed 3 times as "Not our buyer".');
+  });
 });
 
 describe("Memory", () => {
@@ -491,7 +510,7 @@ describe("Agents answering requests", () => {
   type Tool = { handler: (args: unknown) => Promise<{ content: { text: string }[] }> };
   const tool = (name: string) => (buildServer(gtm) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools[name] as Tool;
 
-  it("a running request shows progress and closes when the agent changes the board", async () => {
+  it("a running request shows progress; a board change joins it and the run's end closes it", async () => {
     const r = await gtm.requests.file("alpha", [], "Add a podcast");
     await gtm.requests.start(r.id, "claude");
     await expect(gtm.requests.start(r.id, "other")).rejects.toThrow(GtmError);
@@ -508,7 +527,9 @@ describe("Agents answering requests", () => {
       agent: "claude",
       request_id: r.id,
     });
-    expect(await gtm.requests.get(r.id)).toMatchObject({ status: "done", agent: "claude" });
+    expect(await gtm.requests.get(r.id)).toMatchObject({ status: "running", agent: "claude", steps: ["Reading the map", "Reading the code", expect.stringMatching(/^Podcast \(added 1/) as unknown] });
+    await gtm.requests.progress(r.id, "Writing the answer");
+    expect((await gtm.requests.resolve(r.id, "Added a podcast.")).status).toBe("done");
     expect((await gtm.requests.fail(r.id, "late")).status).toBe("done");
     // A new card from an agent lands in its column, never on top of another.
     const placed = await gtm.truth.architecture("alpha");
@@ -573,6 +594,58 @@ describe("Connectors and readings", () => {
     expect(isReadOnly("mcp__claude_ai_Gmail__search_threads")).toBe(true);
     expect(isReadOnly("mcp__claude_ai_Gmail__send_message")).toBe(false);
     expect(isReadOnly("mcp__claude_ai_Vercel__list_feature_flag_sdk_keys")).toBe(false);
+  });
+
+  it("lists connectors through the Agent SDK without a message, a model call or the person's settings", async () => {
+    const asked: { options: Record<string, unknown>; said: number }[] = [];
+    let polls = 0;
+    // Claude Code's claude.ai connectors arrive a moment after start, then connect one by one.
+    const statuses = [
+      [],
+      [{ name: "claude.ai Vercel", status: "pending" }],
+      [
+        { name: "claude.ai Vercel", status: "connected", tools: [{ name: "list_projects" }, { name: "create_deployment" }, { name: "aggregate_pageviews" }] },
+        { name: "claude.ai PostHog", status: "connected", tools: [{ name: "exec" }] },
+        { name: "claude.ai Gmail", status: "connected", tools: [{ name: "search_threads" }, { name: "send_message" }, { name: "create_draft" }] },
+        { name: "claude.ai Slack", status: "needs-auth" },
+      ],
+    ];
+    const fake: StatusQueryFn = ({ prompt, options }) => {
+      const run = { options, said: 0 };
+      asked.push(run);
+      // Anything the prompt yields would be a message to the model.
+      prompt[Symbol.asyncIterator]()
+        .next()
+        .then((r) => {
+          if (!r.done) run.said += 1;
+        })
+        .catch(() => undefined);
+      const abort = options.abortController as AbortController;
+      const stopped = new Promise<IteratorResult<{ type: string }>>((r) => abort.signal.addEventListener("abort", () => r({ done: true, value: undefined })));
+      return {
+        initializationResult: () => Promise.resolve({}),
+        mcpServerStatus: () => Promise.resolve(statuses[Math.min(polls++, statuses.length - 1)] ?? []),
+        [Symbol.asyncIterator]: () => ({ next: () => stopped }),
+      };
+    };
+    const found = await discoverWithSdk(fake, { pollMs: 1 })("/repo");
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.said).toBe(0); // no message, so no model call and no cost
+    expect(asked[0]?.options).toMatchObject({ cwd: "/repo", settingSources: [], tools: [], persistSession: false });
+    expect((asked[0]?.options.abortController as AbortController).signal.aborted).toBe(true); // stopped once listed
+    expect(found.map((c) => c.label)).toEqual(["Gmail", "PostHog", "Vercel", "Slack"]);
+    // The same read-only filter by exact name: no send, no deploy, and PostHog's one "exec" tool can't be limited to reading.
+    expect(found.find((c) => c.label === "Vercel")?.reads).toEqual(["mcp__claude_ai_Vercel__list_projects", "mcp__claude_ai_Vercel__aggregate_pageviews"]);
+    expect(found.find((c) => c.label === "Gmail")).toMatchObject({ reads: ["mcp__claude_ai_Gmail__search_threads"], mailDraft: "mcp__claude_ai_Gmail__create_draft", tools: 3 });
+    expect(found.find((c) => c.label === "PostHog")).toMatchObject({ reads: [], tools: 1 });
+    expect(found.find((c) => c.label === "Slack")?.status).toBe("needs-auth");
+  });
+
+  it("says plainly when Claude Code can't start to list connectors", async () => {
+    const broken: StatusQueryFn = () => {
+      throw new Error("spawn claude ENOENT");
+    };
+    await expect(discoverWithSdk(broken)("/repo")).rejects.toThrow(/isn't installed/);
   });
 
   it("agents read nothing until a person turns a connector on, and never one that can't be limited to reading", async () => {

@@ -25,16 +25,21 @@ export interface Delivery {
 export interface Channel extends ChannelInfo {
   fields: { to: boolean; subject: boolean; title: boolean };
   placeholder: string;
-  limits: (t: CopyText) => Check[];
+  // `meant`: the places the copy is meant for (X, Bluesky), from placesNamed. A place's own limit
+  // then blocks approval like a hard one.
+  limits: (t: CopyText, meant?: string[]) => Check[];
   craft: (t: CopyText, firstTouch: boolean) => Check[];
   deliveries: (t: CopyText, sourceUrl: string | null) => Delivery[];
 }
 
 const words = (t: string): number => (t.match(/\S+/g) ?? []).length;
+// How a limit's value says the copy is over it for the place it's meant for ("447/280 chars: too long for X").
+export const TOO_LONG_FOR = ": too long for ";
 // A check against one of the channel's indexed limits.
-const limit = (channel: ChannelId, id: string, n: number): Check => {
+const limit = (channel: ChannelId, id: string, n: number, meant: string[] = []): Check => {
   const l = limitOf(channel, id);
-  return { id, label: l.label, value: `${n}/${l.max} ${l.unit === "graphemes" ? "chars" : l.unit}`, ok: n > 0 && n <= l.max, hint: l.hint, hard: l.hard };
+  const forThere = Boolean(l.where && meant.includes(l.where));
+  return { id, label: l.label, value: `${n}/${l.max} ${l.unit === "graphemes" ? "chars" : l.unit}${forThere && n > l.max ? `${TOO_LONG_FOR}${l.where ?? ""}` : ""}`, ok: n > 0 && n <= l.max, hint: l.hint, hard: l.hard || forThere };
 };
 const fits = (channel: ChannelId, id: string, n: number): boolean => n <= limitOf(channel, id).max;
 
@@ -57,8 +62,9 @@ const post: Channel = {
   oneToOne: false,
   fields: { to: false, subject: false, title: false },
   placeholder: "Say the pattern you saw. One idea.",
-  // X stops at 280 and Bluesky at 300; Hacker News, LinkedIn and Reddit take longer posts. Never blocks.
-  limits: (t) => [limit("post", "post_len", xLength(t.body))],
+  // X stops at 280 and Bluesky at 300; Hacker News, LinkedIn and Reddit take longer posts. A post meant
+  // for X or Bluesky has to fit there: that limit blocks approval. Any other post only shows it.
+  limits: (t, meant = []) => [limit("post", "post_len", xLength(t.body), meant), ...(meant.includes("Bluesky") ? [limit("post", "bluesky_len", graphemes(t.body), meant)] : [])],
   craft: (t) => [{ id: "links", label: "Links", value: String((t.body.match(/https?:\/\//g) ?? []).length), ok: (t.body.match(/https?:\/\//g) ?? []).length <= 1, hint: "At most one link.", hard: false }],
   // A reply goes where they said it; a post that fits opens X or Bluesky ready to go.
   deliveries: (t, sourceUrl) => [

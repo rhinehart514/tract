@@ -510,7 +510,9 @@ export interface Asset {
   // What approving the template means: the items shown first, and what the yes touches.
   template: { sample: string[]; touches: string } | null;
   // A pull request Tract opened for it through the person's own gh. Merging it is their yes.
-  pr: { url: string; branch: string; base: string; file: string; hash: string; on: string } | null;
+  // `state`: how it ended, once gh says so (merged publishes the words; closed means they didn't go
+  // out), and `ended` when. Absent while it's open.
+  pr: { url: string; branch: string; base: string; file: string; hash: string; on: string; state?: "merged" | "closed"; ended?: string } | null;
 }
 
 // One filled-in item of a template, as it reads. `state`: approved with the template, held back by a

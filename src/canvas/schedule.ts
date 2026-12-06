@@ -7,6 +7,7 @@
 // spend ceiling (PULL_CEILING_USD over the last 24 hours, read from the recorded pulls) and caps
 // the run at what's left of it. A pull refused at the ceiling is recorded too, so it shows.
 
+import { localDay } from "../core/dates.ts";
 import type { Gtm } from "../app.ts";
 import { atMs, PULL_CEILING_USD, spentInDay } from "../core/outcomes.ts";
 import { pullResults, type PullResult } from "./results.ts";
@@ -31,7 +32,7 @@ export const pullNow = (gtm: Gtm, runner: AgentRunner | null, product: string, n
   if (running) return running;
   const p = (async (): Promise<PullResult> => {
     const left = await budgetLeft(gtm, product, now, ceiling);
-    const today = new Date(now).toISOString().slice(0, 10);
+    const today = localDay(now);
     if (left < SMALLEST_RUN_USD) {
       const r = { ok: false, recorded: 0, note: `Today's $${ceiling.toFixed(2)} for pulling ${product}'s results is spent. It pulls again once a day has passed.`, missing: [], costUsd: null, calls: [] };
       return { ...r, since: today, pull: await gtm.outcomes.pulled(product, { recorded: 0, note: r.note, missing: [], costUsd: null, ok: false }) };

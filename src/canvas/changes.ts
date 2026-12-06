@@ -32,7 +32,7 @@ export interface ChangePorts {
   ready(repo: string): string | null;
   worktree(repo: string): Worktree;
   open(repo: string, wt: Worktree, pr: { branch: string; title: string; body: string; noVerify?: boolean }): { url: string; branch: string; base: string };
-  state(repo: string, url: string): "open" | "merged" | "closed" | null;
+  state(repo: string, url: string): Promise<"open" | "merged" | "closed" | null>;
   git(args: string[], cwd: string): string;
   // The facts a copy of the repo leaves untrue, in plain lines (empty when they all hold).
   factProblems(dir: string): Promise<string[]>;
@@ -260,7 +260,7 @@ export const createCodeChanges = (db: Sql, requests: AgentRequests, ports: Chang
       const moved: CodeChange[] = [];
       for (const c of waiting) {
         if (!c.pr) continue;
-        const state = ports.state(repo, c.pr.url);
+        const state = await ports.state(repo, c.pr.url);
         const now = new Date().toISOString();
         if (state === "merged" || state === "closed") moved.push(await set(c.id, { status: state, checked_at: now, done_at: now }));
         else await set(c.id, { checked_at: now });

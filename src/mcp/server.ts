@@ -278,11 +278,25 @@ export const buildServer = (gtm: Gtm): McpServer => {
   );
 
   server.registerTool(
+    "get_shipped",
+    {
+      title: "Read what shipped",
+      description:
+        "What the product shipped that nobody has been told about yet: every commit since the changelog last went out (housekeeping left out), newest first, each with its title, a short body and the files it touched. Read-only. Call it before writing the changelog or a launch post, so you write from what changed, not from titles alone.",
+      inputSchema: z.object({ product: z.string() }),
+    },
+    async ({ product }) => {
+      const s = await gtm.shipped(product);
+      return text({ count: s.commits.length, commits: s.commits.map((c) => ({ sha: c.sha, title: c.subject, on: c.at.slice(0, 10), body: c.body, files: c.more ? [...c.files, `…and ${c.more} more`] : c.files })), ...(s.problem ? { problem: s.problem } : {}) });
+    },
+  );
+
+  server.registerTool(
     "suggest_asset",
     {
       title: "Suggest public copy",
       description:
-        "Suggest words that go out for the product: the hero, pricing, a page, the changelog, a post, or an email (including a reply to someone who said something: pass their signal ids as replies, and for an email their address as to). It waits beside the current words until a person accepts or rejects it; you never change the copy itself, and nothing publishes or sends without their approval; the person sends posts and emails themselves. To start new copy, give a new asset_id (lowercase-with-dashes) with its kind and, if it belongs to a card, the card's id. Write the finished words in plain language, using the facts as they're worded (get_offer) and the buyers' own words where you have them (get_signals). Name facts and prices instead of copying them: {fact-id} for a fact, {price}, {promise} and {offer} for the open GTM's offer lines, {price.<gtm id>} for another GTM's. They stay references and are filled in when the words are read, published or sent, so a price change reaches every line that names it. For one email or post filled in for many people, give items (each with to and its words in with) and write {item.name} where each one's words go; the person approves the template once after reading a sample, and every item is still checked. For a hero, page or email the title is the headline or subject; don't repeat it in the body. The result lists the checks the words fail: if any are there (a word budget, a fact said differently), fix them and suggest again once. Say in `why` what changed and what it's grounded in.",
+        "Suggest words that go out for the product: the hero, pricing, a page, the changelog, a post, or an email (including a reply to someone who said something: pass their signal ids as replies, and for an email their address as to). It waits beside the current words until a person accepts or rejects it; you never change the copy itself, and nothing publishes or sends without their approval; the person sends posts and emails themselves. To start new copy, give a new asset_id (lowercase-with-dashes) with its kind and, if it belongs to a card, the card's id. Write the finished words in plain language, using the facts as they're worded (get_offer) and the buyers' own words where you have them (get_signals). Name facts and prices instead of copying them: {fact-id} for a fact, {price}, {promise} and {offer} for the open GTM's offer lines, {price.<gtm id>} for another GTM's. They stay references and are filled in when the words are read, published or sent, so a price change reaches every line that names it. For one email or post filled in for many people, give items (each with to and its words in with) and write {item.name} where each one's words go; the person approves the template once after reading a sample, and every item is still checked. For a hero, page or email the title is the headline or subject; don't repeat it in the body. Words over a hard limit (a post meant for X past 280, named so by its id, title or card) or with a name left in braces aren't offered: the call fails with what to fix, so fix it and suggest again. The result lists the other checks the words fail: if any are there (a fact said differently), fix them and suggest again once. Say in `why` what changed and what it's grounded in.",
       inputSchema: z.object({
         product: z.string(),
         asset_id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,60}$/),
@@ -306,13 +320,13 @@ export const buildServer = (gtm: Gtm): McpServer => {
       for (const id of a.replies ?? []) if ((await gtm.signal.signal(id)).product !== a.product) throw new Error(`Signal ${id} belongs to another product.`);
       // Named values stay references: they're filled in when the words are read, published or sent.
       const asset = await gtm.assets.suggest(a.product, a.asset_id, { kind: a.kind, card: a.card ?? null, file: a.file ?? null, to: a.to ?? null, replies: a.replies, items: a.items, title: a.title, body: a.body, why: a.why, by: a.agent });
-      if (a.request_id) await gtm.requests.resolve(a.request_id, `Suggested new words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}: ${a.why}`, a.agent);
+      if (a.request_id) await gtm.requests.attach(a.request_id, `Suggested new words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}: ${a.why}`, a.agent);
       await run(a.product, a.agent, [], [`asset:${a.asset_id}`]);
       const agent = who(a.agent);
       const page = await pageOf(a.product);
       const runId = await runOf(a.product, agent, a.request_id);
       await gtm.activity.record(a.product, { page, who: agent, kind: "copy", said: `Suggested words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}`, cards: asset.card ? [asset.card] : [], run: runId });
-      return text({ suggested: asset, failing: (await gtm.assets.verdict(a.product, { kind: asset.kind, card: asset.card, gtm: asset.gtm, items: asset.items, to: asset.to, title: asset.suggested?.title ?? "", body: asset.suggested?.body ?? "" })).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
+      return text({ suggested: asset, failing: (await gtm.assets.verdict(a.product, { id: asset.id, kind: asset.kind, card: asset.card, gtm: asset.gtm, items: asset.items, to: asset.to, title: asset.suggested?.title ?? "", body: asset.suggested?.body ?? "" })).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
     },
   );
 
@@ -380,7 +394,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
       await gtm.observe(product, agent, { run: runId });
       const did = [change.added.length && `added ${change.added.length}`, change.changed.length && `changed ${change.changed.length}`, change.removed.length && `removed ${change.removed.length}`].filter(Boolean).join(", ") || "changed nothing";
       const left = change.kept.length ? ` Left ${change.kept.length} of the person's cards as they are: ${change.kept.join(", ")}.` : "";
-      if (request_id) await gtm.requests.resolve(request_id, `${description} (${did}.)${left}`, named);
+      if (request_id) await gtm.requests.attach(request_id, `${description} (${did}.)${left}`, named);
       await run(product, named, [], [`board:${change.at || "unchanged"}`]);
       return text({ ...change, ...(subjects?.length ? { addedSubjects } : {}), summary: `${did}.${left}`, checks: await checkLine(product) });
     },
@@ -462,7 +476,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
   server.registerTool(
     "resolve_agent_request",
     { title: "Answer a request", description: "Mark a request answered with a short reply the person will see.", inputSchema: z.object({ request_id: z.number().int(), response: z.string().min(1).max(2000) }) },
-    async ({ request_id, response }) => text(await gtm.requests.resolve(request_id, response)),
+    async ({ request_id, response }) => text(await gtm.requests.answer(request_id, response)),
   );
 
   server.registerTool(
@@ -511,7 +525,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
       // change is a claim change (propose_claim_change): accepting it supersedes the fact.
       const change = FactChange.parse({ claim, text: words, proof, drop });
       const p = await gtm.truth.propose(product, "fact", change, rationale, agent);
-      if (request_id) await gtm.requests.resolve(request_id, drop ? `Suggested dropping the fact: ${rationale}` : `Suggested a fix to the fact: ${rationale}`, agent);
+      if (request_id) await gtm.requests.attach(request_id, drop ? `Suggested dropping the fact: ${rationale}` : `Suggested a fix to the fact: ${rationale}`, agent);
       await run(product, agent, [`claim:${change.claim}`], [`proposal:${p.id}`]);
       return text({ proposed: p, next: "A person accepts or rejects it in the app." });
     },

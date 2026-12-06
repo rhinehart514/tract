@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
-import { betCountOf, countWords, measureOf, totalsByAsset, totalsLine, totalsOf, type Outcome } from "../src/core/outcomes.ts";
+import { betCountOf, countWords, measureOf, portfolioCountOf, totalsByAsset, totalsLine, totalsOf, type Outcome } from "../src/core/outcomes.ts";
 import { isRef, refsIn, tagLinks, tagUrl } from "../src/core/ref.ts";
 import { outgoing } from "../src/core/channels.ts";
 import type { Bet } from "../src/core/types.ts";
@@ -93,6 +93,48 @@ describe("which results a bet's number counts", () => {
     expect(measureOf("Installs")).toEqual({ kind: "install", money: false });
     expect(measureOf("NPS")).toBeNull();
     expect(measureOf("")).toBeNull();
+  });
+
+  it("counts products, not results, when the number is products with results", async () => {
+    for (const words of ["Products with results", "products that got results", "Products with outcomes", "3 products having results"]) expect(measureOf(words)).toEqual({ kind: "product", money: false });
+    // Only those words: a product's own sign-ups are sign-ups, and "results" alone names nothing.
+    expect(measureOf("Product sign-ups")).toEqual({ kind: "signup", money: false });
+    expect(measureOf("Results")).toBeNull();
+    expect(measureOf("Products shipped")).toBeNull();
+  });
+});
+
+describe("a bet that counts products with results", () => {
+  const bet = (over: Partial<Bet> = {}): Bet => ({ stage: "testing", says: "Running GTM through Tract makes results visible", test: { by: "2027-02-01", pass: "3 products with results tied to their links" }, primary: "Products with results", log: [{ on: "2026-12-01", stage: "testing", why: "" }], ...over });
+
+  it("counts each product once, on the day of its first result by ref on its own copy since the test began", async () => {
+    const c = portfolioCountOf(bet(), [
+      // Two results on its copy: counted once, on the first.
+      { product: "strelva", outcomes: [o({ id: 1, kind: "visit", observedAt: "2026-12-04" }), o({ id: 2, kind: "payment", observedAt: "2026-12-02" })] },
+      // Its only result came back by a ref that names no copy: nothing traces it to words that went out.
+      { product: "rodentradar", outcomes: [o({ id: 3, asset: null, observedAt: "2026-12-03" })] },
+      // A cancellation isn't a result, and a result from before the test doesn't count.
+      { product: "tract", outcomes: [o({ id: 4, kind: "cancel", observedAt: "2026-12-05" }), o({ id: 5, observedAt: "2026-11-20" })] },
+      { product: "kiln", outcomes: [o({ id: 6, kind: "signup", observedAt: "2026-12-05" })] },
+      { product: "empty", outcomes: [] },
+    ]);
+    expect(c).toMatchObject({ n: 2, measure: { kind: "product" }, products: ["strelva", "kiln"], outcomes: [2, 6] });
+    expect(c?.tally.map(({ on, n }) => ({ on, n }))).toEqual([
+      { on: "2026-12-02", n: 1 },
+      { on: "2026-12-05", n: 2 },
+    ]);
+    expect(countWords(c as NonNullable<typeof c>)).toBe("2 products with results by ref");
+  });
+
+  it("adds new products to a count the person typed, and stays out of every other kind of bet", async () => {
+    const typed = bet({ count: { n: 1, on: "2026-12-03" } });
+    const c = portfolioCountOf(typed, [{ product: "kiln", outcomes: [o({ id: 6, observedAt: "2026-12-05" })] }]);
+    expect(c).toMatchObject({ n: 2, from: "results" });
+    expect(countWords(c as NonNullable<typeof c>)).toBe("You counted 1 Dec 3, + 1 product with a result since");
+    expect(portfolioCountOf(bet({ primary: "Kits sold" }), [{ product: "kiln", outcomes: [o({ id: 6 })] }])).toBeNull();
+    expect(portfolioCountOf(bet(), [{ product: "kiln", outcomes: [] }])).toBeNull();
+    // And a bet's own count never reads products as if they were results.
+    expect(betCountOf(bet(), [o({ id: 6 })])).toBeNull();
   });
 });
 

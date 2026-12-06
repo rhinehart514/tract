@@ -5,6 +5,7 @@
 // person-only action, run here when it needs nothing else, or opened on its product's board.
 // Until a bet has its first count, its row leads with its next decision, never a made-up number.
 
+import { localDay } from "@core/dates.ts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileX, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -45,7 +46,7 @@ const chanceOf = (r: PortfolioRow): string => {
   if (r.pace.verdict === "over") return "Ended";
   if (r.pace.verdict === "early" || r.pace.chance === null) return "Too early";
   const n = r.primary?.value ?? r.counted?.n ?? b.count?.n ?? 0;
-  const p = paceOf({ n, of: targetOf(b.test?.pass), start: startOf(b), by: b.test?.by ?? "", amount: isAmount({ pass: b.test?.pass, primary: b.primary }) }, new Date().toLocaleDateString("en-CA"));
+  const p = paceOf({ n, of: targetOf(b.test?.pass), start: startOf(b), by: b.test?.by ?? "", amount: isAmount({ pass: b.test?.pass, primary: b.primary }) }, localDay());
   return chanceShort(p) ?? "Too early";
 };
 
