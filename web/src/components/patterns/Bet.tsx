@@ -7,7 +7,7 @@ import { Hourglass } from "lucide-react";
 import { useRef, useState } from "react";
 import { modalOpen, typing } from "@/components/patterns/FloatPanel";
 import type { Asset, Bet, Stage } from "@core/types.ts";
-import { momentsOf, paceOf, paceWords, primaryOf, startOf, targetOf, type Moment, type PaceVerdict, type Tally } from "@core/bet.ts";
+import { checkpointsOf, checkpointWords, isAmount, momentsOf, nextCheckpoint, paceDetail, paceOf, paceWords, primaryOf, startOf, targetOf, type Moment, type PaceVerdict, type Tally } from "@core/bet.ts";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useKeys } from "@/hooks/useKeys";
@@ -139,7 +139,11 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
   const days = daysTo(bet.test?.by ?? "", now);
   const dead = bet.stage === "killed";
   const start = startOf(bet);
-  const pace = bet.stage === "testing" ? paceOf({ n, of, start, by: bet.test?.by ?? "" }, new Date(now).toLocaleDateString("en-CA")) : null;
+  const today = new Date(now).toLocaleDateString("en-CA");
+  const pace = bet.stage === "testing" ? paceOf({ n, of, start, by: bet.test?.by ?? "", amount: isAmount({ pass: bet.test?.pass, primary: bet.primary }) }, today) : null;
+  const detail = pace ? paceDetail(pace) : null;
+  // A tool's reading has no day-by-day history here, so today's count stands in for a checkpoint's day.
+  const checkpoint = bet.stage === "testing" ? nextCheckpoint(checkpointsOf(bet, n, today, auto ? [] : (bet.tally ?? []))) : null;
   const moments = momentsOf(bet, assets);
   const save = (next: Bet) => {
     setBusy(true);
@@ -163,7 +167,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
         { id: "kill", label: "Kill it", sub: "Say why; the board stays as a record", key: "X", run: () => setKilling(true) },
       ];
   // The test is over short of its number: the stop rule says kill, so that's the one to press.
-  if (!dead && pace?.verdict === "over" && of !== null && n < of) options.unshift(...options.splice(2, 1));
+  if (!dead && ((pace?.verdict === "over" && of !== null && n < of) || checkpoint?.state === "missed")) options.unshift(...options.splice(2, 1));
   // The keys on the rows work while the bet card has focus (B on the board brings it there), so
   // they never collide with the board's own keys.
   const card = useRef<HTMLElement>(null);
@@ -263,7 +267,14 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
             </figure>
           )}
           <p role="status" className={cn("text-xs leading-relaxed", paceTone(pace.verdict))}>{paceWords(pace)}</p>
+          {detail && <p className="text-xs leading-relaxed text-muted-foreground tabular-nums">{detail}</p>}
         </div>
+      )}
+      {checkpoint && (
+        <p className={cn("flex items-start gap-2 text-xs leading-relaxed", checkpoint.state === "missed" ? "text-warning" : "text-muted-foreground")}>
+          <span className={cn("mt-[5px] size-1.5 shrink-0 rounded-full", checkpoint.state === "missed" ? "bg-warning" : "ring-1 ring-muted-foreground")} aria-hidden="true" />
+          {checkpointWords(checkpoint)}
+        </p>
       )}
       {killing ? (
         <form

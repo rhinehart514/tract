@@ -95,6 +95,29 @@ export function BetSentence({ product, bet, onSaved }: { product: string; bet: B
     run();
   };
 
+  // One checkpoint on the way, written here; a file can hold more, and they're kept.
+  const firstCheck = bet?.checkpoints?.[0];
+  const [checkBy, setCheckBy] = useState(firstCheck?.by ?? "");
+  const [checkN] = useState(firstCheck ? String(firstCheck.atLeast) : "");
+  const [checkError, setCheckError] = useState<string | null>(null);
+  const check = useRef({ by: firstCheck?.by ?? "", n: firstCheck ? String(firstCheck.atLeast) : "" });
+  const saveCheck = (part: "by" | "n", text: string) => {
+    let value = text.trim();
+    if (part === "by" && value) {
+      const iso = readDate(value);
+      if (iso === null) return setCheckError("Couldn't read that date. Try “Jan 15”.");
+      value = iso;
+      setCheckBy(iso);
+    }
+    if (part === "n" && value && !/^\d+$/.test(value)) return setCheckError("Write the checkpoint as a whole number, like 3.");
+    setCheckError(null);
+    check.current = { ...check.current, [part]: value };
+    const { by: cb, n: cn } = check.current;
+    // Half-written: wait for the other blank. Both empty: no checkpoint.
+    if (Boolean(cb) !== Boolean(cn)) return;
+    save((b) => ({ ...b, checkpoints: [...(cb && cn ? [{ by: cb, atLeast: Number(cn) }] : []), ...(b.checkpoints ?? []).slice(1)] }));
+  };
+
   const days = by ? Math.ceil((Date.parse(`${by}T00:00:00`) - now) / 86_400_000) : null;
 
   return (
@@ -106,8 +129,16 @@ export function BetSentence({ product, bet, onSaved }: { product: string; bet: B
         {days !== null && <span className="tabular-nums"> ({days >= 0 ? `${days} ${days === 1 ? "day" : "days"} left` : `${-days} days ago`})</span>}: if fewer than{" "}
         <Blank initial={initial.pass} label="How many must pay" hint="how many" onType={(v) => typed("pass", () => savePass(v))} onDone={(v) => left("pass", () => savePass(v))} /> pay, I stop.
       </p>
+      <p className="text-sm text-muted-foreground">
+        On the way, if fewer than <Blank initial={checkN} label="Checkpoint count" hint="how many" invalid={Boolean(checkError) && !/date/.test(checkError ?? "")} onType={(v) => typed("check-n", () => saveCheck("n", v), 800)} onDone={(v) => left("check-n", () => saveCheck("n", v))} /> by{" "}
+        <Blank key={checkBy} initial={checkBy ? dateOf(checkBy, true) : ""} label="Checkpoint date" hint="when" invalid={/date/.test(checkError ?? "")} onType={() => setCheckError(null)} onDone={(v) => saveCheck("by", v)} />, I stop early. <span className="text-xs">(optional)</span>
+      </p>
       <div className="text-xs empty:hidden" aria-live="polite">
-        {dateError ? (
+        {checkError ? (
+          <p role="alert" className="text-destructive">
+            {checkError}
+          </p>
+        ) : dateError ? (
           <p role="alert" className="text-destructive">
             Couldn't read that date. Try “Jan 5, 2027”.
           </p>

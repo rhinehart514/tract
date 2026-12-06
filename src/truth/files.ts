@@ -57,6 +57,8 @@ const BetSchema = z.object({
   tally: z.array(z.object({ on: z.string(), n: z.number().int().min(0) })).optional(),
   // Each call, with the count it was made at.
   log: z.array(z.object({ on: z.string(), stage: z.enum(STAGES), why: z.string().default(""), n: z.number().int().min(0).optional() })).default([]),
+  // Earlier checks on the way: "at least 3 by 2027-01-15, or stop". Older files have none.
+  checkpoints: z.array(z.object({ by: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a checkpoint's by is a date like 2027-01-15"), atLeast: z.number().int().min(0) })).optional(),
 });
 
 // One of Claude's changes, with the board as it was before, so it can be undone.
@@ -315,7 +317,7 @@ export const readTruth = (repo: string): TruthFiles => {
     claims: d.facts.map((f) => toRaw(f, fileDay)),
     lock: Object.fromEntries(d.facts.flatMap((f) => (f.confirmed ? [[f.id.toLowerCase(), { fingerprint: f.confirmed.print, excerpt: f.confirmed.excerpt, confirmedAt: f.confirmed.on }]] : []))),
     rules: d.rules as StrategyRule[],
-    bet: d.bet ? { stage: d.bet.stage, says: d.bet.says, test: d.bet.test ?? null, primary: d.bet.primary, count: d.bet.count ?? null, ...(d.bet.tally?.length ? { tally: d.bet.tally } : {}), log: d.bet.log } : null,
+    bet: d.bet ? { stage: d.bet.stage, says: d.bet.says, test: d.bet.test ?? null, primary: d.bet.primary, count: d.bet.count ?? null, ...(d.bet.tally?.length ? { tally: d.bet.tally } : {}), log: d.bet.log, ...(d.bet.checkpoints?.length ? { checkpoints: d.bet.checkpoints } : {}) } : null,
     version: createHash("sha256").update(said).digest("hex").slice(0, 8),
   };
 };
@@ -343,7 +345,7 @@ export const writeOfferFields = (t: TruthFiles, fields: Partial<{ message: strin
 
 export const writeBet = (t: TruthFiles, bet: Bet | null): void =>
   void updateDoc(t.dir, (d) => {
-    d.bet = bet ? { stage: bet.stage, says: bet.says, primary: bet.primary, log: bet.log, ...(bet.test ? { test: bet.test } : {}), ...(bet.count ? { count: bet.count } : {}), ...(bet.tally?.length ? { tally: bet.tally } : {}) } : undefined;
+    d.bet = bet ? { stage: bet.stage, says: bet.says, primary: bet.primary, log: bet.log, ...(bet.test ? { test: bet.test } : {}), ...(bet.count ? { count: bet.count } : {}), ...(bet.tally?.length ? { tally: bet.tally } : {}), ...(bet.checkpoints?.length ? { checkpoints: bet.checkpoints } : {}) } : undefined;
   });
 
 // What a new version of a claim carries. Unset fields keep the current version's.

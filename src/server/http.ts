@@ -391,6 +391,8 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: s
           // Left out, the count stays as last saved: a keep/kill call never undoes a count typed a moment before.
           count: z.object({ n: z.number().int().min(0).max(1_000_000), on: Day }).nullable().optional(),
           log: z.array(z.object({ on: z.string().max(40), stage: z.enum(STAGES), why: z.string().max(300).default(""), n: z.number().int().min(0).max(1_000_000).optional() })).max(200).default([]),
+          // Earlier checks on the way. Left out, they stay as last saved; [] clears them.
+          checkpoints: z.array(z.object({ by: Day, atLeast: z.number().int().min(0).max(1_000_000) })).max(12).optional(),
         }),
       ),
       (c) => {
@@ -400,7 +402,8 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: s
         // A call on a bet a tool counts is made at the tool's number, not the last hand count.
         const reading = primaryOf(b.primary, Object.values(gtm.readings.latest(P)).flat());
         const log = reading ? b.log.map((e, i) => (i >= (was?.log.length ?? 0) && e.n === undefined ? { ...e, n: reading.value } : e)) : b.log;
-        const saved = gtm.truth.setBet(P, { ...b, log, count: b.count === undefined ? (was?.count ?? null) : b.count });
+        const checkpoints = b.checkpoints ?? was?.checkpoints;
+        const saved = gtm.truth.setBet(P, { ...b, log, count: b.count === undefined ? (was?.count ?? null) : b.count, checkpoints: checkpoints?.length ? checkpoints : undefined });
         const said =
           b.stage !== (was?.stage ?? "testing") ? `Called the bet: ${b.stage === "killed" ? "killed it" : b.stage === "scaling" ? "keep and scale" : b.stage}` : b.count && b.count.n !== was?.count?.n ? `Counted ${b.count.n} for the bet` : b.says !== (was?.says ?? "") ? "Rewrote the bet" : (b.test?.pass ?? "") !== (was?.test?.pass ?? "") || (b.test?.by ?? "") !== (was?.test?.by ?? "") ? "Changed the bet's test" : "";
         if (said) gtm.activity.record(P, { page: gtm.truth.pages(P).page, who: "you", kind: "bet", said });

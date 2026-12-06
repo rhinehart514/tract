@@ -315,10 +315,13 @@ export function Gallery() {
         <Section title="The bet and Claude's change" note="The bet card in the Claude tab when nothing is selected; Claude's last change above it, edit by edit, until you keep or undo it.">
           <div className="grid gap-6 rounded-frame bg-canvas p-6 md:grid-cols-2">
             <State label="Bet, 3 of 10 with days left" className="max-w-[360px]">
-              <BetCard product="strelva" gtm="Agencies first" bet={{ ...bet, says: "Agency owners pay $49/mo for owner approval", test: { by: "2027-01-05", pass: "10 paying agencies" }, count: { n: 3, on: "2026-12-01" } }} onChanged={noop} onEdit={noop} />
+              <BetCard product="strelva" gtm="Agencies first" bet={{ ...bet, says: "Agency owners pay $49/mo for owner approval", test: { by: "2027-01-05", pass: "10 paying agencies" }, count: { n: 3, on: "2026-12-01" }, tally: [{ on: "2026-11-24", n: 1 }, { on: "2026-12-01", n: 3 }], checkpoints: [{ by: "2026-12-28", atLeast: 5 }] }} onChanged={noop} onEdit={noop} />
             </State>
             <State label="Claude's change" className="max-w-[360px]">
               <ChangeReview change={{ at: "2026-12-04T10:00:00Z", by: "claude", why: "Make agents the front door.", added: ["mcp-registry"], changed: ["agents"], removed: [], kept: ["agency-owners"] }} nodes={ws.architecture.nodes} settled={false} busy={false} now={Date.parse("2026-12-04T10:05:00Z")} onSelect={noop} onKeep={noop} onUndo={noop} />
+            </State>
+            <State label="Bet that missed a checkpoint" className="max-w-[360px]">
+              <BetCard product="strelva" gtm="Freelancers" bet={{ ...bet, says: "Freelancers pay $19/mo for client approvals", test: { by: "2027-01-05", pass: "10 paying freelancers" }, count: { n: 1, on: "2026-11-28" }, tally: [{ on: "2026-11-28", n: 1 }], checkpoints: [{ by: "2026-12-01", atLeast: 3 }] }} onChanged={noop} onEdit={noop} />
             </State>
           </div>
         </Section>

@@ -58,7 +58,7 @@ the board, rows in a table and sentences in copy all **reference** objects; none
 |---|---|---|
 | Proof | Any claim with proof has a status. When the proof changes, everything that relies on it is flagged | Today's anchors and locks, extended to evidence |
 | Time | Supersede, never overwrite. Any object's history; compare any two dates | `valid_from`, `valid_to`, `expired_at` (Graphiti's fields) |
-| Math | All numbers come from pure TypeScript in `src/core`: unit economics, a bet's chance of passing, thresholds. Agents propose assumptions, code computes | New |
+| Math | All numbers come from pure TypeScript in `src/core`: unit economics, a bet's chance of passing, thresholds. Agents propose assumptions, code computes | `src/core/chance.ts` (a bet's chance of passing); unit economics and assumptions are next |
 | Attribution | Refs on every link and payment; outcomes land on the objects that caused them | `src/core/ref.ts`, Stripe `client_reference_id` |
 | Safety | Web and inbound content is tagged untrusted and cleaned before a model sees it. Agents propose; every yes says what it touches ([0010](./adr/0010-a-yes-through-your-own-accounts.md)) | Agent SDK hooks: PostToolUse rewrite, PreToolUse defer |
 | Memory | What's reusable (channel results, buyer objections, structures that worked) separated from one product's state. Every record that crosses products carries a **scope** (universal, category, channel or company) and a **decay clock** (observed date and sample size). Agents weight old or narrow learnings down and run Verify before a new bet rests on one | Postgres plus pgvector embeddings |

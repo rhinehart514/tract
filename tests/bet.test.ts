@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createGtm } from "../src/app.ts";
-import { momentsOf, paceOf, paceWords, primaryOf, startOf, withHistory } from "../src/core/bet.ts";
+import { checkpointsOf, checkpointWords, isAmount, momentsOf, nextCheckpoint, paceDetail, paceOf, paceWords, primaryOf, startOf, withHistory } from "../src/core/bet.ts";
 import type { Bet } from "../src/core/types.ts";
 import { why } from "../src/canvas/runner.ts";
 import { openDb } from "../src/shared/db.ts";
@@ -54,15 +54,33 @@ describe("the count's history", () => {
 
 describe("the pace", () => {
   const at = (n: number, today: string) => paceOf({ n, of: 10, start: "2027-01-01", by: "2027-01-31" }, today);
-  it("says behind, on pace or ahead from the rate so far, and waits a few days before judging", () => {
+  it("is the chance of passing from the counts so far, and waits for enough evidence before judging", () => {
     expect(at(1, "2027-01-02").verdict).toBe("early");
-    expect(at(2, "2027-01-11")).toMatchObject({ verdict: "behind", projected: 6 });
-    expect(paceWords(at(2, "2027-01-11"))).toMatch(/^Behind: on pace for 6 of 10\. Needs 2\.8 a week, getting 1\.4\.$/);
+    // Under three counted, a week isn't up yet: still too early.
+    expect(at(2, "2027-01-06")).toMatchObject({ verdict: "early", chance: null });
+    expect(paceWords(at(2, "2027-01-06"))).toBe("Too early to tell: 5d in, 2 so far.");
+    // 2 in 10 days, 8 more in 20: a straight line says 6; the chance says it's unlikely.
+    const behind = at(2, "2027-01-11");
+    expect(behind).toMatchObject({ verdict: "behind", projected: 6 });
+    expect(behind.chance).toBeGreaterThan(0.15);
+    expect(behind.chance).toBeLessThan(0.25);
+    expect(paceWords(behind)).toMatch(/^About 1 in 5 chance of reaching 10 by Jan 31\. 2 so far, in 10d\.$/);
+    expect(paceDetail(behind)).toMatch(/^Likely ends between \d+ and \d+\. Needs 2\.8 a week, getting 1\.4\.$/);
+    // On a straight line exactly on pace: about even.
     expect(at(4, "2027-01-13")).toMatchObject({ verdict: "on-pace", projected: 10 });
     expect(at(6, "2027-01-11").verdict).toBe("ahead");
-    expect(at(10, "2027-01-20").verdict).toBe("passed");
+    expect(at(10, "2027-01-20")).toMatchObject({ verdict: "passed", chance: 1 });
     expect(at(3, "2027-02-02").verdict).toBe("over");
     expect(paceOf({ n: 3, of: null, start: "2027-01-01", by: "2027-01-31" }, "2027-01-10").verdict).toBe("unknown");
+  });
+
+  it("gives money no odds: amounts aren't counts", () => {
+    expect(isAmount({ pass: "$500 MRR" })).toBe(true);
+    expect(isAmount({ pass: "10 paying", primary: "Revenue" })).toBe(true);
+    expect(isAmount({ pass: "10 paying", primary: "Paying landlords" })).toBe(false);
+    const p = paceOf({ n: 200, of: 500, start: "2027-01-01", by: "2027-01-31", amount: true }, "2027-01-11");
+    expect(p).toMatchObject({ chance: null, verdict: "ahead", projected: 600 });
+    expect(paceWords(p)).toBe("200 so far in 10d. At that rate, about 600 of 500 by Jan 31; amounts vary too much to give odds.");
   });
 
   it("starts again from the day a killed bet came back", () => {
@@ -79,7 +97,49 @@ describe("the pace", () => {
     gtm.truth.setBet("strelva", bet({ count: { n: 1, on: "2027-01-05" } }));
     const row = gtm.portfolio("2027-01-15").find((r) => r.product === "strelva");
     expect(row?.pace).toMatchObject({ verdict: "behind" });
-    expect(row?.due).toMatch(/^Behind pace: needs [\d.]+ a week, getting [\d.]+\. Change the plan or the bet\?$/);
+    expect(row?.pace?.chance).toBeLessThan(0.1);
+    expect(row?.pace?.says).toMatch(/chance of reaching 10 by Jan 31\. 1 so far, in 14d\.$/);
+    expect(row?.due).toMatch(/^Only (less than )?1 in \d+ chance to pass: needs [\d.]+ a week, getting [\d.]+\. Change the plan or the bet\?$/);
+  });
+});
+
+describe("checkpoints", () => {
+  const withChecks = bet({ checkpoints: [{ by: "2027-01-20", atLeast: 6 }, { by: "2027-01-10", atLeast: 3 }], tally: [{ on: "2027-01-05", n: 1 }, { on: "2027-01-12", n: 4 }] });
+  it("reads each against the count on its day, oldest first", () => {
+    const all = checkpointsOf(withChecks, 4, "2027-01-15");
+    expect(all).toEqual([
+      { by: "2027-01-10", atLeast: 3, n: 1, state: "missed" },
+      { by: "2027-01-20", atLeast: 6, n: null, state: "later" },
+    ]);
+    // A missed one waits on a call before the next one shows.
+    expect(checkpointWords(nextCheckpoint(all) as never)).toBe("Missed the Jan 10 check: 1 of 3. Your rule says stop.");
+  });
+
+  it("counts a call after a missed one as the answer, and shows the next", () => {
+    const called = { ...withChecks, log: [...withChecks.log, { on: "2027-01-11", stage: "testing" as const, why: "Testing 14 more days." }] };
+    const all = checkpointsOf(called, 4, "2027-01-15");
+    expect(all[0]?.state).toBe("called");
+    expect(checkpointWords(nextCheckpoint(all) as never)).toBe("Next check: at least 6 by Jan 20, or stop.");
+  });
+
+  it("uses today's count when nothing was counted day by day, and skips ones before the test began", () => {
+    const b = bet({ checkpoints: [{ by: "2026-12-01", atLeast: 9 }, { by: "2027-01-10", atLeast: 3 }] });
+    expect(checkpointsOf(b, 5, "2027-01-15", [])).toEqual([{ by: "2027-01-10", atLeast: 3, n: 5, state: "met" }]);
+    expect(checkpointsOf(bet(), 5, "2027-01-15")).toEqual([]);
+  });
+
+  it("saves in the file, loads from older files without them, and shows in the portfolio", () => {
+    const dir = mkdtempSync(join(tmpdir(), "tract-bet-"));
+    cpSync(EXAMPLE, dir, { recursive: true });
+    const gtm = createGtm(openDb(":memory:"));
+    gtm.truth.register(dir);
+    gtm.truth.setBet("strelva", bet());
+    expect(gtm.truth.offer("strelva").bet?.checkpoints).toBeUndefined();
+    gtm.truth.setBet("strelva", bet({ count: { n: 1, on: "2027-01-05" }, checkpoints: [{ by: "2027-01-10", atLeast: 3 }] }));
+    expect(gtm.truth.offer("strelva").bet?.checkpoints).toEqual([{ by: "2027-01-10", atLeast: 3 }]);
+    const row = gtm.portfolio("2027-01-15").find((r) => r.product === "strelva");
+    expect(row?.checkpoint).toMatchObject({ state: "missed", n: 1, atLeast: 3 });
+    expect(row?.due).toBe("Missed the Jan 10 check: 1 of 3. Your rule says stop. Kill it, or say why it goes on?");
   });
 });
 
