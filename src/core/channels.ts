@@ -1,10 +1,12 @@
 // Channels: how copy leaves Tract. Each defines its fields, its hard spatial
 // limits (which block approval unless a person overrides them) and the links a
-// person uses to deliver it. Tract never sends anything itself.
+// person uses to deliver it. Tract never sends anything itself. The numbers, their
+// sources and the dates they were checked live in the distribution index.
 
 import { renderCitations } from "./claimtext.ts";
 import { gmailComposeUrl } from "./compose.ts";
 import { emailCraft } from "./lint.ts";
+import { graphemes, limitOf, xLength } from "./distribution.ts";
 import { tagLinks } from "./ref.ts";
 import type { ChannelId, ChannelInfo, Check, Claim } from "./types.ts";
 
@@ -29,14 +31,12 @@ export interface Channel extends ChannelInfo {
 }
 
 const words = (t: string): number => (t.match(/\S+/g) ?? []).length;
-const limit = (id: string, label: string, n: number, max: number, unit: string, hint: string, hard = true): Check => ({
-  id,
-  label,
-  value: `${n}/${max} ${unit}`,
-  ok: n > 0 && n <= max,
-  hint,
-  hard,
-});
+// A check against one of the channel's indexed limits.
+const limit = (channel: ChannelId, id: string, n: number): Check => {
+  const l = limitOf(channel, id);
+  return { id, label: l.label, value: `${n}/${l.max} ${l.unit === "graphemes" ? "chars" : l.unit}`, ok: n > 0 && n <= l.max, hint: l.hint, hard: l.hard };
+};
+const fits = (channel: ChannelId, id: string, n: number): boolean => n <= limitOf(channel, id).max;
 
 const email: Channel = {
   id: "email",
@@ -45,8 +45,7 @@ const email: Channel = {
   oneToOne: true,
   fields: { to: true, subject: true, title: false },
   placeholder: "Write it the way you'd say it.",
-  // Gmail on a phone shows about 35 characters of a subject.
-  limits: (t) => [limit("subject_len", "Subject fits a phone", t.subject.length, 35, "chars", "Phones cut subjects past 35 characters."), limit("body_len", "Length", words(t.body), 150, "words", "Over 150 words, nobody reads it.")],
+  limits: (t) => [limit("email", "subject_len", t.subject.length), limit("email", "body_len", words(t.body))],
   craft: (t, first) => emailCraft(t.subject, t.body, first),
   deliveries: (t) => [{ label: "Open in Gmail", url: gmailComposeUrl(t.to, t.subject, t.body) }],
 };
@@ -58,18 +57,14 @@ const post: Channel = {
   oneToOne: false,
   fields: { to: false, subject: false, title: false },
   placeholder: "Say the pattern you saw. One idea.",
-  // Only X and Bluesky stop at 280; Hacker News, LinkedIn and Reddit take longer posts.
-  limits: (t) => [limit("post_len", "Fits X and Bluesky", t.body.length, 280, "chars", "Longer is fine for Hacker News, LinkedIn or Reddit, not for X or Bluesky.", false)],
+  // X stops at 280 and Bluesky at 300; Hacker News, LinkedIn and Reddit take longer posts. Never blocks.
+  limits: (t) => [limit("post", "post_len", xLength(t.body))],
   craft: (t) => [{ id: "links", label: "Links", value: String((t.body.match(/https?:\/\//g) ?? []).length), ok: (t.body.match(/https?:\/\//g) ?? []).length <= 1, hint: "At most one link.", hard: false }],
-  // A reply goes where they said it; a short post can open X or Bluesky ready to go.
+  // A reply goes where they said it; a post that fits opens X or Bluesky ready to go.
   deliveries: (t, sourceUrl) => [
     ...(sourceUrl ? [{ label: "Open the thread to reply", url: sourceUrl }] : []),
-    ...(t.body.length > 280
-      ? []
-      : [
-          { label: "Open X", url: `https://x.com/intent/post?text=${encodeURIComponent(t.body)}` },
-          { label: "Open Bluesky", url: `https://bsky.app/intent/compose?text=${encodeURIComponent(t.body)}` },
-        ]),
+    ...(fits("post", "post_len", xLength(t.body)) ? [{ label: "Open X", url: `https://x.com/intent/post?text=${encodeURIComponent(t.body)}` }] : []),
+    ...(fits("post", "bluesky_len", graphemes(t.body)) ? [{ label: "Open Bluesky", url: `https://bsky.app/intent/compose?text=${encodeURIComponent(t.body)}` }] : []),
   ],
 };
 
@@ -80,7 +75,7 @@ const page: Channel = {
   oneToOne: false,
   fields: { to: false, subject: false, title: true },
   placeholder: "The page that answers this. Lead with the answer.",
-  limits: (t) => [limit("title_len", "Title", t.title.length, 70, "chars", "Search cuts titles past 70.")],
+  limits: (t) => [limit("page", "title_len", t.title.length)],
   craft: (t) => [{ id: "depth", label: "Depth", value: `${words(t.body)} words`, ok: words(t.body) >= 150, hint: "An answer needs about 150 words.", hard: false }],
   deliveries: () => [],
 };
@@ -92,7 +87,7 @@ const listing: Channel = {
   oneToOne: false,
   fields: { to: false, subject: false, title: true },
   placeholder: "What a directory should say about you.",
-  limits: (t) => [limit("listing_len", "Fits a listing", t.body.length, 500, "chars", "Directories cut at 500.")],
+  limits: (t) => [limit("listing", "listing_len", t.body.length)],
   craft: () => [],
   deliveries: (_t, url) => [{ label: "Open the directory", url }],
 };
@@ -108,9 +103,10 @@ const hero: Channel = {
   limits: (t) => {
     const props = t.body.split("\n").filter((l) => /^\s*[-*•]\s+/.test(l)).length;
     return [
-      limit("headline_words", "Headline", words(t.title), 10, "words", "A hero headline is read in one glance."),
-      { id: "props", label: "Value props", value: `${props}/3`, ok: props <= 3, hint: "More than three and none land.", hard: true },
-      limit("hero_words", "Total words", words(t.title) + words(t.body), 45, "words", "Heroes that need scrolling don't work."),
+      limit("hero", "headline_words", words(t.title)),
+      // No bullets is fine: the props check only stops a fourth.
+      { ...limit("hero", "props", props), value: `${props}/${limitOf("hero", "props").max}`, ok: fits("hero", "props", props) },
+      limit("hero", "hero_words", words(t.title) + words(t.body)),
     ];
   },
   craft: () => [],
