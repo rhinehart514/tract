@@ -1,0 +1,218 @@
+# Tract's architecture
+
+The target architecture, decided 2026-12-06. This file is the authority on where Tract is going. The
+code doesn't match it yet, and the last section says what changes first. Explorations that led here are
+in [docs/explorations](./explorations). Decisions are recorded in [docs/adr](./adr).
+
+## What Tract is
+
+An environment where people and agents work on the same commercial objects to research, decide, make,
+ship and learn. It's built first for a studio running many products ([0015](./adr/0015-studio-first.md)).
+Every commercial domain is a way of looking at one small set of shared objects, not a module with its own
+data.
+
+## Three tensions it has to resolve
+
+1. **Feedback is slow.** Code gets a compiler and tests in seconds. Commercial work hears back days or
+   weeks later, and noisily. Tract answers this with three speeds of feedback, all wired to the objects
+   that caused them:
+   - **Instant:** proof checks, rule checks and deterministic math (`tract check`, `tract ci`).
+   - **Days:** leading numbers such as clicks, replies and installs, arriving by ref.
+   - **Weeks:** revenue and retention, compared against the bet's forecast.
+2. **Nine domains, one kernel.** Six object kinds carry every domain ([0012](./adr/0012-one-kernel-shared-objects.md)).
+3. **One product's depth, many businesses' learning.** Strategy lives with each product's code. What's
+   shared and personal lives in one Postgres that can span the studio ([0011](./adr/0011-strategy-in-git-the-rest-in-postgres.md)).
+
+## The kernel
+
+| Object | What it is | Lives in |
+|---|---|---|
+| **Subject** | A real thing with stable ids and merge history: a product, a market, a rival, a group of buyers, a channel, a customer account, a person | `.tract` for non-people; Postgres for people and accounts |
+| **Evidence** | Immutable and dated: a page snapshot, a quote, a reading, a Stripe event, a code check. Never overwritten | Postgres, content-hashed |
+| **Claim** | An interpreted statement with proof (code or evidence), `valid_from`, `valid_to`, confidence and who made it. Kinds: fact, belief about the market, assumption, locked decision | `.tract` |
+| **Asset** | Copy and other market-facing work, built from claims and named values | `.tract`; published into the repo |
+| **Bet** | A move: the claims it rests on, its assets, its channel, a target number, a forecast and a stop rule. A GTM's arms are bets on different offers | `.tract` |
+| **Outcome** | A measured result tied to its bet, asset and subject by ref | Postgres for rows; `.tract` for totals with no people in them |
+
+**Links** between objects are typed and time-bounded ("competes with since March").
+
+**Offers and audiences are components.** Each GTM uses them with overrides
+([0013](./adr/0013-an-offer-per-gtm.md)). Prices and facts are named values that copy refers to. Cards on
+the board, rows in a table and sentences in copy all **reference** objects; none of them owns data.
+
+**How each domain uses the kernel:**
+
+| Domain | What it does with the objects |
+|---|---|
+| Research | Gathers evidence; creates and updates subjects and claims |
+| Strategy | Locks the claims that matter (buyer, promise, price, differentiation) and picks bets |
+| Distribution | Channel subjects, their cost and reach, and the assets placed on them |
+| Creative | Assets bound to locked claims and verified facts |
+| Revenue and Customers | Account subjects, their evidence and outcomes; relationship state derived, never typed ([0014](./adr/0014-outcomes-and-relationships-return.md)) |
+| Experiments and Performance | Bets move through draft, live, measured, kept or killed. Outcomes against forecasts raise or lower a claim's confidence |
+| Portfolio | Queries across every product's objects; patterns that worked move to products with a similar buyer |
+
+## Engines, each built once
+
+| Engine | Does | Built on |
+|---|---|---|
+| Proof | Any claim with proof has a status. When the proof changes, everything that relies on it is flagged | Today's anchors and locks, extended to evidence |
+| Time | Supersede, never overwrite. Any object's history; compare any two dates | `valid_from`, `valid_to`, `expired_at` (Graphiti's fields) |
+| Math | All numbers come from pure TypeScript in `src/core`: unit economics, a bet's chance of passing, thresholds. Agents propose assumptions, code computes | New |
+| Attribution | Refs on every link and payment; outcomes land on the objects that caused them | `src/core/ref.ts`, Stripe `client_reference_id` |
+| Safety | Web and inbound content is tagged untrusted and cleaned before a model sees it. Agents propose; every yes says what it touches ([0010](./adr/0010-a-yes-through-your-own-accounts.md)) | Agent SDK hooks: PostToolUse rewrite, PreToolUse defer |
+| Memory | What's reusable (channel results, buyer objections, structures that worked) separated from one product's state. Every record that crosses products carries a **scope** (universal, category, channel or company) and a **decay clock** (observed date and sample size). Agents weight old or narrow learnings down and run Verify before a new bet rests on one | Postgres plus pgvector embeddings |
+
+## The distribution index
+
+A Context7 for distribution ([0016](./adr/0016-distribution-index.md)). Coding agents got better once they
+could pull current library docs instead of guessing. Commercial agents fail the same way: they don't know
+how a channel works this month. The index is a versioned, structured, agent-readable record of each
+channel:
+
+- **Mechanics and rules:** limits, formats, submission steps, community rules, deliverability thresholds,
+  and what ranking or review requires. Each entry has a source and the date it was checked. Today's six
+  hard-coded channels in `src/core/channels.ts` are the seed. Bluesky's limit there is already out of
+  date (280, not 300), which is exactly the problem the index solves.
+- **Bindings:** which MCP server, CLI or API acts on or measures the channel, with its auth scopes, rate
+  limits and unit costs.
+- **What happened:** cost floors, bounce rates and conversion from the studio's own outcomes. Each entry
+  has a scope and a decay clock (see Memory below).
+
+Agents query it the way they query Context7: resolve a channel, then ask about it. It's served over Tract's
+MCP. Public mechanics and bindings are a shared, versioned dataset that can later be published as its own
+MCP server and become a way people find Tract. The studio's observed results live in Postgres and never
+leave the studio unless it opts in.
+
+## Runtime operations
+
+Six operations, each with a deterministic half that code owns and a judgment half that agents own. Every
+operation takes and returns kernel objects and can read the distribution index. These are the contracts
+under the thirteen interactions people see.
+
+| Operation | Code owns | Agent owns | Person's interactions it serves |
+|---|---|---|---|
+| Discover | Cache lookup, spend cap, storing raw evidence | Choosing angles and sources, filtering noise | ask |
+| Expand | Following links, deduplicating by stable id | Finding adjacent rivals, audiences, channels | open, connect |
+| Compare | Aligning fields, numeric diffs, unit math | Naming the gaps and trade-offs | compare, fork |
+| Verify | Proof freshness, code parity, receipt links | Hunting for contradicting evidence | check |
+| Monitor | Scheduled fetch, diffing, routing | Judging whether a change matters | watch |
+| Synthesize | Keeping every citation on every output | Forming a thesis, an angle, a bet, copy | make |
+
+Select, edit, decide, publish and history are the person's own interactions. Decide and publish are never
+agent operations (0010).
+
+Work emerges from composition, not from features. One example: Monitor (a rival's pricing), plus Discover
+(searches for alternatives), plus Compare (against your facts), plus the index (search ad cost and rules).
+Together they produce a staged acquisition bet. No "competitor price rise" feature was ever written.
+
+## Layers
+
+```mermaid
+flowchart TB
+    S["Surfaces: canvas and portfolio app · tract CLI · MCP server · coding-agent hooks and PRs"]
+    A["Agents: collaborators on the selection · background watchers · verifiers (Agent SDK, 0009)"]
+    E["Kernel and engines: six objects · proof · time · math · attribution · safety · memory"]
+    D["Storage: .tract file in each repo (git) · Postgres (PGlite alone, shared for a studio)"]
+    X["Outside: the person's connectors through a per-server trust policy · sources · places work ships"]
+    S --> A --> E --> D
+    E --> X
+```
+
+**Surfaces.** Every operation works from the CLI and MCP before it gets a button. The app is a client of
+the same core ([AGENTS.md](../AGENTS.md) already keeps business logic out of React). MCP results are
+typed (`outputSchema`, `structuredContent`), with objects exposed as resources an agent can subscribe to.
+
+**Agents** have three roles, all on the Agent SDK:
+- **Collaborators** work on the person's selection.
+- **Watchers** run on a schedule, write evidence and surface only material changes.
+- **Verifiers** run deterministic checks, plus an adversarial pass that looks for missing stop rules and
+  counter-evidence.
+
+**Outside.** Tract builds no integrations of its own. It uses the person's connectors under a per-server
+trust policy, which replaces the name filter. Sources are optional and come through the person's keys:
+Firecrawl, Exa, DataForSEO, Similarweb, SEC EDGAR, Context7. The free layer comes first:
+- Playwright `ariaSnapshot` for pages
+- local embeddings
+- PostHog's query API
+- Search Console
+
+Work ships as pull requests, Gmail drafts, Stripe drafts and prefilled posts.
+
+## The experience
+
+Recorded in [explorations/ux](./explorations/ux/README.md), direction 2 with direction 4's portfolio:
+
+- **A product opens on a canvas of the real things:** its pages, threads, listings and rivals' pages,
+  with proof under every sentence, in the pen.dev look.
+- **Across products:** a ranked list of decisions above a portfolio table.
+- **Thirteen interactions work on every object:** select, open, edit, connect, compare, ask, make,
+  check, watch, fork, decide, history, publish.
+- **Selection is the agent's scope.**
+- **One history:** you can scrub it, and change shows on the objects themselves.
+- **Agent edits appear as tracked changes.**
+- **The coding agent takes part** through hooks, the status line and PRs.
+
+## Rules that keep it small
+
+1. **Headless first.** A capability exists in the CLI and MCP before it has a button.
+2. **One kernel.** No new schema for a domain unless it can't be expressed with the six objects.
+3. **Every number has a trail.** It cites evidence or an assumption, and unsourced numbers fail
+   `tract check`.
+4. **Subtraction beats configuration.** Fix defaults and agent composition before adding settings.
+5. **Own the model, the checks and the review; rent the pipes.**
+6. **A locked core and a fluid shell** ([0017](./adr/0017-locked-core-fluid-shell.md)).
+   - **The core is small and strict:** the kernel schema, the store interface, invariants, the math, the
+     safety gates, the six operation contracts, and the CLI and MCP contracts. It's guarded by strict
+     types, zod, unit tests and lint boundaries.
+   - **The shell can be generated fast and thrown away:** views, adapters, and domain playbooks as
+     Markdown skills.
+   - **Views are lenses over objects.** Changing a view never changes stored data.
+
+## Adopted from the outside proposal, and what changed
+
+The six-object kernel, the engines, the layers, the three agent roles and the five rules come from a
+proposal written without access to the code. They're adopted with these changes:
+
+- **Claim, not Belief; Asset, not Artifact.** Those names already exist in the code and glossary, and
+  plain words matter (0004).
+- **One `.tract` file, not a `.tract/` folder.** ADR 0007 chose one file on purpose, so coding agents
+  don't grep strategy during unrelated work. Revisit only if the file gets too large to review.
+- **Evidence isn't a rebuildable cache.** A page snapshot is a point in time; deleting it loses history.
+  It lives in Postgres, not a disposable local cache.
+- **No separate portfolio index.** The studio's shared Postgres is the rollup, which fits the team-scale
+  decision.
+- **Rollback doesn't exist for a send.** The gate states what can't be undone instead.
+- **A second outside proposal (2026-12-06) is adopted:** the distribution index, the six runtime
+  operations, the locked core and fluid shell, and scope and decay on cross-product learning. Its storage
+  line (`node:sqlite` plus syncing content-addressed blobs between studio machines) isn't adopted. It
+  conflicts with 0011, where a studio shares one Postgres. A `WorkspaceStore` interface in the core keeps
+  that choice swappable.
+- **WebMCP is experimental** (behind a Chromium flag, per Playwright's notes). The canvas exposes
+  selection over Tract's own MCP first.
+
+## What changes first
+
+A sequence of foundations, each keeping today's entry points: MCP tool names, routes, the CLI and the
+file.
+
+1. **The Agent SDK runner** (0009): structured results, spend caps, recorded cost, safety hooks.
+2. **Postgres through PGlite** (0011). This moves the sync `node:sqlite` calls, about 76 of them, to
+   async, and adds pgvector.
+3. **Evidence:** immutable, with url proof fingerprinting content. `add_signal` and previews write it.
+4. **Claims with time, confidence and authorship;** supersede instead of delete.
+5. **Subjects with stable ids.** Audiences and rivals become shared objects that cards reference. This
+   also fixes copy being checked against the "default" audience.
+6. **Outcomes by ref,** and relationship state.
+7. **The math module,** and assumptions.
+8. **Components and named values;** an offer per GTM.
+9. **The canvas of real things and the portfolio table.**
+
+## Not decided yet
+
+- How Tract is priced, and whether it's sold.
+- Where the studio's Postgres runs.
+- Whether the `.tract` file splits when it grows.
+- The per-server trust policy itself. It's a security rule and needs its own yes.
+- Products before code, killing a product as one step, and a business level above products. All three
+  are out of scope for now (0015).
