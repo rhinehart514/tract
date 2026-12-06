@@ -7,6 +7,7 @@
 //   tract hooks                   run tract check before every commit in this repo
 //   tract facts                   each fact and whether its code still proves it
 //   tract facts confirm <id|--all>   confirm facts whose proof you checked
+//   tract facts --history <id>    every version a fact (or belief, number, decision) has had, and who made each
 //   tract mcp                     serve the agent interface over stdio
 //   tract connect                 how to add the tract MCP to Codex, Cursor, T3 Code or any other agent
 //   tract watch [product]         every write to a product as it happens, in plain words
@@ -31,12 +32,13 @@ import { appUrl, ensureApp } from "./server/launch.ts";
 import { defaultDbPath, openDb } from "./shared/db.ts";
 import { quoted } from "./core/claimtext.ts";
 import { checkOffer, factState, FIX_IN_APP } from "./truth/check.ts";
+import { shortDay, sinceLine } from "./core/dates.ts";
 import { expandHome, installHook, startRepo } from "./truth/start.ts";
 import type { WebProof } from "./truth/anchors.ts";
 import { pageExcerpt, readPageNow } from "./signal/previews.ts";
 import { channelRecord, INDEX_VERSION, resolveChannels, type ChannelRecord } from "./core/distribution.ts";
 import { OUTCOME_KINDS, kindWords, moneyWords, totalsLine, type OutcomeKind } from "./core/outcomes.ts";
-import { pullResults } from "./canvas/results.ts";
+import { pullNow, startResultsSchedule } from "./canvas/schedule.ts";
 
 const [cmd = "open", ...args] = process.argv.slice(2);
 const cwd = process.cwd();
@@ -213,6 +215,13 @@ switch (cmd) {
     const url = await startServer(g, Number(process.env.TRACT_PORT ?? process.env.GTM_PORT ?? 4317), runner);
     out(`Tract is running at ${url}  (data: ${defaultDbPath()})`);
     out(runner ? "Claude Code answers requests from the board." : "Claude Code not found: requests wait for an agent connected with `tract mcp`.");
+    // While it runs, results come back once a day for products with a granted tool (TRACT_PULLS=off stops it).
+    if (runner && process.env.TRACT_PULLS !== "off")
+      startResultsSchedule(g, runner, {
+        onTick: (ticks) => {
+          for (const t of ticks) if (t.result) out(`${t.result.ok ? "✓" : "!"} Results for ${t.product}: ${t.result.note}${t.result.costUsd !== null ? ` ($${t.result.costUsd.toFixed(3)})` : ""}`);
+        },
+      });
     if (!args.includes("--no-open")) openWindow(url);
     break;
   }
@@ -303,10 +312,24 @@ switch (cmd) {
       }
       break;
     }
-    // Each fact in the app's words, then its id (for `tract facts confirm <id>`) and its proof.
+    if (args[0] === "--history" || args[0] === "history") {
+      const id = (args[1] ?? "").toLowerCase();
+      if (!id) fail("Name a fact id: tract facts --history <id>.");
+      const versions = g.truth.claimHistory(product, id);
+      if (!versions.length) fail(`No fact "${id}" in the .tract file, now or before.`);
+      // Oldest first, like the file: what it said, from when to when, who said it, and its proof.
+      for (const v of versions) {
+        const span = `${shortDay(v.since)} – ${v.until ? shortDay(v.until) : "now"}`;
+        out(`${span.padEnd(26)} ${quoted(v.text)}${v.dropped ? "  (dropped)" : ""}`);
+        const proof = v.proof ?? (v.evidence?.length ? `evidence ${v.evidence.join(", ")}` : v.value !== undefined ? `${v.value} ${v.unit ?? ""}`.trim() : "no proof");
+        out(`${"".padEnd(27)}by ${v.by === "you" ? "you" : v.by} · ${proof}${v.confidence ? ` · ${v.confidence} confidence` : ""}`);
+      }
+      break;
+    }
+    // Each fact in the app's words, then its id (for `tract facts confirm <id>`), its proof, and since when.
     for (const c of g.truth.offer(product).claims) {
       out(`${factState(c).padEnd(26)} ${quoted(c.text)}`);
-      out(`${"".padEnd(27)}${c.id} · ${c.anchor?.raw ?? "no proof"}`);
+      out(`${"".padEnd(27)}${c.id} · ${c.anchor?.raw ?? "no proof"} · ${sinceLine(c)}${c.versions ? ` · ${c.versions + 1} versions` : ""}`);
       if (c.status === "stale") out(`${"".padEnd(27)}was: ${c.confirmedExcerpt}\n${"".padEnd(27)}now: ${c.currentExcerpt}`);
     }
     break;
@@ -433,7 +456,7 @@ switch (cmd) {
     if (sub === "pull") {
       const runner = createAgentRunner(g.requests, g.connectors, defaultDbPath(), { bin: process.env.TRACT_CLAUDE ?? "claude", ...(process.env.TRACT_BUDGET ? { budgetUsd: Number(process.env.TRACT_BUDGET) } : {}) });
       out(`… Pulling results for ${P} by ref`);
-      const r = await pullResults(g, runner, P);
+      const r = await pullNow(g, runner, P);
       out(`${r.ok ? "✓" : "!"} ${r.note}`);
       for (const m of r.missing) out(`  ${m}`);
       out(`  ${r.recorded} new since ${r.since}${r.costUsd !== null ? ` · $${r.costUsd.toFixed(3)}` : ""}`);

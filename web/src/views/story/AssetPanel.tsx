@@ -53,7 +53,8 @@ export const assetState = (a: Asset, untrue = false): { text: string; tone: "qui
 
 // A piece of copy as it sits on the board, under its card.
 // untrue: an open alert says a fact in these words is no longer true.
-export function AssetChip({ asset, open, untrue = false, onOpen }: { asset: Asset; open: boolean; untrue?: boolean; onOpen: () => void }) {
+// results: what came back by ref, in one quiet line ("31 visits · $98"); nothing when nothing did.
+export function AssetChip({ asset, open, untrue = false, results = null, onOpen }: { asset: Asset; open: boolean; untrue?: boolean; results?: string | null; onOpen: () => void }) {
   const st = assetState(asset, untrue);
   return (
     <button
@@ -67,6 +68,7 @@ export function AssetChip({ asset, open, untrue = false, onOpen }: { asset: Asse
         <span className="block truncate text-sm text-foreground">{asset.title || asset.body.split("\n")[0] || KIND_LABEL[asset.kind]}</span>
         <span className={cn("block text-xs", untrue ? "line-clamp-2" : "truncate", st.tone === "warn" ? "text-warning" : st.tone === "ok" ? "text-success" : "text-muted-foreground")}>
           {KIND_LABEL[asset.kind]} · {st.text}
+          {results && <span className="text-muted-foreground tabular-nums"> · {results}</span>}
         </span>
       </span>
     </button>

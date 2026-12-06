@@ -37,6 +37,8 @@ export interface Outcomes {
   // When results were last pulled for a product, and how it went.
   pulled(product: string, p: Omit<Pull, "id" | "at" | "product">): Pull;
   lastPull(product: string): Pull | null;
+  // The latest pulls, worked or not, newest first: what the schedule and the daily ceiling read.
+  pulls(product: string, limit?: number): Pull[];
 }
 
 const EMAILISH = /[^\s@]+@[^\s@]+\.[^\s@]+/;
@@ -122,5 +124,8 @@ export const createOutcomes = (db: Sql): Outcomes => ({
   lastPull(product) {
     const r = db.one("select * from signal_pulls where product = ? and ok = 1 order by id desc limit 1", product);
     return r ? toPull(r) : null;
+  },
+  pulls(product, limit = 50) {
+    return db.all("select * from signal_pulls where product = ? order by id desc limit ?", product, limit).map(toPull);
   },
 });

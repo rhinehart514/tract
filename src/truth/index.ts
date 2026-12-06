@@ -4,7 +4,8 @@
 
 import { z } from "zod";
 import { withHistory } from "../core/bet.ts";
-import type { Architecture, Bet, PageInfo, BoardChange, Claim, ClaimStatus, Offer, Proposal, RuleKind, RuleScope, StrategyRule } from "../core/types.ts";
+import { createHash } from "node:crypto";
+import { CLAIM_KINDS, CONFIDENCES, RULE_KINDS, type Architecture, type Bet, type PageInfo, type BoardChange, type Claim, type ClaimStatus, type ClaimVersion, type Confidence, type Offer, type Proposal, type RuleKind, type RuleScope, type StrategyRule } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import type { EventBus } from "../shared/events.ts";
 import { json, num, str, type Sql } from "../shared/sql.ts";
@@ -12,18 +13,23 @@ import { writtenOnly } from "../core/claimtext.ts";
 import { addressFingerprint, parseAnchor, readAnchor, type WebProof } from "./anchors.ts";
 import { applyByAgent, keepChange, listHistory, readProduction, undoAgent, writeProduction } from "./architecture.ts";
 import { addPage, listPages, openPage, removePage, renamePage } from "./pages.ts";
-import { dropFact, readDoc, readTruth, updateDoc, writeBet, writeFact, writeLock, writeOfferFields, writeRules, type TruthFiles } from "./files.ts";
+import { claimHistory, dropClaimVersion, readDoc, readTruth, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
 
-// What a "fact" proposal carries: the fact (by id) and its new words, its new proof (path#phrase,
-// as the .tract file writes it), or that it should go. A person accepts it; only then is the file changed.
-export const FactChange = z
+// One change to a claim, of any kind: new words, new proof, new evidence, a new number, a new
+// confidence, dropping it, or a new claim (an id not in the file, with its kind). An agent proposes
+// it; a person accepts it, and only then the file changes, superseding the old version.
+// A fact's proof is path#phrase, as the .tract file writes it; a belief's is evidence ids from the
+// evidence store (get_evidence); an assumption is a number and its unit; a decision is its words.
+export const ClaimChange = z
   .object({
     claim: z
       .string()
       .trim()
       .min(1)
       .max(80)
+      .regex(/^[a-z0-9_.-]+$/i, "A claim id is letters, digits, dots, dashes or underscores.")
       .transform((s) => s.toLowerCase()),
+    kind: z.enum(CLAIM_KINDS).optional(),
     text: z.string().trim().min(3).max(300).optional(),
     proof: z
       .string()
@@ -31,11 +37,36 @@ export const FactChange = z
       .max(300)
       .regex(/^(?!https?:)[^#\s][^#]*#.*\S/i, "Give the proof as path#phrase: a file in the repo and words that appear in it.")
       .optional(),
+    evidence: z.array(z.number().int().positive()).min(1).max(20).optional(),
+    value: z.number().finite().optional(),
+    unit: z.string().trim().min(1).max(40).optional(),
+    confidence: z.enum(CONFIDENCES).optional(),
     drop: z.literal(true).optional(),
   })
+  .refine((c) => c.drop || [c.text, c.proof, c.evidence, c.value, c.unit, c.confidence].some((v) => v !== undefined), "Give new words, a new proof, evidence, a value, a confidence, or drop: true.")
+  .refine((c) => !(c.drop && [c.text, c.proof, c.evidence, c.value, c.unit, c.confidence, c.kind].some((v) => v !== undefined)), "Dropping a claim takes nothing else.");
+export type ClaimChange = z.output<typeof ClaimChange>;
+// The older, narrower form (propose_fact_change): a fact's new words, new proof, or dropping it.
+// Every fact change is also a claim change.
+export const FactChange = z
+  .object({ claim: z.string().trim().min(1).max(80).transform((s) => s.toLowerCase()), text: z.string().trim().min(3).max(300).optional(), proof: z.string().trim().max(300).optional(), drop: z.literal(true).optional() })
   .refine((c) => c.text !== undefined || c.proof !== undefined || c.drop, "Give new words, a new proof, or drop: true.")
-  .refine((c) => !(c.drop && (c.text !== undefined || c.proof !== undefined)), "Dropping a fact takes no new words or proof.");
-export type FactChange = z.output<typeof FactChange>;
+  .refine((c) => !(c.drop && (c.text !== undefined || c.proof !== undefined)), "Dropping a fact takes no new words or proof.")
+  .pipe(ClaimChange);
+export type FactChange = ClaimChange;
+
+// What an offer proposal carries: a new promise, buyer or offer line.
+export const OfferChange = z
+  .object({ message: z.string().trim().min(1).max(600).optional(), buyer: z.string().trim().min(1).max(600).optional(), offer: z.string().trim().min(1).max(600).optional() })
+  .refine((o) => o.message || o.buyer || o.offer, "Give a new promise, buyer or offer line.");
+
+const RuleChange = z.object({ scope: z.string().regex(/^(global|audience:[a-z0-9-]+|channel:[a-z]+)$/), kind: z.enum(RULE_KINDS), value: z.string().trim().min(1).max(1000) });
+
+// The belief a brief on a card is kept as ("" is the whole product). Card ids are slugs, so it's a valid claim id.
+export const briefClaimId = (nodeId: string): string => (nodeId ? `brief.${nodeId}` : "brief");
+
+// The words a person locked a decision on.
+const wordsPrint = (text: string): string => createHash("sha256").update(text.trim()).digest("hex").slice(0, 16);
 
 export interface ProductTruth {
   register(repo: string): Offer;
@@ -48,8 +79,13 @@ export interface ProductTruth {
   forget(product: string): void;
   // Human-only commands.
   confirmClaim(product: string, claimId: string): Claim;
-  // Take a fact out of the .tract file.
-  dropClaim(product: string, claimId: string): void;
+  // Take a fact out of the .tract file: its current version ends; its history stays.
+  dropClaim(product: string, claimId: string, by?: string): void;
+  // Every version a claim has had, oldest first (the current one last, with until null).
+  claimHistory(product: string, claimId: string): ClaimVersion[];
+  // An agent's own read, kept as a belief by that agent (Claude's brief on a card). A new one
+  // supersedes the last; the same words again change nothing.
+  recordBelief(product: string, claimId: string, text: string, by: string, confidence?: Confidence): void;
   commitRule(product: string, rule: { scope: RuleScope; kind: RuleKind; value: string }, source?: StrategyRule["source"]): StrategyRule;
   decide(proposalId: number, decision: "accepted" | "rejected"): Proposal;
   // Agents and people can propose.
@@ -95,6 +131,8 @@ const toProposal = (r: Record<string, unknown>): Proposal => ({
 // What Product Truth reads from outside the repo: the latest snapshot of a page proof points at.
 export interface TruthPorts {
   web?: WebProof;
+  // Whether an evidence id is in the evidence store (a belief's proof).
+  evidence?: (id: number) => boolean;
 }
 
 // A lock on a page from before pages were read: it holds the address, not what the page said.
@@ -114,8 +152,30 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
   //
   // Proof nobody could read just now (a page that didn't answer) keeps the fact's last status: one
   // network error never makes a fact "removed".
+  const timeOf = (c: RawClaim) => ({
+    kind: c.kind,
+    since: c.since,
+    by: c.by,
+    ...(c.confidence ? { confidence: c.confidence } : {}),
+    ...(c.evidence ? { evidence: c.evidence } : {}),
+    ...(c.value !== undefined ? { value: c.value } : {}),
+    ...(c.unit ? { unit: c.unit } : {}),
+    versions: c.versions,
+  });
+
+  // Beliefs and assumptions aren't checked against anything; a decision is verified while the
+  // words a person locked are the words it says.
+  const held = (t: TruthFiles): Claim[] =>
+    t.claims
+      .filter((c) => c.kind !== "fact")
+      .map((c): Claim => {
+        const lock = t.lock[c.id];
+        const status: ClaimStatus = c.kind === "decision" && lock ? (lock.fingerprint === wordsPrint(c.text) ? "verified" : "stale") : "unverified";
+        return { id: c.id, text: c.text, anchor: null, status, confirmedExcerpt: lock?.excerpt ?? null, currentExcerpt: null, ...timeOf(c) };
+      });
+
   const verify = (t: TruthFiles, record = true, web: WebProof | undefined = record ? ports.web : undefined): Claim[] =>
-    t.claims.map((c): Claim => {
+    t.claims.filter((c) => c.kind === "fact").map((c): Claim => {
       const anchor = parseAnchor(c.source);
       const locked = t.lock[c.id] ?? null;
       const now = anchor ? readAnchor(t.repo, anchor, web) : null;
@@ -129,7 +189,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       else if (!now?.found) status = "removed";
       else status = now.fingerprint === locked.fingerprint || addressLock(anchor, locked.fingerprint) ? "verified" : "stale";
 
-      const claim: Claim = { id: c.id, text: c.text, anchor, status, confirmedExcerpt: locked?.excerpt ?? null, currentExcerpt: now?.found ? now.excerpt : null, ...(unchecked ? { unchecked } : {}) };
+      const claim: Claim = { id: c.id, text: c.text, anchor, status, confirmedExcerpt: locked?.excerpt ?? null, currentExcerpt: now?.found ? now.excerpt : null, ...(unchecked ? { unchecked } : {}), ...timeOf(c) };
       if (!record || (now && !now.found && now.unchecked)) return claim;
       const seenKey = now?.found ? now.fingerprint : "missing";
       if (!seen) db.run("insert into truth_claims_seen (product, claim_id, fingerprint) values (?, ?, ?)", t.product, c.id, seenKey);
@@ -147,6 +207,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
   // pages were read (it held only the address).
   const lockCodeFacts = (t: TruthFiles): TruthFiles => {
     const fresh = t.claims.flatMap((c) => {
+      if (c.kind !== "fact") return [];
       const anchor = parseAnchor(c.source);
       const lock = t.lock[c.id];
       if ((lock && !addressLock(anchor, lock.fingerprint)) || !anchor || writtenOnly({ anchor })) return [];
@@ -170,6 +231,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       disqualifiers: t.disqualifiers,
       claims,
       pricingTiers: claims.filter((c) => c.id.startsWith("price.")),
+      held: held(t),
       rules: t.rules,
       bet: t.bet,
       version: t.version,
@@ -251,34 +313,70 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     if (!now.found) throw new GtmError(`The new proof isn't in the code (${proof}: ${now.why}). Ask Claude to look again.`, 422, "anchor_missing");
   };
 
+  // A change is checked when it's proposed and again when it's accepted (the file may have moved
+  // on): the claim is there (or it's new, with what its kind needs), and its proof is real.
+  const checkChange = (t: TruthFiles, c: ClaimChange): void => {
+    const was = t.claims.find((x) => x.id === c.claim);
+    const kind = c.kind ?? was?.kind;
+    if (!was) {
+      // With no kind, an id that isn't there is a fact that went.
+      if (!c.kind || c.drop) rawClaim(t, c.claim);
+      if (!c.text) throw new GtmError(`A new ${c.kind} needs its words (text).`, 422, "claim_incomplete");
+    } else if (c.kind && c.kind !== was.kind) throw new GtmError(`"${c.claim}" is a ${was.kind}. To make it a ${c.kind}, drop it and propose a new one.`, 422, "claim_kind");
+    if (c.drop) return;
+    const need = (ok: boolean, why: string) => {
+      if (!ok) throw new GtmError(why, 422, "claim_incomplete");
+    };
+    need(c.proof === undefined || kind === "fact", "Only a fact has a proof in the code. A belief's proof is evidence ids.");
+    need(c.evidence === undefined || kind === "belief", "Only a belief is backed by evidence ids.");
+    need((c.value === undefined && c.unit === undefined) || kind === "assumption", "Only an assumption has a value and unit.");
+    if (!was) {
+      need(kind !== "fact" || c.proof !== undefined, "A new fact needs its proof: path#phrase from the code.");
+      need(kind !== "belief" || !!c.evidence?.length, "A new belief needs evidence ids from get_evidence.");
+      need(kind !== "assumption" || (c.value !== undefined && c.unit !== undefined), "A new assumption needs a value and a unit.");
+    }
+    if (c.proof !== undefined) proofFound(t, c.proof);
+    const missing = ports.evidence ? (c.evidence ?? []).filter((id) => !ports.evidence?.(id)) : [];
+    need(!missing.length, `No evidence ${missing.join(", ")}. Use ids from get_evidence or get_signals.`);
+  };
+
   // After a fact's words or proof change, or it goes, it's checked from scratch, like a new one.
   const revised = (product: string, claimId: string, dropped: boolean, was: string): void => {
     db.run("delete from truth_claims_seen where product = ? and claim_id = ?", product, claimId);
     events.emit({ type: "ClaimRevised", product, claimId, dropped, was });
   };
 
-  const dropClaim = (product: string, claimId: string, except = 0): void => {
+  const dropClaim = (product: string, claimId: string, except = 0, by = "you"): void => {
     const t = readTruth(repoOf(product));
     const was = rawClaim(t, claimId).text;
-    dropFact(t, claimId);
-    // Other suggestions about a fact that's gone have nothing left to change.
-    db.run("update truth_proposals set status = 'rejected', decided_at = datetime('now') where product = ? and kind = 'fact' and status = 'open' and json_extract(payload, '$.claim') = ? and id != ?", product, claimId, except);
+    dropClaimVersion(t, claimId, by);
+    // Other suggestions about a claim that's gone have nothing left to change.
+    db.run("update truth_proposals set status = 'rejected', decided_at = datetime('now') where product = ? and kind in ('fact', 'claim') and status = 'open' and json_extract(payload, '$.claim') = ? and id != ?", product, claimId, except);
     revised(product, claimId, true, was);
   };
 
-  const applyFact = (product: string, c: FactChange, proposal: number): void => {
+  // Lock a decision on its words: only a person does (accepting one is that person's yes).
+  const lockDecision = (t: TruthFiles, claimId: string): void => {
+    const raw = rawClaim(t, claimId);
+    writeLock(t, { ...t.lock, [claimId]: { fingerprint: wordsPrint(raw.text), excerpt: raw.text, confirmedAt: new Date().toISOString() } });
+  };
+
+  const applyClaim = (product: string, c: ClaimChange, proposal: number, by: string): void => {
+    const repo = repoOf(product);
     if (c.drop) {
       // Already gone (a person dropped it by hand): there's nothing left to do.
-      if (!readTruth(repoOf(product)).claims.some((x) => x.id === c.claim)) return;
-      dropClaim(product, c.claim, proposal);
+      if (!readTruth(repo).claims.some((x) => x.id === c.claim)) return;
+      dropClaim(product, c.claim, proposal, by);
       return;
     }
-    const t = readTruth(repoOf(product));
-    const was = rawClaim(t, c.claim).text;
-    if (c.proof !== undefined) proofFound(t, c.proof);
-    writeFact(t, c.claim, { says: c.text, proof: c.proof });
-    lockCodeFacts(readTruth(t.repo));
-    revised(product, c.claim, false, was);
+    const t = readTruth(repo);
+    checkChange(t, c);
+    const before = t.claims.find((x) => x.id === c.claim);
+    supersedeClaim(t, c.claim, { says: c.text, proof: c.proof, kind: c.kind, evidence: c.evidence, value: c.value, unit: c.unit, confidence: c.confidence, by });
+    const after = readTruth(repo);
+    if ((c.kind ?? before?.kind) === "decision") lockDecision(after, c.claim);
+    else lockCodeFacts(after);
+    if (before) revised(product, c.claim, false, before.text);
   };
 
   return {
@@ -306,6 +404,13 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       const t = readTruth(repoOf(product));
       const raw = t.claims.find((c) => c.id === claimId);
       if (!raw) throw new GtmError(`No fact "${claimId}" in the .tract file.`, 404, "unknown_claim");
+      if (raw.kind === "decision") {
+        lockDecision(t, claimId);
+        const d = toOffer(readTruth(t.repo)).held.find((c) => c.id === claimId);
+        if (!d) throw new GtmError("Claim vanished while locking.", 500);
+        return d;
+      }
+      if (raw.kind !== "fact") throw new GtmError(`"${claimId}" is a ${raw.kind}: only facts are confirmed and decisions locked.`, 422, "not_a_fact");
       const anchor = parseAnchor(raw.source);
       if (!anchor) throw new GtmError(`Fact "${claimId}" has no proof. Add proof: path#phrase to it first.`, 422, "no_anchor");
       const now = readAnchor(t.repo, anchor, ports.web);
@@ -317,21 +422,25 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       return claim;
     },
 
-    dropClaim: (product, claimId) => dropClaim(product, claimId),
+    dropClaim: (product, claimId, by) => dropClaim(product, claimId, 0, by),
+    claimHistory: (product, claimId) => claimHistory(fileOf(product), claimId),
+    recordBelief(product, claimId, text, by, confidence) {
+      const t = readTruth(repoOf(product));
+      const was = t.claims.find((c) => c.id === claimId);
+      if (was && was.kind !== "belief") throw new GtmError(`"${claimId}" is a ${was.kind}, not a belief.`, 409, "claim_kind");
+      if (!text.trim() || (was && was.text === text.trim() && was.by === by && (!confidence || was.confidence === confidence))) return;
+      supersedeClaim(t, claimId, { says: text, kind: "belief", by, ...(confidence ? { confidence } : {}) });
+    },
 
     commitRule,
 
     propose(product, kind, payload, rationale, by) {
       const repo = repoOf(product);
-      let body = payload;
-      if (kind === "fact") {
-        // Checked now, so an agent hears at once about a fact that isn't there or a proof that isn't in the code.
-        const c = FactChange.parse(payload);
-        const t = readTruth(repo);
-        rawClaim(t, c.claim);
-        if (c.proof !== undefined) proofFound(t, c.proof);
-        body = c;
-      }
+      // Checked now, so an agent hears at once about a claim that isn't there, a proof that isn't in
+      // the code, or a proposal missing what it needs. A fact change is a claim change.
+      const claimChange = kind === "fact" || kind === "claim" ? ClaimChange.parse(payload) : null;
+      if (claimChange) checkChange(readTruth(repo), claimChange);
+      const body = claimChange ?? (kind === "offer" ? OfferChange.parse(payload) : RuleChange.parse(payload));
       const id = db.run("insert into truth_proposals (product, kind, payload, rationale, proposed_by) values (?, ?, ?, ?, ?)", product, kind, JSON.stringify(body), rationale, by).id;
       return toProposal(db.one("select * from truth_proposals where id = ?", id) as Record<string, unknown>);
     },
@@ -366,10 +475,10 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
           const { scope, kind, value } = p.payload as { scope?: RuleScope; kind?: RuleKind; value?: string };
           if (!scope || !kind || !value) throw new GtmError("This rule proposal is incomplete.", 422);
           commitRule(p.product, { scope, kind, value }, "signal");
-        } else if (p.kind === "fact") {
-          applyFact(p.product, FactChange.parse(p.payload), p.id);
+        } else if (p.kind === "fact" || p.kind === "claim") {
+          applyClaim(p.product, ClaimChange.parse(p.payload), p.id, p.proposedBy || "you");
         } else {
-          writeOfferFields(readTruth(repoOf(p.product)), p.payload as { message?: string; buyer?: string; offer?: string });
+          writeOfferFields(readTruth(repoOf(p.product)), OfferChange.parse(p.payload));
         }
       }
       db.run("update truth_proposals set status = ?, decided_at = datetime('now') where id = ?", decision, id);

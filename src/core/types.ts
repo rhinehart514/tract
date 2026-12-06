@@ -13,11 +13,48 @@ export type Anchor =
   | { kind: "phrase"; raw: string; path: string; phrase: string }
   | { kind: "url"; raw: string; url: string };
 
+// What a claim is (docs/adr/0012). A fact is proven by code or a page; a belief is about the market,
+// backed by evidence ids; an assumption is a number used in math; a decision is a call a person locked.
+export const CLAIM_KINDS = ["fact", "belief", "assumption", "decision"] as const;
+export type ClaimKind = (typeof CLAIM_KINDS)[number];
+// How the app says each kind (docs/adr/0004).
+export const CLAIM_KIND_WORD: Record<ClaimKind, string> = { fact: "fact", belief: "belief about buyers", assumption: "number to plan with", decision: "decision" };
+export const CONFIDENCES = ["low", "medium", "high"] as const;
+export type Confidence = (typeof CONFIDENCES)[number];
+
+// One version of a claim. Claims are superseded, never overwritten: a change ends the old version
+// (`until`) and starts a new one. `until` is null while the version is the current one.
+export interface ClaimVersion {
+  text: string;
+  proof: string | null;
+  since: string;
+  until: string | null;
+  // "you" for the person, else the agent's name.
+  by: string;
+  confidence?: Confidence;
+  evidence?: number[];
+  value?: number;
+  unit?: string;
+  // The version ended with nothing after it: the claim was dropped.
+  dropped?: true;
+}
+
 export interface Claim {
   id: string;
   text: string;
   anchor: Anchor | null;
   status: ClaimStatus;
+  // When this version started and who made it ("you", or an agent's name). Always set by Product Truth.
+  kind?: ClaimKind;
+  since?: string;
+  by?: string;
+  confidence?: Confidence;
+  // A belief's evidence (ids in the evidence store); an assumption's number and its unit.
+  evidence?: number[];
+  value?: number;
+  unit?: string;
+  // How many earlier versions it has.
+  versions?: number;
   // What the anchor said when a person last confirmed it, and what it says now.
   confirmedExcerpt: string | null;
   currentExcerpt: string | null;
@@ -110,8 +147,10 @@ export interface Offer {
   audiences: Audience[];
   offer: string;
   disqualifiers: string[];
+  // Facts only: what copy may say. Beliefs, assumptions and decisions are in `held`.
   claims: Claim[];
   pricingTiers: Claim[];
+  held: Claim[];
   rules: StrategyRule[];
   bet: Bet | null;
   version: string;
@@ -121,8 +160,9 @@ export interface Offer {
 export interface Proposal {
   id: number;
   product: string;
-  // A fact change: { claim, text?, proof?, drop? } (see FactChange in src/truth/index.ts).
-  kind: "rule" | "offer" | "fact";
+  // A claim change: { claim, kind?, text?, proof?, evidence?, value?, unit?, confidence?, drop? }
+  // (ClaimChange in src/truth/index.ts). "fact" is the older name for the same thing.
+  kind: "rule" | "offer" | "fact" | "claim";
   payload: Record<string, unknown>;
   rationale: string;
   proposedBy: string;
@@ -412,6 +452,10 @@ export interface Workspace {
   // The open bet's count filled in from those results, each step traced to its outcomes; null
   // when its number names no kind of result or nothing came back.
   betCount: (import("./outcomes.ts").BetCount & { says: string }) | null;
+  // Results recorded in the last 30 days, newest last (no people in them): what came back since you last looked.
+  recentResults: import("./outcomes.ts").Outcome[];
+  // The last pull of results, and what pulls spent in the last 24 hours against the daily ceiling.
+  pulls: import("./outcomes.ts").PullSummary;
 }
 
 export interface Quote {

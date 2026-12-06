@@ -122,7 +122,8 @@ export function Ring({ value, size = 28, stroke = 3, tone = "ink", children, lab
 export type Counter = { label: string; value: number; source: string };
 
 // byRef: the count filled in from results that came back by ref, and where it came from.
-export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters = [], assets = [], byRef = null }: { product: string; bet: Bet; gtm: string; onChanged: () => void; onEdit: () => void; counters?: Counter[]; assets?: Asset[]; byRef?: { n: number; says: string; tally: { on: string; n: number }[] } | null }) {
+// children: shown under the line that says where the count came from (when results were last pulled).
+export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters = [], assets = [], byRef = null, children }: { product: string; bet: Bet; gtm: string; onChanged: () => void; onEdit: () => void; counters?: Counter[]; assets?: Asset[]; byRef?: { n: number; says: string; tally: { on: string; n: number }[] } | null; children?: React.ReactNode }) {
   // Pace and what moved it read the count filled in from results; saving sends the person's own.
   const bet: Bet = byRef ? { ...typed, tally: byRef.tally.map(({ on, n }) => ({ on, n })) } : typed;
   const [now] = useState(() => Date.now());
@@ -246,6 +247,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
           </button>
         </div>
       )}
+      {!dead && children}
       {of && of <= 40 && (
         <div className="flex gap-1" aria-hidden="true">
           {Array.from({ length: of }, (_, i) => (

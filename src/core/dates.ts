@@ -38,3 +38,20 @@ export const suggestBet = (
   const noun = lower.split(/\s+/).slice(0, 2).join(" ");
   return { says: `${who.charAt(0).toUpperCase()}${who.slice(1)} pay ${price}`, test: { by: iso(by), pass: `10 paying ${noun}` } };
 };
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+// A stored day (YYYY-MM-DD, or a full timestamp) in plain words: "Dec 6", with the year when it isn't this one.
+export const shortDay = (day: string, now: Date = new Date()): string => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(day);
+  if (!m) return day;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  return `${MONTHS[mo - 1] ?? ""} ${d}${y === now.getFullYear() ? "" : `, ${y}`}`;
+};
+
+// Who made a claim, in the app's words: "you", or the agent's name.
+const byWord = (by: string): string => (by === "you" || by === "human" ? "you" : by);
+
+// When a claim's words started and who made them: "since Dec 6, by you".
+export const sinceLine = (c: { since?: string; by?: string }, now: Date = new Date()): string =>
+  [c.since ? `since ${shortDay(c.since, now)}` : "", c.by ? `by ${byWord(c.by)}` : ""].filter(Boolean).join(", ");

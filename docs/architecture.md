@@ -203,13 +203,17 @@ file.
 3. **Evidence:** immutable, with url proof fingerprinting content. `add_signal` and previews write it.
    Built on SQLite (2026-12-06): `src/signal/evidence.ts`, page snapshots in `src/signal/previews.ts`,
    `get_evidence`. It moves to Postgres with step 2.
-4. **Claims with time, confidence and authorship;** supersede instead of delete.
+4. **Claims with time, confidence and authorship;** supersede instead of delete. Built 2026-12-06 in the
+   `.tract` file: `kind`, `since`, `by`, `confidence` and `was` on each claim (`valid_from` and `valid_to`
+   are written `since` and `until`), dropped claims in `dropped`, `propose_claim_change`, briefs kept as
+   beliefs, `tract facts --history <id>`, and a typed `get_offer`.
 5. **Subjects with stable ids.** Audiences and rivals become shared objects that cards reference. This
    also fixes copy being checked against the "default" audience.
 6. **Outcomes by ref,** and relationship state. Started 2026-12-06 ahead of step 2: refs on every link that
    leaves (and `client_reference_id` on Stripe Payment Links), outcome rows with no people in them in
    SQLite's `signal_outcomes` (they move with step 2), `record_outcome` and `get_outcomes`, a Haiku
-   pull over the person's granted read-only tools, and the bet's count filled in from them.
+   pull over the person's granted read-only tools (once a day while Tract is open, within $0.25 a day per
+   product, `src/canvas/schedule.ts`), and the bet's count filled in from them.
    Relationship state is still to come.
 7. **The math module,** and assumptions.
 8. **Components and named values;** an offer per GTM.

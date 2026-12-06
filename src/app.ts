@@ -16,7 +16,7 @@ import { createBoard, type Board } from "./canvas/board.ts";
 import { channelInfo, outgoing } from "./core/channels.ts";
 import { checkCopy, knownOf, type Verdict } from "./core/checks.ts";
 import { audienceOf } from "./core/rulecheck.ts";
-import { ASSET_CHANNEL, ASSET_KIND_LABEL, isDraftNote, type AgentRequest, type Asset, type AssetKind, type Claim, type GateItem, type Quote, type CLAIM_STATUSES, type PortfolioRow, type Workspace, type ProductSummary, type Run, type State } from "./core/types.ts";
+import { ASSET_CHANNEL, ASSET_KIND_LABEL, CLAIM_KIND_WORD, isDraftNote, type AgentRequest, type Asset, type AssetKind, type Claim, type GateItem, type Quote, type CLAIM_STATUSES, type PortfolioRow, type Workspace, type ProductSummary, type Run, type State } from "./core/types.ts";
 import { GtmError } from "./shared/errors.ts";
 import { eventBus, type EventBus } from "./shared/events.ts";
 import { json, num, sql, str } from "./shared/sql.ts";
@@ -26,7 +26,7 @@ import { createEvidence } from "./signal/evidence.ts";
 import { createPreviews, pageExcerpt, type FetchHtml, type Previews } from "./signal/previews.ts";
 import { createReadings, type Readings } from "./signal/readings.ts";
 import { createOutcomes, type OutcomeInput, type Outcomes } from "./signal/outcomes.ts";
-import { betCountOf, countWords, totalsByAsset, totalsLine, totalsOf, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
+import { atMs, betCountOf, countWords, PULL_CEILING_USD, spentInDay, totalsByAsset, totalsLine, totalsOf, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
 import { SAVED_IN_GMAIL } from "./canvas/runner.ts";
 import { approveAsset, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, listAssets, publishAsset, saveAsset, suggestAsset } from "./truth/assets.ts";
 import { createProductTruth, type ProductTruth } from "./truth/index.ts";
@@ -34,7 +34,7 @@ import { unannounced } from "./truth/shipped.ts";
 import { findLost } from "./truth/lost.ts";
 import { hookInstalled } from "./truth/start.ts";
 import { claimsUsed, quoted, writtenOnly } from "./core/claimtext.ts";
-import { FactChange } from "./truth/index.ts";
+import { ClaimChange } from "./truth/index.ts";
 import { createActivity, type Activity } from "./canvas/activity.ts";
 import { createLinkCheck, runChecks } from "./canvas/gtmchecks.ts";
 import type { Architecture, GtmChecks, Offer } from "./core/types.ts";
@@ -125,6 +125,7 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
   // Proof on a page is checked against its latest snapshot. Reading a fact asks for a fresh one in
   // the background; a page that didn't answer keeps its last snapshot and says so.
   const truth = createProductTruth(db, events, {
+    evidence: (id) => evidence.find(id) !== null,
     web: (url) => {
       previews.watch(url);
       const s = previews.state(url);
@@ -305,14 +306,23 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
     // Claude's suggested fixes to facts sit right under the fact they fix.
     const open = truth.proposals(product).filter((x) => x.status === "open");
     const factFixes = new Map<string, GateItem[]>();
-    for (const pr of open.filter((x) => x.kind === "fact").sort((a, b) => a.id - b.id)) {
-      const parsed = FactChange.safeParse(pr.payload);
+    for (const pr of open.filter((x) => x.kind === "fact" || x.kind === "claim").sort((a, b) => a.id - b.id)) {
+      const parsed = ClaimChange.safeParse(pr.payload);
       if (!parsed.success) continue;
       const fix = parsed.data;
-      const was = offer.claims.find((c) => c.id === fix.claim)?.text;
-      const words = quoted(fix.text ?? was ?? "a fact that's no longer in the file");
+      const current = [...offer.claims, ...offer.held].find((c) => c.id === fix.claim);
+      const words = quoted(fix.text ?? current?.text ?? "a fact that's no longer in the file");
       const path = fix.proof ? fix.proof.slice(0, fix.proof.indexOf("#")).trim() : "";
-      const title = fix.drop ? `Claude suggests dropping ${words}` : path ? `Claude suggests: ${words} now proven by ${path}` : `Claude suggests new words: ${words}`;
+      const kind = fix.kind ?? current?.kind ?? "fact";
+      const title = fix.drop
+        ? `Claude suggests dropping ${words}`
+        : !current && kind !== "fact"
+          ? `Claude suggests a new ${CLAIM_KIND_WORD[kind]}: ${words}`
+          : path
+            ? `Claude suggests: ${words} now proven by ${path}`
+            : fix.text
+              ? `Claude suggests new words: ${words}`
+              : `Claude suggests an update to ${words}`;
       factFixes.set(fix.claim, [...(factFixes.get(fix.claim) ?? []), { id: `proposal-${pr.id}`, kind: "proposal", title, sub: firstSentence(pr.rationale), ref: { proposal: pr.id, claim: fix.claim } }]);
     }
     // Facts nothing proves right now.
@@ -344,7 +354,7 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
     const pinned = new Set([...truth.evidence(product).values()].flat());
     for (const sig of signal.signals({ product, status: "open" }).filter((x) => PEOPLE_KINDS.has(x.kind) && !isDraftNote(x) && !pinned.has(x.id)).slice(0, 8))
       items.push({ id: `find-${sig.id}`, kind: "find", title: sig.kind === "product" ? sig.title : `“${(sig.evidence || sig.title).slice(0, 160)}”`, sub: sig.sourceName, ref: { signal: sig.id } });
-    for (const pr of open.filter((x) => x.kind !== "fact"))
+    for (const pr of open.filter((x) => x.kind !== "fact" && x.kind !== "claim"))
       items.push({ id: `proposal-${pr.id}`, kind: "proposal", title: pr.kind === "rule" ? `New rule: ${String((pr.payload as { value?: string }).value ?? "")}` : "A new promise or offer line", sub: pr.rationale, ref: { proposal: pr.id } });
     // Setup is a to-do like any other, not a status light: once it's done it's gone.
     if (!hookInstalled(truth.repoOf(product))) items.push({ id: "setup-commit-check", kind: "setup", title: "Check facts on every commit", sub: "A commit that makes a fact untrue will stop.", ref: null });
@@ -510,6 +520,12 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
           }),
         ),
         betCount: byRef,
+        recentResults: outcomes.list(product).filter((o) => Date.now() - atMs(o.createdAt) < 30 * 86_400_000).slice(-500),
+        pulls: (() => {
+          const recent = outcomes.pulls(product);
+          const last = recent[0];
+          return { last: last ? { at: last.at, ok: last.ok, recorded: last.recorded, note: last.note, missing: last.missing, costUsd: last.costUsd } : null, spent: spentInDay(recent, Date.now()), ceiling: PULL_CEILING_USD };
+        })(),
         // Commits since the changelog was last published: what you shipped that nobody's heard about.
         unshipped: unannounced(truth.repoOf(product), listAssets(truth.fileOf(product)).find((a) => a.kind === "changelog" && a.published)?.published?.on ?? null),
         said: saidOf(product),
