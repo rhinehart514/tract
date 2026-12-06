@@ -168,4 +168,5 @@ Every H3 idea needs a first step that can ship in H1 or H2 and teaches us whethe
 - People's data stays on their machine unless they choose otherwise.
 - One small system that one person can maintain. Ambition goes into outcomes, not surface area.
 
-Worked examples of this method live in [docs/explorations](./explorations).
+The sections being explored, and in what order, are in [the product map](./product-map.md). Each
+exploration's result lives in [docs/explorations](./explorations).
