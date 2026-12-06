@@ -6,6 +6,8 @@ Four evaluations ran on 2026-12-06, each on isolated copies, never on real data:
 - [Tract on itself, with the agent loops](./tract-and-agents.md)
 - [100 heterogeneous businesses](./hundred.md)
 
+Round 2, the same evaluations rerun on `main` after the fixes, with both rounds side by side: [round-2.md](./round-2.md).
+
 Total agent spend was about $1.90. This page ranks what they found, names the few pieces of work that matter, and sets the order of work. It replaces adding foundation. The architecture is enough; its utility isn't yet.
 
 ## The verdict
