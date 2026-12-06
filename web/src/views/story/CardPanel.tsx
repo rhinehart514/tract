@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import type { Claim, NodeStatus, Quote, Workspace } from "@core/types.ts";
+import { unquote } from "@core/claimtext.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -40,6 +41,7 @@ export function CardPanel({
   onTools,
   onConfirm,
   copy,
+  look,
 }: {
   card: Card;
   ws: Workspace;
@@ -53,6 +55,8 @@ export function CardPanel({
   onConfirm: (claim: string) => Promise<void>;
   // The card's public copy, listed in its panel.
   copy?: React.ReactNode;
+  // How the card looks (shape, area, picture), folded at the foot above Delete.
+  look?: React.ReactNode;
 }) {
   const { node: n } = card;
   const r = ws.readings[n.id]?.[0];
@@ -120,7 +124,7 @@ export function CardPanel({
 
       {copy}
 
-      <Fields card={card} fresh={fresh} edits={edits} />
+      <Fields card={card} fresh={fresh} edits={edits} look={look} />
     </div>
   );
 }
@@ -178,7 +182,7 @@ function useSynced(ref: React.RefObject<HTMLInputElement | null>, value: string)
   }, [ref, value]);
 }
 
-function Fields({ card, fresh, edits }: { card: Card; fresh: boolean; edits: CardEdits }) {
+function Fields({ card, fresh, edits, look }: { card: Card; fresh: boolean; edits: CardEdits; look?: React.ReactNode }) {
   const n = card.node;
   const name = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -239,6 +243,7 @@ function Fields({ card, fresh, edits }: { card: Card; fresh: boolean; edits: Car
           />
         </div>
       )}
+      {look}
       <Button variant="ghost" size="sm" className="-ml-3 text-destructive hover:text-destructive" onClick={edits.remove}>
         Delete this card
       </Button>
@@ -273,7 +278,7 @@ function Said({ quotes, edits }: { quotes: Quote[]; edits: CardEdits }) {
           {quotes.map((q) => (
             <li key={q.id} className="group flex items-start gap-2">
               <blockquote className="min-w-0 flex-1 border-l-2 border-border pl-3 text-sm text-foreground">
-                “{q.quote}”
+                “{unquote(q.quote)}”
                 <span className="mt-0.5 block text-xs text-muted-foreground">
                   {q.url ? (
                     <a href={q.url} target="_blank" rel="noreferrer" className="underline-offset-4 hover:underline">

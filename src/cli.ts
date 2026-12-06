@@ -356,7 +356,7 @@ switch (cmd) {
       try {
         const o = g.truth.offer(p.id);
         const bad = o.claims.filter((c) => c.status !== "verified").length;
-        out(`  ${p.id}  ${bad ? `${bad} facts need a look` : "facts ok"}  ${p.dir}`);
+        out(`  ${p.id}  ${bad ? bad === 1 ? "1 fact needs a look" : `${bad} facts need a look` : "facts ok"}  ${p.dir}`);
       } catch (e) {
         out(`  ${p.id}  ${e instanceof Error ? e.message : e}`);
       }

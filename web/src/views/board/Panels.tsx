@@ -4,7 +4,7 @@
 // its picture, above the rest of the card.
 
 import { paceOf } from "@core/bet.ts";
-import { CircleDot, CircleHelp, Copy, FileText, Frame, GitPullRequest, Lightbulb, MessageSquareQuote, MoreHorizontal, PenLine, Plus, Rocket, Settings2, Trash2, TriangleAlert } from "lucide-react";
+import { ChevronRight, CircleDot, CircleHelp, Copy, FileText, Frame, GitPullRequest, Lightbulb, MessageSquareQuote, MoreHorizontal, PenLine, Plus, Rocket, Settings2, Trash2, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { AREA_LABEL, SHAPE_LABEL, areaOf, frameOf, shapeOf } from "@core/shapes.ts";
 import { AREAS, SHAPES, type Area, type ArchNode, type Architecture, type GateItem, type GateKind, type PageInfo, type Shape, type Workspace } from "@core/types.ts";
@@ -13,8 +13,9 @@ import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { cn, plural } from "@/lib/utils";
 import { AREA_BG } from "../story/StoryCard";
+import { unquote } from "@core/claimtext.ts";
 
 const ROW = "flex h-7 w-full items-center gap-2 rounded-item px-2 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-selection";
 
@@ -138,7 +139,7 @@ const soon = (bet: PageInfo["bet"]): boolean => {
 };
 // "3 of 10 paid · 6d left", "Killed", or how many cards it has when there's no bet yet.
 const betLine = (bet: PageInfo["bet"], cards: number): string => {
-  if (!bet) return `No bet yet · ${cards} cards`;
+  if (!bet) return `No bet yet · ${plural(cards, "card")}`;
   if (bet.stage === "killed") return "Killed";
   if (bet.stage === "scaling") return "Scaling";
   const count = bet.of ? `${bet.n ?? 0} of ${bet.of}` : "Testing";
@@ -226,7 +227,9 @@ export function LayersList({ arch, selected, onSelect }: { arch: Architecture; s
   );
 }
 
-// How the open card looks and where it belongs. "Auto" follows what the card says and its kind.
+// How the open card looks and where it belongs, folded under "Style" at the foot of the card panel
+// (above Delete):
+// it's rarely what you came for. "Auto" follows what the card says and its kind.
 export function CardLook({ node, onChange }: { node: ArchNode; onChange: (change: Partial<ArchNode>, said: string) => void }) {
   const shape = shapeOf(node);
   const area = areaOf(node);
@@ -237,65 +240,72 @@ export function CardLook({ node, onChange }: { node: ArchNode; onChange: (change
     setImage(node.image ?? "");
   }
   return (
-    <section aria-label="How it looks" className="space-y-4 border-b border-border pb-4">
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xs font-medium text-muted-foreground">Shape</h3>
-          {node.shape && (
-            <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => onChange({ shape: undefined }, `“${node.label}” looks like its words again`)}>
-              Auto
-            </button>
-          )}
+    <details className="group">
+      <summary className="flex h-7 cursor-pointer list-none items-center gap-1.5 rounded-item text-xs font-medium text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-3.5 transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
+        Style
+        <span className="font-normal">· {[SHAPE_LABEL[shape], area && AREA_LABEL[area]].filter(Boolean).join(", ")}</span>
+      </summary>
+      <section aria-label="How it looks" className="space-y-4 pt-3">
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-medium text-muted-foreground">Shape</h3>
+            {node.shape && (
+              <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => onChange({ shape: undefined }, `“${unquote(node.label)}” looks like its words again`)}>
+                Auto
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-5 gap-1" role="radiogroup" aria-label="Shape">
+            {SHAPES.map((s: Shape) => (
+              <Tooltip key={s} label={SHAPE_LABEL[s]}>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={s === shape}
+                  aria-label={SHAPE_LABEL[s]}
+                  onClick={() => s !== shape && onChange({ shape: s }, `“${unquote(node.label)}” is now a ${SHAPE_LABEL[s].toLowerCase()}`)}
+                  className={cn("grid h-9 place-items-center rounded-item outline-none focus-visible:ring-2 focus-visible:ring-selection", s === shape ? "bg-background shadow-card ring-1 ring-selection" : "bg-muted hover:bg-muted/60")}
+                >
+                  <ShapeMini shape={s} on={s === shape} />
+                </button>
+              </Tooltip>
+            ))}
+          </div>
         </div>
-        <div className="grid grid-cols-5 gap-1" role="radiogroup" aria-label="Shape">
-          {SHAPES.map((s: Shape) => (
-            <Tooltip key={s} label={SHAPE_LABEL[s]}>
+        <div className="space-y-2">
+          <h3 className="text-xs font-medium text-muted-foreground">Area</h3>
+          <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Area">
+            {AREAS.map((a: Area) => (
               <button
+                key={a}
                 type="button"
                 role="radio"
-                aria-checked={s === shape}
-                aria-label={SHAPE_LABEL[s]}
-                onClick={() => s !== shape && onChange({ shape: s }, `“${node.label}” is now a ${SHAPE_LABEL[s].toLowerCase()}`)}
-                className={cn("grid h-9 place-items-center rounded-item outline-none focus-visible:ring-2 focus-visible:ring-selection", s === shape ? "bg-background shadow-card ring-1 ring-selection" : "bg-muted hover:bg-muted/60")}
+                aria-checked={a === area}
+                onClick={() => a !== area && onChange({ area: a }, `“${unquote(node.label)}” moved to ${AREA_LABEL[a]}`)}
+                className={cn("flex h-6 items-center gap-1.5 rounded-[6px] px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-selection", a === area ? cn(AREA_BG[a], "font-medium text-foreground") : "text-muted-foreground hover:bg-muted")}
               >
-                <ShapeMini shape={s} on={s === shape} />
+                {a !== area && <span className={cn("size-1.5 rounded-full", AREA_BG[a])} aria-hidden="true" />}
+                {AREA_LABEL[a]}
               </button>
-            </Tooltip>
-          ))}
+            ))}
+          </div>
         </div>
-      </div>
-      <div className="space-y-2">
-        <h3 className="text-xs font-medium text-muted-foreground">Area</h3>
-        <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Area">
-          {AREAS.map((a: Area) => (
-            <button
-              key={a}
-              type="button"
-              role="radio"
-              aria-checked={a === area}
-              onClick={() => a !== area && onChange({ area: a }, `“${node.label}” moved to ${AREA_LABEL[a]}`)}
-              className={cn("flex h-6 items-center gap-1.5 rounded-[6px] px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-selection", a === area ? cn(AREA_BG[a], "font-medium text-foreground") : "text-muted-foreground hover:bg-muted")}
-            >
-              {a !== area && <span className={cn("size-1.5 rounded-full", AREA_BG[a])} aria-hidden="true" />}
-              {AREA_LABEL[a]}
-            </button>
-          ))}
-        </div>
-      </div>
-      <label className="block space-y-2">
-        <span className="block text-xs font-medium text-muted-foreground">Picture</span>
-        <input
-          value={image}
-          onChange={(e) => setImage(e.target.value)}
-          onBlur={() => {
-            const v = image.trim();
-            if (v !== (node.image ?? "")) onChange({ image: v || undefined }, v ? `Gave “${node.label}” a picture` : `Took the picture off “${node.label}”`);
-          }}
-          placeholder="A face, a logo or a screenshot (image link)"
-          className="h-8 w-full rounded-item bg-surface px-2.5 text-[13px] ring-1 ring-border outline-none placeholder:text-muted-foreground focus:ring-selection"
-        />
-      </label>
-    </section>
+        <label className="block space-y-2">
+          <span className="block text-xs font-medium text-muted-foreground">Picture</span>
+          <input
+            value={image}
+            onChange={(e) => setImage(e.target.value)}
+            onBlur={() => {
+              const v = image.trim();
+              if (v !== (node.image ?? "")) onChange({ image: v || undefined }, v ? `Gave “${unquote(node.label)}” a picture` : `Took the picture off “${unquote(node.label)}”`);
+            }}
+            placeholder="A face, a logo or a screenshot (image link)"
+            className="h-8 w-full rounded-item bg-surface px-2.5 text-[13px] ring-1 ring-border outline-none placeholder:text-muted-foreground focus:ring-selection"
+          />
+        </label>
+      </section>
+    </details>
   );
 }
 

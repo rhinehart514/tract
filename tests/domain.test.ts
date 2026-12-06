@@ -11,6 +11,7 @@ import { checkCopy } from "../src/core/checks.ts";
 import { claimsUsed, excerpt, renderCitations, unbackedFigures } from "../src/core/claimtext.ts";
 import { removedPhrases, swappedPhrases } from "../src/core/edits.ts";
 import { tagLinks } from "../src/core/ref.ts";
+import { audienceOf } from "../src/core/rulecheck.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { createApp } from "../src/server/http.ts";
 import { createAgentRunner, SAVED_IN_GMAIL } from "../src/canvas/runner.ts";
@@ -113,6 +114,22 @@ describe("Product Truth", () => {
     expect(readFileSync(findTract(dirA), "utf8")).toMatch(/synergy/);
     const a = email("alpha", "syn", "a@x.example", "Dana, real synergy here. Would owner approval help you?");
     expect(gtm.assets.verdict("alpha", a).blocking.map((c) => c.label)).toContain('Avoid "synergy"');
+  });
+
+  it("checks copy against the audience its card is for, so an audience rule applies", () => {
+    const p = gtm.truth.propose("alpha", "rule", { scope: "audience:agency-owners", kind: "avoid", value: "hustle" }, "Owners don't hustle.", "agent");
+    gtm.truth.decide(p.id, "accepted");
+    const body = "Stop the hustle: every client change gets the owner's yes.";
+    gtm.assets.suggest("alpha", "home-hero", { kind: "hero", card: "home", title: "Ship safely", body, why: "test", by: "you" });
+    gtm.assets.suggest("alpha", "guides-hero", { kind: "hero", card: "guides", title: "Ship safely", body, why: "test", by: "you" });
+    const labels = (id: string) => gtm.assets.verdict("alpha", gtm.assets.decide("alpha", id, true)).blocking.map((c) => c.label);
+    expect(labels("home-hero")).toContain('Avoid "hustle"');
+    expect(labels("guides-hero")).not.toContain('Avoid "hustle"');
+    // An audience card counts as itself; a card linked to one takes its audience.
+    const board = gtm.truth.architecture("alpha");
+    expect(audienceOf(board, "agency-owners")).toBe("agency-owners");
+    expect(audienceOf(board, "is-my-site-ok")).toBe("agency-owners");
+    expect(audienceOf(board, null)).toBe("default");
   });
 
   it("rewrites the promise only when a person accepts an offer change", () => {

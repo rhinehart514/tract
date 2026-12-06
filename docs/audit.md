@@ -47,7 +47,7 @@ What it lacks is what the architecture adds:
 4. **Evidence can change after the fact.** A signal's status changes in place, previews are overwritten,
    and url proof never fetches the page.
 5. **Cards own their data.** One audience has five unlinked representations. Rules scoped to an audience
-   never run, because copy is always checked with `audience: "default"` (`src/app.ts`).
+   never ran, because copy was always checked with `audience: "default"` (`src/app.ts`; now fixed).
 6. **Three concepts of a run** (requests, agent runs, MCP runs) sit on a `claude -p` spawn whose prompt
    still asks for a "branch name".
 7. **The app is the only place for most decisions.** You can't set the bet, approve copy, decide on
@@ -67,7 +67,7 @@ What it lacks is what the architecture adds:
 | Revise or drop fact | truth/files.ts | Overwrites or deletes | Claim | Replace | 4 | Should supersede |
 | Fact-change proposals | truth/index.ts | Agent proposes; checked against the code | Claim | Keep | 4 | The model for "agents propose" |
 | Rule and offer proposals | truth_proposals | Wait for a person | Safety | Keep | 1 | The offer payload is an unvalidated cast |
-| Strategy rules | core/rulecheck.ts | avoid, replace, max words, max items, note, by scope | Claim (decision) | Keep | 5 | The audience scope never runs |
+| Strategy rules | core/rulecheck.ts | avoid, replace, max words, max items, note, by scope | Claim (decision) | Keep | 5 | ~~The audience scope never runs~~ Done |
 | Rules from edits | core/edits.ts | Turns your edits into suggested rules | Memory | Keep | - | Only the app calls it |
 | Offer | truth/files.ts | Promise, buyer, offer, audiences, pillars, product-wide | Claims and subjects | Replace | 5,8 | A "default" audience is made up from the buyer; no offer per GTM |
 | Truth version hash | truth/files.ts | 8-character hash stamped on signals and runs | Time | Merge | 4 | Almost nothing reads it |
@@ -155,41 +155,41 @@ What it lacks is what the architecture adds:
 | Surface | Verdict | Target home | Notes |
 |---|---|---|---|
 | App shell, hash routes, card deep links | Keep | Product canvas | |
-| Product menu with waiting counts | Replace | Portfolio table and decisions | Count disagrees with the Inbox |
+| Product menu with waiting counts | Replace | Portfolio table and decisions | ~~Count disagrees with the Inbox~~ Done |
 | Recovery, start a product, empty board, draft from code | Keep | Canvas empty states | |
 | Settings sheet (tools, you, rules) | Merge | Inspector, CLI and MCP | Three unrelated things |
 | Connectors | Replace | Trust policy | Needs your yes |
 | You | Replace | Shared subject | |
 | Top bar | Extend | Canvas | Agent presence is only a pill |
 | Getting started | Delete | Empty state | Asks for the bet a sixth time |
-| GTM list | Extend | Portfolio, per product | "1 cards" bug |
-| Inbox list, gate, phone deck, pins, menu count | Merge | One ranked decision list | Waiting shows in four places; the deck is the best decision UI |
+| GTM list | Extend | Portfolio, per product | ~~"1 cards" bug~~ Done |
+| Inbox list, gate, phone deck, pins, menu count | Merge | One ranked decision list | Waiting shows in four places; the deck is the best decision UI. Menu count and Inbox now agree |
 | Layers list | Delete | ⌘K | |
-| Card look pickers (shape, area, picture) | Delete | Derived | Sit above the next step |
-| FreeCanvas | Replace | Canvas of real things | Fit stops at 60% |
+| Card look pickers (shape, area, picture) | Delete | Derived | ~~Sit above the next step~~ Done: folded under Style at the foot |
+| FreeCanvas | Replace | Canvas of real things | ~~Fit stops at 60%~~ Done |
 | Selection scoping the ask | Keep | Canvas | Already "selection is scope" |
 | Frames and overview totals | Replace | Portfolio table | |
 | Typed links with numbers | Extend | Typed, time-bounded links | |
 | Lanes and tidy | Merge | Default layout | Phone lanes read better |
-| Card drawn as the thing it is (page shows a screenshot) | Extend | Canvas of real things | The seed of direction 2; double-quote bug on quotes |
+| Card drawn as the thing it is (page shows a screenshot) | Extend | Canvas of real things | The seed of direction 2; ~~double-quote bug on quotes~~ Done |
 | Signal line, rising numbers, pins | Keep | Canvas | |
 | Selection bar, right-click, ask box, `/` commands | Merge | The 13 verbs and ⌘K | Four places teach the same keys |
 | Hint line, keys sheet, ⌘K | Keep or extend | ⌘K lists every object and verb | |
 | Inline card editor | Keep | Canvas | |
-| Card inspector | Extend | Leads with proof and next step | |
+| Card inspector | Extend | Leads with proof and next step | Done: look pickers moved to the foot |
 | What they said, live page preview | Extend | Evidence, page snapshots | |
-| Confirm fact, next-step buttons | Keep | Top of inspector | Next steps are the strongest agent feature, and buried |
+| Confirm fact, next-step buttons | Keep | Top of inspector | ~~Next steps are the strongest agent feature, and buried~~ Done |
 | Facts lens | Replace | Proof under sentences | |
 | Copy panel | Extend | Tracked changes | |
 | Bet sentence, starting bet, bet card | Keep | Inspector and portfolio row | The starting bet is hidden in a tab |
 | Compare GTMs | Merge | Portfolio table | |
 | Claude tab and thread | Replace | Ask in the inspector, plus history | Agent work lives only in chat; raw "exit 1" |
 | Claude's dashed cards, Keep and Undo | Extend | Tracked changes | |
-| Change review, History, Activity, Replay, Checkpoints, Catch-up | Merge | One history you can scrub | Six surfaces, six undo paths; catch-up barely triggers |
+| Change review, History, Activity, Replay, Checkpoints, Catch-up | Merge | One history you can scrub | Six surfaces, six undo paths; ~~catch-up barely triggers~~ Done |
 | ⌘Z undo stack | Keep | History engine | |
 | Trust switch | Keep | Product inspector | Hidden in a third tab |
 | Checks pill | Extend | Marks on objects | Goes red with nothing marked on the cards |
-| Numbers strip | Merge | Portfolio and canvas | Blames agents for noise |
+| Numbers strip | Merge | Portfolio and canvas | ~~Blames agents for noise~~ Done |
 | Notifications, live events, optimistic saves | Keep | Infrastructure | |
 | Phone lists and card sheet | Keep | Phone canvas | |
 | Dev gallery, design-system primitives | Keep | Dev and everywhere | |
@@ -233,15 +233,15 @@ ask first.
 
 ## Bugs found along the way
 
-- Copy is always checked against the `default` audience (`src/app.ts`).
+- ~~Copy is always checked against the `default` audience (`src/app.ts`).~~ Done: checked against its card's audience.
 - Bluesky's limit is coded as 280; it's 300.
-- "1 cards".
-- Quote cards show double quote marks.
-- "Replay today" includes yesterday.
-- Catch-up's last-seen time resets on `pagehide`, so it barely triggers.
-- Waiting counts disagree: 9 in the menu, 8 in the Inbox, 3 on the checks pill.
-- The numbers strip flags any 20% drop and names an agent as the cause.
-- Fit-to-board stops at 60%, so titles drop to about 9px.
+- ~~"1 cards".~~ Done.
+- ~~Quote cards show double quote marks.~~ Done.
+- ~~"Replay today" includes yesterday.~~ Done: from local midnight.
+- ~~Catch-up's last-seen time resets on `pagehide`, so it barely triggers.~~ Done: set only after you finish it or spend a while on the board.
+- ~~Waiting counts disagree: 9 in the menu, 8 in the Inbox, 3 on the checks pill.~~ Done: menu and Inbox are one list; the pill says "checks".
+- ~~The numbers strip flags any 20% drop and names an agent as the cause.~~ Done: counts pass a noise check (`src/core/noise.ts`); the change is named as timing.
+- ~~Fit-to-board stops at 60%, so titles drop to about 9px.~~ Done: fit goes to 25%; below 75% cards show name and number at 12px.
 - Opening a GTM page rewrites the `.tract` file.
 - `state()` runs `git log` for every product on every call.
 - The runner's prompt asks for a "branch name" that no tool accepts.

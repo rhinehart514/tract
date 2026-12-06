@@ -15,6 +15,7 @@ import { createAgentRequests, type AgentRequests } from "./canvas/requests.ts";
 import { createBoard, type Board } from "./canvas/board.ts";
 import { channelInfo, outgoing } from "./core/channels.ts";
 import { checkCopy, knownOf, type Verdict } from "./core/checks.ts";
+import { audienceOf } from "./core/rulecheck.ts";
 import { ASSET_CHANNEL, ASSET_KIND_LABEL, isDraftNote, type AgentRequest, type Asset, type AssetKind, type Claim, type GateItem, type Quote, type CLAIM_STATUSES, type PortfolioRow, type Workspace, type ProductSummary, type Run, type State } from "./core/types.ts";
 import { GtmError } from "./shared/errors.ts";
 import { eventBus, type EventBus } from "./shared/events.ts";
@@ -86,7 +87,7 @@ export interface Gtm {
 // then publishes it into the repo or sends it themselves.
 export interface Assets {
   list(product: string): Asset[];
-  verdict(product: string, a: Pick<Asset, "kind" | "title" | "body"> & { to?: string | null; replies?: number[] }): Verdict;
+  verdict(product: string, a: Pick<Asset, "kind" | "title" | "body"> & { to?: string | null; replies?: number[]; card?: string | null }): Verdict;
   save(product: string, id: string, patch: { kind?: AssetKind; card?: string | null; title?: string; body?: string; file?: string | null; to?: string | null }): Asset;
   suggest(product: string, id: string, s: { kind?: AssetKind; card?: string | null; file?: string | null; to?: string | null; replies?: number[]; title: string; body: string; why: string; by: string }): Asset;
   decide(product: string, id: string, accept: boolean): Asset;
@@ -188,7 +189,7 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
       });
       const v = checkCopy(
         { to: a.to ?? "", subject: a.kind === "email" ? a.title : "", title: a.kind === "email" ? "" : a.title, body: a.body },
-        { channel: ASSET_CHANNEL[a.kind], audience: "default", claims: offer.claims, rules: offer.rules, evidence: [...buyerWords, ...answered], firstTouch: a.kind === "email", known: knownOf(offer), buyerWords },
+        { channel: ASSET_CHANNEL[a.kind], audience: audienceOf(truth.architecture(product), a.card), claims: offer.claims, rules: offer.rules, evidence: [...buyerWords, ...answered], firstTouch: a.kind === "email", known: knownOf(offer), buyerWords },
       );
       // A changelog or post may have no title, and a changelog isn't an article: its length and
       // a page title's length don't apply.
@@ -448,8 +449,9 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
         checks: checks(product),
         checkpoints: activity.checkpoints(product).filter((c) => c.page === page),
         trusted: activity.setting(product, "trust") === "on",
-        // How often each card changed today: the cards that keep changing are the ones under-specified.
-        heat: activity.heat(product, new Date(Date.now() - 24 * 3600_000).toISOString()),
+        // How often each card changed today (since local midnight; Tract runs on the person's machine):
+        // the cards that keep changing are the ones under-specified.
+        heat: activity.heat(product, new Date(new Date().setHours(0, 0, 0, 0)).toISOString()),
       };
     },
 

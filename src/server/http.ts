@@ -251,9 +251,11 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: s
       gtm.restoreCheckpoint(c.req.param("product"), id(c.req.param("id")), "you");
       return c.json(ws(c.req.param("product")));
     })
-    .get("/api/products/:product/replay", valid("query", z.object({ hours: z.coerce.number().min(1).max(24 * 14).default(24) })), (c) => {
+    // From `since` (the start of the person's own day, which only their browser knows), else the last `hours`.
+    .get("/api/products/:product/replay", valid("query", z.object({ hours: z.coerce.number().min(1).max(24 * 14).default(24), since: z.iso.datetime({ offset: true }).optional() })), (c) => {
       const P = c.req.param("product");
-      return c.json(gtm.activity.snapshots(P, gtm.truth.pages(P).page, new Date(Date.now() - c.req.valid("query").hours * 3600_000).toISOString()));
+      const q = c.req.valid("query");
+      return c.json(gtm.activity.snapshots(P, gtm.truth.pages(P).page, q.since ? new Date(q.since).toISOString() : new Date(Date.now() - q.hours * 3600_000).toISOString()));
     })
     .post("/api/previews", valid("json", z.object({ url: z.url() })), async (c) => c.json(await gtm.previews.refresh(c.req.valid("json").url)))
     .post(

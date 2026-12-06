@@ -14,6 +14,9 @@ export type CatchUpStep = { id: string; card: string | null; kicker: string; bod
 const SEEN = (product: string) => `tract:seen:${product}`;
 // How long away counts as "a while": shorter than this, opening the product goes straight to the board.
 const AWAY_MS = 60 * 60 * 1000;
+// How long on the board counts as having looked: less than this (a reload, a glance) and leaving
+// doesn't move "last seen", so the catch-up still waits for you.
+export const LOOKED_MS = 20 * 1000;
 
 export const lastSeen = (product: string): number => Number(localStorage.getItem(SEEN(product)) ?? 0);
 export const markSeen = (product: string) => localStorage.setItem(SEEN(product), String(Date.now()));

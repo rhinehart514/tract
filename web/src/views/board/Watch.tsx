@@ -1,6 +1,6 @@
 // Watching a GTM change fast, for vibe-coding go-to-market with agents in the terminal:
 //   ChecksPill / ChecksPanel  the GTM's checks, like CI: one status, each red saying what and where
-//   NumbersStrip              every connected number under the top bar, a drop flagged with the change before it
+//   NumbersStrip              every connected number under the top bar, a real drop flagged with the change before it
 //   ActivityPanel             the Activity tab: runs waiting on you (keep or undo each as one), cards
 //                             that keep changing, asks in flight, every write as it lands, checkpoints,
 //                             and the trust switch
@@ -13,8 +13,10 @@ import type { ActivityEntry, AgentRequest, AgentRun, ArchNode, Bet, GtmCheck, Gt
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { amount, Sparkline } from "@/lib/arch";
+import { unquote } from "@core/claimtext.ts";
+import { realDrop } from "@core/noise.ts";
 import { ago } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { cn, plural } from "@/lib/utils";
 
 const PEOPLE = new Set(["you", "file"]);
 const time = (iso: string) => new Date(iso.includes("T") ? iso : `${iso.replace(" ", "T")}Z`).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
@@ -23,8 +25,9 @@ const time = (iso: string) => new Date(iso.includes("T") ? iso : `${iso.replace(
 
 const STATUS: Record<GtmChecks["status"], { dot: string; words: (c: GtmChecks) => string }> = {
   pass: { dot: "bg-success", words: () => "Checks pass" },
-  warn: { dot: "bg-warning", words: (c) => `${c.checks.length} to look at` },
-  fail: { dot: "bg-destructive", words: (c) => `${c.checks.filter((x) => x.level === "fail").length} red` },
+  // It counts checks on the plan, not what waits on you (that's the Inbox), so it says "check".
+  warn: { dot: "bg-warning", words: (c) => plural(c.checks.length, "check") + " to look at" },
+  fail: { dot: "bg-destructive", words: (c) => `${plural(c.checks.filter((x) => x.level === "fail").length, "check")} failing` },
 };
 
 export function ChecksPill({ checks, onClick }: { checks: GtmChecks; onClick: () => void }) {
@@ -91,13 +94,13 @@ export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix }: { chec
 
 // ---------------------------------------------------------------- numbers
 
-// A reading that fell by a fifth or more since the one before.
-const DROP = 0.2;
-const dropOf = (r: Reading): number | null => (r.before && r.before > 0 && r.value < r.before && (r.before - r.value) / r.before >= DROP ? Math.round(((r.before - r.value) / r.before) * 100) : null);
+// A reading that fell by a fifth or more since the one before, and for counts, by more than chance.
+const dropOf = (r: Reading): number | null => realDrop(r.before, r.value);
 const sqlMs = (s: string) => Date.parse(s.includes("T") ? s : `${s.replace(" ", "T")}Z`);
 
-// The last agent change before a reading came in: the likeliest cause of a move.
-const causeOf = (r: Reading, activity: ActivityEntry[]): ActivityEntry | null => {
+// The last agent change before a reading came in. Said as timing ("after"), never as the cause:
+// one change before one drop proves nothing.
+const changeBefore = (r: Reading, activity: ActivityEntry[]): ActivityEntry | null => {
   const at = sqlMs(r.at);
   // Readings are stored to the second, changes to the millisecond: a change in the same second counts as before.
   return activity.find((a) => a.kind === "board" && !PEOPLE.has(a.who) && Date.parse(a.at) < at + 1000 && at - Date.parse(a.at) < 7 * 86_400_000) ?? null;
@@ -122,7 +125,7 @@ export function NumbersStrip({ readings, nodes, bet, activity, onCard }: { readi
       {all.map((r) => {
         const n = nodes.find((x) => x.id === r.nodeId);
         const drop = dropOf(r);
-        const cause = drop ? causeOf(r, activity) : null;
+        const after = drop ? changeBefore(r, activity) : null;
         return (
           <button
             key={`${r.nodeId}/${r.label}`}
@@ -138,7 +141,7 @@ export function NumbersStrip({ readings, nodes, bet, activity, onCard }: { readi
             <Sparkline values={r.history} className={cn("h-4 w-12", drop ? "text-destructive" : "text-muted-foreground")} />
             {drop !== null && (
               <span>
-                down {drop}%{cause ? ` since ${cause.who}'s change at ${time(cause.at)}` : ""}
+                down {drop}%{after ? `, after ${after.who}'s change at ${time(after.at)}` : ""}
               </span>
             )}
           </button>
@@ -295,7 +298,7 @@ export function ActivityPanel({
               return (
                 <li key={id} className="flex items-center gap-2 rounded-tile px-2.5 py-1.5 text-sm hover:bg-muted">
                   <button type="button" onClick={() => onCard([id])} className="min-w-0 flex-1 truncate text-left text-foreground outline-none focus-visible:underline">
-                    “{label}” changed {n} times today
+                    “{unquote(label)}” changed {n} times today
                   </button>
                   <button
                     type="button"
@@ -403,7 +406,7 @@ export function ActivityPanel({
                   <span className="block truncate text-foreground">{c.name}</span>
                   <span className="block text-xs text-muted-foreground">
                     {c.by === "you" ? "" : `${c.by} · `}
-                    {c.cards} cards · {time(c.at)}
+                    {plural(c.cards, "card")} · {time(c.at)}
                   </span>
                 </span>
                 <button type="button" onClick={() => onRestoreCheckpoint(c.id, c.name)} className="shrink-0 text-xs font-medium text-foreground outline-none hover:underline focus-visible:underline">

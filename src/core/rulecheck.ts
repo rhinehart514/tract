@@ -1,10 +1,21 @@
 // Strategy rules as deterministic checks. Every rule that applies to a piece of copy's
 // channel and audience becomes a hard check; "note" rules guide agents only.
 
-import type { Check, ChannelId, StrategyRule } from "./types.ts";
+import type { Architecture, Check, ChannelId, StrategyRule } from "./types.ts";
 
 export const rulesFor = (rules: StrategyRule[], channel: ChannelId, audience: string): StrategyRule[] =>
   rules.filter((r) => r.scope === "global" || r.scope === `channel:${channel}` || r.scope === `audience:${audience}`);
+
+// The audience a piece of copy is for: its card's own audience, the card itself when it's an
+// audience, else the one audience card linked straight to it. "default" only when none is.
+export const audienceOf = (board: Pick<Architecture, "nodes" | "edges">, card: string | null | undefined): string => {
+  const node = card ? board.nodes.find((n) => n.id === card) : undefined;
+  if (!node) return "default";
+  if (node.audience?.trim()) return node.audience.trim();
+  if (node.kind === "audience") return node.id;
+  const linked = board.edges.flatMap((e) => (e.from === node.id ? [e.to] : e.to === node.id ? [e.from] : []));
+  return board.nodes.find((n) => n.kind === "audience" && linked.includes(n.id))?.id ?? "default";
+};
 
 const words = (t: string): number => (t.match(/\S+/g) ?? []).length;
 // Items are bullet lines, or sentences when there are no bullets.

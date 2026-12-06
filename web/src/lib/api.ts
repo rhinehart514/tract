@@ -34,6 +34,9 @@ const call = async <T,>(req: Promise<{ ok: boolean; status: number; json(): Prom
   throw new ApiError((d.success ? d.data.error : undefined) ?? `The server answered ${res.status}.`, (d.success ? d.data.code : undefined) ?? "unknown");
 };
 
+// Midnight where the person is: "today" in Replay today and "changed today" start here.
+export const startOfDay = (at = new Date()): Date => new Date(at.getFullYear(), at.getMonth(), at.getDate());
+
 const asset = (product: string, id: string) => ({ param: { product, asset: id } });
 
 export const api = {
@@ -71,7 +74,8 @@ export const api = {
   setTrust: (product: string, on: boolean): Promise<Workspace> => call(r.products[":product"].trust.$put({ param: { product }, json: { on } })),
   saveCheckpoint: (product: string, name: string): Promise<Workspace> => call(r.products[":product"].checkpoints.$post({ param: { product }, json: { name } })),
   restoreCheckpoint: (product: string, id: number): Promise<Workspace> => call(r.products[":product"].checkpoints[":id"].restore.$post({ param: { product, id: String(id) } })),
-  replay: (product: string, hours = 24): Promise<Snapshot[]> => call(r.products[":product"].replay.$get({ param: { product }, query: { hours: String(hours) } })),
+  // Today's boards: from the start of the person's own day, not the last 24 hours.
+  replay: (product: string, since: Date = startOfDay()): Promise<Snapshot[]> => call(r.products[":product"].replay.$get({ param: { product }, query: { since: since.toISOString() } })),
   preview: (url: string): Promise<SurfacePreview> => call(r.previews.$post({ json: { url } })),
   request: (product: string, selection: string[], instruction: string, asked = ""): Promise<AgentRequest> => call(r.products[":product"].requests.$post({ param: { product }, json: { selection, instruction, asked } })),
   runRequest: (id: number): Promise<AgentRequest> => call(r.requests[":id"].run.$post({ param: { id: String(id) } })),

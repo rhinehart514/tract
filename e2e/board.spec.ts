@@ -77,6 +77,18 @@ test("what waits on you is in the inbox, and opens in the right panel", async ({
   await expect(panel).toBeHidden();
 });
 
+test("the product menu, the Inbox and the checks pill count one thing each, and the first two agree", async ({ page }) => {
+  const heading = await page.getByRole("region", { name: "Inbox" }).getByRole("heading").textContent();
+  const inbox = Number(/· (\d+)/.exec(heading ?? "")?.[1] ?? 0);
+  expect(inbox).toBeGreaterThan(0);
+  await expect(page.getByRole("region", { name: "Inbox" }).getByRole("listitem")).toHaveCount(inbox);
+  await page.getByRole("button", { name: /^Strelva/ }).first().click();
+  await expect(page.getByRole("menuitem", { name: /Strelva/ }).getByLabel(`${inbox} waiting on you`)).toBeVisible();
+  await page.keyboard.press("Escape");
+  // The pill counts checks on the plan, and says so.
+  await expect(page.getByRole("button", { name: /^Checks: (Checks pass|\d+ checks? (to look at|failing))$/ })).toBeVisible();
+});
+
 test("a press that ends off the canvas never drags a card later", async ({ page }) => {
   const sent = writes(page);
   const card = cardNamed(page, "Coding agents");
