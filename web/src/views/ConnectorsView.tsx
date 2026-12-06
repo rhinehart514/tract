@@ -1,6 +1,7 @@
 // Tools: the ones you already connected to Claude (Vercel, Gmail, Stripe…). Put one
 // on and Claude can read it for this product; it never changes anything in it. A tool that's on
-// can be turned on for other products in one step, for the ones you pick.
+// can be turned on for other products in one step, for the ones you pick. A tool held to reading by a
+// read policy (PostHog) says what it can read under its name, before it's turned on.
 
 import { ArrowUpRight, RotateCw } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -98,6 +99,7 @@ function Row({ c, busy, onToggle, product, onChanged }: { c: Connector; busy: bo
           onToggle && <Switch aria-label={`Let Claude read ${c.label} for this product`} checked={c.on} disabled={!usable || busy} onCheckedChange={onToggle} />
         )}
       </div>
+      {c.says && c.status === "connected" && <p className="-mt-1 pr-4 pb-3 pl-[4.25rem] text-xs leading-relaxed text-muted-foreground">{c.says}</p>}
       {sharing && product && <ForOthers c={c} product={product} onDone={() => onChanged?.()} />}
     </li>
   );

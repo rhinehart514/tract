@@ -2,9 +2,12 @@
 // Gmail, Stripe, HubSpot…). gtm builds no integrations of its own. It asks
 // Claude Code, through the Agent SDK, which connectors exist, and the person picks which ones agents
 // may read for a product. Agents only ever get a connector's read-only tools, by
-// exact name; a tool whose name could change anything is never handed over.
+// exact name; a tool whose name could change anything is never handed over. The one exception is
+// a catch-all tool with a read policy (src/core/readpolicy.ts, docs/adr/0018): PostHog's `exec` is
+// handed over, and the runner checks every command it's given against that policy.
 
 import { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
+import { policedTools, policyFor } from "../core/readpolicy.ts";
 import { CONNECTOR_STATUSES, type Connector } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { str, type Sql } from "../shared/sql.ts";
@@ -13,8 +16,10 @@ export interface Discovered {
   name: string;
   label: string;
   status: Connector["status"];
-  // Full tool names (mcp__server__tool) that only read.
+  // Full tool names (mcp__server__tool) that only read, or that a read policy holds to reading.
   reads: string[];
+  // What it can read, in plain words, when a read policy limits it; null for tools named for what they do.
+  says?: string;
   tools: number;
   // Gmail's "create a draft" tool, by exact name: the one write Tract ever asks for. A
   // draft sits in your Drafts folder; nothing is sent.
@@ -43,18 +48,20 @@ export const isReadOnly = (tool: string): boolean => {
 const labelOf = (server: string): string => server.replace(/^claude\.ai /, "");
 
 // The prefix Claude Code gives a server's tools: "claude.ai Vercel" → "claude_ai_Vercel".
-const prefixOf = (server: string): string => `mcp__${server.replace(/[^a-zA-Z0-9_-]/g, "_")}__`;
+export const prefixOf = (server: string): string => `mcp__${server.replace(/[^a-zA-Z0-9_-]/g, "_")}__`;
 
 export const fromInit = (servers: { name: string; status: string }[], tools: string[]): Discovered[] =>
   servers
     .filter((s) => s.name !== "tract" && s.name !== "gtm")
     .map((s) => {
       const mine = tools.filter((t) => t.startsWith(prefixOf(s.name)));
+      const policed = policedTools(s.name, mine);
       return {
         name: s.name,
         label: labelOf(s.name),
         status: (CONNECTOR_STATUSES as readonly string[]).includes(s.status) ? (s.status as Connector["status"]) : "failed",
-        reads: mine.filter(isReadOnly),
+        reads: [...mine.filter(isReadOnly), ...policed.filter((t) => !isReadOnly(t))],
+        ...(policed[0] ? { says: policyFor(s.name, policed[0].slice(prefixOf(s.name).length))?.says ?? "" } : {}),
         tools: mine.length,
         mailDraft: /gmail/i.test(s.name) ? (mine.find((t) => /__create_draft$/.test(t)) ?? null) : null,
       };
@@ -153,6 +160,9 @@ export interface Connectors {
   grantMany(products: { id: string; repo: string }[], name: string, on: boolean): Promise<number>;
   // The connected Gmail's draft tool, if there is one.
   mailDraft(repo: string): Promise<string | null>;
+  // Every connector Claude Code lists for this repo, by name, granted or not: a run denies the ones
+  // it wasn't given, so their tools never load (src/canvas/runner.ts).
+  servers(repo: string): Promise<string[]>;
   // Without waiting on discovery: the tools granted for this product (by name, from the database),
   // and the ones discovery already found connected for this repo (null until it has run once).
   peek(product: string, repo: string): Promise<{ granted: string[]; connected: string[] | null }>;
@@ -175,7 +185,7 @@ export const createConnectors = (db: Sql, discover: Discover): Connectors => {
   const grants = async (product: string): Promise<Set<string>> => new Set((await db.all("select name from connector_grants where product = ?", product)).map((r) => str(r.name)));
   const list = async (product: string, repo: string, refresh = false): Promise<Connector[]> => {
     const on = await grants(product);
-    return (await found(repo, refresh)).map((d) => ({ name: d.name, label: d.label, status: d.status, reads: d.reads.length, tools: d.tools, on: on.has(d.name) }));
+    return (await found(repo, refresh)).map((d) => ({ name: d.name, label: d.label, status: d.status, reads: d.reads.length, tools: d.tools, on: on.has(d.name), ...(d.says ? { says: d.says } : {}) }));
   };
 
   return {
@@ -203,6 +213,7 @@ export const createConnectors = (db: Sql, discover: Discover): Connectors => {
       for (const p of products) n += (on ? await db.run("insert into connector_grants (product, name) values (?, ?) on conflict do nothing", p.id, name) : await db.run("delete from connector_grants where product = ? and name = ?", p.id, name)).changes;
       return n;
     },
+    servers: async (repo) => (await found(repo)).map((d) => d.name),
     mailDraft: async (repo) => (await found(repo)).find((d) => d.status === "connected" && d.mailDraft)?.mailDraft ?? null,
     async peek(product, repo) {
       const on = await grants(product);

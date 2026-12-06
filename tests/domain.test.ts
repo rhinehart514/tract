@@ -560,6 +560,7 @@ describe("Connectors and readings", () => {
       { name: "claude.ai Vercel", status: "connected" },
       { name: "claude.ai PostHog", status: "connected" },
       { name: "claude.ai Slack", status: "needs-auth" },
+      { name: "claude.ai Zapier", status: "connected" },
       { name: "gtm", status: "connected" },
     ],
     tools: [
@@ -570,6 +571,7 @@ describe("Connectors and readings", () => {
       "mcp__claude_ai_Vercel__get_or_create_drive",
       "mcp__claude_ai_Vercel__get_project_deletion_link",
       "mcp__claude_ai_PostHog__exec",
+      "mcp__claude_ai_Zapier__exec",
       "mcp__gtm__get_architecture",
     ],
   };
@@ -585,10 +587,15 @@ describe("Connectors and readings", () => {
   it("hands agents only tools whose names can't change, send or expose anything", async () => {
     const found = fromInit(init.servers, init.tools);
     const [vercel, posthog, slack] = ["Vercel", "PostHog", "Slack"].map((l) => found.find((c) => c.label === l));
-    expect(found.map((c) => c.label)).toEqual(["PostHog", "Vercel", "Slack"]); // connected first
+    expect(found.map((c) => c.label)).toEqual(["PostHog", "Vercel", "Zapier", "Slack"]); // connected first
     expect(vercel?.reads).toEqual(["mcp__claude_ai_Vercel__list_projects", "mcp__claude_ai_Vercel__aggregate_pageviews"]);
     expect(vercel?.tools).toBe(6);
-    expect(posthog?.reads).toEqual([]);
+    expect(vercel?.says).toBeUndefined();
+    // PostHog's catch-all "exec" is handed over only because a read policy holds every command to reading.
+    expect(posthog?.reads).toEqual(["mcp__claude_ai_PostHog__exec"]);
+    expect(posthog?.says).toMatch(/Can't create, change, switch or delete anything/);
+    // A catch-all with no read policy is still never handed over.
+    expect(found.find((c) => c.label === "Zapier")?.reads).toEqual([]);
     expect(slack?.status).toBe("needs-auth");
     expect(fromInit(init.servers, init.tools).some((c) => c.name === "gtm")).toBe(false);
     expect(isReadOnly("mcp__claude_ai_Gmail__search_threads")).toBe(true);
@@ -634,10 +641,10 @@ describe("Connectors and readings", () => {
     expect(asked[0]?.options).toMatchObject({ cwd: "/repo", settingSources: [], tools: [], persistSession: false });
     expect((asked[0]?.options.abortController as AbortController).signal.aborted).toBe(true); // stopped once listed
     expect(found.map((c) => c.label)).toEqual(["Gmail", "PostHog", "Vercel", "Slack"]);
-    // The same read-only filter by exact name: no send, no deploy, and PostHog's one "exec" tool can't be limited to reading.
+    // The same read-only filter by exact name: no send, no deploy; PostHog's one "exec" tool comes under its read policy.
     expect(found.find((c) => c.label === "Vercel")?.reads).toEqual(["mcp__claude_ai_Vercel__list_projects", "mcp__claude_ai_Vercel__aggregate_pageviews"]);
     expect(found.find((c) => c.label === "Gmail")).toMatchObject({ reads: ["mcp__claude_ai_Gmail__search_threads"], mailDraft: "mcp__claude_ai_Gmail__create_draft", tools: 3 });
-    expect(found.find((c) => c.label === "PostHog")).toMatchObject({ reads: [], tools: 1 });
+    expect(found.find((c) => c.label === "PostHog")).toMatchObject({ reads: ["mcp__claude_ai_PostHog__exec"], tools: 1 });
     expect(found.find((c) => c.label === "Slack")?.status).toBe("needs-auth");
   });
 
@@ -655,7 +662,11 @@ describe("Connectors and readings", () => {
     expect(calls).toEqual([]); // nothing on: Claude Code isn't even asked
     const list = await g.connectors.grant("alpha", dirA, "claude.ai Vercel", true);
     expect(list.find((c) => c.label === "Vercel")).toMatchObject({ on: true, reads: 2, status: "connected" });
-    await expect(g.connectors.grant("alpha", dirA, "claude.ai PostHog", true)).rejects.toThrow(/can't be limited to reading/);
+    await expect(g.connectors.grant("alpha", dirA, "claude.ai Zapier", true)).rejects.toThrow(/can't be limited to reading/);
+    // PostHog is granted like any other tool, by the person, and says plainly what it can read.
+    const ph = await g.connectors.grant("alpha", dirA, "claude.ai PostHog", true);
+    expect(ph.find((c) => c.label === "PostHog")).toMatchObject({ on: true, reads: 1, says: expect.stringMatching(/read-only SQL/) });
+    await g.connectors.grant("alpha", dirA, "claude.ai PostHog", false);
     await expect(g.connectors.grant("alpha", dirA, "claude.ai Nope", true)).rejects.toThrow(/No connector/);
     expect((await g.connectors.granted("alpha", dirA)).map((c) => c.label)).toEqual(["Vercel"]);
     expect(await g.connectors.granted("beta", dirA)).toEqual([]); // per product

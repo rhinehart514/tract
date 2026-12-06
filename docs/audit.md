@@ -132,7 +132,7 @@ What it lacks is what the architecture adds:
 | Relationships | core/relationships.ts | Where each person or company stands with a product, with the evidence behind each stage | Relationship | Keep | 6 | Done 2026-12-06: asked, told, tried, paid, left and quiet, computed on read; `record_outcome` takes `who` (a Stripe customer's email) and ties the result to an entity in `signal_outcome_people`; `cancel` is an outcome kind. Read by `get_relationships`, `tract people` and the portfolio row's people line. "You asked, we shipped": asks a commit or published copy answers become one ranked `asked` decision per theme, replacing a find per person, and open the drafted template once Claude writes it. A test runs the whole flow and scans every file in the repo for names and addresses |
 | Readings | signal/readings.ts | Numbers per card and label | Outcome, evidence | Extend | 6 | Keyed by free text, not ref. Outcomes by ref now sit beside them; folding readings into outcomes is open |
 | Previews | signal/previews.ts | Open Graph fetch, overwritten | Evidence | Replace | 3 | ~~Becomes a kept page snapshot~~ Done: every distinct version is kept as evidence, the preview is the latest; `get_evidence` diffs the last two. Playwright `ariaSnapshot()` is the planned extractor |
-| Connectors and filter | signal/connectors.ts | Lists servers through the Agent SDK (no message, no model call, no settings files, the same way a run starts); name-based read-only filter | Safety | Replace | - | The per-server trust policy needs your yes. Fixed 2026-12-06: discovery ran `claude --restricted`, which in Claude Code 2.1.332 loads no servers, so nothing could be granted. claude.ai PostHog exposes one `exec` tool, so the filter still can't grant it |
+| Connectors and filter | signal/connectors.ts | Lists servers through the Agent SDK (no message, no model call, no settings files, the same way a run starts); name-based read-only filter | Safety | Extend | - | Fixed 2026-12-06: discovery ran `claude --restricted`, which in Claude Code 2.1.332 loads no servers, so nothing could be granted. ~~claude.ai PostHog exposes one `exec` tool, so the filter still can't grant it~~ Done 2026-12-06: the first per-server read policy (`src/core/readpolicy.ts`, ADR 0018) holds PostHog's `exec` to reads, checked on every call's input; a run now loads only the connectors it was given |
 | Unannounced commits | truth/shipped.ts | Commits since the last changelog | Evidence (code) | Keep | 3 | Runs on every read |
 | Lost file recovery | truth/lost.ts | Restores a deleted `.tract` from git | None | Keep | - | |
 | You file | truth/portfolio.ts | Shared buyer, channels, voice | Subject | Replace | 5 | Not touched in step 5: the shared buyer is still a copy, not a subject. Moves to Postgres (0011) |
@@ -183,7 +183,7 @@ What it lacks is what the architecture adds:
 | Product menu with waiting counts | Replace | Portfolio table and decisions | ~~Count disagrees with the Inbox~~ Done. Done 2026-12-06: the app opens on the portfolio home (#/); the menu and phone tabs lead with Portfolio and its total, the sum of the products' counts |
 | Recovery, start a product, empty board, draft from code | Keep | Canvas empty states | |
 | Settings sheet (tools, you, rules) | Merge | Inspector, CLI and MCP | Three unrelated things |
-| Connectors | Replace | Trust policy | Needs your yes |
+| Connectors | Extend | Trust policy | Done 2026-12-06: the first entry of the per-server trust policy (PostHog, ADR 0018); a tool held by a policy says what it can read under its name |
 | You | Replace | Shared subject | |
 | Top bar | Extend | Canvas | Agent presence is only a pill |
 | Getting started | Delete | Empty state | Asks for the bet a sixth time |
@@ -336,4 +336,28 @@ and [100 businesses](./evaluation/hundred.md). Tests: `tests/binding.test.ts`. S
   Getting started says "Count your first visitor" (the bet's own unit) and ticks only once a count exists.
   "+ 1" is gone where it doesn't fit (visits, rates, money); a rate says "of 500 a week" everywhere.
 - Open: returning visitors and MRR need the pull to record `key`s; the results prompt asks for them, but no
-  real pull has run against PostHog or Stripe yet.
+  real pull has run against PostHog or Stripe yet. PostHog's part is below; its project has no events yet.
+
+## PostHog reads (2026-12-06)
+
+ADR [0018](./adr/0018-per-server-read-policy.md). Tests: `tests/readpolicy.test.ts`, `tests/runner.test.ts`, and the
+live `tests/posthog.smoke.test.ts` (`TRACT_SMOKE=1`).
+- ~~PostHog can't be granted: its one `exec` tool can read or delete, so the name filter refuses it.~~ A read
+  policy holds `exec` to `help`, `tools`, `search`, `info`, `schema`, `learn`, and `call` of 19 read tools
+  (trends, funnels, retention, stickiness, lifecycle, paths, web stats, the data schema, projects, insights,
+  dashboards, actions, event definitions). `execute-sql` runs one SELECT or WITH statement, with no writes,
+  no person properties and no emails. `--confirm`, every create, update, delete and switch, the `-actors`
+  lists of people, and more than one command are refused. The runner checks the command in both its
+  PreToolUse hook and canUseTool, for every run kind.
+- PostHog is granted like any tool, by the person, per product. Its row in Tools says what it can read.
+- ~~A pull through PostHog would have to learn PostHog's tools first.~~ The results prompt gives it three
+  ready reads, each checked against HogQL on the real project: visitors per ref and day ("site" for no ref);
+  each visitor once a week by PostHog's anonymous `distinct_id` (the outcome's `key`) when the bet counts
+  people or returning visitors and there are 60 or fewer; else each week's own returning count. Never an email.
+- Count it already proposes PostHog when the code loads posthog-js ("Grant PostHog to buffalo-projects").
+- ~~Every run with a connector granted loaded all of the person's claude.ai connectors: 14 of them, 413k
+  tokens of tool definitions, so a $0.10 pull cost $0.44 on its first turn and blew its cap.~~ A run now denies
+  every connector it wasn't given (`deniedMcpServers`): 6.4k tokens. The live smoke read PostHog's event list
+  and had a delete refused before it reached PostHog, for $0.08.
+- Open: no real pull has counted a visitor yet (the project has no events). A query tool's breakdown by a
+  person property isn't read by the SQL rule; the prompt and `record_outcome`'s no-email check cover it.
