@@ -5,11 +5,11 @@
 // app and MCP; coding agents leave it alone (setup adds *.tract to .ignore).
 
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse, stringify } from "yaml";
 import { z } from "zod";
-import { AREAS, ASSET_KINDS, NODE_KINDS, SHAPES, NODE_STATUSES, RULE_KINDS, STAGES, SURFACE_TYPES, type Audience, type Bet, type StrategyRule } from "../core/types.ts";
+import { AREAS, ASSET_KINDS, CLAIM_KINDS, CONFIDENCES, type ClaimKind, type ClaimVersion, type Confidence, NODE_KINDS, SHAPES, NODE_STATUSES, RULE_KINDS, STAGES, SURFACE_TYPES, type Audience, type Bet, type StrategyRule } from "../core/types.ts";
 import { TruthError } from "../shared/errors.ts";
 
 const Slug = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "use lowercase-with-dashes");
@@ -79,6 +79,41 @@ const HistorySchema = z
   )
   .default([]);
 
+// A claim's earlier versions, oldest first: what it said, its proof, and when and by whom.
+const PastSchema = z.object({
+  says: z.string(),
+  proof: z.string().optional(),
+  since: z.string(),
+  until: z.string(),
+  by: z.string(),
+  confidence: z.enum(CONFIDENCES).optional(),
+  evidence: z.array(z.number().int()).optional(),
+  value: z.number().optional(),
+  unit: z.string().optional(),
+});
+
+const FactSchema = z.object({
+  id: z.string().regex(/^[a-z0-9_.-]+$/i),
+  says: z.string().min(1),
+  // Unset: a fact. Written only for the other kinds, so older files and older Tract read the same.
+  kind: z.enum(CLAIM_KINDS).optional(),
+  proof: z.string().optional(),
+  // A belief's evidence ids (the evidence store); an assumption's number and its unit.
+  evidence: z.array(z.number().int()).optional(),
+  value: z.number().optional(),
+  unit: z.string().optional(),
+  confidence: z.enum(CONFIDENCES).optional(),
+  // When this version started and who made it. Unset in older files: the day it was confirmed (else
+  // the file's date), by you.
+  since: z.string().optional(),
+  by: z.string().optional(),
+  // What the proof said when a person confirmed it (or, for a decision, the words a person locked).
+  // A change since then makes the fact stale.
+  confirmed: z.object({ print: z.string(), excerpt: z.string(), on: z.string() }).optional(),
+  was: z.array(PastSchema).optional(),
+});
+type Fact = z.output<typeof FactSchema>;
+
 // The page that's open has no board here: it's the file's `board`.
 export const MAIN_PAGE = "main";
 
@@ -95,17 +130,10 @@ const DocSchema = z.object({
   disqualifiers: z.array(z.string()).default([]),
   // What the open GTM is betting on, the test that decides it, and the one number to watch.
   bet: BetSchema.optional(),
-  facts: z
-    .array(
-      z.object({
-        id: z.string().regex(/^[a-z0-9_.-]+$/i),
-        says: z.string().min(1),
-        proof: z.string().optional(),
-        // What the proof said when a person confirmed it. A change since then makes the fact stale.
-        confirmed: z.object({ print: z.string(), excerpt: z.string(), on: z.string() }).optional(),
-      }),
-    )
-    .default([]),
+  // Every claim: facts, and beliefs, assumptions and decisions (`kind`; unset is a fact).
+  facts: z.array(FactSchema).default([]),
+  // Claims that were dropped, with every version they had. Nothing reads them as current.
+  dropped: z.array(FactSchema.extend({ until: z.string(), droppedBy: z.string().optional() })).default([]),
   rules: z
     .array(
       z.object({
@@ -184,7 +212,7 @@ export const writeDoc = (path: string, doc: TractDoc): void => {
   const d = DocSchema.parse(doc);
   const out: Record<string, unknown> = { tract: 1, product: d.product, name: d.name, promise: d.promise, buyer: d.buyer, offer: d.offer };
   if (d.bet) out.bet = d.bet;
-  for (const k of ["audiences", "pillars", "disqualifiers", "facts", "rules"] as const) if (d[k].length) out[k] = d[k];
+  for (const k of ["audiences", "pillars", "disqualifiers", "facts", "dropped", "rules"] as const) if (d[k].length) out[k] = d[k];
   if (d.pages.length) {
     out.page = d.page;
     out.pages = d.pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name } : { id: p.id, name: p.name, ...(p.board ? { board: p.board } : {}), ...(p.history?.length ? { history: p.history } : {}), ...(p.bet ? { bet: p.bet } : {}) }));
@@ -212,7 +240,36 @@ export interface RawClaim {
   id: string;
   text: string;
   source: string | null;
+  kind: ClaimKind;
+  since: string;
+  by: string;
+  confidence?: Confidence;
+  evidence?: number[];
+  value?: number;
+  unit?: string;
+  versions: number;
 }
+
+const day = (iso: string): string => iso.slice(0, 10);
+const today = (): string => day(new Date().toISOString());
+
+// When a claim from an older file started: the day a person confirmed it, else the file's date.
+const sinceOf = (f: Fact, fileDay: string): string => f.since ?? (f.confirmed ? day(f.confirmed.on) : fileDay);
+const fileDayOf = (path: string): string => (existsSync(path) ? day(statSync(path).mtime.toISOString()) : today());
+
+const toRaw = (f: Fact, fileDay: string): RawClaim => ({
+  id: f.id.toLowerCase(),
+  text: f.says,
+  source: f.proof ?? null,
+  kind: f.kind ?? "fact",
+  since: sinceOf(f, fileDay),
+  by: f.by ?? "you",
+  ...(f.confidence ? { confidence: f.confidence } : {}),
+  ...(f.evidence?.length ? { evidence: f.evidence } : {}),
+  ...(f.value !== undefined ? { value: f.value } : {}),
+  ...(f.unit ? { unit: f.unit } : {}),
+  versions: f.was?.length ?? 0,
+});
 
 export interface LockEntry {
   fingerprint: string;
@@ -241,9 +298,10 @@ export interface TruthFiles {
 export const readTruth = (repo: string): TruthFiles => {
   const path = findTract(repo);
   const d = readDoc(path);
+  const fileDay = fileDayOf(path);
   // The version covers what a person says to the market, not confirmations or the
   // board: confirming a fact must not make every open find look old.
-  const said = JSON.stringify([d.product, d.name, d.promise, d.buyer, d.offer, d.audiences, d.pillars, d.disqualifiers, d.facts.map((f) => [f.id, f.says, f.proof]), d.rules]);
+  const said = JSON.stringify([d.product, d.name, d.promise, d.buyer, d.offer, d.audiences, d.pillars, d.disqualifiers, d.facts.filter((f) => !f.kind || f.kind === "fact").map((f) => [f.id, f.says, f.proof]), d.rules]);
   return {
     dir: path,
     repo,
@@ -254,7 +312,7 @@ export const readTruth = (repo: string): TruthFiles => {
     audiences: [{ id: "default", who: d.buyer }, ...d.audiences.filter((a) => a.id !== "default")],
     disqualifiers: d.disqualifiers,
     offer: d.offer,
-    claims: d.facts.map((f) => ({ id: f.id.toLowerCase(), text: f.says, source: f.proof ?? null })),
+    claims: d.facts.map((f) => toRaw(f, fileDay)),
     lock: Object.fromEntries(d.facts.flatMap((f) => (f.confirmed ? [[f.id.toLowerCase(), { fingerprint: f.confirmed.print, excerpt: f.confirmed.excerpt, confirmedAt: f.confirmed.on }]] : []))),
     rules: d.rules as StrategyRule[],
     bet: d.bet ? { stage: d.bet.stage, says: d.bet.says, test: d.bet.test ?? null, primary: d.bet.primary, count: d.bet.count ?? null, ...(d.bet.tally?.length ? { tally: d.bet.tally } : {}), log: d.bet.log } : null,
@@ -288,18 +346,123 @@ export const writeBet = (t: TruthFiles, bet: Bet | null): void =>
     d.bet = bet ? { stage: bet.stage, says: bet.says, primary: bet.primary, log: bet.log, ...(bet.test ? { test: bet.test } : {}), ...(bet.count ? { count: bet.count } : {}), ...(bet.tally?.length ? { tally: bet.tally } : {}) } : undefined;
   });
 
-// A fact's new words or proof. Either one changing takes its check back: it's checked again
-// like a new fact (a proof found in the code is confirmed; one only docs back waits for a person).
-export const writeFact = (t: TruthFiles, id: string, change: { says?: string; proof?: string }): void =>
+// What a new version of a claim carries. Unset fields keep the current version's.
+export interface ClaimDraft {
+  says?: string;
+  proof?: string;
+  kind?: ClaimKind;
+  evidence?: number[];
+  value?: number;
+  unit?: string;
+  confidence?: Confidence;
+  by?: string;
+}
+
+// The version a claim is ending, kept in its history.
+const pastOf = (f: Fact, until: string, fileDay: string): z.output<typeof PastSchema> => ({
+  says: f.says,
+  ...(f.proof ? { proof: f.proof } : {}),
+  since: sinceOf(f, fileDay),
+  until,
+  by: f.by ?? "you",
+  ...(f.confidence ? { confidence: f.confidence } : {}),
+  ...(f.evidence?.length ? { evidence: f.evidence } : {}),
+  ...(f.value !== undefined ? { value: f.value } : {}),
+  ...(f.unit ? { unit: f.unit } : {}),
+});
+
+// Supersede, never overwrite: the claim's current version ends today and the new one starts,
+// with the old one kept under it in `was`. A new id is a new claim. Changing the words or proof
+// takes the check back: it's checked again like a new fact (a proof found in the code is
+// confirmed; one only docs back waits for a person). Nothing changed: nothing is written.
+export const supersedeClaim = (t: TruthFiles, id: string, draft: ClaimDraft): void =>
   void updateDoc(t.dir, (d) => {
-    d.facts = d.facts.map((f) => {
-      if (f.id.toLowerCase() !== id) return f;
-      const proof = change.proof?.trim() || f.proof;
-      return { id: f.id, says: change.says?.trim() || f.says, ...(proof ? { proof } : {}) };
-    });
+    const fileDay = fileDayOf(t.dir);
+    const on = today();
+    const by = draft.by ?? "you";
+    const at = d.facts.findIndex((f) => f.id.toLowerCase() === id);
+    const f = d.facts[at];
+    if (!f) {
+      if (!draft.says?.trim()) throw new TruthError(`A new claim "${id}" needs its words.`);
+      d.facts.push({
+        id,
+        says: draft.says.trim(),
+        ...(draft.kind && draft.kind !== "fact" ? { kind: draft.kind } : {}),
+        ...(draft.proof?.trim() ? { proof: draft.proof.trim() } : {}),
+        ...(draft.evidence?.length ? { evidence: draft.evidence } : {}),
+        ...(draft.value !== undefined ? { value: draft.value } : {}),
+        ...(draft.unit?.trim() ? { unit: draft.unit.trim() } : {}),
+        ...(draft.confidence ? { confidence: draft.confidence } : {}),
+        since: on,
+        by,
+      });
+      return;
+    }
+    const next: Fact = {
+      id: f.id,
+      says: draft.says?.trim() || f.says,
+      ...(f.kind ? { kind: f.kind } : {}),
+      ...((draft.proof?.trim() || f.proof) ? { proof: draft.proof?.trim() || f.proof } : {}),
+      ...((draft.evidence ?? f.evidence)?.length ? { evidence: draft.evidence ?? f.evidence } : {}),
+      ...((draft.value ?? f.value) !== undefined ? { value: draft.value ?? f.value } : {}),
+      ...((draft.unit?.trim() || f.unit) ? { unit: draft.unit?.trim() || f.unit } : {}),
+      ...((draft.confidence ?? f.confidence) ? { confidence: draft.confidence ?? f.confidence } : {}),
+      since: on,
+      by,
+    };
+    const same = (["says", "proof", "value", "unit", "confidence"] as const).every((k) => next[k] === f[k]) && JSON.stringify(next.evidence ?? []) === JSON.stringify(f.evidence ?? []);
+    if (same) return;
+    // Only the words a person checked stay checked: new words or proof are checked again. A belief's
+    // or assumption's lock means nothing, so it simply goes with the old version.
+    const keepLock = f.confirmed && next.says === f.says && next.proof === f.proof && (f.kind ?? "fact") === "fact";
+    d.facts[at] = { ...next, ...(keepLock && f.confirmed ? { confirmed: f.confirmed } : {}), was: [...(f.was ?? []), pastOf(f, on, fileDay)] };
   });
 
-export const dropFact = (t: TruthFiles, id: string): void =>
+// Dropping a claim ends its current version with nothing after it. It and its history move to `dropped`.
+export const dropClaimVersion = (t: TruthFiles, id: string, by = "you"): void =>
   void updateDoc(t.dir, (d) => {
-    d.facts = d.facts.filter((f) => f.id.toLowerCase() !== id);
+    const fileDay = fileDayOf(t.dir);
+    const f = d.facts.find((x) => x.id.toLowerCase() === id);
+    if (!f) return;
+    d.facts = d.facts.filter((x) => x !== f);
+    const rest = { ...f };
+    delete rest.confirmed;
+    d.dropped.push({ ...rest, since: sinceOf(f, fileDay), by: f.by ?? "you", until: today(), ...(by !== (f.by ?? "you") ? { droppedBy: by } : {}) });
   });
+
+// Every version a claim has had, oldest first, with the current one (if any) last. A dropped
+// claim's last version ends on the day it went. A claim dropped and made again has both lives.
+export const claimHistory = (path: string, id: string): ClaimVersion[] => {
+  const d = readDoc(path);
+  const fileDay = fileDayOf(path);
+  const key = id.toLowerCase();
+  const versions = (f: Fact, until: string | null, dropped: boolean): ClaimVersion[] => [
+    ...(f.was ?? []).map((p): ClaimVersion => ({
+      text: p.says,
+      proof: p.proof ?? null,
+      since: p.since,
+      until: p.until,
+      by: p.by,
+      ...(p.confidence ? { confidence: p.confidence } : {}),
+      ...(p.evidence?.length ? { evidence: p.evidence } : {}),
+      ...(p.value !== undefined ? { value: p.value } : {}),
+      ...(p.unit ? { unit: p.unit } : {}),
+    })),
+    {
+      text: f.says,
+      proof: f.proof ?? null,
+      since: sinceOf(f, fileDay),
+      until,
+      by: f.by ?? "you",
+      ...(f.confidence ? { confidence: f.confidence } : {}),
+      ...(f.evidence?.length ? { evidence: f.evidence } : {}),
+      ...(f.value !== undefined ? { value: f.value } : {}),
+      ...(f.unit ? { unit: f.unit } : {}),
+      ...(dropped ? { dropped: true as const } : {}),
+    },
+  ];
+  return [
+    ...d.dropped.filter((f) => f.id.toLowerCase() === key).flatMap((f) => versions(f, f.until, true)),
+    ...d.facts.filter((f) => f.id.toLowerCase() === key).flatMap((f) => versions(f, null, false)),
+  ];
+};

@@ -203,7 +203,10 @@ file.
 3. **Evidence:** immutable, with url proof fingerprinting content. `add_signal` and previews write it.
    Built on SQLite (2026-12-06): `src/signal/evidence.ts`, page snapshots in `src/signal/previews.ts`,
    `get_evidence`. It moves to Postgres with step 2.
-4. **Claims with time, confidence and authorship;** supersede instead of delete.
+4. **Claims with time, confidence and authorship;** supersede instead of delete. Built 2026-12-06 in the
+   `.tract` file: `kind`, `since`, `by`, `confidence` and `was` on each claim (`valid_from` and `valid_to`
+   are written `since` and `until`), dropped claims in `dropped`, `propose_claim_change`, briefs kept as
+   beliefs, `tract facts --history <id>`, and a typed `get_offer`.
 5. **Subjects with stable ids.** Audiences and rivals become shared objects that cards reference. This
    also fixes copy being checked against the "default" audience.
 6. **Outcomes by ref,** and relationship state. Started 2026-12-06 ahead of step 2: refs on every link that

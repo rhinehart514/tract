@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import type { Claim, NodeStatus, Quote, Workspace } from "@core/types.ts";
 import { unquote } from "@core/claimtext.ts";
+import { sinceLine } from "@core/dates.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -161,6 +162,7 @@ function Proof({ claim, onConfirm }: { claim: Claim; onConfirm: () => Promise<vo
           <span aria-hidden="true" className={cn("size-1.5 rounded-full", ok ? "bg-success" : "bg-warning")} />
           {claim.status === "verified" && writtenOnly(claim) ? "You said it's true" : CLAIM_STATE[claim.status]}
         </span>
+        {sinceLine(claim) && <span className="-ml-1 text-sm text-muted-foreground">· {sinceLine(claim)}</span>}
         {!ok && claim.status !== "removed" && (
           <ConfirmFact claim={claim} busy={state.s === "saving"} onConfirm={confirm} />
         )}

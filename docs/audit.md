@@ -66,11 +66,11 @@ What it lacks is what the architecture adds:
 | `.tract` read/write | truth/files.ts | zod schema, fixed key order, atomic write | Storage (git) | Keep | 4,5,8 | Reads can write: `offer()` adopts versions and locks code facts, so a read can create a git diff |
 | Product registry | truth/index.ts | Register, forget, list | Subject (product) | Keep | 2,5 | The id is the file slug; there's no stable id |
 | Proof anchors | truth/anchors.ts | file, lines, path#phrase, url; sha fingerprint; reads the staged index | Claim proof | Extend | 3 | ~~url anchors hash the address, never the page~~ Done: a url anchor's fingerprint is its latest page snapshot's hash; a fetch failure keeps the last status; `tract check` skips pages unless `--web` |
-| Claim verify and lock | truth/index.ts | verified, stale, removed, unverified; emits `CodeClaimChanged` | Claim | Extend | 4 | No `valid_from`, `valid_to`, confidence or author |
+| Claim verify and lock | truth/index.ts | verified, stale, removed, unverified; emits `CodeClaimChanged` | Claim | Extend | 4 | ~~No `valid_from`, `valid_to`, confidence or author~~ Done 2026-12-06: every claim has `kind`, `since`, `by`, optional `confidence`, and `was` (earlier versions with since/until/by); a decision locks on its words |
 | Confirm fact | truth/index.ts | A person locks the fingerprint | Claim | Keep | 4 | |
-| Revise or drop fact | truth/files.ts | Overwrites or deletes | Claim | Replace | 4 | Should supersede |
-| Fact-change proposals | truth/index.ts | Agent proposes; checked against the code | Claim | Keep | 4 | The model for "agents propose" |
-| Rule and offer proposals | truth_proposals | Wait for a person | Safety | Keep | 1 | The offer payload is an unvalidated cast |
+| Revise or drop fact | truth/files.ts | ~~Overwrites or deletes~~ Supersedes: the old version ends and stays under the claim; a drop moves it to `dropped` | Claim | Replace | 4 | Done 2026-12-06 (`supersedeClaim`, `claimHistory`, `tract facts --history <id>`) |
+| Fact-change proposals | truth/index.ts | Agent proposes; checked against the code | Claim | Keep | 4 | The model for "agents propose". Now one claim change (`ClaimChange`) for every kind: fact, belief (evidence ids), assumption (value, unit), decision |
+| Rule and offer proposals | truth_proposals | Wait for a person | Safety | Keep | 1 | ~~The offer payload is an unvalidated cast~~ Done 2026-12-06: offer and rule payloads are validated when proposed and accepted |
 | Strategy rules | core/rulecheck.ts | avoid, replace, max words, max items, note, by scope | Claim (decision) | Keep | 5 | ~~The audience scope never runs~~ Done |
 | Rules from edits | core/edits.ts | Turns your edits into suggested rules | Memory | Keep | - | Only the app calls it |
 | Offer | truth/files.ts | Promise, buyer, offer, audiences, pillars, product-wide | Claims and subjects | Replace | 5,8 | A "default" audience is made up from the buyer; no offer per GTM |
@@ -96,7 +96,7 @@ What it lacks is what the architecture adds:
 | Bet | core/bet.ts | Stage, says, test, primary, count, tally, log | Bet | Extend | 6,7 | No linked claims, assets, channel or forecast; target read from prose. Done 2026-12-06: the count and tally fill in from outcomes whose kind the primary names (`measureOf`, `betCountOf`), each step traced to its outcomes; a typed count wins on its day |
 | Pace and moments | core/bet.ts | Straight-line projection; copy within 7 days gets credit | Math | Replace | 7 | Guessed credit, not by ref. Pace now reads the count from outcomes; moments still guess credit |
 | Bet suggestion and dates | core/dates.ts | Starting bet from the buyer and price | Math | Keep | 7 | App only |
-| Briefs | canvas/board.ts | Agent's read and next step per card | Claim (belief) | Merge | 4 | No proof or confidence |
+| Briefs | canvas/board.ts | Agent's read and next step per card | Claim (belief) | Merge | 4 | ~~No proof or confidence~~ Done 2026-12-06: each read is also a belief by the agent (`brief.<card>`) with its confidence, superseded by the next one |
 | Agent requests | canvas/requests.ts | File, dedupe, run, recover | Agents | Merge | 1 | The `branch` column is always "production" |
 | Runner | canvas/runner.ts | Agent SDK `query()`: allow-list enforced by canUseTool and PreToolUse, outside content fenced by PostToolUse, `maxBudgetUsd`, JSON-schema answer, 6-minute abort | Agents | Replace | 1 | Done. Cost, time and model are kept on the request and shown under the answer |
 | Start a product | truth/start.ts | Draft checked against anchors; hook, rules | Subject, claims | Keep | 1 | |
@@ -142,9 +142,9 @@ What it lacks is what the architecture adds:
 | Verdict | Tools |
 |---|---|
 | Keep | `start_product`, `open_board`, `suggest_asset`, `begin_run`, checkpoints, `fork_gtm`, the three prompts |
-| Make typed and subscribable | `get_portfolio`, `get_offer`, `get_signals`, `get_assets`, `get_architecture`, `get_activity`, `get_checks`, `list_checkpoints` |
-| Merge | `list_products` into `get_portfolio`; `get_coherence_alerts` into `get_checks`; `get_runs` into `get_activity`; `link_evidence` into `add_signal`; `propose_offer_change`, `propose_rule` and `propose_fact_change` into one claim change that supersedes |
-| Replace | `write_brief` becomes a belief claim with authorship and confidence; `resolve_agent_request` goes away with the SDK runner |
+| Make typed and subscribable | `get_portfolio`, ~~`get_offer`~~ (typed 2026-12-06, with each claim's kind, since and by), `get_signals`, `get_assets`, `get_architecture`, `get_activity`, `get_checks`, `list_checkpoints` |
+| Merge | `list_products` into `get_portfolio`; `get_coherence_alerts` into `get_checks`; `get_runs` into `get_activity`; `link_evidence` into `add_signal`; ~~`propose_offer_change`, `propose_rule` and `propose_fact_change` into one claim change that supersedes~~ `propose_claim_change` added 2026-12-06 (every kind, supersedes on accept); `propose_fact_change` goes through the same check and supersede; rule and offer proposals stay separate until rules and the offer become claims (steps 5, 8) |
+| Replace | ~~`write_brief` becomes a belief claim with authorship and confidence~~ done 2026-12-06 (it still writes the brief); `resolve_agent_request` goes away with the SDK runner |
 | Extend | ~~`add_signal` writes immutable evidence~~ (done, and takes `card`); `get_evidence` added, typed; `record_reading` ties to refs; `propose_architecture` moves from whole-board replace to per-object patches |
 
 **HTTP API (about 45 routes).**
