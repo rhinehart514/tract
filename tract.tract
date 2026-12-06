@@ -7,8 +7,11 @@ buyer: A solo developer building several small products with Claude Code who doe
 offer: "A free app and command-line tool that runs on your own computer: one file per product with its promise, facts tied to code, its bet, and a board of where buyers find you. No pricing exists yet."
 bet:
   stage: testing
-  says: ""
-  primary: ""
+  says: Running a product's GTM through Tract makes its results visible
+  test:
+    by: 2027-02-01
+    pass: 3 products with results tied to their links
+  primary: Products with results
   log: []
 audiences:
   - id: solo-builders
