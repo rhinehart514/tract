@@ -109,7 +109,7 @@ What it lacks is what the architecture adds:
 | Undo and keep agent change | truth/architecture.ts | 20 earlier boards in `.tract` | Time | Merge | 4 | One of three histories |
 | Trust switch | product_settings | Agents' board changes settle as they land | Safety | Keep | 1 | |
 | GTM pages | truth/pages.ts | Swaps board, history and bet | Bet arms | Extend | 8 | No offer per page; opening a page rewrites the file |
-| Bet | core/bet.ts | Stage, says, test, primary, count, tally, log | Bet | Extend | 6,7 | No linked claims, assets, channel or forecast; target read from prose. Done 2026-12-06: the count and tally fill in from outcomes whose kind the primary names (`measureOf`, `betCountOf`), each step traced to its outcomes; a typed count wins on its day |
+| Bet | core/bet.ts | Stage, says, test, primary, count, tally, log | Bet | Extend | 6,7 | No linked claims, assets, channel or forecast; target read from prose. Done 2026-12-06: the count and tally fill in from outcomes whose kind the primary names (`measureOf`, `betCountOf`), each step traced to its outcomes; a typed count wins on its day. Done 2026-12-06 (Count it): a bet carries a binding (`core/binding.ts`): what counts, how (total, people, returning, MRR, revenue), per week or not, from which source, in its own words. Tract proposes it and the source; the card accepts it in one click |
 | Pace and moments | core/bet.ts, chance.ts | Chance of passing; copy within 7 days gets credit | Math | Replace | 7 | Guessed credit, not by ref. Pace now reads the count from outcomes; moments still guess credit. Done 2026-12-06: the straight line is replaced by the chance of passing (Poisson rate, gamma posterior, `core/chance.ts`), "too early to tell" below a minimum, no odds on money; checkpoints on the way are kept in the bet and shown on the card, in `tract status` and the portfolio |
 | Bet suggestion and dates | core/dates.ts | Starting bet from the buyer and price | Math | Keep | 7 | App only |
 | Briefs | canvas/board.ts | Agent's read and next step per card | Claim (belief) | Merge | 4 | ~~No proof or confidence~~ Done 2026-12-06: each read is also a belief by the agent (`brief.<card>`) with its confidence, superseded by the next one |
@@ -303,3 +303,30 @@ Tests: `tests/execute.test.ts`, and the runner's options in `tests/runner.test.t
 - ~~Days left disagree: 71 in the CLI, 72 in the app.~~ Fixed 2026-12-06: one local day (`localDay`, `daysLeft` in `src/core/dates.ts`) on every surface.
 - ~~A pull request Tract opened never counts as published when it merges, so "Tell people what you shipped" comes straight back.~~ Fixed 2026-12-06: the person's gh is asked (cached five minutes per pull request) when copy is read; merged publishes the copy, closed says so.
 - ~~Dismissing isn't atomic, and a rule said "Dismissed 5 times" for 3 signals.~~ Fixed 2026-12-06: one transaction, and each signal counts once toward its reason.
+
+## Count it (2026-12-06)
+
+Piece 1 of [the evaluation synthesis](./evaluation/README.md), from [Buffalo Projects](./evaluation/buffalo-projects.md)
+and [100 businesses](./evaluation/hundred.md). Tests: `tests/binding.test.ts`. Screenshots: [shots/count-it](./evaluation/shots/count-it/).
+- ~~A weekly target is summed: 5 weeks of 100 visits "pass" 500 weekly visitors.~~ A rate is judged per
+  week, on the latest full week or the average of the last four; the chance is that the judged week reaches
+  the target (`paceOf`, `ratePace` in `src/core/bet.ts`). The 5×100 case is "less than 1 in 50".
+- ~~A bet's number is read from its words on every read, with no way to say what counts or from where.~~
+  The bet's `binding` in the `.tract` file says what counts (kinds, a tool's event, or products with
+  results), how, per week or not, from which source (a granted tool, or "you"), and the unit words. Without
+  one, the words stand in, through the same code.
+- ~~"Not measured", silently.~~ Tract proposes the binding and its source from the bet's words, the
+  product's code (`src/truth/codetools.ts`: Stripe, PostHog, Google Analytics, Cal.com…) and what's granted
+  or connected. When nothing granted can see it, the bet card and the count decision name the smallest
+  step: "Add PostHog to buffaloprojects.com", "Grant Stripe to RodentRadar". Counting by hand is one click.
+- ~~Bookings, calls, donations and listings never count; "Subscribers" counts payments; "MRR" sums every
+  payment ever.~~ New outcome kinds booking, call, donation (with an amount), listing and subscriber.
+  Outcomes carry `key` (the tool's anonymous id: a visitor, a subscription) and `event` (migration 6), so
+  people count once, returning visitors are people seen in two or more weeks, and MRR is each active
+  subscription's latest payment (a payment older than 35 days or cancelled drops out).
+- ~~"If fewer than 500 weekly visitors pay, I stop", and "Count your first sale" ticks with nothing counted.~~
+  A bet whose unit isn't money reads "I'm betting … if there are fewer than 500 weekly visitors, I stop."
+  Getting started says "Count your first visitor" (the bet's own unit) and ticks only once a count exists.
+  "+ 1" is gone where it doesn't fit (visits, rates, money); a rate says "of 500 a week" everywhere.
+- Open: returning visitors and MRR need the pull to record `key`s; the results prompt asks for them, but no
+  real pull has run against PostHog or Stripe yet.
