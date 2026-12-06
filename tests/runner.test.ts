@@ -164,6 +164,29 @@ describe("The Agent SDK runner", () => {
     expect(await gtm.requests.get(r.id)).toMatchObject({ response: "It's in your Gmail drafts.", steps: expect.arrayContaining([SAVED_IN_GMAIL]) as unknown });
   });
 
+  it("loads only the connectors a run was given: every other one Claude Code lists is denied, so its tools never load", async () => {
+    const POSTHOG: Discovered = { name: "claude.ai PostHog", label: "PostHog", status: "connected", reads: ["mcp__claude_ai_PostHog__exec"], tools: 1, mailDraft: null, says: "Reads trends." };
+    const VERCEL: Discovered = { name: "claude.ai Vercel", label: "Vercel", status: "connected", reads: ["mcp__claude_ai_Vercel__list_projects"], tools: 200, mailDraft: null };
+    const g = await createGtm(await memoryStore(), () => Promise.resolve([GMAIL, POSTHOG, VERCEL]));
+    try {
+      const { query, seen } = fake(async function* () {
+        yield result({ structured_output: { recorded: 0, note: "Nothing yet.", missing: [] }, total_cost_usd: 0.003 });
+      });
+      const runner = createAgentRunner(g.requests, g.connectors, { dir: ":memory:", sqlite: ":memory:" }, { query });
+      await runner?.collect("Pull.", dir, [POSTHOG], 0.1, "alpha");
+      expect(seen[0]?.strictMcpConfig).toBe(false);
+      expect(seen[0]?.settings).toEqual({ deniedMcpServers: [{ serverName: "claude.ai Gmail" }, { serverName: "claude.ai Vercel" }] });
+      // A Gmail draft keeps only Gmail.
+      await g.truth.register(dir);
+      const r = await g.requests.file("alpha", [], "Create exactly ONE Gmail draft");
+      await runner?.mail(r, dir);
+      await until(() => seen.length === 2);
+      expect(seen[1]?.settings).toEqual({ deniedMcpServers: [{ serverName: "claude.ai PostHog" }, { serverName: "claude.ai Vercel" }] });
+    } finally {
+      await g.close();
+    }
+  });
+
   it("doesn't claim the draft is saved when Gmail answered with an error", async () => {
     const { query } = fake(async function* () {
       yield toolUse(GMAIL.mailDraft ?? "", "d1");

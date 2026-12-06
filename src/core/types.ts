@@ -661,6 +661,8 @@ export interface Connector {
   reads: number;
   tools: number;
   on: boolean;
+  // What it can read, in plain words, when a read policy holds a catch-all tool to reading (PostHog).
+  says?: string;
 }
 
 // --------------------------------------------------------------- Domain events

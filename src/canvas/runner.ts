@@ -21,8 +21,9 @@ import { existsSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { query as sdkQuery, type CanUseTool, type HookCallbackMatcher, type HookInput, type Options, type SDKMessage, type SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
+import { readRefusal } from "../core/readpolicy.ts";
 import type { AgentRequest } from "../core/types.ts";
-import type { Connectors, Discovered } from "../signal/connectors.ts";
+import { prefixOf, type Connectors, type Discovered } from "../signal/connectors.ts";
 import type { AgentRequests } from "./requests.ts";
 import { startSteps } from "../mcp/prompts.ts";
 import type { Budget } from "./budget.ts";
@@ -246,11 +247,15 @@ const DENIED = (tool: string) => `${tool} isn't allowed in Tract runs: only the 
 // A finer rule on a tool's input (where a path points, what a shell command is): why it's refused, or null.
 export type Policy = (tool: string, input: Record<string, unknown>) => string | null;
 
+// Why one call is refused, or null: off the list; a catch-all connector tool given a command that
+// doesn't only read (src/core/readpolicy.ts, for every run kind); then the run's own finer rule.
+const refusal = (allowed: Set<string>, policy: Policy, tool: string, input: Record<string, unknown>): string | null => (allowed.has(tool) ? (readRefusal(tool, input) ?? policy(tool, input)) : DENIED(tool));
+
 // canUseTool: anything not on the list is denied (the SDK only asks about tools it didn't auto-allow).
 export const gate =
   (allowed: Set<string>, onDenied: (tool: string) => void = () => undefined, policy: Policy = () => null): CanUseTool =>
   (tool, input) => {
-    const refused = allowed.has(tool) ? policy(tool, input) : DENIED(tool);
+    const refused = refusal(allowed, policy, tool, input);
     if (!refused) return Promise.resolve({ behavior: "allow", updatedInput: input });
     onDenied(tool);
     return Promise.resolve({ behavior: "deny", message: refused });
@@ -262,7 +267,7 @@ export const preGate =
   (input: HookInput): Promise<SyncHookJSONOutput> => {
     if (input.hook_event_name !== "PreToolUse") return Promise.resolve({});
     const toolInput = (input.tool_input && typeof input.tool_input === "object" ? input.tool_input : {}) as Record<string, unknown>;
-    const refused = allowed.has(input.tool_name) ? policy(input.tool_name, toolInput) : DENIED(input.tool_name);
+    const refused = refusal(allowed, policy, input.tool_name, toolInput);
     if (!refused) return Promise.resolve({});
     onDenied(input.tool_name);
     return Promise.resolve({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: refused } });
@@ -417,6 +422,9 @@ interface Spec {
   reads: string[];
   // Only Tract's MCP server: the person's connectors don't load.
   strict: boolean;
+  // When not strict: the connectors this run reads, by name. Every other connector Claude Code
+  // lists is denied, so its tools never load (one person's 14 connectors were 413k tokens a turn).
+  servers?: string[];
   schema: Record<string, unknown>;
   // A lower cap for this one run (what's left of a daily ceiling).
   budgetUsd?: number;
@@ -457,7 +465,15 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
     return c ? `Reading ${c.label}` : "Working";
   };
 
-  const optionsFor = (spec: Spec, abort: AbortController, onDenied: (tool: string) => void): Options => {
+  // The connectors a run wasn't given. Discovery is cached per repo, so this is usually free; if it
+  // can't list them, the run is refused rather than started with every connector loaded.
+  const deniedServers = async (spec: Spec): Promise<string[]> => {
+    if (spec.noMcp || spec.strict) return [];
+    const keep = new Set(spec.servers ?? []);
+    return (await connectors.servers(spec.cwd)).filter((n) => !keep.has(n));
+  };
+
+  const optionsFor = (spec: Spec, abort: AbortController, onDenied: (tool: string) => void, deny: string[] = []): Options => {
     const allowed = new Set([...spec.allowed, ...HARNESS]);
     const hooks: Partial<Record<"PreToolUse" | "PostToolUse", HookCallbackMatcher[]>> = {
       PreToolUse: [{ hooks: [preGate(allowed, onDenied, spec.policy)] }],
@@ -473,6 +489,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       strictMcpConfig: spec.noMcp ? true : spec.strict,
       mcpServers: spec.noMcp ? {} : mcpServers(spec.product),
       tools: spec.builtins,
+      ...(deny.length ? { settings: { deniedMcpServers: deny.map((serverName) => ({ serverName })) } } : {}),
       // No allowedTools: a bare entry there auto-approves the tool before canUseTool is asked,
       // so the list is enforced by the gate on every call instead, and again by PreToolUse.
       permissionMode: "default",
@@ -510,7 +527,8 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
     }, spec.limitMs ?? limitMs);
     const began = Date.now();
     try {
-      for await (const m of query({ prompt: spec.prompt, options: optionsFor(spec, abort, onDenied) })) {
+      const deny = await deniedServers(spec);
+      for await (const m of query({ prompt: spec.prompt, options: optionsFor(spec, abort, onDenied, deny) })) {
         each(m);
         if (m.type !== "result") continue;
         const spent = { costUsd: m.total_cost_usd, durationMs: m.duration_ms, model };
@@ -603,7 +621,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
           const reads = open.flatMap((c) => c.reads);
           runRequest(
             request,
-            { kind: "board", product: request.product, prompt: promptFor(request, earlier, open), cwd: repo, builtins: [...READERS, ...WEB], allowed: [...tract(TOOLS), ...reads, ...READERS, ...WEB], reads, strict: open.length === 0, schema: ANSWER_SCHEMA },
+            { kind: "board", product: request.product, prompt: promptFor(request, earlier, open), cwd: repo, builtins: [...READERS, ...WEB], allowed: [...tract(TOOLS), ...reads, ...READERS, ...WEB], reads, strict: open.length === 0, servers: open.map((c) => c.name), schema: ANSWER_SCHEMA },
             open,
             answerOf,
           );
@@ -633,6 +651,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
               allowed: [tool],
               reads: [],
               strict: false,
+              servers: (await connectors.servers(repo)).filter((n) => tool.startsWith(prefixOf(n))),
               schema: MAIL_SCHEMA,
             },
             [],
@@ -649,7 +668,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       const reads = open.flatMap((c) => c.reads);
       const calls: string[] = [];
       const o = await drive(
-        { kind: "results", product, prompt, cwd: repo, builtins: [], allowed: [...tract(RESULTS_TOOLS), ...reads], reads, strict: open.length === 0, schema: RESULTS_SCHEMA, ...(budgetUsd === undefined ? {} : { budgetUsd }) },
+        { kind: "results", product, prompt, cwd: repo, builtins: [], allowed: [...tract(RESULTS_TOOLS), ...reads], reads, strict: open.length === 0, servers: open.map((c) => c.name), schema: RESULTS_SCHEMA, ...(budgetUsd === undefined ? {} : { budgetUsd }) },
         new AbortController(),
         (m) => {
           for (const t of toolUses(m)) calls.push(t.name);
