@@ -25,8 +25,9 @@ import { FloatPanel, modalOpen, typing } from "@/components/patterns/FloatPanel"
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { Tooltip } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
+import { cn, plural } from "@/lib/utils";
 import { useKeys } from "@/hooks/useKeys";
+import { unquote } from "@core/claimtext.ts";
 
 type FreeItem = { id: string; label: string; kind: NodeKind; at: [number, number] };
 type Tool = { t: "move" } | { t: "hand" } | { t: "place"; kind: NodeKind };
@@ -51,6 +52,10 @@ export type ContextTarget = { kind: "card"; id: string } | { kind: "link"; edge:
 export const LINK_KINDS = ["finds", "tries", "pays"] as const;
 // Below this zoom the board reads as its frames: each one's totals, and thick arrows between them.
 const FAR = 0.55;
+// Below this zoom a card's own text drops under about 11px, so each card shows just its name and
+// its number, drawn at screen size. Fit goes as far out as it needs to show the whole board.
+const READABLE = 0.75;
+const FIT_MIN = 0.25;
 // Room around cards inside a frame, and above it for its name.
 const FRAME_PAD = 20;
 // The editor beside a card: its width, and the gap to the card.
@@ -96,6 +101,7 @@ export function FreeCanvas({
   linkNote,
   onLinkKind,
   frameSummary,
+  figureOf,
   flashes = {},
   selectionBar,
   onContext,
@@ -137,6 +143,8 @@ export function FreeCanvas({
   ghosts?: Set<string> | null;
   // Claude at work, as a cursor: on the cards it's working on, or the middle of the view.
   claude?: { on: string[]; label: string } | null;
+  // A card's number ("41 sign-ups"), shown under its name when zoomed out too far to read the card.
+  figureOf?: (id: string) => string | null;
   // What a link carries in numbers ("4.2%"), and setting what kind of link it is.
   linkNote?: (e: ArchEdge) => string | null;
   onLinkKind?: (e: ArchEdge, kind: string | null) => void;
@@ -257,11 +265,14 @@ export function FreeCanvas({
       const x1 = Math.max(...xs) + CARD_W;
       const y1 = Math.max(...list.map((i) => i.at[1] + (heights[i.id] ?? 120)));
       const w = el.clientWidth;
-      // Small enough to see everything, down to 60%; past that what doesn't fit is a scroll away.
-      const k = clampK(Math.max(0.6, Math.min(1, (w - 96) / (x1 - x0), (el.clientHeight - 200) / (y1 - y0))));
-      goTo({ k, x: Math.max(24, (w - (x1 - x0) * k) / 2) - x0 * k, y: Math.max(140, (el.clientHeight - (y1 - y0) * k) / 2) - y0 * k }, instant);
+      // Room above for what floats at the top, and below for the bar and what stacks on it.
+      const top = 96;
+      const room = el.clientHeight - top - barRoom;
+      // Small enough to see everything; below READABLE the cards switch to their name and number.
+      const k = clampK(Math.max(FIT_MIN, Math.min(1, (w - 96) / (x1 - x0), room / (y1 - y0))));
+      goTo({ k, x: Math.max(24, (w - (x1 - x0) * k) / 2) - x0 * k, y: top + Math.max(0, (room - (y1 - y0) * k) / 2) - y0 * k }, instant);
     },
-    [heights, goTo],
+    [heights, goTo, barRoom],
   );
   // Tidy: every card back in its lane, stacked by its real height, in the order it sits now.
   const tidy = () => {
@@ -764,6 +775,7 @@ export function FreeCanvas({
   );
 
   const far = view.k < FAR && frames.length > 0;
+  const compact = view.k < READABLE;
   // Where Claude's cursor sits: on the first card it's working on, else the middle of the view.
   const claudeAt = (() => {
     if (!claude) return null;
@@ -967,7 +979,7 @@ export function FreeCanvas({
                     return (
                       <div key={`sum-${f.id}`} className="pointer-events-none absolute flex flex-col items-center justify-center gap-3 rounded-[28px] bg-background/90 p-8 text-center shadow-card" style={{ left: f.at[0], top: f.at[1], width: f.size[0], height: f.size[1] }}>
                         <span className="text-[44px] leading-tight font-semibold tracking-tight text-foreground">{f.label}</span>
-                        <span className="text-[28px] text-muted-foreground tabular-nums">{frameSummary?.(ids) || `${ids.length} cards`}</span>
+                        <span className="text-[28px] text-muted-foreground tabular-nums">{frameSummary?.(ids) || plural(ids.length, "card")}</span>
                       </div>
                     );
                   })}
@@ -996,7 +1008,15 @@ export function FreeCanvas({
                   face={cn(held && "opacity-90", hover === it.id && "rounded-panel ring-2 ring-selection", dim && !dim.has(it.id) && "opacity-25", ghosts?.has(it.id) && !on && "opacity-55 saturate-50")}
                   onPointerDown={(e) => onCardDown(e, it.id)}
                 >
-                  {renderCard(it.id)}
+                  {compact ? (
+                    <>
+                      {/* The card stays (its size, its button, its name for assistive tech); its face shows at screen size on top. */}
+                      <div className="opacity-0">{renderCard(it.id)}</div>
+                      <CompactFace label={it.label} figure={figureOf?.(it.id) ?? null} k={view.k} h={r.h} on={on} />
+                    </>
+                  ) : (
+                    renderCard(it.id)
+                  )}
                   <AnimatePresence>
                     {flashes[it.id] && (
                       <motion.span
@@ -1020,7 +1040,7 @@ export function FreeCanvas({
                         e.stopPropagation();
                         onPin?.(it.id);
                       }}
-                      aria-label={`${pins[it.id]} waiting on you about “${it.label}”`}
+                      aria-label={`${pins[it.id]} waiting on you about “${unquote(it.label)}”`}
                       className="absolute -top-3 -right-3 z-raised grid size-7 place-items-center rounded-[14px_14px_14px_4px] bg-foreground text-xs font-semibold text-background shadow-card outline-none transition-transform duration-150 hover:scale-110 focus-visible:ring-2 focus-visible:ring-selection"
                     >
                       {pins[it.id]}
@@ -1030,7 +1050,7 @@ export function FreeCanvas({
                     <span
                       role="button"
                       tabIndex={-1}
-                      aria-label={`Link “${it.label}” to another card`}
+                      aria-label={`Link “${unquote(it.label)}” to another card`}
                       onPointerDown={(e) => onPortDown(e, it.id)}
                       className={cn(
                         "absolute top-5 -right-1.5 size-3 cursor-crosshair rounded-full border-2 border-muted-foreground/60 bg-background transition-opacity duration-150 group-hover:opacity-100 before:absolute before:-inset-2 before:content-[''] hover:border-foreground",
@@ -1161,6 +1181,21 @@ function CardShell({ id, x, y, held, className, face, onPointerDown, children }:
     >
       <div className={cn("relative transition-opacity duration-200", face)}>{children}</div>
     </motion.div>
+  );
+}
+
+// A card zoomed out past reading: its name, and its number when the card has room for a second
+// line, set at screen size inside the card's own box so the text stays legible however far out.
+function CompactFace({ label, figure, k, h, on }: { label: string; figure: string | null; k: number; h: number; on: boolean }) {
+  // Two 16px lines fit: the name and its number, or a name that needs both.
+  const roomy = h * k >= 34;
+  return (
+    <div aria-hidden="true" className={cn("pointer-events-none absolute inset-0 overflow-hidden rounded-panel bg-background shadow-card", on && "ring-2 ring-selection")}>
+      <div className="flex origin-top-left flex-col justify-center px-2" style={{ width: CARD_W * k, height: h * k, transform: `scale(${1 / k})` }}>
+        <p className={cn("text-xs leading-4 font-medium text-foreground", roomy && !figure ? "line-clamp-2" : "truncate")}>{label}</p>
+        {figure && roomy && <p className="truncate text-xs leading-4 text-muted-foreground tabular-nums">{figure}</p>}
+      </div>
+    </div>
   );
 }
 

@@ -6,7 +6,7 @@ import type { PageInfo } from "@core/types.ts";
 import { paceOf, paceWords } from "@core/bet.ts";
 import { daysTo, dueWords, PaceLine, paceTone, Ring } from "@/components/patterns/Bet";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { cn, plural } from "@/lib/utils";
 
 const STAGE: Record<string, string> = { testing: "Testing", holding: "Holding", scaling: "Scaling", killed: "Killed" };
 
@@ -36,7 +36,7 @@ export function Compare({ pages, open, onOpen }: { pages: PageInfo[]; open: stri
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold">{p.name}</span>
                 <span className="block text-xs text-muted-foreground">
-                  {b ? STAGE[b.stage] : "No bet yet"} · {p.cards} cards{p.id === open ? " · open" : ""}
+                  {b ? STAGE[b.stage] : "No bet yet"} · {plural(p.cards, "card")}{p.id === open ? " · open" : ""}
                 </span>
               </span>
               {i === 0 && b?.of && !dead && ranked.length > 1 && <span className="rounded-full bg-success/12 px-2 py-0.5 text-[11px] font-medium text-success">Best pace</span>}

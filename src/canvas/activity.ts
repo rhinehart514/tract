@@ -9,6 +9,7 @@
 
 import type { ActivityEntry, ActivityKind, AgentRun, Architecture, ArchNode, BoardChange, Checkpoint, Snapshot } from "../core/types.ts";
 import { json, num, str, type Row, type Sql } from "../shared/sql.ts";
+import { unquote } from "../core/claimtext.ts";
 
 
 // How long an agent's unnamed writes keep falling into the same run.
@@ -18,7 +19,10 @@ const KEEP_ROWS = 800;
 
 const now = () => new Date().toISOString();
 const content = (n: ArchNode): string => JSON.stringify({ ...n, at: undefined, by: undefined });
-const quote = (s: string) => `“${s.length > 48 ? `${s.slice(0, 46)}…` : s}”`;
+const quote = (label: string) => {
+  const s = unquote(label);
+  return `“${s.length > 48 ? `${s.slice(0, 46)}…` : s}”`;
+};
 const list = (labels: string[]): string => {
   const q = labels.map(quote);
   if (q.length <= 2) return q.join(" and ");

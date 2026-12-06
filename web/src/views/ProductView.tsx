@@ -21,7 +21,7 @@ import { ChangeReview } from "./board/ChangeReview";
 import { InboxDeck } from "./board/InboxDeck";
 import { Compare } from "./board/Compare";
 import { History, type HistoryRow } from "./board/History";
-import { awayLongEnough, CatchUp, lastSeen, markSeen, type CatchUpStep } from "./board/CatchUp";
+import { awayLongEnough, CatchUp, lastSeen, LOOKED_MS, markSeen, type CatchUpStep } from "./board/CatchUp";
 import { CommandPalette, type PaletteItem } from "./board/CommandPalette";
 import { ActivityPanel, ChecksPanel, ChecksPill, NumbersStrip, ReplayBar, useNotify } from "./board/Watch";
 import { BetCard, daysTo, dueWords } from "@/components/patterns/Bet";
@@ -40,7 +40,8 @@ import { toast, Toaster } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import { FreeCanvas, type CanvasHandle } from "@/components/signature/FreeCanvas";
 import { api } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { amount } from "@/lib/arch";
+import { cn, plural } from "@/lib/utils";
 import { AgentThread, Conversation } from "./AgentThread";
 import { Gate } from "./Gate";
 import { ADD_KINDS, AssetChip, AssetPanel, KIND_LABEL, newAssetId } from "./story/AssetPanel";
@@ -48,6 +49,7 @@ import { BetSentence } from "./story/BetSentence";
 import { CardPanel, type CardEdits } from "./story/CardPanel";
 import { COLUMNS, NEW_LABEL, nextFor, placeClaims, shipAsk, writtenOnly } from "./story/plain";
 import { StoryCard, type Card } from "./story/StoryCard";
+import { unquote } from "@core/claimtext.ts";
 
 const slug = (s: string) =>
   s
@@ -71,7 +73,7 @@ const tally = (c: BoardChange, [added, changed, removed]: [string, string, strin
       [c.removed.length, removed],
     ] as const
   )
-    .flatMap(([n, words]) => (n ? [words.replace("#", String(n))] : []))
+    .flatMap(([n, words]) => (n ? [n === 1 ? words.replace("#", "1").replace(/\b(1 (?:new )?\w+)s\b/, "$1") : words.replace("#", String(n))] : []))
     .join(", ");
 
 // Undo entries need ids that never repeat, across products and remounts.
@@ -211,12 +213,6 @@ export function ProductView({
     return awayLongEnough(ws.product, Date.now()) ? ws.product : null;
   });
   const [catchUpSince] = useState(() => lastSeen(ws.product));
-  useEffect(() => {
-    if (catchUpFor !== ws.product) markSeen(ws.product);
-    const leave = () => markSeen(ws.product);
-    window.addEventListener("pagehide", leave);
-    return () => window.removeEventListener("pagehide", leave);
-  }, [ws.product, catchUpFor]);
   // A number that rises on a card (a sale, a visit, a reply counted) floats up off it as "+N".
   const [seenReadings, setSeenReadings] = useState(ws.readings);
   const [flashes, setFlashes] = useState<Record<string, string>>({});
@@ -331,7 +327,7 @@ export function ProductView({
     let id = slug(label);
     const taken = new Set(prod.nodes.map((n) => n.id));
     for (let i = 2; taken.has(id); i++) id = `${slug(label)}-${i}`;
-    commit({ ...prod, nodes: [...prod.nodes, { id, kind, label, status: "idea", ...(at ? { at } : {}), ...(kind === "surface" ? { surface: "owned" as const } : {}) }] }, `Added “${label}”`, true);
+    commit({ ...prod, nodes: [...prod.nodes, { id, kind, label, status: "idea", ...(at ? { at } : {}), ...(kind === "surface" ? { surface: "owned" as const } : {}) }] }, `Added “${unquote(label)}”`, true);
     setFresh(id);
     select([id]);
     if (kind === "note") setEditing(id);
@@ -341,25 +337,25 @@ export function ProductView({
     let id = slug(label);
     const taken = new Set(prod.nodes.map((n) => n.id));
     for (let i = 2; taken.has(id); i++) id = `${slug(label)}-${i}`;
-    commit({ ...prod, nodes: [...prod.nodes, { id, kind, label, status: "idea", at, ...(kind === "surface" ? { surface: "owned" as const } : {}) }] }, `Added “${label}”`, true);
+    commit({ ...prod, nodes: [...prod.nodes, { id, kind, label, status: "idea", at, ...(kind === "surface" ? { surface: "owned" as const } : {}) }] }, `Added “${unquote(label)}”`, true);
     select([id]);
     setEditing(id);
   };
   const removeMany = (ids: string[]) => {
     const gone = new Set(ids);
-    commit({ ...prod, nodes: prod.nodes.filter((m) => !gone.has(m.id)), edges: prod.edges.filter((e) => !gone.has(e.from) && !gone.has(e.to)) }, ids.length === 1 ? `Deleted “${labelOf(ids[0] ?? "")}”` : `Deleted ${ids.length} cards`);
+    commit({ ...prod, nodes: prod.nodes.filter((m) => !gone.has(m.id)), edges: prod.edges.filter((e) => !gone.has(e.from) && !gone.has(e.to)) }, ids.length === 1 ? `Deleted “${unquote(labelOf(ids[0] ?? ""))}”` : `Deleted ${plural(ids.length, "card")}`);
     select([]);
   };
   const remove = (n: ArchNode) => removeMany([n.id]);
-  const moveTo = (to: Record<string, [number, number]>) => commit({ ...prod, nodes: prod.nodes.map((n) => (to[n.id] ? { ...n, at: to[n.id] } : n)) }, Object.keys(to).length === 1 ? `Moved “${labelOf(Object.keys(to)[0] ?? "")}”` : `Moved ${Object.keys(to).length} cards`, true);
+  const moveTo = (to: Record<string, [number, number]>) => commit({ ...prod, nodes: prod.nodes.map((n) => (to[n.id] ? { ...n, at: to[n.id] } : n)) }, Object.keys(to).length === 1 ? `Moved “${unquote(labelOf(Object.keys(to)[0] ?? ""))}”` : `Moved ${plural(Object.keys(to).length, "card")}`, true);
   // Frames change as one list, with any cards that moved along (a frame dragged with its cards, Tidy).
   const setFrames = (frames: BoardFrame[], moves: Record<string, [number, number]>) => {
     const was = prod.frames ?? [];
     const said = Object.keys(moves).length && frames.length >= was.length ? (frames.some((f) => f.id.startsWith("lane-")) && !was.some((f) => f.id.startsWith("lane-")) ? "Tidied into frames" : "Moved a frame") : frames.length > was.length ? "Added a frame" : frames.length < was.length ? "Removed a frame" : "Changed a frame";
     commit({ ...prod, frames, nodes: prod.nodes.map((n) => (moves[n.id] ? { ...n, at: moves[n.id] } : n)) }, said, said === "Moved a frame" || said === "Changed a frame");
   };
-  const link = (from: string, to: string) => commit({ ...prod, edges: [...prod.edges, { from, to }] }, `Linked “${labelOf(from)}” to “${labelOf(to)}”`);
-  const unlink = (e: { from: string; to: string }) => commit({ ...prod, edges: prod.edges.filter((x) => !(x.from === e.from && x.to === e.to)) }, `Removed the link from “${labelOf(e.from)}” to “${labelOf(e.to)}”`);
+  const link = (from: string, to: string) => commit({ ...prod, edges: [...prod.edges, { from, to }] }, `Linked “${unquote(labelOf(from))}” to “${unquote(labelOf(to))}”`);
+  const unlink = (e: { from: string; to: string }) => commit({ ...prod, edges: prod.edges.filter((x) => !(x.from === e.from && x.to === e.to)) }, `Removed the link from “${unquote(labelOf(e.from))}” to “${unquote(labelOf(e.to))}”`);
 
   // Claude's last change: keep it (the marks go solid), or undo it in one click; your own
   // cards stay. Undoing a big change asks first, in a dialog that says how much goes.
@@ -470,7 +466,7 @@ export function ProductView({
         key={c.node.id}
         label={c.node.label}
         line={c.node.notes ?? ""}
-        onSave={(label, line) => patch(c.node.id, { label, notes: line || undefined }, `Edited “${label}”`)}
+        onSave={(label, line) => patch(c.node.id, { label, notes: line || undefined }, `Edited “${unquote(label)}”`)}
         onDone={() => setEditing(null)}
       />
     ) : (
@@ -508,16 +504,16 @@ export function ProductView({
     if (n.kind === "note") return noteBody(n)(ask, working);
     const mine = proofs.byNode.get(n.id) ?? [];
     const edits: CardEdits = {
-      rename: (label) => patch(n.id, { label }, `Renamed “${n.label}”`),
+      rename: (label) => patch(n.id, { label }, `Renamed “${unquote(n.label)}”`),
       setLink: (url) => {
-        patch(n.id, url ? { url } : { url: undefined }, url ? `Linked “${n.label}” to its page` : `Took the link off “${n.label}”`);
+        patch(n.id, url ? { url } : { url: undefined }, url ? `Linked “${unquote(n.label)}” to its page` : `Took the link off “${unquote(n.label)}”`);
         if (url) api.preview(url).then(onReload, (e: Error) => setError(`Saved the link, but couldn't reach the page: ${e.message}`));
       },
       checkLive: (url) => api.preview(url).then(onReload),
       addSaid: (quote, source) => api.addSaid(ws.product, n.id, quote, source).then(onReload),
       removeSaid: (id) => api.removeSaid(ws.product, id, n.id).then(onReload),
-      describe: (notes) => patch(n.id, notes ? { notes } : { notes: undefined }, `Edited “${n.label}”`),
-      setStatus: (status: NodeStatus) => patch(n.id, { status }, `Status of “${n.label}”`),
+      describe: (notes) => patch(n.id, notes ? { notes } : { notes: undefined }, `Edited “${unquote(n.label)}”`),
+      setStatus: (status: NodeStatus) => patch(n.id, { status }, `Status of “${unquote(n.label)}”`),
       remove: () => remove(n),
     };
     return (
@@ -532,6 +528,7 @@ export function ProductView({
         edits={edits}
         onTools={onTools}
         onConfirm={(claim) => api.confirmClaim(ws.product, claim).then(onReload)}
+        look={<CardLook node={n} onChange={(change, said) => patch(n.id, change, said)} />}
         copy={
           <section aria-label="Copy for this card" className="space-y-2">
             {chips(ws.assets.filter((a) => a.card === n.id), false)}
@@ -597,8 +594,8 @@ export function ProductView({
       content: (
         <>
           {head(current.node.kind === "note" ? "Note" : current.node.label, () => select([]))}
+          {/* What the card proves and what to do next lead; how it looks waits, folded, above Delete. */}
           <div className="space-y-6 px-4 pb-4">
-            {current.node.kind !== "note" && <CardLook node={current.node} onChange={(change, said) => patch(current.node.id, change, said)} />}
             {cardBody(current)((i, asked) => void askAbout([current.node.id], i, asked ?? ""), busy)}
             {talk.length > 0 && (
               <section aria-label="Conversation" className="space-y-3 border-t border-border pt-4">
@@ -749,7 +746,7 @@ export function ProductView({
     <AboveLine key="trail">
       <Tooltip label={last.why || "Claude's last change"} disabled={!last.why}>
         <span className="min-w-0 truncate">
-          Claude {tally(last, ["added # cards", "changed # cards", "removed # cards"]).replace(/\b1 cards\b/g, "1 card") || "changed the board"}
+          Claude {tally(last, ["added # cards", "changed # cards", "removed # cards"])|| "changed the board"}
         </span>
       </Tooltip>
       <Button size="sm" variant="ghost" onClick={keep}>
@@ -1001,13 +998,13 @@ export function ProductView({
         id: `gtm-${p.id}`,
         group: "GTMs",
         label: p.id === ws.page ? `${p.name} (open)` : `Open GTM: ${p.name}`,
-        meta: p.bet?.says || `${p.cards} cards`,
+        meta: p.bet?.says || plural(p.cards, "card"),
         icon: "gtm",
         preview: (
           <div className="w-full max-w-[280px] space-y-1 text-center">
             <p className="text-sm font-medium">{p.name}</p>
             <p className="text-xs text-muted-foreground">{p.bet?.says || "No bet yet"}</p>
-            <p className="text-xs text-muted-foreground">{p.cards} cards</p>
+            <p className="text-xs text-muted-foreground">{plural(p.cards, "card")}</p>
           </div>
         ),
         run: () => {
@@ -1106,6 +1103,24 @@ export function ProductView({
     canvas.current?.focus(id);
   }, []);
   const catchingUp = wide && catchUpFor === ws.product && catchUpSteps.length > 0 && !empty;
+  // Last seen is when you last really looked: the catch-up finished (it marks the time itself), or
+  // you were on the board a while and then left. A reload, a glance, or leaving mid catch-up doesn't
+  // count, so coming back after an hour still shows what happened.
+  useEffect(() => {
+    if (catchingUp) return;
+    const since = Date.now();
+    const leave = () => {
+      if (Date.now() - since >= LOOKED_MS) markSeen(ws.product);
+    };
+    const hidden = () => document.visibilityState === "hidden" && leave();
+    window.addEventListener("pagehide", leave);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      leave();
+      window.removeEventListener("pagehide", leave);
+      document.removeEventListener("visibilitychange", hidden);
+    };
+  }, [ws.product, catchingUp]);
 
   // ---------------------------------------------------------------- discoverability
 
@@ -1189,7 +1204,7 @@ export function ProductView({
       const many = selection.length > 1 && selection.includes(t.id);
       if (many)
         return {
-          title: `${selection.length} cards`,
+          title: plural(selection.length, "card"),
           actions: [{ label: "Frame them", keys: "F", run: frameIt }, { label: "Ask Claude about them", keys: "A", run: askAboutSelection }, "-", { label: `Delete ${selection.length}`, keys: "⌫", danger: true, run: () => removeMany(selection) }],
         };
       return {
@@ -1224,7 +1239,7 @@ export function ProductView({
         title: f?.label ?? "Frame",
         actions: [
           { label: "Rename", keys: "2×click", run: () => canvas.current?.renameFrame(t.id) },
-          { label: `Select its ${inside.length} cards`, disabled: !inside.length, run: () => select(inside) },
+          { label: `Select its ${plural(inside.length, "card")}`, disabled: !inside.length, run: () => select(inside) },
           { label: "Ask Claude about it", disabled: !inside.length, run: () => {
             select(inside);
             askAboutSelection();
@@ -1257,7 +1272,7 @@ export function ProductView({
   const hint = (() => {
     const pick = (id: string, text: string) => (hintLearned(id) ? null : { id, text });
     if (ghosts?.size) return pick("keep", `${agentLabel === "Claude Code" ? "Claude" : agentLabel}'s new cards are faded: Tab keeps them, U undoes`);
-    if (zoomedOut) return pick("far", "Each frame shows its totals; zoom in to see its cards");
+    if (zoomedOut && prod.frames?.length) return pick("far", "Each frame shows its totals; zoom in to see its cards");
     if (selection.length > 1) return pick("multi", "F frames them · A asks Claude about them · ⌫ deletes · right-click for more");
     if (selection.length === 1) return pick("select", "Double-click to edit · A asks Claude · F frames it · right-click for more");
     if ((prod.frames ?? []).length > 1 && prod.nodes.length > 8) return pick("overview", "Zoom out (⌘ −) to see each frame's totals");
@@ -1328,7 +1343,7 @@ export function ProductView({
           ))}
         {last && !settled && claudeScope.length > 0 && (
           <div className="flex items-center gap-2 rounded-[12px] bg-muted px-3 py-2 text-xs">
-            <span className="min-w-0 flex-1 truncate text-muted-foreground">Claude's last change: {last.added.length + last.changed.length + last.removed.length} edits</span>
+            <span className="min-w-0 flex-1 truncate text-muted-foreground">Claude's last change: {plural(last.added.length + last.changed.length + last.removed.length, "edit")}</span>
             <button type="button" onClick={undoClaude} disabled={undoing} className="text-muted-foreground hover:text-foreground">
               Undo
             </button>
@@ -1379,8 +1394,6 @@ export function ProductView({
 
   // With no card open there's only the Claude tab, whatever was last picked.
   const shownTab = editor ? tab : tab === "card" ? "claude" : tab;
-  // "Write the bet" is always in the Claude tab here, so the Inbox doesn't repeat it.
-  const inboxItems = ws.waiting.filter((t) => t.kind !== "bet");
   const tabBtn = (id: "card" | "claude" | "activity", label: string) => (
     <button type="button" role="tab" aria-selected={shownTab === id} onClick={() => setTab(id)} className={cn("relative h-11 text-[13px] outline-none focus-visible:text-foreground", shownTab === id ? "font-medium text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-foreground" : "text-muted-foreground hover:text-foreground")}>
       {label}
@@ -1467,7 +1480,7 @@ export function ProductView({
                 </ul>
               </section>
             )}
-            <InboxList items={inboxItems} open={inboxOpen} onOpen={(t) => openInbox(inboxOpen === t.id ? null : t.id)} />
+            <InboxList items={ws.waiting} open={inboxOpen} onOpen={(t) => openInbox(inboxOpen === t.id ? null : t.id)} />
             <LayersList arch={prod} selected={selection} onSelect={select} />
           </aside>
           <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -1520,6 +1533,10 @@ export function ProductView({
                     if (k < 0.55) hintUsed("overview");
                   }}
                   frameSummary={frameSummary}
+                  figureOf={(id) => {
+                    const r = latest(id);
+                    return r ? `${amount(r.value)} ${r.label}` : null;
+                  }}
                   flashes={flashes}
                   frames={prod.frames ?? []}
                   onFrames={setFrames}
@@ -1595,7 +1612,7 @@ export function ProductView({
             )}
           </aside>
         </div>
-        <Sheet open={comparing} onOpenChange={setComparing} title={`Compare ${ws.pages.length} GTMs`} className="max-w-3xl">
+        <Sheet open={comparing} onOpenChange={setComparing} title={`Compare ${plural(ws.pages.length, "GTM")}`} className="max-w-3xl">
           <Compare
             pages={ws.pages}
             open={ws.page}
@@ -1617,7 +1634,7 @@ export function ProductView({
               ...ws.history.map((h): HistoryRow => ({
                 key: `claude-${h.at}`,
                 who: "claude",
-                said: h.why || `Changed ${h.added.length + h.changed.length + h.removed.length} cards`,
+                said: h.why || `Changed ${plural(h.added.length + h.changed.length + h.removed.length, "card")}`,
                 at: Date.parse(h.at),
                 kept: h.settled === true,
                 undo: () => void api.undo(ws.product, h.at).then(onReload, (e: Error) => setError(e.message)),

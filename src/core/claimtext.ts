@@ -146,10 +146,14 @@ const hasFigure = (text: string, figure: string): boolean => {
 
 export const unknownCitations = (text: string, claims: Claim[]): string[] => citedIds(text).filter((id) => !claims.some((c) => c.id === id));
 
+// Words without the quote marks around them, so wrapping them in new ones never doubles up:
+// a quote card labelled "Who's hiring?" reads “Who's hiring?”, not “"Who's hiring?"”.
+export const unquote = (text: string): string => text.trim().replace(/^["“”„«»]+\s*/, "").replace(/\s*["“”«»]+$/, "");
+
 // A fact as a person reads it in a title or a line of output: its words, in quotes, cut near
 // `max` characters at a word. Never its id.
 export const quoted = (text: string, max = 80): string => {
-  const t = text.replace(/\s+/g, " ").trim();
+  const t = unquote(text.replace(/\s+/g, " "));
   if (t.length <= max) return `“${t}”`;
   const cut = t.slice(0, max - 1);
   const at = cut.lastIndexOf(" ");

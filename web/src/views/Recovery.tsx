@@ -8,6 +8,7 @@ import type { ProductSummary } from "@core/types.ts";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/alert-dialog";
 import { api } from "@/lib/api";
+import { plural } from "@/lib/utils";
 
 const home = (dir: string) => dir.replace(/^\/Users\/[^/]+/, "~");
 const ago = (at: string): string => {
@@ -47,7 +48,7 @@ export function Recovery({ product, onDone, onDraft }: { product: ProductSummary
                 Deleted {ago(lost.at)} in <span className="font-mono text-[13px]">{lost.sha}</span>
               </p>
               <p className="truncate text-xs text-muted-foreground">
-                “{lost.subject}” · {lost.cards} cards on its open GTM
+                “{lost.subject}” · {plural(lost.cards, "card")} on its open GTM
               </p>
             </div>
           </div>

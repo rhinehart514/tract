@@ -153,7 +153,7 @@ export function App() {
         {products.map((p) => (
           <MenuItem key={p.id} onClick={() => goProduct(p.id)} className={p.id === product ? "font-medium" : undefined}>
             <span className="min-w-0 flex-1 truncate">{p.name}</span>
-            {p.missing ? <FileX className="text-warning" aria-label="Lost its file" /> : p.waiting > 0 && <span className="text-xs text-muted-foreground tabular-nums">{p.waiting}</span>}
+            {p.missing ? <FileX className="text-warning" aria-label="Lost its file" /> : p.waiting > 0 && <span className="text-xs text-muted-foreground tabular-nums" aria-label={`${p.waiting} waiting on you`}>{p.waiting}</span>}
           </MenuItem>
         ))}
         <MenuSeparator />

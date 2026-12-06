@@ -3,7 +3,7 @@
 // Pure functions over the workspace, the offer and the bet; no React state.
 
 import { hasStatus } from "@core/architecture.ts";
-import { excerpt, writtenOnly } from "@core/claimtext.ts";
+import { excerpt, unquote, writtenOnly } from "@core/claimtext.ts";
 import type { ArchNode, Bet, Claim, NodeKind, NodeStatus, Reading, Workspace } from "@core/types.ts";
 
 export type Group = { kind: NodeKind; label: string | null };
@@ -191,7 +191,7 @@ export function nextFor(n: ArchNode, ws: Workspace, bet: Bet | null, proofs: Cla
 }
 
 function guessNext(n: ArchNode, ws: Workspace, bet: Bet | null, proofs: Claim[]): NextStep {
-  const l = n.label;
+  const l = unquote(n.label);
   const pass = bet?.test?.pass;
   const by = bet?.test?.by ? dateOf(bet.test.by) : null;
   const measured = Boolean(ws.readings[n.id]?.length);

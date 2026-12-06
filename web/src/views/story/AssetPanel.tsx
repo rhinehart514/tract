@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { agoWords, api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { unquote } from "@core/claimtext.ts";
 import { Cost } from "@/views/AgentThread";
 
 export const KIND_LABEL: Record<AssetKind, string> = { hero: "Homepage hero", pricing: "Pricing", page: "Page", post: "Post", email: "Email", changelog: "Changelog" };
@@ -292,7 +293,7 @@ export function AssetPanel({
     <div className="space-y-6 pb-2">
       <p className="text-sm text-muted-foreground">
         {KIND_LABEL[asset.kind]}
-        {cardLabel ? ` for “${cardLabel}”` : ""} ·{" "}
+        {cardLabel ? ` for “${unquote(cardLabel)}”` : ""} ·{" "}
         <span className={cn(st.tone === "warn" ? "text-warning" : st.tone === "ok" ? "text-success" : undefined)}>{dirty ? "Saving…" : st.text}</span>
         {saved.published && <span> · {agoWords(saved.published.on)}</span>}
       </p>

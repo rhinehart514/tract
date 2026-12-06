@@ -199,7 +199,7 @@ test("without Claude Code, a repo starts blank and gets its first card", async (
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("coming back after a while: the catch-up pass, then the board", async ({ page, context }) => {
+test("coming back after a while: the catch-up pass until you finish it, then the board", async ({ page, context }) => {
   await context.addInitScript(() => {
     if (!sessionStorage.getItem("seeded")) {
       localStorage.setItem("tract:seen:strelva", String(Date.now() - 2 * 86_400_000));
@@ -210,9 +210,16 @@ test("coming back after a while: the catch-up pass, then the board", async ({ pa
   const pass = page.getByRole("region", { name: "Catch up" });
   await expect(pass).toBeVisible();
   await expect(pass.getByText(/^1 of \d+$/)).toBeVisible();
+  // Leaving before it's done (a reload here) doesn't count as having looked: it's still there.
+  await page.reload();
+  await expect(pass).toBeVisible();
   await page.keyboard.press("ArrowRight");
   await expect(pass.getByText(/^2 of \d+$/)).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect(pass).toBeHidden();
+  // Finished, it marks the time: back within the hour goes straight to the board.
+  await page.reload();
+  await expect(cardNamed(page, "Agency owners")).toBeVisible();
   await expect(pass).toBeHidden();
 });
 
@@ -296,8 +303,8 @@ test("an agent's run from any harness lands live: the run, the feed, a number th
     gtm.readings.record({ product: "strelva", nodeId: "waitlist", label: "sign-ups", value: 41, period: "this week", source: "Vercel" });
     gtm.readings.record({ product: "strelva", nodeId: "waitlist", label: "sign-ups", value: 22, period: "this week", source: "Vercel" });
 
-    // It shows without a reload: the numbers strip flags the drop and names the change before it.
-    await expect(page.getByRole("region", { name: "Numbers" }).getByText(/down 46% since Codex's change/)).toBeVisible({ timeout: 8000 });
+    // It shows without a reload: the numbers strip flags the drop (41 to 22 is more than chance) and says which change came before it.
+    await expect(page.getByRole("region", { name: "Numbers" }).getByText(/down 46%, after Codex's change/)).toBeVisible({ timeout: 8000 });
     await expect(page.getByRole("button", { name: /^Checks:/ })).toBeVisible();
     await page.getByRole("tab", { name: /Activity · 1/ }).click();
     const run = page.getByRole("article", { name: "Run by Codex" });

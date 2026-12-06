@@ -7,7 +7,7 @@ import { useState } from "react";
 import type { ArchNode, BoardChange } from "@core/types.ts";
 import { AREA_BG } from "@/views/story/StoryCard";
 import { areaOf } from "@core/shapes.ts";
-import { cn } from "@/lib/utils";
+import { cn, plural } from "@/lib/utils";
 
 const ago = (at: string, now: number): string => {
   const m = Math.max(0, Math.round((now - Date.parse(at)) / 60_000));
@@ -99,7 +99,7 @@ export function ChangeReview({
             <Check className="size-3.5" aria-hidden="true" /> Kept
           </span>
         ) : (
-          <span className="text-xs text-muted-foreground">{change.added.length + change.changed.length + change.removed.length} edits</span>
+          <span className="text-xs text-muted-foreground">{plural(change.added.length + change.changed.length + change.removed.length, "edit")}</span>
         )}
         <button type="button" disabled={busy} onClick={onUndo} className="ml-auto h-8 rounded-full px-3 text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">
           Undo all
