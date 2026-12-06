@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import { readThread, searchReddit, searchWords, subOf, threadId, threadWords, type Fetch } from "../src/signal/reddit.ts";
 
 const NOW = Date.parse("2026-12-06T12:00:00Z");
+// No waiting between tries of a busy archive.
+const fast = { wait: () => Promise.resolve() };
 const utc = (day: string) => Date.parse(`${day}T12:00:00Z`) / 1000;
 const post = (id: string, day: string, title: string, extra: Record<string, unknown> = {}) => ({ id, subreddit: "pestcontrol", title, author: `user_${id}`, permalink: `/r/pestcontrol/comments/${id}/x/`, created_utc: utc(day), score: 2, num_comments: 3, selftext: "Mice under the sink every night.", ...extra });
 
@@ -24,7 +26,7 @@ describe("Reading Reddit", () => {
   it("reads Reddit's own JSON when it answers, newest first, and leaves out threads older than 90 days", async () => {
     const listing = { data: { children: [post("old1", "2026-07-01", "Mice in March"), post("new1", "2026-12-05", "Mice under the sink"), post("new2", "2026-11-20", "Gnawed pipes")].map((data) => ({ kind: "t3", data })) } };
     const { f, asked } = web([["https://www.reddit.com/r/pestcontrol/search.json", listing]]);
-    const r = await searchReddit(f, { words: "mice sink", subreddits: ["r/pestcontrol"], now: NOW });
+    const r = await searchReddit(f, { words: "mice sink", subreddits: ["r/pestcontrol"], now: NOW }, fast);
     expect(asked[0]).toBe("https://www.reddit.com/r/pestcontrol/search.json?q=mice%20sink&restrict_sr=1&sort=new&t=year&limit=50&raw_json=1");
     expect(r.source).toBe("Reddit");
     expect(r.items.map((p) => p.id)).toEqual(["new1", "new2"]);
@@ -37,18 +39,34 @@ describe("Reading Reddit", () => {
 
   it("falls back to the archive when Reddit refuses, searching titles since the cut", async () => {
     const { f, asked } = web([["https://arctic-shift.photon-reddit.com/api/posts/search", { data: [post("a1", "2026-12-06", "Can't catch these mice!")] }]]);
-    const r = await searchReddit(f, { words: "mice", subreddits: ["pestcontrol"], now: NOW });
-    expect(asked[1]).toBe("https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=pestcontrol&title=mice&after=2026-09-07&limit=50&sort=desc");
+    const r = await searchReddit(f, { words: "mice", subreddits: ["pestcontrol"], now: NOW }, fast);
+    expect(asked[1]).toBe("https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=pestcontrol&title=mice&after=2026-09-07&limit=25");
     expect(r.source).toMatch(/Arctic Shift/);
     expect(r.items[0]).toMatchObject({ id: "a1", day: "2026-12-06", url: "https://www.reddit.com/r/pestcontrol/comments/a1/x/" });
   });
 
+  it("when the archive's title search times out, matches its newest posts by hand, then tries the older archive", async () => {
+    const busy = { data: null, error: "Timeout. Maybe slow down a bit" };
+    const recent = { data: [post("r1", "2026-12-04", "Mice behind the stove"), post("r2", "2026-12-03", "Ants in the yard", { selftext: "" })] };
+    const byHand = web([
+      ["https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=pestcontrol&title=", busy],
+      ["https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=pestcontrol&after=", recent],
+    ]);
+    const r = await searchReddit(byHand.f, { words: "mice", subreddits: ["pestcontrol"], now: NOW }, fast);
+    expect(byHand.asked.filter((u) => u.includes("&title=")).length).toBe(3);
+    expect(r.items.map((p) => p.id)).toEqual(["r1"]);
+    const older = web([["https://api.pullpush.io/reddit/search/submission/", { data: [post("p1", "2026-10-12", "Mice in the attic")] }]]);
+    const o = await searchReddit(older.f, { words: "mice", subreddits: ["pestcontrol"], now: NOW }, fast);
+    expect(o.source).toMatch(/PullPush/);
+    expect(o.items.map((p) => p.id)).toEqual(["p1"]);
+  });
+
   it("says plainly when nothing can be read, and asks for subreddits for a Reddit-wide search", async () => {
     const { f } = web([]);
-    const all = await searchReddit(f, { words: "mice", now: NOW });
+    const all = await searchReddit(f, { words: "mice", now: NOW }, fast);
     expect(all.items).toEqual([]);
     expect(all.note).toMatch(/Name the subreddits/);
-    const one = await searchReddit(f, { words: "mice", subreddits: ["pestcontrol"], now: NOW });
+    const one = await searchReddit(f, { words: "mice", subreddits: ["pestcontrol"], now: NOW }, fast);
     expect(one.note).toMatch(/r\/pestcontrol couldn't be read just now/);
   });
 
@@ -58,21 +76,21 @@ describe("Reading Reddit", () => {
       { kind: "t1", data: { author: "pro", body: "Check where the gas line enters.", created_utc: utc("2026-12-05"), score: 4, replies: { data: { children: [{ kind: "t1", data: { author: "op", body: "Thanks, will do.", created_utc: utc("2026-12-06"), score: 1 } }] } } } },
     ];
     const direct = web([["https://www.reddit.com/comments/th1x9.json", [{ data: { children: [{ kind: "t3", data: post("th1x9", "2026-12-05", "Mice under the sink") }] } }, { data: { children: comments } }]]]);
-    const r = await readThread(direct.f, { url: "https://www.reddit.com/r/pestcontrol/comments/th1x9/mice_under_the_sink/", now: NOW });
+    const r = await readThread(direct.f, { url: "https://www.reddit.com/r/pestcontrol/comments/th1x9/mice_under_the_sink/", now: NOW }, fast);
     expect(r.items?.comments.map((c) => [c.author, c.depth])).toEqual([["pro", 0], ["op", 1]]);
     expect(threadWords(r)).toMatch(/- u\/pro \(2026-12-05\): Check where the gas line enters\.\n {2}- u\/op/);
     const archived = web([
       ["https://arctic-shift.photon-reddit.com/api/posts/ids", { data: [post("th1x9", "2026-12-05", "Mice under the sink")] }],
       ["https://arctic-shift.photon-reddit.com/api/comments/tree", { data: comments }],
     ]);
-    const a = await readThread(archived.f, { url: "th1x9", now: NOW });
+    const a = await readThread(archived.f, { url: "th1x9", now: NOW }, fast);
     expect(a.source).toMatch(/Arctic Shift/);
     expect(a.items?.comments).toHaveLength(2);
   });
 
   it("marks a thread older than the cut so nobody answers it", async () => {
     const { f } = web([["https://arctic-shift.photon-reddit.com/api/posts/ids", { data: [post("ol1d9", "2026-03-01", "Old mice")] }]]);
-    const r = await readThread(f, { url: "ol1d9", now: NOW });
+    const r = await readThread(f, { url: "ol1d9", now: NOW }, fast);
     expect(r.items?.old).toBe(true);
     expect(threadWords(r)).toMatch(/older than the last 90 days: don't answer it/);
   });
