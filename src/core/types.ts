@@ -433,6 +433,36 @@ export interface AgentRequest {
   model: string;
 }
 
+// A change to the product's own code that serves the bet (docs/adr/0010). An agent may propose it;
+// only the person starts it, and their merge of the pull request is the yes.
+//   proposed → running → waiting (on the merge) → merged
+//                      ↘ failed               ↘ closed (without merging)
+export const CODE_CHANGE_STATUSES = ["proposed", "running", "waiting", "merged", "closed", "failed", "dismissed"] as const;
+export type CodeChangeStatus = (typeof CODE_CHANGE_STATUSES)[number];
+export interface CodeChange {
+  id: number;
+  product: string;
+  // The board card it serves; "" for the bet as a whole.
+  card: string;
+  title: string;
+  // What to change and where, as asked.
+  change: string;
+  // The bet it serves and the evidence for it.
+  why: string;
+  status: CodeChangeStatus;
+  proposedBy: string;
+  // The agent request that ran it, once started.
+  request: number | null;
+  pr: { url: string; branch: string; base: string } | null;
+  // What the run says it changed, and how it checked it.
+  summary: string;
+  tested: string;
+  error: string;
+  costUsd: number | null;
+  createdAt: string;
+  doneAt: string | null;
+}
+
 // Copy that speaks for the product in public, kept in its .tract file so every change is a
 // git diff: the homepage hero, pricing, a page, a launch post, an onboarding email, the changelog.
 export const ASSET_KINDS = ["hero", "pricing", "page", "post", "email", "changelog"] as const;
@@ -641,7 +671,7 @@ export interface ProductSummary {
 // One thing waiting on the person, most pressing first: a call to make, words to send or
 // publish, a fact to vouch for, something someone said. `ref` names what it's about.
 // "asked": people asked for something, it shipped, and they haven't heard (src/core/relationships.ts).
-export const GATE_KINDS = ["call", "bet", "count", "copy", "fact", "alert", "ship", "asked", "find", "proposal", "advice", "setup"] as const;
+export const GATE_KINDS = ["call", "bet", "count", "copy", "fact", "alert", "ship", "asked", "find", "proposal", "change", "advice", "setup"] as const;
 export type GateKind = (typeof GATE_KINDS)[number];
 export interface GateItem {
   id: string;
@@ -649,7 +679,9 @@ export interface GateItem {
   title: string;
   sub: string;
   // An "asked" item's: the signals it answers and their theme (and `asset`, once the replies are drafted).
-  ref: { asset?: string; claim?: string; signal?: number; signals?: number[]; theme?: string; proposal?: number; card?: string } | null;
+  // A change to the product's code: its id, and its pull request once there is one. Several proofs
+  // accepted with one yes: their proposals.
+  ref: { asset?: string; claim?: string; signal?: number; signals?: number[]; theme?: string; proposal?: number; proposals?: number[]; card?: string; change?: number; url?: string } | null;
   // A fact's: how many pieces of copy state it, so one said in many places ranks higher.
   places?: number;
 }

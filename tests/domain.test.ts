@@ -1393,6 +1393,8 @@ describe("Paths as people type them", () => {
         stop: () => undefined,
         mail: () => Promise.resolve(),
         collect: () => Promise.resolve({ output: null, error: "", costUsd: null, model: "", calls: [] }),
+        change: () => Promise.resolve({ output: null, error: "", costUsd: null, durationMs: null, model: "", calls: [] }),
+        prove: () => Promise.resolve({ output: null, error: "", costUsd: null, model: "", calls: [] }),
         start: (dir) => {
           started.push(dir);
           return { dir, status: "running", step: "Reading the repo", error: "" };
