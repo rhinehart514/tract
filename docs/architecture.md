@@ -228,7 +228,11 @@ file.
    Relationship state is still to come.
 7. **The math module,** and assumptions.
 8. **Components and named values;** an offer per GTM.
-9. **The canvas of real things and the portfolio table.**
+9. **The canvas of real things and the portfolio table.** Started 2026-12-06 with the portfolio home:
+   the app opens on one ranked list of decisions across every product (`src/core/decide.ts`: what each
+   unblocks, how soon its bet ends) over the products table; each Inbox and the phone deck read the same
+   list; until a bet's first count, its row and board lead with the next decision. `tract status` and a
+   typed `get_portfolio` give the same list. The canvas of real things is still to come.
 
 ## Not decided yet
 

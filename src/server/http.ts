@@ -302,7 +302,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       return c.json(await gtm.connectors.grant(P, await gtm.truth.repoOf(P), b.name, b.on));
     })
     // The portfolio: you across every product, and where each one stands.
-    .get("/api/portfolio", async (c) => c.json({ you: readYou(), products: await gtm.portfolio() }))
+    .get("/api/portfolio", async (c) => c.json({ you: readYou(), ...(await gtm.home()) }))
     .put(
       "/api/you",
       valid(

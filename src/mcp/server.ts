@@ -10,13 +10,13 @@ import type { Gtm } from "../app.ts";
 import { boardLink, ensureApp } from "../server/launch.ts";
 import { renderCitations } from "../core/claimtext.ts";
 import { ArchitectureSchema } from "../truth/architecture.ts";
-import { readYou } from "../truth/portfolio.ts";
 import { slugOf, startRepo } from "../truth/start.ts";
 import { SHIP_STEPS, STATUS_STEPS, startSteps } from "./prompts.ts";
 import { ASSET_KIND_LABEL, ASSET_KINDS, CONFIDENCES, ENTITY_KINDS, RULE_KINDS, SIGNAL_KINDS } from "../core/types.ts";
 import { briefClaimId, FactChange } from "../truth/index.ts";
 import { agentName } from "../canvas/activity.ts";
 import { registerChannelTools } from "./channels.ts";
+import { registerPortfolioTools } from "./portfolio.ts";
 import { registerEvidenceTools } from "./evidence.ts";
 import { UNTRUSTED_NOTE } from "../core/evidence.ts";
 import { GtmError } from "../shared/errors.ts";
@@ -83,16 +83,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
 
   // ------------------------------------------------------------------ start
 
-  server.registerTool(
-    "get_portfolio",
-    {
-      title: "Get the portfolio",
-      description:
-        "You across every product: the one buyer they share, the channels and communities you post in, your voice; and for each product its stage (testing, holding, scaling, killed), its bet, the test date and what passing means, its primary number, its chance of passing by the date (pace.says, pace.chance; \"too early to tell\" below a minimum of evidence), its next checkpoint, facts to confirm, versions waiting, and what's due. Use it for the weekly keep/kill/scale review and for where to post a ship.",
-      inputSchema: z.object({}),
-    },
-    async () => text({ you: readYou(), products: await gtm.portfolio() }),
-  );
+  registerPortfolioTools(server, gtm);
 
   server.registerTool(
     "list_products",

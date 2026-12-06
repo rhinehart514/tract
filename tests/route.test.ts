@@ -16,7 +16,11 @@ describe("the app's address", () => {
   });
 
   it("writes what's on screen, and round-trips", () => {
-    expect(addressOf(null, "x", "settings")).toBe("");
+    expect(addressOf(null, null, null)).toBe("#/");
+    expect(addressOf(null, "x", null)).toBe("#/");
+    expect(addressOf(null, null, "start")).toBe("#/s/start");
+    expect(linkOf("#/")).toBeNull();
+    expect(sheetOf("#/s/start")).toBe("start");
     expect(addressOf("alpha", null, null)).toBe("#/p/alpha");
     expect(addressOf("alpha", "pricing", null)).toBe("#/p/alpha/b/pricing");
     expect(addressOf("alpha", "pricing", "start")).toBe("#/p/alpha/b/pricing/s/start");
@@ -54,7 +58,25 @@ describe("history follows the screen", () => {
 
   it("adds a step for another product", () => {
     expect(historyStep("#/p/alpha/b/pricing", "#/p/beta", false)).toEqual({ action: "push", sheetPushed: false });
-    expect(historyStep("", "#/p/alpha", false)).toEqual({ action: "push", sheetPushed: false });
     expect(historyStep("#/p/alpha/s/settings", "#/p/beta", true)).toEqual({ action: "push", sheetPushed: false });
+  });
+});
+
+describe("the portfolio home has an address too", () => {
+  it("opens on #/ without adding a step", () => {
+    expect(historyStep("", "#/", false)).toEqual({ action: "replace", sheetPushed: false });
+    expect(historyStep("#", "#/", false)).toEqual({ action: "replace", sheetPushed: false });
+    // A deep link opened straight from nothing is where you start, not a step either.
+    expect(historyStep("", "#/p/alpha", false)).toEqual({ action: "replace", sheetPushed: false });
+  });
+
+  it("adds a step from the home to a product and back, so Back returns home", () => {
+    expect(historyStep("#/", "#/p/alpha", false)).toEqual({ action: "push", sheetPushed: false });
+    expect(historyStep("#/p/alpha/b/pricing", "#/", false)).toEqual({ action: "push", sheetPushed: false });
+  });
+
+  it("opens and closes a sheet on the home like anywhere else", () => {
+    expect(historyStep("#/", "#/s/start", false)).toEqual({ action: "push", sheetPushed: true });
+    expect(historyStep("#/s/start", "#/", true)).toEqual({ action: "back", sheetPushed: false });
   });
 });
