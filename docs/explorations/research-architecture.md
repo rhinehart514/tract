@@ -222,7 +222,69 @@ foundations, not a feature roadmap.
    - **What:** claims cited by a bet or by live copy get re-checked. Nothing else does.
    - **What it enables:** when one breaks, the bet and the copy go stale, and an agent drafts the fix.
 
+## 6. Capabilities Research should use
+
+Jacob decided on 2026-12-06 that Tract should support all seven of these, and that the Agent SDK becomes
+the runner ([ADR 0009](../adr/0009-agent-sdk-runner.md)). Each one was checked in its current docs
+through Context7, and each Tract fact in the code.
+
+1. **The Agent SDK runs research.** It replaces the one-shot `claude -p` process in
+   `src/canvas/runner.ts`.
+   - `outputFormat: json_schema` returns validated Observations and Claims.
+   - `maxBudgetUsd` caps a run's spend, and `total_cost_usd` records what it cost.
+   - Subagents run one per source, with concurrency and depth limits.
+   - A PostToolUse hook can replace a tool's output before the model sees it (`updatedToolOutput`, which
+     works for MCP tools too). That's where web content gets stripped of instructions and tagged as
+     untrusted, in code.
+   - A PreToolUse hook can return `"defer"`, which ends the turn with the pending call and lets the same
+     session resume after a person's yes. That fits ADR 0001.
+   - The built-in WebSearch tool means basic research needs no extra key.
+2. **Local semantic grouping.** Transformers.js computes sentence embeddings in Node
+   (`pipeline("feature-extraction")`, mean pooling, normalized). sqlite-vec loads into the `node:sqlite`
+   database Tract already uses: `new DatabaseSync(path, { allowExtension: true })`, Node 23.5 or later,
+   and Tract requires 24.15. It's used to:
+   - group findings into asks
+   - merge duplicate Observations
+   - match evidence to claims and files
+   - check "already known" before searching again
+
+   It's free, and people's words never leave the machine (ADR 0002).
+3. **Structured MCP results and resources.** Today the server returns text only. It has no
+   `outputSchema`, no `structuredContent` and no resources (`src/mcp/server.ts`). The 2026-07-28 spec adds:
+   - typed tool results
+   - resource links and templates, such as `tract://<product>/claim/<id>`
+   - `subscriptions/listen`, so an agent hears when a claim it relies on changes
+4. **Playwright accessibility snapshots as page Observations.** `page.ariaSnapshot()` returns a page's
+   content as YAML, made to be stored and compared over time. It replaces the regex preview fetcher and
+   brings back rival-page tracking for free. Playwright now also exposes sites' own WebMCP tools; that's
+   experimental, so it's one to watch.
+5. **MCP elicitation.** `elicitation/create` in form mode asks the person a structured question inside
+   their own agent: confirm a claim, or give an Assumption a value. The app doesn't need to be open.
+6. **PostHog's query API.** `POST /api/projects/:id/query` with a HogQL query returns first-party
+   activation and demand as dated Observations. This needs the per-server trust policy, because the name
+   filter blocks PostHog's only tool, `exec`.
+7. **Optional paid sources, through the person's own keys:**
+   - Firecrawl: batch extraction with one schema across many URLs, a site map, change tracking.
+   - Exa: search by category and publish date, and deep search with an output schema and citations.
+
+**Don't build on MCP sampling.** Sampling lets a server borrow the client's model. It's deprecated as of
+the 2026-07-28 spec (SEP-2577). Model work goes through the Agent SDK runner instead.
+
+**Suggested first slice.** Items 1, 2 and 4 together are the Observation store from section 5, built from
+free parts:
+- structured, capped research runs
+- local grouping and deduplication
+- free page snapshots
+
+Item 3 follows so every agent can read the results.
+
 ## Decisions only Jacob can make
+
+Decided 2026-12-06:
+- support the capabilities in section 6
+- adopt the Agent SDK as the runner
+
+Still open:
 
 1. **The file and database split.** Non-people entities, claims, links and assumptions go in `.tract`;
    Observations and people stay local.
