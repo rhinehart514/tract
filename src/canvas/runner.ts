@@ -8,8 +8,15 @@
 // can never merge, approve or send (docs/adr/0001). Each run has a spend cap, and its
 // cost, time and model are kept on the request. Without Claude Code, requests wait for
 // any agent connected over MCP.
+//
+// Two narrower runs: a code change (`change`) works in a fresh worktree of the product's repo that
+// Tract made, with edits and a shell held to git and the repo's own test command, every path kept
+// inside that copy; Tract then commits, pushes a tract/ branch and opens the pull request, and the
+// person's merge is the yes (docs/adr/0010). Re-proving facts (`prove`) only reads the code.
 
 import { spawnSync } from "node:child_process";
+import { existsSync, realpathSync } from "node:fs";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { query as sdkQuery, type CanUseTool, type HookCallbackMatcher, type HookInput, type Options, type SDKMessage, type SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentRequest } from "../core/types.ts";
@@ -22,17 +29,23 @@ const LIMIT_MS = 6 * 60 * 1000;
 
 // Which model and spend cap each kind of run gets. One place: board work is Sonnet-class,
 // the narrow background work (a Gmail draft, pulling results by ref) is Haiku-class.
-export type RunKind = "board" | "start" | "mail" | "results";
-export const MODELS: Record<RunKind, string> = { board: "claude-sonnet-5-5", start: "claude-sonnet-5-5", mail: "claude-haiku-5-5", results: "claude-haiku-5-5" };
-export const BUDGETS_USD: Record<RunKind, number> = { board: 1, start: 1, mail: 0.25, results: 0.1 };
+// A change to the product's code is Sonnet-class with the biggest cap; re-proving facts against the
+// code is a narrow search, Haiku-class with a small one.
+export type RunKind = "board" | "start" | "mail" | "results" | "change" | "prove";
+export const MODELS: Record<RunKind, string> = { board: "claude-sonnet-5-5", start: "claude-sonnet-5-5", mail: "claude-haiku-5-5", results: "claude-haiku-5-5", change: "claude-sonnet-5-5", prove: "claude-haiku-5-5" };
+export const BUDGETS_USD: Record<RunKind, number> = { board: 1, start: 1, mail: 0.25, results: 0.1, change: 2, prove: 0.1 };
+// A code change reads, edits and maybe runs tests: it gets longer than a board run.
+const CHANGE_LIMIT_MS = 12 * 60 * 1000;
 // The only Tract tools a results pull gets: store a result by ref, and read what's stored.
 export const RESULTS_TOOLS = ["record_outcome", "get_outcomes"];
 
 // The read and propose tools an agent needs for the board. Nothing that sends.
-const TOOLS = ["get_architecture", "get_offer", "get_signals", "get_coherence_alerts", "propose_architecture", "link_evidence", "add_signal", "record_reading", "write_brief", "get_assets", "suggest_asset", "propose_fact_change", "resolve_agent_request"];
+const TOOLS = ["get_architecture", "get_offer", "get_signals", "get_coherence_alerts", "propose_architecture", "link_evidence", "add_signal", "record_reading", "write_brief", "get_assets", "suggest_asset", "propose_fact_change", "propose_code_change", "resolve_agent_request"];
 // The only tools a start needs: read the repo, write the draft, propose the board.
 const START_TOOLS = ["list_products", "get_portfolio", "start_product", "get_architecture", "propose_architecture"];
 const READERS = ["Read", "Grep", "Glob"];
+// A code change: the readers, edits, and a shell held to git and the repo's own test command.
+export const CHANGERS = [...READERS, "Edit", "Write", "Bash"];
 // Harness tools that only exist to carry the run: the structured answer, and loading a
 // deferred tool's definition. Neither reaches outside.
 const HARNESS = ["StructuredOutput", "ToolSearch"];
@@ -54,6 +67,10 @@ const SAYS: Record<string, string> = {
   get_assets: "Reading your copy",
   suggest_asset: "Suggesting new words",
   propose_fact_change: "Suggesting a fix to the fact",
+  propose_code_change: "Suggesting a change to the product",
+  Edit: "Changing the code",
+  Write: "Writing a file",
+  Bash: "Running a check",
   resolve_agent_request: "Wrapping up",
   Read: "Reading the code",
   Grep: "Searching the code",
@@ -80,6 +97,47 @@ export const RESULTS_SCHEMA = {
   required: ["recorded", "note", "missing"],
   additionalProperties: false,
 } as const;
+// What a code change run hands back: the pull request's title and what it says.
+export const CHANGE_SCHEMA = {
+  type: "object",
+  properties: {
+    title: { type: "string", description: "The pull request's title: imperative, at most 70 characters (\"Carry ?ref= through checkout to Stripe\")." },
+    summary: { type: "string", description: "What changed and where, in plain words: at most five short lines, one per change, each naming the file." },
+    tested: { type: "string", description: "What you ran to check it and what it said, or why nothing could be run. One or two lines." },
+  },
+  required: ["title", "summary", "tested"],
+  additionalProperties: false,
+} as const;
+// What a re-proving run hands back: for each fact it was given, where the code makes it true or says otherwise.
+export const PROVE_SCHEMA = {
+  type: "object",
+  properties: {
+    facts: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          claim: { type: "string", description: "The fact's id, as given." },
+          verdict: { type: "string", enum: ["proven", "contradicted", "unproven"], description: "proven: the code does exactly what the fact says. contradicted: the code does something that makes the fact untrue or narrower. unproven: no code shows it either way." },
+          proof: { type: "string", description: "For proven or contradicted: path#phrase, a code file (not a doc) and words copied exactly from one line of it. Empty when unproven." },
+          code_says: { type: "string", description: "For proven or contradicted: that line of code or its user-facing text, quoted exactly, at most 200 characters. Empty when unproven." },
+          wording: { type: "string", description: "For contradicted: the fact reworded to say what the code really does, in the fact's own style. Empty otherwise." },
+        },
+        required: ["claim", "verdict", "proof", "code_says", "wording"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["facts"],
+  additionalProperties: false,
+} as const;
+export interface ProvedFact {
+  claim: string;
+  verdict: "proven" | "contradicted" | "unproven";
+  proof: string;
+  codeSays: string;
+  wording: string;
+}
 const MAIL_SCHEMA = {
   type: "object",
   properties: { saved: { type: "boolean", description: "True only if the create-draft tool returned without an error." }, note: { type: "string", description: "One line for the person." } },
@@ -118,6 +176,7 @@ export const promptFor = (r: AgentRequest, earlier: AgentRequest[], open: Discov
     "Public copy (homepage hero, pricing, a page, a launch post, an onboarding email, the changelog) goes in with suggest_asset: call get_assets first and suggest on the existing asset when there is one, with the card it belongs to. A reply to someone goes in the same way: suggest_asset with kind post or email, replies set to the signal ids it answers, and for an email their address as to. Never put copy into a card's description or perception.",
     "In anything the person reads, say board (not map), card (not node or block), and suggestion (not branch). Never show ids: name a card by its label, in quotes.",
     "Put each card in the column it belongs to: who (audience, or competitor for who they'd pick instead), what they want (intent), where they find you (surface, or partner for who could send them), why you (value), how they sign up (conversion, or loop for what brings the next one). A task you'd do, like calls or emails, is not a card: say it in your answer.",
+    `When the lever for the bet is the product's own code (a parameter dropped before checkout, a feature only reachable from one page, a missing signup path), don't describe the change in a card: call propose_code_change with a short title, the change (what to change and in which files), why (the bet it serves and the evidence), and the card it serves. Pass request_id ${r.id} and agent "claude". The person starts it; Claude then prepares a pull request they merge.`,
     `When a fact's proof changed or is gone from the code, find where the code says it now and call propose_fact_change with the fact's id, the new proof as path#phrase (words that appear in that file exactly), new wording if the code now says something different, or drop: true if the product no longer does it. Pass request_id ${r.id} and agent "claude". The person accepts it in the app. Pick a phrase that names what the code does and survives small edits: a function, constant or route name, a string the user sees, or a comment. Never a slice of a regular expression or punctuation.`,
     "If you link proof, use link_evidence with real signal ids from get_signals. Never invent facts, numbers or customers.",
     "Finish with your structured answer: `answer` is what the person reads (plain words, at most three short sentences, the answer first; if no board change fits, say why in one sentence), and `changed` lists each change you made, or is empty.",
@@ -172,22 +231,85 @@ export const outsideHook =
 
 const DENIED = (tool: string) => `${tool} isn't allowed in Tract runs: only the tools the person granted, and nothing that approves, confirms, publishes or sends.`;
 
+// A finer rule on a tool's input (where a path points, what a shell command is): why it's refused, or null.
+export type Policy = (tool: string, input: Record<string, unknown>) => string | null;
+
 // canUseTool: anything not on the list is denied (the SDK only asks about tools it didn't auto-allow).
 export const gate =
-  (allowed: Set<string>, onDenied: (tool: string) => void = () => undefined): CanUseTool =>
+  (allowed: Set<string>, onDenied: (tool: string) => void = () => undefined, policy: Policy = () => null): CanUseTool =>
   (tool, input) => {
-    if (allowed.has(tool)) return Promise.resolve({ behavior: "allow", updatedInput: input });
+    const refused = allowed.has(tool) ? policy(tool, input) : DENIED(tool);
+    if (!refused) return Promise.resolve({ behavior: "allow", updatedInput: input });
     onDenied(tool);
-    return Promise.resolve({ behavior: "deny", message: DENIED(tool) });
+    return Promise.resolve({ behavior: "deny", message: refused });
   };
 
 // PreToolUse: runs on every call, auto-allowed or not, so a tool off the list never runs.
-const preGate =
-  (allowed: Set<string>, onDenied: (tool: string) => void) =>
+export const preGate =
+  (allowed: Set<string>, onDenied: (tool: string) => void, policy: Policy = () => null) =>
   (input: HookInput): Promise<SyncHookJSONOutput> => {
-    if (input.hook_event_name !== "PreToolUse" || allowed.has(input.tool_name)) return Promise.resolve({});
+    if (input.hook_event_name !== "PreToolUse") return Promise.resolve({});
+    const toolInput = (input.tool_input && typeof input.tool_input === "object" ? input.tool_input : {}) as Record<string, unknown>;
+    const refused = allowed.has(input.tool_name) ? policy(input.tool_name, toolInput) : DENIED(input.tool_name);
+    if (!refused) return Promise.resolve({});
     onDenied(input.tool_name);
-    return Promise.resolve({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: DENIED(input.tool_name) } });
+    return Promise.resolve({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: refused } });
+  };
+
+// ---- A code change's limits ----
+
+// The git commands a code change may run: reading the history and staging its own edits. Never
+// commit, push, switch branches, reset, or touch config, remotes or worktrees: Tract does the
+// commit and the push itself, to a branch of its own.
+const GIT_OK = new Set(["status", "diff", "log", "show", "ls-files", "grep", "add", "rm", "mv"]);
+// Options that point git somewhere else, write files, or run a program.
+const GIT_BAD_OPTION = /^(?:-c|-C|--git-dir|--work-tree|--exec-path|--namespace|--output|-o|--ext-diff|--no-index|--open-files-in-pager|-O)(?:=|$)/;
+// Anything that chains, redirects, substitutes or escapes in a shell.
+const SHELL_META = /[;&|<>`$\\\n\r(){}!*?]/;
+
+export const bashAllowed = (command: string, test: string | null): boolean => {
+  const c = command.trim();
+  if (test && c === test.trim()) return true;
+  if (!c || SHELL_META.test(c)) return false;
+  const parts = c.split(/\s+/);
+  if (parts[0] !== "git" || parts.some((p) => p.startsWith("~"))) return false;
+  const sub = parts[1] ?? "";
+  if (!GIT_OK.has(sub)) return false;
+  return !parts.slice(2).some((p) => GIT_BAD_OPTION.test(p.replace(/^['"]|['"]$/g, "")));
+};
+
+// Where every path a code change touches must be: inside the fresh copy, never git's own folder,
+// never the .tract file (strategy changes through Tract, not in a code change).
+export const changePolicy =
+  (work: string, test: string | null): Policy =>
+  (tool, input) => {
+    const root = existsSync(work) ? realpathSync(work) : work;
+    const inside = (p: unknown, write: boolean): string | null => {
+      if (p === undefined || p === null || p === "") return write ? "Name the file." : null;
+      if (typeof p !== "string") return "Name the file.";
+      let full = resolve(work, p);
+      if (existsSync(full)) full = realpathSync(full);
+      else if (full.startsWith(work)) full = root + full.slice(work.length);
+      const rel = relative(root, full);
+      if (rel.startsWith("..") || isAbsolute(rel)) return `${p} is outside this copy of the repo. Only files in it can be read or changed.`;
+      if (rel === ".git" || rel.startsWith(`.git${sep}`)) return "Git's own files are off limits.";
+      if (write && /\.tract$/i.test(full)) return "The .tract file isn't changed in code: it changes in Tract.";
+      return null;
+    };
+    switch (tool) {
+      case "Read":
+        return inside(input.file_path, false);
+      case "Edit":
+      case "Write":
+        return inside(input.file_path, true);
+      case "Glob":
+      case "Grep":
+        return inside(input.path, false);
+      case "Bash":
+        return bashAllowed(String(input.command ?? ""), test) ? null : `Only git (status, diff, log, show, ls-files, grep, add, rm, mv)${test ? ` and \`${test}\`` : ""} can run here, one command at a time. Tract commits and pushes itself.`;
+      default:
+        return null;
+    }
   };
 
 // ---- Runs ----
@@ -205,8 +327,31 @@ export interface StartRun {
 // The step a Gmail run records once Gmail itself confirmed the draft.
 export const SAVED_IN_GMAIL = "Draft saved in Gmail";
 
+export interface ChangeRun {
+  output: { title: string; summary: string; tested: string } | null;
+  error: string;
+  costUsd: number | null;
+  durationMs: number | null;
+  model: string;
+  // Every tool it called, by name, in order, and every one refused (denied:<tool>).
+  calls: string[];
+}
+
+export interface ProveRun {
+  output: ProvedFact[] | null;
+  error: string;
+  costUsd: number | null;
+  model: string;
+  calls: string[];
+}
+
 export interface AgentRunner {
   name: string;
+  // Changes the product's code in `work`, a fresh copy of the repo Tract made: the readers, edits,
+  // and git plus the repo's test command, nothing else. Resolves when the run ends; Tract commits.
+  change(request: AgentRequest, work: string, prompt: string, test: string | null): Promise<ChangeRun>;
+  // Looks for where the code makes each fact true (or says otherwise). Reads only.
+  prove(prompt: string, repo: string, budgetUsd?: number): Promise<ProveRun>;
   // Resolves once the request is taken (it throws if someone already is on it); the run goes on.
   run(request: AgentRequest, repo: string): Promise<void>;
   stop(id: number): void;
@@ -252,6 +397,11 @@ interface Spec {
   schema: Record<string, unknown>;
   // A lower cap for this one run (what's left of a daily ceiling).
   budgetUsd?: number;
+  // A finer rule on each call's input (a code change's paths and shell).
+  policy?: Policy;
+  // No MCP servers at all: the run only works on files.
+  noMcp?: boolean;
+  limitMs?: number;
 }
 
 interface Outcome {
@@ -286,7 +436,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
   const optionsFor = (spec: Spec, abort: AbortController, onDenied: (tool: string) => void): Options => {
     const allowed = new Set([...spec.allowed, ...HARNESS]);
     const hooks: Partial<Record<"PreToolUse" | "PostToolUse", HookCallbackMatcher[]>> = {
-      PreToolUse: [{ hooks: [preGate(allowed, onDenied)] }],
+      PreToolUse: [{ hooks: [preGate(allowed, onDenied, spec.policy)] }],
       PostToolUse: [{ hooks: [outsideHook(spec.reads)] }],
     };
     return {
@@ -296,13 +446,13 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       maxBudgetUsd: capOf(spec),
       // The person's own settings, CLAUDE.md, hooks and allow rules don't load.
       settingSources: [],
-      strictMcpConfig: spec.strict,
-      mcpServers,
+      strictMcpConfig: spec.noMcp ? true : spec.strict,
+      mcpServers: spec.noMcp ? {} : mcpServers,
       tools: spec.builtins,
       // No allowedTools: a bare entry there auto-approves the tool before canUseTool is asked,
       // so the list is enforced by the gate on every call instead, and again by PreToolUse.
       permissionMode: "default",
-      canUseTool: gate(allowed, onDenied),
+      canUseTool: gate(allowed, onDenied, spec.policy),
       hooks,
       outputFormat: { type: "json_schema", schema: spec.schema },
       persistSession: false,
@@ -321,7 +471,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
     const timer = setTimeout(() => {
       timedOut = true;
       abort.abort();
-    }, limitMs);
+    }, spec.limitMs ?? limitMs);
     const began = Date.now();
     try {
       for await (const m of query({ prompt: spec.prompt, options: optionsFor(spec, abort, onDenied) })) {
@@ -469,6 +619,61 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       );
       const out = o.output as { recorded?: unknown; note?: unknown; missing?: unknown } | null;
       const output = out && typeof out.note === "string" ? { recorded: typeof out.recorded === "number" ? out.recorded : 0, note: out.note, missing: Array.isArray(out.missing) ? out.missing.filter((x): x is string => typeof x === "string") : [] } : null;
+      return { output, error: o.error, costUsd: o.costUsd, model: o.model, calls };
+    },
+    async change(request, work, prompt, test) {
+      const abort = new AbortController();
+      running.set(request.id, abort);
+      stopped.delete(request.id);
+      const calls: string[] = [];
+      let steps: Promise<void> = Promise.resolve();
+      const step = (text: string) => {
+        steps = steps.then(() => requests.progress(request.id, text)).catch(() => undefined);
+      };
+      try {
+        const o = await drive(
+          { kind: "change", prompt, cwd: work, builtins: CHANGERS, allowed: CHANGERS, reads: [], strict: true, noMcp: true, schema: CHANGE_SCHEMA, policy: changePolicy(work, test), limitMs: opts.limitMs ?? CHANGE_LIMIT_MS },
+          abort,
+          (m) => {
+            for (const t of toolUses(m)) {
+              calls.push(t.name);
+              step(labelOf(t.name, []));
+            }
+            if (saidText(m)) step("Thinking");
+          },
+          (tool) => {
+            calls.push(`denied:${tool}`);
+            step(`Blocked ${tool}: not allowed`);
+          },
+        );
+        await steps;
+        const out = o.output as { title?: unknown; summary?: unknown; tested?: unknown } | null;
+        const output = out && typeof out.title === "string" && out.title.trim() ? { title: out.title.trim().slice(0, 100), summary: typeof out.summary === "string" ? out.summary.trim() : "", tested: typeof out.tested === "string" ? out.tested.trim() : "" } : null;
+        return { output, error: o.error || (output ? "" : "The agent finished without saying what it changed."), costUsd: o.costUsd, durationMs: o.durationMs, model: o.model, calls };
+      } finally {
+        running.delete(request.id);
+      }
+    },
+    async prove(prompt, repo, budgetUsd) {
+      const calls: string[] = [];
+      const o = await drive(
+        { kind: "prove", prompt, cwd: repo, builtins: READERS, allowed: READERS, reads: [], strict: true, noMcp: true, schema: PROVE_SCHEMA, policy: changePolicy(repo, null), ...(budgetUsd === undefined ? {} : { budgetUsd }) },
+        new AbortController(),
+        (m) => {
+          for (const t of toolUses(m)) calls.push(t.name);
+        },
+        (tool) => calls.push(`denied:${tool}`),
+      );
+      const out = o.output as { facts?: unknown } | null;
+      const output = Array.isArray(out?.facts)
+        ? out.facts.flatMap((f): ProvedFact[] => {
+            const x = f as Record<string, unknown>;
+            const s = (k: string) => (typeof x[k] === "string" ? (x[k] as string).trim() : "");
+            const verdict = s("verdict");
+            if (!s("claim") || (verdict !== "proven" && verdict !== "contradicted" && verdict !== "unproven")) return [];
+            return [{ claim: s("claim"), verdict, proof: s("proof"), codeSays: s("code_says").slice(0, 240), wording: s("wording") }];
+          })
+        : null;
       return { output, error: o.error, costUsd: o.costUsd, model: o.model, calls };
     },
     stop(id) {

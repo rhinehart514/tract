@@ -83,9 +83,12 @@ const unblocks = (t: GateItem): number => {
       return t.id.startsWith("fact-lost-") ? 70 : (t.id.startsWith("fact-again-") ? 42 : 50) + PER_PLACE * Math.min(t.places ?? 0, PLACES_CAP);
     case "proposal":
       // Claude's fix to a fact stands in for the fact itself.
-      return t.ref?.claim ? 70 : 55;
+      return t.ref?.claim || t.ref?.proposals ? 70 : 55;
     case "find":
       return 45;
+    case "change":
+      // A pull request waiting on your merge is the lever already built; a proposal to start comes next.
+      return t.title.startsWith("Waiting on your merge") ? 68 : t.title.startsWith("Change the product") ? 62 : 48;
     case "asked":
       // People who asked for what shipped: replies drafted for all of them weigh more than one piece of copy.
       return t.ref?.asset ? 66 : 58;

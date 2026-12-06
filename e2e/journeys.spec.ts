@@ -468,3 +468,26 @@ test("results come back by ref: on the copy's chip, in the catch-up, and a pull 
     await gtm.close();
   }
 });
+
+test("a change to the product's code an agent proposes waits on the person, who prepares it or lets it go", async ({ page }) => {
+  const gtm = await createGtm(await storeOf());
+  type Tool = { handler: (a: unknown) => Promise<unknown> };
+  const tools = (buildServer(gtm) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools;
+  try {
+    await (tools.propose_code_change as Tool).handler({ product: "strelva", title: "Carry ?ref= through signup", change: "Keep the landing page's ref through the signup form into the account record.", why: "No signup can be traced to a reply today. The bet counts signups.", agent: "claude" });
+    // It lands live in the Inbox, and opens as one decision with the person's two choices.
+    const inbox = page.getByRole("region", { name: "Inbox" });
+    await inbox.getByRole("button", { name: /Change the product: Carry \?ref= through signup/ }).click({ timeout: 8000 });
+    const panel = page.getByRole("dialog", { name: "Waiting on you" });
+    await expect(panel.getByText(/merging it is your yes/)).toBeVisible();
+    // Without Claude Code it says so plainly, and nothing changes.
+    await panel.getByRole("button", { name: "Prepare the pull request" }).click();
+    await expect(panel.getByRole("alert")).toHaveText("Changing the product needs Claude Code on this computer.");
+    await panel.getByRole("button", { name: "Let it go" }).click();
+    await expect(inbox.getByRole("button", { name: /Change the product/ })).toBeHidden();
+  } finally {
+    await gtm.store.run("delete from code_changes where product = 'strelva'");
+    for (const t of ["activity", "agent_runs", "runs"]) await gtm.store.run(`delete from ${t} where product = 'strelva'`);
+    await gtm.close();
+  }
+});

@@ -504,9 +504,27 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       return c.json(findRepos().map((r) => ({ ...r, product: products.find((p) => p.dir.toLowerCase() === r.dir.toLowerCase())?.id ?? null })));
     })
     // A repo that already has a .tract file joins in one click.
-    .post("/api/register", valid("json", z.object({ dir: Dir })), async (c) => c.json({ product: (await gtm.truth.register(c.req.valid("json").dir)).product }))
+    // Its facts only the docs back are then looked for in the code, in the background.
+    .post("/api/register", valid("json", z.object({ dir: Dir })), async (c) => {
+      const { product } = await gtm.truth.register(c.req.valid("json").dir);
+      if (runner && process.env.TRACT_PROVE !== "off") gtm.proveFacts(product, runner).catch(() => undefined);
+      return c.json({ product });
+    })
     .get("/api/start", valid("query", z.object({ dir: z.string().max(500).default("").transform(expandHome) })), async (c) => c.json(await startOf(c.req.valid("query").dir)))
 
+    // Changing the product: the person asks for a change, or says yes to one an agent proposed, and
+    // Claude prepares a pull request in the product's repo. Merging it is their yes; no agent can start one.
+    .post(
+      "/api/products/:product/changes",
+      valid("json", z.object({ title: z.string().min(3).max(120), change: z.string().min(10).max(4000), why: z.string().max(2000).default(""), card: z.string().max(80).default("") })),
+      async (c) => {
+        const b = c.req.valid("json");
+        const made = await gtm.changes.propose(c.req.param("product"), { ...b, by: "you" });
+        return c.json(await gtm.changes.start(made.id, runner));
+      },
+    )
+    .post("/api/changes/:id/start", async (c) => c.json(await gtm.changes.start(id(c.req.param("id")), runner)))
+    .delete("/api/changes/:id", async (c) => c.json(await gtm.changes.dismiss(id(c.req.param("id")))))
     .delete("/api/requests/:id", async (c) => {
       runner?.stop(id(c.req.param("id")));
       await gtm.requests.cancel(id(c.req.param("id")));
