@@ -87,6 +87,9 @@ const req = (r: Partial<AgentRequest> & Pick<AgentRequest, "id" | "asked" | "sta
   agent: "Claude Code",
   response: "",
   createdAt: AT,
+  costUsd: null,
+  durationMs: null,
+  model: "",
   ...r,
 });
 

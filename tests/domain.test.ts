@@ -1,6 +1,6 @@
 // The invariants of Tract's three contexts, tested through the public interfaces.
 
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -13,7 +13,7 @@ import { removedPhrases, swappedPhrases } from "../src/core/edits.ts";
 import { tagLinks } from "../src/core/ref.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { createApp } from "../src/server/http.ts";
-import { createAgentRunner, SAVED_IN_GMAIL } from "../src/canvas/runner.ts";
+import { SAVED_IN_GMAIL } from "../src/canvas/runner.ts";
 import { openDb } from "../src/shared/db.ts";
 import { GtmError } from "../src/shared/errors.ts";
 import { readPreview } from "../src/signal/previews.ts";
@@ -973,24 +973,6 @@ describe("The bet saves as you write it", () => {
     expect(gtm.truth.offer("alpha").bet?.test).toEqual({ by: "2027-01-05", pass: "" });
     gtm.truth.setBet("alpha", { stage: "testing", says: "Agencies pay", test: { by: "", pass: "3 paying" }, primary: "", log: [] });
     expect(gtm.truth.offer("alpha").bet?.test).toEqual({ by: "", pass: "3 paying" });
-  });
-});
-
-describe("Stopping Claude", () => {
-  it("cancelling a running request doesn't take the app down when the run ends", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "gtm-fake-"));
-    const bin = join(dir, "fakeclaude");
-    writeFileSync(bin, '#!/bin/sh\nif [ "$1" = "--version" ]; then exit 0; fi\nsleep 2\n');
-    chmodSync(bin, 0o755);
-    const runner = createAgentRunner(gtm.requests, gtm.connectors, ":memory:", bin);
-    if (!runner) throw new Error("runner didn't start");
-    const r = gtm.requests.file("alpha", [], "Explain the strategy");
-    runner.run(r, dirA);
-    await new Promise((res) => setTimeout(res, 300));
-    runner.stop(r.id);
-    gtm.requests.cancel(r.id);
-    await new Promise((res) => setTimeout(res, 600)); // the fake run exits after the stop
-    expect(() => gtm.requests.get(r.id)).toThrow(/No request/);
   });
 });
 
