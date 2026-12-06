@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 import { chromium, type Page } from "@playwright/test";
 
 const BASE = process.argv[2] ?? "http://127.0.0.1:4540";
-const OUT = fileURLToPath(new URL("../docs/evaluation/shots/hundred/", import.meta.url));
+// HUNDRED_SHOTS: a subfolder of shots/hundred (e.g. "after"), so earlier shots stay as they were.
+const OUT = fileURLToPath(new URL(`../docs/evaluation/shots/hundred/${process.env.HUNDRED_SHOTS ? `${process.env.HUNDRED_SHOTS}/` : ""}`, import.meta.url));
 const TOUCH = `${process.env.HUNDRED_ROOT}/repos/soy-candles/soy-candles.tract`;
 mkdirSync(OUT, { recursive: true });
 const ready = (p: Page) => p.waitForFunction(() => !document.querySelector('[aria-busy="true"]'), null, { timeout: 60000 });
@@ -53,10 +54,15 @@ await page.screenshot({ path: `${OUT}product-api-mocking.png` });
 
 // One edit to one product's file while the home is open: what gets fetched again.
 const live = await b.newPage({ viewport: { width: 1440, height: 900 } });
-const hits: [string, number][] = [];
+const hits: [string, number, number][] = [];
 live.on("requestfinished", (r) => {
   const u = new URL(r.url());
-  if (u.pathname.startsWith("/api/")) hits.push([u.pathname, Math.round(r.timing().responseEnd)]);
+  if (!u.pathname.startsWith("/api/") || u.pathname === "/api/events") return;
+  void r
+    .response()
+    .then((res) => res?.body())
+    .then((b) => hits.push([u.pathname, Math.round(r.timing().responseEnd), b?.length ?? 0]))
+    .catch(() => hits.push([u.pathname, Math.round(r.timing().responseEnd), -1]));
 });
 await live.goto(`${BASE}/#/`);
 await ready(live);
@@ -66,6 +72,7 @@ if (process.env.HUNDRED_ROOT) {
   appendFileSync(TOUCH, "\n# touched by scripts/hundred-shots.ts\n");
   await live.waitForTimeout(20000);
   out.afterOneChange = hits.slice(before);
+  out.afterOneChangeBytes = hits.slice(before).reduce((n, h) => n + Math.max(0, h[2]), 0);
 }
 console.log(JSON.stringify(out, null, 2));
 await b.close();

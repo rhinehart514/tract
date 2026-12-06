@@ -3,7 +3,14 @@
 
 import type { QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
+// Relative, not @core: tests run this file outside the web build.
+import { withProduct, type Decision, type DecisionSource } from "../../../src/core/decide.ts";
+import type { PortfolioRow, ProductSummary, State } from "../../../src/core/types.ts";
 import { keys } from "./queries.ts";
+
+// How one product's row is read (api.portfolioRow in the app; tests pass their own).
+export type ReadRow = (product: string) => Promise<{ row: PortfolioRow | null; source: DecisionSource | null; summary: ProductSummary }>;
+type Home = { products: PortfolioRow[]; decisions: Decision[] };
 
 export const Change = z.object({
   product: z.string().nullable(),
@@ -37,19 +44,56 @@ const afterSaves = (qc: QueryClient, product: string) => {
   });
 };
 
-export const apply = (qc: QueryClient, e: Change) => {
+// One product changed: read only its row, its decisions and its menu line, and put them in place on
+// the home and in the menu. Every other product stays as it was, so a change costs one product's
+// read, not the whole portfolio's. A burst of changes to one product is one read, plus one after.
+const reading = new WeakMap<QueryClient, Map<string, boolean>>();
+export const refreshProduct = (qc: QueryClient, product: string, readRow: ReadRow): void => {
+  const mine = reading.get(qc) ?? new Map<string, boolean>();
+  reading.set(qc, mine);
+  if (mine.has(product)) return void mine.set(product, true);
+  mine.set(product, false);
+  const read = (): void => {
+    readRow(product)
+      .then(({ row, source, summary }) => {
+        const home = qc.getQueryData<Home>(keys.portfolio);
+        // A product the home hasn't seen yet: read it all once.
+        if (home && row && !home.products.some((r) => r.product === product)) void qc.invalidateQueries({ queryKey: keys.portfolio });
+        else if (home) qc.setQueryData<Home>(keys.portfolio, { ...home, ...withProduct(home, product, row, source) });
+        const state = qc.getQueryData<State>(keys.state);
+        if (state) qc.setQueryData<State>(keys.state, { ...state, products: state.products.map((p) => (p.id === product ? summary : p)) });
+      })
+      .catch(() => {
+        void qc.invalidateQueries({ queryKey: keys.state });
+        void qc.invalidateQueries({ queryKey: keys.portfolio });
+      })
+      .finally(() => {
+        if (mine.get(product)) {
+          mine.set(product, false);
+          read();
+        } else mine.delete(product);
+      });
+  };
+  read();
+};
+
+// `readRow`: without it (tests), the home and the menu are read again whole.
+export const apply = (qc: QueryClient, e: Change, readRow?: ReadRow) => {
   if (e.kind === "start") {
     if (e.dir) void qc.invalidateQueries({ queryKey: keys.start(e.dir) });
     void qc.invalidateQueries({ queryKey: keys.repos });
     return;
   }
-  // What waits on you, per product, sits on the tabs: every change can move it.
-  void qc.invalidateQueries({ queryKey: keys.state });
-  // The portfolio home ranks the same list across every product.
-  void qc.invalidateQueries({ queryKey: keys.portfolio });
   if (e.kind === "products" || !e.product) {
+    // Products came or went: the menu and the home are read again whole.
+    void qc.invalidateQueries({ queryKey: keys.state });
+    void qc.invalidateQueries({ queryKey: keys.portfolio });
     void qc.invalidateQueries({ queryKey: keys.repos });
     if (!e.product) return;
+  } else if (readRow) refreshProduct(qc, e.product, readRow);
+  else {
+    void qc.invalidateQueries({ queryKey: keys.state });
+    void qc.invalidateQueries({ queryKey: keys.portfolio });
   }
   // The .tract file holds the offer too, and proposals and alerts change it.
   if (e.kind === "file" || e.kind === "offer" || e.kind === "products") void qc.invalidateQueries({ queryKey: keys.offer(e.product) });

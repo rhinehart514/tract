@@ -11,7 +11,7 @@
 // read from it.
 
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(process.env.HUNDRED_ROOT ?? "");
@@ -466,8 +466,9 @@ if (cmd === "measure") {
   res.connectMs = Math.round(performance.now() - tImport);
   const products = await g.truth.list();
   res.products = products.length;
-  // Warm once, then three of each.
-  await g.home();
+  // Cold once (nothing kept yet, src/home.ts), then three of each.
+  const [, coldMs] = await timed(() => g.home());
+  res.homeColdMs = coldMs;
   const homeRuns: number[] = [];
   const stateRuns: number[] = [];
   let home: Awaited<ReturnType<typeof g.home>> | null = null;
@@ -484,6 +485,19 @@ if (cmd === "measure") {
   res.stateMs = median(stateRuns);
   res.homeBytes = bytes(home);
   res.stateBytes = bytes(state);
+  // What the app reads now: the menu only, and after a change, one product's row.
+  const [lean, leanMs] = await timed(() => g.state({ lean: true }));
+  res.stateLean = { ms: leanMs, bytes: bytes(lean) };
+  const touched = products[Math.floor(products.length / 2)];
+  if (touched && "portfolioRow" in g) {
+    const tf = join(touched.dir, readdirSync(touched.dir).find((f) => f.endsWith(".tract")) ?? "");
+    const was = readFileSync(tf, "utf8");
+    writeFileSync(tf, `${was}\n# touched by measure\n`);
+    const [row, rowMs] = await timed(() => g.portfolioRow(touched.id));
+    const [, homeAfterMs] = await timed(() => g.home());
+    writeFileSync(tf, was);
+    res.oneChange = { product: touched.id, rowMs, rowBytes: bytes(row), homeAfterMs };
+  }
   // A product's workspace, every product once.
   const ws: number[] = [];
   const wsBytes: number[] = [];
@@ -501,12 +515,28 @@ if (cmd === "measure") {
   // Decisions: how many, of which kinds, how many say the same thing, how many only a person can settle.
   const ds = home?.decisions ?? [];
   const kinds: Record<string, number> = {};
-  for (const d of ds) kinds[d.kind] = (kinds[d.kind] ?? 0) + 1;
+  for (const d of ds.flatMap((x) => (x as { group?: typeof ds }).group ?? [x])) kinds[d.kind] = (kinds[d.kind] ?? 0) + 1;
   const shape = (t: string) => t.replace(/“[^”]*”|"[^"]*"/g, "“…”").replace(/\d+/g, "#").replace(/(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) #/g, "<day>");
   const shapes: Record<string, number> = {};
   for (const d of ds) shapes[`${d.kind}: ${shape(d.title)}`] = (shapes[`${d.kind}: ${shape(d.title)}`] ?? 0) + 1;
   const perProduct = (home?.products ?? []).map((r) => r.waiting);
-  res.decisions = { total: ds.length, kinds, perProduct: { median: median(perProduct), max: Math.max(0, ...perProduct) }, shapes: Object.entries(shapes).sort((a, b) => b[1] - a[1]).slice(0, 25), distinctShapes: Object.keys(shapes).length, top5: ds.slice(0, 5).map((d) => `${d.name}: ${d.title}`) };
+  // Groups opened: every decision, whatever the home folds together.
+  const flat = ds.flatMap((d) => (d as { group?: typeof ds }).group ?? [d]);
+  // Clicks to clear, estimated: one for what's done in place (vouch, accept, switch on, take advice),
+  // about four for what opens the product (copy, ship, asked, bet, keep or kill, a find's reply);
+  // a group done in one step is one click (plus one to choose), any other group one more to open.
+  const inPlace = (d: { kind: string; id: string }) => (d.kind === "fact" && !d.id.startsWith("fact-lost-")) || d.kind === "proposal" || d.kind === "setup" || d.kind === "advice";
+  const clicksOf = (d: { kind: string; id: string }) => (inPlace(d) ? 1 : 4);
+  const clicks = ds.reduce((n, d) => {
+    const g2 = (d as { group?: typeof ds; batch?: string }).group;
+    if (!g2) return n + clicksOf(d);
+    if ((d as { batch?: string }).batch) return n + 2;
+    return n + 1 + g2.reduce((m, x) => m + clicksOf(x), 0);
+  }, 0);
+  res.rows = ds.length;
+  res.clicksToClear = clicks;
+  void flat;
+  res.decisions = { total: flat.length, rows: ds.length, kinds, perProduct: { median: median(perProduct), max: Math.max(0, ...perProduct) }, shapes: Object.entries(shapes).sort((a, b) => b[1] - a[1]).slice(0, 25), distinctShapes: Object.keys(shapes).length, top5: ds.slice(0, 5).map((d) => `${d.name}: ${d.title}`) };
   // Same fact text across products: one yes could settle many.
   const factTexts: Record<string, number> = {};
   for (const d of ds.filter((x) => x.kind === "fact")) {
@@ -575,8 +605,16 @@ if (cmd === "measure") {
           else {
             c.kill();
             const out: Record<string, unknown> = { startMs: Math.round((got[1]?.at ?? 0) - t0), toolsListBytes: got[2]?.size };
-            for (const [id, name] of [[3, "get_portfolio"], [4, "get_architecture"], [5, "get_offer"], [6, "get_signals"], [7, "get_assets"], [8, "list_products"], [9, "get_outcomes"]] as const)
-              out[name] = { ms: Math.round((got[id]?.at ?? 0) - (sent[id] ?? 0)), bytes: got[id]?.size ?? 0, error: /"isError":true/.test(got[id]?.body ?? "") };
+            for (const [id, name] of [[3, "get_portfolio"], [4, "get_architecture"], [5, "get_offer"], [6, "get_signals"], [7, "get_assets"], [8, "list_products"], [9, "get_outcomes"]] as const) {
+              // What the agent reads: the text block (the response also repeats it as structured content).
+              let textBytes: number;
+              try {
+                textBytes = Buffer.byteLength((JSON.parse(got[id]?.body ?? "{}") as { result?: { content?: { text?: string }[] } }).result?.content?.[0]?.text ?? "");
+              } catch {
+                textBytes = 0;
+              }
+              out[name] = { ms: Math.round((got[id]?.at ?? 0) - (sent[id] ?? 0)), bytes: got[id]?.size ?? 0, textBytes, error: /"isError":true/.test(got[id]?.body ?? "") };
+            }
             done(out);
           }
         }

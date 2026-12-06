@@ -148,6 +148,9 @@ export interface Connectors {
   grant(product: string, repo: string, name: string, on: boolean): Promise<Connector[]>;
   // What agents may read for this product right now. Empty when nothing is on.
   granted(product: string, repo: string): Promise<Discovered[]>;
+  // One grant for many products at once (the person chose which): Claude Code is asked once, in
+  // the first product's repo. Returns how many products changed.
+  grantMany(products: { id: string; repo: string }[], name: string, on: boolean): Promise<number>;
   // The connected Gmail's draft tool, if there is one.
   mailDraft(repo: string): Promise<string | null>;
 }
@@ -182,6 +185,16 @@ export const createConnectors = (db: Sql, discover: Discover): Connectors => {
       const on = await grants(product);
       if (on.size === 0) return [];
       return (await found(repo)).filter((d) => on.has(d.name) && d.status === "connected" && d.reads.length > 0);
+    },
+    async grantMany(products, name, on) {
+      const first = products[0];
+      if (!first) return 0;
+      const d = (await found(first.repo)).find((x) => x.name === name);
+      if (!d) throw new GtmError(`No connector "${name}" in Claude Code.`, 404, "unknown_connector");
+      if (on && d.reads.length === 0) throw new GtmError(`${d.label} can't be limited to reading, so agents can't use it.`, 409, "not_read_only");
+      let n = 0;
+      for (const p of products) n += (on ? await db.run("insert into connector_grants (product, name) values (?, ?) on conflict do nothing", p.id, name) : await db.run("delete from connector_grants where product = ? and name = ?", p.id, name)).changes;
+      return n;
     },
     mailDraft: async (repo) => (await found(repo)).find((d) => d.status === "connected" && d.mailDraft)?.mailDraft ?? null,
   };

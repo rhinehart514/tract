@@ -10,7 +10,8 @@ import { keys } from "@/lib/queries";
 
 // Saves go one at a time, in order: two in flight can land out of order and the older one
 // would win on disk. Each carries the board it was made on, so the server writes only what
-// it changed. Only the newest save's answer is shown.
+// it changed. Edits made while a save is in flight go out together as the next one. Only the newest
+// save's answer is shown.
 let saves = 0;
 const nextSave = () => ++saves;
 const lastSave = () => saves;
@@ -27,15 +28,28 @@ export function useWorkspace(product: string | null) {
   // A save's failure, until the next save lands.
   const [saveError, setSaveError] = useState<string | null>(null);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+  // The save waiting its turn. Edits that land while another save is in flight join it: it goes out
+  // once, carrying the oldest base and the newest board, so a burst of nudges is one write.
+  const next = useRef<(Save & { run?: Promise<Workspace> }) | null>(null);
 
   const mutation = useMutation({
     mutationKey: keys.save(product ?? ""),
     // Waits for the save before it; runs even if that one failed.
     mutationFn: ({ product: p, architecture, base }: Save) => {
-      const run = queue.current.then(
-        () => api.saveArchitecture(p, architecture, base),
-        () => api.saveArchitecture(p, architecture, base),
-      );
+      const waiting = next.current;
+      if (waiting?.run && waiting.product === p) {
+        waiting.architecture = architecture;
+        return waiting.run;
+      }
+      const mine: Save & { run?: Promise<Workspace> } = { product: p, architecture, base };
+      // Once it starts, later edits wait for the next save.
+      const go = () => {
+        if (next.current === mine) next.current = null;
+        return api.saveArchitecture(mine.product, mine.architecture, mine.base);
+      };
+      const run = queue.current.then(go, go);
+      mine.run = run;
+      next.current = mine;
       queue.current = run;
       return run;
     },

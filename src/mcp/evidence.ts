@@ -5,6 +5,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
+import type { PeopleScope } from "./scope.ts";
 import { diffLines } from "../core/diff.ts";
 import { EVIDENCE_KINDS, UNTRUSTED_NOTE, type Evidence } from "../core/evidence.ts";
 
@@ -65,7 +66,7 @@ const recordOut = (e: Evidence): z.infer<typeof RecordOut> => ({
 
 const structured = (v: EvidenceOut) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }], structuredContent: v });
 
-export const registerEvidenceTools = (server: McpServer, gtm: Gtm): void => {
+export const registerEvidenceTools = (server: McpServer, gtm: Gtm, scope?: PeopleScope): void => {
   server.registerTool(
     "get_evidence",
     {
@@ -88,6 +89,8 @@ export const registerEvidenceTools = (server: McpServer, gtm: Gtm): void => {
         const e = await gtm.signal.evidence.find(id);
         // People data stays with its product (docs/adr/0002); public pages are shared.
         if (!e || (e.product && e.product !== product)) throw new Error(`No evidence ${id} for ${product}.`);
+        // A record of what someone said is people data: only the product this agent works on (src/mcp/scope.ts).
+        if (e.product) await scope?.check(product);
         return structured({ untrusted: UNTRUSTED_NOTE, record: recordOut(e), url: /^https?:\/\//.test(e.source) ? e.source : null, history: [], lastChecked: null, diff: null });
       }
       const page = url as string;

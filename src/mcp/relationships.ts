@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import { countsOf, peopleLine, RELATIONSHIP_STAGES, type Relationship } from "../core/relationships.ts";
 import { ENTITY_KINDS } from "../core/types.ts";
+import type { PeopleScope } from "./scope.ts";
 
 const Stage = z.enum(RELATIONSHIP_STAGES);
 const RelationshipSchema = z.object({
@@ -25,7 +26,7 @@ const GetOut = z.object({ product: z.string(), line: z.string().nullable(), coun
 
 const structured = <T extends object>(v: T) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }], structuredContent: v });
 
-export const registerRelationshipTools = (server: McpServer, gtm: Gtm): void => {
+export const registerRelationshipTools = (server: McpServer, gtm: Gtm, scope?: PeopleScope): void => {
   server.registerTool(
     "get_relationships",
     {
@@ -38,6 +39,7 @@ export const registerRelationshipTools = (server: McpServer, gtm: Gtm): void => 
     },
     async ({ product, stage, quiet }) => {
       await gtm.truth.repoOf(product);
+      await scope?.check(product);
       const all = await gtm.relationships(product);
       const counts = countsOf(all);
       const relationships = all.filter((r) => (!stage || r.stage === stage) && (quiet === undefined || r.quiet === quiet));

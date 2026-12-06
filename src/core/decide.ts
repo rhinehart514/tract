@@ -27,7 +27,17 @@ export interface Decision extends GateItem {
   product: string;
   name: string;
   score: number;
+  // A group (groupDecisions): the decisions of one shape across several products, first things
+  // first. The group itself has product "" and names how many products it spans.
+  group?: Decision[];
+  // What one action does for every product in the group, when that's safe to do at once (setup
+  // only: never sending or approving words, docs/adr/0001 and 0010).
+  batch?: BatchAction;
 }
+
+// Setup the person can do for many products in one step.
+export const BATCH_ACTIONS = ["commit-check"] as const;
+export type BatchAction = (typeof BATCH_ACTIONS)[number];
 
 // Whole days from `today` to `by` (both YYYY-MM-DD); negative once it's passed.
 export const daysLeftOf = (by: string | null | undefined, today: string): number | null => {
@@ -188,4 +198,114 @@ export const findDecisions = (finds: OpenFind[], drafts: DraftedReply[], alone =
     });
   for (const f of single.slice(0, alone)) items.push({ id: `find-${f.id}`, kind: "find", title: f.kind === "product" ? f.title : `“${(f.evidence || f.title).slice(0, 160)}”`, sub: f.sourceName, ref: { signal: f.id } });
   return { items, inside };
+};
+
+// ------------------------------------------------------------------ alike, across products
+
+// A decision's shape: what deciding it means, whatever product, fact or words it's about. Two of the
+// same shape are decided the same way.
+export const shapeOf = (d: GateItem): string => {
+  switch (d.kind) {
+    case "copy":
+      return d.title.startsWith("Read") ? "copy-read" : d.title.startsWith("Send") ? "copy-send" : "copy-publish";
+    case "fact":
+      return d.id.startsWith("fact-lost-") ? "fact-lost" : d.id.startsWith("fact-again-") ? "fact-again" : "fact";
+    case "proposal":
+      return d.ref?.claim ? "proposal-fact" : d.title.startsWith("New rule") ? "proposal-rule" : "proposal";
+    case "find":
+      return d.ref?.signals ? "finds" : "find";
+    case "advice":
+      return d.id === "advice-taken" ? "advice-taken" : "advice";
+    case "setup":
+      return d.id;
+    default:
+      return d.kind;
+  }
+};
+
+// What a group of each shape says, with how many there are.
+const GROUP_TITLE: Record<string, (n: number) => string> = {
+  call: (n) => `${n} tests have ended. Keep or kill each one?`,
+  bet: (n) => `${n} products have no bet yet`,
+  count: (n) => `${n} bets have never been counted`,
+  "copy-read": (n) => `${n} drafts from Claude to read`,
+  "copy-send": (n) => `${n} approved pieces to send`,
+  "copy-publish": (n) => `${n} approved pieces to publish`,
+  fact: (n) => `${n} facts to vouch for`,
+  "fact-lost": (n) => `${n} facts with no proof`,
+  "fact-again": (n) => `${n} facts to confirm again`,
+  alert: (n) => `${n} pieces of copy say something no longer true`,
+  ship: (n) => `${n} products shipped changes nobody has heard about`,
+  asked: (n) => `${n} groups of people asked for what shipped`,
+  finds: (n) => `${n} topics people asked about`,
+  find: (n) => `${n} things people said`,
+  "proposal-fact": (n) => `${n} fixes Claude suggests to facts`,
+  "proposal-rule": (n) => `${n} rules Claude suggests`,
+  proposal: (n) => `${n} suggestions from Claude`,
+  advice: (n) => `Claude has advice for ${n} products`,
+  "advice-taken": (n) => `${n} pieces of advice you took`,
+  "setup-commit-check": (n) => `${n} products: check facts on every commit. Set it up for all?`,
+};
+const BATCH: Record<string, BatchAction> = { "setup-commit-check": "commit-check" };
+
+const namesLine = (names: string[]): string => {
+  const shown = names.slice(0, 3);
+  const more = names.length - shown.length;
+  return more > 0 ? `${shown.join(", ")} and ${more} more` : shown.length > 1 ? `${shown.slice(0, -1).join(", ")} and ${shown.at(-1)}` : (shown[0] ?? "");
+};
+
+// The ranked list with decisions of one shape across two or more products folded into one, in the
+// place of its first: "48 products: check facts on every commit". Each group holds its decisions,
+// first things first, so nothing is lost and the count stays the same (flatDecisions). Alike
+// decisions within one product stay as they are.
+export const groupDecisions = (ranked: Decision[]): Decision[] => {
+  const byShape = new Map<string, Decision[]>();
+  for (const d of ranked) {
+    if (d.group) continue;
+    const k = shapeOf(d);
+    byShape.set(k, [...(byShape.get(k) ?? []), d]);
+  }
+  const out: Decision[] = [];
+  const done = new Set<string>();
+  for (const d of ranked) {
+    const k = shapeOf(d);
+    const members = d.group ? [] : (byShape.get(k) ?? []);
+    if (d.group || new Set(members.map((m) => m.product)).size < 2) {
+      out.push(d);
+      continue;
+    }
+    if (done.has(k)) continue;
+    done.add(k);
+    const products = [...new Map(members.map((m) => [m.product, m.name])).values()];
+    const title = GROUP_TITLE[k]?.(k.startsWith("fact") || k.startsWith("copy") || k.startsWith("proposal") || k === "find" || k === "finds" || k === "asked" || k === "alert" || k === "advice-taken" ? members.length : products.length) ?? `${members.length} alike: ${d.title}`;
+    out.push({
+      id: `group-${k}`,
+      kind: d.kind,
+      title,
+      // The products it spans, by name: how many is already beside it.
+      sub: `${namesLine(products)}.`,
+      ref: null,
+      product: "",
+      name: `${products.length} products`,
+      score: d.score,
+      group: members,
+      ...(BATCH[k] ? { batch: BATCH[k] } : {}),
+    });
+  }
+  return out;
+};
+
+// Every decision, with groups opened: the one count the menu, each Inbox and the home agree on.
+export const flatDecisions = (ds: Decision[]): Decision[] => ds.flatMap((d) => d.group ?? [d]);
+
+// The home after one product changed: its row and its decisions swapped for new ones, every other
+// product's left as it was, then ranked and grouped again the same way. What the app does with one
+// product's answer instead of reading the whole portfolio again.
+export const withProduct = <R extends { product: string; name: string; daysLeft: number | null; bet: { stage: string } | null }>(home: { products: R[]; decisions: Decision[] }, product: string, row: R | null, source: DecisionSource | null): { products: R[]; decisions: Decision[] } => {
+  const products = row ? home.products.map((r) => (r.product === product ? row : r)) : home.products.filter((r) => r.product !== product);
+  const flat = flatDecisions(home.decisions);
+  const sources: DecisionSource[] = products.map((r) =>
+    r.product === product && source ? source : { product: r.product, name: r.name, daysLeft: r.bet?.stage === "testing" ? r.daysLeft : null, items: flat.filter((d) => d.product === r.product) },
+  );
+  return { products, decisions: groupDecisions(rankDecisions(sources)) };
 };

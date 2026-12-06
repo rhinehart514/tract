@@ -6,9 +6,11 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
-import type { Decision } from "../core/decide.ts";
+import { BATCH_ACTIONS, flatDecisions, type Decision } from "../core/decide.ts";
+import { targetOf } from "../core/bet.ts";
+import type { PeopleScope } from "./scope.ts";
 import { GATE_KINDS, STAGES, type PortfolioRow, type You } from "../core/types.ts";
-import { boardLink } from "../server/launch.ts";
+import { appUrl, boardLink } from "../server/launch.ts";
 import { readYou } from "../truth/portfolio.ts";
 
 const day = z.string();
@@ -42,42 +44,119 @@ const RowSchema = z.object({
   people: z.string().nullable().describe("Where people stand with it, counts only: \"3 asked · 1 paid\". get_relationships has who."),
 }) satisfies z.ZodType<PortfolioRow>;
 
+const RefSchema = z.object({ asset: z.string().optional(), claim: z.string().optional(), signal: z.number().optional(), signals: z.array(z.number()).optional(), theme: z.string().optional(), proposal: z.number().optional(), card: z.string().optional() }).nullable();
+
+// One decision inside a group: which product, and what.
+const MemberSchema = z.object({ product: z.string(), id: z.string(), title: z.string() });
+
 const DecisionSchema = z.object({
   rank: z.number().int().describe("1 is the first thing to decide."),
-  product: z.string(),
+  product: z.string().describe("\"\" for a group of alike decisions across products."),
   name: z.string(),
   id: z.string(),
   kind: z.enum(GATE_KINDS),
   title: z.string(),
   sub: z.string(),
-  ref: z.object({ asset: z.string().optional(), claim: z.string().optional(), signal: z.number().optional(), signals: z.array(z.number()).optional(), theme: z.string().optional(), proposal: z.number().optional(), card: z.string().optional() }).nullable(),
+  ref: RefSchema,
   places: z.number().optional(),
-  score: z.number().describe("What it unblocks plus how soon its bet ends; higher goes first."),
-  link: z.string().describe("Where the person decides it: the product's board in the app."),
+  score: z.number().optional().describe("What it unblocks plus how soon its bet ends; higher goes first. With detail: true."),
+  link: z.string().describe("Where the person decides it: the product's board in the app, or the home for a group."),
+  size: z.number().int().optional().describe("A group: how many decisions it holds."),
+  members: z.array(MemberSchema).optional().describe("A group: its first few decisions (all of them with detail: true, or with product). Each is decided on its product's board."),
+  batch: z.enum(BATCH_ACTIONS).optional().describe("A group the person can settle in one step for every product they choose, in the app."),
+});
+
+// One product in a line: enough to choose what to look at next. get_portfolio with product and
+// detail: true gives the whole row.
+const LineSchema = z.object({
+  product: z.string(),
+  stage: z.string().describe("testing, holding, scaling, killed, or none (no bet)."),
+  count: z.string().optional().describe("Where the bet stands: \"12 of 50\"; left out when nothing counted it."),
+  chance: z.number().optional().describe("Chance of passing by the date, 0 to 1; left out when it's too early to tell or nothing counted it."),
+  waiting: z.number(),
+  next: z.string().optional(),
 });
 
 const YouSchema = z.object({ name: z.string(), buyer: z.string(), channels: z.array(z.string()), communities: z.array(z.string()), voice: z.array(z.string()) }) satisfies z.ZodType<You>;
 
-export const PortfolioOut = z.object({ you: YouSchema, decisions: z.array(DecisionSchema), products: z.array(RowSchema) });
+export const PortfolioOut = z.object({
+  you: YouSchema,
+  decisions: z.array(DecisionSchema),
+  products: z.array(z.union([RowSchema, LineSchema])),
+  total: z.object({ decisions: z.number().int().describe("Every decision, groups opened."), shown: z.number().int(), products: z.number().int() }).optional(),
+  more: z.string().optional().describe("How to read the next page, when there is one."),
+});
 
-export const decisionsOut = (decisions: Decision[]) => decisions.map((d, i) => ({ rank: i + 1, ...d, link: boardLink(d.product) }));
+const linkOf = (d: Decision): string => (d.product ? boardLink(d.product) : `${appUrl()}/#/`);
+const MEMBERS = 3;
 
-const structured = <T extends object>(v: T) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }], structuredContent: v });
+export const decisionsOut = (decisions: Decision[], o: { detail?: boolean; offset?: number; hide?: (product: string) => boolean } = {}) =>
+  decisions.map((d, i) => {
+    const { group, ...rest } = d;
+    const clean = (x: Decision) => (o.hide?.(x.product) && (x.kind === "find" || x.kind === "asked") ? { ...x, title: x.kind === "find" ? "Someone said something that waits for an answer" : "People asked for what shipped", sub: "" } : x);
+    const { score, ...one } = clean(rest as Decision);
+    return {
+      rank: (o.offset ?? 0) + i + 1,
+      ...one,
+      ...(o.detail ? { score } : {}),
+      link: linkOf(d),
+      ...(group ? { size: group.length, members: (o.detail ? group : group.slice(0, MEMBERS)).map((m) => clean(m)).map((m) => ({ product: m.product, id: m.id, title: m.title })) } : {}),
+    };
+  });
 
-export const registerPortfolioTools = (server: McpServer, gtm: Gtm): void => {
+const lineOf = (r: PortfolioRow) => {
+  const of = targetOf(r.bet?.test?.pass);
+  const n = r.uncounted ? null : (r.primary?.value ?? r.counted?.n ?? r.bet?.count?.n ?? null);
+  const chance = r.uncounted ? null : (r.pace?.chance ?? null);
+  // Left out when there's nothing to say, so a hundred lines stay short.
+  return {
+    product: r.product,
+    stage: r.bet?.stage ?? "none",
+    ...(n === null ? {} : { count: of ? `${n} of ${of}` : String(n) }),
+    ...(chance === null ? {} : { chance: Math.round(chance * 100) / 100 }),
+    waiting: r.waiting,
+    ...(r.next ? { next: r.next.length > 60 ? `${r.next.slice(0, 59)}…` : r.next } : {}),
+  };
+};
+
+const structured = <T extends object>(v: T) => ({ content: [{ type: "text" as const, text: JSON.stringify(v) }], structuredContent: v });
+
+export const registerPortfolioTools = (server: McpServer, gtm: Gtm, scope?: PeopleScope): void => {
   server.registerTool(
     "get_portfolio",
     {
       title: "Get the portfolio",
       description:
-        "You across every product: the one buyer they share, the channels and communities you post in, your voice. Then decisions: everything waiting on the person across every product, ranked by what each unblocks and how soon its bet ends (the same list and order as the app's home and Inbox, and `tract status`); each has a link to where the person decides it. Then for each product its stage (testing, holding, scaling, killed), its bet, the test date and what passing means, its primary number, whether it has ever been counted (uncounted), its chance of passing by the date (pace.says, pace.chance; \"too early to tell\" below a minimum of evidence), its next checkpoint, results by ref and when they were last pulled, facts to confirm, and what's due. Use it for the weekly keep/kill/scale review and for where to post a ship. You can't make these decisions; tell the person which comes first.",
-      inputSchema: z.object({}),
+        "You across every product: the one buyer they share, the channels and communities you post in, your voice. Then decisions: what waits on the person across every product, ranked by what each unblocks and how soon its bet ends (the same list and order as the app's home and `tract status`), alike decisions across products folded into one group (\"48 products: check facts on every commit\") with its first members; each has a link to where the person decides it. Then one line per product: its stage, where its bet stands, its chance of passing, how many decisions wait and the next one. Compact by default (the top 25 decisions); page with offset and limit, narrow with product or kind, and pass detail: true for whole rows (the bet, pace, checkpoint, results by ref, when last pulled, facts to confirm, what's due) and every group member. Use it for the weekly keep/kill/scale review and to pick what to work on. You can't make these decisions; tell the person which comes first.",
+      inputSchema: z.object({
+        limit: z.number().int().min(1).max(500).optional().describe("Decisions to return (default 25)."),
+        offset: z.number().int().min(0).optional().describe("Skip this many decisions (for the next page)."),
+        product: z.union([z.string(), z.array(z.string())]).optional().describe("Only these products: their decisions (groups opened) and rows."),
+        kind: z.enum(GATE_KINDS).optional().describe("Only decisions of this kind."),
+        detail: z.boolean().optional().describe("Whole rows and every group member, instead of one line per product."),
+      }),
       outputSchema: PortfolioOut,
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
-    async () => {
+    async ({ limit = 25, offset = 0, product, kind, detail = false }) => {
       const { products, decisions } = await gtm.home();
-      return structured({ you: readYou(), decisions: decisionsOut(decisions), products });
+      const only = product === undefined ? null : new Set(Array.isArray(product) ? product : [product]);
+      // Narrowed to products, groups open into their own decisions.
+      let list = only ? flatDecisions(decisions).filter((d) => only.has(d.product)) : decisions;
+      if (kind) list = list.filter((d) => d.kind === kind);
+      const page = list.slice(offset, offset + limit);
+      const rows = only ? products.filter((r) => only.has(r.product)) : products;
+      // Words people said, in another business's decisions, stay out of this agent's reach (src/mcp/scope.ts).
+      const outside = new Set<string>();
+      for (const r of products) if (!(await scope?.allows(r.product))) outside.add(r.product);
+      const next = offset + page.length < list.length ? `${list.length - offset - page.length} more: call again with offset ${offset + page.length}.` : undefined;
+      return structured({
+        you: readYou(),
+        decisions: decisionsOut(page, { detail, offset, hide: scope ? (p) => outside.has(p) : undefined }),
+        products: detail ? rows : rows.map(lineOf),
+        total: { decisions: flatDecisions(decisions).length, shown: page.length, products: products.length },
+        ...(next ? { more: next } : {}),
+      });
     },
   );
 };

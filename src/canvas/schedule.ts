@@ -1,7 +1,8 @@
 // Results come back on their own while Tract runs: once a day, for each product with a granted
 // tool, the local server pulls what came back by ref (src/canvas/results.ts). On startup it
-// pulls any product whose last pull is more than a day old, then checks every hour. Nothing runs
-// when no tool is granted, and nothing runs while Tract is closed: there is no launchd job yet.
+// pulls any product whose last pull is more than a day old, a few products at a time, then checks
+// every hour. Nothing runs when no tool is granted, once the portfolio's daily budget for agent work
+// is spent (src/canvas/budget.ts), or while Tract is closed: there is no launchd job yet.
 //
 // Every pull, scheduled or asked for, goes through pullNow, which holds a product to its daily
 // spend ceiling (PULL_CEILING_USD over the last 24 hours, read from the recorded pulls) and caps
@@ -10,13 +11,12 @@
 import { localDay } from "../core/dates.ts";
 import type { Gtm } from "../app.ts";
 import { atMs, PULL_CEILING_USD, spentInDay } from "../core/outcomes.ts";
+import { SMALLEST_RUN_USD } from "./budget.ts";
 import { pullResults, type PullResult } from "./results.ts";
 import { BUDGETS_USD, type AgentRunner } from "./runner.ts";
 
 export const DAY_MS = 86_400_000;
 export const TICK_MS = 60 * 60 * 1000;
-// Below this, a run can't do anything useful: the ceiling is as good as spent.
-const SMALLEST_RUN_USD = 0.01;
 
 // Due when nothing was ever tried, or the last try (worked or not) is a day old.
 export const pullDue = (lastAt: string | null, now: number): boolean => !lastAt || now - atMs(lastAt) >= DAY_MS;
@@ -45,32 +45,43 @@ export const pullNow = (gtm: Gtm, runner: AgentRunner | null, product: string, n
 
 export interface Tick {
   product: string;
-  // pulled, or why it didn't: never pulled within a day, no tool granted.
-  did: "pulled" | "not_due" | "nothing_granted";
+  // pulled, or why it didn't: never pulled within a day, no tool granted, the portfolio's day spent.
+  did: "pulled" | "not_due" | "nothing_granted" | "over_budget";
   result?: PullResult;
 }
 
-// One pass over every product: pull the ones that are due and have a granted tool.
-export const tickOnce = async (gtm: Gtm, runner: AgentRunner, now = Date.now()): Promise<Tick[]> => {
-  const out: Tick[] = [];
-  for (const { id } of await gtm.truth.list()) {
+// How many products pull at once: enough that a hundred products take minutes, not an hour, and
+// few enough that the machine and the tools' rate limits don't notice.
+export const PULL_CONCURRENCY = 4;
+
+// One pass over every product: pull the ones that are due and have a granted tool, a few at a time,
+// until the portfolio's daily budget for agent work is spent.
+export const tickOnce = async (gtm: Gtm, runner: AgentRunner, now = Date.now(), concurrency = PULL_CONCURRENCY): Promise<Tick[]> => {
+  const products = await gtm.truth.list();
+  const out: (Tick | null)[] = products.map(() => null);
+  let next = 0;
+  const one = async (id: string): Promise<Tick | null> => {
     try {
-      if (!pullDue((await gtm.outcomes.pulls(id, 1))[0]?.at ?? null, now)) {
-        out.push({ product: id, did: "not_due" });
-        continue;
-      }
+      if (!pullDue((await gtm.outcomes.pulls(id, 1))[0]?.at ?? null, now)) return { product: id, did: "not_due" };
       // Asked only once due, so an hourly check never wakes the connector list for nothing.
       const open = await gtm.connectors.granted(id, await gtm.truth.repoOf(id));
-      if (!open.length) {
-        out.push({ product: id, did: "nothing_granted" });
-        continue;
-      }
-      out.push({ product: id, did: "pulled", result: await pullNow(gtm, runner, id, now) });
+      if (!open.length) return { product: id, did: "nothing_granted" };
+      if ((await gtm.budget.today(now)).left < SMALLEST_RUN_USD) return { product: id, did: "over_budget" };
+      return { product: id, did: "pulled", result: await pullNow(gtm, runner, id, now) };
     } catch {
       // A product whose repo moved or whose tools won't list is skipped; the next hour tries again.
+      return null;
     }
-  }
-  return out;
+  };
+  const worker = async () => {
+    while (next < products.length) {
+      const i = next++;
+      const p = products[i];
+      if (p) out[i] = await one(p.id);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
+  return out.filter((t): t is Tick => t !== null);
 };
 
 export interface ResultsSchedule {
