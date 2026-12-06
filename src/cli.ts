@@ -17,6 +17,8 @@
 //   tract outcomes add <ref> <kind> [value] [--currency USD] [--on YYYY-MM-DD] [--source you] [--source-ref id] [--product p]
 //                                 log one result by hand (visit, signup, payment, reply, install, other)
 //   tract results pull [product]  read the tools you granted for results by ref since the last pull (Haiku, $0.10 cap)
+//   tract subjects [product] [--json]   the real things the GTM is about: audiences, rivals, partners, channels, markets
+//   tract subjects merge <a> <b> [--product p]   a and b are one thing: fold a into b (every reference moves; a's id stays in b's history)
 //   tract doctor                  check the setup
 
 import { execFile, spawnSync } from "node:child_process";
@@ -39,6 +41,8 @@ import { pageExcerpt, readPageNow } from "./signal/previews.ts";
 import { channelRecord, INDEX_VERSION, resolveChannels, type ChannelRecord } from "./core/distribution.ts";
 import { OUTCOME_KINDS, kindWords, moneyWords, totalsLine, type OutcomeKind } from "./core/outcomes.ts";
 import { pullNow, startResultsSchedule } from "./canvas/schedule.ts";
+import { likelySame } from "./core/subjects.ts";
+import { SUBJECT_KIND_WORDS, SUBJECT_KINDS } from "./core/types.ts";
 
 const [cmd = "open", ...args] = process.argv.slice(2);
 const cwd = process.cwd();
@@ -485,6 +489,50 @@ switch (cmd) {
     out(last ? `Last pulled ${last.at.slice(0, 16)}.` : "Never pulled: tract results pull.");
     break;
   }
+  case "subjects": {
+    const g = gtm();
+    if (hasTract(cwd)) attempt(() => g.truth.register(cwd));
+    const here = g.truth.list().find((p) => p.dir === cwd)?.id;
+    const at = args.indexOf("--product");
+    const named = at >= 0 ? args[at + 1] : undefined;
+    const plain = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--product");
+    if (plain[0] === "merge") {
+      const [, from, into] = plain;
+      if (!from || !into) fail("Say which two: tract subjects merge <the one that goes> <the one that stays>.");
+      const P = named ?? here;
+      if (!P) fail(`Run this in a product's repo, or pass --product: ${g.truth.list().map((p) => p.id).join(", ") || "none yet"}.`);
+      const left = attempt(() => g.truth.mergeSubjects(P as string, from as string, into as string));
+      const view = g.subjects(P as string).find((x) => x.id === left.id);
+      out(`✓ “${from}” is now part of “${left.name}” (${left.id}). ${view ? `${view.cards.length} ${view.cards.length === 1 ? "card shows" : "cards show"} it; ${view.rules.length} ${view.rules.length === 1 ? "rule" : "rules"} on it.` : ""}`.trim());
+      break;
+    }
+    const P = named ?? plain[0] ?? here;
+    if (!P) fail(`Run this in a product's repo, or name one: ${g.truth.list().map((p) => p.id).join(", ") || "none yet"}.`);
+    const list = attempt(() => g.subjects(P as string));
+    const same = likelySame(list);
+    if (args.includes("--json")) {
+      out(JSON.stringify({ product: P, subjects: list, maybeSame: same.map(([a, b]) => ({ a, b })) }, null, 2));
+      break;
+    }
+    if (!list.length) {
+      out(`${P} has no subjects yet. Audience, competitor and partner cards on the board become subjects.`);
+      break;
+    }
+    for (const k of SUBJECT_KINDS) {
+      const of = list.filter((x) => x.kind === k);
+      if (!of.length) continue;
+      out(`\n${SUBJECT_KIND_WORDS[k]}`);
+      for (const x of of) {
+        const refs = [x.cards.length && `${x.cards.length} ${x.cards.length === 1 ? "card" : "cards"}`, x.rules.length && `${x.rules.length} ${x.rules.length === 1 ? "rule" : "rules"}`, x.claims.length && `${x.claims.length} ${x.claims.length === 1 ? "claim" : "claims"}`].filter(Boolean).join(", ");
+        out(`  ${x.id.padEnd(24)} ${x.name.slice(0, 60)}${x.domain ? `  ${x.domain}` : ""}${refs ? `  (${refs})` : ""}${x.mergedFrom?.length ? `  was ${x.mergedFrom.map((m) => m.id).join(", ")}` : ""}`);
+      }
+    }
+    if (same.length) {
+      out("\nMaybe the same thing:");
+      for (const [a, b] of same) out(`  ${a} and ${b}: tract subjects merge ${a} ${b}`);
+    }
+    break;
+  }
   case "doctor": {
     const g = gtm();
     out(`Data: ${defaultDbPath()}`);
@@ -514,5 +562,5 @@ switch (cmd) {
     break;
   }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, init, open, status, check, ci, watch, hooks, facts, mcp, connect, register, channels, outcomes, results, doctor.`);
+    fail(`Unknown command "${cmd}". Try: setup, init, open, status, check, ci, watch, hooks, facts, mcp, connect, register, channels, outcomes, results, subjects, doctor.`);
 }

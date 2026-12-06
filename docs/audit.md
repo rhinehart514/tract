@@ -51,8 +51,14 @@ What it lacks is what the architecture adds:
    and url proof never fetches the page.~~ Done 2026-12-06: evidence records are immutable and
    content-hashed; a signal points at its record and keeps only inbox status; page snapshots keep every
    version; url proof is checked against the page's latest snapshot.
-5. **Cards own their data.** One audience has five unlinked representations. Rules scoped to an audience
-   never ran, because copy was always checked with `audience: "default"` (`src/app.ts`; now fixed).
+5. ~~**Cards own their data.** One audience has five unlinked representations. Rules scoped to an audience
+   never ran, because copy was always checked with `audience: "default"` (`src/app.ts`; now fixed).~~
+   Done 2026-12-06 (step 5): audiences, rivals, partners, channels and markets are subjects in the `.tract`
+   file's `subjects`, each once with a stable id and merge history. The offer's audiences are subjects (same
+   ids), audience, competitor and partner cards hold `subject: <id>` and show its name, `audience:` on a
+   surface is a subject id, rule scopes and claims name subject ids. Older files are brought forward on
+   read and written in the new shape on the next write. The buyer in `you.tract` is still its own copy
+   (it moves to Postgres with 0011).
 6. **Three concepts of a run** (requests, agent runs, MCP runs). The runner now uses the Agent SDK
    (spend cap, cost, structured answer) and its prompt no longer asks for a branch name; the three
    concepts are still separate.
@@ -74,9 +80,9 @@ What it lacks is what the architecture adds:
 | Revise or drop fact | truth/files.ts | ~~Overwrites or deletes~~ Supersedes: the old version ends and stays under the claim; a drop moves it to `dropped` | Claim | Replace | 4 | Done 2026-12-06 (`supersedeClaim`, `claimHistory`, `tract facts --history <id>`) |
 | Fact-change proposals | truth/index.ts | Agent proposes; checked against the code | Claim | Keep | 4 | The model for "agents propose". Now one claim change (`ClaimChange`) for every kind: fact, belief (evidence ids), assumption (value, unit), decision |
 | Rule and offer proposals | truth_proposals | Wait for a person | Safety | Keep | 1 | ~~The offer payload is an unvalidated cast~~ Done 2026-12-06: offer and rule payloads are validated when proposed and accepted |
-| Strategy rules | core/rulecheck.ts | avoid, replace, max words, max items, note, by scope | Claim (decision) | Keep | 5 | ~~The audience scope never runs~~ Done |
+| Strategy rules | core/rulecheck.ts | avoid, replace, max words, max items, note, by scope | Claim (decision) | Keep | 5 | ~~The audience scope never runs~~ Done. `audience:<id>` names a subject; merging subjects moves the scope |
 | Rules from edits | core/edits.ts | Turns your edits into suggested rules | Memory | Keep | - | Only the app calls it |
-| Offer | truth/files.ts | Promise, buyer, offer, audiences, pillars, product-wide | Claims and subjects | Replace | 5,8 | A "default" audience is made up from the buyer; no offer per GTM |
+| Offer | truth/files.ts | Promise, buyer, offer, audiences, pillars, product-wide | Claims and subjects | Replace | 5,8 | ~~Audiences are their own list~~ Done 2026-12-06: they're subjects of kind audience, same ids. A "default" audience is still made up from the buyer; no offer per GTM |
 | Truth version hash | truth/files.ts | 8-character hash stamped on signals and runs | Time | Merge | 4 | Almost nothing reads it |
 | Copy checks | core/checks.ts, claimtext.ts | Facts confirmed, paraphrase, contradiction, unbacked figures, buyer words | Proof on assets | Keep | 3,8 | Figures matched as strings, with no trail to evidence |
 | Citations `{claim.id}` | claimtext.ts | Renders a fact's words into copy | Named values | Replace | 8 | Rendered at write time, so a change can't flow |
@@ -89,7 +95,7 @@ What it lacks is what the architecture adds:
 | Gmail draft run | canvas/runner.ts | Agent SDK run (Haiku, $0.25 cap) with only `create_draft` allowed; saved only on Gmail's own result | Safety | Replace | 1 | Done: on the SDK. Next: a PreToolUse `defer` so the person's yes resumes the run |
 | Coherence alerts | canvas/index.ts, coherence.ts | Stale claims and copy the code no longer backs | Proof | Merge | 3,4 | Copy only, not bets or cards. The two kinds never raised are deleted (2026-12-06) |
 | Event bus | shared/events.ts | Persists events, calls handlers | Time | Merge | 4 | The events table is written and never read |
-| Board graph | core/architecture.ts, truth/architecture.ts | Nine card kinds, edges, frames; validate, lay out | None (cards should reference) | Replace | 5,9 | Cards own their data |
+| Board graph | core/architecture.ts, truth/architecture.ts | Nine card kinds, edges, frames; validate, lay out | Subject references | Replace | 5,9 | ~~Cards own their data~~ Done 2026-12-06 for audience, competitor and partner cards: they reference a subject (`subject`), editing one edits the subject, deleting one leaves it; Claude can't rename a subject a person's card shows. Other kinds still own their words |
 | Board metrics | core/architecture.ts | Surfaces, loops, orphans | None | Delete | - | Done 2026-12-06: deleted, and `scores` dropped from `get_architecture` |
 | Card shapes and areas | core/shapes.ts | Look derived from kind | View | Keep | 9 | |
 | Agent edits and ownership | truth/architecture.ts | Agent edits land; your cards untouchable | Safety | Keep | 9 | Ownership per card, not per object |
@@ -112,14 +118,14 @@ What it lacks is what the architecture adds:
 | `runs` log | src/app.ts | MCP tool calls | Agents | Merge | 1 | A third run concept |
 | Signals | signal/index.ts, signals.ts | Finds with evidence, strength, themes, status | Evidence | Replace | 3 | ~~Status changes in place; no hash; untrusted text not tagged~~ Done: each signal points at an immutable evidence record (signal/evidence.ts); status is inbox state; MCP output marks the words untrusted |
 | Dismiss to rule | signal/index.ts | Three dismissals with one reason propose a rule | Memory | Merge | - | The rule says "score down" but nothing scores |
-| Card evidence links | arch_evidence | Pins finds to cards | Link | Replace | 5 | Points at a card, not an object; not time-bounded. `add_signal` now takes `card`, so adding and pinning is one call (`link_evidence` kept) |
-| Entities | signal/entities.ts | People and companies by email or URL | Subject | Extend | 5,6 | No merge history; hardly read |
+| Card evidence links | arch_evidence | Pins finds to cards | Link | Replace | 5 | Points at a card, not an object (a card's subject is now known, so the link can move to it); not time-bounded. `add_signal` now takes `card`, so adding and pinning is one call (`link_evidence` kept) |
+| Entities | signal/entities.ts | People and companies by email or URL | Subject | Extend | 5,6 | Rival and partner subjects keep their domain and join a company entity by it (`get_subjects` `entity`), nothing copied into the file. Entities themselves still have no merge history |
 | Readings | signal/readings.ts | Numbers per card and label | Outcome, evidence | Extend | 6 | Keyed by free text, not ref. Outcomes by ref now sit beside them; folding readings into outcomes is open |
 | Previews | signal/previews.ts | Open Graph fetch, overwritten | Evidence | Replace | 3 | ~~Becomes a kept page snapshot~~ Done: every distinct version is kept as evidence, the preview is the latest; `get_evidence` diffs the last two. Playwright `ariaSnapshot()` is the planned extractor |
 | Connectors and filter | signal/connectors.ts | Lists servers; name-based read-only filter | Safety | Replace | - | The per-server trust policy needs your yes |
 | Unannounced commits | truth/shipped.ts | Commits since the last changelog | Evidence (code) | Keep | 3 | Runs on every read |
 | Lost file recovery | truth/lost.ts | Restores a deleted `.tract` from git | None | Keep | - | |
-| You file | truth/portfolio.ts | Shared buyer, channels, voice | Subject | Replace | 5 | Moves to Postgres (0011) |
+| You file | truth/portfolio.ts | Shared buyer, channels, voice | Subject | Replace | 5 | Not touched in step 5: the shared buyer is still a copy, not a subject. Moves to Postgres (0011) |
 | Portfolio rows | src/app.ts | Bet, days left, number, pace | Portfolio | Extend | 9 | |
 | Gate | src/app.ts | Ranked waiting items | Decide | Extend | 9 | Runs `git log` per product on every call |
 | Storage and migrations | shared/db.ts, sql.ts | One SQLite file; sync calls | Storage | Replace | 2 | 76 sync call sites; v3 dropped what 0014 brings back |
@@ -146,6 +152,7 @@ What it lacks is what the architecture adds:
 | Verdict | Tools |
 |---|---|
 | Keep | `start_product`, `open_board`, `suggest_asset`, `begin_run`, checkpoints, `fork_gtm`, the three prompts |
+| Added | `get_subjects` (typed, 2026-12-06); `propose_same_subject` (a merge, as a proposal; "merge" is a word agent tools can't use) |
 | Make typed and subscribable | `get_portfolio`, ~~`get_offer`~~ (typed 2026-12-06, with each claim's kind, since and by), `get_signals`, `get_assets`, `get_architecture`, `get_activity`, `get_checks`, `list_checkpoints` |
 | Merge | `list_products` into `get_portfolio`; `get_coherence_alerts` into `get_checks`; `get_runs` into `get_activity`; `link_evidence` into `add_signal`; ~~`propose_offer_change`, `propose_rule` and `propose_fact_change` into one claim change that supersedes~~ `propose_claim_change` added 2026-12-06 (every kind, supersedes on accept); `propose_fact_change` goes through the same check and supersede; rule and offer proposals stay separate until rules and the offer become claims (steps 5, 8) |
 | Replace | ~~`write_brief` becomes a belief claim with authorship and confidence~~ done 2026-12-06 (it still writes the brief); `resolve_agent_request` goes away with the SDK runner |
@@ -205,7 +212,7 @@ What it lacks is what the architecture adds:
 **Missing entirely from the app:**
 - the portfolio table
 - proof under each sentence of real pages
-- shared subjects
+- ~~shared subjects~~ in the file, CLI and MCP since 2026-12-06; the app shows them only as card labels so far
 - typed, time-bounded links
 - fork, watch and compare on any object
 - agent presence on the objects it touched

@@ -16,7 +16,8 @@ import { createBoard, type Board } from "./canvas/board.ts";
 import { channelInfo, outgoing } from "./core/channels.ts";
 import { checkCopy, knownOf, type Verdict } from "./core/checks.ts";
 import { audienceOf } from "./core/rulecheck.ts";
-import { ASSET_CHANNEL, ASSET_KIND_LABEL, CLAIM_KIND_WORD, isDraftNote, type AgentRequest, type Asset, type AssetKind, type Claim, type GateItem, type Quote, type CLAIM_STATUSES, type PortfolioRow, type Workspace, type ProductSummary, type Run, type State } from "./core/types.ts";
+import { ASSET_CHANNEL, ASSET_KIND_LABEL, CLAIM_KIND_WORD, isDraftNote, type AgentRequest, type Asset, type AssetKind, type Claim, type GateItem, type Quote, type CLAIM_STATUSES, type PortfolioRow, type Workspace, type ProductSummary, type Proposal, type Run, type State, type SubjectView } from "./core/types.ts";
+import { domainOf } from "./core/subjects.ts";
 import { GtmError } from "./shared/errors.ts";
 import { eventBus, type EventBus } from "./shared/events.ts";
 import { json, num, sql, str } from "./shared/sql.ts";
@@ -90,6 +91,8 @@ export interface Gtm {
   waiting(product: string, today?: string): GateItem[];
   // Everything the app needs for one product.
   workspace(product: string): Workspace;
+  // The product's subjects, each with what references it and the company record it matches by domain.
+  subjects(product: string): SubjectView[];
   // Every product as the weekly review sees it: its bet, its test, its number, what's due.
   portfolio(today?: string): PortfolioRow[];
 }
@@ -354,8 +357,16 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
     const pinned = new Set([...truth.evidence(product).values()].flat());
     for (const sig of signal.signals({ product, status: "open" }).filter((x) => PEOPLE_KINDS.has(x.kind) && !isDraftNote(x) && !pinned.has(x.id)).slice(0, 8))
       items.push({ id: `find-${sig.id}`, kind: "find", title: sig.kind === "product" ? sig.title : `“${(sig.evidence || sig.title).slice(0, 160)}”`, sub: sig.sourceName, ref: { signal: sig.id } });
-    for (const pr of open.filter((x) => x.kind !== "fact" && x.kind !== "claim"))
-      items.push({ id: `proposal-${pr.id}`, kind: "proposal", title: pr.kind === "rule" ? `New rule: ${String((pr.payload as { value?: string }).value ?? "")}` : "A new promise or offer line", sub: pr.rationale, ref: { proposal: pr.id } });
+    const named = new Map(truth.subjects(product).map((x) => [x.id, x.name]));
+    const title = (pr: Proposal): string => {
+      if (pr.kind === "rule") return `New rule: ${String((pr.payload as { value?: string }).value ?? "")}`;
+      if (pr.kind === "subject") {
+        const { from = "", into = "" } = pr.payload as { from?: string; into?: string };
+        return `“${named.get(from) ?? from}” and “${named.get(into) ?? into}” are the same: keep “${named.get(into) ?? into}”`;
+      }
+      return "A new promise or offer line";
+    };
+    for (const pr of open.filter((x) => x.kind !== "fact" && x.kind !== "claim")) items.push({ id: `proposal-${pr.id}`, kind: "proposal", title: title(pr), sub: pr.rationale, ref: { proposal: pr.id } });
     // Setup is a to-do like any other, not a status light: once it's done it's gone.
     if (!hookInstalled(truth.repoOf(product))) items.push({ id: "setup-commit-check", kind: "setup", title: "Check facts on every commit", sub: "A commit that makes a fact untrue will stop.", ref: null });
     const brief = board.briefs(product)[""];
@@ -364,6 +375,21 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
   };
 
   const pageOf = (product: string): string => truth.pages(product).page;
+
+  // Each subject with the cards that show it on the open GTM, the rules scoped to it, the claims about
+  // it, and the company record (Live Signal) with its domain. The join is by domain, read each time,
+  // so nothing about a company is copied into the file.
+  const subjects = (product: string, board: Architecture = truth.architecture(product)): SubjectView[] => {
+    const offer = truth.offer(product);
+    const companies = new Map(signal.entities().flatMap((e) => (e.kind === "company" && domainOf(e.url) ? [[domainOf(e.url) as string, e.id] as const] : [])));
+    return truth.subjects(product).map((x) => ({
+      ...x,
+      cards: board.nodes.filter((n) => n.subject === x.id).map((n) => n.id),
+      rules: offer.rules.filter((r) => r.scope === `audience:${x.id}`).map((r) => r.id),
+      claims: [...offer.claims, ...offer.held].filter((c) => c.subject === x.id).map((c) => c.id),
+      entity: x.domain ? (companies.get(x.domain) ?? null) : null,
+    }));
+  };
   const checksInput = (product: string) => {
     const offer = truth.offer(product);
     const all = listAssets(truth.fileOf(product));
@@ -488,6 +514,8 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
 
     dropClaim: (product, claimId) => truth.dropClaim(product, claimId),
 
+    subjects,
+
     workspace(product) {
       const architecture = truth.architecture(product);
       const urls = new Set(architecture.nodes.flatMap((n) => (n.url ? [n.url] : [])));
@@ -505,6 +533,7 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
         page,
         file: basename(truth.fileOf(product)),
         architecture,
+        subjects: subjects(product, architecture),
         history: truth.history(product),
         evidence: Object.fromEntries(truth.evidence(product)),
         previews: [...urls].flatMap((u) => previews.get(u) ?? []),

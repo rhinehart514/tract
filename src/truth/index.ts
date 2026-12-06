@@ -13,7 +13,9 @@ import { writtenOnly } from "../core/claimtext.ts";
 import { addressFingerprint, parseAnchor, readAnchor, type WebProof } from "./anchors.ts";
 import { applyByAgent, keepChange, listHistory, readProduction, undoAgent, writeProduction } from "./architecture.ts";
 import { addPage, listPages, openPage, removePage, renamePage } from "./pages.ts";
-import { claimHistory, dropClaimVersion, readDoc, readTruth, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
+import { addSubjects, claimHistory, dropClaimVersion, mergeSubjectsIn, readDoc, readSubjects, readTruth, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
+import { findSubject } from "../core/subjects.ts";
+import { aSubjectKind, type Subject } from "../core/types.ts";
 
 // One change to a claim, of any kind: new words, new proof, new evidence, a new number, a new
 // confidence, dropping it, or a new claim (an id not in the file, with its kind). An agent proposes
@@ -41,10 +43,12 @@ export const ClaimChange = z
     value: z.number().finite().optional(),
     unit: z.string().trim().min(1).max(40).optional(),
     confidence: z.enum(CONFIDENCES).optional(),
+    // The subject it's about (get_subjects), by id.
+    subject: z.string().trim().min(1).max(40).optional(),
     drop: z.literal(true).optional(),
   })
-  .refine((c) => c.drop || [c.text, c.proof, c.evidence, c.value, c.unit, c.confidence].some((v) => v !== undefined), "Give new words, a new proof, evidence, a value, a confidence, or drop: true.")
-  .refine((c) => !(c.drop && [c.text, c.proof, c.evidence, c.value, c.unit, c.confidence, c.kind].some((v) => v !== undefined)), "Dropping a claim takes nothing else.");
+  .refine((c) => c.drop || [c.text, c.proof, c.evidence, c.value, c.unit, c.confidence, c.subject].some((v) => v !== undefined), "Give new words, a new proof, evidence, a value, a confidence, a subject, or drop: true.")
+  .refine((c) => !(c.drop && [c.text, c.proof, c.evidence, c.value, c.unit, c.confidence, c.kind, c.subject].some((v) => v !== undefined)), "Dropping a claim takes nothing else.");
 export type ClaimChange = z.output<typeof ClaimChange>;
 // The older, narrower form (propose_fact_change): a fact's new words, new proof, or dropping it.
 // Every fact change is also a claim change.
@@ -59,6 +63,9 @@ export type FactChange = ClaimChange;
 export const OfferChange = z
   .object({ message: z.string().trim().min(1).max(600).optional(), buyer: z.string().trim().min(1).max(600).optional(), offer: z.string().trim().min(1).max(600).optional() })
   .refine((o) => o.message || o.buyer || o.offer, "Give a new promise, buyer or offer line.");
+
+// Two subjects that are one thing: accepting folds `from` into `into` (references move, history kept).
+export const SubjectMerge = z.object({ from: z.string().trim().min(1).max(40), into: z.string().trim().min(1).max(40) }).refine((m) => m.from !== m.into, "Name two different subjects.");
 
 const RuleChange = z.object({ scope: z.string().regex(/^(global|audience:[a-z0-9-]+|channel:[a-z]+)$/), kind: z.enum(RULE_KINDS), value: z.string().trim().min(1).max(1000) });
 
@@ -112,6 +119,12 @@ export interface ProductTruth {
   addPage(product: string, name: string, copy: boolean): string;
   renamePage(product: string, id: string, name: string): void;
   removePage(product: string, id: string): void;
+  // The real things this product's GTM is about (audiences, rivals, partners, channels, markets).
+  subjects(product: string): Subject[];
+  // A person's call: fold one subject into another. Every reference moves; the history is kept.
+  mergeSubjects(product: string, from: string, into: string): Subject;
+  // New subjects by hand (a channel, a market); ids already taken are left alone. Returns the ids added.
+  addSubjects(product: string, subjects: Subject[]): string[];
   linkEvidence(product: string, nodeId: string, signalId: number): void;
   unlinkEvidence(product: string, nodeId: string, signalId: number): void;
   evidence(product: string): Map<string, number[]>;
@@ -160,6 +173,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     ...(c.evidence ? { evidence: c.evidence } : {}),
     ...(c.value !== undefined ? { value: c.value } : {}),
     ...(c.unit ? { unit: c.unit } : {}),
+    ...(c.subject ? { subject: c.subject } : {}),
     versions: c.versions,
   });
 
@@ -336,6 +350,10 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       need(kind !== "assumption" || (c.value !== undefined && c.unit !== undefined), "A new assumption needs a value and a unit.");
     }
     if (c.proof !== undefined) proofFound(t, c.proof);
+    if (c.subject !== undefined) {
+      const subjects = readSubjects(t.dir);
+      need(!!findSubject(subjects, c.subject), `No subject "${c.subject}". Subjects: ${subjects.map((x) => x.id).join(", ") || "none yet"} (get_subjects).`);
+    }
     const missing = ports.evidence ? (c.evidence ?? []).filter((id) => !ports.evidence?.(id)) : [];
     need(!missing.length, `No evidence ${missing.join(", ")}. Use ids from get_evidence or get_signals.`);
   };
@@ -372,11 +390,33 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     const t = readTruth(repo);
     checkChange(t, c);
     const before = t.claims.find((x) => x.id === c.claim);
-    supersedeClaim(t, c.claim, { says: c.text, proof: c.proof, kind: c.kind, evidence: c.evidence, value: c.value, unit: c.unit, confidence: c.confidence, by });
+    const subject = c.subject ? (findSubject(readSubjects(t.dir), c.subject)?.id ?? c.subject) : undefined;
+    supersedeClaim(t, c.claim, { says: c.text, proof: c.proof, kind: c.kind, evidence: c.evidence, value: c.value, unit: c.unit, confidence: c.confidence, subject, by });
     const after = readTruth(repo);
     if ((c.kind ?? before?.kind) === "decision") lockDecision(after, c.claim);
     else lockCodeFacts(after);
     if (before) revised(product, c.claim, false, before.text);
+  };
+
+  // Both are subjects, of the same kind. Checked when proposed and again when accepted.
+  const checkMerge = (product: string, m: z.output<typeof SubjectMerge>): { from: Subject; into: Subject } => {
+    const subjects = readSubjects(fileOf(product));
+    const from = findSubject(subjects, m.from);
+    const into = findSubject(subjects, m.into);
+    const ids = subjects.map((x) => x.id).join(", ") || "none yet";
+    if (!from) throw new GtmError(`No subject "${m.from}". Subjects: ${ids}.`, 404, "unknown_subject");
+    if (!into) throw new GtmError(`No subject "${m.into}". Subjects: ${ids}.`, 404, "unknown_subject");
+    if (from.id === into.id) throw new GtmError(`"${m.from}" was already folded into "${into.id}".`, 409, "same_subject");
+    if (from.kind !== into.kind) throw new GtmError(`"${from.name}" is ${aSubjectKind(from.kind)} and "${into.name}" is ${aSubjectKind(into.kind)}: only two of the same kind can be one.`, 422, "subject_kind");
+    return { from, into };
+  };
+
+  const mergeSubjects = (product: string, a: string, b: string, except = 0): Subject => {
+    const { from, into } = checkMerge(product, SubjectMerge.parse({ from: a, into: b }));
+    const left = mergeSubjectsIn(fileOf(product), from.id, into.id);
+    // Other suggestions to fold the subject that's gone have nothing left to do.
+    db.run("update truth_proposals set status = 'rejected', decided_at = datetime('now') where product = ? and kind = 'subject' and status = 'open' and (json_extract(payload, '$.from') = ? or json_extract(payload, '$.into') = ?) and id != ?", product, from.id, from.id, except);
+    return left;
   };
 
   return {
@@ -440,7 +480,13 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       // the code, or a proposal missing what it needs. A fact change is a claim change.
       const claimChange = kind === "fact" || kind === "claim" ? ClaimChange.parse(payload) : null;
       if (claimChange) checkChange(readTruth(repo), claimChange);
-      const body = claimChange ?? (kind === "offer" ? OfferChange.parse(payload) : RuleChange.parse(payload));
+      const merge = kind === "subject" ? SubjectMerge.parse(payload) : null;
+      if (merge) {
+        const { from, into } = checkMerge(product, merge);
+        merge.from = from.id;
+        merge.into = into.id;
+      }
+      const body = claimChange ?? merge ?? (kind === "offer" ? OfferChange.parse(payload) : RuleChange.parse(payload));
       const id = db.run("insert into truth_proposals (product, kind, payload, rationale, proposed_by) values (?, ?, ?, ?, ?)", product, kind, JSON.stringify(body), rationale, by).id;
       return toProposal(db.one("select * from truth_proposals where id = ?", id) as Record<string, unknown>);
     },
@@ -461,6 +507,9 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     addPage: (product, name, copy) => addPage(fileOf(product), name, copy),
     renamePage: (product, id, name) => renamePage(fileOf(product), id, name),
     removePage: (product, id) => removePage(fileOf(product), id),
+    subjects: (product) => readSubjects(fileOf(product)),
+    mergeSubjects: (product, a, b) => mergeSubjects(product, a, b),
+    addSubjects: (product, add) => addSubjects(fileOf(product), add),
     linkEvidence: (product, nodeId, signalId) => void db.run("insert or ignore into arch_evidence (product, node_id, signal_id) values (?, ?, ?)", product, nodeId, signalId),
     unlinkEvidence: (product, nodeId, signalId) => void db.run("delete from arch_evidence where product = ? and node_id = ? and signal_id = ?", product, nodeId, signalId),
     evidence,
@@ -477,6 +526,9 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
           commitRule(p.product, { scope, kind, value }, "signal");
         } else if (p.kind === "fact" || p.kind === "claim") {
           applyClaim(p.product, ClaimChange.parse(p.payload), p.id, p.proposedBy || "you");
+        } else if (p.kind === "subject") {
+          const m = SubjectMerge.parse(p.payload);
+          mergeSubjects(p.product, m.from, m.into, p.id);
         } else {
           writeOfferFields(readTruth(repoOf(p.product)), OfferChange.parse(p.payload));
         }

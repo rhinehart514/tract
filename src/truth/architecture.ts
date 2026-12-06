@@ -4,7 +4,8 @@
 // them; it can only say what it would change in its answer.
 
 import { anchorTo, layout, problems, rebase } from "../core/architecture.ts";
-import type { ArchNode, Architecture, BoardChange } from "../core/types.ts";
+import { cardText, findSubject, subjectProblems } from "../core/subjects.ts";
+import type { ArchNode, Architecture, BoardChange, Subject } from "../core/types.ts";
 import { GtmError, TruthError } from "../shared/errors.ts";
 import { BoardSchema, readDoc, updateDoc, type Tract } from "./files.ts";
 
@@ -34,6 +35,18 @@ const check = (a: Architecture): void => {
 // What a card says, without where it sits or who wrote it.
 const content = (n: ArchNode): string => JSON.stringify({ ...n, at: undefined, by: undefined });
 const theirs = (n: ArchNode | undefined): boolean => n?.by === "claude";
+
+// A card that references a subject shows the subject's words when it doesn't bring its own (an agent
+// can send just the reference).
+const shown = (n: ArchNode, subjects: Subject[]): ArchNode => {
+  const s = n.subject ? findSubject(subjects, n.subject) : null;
+  if (!s) return n;
+  const t = cardText(s);
+  return { ...n, subject: s.id, label: n.label?.trim() ? n.label : t.label, ...(n.label?.trim() ? {} : { notes: t.notes, url: t.url }) };
+};
+const sameText = (a: ArchNode, b: ArchNode): boolean => a.label === b.label && (a.notes ?? "") === (b.notes ?? "") && (a.url ?? "") === (b.url ?? "");
+// Subjects a person's card shows: Claude can't rename those, since that would change the person's card.
+const yoursShow = (nodes: ArchNode[]): Set<string> => new Set(nodes.flatMap((n) => (!theirs(n) && n.subject ? [n.subject] : [])));
 const edgeKey = (e: { from: string; to: string }) => `${e.from}->${e.to}`;
 
 // `file` is the product's .tract path.
@@ -62,9 +75,26 @@ export const applyByAgent = (file: string, next: Architecture, by: string, why: 
   check(next);
   let change: BoardChange = { at: "", by, why, added: [], changed: [], removed: [], kept: [] };
   updateDoc(file, (d) => {
+    const subjects = d.subjects as Subject[];
+    const bad = subjectProblems(next.nodes, subjects);
+    if (bad.length) throw new GtmError(bad[0] ?? "A card references a subject that isn't there.", 422, "unknown_subject");
     const now = d.board as Architecture;
     const current = new Map(now.nodes.map((n) => [n.id, n]));
-    const wanted = new Map(next.nodes.map((n) => [n.id, n]));
+    const mine = yoursShow(now.nodes);
+    const wanted = new Map(
+      next.nodes.map((sent) => {
+        const n = current.get(sent.id);
+        // A card sent back without its reference keeps the one it has.
+        const raw = !sent.subject && n?.subject && n.kind === sent.kind ? { ...sent, subject: n.subject } : sent;
+        const w = shown(raw, subjects);
+        // Renaming a subject a person's card shows would change their card: Claude's card keeps the subject's words.
+        return [w.id, n && theirs(n) && w.subject && mine.has(w.subject) && w.subject === n.subject && !sameText(w, n) ? { ...w, label: n.label, notes: n.notes, url: n.url } : w];
+      }),
+    );
+    const held = [...wanted.values()].filter((w) => {
+      const sent = next.nodes.find((x) => x.id === w.id);
+      return sent && !sameText(shown({ ...sent, subject: w.subject }, subjects), w);
+    });
     const added: string[] = [];
     const changed: string[] = [];
     const removed: string[] = [];
@@ -72,6 +102,7 @@ export const applyByAgent = (file: string, next: Architecture, by: string, why: 
     const nodes: ArchNode[] = [];
     for (const n of now.nodes) {
       const w = wanted.get(n.id);
+      if (theirs(n) && held.some((h) => h.id === n.id)) kept.push(n.id);
       if (!theirs(n)) {
         if (!w || content(w) !== content(n)) kept.push(n.id);
         nodes.push(n);
@@ -81,7 +112,7 @@ export const applyByAgent = (file: string, next: Architecture, by: string, why: 
         nodes.push({ ...w, at: n.at, by: "claude" });
       }
     }
-    for (const w of next.nodes) {
+    for (const w of wanted.values()) {
       if (current.has(w.id)) continue;
       added.push(w.id);
       nodes.push({ ...w, by: "claude" });
@@ -128,7 +159,11 @@ export const undoAgent = (file: string, at: string): Architecture => {
     const h = d.history[i];
     if (!h) throw new GtmError("That change can't be undone any more.", 404, "no_change");
     const yours = (d.board.nodes as ArchNode[]).filter((n) => !theirs(n));
-    const back = (h.board.nodes as ArchNode[]).filter((n) => !yours.some((y) => y.id === n.id));
+    const mine = yoursShow(d.board.nodes as ArchNode[]);
+    const subjects = d.subjects as Subject[];
+    // A card coming back shows its subject as it is now when a person's card shows it too: undoing
+    // Claude never takes back a person's words.
+    const back = (h.board.nodes as ArchNode[]).filter((n) => !yours.some((y) => y.id === n.id)).map((n) => (n.subject && mine.has(n.subject) ? shown({ ...n, label: "" }, subjects) : n));
     const nodes = [...back, ...yours];
     const ids = new Set(nodes.map((n) => n.id));
     const edges = [...new Map([...h.board.edges, ...d.board.edges].filter((e) => ids.has(e.from) && ids.has(e.to)).map((e) => [edgeKey(e), e])).values()];

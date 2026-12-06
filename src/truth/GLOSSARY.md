@@ -12,8 +12,12 @@ _Avoid_: positioning doc, brand book
 The one sentence all copy for this offer must be consistent with.
 _Avoid_: tagline, value prop, message
 
+**Subject**:
+A real thing the go-to-market is about that isn't a person: a group of buyers (audience), a rival, a partner, a channel or a market. Kept once in the `.tract` file's `subjects`, with a stable id, a name, one line about it, external ids where known (a rival's or partner's domain, a channel's id in the distribution index) and `mergedFrom`, the subjects folded into it. Cards, a surface's `audience`, rule scopes (`audience:<id>`) and claims reference it by id; none of them owns it. Editing a card that shows it edits it; deleting the card leaves it. Two that turn out to be one are merged: every reference moves and the old id still resolves. People are never subjects in the file (docs/adr/0002, 0011).
+_Avoid_: entity (that's Live Signal's record of a person or company), object, node
+
 **Audience**:
-A group of buyers an offer speaks to.
+A group of buyers an offer speaks to: a subject of kind audience. The offer's audiences are the audience subjects, with the same ids. The app says "group of buyers"; a rival is "an alternative".
 _Avoid_: persona, segment, ICP
 
 **Claim**:

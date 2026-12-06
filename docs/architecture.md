@@ -208,7 +208,11 @@ file.
    are written `since` and `until`), dropped claims in `dropped`, `propose_claim_change`, briefs kept as
    beliefs, `tract facts --history <id>`, and a typed `get_offer`.
 5. **Subjects with stable ids.** Audiences and rivals become shared objects that cards reference. This
-   also fixes copy being checked against the "default" audience.
+   also fixes copy being checked against the "default" audience. Built 2026-12-06 in the `.tract` file:
+   `subjects` (audience, rival, channel, market, partner) with external ids (domain, channel id) and
+   `mergedFrom`; the offer's audiences, audience, competitor and partner cards, surfaces' `audience`, rule
+   scopes and claims all reference subject ids; `src/core/subjects.ts`, `get_subjects`,
+   `propose_same_subject`, `tract subjects [merge]`. Rivals join company entities by domain at read time.
 6. **Outcomes by ref,** and relationship state. Started 2026-12-06 ahead of step 2: refs on every link that
    leaves (and `client_reference_id` on Stripe Payment Links), outcome rows with no people in them in
    SQLite's `signal_outcomes` (they move with step 2), `record_outcome` and `get_outcomes`, a Haiku

@@ -47,7 +47,8 @@ test("a card opens its editor beside it, and looking writes nothing", async ({ p
 test("a change to the .tract file shows without a reload", async ({ page }) => {
   const before = readFileSync(FILE, "utf8");
   try {
-    writeFileSync(FILE, before.replace("label: Freelance developers", "label: Freelance developers who ship"));
+    // Older files hold the words on the card; once Tract writes the file they're its subject's name.
+    writeFileSync(FILE, before.replace(/(label|name): Freelance developers\n/, "$1: Freelance developers who ship\n"));
     await expect(cardNamed(page, "Freelance developers who ship")).toBeVisible({ timeout: 5000 });
   } finally {
     writeFileSync(FILE, before);
@@ -164,13 +165,14 @@ test("undo takes back your edit and keeps Claude's change made after it", async 
     const name = page.getByRole("dialog", { name: /Agency owners/ }).getByLabel("Name");
     await name.fill("Agency owners U1");
     await name.press("Enter");
-    await expect.poll(() => fileHas("label: Agency owners U1")).toBe(true);
-    writeFileSync(FILE, readFileSync(FILE, "utf8").replace("label: Coding agents", "label: Coding agents by Claude"));
+    // A group of buyers lives once, as a subject: the card's new name is the subject's.
+    await expect.poll(() => fileHas("name: Agency owners U1")).toBe(true);
+    writeFileSync(FILE, readFileSync(FILE, "utf8").replace("name: Coding agents\n", "name: Coding agents by Claude\n"));
     await expect(cardNamed(page, "Coding agents by Claude")).toBeVisible({ timeout: 5000 });
     await page.keyboard.press("Escape");
     await page.keyboard.press("ControlOrMeta+z");
-    await expect.poll(() => fileHas("label: Agency owners\n")).toBe(true);
-    expect(fileHas("label: Coding agents by Claude")).toBe(true);
+    await expect.poll(() => fileHas("name: Agency owners\n")).toBe(true);
+    expect(fileHas("name: Coding agents by Claude")).toBe(true);
   } finally {
     writeFileSync(FILE, before);
   }
@@ -180,11 +182,11 @@ test("a save from a board that missed a change writes only its own edit", async 
   const before = readFileSync(FILE, "utf8");
   try {
     const stale = (await (await request.get("/api/products/strelva/workspace")).json()).architecture;
-    writeFileSync(FILE, before.replace("label: Coding agents", "label: Coding agents by Claude"));
+    writeFileSync(FILE, before.replace(/(label|name): Coding agents\n/, "$1: Coding agents by Claude\n"));
     const mine = { ...stale, nodes: stale.nodes.map((n: { label: string }) => (n.label === "Freelance developers" ? { ...n, label: "Freelancers S1" } : n)) };
     expect((await request.put("/api/products/strelva/architecture", { data: { architecture: mine, base: stale } })).ok()).toBe(true);
-    expect(fileHas("label: Freelancers S1")).toBe(true);
-    expect(fileHas("label: Coding agents by Claude")).toBe(true);
+    expect(fileHas("name: Freelancers S1")).toBe(true);
+    expect(fileHas("name: Coding agents by Claude")).toBe(true);
   } finally {
     writeFileSync(FILE, before);
   }
@@ -200,9 +202,9 @@ test("fast edits land in order: the last one wins", async ({ page }) => {
       await name.press("Enter");
       await name.focus();
     }
-    await expect.poll(() => fileHas("label: Agency owners R6"), { timeout: 5000 }).toBe(true);
+    await expect.poll(() => fileHas("name: Agency owners R6"), { timeout: 5000 }).toBe(true);
     await page.waitForTimeout(1500);
-    expect(fileHas("label: Agency owners R6")).toBe(true);
+    expect(fileHas("name: Agency owners R6")).toBe(true);
     await expect(name).toHaveValue("Agency owners R6");
   } finally {
     writeFileSync(FILE, before);
