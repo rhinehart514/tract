@@ -9,7 +9,7 @@ import { GtmError } from "../shared/errors.ts";
 import type { EventBus } from "../shared/events.ts";
 import { json, num, str, type Sql } from "../shared/sql.ts";
 import { writtenOnly } from "../core/claimtext.ts";
-import { parseAnchor, readAnchor } from "./anchors.ts";
+import { addressFingerprint, parseAnchor, readAnchor, type WebProof } from "./anchors.ts";
 import { applyByAgent, keepChange, listHistory, readProduction, undoAgent, writeProduction } from "./architecture.ts";
 import { addPage, listPages, openPage, removePage, renamePage } from "./pages.ts";
 import { dropFact, readDoc, readTruth, updateDoc, writeBet, writeFact, writeLock, writeOfferFields, writeRules, type TruthFiles } from "./files.ts";
@@ -39,8 +39,9 @@ export type FactChange = z.output<typeof FactChange>;
 
 export interface ProductTruth {
   register(repo: string): Offer;
-  // Read-only: the offer as the repo's .tract file says, with nothing written anywhere.
-  inspect(repo: string): Offer;
+  // Read-only: the offer as the repo's .tract file says, with nothing written anywhere. Facts proven
+  // by a page are only checked when `web` is given (`tract check --web`).
+  inspect(repo: string, web?: WebProof): Offer;
   offer(product: string): Offer;
   list(): { id: string; name: string; dir: string }[];
   // Stop tracking a product: its row goes; its repo and its .tract file are left alone.
@@ -91,7 +92,15 @@ const toProposal = (r: Record<string, unknown>): Proposal => ({
   createdAt: str(r.created_at as string),
 });
 
-export const createProductTruth = (db: Sql, events: EventBus): ProductTruth => {
+// What Product Truth reads from outside the repo: the latest snapshot of a page proof points at.
+export interface TruthPorts {
+  web?: WebProof;
+}
+
+// A lock on a page from before pages were read: it holds the address, not what the page said.
+const addressLock = (anchor: ReturnType<typeof parseAnchor>, fingerprint: string): boolean => anchor?.kind === "url" && fingerprint === addressFingerprint(anchor.url);
+
+export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts = {}): ProductTruth => {
   const repoOf = (product: string): string => {
     const r = db.one("select dir from products where id = ?", product);
     if (!r) throw new GtmError(`Unknown product "${product}". Run \`tract init\` in its repo, or /mcp__tract__start.`, 404, "unknown_product");
@@ -102,35 +111,46 @@ export const createProductTruth = (db: Sql, events: EventBus): ProductTruth => {
   // change seen for the first time emits CodeClaimChanged exactly once.
   // `record`: false for a read-only look (the commit hook), which must never touch the database:
   // a checkout elsewhere with the same product name would otherwise rewrite the real one.
-  const verify = (t: TruthFiles, record = true): Claim[] =>
+  //
+  // Proof nobody could read just now (a page that didn't answer) keeps the fact's last status: one
+  // network error never makes a fact "removed".
+  const verify = (t: TruthFiles, record = true, web: WebProof | undefined = record ? ports.web : undefined): Claim[] =>
     t.claims.map((c): Claim => {
       const anchor = parseAnchor(c.source);
       const locked = t.lock[c.id] ?? null;
-      const now = anchor ? readAnchor(t.repo, anchor) : null;
+      const now = anchor ? readAnchor(t.repo, anchor, web) : null;
+      const seen = record ? db.one("select fingerprint from truth_claims_seen where product = ? and claim_id = ?", t.product, c.id) : undefined;
       let status: ClaimStatus;
-      if (!anchor || !locked) status = now && !now.found ? "removed" : "unverified";
+      const unchecked = now && (now.found ? now.unchecked : now.unchecked ? now.why : undefined);
+      if (now && !now.found && now.unchecked) {
+        const last = seen ? str(seen.fingerprint) : null;
+        status = !locked ? "unverified" : !last || last === locked.fingerprint ? "verified" : last === "missing" ? "removed" : "stale";
+      } else if (!anchor || !locked) status = now && !now.found ? "removed" : "unverified";
       else if (!now?.found) status = "removed";
-      else status = now.fingerprint === locked.fingerprint ? "verified" : "stale";
+      else status = now.fingerprint === locked.fingerprint || addressLock(anchor, locked.fingerprint) ? "verified" : "stale";
 
+      const claim: Claim = { id: c.id, text: c.text, anchor, status, confirmedExcerpt: locked?.excerpt ?? null, currentExcerpt: now?.found ? now.excerpt : null, ...(unchecked ? { unchecked } : {}) };
+      if (!record || (now && !now.found && now.unchecked)) return claim;
       const seenKey = now?.found ? now.fingerprint : "missing";
-      if (!record) return { id: c.id, text: c.text, anchor, status, confirmedExcerpt: locked?.excerpt ?? null, currentExcerpt: now?.found ? now.excerpt : null };
-      const seen = db.one("select fingerprint from truth_claims_seen where product = ? and claim_id = ?", t.product, c.id);
       if (!seen) db.run("insert into truth_claims_seen (product, claim_id, fingerprint) values (?, ?, ?)", t.product, c.id, seenKey);
       else if (str(seen.fingerprint) !== seenKey) {
         db.run("update truth_claims_seen set fingerprint = ? where product = ? and claim_id = ?", seenKey, t.product, c.id);
         if (status === "stale" || status === "removed") events.emit({ type: "CodeClaimChanged", product: t.product, claimId: c.id, status, text: c.text });
       }
-      return { id: c.id, text: c.text, anchor, status, confirmedExcerpt: locked?.excerpt ?? null, currentExcerpt: now?.found ? now.excerpt : null };
+      return claim;
     });
 
   // A fact proven by code needs no one's click: the first time Tract finds its proof, that proof
   // is what the fact is checked against from then on, and the commit check guards it. Facts only
   // docs back (README, llms.txt) still wait for a person, because docs can say anything.
+  // A page's proof is locked to the first snapshot Tract reads of it, and so is a lock from before
+  // pages were read (it held only the address).
   const lockCodeFacts = (t: TruthFiles): TruthFiles => {
     const fresh = t.claims.flatMap((c) => {
       const anchor = parseAnchor(c.source);
-      if (t.lock[c.id] || !anchor || writtenOnly({ anchor })) return [];
-      const now = readAnchor(t.repo, anchor);
+      const lock = t.lock[c.id];
+      if ((lock && !addressLock(anchor, lock.fingerprint)) || !anchor || writtenOnly({ anchor })) return [];
+      const now = readAnchor(t.repo, anchor, ports.web);
       return now.found ? [[c.id, { fingerprint: now.fingerprint, excerpt: now.excerpt, confirmedAt: new Date().toISOString() }] as const] : [];
     });
     if (!fresh.length) return t;
@@ -138,8 +158,8 @@ export const createProductTruth = (db: Sql, events: EventBus): ProductTruth => {
     return readTruth(t.repo);
   };
 
-  const toOffer = (t: TruthFiles, record = true): Offer => {
-    const claims = verify(t, record);
+  const toOffer = (t: TruthFiles, record = true, web?: WebProof): Offer => {
+    const claims = record ? verify(t) : verify(t, false, web);
     return {
       product: t.product,
       name: t.name,
@@ -158,7 +178,7 @@ export const createProductTruth = (db: Sql, events: EventBus): ProductTruth => {
   };
 
   // What a repo's .tract file says right now, without registering it or recording anything.
-  const inspect = (repo: string): Offer => toOffer(readTruth(repo), false);
+  const inspect = (repo: string, web?: WebProof): Offer => toOffer(readTruth(repo), false, web);
 
   // Files from before pages hold other plans as versions. Claude's suggestions are applied now,
   // each as one change you can undo; a version a person made becomes a GTM of its own (a page).
@@ -288,8 +308,8 @@ export const createProductTruth = (db: Sql, events: EventBus): ProductTruth => {
       if (!raw) throw new GtmError(`No fact "${claimId}" in the .tract file.`, 404, "unknown_claim");
       const anchor = parseAnchor(raw.source);
       if (!anchor) throw new GtmError(`Fact "${claimId}" has no proof. Add proof: path#phrase to it first.`, 422, "no_anchor");
-      const now = readAnchor(t.repo, anchor);
-      if (!now.found) throw new GtmError(`Can't confirm "${claimId}": ${now.why}. Fix its proof in the .tract file.`, 422, "anchor_missing");
+      const now = readAnchor(t.repo, anchor, ports.web);
+      if (!now.found) throw new GtmError(now.unchecked ? `Can't confirm "${claimId}" yet: ${now.why}. Try again in a moment.` : `Can't confirm "${claimId}": ${now.why}. Fix its proof in the .tract file.`, 422, "anchor_missing");
       writeLock(t, { ...t.lock, [claimId]: { fingerprint: now.fingerprint, excerpt: now.excerpt, confirmedAt: new Date().toISOString() } });
       db.run("insert into truth_claims_seen (product, claim_id, fingerprint) values (?, ?, ?) on conflict do update set fingerprint = excluded.fingerprint", product, claimId, now.fingerprint);
       const claim = toOffer(readTruth(t.repo)).claims.find((c) => c.id === claimId);

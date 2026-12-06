@@ -44,8 +44,10 @@ What it lacks is what the architecture adds:
    - Shown in: History, Every write, Replay, Change review, catch-up, checkpoints.
    - Undo works six ways.
    - Facts are overwritten or deleted, never superseded.
-4. **Evidence can change after the fact.** A signal's status changes in place, previews are overwritten,
-   and url proof never fetches the page.
+4. ~~**Evidence can change after the fact.** A signal's status changes in place, previews are overwritten,
+   and url proof never fetches the page.~~ Done 2026-12-06: evidence records are immutable and
+   content-hashed; a signal points at its record and keeps only inbox status; page snapshots keep every
+   version; url proof is checked against the page's latest snapshot.
 5. **Cards own their data.** One audience has five unlinked representations. Rules scoped to an audience
    never ran, because copy was always checked with `audience: "default"` (`src/app.ts`; now fixed).
 6. **Three concepts of a run** (requests, agent runs, MCP runs). The runner now uses the Agent SDK
@@ -55,7 +57,7 @@ What it lacks is what the architecture adds:
    proposals, keep or undo runs, manage GTMs or edit your profile from the CLI. That breaks the
    headless-first rule. Keeping these off MCP is right (ADR 0001); the CLI is where they belong.
 8. **MCP returns text only:** no `outputSchema`, no `structuredContent`, no resources. (Started 2026-12-06:
-   `get_channels` and `get_channel` return typed structured content; the rest is still text.)
+   `get_channels`, `get_channel` and `get_evidence` return typed structured content; the rest is still text.)
 
 ## Backend
 
@@ -63,7 +65,7 @@ What it lacks is what the architecture adds:
 |---|---|---|---|---|---|---|
 | `.tract` read/write | truth/files.ts | zod schema, fixed key order, atomic write | Storage (git) | Keep | 4,5,8 | Reads can write: `offer()` adopts versions and locks code facts, so a read can create a git diff |
 | Product registry | truth/index.ts | Register, forget, list | Subject (product) | Keep | 2,5 | The id is the file slug; there's no stable id |
-| Proof anchors | truth/anchors.ts | file, lines, path#phrase, url; sha fingerprint; reads the staged index | Claim proof | Extend | 3 | url anchors hash the address, never the page |
+| Proof anchors | truth/anchors.ts | file, lines, path#phrase, url; sha fingerprint; reads the staged index | Claim proof | Extend | 3 | ~~url anchors hash the address, never the page~~ Done: a url anchor's fingerprint is its latest page snapshot's hash; a fetch failure keeps the last status; `tract check` skips pages unless `--web` |
 | Claim verify and lock | truth/index.ts | verified, stale, removed, unverified; emits `CodeClaimChanged` | Claim | Extend | 4 | No `valid_from`, `valid_to`, confidence or author |
 | Confirm fact | truth/index.ts | A person locks the fingerprint | Claim | Keep | 4 | |
 | Revise or drop fact | truth/files.ts | Overwrites or deletes | Claim | Replace | 4 | Should supersede |
@@ -105,12 +107,12 @@ What it lacks is what the architecture adds:
 | Agent runs | canvas/activity.ts | Writes grouped into keep or undo | Agents | Merge | 1 | |
 | Checkpoints | canvas/activity.ts | Named board snapshots | Time | Merge | 4 | Board only: not copy, bet or facts |
 | `runs` log | src/app.ts | MCP tool calls | Agents | Merge | 1 | A third run concept |
-| Signals | signal/index.ts, signals.ts | Finds with evidence, strength, themes, status | Evidence | Replace | 3 | Status changes in place; no hash; untrusted text not tagged |
+| Signals | signal/index.ts, signals.ts | Finds with evidence, strength, themes, status | Evidence | Replace | 3 | ~~Status changes in place; no hash; untrusted text not tagged~~ Done: each signal points at an immutable evidence record (signal/evidence.ts); status is inbox state; MCP output marks the words untrusted |
 | Dismiss to rule | signal/index.ts | Three dismissals with one reason propose a rule | Memory | Merge | - | The rule says "score down" but nothing scores |
-| Card evidence links | arch_evidence | Pins finds to cards | Link | Replace | 5 | Points at a card, not an object; not time-bounded |
+| Card evidence links | arch_evidence | Pins finds to cards | Link | Replace | 5 | Points at a card, not an object; not time-bounded. `add_signal` now takes `card`, so adding and pinning is one call (`link_evidence` kept) |
 | Entities | signal/entities.ts | People and companies by email or URL | Subject | Extend | 5,6 | No merge history; hardly read |
 | Readings | signal/readings.ts | Numbers per card and label | Outcome, evidence | Extend | 6 | Keyed by free text, not ref |
-| Previews | signal/previews.ts | Open Graph fetch, overwritten | Evidence | Replace | 3 | Becomes a kept page snapshot |
+| Previews | signal/previews.ts | Open Graph fetch, overwritten | Evidence | Replace | 3 | ~~Becomes a kept page snapshot~~ Done: every distinct version is kept as evidence, the preview is the latest; `get_evidence` diffs the last two. Playwright `ariaSnapshot()` is the planned extractor |
 | Connectors and filter | signal/connectors.ts | Lists servers; name-based read-only filter | Safety | Replace | - | The per-server trust policy needs your yes |
 | Unannounced commits | truth/shipped.ts | Commits since the last changelog | Evidence (code) | Keep | 3 | Runs on every read |
 | Lost file recovery | truth/lost.ts | Restores a deleted `.tract` from git | None | Keep | - | |
@@ -143,7 +145,7 @@ What it lacks is what the architecture adds:
 | Make typed and subscribable | `get_portfolio`, `get_offer`, `get_signals`, `get_assets`, `get_architecture`, `get_activity`, `get_checks`, `list_checkpoints` |
 | Merge | `list_products` into `get_portfolio`; `get_coherence_alerts` into `get_checks`; `get_runs` into `get_activity`; `link_evidence` into `add_signal`; `propose_offer_change`, `propose_rule` and `propose_fact_change` into one claim change that supersedes |
 | Replace | `write_brief` becomes a belief claim with authorship and confidence; `resolve_agent_request` goes away with the SDK runner |
-| Extend | `add_signal` writes immutable evidence; `record_reading` ties to refs; `propose_architecture` moves from whole-board replace to per-object patches |
+| Extend | ~~`add_signal` writes immutable evidence~~ (done, and takes `card`); `get_evidence` added, typed; `record_reading` ties to refs; `propose_architecture` moves from whole-board replace to per-object patches |
 
 **HTTP API (about 45 routes).**
 - **Kept** behind the app.
@@ -179,7 +181,7 @@ What it lacks is what the architecture adds:
 | Hint line, keys sheet, ⌘K | Keep or extend | ⌘K lists every object and verb | |
 | Inline card editor | Keep | Canvas | |
 | Card inspector | Extend | Leads with proof and next step | Done: look pickers moved to the foot |
-| What they said, live page preview | Extend | Evidence, page snapshots | |
+| What they said, live page preview | Extend | Evidence, page snapshots | Done: both write evidence; previews keep their history |
 | Confirm fact, next-step buttons | Keep | Top of inspector | ~~Next steps are the strongest agent feature, and buried~~ Done |
 | Facts lens | Replace | Proof under sentences | |
 | Copy panel | Extend | Tracked changes | |

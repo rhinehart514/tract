@@ -61,7 +61,7 @@ From the terminal:
 ```bash
 tract init            # a blank .tract file here
 tract status          # every product: bet, test, number, and what waits on you first (as the app lists it)
-tract check           # fails when a fact's proof changed or is gone; --strict also fails on warnings
+tract check           # fails when a fact's proof changed or is gone; --strict also fails on warnings; --web also reads pages facts rest on
 tract hooks           # before every commit, check the facts against what's being committed
 tract facts           # each fact: proven by code, you said it's true, waiting on you, proof gone, changed since you checked
 tract facts confirm --all

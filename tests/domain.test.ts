@@ -355,7 +355,7 @@ describe("Storage", () => {
     expect(db.prepare("select name from sqlite_master where name in ('frames', 'frame_signals', 'frame_notes', 'market_snapshots')").all()).toEqual([]);
     expect(JSON.parse(readFileSync(`${path}.v4-dropped.json`, "utf8")).frames[0].body).toBe("An old draft");
     expect(db.prepare("select kind from canvas_alerts").all()).toEqual([{ kind: "claim_changed" }]);
-    expect(db.prepare("select value from meta where key = 'schema'").get()).toEqual({ value: "4" });
+    expect(db.prepare("select value from meta where key = 'schema'").get()).toEqual({ value: "5" });
   });
 
   it("reading the app's state writes nothing", () => {

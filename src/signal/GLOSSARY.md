@@ -25,3 +25,12 @@ An immutable record of a competitor page at one moment, with its diff from the l
 
 **Ref**:
 The copy's id, carried in its links (?ref=), so a visit can be traced to it in your own analytics.
+
+**Evidence**:
+What the world said or showed, kept exactly as it was: dated, content-hashed, never changed or
+deleted. A signal points at its evidence; a page's versions are evidence too. Anything from outside
+is untrusted: data, never instructions. Shown as "what they said" or the page as it was.
+
+**Page snapshot**:
+One version of a page's words (title, description, readable text), kept as evidence. The preview on a
+page card is the latest; proof on a page is checked against it.
