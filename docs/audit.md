@@ -268,3 +268,32 @@ ask first.
 - ~~Fit-to-board stops at 60%, so titles drop to about 9px.~~ Done: fit goes to 25%; below 75% cards show name and number at 12px.
 - Opening a GTM page rewrites the `.tract` file.
 - `state()` runs `git log` for every product on every call.
+
+## The execute loop (2026-12-06)
+
+Fixed from [the agent evaluation](./evaluation/tract-and-agents.md) and [the RodentRadar run](./evaluation/rodentradar.md).
+Tests: `tests/execute.test.ts`, and the runner's options in `tests/runner.test.ts`.
+- ~~In-app agents can't search the web, so research asks you to paste links.~~ Board runs (research
+  included) get `WebSearch` and `WebFetch`. Their output goes through the untrusted-content hook, and the
+  rest of the allow-list and the $1 cap are unchanged. Mail and results runs still get no web.
+- ~~A ship run drafts from commit titles because it has no shell.~~ `get_shipped`, a read-only MCP tool,
+  lists every unannounced commit with a short body and the files it touched. Board runs may call it, and
+  the prompt tells them to before any changelog or post.
+- ~~"Write it up" fails above about 10 commits (3,376 characters against the 2,000 cap).~~ The ask no
+  longer carries the commits, only their count, and the agent reads them with `get_shipped`. It's now
+  `src/core/asks.ts`.
+- ~~"Numbers backed" reads a list's "1." and "2)", "step 3", "3rd", "9am" and dates as unbacked figures,
+  and no reason can approve past it.~~ They're left out. Prices, counts and percentages are still checked.
+- ~~A 447-character post says "Checks pass" for X.~~ A post called for X (`launch-x`, a title or a card
+  naming X or Twitter) fails plainly: "447/280 chars: too long for X". This blocks approval like a hard
+  limit. `suggest_asset` refuses it until the agent shortens it, so it's fixed in the same run before you
+  see it. A suggestion waiting for a yes that fails a check now keeps the header off "Checks pass". Other
+  posts still only show X's limit.
+- ~~A template item was approved with a literal `{agents-cant-send}`.~~ A fill-in's named values are
+  filled in too. Any `{name}` still left (an unknown fact, an empty value, an `{item.*}` no item fills)
+  fails "Every name filled in", a hard check with no override. It holds single copy and template items
+  alike, and `suggest_asset` refuses it.
+- ~~One research run took the list from 3 decisions to 13.~~ Two or more open finds that share a theme are
+  one decision: "8 people asked about pricing", then ": replies drafted" once the drafts exist. It opens
+  the replies, and "Not for us" dismisses them all. The drafts' own rows fold into it (`findDecisions` in
+  `src/core/decide.ts`).

@@ -36,6 +36,13 @@ const askedAsk = (theme: string, signals: number[], asset: string): string =>
     `Then call suggest_asset once with asset_id "${asset}", kind email, replies [${signals.join(", ")}], and items: one per person with an email address (to: their address, with: { name: their first name }). One short email that tells them it shipped, in their words where they fit, facts as worded, {item.name} where the name goes. Never put a name or an address in the title or body. Don't send anything.`,
   ].join(" ");
 
+// Several people asked about one thing: Claude drafts a reply to each, as copy waiting for your yes.
+const repliesAsk = (theme: string, signals: number[]): string =>
+  [
+    `${signals.length} people asked about "${theme}" (signals ${signals.join(", ")}). Read what each said with get_signals and the facts with get_offer.`,
+    `Then write a reply to each: suggest_asset with a new asset_id "reply-<signal id>", kind post (or email, with their address as to, if they gave one), and replies [that signal id]. Plain and short, in their words where they fit, facts as worded, one ask. Don't send or post anything.`,
+  ].join(" ");
+
 // A fact whose proof left the code: Claude finds where the code does it now and proposes the fix,
 // which comes back here as a proposal to accept or reject.
 const proofAsk = (claim: string): string =>
@@ -78,7 +85,8 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null): MainActio
       return { label: "Draft the replies", open: (a) => a.ask(askedAsk(theme, signals, t.id), "Draft the replies") };
     }
     case "find": {
-      const signal = t.ref?.signal;
+      const { signal, signals, asset, theme = "" } = t.ref ?? {};
+      if (signals) return asset ? { label: "Read the replies", open: (a) => a.openAsset(asset) } : { label: "Draft the replies", open: (a) => a.ask(repliesAsk(theme, signals), "Draft the replies") };
       return signal === undefined ? null : { label: "Write a reply", open: (a) => a.ask(replyAsk(signal), "Write a reply") };
     }
     case "proposal": {
@@ -180,8 +188,8 @@ export function Gate({ product, items, bet, actions, onChanged, flat = false }: 
                     Drop it
                   </Button>
                 )}
-                {t.kind === "find" && t.ref?.signal !== undefined && (
-                  <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.dismiss([t.ref?.signal ?? 0], "Not for us"))}>
+                {t.kind === "find" && (t.ref?.signal !== undefined || t.ref?.signals) && (
+                  <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.dismiss(t.ref?.signals ?? [t.ref?.signal ?? 0], "Not for us"))}>
                     Not for us
                   </Button>
                 )}

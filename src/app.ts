@@ -10,10 +10,10 @@
 import { basename } from "node:path";
 import { checkpointsOf, checkpointWords, chanceShort, isAmount, nextCheckpoint, paceOf, paceWords, perWeek, primaryOf, startOf, targetOf } from "./core/bet.ts";
 import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
-import { daysLeftOf, rankDecisions, rankItems, reconfirmDue, reconfirmItem, type Decision, type DecisionSource } from "./core/decide.ts";
+import { daysLeftOf, findDecisions, rankDecisions, rankItems, reconfirmDue, reconfirmItem, type Decision, type DecisionSource } from "./core/decide.ts";
 import { createAgentRequests, type AgentRequests } from "./canvas/requests.ts";
 import { createBoard, type Board } from "./canvas/board.ts";
-import { channelInfo, outgoing } from "./core/channels.ts";
+import { channelInfo, outgoing, TOO_LONG_FOR } from "./core/channels.ts";
 import { checkCopy, knownOf, type Verdict } from "./core/checks.ts";
 import { audienceOf } from "./core/rulecheck.ts";
 import { ASSET_CHANNEL, ASSET_KIND_LABEL, CLAIM_KIND_WORD, isDraftNote, type AgentRequest, type Asset, type AssetItem, type AssetKind, type Claim, type GateItem, type Quote, type CLAIM_STATUSES, type PortfolioRow, type Workspace, type ProductSummary, type Proposal, type Run, type State, type SubjectView, type SurfacePreview } from "./core/types.ts";
@@ -38,10 +38,13 @@ import { approveAsset, approveTemplate, decideSuggestion, deleteAsset, DELIVERED
 import type { GhRun } from "./truth/pullrequest.ts";
 import { namedValues, offerOn, ownAudiences } from "./core/offers.ts";
 import { createProductTruth, type ProductTruth } from "./truth/index.ts";
-import { unannounced } from "./truth/shipped.ts";
+import { unannounced, unannouncedDetail, type ShippedDetail } from "./truth/shipped.ts";
 import { findLost } from "./truth/lost.ts";
 import { hookInstalled } from "./truth/start.ts";
-import { claimsUsed, quoted, writtenOnly } from "./core/claimtext.ts";
+import { claimsUsed, quoted, renderCitations, writtenOnly } from "./core/claimtext.ts";
+import { INDEX, placesNamed } from "./core/distribution.ts";
+// Every channel's length and count limits, by check id.
+const LIMIT_IDS = new Set(Object.values(INDEX).flatMap((r) => r.limits.map((l) => l.id)));
 import { ClaimChange } from "./truth/index.ts";
 import { createActivity, type Activity } from "./canvas/activity.ts";
 import { createLinkCheck, runChecks } from "./canvas/gtmchecks.ts";
@@ -84,6 +87,8 @@ export interface Gtm {
   baseline(product: string): Promise<void>;
   // The GTM's checks with what's known about links now; checksNow waits for the links first.
   checks(product: string): Promise<GtmChecks>;
+  // What shipped since the changelog last went out, each commit with a short body and the files it touched.
+  shipped(product: string): Promise<{ commits: ShippedDetail[]; problem: string | null }>;
   checksNow(product: string): Promise<GtmChecks>;
   // Read the pages the product's facts rest on (each at most once per cache window), then the offer.
   offerNow(product: string): Promise<Offer>;
@@ -128,7 +133,7 @@ export interface Assets {
   list(product: string): Promise<Asset[]>;
   // Checked against the offer of the GTM it's for (`gtm`), with its named values filled in. A template
   // is checked as its first item reads; `item` checks one item.
-  verdict(product: string, a: Pick<Asset, "kind" | "title" | "body"> & { to?: string | null; replies?: number[]; card?: string | null; gtm?: string | null; items?: Pick<AssetItem, "key" | "to" | "with">[] }, item?: string): Promise<Verdict>;
+  verdict(product: string, a: Pick<Asset, "kind" | "title" | "body"> & { id?: string; to?: string | null; replies?: number[]; card?: string | null; gtm?: string | null; items?: Pick<AssetItem, "key" | "to" | "with">[] }, item?: string): Promise<Verdict>;
   save(product: string, id: string, patch: { kind?: AssetKind; card?: string | null; title?: string; body?: string; file?: string | null; to?: string | null; items?: ItemInput[] | null }): Promise<Asset>;
   suggest(product: string, id: string, s: { kind?: AssetKind; card?: string | null; file?: string | null; to?: string | null; replies?: number[]; items?: ItemInput[]; title: string; body: string; why: string; by: string }): Promise<Asset>;
   decide(product: string, id: string, accept: boolean): Promise<Asset>;
@@ -259,7 +264,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const audience = card === "default" && groups.length ? groups : card;
     // A template reads as one item: the one asked for, else the first.
     const it = a.items?.find((x) => x.key === item) ?? a.items?.[0];
-    const values = [...(it ? itemValues({ to: it.to, with: it.with }) : []), ...namedValues(offer, a.gtm)];
+    // An item's own words go in first, so a value named inside them is checked like one in the body.
+    const values = namedValues(offer, a.gtm);
+    const own = (s: string) => (it ? renderCitations(s, itemValues({ to: it.to, with: it.with })) : s);
     const to = it ? (it.to ?? "") : (a.to ?? "");
     // An item's own words name people and companies, so those names are known; its numbers still need a trail.
     // A reply may also lean on what the person it answers said.
@@ -269,8 +276,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       answered.push(sig.evidence, sig.whyNow, sig.title);
     }
     const v = checkCopy(
-      { to, subject: a.kind === "email" ? a.title : "", title: a.kind === "email" ? "" : a.title, body: a.body },
-      { channel: ASSET_CHANNEL[a.kind], audience, claims: offer.claims, values, rules: offer.rules, evidence: [...i.buyerWords, ...answered], firstTouch: a.kind === "email", known: [...knownOf(offer), ...(it ? Object.values(it.with).map((v) => v.replace(/\d/g, " ")) : [])], buyerWords: i.buyerWords },
+      { to, subject: a.kind === "email" ? own(a.title) : "", title: a.kind === "email" ? "" : own(a.title), body: own(a.body) },
+      { channel: ASSET_CHANNEL[a.kind], meant: placesNamed(ASSET_CHANNEL[a.kind], [a.id ?? "", a.title, board.nodes.find((n) => n.id === a.card)?.label ?? ""]), audience, claims: offer.claims, values, rules: offer.rules, evidence: [...i.buyerWords, ...answered], firstTouch: a.kind === "email", known: [...knownOf(offer), ...(it ? Object.values(it.with).map((v) => v.replace(/\d/g, " ")) : [])], buyerWords: i.buyerWords },
     );
     // A changelog or post may have no title, and a changelog isn't an article: its length and
     // a page title's length don't apply.
@@ -288,7 +295,19 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     list: assetsOf,
     verdict: async (product, a, item) => verdictWith(await verdictInput(product), a, item),
     save: async (product, id, patch) => saveAsset(await copyOf(product), await truth.repoOf(product), id, patch),
-    suggest: async (product, id, s) => suggestAsset(await copyOf(product), await truth.repoOf(product), id, s),
+    async suggest(product, id, s) {
+      // Re-checked before anyone sees it: words over a hard limit (too long for X, a subject past its
+      // budget) or with a name left in braces go back to the agent to fix in the same run, never to the person.
+      const was = (await assetsOf(product)).find((a) => a.id === id);
+      const kind = s.kind ?? was?.kind;
+      if (kind) {
+        const items = s.items?.length ? s.items.map((i, n) => ({ key: i.key ?? String(n), to: i.to ?? null, with: i.with ?? {} })) : (was?.items ?? []);
+        const v = await assets.verdict(product, { id, kind, card: s.card ?? was?.card ?? null, gtm: was ? was.gtm : await pageOf(product), items, to: s.to ?? was?.to ?? null, replies: s.replies ?? was?.replies ?? [], title: s.title, body: s.body });
+        const fix = v.blocking.filter((c) => c.id === "claims_filled" || (LIMIT_IDS.has(c.id) && c.value.includes(TOO_LONG_FOR)));
+        if (fix.length) throw new GtmError(`Not offered yet: ${fix.map((c) => `${c.label} (${c.value})`).join("; ")}. Fix it and call suggest_asset again; the person only sees words that pass.`, 422, "fix_first");
+      }
+      return suggestAsset(await copyOf(product), await truth.repoOf(product), id, s);
+    },
     decide: async (product, id, accept) => decideSuggestion(await copyOf(product), id, accept),
     async approve(product, id, expect, override, reads) {
       const a = await one(product, id);
@@ -488,8 +507,12 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     items.push(...asked);
     // What someone said that isn't pinned to a card or answered yet.
     const pinned = new Set([...(await truth.evidence(product)).values()].flat());
-    for (const sig of (await signal.signals({ product, status: "open" })).filter((x) => PEOPLE_KINDS.has(x.kind) && !isDraftNote(x) && !pinned.has(x.id) && !answering.has(x.id)).slice(0, 8))
-      items.push({ id: `find-${sig.id}`, kind: "find", title: sig.kind === "product" ? sig.title : `“${(sig.evidence || sig.title).slice(0, 160)}”`, sub: sig.sourceName, ref: { signal: sig.id } });
+    // People asking about the same thing are one decision, with the replies drafted for them inside it.
+    const finds = (await signal.signals({ product, status: "open" })).filter((x) => PEOPLE_KINDS.has(x.kind) && !isDraftNote(x) && !pinned.has(x.id) && !answering.has(x.id));
+    const replies = assets.filter((a) => a.replies.length && !a.delivered && (a.suggested || a.body.trim())).map((a) => ({ asset: a.id, replies: a.replies, approved: Boolean(a.approved) }));
+    const grouped = findDecisions(finds, replies);
+    for (let i = items.length - 1; i >= 0; i -= 1) if (items[i]?.kind === "copy" && grouped.inside.has(items[i]?.ref?.asset ?? "") && !items[i]?.sub.startsWith("Approved")) items.splice(i, 1);
+    items.push(...grouped.items);
     const named = new Map((await truth.subjects(product)).map((x) => [x.id, x.name]));
     const title = (pr: Proposal): string => {
       if (pr.kind === "rule") return `New rule: ${String((pr.payload as { value?: string }).value ?? "")}`;
@@ -600,7 +623,12 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const all = await assetsOf(product);
     const v = await verdictInput(product);
     const withFailing: (Asset & { failing: string[] })[] = [];
-    for (const a of all) withFailing.push({ ...a, failing: (await verdictWith(v, a)).blocking.map((c) => `${c.label}: ${c.value}`) });
+    for (const a of all) {
+      const failing = (await verdictWith(v, a)).blocking.map((c) => `${c.label}: ${c.value}`);
+      // Words waiting for a yes count too: "Checks pass" never sits above a suggestion that fails one.
+      const waiting = a.suggested && !a.suggested.stale ? (await verdictWith(v, { ...a, title: a.suggested.title, body: a.suggested.body })).blocking.map((c) => `Suggested words, ${c.label}: ${c.value}`) : [];
+      withFailing.push({ ...a, failing: [...failing, ...waiting] });
+    }
     const latest = await readings.latest(product);
     return {
       bet: offer.bet,
@@ -713,6 +741,10 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       await activity.baseline(product, await pageOf(product), await truth.architecture(product));
     },
     checks,
+    async shipped(product) {
+      const published = (await assetsOf(product)).find((a) => a.kind === "changelog" && a.published)?.published?.on ?? null;
+      return unannouncedDetail(await truth.repoOf(product), published);
+    },
     async checksNow(product) {
       await Promise.all([links.settle((await truth.architecture(product)).nodes.flatMap((n) => (n.url ? [n.url] : []))), previews.settle(await pageProofs(product))]);
       return checks(product);

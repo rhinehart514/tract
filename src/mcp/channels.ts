@@ -27,6 +27,7 @@ export const ChannelRecordSchema = z.object({
       basis,
       hard: z.boolean(),
       where: z.string().optional(),
+      names: z.array(z.string()).optional(),
       hint: z.string(),
       ...sourced,
     }),

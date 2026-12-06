@@ -123,13 +123,25 @@ export const unknownNames = (text: string, known: string[]): string[] => {
 };
 
 // Figures no claim and no evidence backs. Evidence (what the buyer said) counts as backing.
-// Dates, years and version numbers aren't claims: a changelog's "Dec 2" needs no fact behind it.
+// Only numbers someone could check count: a price, a count, a percentage. Dates, years and version
+// numbers aren't claims (a changelog's "Dec 2" needs no fact behind it), and neither are the numbers
+// that only order things: a list's "1." or "2)", "step 3", "3rd", a time like "9am" or "3:12", digits
+// inside a name (B2B, Web3, v2) or "24/7". A how-to reply always has numbered steps.
 const NOT_CLAIMS = [
   /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?\b/gi,
   /\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?(?:\s+\d{4})?\b/gi,
   /\b\d{4}-\d{2}-\d{2}\b/g,
+  /\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g,
   /\bv?\d+\.\d+\.\d+\b/gi,
   /\b(?:19|20)\d{2}\b/g,
+  // A list's own numbering, at the start of a line: "1.", "2)", "(3)", "#4", "Step 5:".
+  /^[ \t>*-]*(?:\(?\d{1,3}[.)](?!\d)|#\d{1,3}\b|step\s+\d{1,3}\b\s*[:.)-]?)/gim,
+  /\b[a-z]+\d[\w]*\b/gi,
+  /\b\d+(?:st|nd|rd|th)\b/gi,
+  /\b(?:week|day|step|stage|phase|part|round|no\.?|#)\s*\d+\b/gi,
+  /\b\d{1,2}(?::\d{2})?\s?(?:am|pm)\b/gi,
+  /\b\d{1,2}:\d{2}\b/g,
+  /\b24\/7\b/g,
 ];
 export const unbackedFigures = (text: string, backing: string[]): string[] => {
   const joined = backing.join(" ");
@@ -138,12 +150,14 @@ export const unbackedFigures = (text: string, backing: string[]): string[] => {
 };
 
 // Numbers on a card or in copy with no trail: no fact, result, reading or offer line has them, and
-// the text doesn't mark them as a guess. Digits that are part of a name (B2B, Web3, v2), an
-// ordinal (1st, step 2), a time (9am, 3:12) or "24/7" aren't numbers anyone could check.
-const NOT_NUMBERS = [/\b[a-z]+\d[\w]*\b/gi, /\b\d+(?:st|nd|rd|th)\b/gi, /\b(?:week|day|step|stage|phase|part|round|top|no\.?|#)\s*\d+\b/gi, /\b\d{1,2}(?::\d{2})?\s?(?:am|pm)\b/gi, /\b\d{1,2}:\d{2}\b/g, /\b24\/7\b/g];
+// the text doesn't mark them as a guess. A "top 10" on a card is a rank, not a figure either.
 // Words that say a number is a guess, a goal or a forecast: an assumption, which is its own trail.
 export const ASSUMED = /\b(assum\w*|guess\w*|estimat\w*|est\.|forecast\w*|goal|target|aim(?:ing)?|hope|maybe|roughly|ballpark)\b|~\s*\$?\d/i;
-export const untracedFigures = (text: string, trail: string[]): string[] => (ASSUMED.test(text) ? [] : unbackedFigures(NOT_NUMBERS.reduce((t, re) => t.replace(re, " "), text), trail));
+export const untracedFigures = (text: string, trail: string[]): string[] => (ASSUMED.test(text) ? [] : unbackedFigures(text.replace(/\btop\s*\d+\b/gi, " "), trail));
+
+// Named values left as they were written after every one was filled in: `{price}` with no price, an id
+// no fact has, or a template's `{item.ask}` that an item doesn't fill. The words would go out with braces in them.
+export const unfilled = (rendered: string): string[] => [...new Set([...rendered.matchAll(/\{([a-z0-9_.-]+)\}/gi)].map((m) => `{${m[1] ?? ""}}`))];
 
 // The same figure as a whole number, not part of another ("3" isn't in "2023" or "30").
 const hasFigure = (text: string, figure: string): boolean => {

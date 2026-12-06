@@ -27,6 +27,9 @@ export interface ChannelLimit extends Sourced {
   hard: boolean;
   // The place the number belongs to, when the channel spans several (X, Bluesky).
   where?: string;
+  // Words that say copy is meant for that place ("x", "tweet"): copy named so, or on a card named so, has
+  // to fit, and this limit blocks approval like a hard one.
+  names?: string[];
   hint: string;
 }
 
@@ -140,7 +143,7 @@ export const INDEX: Record<ChannelId, ChannelRecord> = {
   },
   post: {
     id: "post",
-    version: 2,
+    version: 3,
     label: "Post",
     summary: "A public post or reply: X, Bluesky, Hacker News, LinkedIn or Reddit. Short ones open ready to post.",
     aka: ["x", "twitter", "tweet", "bluesky", "bsky", "skeet", "hacker news", "hn", "linkedin", "reddit", "reply", "thread", "social"],
@@ -155,6 +158,7 @@ export const INDEX: Record<ChannelId, ChannelRecord> = {
         basis: "platform",
         hard: false,
         where: "X",
+        names: ["x", "twitter", "tweet"],
         hint: "X stops at 280 (a link counts as 23). Bluesky takes 300; Hacker News, LinkedIn and Reddit take longer.",
         source: X_COUNTING,
         checkedAt: CHECKED,
@@ -168,6 +172,7 @@ export const INDEX: Record<ChannelId, ChannelRecord> = {
         basis: "platform",
         hard: false,
         where: "Bluesky",
+        names: ["bluesky", "bsky", "skeet"],
         hint: "Bluesky stops at 300 characters as you see them, and 3,000 bytes.",
         source: BSKY_LEXICON,
         checkedAt: CHECKED,
@@ -383,4 +388,11 @@ export const xLength = (t: string): number => {
   const links = t.match(/https?:\/\/\S+/g) ?? [];
   const rest = t.replace(/https?:\/\/\S+/g, "");
   return links.length * 23 + [...segmenter.segment(rest.normalize("NFC"))].reduce((n, g) => n + (light(g.segment) ? 1 : 2), 0);
+};
+
+// The places a piece of copy is meant for, from what it's called: its id, title and the card it's on.
+// "launch-x", "Post for X" or a card labelled "Twitter" mean X. Only whole words count.
+export const placesNamed = (channel: ChannelId, said: string[]): string[] => {
+  const words = new Set(said.join(" ").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+  return INDEX[channel].limits.flatMap((l) => (l.where && l.names?.some((n) => words.has(n)) ? [l.where] : []));
 };
