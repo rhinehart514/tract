@@ -225,7 +225,19 @@ file.
    `signal_outcomes` (in Postgres since step 2), `record_outcome` and `get_outcomes`, a Haiku
    pull over the person's granted read-only tools (once a day while Tract is open, within $0.25 a day per
    product, `src/canvas/schedule.ts`), and the bet's count filled in from them.
-   Relationship state is still to come.
+   Relationship state built 2026-12-06: a relationship per person or company per product, derived on read
+   by one pure function (`src/core/relationships.ts`) from evidence that already exists: their signals
+   (asked), copy delivered to their address or replies answering their signal (told), results a tool tied
+   to them (tried on a sign-up or install, paid on a payment, left on a `cancel` after the last payment),
+   and quiet after 30 days with nothing new. Each stage lists its evidence. The only thing stored is what
+   can't be recomputed: which person a result was, when the tool said who (`record_outcome`'s `who`,
+   matched to an entity locally, in `signal_outcome_people`); the result row stays free of people. "You
+   asked, we shipped": when a commit or copy that went out names a theme people at "asked" asked about,
+   they become one ranked decision ("3 people asked for csv export. It shipped"), in place of a find each;
+   Claude drafts one email filled in for each through `suggest_asset`, and the person approves the
+   template after a sample (0010) and sends each. Read through `get_relationships` (typed, stdio only),
+   `tract people` and a counts-only line on the portfolio row that opens the list. Nothing about a person
+   reaches a `.tract` file or a committed path; a test runs the whole flow and scans for it.
 7. **The math module,** and assumptions.
 8. **Components and named values;** an offer per GTM. Built 2026-12-06: each GTM page can set its own
    promise, groups of buyers (subject ids), price and offer line over the product's (`pages[].offer`, a

@@ -21,6 +21,7 @@ import { UNTRUSTED_NOTE } from "../core/evidence.ts";
 import { GtmError } from "../shared/errors.ts";
 import { serial } from "../shared/serial.ts";
 import { registerOutcomeTools } from "./outcomes.ts";
+import { registerRelationshipTools } from "./relationships.ts";
 import { registerClaimTools } from "./claims.ts";
 import { registerSubjectTools } from "./subjects.ts";
 import { CHANNELS, SUBJECT_KINDS } from "../core/types.ts";
@@ -77,6 +78,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
   registerChannelTools(server);
   registerEvidenceTools(server, gtm);
   registerOutcomeTools(server, gtm, (agent) => who(agent));
+  registerRelationshipTools(server, gtm);
   registerClaimTools(server, gtm, { who, logRun: run });
   registerSubjectTools(server, gtm, { who, logRun: run });
 
@@ -290,7 +292,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
         file: z.string().max(300).optional(),
         // Only for new copy: an email's recipient, and the finds this answers.
         to: z.email().optional(),
-        replies: z.array(z.number().int()).max(20).optional(),
+        replies: z.array(z.number().int()).max(500).optional(),
         // Only for new copy: a template's items, each with its recipient and the words that fill it in.
         items: z.array(z.object({ key: z.string().max(60).optional(), to: z.string().max(320).optional(), with: z.record(z.string().max(40), z.string().max(400)).optional() })).max(500).optional(),
         title: z.string().max(300).default(""),

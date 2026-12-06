@@ -178,6 +178,13 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
 
     // The board. People edit it here; Claude edits it over MCP, and its edits can be undone here.
     .get("/api/products/:product/workspace", async (c) => c.json(await ws(c.req.param("product"))))
+    // Where each person or company stands with the product, derived each time (core/relationships.ts).
+    // People data, served only to the app on this machine.
+    .get("/api/products/:product/people", async (c) => {
+      const product = c.req.param("product");
+      await gtm.truth.repoOf(product);
+      return c.json({ product, relationships: await gtm.relationships(product) });
+    })
     // A person's edit: cards they change become theirs, and Claude leaves those alone.
     // With `base`, the board the edit was made on, only what the edit changed is written.
     .put("/api/products/:product/architecture", valid("json", z.object({ architecture: ArchitectureSchema, base: ArchitectureSchema.optional() })), async (c) => {

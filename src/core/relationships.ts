@@ -1,0 +1,259 @@
+// Relationships: where each person or company stands with one product, derived from what already
+// happened and never typed in (docs/adr/0014). Asked (they said something), told (copy went to them,
+// or a reply answering what they said), tried (a sign-up or install a tool tied to them), paid (a
+// payment tied to them), left (a cancellation after their last payment). Quiet: nothing for a while.
+// Every stage shows the evidence behind it, so no stage is ever a label someone set.
+//
+// Pure: the app, the server, the CLI and MCP all read relationships through this, and nothing about
+// them is stored except which person a result was (src/signal/outcomes.ts). People data: it stays in
+// Postgres on this machine and never goes into a .tract file (docs/adr/0002, 0011).
+
+import type { Entity, EntityKind, Signal } from "./types.ts";
+
+export const RELATIONSHIP_STAGES = ["asked", "told", "tried", "paid", "left"] as const;
+export type RelationshipStage = (typeof RELATIONSHIP_STAGES)[number];
+
+// Nothing new for this long and a relationship is quiet.
+export const QUIET_DAYS = 30;
+
+// The kinds of entity a relationship is with: people and companies, not pages or search queries.
+const WITH: ReadonlySet<EntityKind> = new Set(["person", "company"]);
+// Signals that are someone asking or saying something (not a market note or a tool's log).
+const ASKING = new Set(["person", "inbound", "community", "search", "product", "calendar"]);
+
+export interface Step {
+  stage: RelationshipStage;
+  // When it happened (a day or a full time).
+  on: string;
+  // What happened, in a line, without the person's name: "Asked: “Can it export CSV?”".
+  what: string;
+  // The evidence: a signal, a piece of copy (and its item), or a result.
+  ref: { signal?: number; asset?: string; item?: string; outcome?: number };
+}
+
+export interface Relationship {
+  entity: Pick<Entity, "id" | "kind" | "name" | "email" | "org" | "url">;
+  product: string;
+  stage: RelationshipStage;
+  // Nothing new for QUIET_DAYS (never true once they've left).
+  quiet: boolean;
+  // When they reached this stage, and the latest evidence of any kind.
+  since: string;
+  last: string;
+  // Every piece of evidence, oldest first.
+  steps: Step[];
+  // What they asked, with its themes: the asks a shipped change can answer.
+  asks: { signal: number; on: string; themes: string[] }[];
+}
+
+export interface RelationshipInput {
+  product: string;
+  entities: Pick<Entity, "id" | "kind" | "name" | "email" | "org" | "url">[];
+  signals: Pick<Signal, "id" | "entityId" | "kind" | "title" | "evidence" | "themes" | "observedAt" | "status" | "sourceName">[];
+  // Copy that went to someone: an email's recipient, the finds a reply answers, a template's items.
+  copy: { id: string; title: string; to: string | null; replies: number[]; delivered: { on: string } | null; items: { key: string; to: string | null; delivered: { on: string } | null }[] }[];
+  // Results a tool tied to a person (src/signal/outcomes.ts). Results with no person are left out.
+  outcomes: { id: number; kind: string; value: number; currency: string | null; observedAt: string; entityId: number | null; ref: string }[];
+  // YYYY-MM-DD.
+  today: string;
+}
+
+const day = (iso: string) => iso.slice(0, 10);
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(day(to)) - Date.parse(day(from))) / 86_400_000);
+// The address in "Jane <jane@acme.com>" or "jane@acme.com", lower case.
+export const addressOf = (s: string | null | undefined): string | null => {
+  const m = /[^\s<>@"]+@[^\s<>@"]+\.[^\s<>@"]+/.exec(s ?? "");
+  return m ? m[0].toLowerCase() : null;
+};
+const clip = (s: string, n = 90) => {
+  const t = s.replace(/\s+/g, " ").trim();
+  return t.length > n ? `${t.slice(0, n - 1)}…` : t;
+};
+const named = (title: string) => (title.trim() ? `“${clip(title, 60)}”` : "a reply");
+const money = (v: number, cur: string) => `${cur === "USD" ? "$" : ""}${Number.isInteger(v) ? v : v.toFixed(2)}${cur === "USD" ? "" : ` ${cur}`}`;
+
+// Order within one day: what was asked comes before the answer, the answer before the trial. Tools
+// give a day or a full time, so days compare first and the stage settles the rest.
+const RANK: Record<RelationshipStage, number> = { asked: 0, told: 1, tried: 2, paid: 3, left: 4 };
+const byTime = (a: Step, b: Step) => day(a.on).localeCompare(day(b.on)) || RANK[a.stage] - RANK[b.stage] || a.on.localeCompare(b.on);
+
+// The stage the evidence adds up to. Left only when the last cancellation came on or after the last
+// payment (paying again brings them back); otherwise the furthest they got.
+export const stageOf = (steps: Pick<Step, "stage" | "on">[]): RelationshipStage | null => {
+  if (!steps.length) return null;
+  const last = (s: RelationshipStage) => steps.filter((x) => x.stage === s).map((x) => x.on).sort().at(-1) ?? null;
+  const left = last("left");
+  const paid = last("paid");
+  if (left && (!paid || day(left) >= day(paid))) return "left";
+  if (paid) return "paid";
+  if (last("tried")) return "tried";
+  if (last("told")) return "told";
+  return "asked";
+};
+
+export const relationshipsOf = (i: RelationshipInput): Relationship[] => {
+  const steps = new Map<number, Step[]>();
+  const asks = new Map<number, Relationship["asks"]>();
+  const add = (entity: number, s: Step) => steps.set(entity, [...(steps.get(entity) ?? []), s]);
+  const people = new Map(i.entities.filter((e) => WITH.has(e.kind)).map((e) => [e.id, e]));
+  const byEmail = new Map<string, number>();
+  for (const e of people.values()) {
+    const a = addressOf(e.email);
+    if (a && !byEmail.has(a)) byEmail.set(a, e.id);
+  }
+
+  // Asked: what they said, unless it was set aside as not for us (or is Claude's own note).
+  const whose = new Map<number, number>();
+  for (const s of i.signals) {
+    if (s.entityId === null || !people.has(s.entityId) || s.status === "dismissed" || !ASKING.has(s.kind) || s.sourceName.trim().toLowerCase() === "claude") continue;
+    whose.set(s.id, s.entityId);
+    add(s.entityId, { stage: "asked", on: s.observedAt, what: `Asked: “${clip(s.evidence || s.title)}”`, ref: { signal: s.id } });
+    asks.set(s.entityId, [...(asks.get(s.entityId) ?? []), { signal: s.id, on: s.observedAt, themes: s.themes }]);
+  }
+
+  // Told: copy that went to them by address, or a reply answering something they said. One step per
+  // piece of copy and person, however many of their asks it answers.
+  for (const c of i.copy) {
+    const told = new Set<number>();
+    if (c.delivered) {
+      const to = byEmail.get(addressOf(c.to) ?? "");
+      if (to !== undefined) told.add(to);
+      for (const id of c.replies) {
+        const e = whose.get(id);
+        if (e !== undefined) told.add(e);
+      }
+      for (const e of told) add(e, { stage: "told", on: c.delivered.on, what: `Sent ${named(c.title)}`, ref: { asset: c.id } });
+    }
+    for (const it of c.items) {
+      const e = byEmail.get(addressOf(it.to) ?? "");
+      if (!it.delivered || e === undefined || told.has(e)) continue;
+      told.add(e);
+      add(e, { stage: "told", on: it.delivered.on, what: `Sent ${named(c.title)}`, ref: { asset: c.id, item: it.key } });
+    }
+  }
+
+  // Tried, paid, left: results a tool tied to them. Visits and replies say nothing about a stage.
+  for (const o of i.outcomes) {
+    if (o.entityId === null || !people.has(o.entityId)) continue;
+    const via = ` (by ref ${o.ref})`;
+    if (o.kind === "signup" || o.kind === "install") add(o.entityId, { stage: "tried", on: o.observedAt, what: `${o.kind === "signup" ? "Signed up" : "Installed it"}${via}`, ref: { outcome: o.id } });
+    else if (o.kind === "payment") add(o.entityId, { stage: "paid", on: o.observedAt, what: `Paid${o.currency ? ` ${money(o.value, o.currency)}` : ""}${via}`, ref: { outcome: o.id } });
+    else if (o.kind === "cancel") add(o.entityId, { stage: "left", on: o.observedAt, what: `Cancelled${via}`, ref: { outcome: o.id } });
+  }
+
+  const out: Relationship[] = [];
+  for (const [id, raw] of steps) {
+    const e = people.get(id);
+    const stage = stageOf(raw);
+    if (!e || !stage) continue;
+    const sorted = [...raw].sort(byTime);
+    const last = sorted.at(-1)?.on ?? i.today;
+    // When they reached the stage they're at: its first step since they last left (paying again
+    // after leaving starts "paid" over), or for "left" the last cancellation.
+    const lastLeft = sorted.filter((s) => s.stage === "left").at(-1)?.on ?? "";
+    const mine = sorted.filter((s) => s.stage === stage);
+    const since = (stage === "left" ? mine.at(-1) : (mine.find((s) => day(s.on) >= day(lastLeft)) ?? mine[0]))?.on ?? last;
+    out.push({ entity: e, product: i.product, stage, quiet: stage !== "left" && daysBetween(last, i.today) >= QUIET_DAYS, since, last, steps: sorted, asks: asks.get(id) ?? [] });
+  }
+  // Furthest along first (those who left last), then the most recent.
+  const order = (r: Relationship) => (r.stage === "left" ? -1 : RANK[r.stage]);
+  return out.sort((a, b) => order(b) - order(a) || (a.last < b.last ? 1 : a.last > b.last ? -1 : a.entity.id - b.entity.id));
+};
+
+export type StageCounts = Record<RelationshipStage, number> & { quiet: number };
+export const countsOf = (rs: Pick<Relationship, "stage" | "quiet">[]): StageCounts => {
+  const c: StageCounts = { asked: 0, told: 0, tried: 0, paid: 0, left: 0, quiet: 0 };
+  for (const r of rs) {
+    c[r.stage] += 1;
+    if (r.quiet) c.quiet += 1;
+  }
+  return c;
+};
+// "3 asked · 1 paid · 2 quiet", or null with nobody. Counts only: no names.
+export const peopleLine = (c: StageCounts): string | null => {
+  const parts = RELATIONSHIP_STAGES.filter((s) => c[s]).map((s) => `${c[s]} ${s}`);
+  if (c.quiet) parts.push(`${c.quiet} quiet`);
+  return parts.length ? parts.join(" · ") : null;
+};
+
+// ---- You asked, we shipped ----
+
+export interface Shipped {
+  // A commit (its short sha) or a piece of copy that went out (its id).
+  kind: "commit" | "copy";
+  id: string;
+  // What it says: a commit's subject, or the copy's words.
+  text: string;
+  on: string;
+}
+
+export interface AnsweredAsks {
+  // The theme they asked about, as they were tagged ("csv export").
+  theme: string;
+  // The latest thing that shipped it.
+  shipped: Shipped;
+  // Everyone still at "asked" whose ask on this theme came before it.
+  people: { entity: number; name: string; email: string | null; signals: number[] }[];
+}
+
+const STOP = new Set(["the", "and", "for", "with", "a", "an", "of", "to", "in", "on", "it", "is", "more", "better", "need", "needs", "want", "wants", "add", "adds", "added", "please", "new", "way", "via"]);
+const stem = (w: string): string => {
+  if (w.length > 5 && w.endsWith("ing")) return w.slice(0, -3);
+  if (w.length > 4 && w.endsWith("ies")) return `${w.slice(0, -3)}y`;
+  if (w.length > 4 && w.endsWith("ed")) return w.slice(0, -2);
+  if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss")) return w.slice(0, -1);
+  return w;
+};
+const words = (s: string): string[] => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 2 && !STOP.has(w)).map(stem);
+
+// Whether a shipped thing's words name the theme: every word the theme carries, in any form
+// ("CSV export" matches "Export to CSV", "Exports CSVs"). A theme of only filler words names nothing.
+export const answersTheme = (theme: string, text: string): boolean => {
+  const want = words(theme);
+  if (!want.length) return false;
+  const have = new Set(words(text));
+  return want.every((w) => have.has(w));
+};
+
+// Groups of asks a shipped change answers: per theme, the people still at "asked" whose ask came on
+// or before the latest thing that shipped it. Most people first.
+export const answeredAsks = (rs: Relationship[], shipped: Shipped[]): AnsweredAsks[] => {
+  const groups = new Map<string, AnsweredAsks>();
+  for (const r of rs) {
+    if (r.stage !== "asked") continue;
+    for (const a of r.asks) {
+      for (const theme of a.themes) {
+        const t = theme.trim().toLowerCase();
+        const answer = shipped.filter((s) => day(s.on) >= day(a.on) && answersTheme(t, s.text)).sort((x, y) => (x.on < y.on ? 1 : -1))[0];
+        if (!answer) continue;
+        const g = groups.get(t) ?? { theme: t, shipped: answer, people: [] };
+        if (answer.on > g.shipped.on) g.shipped = answer;
+        const me = g.people.find((p) => p.entity === r.entity.id);
+        if (me) {
+          if (!me.signals.includes(a.signal)) me.signals.push(a.signal);
+        } else g.people.push({ entity: r.entity.id, name: r.entity.name, email: addressOf(r.entity.email), signals: [a.signal] });
+        groups.set(t, g);
+      }
+    }
+  }
+  // In each group, whoever asked first comes first.
+  const firstAsk = new Map(rs.map((r) => [r.entity.id, r.asks.map((a) => a.on).sort()[0] ?? ""]));
+  for (const g of groups.values()) g.people.sort((a, b) => (firstAsk.get(a.entity) ?? "").localeCompare(firstAsk.get(b.entity) ?? "") || a.entity - b.entity);
+  // One person in two themes answered by the same change shows once, under the theme with more people.
+  const sorted = [...groups.values()].sort((a, b) => b.people.length - a.people.length || a.theme.localeCompare(b.theme));
+  const seen = new Map<number, string>();
+  return sorted
+    .map((g) => ({
+      ...g,
+      people: g.people.filter((p) => {
+        const was = seen.get(p.entity);
+        if (was && was === `${g.shipped.kind}:${g.shipped.id}`) return false;
+        seen.set(p.entity, `${g.shipped.kind}:${g.shipped.id}`);
+        return true;
+      }),
+    }))
+    .filter((g) => g.people.length);
+};
+
+// The copy id the replies to one group are drafted under: asked-csv-export.
+export const askedAssetId = (theme: string): string => `asked-${theme.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50) || "theme"}`;

@@ -75,6 +75,7 @@ tract connect         # what to paste to add the MCP to Codex, T3 Code, Cursor, 
 tract watch           # every write to this product as it lands, in plain words, with the run it belongs to
 tract ci              # the GTM's checks (bet, copy, facts, links, numbers, frames); exits 1 on a red, GitHub annotations in Actions
 tract channels [id]   # how each channel works today: limits, rules, APIs, each with its source
+tract people          # where each person or company stands (asked, told, tried, paid, left, quiet), with the evidence; stays on this machine
 tract subjects        # the real things the GTM is about (audiences, rivals, partners, channels, markets), each kept once
 tract subjects merge <a> <b>   # a and b are one thing: every card, rule and claim on a moves to b; a's id stays in b's history
 tract doctor          # data, app build, Tract app, and the MCP in Claude Code and Codex
