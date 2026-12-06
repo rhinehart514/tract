@@ -127,5 +127,3 @@ export const startRepo = (dir: string, opts: { slug?: string; name?: string; dra
   const hook = installHook(dir) !== "no-git";
   return { dir, slug, file, hook };
 };
-
-// One-time move from the old gtm/ folder into a .tract file. Git keeps the old files' history.

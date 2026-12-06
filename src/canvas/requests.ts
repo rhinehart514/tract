@@ -6,7 +6,7 @@
 
 import type { AgentRequest } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
-import { json, num, str, type Row, type Sql } from "../shared/sql.ts";
+import { json, num, numOrNull, str, type Row, type Sql } from "../shared/sql.ts";
 
 export interface AgentRequests {
   file(product: string, selection: string[], instruction: string, asked?: string): AgentRequest;
@@ -19,6 +19,9 @@ export interface AgentRequests {
   resolve(id: number, response: string, agent?: string): AgentRequest;
   fail(id: number, reason: string): AgentRequest;
   cancel(id: number): void;
+  exists(id: number): boolean;
+  // What a run Tract started cost, how long it took and on which model. Kept whatever its status.
+  spent(id: number, run: { costUsd: number | null; durationMs: number | null; model: string }): void;
 }
 
 const toRequest = (r: Row): AgentRequest => ({
@@ -34,6 +37,9 @@ const toRequest = (r: Row): AgentRequest => ({
   agent: str(r.agent),
   response: str(r.response),
   createdAt: str(r.created_at),
+  costUsd: numOrNull(r.cost_usd),
+  durationMs: numOrNull(r.duration_ms),
+  model: str(r.model),
 });
 
 const live = (r: AgentRequest) => r.status === "open" || r.status === "running";
@@ -81,6 +87,10 @@ export const createAgentRequests = (db: Sql): AgentRequests => {
       if (!live(get(id))) return get(id);
       db.run("update agent_requests set status = 'failed', response = ?, progress = '' where id = ?", reason.slice(0, 1000), id);
       return get(id);
+    },
+    exists: (id) => Boolean(db.one("select 1 from agent_requests where id = ?", id)),
+    spent(id, run) {
+      db.run("update agent_requests set cost_usd = ?, duration_ms = ?, model = ? where id = ?", run.costUsd, run.durationMs, run.model, id);
     },
     cancel(id) {
       get(id);

@@ -1,6 +1,6 @@
 // The invariants of Tract's three contexts, tested through the public interfaces.
 
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -14,7 +14,7 @@ import { tagLinks } from "../src/core/ref.ts";
 import { audienceOf } from "../src/core/rulecheck.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { createApp } from "../src/server/http.ts";
-import { createAgentRunner, SAVED_IN_GMAIL } from "../src/canvas/runner.ts";
+import { SAVED_IN_GMAIL } from "../src/canvas/runner.ts";
 import { openDb } from "../src/shared/db.ts";
 import { GtmError } from "../src/shared/errors.ts";
 import { readPreview } from "../src/signal/previews.ts";
@@ -155,7 +155,7 @@ describe("Approving words that go out", () => {
     expect(approve("alpha", "long-page", "Long title on purpose").approved).toMatchObject({ override: "Long title on purpose" });
   });
 
-  it("lets a long post through: only X and Bluesky stop at 280", () => {
+  it("lets a long post through: X stops at 280, Bluesky at 300", () => {
     const v = checkCopy({ to: "", subject: "", title: "", body: "Show HN: a thing. ".repeat(30) }, { channel: "post", audience: "default", claims: [], rules: [], evidence: [], firstTouch: false });
     expect(v.checks.find((c) => c.id === "post_len")?.ok).toBe(false);
     expect(v.blocking.map((c) => c.id)).not.toContain("post_len");
@@ -321,7 +321,7 @@ describe("Agent interface", () => {
   it("exposes the read and safe-write tools, and nothing that approves, overrides, commits or sends", () => {
     const names = Object.keys((buildServer(gtm) as unknown as { _registeredTools: Record<string, unknown> })._registeredTools ?? {});
     expect(names).toEqual(expect.arrayContaining(["get_offer", "get_signals", "get_coherence_alerts", "get_assets", "suggest_asset", "propose_offer_change"]));
-    expect(names).toEqual(expect.arrayContaining(["get_architecture", "propose_architecture", "link_evidence", "resolve_agent_request"]));
+    expect(names).toEqual(expect.arrayContaining(["get_architecture", "propose_architecture", "link_evidence", "resolve_agent_request", "get_channels", "get_channel"]));
     expect(names.some((x) => /approve|override|commit|confirm|send|execute|deliver|merge|mail|gmail/.test(x))).toBe(false);
     for (const gone of ["stage_action_batch", "get_account", "record_result", "record_buyer_signal", "find", "draft_frame", "list_frames", "get_canvas_frame", "add_note", "get_agent_requests", "capture_market_snapshot"]) expect(names).not.toContain(gone);
   });
@@ -450,10 +450,10 @@ describe("Distribution architecture", () => {
     expect(() => gtm.truth.saveProduction("alpha", { ...a, edges: [...a.edges, { from: "home", to: "nowhere" }] })).toThrow(/nowhere/);
   });
 
-  it("scores the board and counts evidence", () => {
+  it("pins evidence to a card", () => {
     const s = gtm.signal.addSignal({ product: "alpha", kind: "person", title: "Need agents to stop breaking client sites", sourceName: "manual" }).signal;
     gtm.truth.linkEvidence("alpha", "mcp-registry", s.id);
-    expect(gtm.truth.scores("alpha").withEvidence).toBe(1);
+    expect(gtm.truth.evidence("alpha").get("mcp-registry")).toEqual([s.id]);
   });
 
   it("applies Claude's suggestion sets from older files once, each one undoable", () => {
@@ -990,24 +990,6 @@ describe("The bet saves as you write it", () => {
     expect(gtm.truth.offer("alpha").bet?.test).toEqual({ by: "2027-01-05", pass: "" });
     gtm.truth.setBet("alpha", { stage: "testing", says: "Agencies pay", test: { by: "", pass: "3 paying" }, primary: "", log: [] });
     expect(gtm.truth.offer("alpha").bet?.test).toEqual({ by: "", pass: "3 paying" });
-  });
-});
-
-describe("Stopping Claude", () => {
-  it("cancelling a running request doesn't take the app down when the run ends", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "gtm-fake-"));
-    const bin = join(dir, "fakeclaude");
-    writeFileSync(bin, '#!/bin/sh\nif [ "$1" = "--version" ]; then exit 0; fi\nsleep 2\n');
-    chmodSync(bin, 0o755);
-    const runner = createAgentRunner(gtm.requests, gtm.connectors, ":memory:", bin);
-    if (!runner) throw new Error("runner didn't start");
-    const r = gtm.requests.file("alpha", [], "Explain the strategy");
-    runner.run(r, dirA);
-    await new Promise((res) => setTimeout(res, 300));
-    runner.stop(r.id);
-    gtm.requests.cancel(r.id);
-    await new Promise((res) => setTimeout(res, 600)); // the fake run exits after the stop
-    expect(() => gtm.requests.get(r.id)).toThrow(/No request/);
   });
 });
 

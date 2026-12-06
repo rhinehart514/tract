@@ -1,7 +1,6 @@
-// Pure operations on a board: check it, score it, and place cards that have no
-// position yet.
+// Pure operations on a board: check it, and place cards that have no position yet.
 
-import type { ArchEdge, ArchMetrics, ArchNode, Architecture, NodeKind } from "./types.ts";
+import type { ArchEdge, ArchNode, Architecture, NodeKind } from "./types.ts";
 
 export const problems = (a: Architecture): string[] => {
   const out: string[] = [];
@@ -27,28 +26,6 @@ const edgeKey = (e: ArchEdge): string => `${e.from}->${e.to}`;
 
 // People, needs and promises have no status of their own; only what you build and who could send them do.
 export const hasStatus = (k: NodeKind): boolean => k === "surface" || k === "conversion" || k === "loop" || k === "partner";
-export const metrics = (a: Architecture, evidenced: Set<string>): ArchMetrics => {
-  const linked = new Set(a.edges.flatMap((e) => [e.from, e.to]));
-  const surfaces = a.nodes.filter((n) => n.kind === "surface");
-  const audiences = a.nodes.filter((n) => n.kind === "audience");
-  // An audience is reached when some edge path leads from it to a surface.
-  const reaches = (from: string, seen = new Set<string>()): boolean => {
-    if (seen.has(from)) return false;
-    seen.add(from);
-    return a.edges.filter((e) => e.from === from).some((e) => a.nodes.find((n) => n.id === e.to)?.kind === "surface" || reaches(e.to, seen));
-  };
-  return {
-    surfaces: surfaces.length,
-    liveSurfaces: surfaces.filter((n) => n.status === "live").length,
-    agentReadable: a.nodes.filter((n) => n.agentReadable).length,
-    loops: a.nodes.filter((n) => n.kind === "loop").length,
-    audiencesReached: audiences.filter((n) => reaches(n.id)).length,
-    audiences: audiences.length,
-    withEvidence: a.nodes.filter((n) => evidenced.has(n.id)).length,
-    orphans: a.nodes.filter((n) => !linked.has(n.id)).length,
-    ideas: a.nodes.filter((n) => n.status === "idea").length,
-  };
-};
 
 // The four lanes, left to right: who, where, proof, pay; sticky notes to the right of them.
 // Rows stack within a lane. Only where a card starts; after that it goes wherever it's put.

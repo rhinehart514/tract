@@ -16,6 +16,7 @@ import { SHIP_STEPS, STATUS_STEPS, startSteps } from "./prompts.ts";
 import { ASSET_KIND_LABEL, ASSET_KINDS, ENTITY_KINDS, RULE_KINDS, SIGNAL_KINDS } from "../core/types.ts";
 import { FactChange } from "../truth/index.ts";
 import { agentName } from "../canvas/activity.ts";
+import { registerChannelTools } from "./channels.ts";
 
 // What every harness (Claude Code, Codex, Cursor, T3 Code) is told when it connects.
 const INSTRUCTIONS = `Tract holds a product's go-to-market in its .tract file: the bet, the board of cards, copy, facts tied to the code. The person watches every change live in the Tract app.
@@ -23,6 +24,7 @@ Working fast:
 - When the person gives you a go-to-market task, call begin_run first with what they asked, in a few words. Every change you make until the next begin_run is grouped under it, so they keep or undo your work as one run.
 - Before a big or risky pass, save_checkpoint; restore_checkpoint takes your cards back to it (the person's cards are never touched). To try something wild without touching the main GTM, fork_gtm first.
 - After a batch of changes, call get_checks and fix the reds (a bet with no stop rule, copy that fails its checks, a link that doesn't load).
+- Before writing copy for a channel, get_channels gives its current limits and rules, each with a source and date.
 - get_activity shows what changed since you last looked, from anyone: the person, other agents, the file edited by hand.
 You never approve copy, confirm facts, keep your own changes or send anything; the person does that in the app.`;
 
@@ -56,6 +58,8 @@ export const buildServer = (gtm: Gtm): McpServer => {
   };
 
   // ------------------------------------------------------------------ read
+
+  registerChannelTools(server);
 
   // ------------------------------------------------------------------ start
 
@@ -302,7 +306,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
     {
       title: "Get the board",
       description:
-        "How the product reaches people, as a graph: audiences, intents, surfaces (owned, programmatic, external, machine, embedded, generated, human, emergent), value, conversions, loops, partners and competitors, with edges between them. Each card says who wrote it (by: you or claude), and may set its shape (entity, quote, page, metric, bet, statement, stage, channel, container, note) and area (portfolio, intelligence, strategy, distribution, creative, revenue, customer, experiments, operations); unset, both follow from its words and kind. Frames are named regions the person drew; a card is in the frame that holds its top-left corner. The product's file holds several GTMs as pages: this is the open one (page, pages). Also returns evidence (signal ids per card), numbers, briefs, your last changes, and live/idea scores.",
+        "How the product reaches people, as a graph: audiences, intents, surfaces (owned, programmatic, external, machine, embedded, generated, human, emergent), value, conversions, loops, partners and competitors, with edges between them. Each card says who wrote it (by: you or claude), and may set its shape (entity, quote, page, metric, bet, statement, stage, channel, container, note) and area (portfolio, intelligence, strategy, distribution, creative, revenue, customer, experiments, operations); unset, both follow from its words and kind. Frames are named regions the person drew; a card is in the frame that holds its top-left corner. The product's file holds several GTMs as pages: this is the open one (page, pages). Also returns evidence (signal ids per card), numbers, briefs and your last changes.",
       inputSchema: z.object({ product: z.string() }),
     },
     async ({ product }) => {
@@ -312,7 +316,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
       delete ws.runs;
       delete ws.heat;
       delete ws.checkpoints;
-      return text({ ...ws, scores: gtm.truth.scores(product) });
+      return text(ws);
     },
   );
 

@@ -181,7 +181,7 @@ export interface ClaimUse {
   how: "cited" | "matched" | "paraphrased";
 }
 
-export const ALERT_KINDS = ["claim_changed", "promise_vs_product", "cross_channel_drift", "category_overlap"] as const;
+export const ALERT_KINDS = ["claim_changed", "promise_vs_product"] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 
 export interface CoherenceAlert {
@@ -287,19 +287,6 @@ export interface Architecture {
   frames?: BoardFrame[];
 }
 
-
-export interface ArchMetrics {
-  surfaces: number;
-  liveSurfaces: number;
-  agentReadable: number;
-  loops: number;
-  audiencesReached: number;
-  audiences: number;
-  withEvidence: number;
-  orphans: number;
-  ideas: number;
-}
-
 export interface SurfacePreview {
   url: string;
   title: string;
@@ -327,6 +314,11 @@ export interface AgentRequest {
   agent: string;
   response: string;
   createdAt: string;
+  // A run Tract started: what it cost in US dollars, how long it took, and the model. Null
+  // for a request answered by an agent connected over MCP.
+  costUsd: number | null;
+  durationMs: number | null;
+  model: string;
 }
 
 // Copy that speaks for the product in public, kept in its .tract file so every change is a
