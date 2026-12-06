@@ -214,9 +214,11 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
   const verdictWord = pace ? (odds ? null : (HEADLINE[pace.verdict] ?? (pace.amount && pace.projected !== null && pace.verdict !== "unknown" ? `On track for ${pace.projected}` : null))) : null;
   // Under the line: the detail when the chance leads, else the plain sentence on how it's going.
   const status = pace ? (odds ? detail : pace.verdict === "unknown" || pace.verdict === "over" || pace.verdict === "early" || pace.amount || pace.daysLeft === 0 ? paceWords(pace) : detail) : null;
-  const sourceWords = auto ? `Counting ${auto.label.toLowerCase()} from ${auto.source}, live` : byRef ? byRef.says : bet.count?.on ? `You counted it ${dayOf(bet.count.on)}` : "Not counted yet";
+  const sourceWords = auto ? `Counting ${auto.label.toLowerCase()} from ${auto.source}, live` : byRef ? byRef.says : bet.count?.on ? `You counted it ${dayOf(bet.count.on)}` : "Nothing counts it yet";
   const stop = bet.test?.pass ? `Stop if fewer than ${bet.test.pass}${bet.test.by ? ` by ${dayOf(bet.test.by)}` : ""}.` : "No stop rule yet. Click to write one.";
-  const lineShown = Boolean(of && bet.test?.by && !dead);
+  // Nothing has ever counted it: no number to lead with, no line to draw, no chance to give.
+  const never = !dead && !auto && !byRef && !bet.count && !bet.tally?.length;
+  const lineShown = Boolean(of && bet.test?.by && !dead && !never);
   return (
     <section ref={card} tabIndex={-1} id="bet-card" aria-label={`The bet: ${gtm}`} className="rounded-panel bg-background shadow-card ring-1 ring-border/60 outline-none focus-visible:ring-2 focus-visible:ring-selection">
       <div className="space-y-4 p-4">
@@ -240,11 +242,16 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
 
         <div className="space-y-1">
           <div className="flex items-end gap-3" aria-label={pace ? paceWords(pace) : undefined} role={pace ? "group" : undefined}>
-            <p className="min-w-0 flex-1 leading-none">
-              <span className={cn("text-2xl font-medium tracking-tight tabular-nums", dead ? "text-destructive" : "text-foreground")}>{isAmount({ pass: bet.test?.pass, primary: bet.primary }) ? n.toLocaleString() : n}</span>
-              <span className="ml-1.5 text-sm text-muted-foreground tabular-nums">{of ? `of ${of}` : "so far"}</span>
-            </p>
-            {(odds || verdictWord) && (
+            {never ? (
+              <p className="min-w-0 flex-1 text-base font-medium text-foreground">Not counted</p>
+            ) : (
+              <p className="min-w-0 flex-1 leading-none">
+                <span className={cn("text-2xl font-medium tracking-tight tabular-nums", dead ? "text-destructive" : "text-foreground")}>{isAmount({ pass: bet.test?.pass, primary: bet.primary }) ? n.toLocaleString() : n}</span>
+                <span className="ml-1.5 text-sm text-muted-foreground tabular-nums">{of ? `of ${of}` : "so far"}</span>
+              </p>
+            )}
+            {never && <p className="pb-0.5 text-sm text-muted-foreground">Too early</p>}
+            {!never && (odds || verdictWord) && (
               <p className="pb-0.5 text-right leading-tight">
                 {odds && <span className="block text-sm font-medium text-foreground tabular-nums">{odds}</span>}
                 {odds ? (

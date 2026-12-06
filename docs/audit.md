@@ -126,8 +126,8 @@ What it lacks is what the architecture adds:
 | Unannounced commits | truth/shipped.ts | Commits since the last changelog | Evidence (code) | Keep | 3 | Runs on every read |
 | Lost file recovery | truth/lost.ts | Restores a deleted `.tract` from git | None | Keep | - | |
 | You file | truth/portfolio.ts | Shared buyer, channels, voice | Subject | Replace | 5 | Not touched in step 5: the shared buyer is still a copy, not a subject. Moves to Postgres (0011) |
-| Portfolio rows | src/app.ts | Bet, days left, number, pace | Portfolio | Extend | 9 | |
-| Gate | src/app.ts | Ranked waiting items | Decide | Extend | 9 | Runs `git log` per product on every call |
+| Portfolio rows | src/app.ts | Bet, days left, number, pace | Portfolio | Extend | 9 | Done 2026-12-06: each row also says whether the bet was ever counted (`uncounted`), its last results by ref and when they were pulled, and its waiting count and next decision (`gtm.home`) |
+| Gate | src/app.ts | Ranked waiting items | Decide | Extend | 9 | Runs `git log` per product on every call. Done 2026-12-06: ranked across every product by `core/decide.ts` (what it unblocks, how soon its bet ends), one list for the home, each Inbox, the deck, `tract status` and `get_portfolio`; a bet never counted asks for its first count; a fact weighs more the more copy states it |
 | Storage and migrations | core/store.ts, shared/store.ts, schema.ts, storehost.ts, import.ts | ~~One SQLite file; sync calls~~ Done (step 2): Postgres through PGlite behind `WorkspaceStore`, numbered migrations, one host process per folder for every Tract process, the SQLite file moved in once and kept as the backup | Storage | Replaced | 2 | The old SQLite migrations stay in `shared/sqlite.ts` only to read an old file on import. A host started by an older Tract keeps its schema until it stops (idle) |
 | Live updates | server/live.ts | ~~File watch and polling~~ File watch for `.tract`; Postgres NOTIFY for the store (no polling) | Surfaces | Replaced | 2 | Outcomes and pulls push to the board too, so a scheduled pull lands while it's open |
 | Results schedule | canvas/schedule.ts | Pulls results once a day per product with a granted tool (and on startup if the last pull is a day old); $0.25 a day per product, enforced on every pull and recorded | Monitor | Extend | 6 | Runs only while Tract is open: no launchd job yet |
@@ -153,7 +153,7 @@ What it lacks is what the architecture adds:
 |---|---|
 | Keep | `start_product`, `open_board`, `suggest_asset`, `begin_run`, checkpoints, `fork_gtm`, the three prompts |
 | Added | `get_subjects` (typed, 2026-12-06); `propose_same_subject` (a merge, as a proposal; "merge" is a word agent tools can't use) |
-| Make typed and subscribable | `get_portfolio`, ~~`get_offer`~~ (typed 2026-12-06, with each claim's kind, since and by), `get_signals`, `get_assets`, `get_architecture`, `get_activity`, `get_checks`, `list_checkpoints` |
+| Make typed and subscribable | ~~`get_portfolio`~~ (typed 2026-12-06, with the ranked decisions), ~~`get_offer`~~ (typed 2026-12-06, with each claim's kind, since and by), `get_signals`, `get_assets`, `get_architecture`, `get_activity`, `get_checks`, `list_checkpoints` |
 | Merge | `list_products` into `get_portfolio`; `get_coherence_alerts` into `get_checks`; `get_runs` into `get_activity`; `link_evidence` into `add_signal`; ~~`propose_offer_change`, `propose_rule` and `propose_fact_change` into one claim change that supersedes~~ `propose_claim_change` added 2026-12-06 (every kind, supersedes on accept); `propose_fact_change` goes through the same check and supersede; rule and offer proposals stay separate until rules and the offer become claims (steps 5, 8) |
 | Replace | ~~`write_brief` becomes a belief claim with authorship and confidence~~ done 2026-12-06 (it still writes the brief); `resolve_agent_request` goes away with the SDK runner |
 | Extend | ~~`add_signal` writes immutable evidence~~ (done, and takes `card`); `get_evidence` added, typed; `record_reading` ties to refs; `propose_architecture` moves from whole-board replace to per-object patches |
@@ -170,7 +170,7 @@ What it lacks is what the architecture adds:
 | Surface | Verdict | Target home | Notes |
 |---|---|---|---|
 | App shell, hash routes, card deep links | Keep | Product canvas | |
-| Product menu with waiting counts | Replace | Portfolio table and decisions | ~~Count disagrees with the Inbox~~ Done |
+| Product menu with waiting counts | Replace | Portfolio table and decisions | ~~Count disagrees with the Inbox~~ Done. Done 2026-12-06: the app opens on the portfolio home (#/); the menu and phone tabs lead with Portfolio and its total, the sum of the products' counts |
 | Recovery, start a product, empty board, draft from code | Keep | Canvas empty states | |
 | Settings sheet (tools, you, rules) | Merge | Inspector, CLI and MCP | Three unrelated things |
 | Connectors | Replace | Trust policy | Needs your yes |
@@ -178,7 +178,7 @@ What it lacks is what the architecture adds:
 | Top bar | Extend | Canvas | Agent presence is only a pill |
 | Getting started | Delete | Empty state | Asks for the bet a sixth time |
 | GTM list | Extend | Portfolio, per product | ~~"1 cards" bug~~ Done |
-| Inbox list, gate, phone deck, pins, menu count | Merge | One ranked decision list | Waiting shows in four places; the deck is the best decision UI. Menu count and Inbox now agree |
+| Inbox list, gate, phone deck, pins, menu count | Merge | One ranked decision list | Waiting shows in four places; the deck is the best decision UI. Menu count and Inbox now agree. Done 2026-12-06: one ranked list (`core/decide.ts`); the Inbox, deck and pins read it filtered to their product, in its order; each item's one action is `mainOf` in `views/Gate.tsx`, shared by the Inbox, the deck and the home |
 | Layers list | Delete | ⌘K | |
 | Card look pickers (shape, area, picture) | Delete | Derived | ~~Sit above the next step~~ Done: folded under Style at the foot |
 | FreeCanvas | Replace | Canvas of real things | ~~Fit stops at 60%~~ Done |
@@ -210,7 +210,7 @@ What it lacks is what the architecture adds:
 | Dev gallery, design-system primitives | Keep | Dev and everywhere | |
 
 **Missing entirely from the app:**
-- the portfolio table
+- ~~the portfolio table~~ Done 2026-12-06: the portfolio home (`views/PortfolioHome.tsx`)
 - proof under each sentence of real pages
 - ~~shared subjects~~ in the file, CLI and MCP since 2026-12-06; the app shows them only as card labels so far
 - typed, time-bounded links
@@ -229,7 +229,7 @@ What it lacks is what the architecture adds:
 | tests/bet.test.ts, dates.test.ts | Bet number, pace, dates, starting bet | Yes; moves to the math module |
 | tests/route.test.ts, live.test.ts | Hash addresses, change routing | Yes |
 | e2e/board.spec.ts | Canvas editing, undo, ghosts, keys | Rewrite |
-| e2e/journeys.spec.ts | Bet, publish, GTMs, ⌘K, recovery, catch-up, deck, runs, replay, trust | Rewrite; bet, copy and recovery journeys carry over |
+| e2e/journeys.spec.ts | Bet, publish, GTMs, ⌘K, recovery, catch-up, deck, runs, replay, trust, the portfolio home and deep links | Rewrite; bet, copy and recovery journeys carry over |
 | e2e/gallery.spec.ts | Screenshot of every component | Snapshots reset |
 
 ## Delete outright

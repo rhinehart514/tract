@@ -1,10 +1,11 @@
-// The Tract shell: the products, each with how many things wait on you (tabs on narrow
-// screens, a menu over the canvas on wide ones), and the product's one view under it. Settings (tools, you, rules) and starting a product open
-// as sheets. Everything has an address (#/p/<product>[/b/<card>][/s/settings|start]),
-// so Back works and links from Claude open the exact card.
+// The Tract shell. It opens on the portfolio home (#/): what to decide first across every product,
+// then the products. Each product, with how many things wait on you (tabs on narrow screens, a menu
+// over the canvas on wide ones), has its one view. Settings (tools, you, rules) and starting a
+// product open as sheets. Everything has an address (#/, #/p/<product>[/b/<card>], each with an
+// optional /s/settings|start), so Back works and links from Claude open the exact card.
 
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, FileX, Plus, Settings } from "lucide-react";
+import { ChevronDown, FileX, LayoutList, Plus, Settings } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useLiveEvents } from "@/hooks/useLiveEvents";
 import { useMedia } from "@/hooks/useMedia";
@@ -19,6 +20,7 @@ import { api } from "@/lib/api";
 import { keys } from "@/lib/queries";
 import { addressOf, historyStep, linkOf, SHEET_TITLE, sheetOf, type SheetId } from "@/lib/route";
 import { cn } from "@/lib/utils";
+import { PortfolioHome } from "@/views/PortfolioHome";
 import { ProductView } from "@/views/ProductView";
 import { ProductViewSkeleton } from "@/views/board/parts";
 import { StartView } from "@/views/StartView";
@@ -39,10 +41,11 @@ export function App() {
   const [sheet, setSheet] = useState<SheetId | null>(() => sheetOf(window.location.hash));
   const sheetPushed = useRef(false);
   const [selected, setSelected] = useState<string | null>(() => linkOf(window.location.hash)?.block ?? null);
+  // A decision picked on the home that its product's board acts on when it opens.
+  const [act, setAct] = useState<{ product: string; id: string } | null>(null);
 
-  // A product named in the link, else the one with the most waiting on you.
-  const busiest = state ? [...state.products].filter((p) => !p.missing).sort((a, b) => b.waiting - a.waiting)[0]?.id : undefined;
-  const product = picked && state?.products.some((p) => p.id === picked) ? picked : (busiest ?? null);
+  // The product named in the link; none is the portfolio home.
+  const product = picked && state?.products.some((p) => p.id === picked) ? picked : null;
   const { ws, error: wsError, reload, save } = useWorkspace(product);
 
   // The product's facts, for the board's offer and the settings' rules.
@@ -55,9 +58,8 @@ export function App() {
       const l = linkOf(window.location.hash);
       sheetPushed.current = false;
       setSheet(sheetOf(window.location.hash));
-      if (!l) return;
-      setPicked(l.product);
-      setSelected(l.block);
+      setPicked(l?.product ?? null);
+      setSelected(l?.block ?? null);
     };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
@@ -79,8 +81,14 @@ export function App() {
     void refetchState();
   }, [refetchState]);
 
-  const goProduct = useCallback((id: string) => {
+  const goProduct = useCallback((id: string, decision?: string) => {
     setPicked(id);
+    setSelected(null);
+    setSheet(null);
+    setAct(decision ? { product: id, id: decision } : null);
+  }, []);
+  const goHome = useCallback(() => {
+    setPicked(null);
     setSelected(null);
     setSheet(null);
   }, []);
@@ -101,6 +109,8 @@ export function App() {
   const productName = state?.products.find((p) => p.id === product)?.name ?? "";
   // Products whose file is gone go last, so the menu leads with ones you can work on.
   const products = state ? [...state.products].sort((a, b) => Number(Boolean(a.missing)) - Number(Boolean(b.missing))) : [];
+  // Everything waiting on you, across every product: the home's count, and the sum of the menu's.
+  const waitingAll = products.reduce((n, p) => n + p.waiting, 0);
   // A product whose file is gone gets the recovery screen; one whose file is only unreadable keeps its board and says why.
   const broken = state?.products.find((p) => p.id === product && p.missing) ?? null;
   const closeSheet = (open: boolean) => {
@@ -111,6 +121,22 @@ export function App() {
 
   const tabs = state && state.products.length > 0 && (
     <nav aria-label="Products" className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
+      <button
+        type="button"
+        onClick={goHome}
+        aria-current={product === null ? "page" : undefined}
+        className={cn(
+          "flex h-8 shrink-0 items-center gap-1.5 rounded-tile px-2.5 text-sm transition-colors duration-150 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60",
+          product === null ? "bg-muted font-medium text-foreground" : "text-muted-foreground",
+        )}
+      >
+        Portfolio
+        {waitingAll > 0 && (
+          <span className="grid h-4.5 min-w-4.5 place-items-center rounded-full bg-foreground/10 px-1 text-xs text-foreground tabular-nums" aria-label={`${waitingAll} to decide`}>
+            {waitingAll}
+          </span>
+        )}
+      </button>
       {products.map((p) => (
         <button
           key={p.id}
@@ -150,6 +176,11 @@ export function App() {
         <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       </MenuTrigger>
       <MenuContent>
+        <MenuItem onClick={goHome}>
+          <LayoutList /> <span className="min-w-0 flex-1 truncate">Portfolio</span>
+          {waitingAll > 0 && <span className="text-xs text-muted-foreground tabular-nums" aria-label={`${waitingAll} to decide`}>{waitingAll}</span>}
+        </MenuItem>
+        <MenuSeparator />
         {products.map((p) => (
           <MenuItem key={p.id} onClick={() => goProduct(p.id)} className={p.id === product ? "font-medium" : undefined}>
             <span className="min-w-0 flex-1 truncate">{p.name}</span>
@@ -168,7 +199,7 @@ export function App() {
   );
   return (
     <div className="flex h-full min-w-0 flex-col">
-      {!(wide && ws) && (
+      {product !== null && !(wide && ws) && (
         <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border pr-2 pl-3">
           <div className="min-w-0 flex-1">{wide && broken ? switcher : tabs}</div>
         </header>
@@ -183,14 +214,17 @@ export function App() {
         <main className="min-h-0 flex-1 overflow-y-auto">
           <StartView first onStarted={opened} />
         </main>
+      ) : product === null ? (
+        <PortfolioHome products={state.products} onOpen={goProduct} onStart={() => setSheet("start")} />
       ) : broken ? (
         <Recovery
           key={broken.id}
           product={broken}
           onDraft={() => setSheet("start")}
           onDone={() => {
+            // Back from git: its board, right where you were.
             reloadAll();
-            setPicked(null);
+            goProduct(broken.id);
           }}
         />
       ) : !ws ? (
@@ -200,10 +234,10 @@ export function App() {
           <ProductViewSkeleton />
         )
       ) : (
-        <ProductView ws={ws} offer={offer} selected={selected} onSelect={setSelected} onChange={save} wsError={wsError} onReload={reloadAll} onTools={() => setSheet("settings")} onStart={() => setSheet("start")} switcher={switcher} />
+        <ProductView ws={ws} offer={offer} selected={selected} onSelect={setSelected} onChange={save} wsError={wsError} onReload={reloadAll} onTools={() => setSheet("settings")} onStart={() => setSheet("start")} switcher={switcher} act={act && ws.product === act.product ? act.id : null} onActed={() => setAct(null)} />
       )}
 
-      {state && (ws || broken) && (
+      {state && (ws || broken || product === null) && (
         <Sheet open={sheet !== null} onOpenChange={closeSheet} title={sheet ? SHEET_TITLE[sheet] : ""} className="max-w-xl">
           {sheet === "start" && <StartView first={false} onStarted={opened} />}
           {sheet === "settings" && ws && (

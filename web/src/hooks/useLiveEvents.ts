@@ -29,6 +29,8 @@ const apply = (qc: QueryClient, e: Change) => {
   }
   // What waits on you, per product, sits on the tabs: every change can move it.
   void qc.invalidateQueries({ queryKey: keys.state });
+  // The portfolio home ranks the same list across every product.
+  void qc.invalidateQueries({ queryKey: keys.portfolio });
   if (e.kind === "products" || !e.product) {
     void qc.invalidateQueries({ queryKey: keys.repos });
     if (!e.product) return;

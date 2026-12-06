@@ -40,7 +40,7 @@ import { assets, bet, claims, drafting, empty, outUntrue, LONG_LABEL, nodes, req
 
 const noop = () => undefined;
 const later = () => Promise.resolve();
-const actions: GateActions = { bet: noop, openAsset: noop, ask: noop, ship: noop };
+const actions: GateActions = { bet: noop, openAsset: noop, ask: noop, ship: noop, count: noop };
 const edits: CardEdits = { rename: noop, setLink: noop, checkLive: later, addSaid: later, removeSaid: later, describe: noop, setStatus: noop, remove: noop };
 const proofs = placeClaims(claims, nodes);
 const node = (id: string): ArchNode => nodes.find((n) => n.id === id) ?? { id, kind: "note", label: id, status: "idea" };
