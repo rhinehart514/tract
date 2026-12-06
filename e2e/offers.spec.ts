@@ -27,6 +27,8 @@ test.beforeAll(async ({ request }) => {
   original = readFileSync(FILE, "utf8");
 });
 test.beforeEach(async ({ page }) => {
+  // These journeys are on the Map, the board of strategy cards; a product opens on its real things.
+  await page.addInitScript(() => localStorage.setItem("tract:view", "map"));
   writeFileSync(FILE, original);
   // Taller for the saved screens, so a whole panel fits.
   if (process.env.TRACT_SHOTS) await page.setViewportSize({ width: 1440, height: 1500 });

@@ -65,3 +65,21 @@ Placeholder or invented for the design:
    rebuilt text frame (pest pros). Screenshots are faithful but proof can't attach to a sentence inside a
    picture; rebuilt frames take proof but drift from the real page. Which one is the object, and does the
    other become its preview?
+
+## Built (Dec 6, step 9)
+
+Frames 1 and 2 are built (`web/src/views/things/RealThings.tsx`); screens from the browser test against
+the Strelva fixture are in [shots/real-things-built](./shots/real-things-built/) (`TRACT_SHOTS=1 pnpm e2e
+things`). The three open questions were answered by Jacob's lead (reversible):
+
+1. Until a bet's first count, the canvas leads with the next decision (top of the canvas and the
+   Claude panel); the bet line shows once there's a count.
+2. A yes only the person can give expires: after 90 days it comes back as a decision ("Still true?").
+   A claim the person vouched for says "only your docs say it" next to the date they said yes; one the
+   code proves says "Confirmed" with the date.
+3. Pages are pictures for looking (taken with Playwright when a snapshot is); proof attaches to the
+   page's text in its snapshot, listed under the picture.
+
+What differs from the frames: the left panel is hidden on the canvas (the Inbox is the "wait on you"
+pill and the right panel); the right panel stays, since it's where you ask about the selection; the
+proof opens beside the page, at screen size; a rival with no address says so instead of showing a page.

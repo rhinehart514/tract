@@ -220,7 +220,7 @@ switch (cmd) {
   }
   case "open":
   case "app": {
-    const g = await gtm({ shoot: process.env.TRACT_SHOTS === "off" ? null : shootWithPlaywright() });
+    const g = await gtm({ shoot: process.env.TRACT_PAGE_PICTURES === "off" ? null : shootWithPlaywright() });
     if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
     // Only this server runs agents, so anything still marked running lost its agent when it last stopped.
     await g.requests.recover();

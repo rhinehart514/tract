@@ -102,7 +102,7 @@ const TONE: Record<Proof["state"], string> = {
 };
 
 // The proof under a sentence: where, what it said, and its state.
-function ProofLine({ claim, compact = false }: { claim: Claim; compact?: boolean }) {
+export function ProofLine({ claim, compact = false }: { claim: Claim; compact?: boolean }) {
   const p = proofOf(claim);
   const quote = p.state === "code" || p.state === "page" ? (claim.confirmedExcerpt ?? claim.currentExcerpt) : null;
   // A fact proven and unchanged since it was confirmed says so.
@@ -268,7 +268,7 @@ export function RealThings({
             <span className="truncate">Fact{pickedPage ? ` on ${pickedPage.label}` : ""}</span>
             <span className={cn("flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5", p.confirmed && (p.state === "code" || p.state === "page") ? "bg-muted" : "bg-muted text-warning")}>
               <span className={cn("size-1.5 rounded-full", DOT[p.state])} aria-hidden="true" />
-              {p.state === "stale" ? "Proof changed" : p.state === "removed" ? "No proof" : p.state === "unchecked" ? "Couldn't check" : p.confirmed ? "Confirmed" : "Not confirmed"}
+              {p.state === "stale" ? "Proof changed" : p.state === "removed" ? "No proof" : p.state === "unchecked" ? "Couldn't check" : p.state === "docs" && p.confirmed ? "Only you vouch for it" : p.confirmed ? "Confirmed" : "Not confirmed"}
             </span>
           </div>
           <p className="text-base text-foreground">{edit ? <Tracked from={c.text} to={edit.text} /> : c.text}</p>
@@ -334,9 +334,11 @@ export function RealThings({
           <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => fixWording(c, sentence, pickedPage)}>
             Fix wording <kbd className="ml-1 font-sans text-xs opacity-60">F</kbd>
           </Button>
-          <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void drop(c)}>
-            Drop <kbd className="ml-1 font-sans text-xs opacity-60">D</kbd>
-          </Button>
+          {!edit && (
+            <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void drop(c)}>
+              Drop <kbd className="ml-1 font-sans text-xs opacity-60">D</kbd>
+            </Button>
+          )}
         </div>
       </div>
     );

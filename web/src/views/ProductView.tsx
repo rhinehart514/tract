@@ -1494,7 +1494,7 @@ export function ProductView({
               }
             }}
             rows={2}
-            placeholder={selection.length === 0 ? `Ask about ${gtmName}` : placeholder.replace(", or / for anything", "")}
+            placeholder={selection.length === 0 ? `Ask about ${gtmName}` : selection.every((id) => id.startsWith("claim:")) ? (selection.length === 1 ? "Ask about this sentence" : `Ask about these ${selection.length} sentences`) : placeholder.replace(", or / for anything", "")}
             aria-label="Ask Claude"
             className="block w-full resize-none bg-transparent px-3.5 pt-3 text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
           />

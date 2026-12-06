@@ -184,12 +184,12 @@ What it lacks is what the architecture adds:
 | Inbox list, gate, phone deck, pins, menu count | Merge | One ranked decision list | Waiting shows in four places; the deck is the best decision UI. Menu count and Inbox now agree. Done 2026-12-06: one ranked list (`core/decide.ts`); the Inbox, deck and pins read it filtered to their product, in its order; each item's one action is `mainOf` in `views/Gate.tsx`, shared by the Inbox, the deck and the home |
 | Layers list | Delete | ⌘K | |
 | Card look pickers (shape, area, picture) | Delete | Derived | ~~Sit above the next step~~ Done: folded under Style at the foot |
-| FreeCanvas | Replace | Canvas of real things | ~~Fit stops at 60%~~ Done |
+| FreeCanvas | Replace | Canvas of real things | ~~Fit stops at 60%~~ Done. Done 2026-12-06: the canvas of real things reuses it (wide cards, faces off, nothing placed or linked there); the board stays as the Map |
 | Selection scoping the ask | Keep | Canvas | Already "selection is scope" |
 | Frames and overview totals | Replace | Portfolio table | |
 | Typed links with numbers | Extend | Typed, time-bounded links | |
 | Lanes and tidy | Merge | Default layout | Phone lanes read better |
-| Card drawn as the thing it is (page shows a screenshot) | Extend | Canvas of real things | The seed of direction 2; ~~double-quote bug on quotes~~ Done |
+| Card drawn as the thing it is (page shows a screenshot) | Extend | Canvas of real things | The seed of direction 2; ~~double-quote bug on quotes~~ Done. Done 2026-12-06: real page pictures, taken with Playwright when a snapshot is (`src/signal/shots.ts`), kept like evidence |
 | Signal line, rising numbers, pins | Keep | Canvas | |
 | Selection bar, right-click, ask box, `/` commands | Merge | The 13 verbs and ⌘K | Four places teach the same keys |
 | Hint line, keys sheet, ⌘K | Keep or extend | ⌘K lists every object and verb | |
@@ -197,8 +197,8 @@ What it lacks is what the architecture adds:
 | Card inspector | Extend | Leads with proof and next step | Done: look pickers moved to the foot |
 | What they said, live page preview | Extend | Evidence, page snapshots | Done: both write evidence; previews keep their history |
 | Confirm fact, next-step buttons | Keep | Top of inspector | ~~Next steps are the strongest agent feature, and buried~~ Done |
-| Facts lens | Replace | Proof under sentences | |
-| Copy panel | Extend | Tracked changes | |
+| Facts lens | Replace | Proof under sentences | Done 2026-12-06 on the canvas of real things (`views/things/RealThings.tsx`, `core/things.ts`); the lens stays on the Map |
+| Copy panel | Extend | Tracked changes | Started 2026-12-06: Claude's suggested copy and new words for a fact show as tracked changes on the canvas, with Keep edit and Undo; approving stays in the copy panel |
 | Bet sentence, starting bet, bet card | Keep | Inspector and portfolio row | The starting bet is hidden in a tab |
 | Compare GTMs | Merge | Portfolio table | Done 2026-12-06: ranks by chance of passing; "Best chance" only when the tests ran over the same dates |
 | Claude tab and thread | Replace | Ask in the inspector, plus history | Agent work lives only in chat; raw "exit 1" |
@@ -214,7 +214,7 @@ What it lacks is what the architecture adds:
 
 **Missing entirely from the app:**
 - ~~the portfolio table~~ Done 2026-12-06: the portfolio home (`views/PortfolioHome.tsx`)
-- proof under each sentence of real pages
+- ~~proof under each sentence of real pages~~ Done 2026-12-06: the canvas of real things, from each page's latest snapshot
 - ~~shared subjects~~ in the file, CLI and MCP since 2026-12-06; the app shows them only as card labels so far
 - typed, time-bounded links
 - fork, watch and compare on any object

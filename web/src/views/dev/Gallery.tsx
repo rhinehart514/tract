@@ -36,6 +36,7 @@ import { nextFor, placeClaims } from "../story/plain";
 import { StoryCard, type Card } from "../story/StoryCard";
 import { BetCard } from "@/components/patterns/Bet";
 import { ChangeReview } from "../board/ChangeReview";
+import { ProofLine, Tracked } from "../things/RealThings";
 import { assets, bet, claims, drafting, empty, outUntrue, LONG_LABEL, nodes, requests, waiting, ws } from "./fixtures";
 
 const noop = () => undefined;
@@ -228,6 +229,22 @@ export function Gallery() {
           />
         </Section>
 
+        <Section title="Proof under a sentence" note="On the canvas of real things: green when the code proves it, amber when only your docs say it or its proof changed, red when it's gone, gray when Tract couldn't check. Claude's edits show in place.">
+          <div className="max-w-md space-y-4 rounded-panel bg-background p-5 shadow-card">
+            <div>
+              <p className="text-base text-foreground">$295 to buy. Send the kit back within 60 days of delivery and we refund $100.</p>
+              <ProofLine claim={{ id: "a", text: "x", kind: "fact", status: "verified", anchor: { kind: "file", raw: "includes/order_flow.php", path: "includes/order_flow.php" }, confirmedExcerpt: "Return the kit within 60 days of delivery for a $100 refund.", currentExcerpt: "Return the kit within 60 days of delivery for a $100 refund.", confirmedOn: "2026-12-03T10:00:00Z" }} />
+            </div>
+            <div>
+              <p className="text-base text-foreground">
+                Eight motion sensors and <Tracked from="a personal review of your recordings" to="a person who reviews your first night and tells you where to move the sensors" />
+              </p>
+              <ProofLine claim={{ id: "b", text: "x", kind: "fact", status: "unverified", anchor: { kind: "lines", raw: "llms.txt#L17", path: "llms.txt", from: 17, to: 17 }, confirmedExcerpt: null, currentExcerpt: null }} />
+            </div>
+            <ProofLine claim={{ id: "c", text: "x", kind: "fact", status: "stale", anchor: { kind: "file", raw: "pricing.php", path: "pricing.php" }, confirmedExcerpt: "$25", currentExcerpt: "$29", confirmedOn: "2026-11-02T10:00:00Z" }} />
+            <ProofLine claim={{ id: "d", text: "x", kind: "fact", status: "verified", anchor: { kind: "url", raw: "https://example.com", url: "https://example.com" }, confirmedExcerpt: null, currentExcerpt: null, unchecked: "the page didn't answer" }} />
+          </div>
+        </Section>
         <Section title="States" note="Empty and error differ in copy and action; loading keeps the shape of what's coming.">
           <div className="grid gap-4 md:grid-cols-3">
             <State label="Empty" className="min-w-0 space-y-2 rounded-panel ring-1 ring-border">
