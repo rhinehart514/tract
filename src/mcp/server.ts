@@ -297,7 +297,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
       run(a.product, a.agent, [], [`asset:${a.asset_id}`]);
       const agent = who(a.agent);
       gtm.activity.record(a.product, { page: pageOf(a.product), who: agent, kind: "copy", said: `Suggested words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}`, cards: asset.card ? [asset.card] : [], run: runOf(a.product, agent, a.request_id) });
-      return text({ suggested: asset, failing: gtm.assets.verdict(a.product, { kind: asset.kind, title: asset.suggested?.title ?? "", body: asset.suggested?.body ?? "" }).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
+      return text({ suggested: asset, failing: gtm.assets.verdict(a.product, { kind: asset.kind, card: asset.card, title: asset.suggested?.title ?? "", body: asset.suggested?.body ?? "" }).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
     },
   );
 
