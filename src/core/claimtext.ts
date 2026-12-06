@@ -137,6 +137,14 @@ export const unbackedFigures = (text: string, backing: string[]): string[] => {
   return [...new Set(claims.match(FIGURE) ?? [])].filter((f) => !hasFigure(joined, f));
 };
 
+// Numbers on a card or in copy with no trail: no fact, result, reading or offer line has them, and
+// the text doesn't mark them as a guess. Digits that are part of a name (B2B, Web3, v2), an
+// ordinal (1st, step 2), a time (9am, 3:12) or "24/7" aren't numbers anyone could check.
+const NOT_NUMBERS = [/\b[a-z]+\d[\w]*\b/gi, /\b\d+(?:st|nd|rd|th)\b/gi, /\b(?:week|day|step|stage|phase|part|round|top|no\.?|#)\s*\d+\b/gi, /\b\d{1,2}(?::\d{2})?\s?(?:am|pm)\b/gi, /\b\d{1,2}:\d{2}\b/g, /\b24\/7\b/g];
+// Words that say a number is a guess, a goal or a forecast: an assumption, which is its own trail.
+export const ASSUMED = /\b(assum\w*|guess\w*|estimat\w*|est\.|forecast\w*|goal|target|aim(?:ing)?|hope|maybe|roughly|ballpark)\b|~\s*\$?\d/i;
+export const untracedFigures = (text: string, trail: string[]): string[] => (ASSUMED.test(text) ? [] : unbackedFigures(NOT_NUMBERS.reduce((t, re) => t.replace(re, " "), text), trail));
+
 // The same figure as a whole number, not part of another ("3" isn't in "2023" or "30").
 const hasFigure = (text: string, figure: string): boolean => {
   const bare = (x: string) => x.replace(/(\d),(\d)/g, "$1$2");
@@ -146,10 +154,14 @@ const hasFigure = (text: string, figure: string): boolean => {
 
 export const unknownCitations = (text: string, claims: Claim[]): string[] => citedIds(text).filter((id) => !claims.some((c) => c.id === id));
 
+// Words without the quote marks around them, so wrapping them in new ones never doubles up:
+// a quote card labelled "Who's hiring?" reads “Who's hiring?”, not “"Who's hiring?"”.
+export const unquote = (text: string): string => text.trim().replace(/^["“”„«»]+\s*/, "").replace(/\s*["“”«»]+$/, "");
+
 // A fact as a person reads it in a title or a line of output: its words, in quotes, cut near
 // `max` characters at a word. Never its id.
 export const quoted = (text: string, max = 80): string => {
-  const t = text.replace(/\s+/g, " ").trim();
+  const t = unquote(text.replace(/\s+/g, " "));
   if (t.length <= max) return `“${t}”`;
   const cut = t.slice(0, max - 1);
   const at = cut.lastIndexOf(" ");

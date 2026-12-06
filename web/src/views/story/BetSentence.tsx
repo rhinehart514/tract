@@ -26,8 +26,15 @@ const passStored = (text: string): string => {
   return m[2] ? `${m[1] ?? ""} paying ${m[2].replace(/^paying\s+/i, "")}` : `${m[1] ?? ""} paying`;
 };
 
-type Status = { s: "idle" } | { s: "saving" } | { s: "saved" } | { s: "bad-date" } | { s: "error"; message: string };
-const STATUS: Record<Exclude<Status["s"], "error">, { text: string; alert: boolean }> = { idle: { text: "", alert: false }, saving: { text: "Saving…", alert: false }, saved: { text: "Saved", alert: false }, "bad-date": { text: "Couldn't read that date. Try “Jan 5, 2027”.", alert: true } };
+type Status = { s: "idle" } | { s: "saving" } | { s: "saved" } | { s: "bad-date" } | { s: "bad-check-date" } | { s: "bad-check-n" } | { s: "error"; message: string };
+const STATUS: Record<Exclude<Status["s"], "error">, { text: string; alert: boolean }> = {
+  idle: { text: "", alert: false },
+  saving: { text: "Saving…", alert: false },
+  saved: { text: "Saved", alert: false },
+  "bad-date": { text: "Couldn't read that date. Try “Jan 5, 2027”.", alert: true },
+  "bad-check-date": { text: "Couldn't read that date. Try “Jan 15”.", alert: true },
+  "bad-check-n": { text: "Write the checkpoint as a whole number, like 3.", alert: true },
+};
 
 // Saves in order, each from the latest bet; the status says when the last one lands.
 function useBetSaves(product: string, bet: Bet | null, onSaved: () => void) {
@@ -91,10 +98,46 @@ export function BetSentence({ product, bet, onSaved }: { product: string; bet: B
         <Blank key={by} initial={by ? dateOf(by, true) : ""} label="Decision date" hint="when" invalid={status.s === "bad-date"} onType={() => setStatus({ s: "idle" })} onSave={saveDate} />
         {days !== null && <span className="tabular-nums"> ({days >= 0 ? `${days} ${days === 1 ? "day" : "days"} left` : `${-days} days ago`})</span>}: if fewer than <Blank initial={initial.pass} label="How many must pay" hint="how many" onSave={savePass} /> pay, I stop.
       </p>
+      <Checkpoint bet={bet} save={save} status={status} setStatus={setStatus} />
       <p role={shown.alert ? "alert" : undefined} aria-live="polite" className={cn("text-xs empty:hidden", shown.alert ? "text-destructive" : "text-muted-foreground")}>
         {shown.text}
       </p>
     </div>
+  );
+}
+
+type Saves = ReturnType<typeof useBetSaves>;
+
+// One checkpoint on the way, written here: both blanks, or neither. A file can hold more; the rest are kept.
+function Checkpoint({ bet, save, status, setStatus }: { bet: Bet | null; save: Saves["save"]; status: Status; setStatus: Saves["setStatus"] }) {
+  const first = bet?.checkpoints?.[0];
+  const [initial] = useState(first ? String(first.atLeast) : "");
+  const [by, setBy] = useState(first?.by ?? "");
+  const check = useRef({ by: first?.by ?? "", n: initial });
+  const keep = (part: "by" | "n", value: string) => {
+    check.current = { ...check.current, [part]: value };
+    const { by: cb, n } = check.current;
+    // Half-written: wait for the other blank.
+    if (Boolean(cb) !== Boolean(n)) return;
+    save((b) => ({ ...b, checkpoints: [...(cb && n ? [{ by: cb, atLeast: Number(n) }] : []), ...(b.checkpoints ?? []).slice(1)] }));
+  };
+  const saveN = (text: string) => {
+    if (text && !/^\d+$/.test(text)) setStatus({ s: "bad-check-n" });
+    else keep("n", text);
+  };
+  const saveBy = (text: string) => {
+    const iso = text ? readDate(text) : "";
+    if (iso === null) {
+      setStatus({ s: "bad-check-date" });
+      return;
+    }
+    setBy(iso);
+    keep("by", iso);
+  };
+  return (
+    <p className="text-sm text-muted-foreground">
+      On the way, if fewer than <Blank initial={initial} label="Checkpoint count" hint="how many" invalid={status.s === "bad-check-n"} onSave={saveN} /> by <Blank key={by} initial={by ? dateOf(by, true) : ""} label="Checkpoint date" hint="when" invalid={status.s === "bad-check-date"} onType={() => setStatus({ s: "idle" })} onSave={saveBy} />, I stop early. <span className="text-xs">(optional)</span>
+    </p>
   );
 }
 

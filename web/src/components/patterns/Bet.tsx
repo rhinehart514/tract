@@ -4,7 +4,7 @@
 import { Hourglass } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Bet, Stage } from "@core/types.ts";
-import { paceOf, paceWords, primaryOf, startOf, targetOf, type PaceVerdict } from "@core/bet.ts";
+import { checkpointsOf, checkpointWords, isAmount, nextCheckpoint, paceDetail, paceOf, paceWords, primaryOf, startOf, targetOf, type Pace, type PaceVerdict } from "@core/bet.ts";
 import { modalOpen, modded, typing, useKeys } from "@/hooks/useKeys";
 import { api } from "@/lib/api";
 import { cn, dateOf, messageOf, todayIso } from "@/lib/utils";
@@ -46,12 +46,16 @@ export function Ring({ value, size = 28, stroke = 3, dead = false, children, lab
 export type Counter = { label: string; value: number; source: string };
 type Option = { id: string; label: string; sub: string; key: string; run: () => void };
 
-// The bet's state and its writes: save, make a call, test 14 days longer.
-function useBet(product: string, bet: Bet, counters: Counter[], onChanged: () => void) {
+// The count filled in from results that came back by ref: its number, where it came from, its steps.
+export type ByRef = { n: number; says: string; tally: { on: string; n: number }[] } | null;
+
+// The bet's state and its writes: save, make a call, test 14 days longer. Saves send the
+// person's own bet; the count shown may come from a tool or from results by ref.
+function useBet(product: string, bet: Bet, counters: Counter[], { byRef, onChanged }: { byRef: ByRef; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const auto = primaryOf(bet.primary, counters);
-  const n = auto ? auto.value : (bet.count?.n ?? 0);
+  const n = auto ? auto.value : (byRef?.n ?? bet.count?.n ?? 0);
   const save = (next: Bet) => {
     setBusy(true);
     setError(null);
@@ -69,14 +73,26 @@ function useBet(product: string, bet: Bet, counters: Counter[], onChanged: () =>
   return { busy, error, auto, n, save, call, longer };
 }
 
-export function BetCard({ product, bet, gtm, onChanged, onEdit, counters }: { product: string; bet: Bet; gtm: string; onChanged: () => void; onEdit: () => void; counters: Counter[] }) {
+// How the test stands: its chance of passing, the detail, and the next checkpoint (missed says stop).
+const outlookOf = (bet: Bet, n: number, o: { today: string; live: boolean; byRef: ByRef }) => {
+  if (bet.stage !== "testing") return { pace: null, checkpoint: null };
+  const of = targetOf(bet.test?.pass);
+  const pace = paceOf({ n, of, start: startOf(bet), by: bet.test?.by ?? "", amount: isAmount({ pass: bet.test?.pass, primary: bet.primary }) }, o.today);
+  // A tool's reading has no day-by-day history here, so today's count stands in for a checkpoint's day.
+  const tally = o.byRef?.tally ?? bet.tally ?? [];
+  return { pace, checkpoint: nextCheckpoint(checkpointsOf({ ...bet, tally }, n, o.today, o.live ? [] : tally)) };
+};
+
+// byRef: the count filled in from results by ref. children: what shows under the count (pulling results).
+export function BetCard({ product, bet, gtm, onChanged, onEdit, counters, byRef, children }: { product: string; bet: Bet; gtm: string; onChanged: () => void; onEdit: () => void; counters: Counter[]; byRef: ByRef; children?: React.ReactNode }) {
   const [now] = useState(() => Date.now());
   const [killing, setKilling] = useState(false);
-  const b = useBet(product, bet, counters, onChanged);
+  const b = useBet(product, bet, counters, { byRef, onChanged });
   const of = targetOf(bet.test?.pass);
   const dead = bet.stage === "killed";
-  const pace = bet.stage === "testing" ? paceOf({ n: b.n, of, start: startOf(bet), by: bet.test?.by ?? "" }, todayIso(new Date(now))) : null;
-  const options = optionsFor(b, { dead, kill: () => setKilling(true), killFirst: pace?.verdict === "over" && of !== null && b.n < of });
+  const { pace, checkpoint } = outlookOf(bet, b.n, { today: todayIso(new Date(now)), live: b.auto !== null, byRef });
+  const over = pace?.verdict === "over" && of !== null && b.n < of;
+  const options = optionsFor(b, { dead, kill: () => setKilling(true), killFirst: over || checkpoint?.state === "missed" });
   // The keys on the rows work while the bet card has focus (B on the board brings it there).
   const card = useRef<HTMLElement>(null);
   useKeys((e) => {
@@ -94,8 +110,9 @@ export function BetCard({ product, bet, gtm, onChanged, onEdit, counters }: { pr
         <Due days={days} dead={dead} />
       </header>
       <BetLine bet={bet} n={b.n} of={of} onEdit={onEdit} />
-      {!dead && <Counting bet={bet} b={b} counters={counters} of={of} />}
-      {pace && <p role="status" className={cn("text-xs leading-relaxed", PACE_TONE[pace.verdict])}>{paceWords(pace)}</p>}
+      {!dead && <Counting bet={bet} b={b} counters={counters} of={of} says={byRef?.says} />}
+      {!dead && children}
+      <Outlook pace={pace} checkpoint={checkpoint} />
       {killing ? <KillForm busy={b.busy} onKill={(why) => b.call("killed", why)} onCancel={() => setKilling(false)} /> : <Calls options={options} busy={b.busy} />}
       {b.error && <p className="text-xs text-destructive">{b.error}</p>}
     </section>
@@ -131,6 +148,23 @@ function BetLine({ bet, n, of, onEdit }: { bet: Bet; n: number; of: number | nul
   );
 }
 
+function Outlook({ pace, checkpoint }: { pace: Pace | null; checkpoint: ReturnType<typeof nextCheckpoint> }) {
+  const detail = pace ? paceDetail(pace) : null;
+  const missed = checkpoint?.state === "missed";
+  return (
+    <>
+      {pace && <p role="status" className={cn("text-xs leading-relaxed", PACE_TONE[pace.verdict])}>{paceWords(pace)}</p>}
+      {detail && <p className="text-xs leading-relaxed text-muted-foreground tabular-nums">{detail}</p>}
+      {checkpoint && (
+        <p className={cn("flex items-start gap-2 text-xs leading-relaxed", missed ? "text-warning" : "text-muted-foreground")}>
+          <span className={cn("mt-[5px] size-1.5 shrink-0 rounded-full", missed ? "bg-warning" : "ring-1 ring-muted-foreground")} aria-hidden="true" />
+          {checkpointWords(checkpoint)}
+        </p>
+      )}
+    </>
+  );
+}
+
 const stopRule = (bet: Bet): string => {
   if (!bet.test?.pass) return "No stop rule yet. Click to write one.";
   return `Stop if fewer than ${bet.test.pass}${bet.test.by ? ` by ${dateOf(bet.test.by)}` : ""}.`;
@@ -150,7 +184,7 @@ function Due({ days, dead }: { days: number | null; dead: boolean }) {
 const PILL = "h-7 rounded-full bg-muted px-2.5 text-foreground outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45";
 
 // How the bet is counted: live from a tool, or by hand with + 1 (and the pips under it).
-function Counting({ bet, b, counters, of }: { bet: Bet; b: ReturnType<typeof useBet>; counters: Counter[]; of: number | null }) {
+function Counting({ bet, b, counters, of, says }: { bet: Bet; b: ReturnType<typeof useBet>; counters: Counter[]; of: number | null; says?: string }) {
   const [picking, setPicking] = useState(false);
   if (b.auto)
     return (
@@ -186,7 +220,7 @@ function Counting({ bet, b, counters, of }: { bet: Bet; b: ReturnType<typeof use
             Count it from a tool
           </button>
         )}
-        <span className="min-w-0 flex-1 truncate">{bet.count?.on ? `Last counted ${dateOf(bet.count.on)}` : "Not counted yet"}</span>
+        <span className="min-w-0 flex-1 truncate">{says ?? (bet.count?.on ? `Last counted ${dateOf(bet.count.on)}` : "Not counted yet")}</span>
         {b.n > 0 && (
           <button type="button" disabled={b.busy} onClick={() => count(b.n - 1)} aria-label="One fewer" className={cn(PILL, "w-7 px-0")}>
             −

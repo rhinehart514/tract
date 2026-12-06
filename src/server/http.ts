@@ -17,6 +17,7 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import type { AgentRunner } from "../canvas/runner.ts";
+import { pullNow } from "../canvas/results.ts";
 import { primaryOf } from "../core/bet.ts";
 import { ASSET_KINDS, RULE_KINDS, STAGES, type Bet, type RuleScope, type Stage } from "../core/types.ts";
 import { defaultDbPath } from "../shared/db.ts";
@@ -53,6 +54,8 @@ const BetIn = z.object({
   // Left out, the count stays as last saved: a keep/kill call never undoes a count typed a moment before.
   count: z.object({ n: z.number().int().min(0).max(1_000_000), on: z.string().regex(DATE) }).nullable().optional(),
   log: z.array(z.object({ on: z.string().max(40), stage: z.enum(STAGES), why: z.string().max(300).default(""), n: z.number().int().min(0).max(1_000_000).optional() })).max(200).default([]),
+  // Earlier checks on the way. Left out, they stay as last saved; [] clears them.
+  checkpoints: z.array(z.object({ by: z.string().regex(DATE), atLeast: z.number().int().min(0).max(1_000_000) })).max(12).optional(),
 });
 const YouIn = z.object({ name: Line.default(""), buyer: Line.default(""), channels: z.array(Line).max(10).default([]), communities: z.array(Line).max(10).default([]), voice: z.array(Line).max(20).default([]) });
 const AssetPatch = z.object({ kind: z.enum(ASSET_KINDS).optional(), card: z.string().max(80).nullable().optional(), title: z.string().max(300).optional(), body: z.string().max(20000).optional(), file: z.string().max(300).nullable().optional(), to: z.string().max(320).nullable().optional() });
@@ -367,10 +370,21 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: s
       const was = gtm.truth.offer(P).bet;
       const reading = primaryOf(b.primary, Object.values(gtm.readings.latest(P)).flat());
       const log = b.log.map((e, i) => (reading && i >= (was?.log.length ?? 0) && e.n === undefined ? { ...e, n: reading.value } : e));
-      const saved = gtm.truth.setBet(P, { ...b, log, count: b.count === undefined ? (was?.count ?? null) : b.count });
+      const checkpoints = b.checkpoints ?? was?.checkpoints;
+      const saved = gtm.truth.setBet(P, { ...b, log, count: b.count === undefined ? (was?.count ?? null) : b.count, checkpoints: checkpoints?.length ? checkpoints : undefined });
       const said = betSaid(b, was);
       if (said) gtm.record(P, { who: "you", kind: "bet", said });
       return c.json(saved);
+    })
+
+    // Pull what came back by ref from the tools the person granted (read-only, Haiku, a few cents,
+    // within the product's daily ceiling). Nothing is sent or changed: results are stored and the
+    // bet's count fills in from them.
+    .post("/api/products/:product/results/pull", async (c) => {
+      const P = c.req.param("product");
+      gtm.truth.repoOf(P);
+      const r = await pullNow(gtm, runner, P);
+      return c.json({ ok: r.ok, recorded: r.recorded, note: r.note, missing: r.missing, costUsd: r.costUsd, since: r.since });
     })
 
     // Starting a product: Claude drafts it, or (without Claude Code, or by choice) a blank file to fill by hand.

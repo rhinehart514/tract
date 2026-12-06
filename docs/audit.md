@@ -35,8 +35,11 @@ What it lacks is what the architecture adds:
 
 ## Where it's misaligned
 
-1. **Nothing measured comes back.** Refs go out only on Gmail drafts. Readings attach to cards by a
-   free-text label. The v3 migration dropped outcomes entirely.
+1. ~~**Nothing measured comes back.** Refs go out only on Gmail drafts. Readings attach to cards by a
+   free-text label. The v3 migration dropped outcomes entirely.~~ Done 2026-12-06: refs ride every link
+   that leaves, outcomes by ref land in `signal_outcomes`, and while Tract is open it pulls them once a
+   day per product with a granted tool, within $0.25 a day (`src/canvas/schedule.ts`). They show on the
+   copy's chip, in the catch-up and under the bet's count. Readings are still keyed by label.
 2. **Copy stores rendered words, not references.** Citations are rendered into text at write time
    (`src/mcp/server.ts`), so a fact change can't flow into copy, and named values have nowhere to attach.
 3. **History lives in three places and change shows in six.**
@@ -44,10 +47,12 @@ What it lacks is what the architecture adds:
    - Shown in: History, Every write, Replay, Change review, catch-up, checkpoints.
    - Undo works six ways.
    - Facts are overwritten or deleted, never superseded.
-4. **Evidence can change after the fact.** A signal's status changes in place, previews are overwritten,
-   and url proof never fetches the page.
+4. ~~**Evidence can change after the fact.** A signal's status changes in place, previews are overwritten,
+   and url proof never fetches the page.~~ Done 2026-12-06: evidence records are immutable and
+   content-hashed; a signal points at its record and keeps only inbox status; page snapshots keep every
+   version; url proof is checked against the page's latest snapshot.
 5. **Cards own their data.** One audience has five unlinked representations. Rules scoped to an audience
-   never run, because copy is always checked with `audience: "default"` (`src/app.ts`).
+   never ran, because copy was always checked with `audience: "default"` (`src/app.ts`; now fixed).
 6. **Three concepts of a run** (requests, agent runs, MCP runs). The runner now uses the Agent SDK
    (spend cap, cost, structured answer) and its prompt no longer asks for a branch name; the three
    concepts are still separate.
@@ -55,7 +60,7 @@ What it lacks is what the architecture adds:
    proposals, keep or undo runs, manage GTMs or edit your profile from the CLI. That breaks the
    headless-first rule. Keeping these off MCP is right (ADR 0001); the CLI is where they belong.
 8. **MCP returns text only:** no `outputSchema`, no `structuredContent`, no resources. (Started 2026-12-06:
-   `get_channels` and `get_channel` return typed structured content; the rest is still text.)
+   `get_channels`, `get_channel` and `get_evidence` return typed structured content; the rest is still text.)
 
 ## Backend
 
@@ -63,24 +68,24 @@ What it lacks is what the architecture adds:
 |---|---|---|---|---|---|---|
 | `.tract` read/write | truth/files.ts | zod schema, fixed key order, atomic write | Storage (git) | Keep | 4,5,8 | Reads can write: `offer()` adopts versions and locks code facts, so a read can create a git diff |
 | Product registry | truth/index.ts | Register, forget, list | Subject (product) | Keep | 2,5 | The id is the file slug; there's no stable id |
-| Proof anchors | truth/anchors.ts | file, lines, path#phrase, url; sha fingerprint; reads the staged index | Claim proof | Extend | 3 | url anchors hash the address, never the page |
-| Claim verify and lock | truth/index.ts | verified, stale, removed, unverified; emits `CodeClaimChanged` | Claim | Extend | 4 | No `valid_from`, `valid_to`, confidence or author |
+| Proof anchors | truth/anchors.ts | file, lines, path#phrase, url; sha fingerprint; reads the staged index | Claim proof | Extend | 3 | ~~url anchors hash the address, never the page~~ Done: a url anchor's fingerprint is its latest page snapshot's hash; a fetch failure keeps the last status; `tract check` skips pages unless `--web` |
+| Claim verify and lock | truth/index.ts | verified, stale, removed, unverified; emits `CodeClaimChanged` | Claim | Extend | 4 | ~~No `valid_from`, `valid_to`, confidence or author~~ Done 2026-12-06: every claim has `kind`, `since`, `by`, optional `confidence`, and `was` (earlier versions with since/until/by); a decision locks on its words |
 | Confirm fact | truth/index.ts | A person locks the fingerprint | Claim | Keep | 4 | |
-| Revise or drop fact | truth/files.ts | Overwrites or deletes | Claim | Replace | 4 | Should supersede |
-| Fact-change proposals | truth/index.ts | Agent proposes; checked against the code | Claim | Keep | 4 | The model for "agents propose" |
-| Rule and offer proposals | truth_proposals | Wait for a person | Safety | Keep | 1 | The offer payload is an unvalidated cast |
-| Strategy rules | core/rulecheck.ts | avoid, replace, max words, max items, note, by scope | Claim (decision) | Keep | 5 | The audience scope never runs |
+| Revise or drop fact | truth/files.ts | ~~Overwrites or deletes~~ Supersedes: the old version ends and stays under the claim; a drop moves it to `dropped` | Claim | Replace | 4 | Done 2026-12-06 (`supersedeClaim`, `claimHistory`, `tract facts --history <id>`) |
+| Fact-change proposals | truth/index.ts | Agent proposes; checked against the code | Claim | Keep | 4 | The model for "agents propose". Now one claim change (`ClaimChange`) for every kind: fact, belief (evidence ids), assumption (value, unit), decision |
+| Rule and offer proposals | truth_proposals | Wait for a person | Safety | Keep | 1 | ~~The offer payload is an unvalidated cast~~ Done 2026-12-06: offer and rule payloads are validated when proposed and accepted |
+| Strategy rules | core/rulecheck.ts | avoid, replace, max words, max items, note, by scope | Claim (decision) | Keep | 5 | ~~The audience scope never runs~~ Done |
 | Rules from edits | core/edits.ts | Turns your edits into suggested rules | Memory | Keep | - | Only the app calls it |
 | Offer | truth/files.ts | Promise, buyer, offer, audiences, pillars, product-wide | Claims and subjects | Replace | 5,8 | A "default" audience is made up from the buyer; no offer per GTM |
 | Truth version hash | truth/files.ts | 8-character hash stamped on signals and runs | Time | Merge | 4 | Almost nothing reads it |
 | Copy checks | core/checks.ts, claimtext.ts | Facts confirmed, paraphrase, contradiction, unbacked figures, buyer words | Proof on assets | Keep | 3,8 | Figures matched as strings, with no trail to evidence |
 | Citations `{claim.id}` | claimtext.ts | Renders a fact's words into copy | Named values | Replace | 8 | Rendered at write time, so a change can't flow |
 | Channels | core/channels.ts, lint.ts, compose.ts | Six channels with limits and prefilled links | Subject (channel) | Extend | 5 | Done 2026-12-06: seeded the distribution index (`core/distribution.ts`) with sourced, dated limits, rules and bindings; Bluesky fixed to 300. Still no reach or outcomes |
-| Ref tagging | core/ref.ts | Adds `?ref=` to links | Attribution | Extend | 6 | Only Gmail drafts are tagged; nothing reads refs back |
+| Ref tagging | core/ref.ts | Adds `?ref=` to links; Stripe Payment Links also get `client_reference_id` | Attribution | Extend | 6 | Done 2026-12-06: published files, copied posts, Gmail drafts and Open in Gmail all carry the ref, idempotently; `refsIn` reads them back. Outcomes by ref land in `signal_outcomes` |
 | Copy save and suggest | truth/assets.ts | Person edits; agent fills one suggestion slot | Asset | Keep | 8 | One slot, not tracked changes |
 | Approve bound to hash | truth/assets.ts | Hash of words and recipient; facts never overridden | Asset, safety | Extend | 1,8 | No template approval; no "what it touches" line |
-| Publish to repo | truth/assets.ts | Writes approved text into a repo file safely | Asset | Extend | 8 | Writes the working tree, not a PR; no refs |
-| Deliver | truth/assets.ts | Marks a send; answered finds close | Asset to outcome | Extend | 6 | No outcome row |
+| Publish to repo | truth/assets.ts | Writes approved text into a repo file safely | Asset | Extend | 8 | Writes the working tree, not a PR. ~~No refs~~ Done: links carry the ref |
+| Deliver | truth/assets.ts | Marks a send; answered finds close | Asset to outcome | Extend | 6 | ~~No outcome row~~ Done 2026-12-06: results come back by the copy's ref as outcomes (`signal/outcomes.ts`, `record_outcome`, `tract outcomes`), totalled per piece in `core/outcomes.ts` |
 | Gmail draft run | canvas/runner.ts | Agent SDK run (Haiku, $0.25 cap) with only `create_draft` allowed; saved only on Gmail's own result | Safety | Replace | 1 | Done: on the SDK. Next: a PreToolUse `defer` so the person's yes resumes the run |
 | Coherence alerts | canvas/index.ts, coherence.ts | Stale claims and copy the code no longer backs | Proof | Merge | 3,4 | Copy only, not bets or cards. The two kinds never raised are deleted (2026-12-06) |
 | Event bus | shared/events.ts | Persists events, calls handlers | Time | Merge | 4 | The events table is written and never read |
@@ -91,26 +96,26 @@ What it lacks is what the architecture adds:
 | Undo and keep agent change | truth/architecture.ts | 20 earlier boards in `.tract` | Time | Merge | 4 | One of three histories |
 | Trust switch | product_settings | Agents' board changes settle as they land | Safety | Keep | 1 | |
 | GTM pages | truth/pages.ts | Swaps board, history and bet | Bet arms | Extend | 8 | No offer per page; opening a page rewrites the file |
-| Bet | core/bet.ts | Stage, says, test, primary, count, tally, log | Bet | Extend | 6,7 | No linked claims, assets, channel or forecast; target read from prose |
-| Pace and moments | core/bet.ts | Straight-line projection; copy within 7 days gets credit | Math | Replace | 7 | Guessed credit, not by ref |
+| Bet | core/bet.ts | Stage, says, test, primary, count, tally, log | Bet | Extend | 6,7 | No linked claims, assets, channel or forecast; target read from prose. Done 2026-12-06: the count and tally fill in from outcomes whose kind the primary names (`measureOf`, `betCountOf`), each step traced to its outcomes; a typed count wins on its day |
+| Pace and moments | core/bet.ts, chance.ts | Chance of passing; copy within 7 days gets credit | Math | Replace | 7 | Guessed credit, not by ref. Pace now reads the count from outcomes; moments still guess credit. Done 2026-12-06: the straight line is replaced by the chance of passing (Poisson rate, gamma posterior, `core/chance.ts`), "too early to tell" below a minimum, no odds on money; checkpoints on the way are kept in the bet and shown on the card, in `tract status` and the portfolio |
 | Bet suggestion and dates | core/dates.ts | Starting bet from the buyer and price | Math | Keep | 7 | App only |
-| Briefs | canvas/board.ts | Agent's read and next step per card | Claim (belief) | Merge | 4 | No proof or confidence |
+| Briefs | canvas/board.ts | Agent's read and next step per card | Claim (belief) | Merge | 4 | ~~No proof or confidence~~ Done 2026-12-06: each read is also a belief by the agent (`brief.<card>`) with its confidence, superseded by the next one |
 | Agent requests | canvas/requests.ts | File, dedupe, run, recover | Agents | Merge | 1 | The `branch` column is always "production" |
 | Runner | canvas/runner.ts | Agent SDK `query()`: allow-list enforced by canUseTool and PreToolUse, outside content fenced by PostToolUse, `maxBudgetUsd`, JSON-schema answer, 6-minute abort | Agents | Replace | 1 | Done. Cost, time and model are kept on the request and shown under the answer |
 | Start a product | truth/start.ts | Draft checked against anchors; hook, rules | Subject, claims | Keep | 1 | |
 | `tract check` and commit hook | truth/check.ts | Stale or removed facts fail | Proof (instant) | Keep | 3 | |
-| GTM checks (CI) | canvas/gtmchecks.ts | Bet, copy, facts, links, numbers, frames | Verifier | Extend | 7 | No unsourced-number check |
+| GTM checks (CI) | canvas/gtmchecks.ts | Bet, copy, facts, links, numbers, frames | Verifier | Extend | 7 | ~~No unsourced-number check~~ Done 2026-12-06: numbers on cards and in copy with no fact, result, reading, offer line or "guess" behind them warn (`untracedFigures`); a missed checkpoint warns |
 | Link check | canvas/gtmchecks.ts | Fetches card URLs, cached 10 minutes | Evidence | Merge | 3 | Results never stored |
 | Activity and heat | canvas/activity.ts | Every write in words with a board copy; pruned at 800 | Time | Merge | 4 | Lossy, and duplicates the board per row |
 | Agent runs | canvas/activity.ts | Writes grouped into keep or undo | Agents | Merge | 1 | |
 | Checkpoints | canvas/activity.ts | Named board snapshots | Time | Merge | 4 | Board only: not copy, bet or facts |
 | `runs` log | src/app.ts | MCP tool calls | Agents | Merge | 1 | A third run concept |
-| Signals | signal/index.ts, signals.ts | Finds with evidence, strength, themes, status | Evidence | Replace | 3 | Status changes in place; no hash; untrusted text not tagged |
+| Signals | signal/index.ts, signals.ts | Finds with evidence, strength, themes, status | Evidence | Replace | 3 | ~~Status changes in place; no hash; untrusted text not tagged~~ Done: each signal points at an immutable evidence record (signal/evidence.ts); status is inbox state; MCP output marks the words untrusted |
 | Dismiss to rule | signal/index.ts | Three dismissals with one reason propose a rule | Memory | Merge | - | The rule says "score down" but nothing scores |
-| Card evidence links | arch_evidence | Pins finds to cards | Link | Replace | 5 | Points at a card, not an object; not time-bounded |
+| Card evidence links | arch_evidence | Pins finds to cards | Link | Replace | 5 | Points at a card, not an object; not time-bounded. `add_signal` now takes `card`, so adding and pinning is one call (`link_evidence` kept) |
 | Entities | signal/entities.ts | People and companies by email or URL | Subject | Extend | 5,6 | No merge history; hardly read |
-| Readings | signal/readings.ts | Numbers per card and label | Outcome, evidence | Extend | 6 | Keyed by free text, not ref |
-| Previews | signal/previews.ts | Open Graph fetch, overwritten | Evidence | Replace | 3 | Becomes a kept page snapshot |
+| Readings | signal/readings.ts | Numbers per card and label | Outcome, evidence | Extend | 6 | Keyed by free text, not ref. Outcomes by ref now sit beside them; folding readings into outcomes is open |
+| Previews | signal/previews.ts | Open Graph fetch, overwritten | Evidence | Replace | 3 | ~~Becomes a kept page snapshot~~ Done: every distinct version is kept as evidence, the preview is the latest; `get_evidence` diffs the last two. Playwright `ariaSnapshot()` is the planned extractor |
 | Connectors and filter | signal/connectors.ts | Lists servers; name-based read-only filter | Safety | Replace | - | The per-server trust policy needs your yes |
 | Unannounced commits | truth/shipped.ts | Commits since the last changelog | Evidence (code) | Keep | 3 | Runs on every read |
 | Lost file recovery | truth/lost.ts | Restores a deleted `.tract` from git | None | Keep | - | |
@@ -118,7 +123,8 @@ What it lacks is what the architecture adds:
 | Portfolio rows | src/app.ts | Bet, days left, number, pace | Portfolio | Extend | 9 | |
 | Gate | src/app.ts | Ranked waiting items | Decide | Extend | 9 | Runs `git log` per product on every call |
 | Storage and migrations | shared/db.ts, sql.ts | One SQLite file; sync calls | Storage | Replace | 2 | 76 sync call sites; v3 dropped what 0014 brings back |
-| Live updates | server/live.ts | File watch and polling | Surfaces | Replace | 2 | Tied to SQLite |
+| Live updates | server/live.ts | File watch and polling | Surfaces | Replace | 2 | Tied to SQLite. Outcomes and pulls now push to the board too, so a scheduled pull lands while it's open |
+| Results schedule | canvas/schedule.ts | Pulls results once a day per product with a granted tool (and on startup if the last pull is a day old); $0.25 a day per product, enforced on every pull and recorded | Monitor | Extend | 6 | Runs only while Tract is open: no launchd job yet |
 
 ## Interfaces
 
@@ -140,10 +146,10 @@ What it lacks is what the architecture adds:
 | Verdict | Tools |
 |---|---|
 | Keep | `start_product`, `open_board`, `suggest_asset`, `begin_run`, checkpoints, `fork_gtm`, the three prompts |
-| Make typed and subscribable | `get_portfolio`, `get_offer`, `get_signals`, `get_assets`, `get_architecture`, `get_activity`, `get_checks`, `list_checkpoints` |
-| Merge | `list_products` into `get_portfolio`; `get_coherence_alerts` into `get_checks`; `get_runs` into `get_activity`; `link_evidence` into `add_signal`; `propose_offer_change`, `propose_rule` and `propose_fact_change` into one claim change that supersedes |
-| Replace | `write_brief` becomes a belief claim with authorship and confidence; `resolve_agent_request` goes away with the SDK runner |
-| Extend | `add_signal` writes immutable evidence; `record_reading` ties to refs; `propose_architecture` moves from whole-board replace to per-object patches |
+| Make typed and subscribable | `get_portfolio`, ~~`get_offer`~~ (typed 2026-12-06, with each claim's kind, since and by), `get_signals`, `get_assets`, `get_architecture`, `get_activity`, `get_checks`, `list_checkpoints` |
+| Merge | `list_products` into `get_portfolio`; `get_coherence_alerts` into `get_checks`; `get_runs` into `get_activity`; `link_evidence` into `add_signal`; ~~`propose_offer_change`, `propose_rule` and `propose_fact_change` into one claim change that supersedes~~ `propose_claim_change` added 2026-12-06 (every kind, supersedes on accept); `propose_fact_change` goes through the same check and supersede; rule and offer proposals stay separate until rules and the offer become claims (steps 5, 8) |
+| Replace | ~~`write_brief` becomes a belief claim with authorship and confidence~~ done 2026-12-06 (it still writes the brief); `resolve_agent_request` goes away with the SDK runner |
+| Extend | ~~`add_signal` writes immutable evidence~~ (done, and takes `card`); `get_evidence` added, typed; `record_reading` ties to refs; `propose_architecture` moves from whole-board replace to per-object patches |
 
 **HTTP API (about 45 routes).**
 - **Kept** behind the app.
@@ -157,41 +163,41 @@ What it lacks is what the architecture adds:
 | Surface | Verdict | Target home | Notes |
 |---|---|---|---|
 | App shell, hash routes, card deep links | Keep | Product canvas | |
-| Product menu with waiting counts | Replace | Portfolio table and decisions | Count disagrees with the Inbox |
+| Product menu with waiting counts | Replace | Portfolio table and decisions | ~~Count disagrees with the Inbox~~ Done |
 | Recovery, start a product, empty board, draft from code | Keep | Canvas empty states | |
 | Settings sheet (tools, you, rules) | Merge | Inspector, CLI and MCP | Three unrelated things |
 | Connectors | Replace | Trust policy | Needs your yes |
 | You | Replace | Shared subject | |
 | Top bar | Extend | Canvas | Agent presence is only a pill |
 | Getting started | Delete | Empty state | Asks for the bet a sixth time |
-| GTM list | Extend | Portfolio, per product | "1 cards" bug |
-| Inbox list, gate, phone deck, pins, menu count | Merge | One ranked decision list | Waiting shows in four places; the deck is the best decision UI |
+| GTM list | Extend | Portfolio, per product | ~~"1 cards" bug~~ Done |
+| Inbox list, gate, phone deck, pins, menu count | Merge | One ranked decision list | Waiting shows in four places; the deck is the best decision UI. Menu count and Inbox now agree |
 | Layers list | Delete | ⌘K | |
-| Card look pickers (shape, area, picture) | Delete | Derived | Sit above the next step |
-| FreeCanvas | Replace | Canvas of real things | Fit stops at 60% |
+| Card look pickers (shape, area, picture) | Delete | Derived | ~~Sit above the next step~~ Done: folded under Style at the foot |
+| FreeCanvas | Replace | Canvas of real things | ~~Fit stops at 60%~~ Done |
 | Selection scoping the ask | Keep | Canvas | Already "selection is scope" |
 | Frames and overview totals | Replace | Portfolio table | |
 | Typed links with numbers | Extend | Typed, time-bounded links | |
 | Lanes and tidy | Merge | Default layout | Phone lanes read better |
-| Card drawn as the thing it is (page shows a screenshot) | Extend | Canvas of real things | The seed of direction 2; double-quote bug on quotes |
+| Card drawn as the thing it is (page shows a screenshot) | Extend | Canvas of real things | The seed of direction 2; ~~double-quote bug on quotes~~ Done |
 | Signal line, rising numbers, pins | Keep | Canvas | |
 | Selection bar, right-click, ask box, `/` commands | Merge | The 13 verbs and ⌘K | Four places teach the same keys |
 | Hint line, keys sheet, ⌘K | Keep or extend | ⌘K lists every object and verb | |
 | Inline card editor | Keep | Canvas | |
-| Card inspector | Extend | Leads with proof and next step | |
-| What they said, live page preview | Extend | Evidence, page snapshots | |
-| Confirm fact, next-step buttons | Keep | Top of inspector | Next steps are the strongest agent feature, and buried |
+| Card inspector | Extend | Leads with proof and next step | Done: look pickers moved to the foot |
+| What they said, live page preview | Extend | Evidence, page snapshots | Done: both write evidence; previews keep their history |
+| Confirm fact, next-step buttons | Keep | Top of inspector | ~~Next steps are the strongest agent feature, and buried~~ Done |
 | Facts lens | Replace | Proof under sentences | |
 | Copy panel | Extend | Tracked changes | |
 | Bet sentence, starting bet, bet card | Keep | Inspector and portfolio row | The starting bet is hidden in a tab |
-| Compare GTMs | Merge | Portfolio table | |
+| Compare GTMs | Merge | Portfolio table | Done 2026-12-06: ranks by chance of passing; "Best chance" only when the tests ran over the same dates |
 | Claude tab and thread | Replace | Ask in the inspector, plus history | Agent work lives only in chat; raw "exit 1" |
 | Claude's dashed cards, Keep and Undo | Extend | Tracked changes | |
-| Change review, History, Activity, Replay, Checkpoints, Catch-up | Merge | One history you can scrub | Six surfaces, six undo paths; catch-up barely triggers |
+| Change review, History, Activity, Replay, Checkpoints, Catch-up | Merge | One history you can scrub | Six surfaces, six undo paths; ~~catch-up barely triggers~~ Done |
 | ⌘Z undo stack | Keep | History engine | |
 | Trust switch | Keep | Product inspector | Hidden in a third tab |
 | Checks pill | Extend | Marks on objects | Goes red with nothing marked on the cards |
-| Numbers strip | Merge | Portfolio and canvas | Blames agents for noise |
+| Numbers strip | Merge | Portfolio and canvas | ~~Blames agents for noise~~ Done |
 | Notifications, live events, optimistic saves | Keep | Infrastructure | |
 | Phone lists and card sheet | Keep | Phone canvas | |
 | Dev gallery, design-system primitives | Keep | Dev and everywhere | |
@@ -235,14 +241,14 @@ ask first.
 
 ## Bugs found along the way
 
-- Copy is always checked against the `default` audience (`src/app.ts`).
+- ~~Copy is always checked against the `default` audience (`src/app.ts`).~~ Done: checked against its card's audience.
 - ~~Bluesky's limit is coded as 280; it's 300.~~ Fixed 2026-12-06: Bluesky posts up to 300 open in Bluesky; the check still warns past X's 280.
-- "1 cards".
-- Quote cards show double quote marks.
-- "Replay today" includes yesterday.
-- Catch-up's last-seen time resets on `pagehide`, so it barely triggers.
-- Waiting counts disagree: 9 in the menu, 8 in the Inbox, 3 on the checks pill.
-- The numbers strip flags any 20% drop and names an agent as the cause.
-- Fit-to-board stops at 60%, so titles drop to about 9px.
+- ~~"1 cards".~~ Done.
+- ~~Quote cards show double quote marks.~~ Done.
+- ~~"Replay today" includes yesterday.~~ Done: from local midnight.
+- ~~Catch-up's last-seen time resets on `pagehide`, so it barely triggers.~~ Done: set only after you finish it or spend a while on the board.
+- ~~Waiting counts disagree: 9 in the menu, 8 in the Inbox, 3 on the checks pill.~~ Done: menu and Inbox are one list; the pill says "checks".
+- ~~The numbers strip flags any 20% drop and names an agent as the cause.~~ Done: counts pass a noise check (`src/core/noise.ts`); the change is named as timing.
+- ~~Fit-to-board stops at 60%, so titles drop to about 9px.~~ Done: fit goes to 25%; below 75% cards show name and number at 12px.
 - Opening a GTM page rewrites the `.tract` file.
 - `state()` runs `git log` for every product on every call.

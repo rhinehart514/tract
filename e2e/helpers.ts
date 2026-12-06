@@ -25,7 +25,7 @@ export function onStrelva() {
   });
   test.beforeEach(async ({ page }) => {
     writeFileSync(FILE, original.text);
-    for (const t of ["activity", "agent_runs", "checkpoints", "product_settings", "signal_readings"]) db().run(`delete from ${t} where product = 'strelva'`);
+    for (const t of ["activity", "agent_runs", "checkpoints", "product_settings", "signal_readings", "signal_outcomes", "signal_pulls"]) db().run(`delete from ${t} where product = 'strelva'`);
     await page.goto("/#/p/strelva");
     await expect(cardNamed(page, "Agency owners")).toBeVisible();
   });

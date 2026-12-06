@@ -4,9 +4,11 @@
 //
 // The checks: the bet has a stop rule and a date; copy passes its own checks and isn't out with
 // a fact the code no longer backs; facts have proof; every card's link loads; live cards have a
-// number; no frame is empty.
+// number; every number on a card or in copy has a trail (a fact, a result, a reading, the offer, or
+// words saying it's a guess); a checkpoint the bet set on the way isn't missed; no frame is empty.
 
-import { assetName } from "../core/claimtext.ts";
+import { checkpointsOf, checkpointWords, type Tally } from "../core/bet.ts";
+import { assetName, renderCitations, untracedFigures } from "../core/claimtext.ts";
 import type { Architecture, Asset, Bet, Claim, GtmCheck, GtmChecks, Reading } from "../core/types.ts";
 
 export interface ChecksInput {
@@ -20,6 +22,12 @@ export interface ChecksInput {
   // What each card's link answered, when it's been checked.
   links: (url: string) => LinkState | undefined;
   today: string;
+  // The bet's count now and its day-by-day history (from results when they count it), for checkpoints.
+  count?: number;
+  tally?: Tally[];
+  // What else gives a number its trail besides facts and readings: the offer and bet, what buyers
+  // said, totals of what came back by ref.
+  trail?: string[];
 }
 
 export type LinkState = { ok: boolean; status: number | null; at: number };
@@ -35,6 +43,14 @@ const bet = ({ bet: b, today }: ChecksInput): Found[] => {
   if (!b.test?.by) return [...stop, { id: "bet-date", level: "fail", title: "The bet has no test date", detail: "Pick the day you'll call it." }];
   return b.stage === "testing" && b.test.by < today ? [...stop, { id: "bet-due", level: "warn", title: `The test ended ${b.test.by}`, detail: "Keep it, test longer, or kill it." }] : stop;
 };
+
+// A checkpoint on the way that the count fell short of, with no call since.
+const checkpoints = ({ bet: b, count, tally, today }: ChecksInput): Found[] =>
+  b?.stage === "testing"
+    ? checkpointsOf(b, count ?? b.count?.n ?? 0, today, tally ?? b.tally ?? [])
+        .filter((c) => c.state === "missed")
+        .map((c) => ({ id: `bet-checkpoint-${c.by}`, level: "warn", title: checkpointWords(c), detail: "Kill it, or test longer and say why." }))
+    : [];
 
 const copy = (i: ChecksInput): Found[] => [
   ...i.assets
@@ -66,10 +82,26 @@ const numbers = (i: ChecksInput): Found[] => {
   return [{ id: "numbers", level: "warn", title: `${blind.length} live card${blind.length === 1 ? " has" : "s have"} no number`, detail: `${names}. Connect a tool that counts ${blind.length === 1 ? "it" : "them"}.`, card: blind[0]?.id ?? null }];
 };
 
+// Every number has a trail: a fact, a result, a reading, the offer, or words saying it's a guess.
+// Copy already red for unbacked numbers isn't flagged twice. An audience card's numbers say who you
+// chose to sell to ("run 5-50 client sites"): a choice, not a claim.
+const trails = (i: ChecksInput): Found[] => {
+  const trail = [...i.claims.map((c) => c.text), ...(i.trail ?? []), ...Object.values(i.readings).flat().flatMap((r) => [String(r.value), ...(r.before === null ? [] : [String(r.before)])])];
+  const cards = i.board.nodes.filter((n) => n.kind !== "audience").map((n) => ({ where: quote(n.label), figures: untracedFigures([n.label, n.notes ?? "", n.perception ?? ""].join("\n"), trail), card: n.id, asset: null }));
+  const copies = i.assets
+    .filter((a) => a.delivered || !a.failing.some((f) => f.startsWith("Numbers backed")))
+    .map((a) => ({ where: a.title.trim() ? quote(a.title.trim()) : `The ${a.kind}`, figures: untracedFigures(renderCitations([a.title, a.body].join("\n"), i.claims), trail), card: a.card, asset: a.id }));
+  const loose = [...cards, ...copies].filter((l) => l.figures.length);
+  const [first] = loose;
+  if (!first) return [];
+  const detail = `${loose.slice(0, 3).map((l) => `${l.figures.slice(0, 3).join(", ")} on ${l.where}`).join("; ")}. Point each at a fact or a result, or say it's a guess.`;
+  return [{ id: "numbers-trail", level: "warn", title: `${loose.length === 1 ? "A number has" : `Numbers in ${loose.length} places have`} no trail`, detail, card: first.card, asset: first.asset }];
+};
+
 const frames = (i: ChecksInput): Found[] =>
   (i.board.frames ?? []).filter((f) => !i.board.nodes.some((n) => inside(n.at, f))).map((f) => ({ id: `frame-${f.id}`, level: "warn", title: `The frame ${quote(f.label)} is empty`, detail: "Drag cards into it, or remove it." }));
 
-const KINDS: [string, (i: ChecksInput) => Found[]][] = [["Bet", bet], ["Copy", copy], ["Facts", facts], ["Links", links], ["Numbers", numbers], ["Frames", frames]];
+const KINDS: [string, (i: ChecksInput) => Found[]][] = [["Bet", bet], ["Bet", checkpoints], ["Copy", copy], ["Facts", facts], ["Links", links], ["Numbers", numbers], ["Numbers", trails], ["Frames", frames]];
 
 export const runChecks = (i: ChecksInput): GtmChecks => {
   const found = KINDS.map(([kind, f]) => ({ kind, checks: f(i).map((c): GtmCheck => ({ card: null, asset: null, ...c })) }));
@@ -77,7 +109,8 @@ export const runChecks = (i: ChecksInput): GtmChecks => {
   // Reds first.
   out.sort((a, b) => Number(b.level === "fail") - Number(a.level === "fail"));
   const status = out.some((c) => c.level === "fail") ? "fail" : "warn";
-  return { status: out.length ? status : "pass", checks: out, passed: found.filter((k) => !k.checks.length).map((k) => k.kind) };
+  const failed = new Set(found.filter((k) => k.checks.length).map((k) => k.kind));
+  return { status: out.length ? status : "pass", checks: out, passed: [...new Set(KINDS.map(([k]) => k))].filter((k) => !failed.has(k)) };
 };
 
 // Whether each card's link loads, checked in the background and remembered for ten minutes.

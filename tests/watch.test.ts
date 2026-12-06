@@ -167,6 +167,62 @@ describe("checks", () => {
     expect(c.checks.find((x) => x.id === "link-site")).toMatchObject({ card: "site", detail: "https://strelva.example answered 404." });
   });
 
+  it("warns when the bet missed a checkpoint it set, until a call answers it", () => {
+    const i = base();
+    i.bet = { stage: "testing", says: "Agencies pay", test: { by: "2027-01-31", pass: "10 paid" }, primary: "", log: [{ on: "2026-11-20", stage: "testing", why: "" }], checkpoints: [{ by: "2026-12-01", atLeast: 3 }] };
+    i.tally = [{ on: "2026-11-25", n: 1 }];
+    const c = runChecks(i);
+    expect(c).toMatchObject({ status: "warn" });
+    expect(c.checks).toEqual([expect.objectContaining({ id: "bet-checkpoint-2026-12-01", level: "warn", title: "Missed the Dec 1 check: 1 of 3. Your rule says stop." })]);
+    i.bet.log.push({ on: "2026-12-02", stage: "testing", why: "One more week: the post went out late." });
+    expect(runChecks(i).status).toBe("pass");
+  });
+
+  describe("every number has a trail", () => {
+    const priced = (label: string, notes = ""): ArchNode => ({ ...card("c", label), kind: "surface", notes });
+    it("flags a number on a card that no fact, reading, result or offer has", () => {
+      const i = base();
+      i.board = { nodes: [priced("Landing page", "Converts 12% of 1,200 visitors a month")], edges: [] };
+      const c = runChecks(i);
+      expect(c.checks).toEqual([expect.objectContaining({ id: "numbers-trail", level: "warn", title: "A number has no trail", card: "c" })]);
+      expect(c.checks[0]?.detail).toBe("12%, 1,200 on “Landing page”. Point each at a fact or a result, or say it's a guess.");
+      expect(c.status).toBe("warn");
+    });
+
+    it("lets a fact, a reading, a result or a guess be the trail", () => {
+      const i = base();
+      i.board = { nodes: [priced("Landing page", "Converts 12% of 1,200 visitors a month")], edges: [] };
+      i.claims = [{ id: "conv", text: "12% of visitors start a trial", status: "verified" } as never];
+      i.readings = { c: [{ nodeId: "c", label: "Visitors", value: 1200, period: "month", source: "Vercel", at: "", before: null, history: [] }] };
+      expect(runChecks(i).checks.map((x) => x.id)).toEqual(["fact-conv"]);
+      i.claims = [];
+      i.readings = {};
+      i.trail = ["Converts 12%", "1200"];
+      expect(runChecks(i).checks).toEqual([]);
+      i.trail = [];
+      i.board = { nodes: [priced("Landing page", "Guess: converts 12% of 1,200 visitors")], edges: [] };
+      expect(runChecks(i).checks).toEqual([]);
+    });
+
+    it("isn't fooled by names, ordinals and dates", () => {
+      const i = base();
+      i.board = { nodes: [priced("Week 2: B2B launch on Web3 forums", "Step 3, 9am Jan 5 2027, 1st post, 24/7")], edges: [] };
+      expect(runChecks(i).checks).toEqual([]);
+      // Who you chose to sell to is a choice, not a claim.
+      i.board = { nodes: [{ ...card("a", "Agency owners"), notes: "Run 5-50 client sites." }], edges: [] };
+      expect(runChecks(i).checks).toEqual([]);
+    });
+
+    it("checks copy too, but not copy already red for the same numbers", () => {
+      const i = base();
+      const copy = { id: "post", kind: "post", card: null, title: "Launch", body: "Saves agencies 40 hours a month.", delivered: { via: "copied", on: "2026-12-01", hash: "h" }, failing: [] } as never;
+      i.assets = [copy];
+      expect(runChecks(i).checks).toEqual([expect.objectContaining({ id: "numbers-trail", asset: "post" })]);
+      i.assets = [{ ...(copy as object), delivered: null, failing: ["Numbers backed: 40"] } as never];
+      expect(runChecks(i).checks.map((x) => x.id)).toEqual(["copy-post"]);
+    });
+  });
+
   it("checks a link once in a while, not on every read", async () => {
     let calls = 0;
     const links = createLinkCheck((async () => {

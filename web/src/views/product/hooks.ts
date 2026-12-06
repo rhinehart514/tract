@@ -3,6 +3,7 @@
 
 import { useEffect, useEffectEvent, useState } from "react";
 import { rebase } from "@core/architecture.ts";
+import { unquote } from "@core/claimtext.ts";
 import type { ArchEdge, ArchNode, Architecture, BoardChange, BoardFrame, NodeKind, Workspace } from "@core/types.ts";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
@@ -83,7 +84,7 @@ export function useBoard(arch: Architecture, onChange: (a: Architecture, base: A
     return () => window.removeEventListener(UNDO_EVENT, on);
   }, []);
 
-  const labelOf = (id: string) => arch.nodes.find((n) => n.id === id)?.label ?? id;
+  const labelOf = (id: string) => unquote(arch.nodes.find((n) => n.id === id)?.label ?? id);
   const nodes = (f: (n: ArchNode) => ArchNode) => arch.nodes.map(f);
   const sameEdge = (a: ArchEdge) => (b: ArchEdge) => a.from === b.from && a.to === b.to;
   return {
@@ -92,7 +93,7 @@ export function useBoard(arch: Architecture, onChange: (a: Architecture, base: A
     // A new card or note where you put it, named so it reads like a sentence. Answers its id.
     add: (kind: NodeKind, at: [number, number] | undefined, label = NEW_LABEL[kind]): string => {
       const id = freeId(slug(label), new Set(arch.nodes.map((n) => n.id)));
-      commit({ ...arch, nodes: [...arch.nodes, { id, kind, label, status: "idea", ...(at ? { at } : {}), ...(kind === "surface" ? { surface: "owned" as const } : {}) }] }, `Added “${label}”`, true);
+      commit({ ...arch, nodes: [...arch.nodes, { id, kind, label, status: "idea", ...(at ? { at } : {}), ...(kind === "surface" ? { surface: "owned" as const } : {}) }] }, `Added “${unquote(label)}”`, true);
       return id;
     },
     remove: (ids: string[]) => {

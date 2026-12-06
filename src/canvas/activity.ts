@@ -7,6 +7,7 @@
 // same agent within a while of each other fall into the same run when nobody named one. A run is
 // judged, kept or undone as one.
 
+import { unquote } from "../core/claimtext.ts";
 import { frameOf } from "../core/shapes.ts";
 import type { ActivityEntry, ActivityKind, AgentRun, Architecture, ArchNode, BoardChange, Checkpoint, Snapshot } from "../core/types.ts";
 import { GtmError, json, num, str, type Row, type Sql } from "../shared/sql.ts";
@@ -18,7 +19,10 @@ const KEEP_ROWS = 800;
 
 const now = () => new Date().toISOString();
 const content = (n: ArchNode): string => JSON.stringify({ ...n, at: undefined, by: undefined });
-const quote = (s: string) => `“${s.length > 48 ? `${s.slice(0, 46)}…` : s}”`;
+const quote = (label: string) => {
+  const s = unquote(label);
+  return `“${s.length > 48 ? `${s.slice(0, 46)}…` : s}”`;
+};
 const list = (labels: string[]): string => {
   const q = labels.map(quote);
   return q.length <= 2 ? q.join(" and ") : `${q.slice(0, 2).join(", ")} and ${q.length - 2} more`;

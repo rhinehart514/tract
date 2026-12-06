@@ -21,10 +21,12 @@ const CLI = fileURLToPath(new URL("../cli.ts", import.meta.url));
 const LIMIT_MS = 6 * 60 * 1000;
 
 // Which model and spend cap each kind of run gets. One place: board work is Sonnet-class,
-// the one-tool background work (a Gmail draft) is Haiku-class.
-export type RunKind = "board" | "start" | "mail";
-export const MODELS: Record<RunKind, string> = { board: "claude-sonnet-5-5", start: "claude-sonnet-5-5", mail: "claude-haiku-5-5" };
-export const BUDGETS_USD: Record<RunKind, number> = { board: 1, start: 1, mail: 0.25 };
+// the narrow background work (a Gmail draft, pulling results by ref) is Haiku-class.
+export type RunKind = "board" | "start" | "mail" | "results";
+export const MODELS: Record<RunKind, string> = { board: "claude-sonnet-5-5", start: "claude-sonnet-5-5", mail: "claude-haiku-5-5", results: "claude-haiku-5-5" };
+export const BUDGETS_USD: Record<RunKind, number> = { board: 1, start: 1, mail: 0.25, results: 0.1 };
+// The only Tract tools a results pull gets: store a result by ref, and read what's stored.
+export const RESULTS_TOOLS = ["record_outcome", "get_outcomes"];
 
 // The read and propose tools an agent needs for the board. Nothing that sends.
 const TOOLS = ["get_architecture", "get_offer", "get_signals", "get_coherence_alerts", "propose_architecture", "link_evidence", "add_signal", "record_reading", "write_brief", "get_assets", "suggest_asset", "propose_fact_change", "resolve_agent_request"];
@@ -49,6 +51,11 @@ const object = (properties: Record<string, unknown>) => ({ type: "object", prope
 const ANSWER_SCHEMA = object({
   answer: { type: "string", description: "What the person reads: plain words, at most three short sentences, the answer first." },
   changed: { type: "array", items: { type: "string" }, description: "Each change made, in a few plain words (\"Added the card 'Podcast guests'\"). Empty when nothing changed." },
+});
+export const RESULTS_SCHEMA = object({
+  recorded: { type: "integer", description: "How many record_outcome calls stored a new result (not duplicates)." },
+  note: { type: "string", description: "One plain line for the person: what came back, or why nothing could be found." },
+  missing: { type: "array", items: { type: "string" }, description: "Tools that would be needed to find a kind of result and weren't available, by name (\"Stripe\")." },
 });
 const MAIL_SCHEMA = object({ saved: { type: "boolean", description: "True only if the create-draft tool returned without an error." }, note: { type: "string", description: "One line for the person." } });
 
@@ -192,7 +199,22 @@ interface Spec {
   // Only Tract's MCP server: the person's connectors don't load.
   strict: boolean;
   schema: Record<string, unknown>;
+  // A lower cap for this one run (what's left of a daily ceiling).
+  budgetUsd?: number;
 }
+
+// A results pull: its structured answer, and every tool it called, by name, in order (so a test or
+// the person can see it only read).
+export interface CollectRun {
+  output: { recorded: number; note: string; missing: string[] } | null;
+  error: string;
+  costUsd: number | null;
+  model: string;
+  calls: string[];
+}
+
+// A run's spend cap: its kind's (or the override's), lowered for one run when it asks.
+const capOf = (spec: Spec, opts: RunnerOptions): number => Math.min(spec.budgetUsd ?? Infinity, opts.budgetUsd ?? BUDGETS_USD[spec.kind]);
 
 // How a run ended: its structured answer, or why it failed in a line a person can act on
 // ("" when it succeeded), and what it cost.
@@ -218,7 +240,7 @@ const optionsFor = (r: Run, opts: RunnerOptions, mcpServers: Options["mcpServers
     abortController: r.abort,
     cwd: r.spec.cwd,
     model: opts.model ?? MODELS[r.spec.kind],
-    maxBudgetUsd: opts.budgetUsd ?? BUDGETS_USD[r.spec.kind],
+    maxBudgetUsd: capOf(r.spec, opts),
     // The person's own settings, CLAUDE.md, hooks and allow rules don't load.
     settingSources: [],
     strictMcpConfig: r.spec.strict,
@@ -268,7 +290,7 @@ const drive = async (query: QueryFn, opts: RunnerOptions, r: Run, mcpServers: Op
   try {
     for await (const m of query({ prompt: r.spec.prompt, options: optionsFor(r, opts, mcpServers) })) {
       r.each(m);
-      if (m.type === "result") return outcomeOf(m, model, opts.budgetUsd ?? BUDGETS_USD[r.spec.kind]);
+      if (m.type === "result") return outcomeOf(m, model, capOf(r.spec, opts));
     }
     return ended("");
   } catch (e) {
@@ -289,6 +311,11 @@ const labelOf = (tool: string, open: Discovered[]): string => {
 const answerOf = (o: Outcome): string | null => {
   const out = o.output as { answer?: unknown } | null;
   return typeof out?.answer === "string" && out.answer.trim() ? out.answer.trim() : null;
+};
+const collected = (o: Outcome): CollectRun["output"] => {
+  const out = o.output as { recorded?: unknown; note?: unknown; missing?: unknown } | null;
+  if (typeof out?.note !== "string") return null;
+  return { recorded: typeof out.recorded === "number" ? out.recorded : 0, note: out.note, missing: Array.isArray(out.missing) ? out.missing.filter((x): x is string => typeof x === "string") : [] };
 };
 const errorOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -367,6 +394,18 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
         };
         runRequest({ request, spec: { kind: "mail", prompt, cwd: repo, builtins: [], allowed: [tool], reads: [], strict: false, schema: MAIL_SCHEMA }, open: [], finish: note, confirm: tool });
       }),
+    // Pulls results by ref: the granted connectors' read tools, record_outcome and get_outcomes, nothing
+    // else. `budgetUsd` lowers this run's cap (what's left of the product's daily ceiling).
+    async collect(prompt: string, repo: string, open: Discovered[], budgetUsd?: number): Promise<CollectRun> {
+      const reads = open.flatMap((c) => c.reads);
+      const calls: string[] = [];
+      const spec: Spec = { kind: "results", prompt, cwd: repo, builtins: [], allowed: [...tract(RESULTS_TOOLS), ...reads], reads, strict: open.length === 0, schema: RESULTS_SCHEMA, ...(budgetUsd === undefined ? {} : { budgetUsd }) };
+      const each = (m: SDKMessage) => {
+        for (const t of toolUses(m)) calls.push(t.name);
+      };
+      const o = await drive(query, opts, { spec, abort: new AbortController(), each, onDenied: (tool) => calls.push(`denied:${tool}`) }, mcpServers);
+      return { output: collected(o), error: o.error, costUsd: o.costUsd, model: o.model, calls };
+    },
     stop(id: number) {
       stopped.add(id);
       running.get(id)?.abort();

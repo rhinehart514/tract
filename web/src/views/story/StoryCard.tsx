@@ -6,6 +6,7 @@
 
 import { Building2, Handshake, Radio, Shield, User, Users } from "lucide-react";
 import type { ReactNode } from "react";
+import { unquote } from "@core/claimtext.ts";
 import { AREA_LABEL, SHAPE_LABEL, areaOf, shapeOf } from "@core/shapes.ts";
 import type { Area, ArchNode, Claim, Shape, Workspace } from "@core/types.ts";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -113,7 +114,7 @@ const LOOKS: Record<Shape, Look> = {
     frame: "rounded-[18px_18px_18px_5px] bg-background shadow-card",
     body: ({ n, meta, signal }) => (
       <span className="block space-y-1.5 px-4 py-3">
-        <span className="block text-[15px] leading-snug text-foreground">“{n.label.replace(/^["“]|["”]$/g, "")}”</span>
+        <span className="block text-[15px] leading-snug text-foreground">“{unquote(n.label)}”</span>
         {meta}
         {signal}
       </span>

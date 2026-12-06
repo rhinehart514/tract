@@ -32,11 +32,22 @@ test("the bet: written in place, counted by hand, tested longer, killed with a r
   await expect.poll(() => fileHas("says: Agency owners pay $49/mo for owner approval"), { timeout: 8000 }).toBe(true);
   // A year-less date is the next one, never 2001.
   await expect.poll(() => fileHas(/by: "?20(2[6-9]|3\d)-01-15/), { timeout: 5000 }).toBe(true);
+  // A checkpoint on the way: fewer than 3 by Jan 5, stop early. The written bet shows as its card; open it to change it.
+  await page.getByRole("region", { name: /^The bet/ }).getByRole("button", { name: /Stop if fewer than/ }).click();
+  await page.getByLabel("Checkpoint count").click();
+  await page.keyboard.type("3");
+  await page.getByLabel("Checkpoint date").click();
+  await page.keyboard.type("Jan 5");
+  await page.keyboard.press("Tab");
+  await expect.poll(() => fileHas(/checkpoints:\n\s+- by: "?20\d\d-01-05"?\n\s+atLeast: 3/), { timeout: 8000 }).toBe(true);
   await page.reload();
   const bet = page.getByRole("region", { name: /^The bet/ });
+  await expect(bet.getByText("Next check: at least 3 by Jan 5, or stop.")).toBeVisible();
   await bet.getByRole("button", { name: /^\+ 1/ }).click();
   await expect.poll(() => fileHas(/count:\n\s+n: 1/), { timeout: 5000 }).toBe(true);
   await expect(page.getByRole("region", { name: "GTMs" }).getByText(/^1 of 10/)).toBeVisible();
+  // Saving a count keeps the checkpoint.
+  expect(fileHas("atLeast: 3")).toBe(true);
   await bet.getByRole("button", { name: /^Test longer/ }).click();
   await expect.poll(() => fileHas("why: Testing 14 more days."), { timeout: 5000 }).toBe(true);
   await bet.getByRole("button", { name: /^Kill it/ }).click();
@@ -206,4 +217,28 @@ test("checks list what to fix in the Activity tab; the trust switch in Settings 
   await expect(trust).toBeChecked();
   await trust.click();
   await expect(trust).not.toBeChecked();
+});
+
+test("results come back by ref: on the copy's chip, in the Activity tab, and a pull from the bet says what it needs", async ({ page }) => {
+  // Copy on the strelva.com card went out; an agent with Stripe and Vercel recorded what came back.
+  const gtm = createGtm(openDb(`${RUN_DIR}tract.db`));
+  gtm.truth.setBet("strelva", { stage: "testing", says: "Agencies buy the kit", test: { by: "2027-01-15", pass: "10 kits" }, primary: "Kits sold", log: [{ on: "2026-12-01", stage: "testing", why: "Started" }] });
+  gtm.assets.save("strelva", "kit-post", { kind: "post", card: "home", title: "Agency kit", body: "The agency kit: https://buy.stripe.com/test_kit" });
+  gtm.assets.approve("strelva", "kit-post", gtm.assets.list("strelva").find((a) => a.id === "kit-post")?.hash ?? "", "Testing results");
+  gtm.assets.deliver("strelva", "kit-post", "copied");
+  const rec = (kind: "visit" | "payment", value: number, currency: string | null, sourceRef: string) => gtm.recordOutcome({ product: "strelva", ref: "kit-post", kind, value, currency, observedAt: "2026-12-05", source: currency ? "Stripe" : "Vercel", sourceRef, createdBy: "claude" });
+  rec("visit", 31, null, "e2e-v1");
+  rec("payment", 49, "USD", "e2e-cs1");
+  rec("payment", 49, "USD", "e2e-cs2");
+  await page.reload();
+  // The copy's chip says it in one quiet line; the bet counts the payments.
+  await expect(page.getByRole("button", { name: /^Agency kit/ }).first()).toContainText("31 visits · $98");
+  const bet = page.getByRole("region", { name: /^The bet/ });
+  await expect(bet.getByText("From 2 payments that came back by ref")).toBeVisible();
+  await expect(bet.getByText("Not pulled yet")).toBeVisible();
+  // No agent on this server: pulling says so instead of pretending.
+  await bet.getByRole("button", { name: "Pull results now" }).click();
+  await expect(bet.getByText(/Pulling results needs Claude Code/)).toBeVisible();
+  await page.getByRole("tab", { name: /^Activity/ }).click();
+  await expect(page.getByRole("region", { name: "Results came back" }).getByText(/2 payments \(\$98\) · 31 visits came back on strelva\.com/)).toBeVisible();
 });

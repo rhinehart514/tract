@@ -58,7 +58,7 @@ the board, rows in a table and sentences in copy all **reference** objects; none
 |---|---|---|
 | Proof | Any claim with proof has a status. When the proof changes, everything that relies on it is flagged | Today's anchors and locks, extended to evidence |
 | Time | Supersede, never overwrite. Any object's history; compare any two dates | `valid_from`, `valid_to`, `expired_at` (Graphiti's fields) |
-| Math | All numbers come from pure TypeScript in `src/core`: unit economics, a bet's chance of passing, thresholds. Agents propose assumptions, code computes | New |
+| Math | All numbers come from pure TypeScript in `src/core`: unit economics, a bet's chance of passing, thresholds. Agents propose assumptions, code computes | `src/core/chance.ts` (a bet's chance of passing); unit economics and assumptions are next |
 | Attribution | Refs on every link and payment; outcomes land on the objects that caused them | `src/core/ref.ts`, Stripe `client_reference_id` |
 | Safety | Web and inbound content is tagged untrusted and cleaned before a model sees it. Agents propose; every yes says what it touches ([0010](./adr/0010-a-yes-through-your-own-accounts.md)) | Agent SDK hooks: PostToolUse rewrite, PreToolUse defer |
 | Memory | What's reusable (channel results, buyer objections, structures that worked) separated from one product's state. Every record that crosses products carries a **scope** (universal, category, channel or company) and a **decay clock** (observed date and sample size). Agents weight old or narrow learnings down and run Verify before a new bet rests on one | Postgres plus pgvector embeddings |
@@ -201,10 +201,20 @@ file.
 2. **Postgres through PGlite** (0011). This moves the sync `node:sqlite` calls, about 76 of them, to
    async, and adds pgvector.
 3. **Evidence:** immutable, with url proof fingerprinting content. `add_signal` and previews write it.
-4. **Claims with time, confidence and authorship;** supersede instead of delete.
+   Built on SQLite (2026-12-06): `src/signal/evidence.ts`, page snapshots in `src/signal/previews.ts`,
+   `get_evidence`. It moves to Postgres with step 2.
+4. **Claims with time, confidence and authorship;** supersede instead of delete. Built 2026-12-06 in the
+   `.tract` file: `kind`, `since`, `by`, `confidence` and `was` on each claim (`valid_from` and `valid_to`
+   are written `since` and `until`), dropped claims in `dropped`, `propose_claim_change`, briefs kept as
+   beliefs, `tract facts --history <id>`, and a typed `get_offer`.
 5. **Subjects with stable ids.** Audiences and rivals become shared objects that cards reference. This
    also fixes copy being checked against the "default" audience.
-6. **Outcomes by ref,** and relationship state.
+6. **Outcomes by ref,** and relationship state. Started 2026-12-06 ahead of step 2: refs on every link that
+   leaves (and `client_reference_id` on Stripe Payment Links), outcome rows with no people in them in
+   SQLite's `signal_outcomes` (they move with step 2), `record_outcome` and `get_outcomes`, a Haiku
+   pull over the person's granted read-only tools (once a day while Tract is open, within $0.25 a day per
+   product, `src/canvas/schedule.ts`), and the bet's count filled in from them.
+   Relationship state is still to come.
 7. **The math module,** and assumptions.
 8. **Components and named values;** an offer per GTM.
 9. **The canvas of real things and the portfolio table.**

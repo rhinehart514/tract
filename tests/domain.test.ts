@@ -9,6 +9,7 @@ import { checkCopy } from "../src/core/checks.ts";
 import { claimsUsed, excerpt, renderCitations, unbackedFigures } from "../src/core/claimtext.ts";
 import { removedPhrases, swappedPhrases } from "../src/core/edits.ts";
 import { tagLinks } from "../src/core/channels.ts";
+import { audienceOf } from "../src/core/checks.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { call, EXAMPLE, fixture, tmp, toolsOf, type Tool } from "./helpers.ts";
 import { createApp } from "../src/server/http.ts";
@@ -107,6 +108,22 @@ describe("Product Truth", () => {
     expect(readFileSync(findTract(dirA), "utf8")).toMatch(/synergy/);
     const a = email("alpha", "syn", "a@x.example", "Dana, real synergy here. Would owner approval help you?");
     expect(gtm.assets.verdict("alpha", a).blocking.map((c) => c.label)).toContain('Avoid "synergy"');
+  });
+
+  it("checks copy against the audience its card is for, so an audience rule applies", () => {
+    const p = gtm.truth.propose("alpha", { kind: "rule", payload: { scope: "audience:agency-owners", kind: "avoid", value: "hustle" } }, "Owners don't hustle.", "agent");
+    gtm.truth.decide(p.id, "accepted");
+    const body = "Stop the hustle: every client change gets the owner's yes.";
+    gtm.assets.suggest("alpha", "home-hero", { kind: "hero", card: "home", title: "Ship safely", body, why: "test", by: "you" });
+    gtm.assets.suggest("alpha", "guides-hero", { kind: "hero", card: "guides", title: "Ship safely", body, why: "test", by: "you" });
+    const labels = (id: string) => gtm.assets.verdict("alpha", gtm.assets.decide("alpha", id, true)).blocking.map((c) => c.label);
+    expect(labels("home-hero")).toContain('Avoid "hustle"');
+    expect(labels("guides-hero")).not.toContain('Avoid "hustle"');
+    // An audience card counts as itself; a card linked to one takes its audience.
+    const board = gtm.truth.architecture("alpha");
+    expect(audienceOf(board, "agency-owners")).toBe("agency-owners");
+    expect(audienceOf(board, "is-my-site-ok")).toBe("agency-owners");
+    expect(audienceOf(board, null)).toBe("default");
   });
 
   it("rewrites the promise only when a person accepts an offer change", () => {
@@ -317,7 +334,7 @@ describe("Storage", () => {
     expect(db.prepare("select name from sqlite_master where name in ('frames', 'frame_signals', 'frame_notes', 'market_snapshots')").all()).toEqual([]);
     expect(JSON.parse(readFileSync(`${path}.v4-dropped.json`, "utf8")).frames[0].body).toBe("An old draft");
     expect(db.prepare("select kind from canvas_alerts").all()).toEqual([{ kind: "claim_changed" }]);
-    expect(db.prepare("select value from meta where key = 'schema'").get()).toEqual({ value: "4" });
+    expect(db.prepare("select value from meta where key = 'schema'").get()).toEqual({ value: "5" });
   });
 
   it("reading the app's state writes nothing", () => {
@@ -1127,7 +1144,7 @@ describe("Fixing a fact the code moved", () => {
     expect(fact()?.anchor?.raw).toBe("src/filter.ts#dropNoise");
   });
 
-  it("dropping takes the fact out of the file; rejecting just closes it", () => {
+  it("dropping ends the fact and keeps its history in the file; rejecting just closes it", () => {
     const keep = gtm.truth.propose("alpha", { kind: "fact", payload: { claim: "drops-noise", text: "Filters the feed" } }, "Reworded.", "claude");
     gtm.truth.decide(keep.id, "rejected");
     expect(fact()?.text).toBe("Drops the noise from every feed");
@@ -1135,7 +1152,9 @@ describe("Fixing a fact the code moved", () => {
     const drop = gtm.truth.propose("alpha", { kind: "fact", payload: { claim: "drops-noise", drop: true } }, "The product stopped doing it.", "claude");
     gtm.truth.decide(drop.id, "accepted");
     expect(fact()).toBeUndefined();
-    expect(readFileSync(findTract(dirA), "utf8")).not.toMatch(/drops-noise/);
+    // Nothing reads it as current, but its words and who made them stay in `dropped`.
+    expect(readDoc(findTract(dirA)).facts.some((f) => f.id === "drops-noise")).toBe(false);
+    expect(readDoc(findTract(dirA)).dropped.find((f) => f.id === "drops-noise")).toMatchObject({ says: "Drops the noise from every feed", by: "you", droppedBy: "claude", until: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
     // A suggestion about a fact that's gone has nothing left to change.
     expect(gtm.truth.proposals("alpha").find((x) => x.id === other.id)?.status).toBe("rejected");
     expect(gtm.alerts("alpha").some((a) => a.refs.includes("claim:drops-noise"))).toBe(false);
@@ -1258,6 +1277,7 @@ describe("Paths as people type them", () => {
         run: () => undefined,
         stop: () => undefined,
         mail: () => undefined,
+        collect: () => Promise.resolve({ output: null, error: "", costUsd: null, model: "", calls: [] }),
         start: (dir) => {
           started.push(dir);
           return { dir, status: "running", step: "Reading the repo", error: "" };

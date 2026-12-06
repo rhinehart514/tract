@@ -5,7 +5,18 @@
 
 import { CHANNEL_DEFS, type CopyText } from "./channels.ts";
 import { claimsUsed, mayContradict, renderCitations, sharesWords, writtenOnly, unbackedFigures, unknownCitations, unknownNames } from "./claimtext.ts";
-import type { Check, Claim, ChannelId, ClaimUse, Offer, StrategyRule } from "./types.ts";
+import type { Architecture, Check, Claim, ChannelId, ClaimUse, Offer, StrategyRule } from "./types.ts";
+
+// The audience a piece of copy is for: its card's own audience, the card itself when it's an
+// audience, else the one audience card linked straight to it. "default" only when none is.
+export const audienceOf = (board: Pick<Architecture, "nodes" | "edges">, card: string | null | undefined): string => {
+  const node = card ? board.nodes.find((n) => n.id === card) : undefined;
+  if (!node) return "default";
+  if (node.audience?.trim()) return node.audience.trim();
+  if (node.kind === "audience") return node.id;
+  const linked = board.edges.flatMap((e) => [e.from, e.to].filter((end) => end !== node.id && [e.from, e.to].includes(node.id)));
+  return board.nodes.find((n) => n.kind === "audience" && linked.includes(n.id))?.id ?? "default";
+};
 
 const words = (t: string): number => (t.match(/\S+/g) ?? []).length;
 // Items are bullet lines, or sentences when there are no bullets.

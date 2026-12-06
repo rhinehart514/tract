@@ -6,6 +6,8 @@
 
 import { Check, Copy, FileText, Trash2 } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
+import { unquote } from "@core/claimtext.ts";
+import { tagLinks } from "@core/channels.ts";
 import { ASSET_KIND_LABEL as KIND_LABEL, type AgentRequest, type Asset, type AssetKind } from "@core/types.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,7 +55,7 @@ export const assetState = (a: Asset, untrue = false): { text: string; tone: Tone
 };
 
 // A piece of copy as it sits on the board, under its card.
-export function AssetChip({ asset, open, untrue, onOpen }: { asset: Asset; open: boolean; untrue: boolean; onOpen: () => void }) {
+export function AssetChip({ asset, open, untrue, results, onOpen }: { asset: Asset; open: boolean; untrue: boolean; results: string | null; onOpen: () => void }) {
   const st = assetState(asset, untrue);
   return (
     <button type="button" onClick={onOpen} aria-pressed={open} className={cn("flex w-full items-start gap-2.5 rounded-tile bg-background px-3 py-2 text-left ring-1 ring-border transition-colors duration-150 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/60", open && "ring-2 ring-foreground")}>
@@ -62,6 +64,7 @@ export function AssetChip({ asset, open, untrue, onOpen }: { asset: Asset; open:
         <span className="block truncate text-sm text-foreground">{asset.title || asset.body.split("\n")[0] || KIND_LABEL[asset.kind]}</span>
         <span className={cn("block text-xs", untrue ? "line-clamp-2" : "truncate", TONE[st.tone])}>
           {KIND_LABEL[asset.kind]} · {st.text}
+          {results && <span className="text-muted-foreground tabular-nums"> · {results}</span>}
         </span>
       </span>
     </button>
@@ -75,6 +78,8 @@ export type AssetProps = {
   cardLabel: string | null;
   live: { url: string; title: string; description: string } | null;
   untrue: boolean;
+  // What came back by ref for these words, in one line: "12 visits · 2 sign-ups · $295 since Dec 6".
+  results: string | null;
   // This product's requests to Claude: its meaning check and the Gmail draft show from these.
   requests: AgentRequest[];
   onAsk: (instruction: string, asked: string) => void;
@@ -103,9 +108,10 @@ export function AssetPanel(p: AssetProps) {
     <div className="space-y-6 pb-2">
       <p className="text-sm text-muted-foreground">
         {KIND_LABEL[p.asset.kind]}
-        {p.cardLabel ? ` for “${p.cardLabel}”` : ""} · <span className={TONE[st.tone]}>{d.dirty ? "Saving…" : st.text}</span>
+        {p.cardLabel ? ` for “${unquote(p.cardLabel)}”` : ""} · <span className={TONE[st.tone]}>{d.dirty ? "Saving…" : st.text}</span>
         {d.saved.published && <span> · {agoWords(d.saved.published.on)}</span>}
       </p>
+      {p.results && <p className="-mt-4 text-sm text-foreground tabular-nums">{p.results}</p>}
       <Suggestion d={d} />
       <Words d={d} kind={p.asset.kind} sent={sent} asking={asking} onWrite={() => p.onAsk(writeAsk(p), `Write the ${KIND_LABEL[p.asset.kind].toLowerCase()} for me`)} />
       <Offers d={d} product={p.product} />
@@ -264,10 +270,13 @@ function Approve({ d, product, kind }: { d: Draft; product: string; kind: AssetK
   );
 }
 
+const tagged = (d: Draft, text: string): string => (d.approved ? tagLinks(text, d.saved.id) : text);
+
 function CopyText({ d }: { d: Draft }) {
   const [copied, setCopied] = useState(false);
   const copy = () =>
-    navigator.clipboard.writeText([d.title, d.body].filter((x) => x.trim()).join("\n\n")).then(
+    // Approved words leave with their ref on every link, so what comes back lands here.
+    navigator.clipboard.writeText(tagged(d, [d.title, d.body].filter((x) => x.trim()).join("\n\n"))).then(
       () => setCopied(true),
       (e: unknown) => d.setError(`Couldn't copy: ${messageOf(e)}`),
     );

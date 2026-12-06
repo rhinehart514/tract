@@ -3,15 +3,20 @@
 //   tract init [slug] [Name]      write a blank .tract file here (or /mcp__tract__start in Claude Code drafts it from the code)
 //   tract                         open the board
 //   tract status                  every product: its bet, its test, its number, what's due
-//   tract check [--strict]        fail when a fact's proof changed or is gone (CI and the commit hook)
+//   tract check [--strict] [--web]   fail when a fact's proof changed or is gone (CI and the commit hook); --web reads pages too
 //   tract hooks                   run tract check before every commit in this repo
 //   tract facts                   each fact and whether its code still proves it
 //   tract facts confirm <id|--all>   confirm facts whose proof you checked
+//   tract facts --history <id>    every version a fact (or belief, number, decision) has had, and who made each
 //   tract mcp                     serve the agent interface over stdio
 //   tract connect                 how to add the tract MCP to Codex, Cursor, T3 Code or any other agent
 //   tract watch [product]         every write to a product as it happens, in plain words
 //   tract ci [product]            the GTM's checks (bet, copy, facts, links, numbers, frames); exits 1 on a red
 //   tract channels [id|query] [--json]   how each channel works: limits, delivery links, rules, APIs, with sources
+//   tract outcomes [product] [--json]     what came back by ref: totals per piece of copy, and the bet's count
+//   tract outcomes add <ref> <kind> [value] [--currency USD] [--on YYYY-MM-DD] [--source you] [--source-ref id] [--product p]
+//                                 log one result by hand (visit, signup, payment, reply, install, other)
+//   tract results pull [product]  read the tools you granted for results by ref since the last pull (Haiku, $0.10 cap)
 //   tract doctor                  check the setup
 
 import { execFile, spawnSync } from "node:child_process";
@@ -23,12 +28,15 @@ import { createGtm, type Gtm } from "./app.ts";
 import { createAgentRunner } from "./canvas/runner.ts";
 import { quoted } from "./core/claimtext.ts";
 import { channelRecord, INDEX_VERSION, resolveChannels, type ChannelRecord } from "./core/distribution.ts";
-import type { GateItem, GtmChecks, PortfolioRow } from "./core/types.ts";
+import type { Claim, GateItem, GtmChecks, PortfolioRow } from "./core/types.ts";
 import { startMcp } from "./mcp/server.ts";
 import { startServer } from "./server/http.ts";
 import { appUrl, ensureApp } from "./server/launch.ts";
 import { defaultDbPath, openDb } from "./shared/db.ts";
 import { checkOffer, factState, FIX_IN_APP } from "./truth/check.ts";
+import { outcomes, pageReader } from "./cli/results.ts";
+import { startResultsSchedule } from "./canvas/results.ts";
+import { shortDay, sinceLine } from "./core/dates.ts";
 import { expandHome, installHook, startRepo } from "./truth/start.ts";
 
 const [cmd = "open", ...args] = process.argv.slice(2);
@@ -187,6 +195,9 @@ const open = async () => {
   const url = await startServer(g, Number(process.env.TRACT_PORT ?? process.env.GTM_PORT ?? 4317), runner);
   out(`Tract is running at ${url}  (data: ${defaultDbPath()})`);
   out(runner ? "Claude Code answers requests from the board." : "Claude Code not found: requests wait for an agent connected with `tract mcp`.");
+  // While it runs, results come back once a day for products with a granted tool (TRACT_PULLS=off stops it).
+  const said = (t: { product: string; result?: { ok: boolean; note: string; costUsd: number | null } }) => (t.result ? [`${t.result.ok ? "✓" : "!"} Results for ${t.product}: ${t.result.note}${t.result.costUsd === null ? "" : ` ($${t.result.costUsd.toFixed(3)})`}`] : []);
+  if (runner && process.env.TRACT_PULLS !== "off") startResultsSchedule(g, runner, { onTick: (ticks) => ticks.flatMap(said).forEach((l) => out(l)) });
   if (!args.includes("--no-open")) openWindow(url);
 };
 
@@ -195,6 +206,7 @@ const statusOf = (r: PortfolioRow, waiting: GateItem[]): string[] => {
   const b = r.bet;
   const left = r.daysLeft === null ? "" : ` (${Math.abs(r.daysLeft)}d ${r.daysLeft < 0 ? "over" : "left"})`;
   const number = (): string => {
+    if (r.counted) return `${b?.primary ?? "Count"} ${r.counted.n} (${r.counted.says})`;
     if (!r.primary) return b?.primary ? `${b.primary}: not measured yet` : "no number";
     return `${r.primary.label} ${r.primary.value}${r.primary.before === null ? "" : ` (was ${r.primary.before})`}`;
   };
@@ -205,7 +217,8 @@ const statusOf = (r: PortfolioRow, waiting: GateItem[]): string[] => {
     `${r.name.padEnd(18)} ${(b?.stage ?? "testing").padEnd(8)} ${number()}`,
     `${pad()}bet: ${b?.says || "not written"}`,
     `${pad()}test: ${test}`,
-    ...(r.pace ? [`${pad()}pace: ${r.pace.says}`] : []),
+    ...(r.pace ? [`${pad()}chance: ${r.pace.says}`] : []),
+    ...(r.checkpoint ? [`${pad()}check: ${r.checkpoint.says}`] : []),
     ...(first ? [`${pad()}now: ${first.title}${waiting.length > 1 ? ` (${waiting.length} waiting on you)` : ""}`] : []),
   ];
 };
@@ -217,12 +230,26 @@ const status = () => {
   for (const r of rows) out(statusOf(r, g.waiting(r.product)).join("\n"));
 };
 
-const check = () => {
+// Facts on a page that weren't read: skipped (no --web), or kept at their last status (unreachable).
+const pagesUnchecked = (unchecked: Claim[], web: boolean) => {
+  const n = unchecked.length;
+  if (!n) return;
+  const one = n === 1;
+  if (!web) { out(`Skipped ${n} fact${one ? "" : "s"} proven by a web page. Run tract check --web to read ${one ? "it" : "them"}.`); return; }
+  out(`! ${n} fact${one ? "" : "s"} on a page couldn't be checked, so ${one ? "it keeps its" : "they keep their"} last status: ${unchecked.map((c) => `${quoted(c.text)} (${c.unchecked ?? ""})`).join("; ")}.`);
+};
+
+const check = async () => {
   // --staged (the pre-commit hook): judge what's being committed, not what's on disk.
   if (args.includes("--staged")) process.env.TRACT_STAGED = "1";
-  // Read-only: a check never registers the repo or touches the database.
-  const o = attempt(() => gtm(false).truth.inspect(resolve(expandHome(args.find((a) => !a.startsWith("--")) ?? cwd))));
+  // Read-only: a check never registers the repo or touches the database. Pages are only read when
+  // asked: the commit hook stays fast and works offline.
+  const g = gtm(false);
+  const repo = resolve(expandHome(args.find((a) => !a.startsWith("--")) ?? cwd));
+  const web = args.includes("--web") ? await pageReader(attempt(() => g.truth.inspect(repo))) : undefined;
+  const o = attempt(() => g.truth.inspect(repo, web));
   const found = checkOffer(o);
+  pagesUnchecked(o.claims.filter((c) => c.unchecked && c.anchor?.kind === "url"), Boolean(web));
   for (const f of found) out(finding(f.level, f.what));
   const failed = found.filter((f) => f.level === "fail" || args.includes("--strict")).length;
   if (!found.length) out(`✓ ${o.name}: every fact still holds.`);
@@ -236,28 +263,45 @@ const hooks = () => {
   out(r === "already" ? "✓ tract check already runs before every commit here." : "✓ tract check now runs before every commit here.");
 };
 
+// Every version a claim has had, oldest first like the file: what it said, from when to when, who
+// said it, and its proof.
+const history = (g: Gtm, product: string) => {
+  const id = (args[1] ?? "").toLowerCase();
+  if (!id) fail("Name a fact id: tract facts --history <id>.");
+  const versions = g.truth.claimHistory(product, id);
+  if (!versions.length) fail(`No fact "${id}" in the .tract file, now or before.`);
+  for (const v of versions) {
+    const number = v.value === undefined ? "no proof" : `${v.value} ${v.unit ?? ""}`.trim();
+    const proof = v.proof ?? (v.evidence?.length ? `evidence ${v.evidence.join(", ")}` : number);
+    out(`${`${shortDay(v.since)} – ${v.until ? shortDay(v.until) : "now"}`.padEnd(26)} ${quoted(v.text)}${v.dropped ? "  (dropped)" : ""}`);
+    out(`${pad("", 27)}by ${v.by} · ${proof}${v.confidence ? ` · ${v.confidence} confidence` : ""}`);
+  }
+};
+
+const confirmFacts = (g: Gtm, product: string, claims: Claim[]) => {
+  const ids = args[1] === "--all" ? claims.filter((c) => c.status !== "verified" && c.anchor).map((c) => c.id) : args.slice(1);
+  if (!ids.length) fail("Name a fact id, or --all.");
+  for (const id of ids) {
+    try {
+      g.confirmClaim(product, id);
+      out(`confirmed ${id}`);
+    } catch (e) {
+      out(`  ${id}: ${message(e)}`);
+    }
+  }
+};
+
 const facts = () => {
   if (!hasTract(cwd)) fail("Run this in a repo with a .tract file.");
   const g = gtm(false);
   const product = attempt(() => g.truth.register(cwd).product);
   const claims = g.truth.offer(product).claims;
-  if (args[0] === "confirm") {
-    const ids = args[1] === "--all" ? claims.filter((c) => c.status !== "verified" && c.anchor).map((c) => c.id) : args.slice(1);
-    if (!ids.length) fail("Name a fact id, or --all.");
-    for (const id of ids) {
-      try {
-        g.confirmClaim(product, id);
-        out(`confirmed ${id}`);
-      } catch (e) {
-        out(`  ${id}: ${message(e)}`);
-      }
-    }
-    return;
-  }
-  // Each fact in the app's words, then its id (for `tract facts confirm <id>`) and its proof.
+  if (args[0] === "confirm") { confirmFacts(g, product, claims); return; }
+  if (args[0] === "--history" || args[0] === "history") { history(g, product); return; }
+  // Each fact in the app's words, then its id (for `tract facts confirm <id>`), its proof, and since when.
   for (const c of claims) {
     out(`${factState(c).padEnd(26)} ${quoted(c.text)}`);
-    out(`${pad("", 27)}${c.id} · ${c.anchor?.raw ?? "no proof"}`);
+    out(`${pad("", 27)}${c.id} · ${c.anchor?.raw ?? "no proof"} · ${sinceLine(c)}${c.versions ? ` · ${c.versions + 1} versions` : ""}`);
     if (c.status === "stale") out(`${pad("", 27)}was: ${c.confirmedExcerpt ?? ""}\n${pad("", 27)}now: ${c.currentExcerpt ?? ""}`);
   }
 };
@@ -351,7 +395,7 @@ const doctor = () => {
   for (const p of g.truth.list()) {
     try {
       const bad = g.truth.offer(p.id).claims.filter((c) => c.status !== "verified").length;
-      out(`  ${p.id}  ${bad ? `${bad} facts need a look` : "facts ok"}  ${p.dir}`);
+      out(`  ${p.id}  ${bad ? `${bad} fact${bad === 1 ? " needs" : "s need"} a look` : "facts ok"}  ${p.dir}`);
     } catch (e) {
       out(`  ${p.id}  ${message(e)}`);
     }
@@ -390,7 +434,9 @@ const COMMANDS: Record<string, () => void | Promise<void>> = {
   mcp: () => startMcp(gtm()),
   register: () => out(`Registered ${attempt(() => gtm(false).truth.register(resolve(expandHome(args[0] ?? cwd)))).product}.`),
   channels,
+  outcomes: () => outcomes(gtm(), { cmd, args, out, fail }),
+  results: () => outcomes(gtm(), { cmd, args, out, fail }),
   doctor,
 };
 
-await (COMMANDS[cmd] ?? (() => fail(`Unknown command "${cmd}". Try: setup, init, open, status, check, ci, watch, hooks, facts, mcp, connect, register, channels, doctor.`)))();
+await (COMMANDS[cmd] ?? (() => fail(`Unknown command "${cmd}". Try: setup, init, open, status, check, ci, watch, hooks, facts, mcp, connect, register, channels, outcomes, results, doctor.`)))();

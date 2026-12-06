@@ -53,13 +53,14 @@ export function useView(box: Div) {
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
   }, [box, stop]);
-  // Fit a box of the board in view, never past 100% nor under 60%.
+  // Fit a box of the board in view, never past 100%: as far out as it takes to show it all, with
+  // room above for what floats at the top and below for the bar.
   const fit = (b: Box, instant = false) => {
     const el = box.current;
     if (!el) return;
-    const [w, h] = [el.clientWidth, el.clientHeight];
-    const k = clampK(Math.max(0.6, Math.min(1, (w - 96) / (b.x1 - b.x0), (h - 200) / (b.y1 - b.y0))));
-    goTo({ k, x: Math.max(24, (w - (b.x1 - b.x0) * k) / 2) - b.x0 * k, y: Math.max(140, (h - (b.y1 - b.y0) * k) / 2) - b.y0 * k }, instant);
+    const [w, room] = [el.clientWidth, el.clientHeight - 96 - 110];
+    const k = clampK(Math.min(1, (w - 96) / (b.x1 - b.x0), room / (b.y1 - b.y0)));
+    goTo({ k, x: Math.max(24, (w - (b.x1 - b.x0) * k) / 2) - b.x0 * k, y: 96 + Math.max(0, (room - (b.y1 - b.y0) * k) / 2) - b.y0 * k }, instant);
   };
   // One card in the middle at full size.
   const center = (at: [number, number], instant = false) => {

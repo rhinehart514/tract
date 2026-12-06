@@ -5,7 +5,7 @@ import { checkCopy } from "../src/core/checks.ts";
 import { channelRecord, channelRecords, graphemes, INDEX, resolveChannels, xLength } from "../src/core/distribution.ts";
 import { CHANNELS } from "../src/core/types.ts";
 import { createGtm } from "../src/app.ts";
-import { ChannelRecordSchema } from "../src/mcp/channels.ts";
+import { ChannelRecordSchema } from "../src/mcp/schemas.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { openDb } from "../src/shared/db.ts";
 

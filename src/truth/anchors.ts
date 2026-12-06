@@ -4,7 +4,8 @@
 //   src/lib/plans.ts                 the whole file
 //   src/lib/plans.ts:12  or  :12-14  those lines
 //   src/lib/plans.ts#PRO_PRICE       the first line containing that phrase (survives lines moving)
-//   https://…                        a page outside the repo (confirmed once, by a person)
+//   https://…                        a page outside the repo: checked against the text of its latest
+//                                    snapshot, so the fact goes stale when the page changes
 
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -23,9 +24,20 @@ export const parseAnchor = (raw: string | null): Anchor | null => {
   return { kind: "file", raw: s, path: s };
 };
 
-export type Read = { found: true; fingerprint: string; excerpt: string } | { found: false; why: string };
+// `unchecked`: nobody could look (a page that didn't answer, or a check that skips pages). That
+// isn't the proof being gone, so a fact keeps its last status instead of turning "removed".
+export type Read = { found: true; fingerprint: string; excerpt: string; unchecked?: string } | { found: false; why: string; unchecked?: true };
+
+// What a page says now, as far as Tract knows: its latest snapshot (`note` when the last try to
+// read it failed), or why it hasn't been read.
+export type WebRead = { found: true; fingerprint: string; excerpt: string; note?: string } | { found: false; why: string };
+export type WebProof = (url: string) => WebRead;
 
 const sha = (s: string): string => createHash("sha256").update(s).digest("hex").slice(0, 16);
+
+// What url proof was locked to before pages were read: the address itself. A lock like this has
+// no page to compare against yet; the first snapshot becomes its baseline.
+export const addressFingerprint = (url: string): string => sha(url);
 
 // Before a commit (`tract check --staged`), facts are checked against what is being committed,
 // not against the files on disk, which may hold edits that aren't part of the commit.
@@ -38,9 +50,17 @@ const textAt = (repo: string, rel: string, full: string): string | null => {
   return existsSync(full) && statSync(full).isFile() ? readFileSync(full, "utf8") : null;
 };
 
-// Read what an anchor points at, inside the repo only.
-export const readAnchor = (repo: string, a: Anchor): Read => {
-  if (a.kind === "url") return { found: true, fingerprint: sha(a.url), excerpt: a.url };
+// Read what an anchor points at, inside the repo only. A page is read through `web` (its snapshots);
+// without it, or before its first snapshot, url proof is unchecked.
+const readPage = (url: string, web?: WebProof): Read => {
+  if (!web) return { found: false, why: "pages aren't read here", unchecked: true };
+  const w = web(url);
+  if (!w.found) return { found: false, why: w.why, unchecked: true };
+  return { found: true, fingerprint: w.fingerprint, excerpt: w.excerpt, ...(w.note ? { unchecked: w.note } : {}) };
+};
+
+export const readAnchor = (repo: string, a: Anchor, web?: WebProof): Read => {
+  if (a.kind === "url") return readPage(a.url, web);
   const full = resolve(repo, a.path);
   const rel = relative(repo, full);
   if (rel.startsWith("..") || isAbsolute(rel)) return { found: false, why: "outside the repo" };

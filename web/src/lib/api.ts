@@ -83,6 +83,8 @@ export const api = {
   publishAsset: (product: string, id: string, replace = false): Promise<Asset> => call(P.assets[":asset"].publish.$post({ ...asset(product, id), json: { replace } })),
   addSaid: (product: string, said: { card: string; quote: string; source: string }): Promise<{ id: number }> => call(P.said.$post({ ...p(product), json: said })),
   removeSaid: (product: string, id: number, card: string): Promise<{ ok: true }> => call(P.said[":id"].$delete({ param: { product, id: String(id) }, query: { card } })),
+  // Pull what came back by ref from the granted tools now (read-only, within the daily ceiling).
+  pullResults: (product: string): Promise<{ ok: boolean; recorded: number; note: string; missing: string[] }> => call(P.results.pull.$post(p(product))),
   setBet: (product: string, bet: Bet): Promise<Offer> => call(P.bet.$put({ ...p(product), json: bet })),
   repos: (): Promise<Repo[]> => call(r.repos.$get()),
   register: (dir: string): Promise<{ product: string }> => call(r.register.$post({ json: { dir } })),

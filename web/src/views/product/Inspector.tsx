@@ -5,9 +5,12 @@
 
 import type { RefObject } from "react";
 import { useState } from "react";
+import { unquote } from "@core/claimtext.ts";
 import { suggestBet } from "@core/dates.ts";
+import { shortLine } from "@core/outcomes.ts";
 import type { AgentRequest, ArchNode, Asset, AssetKind, Bet, Claim, Offer, Workspace } from "@core/types.ts";
 import { BetCard } from "@/components/patterns/Bet";
+import { ResultsPull } from "@/components/patterns/ResultsPull";
 import type { CanvasHandle } from "@/components/signature/FreeCanvas";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
@@ -102,7 +105,13 @@ function Body({ c }: { c: Ctx }) {
   return node.kind === "note" ? <NoteBody c={c} node={node} /> : <CardBody c={c} node={node} />;
 }
 
-// Copy chips: each opens its copy in this panel.
+// What came back by ref for a piece of copy, in one quiet line ("31 visits · $98"); null when nothing did.
+const shortOf = (c: Ctx, id: string): string | null => {
+  const r = c.ws.results[id];
+  return r ? shortLine(r.totals) : null;
+};
+
+// Copy chips: each opens its copy in this panel; what came back by ref shows on it.
 export function Chips({ c, assets }: { c: Ctx; assets: Asset[] }) {
   if (!assets.length) return null;
   const open = c.sel.kind === "copy" ? c.sel.id : null;
@@ -110,7 +119,7 @@ export function Chips({ c, assets }: { c: Ctx; assets: Asset[] }) {
     <ul className="space-y-1.5">
       {assets.map((a) => (
         <li key={a.id}>
-          <AssetChip asset={a} open={open === a.id} untrue={c.untrue.has(a.id)} onOpen={() => c.select(open === a.id ? NONE : { kind: "copy", id: a.id })} />
+          <AssetChip asset={a} open={open === a.id} untrue={c.untrue.has(a.id)} results={shortOf(c, a.id)} onOpen={() => c.select(open === a.id ? NONE : { kind: "copy", id: a.id })} />
         </li>
       ))}
     </ul>
@@ -120,17 +129,18 @@ export function Chips({ c, assets }: { c: Ctx; assets: Asset[] }) {
 function CopyBody({ c, asset }: { c: Ctx; asset: Asset }) {
   const card = nodeOf(c, asset.card ?? undefined);
   const pv = card?.url ? c.ws.previews.find((x) => x.url === card.url) : undefined;
-  return <AssetPanel key={asset.id} product={c.ws.product} asset={asset} cardLabel={card?.label ?? null} live={card?.url && pv ? { url: card.url, title: pv.title, description: pv.description } : null} untrue={c.untrue.has(asset.id)} requests={c.ws.requests} onAsk={(i, asked) => void c.ask(asset.card ? [asset.card] : [], i, asked)} onChanged={c.reload} onDeleted={() => c.select(NONE)} />;
+  return <AssetPanel key={asset.id} product={c.ws.product} asset={asset} cardLabel={card?.label ?? null} live={card?.url && pv ? { url: card.url, title: pv.title, description: pv.description } : null} untrue={c.untrue.has(asset.id)} results={c.ws.results[asset.id]?.line ?? null} requests={c.ws.requests} onAsk={(i, asked) => void c.ask(asset.card ? [asset.card] : [], i, asked)} onChanged={c.reload} onDeleted={() => c.select(NONE)} />;
 }
 
 function CardBody({ c, node: n }: { c: Ctx; node: ArchNode }) {
   const proofs = c.proofs.get(n.id) ?? [];
   const p = c.ws.product;
+  const name = unquote(n.label);
   const edits: CardEdits = {
     edit: () => c.select({ kind: "edit", id: n.id }),
-    setStatus: (status) => c.board.patch(n.id, { status }, `Status of “${n.label}”`),
+    setStatus: (status) => c.board.patch(n.id, { status }, `Status of “${name}”`),
     setLink: (url) => {
-      c.board.patch(n.id, { url: url ?? undefined }, url ? `Linked “${n.label}” to its page` : `Took the link off “${n.label}”`);
+      c.board.patch(n.id, { url: url ?? undefined }, url ? `Linked “${name}” to its page` : `Took the link off “${name}”`);
       if (url) api.preview(url).then(c.reload, (e: unknown) => c.fail(`Saved the link, but couldn't reach the page: ${messageOf(e)}`));
     },
     checkLive: (url) => api.preview(url).then(c.reload),
@@ -202,6 +212,9 @@ function ManyBody({ c, ids }: { c: Ctx; ids: string[] }) {
   );
 }
 
+// Results can come back once copy went out, or once they did: then the bet card offers to pull them.
+const pulledOnce = (ws: Workspace): boolean => Boolean(ws.pulls.last || ws.betCount || ws.assets.some((a) => a.published || a.delivered));
+
 // With nothing selected: the GTM's bet. Written as one sentence (with a starting bet from the
 // file's buyer and price to accept), then the card that counts it and makes the call.
 function GtmBody({ c }: { c: Ctx }) {
@@ -210,7 +223,12 @@ function GtmBody({ c }: { c: Ctx }) {
   const bet = c.bet;
   // Every number a connected tool reports, once per label: what a bet can count itself from.
   const counters = [...new Map(Object.values(c.ws.readings).flat().map((r) => [r.label.toLowerCase(), { label: r.label, value: r.value, source: r.source }])).values()];
-  if (bet && !editing && (bet.says || bet.test?.pass)) return <BetCard key={`${c.ws.product}/${c.ws.page}`} product={c.ws.product} bet={bet} gtm={c.gtm} onChanged={c.reload} onEdit={() => setEditing(true)} counters={counters} />;
+  if (bet && !editing && (bet.says || bet.test?.pass))
+    return (
+      <BetCard key={`${c.ws.product}/${c.ws.page}`} product={c.ws.product} bet={bet} gtm={c.gtm} onChanged={c.reload} onEdit={() => setEditing(true)} counters={counters} byRef={c.ws.betCount}>
+        {pulledOnce(c.ws) ? <ResultsPull product={c.ws.product} pulls={c.ws.pulls} onPulled={c.reload} /> : null}
+      </BetCard>
+    );
   const suggested = c.offer && !bet?.says ? suggestBet(c.offer, now) : null;
   return (
     <section aria-label="Write the bet" className="space-y-2 rounded-[18px] bg-background p-4 shadow-card ring-1 ring-border/60">

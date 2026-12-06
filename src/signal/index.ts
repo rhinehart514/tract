@@ -2,8 +2,10 @@
 // people and companies behind them (shared by every product, so history follows the
 // person, not the product).
 
+import type { EvidenceKind } from "../core/evidence.ts";
 import type { Entity, EntityKind, Signal, SignalKind, SignalStatus } from "../core/types.ts";
 import { GtmError, json, num, numOrNull, str, strOrNull, type Row, type Sql } from "../shared/sql.ts";
+import { createEvidence, type EvidenceStore } from "./evidence.ts";
 
 export interface EntityInput {
   kind?: EntityKind;
@@ -45,7 +47,21 @@ const toSignal = (r: Row): Signal => ({
   status: str(r.status) as SignalStatus,
   truthVersion: str(r.truth_version),
   createdAt: str(r.created_at),
+  evidenceId: numOrNull(r.evidence_id),
+  untrusted: true,
 });
+
+// What kind of evidence a signal's words are.
+const POSTS = /\/\/(?:www\.)?(?:x\.com|twitter\.com|bsky\.app|news\.ycombinator\.com|reddit\.com|linkedin\.com|threads\.net|mastodon\.)/i;
+export const evidenceKindOf = (kind: SignalKind | undefined, sourceUrl?: string): EvidenceKind => {
+  if (kind === "surface") return "page";
+  if (kind === "person" || kind === "inbound" || kind === "community") return sourceUrl && POSTS.test(sourceUrl) ? "post" : "quote";
+  return "other";
+};
+
+// A signal's words as evidence, kept as they were: the quote, or the title when nothing was quoted.
+const recordOf = (evidence: EvidenceStore, i: Pick<SignalInput, "product" | "kind" | "title" | "evidence" | "sourceName" | "sourceUrl">) =>
+  evidence.put({ kind: evidenceKindOf(i.kind, i.sourceUrl), source: i.sourceUrl ?? i.sourceName ?? "manual", content: i.evidence?.trim() ? i.evidence : i.title, summary: i.title, untrusted: true, product: i.product }).evidence;
 
 const toEntity = (r: Row): Entity => ({ id: num(r.id), kind: str(r.kind) as EntityKind, name: str(r.name), email: strOrNull(r.email), org: strOrNull(r.org), url: strOrNull(r.url), ownerProduct: str(r.owner_product) });
 
@@ -62,22 +78,35 @@ const resolveEntity = (db: Sql, e: EntityInput, product: string): number => {
   return db.run("insert into entities (kind, name, email, org, url, owner_product) values (?, ?, ?, ?, ?, ?)", e.kind ?? "person", e.name, email, e.org ?? null, e.url ?? null, product).id;
 };
 
-export const createSignals = (db: Sql) => {
+export const createSignals = (db: Sql, evidence: EvidenceStore = createEvidence(db)) => {
+  // Signals from before evidence get their record once.
+  db.tx(() => {
+    for (const s of db.all("select * from signals where evidence_id is null").map(toSignal)) {
+      const e = recordOf(evidence, { product: s.product, kind: s.kind, title: s.title, evidence: s.evidence, sourceName: s.sourceName, sourceUrl: s.sourceUrl ?? undefined });
+      db.run("update signals set evidence_id = ? where id = ?", e.id, s.id);
+    }
+  });
   const signal = (id: number): Signal => {
     const r = db.one("select * from signals where id = ?", id);
     if (!r) throw new GtmError(`No signal ${id}.`, 404, "unknown_signal");
     return toSignal(r);
   };
   return {
+    // What was said, kept as it was: each signal points at its record.
+    evidence,
     signal,
     // `version`: the truth version it was seen against. Duplicates by source URL are ignored.
     add(input: SignalInput, version: string): { signal: Signal; created: boolean } {
       const dup = input.sourceUrl ? db.one("select * from signals where product = ? and source_url = ?", input.product, input.sourceUrl) : undefined;
       if (dup) return { signal: toSignal(dup), created: false };
+      // The same words from the same place are one record, and one signal.
+      const record = recordOf(evidence, input);
+      const same = db.one("select * from signals where product = ? and evidence_id = ?", input.product, record.id);
+      if (same) return { signal: toSignal(same), created: false };
       const themes = [...new Set((input.themes ?? []).map((x) => x.trim().toLowerCase()).filter(Boolean))].slice(0, 6);
       const id = db.run(
-        `insert into signals (product, kind, title, evidence, why_now, source_name, source_url, play, strength, observed_at, themes, entity_id, truth_version)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?, coalesce(?, datetime('now')), ?, ?, ?)`,
+        `insert into signals (product, kind, title, evidence, why_now, source_name, source_url, play, strength, observed_at, themes, entity_id, truth_version, evidence_id)
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, coalesce(?, datetime('now')), ?, ?, ?, ?)`,
         input.product,
         input.kind ?? "person",
         input.title,
@@ -91,6 +120,7 @@ export const createSignals = (db: Sql) => {
         JSON.stringify(themes),
         input.entity ? resolveEntity(db, input.entity, input.product) : null,
         version,
+        record.id,
       ).id;
       return { signal: signal(id), created: true };
     },

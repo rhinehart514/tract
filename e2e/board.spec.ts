@@ -35,11 +35,13 @@ test("a change to the .tract file shows without a reload", async ({ page }) => {
   await expect(cardNamed(page, "Freelance developers who ship")).toBeVisible({ timeout: 5000 });
 });
 
-test("what waits on you is one list, and the product menu counts the same", async ({ page }) => {
+test("what waits on you is one list, the product menu counts the same, and the checks pill counts checks", async ({ page }) => {
   const n = await page.getByRole("list", { name: /Waiting on you/ }).getByRole("listitem").count();
   expect(n).toBeGreaterThan(0);
   await page.getByRole("button", { name: /^Product: / }).click();
   await expect(page.getByRole("menuitem", { name: /^Strelva/ }).getByLabel(`${n} waiting on you`)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: /^Checks: (Checks pass|\d+ checks? (to look at|failing))$/ })).toBeVisible();
 });
 
 test("a press that ends off the canvas never drags a card later", async ({ page }) => {
@@ -153,7 +155,10 @@ test("a fact that lost its proof: ask Claude to fix it, or drop it", async ({ pa
   const row = page.getByRole("listitem").filter({ hasText: "“Works with Claude Code, Codex or Cursor” has no proof" });
   await expect(row.getByRole("button", { name: "Ask Claude to fix it" })).toBeVisible({ timeout: 5000 });
   await row.getByRole("button", { name: "Drop it" }).click();
-  await expect.poll(() => fact.test(readFileSync(FILE, "utf8")), { timeout: 5000 }).toBe(false);
+  // Dropped, never deleted: it leaves the facts and keeps its history under `dropped`.
+  const live = () => readFileSync(FILE, "utf8").split(/^dropped:/m);
+  await expect.poll(() => fact.test(live()[0] ?? ""), { timeout: 5000 }).toBe(false);
+  expect(fact.test(live()[1] ?? "")).toBe(true);
   await expect(row).toHaveCount(0, { timeout: 5000 });
 });
 

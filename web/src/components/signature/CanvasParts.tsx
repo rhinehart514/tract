@@ -135,6 +135,23 @@ export function CardShell({ it, r, held, on, className, face, onDown, onPort, ch
   );
 }
 
+// Below this zoom a card's own text drops under about 11px: it shows just its name and number.
+export const READABLE = 0.75;
+
+// A card zoomed out past reading: its name, and its number when there's room for a second line,
+// set at screen size inside the card's own box. The card itself stays under it, unseen.
+export function CompactFace({ label, figure, k, h, on }: { label: string; figure: string | null; k: number; h: number; on: boolean }) {
+  const roomy = h * k >= 34;
+  return (
+    <div aria-hidden="true" className={cn("pointer-events-none absolute inset-0 overflow-hidden rounded-panel bg-background shadow-card", on && "ring-2 ring-selection")}>
+      <div className="flex origin-top-left flex-col justify-center px-2" style={{ width: CARD_W * k, height: h * k, transform: `scale(${1 / k})` }}>
+        <p className={cn("text-xs leading-4 font-medium text-foreground", roomy && !figure ? "line-clamp-2" : "truncate")}>{label}</p>
+        {figure && roomy && <p className="truncate text-xs leading-4 text-muted-foreground tabular-nums">{figure}</p>}
+      </div>
+    </div>
+  );
+}
+
 // Claude at work, as a cursor with what it's doing, on the card it's on (else mid-view).
 export function ClaudeCursor({ at, label, k }: { at: { x: number; y: number } | null; label: string; k: number }) {
   return (

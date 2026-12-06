@@ -52,9 +52,46 @@ create table if not exists signal_readings (
   period text not null default '', source text not null, at text not null default (datetime('now'))
 );
 create table if not exists connector_grants (product text not null, name text not null, primary key (product, name));
+-- v4.2: results that came back by ref (a visit, a sign-up, a payment, a reply), tied to the copy
+-- the ref names. No people in them: a count or an amount, when, and which tool saw it. The
+-- same result from the same tool (its source_ref: a Checkout Session id, a query and day) is kept once.
+create table if not exists signal_outcomes (
+  id integer primary key, product text not null, ref text not null, asset text, kind text not null,
+  value real not null, currency text, observed_at text not null, source text not null, source_ref text,
+  created_by text not null, created_at text not null default (datetime('now')),
+  unique (product, source, source_ref)
+);
+create index if not exists signal_outcomes_product on signal_outcomes (product, observed_at);
+-- Each time an agent pulled results for a product, so the next pull starts where it stopped.
+create table if not exists signal_pulls (
+  id integer primary key, product text not null, at text not null default (datetime('now')), recorded integer not null default 0,
+  note text not null default '', missing text not null default '[]', cost_usd real, ok integer not null default 1
+);
+
+
+-- Evidence: what the world said or showed, kept as it was (content-hashed, never changed or deleted).
+-- product '' is a public page any product shares. Sightings say when a source showed which version,
+-- so "the page now" is the latest sighting and every earlier version survives.
+create table if not exists evidence (
+  id integer primary key, hash text not null, kind text not null, source text not null default '',
+  captured_at text not null, content text not null, summary text not null default '', meta text not null default '{}',
+  untrusted integer not null default 1, product text not null default '',
+  unique (product, kind, source, hash)
+);
+create index if not exists evidence_source on evidence (source, product, kind);
+create table if not exists evidence_seen (id integer primary key, evidence_id integer not null references evidence(id), at text not null);
+create index if not exists evidence_seen_record on evidence_seen (evidence_id);
+create trigger if not exists evidence_never_changes before update on evidence begin select raise(abort, 'Evidence is never changed: add a new record.'); end;
+create trigger if not exists evidence_never_deleted before delete on evidence begin select raise(abort, 'Evidence is never deleted.'); end;
+create trigger if not exists evidence_seen_never_changes before update on evidence_seen begin select raise(abort, 'Evidence is never changed.'); end;
+create trigger if not exists evidence_seen_never_deleted before delete on evidence_seen begin select raise(abort, 'Evidence is never deleted.'); end;
+-- When each page was last read, and why the last try failed. Check state, not evidence.
+create table if not exists page_checks (url text primary key, checked_at text not null, ok_at text, error text);
+
+-- Before page snapshots: one overwritten row per URL. Read only as a fallback now.
 create table if not exists surface_previews (url text primary key, title text not null default '', description text not null default '', image text, fetched_at text not null default (datetime('now')));
 
--- Alerts raised by events (a fact whose proof changed).
+-- Alerts raised when a fact's proof changed.
 create table if not exists canvas_alerts (
   id integer primary key, product text not null, kind text not null, key text not null unique, severity text not null,
   message text not null, refs text not null default '[]', at text not null default (datetime('now')), resolved_at text
@@ -111,6 +148,8 @@ const ADDED: [table: string, column: string, type: string][] = [
   ["agent_requests", "cost_usd", "real"],
   ["agent_requests", "duration_ms", "integer"],
   ["agent_requests", "model", "text not null default ''"],
+  // v5: a signal points at the evidence it came with.
+  ["signals", "evidence_id", "integer references evidence(id)"],
 ];
 
 export const openDb = (path = defaultDbPath()): DatabaseSync => {
@@ -122,7 +161,7 @@ export const openDb = (path = defaultDbPath()): DatabaseSync => {
   // v3: Tract never sends. The outbound ledger, batches, buyer objections and results are gone.
   for (const t of ["batch_items", "batches", "touches", "exclusions", "accounts", "buyer_signals", "results"]) db.exec(`drop table if exists ${t}`);
   migrateV4(db, path);
-  db.exec("insert or replace into meta (key, value) values ('schema', '4')");
+  db.exec("insert or replace into meta (key, value) values ('schema', '5')");
   db.exec("pragma foreign_keys = on;");
   return db;
 };

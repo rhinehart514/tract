@@ -2,7 +2,7 @@
 // stands. Open one, add a blank one or a copy (named as it's made), rename on double-click,
 // delete any but the last.
 
-import { paceOf } from "@core/bet.ts";
+import { chanceShort, isAmount, paceOf } from "@core/bet.ts";
 import { Copy, FileText, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { PageInfo, Workspace } from "@core/types.ts";
@@ -14,7 +14,6 @@ import { api } from "@/lib/api";
 import { cn, messageOf, plural, todayIso } from "@/lib/utils";
 
 type Bet = PageInfo["bet"];
-const PACE: Partial<Record<string, string>> = { behind: "behind", ahead: "ahead", passed: "passed" };
 
 // "3 of 10 · behind · 6d left", "Killed", or how many cards it has when there's no bet yet.
 const betLine = (bet: Bet, cards: number): string => {
@@ -22,8 +21,13 @@ const betLine = (bet: Bet, cards: number): string => {
   if (bet.stage === "killed") return "Killed";
   if (bet.stage === "scaling") return "Scaling";
   const count = bet.of ? `${bet.n ?? 0} of ${bet.of}` : "Testing";
-  const pace = PACE[paceOf({ n: bet.n ?? 0, of: bet.of, start: bet.start, by: bet.by }, todayIso()).verdict];
+  const pace = paceWord(paceOf({ n: bet.n ?? 0, of: bet.of, start: bet.start, by: bet.by, amount: isAmount({ pass: bet.pass }) }, todayIso()));
   return [count, pace, dueWords(daysTo(bet.by))].filter(Boolean).join(" · ");
+};
+// Passed, its chance of passing ("likely to pass"), or too early to tell.
+const paceWord = (p: ReturnType<typeof paceOf>): string => {
+  if (p.verdict === "passed") return "passed";
+  return chanceShort(p) ?? (p.verdict === "early" ? "too early to tell" : "");
 };
 const soon = (bet: Bet): boolean => {
   const d = daysTo(bet?.by ?? "");

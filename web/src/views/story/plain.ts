@@ -2,7 +2,7 @@
 // data-backed signal, whether it's working, and what to ask Claude about it next.
 // Pure functions over the workspace and the bet; no React.
 
-import { writtenOnly } from "@core/claimtext.ts";
+import { unquote, writtenOnly } from "@core/claimtext.ts";
 import type { ArchNode, AssetKind, Bet, Claim, NodeKind, NodeStatus, Reading, Workspace } from "@core/types.ts";
 import { dateOf } from "@/lib/utils";
 
@@ -228,7 +228,7 @@ const NEXT: Record<NodeKind, (c: Ctx) => NextStep> = {
 
 // Claude's advised next step for this card wins over Tract's own guess; its buttons stay.
 export function nextFor(n: ArchNode, ws: Workspace, bet: Bet | null, proofs: Claim[]): NextStep {
-  const c: Ctx = { l: n.label.replace(/^["“]|["”]$/g, ""), id: n.id, pass: bet?.test?.pass, by: bet?.test?.by ? dateOf(bet.test.by) : null, measured: Boolean(ws.readings[n.id]?.length), proven: proofs.length > 0 };
+  const c: Ctx = { l: unquote(n.label), id: n.id, pass: bet?.test?.pass, by: bet?.test?.by ? dateOf(bet.test.by) : null, measured: Boolean(ws.readings[n.id]?.length), proven: proofs.length > 0 };
   const guess = isBuilt(n.kind) && n.status !== "live" ? unbuilt(n, c) : NEXT[n.kind](c);
   const advised = ws.briefs[n.id]?.next;
   return advised ? { ...guess, text: `Claude advises: ${advised}` } : guess;

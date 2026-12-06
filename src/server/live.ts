@@ -44,6 +44,9 @@ const SIGNATURES: { kind: LiveKind; sql: string }[] = [
   { kind: "signals", sql: "select product, count(*) n, max(id) m, sum(status = 'open') o, sum(status = 'answered') a, sum(status = 'dismissed') d from signals group by product" },
   { kind: "signals", sql: "select product, count(*) n, max(id) m from signal_readings group by product" },
   { kind: "signals", sql: "select product, count(*) n from arch_evidence group by product" },
+  // Results by ref and each pull of them (a scheduled pull lands while the board is open).
+  { kind: "signals", sql: "select product, count(*) n, max(id) m from signal_outcomes group by product" },
+  { kind: "signals", sql: "select product, count(*) n, max(id) m from signal_pulls group by product" },
   { kind: "offer", sql: "select product, count(*) n, sum(status = 'open') o from truth_proposals group by product" },
   { kind: "offer", sql: "select product, count(*) n, sum(resolved_at is null) o from canvas_alerts group by product" },
   { kind: "products", sql: "select id product, name, dir, truth_version from products" },

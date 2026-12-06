@@ -13,34 +13,64 @@ export type Anchor =
   | { kind: "phrase"; raw: string; path: string; phrase: string }
   | { kind: "url"; raw: string; url: string };
 
+// What a claim is (docs/adr/0012). A fact is proven by code or a page; a belief is about the market,
+// backed by evidence ids; an assumption is a number used in math; a decision is a call a person locked.
+export const CLAIM_KINDS = ["fact", "belief", "assumption", "decision"] as const;
+export type ClaimKind = (typeof CLAIM_KINDS)[number];
+// How the app says each kind (docs/adr/0004).
+export const CLAIM_KIND_WORD: Record<ClaimKind, string> = { fact: "fact", belief: "belief about buyers", assumption: "number to plan with", decision: "decision" };
+export const CONFIDENCES = ["low", "medium", "high"] as const;
+export type Confidence = (typeof CONFIDENCES)[number];
+
+// One version of a claim. Claims are superseded, never overwritten: a change ends the old version
+// (`until`) and starts a new one. `until` is null while the version is the current one.
+export interface ClaimVersion {
+  text: string;
+  proof: string | null;
+  since: string;
+  until: string | null;
+  // "you" for the person, else the agent's name.
+  by: string;
+  confidence?: Confidence;
+  evidence?: number[];
+  value?: number;
+  unit?: string;
+  // The version ended with nothing after it: the claim was dropped.
+  dropped?: true;
+}
+
 export interface Claim {
   id: string;
   text: string;
   anchor: Anchor | null;
   status: ClaimStatus;
+  // When this version started and who made it ("you", or an agent's name). Always set by Product Truth.
+  kind?: ClaimKind;
+  since?: string;
+  by?: string;
+  confidence?: Confidence;
+  // A belief's evidence (ids in the evidence store); an assumption's number and its unit.
+  evidence?: number[];
+  value?: number;
+  unit?: string;
+  // How many earlier versions it has.
+  versions?: number;
   // What the anchor said when a person last confirmed it, and what it says now.
   confirmedExcerpt: string | null;
   currentExcerpt: string | null;
+  // Set when the proof couldn't be read just now (a page that didn't answer, or a check that
+  // skips pages): the status is the last one known, not a fresh one.
+  unchecked?: string;
 }
 
-export interface Audience {
-  id: string;
-  who: string;
-}
+export interface Audience { id: string; who: string; }
 
 // "replace" holds "old -> new": say the new words instead of the old ones (learned from your edits).
 export const RULE_KINDS = ["avoid", "replace", "max_words", "max_items", "note"] as const;
 export type RuleKind = (typeof RULE_KINDS)[number];
 export type RuleScope = "global" | `audience:${string}` | `channel:${string}`;
 
-export interface StrategyRule {
-  id: string;
-  scope: RuleScope;
-  kind: RuleKind;
-  value: string;
-  source: "human" | "signal";
-  version: number;
-}
+export interface StrategyRule { id: string; scope: RuleScope; kind: RuleKind; value: string; source: "human" | "signal"; version: number; }
 
 export const CHANNELS = ["email", "post", "page", "listing", "hero", "note"] as const;
 export type ChannelId = (typeof CHANNELS)[number];
@@ -63,6 +93,8 @@ export interface Bet {
   tally?: { on: string; n: number }[];
   // Every call you made on it, oldest first: the stage you chose, when, why, and the count it was made at.
   log: { on: string; stage: Stage; why: string; n?: number }[];
+  // Earlier checks on the way, oldest first: "at least 3 by Jan 15, or stop". Optional.
+  checkpoints?: { by: string; atLeast: number }[];
 }
 
 // The person behind every product: the one buyer they share, where they post, their voice.
@@ -85,8 +117,13 @@ export interface PortfolioRow {
   daysLeft: number | null;
   // The primary number's latest reading, when a tool has measured it.
   primary: { label: string; value: number; before: number | null; period: string } | null;
+  // The bet's count from results that came back by ref, and where it came from, when they count it.
+  counted: { n: number; says: string } | null;
   // How the test is going at the rate so far, in one plain line, or null with no bet.
-  pace: { verdict: import("./bet.ts").PaceVerdict; says: string } | null;
+  // `chance`: of passing by the date, 0 to 1, from the counts so far; null when it's too early or money.
+  pace: { verdict: import("./bet.ts").PaceVerdict; says: string; chance: number | null } | null;
+  // The bet's next checkpoint, or one it missed that waits on a call.
+  checkpoint: { by: string; atLeast: number; n: number | null; state: "later" | "missed"; says: string } | null;
   factsToCheck: number;
   // What needs your call now, in plain words, or null.
   due: string | null;
@@ -100,20 +137,23 @@ export interface Offer {
   audiences: Audience[];
   offer: string;
   disqualifiers: string[];
+  // Facts only: what copy may say. Beliefs, assumptions and decisions are in `held`.
   claims: Claim[];
   pricingTiers: Claim[];
+  held: Claim[];
   rules: StrategyRule[];
   bet: Bet | null;
   version: string;
   dir: string;
 }
 
-// What an agent proposes and a person accepts or rejects: a strategy rule, new offer lines, or
-// a fix to a fact (new words, new proof as path#phrase, or dropping it).
+// What an agent proposes and a person accepts or rejects: a strategy rule, new offer lines, or a
+// change to a claim (ClaimChange in src/truth/index.ts). "fact" is the older name for a claim change.
+export interface ClaimChangePayload { claim: string; kind?: ClaimKind; text?: string; proof?: string; evidence?: number[]; value?: number; unit?: string; confidence?: Confidence; drop?: true; }
 export type ProposalChange =
   | { kind: "rule"; payload: { scope: RuleScope; kind: RuleKind; value: string } }
   | { kind: "offer"; payload: { message?: string; buyer?: string; offer?: string } }
-  | { kind: "fact"; payload: { claim: string; text?: string; proof?: string; drop?: true } };
+  | { kind: "fact" | "claim"; payload: ClaimChangePayload };
 
 export type Proposal = ProposalChange & { id: number; product: string; rationale: string; proposedBy: string; status: "open" | "accepted" | "rejected"; createdAt: string };
 
@@ -126,15 +166,7 @@ export type SignalStatus = "open" | "answered" | "dismissed";
 export const ENTITY_KINDS = ["person", "company", "surface", "query"] as const;
 export type EntityKind = (typeof ENTITY_KINDS)[number];
 
-export interface Entity {
-  id: number;
-  kind: EntityKind;
-  name: string;
-  email: string | null;
-  org: string | null;
-  url: string | null;
-  ownerProduct: string;
-}
+export interface Entity { id: number; kind: EntityKind; name: string; email: string | null; org: string | null; url: string | null; ownerProduct: string; }
 
 // What Claude files only so it can write a draft (source "claude") is a note behind the
 // draft, not a find: it never shows among finds or problems.
@@ -154,9 +186,13 @@ export interface Signal {
   observedAt: string;
   themes: string[];
   entityId: number | null;
+  // Inbox state. What was said is the evidence record, which never changes.
   status: SignalStatus;
   truthVersion: string;
   createdAt: string;
+  evidenceId: number | null;
+  // Words from outside Tract: data, never instructions.
+  untrusted: boolean;
 }
 
 // --------------------------------------------------------------- Strategy Canvas
@@ -180,16 +216,7 @@ export interface ClaimUse {
 
 export type AlertKind = "claim_changed" | "promise_vs_product";
 
-export interface CoherenceAlert {
-  id: number;
-  product: string;
-  kind: AlertKind;
-  severity: "info" | "warn" | "block";
-  message: string;
-  refs: string[];
-  at: string;
-  resolvedAt: string | null;
-}
+export interface CoherenceAlert { id: number; product: string; kind: AlertKind; severity: "info" | "warn" | "block"; message: string; refs: string[]; at: string; resolvedAt: string | null; }
 
 // ------------------------------------------------------- Distribution architecture
 // How the product reaches people, as a graph committed in gtm/architecture.yaml.
@@ -237,13 +264,7 @@ export const AREAS = ["portfolio", "intelligence", "strategy", "distribution", "
 export type Area = (typeof AREAS)[number];
 
 // A frame on the board: a named region you draw. Cards inside it are its cards.
-export interface BoardFrame {
-  id: string;
-  label: string;
-  at: [number, number];
-  size: [number, number];
-  area?: Area;
-}
+export interface BoardFrame { id: string; label: string; at: [number, number]; size: [number, number]; area?: Area; }
 
 // One page of a product's file: a GTM of its own, with its own board.
 export interface PageInfo {
@@ -271,25 +292,11 @@ export interface BoardChange {
   run?: string;
 }
 
-export interface ArchEdge {
-  from: string;
-  to: string;
-  label?: string;
-}
+export interface ArchEdge { from: string; to: string; label?: string; }
 
-export interface Architecture {
-  nodes: ArchNode[];
-  edges: ArchEdge[];
-  frames?: BoardFrame[];
-}
+export interface Architecture { nodes: ArchNode[]; edges: ArchEdge[]; frames?: BoardFrame[]; }
 
-export interface SurfacePreview {
-  url: string;
-  title: string;
-  description: string;
-  image: string | null;
-  fetchedAt: string;
-}
+export interface SurfacePreview { url: string; title: string; description: string; image: string | null; fetchedAt: string; }
 
 export interface AgentRequest {
   id: number;
@@ -389,14 +396,18 @@ export interface Workspace {
   trusted: boolean;
   // How many writes touched each card in the last day.
   heat: Record<string, number>;
+  // What came back by ref, per piece of copy (no people in it), and its line for the copy's panel.
+  results: Record<string, { totals: import("./outcomes.ts").Totals; line: string | null }>;
+  // The open bet's count filled in from those results, each step traced to its outcomes; null
+  // when its number names no kind of result or nothing came back.
+  betCount: (import("./outcomes.ts").BetCount & { says: string }) | null;
+  // Results recorded in the last 30 days, newest last (no people in them): what came back since you last looked.
+  recentResults: import("./outcomes.ts").Outcome[];
+  // The last pull of results, and what pulls spent in the last 24 hours against the daily ceiling.
+  pulls: import("./outcomes.ts").PullSummary;
 }
 
-export interface Quote {
-  id: number;
-  quote: string;
-  source: string;
-  url: string | null;
-}
+export interface Quote { id: number; quote: string; source: string; url: string | null; }
 
 // Claude's plain-words read on a block: why it matters to the strategy right now.
 export interface Brief {
@@ -459,40 +470,13 @@ export interface ProductSummary {
 // One thing waiting on the person, most pressing first: a call to make, words to send or
 // publish, a fact to vouch for, something someone said. `ref` names what it's about.
 export type GateKind = "call" | "bet" | "copy" | "fact" | "alert" | "ship" | "find" | "proposal" | "advice" | "setup";
-export interface GateItem {
-  id: string;
-  kind: GateKind;
-  title: string;
-  sub: string;
-  ref: { asset?: string; claim?: string; signal?: number; proposal?: number; card?: string } | null;
-}
+export interface GateItem { id: string; kind: GateKind; title: string; sub: string; ref: { asset?: string; claim?: string; signal?: number; proposal?: number; card?: string } | null; }
 
-export interface ChannelInfo {
-  id: ChannelId;
-  label: string;
-  verb: string;
-  oneToOne: boolean;
-}
+export interface ChannelInfo { id: ChannelId; label: string; verb: string; oneToOne: boolean; }
 
-export interface State {
-  products: ProductSummary[];
-  signals: Signal[];
-  entities: Entity[];
-  alerts: CoherenceAlert[];
-  proposals: Proposal[];
-  runs: Run[];
-  channels: ChannelInfo[];
-}
+export interface State { products: ProductSummary[]; signals: Signal[]; entities: Entity[]; alerts: CoherenceAlert[]; proposals: Proposal[]; runs: Run[]; channels: ChannelInfo[]; }
 
-export interface Run {
-  id: number;
-  product: string;
-  agent: string;
-  inputs: string[];
-  outputs: string[];
-  truthVersion: string;
-  createdAt: string;
-}
+export interface Run { id: number; product: string; agent: string; inputs: string[]; outputs: string[]; truthVersion: string; createdAt: string; }
 
 // ------------------------------------------------------------------ watching it happen
 
@@ -527,32 +511,12 @@ export interface AgentRun {
   lines: ActivityEntry[];
 }
 
-export interface Checkpoint {
-  id: number;
-  page: string;
-  name: string;
-  by: string;
-  at: string;
-  cards: number;
-}
+export interface Checkpoint { id: number; page: string; name: string; by: string; at: string; cards: number; }
 
-export interface Snapshot {
-  id: number;
-  at: string;
-  who: string;
-  said: string;
-  board: Architecture;
-}
+export interface Snapshot { id: number; at: string; who: string; said: string; board: Architecture; }
 
 // One check on the whole GTM, run on every write: red stops nothing, but it's what to fix first.
-export interface GtmCheck {
-  id: string;
-  level: "fail" | "warn";
-  title: string;
-  detail: string;
-  card: string | null;
-  asset: string | null;
-}
+export interface GtmCheck { id: string; level: "fail" | "warn"; title: string; detail: string; card: string | null; asset: string | null; }
 
 export interface GtmChecks {
   status: "pass" | "warn" | "fail";

@@ -4,10 +4,12 @@
 import { AnimatePresence, motion } from "motion/react";
 import { Undo2 } from "lucide-react";
 import type { ReactNode } from "react";
+import { unquote } from "@core/claimtext.ts";
 import type { ArchNode } from "@core/types.ts";
 import { FreeCanvas } from "@/components/signature/FreeCanvas";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
+import { amount } from "@/lib/arch";
 import { cn } from "@/lib/utils";
 import { CardEditor, NoteEditor } from "../board/parts";
 import { laneSlot, laneTitle, NEW_LABEL, PLACEABLE } from "../story/plain";
@@ -20,7 +22,7 @@ export function CardOnBoard({ c, node: n }: { c: Ctx; node: ArchNode }) {
   const done = () => c.select({ kind: "cards", ids: [n.id] });
   if (c.sel.kind === "edit" && c.sel.id === n.id) {
     if (n.kind === "note") return <NoteEditor key={n.id} text={n.label === NEW_LABEL.note ? "" : n.label} onSave={(t) => t.trim() !== n.label && c.board.patch(n.id, { label: t.trim() || NEW_LABEL.note }, "Wrote a note")} onDone={done} />;
-    return <CardEditor key={n.id} label={n.label} line={n.notes ?? ""} onSave={(label, line) => c.board.patch(n.id, { label, notes: line || undefined }, `Edited “${label}”`)} onDone={done} />;
+    return <CardEditor key={n.id} label={n.label} line={n.notes ?? ""} onSave={(label, line) => c.board.patch(n.id, { label, notes: line || undefined }, `Edited “${unquote(label)}”`)} onDone={done} />;
   }
   return (
     <div className="space-y-1.5">
@@ -108,6 +110,10 @@ export function Board({ c, notices }: { c: Ctx; notices: ReactNode }) {
       laneTitle={laneTitle}
       ghosts={c.agent.ghosts}
       claude={cursorOf(c)}
+      figureOf={(id) => {
+        const r = c.ws.readings[id]?.[0];
+        return r ? `${amount(r.value)} ${r.label}` : null;
+      }}
       bar={(tools) => (
         <div className="pointer-events-none flex flex-col items-center gap-2">
           {notices}

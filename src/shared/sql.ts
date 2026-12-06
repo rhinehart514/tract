@@ -22,16 +22,37 @@ export interface Sql {
   all(sql: string, ...p: SQLInputValue[]): Row[];
   one(sql: string, ...p: SQLInputValue[]): Row | undefined;
   run(sql: string, ...p: SQLInputValue[]): { id: number; changes: number };
+  // All or nothing; a nested call joins the outer one.
+  tx<T>(fn: () => T): T;
 }
 
-export const sql = (db: DatabaseSync): Sql => ({
-  all: (q, ...p) => db.prepare(q).all(...p),
-  one: (q, ...p) => db.prepare(q).get(...p),
-  run: (q, ...p) => {
-    const r = db.prepare(q).run(...p);
-    return { id: Number(r.lastInsertRowid), changes: Number(r.changes) };
-  },
-});
+export const sql = (db: DatabaseSync): Sql => {
+  let depth = 0;
+  const tx = <T>(fn: () => T): T => {
+    if (depth > 0) return fn();
+    depth += 1;
+    db.exec("begin immediate");
+    try {
+      const out = fn();
+      db.exec("commit");
+      return out;
+    } catch (e) {
+      db.exec("rollback");
+      throw e;
+    } finally {
+      depth -= 1;
+    }
+  };
+  return {
+    all: (q, ...p) => db.prepare(q).all(...p),
+    one: (q, ...p) => db.prepare(q).get(...p),
+    run: (q, ...p) => {
+      const r = db.prepare(q).run(...p);
+      return { id: Number(r.lastInsertRowid), changes: Number(r.changes) };
+    },
+    tx,
+  };
+};
 
 // A column as text: bytes as UTF-8, anything else as JavaScript writes it.
 const text = (v: SQLInputValue): string => (ArrayBuffer.isView(v) ? Buffer.from(v.buffer, v.byteOffset, v.byteLength).toString() : String(v));

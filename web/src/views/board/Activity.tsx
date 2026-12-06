@@ -6,6 +6,8 @@
 
 import { Bookmark, Bot, CircleCheck, CircleX, Eye, FileWarning, TriangleAlert, User } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { unquote } from "@core/claimtext.ts";
+import { cameBackWords, totalsOf, type Outcome } from "@core/outcomes.ts";
 import type { AgentRun, ArchNode, GtmCheck, GtmChecks, Workspace } from "@core/types.ts";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
@@ -15,8 +17,9 @@ import { ago, clockOf, cn, messageOf, plural } from "@/lib/utils";
 
 const STATUS: Record<GtmChecks["status"], { dot: string; words: (c: GtmChecks) => string }> = {
   pass: { dot: "bg-success", words: () => "Checks pass" },
-  warn: { dot: "bg-warning", words: (c) => `${c.checks.length} to look at` },
-  fail: { dot: "bg-destructive", words: (c) => `${c.checks.filter((x) => x.level === "fail").length} red` },
+  // It counts checks on the plan, not what waits on you (that's the Gate), so it says "check".
+  warn: { dot: "bg-warning", words: (c) => `${plural(c.checks.length, "check")} to look at` },
+  fail: { dot: "bg-destructive", words: (c) => `${plural(c.checks.filter((x) => x.level === "fail").length, "check")} failing` },
 };
 
 export function ChecksPill({ checks, onClick }: { checks: GtmChecks; onClick: () => void }) {
@@ -178,6 +181,7 @@ export function ActivityPanel({ ws, busy, on }: { ws: Workspace; busy: boolean; 
         Live: you, every agent on tract mcp, the file
       </p>
       <Checks ws={ws} on={on} />
+      <Results ws={ws} onCard={on.card} />
       {waiting.length > 0 && (
         <Section title={`Waiting on you · ${plural(waiting.length, "run")}`}>
           <div className="space-y-2.5">
@@ -210,6 +214,36 @@ export function ActivityPanel({ ws, busy, on }: { ws: Workspace; busy: boolean; 
       </Section>
       <Checkpoints ws={ws} on={on} />
     </div>
+  );
+}
+
+// What came back by ref lately (visits, sign-ups, payments on tagged links), by the card its copy sits on.
+function Results({ ws, onCard }: { ws: Workspace; onCard: (ids: string[]) => void }) {
+  const by = new Map<string, { label: string; card: string | null; list: Outcome[] }>();
+  for (const o of ws.recentResults) {
+    const a = ws.assets.find((x) => x.id === o.asset);
+    const node = ws.architecture.nodes.find((x) => x.id === a?.card);
+    const key = node?.id ?? `copy:${o.asset ?? o.ref}`;
+    const row = by.get(key) ?? { label: unquote(node?.label ?? (a?.title.trim() || o.ref)), card: node?.id ?? null, list: [] };
+    by.set(key, { ...row, list: [...row.list, o] });
+  }
+  const rows = [...by.values()].flatMap((r) => {
+    const said = cameBackWords(totalsOf(r.list));
+    return said ? [{ ...r, said }] : [];
+  });
+  if (!rows.length) return null;
+  return (
+    <Section title="Results came back">
+      <ul className="space-y-1 text-sm">
+        {rows.slice(0, 6).map((r) => (
+          <li key={r.label}>
+            <button type="button" disabled={!r.card} onClick={() => r.card && onCard([r.card])} className="text-left outline-none hover:underline focus-visible:underline disabled:no-underline">
+              {r.said} came back on <span className="font-medium">{r.label}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Section>
   );
 }
 

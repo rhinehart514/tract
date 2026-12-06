@@ -1,5 +1,5 @@
-// Tract, put together: each product's truth (its .tract file), the signals and numbers around it,
-// requests to agents, and the activity feed. Changes that reach across call each other directly:
+// Tract, put together: each product's truth (its .tract file), the evidence, signals, numbers and
+// results by ref around it, requests to agents, and the activity feed. Changes that reach across call each other directly:
 // a fact whose proof moved raises an alert (truth/index.ts), a revised fact resolves it and flags
 // copy already out, three dismissals for one reason propose a rule, and a reply sent answers the
 // finds it was written for.
@@ -8,7 +8,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { basename } from "node:path";
 import { primaryOf } from "./core/bet.ts";
 import { channelInfo, outgoing } from "./core/channels.ts";
-import { checkCopy, knownOf, type Verdict } from "./core/checks.ts";
+import { audienceOf, checkCopy, knownOf, type Verdict } from "./core/checks.ts";
+import { atMs, PULL_CEILING_USD, spentInDay, totalsByAsset, totalsLine, totalsOf } from "./core/outcomes.ts";
 import { ASSET_CHANNEL, type AgentRequest, type Architecture, type Asset, type CLAIM_STATUSES, type GtmChecks, type ProductSummary, type Quote, type State, type Workspace } from "./core/types.ts";
 import { createActivity } from "./canvas/activity.ts";
 import { alertRef, openAlerts } from "./canvas/alerts.ts";
@@ -17,14 +18,16 @@ import { createAgentRequests } from "./canvas/requests.ts";
 import { SAVED_IN_GMAIL } from "./canvas/runner.ts";
 import { GtmError, json, num, sql, str } from "./shared/sql.ts";
 import { createConnectors, discoverWithClaude, type Discover } from "./signal/connectors.ts";
+import { createEvidence } from "./signal/evidence.ts";
 import { createSignals, type SignalInput } from "./signal/index.ts";
-import { createPreviews } from "./signal/previews.ts";
+import { createOutcomes, type OutcomeInput } from "./signal/outcomes.ts";
+import { createPreviews, webProof, type FetchHtml } from "./signal/previews.ts";
 import { createReadings } from "./signal/readings.ts";
 import { approveAsset, decideSuggestion, deleteAsset, deliverAsset, publishAsset, saveAsset, suggestAsset, type AssetPatch, type Suggestion } from "./truth/assets.ts";
 import { findLost } from "./truth/git.ts";
 import { createTruth } from "./truth/index.ts";
 import { hookInstalled } from "./truth/start.ts";
-import { portfolio, shippedSince, todayIso, waiting, type Reads } from "./waiting.ts";
+import { betCount, countNow, portfolio, shippedSince, todayIso, waiting, type Reads } from "./waiting.ts";
 
 // What the person sees on the request that puts an email in Gmail drafts.
 export const GMAIL_ASKED = "Put it in Gmail drafts";
@@ -41,7 +44,7 @@ const saidOf = (r: Reads, product: string): Record<string, Quote[]> => {
   return Object.fromEntries([...r.truth.evidence(product)].map(([node, ids]) => [node, ids.flatMap(quote)]));
 };
 
-type Draft = Pick<Asset, "kind" | "title" | "body"> & { to?: string | null; replies?: number[] };
+type Draft = Pick<Asset, "kind" | "title" | "body"> & { to?: string | null; replies?: number[]; card?: string | null };
 
 // Every word that goes out, in the .tract file. Agents only suggest; a person approves, then
 // publishes it into the repo or sends it themselves. Tract never sends.
@@ -76,7 +79,7 @@ const createAssets = (r: Reads) => {
       return [s.evidence, s.whyNow, s.title];
     });
     const email = a.kind === "email";
-    const v = checkCopy({ to: a.to ?? "", subject: email ? a.title : "", title: email ? "" : a.title, body: a.body }, { channel: ASSET_CHANNEL[a.kind], audience: "default", claims: offer.claims, rules: offer.rules, evidence: [...buyerWords, ...answered], firstTouch: email, known: knownOf(offer), buyerWords });
+    const v = checkCopy({ to: a.to ?? "", subject: email ? a.title : "", title: email ? "" : a.title, body: a.body }, { channel: ASSET_CHANNEL[a.kind], audience: audienceOf(truth.architecture(product), a.card), claims: offer.claims, rules: offer.rules, evidence: [...buyerWords, ...answered], firstTouch: email, known: knownOf(offer), buyerWords });
     // A changelog or post may have no title, and a changelog isn't an article: its length and a
     // page title's length don't apply.
     const skip = [...(a.title.trim() || a.kind === "page" || a.kind === "hero" ? [] : ["title_len"]), ...(a.kind === "changelog" ? ["depth"] : [])];
@@ -135,23 +138,56 @@ const summary = (r: Reads, p: { id: string; name: string; dir: string }): Produc
   }
 };
 
-export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithClaude()) => {
+// What gives a number a trail besides facts and readings: the offer and bet, what buyers said, and
+// every total of what came back by ref (all of it, and per piece of copy).
+const trailOf = (r: Reads, product: string): string[] => {
+  const all = r.outcomes.list(product);
+  const totals = [totalsOf(all), ...Object.values(totalsByAsset(all))];
+  const quotes = Object.values(saidOf(r, product)).flatMap((qs) => qs.map((q) => q.quote));
+  return [...knownOf(r.truth.offer(product)), ...quotes, ...totals.flatMap((t) => [...Object.values(t.n), ...Object.values(t.money)].filter((v) => v > 0).map(String))];
+};
+
+// What came back by ref for one product, for the app: per piece of copy with its line, the results
+// of the last 30 days (no people in them), and the last pull against the daily ceiling.
+const resultsOf = (r: Reads, product: string, copy: Asset[]) => {
+  const all = r.outcomes.list(product);
+  const line = (id: string) => {
+    const a = copy.find((x) => x.id === id);
+    return a?.delivered?.on ?? a?.published?.on ?? null;
+  };
+  const pulls = r.outcomes.pulls(product);
+  const last = pulls[0];
+  return {
+    results: Object.fromEntries(Object.entries(totalsByAsset(all)).map(([id, t]) => [id, { totals: t, line: totalsLine(t, line(id)) }])),
+    recentResults: all.filter((o) => Date.now() - atMs(o.createdAt) < 30 * 86_400_000).slice(-500),
+    pulls: { last: last ? { at: last.at, ok: last.ok, recorded: last.recorded, note: last.note, missing: last.missing, costUsd: last.costUsd } : null, spent: spentInDay(pulls, Date.now()), ceiling: PULL_CEILING_USD },
+  };
+};
+
+// `pages`: how pages are fetched and how long a reading counts (tests use a local server).
+export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithClaude(), pages: { fetchHtml?: FetchHtml; freshMs?: number; timeoutMs?: number } = {}) => {
   const db = sql(raw);
-  const truth = createTruth(db);
-  const signals = createSignals(db);
-  const reads: Reads = { db, truth, signals, requests: createAgentRequests(db), readings: createReadings(db) };
+  const evidence = createEvidence(db);
+  const previews = createPreviews(db, evidence, pages.fetchHtml, pages);
+  // Proof on a page is checked against its latest snapshot; a belief's evidence must be in the store.
+  const truth = createTruth(db, { web: webProof(previews), hasEvidence: (id) => evidence.find(id) !== null });
+  const signals = createSignals(db, evidence);
+  const reads: Reads = { db, truth, signals, requests: createAgentRequests(db), readings: createReadings(db), outcomes: createOutcomes(db) };
   const activity = createActivity(db);
   const assets = createAssets(reads);
   const links = createLinkCheck();
-  const previews = createPreviews(db);
   const pageOf = (product: string): string => truth.pages(product).page;
   const checks = (product: string): GtmChecks => {
     const offer = truth.offer(product);
     const outdated = openAlerts(db, truth, product).filter((al) => al.kind === "promise_vs_product");
     const failing = (a: Asset) => assets.verdict(product, a).blocking.map((c) => `${c.label}: ${c.value}`);
     const readings = reads.readings.latest(product);
-    return runChecks({ bet: offer.bet, board: truth.architecture(product), assets: truth.assets(product).map((a) => ({ ...a, failing: failing(a) })), outdated: outdated.map((al) => ({ message: al.message, asset: alertRef(al, "asset") ?? null })), claims: offer.claims, readings, links: (url) => links.get(url), today: todayIso() });
+    const tally = betCount(reads, product, offer.bet)?.tally ?? offer.bet?.tally ?? [];
+    const copy = truth.assets(product).map((a) => ({ ...a, failing: failing(a) }));
+    const findings = outdated.map((al) => ({ message: al.message, asset: alertRef(al, "asset") ?? null }));
+    return runChecks({ bet: offer.bet, board: truth.architecture(product), assets: copy, outdated: findings, claims: offer.claims, readings, links: (url) => links.get(url), today: todayIso(), count: countNow(reads, product, offer.bet), tally, trail: trailOf(reads, product) });
   };
+  const pageProofs = (product: string): string[] => truth.offer(product).claims.flatMap((c) => (c.anchor?.kind === "url" ? [c.anchor.url] : []));
   // The board as it is now, compared with the last one seen: what changed goes in the feed.
   const observe = (product: string, who: string, o: { run?: string | null; lead?: string } = {}) => activity.observe(product, { page: pageOf(product), who, board: truth.architecture(product), ...o });
   const runChanges = (product: string, run: string) => truth.history(product).filter((h) => h.run === run);
@@ -182,8 +218,25 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
     // The GTM's checks with what's known about links now; checksNow waits for the links first.
     checks,
     async checksNow(product: string): Promise<GtmChecks> {
-      await links.settle(truth.architecture(product).nodes.flatMap((n) => (n.url ? [n.url] : [])));
+      await Promise.all([links.settle(truth.architecture(product).nodes.flatMap((n) => (n.url ? [n.url] : []))), previews.settle(pageProofs(product))]);
       return checks(product);
+    },
+    // Read the pages the product's facts rest on (each at most once per cache window), then the offer.
+    async offerNow(product: string) {
+      await previews.settle(pageProofs(product));
+      return truth.offer(product);
+    },
+    // A result that came back by ref: tied to the copy the ref names (when there is one), kept once
+    // per tool and its id.
+    recordOutcome(o: Omit<OutcomeInput, "asset">) {
+      truth.repoOf(o.product);
+      const asset = truth.assets(o.product).some((a) => a.id === o.ref.trim()) ? o.ref.trim() : null;
+      return reads.outcomes.record({ ...o, asset });
+    },
+    // What came back for a product: every outcome, totals per copy, and the bet's count from them.
+    results(product: string, o: { ref?: string } = {}) {
+      const all = reads.outcomes.list(product, o);
+      return { outcomes: all, byAsset: totalsByAsset(all), bet: o.ref ? null : betCount(reads, product) };
     },
     // Keep or undo every change in one agent run.
     keepRun(product: string, run: string) {
@@ -217,6 +270,7 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
       return truth.architecture(product);
     },
     confirmClaim: (product: string, claimId: string) => truth.confirmClaim(product, claimId),
+    dropClaim: (product: string, claimId: string) => truth.dropClaim(product, claimId),
     waiting: (product: string, today?: string) => waiting(reads, product, today),
     portfolio: (today?: string) => portfolio(reads, today),
     state: (): State => ({ products: truth.list().map((p) => summary(reads, p)), signals: signals.signals(), entities: signals.entities(), alerts: openAlerts(db, truth), proposals: truth.proposals().filter((p) => p.status === "open"), runs: runsLog(reads), channels: channelInfo() }),
@@ -228,12 +282,14 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
       const readings = reads.readings.latest(product);
       const bet = truth.offer(product).bet;
       const all = truth.assets(product);
-      // The open GTM's bet counts itself when its primary number is a tool's reading.
+      // The open GTM's bet counts itself when its primary number is a tool's reading, or results by ref.
       const counted = primaryOf(bet?.primary, Object.values(readings).flat());
-      const pages = listed.map((p) => (p.id === page && p.bet && counted ? { ...p, bet: { ...p.bet, n: counted.value } } : p));
-      const day = new Date(Date.now() - 24 * 3600_000).toISOString();
+      const byRef = betCount(reads, product, bet);
+      const pages = listed.map((p) => (p.id === page && p.bet && (counted || byRef) ? { ...p, bet: { ...p.bet, n: counted?.value ?? byRef?.n ?? p.bet.n, tally: counted ? p.bet.tally : (byRef?.tally.map(({ on, n }) => ({ on, n })) ?? p.bet.tally) } } : p));
+      // How often each card changed today (since local midnight; Tract runs on the person's machine).
+      const today = new Date(new Date().setHours(0, 0, 0, 0)).toISOString();
       const history = truth.history(product);
-      return { product, pages, page, file: basename(truth.fileOf(product)), architecture, history, evidence: Object.fromEntries(truth.evidence(product)), previews: previews.all().filter((p) => urls.has(p.url)), requests: reads.requests.list(product), readings, runner: null, briefs: truth.briefs(product), assets: all, unshipped: shippedSince(reads, product, all), said: saidOf(reads, product), bet, commitCheck: hookInstalled(truth.repoOf(product)), waiting: waiting(reads, product), activity: activity.list(product, { limit: 80 }), runs: activity.runs(product, history), checks: checks(product), checkpoints: activity.checkpoints(product).filter((c) => c.page === page), trusted: activity.setting(product, "trust") === "on", heat: activity.heat(product, day) };
+      return { product, pages, page, file: basename(truth.fileOf(product)), architecture, history, evidence: Object.fromEntries(truth.evidence(product)), previews: [...urls].flatMap((u) => previews.get(u) ?? []), requests: reads.requests.list(product), readings, runner: null, briefs: truth.briefs(product), assets: all, ...resultsOf(reads, product, all), betCount: byRef, unshipped: shippedSince(reads, product, all), said: saidOf(reads, product), bet, commitCheck: hookInstalled(truth.repoOf(product)), waiting: waiting(reads, product), activity: activity.list(product, { limit: 80 }), runs: activity.runs(product, history), checks: checks(product), checkpoints: activity.checkpoints(product).filter((c) => c.page === page), trusted: activity.setting(product, "trust") === "on", heat: activity.heat(product, today) };
     },
   };
 };

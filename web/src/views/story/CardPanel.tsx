@@ -5,14 +5,15 @@
 import { X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { hasStatus } from "@core/architecture.ts";
-import { excerpt, writtenOnly } from "@core/claimtext.ts";
+import { excerpt, unquote, writtenOnly } from "@core/claimtext.ts";
+import { sinceLine } from "@core/dates.ts";
 import { NODE_STATUSES, type ArchNode, type Claim, type NodeStatus, type Quote, type Workspace } from "@core/types.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { amount, Sparkline, Trend } from "@/lib/arch";
 import { cn, messageOf } from "@/lib/utils";
-import { isActivity, isWorking, proofWord, sourceOf, STATUS_IN_WORDS, type NextStep } from "./plain";
+import { isActivity, isWorking, proofWord, sourceOf, STATUS_IN_WORDS, upperFirst, type NextStep } from "./plain";
 
 export type CardEdits = {
   // Edit its name and one line where it sits on the board.
@@ -149,6 +150,7 @@ function Proof({ claim, onConfirm }: { claim: Claim; onConfirm: () => Promise<vo
           <span aria-hidden="true" className={cn("size-1.5 rounded-full", ok ? "bg-success" : "bg-warning")} />
           {ok && paper ? "You said it's true" : CLAIM_STATE[claim.status]}
         </span>
+        <Since claim={claim} />
         {!ok && claim.status !== "removed" && (
           <Button variant={vouching ? "default" : "outline"} size="sm" disabled={r.busy} onBlur={() => setVouching(false)} onClick={confirm}>
             {vouching ? "Yes, the product really does this" : "Still true"}
@@ -157,6 +159,17 @@ function Proof({ claim, onConfirm }: { claim: Claim; onConfirm: () => Promise<vo
       </div>
       <Alert text={r.error} />
     </figure>
+  );
+}
+
+// Since when it's been true, and by whom; and what nobody has checked about it.
+function Since({ claim }: { claim: Claim }) {
+  const since = sinceLine(claim);
+  return (
+    <>
+      {since && <span className="-ml-1 text-sm text-muted-foreground">· {since}</span>}
+      {claim.unchecked && <span className="block w-full max-w-[65ch] text-sm text-muted-foreground">{upperFirst(claim.unchecked)}.</span>}
+    </>
   );
 }
 
@@ -206,7 +219,7 @@ function Said({ quotes, edits }: { quotes: Quote[]; edits: CardEdits }) {
         {quotes.map((q) => (
           <li key={q.id} className="flex items-start gap-2">
             <blockquote className="min-w-0 flex-1 border-l-2 border-border pl-3 text-sm text-foreground">
-              “{q.quote.replace(/^["“]|["”]$/g, "")}”
+              “{unquote(q.quote)}”
               <span className="mt-0.5 block text-xs text-muted-foreground">{q.url ? <a href={q.url} target="_blank" rel="noreferrer" className="underline-offset-4 hover:underline">{q.source}</a> : q.source}</span>
             </blockquote>
             <Button variant="ghost" size="icon" className="size-7 shrink-0" aria-label="Take this quote off the card" onClick={() => r.run(() => edits.removeSaid(q.id))}>

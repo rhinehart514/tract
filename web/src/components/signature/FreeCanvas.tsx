@@ -15,7 +15,7 @@ import type { ArchEdge, BoardFrame, NodeKind } from "@core/types.ts";
 import { modalOpen, typing, useKeys } from "@/hooks/useKeys";
 import { cn } from "@/lib/utils";
 import { ARROWS, boundsOf, boxOf, CARD_W, frameAround, linkPath, sameEdge, tidyLayout, type FreeItem, type Lanes, type Rect } from "./canvas";
-import { CardShell, ClaudeCursor, Edges, Frames, LinkPopup, Tools, type Picked, type Tool } from "./CanvasParts";
+import { CardShell, ClaudeCursor, CompactFace, READABLE, Edges, Frames, LinkPopup, Tools, type Picked, type Tool } from "./CanvasParts";
 import { useGestures, useMeasure, useNudge, useView, type Gesture } from "./useCanvas";
 
 // What the page can ask the canvas to do from its keys and ⌘K.
@@ -32,6 +32,8 @@ export type CanvasProps = Lanes & {
   // What the card tool can place, with its name.
   kinds: { kind: NodeKind; label: string }[];
   renderCard: (id: string) => ReactNode;
+  // A card's number ("41 sign-ups"), shown under its name when zoomed out too far to read the card.
+  figureOf: (id: string) => string | null;
   onSelect: (ids: string[]) => void;
   onMove: (to: Record<string, [number, number]>) => void;
   onCreate: (kind: NodeKind, at: [number, number]) => void;
@@ -113,7 +115,7 @@ export function FreeCanvas(p: CanvasProps) {
               const on = sel.has(it.id);
               return (
                 <CardShell key={it.id} it={it} r={rectOf(it)} held={held} on={on} className={cn(on && "z-card-selected", held && "z-card-drag")} face={cn(held && "opacity-90", gest.hover === it.id && "rounded-panel ring-2 ring-selection", p.ghosts.has(it.id) && !on && "opacity-55 saturate-50")} onDown={(e) => ptr.cardDown(e, it.id)} onPort={(e) => ptr.portDown(e, it.id)}>
-                  {p.renderCard(it.id)}
+                  {v.view.k < READABLE ? <Compact it={it} p={p} k={v.view.k} h={heightOf(it.id)} on={on} /> : p.renderCard(it.id)}
                 </CardShell>
               );
             })}
@@ -137,6 +139,15 @@ export function FreeCanvas(p: CanvasProps) {
         </div>
       </div>
     </MotionConfig>
+  );
+}
+
+function Compact({ it, p, k, h, on }: { it: FreeItem; p: CanvasProps; k: number; h: number; on: boolean }) {
+  return (
+    <>
+      <div className="opacity-0">{p.renderCard(it.id)}</div>
+      <CompactFace label={it.label} figure={p.figureOf(it.id)} k={k} h={h} on={on} />
+    </>
   );
 }
 
