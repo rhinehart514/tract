@@ -13,14 +13,15 @@ import { ArchitectureSchema } from "../truth/architecture.ts";
 import { readYou } from "../truth/portfolio.ts";
 import { slugOf, startRepo } from "../truth/start.ts";
 import { SHIP_STEPS, STATUS_STEPS, startSteps } from "./prompts.ts";
-import { ASSET_KIND_LABEL, ASSET_KINDS, ENTITY_KINDS, RULE_KINDS, SIGNAL_KINDS } from "../core/types.ts";
-import { FactChange } from "../truth/index.ts";
+import { ASSET_KIND_LABEL, ASSET_KINDS, CONFIDENCES, ENTITY_KINDS, RULE_KINDS, SIGNAL_KINDS } from "../core/types.ts";
+import { briefClaimId, FactChange } from "../truth/index.ts";
 import { agentName } from "../canvas/activity.ts";
 import { registerChannelTools } from "./channels.ts";
 import { registerEvidenceTools } from "./evidence.ts";
 import { UNTRUSTED_NOTE } from "../core/evidence.ts";
 import { GtmError } from "../shared/errors.ts";
 import { registerOutcomeTools } from "./outcomes.ts";
+import { registerClaimTools } from "./claims.ts";
 
 // What every harness (Claude Code, Codex, Cursor, T3 Code) is told when it connects.
 const INSTRUCTIONS = `Tract holds a product's go-to-market in its .tract file: the bet, the board of cards, copy, facts tied to the code. The person watches every change live in the Tract app.
@@ -67,6 +68,7 @@ export const buildServer = (gtm: Gtm): McpServer => {
   registerChannelTools(server);
   registerEvidenceTools(server, gtm);
   registerOutcomeTools(server, gtm, (agent) => who(agent));
+  registerClaimTools(server, gtm, { who, logRun: run });
 
   // ------------------------------------------------------------------ start
 
@@ -185,17 +187,6 @@ export const buildServer = (gtm: Gtm): McpServer => {
     () => ({
       messages: [{ role: "user" as const, content: { type: "text" as const, text: SHIP_STEPS } }],
     }),
-  );
-
-  server.registerTool(
-    "get_offer",
-    {
-      title: "Get the offer",
-      description:
-        "Product Truth for one product: the one primary promise, audiences, offer, claims with status (verified, stale, removed, unverified) and their code anchors, pricing tiers and strategy rules. Drafts state facts in plain words, the way the claim says them; only verified claims can ship.",
-      inputSchema: z.object({ product: z.string() }),
-    },
-    async ({ product }) => text(gtm.truth.offer(product)),
   );
 
   server.registerTool(
@@ -412,15 +403,24 @@ export const buildServer = (gtm: Gtm): McpServer => {
     {
       title: "Say why a card matters and what to do next",
       description:
-        'Write your read on one card: why it matters to the strategy right now, in at most three plain sentences someone new to go-to-market understands, and `next`: the one next step you advise, one sentence starting with a verb. Use node_id "" for the whole product. The app shows your next step instead of its own guess, so give one whenever your advice changes what the person should do, and pass next "" once it is done or no longer right. Ground it in the board, finds, numbers and code; never invent facts.',
+        'Write your read on one card: why it matters to the strategy right now, in at most three plain sentences someone new to go-to-market understands, and `next`: the one next step you advise, one sentence starting with a verb. Use node_id "" for the whole product. The app shows your next step instead of its own guess, so give one whenever your advice changes what the person should do, and pass next "" once it is done or no longer right. Ground it in the board, finds, numbers and code; never invent facts. Your read is also kept as a belief by you (claim brief.<card>, or brief for the whole product) with the confidence you give, so a new brief supersedes the last instead of erasing it.',
       inputSchema: z
-        .object({ product: z.string(), node_id: z.string().max(80), text: z.string().max(600).default(""), next: z.string().max(240).optional(), agent: z.string().default("agent") })
+        .object({
+          product: z.string(),
+          node_id: z.string().max(80),
+          text: z.string().max(600).default(""),
+          next: z.string().max(240).optional(),
+          confidence: z.enum(CONFIDENCES).optional().describe("How sure you are of this read: low, medium or high."),
+          agent: z.string().default("agent"),
+        })
         .refine((b) => b.text.trim() || b.next !== undefined, "Give text, next, or both."),
     },
-    async ({ product, node_id, text: t, next, agent }) => {
+    async ({ product, node_id, text: t, next, confidence, agent }) => {
       if (node_id && !gtm.truth.architecture(product).nodes.some((n) => n.id === node_id))
         throw new Error(`No node "${node_id}" in production. Use an id from get_architecture, or "" for the whole product.`);
       const b = gtm.board.brief(product, node_id, t, agent, next);
+      // The read itself is a belief by this agent: its history stays when the next brief replaces it.
+      if (t.trim()) gtm.truth.recordBelief(product, briefClaimId(node_id), b.text, who(agent), confidence);
       run(product, agent, [], [`brief:${node_id || "product"}`]);
       if (next) gtm.activity.record(product, { page: pageOf(product), who: who(agent), kind: "advice", said: `Advises: ${next}`, cards: node_id ? [node_id] : [], run: runOf(product, who(agent)) });
       return text(b);
@@ -473,7 +473,8 @@ export const buildServer = (gtm: Gtm): McpServer => {
         .refine((a) => a.text !== undefined || a.proof !== undefined || a.drop, "Give text, proof, or drop: true."),
     },
     async ({ product, claim, text: words, proof, drop, rationale, agent, request_id }) => {
-      // The same check the proposal itself gets, so a bad one is refused here, in plain words.
+      // The same check the proposal itself gets, so a bad one is refused here, in plain words. A fact
+      // change is a claim change (propose_claim_change): accepting it supersedes the fact.
       const change = FactChange.parse({ claim, text: words, proof, drop });
       const p = gtm.truth.propose(product, "fact", change, rationale, agent);
       if (request_id) gtm.requests.resolve(request_id, drop ? `Suggested dropping the fact: ${rationale}` : `Suggested a fix to the fact: ${rationale}`, agent);

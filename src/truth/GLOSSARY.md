@@ -20,6 +20,13 @@ _Avoid_: persona, segment, ICP
 A fact copy may state about the product, with an id and an anchor. One proven by code is checked automatically the first time Tract sees it; one only docs back waits for a person.
 _Avoid_: copy, proof point
 
+**Claim kind**:
+What a claim is. A **fact** is proven by code or a page (the only kind copy may state); a **belief** is about buyers or the market, backed by evidence ids; an **assumption** is a number used in math, with its unit; a **decision** is a call a person locked. Kept together in the `.tract` file's `facts`; unset `kind` is a fact. Only a person confirms a fact or locks a decision; agents propose any kind. Claude's brief on a card is also kept as a belief by Claude (`brief.<card>`).
+
+**Since / by / was**:
+When a claim's current words started, who made them ("you", or an agent's name), and its earlier versions with their own since, until and by. A change supersedes: the old version ends and stays under the claim. A dropped claim moves to `dropped` with its history. Older files have no `since` or `by`: read as the day it was confirmed (else the file's date), by you.
+_Avoid_: valid_from, valid_to (the architecture's names; the file says since and until)
+
 **Anchor**:
 Where in the product repo a claim is true: a file, lines, or the line containing a phrase.
 
@@ -48,7 +55,7 @@ What a buyer said, word for word, pinned to the card it's about, with where it c
 _Avoid_: insight, testimonial
 
 **Proposal**:
-A rule, offer or fact change an agent or the system suggests; only a person accepts it. A fact change gives a fact new words, a new proof, or drops it; accepting it checks the fact again from scratch (`ClaimRevised`).
+A rule, offer or claim change an agent or the system suggests; only a person accepts it. A claim change (`propose_claim_change`; a fact change is the older, narrower form) gives a claim new words, proof, evidence, number or confidence, drops it, or adds a new one of any kind; accepting it supersedes the old version, and a changed fact is checked again from scratch (`ClaimRevised`).
 
 **Play**:
 A saved view over signals, the sources that feed it, and the channel it usually calls for.

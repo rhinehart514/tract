@@ -29,7 +29,7 @@ import { ResultsPull } from "@/components/patterns/ResultsPull";
 import { atMs, cameBackWords, shortLine, totalsOf } from "@core/outcomes.ts";
 import { AREA_BG } from "./story/StoryCard";
 import { areaOf } from "@core/shapes.ts";
-import { suggestBet } from "@core/dates.ts";
+import { sinceLine, suggestBet } from "@core/dates.ts";
 import { Above, AboveLine, BAR_INPUT, type Command } from "./board/Bar";
 import { cardTag, LANE_COPY, laneSlot, PLACEABLE } from "./board/lanes";
 import { rebase } from "@core/architecture.ts";
@@ -447,6 +447,7 @@ export function ProductView({
             <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
               <span className={cn("size-1.5 shrink-0 rounded-full", dot)} aria-hidden="true" />
               <span className="shrink-0">{word}</span>
+              {sinceLine(f) && <span className="shrink-0">· {sinceLine(f)}</span>}
               {f.anchor?.raw && <span className="min-w-0 truncate font-mono text-[11px]">· {f.anchor.raw}</span>}
             </p>
           </li>
