@@ -31,6 +31,7 @@ export const ClaimSchema = z.object({
   anchor: AnchorSchema.nullable(),
   confirmedExcerpt: z.string().nullable(),
   currentExcerpt: z.string().nullable(),
+  confirmedOn: z.string().optional().describe("When a person (or the code check) last said yes."),
   unchecked: z.string().optional(),
 }) satisfies z.ZodType<Claim>;
 

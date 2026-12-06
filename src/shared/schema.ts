@@ -204,8 +204,25 @@ create table truth_recipients (
 create trigger truth_recipients_changed after insert or update or delete on truth_recipients for each statement execute function tract_changed();
 `;
 
+// Page pictures (step 9): what a page looked like when a snapshot of it was taken, for looking at.
+// A small JPEG kept as base64 text, keyed by its own hash and the page snapshot (evidence) it goes
+// with. Like evidence, a picture is only ever added. Not in TABLES: the old SQLite schema had none.
+const SHOTS = `
+create table page_shots (
+  id ${ID}, url text not null, evidence_id bigint not null references evidence(id), hash text not null,
+  mime text not null, width bigint not null, height bigint not null, data text not null, taken_at text not null,
+  unique (url, hash)
+);
+create index page_shots_by_url on page_shots (url, id);
+create function page_shots_never_change() returns trigger language plpgsql as $$ begin raise exception 'A page picture is never changed or deleted: add a new one.'; end $$;
+create trigger page_shots_never_change before update or delete on page_shots for each row execute function page_shots_never_change();
+create trigger page_shots_never_truncated before truncate on page_shots for each statement execute function page_shots_never_change();
+create trigger page_shots_changed after insert on page_shots for each statement execute function tract_changed();
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
   { version: 3, name: "recipients", sql: RECIPIENTS },
+  { version: 4, name: "page pictures", sql: SHOTS },
 ];

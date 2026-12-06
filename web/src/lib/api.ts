@@ -6,6 +6,7 @@ import { hc } from "hono/client";
 import { z } from "zod";
 import type { Verdict } from "@core/checks.ts";
 import type { Decision } from "@core/decide.ts";
+import type { Things } from "@core/things.ts";
 import type { Asset, AssetKind, AgentRequest, Bet, Connector, GtmChecks, PortfolioRow, Snapshot, You, Architecture, SurfacePreview, Workspace, Offer, Proposal, Signal, State, StrategyRule } from "@core/types.ts";
 import type { AppType } from "../../../src/server/http.ts";
 
@@ -79,6 +80,10 @@ export const api = {
   restoreCheckpoint: (product: string, id: number): Promise<Workspace> => call(r.products[":product"].checkpoints[":id"].restore.$post({ param: { product, id: String(id) } })),
   // Today's boards: from the start of the person's own day, not the last 24 hours.
   replay: (product: string, since: Date = startOfDay()): Promise<Snapshot[]> => call(r.products[":product"].replay.$get({ param: { product }, query: { since: since.toISOString() } })),
+  things: (product: string): Promise<Things> => call(r.products[":product"].things.$get({ param: { product } })),
+  setThingsLayout: (product: string, moves: Record<string, [number, number]>): Promise<{ layout: Things["layout"] }> => call(r.products[":product"].things.layout.$put({ param: { product }, json: { moves } })),
+  // A page's picture, as an image address.
+  shotUrl: (id: number): string => `/api/shots/${id}`,
   preview: (url: string): Promise<SurfacePreview> => call(r.previews.$post({ json: { url } })),
   request: (product: string, selection: string[], instruction: string, asked = ""): Promise<AgentRequest> => call(r.products[":product"].requests.$post({ param: { product }, json: { selection, instruction, asked } })),
   runRequest: (id: number): Promise<AgentRequest> => call(r.requests[":id"].run.$post({ param: { id: String(id) } })),

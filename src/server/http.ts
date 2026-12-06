@@ -176,6 +176,18 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     })
     .post("/api/proposals/:id", valid("json", z.object({ decision: z.enum(["accepted", "rejected"]) })), async (c) => c.json(await gtm.truth.decide(id(c.req.param("id")), c.req.valid("json").decision)))
 
+    // The canvas of real things: pages with proof under each sentence, rivals, and where you put them.
+    .get("/api/products/:product/things", async (c) => c.json(await gtm.things(c.req.param("product"))))
+    .put("/api/products/:product/things/layout", valid("json", z.object({ moves: z.record(z.string().max(120), z.tuple([z.number().finite(), z.number().finite()])) })), async (c) =>
+      c.json({ layout: await gtm.setThingsLayout(c.req.param("product"), c.req.valid("json").moves) }),
+    )
+    // A page's picture. Never changes once taken, so it's cached for good.
+    .get("/api/shots/:id", async (c) => {
+      const img = await gtm.shots.image(id(c.req.param("id")));
+      if (!img) throw new GtmError("No such picture.", 404, "unknown_shot");
+      return c.body(new Uint8Array(img.data), 200, { "content-type": img.mime, "cache-control": "private, max-age=31536000, immutable" });
+    })
+
     // The board. People edit it here; Claude edits it over MCP, and its edits can be undone here.
     .get("/api/products/:product/workspace", async (c) => c.json(await ws(c.req.param("product"))))
     // A person's edit: cards they change become theirs, and Claude leaves those alone.
