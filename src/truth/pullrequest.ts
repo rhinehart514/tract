@@ -1,4 +1,5 @@
-// Publishing copy as a pull request through the person's own GitHub account (docs/adr/0010). Tract
+// Pull requests through the person's own GitHub account (docs/adr/0010): publishing copy, and
+// changes to the product's code (src/canvas/changes.ts). For copy, Tract
 // writes one file on a new branch, pushes that branch, and asks the person's gh to open a pull request
 // against the default branch. Merging it is the person's yes. Tract never pushes to the default branch,
 // never merges, and never touches the person's working tree or their checked-out branch: the commit is
@@ -104,13 +105,18 @@ export const watchPullRequests = (look: PullRequestLook = lookWithGh, ttlMs = 5 
   };
 };
 
-export const openPullRequest = (repo: string, draft: PullRequestDraft, run: GhRun = runCommand): { url: string; branch: string; base: string } => {
+// A fresh worktree of origin's default branch, in a temp folder, detached: no local branch is made
+// or switched, and the person's working copy is never touched. `done` removes it.
+export interface Worktree {
+  work: string;
+  base: string;
+  done(): void;
+}
+
+export const freshWorktree = (repo: string, run: GhRun = runCommand): Worktree => {
   const missing = pullRequestReady(repo, run);
   if (missing) throw new GtmError(missing, 409, "no_gh");
   const base = defaultBranch(run, repo);
-  const branch = draft.branch.replace(/[^A-Za-z0-9._/-]+/g, "-");
-  // The one rule that matters most here: the default branch is never the one pushed.
-  if (!branch || branch === base || branch === "HEAD" || !branch.startsWith("tract/")) throw new GtmError("Tract only pushes branches of its own, never the default branch.", 409, "bad_branch");
   try {
     run("git", ["fetch", "--quiet", "origin", `refs/heads/${base}`], repo);
   } catch (e) {
@@ -118,39 +124,70 @@ export const openPullRequest = (repo: string, draft: PullRequestDraft, run: GhRu
   }
   const tmp = mkdtempSync(join(tmpdir(), "tract-pr-"));
   const work = join(tmp, "work");
-  try {
-    // A detached worktree off origin's default branch: no local branch is made or switched.
-    run("git", ["worktree", "add", "--quiet", "--detach", work, "FETCH_HEAD"], repo);
-    const target = join(work, draft.file);
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, draft.text);
-    run("git", ["add", "--", draft.file], work);
-    try {
-      run("git", ["commit", "--quiet", "-m", draft.title], work);
-    } catch (e) {
-      const said = why(e);
-      throw new GtmError(/nothing to commit|no changes added/i.test(said) ? `${draft.file} on ${base} already says exactly this.` : `Couldn't commit the file: ${said}`, 409, "commit_failed");
-    }
-    try {
-      run("git", ["push", "--quiet", "origin", `HEAD:refs/heads/${branch}`], work);
-    } catch (e) {
-      throw new GtmError(`Couldn't push the branch ${branch}: ${why(e)}`, 502, "push_failed");
-    }
-    let out: string;
-    try {
-      out = run("gh", ["pr", "create", "--head", branch, "--base", base, "--title", draft.title, "--body", draft.body], repo);
-    } catch (e) {
-      throw new GtmError(`The branch ${branch} is pushed, but gh couldn't open the pull request: ${why(e)}`, 502, "pr_failed");
-    }
-    const url = /https?:\/\/\S+/.exec(out)?.[0];
-    if (!url) throw new GtmError(`The branch ${branch} is pushed, but gh didn't say where the pull request is.`, 502, "pr_failed");
-    return { url, branch, base };
-  } finally {
+  const done = () => {
     try {
       run("git", ["worktree", "remove", "--force", work], repo);
     } catch {
       // Already gone, or never made: nothing to clean.
     }
     rmSync(tmp, { recursive: true, force: true });
+  };
+  try {
+    run("git", ["worktree", "add", "--quiet", "--detach", work, "FETCH_HEAD"], repo);
+  } catch (e) {
+    done();
+    throw new GtmError(`Couldn't make a fresh copy of ${base}: ${why(e)}`, 502, "worktree_failed");
+  }
+  return { work, base, done };
+};
+
+// The one rule that matters most here: the default branch is never the one pushed.
+export const branchName = (raw: string, base: string): string => {
+  const branch = raw.replace(/[^A-Za-z0-9._/-]+/g, "-").replace(/\.{2,}/g, ".").replace(/\/+$/, "");
+  if (!branch || branch === base || branch === "HEAD" || !branch.startsWith("tract/")) throw new GtmError("Tract only pushes branches of its own, never the default branch.", 409, "bad_branch");
+  return branch;
+};
+
+// Commit what's staged in a worktree, push it to a tract/ branch and open the pull request.
+export const pushAndOpen = (repo: string, wt: Worktree, pr: { branch: string; title: string; body: string; noVerify?: boolean }, run: GhRun = runCommand): { url: string; branch: string; base: string } => {
+  const branch = branchName(pr.branch, wt.base);
+  try {
+    run("git", ["commit", "--quiet", ...(pr.noVerify ? ["--no-verify"] : []), "-m", pr.title], wt.work);
+  } catch (e) {
+    const said = why(e);
+    throw new GtmError(/nothing to commit|no changes added/i.test(said) ? `Nothing changed against ${wt.base}.` : `Couldn't commit: ${said}`, 409, "commit_failed");
+  }
+  try {
+    run("git", ["push", "--quiet", "origin", `HEAD:refs/heads/${branch}`], wt.work);
+  } catch (e) {
+    throw new GtmError(`Couldn't push the branch ${branch}: ${why(e)}`, 502, "push_failed");
+  }
+  let out: string;
+  try {
+    out = run("gh", ["pr", "create", "--head", branch, "--base", wt.base, "--title", pr.title, "--body", pr.body], repo);
+  } catch (e) {
+    throw new GtmError(`The branch ${branch} is pushed, but gh couldn't open the pull request: ${why(e)}`, 502, "pr_failed");
+  }
+  const url = /https?:\/\/\S+/.exec(out)?.[0];
+  if (!url) throw new GtmError(`The branch ${branch} is pushed, but gh didn't say where the pull request is.`, 502, "pr_failed");
+  return { url, branch, base: wt.base };
+};
+
+export const openPullRequest = (repo: string, draft: PullRequestDraft, run: GhRun = runCommand): { url: string; branch: string; base: string } => {
+  const wt = freshWorktree(repo, run);
+  try {
+    branchName(draft.branch, wt.base);
+    const target = join(wt.work, draft.file);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, draft.text);
+    run("git", ["add", "--", draft.file], wt.work);
+    try {
+      return pushAndOpen(repo, wt, draft, run);
+    } catch (e) {
+      if (e instanceof GtmError && e.code === "commit_failed" && /^Nothing changed/.test(e.message)) throw new GtmError(`${draft.file} on ${wt.base} already says exactly this.`, 409, "commit_failed");
+      throw e;
+    }
+  } finally {
+    wt.done();
   }
 };

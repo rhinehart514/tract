@@ -19,11 +19,13 @@ const OutcomeSchema = z.object({
   observedAt: z.string(),
   source: z.string(),
   sourceRef: z.string().nullable(),
+  key: z.string().nullable().optional(),
+  event: z.string().nullable().optional(),
   createdBy: z.string(),
   createdAt: z.string(),
 });
 const TotalsSchema = z.object({
-  n: z.object({ visit: z.number(), signup: z.number(), payment: z.number(), reply: z.number(), install: z.number(), cancel: z.number(), other: z.number() }),
+  n: z.object({ visit: z.number(), signup: z.number(), payment: z.number(), reply: z.number(), install: z.number(), cancel: z.number(), booking: z.number(), call: z.number(), donation: z.number(), listing: z.number(), subscriber: z.number(), other: z.number() }),
   money: z.record(z.string(), z.number()),
   first: z.string().nullable(),
   last: z.string().nullable(),
@@ -33,10 +35,12 @@ const BetCountSchema = z.object({
   n: z.number(),
   on: z.string(),
   from: z.enum(["you", "results"]),
-  measure: z.object({ kind: Kind, money: z.boolean() }),
+  measure: z.object({ kind: z.union([Kind, z.literal("product")]), money: z.boolean() }),
   tally: z.array(z.object({ on: z.string(), n: z.number(), from: z.enum(["you", "results"]), outcomes: z.array(z.number().int()) })),
   since: z.number(),
   outcomes: z.array(z.number().int()),
+  // A weekly rate: each full week's count, oldest first. n is the week it's judged on.
+  weeks: z.array(z.object({ from: z.string(), n: z.number() })).optional(),
   says: z.string(),
 });
 
@@ -59,7 +63,7 @@ export const registerOutcomeTools = (server: McpServer, gtm: Gtm, who: (agent: s
     {
       title: "Record a result by ref",
       description:
-        "Store one result that came back for a piece of copy, by its ref (the copy's id, carried as ?ref= on its links and as client_reference_id on Stripe Payment Links): a visit, sign-up, payment, reply or install. kind payment with currency is one payment of that amount (value 29 and currency USD); any other is a count (value 12 visits). observed_at is when it happened (YYYY-MM-DD or a full time). source is the tool (Stripe, Vercel, PostHog, Gmail) and source_ref the tool's own id for it (the Checkout Session id, or the query and day for a count) so pulling it twice keeps it once. The result itself never carries a name or an email. When the tool says who it was (a Stripe customer's email), pass it as who: it's matched to a person or company on this machine, kept in Tract's local store apart from the result, and moves their relationship (get_relationships); it never goes into a file. kind cancel is a subscription someone ended. Only record what a tool returned; never estimate. Storing a result changes no copy and sends nothing.",
+        "Store one result that came back for a piece of copy, by its ref (the copy's id, carried as ?ref= on its links and as client_reference_id on Stripe Payment Links): a visit, sign-up, payment, reply or install. kind payment with currency is one payment of that amount (value 29 and currency USD); any other is a count (value 12 visits). observed_at is when it happened (YYYY-MM-DD or a full time). source is the tool (Stripe, Vercel, PostHog, Gmail) and source_ref the tool's own id for it (the Checkout Session id, or the query and day for a count) so pulling it twice keeps it once. The result itself never carries a name or an email. When the tool says who it was (a Stripe customer's email), pass it as who: it's matched to a person or company on this machine, kept in Tract's local store apart from the result, and moves their relationship (get_relationships); it never goes into a file. kind cancel is a subscription someone ended. key is the tool's own anonymous id for who or what it's about (a visitor's distinct id, a subscription id: sub_…), never a name or an email: it lets a bet count people once, tell returning visitors apart and follow each subscription for MRR. event is a tool's own event by name (saved_search) when the bet counts one; event returning with kind visit is the tool's own count of returning visitors for one week. booking, call, donation, listing and subscriber count what bets that aren't sales count; a donation can carry an amount like a payment. Only record what a tool returned; never estimate. Storing a result changes no copy and sends nothing.",
       inputSchema: z.object({
         product: z.string(),
         ref: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/, "The copy's id, as it rides on the link."),
@@ -69,6 +73,8 @@ export const registerOutcomeTools = (server: McpServer, gtm: Gtm, who: (agent: s
         observed_at: z.string().regex(/^\d{4}-\d{2}-\d{2}/),
         source: NoEmail(60).pipe(z.string().min(1)),
         source_ref: NoEmail(200).optional(),
+        key: NoEmail(200).optional().describe("The tool's own anonymous id for who or what it's about: a visitor id, a subscription id."),
+        event: z.string().regex(/^[A-Za-z0-9_.:$ -]{1,80}$/).optional().describe("A tool's own event by name, when the bet counts one."),
         who: z.object({ email: z.email().optional(), name: z.string().max(200).optional(), url: z.url().optional(), kind: z.enum(["person", "company"]).default("person") }).optional().describe("Who it was, as the tool said: stays on this machine."),
         agent: z.string().default("agent"),
       }),
@@ -77,7 +83,7 @@ export const registerOutcomeTools = (server: McpServer, gtm: Gtm, who: (agent: s
     },
     async (a) => {
       const by = who(a.agent);
-      const r = await gtm.recordOutcome({ product: a.product, ref: a.ref, kind: a.kind, value: a.value, currency: a.currency ?? null, observedAt: a.observed_at, source: a.source, sourceRef: a.source_ref ?? null, createdBy: by }, a.who ? { kind: a.who.kind, name: a.who.name ?? "", ...(a.who.email ? { email: a.who.email } : {}), ...(a.who.url ? { url: a.who.url } : {}) } : undefined);
+      const r = await gtm.recordOutcome({ product: a.product, ref: a.ref, kind: a.kind, value: a.value, currency: a.currency ?? null, observedAt: a.observed_at, source: a.source, sourceRef: a.source_ref ?? null, key: a.key ?? null, event: a.event ?? null, createdBy: by }, a.who ? { kind: a.who.kind, name: a.who.name ?? "", ...(a.who.email ? { email: a.who.email } : {}), ...(a.who.url ? { url: a.who.url } : {}) } : undefined);
       const mine = r.outcome.asset ? (await gtm.results(a.product, { ref: a.ref })).outcomes : [];
       const line = r.outcome.asset ? totalsLine((await gtm.results(a.product)).byAsset[r.outcome.asset] as Totals) : null;
       if (!r.duplicate) await gtm.logRun(a.product, a.agent, [`source:${a.source}`], [`outcome:${r.outcome.id}`]);

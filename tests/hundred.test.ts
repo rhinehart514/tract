@@ -12,7 +12,7 @@ import { createGtm, type Gtm } from "../src/app.ts";
 import { createAgentRunner, type AgentRunner, type QueryFn } from "../src/canvas/runner.ts";
 import { tickOnce } from "../src/canvas/schedule.ts";
 import { flatDecisions, groupDecisions, rankDecisions, type DecisionSource } from "../src/core/decide.ts";
-import type { GateItem } from "../src/core/types.ts";
+import type { AgentRequest, GateItem } from "../src/core/types.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { setPeopleGroup } from "../src/mcp/scope.ts";
 import { memoryStore } from "../src/shared/store.ts";
@@ -77,6 +77,26 @@ describe("one daily budget for agent work across every product", () => {
     expect(refused.error).toMatch(/Today's \$1\.00 for agent work across every product is spent/);
     // Each run's MCP server is told the product it's for.
     expect((runs[0]?.mcpServers?.tract as { env?: Record<string, string> }).env?.TRACT_PRODUCT).toBe("bakery");
+  });
+
+  it("counts code changes and proving runs in the same day, under each run's product", async () => {
+    const runs: Options[] = [];
+    const query: QueryFn = ({ options = {} }) => {
+      runs.push(options);
+      return (async function* () {
+        yield result(0.4);
+      })();
+    };
+    const runner = createAgentRunner(gtm.requests, gtm.connectors, { dir: ":memory:", sqlite: ":memory:" }, { query, budget: gtm.budget }) as AgentRunner;
+    await gtm.budget.setDaily(1);
+    await runner.prove("prove", dirs.bakery ?? "", undefined, "bakery");
+    await runner.change({ id: 9001, product: "clinic" } as AgentRequest, dirs.clinic ?? "", "change", null);
+    // Neither loads an MCP server, and both spent from the one day.
+    expect(runs.map((r) => r.mcpServers)).toEqual([{}, {}]);
+    expect(runs[1]?.maxBudgetUsd).toBeCloseTo(0.6);
+    const spent = await gtm.store.all("select product, kind from agent_spend order by id");
+    expect(spent.map((r) => `${String(r.product)}/${String(r.kind)}`)).toEqual(["bakery/prove", "clinic/change"]);
+    expect((await gtm.budget.today()).spent).toBeCloseTo(0.8);
   });
 
   it("pulls a few products at a time, and stops pulling once the day's budget is spent", async () => {
@@ -189,6 +209,12 @@ describe("alike decisions across products", () => {
     const grouped = groupDecisions(rankDecisions([copy("a"), copy("b")]));
     expect(grouped[0]?.group).toHaveLength(2);
     expect(grouped[0]?.batch).toBeUndefined();
+  });
+
+  it("folds pull requests waiting on a merge across products, apart from changes still to prepare", () => {
+    const change = (p: string, title: string): DecisionSource => ({ product: p, name: p, daysLeft: null, items: [item(`change-${p}`, "change", { title, ref: { change: 1 } })] });
+    const grouped = groupDecisions(rankDecisions([change("a", "Waiting on your merge: Add pricing"), change("b", "Waiting on your merge: Fix signup"), change("c", "Change the product: Add a FAQ")]));
+    expect(grouped.map((d) => d.title)).toEqual(["2 pull requests waiting on your merge", "Change the product: Add a FAQ"]);
   });
 
   it("sets up the commit check for the products the person chose, in one step", async () => {

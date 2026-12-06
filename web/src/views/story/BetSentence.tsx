@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Bet } from "@core/types.ts";
 import { daysLeft, readDate } from "@core/dates.ts";
+import { moneyBet } from "@core/binding.ts";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { dateOf, lowerFirst, upperFirst } from "./plain";
@@ -31,8 +32,11 @@ type Status = { s: "idle" } | { s: "saving" } | { s: "saved" } | { s: "error"; m
 
 export function BetSentence({ product, bet, onSaved }: { product: string; bet: Bet | null; onSaved: () => void }) {
   const [now] = useState(() => Date.now());
+  // A bet whose number isn't money (weekly visitors, bookings, donors) never reads "pay": it's one
+  // blank for what has to be true, and the stop rule in its own words.
+  const [money] = useState(() => moneyBet(bet));
   // The blanks are uncontrolled: they start from the saved bet and keep what you type.
-  const [initial] = useState(() => ({ ...split(bet?.says ?? ""), pass: passShown(bet?.test?.pass ?? "") }));
+  const [initial] = useState(() => ({ ...split(bet?.says ?? ""), pass: money ? passShown(bet?.test?.pass ?? "") : (bet?.test?.pass ?? ""), says: bet?.says ?? "" }));
   const [by, setBy] = useState(bet?.test?.by ?? "");
   const [dateError, setDateError] = useState(false);
   const [status, setStatus] = useState<Status>({ s: "idle" });
@@ -76,7 +80,8 @@ export function BetSentence({ product, bet, onSaved }: { product: string; bet: B
     const says = join(parts.current.who, parts.current.what);
     save((b) => ({ ...b, says }));
   };
-  const savePass = (text: string) => save((b) => ({ ...b, test: { by: b.test?.by ?? "", pass: passStored(text) } }));
+  const savePass = (text: string) => save((b) => ({ ...b, test: { by: b.test?.by ?? "", pass: money ? passStored(text) : text.trim() } }));
+  const saveWhole = (text: string) => save((b) => ({ ...b, says: upperFirst(text.trim()) }));
   const saveDate = (text: string) => {
     const iso = readDate(text);
     if (iso === null) return setDateError(true);
@@ -122,6 +127,15 @@ export function BetSentence({ product, bet, onSaved }: { product: string; bet: B
 
   return (
     <div className="space-y-2">
+      {!money && (
+        <p className="text-lede font-medium tracking-tight text-muted-foreground">
+          I'm betting <Blank initial={initial.says} label="What has to be true" hint="what has to be true" onType={(v) => typed("says", () => saveWhole(v))} onDone={(v) => left("says", () => saveWhole(v))} />. I'll decide by{" "}
+          <Blank key={by} initial={by ? dateOf(by, true) : ""} label="Decision date" invalid={dateError} onType={() => setDateError(false)} onDone={saveDate} />
+          {days !== null && <span className="tabular-nums"> ({days >= 0 ? `${days} ${days === 1 ? "day" : "days"} left` : `${-days} days ago`})</span>}: if there are fewer than{" "}
+          <Blank initial={initial.pass} label="The number that decides it" hint="how many of what" onType={(v) => typed("pass", () => savePass(v))} onDone={(v) => left("pass", () => savePass(v))} />, I stop.
+        </p>
+      )}
+      {money && (
       <p className="text-lede font-medium tracking-tight text-muted-foreground">
         I'm betting <Blank initial={initial.who} label="Who will pay" hint="who" onType={(v) => typed("who", () => saveSays("who", v))} onDone={(v) => left("who", () => saveSays("who", v))} /> will pay{" "}
         <Blank initial={initial.what} label="What they pay for" hint="what" onType={(v) => typed("what", () => saveSays("what", v))} onDone={(v) => left("what", () => saveSays("what", v))} />. I'll decide by{" "}
@@ -129,6 +143,7 @@ export function BetSentence({ product, bet, onSaved }: { product: string; bet: B
         {days !== null && <span className="tabular-nums"> ({days >= 0 ? `${days} ${days === 1 ? "day" : "days"} left` : `${-days} days ago`})</span>}: if fewer than{" "}
         <Blank initial={initial.pass} label="How many must pay" hint="how many" onType={(v) => typed("pass", () => savePass(v))} onDone={(v) => left("pass", () => savePass(v))} /> pay, I stop.
       </p>
+      )}
       <p className="text-sm text-muted-foreground">
         On the way, if fewer than <Blank initial={checkN} label="Checkpoint count" hint="how many" invalid={Boolean(checkError) && !/date/.test(checkError ?? "")} onType={(v) => typed("check-n", () => saveCheck("n", v), 800)} onDone={(v) => left("check-n", () => saveCheck("n", v))} /> by{" "}
         <Blank key={checkBy} initial={checkBy ? dateOf(checkBy, true) : ""} label="Checkpoint date" hint="when" invalid={/date/.test(checkError ?? "")} onType={() => setCheckError(null)} onDone={(v) => saveCheck("by", v)} />, I stop early. <span className="text-xs">(optional)</span>

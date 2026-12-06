@@ -17,6 +17,12 @@ export interface AgentRequests {
   start(id: number, agent: string): Promise<AgentRequest>;
   progress(id: number, text: string): Promise<void>;
   resolve(id: number, response: string, agent?: string): Promise<AgentRequest>;
+  // A proposal or board change made for a request. While Tract's own run is on it, the change is a
+  // step of that run and the run's end closes it; an open request (an agent over MCP) is answered by it.
+  attach(id: number, note: string, agent?: string): Promise<AgentRequest>;
+  // resolve_agent_request: answers an open request. During Tract's own run it's kept as the answer
+  // the run falls back on, and the run's end closes it.
+  answer(id: number, response: string, agent?: string): Promise<AgentRequest>;
   fail(id: number, reason: string): Promise<AgentRequest>;
   cancel(id: number): Promise<void>;
   exists(id: number): Promise<boolean>;
@@ -43,6 +49,9 @@ const toRequest = (r: Row): AgentRequest => ({
 });
 
 const live = (r: AgentRequest) => r.status === "open" || r.status === "running";
+// A run's step log: every step in order, a repeat of the last one isn't logged twice.
+const MAX_STEPS = 200;
+const withStep = (steps: string[], step: string) => (steps.at(-1) === step ? steps : [...steps, step].slice(-MAX_STEPS));
 
 export const createAgentRequests = (db: Sql): AgentRequests => {
   const get = async (id: number): Promise<AgentRequest> => {
@@ -52,6 +61,10 @@ export const createAgentRequests = (db: Sql): AgentRequests => {
   };
   // Each read-then-write is one transaction: two at once (two clicks, the app and an agent) can't
   // both pass the check, as they couldn't when every call ran to the end before the next.
+  const close = async (id: number, response: string, agent?: string) => {
+    await db.run("update agent_requests set status = 'done', response = ?, progress = '', agent = coalesce(nullif(?, ''), agent) where id = ?", response, agent ?? "", id);
+    return get(id);
+  };
   return {
     get,
     file: (product, selection, instruction, asked = "") =>
@@ -79,14 +92,28 @@ export const createAgentRequests = (db: Sql): AgentRequests => {
         const r = await get(id);
         if (r.status !== "running") return;
         const step = text.slice(0, 200);
-        const steps = r.steps.at(-1) === step ? r.steps : [...r.steps, step].slice(-40);
-        await db.run("update agent_requests set progress = ?, steps = ? where id = ?", step, JSON.stringify(steps), id);
+        await db.run("update agent_requests set progress = ?, steps = ? where id = ?", step, JSON.stringify(withStep(r.steps, step)), id);
       }),
     resolve: (id, response, agent) =>
       db.tx(async () => {
+        if (!live(await get(id))) throw new GtmError("Already answered.", 409, "answered");
+        return close(id, response, agent);
+      }),
+    attach: (id, note, agent) =>
+      db.tx(async () => {
         const r = await get(id);
-        if (!live(r)) throw new GtmError("Already answered.", 409, "answered");
-        await db.run("update agent_requests set status = 'done', response = ?, progress = '', agent = coalesce(nullif(?, ''), agent) where id = ?", response, agent ?? "", id);
+        if (r.status === "open") return close(id, note, agent);
+        // A later change by an agent that already answered stays on the board; the answer stands.
+        if (r.status !== "running") return r;
+        await db.run("update agent_requests set steps = ? where id = ?", JSON.stringify(withStep(r.steps, note.slice(0, 200))), id);
+        return get(id);
+      }),
+    answer: (id, response, agent) =>
+      db.tx(async () => {
+        const r = await get(id);
+        if (r.status === "open") return close(id, response, agent);
+        if (r.status !== "running") throw new GtmError("Already answered.", 409, "answered");
+        await db.run("update agent_requests set response = ? where id = ?", response, id);
         return get(id);
       }),
     fail: (id, reason) =>

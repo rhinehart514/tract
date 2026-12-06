@@ -332,7 +332,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       for (const id of a.replies ?? []) if ((await gtm.signal.signal(id)).product !== a.product) throw new Error(`Signal ${id} belongs to another product.`);
       // Named values stay references: they're filled in when the words are read, published or sent.
       const asset = await gtm.assets.suggest(a.product, a.asset_id, { kind: a.kind, card: a.card ?? null, file: a.file ?? null, to: a.to ?? null, replies: a.replies, items: a.items, title: a.title, body: a.body, why: a.why, by: a.agent });
-      if (a.request_id) await gtm.requests.resolve(a.request_id, `Suggested new words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}: ${a.why}`, a.agent);
+      if (a.request_id) await gtm.requests.attach(a.request_id, `Suggested new words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}: ${a.why}`, a.agent);
       await run(a.product, a.agent, [], [`asset:${a.asset_id}`]);
       const agent = who(a.agent);
       const page = await pageOf(a.product);
@@ -420,7 +420,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       await gtm.observe(product, agent, { run: runId });
       const did = [change.added.length && `added ${change.added.length}`, change.changed.length && `changed ${change.changed.length}`, change.removed.length && `removed ${change.removed.length}`].filter(Boolean).join(", ") || "changed nothing";
       const left = change.kept.length ? ` Left ${change.kept.length} of the person's cards as they are: ${change.kept.join(", ")}.` : "";
-      if (request_id) await gtm.requests.resolve(request_id, `${description} (${did}.)${left}`, named);
+      if (request_id) await gtm.requests.attach(request_id, `${description} (${did}.)${left}`, named);
       await run(product, named, [], [`board:${change.at || "unchanged"}`]);
       return text({ ...change, ...(subjects?.length ? { addedSubjects } : {}), summary: `${did}.${left}`, checks: await checkLine(product) });
     },
@@ -502,7 +502,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
   server.registerTool(
     "resolve_agent_request",
     { title: "Answer a request", description: "Mark a request answered with a short reply the person will see.", inputSchema: z.object({ request_id: z.number().int(), response: z.string().min(1).max(2000) }) },
-    async ({ request_id, response }) => text(await gtm.requests.resolve(request_id, response)),
+    async ({ request_id, response }) => text(await gtm.requests.answer(request_id, response)),
   );
 
   server.registerTool(
@@ -551,9 +551,33 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       // change is a claim change (propose_claim_change): accepting it supersedes the fact.
       const change = FactChange.parse({ claim, text: words, proof, drop });
       const p = await gtm.truth.propose(product, "fact", change, rationale, agent);
-      if (request_id) await gtm.requests.resolve(request_id, drop ? `Suggested dropping the fact: ${rationale}` : `Suggested a fix to the fact: ${rationale}`, agent);
+      if (request_id) await gtm.requests.attach(request_id, drop ? `Suggested dropping the fact: ${rationale}` : `Suggested a fix to the fact: ${rationale}`, agent);
       await run(product, agent, [`claim:${change.claim}`], [`proposal:${p.id}`]);
       return text({ proposed: p, next: "A person accepts or rejects it in the app." });
+    },
+  );
+
+  server.registerTool(
+    "propose_code_change",
+    {
+      title: "Propose a change to the product's code",
+      description:
+        "When the lever for the bet is the product's own code (a ?ref= dropped before checkout, a signup only reachable from one page, an email offered in the wrong place), propose the change here instead of describing it on a card. The person decides whether to start it; Claude then prepares a pull request in the product's repo, in a fresh copy, never their working copy or the default branch, and their merge is the yes. title is short and imperative. change says what to change and in which files. why names the bet it serves and the evidence. card is the board card it serves (get_architecture), if any. Agents can't start or merge it.",
+      inputSchema: z.object({
+        product: z.string(),
+        title: z.string().min(3).max(120),
+        change: z.string().min(10).max(4000),
+        why: z.string().min(1).max(2000),
+        card: z.string().max(80).optional(),
+        agent: z.string().default("agent"),
+        request_id: z.number().int().optional(),
+      }),
+    },
+    async ({ product, title, change, why, card, agent, request_id }) => {
+      if (card && !(await gtm.truth.architecture(product)).nodes.some((n) => n.id === card)) throw new GtmError(`No card "${card}" on the board. Use an id from get_architecture, or leave card out.`, 422, "unknown_card");
+      const made = await gtm.changes.propose(product, { title, change, why, card, by: who(agent) });
+      await run(product, agent, [...(card ? [card] : []), ...(request_id ? [`request:${request_id}`] : [])], [`change:${made.id}`]);
+      return text({ proposed: { id: made.id, title: made.title, status: made.status }, next: "The person decides whether Claude prepares it as a pull request; their merge is the yes." });
     },
   );
 

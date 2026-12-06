@@ -126,7 +126,7 @@ export const registerClaimTools = (server: McpServer, gtm: Gtm, o: { who: (agent
       const change = ClaimChange.parse({ claim, kind, text, proof, evidence, value, unit, confidence, subject, drop });
       const by = o.who(agent);
       const p = await gtm.truth.propose(product, "claim", change, rationale, by);
-      if (request_id) await gtm.requests.resolve(request_id, drop ? `Suggested dropping it: ${rationale}` : `Suggested a change: ${rationale}`, agent);
+      if (request_id) await gtm.requests.attach(request_id, drop ? `Suggested dropping it: ${rationale}` : `Suggested a change: ${rationale}`, agent);
       await o.logRun(product, agent, [`claim:${change.claim}`], [`proposal:${p.id}`]);
       return { content: [{ type: "text" as const, text: JSON.stringify({ proposed: p, next: "A person accepts or rejects it in the app." }, null, 2) }] };
     },

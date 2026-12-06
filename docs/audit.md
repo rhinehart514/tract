@@ -98,6 +98,8 @@ What it lacks is what the architecture adds:
 | Copy save and suggest | truth/assets.ts | Person edits; agent fills one suggestion slot | Asset | Keep | 8 | One slot, not tracked changes |
 | Approve bound to hash | truth/assets.ts | Hash of words and recipient, plus what each named value said; facts never overridden | Asset, safety | Extend | 1,8 | ~~No template approval; no "what it touches" line~~ Done 2026-12-06: a template is approved once after a sample of up to three items and a line saying what it touches and that sends can't be undone; every item is still checked and a failing one is held back on its own. Person-only (HTTP, no MCP tool) |
 | Publish to repo | truth/assets.ts, truth/pullrequest.ts | Writes approved text into a repo file safely, or opens a pull request through the person's `gh` | Asset | Extend | 8 | ~~Writes the working tree, not a PR~~ Done 2026-12-06: "Open a pull request" writes the file on a `tract/` branch from a throwaway worktree off origin's default branch and opens the PR; merging is the yes, Tract never merges or pushes the default branch. The merge itself isn't read back yet. ~~No refs~~ Done: links carry the ref |
+| Change the product | canvas/changes.ts, canvas/runner.ts, truth/pullrequest.ts | When the lever is the product's own code, Claude prepares a pull request in its repo: a fresh worktree of origin's default branch, edits held inside it, a shell limited to git and the repo's test command, $2 cap. Tract commits (never the `.tract` file), pushes a `tract/` branch and opens the PR through the person's `gh`, with the bet, the evidence, the facts check and the cost in its description | Asset (code) | Keep | 8 | Added 2026-12-06. Agents propose (`propose_code_change`); only the person starts it (Inbox, `tract change`). It waits on the card as "Waiting on your merge"; the merge is read back from `gh pr view` every ten minutes while Tract runs, and by `tract changes` |
+| Re-prove facts | canvas/proving.ts | Facts only docs back are looked for in the code (Haiku, $0.10 cap) on `tract register`, on app register, while Tract runs when the code moved, and by `tract facts prove`. Tract checks each phrase is in a code file, proposes it as proof; several proofs are one yes. A fact the code says less than becomes one decision with both passages | Claim proof | Keep | 3,4 | Added 2026-12-06. Not in the commit hook, which stays fast and offline. Reruns only for facts it hasn't seen, or when the code moved and the last look is 12 hours old |
 | Deliver | truth/assets.ts | Marks a send; answered finds close | Asset to outcome | Extend | 6 | ~~No outcome row~~ Done 2026-12-06: results come back by the copy's ref as outcomes (`signal/outcomes.ts`, `record_outcome`, `tract outcomes`), totalled per piece in `core/outcomes.ts` |
 | Gmail draft run | canvas/runner.ts | Agent SDK run (Haiku, $0.25 cap) with only `create_draft` allowed; saved only on Gmail's own result | Safety | Replace | 1 | Done: on the SDK. Next: a PreToolUse `defer` so the person's yes resumes the run |
 | Coherence alerts | canvas/index.ts, coherence.ts | Stale claims and copy the code no longer backs | Proof | Merge | 3,4 | Copy only, not bets or cards. The two kinds never raised are deleted (2026-12-06) |
@@ -109,7 +111,7 @@ What it lacks is what the architecture adds:
 | Undo and keep agent change | truth/architecture.ts | 20 earlier boards in `.tract` | Time | Merge | 4 | One of three histories |
 | Trust switch | product_settings | Agents' board changes settle as they land | Safety | Keep | 1 | |
 | GTM pages | truth/pages.ts | Swaps board, history and bet | Bet arms | Extend | 8 | No offer per page; opening a page rewrites the file |
-| Bet | core/bet.ts | Stage, says, test, primary, count, tally, log | Bet | Extend | 6,7 | No linked claims, assets, channel or forecast; target read from prose. Done 2026-12-06: the count and tally fill in from outcomes whose kind the primary names (`measureOf`, `betCountOf`), each step traced to its outcomes; a typed count wins on its day |
+| Bet | core/bet.ts | Stage, says, test, primary, count, tally, log | Bet | Extend | 6,7 | No linked claims, assets, channel or forecast; target read from prose. Done 2026-12-06: the count and tally fill in from outcomes whose kind the primary names (`measureOf`, `betCountOf`), each step traced to its outcomes; a typed count wins on its day. Done 2026-12-06 (Count it): a bet carries a binding (`core/binding.ts`): what counts, how (total, people, returning, MRR, revenue), per week or not, from which source, in its own words. Tract proposes it and the source; the card accepts it in one click |
 | Pace and moments | core/bet.ts, chance.ts | Chance of passing; copy within 7 days gets credit | Math | Replace | 7 | Guessed credit, not by ref. Pace now reads the count from outcomes; moments still guess credit. Done 2026-12-06: the straight line is replaced by the chance of passing (Poisson rate, gamma posterior, `core/chance.ts`), "too early to tell" below a minimum, no odds on money; checkpoints on the way are kept in the bet and shown on the card, in `tract status` and the portfolio |
 | Bet suggestion and dates | core/dates.ts | Starting bet from the buyer and price | Math | Keep | 7 | App only |
 | Briefs | canvas/board.ts | Agent's read and next step per card | Claim (belief) | Merge | 4 | ~~No proof or confidence~~ Done 2026-12-06: each read is also a belief by the agent (`brief.<card>`) with its confidence, superseded by the next one |
@@ -308,3 +310,30 @@ Tests: `tests/execute.test.ts`, and the runner's options in `tests/runner.test.t
 - ~~No portfolio spend cap; pulls one at a time.~~ Fixed 2026-12-06: one daily budget ($5 default, on the home and `tract budget`) caps every agent run of every kind (`src/canvas/budget.ts`, `agent_spend`); pulls run four at a time and stop when it's spent.
 - ~~An agent on one product can read any product's people.~~ Fixed 2026-12-06: each MCP connection is bound to one product (the run's, the repo it runs in, or the first it reads) and refuses other products' finds, relationships, recipients and quoted words, unless the person grouped them with `tract share` (`src/mcp/scope.ts`).
 - ~~A burst of 15 nudges went through the store as 15 saves.~~ Fixed 2026-12-06: edits made while a save is in flight go out together as the next one.
+
+## Count it (2026-12-06)
+
+Piece 1 of [the evaluation synthesis](./evaluation/README.md), from [Buffalo Projects](./evaluation/buffalo-projects.md)
+and [100 businesses](./evaluation/hundred.md). Tests: `tests/binding.test.ts`. Screenshots: [shots/count-it](./evaluation/shots/count-it/).
+- ~~A weekly target is summed: 5 weeks of 100 visits "pass" 500 weekly visitors.~~ A rate is judged per
+  week, on the latest full week or the average of the last four; the chance is that the judged week reaches
+  the target (`paceOf`, `ratePace` in `src/core/bet.ts`). The 5×100 case is "less than 1 in 50".
+- ~~A bet's number is read from its words on every read, with no way to say what counts or from where.~~
+  The bet's `binding` in the `.tract` file says what counts (kinds, a tool's event, or products with
+  results), how, per week or not, from which source (a granted tool, or "you"), and the unit words. Without
+  one, the words stand in, through the same code.
+- ~~"Not measured", silently.~~ Tract proposes the binding and its source from the bet's words, the
+  product's code (`src/truth/codetools.ts`: Stripe, PostHog, Google Analytics, Cal.com…) and what's granted
+  or connected. When nothing granted can see it, the bet card and the count decision name the smallest
+  step: "Add PostHog to buffaloprojects.com", "Grant Stripe to RodentRadar". Counting by hand is one click.
+- ~~Bookings, calls, donations and listings never count; "Subscribers" counts payments; "MRR" sums every
+  payment ever.~~ New outcome kinds booking, call, donation (with an amount), listing and subscriber.
+  Outcomes carry `key` (the tool's anonymous id: a visitor, a subscription) and `event` (migration 7), so
+  people count once, returning visitors are people seen in two or more weeks, and MRR is each active
+  subscription's latest payment (a payment older than 35 days or cancelled drops out).
+- ~~"If fewer than 500 weekly visitors pay, I stop", and "Count your first sale" ticks with nothing counted.~~
+  A bet whose unit isn't money reads "I'm betting … if there are fewer than 500 weekly visitors, I stop."
+  Getting started says "Count your first visitor" (the bet's own unit) and ticks only once a count exists.
+  "+ 1" is gone where it doesn't fit (visits, rates, money); a rate says "of 500 a week" everywhere.
+- Open: returning visitors and MRR need the pull to record `key`s; the results prompt asks for them, but no
+  real pull has run against PostHog or Stripe yet.

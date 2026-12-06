@@ -182,6 +182,7 @@ export const ws: Workspace = {
   heat: { "website-check": 5, "agency-owners": 2 },
   results: {},
   betCount: null,
+  countProposal: null,
   recentResults: [],
   pulls: { last: null, spent: 0, ceiling: 0.25 },
 };

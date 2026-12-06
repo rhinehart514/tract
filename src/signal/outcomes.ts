@@ -2,7 +2,7 @@
 // person's read-only tools, or the person by hand, record them; the same result from the same
 // tool is kept once. Storing what happened isn't sending. No people: never a name or an email.
 
-import { OUTCOME_KINDS, type Outcome, type OutcomeKind } from "../core/outcomes.ts";
+import { MONEY_KINDS, OUTCOME_KINDS, type Outcome, type OutcomeKind } from "../core/outcomes.ts";
 import { isRef } from "../core/ref.ts";
 import { GtmError } from "../shared/errors.ts";
 import { num, str, type Row, type Sql } from "../shared/sql.ts";
@@ -17,6 +17,10 @@ export interface OutcomeInput {
   observedAt: string;
   source: string;
   sourceRef?: string | null;
+  // The tool's own anonymous id for who or what it's about (a visitor id, a subscription id).
+  key?: string | null;
+  // A tool's own event by name, when the bet counts one.
+  event?: string | null;
   createdBy: string;
 }
 
@@ -60,6 +64,8 @@ const toOutcome = (r: Row): Outcome => ({
   observedAt: str(r.observed_at),
   source: str(r.source),
   sourceRef: r.source_ref === null ? null : str(r.source_ref),
+  key: r.key === null || r.key === undefined ? null : str(r.key),
+  event: r.event === null || r.event === undefined ? null : str(r.event),
   createdBy: str(r.created_by),
   createdAt: str(r.created_at),
 });
@@ -75,7 +81,7 @@ export const checkOutcome = (o: OutcomeInput): Required<Omit<OutcomeInput, "asse
   if (!Number.isFinite(value) || value <= 0) throw new GtmError("A result's value is a count or an amount above zero.", 400, "bad_value");
   const currency = o.currency?.trim() ? o.currency.trim().toUpperCase() : null;
   if (currency && !/^[A-Z]{3}$/.test(currency)) throw new GtmError("A currency is its three-letter code, like USD.", 400, "bad_currency");
-  if (currency && o.kind !== "payment") throw new GtmError("Only a payment has an amount of money.", 400, "bad_currency");
+  if (currency && !MONEY_KINDS.includes(o.kind)) throw new GtmError("Only a payment or a donation has an amount of money.", 400, "bad_currency");
   if (!currency && !Number.isInteger(value)) throw new GtmError("A count is a whole number. For money, give the currency.", 400, "bad_value");
   const observedAt = o.observedAt.trim();
   if (!DAY.test(observedAt) || Number.isNaN(Date.parse(observedAt.slice(0, 10)))) throw new GtmError("Say when it happened, like 2026-12-06.", 400, "bad_date");
@@ -83,8 +89,12 @@ export const checkOutcome = (o: OutcomeInput): Required<Omit<OutcomeInput, "asse
   if (!source || source.length > 60) throw new GtmError("Say which tool or person saw it, in a few letters.", 400, "no_source");
   const sourceRef = o.sourceRef?.trim() || null;
   if (sourceRef && sourceRef.length > 200) throw new GtmError("The tool's id for it is too long.", 400, "bad_source_ref");
-  for (const v of [ref, source, sourceRef ?? "", o.createdBy]) if (EMAILISH.test(v)) throw new GtmError("Results never carry an email address. Use the tool's id for it instead.", 400, "people_data");
-  return { product: o.product, ref, asset: o.asset, kind: o.kind, value, currency, observedAt, source, sourceRef, createdBy: o.createdBy.trim() || "agent" };
+  const key = o.key?.trim() || null;
+  if (key && key.length > 200) throw new GtmError("The tool's id for who it was is too long.", 400, "bad_key");
+  const event = o.event?.trim() || null;
+  if (event && !/^[A-Za-z0-9_.:$ -]{1,80}$/.test(event)) throw new GtmError("An event is its name in the tool, like saved_search.", 400, "bad_event");
+  for (const v of [ref, source, sourceRef ?? "", key ?? "", o.createdBy]) if (EMAILISH.test(v)) throw new GtmError("Results never carry an email address. Use the tool's id for it instead.", 400, "people_data");
+  return { product: o.product, ref, asset: o.asset, kind: o.kind, value, currency, observedAt, source, sourceRef, key, event, createdBy: o.createdBy.trim() || "agent" };
 };
 
 export const createOutcomes = (db: Sql): Outcomes => ({
@@ -97,7 +107,7 @@ export const createOutcomes = (db: Sql): Outcomes => ({
         if (dup) return { outcome: toOutcome(dup), duplicate: true };
       }
       const made = await db.one(
-        "insert into signal_outcomes (product, ref, asset, kind, value, currency, observed_at, source, source_ref, created_by) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning *",
+        "insert into signal_outcomes (product, ref, asset, kind, value, currency, observed_at, source, source_ref, key, event, created_by) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning *",
         o.product,
         o.ref,
         o.asset,
@@ -107,6 +117,8 @@ export const createOutcomes = (db: Sql): Outcomes => ({
         o.observedAt,
         o.source,
         o.sourceRef,
+        o.key,
+        o.event,
         o.createdBy,
       );
       return { outcome: toOutcome(made as Row), duplicate: false };

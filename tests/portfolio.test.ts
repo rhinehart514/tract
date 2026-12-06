@@ -48,7 +48,7 @@ afterEach(async () => {
 describe("the portfolio home", () => {
   it("asks for the first count of a bet nothing has counted, and stops asking once it's counted", async () => {
     const count = async () => (await gtm.waiting("alpha", TODAY)).find((i) => i.kind === "count");
-    expect(await count()).toMatchObject({ id: "count", title: "The bet has never been counted", sub: "Ends Jan 31. Nothing counts weekly visitors yet, so there's no chance to show." });
+    expect(await count()).toMatchObject({ id: "count", title: "Add PostHog to strelva.com to count weekly visitors", sub: "Nothing on strelva.com counts weekly visitors yet. Or count it by hand on the bet. Ends Jan 31." });
     expect((await gtm.portfolio(TODAY)).find((r) => r.product === "alpha")).toMatchObject({ uncounted: true, results: null, pulled: null });
     const bet = (await gtm.truth.offer("alpha")).bet;
     if (!bet) throw new Error("no bet");
@@ -114,6 +114,23 @@ describe("the portfolio home", () => {
     await gtm.recordOutcome({ product: "beta", ref: "launch-post", kind: "signup", value: 1, observedAt: TODAY, source: "you", createdBy: "you" });
     const b = await gtm.portfolioRow("beta", TODAY);
     expect(withProduct(was, "beta", b.row, b.source)).toEqual(await gtm.home(TODAY));
+  });
+
+  it("works a row out again when a code change or who a result is about changes", async () => {
+    await gtm.home(TODAY);
+    const keyOf = async (p: string) => String((await gtm.store.one("select key from portfolio_rows where product = ?", p))?.key);
+    const before = await keyOf("beta");
+    await gtm.store.run("insert into code_changes (product, title, change) values ('beta', 'Add pricing', 'Add a pricing page')");
+    const home = await gtm.home(TODAY);
+    expect(await keyOf("beta")).not.toBe(before);
+    expect(flatDecisions(home.decisions).some((d) => d.product === "beta" && d.title === "Change the product: Add pricing")).toBe(true);
+    const o = await gtm.recordOutcome({ product: "beta", ref: "launch-post", kind: "signup", value: 1, observedAt: TODAY, source: "you", createdBy: "you" });
+    await gtm.home(TODAY);
+    const counted = await keyOf("beta");
+    const e = await gtm.store.one("insert into entities (kind, name, owner_product) values ('person', 'Ada', 'beta') returning id");
+    await gtm.store.run("insert into signal_outcome_people (outcome, entity) values (?, ?)", o.outcome.id, Number(e?.id));
+    await gtm.home(TODAY);
+    expect(await keyOf("beta")).not.toBe(counted);
   });
 
   it("says one count everywhere: the menu, each Inbox, the home, the API and MCP", async () => {

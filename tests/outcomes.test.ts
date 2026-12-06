@@ -328,7 +328,7 @@ describe("pulling results with an agent", () => {
     const r = await pullResults(gtm, createAgentRunner(gtm.requests, gtm.connectors, { dir: ":memory:", sqlite: ":memory:" }, { query }), "alpha", "2026-12-06");
     expect(r).toMatchObject({ ok: true, recorded: 1, note: "1 payment came back for the kit post.", costUsd: 0.004, since: "2026-11-06" });
     // Visits need a tool too; the agent naming PostHog again doesn't say it twice.
-    expect(r.missing).toEqual(["Grant Vercel or PostHog for alpha to count visits"]);
+    expect(r.missing).toEqual(["Grant PostHog for alpha to count visits"]);
     const o = seen[0] ?? {};
     expect(o.model).toBe(MODELS.results);
     expect(MODELS.results).toMatch(/haiku/);

@@ -119,3 +119,58 @@ export const startResultsSchedule = (gtm: Gtm, runner: AgentRunner, o: { every?:
     },
   };
 };
+
+// ---- The code, while Tract runs ----
+
+// Every ten minutes (and once at startup): pull requests Claude prepared are read back from gh, so a
+// merge marks its change done; and facts only docs back are re-proved against the code when it moved
+// (src/canvas/proving.ts decides whether a look is due, so most passes cost nothing).
+export const CODE_TICK_MS = 10 * 60 * 1000;
+
+export interface CodeTick {
+  product: string;
+  merged: string[];
+  proved: import("./proving.ts").ProveResult | null;
+}
+
+export const codeTickOnce = async (gtm: Gtm, runner: AgentRunner | null, now = Date.now()): Promise<CodeTick[]> => {
+  const out: CodeTick[] = [];
+  for (const { id } of await gtm.truth.list()) {
+    const tick: CodeTick = { product: id, merged: [], proved: null };
+    try {
+      tick.merged = (await gtm.changes.refresh(id)).filter((c) => c.status === "merged").map((c) => c.title);
+      tick.proved = await gtm.proveFacts(id, runner, { now });
+    } catch {
+      // A product whose repo moved or whose file won't read is skipped; the next pass tries again.
+    }
+    out.push(tick);
+  }
+  return out;
+};
+
+export const startCodeSchedule = (gtm: Gtm, runner: AgentRunner | null, o: { every?: number; onTick?: (t: CodeTick[]) => void } = {}): { ready: Promise<CodeTick[]>; stop(): void } => {
+  let busy: Promise<CodeTick[]> = Promise.resolve([]);
+  let stopped = false;
+  const pass = () => {
+    busy = busy
+      .then(() => (stopped ? [] : codeTickOnce(gtm, runner)))
+      .catch((): CodeTick[] => [])
+      .then((t) => {
+        o.onTick?.(t);
+        return t;
+      });
+    return busy;
+  };
+  const ready = pass();
+  const timer = setInterval(() => {
+    pass().catch(() => undefined);
+  }, o.every ?? CODE_TICK_MS);
+  timer.unref();
+  return {
+    ready,
+    stop() {
+      stopped = true;
+      clearInterval(timer);
+    },
+  };
+};

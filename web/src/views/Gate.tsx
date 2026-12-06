@@ -91,8 +91,25 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null): MainActio
       return signal === undefined ? null : { label: "Write a reply", open: (a) => a.ask(replyAsk(signal), "Write a reply") };
     }
     case "proposal": {
+      // Code proof for several facts: one yes accepts them all.
+      const many = t.ref?.proposals;
+      if (many?.length)
+        return {
+          label: "Accept all",
+          run: async () => {
+            for (const p of many) await api.decide(p, "accepted");
+          },
+        };
       const proposal = t.ref?.proposal;
-      return proposal === undefined ? null : { label: "Accept", run: () => api.decide(proposal, "accepted") };
+      return proposal === undefined ? null : { label: t.id.startsWith("contradiction-") ? "Use the code's words" : "Accept", run: () => api.decide(proposal, "accepted") };
+    }
+    case "change": {
+      const change = t.ref?.change;
+      if (change === undefined) return null;
+      // A pull request waiting on your merge opens on GitHub; anything else is a yes to prepare it.
+      const url = t.ref?.url;
+      if (url && t.title.startsWith("Waiting on your merge")) return { label: "Open the pull request", run: () => Promise.resolve(window.open(url, "_blank", "noopener")) };
+      return { label: t.title.startsWith("Change the product") ? "Prepare the pull request" : "Try again", run: () => api.startChange(change) };
     }
     case "setup":
       return { label: "Turn it on", run: () => api.commitCheck(product) };
@@ -196,7 +213,26 @@ export function Gate({ product, items, bet, actions, onChanged, flat = false }: 
                 )}
                 {t.kind === "proposal" && t.ref?.proposal !== undefined && (
                   <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.decide(t.ref?.proposal ?? 0, "rejected"))}>
-                    Reject
+                    {t.id.startsWith("contradiction-") ? "Keep mine" : "Reject"}
+                  </Button>
+                )}
+                {t.kind === "proposal" && !!t.ref?.proposals?.length && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={off}
+                    onClick={() =>
+                      run(t.id, async () => {
+                        for (const p of t.ref?.proposals ?? []) await api.decide(p, "rejected");
+                      })
+                    }
+                  >
+                    Reject all
+                  </Button>
+                )}
+                {t.kind === "change" && t.ref?.change !== undefined && !t.title.startsWith("Waiting on your merge") && (
+                  <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.dropChange(t.ref?.change ?? 0))}>
+                    Let it go
                   </Button>
                 )}
                 {t.kind === "advice" && t.id !== "advice-taken" && (

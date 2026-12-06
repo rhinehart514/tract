@@ -93,10 +93,13 @@ const unblocks = (t: GateItem): number => {
       return t.id.startsWith("fact-lost-") ? 70 : (t.id.startsWith("fact-again-") ? 42 : 50) + PER_PLACE * Math.min(t.places ?? 0, PLACES_CAP);
     case "proposal":
       // Claude's fix to a fact stands in for the fact itself.
-      return t.ref?.claim ? 70 : 55;
+      return t.ref?.claim || t.ref?.proposals ? 70 : 55;
     case "find":
       // People asking about one thing, with their replies drafted, weigh like copy waiting to be read.
       return t.ref?.signals ? (t.ref.asset ? 62 : 50) : 45;
+    case "change":
+      // A pull request waiting on your merge is the lever already built; a proposal to start comes next.
+      return t.title.startsWith("Waiting on your merge") ? 68 : t.title.startsWith("Change the product") ? 62 : 48;
     case "asked":
       // People who asked for what shipped: replies drafted for all of them weigh more than one piece of copy.
       return t.ref?.asset ? 66 : 58;
@@ -218,6 +221,8 @@ export const shapeOf = (d: GateItem): string => {
       return d.id === "advice-taken" ? "advice-taken" : "advice";
     case "setup":
       return d.id;
+    case "change":
+      return d.title.startsWith("Waiting on your merge") ? "change-merge" : d.title.startsWith("Couldn't prepare") ? "change-failed" : d.title.startsWith("Closed without merging") ? "change-closed" : "change";
     default:
       return d.kind;
   }
@@ -244,6 +249,10 @@ const GROUP_TITLE: Record<string, (n: number) => string> = {
   proposal: (n) => `${n} suggestions from Claude`,
   advice: (n) => `Claude has advice for ${n} products`,
   "advice-taken": (n) => `${n} pieces of advice you took`,
+  change: (n) => `${n} changes to the product Claude can prepare`,
+  "change-merge": (n) => `${n} pull requests waiting on your merge`,
+  "change-failed": (n) => `${n} changes Claude couldn't prepare`,
+  "change-closed": (n) => `${n} pull requests closed without merging`,
   "setup-commit-check": (n) => `${n} products: check facts on every commit. Set it up for all?`,
 };
 const BATCH: Record<string, BatchAction> = { "setup-commit-check": "commit-check" };
@@ -277,7 +286,7 @@ export const groupDecisions = (ranked: Decision[]): Decision[] => {
     if (done.has(k)) continue;
     done.add(k);
     const products = [...new Map(members.map((m) => [m.product, m.name])).values()];
-    const title = GROUP_TITLE[k]?.(k.startsWith("fact") || k.startsWith("copy") || k.startsWith("proposal") || k === "find" || k === "finds" || k === "asked" || k === "alert" || k === "advice-taken" ? members.length : products.length) ?? `${members.length} alike: ${d.title}`;
+    const title = GROUP_TITLE[k]?.(k.startsWith("fact") || k.startsWith("copy") || k.startsWith("proposal") || k === "find" || k === "finds" || k === "asked" || k === "alert" || k === "advice-taken" || k.startsWith("change") ? members.length : products.length) ?? `${members.length} alike: ${d.title}`;
     out.push({
       id: `group-${k}`,
       kind: d.kind,

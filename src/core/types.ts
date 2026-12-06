@@ -139,6 +139,27 @@ export interface Bet {
   log: { on: string; stage: Stage; why: string; n?: number }[];
   // Earlier checks on the way, oldest first: "at least 3 by Jan 15, or stop". Optional.
   checkpoints?: { by: string; atLeast: number }[];
+  // What counts toward the number, how, and from where (src/core/binding.ts). Tract proposes it,
+  // the person accepts it. Without one, the bet's words stand in for it.
+  binding?: BetBinding | null;
+}
+
+// A bet bound to its number: what counts, how it's counted, from which source, in which words.
+export interface BetBinding {
+  // Kinds of result ("visit", "booking"), a tool's own event by name, or products with results.
+  what: { kinds: import("./outcomes.ts").OutcomeKind[] } | { event: string } | { products: true };
+  // total: everything since the test began. people: distinct people (or things). returning: people
+  // seen in two or more weeks. mrr: monthly money from subscriptions still active. revenue: money taken.
+  how: "total" | "people" | "returning" | "mrr" | "revenue";
+  // A rate: judged per week, on the latest full week or the average of the last four. Never summed.
+  per?: "week";
+  judge?: "latest" | "average";
+  // "you" (counted by hand), a tool's name ("Stripe", "PostHog"), or "" for any tool that reports it.
+  from: string;
+  // The number in the bet's own words: "weekly visitors", "bookings", "MRR".
+  unit: string;
+  // When the person accepted it.
+  on?: string;
 }
 
 // The person behind every product: the one buyer they share, where they post, their voice.
@@ -365,7 +386,7 @@ export interface PageInfo {
   cards: number;
   // Its bet, short: what it says, its stage, how far the test has got (n of `of`), and the date that decides it.
   // `tally` and `start` let the list and Compare show its pace and its line.
-  bet: { says: string; stage: Stage; n: number | null; of: number | null; by: string; pass: string; tally: { on: string; n: number }[]; start: string | null } | null;
+  bet: { says: string; stage: Stage; n: number | null; of: number | null; by: string; pass: string; tally: { on: string; n: number }[]; start: string | null; per?: "week" | null } | null;
   // Its offer: its own promise, price, offer line and groups of buyers, the product's where it sets none.
   // `own`: the fields it sets itself.
   offer: { promise: string; price: string; offer: string; audiences: { id: string; who: string }[]; own: OfferField[] };
@@ -431,6 +452,36 @@ export interface AgentRequest {
   costUsd: number | null;
   durationMs: number | null;
   model: string;
+}
+
+// A change to the product's own code that serves the bet (docs/adr/0010). An agent may propose it;
+// only the person starts it, and their merge of the pull request is the yes.
+//   proposed → running → waiting (on the merge) → merged
+//                      ↘ failed               ↘ closed (without merging)
+export const CODE_CHANGE_STATUSES = ["proposed", "running", "waiting", "merged", "closed", "failed", "dismissed"] as const;
+export type CodeChangeStatus = (typeof CODE_CHANGE_STATUSES)[number];
+export interface CodeChange {
+  id: number;
+  product: string;
+  // The board card it serves; "" for the bet as a whole.
+  card: string;
+  title: string;
+  // What to change and where, as asked.
+  change: string;
+  // The bet it serves and the evidence for it.
+  why: string;
+  status: CodeChangeStatus;
+  proposedBy: string;
+  // The agent request that ran it, once started.
+  request: number | null;
+  pr: { url: string; branch: string; base: string } | null;
+  // What the run says it changed, and how it checked it.
+  summary: string;
+  tested: string;
+  error: string;
+  costUsd: number | null;
+  createdAt: string;
+  doneAt: string | null;
 }
 
 // Copy that speaks for the product in public, kept in its .tract file so every change is a
@@ -544,7 +595,10 @@ export interface Workspace {
   results: Record<string, { totals: import("./outcomes.ts").Totals; line: string | null }>;
   // The open bet's count filled in from those results, each step traced to its outcomes; null
   // when its number names no kind of result or nothing came back.
-  betCount: (import("./outcomes.ts").BetCount & { says: string }) | null;
+  betCount: (import("./binding.ts").BoundCount & { says: string }) | null;
+  // What Tract would count the bet by and from where, until the person accepts it; with the one
+  // smallest step that makes it countable when no granted tool can see it. Null when a tool's reading counts it.
+  countProposal: import("./binding.ts").CountProposal | null;
   // Results recorded in the last 30 days, newest last (no people in them): what came back since you last looked.
   recentResults: import("./outcomes.ts").Outcome[];
   // The last pull of results, and what pulls spent in the last 24 hours against the daily ceiling.
@@ -641,7 +695,7 @@ export interface ProductSummary {
 // One thing waiting on the person, most pressing first: a call to make, words to send or
 // publish, a fact to vouch for, something someone said. `ref` names what it's about.
 // "asked": people asked for something, it shipped, and they haven't heard (src/core/relationships.ts).
-export const GATE_KINDS = ["call", "bet", "count", "copy", "fact", "alert", "ship", "asked", "find", "proposal", "advice", "setup"] as const;
+export const GATE_KINDS = ["call", "bet", "count", "copy", "fact", "alert", "ship", "asked", "find", "proposal", "change", "advice", "setup"] as const;
 export type GateKind = (typeof GATE_KINDS)[number];
 export interface GateItem {
   id: string;
@@ -649,7 +703,9 @@ export interface GateItem {
   title: string;
   sub: string;
   // An "asked" item's: the signals it answers and their theme (and `asset`, once the replies are drafted).
-  ref: { asset?: string; claim?: string; signal?: number; signals?: number[]; theme?: string; proposal?: number; card?: string } | null;
+  // A change to the product's code: its id, and its pull request once there is one. Several proofs
+  // accepted with one yes: their proposals.
+  ref: { asset?: string; claim?: string; signal?: number; signals?: number[]; theme?: string; proposal?: number; proposals?: number[]; card?: string; change?: number; url?: string } | null;
   // A fact's: how many pieces of copy state it, so one said in many places ranks higher.
   places?: number;
 }

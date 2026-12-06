@@ -20,6 +20,7 @@ import type { Gtm } from "../app.ts";
 import type { AgentRunner } from "../canvas/runner.ts";
 import { pullNow } from "../canvas/schedule.ts";
 import { ArchitectureSchema } from "../truth/architecture.ts";
+import { BindingSchema } from "../truth/files.ts";
 import { GtmOfferEdit } from "../truth/index.ts";
 import { restoreLost } from "../truth/lost.ts";
 import { readYou, writeYou } from "../truth/portfolio.ts";
@@ -477,6 +478,8 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
           log: z.array(z.object({ on: z.string().max(40), stage: z.enum(STAGES), why: z.string().max(300).default(""), n: z.number().int().min(0).max(1_000_000).optional() })).max(200).default([]),
           // Earlier checks on the way. Left out, they stay as last saved; [] clears them.
           checkpoints: z.array(z.object({ by: Day, atLeast: z.number().int().min(0).max(1_000_000) })).max(12).optional(),
+          // What counts toward the number, how, and from where. Left out, it stays as last saved; null clears it.
+          binding: BindingSchema.nullable().optional(),
         }),
       ),
       async (c) => {
@@ -487,9 +490,10 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
         const reading = primaryOf(b.primary, Object.values(await gtm.readings.latest(P)).flat());
         const log = reading ? b.log.map((e, i) => (i >= (was?.log.length ?? 0) && e.n === undefined ? { ...e, n: reading.value } : e)) : b.log;
         const checkpoints = b.checkpoints ?? was?.checkpoints;
-        const saved = await gtm.truth.setBet(P, { ...b, log, count: b.count === undefined ? (was?.count ?? null) : b.count, checkpoints: checkpoints?.length ? checkpoints : undefined });
+        const binding = b.binding === undefined ? (was?.binding ?? null) : b.binding;
+        const saved = await gtm.truth.setBet(P, { ...b, log, count: b.count === undefined ? (was?.count ?? null) : b.count, checkpoints: checkpoints?.length ? checkpoints : undefined, binding });
         const said =
-          b.stage !== (was?.stage ?? "testing") ? `Called the bet: ${b.stage === "killed" ? "killed it" : b.stage === "scaling" ? "keep and scale" : b.stage}` : b.count && b.count.n !== was?.count?.n ? `Counted ${b.count.n} for the bet` : b.says !== (was?.says ?? "") ? "Rewrote the bet" : (b.test?.pass ?? "") !== (was?.test?.pass ?? "") || (b.test?.by ?? "") !== (was?.test?.by ?? "") ? "Changed the bet's test" : "";
+          b.stage !== (was?.stage ?? "testing") ? `Called the bet: ${b.stage === "killed" ? "killed it" : b.stage === "scaling" ? "keep and scale" : b.stage}` : b.count && b.count.n !== was?.count?.n ? `Counted ${b.count.n} for the bet` : b.binding !== undefined && JSON.stringify(b.binding) !== JSON.stringify(was?.binding ?? null) ? (b.binding ? `Chose what counts the bet: ${b.binding.unit || "its number"}${b.binding.from ? `, from ${b.binding.from === "you" ? "your own count" : b.binding.from}` : ""}` : "Cleared what counts the bet") : b.says !== (was?.says ?? "") ? "Rewrote the bet" : (b.test?.pass ?? "") !== (was?.test?.pass ?? "") || (b.test?.by ?? "") !== (was?.test?.by ?? "") ? "Changed the bet's test" : "";
         if (said) await gtm.activity.record(P, { page: await pageOf(P), who: "you", kind: "bet", said });
         return c.json(saved);
       },
@@ -532,9 +536,27 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       return c.json(findRepos().map((r) => ({ ...r, product: products.find((p) => p.dir.toLowerCase() === r.dir.toLowerCase())?.id ?? null })));
     })
     // A repo that already has a .tract file joins in one click.
-    .post("/api/register", valid("json", z.object({ dir: Dir })), async (c) => c.json({ product: (await gtm.truth.register(c.req.valid("json").dir)).product }))
+    // Its facts only the docs back are then looked for in the code, in the background.
+    .post("/api/register", valid("json", z.object({ dir: Dir })), async (c) => {
+      const { product } = await gtm.truth.register(c.req.valid("json").dir);
+      if (runner && process.env.TRACT_PROVE !== "off") gtm.proveFacts(product, runner).catch(() => undefined);
+      return c.json({ product });
+    })
     .get("/api/start", valid("query", z.object({ dir: z.string().max(500).default("").transform(expandHome) })), async (c) => c.json(await startOf(c.req.valid("query").dir)))
 
+    // Changing the product: the person asks for a change, or says yes to one an agent proposed, and
+    // Claude prepares a pull request in the product's repo. Merging it is their yes; no agent can start one.
+    .post(
+      "/api/products/:product/changes",
+      valid("json", z.object({ title: z.string().min(3).max(120), change: z.string().min(10).max(4000), why: z.string().max(2000).default(""), card: z.string().max(80).default("") })),
+      async (c) => {
+        const b = c.req.valid("json");
+        const made = await gtm.changes.propose(c.req.param("product"), { ...b, by: "you" });
+        return c.json(await gtm.changes.start(made.id, runner));
+      },
+    )
+    .post("/api/changes/:id/start", async (c) => c.json(await gtm.changes.start(id(c.req.param("id")), runner)))
+    .delete("/api/changes/:id", async (c) => c.json(await gtm.changes.dismiss(id(c.req.param("id")))))
     .delete("/api/requests/:id", async (c) => {
       runner?.stop(id(c.req.param("id")));
       await gtm.requests.cancel(id(c.req.param("id")));

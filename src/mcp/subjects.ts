@@ -66,7 +66,7 @@ export const registerSubjectTools = (server: McpServer, gtm: Gtm, o: { who: (age
     },
     async ({ product, from, into, rationale, agent, request_id }) => {
       const p = await gtm.truth.propose(product, "subject", { from, into }, rationale, o.who(agent));
-      if (request_id) await gtm.requests.resolve(request_id, `Suggested “${from}” and “${into}” are the same: ${rationale}`, agent);
+      if (request_id) await gtm.requests.attach(request_id, `Suggested “${from}” and “${into}” are the same: ${rationale}`, agent);
       await o.logRun(product, agent, [`subject:${from}`, `subject:${into}`], [`proposal:${p.id}`]);
       return { content: [{ type: "text" as const, text: JSON.stringify({ proposed: p, next: "A person accepts or rejects it in the app, or runs tract subjects merge." }, null, 2) }] };
     },

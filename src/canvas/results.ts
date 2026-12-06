@@ -9,19 +9,14 @@ import { localDay } from "../core/dates.ts";
 import type { Gtm } from "../app.ts";
 import type { Discovered } from "../signal/connectors.ts";
 import type { Pull } from "../signal/outcomes.ts";
-import { measureOf, type OutcomeKind } from "../core/outcomes.ts";
+import { kindWords, type OutcomeKind } from "../core/outcomes.ts";
+import { bindingOf, bindingWords, kindsOf, READERS } from "../core/binding.ts";
 import { refsIn } from "../core/ref.ts";
 import type { AgentRunner } from "./runner.ts";
 
-// Which tools can see which kind of result, by the connector's name. Plain and explicit.
-export const MEASURED_BY: Record<Exclude<OutcomeKind, "other">, { tools: RegExp; say: string }> = {
-  payment: { tools: /stripe|lemon ?squeezy|paddle/i, say: "Stripe" },
-  visit: { tools: /vercel|posthog|plausible|fathom|umami|analytics/i, say: "Vercel or PostHog" },
-  signup: { tools: /posthog|supabase|clerk|stripe|amplitude|mixpanel/i, say: "PostHog" },
-  reply: { tools: /gmail|outlook|mail/i, say: "Gmail" },
-  install: { tools: /posthog|vercel|npm|amplitude/i, say: "PostHog" },
-  cancel: { tools: /stripe|lemon ?squeezy|paddle/i, say: "Stripe" },
-};
+// Which tools can see which kind of result, by the connector's name: the same table the bet's
+// proposal reads (src/core/binding.ts). Plain and explicit.
+export const MEASURED_BY: Record<Exclude<OutcomeKind, "other">, { tools: RegExp; say: string }> = READERS;
 
 export interface PullResult {
   ok: boolean;
@@ -43,9 +38,8 @@ const isoDay = (t: number) => new Date(t).toISOString().slice(0, 10);
 // Stripe Payment Link, replies when an email went out, and visits whenever copy has links.
 export const wantedKinds = async (gtm: Gtm, product: string): Promise<OutcomeKind[]> => {
   const want = new Set<OutcomeKind>();
-  const m = measureOf((await gtm.truth.offer(product)).bet?.primary);
   // A count of products is read from every product's own results, not pulled for this one.
-  if (m && m.kind !== "other" && m.kind !== "product") want.add(m.kind);
+  for (const k of kindsOf(bindingOf((await gtm.truth.offer(product)).bet))) if (k !== "other") want.add(k);
   for (const a of await gtm.assets.list(product)) {
     if (!(a.published || a.delivered)) continue;
     if (/https?:\/\/(buy|checkout)\.stripe\.com\//i.test(a.body)) want.add("payment");
@@ -59,7 +53,7 @@ export const missingFor = (product: string, want: OutcomeKind[], open: Pick<Disc
   want.flatMap((k) => {
     if (k === "other") return [];
     const m = MEASURED_BY[k];
-    return open.some((c) => m.tools.test(c.label) || m.tools.test(c.name)) ? [] : [`Grant ${m.say} for ${product} to count ${k === "reply" ? "replies" : `${k}s`}`];
+    return open.some((c) => m.tools.test(c.label) || m.tools.test(c.name)) ? [] : [`Grant ${m.say} for ${product} to count ${kindWords(k, 2).replace(/^2 /, "")}`];
   });
 
 export const resultsPrompt = async (gtm: Gtm, product: string, since: string, open: Discovered[], today: string): Promise<string> => {
@@ -69,8 +63,17 @@ export const resultsPrompt = async (gtm: Gtm, product: string, since: string, op
     const links = [...a.body.matchAll(/https?:\/\/[^\s)>\]<"']+/g)].map((m) => m[0]).slice(0, 4);
     return `- ref "${a.id}": ${a.kind}${a.title.trim() ? ` "${a.title.trim().slice(0, 80)}"` : ""}, went out ${went}${links.length ? `; links: ${links.join(" ")}` : ""}${refsIn(a.body).length ? ` (also carries ${refsIn(a.body).join(", ")})` : ""}`;
   });
+  const b = bindingOf((await gtm.truth.offer(product)).bet);
+  const counting = b && !("products" in b.what) ? [
+    `The bet's number: ${bindingWords(b)}`,
+    b.how === "returning" ? "For returning visitors, record kind \"visit\" with event \"returning\", value the tool's own count of people who visited that week and in an earlier week, once per week (source_ref \"<tool>:returning:<ref>:<week start>\"); or one visit per visitor per week with key the tool's anonymous visitor id." : "",
+    b.how === "people" ? "To count each person once, pass key: the tool's anonymous id for them (a visitor's distinct id, a Stripe customer id). Never an email." : "",
+    b.how === "mrr" ? "For MRR, record each subscription payment (invoice paid) with key the subscription id (sub_…), and each cancellation with the same key." : "",
+    "event" in b.what ? `Count the tool's "${b.what.event}" events: kind "other", event "${b.what.event}", value the count per ref and day.` : "",
+  ].filter(Boolean) : [];
   return [
     `You are collecting results for product "${product}" from the person's connected tools, read-only. Today is ${today}. Look only at results from ${since} up to yesterday.`,
+    ...counting,
     "Each piece of copy that went out carries its ref on every link as ?ref=<ref>; a Stripe Payment Link also carries it as client_reference_id=<ref>.",
     lines.length ? `The refs:\n${lines.join("\n")}` : "No copy has gone out yet: say so in your note and record nothing.",
     `You can read: ${open.map((c) => c.label).join(", ")}. Only their read tools work; anything else is refused.`,

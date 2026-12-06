@@ -1,7 +1,8 @@
 // The portfolio's rows, kept. Each product's row, its decisions and its line in the menu are
 // worked out once and kept in the store (portfolio_rows), with a key made of everything they read:
 // the .tract file, the repo's git history and commit hook, the files its facts point at, its rows in
-// the store (finds, results, pulls, proposals, alerts, requests, recipients) and the day. A read
+// the store (finds, results and who they're about, pulls, proposals, alerts, requests, recipients,
+// code changes, people) and the day. A read
 // works out the key for every product (file stats and one query, a few milliseconds for a hundred
 // products) and recomputes only a product whose key changed. Any process (the app, `tract status`,
 // `tract mcp`) reads and refreshes the same rows, so whoever looks first after a change pays for that
@@ -19,7 +20,7 @@ import type { PortfolioRow, ProductSummary } from "./core/types.ts";
 import { str } from "./shared/sql.ts";
 
 // Bump when what a row holds changes shape: every kept row is worked out again.
-const VERSION = "1";
+const VERSION = "2";
 // Products worked out at once when several changed (a new day, the first read after an upgrade).
 const WORKERS = 6;
 
@@ -52,6 +53,9 @@ select product, string_agg(s, ';' order by s) sig from (
   union all select product, 'q' || md5(string_agg(id || status, ',' order by id)) from agent_requests group by product
   union all select product, 't' || md5(string_agg(asset || '/' || item || '/' || coalesce(recipient, '') || '/' || coalesce(approved, '') || '/' || coalesce(delivered, ''), ',' order by asset, item)) from truth_recipients group by product
   union all select product, 'c' || md5(string_agg(claim_id || fingerprint, ',' order by claim_id)) from truth_claims_seen group by product
+  union all select product, 'k' || md5(string_agg(id || status || pr_url, ',' order by id)) from code_changes group by product
+  union all select o.product, 'w' || md5(string_agg(p.outcome || '/' || p.entity, ',' order by p.outcome)) from signal_outcome_people p join signal_outcomes o on o.id = p.outcome group by o.product
+  union all select owner_product, 'n' || md5(string_agg(id || kind || coalesce(email, ''), ',' order by id)) from entities group by owner_product
 ) x group by product`;
 const WIDE_SIG = "select count(*) || '.' || coalesce(max(id), 0) s from signal_outcomes";
 const WEB_SIG = "select coalesce((select max(checked_at) from page_checks), '') || '.' || coalesce((select max(id) from evidence), 0) s";
