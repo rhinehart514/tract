@@ -144,7 +144,7 @@ Each section is explored on its own, then all of them are reconciled into one pr
 | 5 | Customers and Revenue | How Tract creates and keeps commercial value | First pass: [revenue-and-customers.md](./explorations/revenue-and-customers.md) |
 | 6 | Experiments and Performance | How Tract learns | First pass: [experiments-and-performance.md](./explorations/experiments-and-performance.md) |
 | 7 | Portfolio and Overview | How everything compounds | First pass: [portfolio-and-overview.md](./explorations/portfolio-and-overview.md) |
-| 8 | Unified experience | How it all feels like one product | First pass: [experience.md](./explorations/experience.md) |
+| 8 | Unified experience | How it all feels like one product | Explored in depth: [experience.md](./explorations/experience.md), [ux/](./explorations/ux/README.md) |
 | | Across all of them | Primitives, horizontal capabilities, business, synthesis | [primitives-and-capabilities.md](./explorations/primitives-and-capabilities.md), [business.md](./explorations/business.md), [synthesis.md](./explorations/synthesis.md) |
 
 Each exploration writes its result to `docs/explorations/<section>.md` and updates its status here. The
