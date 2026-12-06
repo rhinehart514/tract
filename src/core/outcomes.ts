@@ -72,14 +72,18 @@ export const dayWords = (iso: string): string => new Date(`${iso.slice(0, 10)}T1
 
 // One plain line: "12 visits · 2 sign-ups · $295 since Dec 6". Payments with an amount show
 // as money; null when nothing came back.
-export const totalsLine = (t: Totals, since?: string | null): string | null => {
-  if (!t.outcomes) return null;
+const partsOf = (t: Totals): string[] => {
   const parts: string[] = [];
   for (const k of OUTCOME_KINDS) {
     if (k === "payment" && Object.keys(t.money).length) continue;
     if (t.n[k]) parts.push(kindWords(k, t.n[k]));
   }
   for (const [cur, v] of Object.entries(t.money)) parts.push(moneyWords(cur, v));
+  return parts;
+};
+export const totalsLine = (t: Totals, since?: string | null): string | null => {
+  if (!t.outcomes) return null;
+  const parts = partsOf(t);
   // From when the copy went out, or the first result if one came back before that.
   const out = since?.slice(0, 10) ?? null;
   const from = out && t.first && t.first < out ? t.first : (out ?? t.first);
@@ -178,4 +182,56 @@ export const countWords = (c: BetCount): string => {
   const typedAt = [...c.tally].reverse().find((s) => s.from === "you");
   if (!typedAt) return `From ${what(c.since)} that came back by ref`;
   return c.since ? `You counted ${typedAt.n} ${dayWords(typedAt.on)}, + ${what(c.since)} since` : `You counted it ${dayWords(typedAt.on)}`;
+};
+
+// ---- Pulling results on a schedule ----
+
+// The most a product's results pulls may spend in a day (24 hours), enforced in src/canvas/schedule.ts.
+export const PULL_CEILING_USD = 0.25;
+
+// The results line without "since": "31 visits · $98". Null when nothing came back.
+export const shortLine = (t: Totals): string | null => (t.outcomes ? partsOf(t).join(" · ") : null);
+
+// What came back, said as counts, payments first: "2 payments ($98) · 31 visits". For "… came back since Tuesday".
+export const cameBackWords = (t: Totals): string | null => {
+  if (!t.outcomes) return null;
+  const money = Object.entries(t.money).map(([cur, v]) => moneyWords(cur, v));
+  // What matters most first: money, then people who signed up or answered, then traffic.
+  const order: OutcomeKind[] = ["payment", "signup", "reply", "install", "visit", "other"];
+  return order.filter((k) => t.n[k])
+    .map((k) => (k === "payment" && money.length ? `${kindWords(k, t.n[k])} (${money.join(", ")})` : kindWords(k, t.n[k])))
+    .join(" · ");
+};
+
+// A time the database wrote ("2026-12-06 09:30:00", UTC) or an ISO time, in milliseconds.
+export const atMs = (at: string): number => Date.parse(/[zZ]|[+-]\d{2}:?\d{2}$/.test(at) ? at : `${at.replace(" ", "T")}Z`);
+
+export interface PullSummary {
+  // The latest pull, whether it worked or not.
+  last: { at: string; ok: boolean; recorded: number; note: string; missing: string[]; costUsd: number | null } | null;
+  // Spent on pulls in the last 24 hours, and the most it may.
+  spent: number;
+  ceiling: number;
+}
+
+// Spent by the pulls in the 24 hours before `now`.
+export const spentInDay = (pulls: { at: string; costUsd: number | null }[], now: number): number =>
+  Math.round(pulls.filter((p) => now - atMs(p.at) < 86_400_000).reduce((s, p) => s + (p.costUsd ?? 0), 0) * 10_000) / 10_000;
+
+const agoWords = (ms: number): string => {
+  const m = Math.round(ms / 60_000);
+  if (m < 2) return "just now";
+  if (m < 60) return `${m} minutes ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return h === 1 ? "an hour ago" : `${h} hours ago`;
+  const d = Math.round(h / 24);
+  return d === 1 ? "yesterday" : `${d} days ago`;
+};
+const cents = (usd: number): string => (usd < 0.01 && usd > 0 ? "under 1¢" : `$${usd.toFixed(2)}`);
+
+// The last pull in a line: "Pulled 3 hours ago · 2 new · $0.03 of $0.25 a day".
+export const pullWords = (p: PullSummary, now: number): string => {
+  if (!p.last) return "Not pulled yet";
+  const what = p.last.ok ? (p.last.recorded ? `${p.last.recorded} new` : "nothing new") : "didn't finish";
+  return `Pulled ${agoWords(now - atMs(p.last.at))} · ${what} · ${cents(p.spent)} of ${cents(p.ceiling)} a day`;
 };

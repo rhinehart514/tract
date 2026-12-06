@@ -22,7 +22,7 @@ export const lastSeen = (product: string): number => Number(localStorage.getItem
 export const markSeen = (product: string) => localStorage.setItem(SEEN(product), String(Date.now()));
 export const awayLongEnough = (product: string, now: number) => now - lastSeen(product) > AWAY_MS;
 
-const since = (ms: number): string => {
+export const sinceWords = (ms: number): string => {
   if (!ms) return "Since you started";
   const days = Math.floor((Date.now() - ms) / 86_400_000);
   if (days < 1) return "Since earlier today";
@@ -72,7 +72,7 @@ export function CatchUp({ product, steps, onFocus, onDone }: { product: string; 
   return (
     <section aria-label="Catch up" className="pointer-events-auto w-[min(480px,calc(100vw-2rem))] overflow-hidden rounded-[20px] bg-background shadow-float ring-1 ring-border">
       <header className="flex items-center gap-2 border-b border-border px-4 py-2.5">
-        <h2 className="text-sm font-semibold">{since(from)}</h2>
+        <h2 className="text-sm font-semibold">{sinceWords(from)}</h2>
         <span className="text-xs text-muted-foreground tabular-nums">
           {at + 1} of {steps.length}
         </span>

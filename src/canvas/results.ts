@@ -2,7 +2,8 @@
 // (Stripe, Vercel, PostHog, Gmail…), finds what came back for each piece of copy by its ref since
 // the last pull, and stores it with record_outcome. Read-only: it can't send, approve or change
 // copy. When a kind of result needs a tool that isn't granted, it says which one to grant.
-// No schedule yet: `tract results pull` and the app's route start it.
+// `tract results pull`, the app's route and the daily schedule (src/canvas/schedule.ts) start it,
+// always through pullNow there, which holds each product to its daily spend ceiling.
 
 import type { Gtm } from "../app.ts";
 import type { Discovered } from "../signal/connectors.ts";
@@ -78,7 +79,7 @@ export const resultsPrompt = (gtm: Gtm, product: string, since: string, open: Di
   ].join("\n");
 };
 
-export const pullResults = async (gtm: Gtm, runner: AgentRunner | null, product: string, today = isoDay(Date.now())): Promise<PullResult> => {
+export const pullResults = async (gtm: Gtm, runner: AgentRunner | null, product: string, today = isoDay(Date.now()), o: { budgetUsd?: number } = {}): Promise<PullResult> => {
   const repo = gtm.truth.repoOf(product);
   const last = gtm.outcomes.lastPull(product);
   // From the day before the last pull (a result pulled twice is kept once), else the last 30 days.
@@ -91,7 +92,7 @@ export const pullResults = async (gtm: Gtm, runner: AgentRunner | null, product:
   if (!open.length)
     return done({ ok: false, recorded: 0, note: `No tools are granted for ${product}, so there's nothing to read results from. ${missing[0] ?? "Grant a tool like Stripe, Vercel or PostHog"} in Tract's settings, then pull again.`, missing: missing.length ? missing : [`Grant Stripe, Vercel or PostHog for ${product}`], costUsd: null, calls: [] }, false);
   const before = gtm.outcomes.list(product).length;
-  const run = await runner.collect(resultsPrompt(gtm, product, since, open, today), repo, open);
+  const run = await runner.collect(resultsPrompt(gtm, product, since, open, today), repo, open, o.budgetUsd);
   const recorded = gtm.outcomes.list(product).length - before;
   const said = [...missing, ...(run.output?.missing ?? []).filter((m) => !missing.some((x) => x.toLowerCase().includes(m.toLowerCase()))).map((m) => `Grant ${m} for ${product}`)];
   if (run.error) return done({ ok: false, recorded, note: run.error, missing: said, costUsd: run.costUsd, calls: run.calls });
