@@ -26,7 +26,7 @@ import { createEvidence } from "./signal/evidence.ts";
 import { createPreviews, pageExcerpt, type FetchHtml, type Previews } from "./signal/previews.ts";
 import { createReadings, type Readings } from "./signal/readings.ts";
 import { createOutcomes, type OutcomeInput, type Outcomes } from "./signal/outcomes.ts";
-import { betCountOf, countWords, totalsByAsset, totalsLine, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
+import { atMs, betCountOf, countWords, PULL_CEILING_USD, spentInDay, totalsByAsset, totalsLine, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
 import { SAVED_IN_GMAIL } from "./canvas/runner.ts";
 import { approveAsset, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, listAssets, publishAsset, saveAsset, suggestAsset } from "./truth/assets.ts";
 import { createProductTruth, type ProductTruth } from "./truth/index.ts";
@@ -510,6 +510,12 @@ export const createGtm = (raw: DatabaseSync, discover: Discover = discoverWithCl
           }),
         ),
         betCount: byRef,
+        recentResults: outcomes.list(product).filter((o) => Date.now() - atMs(o.createdAt) < 30 * 86_400_000).slice(-500),
+        pulls: (() => {
+          const recent = outcomes.pulls(product);
+          const last = recent[0];
+          return { last: last ? { at: last.at, ok: last.ok, recorded: last.recorded, note: last.note, missing: last.missing, costUsd: last.costUsd } : null, spent: spentInDay(recent, Date.now()), ceiling: PULL_CEILING_USD };
+        })(),
         // Commits since the changelog was last published: what you shipped that nobody's heard about.
         unshipped: unannounced(truth.repoOf(product), listAssets(truth.fileOf(product)).find((a) => a.kind === "changelog" && a.published)?.published?.on ?? null),
         said: saidOf(product),

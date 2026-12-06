@@ -35,8 +35,11 @@ What it lacks is what the architecture adds:
 
 ## Where it's misaligned
 
-1. **Nothing measured comes back.** Refs go out only on Gmail drafts. Readings attach to cards by a
-   free-text label. The v3 migration dropped outcomes entirely.
+1. ~~**Nothing measured comes back.** Refs go out only on Gmail drafts. Readings attach to cards by a
+   free-text label. The v3 migration dropped outcomes entirely.~~ Done 2026-12-06: refs ride every link
+   that leaves, outcomes by ref land in `signal_outcomes`, and while Tract is open it pulls them once a
+   day per product with a granted tool, within $0.25 a day (`src/canvas/schedule.ts`). They show on the
+   copy's chip, in the catch-up and under the bet's count. Readings are still keyed by label.
 2. **Copy stores rendered words, not references.** Citations are rendered into text at write time
    (`src/mcp/server.ts`), so a fact change can't flow into copy, and named values have nowhere to attach.
 3. **History lives in three places and change shows in six.**
@@ -120,7 +123,8 @@ What it lacks is what the architecture adds:
 | Portfolio rows | src/app.ts | Bet, days left, number, pace | Portfolio | Extend | 9 | |
 | Gate | src/app.ts | Ranked waiting items | Decide | Extend | 9 | Runs `git log` per product on every call |
 | Storage and migrations | shared/db.ts, sql.ts | One SQLite file; sync calls | Storage | Replace | 2 | 76 sync call sites; v3 dropped what 0014 brings back |
-| Live updates | server/live.ts | File watch and polling | Surfaces | Replace | 2 | Tied to SQLite |
+| Live updates | server/live.ts | File watch and polling | Surfaces | Replace | 2 | Tied to SQLite. Outcomes and pulls now push to the board too, so a scheduled pull lands while it's open |
+| Results schedule | canvas/schedule.ts | Pulls results once a day per product with a granted tool (and on startup if the last pull is a day old); $0.25 a day per product, enforced on every pull and recorded | Monitor | Extend | 6 | Runs only while Tract is open: no launchd job yet |
 
 ## Interfaces
 

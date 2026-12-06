@@ -21,10 +21,12 @@ import { ChangeReview } from "./board/ChangeReview";
 import { InboxDeck } from "./board/InboxDeck";
 import { Compare } from "./board/Compare";
 import { History, type HistoryRow } from "./board/History";
-import { awayLongEnough, CatchUp, lastSeen, LOOKED_MS, markSeen, type CatchUpStep } from "./board/CatchUp";
+import { awayLongEnough, CatchUp, lastSeen, LOOKED_MS, markSeen, sinceWords, type CatchUpStep } from "./board/CatchUp";
 import { CommandPalette, type PaletteItem } from "./board/CommandPalette";
 import { ActivityPanel, ChecksPanel, ChecksPill, NumbersStrip, ReplayBar, useNotify } from "./board/Watch";
 import { BetCard, daysTo, dueWords } from "@/components/patterns/Bet";
+import { ResultsPull } from "@/components/patterns/ResultsPull";
+import { atMs, cameBackWords, shortLine, totalsOf } from "@core/outcomes.ts";
 import { AREA_BG } from "./story/StoryCard";
 import { areaOf } from "@core/shapes.ts";
 import { sinceLine, suggestBet } from "@core/dates.ts";
@@ -417,12 +419,17 @@ export function ProductView({
   };
   // Copy an open alert says carries a fact that's no longer true: its chip says so too.
   const untrue = new Set(ws.waiting.flatMap((t) => (t.kind === "alert" && t.ref?.asset ? [t.ref.asset] : [])));
+  // What came back by ref for one piece of copy, in one quiet line; null when nothing did.
+  const resultsOf = (id: string): string | null => {
+    const r = ws.results[id];
+    return r ? shortLine(r.totals) : null;
+  };
   const chips = (list: Asset[], indent = true) =>
     list.length > 0 && (
       <ul className={cn("space-y-1.5", indent && "mt-1.5 pl-3")}>
         {list.map((a) => (
           <li key={a.id}>
-            <AssetChip asset={a} open={openAsset === a.id} untrue={untrue.has(a.id)} onOpen={() => showAsset(openAsset === a.id ? null : a.id)} />
+            <AssetChip asset={a} open={openAsset === a.id} untrue={untrue.has(a.id)} results={resultsOf(a.id)} onOpen={() => showAsset(openAsset === a.id ? null : a.id)} />
           </li>
         ))}
       </ul>
@@ -1100,6 +1107,37 @@ export function ProductView({
       ),
     });
   }
+  const lowerFirst = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+  // Results that came back by ref since you last looked: one step, only when there are any.
+  {
+    const fresh = ws.recentResults.filter((o) => o.asset && atMs(o.createdAt) > catchUpSince);
+    const where = new Map<string, { label: string; card: string | null; list: typeof fresh }>();
+    for (const o of fresh) {
+      const a = ws.assets.find((x) => x.id === o.asset);
+      const node = a?.card ? prod.nodes.find((x) => x.id === a.card) : undefined;
+      const key = node?.id ?? `copy:${o.asset}`;
+      const label = node?.label ?? (a?.title.trim() || (a ? KIND_LABEL[a.kind] : o.ref));
+      const at = where.get(key) ?? { label, card: node?.id ?? null, list: [] };
+      at.list.push(o);
+      where.set(key, at);
+    }
+    const rows = [...where.values()].map((w) => ({ ...w, said: cameBackWords(totalsOf(w.list)) })).filter((w) => w.said);
+    if (rows.length)
+      catchUpSteps.push({
+        id: `results-${fresh.at(-1)?.id ?? 0}`,
+        card: rows[0]?.card ?? null,
+        kicker: "Results came back",
+        body: (
+          <ul className="space-y-1 text-sm">
+            {rows.slice(0, 4).map((w) => (
+              <li key={w.label}>
+                {w.said} came back on <span className="font-medium">{w.label}</span> {lowerFirst(sinceWords(catchUpSince))}
+              </li>
+            ))}
+          </ul>
+        ),
+      });
+  }
   const focusCard = useCallback((id: string | null) => {
     if (!id) return;
     canvas.current?.focus(id);
@@ -1316,7 +1354,9 @@ export function ProductView({
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
         {claudeScope.length === 0 &&
           (bet && !editingBet && (bet.says || bet.test?.pass) ? (
-            <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} byRef={ws.betCount} />
+            <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} byRef={ws.betCount}>
+              {ws.pulls.last || ws.betCount || ws.assets.some((a) => a.published || a.delivered) ? <ResultsPull product={ws.product} pulls={ws.pulls} onPulled={onReload} /> : null}
+            </BetCard>
           ) : (
             <section aria-label="Write the bet" className="space-y-2 rounded-[18px] bg-background p-4 shadow-card ring-1 ring-border/60">
               <h3 className="text-sm font-semibold">{bet?.says ? "Change the bet" : `What is ${gtmName} betting on?`}</h3>

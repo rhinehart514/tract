@@ -1,0 +1,103 @@
+// Results come back on their own while Tract runs: once a day, for each product with a granted
+// tool, the local server pulls what came back by ref (src/canvas/results.ts). On startup it
+// pulls any product whose last pull is more than a day old, then checks every hour. Nothing runs
+// when no tool is granted, and nothing runs while Tract is closed: there is no launchd job yet.
+//
+// Every pull, scheduled or asked for, goes through pullNow, which holds a product to its daily
+// spend ceiling (PULL_CEILING_USD over the last 24 hours, read from the recorded pulls) and caps
+// the run at what's left of it. A pull refused at the ceiling is recorded too, so it shows.
+
+import type { Gtm } from "../app.ts";
+import { atMs, PULL_CEILING_USD, spentInDay } from "../core/outcomes.ts";
+import { pullResults, type PullResult } from "./results.ts";
+import { BUDGETS_USD, type AgentRunner } from "./runner.ts";
+
+export const DAY_MS = 86_400_000;
+export const TICK_MS = 60 * 60 * 1000;
+// Below this, a run can't do anything useful: the ceiling is as good as spent.
+const SMALLEST_RUN_USD = 0.01;
+
+// Due when nothing was ever tried, or the last try (worked or not) is a day old.
+export const pullDue = (lastAt: string | null, now: number): boolean => !lastAt || now - atMs(lastAt) >= DAY_MS;
+
+// What's left of the day's ceiling for one product, after the pulls of the last 24 hours.
+export const budgetLeft = (gtm: Gtm, product: string, now: number, ceiling = PULL_CEILING_USD): number => Math.max(0, Math.round((ceiling - spentInDay(gtm.outcomes.pulls(product), now)) * 10_000) / 10_000);
+
+// One pull at a time per product: a click while the schedule is pulling waits for the same pull.
+const inFlight = new Map<string, Promise<PullResult>>();
+
+export const pullNow = (gtm: Gtm, runner: AgentRunner | null, product: string, now = Date.now(), ceiling = PULL_CEILING_USD): Promise<PullResult> => {
+  const running = inFlight.get(product);
+  if (running) return running;
+  const p = (async (): Promise<PullResult> => {
+    const left = budgetLeft(gtm, product, now, ceiling);
+    const today = new Date(now).toISOString().slice(0, 10);
+    if (left < SMALLEST_RUN_USD) {
+      const r = { ok: false, recorded: 0, note: `Today's $${ceiling.toFixed(2)} for pulling ${product}'s results is spent. It pulls again once a day has passed.`, missing: [], costUsd: null, calls: [] };
+      return { ...r, since: today, pull: gtm.outcomes.pulled(product, { recorded: 0, note: r.note, missing: [], costUsd: null, ok: false }) };
+    }
+    return pullResults(gtm, runner, product, today, { budgetUsd: Math.min(left, BUDGETS_USD.results) });
+  })();
+  inFlight.set(product, p);
+  return p.finally(() => inFlight.delete(product));
+};
+
+export interface Tick {
+  product: string;
+  // pulled, or why it didn't: never pulled within a day, no tool granted.
+  did: "pulled" | "not_due" | "nothing_granted";
+  result?: PullResult;
+}
+
+// One pass over every product: pull the ones that are due and have a granted tool.
+export const tickOnce = async (gtm: Gtm, runner: AgentRunner, now = Date.now()): Promise<Tick[]> => {
+  const out: Tick[] = [];
+  for (const { id } of gtm.truth.list()) {
+    try {
+      if (!pullDue(gtm.outcomes.pulls(id, 1)[0]?.at ?? null, now)) {
+        out.push({ product: id, did: "not_due" });
+        continue;
+      }
+      // Asked only once due, so an hourly check never wakes the connector list for nothing.
+      const open = await gtm.connectors.granted(id, gtm.truth.repoOf(id));
+      if (!open.length) {
+        out.push({ product: id, did: "nothing_granted" });
+        continue;
+      }
+      out.push({ product: id, did: "pulled", result: await pullNow(gtm, runner, id, now) });
+    } catch {
+      // A product whose repo moved or whose tools won't list is skipped; the next hour tries again.
+    }
+  }
+  return out;
+};
+
+export interface ResultsSchedule {
+  // The pass running now (the first one starts at once), for tests and shutdown.
+  ready: Promise<Tick[]>;
+  stop(): void;
+}
+
+// Starts the daily pulls: a pass now (catching up on anything a day old), then one every hour.
+export const startResultsSchedule = (gtm: Gtm, runner: AgentRunner, o: { every?: number; now?: () => number; onTick?: (t: Tick[]) => void } = {}): ResultsSchedule => {
+  const now = o.now ?? Date.now;
+  let busy: Promise<Tick[]> = Promise.resolve([]);
+  let stopped = false;
+  const pass = () => {
+    busy = busy.then(() => (stopped ? [] : tickOnce(gtm, runner, now()))).then((t) => {
+      o.onTick?.(t);
+      return t;
+    });
+    return busy;
+  };
+  const ready = pass();
+  const timer = setInterval(() => void pass(), o.every ?? TICK_MS);
+  timer.unref();
+  return {
+    ready,
+    stop() {
+      stopped = true;
+      clearInterval(timer);
+    },
+  };
+};

@@ -212,7 +212,8 @@ file.
 6. **Outcomes by ref,** and relationship state. Started 2026-12-06 ahead of step 2: refs on every link that
    leaves (and `client_reference_id` on Stripe Payment Links), outcome rows with no people in them in
    SQLite's `signal_outcomes` (they move with step 2), `record_outcome` and `get_outcomes`, a Haiku
-   pull over the person's granted read-only tools, and the bet's count filled in from them.
+   pull over the person's granted read-only tools (once a day while Tract is open, within $0.25 a day per
+   product, `src/canvas/schedule.ts`), and the bet's count filled in from them.
    Relationship state is still to come.
 7. **The math module,** and assumptions.
 8. **Components and named values;** an offer per GTM.

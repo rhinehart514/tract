@@ -18,7 +18,7 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import type { AgentRunner } from "../canvas/runner.ts";
-import { pullResults } from "../canvas/results.ts";
+import { pullNow } from "../canvas/schedule.ts";
 import { ArchitectureSchema } from "../truth/architecture.ts";
 import { restoreLost } from "../truth/lost.ts";
 import { readYou, writeYou } from "../truth/portfolio.ts";
@@ -408,12 +408,13 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, dbPath: s
       },
     )
 
-    // Pull what came back by ref from the tools the person granted (read-only, Haiku, a few cents).
-    // Nothing is sent or changed: results are stored and the bet's count fills in from them.
+    // Pull what came back by ref from the tools the person granted (read-only, Haiku, a few cents,
+    // within the product's daily ceiling). Nothing is sent or changed: results are stored and the
+    // bet's count fills in from them.
     .post("/api/products/:product/results/pull", async (c) => {
       const P = c.req.param("product");
       gtm.truth.repoOf(P);
-      const r = await pullResults(gtm, runner, P);
+      const r = await pullNow(gtm, runner, P);
       return c.json({ ok: r.ok, recorded: r.recorded, note: r.note, missing: r.missing, costUsd: r.costUsd, since: r.since });
     })
 

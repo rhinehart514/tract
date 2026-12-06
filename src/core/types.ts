@@ -447,6 +447,10 @@ export interface Workspace {
   // The open bet's count filled in from those results, each step traced to its outcomes; null
   // when its number names no kind of result or nothing came back.
   betCount: (import("./outcomes.ts").BetCount & { says: string }) | null;
+  // Results recorded in the last 30 days, newest last (no people in them): what came back since you last looked.
+  recentResults: import("./outcomes.ts").Outcome[];
+  // The last pull of results, and what pulls spent in the last 24 hours against the daily ceiling.
+  pulls: import("./outcomes.ts").PullSummary;
 }
 
 export interface Quote {

@@ -38,7 +38,7 @@ import type { WebProof } from "./truth/anchors.ts";
 import { pageExcerpt, readPageNow } from "./signal/previews.ts";
 import { channelRecord, INDEX_VERSION, resolveChannels, type ChannelRecord } from "./core/distribution.ts";
 import { OUTCOME_KINDS, kindWords, moneyWords, totalsLine, type OutcomeKind } from "./core/outcomes.ts";
-import { pullResults } from "./canvas/results.ts";
+import { pullNow, startResultsSchedule } from "./canvas/schedule.ts";
 
 const [cmd = "open", ...args] = process.argv.slice(2);
 const cwd = process.cwd();
@@ -215,6 +215,13 @@ switch (cmd) {
     const url = await startServer(g, Number(process.env.TRACT_PORT ?? process.env.GTM_PORT ?? 4317), runner);
     out(`Tract is running at ${url}  (data: ${defaultDbPath()})`);
     out(runner ? "Claude Code answers requests from the board." : "Claude Code not found: requests wait for an agent connected with `tract mcp`.");
+    // While it runs, results come back once a day for products with a granted tool (TRACT_PULLS=off stops it).
+    if (runner && process.env.TRACT_PULLS !== "off")
+      startResultsSchedule(g, runner, {
+        onTick: (ticks) => {
+          for (const t of ticks) if (t.result) out(`${t.result.ok ? "✓" : "!"} Results for ${t.product}: ${t.result.note}${t.result.costUsd !== null ? ` ($${t.result.costUsd.toFixed(3)})` : ""}`);
+        },
+      });
     if (!args.includes("--no-open")) openWindow(url);
     break;
   }
@@ -448,7 +455,7 @@ switch (cmd) {
     if (sub === "pull") {
       const runner = createAgentRunner(g.requests, g.connectors, defaultDbPath(), { bin: process.env.TRACT_CLAUDE ?? "claude", ...(process.env.TRACT_BUDGET ? { budgetUsd: Number(process.env.TRACT_BUDGET) } : {}) });
       out(`… Pulling results for ${P} by ref`);
-      const r = await pullResults(g, runner, P);
+      const r = await pullNow(g, runner, P);
       out(`${r.ok ? "✓" : "!"} ${r.note}`);
       for (const m of r.missing) out(`  ${m}`);
       out(`  ${r.recorded} new since ${r.since}${r.costUsd !== null ? ` · $${r.costUsd.toFixed(3)}` : ""}`);
