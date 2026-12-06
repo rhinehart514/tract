@@ -181,7 +181,9 @@ test("a number from a connected tool counts the bet by itself", async ({ page, r
 
 test("a bet nothing has counted can be counted as 0 today, then set to any number", async ({ page, request }) => {
   await request.put("/api/products/strelva/bet", { data: { stage: "testing", says: "Agencies pay", test: { by: "2027-06-01", pass: "10 agencies" }, primary: "Paying agencies", log: [] } });
-  const decisions = async () => ((await (await request.get("/api/portfolio")).json()) as { decisions: { product: string; kind: string }[] }).decisions.filter((d) => d.product === "strelva").map((d) => d.kind);
+  // Groups of alike decisions across products opened: strelva's own, wherever they sit.
+  type D = { product: string; kind: string; group?: D[] };
+  const decisions = async () => ((await (await request.get("/api/portfolio")).json()) as { decisions: D[] }).decisions.flatMap((d) => d.group ?? [d]).filter((d) => d.product === "strelva").map((d) => d.kind);
   expect(await decisions()).toContain("count");
   await page.reload();
   const bet = page.getByRole("region", { name: /^The bet/ });

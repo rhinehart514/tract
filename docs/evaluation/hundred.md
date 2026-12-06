@@ -10,6 +10,9 @@ what it rests on.
 
 ## The short version
 
+Update, same day: constraints 1, 2, 3, 5 and the access half of 6 are designed out on `build/hundred`; the numbers are in
+[After](#after-what-changed-and-the-numbers).
+
 Money is not the problem. Agent spend at 100 products is a few dollars a day under current
 defaults. What breaks is everything that reads the whole portfolio at once, and the person.
 
@@ -287,16 +290,80 @@ person's day), then 6–7, then 8–9 (a product decision: what a family is).
 A distribution surface worth naming: a family's shared results ("what worked for 16 local
 businesses") is the seed of a public, anonymized benchmark page per business type.
 
+## After: what changed and the numbers
+
+Built on `build/hundred` and measured the same way, on a fresh copy of the same generated 100-product
+store, before and after, on the same machine. "Before" is current `main` (6af7a69) measured here, so it
+differs a little from the tables above (the generator's dates move with the day).
+
+| | Before | After |
+|---|---|---|
+| Home in a browser, until it shows | 12–19 s | 0.12 s |
+| `home()`, server | 7,795 ms | 18 ms (7.4 s once, the first read with nothing kept) |
+| One product changed, then the home | 7.8 s, everything again | 99 ms for that product, then 16 ms |
+| What an open home fetches after one edit | `/api/state` + `/api/portfolio`, 1.1 MB, 11 s | `/api/portfolio/soy-candles`, 3.2 KB, 0.17 s |
+| The menu the app reads (`/api/state`) | 5,870 ms, 906 KB with every person and find | 12 ms, 35 KB (`?lean=1`; the full answer is still there for anything else) |
+| `tract status` | 16.4 s, 152 KB | 0.36 s, 41 KB |
+| MCP `get_portfolio` | 8,173 ms, 919 KB | 27 ms, 20 KB of text (top 25 decisions, a line per product; paged) |
+| MCP `get_architecture`, first product | 192 KB, grows with results | 25.7 KB, the same however many results |
+| Decisions on the home | 1,067 rows | 15 rows holding 1,052 decisions |
+| Clicks to clear, estimated | 3,485 | 3,385; 1,882 if finds are sorted with "Not for us" on the home |
+| Results pass, 100 products, 20 ms stub agent | 2,673 ms, one at a time | 921 ms, four at a time |
+| Agent spend for the whole portfolio | No cap above each product | $5 a day by default, every run kind |
+| 15 arrow nudges | 15 saves through the store | 2 saves; the e2e test waits 5 s again |
+
+Clicks use the model above: one for what's done in place (vouch, accept, switch on, take advice, a
+group done in one step), about four for what opens a product, plus one to open a group. Finds are 501
+of the 1,052 and still need a person one by one; on the home they can now be sorted in place.
+
+What changed:
+1. **Kept rows** (`src/home.ts`, table `portfolio_rows`). Each product's row, its decisions and its
+   menu line are kept with a key made of what they read: the `.tract` file, the repo's HEAD, reflog and
+   commit hook, the files its facts point at, its store rows (finds, results, pulls, readings, pins,
+   proposals, alerts, requests, recipients, seen facts) and the day; a bet that counts across products
+   also keys on every product's results, and a fact on a web page on the pages read. Working out the
+   key for 100 products is file stats and one query. Only changed products are recomputed, six at a
+   time; the server warms the rows on start and every 15 minutes so a new day doesn't land on the
+   person. Any process (app, `tract status`, `tract mcp`) shares them.
+2. **One product refetched.** The live feed already says which product changed; the app now reads
+   `/api/portfolio/:product` and swaps that row and its decisions into the home (`withProduct`,
+   `src/core/decide.ts`), ranked and grouped the same way. Products coming or going still read it all.
+3. **Grouped and expiring decisions** (`groupDecisions`). One decision per shape across two or more
+   products, in the place of its first, holding the rest. Only setup is one step for all ("49 products:
+   check facts on every commit. Set it up for all?", with a tick per product); copy, facts, calls and
+   finds open to be decided one by one (ADR 0001, 0010). A killed bet waits on nothing.
+4. **Capped agent reads.** `get_portfolio` takes `limit`, `offset`, `product`, `kind` and `detail`, all
+   optional; `get_architecture` takes `detail: ["results" | "requests" | "history"]`. Tool names kept.
+5. **Portfolio-wide setup.** The commit check for the products ticked on the home in one step; a
+   connector granted for other products from the product's Tools sheet ("Other products"), asking
+   Claude Code for its tools once.
+6. **One budget** (`src/canvas/budget.ts`, table `agent_spend`). Every run asks for its cap and gets no
+   more than what's left of today's budget; runs in flight hold their cap; refused once it's spent.
+   Shown and edited on the home ("$0.40 of $5.00 today") or `tract budget 5`.
+7. **People stay with their business** (`src/mcp/scope.ts`). Each MCP connection is bound to one
+   product: the run's (`TRACT_PRODUCT`, set by the runner), else the repo the harness runs in, else the
+   first product whose people it reads. Other products' finds, relationships, recipients, evidence of
+   what someone said and quoted words in the portfolio and board are refused or left out, unless the
+   person grouped the products with `tract share a b`.
+
+Not done here: bet words that never count (constraint 7, owned by the Count it work), Tract committing
+its own `.tract` changes, families of businesses sharing results, a schedule that runs while the app is
+closed, and `get_outcomes` still returns every row (284 KB for the busiest product). The first home of
+a day or after an upgrade still takes about 7 s if the warm-up hasn't run yet.
+
+Screenshots: [home](shots/hundred/after/home-top.png), [setup group](shots/hundred/after/setup-group.png),
+[phone](shots/hundred/after/home-phone.png).
+
 ## Reproduce
 
 ```sh
 export HUNDRED_ROOT=/tmp/hundred          # never ~/.local/share/tract
 node scripts/hundred.ts generate 100      # repos + store-100 (about 45 s)
 node scripts/hundred.ts generate 10       # store-10, sharing the first 10 repos
-node scripts/hundred.ts measure 100       # writes store-100/measure.json
+node scripts/hundred.ts measure 100       # writes store-100/measure.json (copy the store first: it records stub pulls)
 node scripts/hundred.ts real 100          # two real capped runs, about $0.05
 # start the app on store-100 (see the top of scripts/hundred-shots.ts), then
-node scripts/hundred-shots.ts
+node scripts/hundred-shots.ts             # HUNDRED_SHOTS=after writes to shots/hundred/after/
 ```
 
 Not verified: real connector pulls (cost and time with Stripe, PostHog or Gmail returning data),
