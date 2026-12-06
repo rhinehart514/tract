@@ -61,7 +61,50 @@ the board, rows in a table and sentences in copy all **reference** objects; none
 | Math | All numbers come from pure TypeScript in `src/core`: unit economics, a bet's chance of passing, thresholds. Agents propose assumptions, code computes | New |
 | Attribution | Refs on every link and payment; outcomes land on the objects that caused them | `src/core/ref.ts`, Stripe `client_reference_id` |
 | Safety | Web and inbound content is tagged untrusted and cleaned before a model sees it. Agents propose; every yes says what it touches ([0010](./adr/0010-a-yes-through-your-own-accounts.md)) | Agent SDK hooks: PostToolUse rewrite, PreToolUse defer |
-| Memory | What's reusable (channel results, buyer objections, structures that worked) separated from one product's state | Postgres plus pgvector embeddings |
+| Memory | What's reusable (channel results, buyer objections, structures that worked) separated from one product's state. Every record that crosses products carries a **scope** (universal, category, channel or company) and a **decay clock** (observed date and sample size). Agents weight old or narrow learnings down and run Verify before a new bet rests on one | Postgres plus pgvector embeddings |
+
+## The distribution index
+
+A Context7 for distribution ([0016](./adr/0016-distribution-index.md)). Coding agents got better once they
+could pull current library docs instead of guessing. Commercial agents fail the same way: they don't know
+how a channel works this month. The index is a versioned, structured, agent-readable record of each
+channel:
+
+- **Mechanics and rules:** limits, formats, submission steps, community rules, deliverability thresholds,
+  and what ranking or review requires. Each entry has a source and the date it was checked. Today's six
+  hard-coded channels in `src/core/channels.ts` are the seed. Bluesky's limit there is already out of
+  date (280, not 300), which is exactly the problem the index solves.
+- **Bindings:** which MCP server, CLI or API acts on or measures the channel, with its auth scopes, rate
+  limits and unit costs.
+- **What happened:** cost floors, bounce rates and conversion from the studio's own outcomes. Each entry
+  has a scope and a decay clock (see Memory below).
+
+Agents query it the way they query Context7: resolve a channel, then ask about it. It's served over Tract's
+MCP. Public mechanics and bindings are a shared, versioned dataset that can later be published as its own
+MCP server and become a way people find Tract. The studio's observed results live in Postgres and never
+leave the studio unless it opts in.
+
+## Runtime operations
+
+Six operations, each with a deterministic half that code owns and a judgment half that agents own. Every
+operation takes and returns kernel objects and can read the distribution index. These are the contracts
+under the thirteen interactions people see.
+
+| Operation | Code owns | Agent owns | Person's interactions it serves |
+|---|---|---|---|
+| Discover | Cache lookup, spend cap, storing raw evidence | Choosing angles and sources, filtering noise | ask |
+| Expand | Following links, deduplicating by stable id | Finding adjacent rivals, audiences, channels | open, connect |
+| Compare | Aligning fields, numeric diffs, unit math | Naming the gaps and trade-offs | compare, fork |
+| Verify | Proof freshness, code parity, receipt links | Hunting for contradicting evidence | check |
+| Monitor | Scheduled fetch, diffing, routing | Judging whether a change matters | watch |
+| Synthesize | Keeping every citation on every output | Forming a thesis, an angle, a bet, copy | make |
+
+Select, edit, decide, publish and history are the person's own interactions. Decide and publish are never
+agent operations (0010).
+
+Work emerges from composition, not from features. One example: Monitor (a rival's pricing), plus Discover
+(searches for alternatives), plus Compare (against your facts), plus the index (search ad cost and rules).
+Together they produce a staged acquisition bet. No "competitor price rise" feature was ever written.
 
 ## Layers
 
@@ -118,6 +161,13 @@ Recorded in [explorations/ux](./explorations/ux/README.md), direction 2 with dir
    `tract check`.
 4. **Subtraction beats configuration.** Fix defaults and agent composition before adding settings.
 5. **Own the model, the checks and the review; rent the pipes.**
+6. **A locked core and a fluid shell** ([0017](./adr/0017-locked-core-fluid-shell.md)).
+   - **The core is small and strict:** the kernel schema, the store interface, invariants, the math, the
+     safety gates, the six operation contracts, and the CLI and MCP contracts. It's guarded by strict
+     types, zod, unit tests and lint boundaries.
+   - **The shell can be generated fast and thrown away:** views, adapters, and domain playbooks as
+     Markdown skills.
+   - **Views are lenses over objects.** Changing a view never changes stored data.
 
 ## Adopted from the outside proposal, and what changed
 
@@ -133,6 +183,11 @@ proposal written without access to the code. They're adopted with these changes:
 - **No separate portfolio index.** The studio's shared Postgres is the rollup, which fits the team-scale
   decision.
 - **Rollback doesn't exist for a send.** The gate states what can't be undone instead.
+- **A second outside proposal (2026-12-06) is adopted:** the distribution index, the six runtime
+  operations, the locked core and fluid shell, and scope and decay on cross-product learning. Its storage
+  line (`node:sqlite` plus syncing content-addressed blobs between studio machines) isn't adopted. It
+  conflicts with 0011, where a studio shares one Postgres. A `WorkspaceStore` interface in the core keeps
+  that choice swappable.
 - **WebMCP is experimental** (behind a Chromium flag, per Playwright's notes). The canvas exposes
   selection over Tract's own MCP first.
 
