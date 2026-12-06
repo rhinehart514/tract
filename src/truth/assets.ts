@@ -8,6 +8,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
+import { tagLinks } from "../core/ref.ts";
 import type { Asset, AssetKind } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { readDoc, updateDoc, type Tract } from "./files.ts";
@@ -180,7 +181,9 @@ export const publishAsset = (tractFile: string, repo: string, id: string, replac
   }
   // A body that already opens with its own heading keeps it; the title isn't added twice.
   const heads = /^#{1,6}\s/.test(now.body.trim());
-  const text = `${now.title.trim() && !heads ? `# ${now.title.trim()}\n\n` : ""}${now.body.trim()}\n`;
+  // Every link carries the copy's ref (a Stripe Payment Link its client_reference_id too), so what
+  // comes back lands on these words. Tagging is the same on every publish: already-tagged links stay as they are.
+  const text = tagLinks(`${now.title.trim() && !heads ? `# ${now.title.trim()}\n\n` : ""}${now.body.trim()}\n`, id);
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, text);
   const d = updateDoc(tractFile, (x) => {
