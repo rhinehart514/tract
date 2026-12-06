@@ -474,7 +474,8 @@ export const publishAsPullRequest = async (c: CopyPlace, repo: string, id: strin
     {
       file: rel,
       text: fileText(now),
-      branch: `tract/${id}-${now.reads.slice(0, 7)}`,
+      // A reopen after a closed one gets its own branch: the closed one's branch may still be on origin.
+      branch: `tract/${id}-${now.reads.slice(0, 7)}${now.pr?.state === "closed" ? `-${Date.now().toString(36)}` : ""}`,
       title: `Copy: ${now.shown.title.trim() || now.kind} (${rel})`,
       body: `Tract wrote ${name} to \`${rel}\`, from the copy \`${id}\` in the .tract file.\n\nMerging this is your yes for these words. Tract opened it through your own gh. It never merges and never pushes to the default branch.`,
     },
