@@ -1543,7 +1543,29 @@ export function ProductView({
               Claude is working{running[0]?.selection.length ? ` on ${running[0].selection.length} card${running[0].selection.length === 1 ? "" : "s"}` : ""}
             </button>
           )}
-          <ChecksPill checks={checks} onClick={() => setChecksOpen(true)} />
+          <ChecksPill checks={checks} open={checksOpen} onOpenChange={setChecksOpen}>
+          <ChecksPanel
+            checks={checks}
+            checking={checking}
+            onCheck={checkNow}
+            onOpen={(c) => {
+              setChecksOpen(false);
+              const a = c.asset ? ws.assets.find((x) => x.id === c.asset) : null;
+              if (a) showAsset(a.id);
+              else if (c.card) showCards([c.card]);
+            }}
+            onFix={
+              ws.runner
+                ? () => {
+                    setChecksOpen(false);
+                    const reds = checks.checks.filter((c) => c.level === "fail");
+                    void askAbout([...new Set(reds.flatMap((c) => (c.card ? [c.card] : [])))], `Fix these red checks on the GTM, then call get_checks to confirm they pass. Say which you couldn't fix and why.\n${reds.map((c) => `- ${c.title}. ${c.detail}`).join("\n")}`, `Fix the ${reds.length === 1 ? "red check" : `${reds.length} red checks`}`);
+                    setTab("claude");
+                  }
+                : null
+            }
+          />
+          </ChecksPill>
           <button type="button" onClick={() => setPalette(true)} className="flex h-7 items-center gap-2 rounded-full px-2.5 text-xs text-muted-foreground ring-1 ring-border outline-none hover:text-foreground focus-visible:ring-selection">
             <Search className="size-3.5" aria-hidden="true" /> Find <kbd className="font-sans">⌘K</kbd>
           </button>
@@ -1803,29 +1825,6 @@ export function ProductView({
                 undo: () => void api.undo(ws.product, h.at).then(onReload, (e: Error) => setError(e.message)),
               })),
             ].sort((a, b) => b.at - a.at)}
-          />
-        </Sheet>
-        <Sheet open={checksOpen} onOpenChange={setChecksOpen} title="Checks" className="max-w-md">
-          <ChecksPanel
-            checks={checks}
-            checking={checking}
-            onCheck={checkNow}
-            onOpen={(c) => {
-              setChecksOpen(false);
-              const a = c.asset ? ws.assets.find((x) => x.id === c.asset) : null;
-              if (a) showAsset(a.id);
-              else if (c.card) showCards([c.card]);
-            }}
-            onFix={
-              ws.runner
-                ? () => {
-                    setChecksOpen(false);
-                    const reds = checks.checks.filter((c) => c.level === "fail");
-                    void askAbout([...new Set(reds.flatMap((c) => (c.card ? [c.card] : [])))], `Fix these red checks on the GTM, then call get_checks to confirm they pass. Say which you couldn't fix and why.\n${reds.map((c) => `- ${c.title}. ${c.detail}`).join("\n")}`, `Fix the ${reds.length === 1 ? "red check" : `${reds.length} red checks`}`);
-                    setTab("claude");
-                  }
-                : null
-            }
           />
         </Sheet>
         <Sheet open={keysOpen} onOpenChange={setKeysOpen} title="Keys" className="max-w-md">

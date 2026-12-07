@@ -1147,13 +1147,16 @@ export function FreeCanvas({
                 animate={{ opacity: 1, scale: 1, x: claudeAt.x, y: claudeAt.y }}
                 exit={{ opacity: 0, scale: 0.8 }}
                 transition={{ type: "spring", stiffness: 160, damping: 22 }}
-                className="pointer-events-none absolute top-0 left-0 z-card-drag flex items-start"
-                style={{ scale: 1 / Math.max(view.k, 0.5) }}
+                className="pointer-events-none absolute top-0 left-0 z-card-drag"
               >
-                <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" className="drop-shadow-sm">
-                  <path d="M2 1.5 L15 8 L9 9.5 L6.5 16 Z" className="fill-claude stroke-background" strokeWidth="1.5" strokeLinejoin="round" />
-                </svg>
-                <span className="mt-3 -ml-1 rounded-full bg-claude px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-background shadow-card">{claude.label}</span>
+                {/* Screen size at any zoom: the counter-scale sits on its own layer, because the
+                    motion above owns this element's scale for the pop in and out. */}
+                <span className="flex origin-top-left items-start" style={{ transform: `scale(${1 / Math.max(view.k, 0.3)})` }}>
+                  <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" className="drop-shadow-sm">
+                    <path d="M2 1.5 L15 8 L9 9.5 L6.5 16 Z" className="fill-claude stroke-background" strokeWidth="1.5" strokeLinejoin="round" />
+                  </svg>
+                  <span className="mt-3 -ml-1 rounded-full bg-claude px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-background shadow-card">{claude.label}</span>
+                </span>
               </motion.div>
             )}
           </AnimatePresence>
