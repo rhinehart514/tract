@@ -13,6 +13,7 @@ import { useMedia } from "@/hooks/useMedia";
 import { useKeys } from "@/hooks/useKeys";
 import { ContextMenu, type MenuAction } from "@/components/patterns/ContextMenu";
 import { hintLearned, hintUsed } from "@/lib/hints";
+import { BOARD_LAYOUTS, BOARD_MODES, flowLayout, LAYOUT_LABEL, readPref, treeLayout, writePref, type BoardLayout, type BoardMode } from "@/lib/boardview";
 import { frameOf } from "@core/shapes.ts";
 import type { ContextTarget } from "@/components/signature/FreeCanvas";
 import { AddButton, AddCopy, CardEditor, EmptyBoard, NoteEditor } from "./board/parts";
@@ -29,6 +30,7 @@ import { StartHere } from "./board/StartHere";
 import { ResultsPull } from "@/components/patterns/ResultsPull";
 import { atMs, cameBackWords, shortLine, totalsOf } from "@core/outcomes.ts";
 import { AREA_BG } from "./story/StoryCard";
+import { BoardList } from "./board/BoardList";
 import { areaOf, SHAPE_LABEL, shapeOf } from "@core/shapes.ts";
 import { sinceLine, suggestBet } from "@core/dates.ts";
 import { realDrop } from "@core/noise.ts";
@@ -36,13 +38,14 @@ import { countsItself } from "@core/binding.ts";
 import { Above, AboveLine, BAR_INPUT, type Command } from "./board/Bar";
 import { cardTag, LANE_COPY, laneSlot, PLACEABLE } from "./board/lanes";
 import { rebase } from "@core/architecture.ts";
-import type { AgentRequest, ArchNode, Architecture, BoardFrame, Asset, AssetKind, BoardChange, GtmChecks, NodeKind, NodeStatus, Offer, Snapshot, Workspace } from "@core/types.ts";
+import type { AgentRequest, ArchEdge, ArchNode, Architecture, BoardFrame, Asset, AssetKind, BoardChange, GtmChecks, NodeKind, NodeStatus, Offer, Snapshot, Workspace } from "@core/types.ts";
 import { modalOpen, typing } from "@/components/patterns/FloatPanel";
 import { ConfirmDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet } from "@/components/ui/sheet";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { toast } from "@/components/ui/toast";
 import { NO_VIEW, type PanelView } from "@/lib/route";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -63,7 +66,7 @@ import { StoryCard, type Card } from "./story/StoryCard";
 import { ListSection, ListSheet, listWords } from "./board/List";
 import { SectionSheet } from "./board/SectionSheet";
 import { sectionStats, statsWords } from "@core/sections.ts";
-import { CATCH_UP_ASKED, catchUpAsk, sectionAsk } from "@core/asks.ts";
+import { actAsk, CATCH_UP_ASKED, catchUpAsk, groupAsk, sectionAsk, THINK_ASKED, thinkAsk } from "@core/asks.ts";
 import { countShort } from "@core/lists.ts";
 import { unquote } from "@core/claimtext.ts";
 import { PageDetail, RivalDetail, factsOn, useThings } from "./things/Live";
@@ -229,6 +232,13 @@ export function ProductView({
   onActed?: () => void;
 }) {
   const wide = useMedia(WIDE);
+  // How the board is laid out (the same cards every way) and whether you're thinking or running it.
+  // Remembered per browser; the board itself doesn't change.
+  const [layout, setLayoutState] = useState<BoardLayout>(() => readPref("tract:layout", BOARD_LAYOUTS, "map"));
+  const [mode, setModeState] = useState<BoardMode>(() => readPref("tract:mode", BOARD_MODES, "run"));
+  const setLayout = (l: BoardLayout) => (setLayoutState(l), writePref("tract:layout", l));
+  const setMode = (m: BoardMode) => (setModeState(m), writePref("tract:mode", m));
+  const think = mode === "think";
   // Replaying the day: the board as it was after one write, read-only, until Esc.
   const [replay, setReplay] = useState<{ snaps: Snapshot[]; i: number } | null>(null);
   const shown = replay ? (replay.snaps[replay.i]?.board ?? ws.architecture) : ws.architecture;
@@ -640,7 +650,7 @@ export function ProductView({
       />
     ) : (
       <>
-        <StoryCard card={c} ws={ws} proofs={proofs.byNode.get(c.node.id) ?? []} lane={inList ? "" : cardTag(c.node.kind)} selected={selection.includes(c.node.id)} onOpen={() => select([c.node.id])} picture={pictureOf(c.node)} logo={logoFor(c.node.label, c.node.url)} quote={(c.node.kind === "audience" || c.node.kind === "competitor") && !ws.lists[c.node.id]?.total ? quoteOf(c.node.id) : null} stats={statsOf(c.node.id)} />
+        <StoryCard card={c} ws={ws} proofs={proofs.byNode.get(c.node.id) ?? []} lane={inList ? "" : cardTag(c.node.kind)} selected={selection.includes(c.node.id)} onOpen={() => select([c.node.id])} picture={pictureOf(c.node)} logo={logoFor(c.node.label, c.node.url)} quote={(c.node.kind === "audience" || c.node.kind === "competitor") && !ws.lists[c.node.id]?.total ? quoteOf(c.node.id) : null} stats={think ? null : statsOf(c.node.id)} think={think} onAct={c.node.act ? () => { const n = c.node; void askAbout(n.on ? [n.on] : [], actAsk(n.label, n.act ?? ""), n.act ?? "").then(() => remove(n)); } : undefined} onDismiss={c.node.kind === "note" && c.node.by === "claude" ? () => remove(c.node) : undefined} />
         {chips(ws.assets.filter((a) => a.card === c.node.id))}
         {replay && (ws.heat[c.node.id] ?? 0) >= 2 && (
           // How often this card changed today: the warmer, the more it was rewritten.
@@ -977,6 +987,9 @@ export function ProductView({
 
   const commands: Command[] = [
     ...COLUMNS.map((c, col) => ({ id: `section-${col}`, label: `Section: ${c.title}, ${c.question.toLowerCase()}`, run: () => setSectionOpen(col) })),
+    { id: "think", label: `${THINK_ASKED}: Claude brings openings, conflicts and drift onto the board`, run: () => void askAbout([], thinkAsk(), THINK_ASKED).then(() => toast.show("Claude is thinking on the board")) },
+    ...BOARD_LAYOUTS.map((l) => ({ id: `layout-${l}`, label: `Layout: ${LAYOUT_LABEL[l]}`, run: () => setLayout(l) })),
+    { id: "mode", label: think ? "Run the board: numbers and status back" : "Think: quiet the numbers, bring notes and ideas forward", run: () => setMode(think ? "run" : "think") },
     { id: "catch-up", label: `${CATCH_UP_ASKED}: Claude reads the site, the web and your tools onto the board`, run: () => void askAbout([], catchUpAsk(), CATCH_UP_ASKED) },
     ...([
       [WIDGET.sources, "Sources"],
@@ -1395,6 +1408,15 @@ export function ProductView({
   const widgetX = GROWTH * LANE_W;
   const widgetY0 = cardYs.length ? Math.min(...cardYs) : 0;
   const WIDGET_Y = [0, 210, 400, 560, 700];
+  // Flow and Tree place the same cards by rule, for this view only: nothing moves in the file.
+  const arranged = useMemo(() => {
+    if (layout === "flow") return { ...flowLayout(prod.nodes, prod.edges, sectionAt, COLUMNS.length, (c) => COLUMNS[c]?.title ?? ""), loose: [] as string[] };
+    if (layout === "tree") return { ...treeLayout(prod.nodes, prod.edges), frames: [] as BoardFrame[] };
+    return null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layout, prod]);
+  // Each comment of Claude's hangs off the card it's about by a faint line, drawn only, never saved.
+  const aboutEdges: ArchEdge[] = prod.nodes.filter((n) => n.kind === "note" && n.by === "claude" && n.on && prod.nodes.some((m) => m.id === n.on)).map((n) => ({ from: n.on ?? "", to: n.id, label: "about" }));
   const widgetItems = boardWidgets.map((w, i) => ({ id: w.id, label: w.label, kind: "widget" as NodeKind, at: widgetAt[w.id] ?? things?.layout[w.id] ?? ([widgetX, widgetY0 + (WIDGET_Y[i] ?? i * 180)] as [number, number]), w: 240 }));
   const moveWidgets = (to: Record<string, [number, number]>) => {
     setWidgetAt((m) => ({ ...m, ...to }));
@@ -1690,6 +1712,8 @@ export function ProductView({
   const faceOf = (id: string): CardFace | null => {
     const n = prod.nodes.find((x) => x.id === id);
     if (!n) return null;
+    // A note is its words, never a logo a word in it happens to match; Claude's reads as speech.
+    if (n.kind === "note") return { shape: n.by === "claude" ? "bubble" : null, logo: null, image: null, line: null, quote: null };
     const r = latest(id);
     return {
       ...FACE_OF_KIND[sectionKind(n)],
@@ -1810,6 +1834,11 @@ export function ProductView({
         ) : (
           <>
             <span className="px-1.5 text-xs text-muted-foreground">{ids.length} selected</span>
+            {(() => {
+              // Two or more notes picked together: Claude makes them one idea, if they are one.
+              const notes = prod.nodes.filter((n) => ids.includes(n.id) && n.kind === "note" && n.by !== "claude");
+              return notes.length >= 2 ? barButton("Make one idea", "I", () => void askAbout(notes.map((n) => n.id), groupAsk(notes.map((n) => n.label)), "Make these one idea").then(() => toast.show("Claude: making them one idea")), "solid") : null;
+            })()}
             {barButton("Frame them", "F", frameIt)}
             {barButton("Ask Claude", "A", askAboutSelection)}
             {barButton(`Delete ${ids.length}`, "⌫", () => removeMany(ids), "danger")}
@@ -2091,10 +2120,18 @@ export function ProductView({
             </Popover>
               </>
             )}
-            <span className="mx-1 h-4 w-px shrink-0 bg-border" aria-hidden="true" />
-            <NumbersStrip bare readings={ws.readings} nodes={ws.architecture.nodes} bet={bet} activity={ws.activity} onCard={(id) => showCards([id])} />
+            {!think && (
+              <>
+                <span className="mx-1 h-4 w-px shrink-0 bg-border" aria-hidden="true" />
+                <NumbersStrip bare readings={ws.readings} nodes={ws.architecture.nodes} bet={bet} activity={ws.activity} onCard={(id) => showCards([id])} />
+              </>
+            )}
           </div>
-          <span aria-hidden="true" />
+          {/* The same board four ways, and whether you're thinking on it or running it. */}
+          <div className="flex items-center gap-2">
+            <SegmentedControl label="Layout" value={layout} options={BOARD_LAYOUTS.map((l) => ({ value: l, label: LAYOUT_LABEL[l] }))} onValueChange={setLayout} />
+            <SegmentedControl<BoardMode> label="Mode" value={mode} options={[{ value: "think", label: "Think" }, { value: "run", label: "Run" }]} onValueChange={setMode} />
+          </div>
           <div className="flex min-w-0 items-center justify-end gap-1.5">
             {running.length > 0 && (
               <button type="button" onClick={() => setTab("claude")} className="flex h-7 min-w-0 items-center gap-2 rounded-full bg-muted px-3 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-selection">
@@ -2149,14 +2186,28 @@ export function ProductView({
                 <div className="canvas-fill grid h-full place-items-center p-6">
                   <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} onAdd={(st) => (st ? addNamed(st.kind, st.label, st.at) : add("audience", [0, 0]))} />
                 </div>
+              ) : layout === "list" ? (
+                <BoardList
+                  nodes={prod.nodes}
+                  edges={prod.edges}
+                  sectionOf={(n) => COLUMNS[sectionAt(n)]?.title ?? "Loose"}
+                  selected={selection}
+                  think={think}
+                  onOpen={(id) => {
+                    select([id]);
+                    setTab("card");
+                  }}
+                  onAct={(n) => void askAbout(n.on ? [n.on] : [], actAsk(n.label, n.act ?? ""), n.act ?? "").then(() => remove(n))}
+                  onDismiss={remove}
+                />
               ) : (
                 <FreeCanvas
                   handle={canvas}
-                  fitKey={`${ws.product}/${ws.page}`}
+                  fitKey={`${ws.product}/${ws.page}/${layout}`}
                   fitTop={104}
                   focus={selected ? { id: selected } : null}
-                  items={[...widgetItems, ...cards.map((c) => ({ id: c.node.id, label: c.node.label, kind: sectionKind(c.node), at: c.node.at ?? [0, 0] }))]}
-                  edges={prod.edges}
+                  items={[...(arranged ? [] : widgetItems), ...cards.map((c) => ({ id: c.node.id, label: c.node.label, kind: sectionKind(c.node), at: arranged?.at[c.node.id] ?? c.node.at ?? [0, 0] }))]}
+                  edges={[...prod.edges, ...aboutEdges]}
                   selected={selection}
                   kinds={PLACEABLE}
                   renderCard={(id) => {
@@ -2178,6 +2229,8 @@ export function ProductView({
                   onMove={(to) => {
                     const ws2 = Object.fromEntries(Object.entries(to).filter(([id]) => isWidget(id)));
                     const cs = Object.fromEntries(Object.entries(to).filter(([id]) => !isWidget(id)));
+                    // Flow and Tree are placed by rule: a card dragged there settles back.
+                    if (arranged) return toast.show(`Cards move on the Map. ${LAYOUT_LABEL[layout]} places them by their links.`);
                     if (Object.keys(ws2).length) moveWidgets(ws2);
                     if (Object.keys(cs).length) moveTo(cs);
                   }}
@@ -2190,7 +2243,7 @@ export function ProductView({
                     setEditing(id);
                   }}
                   onLink={(from, to) => !isWidget(from) && !isWidget(to) && link(from, to)}
-                  onUnlink={unlink}
+                  onUnlink={(e) => e.label !== "about" && unlink(e)}
                   laneOf={laneOfKind}
                   laneTitle={(col) => COLUMNS[col]?.title ?? "Notes"}
                   laneHead={(col) => {
@@ -2218,8 +2271,8 @@ export function ProductView({
                     return r ? `${amount(r.value)} ${r.label}` : null;
                   }}
                   flashes={flashes}
-                  frames={(prod.frames ?? []).map(namedForSection)}
-                  onFrames={setFrames}
+                  frames={(arranged ? arranged.frames : (prod.frames ?? [])).map(namedForSection)}
+                  onFrames={arranged ? undefined : setFrames}
                   pins={pins}
                   onPin={(id) => openInbox(ws.waiting.find((t) => t.ref?.card === id)?.id ?? null)}
                   open={null}
@@ -2452,3 +2505,4 @@ export function ProductView({
     </div>
   );
 }
+
