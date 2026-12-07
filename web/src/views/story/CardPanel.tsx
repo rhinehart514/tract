@@ -62,16 +62,16 @@ export function CardPanel({
   const { node: n } = card;
   const r = ws.readings[n.id]?.[0];
   const brief = ws.briefs[n.id];
+  const working = isWorking(n, ws, proofs);
   const said = n.notes?.trim() || (n.perception ? `People should leave thinking “${n.perception}”` : "");
 
   return (
     <div className="space-y-6 pb-2">
-      {(said || brief?.text) && (
-        <section className="space-y-1.5">
-          {said && <p className="max-w-[65ch] text-sm text-foreground">{said}</p>}
-          {brief?.text && <p className="max-w-[65ch] text-sm whitespace-pre-wrap text-muted-foreground">Claude's read: {brief.text}</p>}
-        </section>
-      )}
+      <section className="space-y-1.5">
+        <Title card={card} fresh={fresh} edits={edits} />
+        {!n.notes?.trim() && said && <p className="max-w-[65ch] text-sm text-foreground">{said}</p>}
+        {brief?.text && <p className="max-w-[65ch] text-sm whitespace-pre-wrap text-muted-foreground">Claude's read: {brief.text}</p>}
+      </section>
 
       <section className="space-y-1.5" aria-label="Is it working?">
         {r && (
@@ -85,7 +85,7 @@ export function CardPanel({
             <Sparkline values={r.history} className="ml-auto" />
           </div>
         )}
-        <p className="max-w-[65ch] text-sm text-muted-foreground">{isWorking(n, ws, proofs)}</p>
+        {working && <p className="max-w-[65ch] text-sm text-muted-foreground">{working}</p>}
         {!r && !cardResults(n, ws) && n.status === "live" && (n.kind === "surface" || n.kind === "conversion" || n.kind === "loop") && (
           <Button variant="ghost" size="sm" className="-ml-3" onClick={onTools}>
             Connect a tool that counts it
@@ -125,7 +125,7 @@ export function CardPanel({
 
       {copy}
 
-      <Fields card={card} fresh={fresh} edits={edits} look={look} />
+      <Fields card={card} edits={edits} look={look} />
     </div>
   );
 }
@@ -182,14 +182,14 @@ function Proof({ claim, onConfirm }: { claim: Claim; onConfirm: () => Promise<vo
 }
 
 // Keeps an uncontrolled field showing `value`, except while someone is typing in it.
-function useSynced(ref: React.RefObject<HTMLInputElement | null>, value: string) {
+function useSynced(ref: React.RefObject<HTMLInputElement | HTMLTextAreaElement | null>, value: string) {
   useEffect(() => {
     const el = ref.current;
     if (el && document.activeElement !== el) el.value = value;
   }, [ref, value]);
 }
 
-function Fields({ card, fresh, edits, look }: { card: Card; fresh: boolean; edits: CardEdits; look?: React.ReactNode }) {
+function Title({ card, fresh, edits }: { card: Card; fresh: boolean; edits: CardEdits }) {
   const n = card.node;
   const name = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -198,7 +198,7 @@ function Fields({ card, fresh, edits, look }: { card: Card; fresh: boolean; edit
     name.current?.select();
   }, [fresh]);
 
-  const commit = (el: HTMLInputElement, was: string, save: (v: string) => void, required: boolean) => {
+  const commit = (el: HTMLInputElement | HTMLTextAreaElement, was: string, save: (v: string) => void, required: boolean) => {
     const v = el.value.trim();
     if (required && !v) {
       el.value = was;
@@ -207,6 +207,52 @@ function Fields({ card, fresh, edits, look }: { card: Card; fresh: boolean; edit
     if (v !== was) save(v);
   };
   // Enter keeps what you typed (saving on the way out); Escape puts back what was there. Both leave the field.
+  const keys = (was: string) => (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if (e.key === "Escape") e.currentTarget.value = was;
+    if (e.key === "Enter" || e.key === "Escape") {
+      // One line: Enter never adds a second.
+      e.preventDefault();
+      e.stopPropagation();
+      e.currentTarget.blur();
+    }
+  };
+  const notes = useRef<HTMLTextAreaElement>(null);
+  // A change from elsewhere (Claude, another window) shows in a field you aren't typing in;
+  // what you're typing is never replaced.
+  useSynced(name, n.label);
+  useSynced(notes, n.notes ?? n.perception ?? "");
+
+  return (
+    <div className="space-y-0.5">
+      <input
+        key={`name:${n.id}`}
+        ref={name}
+        aria-label="Name"
+        defaultValue={n.label}
+        maxLength={80}
+        onBlur={(e) => commit(e.currentTarget, n.label, edits.rename, true)}
+        onKeyDown={keys(n.label)}
+        className="-mx-2 block w-[calc(100%+1rem)] rounded-item bg-transparent px-2 py-1 text-base font-medium text-foreground outline-none hover:bg-muted/60 focus:bg-surface focus:ring-1 focus:ring-selection"
+      />
+      <textarea
+        key={`notes:${n.id}`}
+        ref={notes}
+        rows={1}
+        aria-label="One line about it"
+        defaultValue={n.notes ?? n.perception ?? ""}
+        maxLength={200}
+        placeholder="Who it's for, or what it does"
+        onBlur={(e) => commit(e.currentTarget, n.notes ?? n.perception ?? "", edits.describe, false)}
+        onKeyDown={keys(n.notes ?? n.perception ?? "")}
+        className="-mx-2 block w-[calc(100%+1rem)] resize-none rounded-item bg-transparent px-2 py-1 text-sm text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground hover:bg-muted/60 focus:bg-surface focus:ring-1 focus:ring-selection"
+      />
+    </div>
+  );
+}
+
+function Fields({ card, edits, look }: { card: Card; edits: CardEdits; look?: React.ReactNode }) {
+  const n = card.node;
+  // Enter keeps what you typed (saving on the way out); Escape puts back what was there. Both leave the field.
   const keys = (was: string) => (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Escape") e.currentTarget.value = was;
     if (e.key === "Enter" || e.key === "Escape") {
@@ -214,30 +260,8 @@ function Fields({ card, fresh, edits, look }: { card: Card; fresh: boolean; edit
       e.currentTarget.blur();
     }
   };
-  const notes = useRef<HTMLInputElement>(null);
-  // A change from elsewhere (Claude, another window) shows in a field you aren't typing in;
-  // what you're typing is never replaced.
-  useSynced(name, n.label);
-  useSynced(notes, n.notes ?? n.perception ?? "");
-
   return (
     <section className="space-y-4 border-t border-border pt-5" aria-label="Edit this card">
-      <label className="block space-y-1.5">
-        <span className="text-sm text-muted-foreground">Name</span>
-        <Input key={`name:${n.id}`} ref={name} defaultValue={n.label} maxLength={80} onBlur={(e) => commit(e.currentTarget, n.label, edits.rename, true)} onKeyDown={keys(n.label)} />
-      </label>
-      <label className="block space-y-1.5">
-        <span className="text-sm text-muted-foreground">One line about it</span>
-        <Input
-          key={`notes:${n.id}`}
-          ref={notes}
-          defaultValue={n.notes ?? n.perception ?? ""}
-          maxLength={200}
-          placeholder="Who it's for, or what it does"
-          onBlur={(e) => commit(e.currentTarget, n.notes ?? n.perception ?? "", edits.describe, false)}
-          onKeyDown={keys(n.notes ?? n.perception ?? "")}
-        />
-      </label>
       {(n.kind === "surface" || n.kind === "conversion" || n.kind === "loop") && <LinkField key={`url:${n.id}:${n.url ?? ""}`} url={n.url ?? ""} onSave={edits.setLink} onEnter={keys(n.url ?? "")} />}
       {hasStatus(n.kind) && (
         <div className="space-y-1.5">

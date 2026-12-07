@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, type Repo } from "@/lib/api";
 import { keys } from "@/lib/queries";
+import { cn } from "@/lib/utils";
 
 const since = (ms: number): string => {
   const m = Math.round((Date.now() - ms) / 60000);
@@ -102,10 +103,10 @@ export function StartView({ first, onStarted }: { first: boolean; onStarted: (pr
   const noProduct = run?.run?.status === "done" && !run.product ? run.run.step : null;
 
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-6 px-4 py-10 md:py-14">
+    <div className={cn("mx-auto w-full max-w-2xl space-y-6 px-4", first ? "py-10 md:py-14" : "py-6")}>
       <div className="space-y-2">
-        <p className="text-xs text-muted-foreground">{first ? "Start" : "Another product"}</p>
-        <h2 className="text-2xl font-medium tracking-tight text-foreground">What are you working on?</h2>
+        {/* In the sheet its title already says what this is; the whole screen needs its own. */}
+        {first && <h2 className="text-2xl font-medium tracking-tight text-foreground">What are you working on?</h2>}
         <p className="max-w-[65ch] text-sm leading-relaxed text-muted-foreground">
           Pick a repo. Claude drafts its go-to-market from the code.
         </p>

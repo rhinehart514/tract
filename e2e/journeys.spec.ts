@@ -365,9 +365,12 @@ test("the board's own menu tidies it into frames, then shows each frame's totals
   await expect(page.getByText(/^\d+ cards?$/).first()).toBeVisible({ timeout: 5000 });
 });
 
-test("getting started lists four first steps, and Hide puts it away for good", async ({ page }) => {
+test("getting started folds to its progress, opens to four first steps, and Hide puts it away for good", async ({ page }) => {
   const list = page.getByRole("region", { name: "Getting started" });
   await expect(list.getByRole("heading", { name: /Getting started · \d of 4/ })).toBeVisible();
+  // Folded to its progress until you open it: the Inbox says what to do now.
+  await expect(list.getByRole("button", { name: "Write the bet" })).toBeHidden();
+  await list.getByRole("button", { name: /Getting started/ }).click();
   await expect(list.getByRole("button", { name: "Write the bet" })).toBeEnabled();
   await list.getByRole("button", { name: "Hide" }).click();
   await expect(list).toBeHidden();

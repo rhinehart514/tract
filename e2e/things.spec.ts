@@ -75,8 +75,8 @@ test("a product opens on its real things, with proof under every sentence that s
   await expect(page.getByText("Plans from $199 a month, with a free trial for every agency.")).toBeVisible();
   // The server's own Chromium takes each page's picture.
   await expect(page.locator('img[src^="/api/shots/"]').first()).toBeVisible({ timeout: 20_000 });
-  // Until the bet's first count, the next decision leads.
-  await expect(page.getByRole("region", { name: "Next decision" })).toBeVisible();
+  // What waits on you sits in the Inbox beside the canvas, the same as on the Map.
+  await expect(page.getByRole("region", { name: "Inbox" }).getByRole("button", { name: /Write the bet/ })).toBeVisible();
   await page.waitForTimeout(400);
   await shot(page, "1-strelva-canvas");
 
@@ -133,24 +133,24 @@ test("where you put a thing is kept", async ({ page, request }) => {
   await expect.poll(async () => Object.keys((await (await request.get("/api/products/strelva/things")).json()).layout as object)).toContain("webflow-agencies");
 });
 
-test("the top bar takes a mouse: nothing invisible sits over Things/Map or the waiting pill", async ({ page }) => {
+test("the top bar and the Inbox take a mouse: nothing invisible sits over Things/Map or what waits", async ({ page }) => {
   for (const width of [1024, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/#/p/strelva");
     await page.reload();
     const map = page.getByRole("radio", { name: "Map" });
-    const pill = page.getByRole("button", { name: /wait on you$/ });
-    await expect(pill).toBeVisible();
+    const first = page.getByRole("region", { name: "Inbox" }).getByRole("button").first();
+    await expect(first).toBeVisible();
     // What a real mouse would land on is the control itself, not a layer over it.
-    for (const target of [pill, map]) {
+    for (const target of [first, map]) {
       const hit = await target.evaluate((el) => {
         const r = el.getBoundingClientRect();
         return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
       });
       expect(hit, `${width}px`).toBe(true);
     }
-    // The pill opens the first thing that waits; a real click on Map switches the view.
-    await pill.click();
+    // The Inbox opens the first thing that waits; a real click on Map switches the view.
+    await first.click();
     await expect(page.getByRole("dialog", { name: "Waiting on you" }), `${width}px`).toBeVisible();
     await map.click();
     await expect(map).toBeChecked();

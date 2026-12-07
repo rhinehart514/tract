@@ -181,7 +181,8 @@ export function isWorking(n: ArchNode, ws: Workspace, proofs: Claim[]): string {
   if (saved) return `${saved === 1 ? "One saved find points" : `${saved} saved finds point`} to it. Nothing counts it.`;
   switch (n.kind) {
     case "audience":
-      return "Nothing they've said is saved.";
+      // "What they said" sits right under it and says so itself.
+      return "";
     case "intent":
       return "Nothing shows how often people ask this.";
     case "surface":

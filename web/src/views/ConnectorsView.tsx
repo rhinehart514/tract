@@ -132,10 +132,11 @@ export function ConnectorsView({ product, productName, onChanged }: { product: s
   const rest = list?.filter((c) => c.status !== "connected") ?? [];
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-2xl space-y-6 px-4 py-6 md:px-6 md:py-8">
+    <div>
+      {/* Inside Settings, which scrolls: one scroll, the heading's own spacing. */}
+      <div className="space-y-5 px-6 pt-1.5 pb-6">
         <p className="text-sm leading-relaxed text-muted-foreground">
-          Turn a tool on and Claude can read it for <span className="text-foreground">{productName}</span>. Claude only reads it, never changes anything, and only for this product. Turn off anything Claude shouldn't see.
+          Claude only reads what you turn on, never changes it, and only for {productName}.
         </p>
 
         {rowError && (

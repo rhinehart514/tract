@@ -139,18 +139,18 @@ How it feels to use:
 - Zoom out past about half and each frame becomes its totals ("592 visits"), with thick arrows for the links
   between frames.
 - A number a connected tool reports can be the bet's count: it counts itself, and a rise floats up off its card.
-- History (top bar or ⌘K) lists your edits and Claude's together; undo to any point. "?" lists every key.
+- History (the Activity tab or ⌘K) lists your edits and Claude's together; undo to any point. "?" lists every key.
 
 Finding what you can do, without knowing the keys:
 
-- Select a card and a small bar floats over it: Edit, Ask Claude, Frame, Open, More (two or more: Frame them, Ask
+- Select a card and a small bar floats over it: Edit, Ask Claude, Frame, More (two or more: Frame them, Ask
   Claude, Delete). On one of Claude's new cards it says Keep or Undo. Each button shows its key.
 - Right-click anything (a card, a selection, a link, a frame, the empty board) for every action on it, with keys.
 - One line at the foot of the canvas says what you can do right now, and stops once you've used it three times.
 - An empty board offers three starter cards (who you sell to, where they find you, what they pay); an empty frame
   says to drag cards in.
 - ⌘K finds actions by their verb ("keep", "frame", "count", "overview"), not only cards and GTMs.
-- Getting started in the left panel lists four first steps (write the bet, keep Claude's first board, count a sale,
+- Getting started in the left panel folds to its progress under the Inbox; open it for four first steps (write the bet, keep Claude's first board, count a sale,
   publish or send one piece of copy), ticks them off as they happen, and hides for good.
 
 Claude changes the board directly and never touches a card you wrote. Its first draft of an empty board is kept as
@@ -160,7 +160,7 @@ waits for your yes, checked against your facts; you publish it into the repo or 
 what your file says (buyer, price, a test four weeks out) or from what you type; dates without a year mean the next
 one. Settings (tools Claude may read, you, rules) and starting a product open as sheets; without Claude Code you
 can still start with a blank board. A product whose `.tract` file went missing offers to bring it back from git.
-Below 1024px: GTM chips, what waits on you as a deck you swipe, the bet, then the cards by lane.
+Below 1024px: GTM chips, what waits on you as a deck you swipe (the bet is asked for once, in its sentence), the bet, then the cards by lane.
 
 If the Claude Code CLI is installed, the app starts it headless for each request, with Tract's read and propose
 tools and read-only access to the repo: no shell, no edits, no web. Otherwise any agent on `tract mcp` picks it up.

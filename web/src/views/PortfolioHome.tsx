@@ -413,14 +413,21 @@ export function PortfolioHome({ products: summaries, onOpen, onStart }: { produc
                     </button>
                   )}
                 </th>
-                <td className="max-w-80 px-3 py-4">
-                  <p className="text-foreground">{r.bet?.says || "No bet yet"}</p>
-                  {r.bet?.test?.pass && <p className="text-xs text-muted-foreground">Passes at {r.bet.test.pass}</p>}
-                </td>
-                <td className="w-56 px-3 py-4">
-                  <TowardTarget r={r} />
-                </td>
-                <td className="px-3 py-4 whitespace-nowrap text-foreground">{chanceOf(r)}</td>
+                {r.bet ? (
+                  <>
+                    <td className="max-w-80 px-3 py-4">
+                      <p className="text-foreground">{r.bet.says || "No bet yet"}</p>
+                      {r.bet.test?.pass && <p className="text-xs text-muted-foreground">Passes at {r.bet.test.pass}</p>}
+                    </td>
+                    <td className="w-56 px-3 py-4">
+                      <TowardTarget r={r} />
+                    </td>
+                    <td className="px-3 py-4 whitespace-nowrap text-foreground">{chanceOf(r)}</td>
+                  </>
+                ) : (
+                  // Said once across the three columns it would otherwise repeat in.
+                  <td colSpan={3} className="px-3 py-4 text-muted-foreground">No bet yet</td>
+                )}
                 <td className="px-3 py-4 whitespace-nowrap">
                   <p className={res.line === "Not pulled yet" || res.line === "Nothing came back" ? "text-muted-foreground" : "text-foreground"}>{res.line}</p>
                   {res.sub && <p className="text-xs text-muted-foreground">{res.sub}</p>}

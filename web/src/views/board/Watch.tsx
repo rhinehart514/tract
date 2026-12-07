@@ -236,6 +236,7 @@ export function ActivityPanel({
   onSaveCheckpoint,
   onRestoreCheckpoint,
   onAsk,
+  onHistory,
   busy,
 }: {
   ws: Workspace;
@@ -247,6 +248,7 @@ export function ActivityPanel({
   onSaveCheckpoint: (name: string) => void;
   onRestoreCheckpoint: (id: number, name: string) => void;
   onAsk: (cards: string[], instruction: string, asked: string) => void;
+  onHistory: () => void;
   busy: boolean;
 }) {
   const nodes = ws.architecture.nodes;
@@ -266,8 +268,11 @@ export function ActivityPanel({
           <span className="absolute inline-flex size-full animate-ping rounded-full bg-success/40" />
           <span className="relative inline-flex size-2 rounded-full bg-success" />
         </span>
-        <p className="flex-1 text-xs text-muted-foreground">Live: you, every agent on tract mcp, the file</p>
-        <Button size="sm" variant="ghost" className="h-7 gap-1.5 px-2.5 text-xs" onClick={onReplay}>
+        <p className="min-w-0 flex-1 text-xs text-muted-foreground">Live: you, every agent, the file</p>
+        <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={onHistory}>
+          History
+        </Button>
+        <Button size="sm" variant="ghost" className="h-7 gap-1.5 px-2 text-xs" onClick={onReplay}>
           <HistoryIcon className="size-3.5" aria-hidden="true" /> Replay today
         </Button>
       </div>

@@ -652,13 +652,6 @@ export function RealThings({
         </Tooltip>
       )}
     </section>
-  ) : next ? (
-    <section aria-label="Next decision" className="pointer-events-auto flex items-center gap-4 rounded-panel bg-background px-6 py-4 shadow-card ring-1 ring-border/60">
-      <p className="min-w-0 flex-1 truncate text-lede text-foreground">{next.title}</p>
-      <Button size="sm" onClick={() => onOpenInbox(next.id)}>
-        Decide
-      </Button>
-    </section>
   ) : null;
 
   const byId = new Map(items.map((i) => [i.id, i]));
@@ -674,7 +667,7 @@ export function RealThings({
         kinds={[]}
         faces={false}
         editable={false}
-        fitTop={124}
+        fitTop={betStrip ? 124 : 24}
         renderCard={(id) => byId.get(id)?.render(sel.has(id)) ?? null}
         onSelect={(ids) => onSelect(ids)}
         onMove={(to) => {
