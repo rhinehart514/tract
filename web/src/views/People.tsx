@@ -9,10 +9,10 @@ import { ErrorState } from "@/components/patterns/ErrorState";
 import { Skeleton } from "@/components/patterns/Skeleton";
 import { Sheet } from "@/components/ui/sheet";
 import { api } from "@/lib/api";
+import { monthDay } from "@/lib/utils";
 import { keys } from "@/lib/queries";
 
 const STAGE_WORDS: Record<RelationshipStage, string> = { asked: "Asked", told: "Told", tried: "Tried it", paid: "Paid", left: "Left" };
-const dayOf = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
 function Person({ r }: { r: Relationship }) {
   const latest = r.steps.at(-1);
@@ -29,14 +29,14 @@ function Person({ r }: { r: Relationship }) {
             <span className="block truncate text-xs text-muted-foreground">{latest?.what}</span>
           </span>
           <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-            {r.quiet ? `Quiet since ${dayOf(r.last)}` : dayOf(r.last)}
+            {r.quiet ? `Quiet since ${monthDay(r.last)}` : monthDay(r.last)}
           </span>
         </summary>
         <ol aria-label={`What happened with ${r.entity.name}`} className="space-y-1 pt-0.5 pr-4 pb-3 pl-10.5 md:pr-5">
           {r.entity.email && <li className="text-xs text-muted-foreground">{r.entity.email}</li>}
           {r.steps.map((s, i) => (
             <li key={i} className="flex gap-3 text-xs">
-              <span className="w-14 shrink-0 text-muted-foreground tabular-nums">{dayOf(s.on)}</span>
+              <span className="w-14 shrink-0 text-muted-foreground tabular-nums">{monthDay(s.on)}</span>
               <span className="min-w-0 flex-1 break-words text-foreground">{s.what}</span>
             </li>
           ))}

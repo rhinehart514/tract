@@ -58,7 +58,7 @@ import { agentColor, logoFor } from "@/lib/faces";
 import { api } from "@/lib/api";
 import { amount } from "@/lib/arch";
 import { leadOf } from "@core/noise.ts";
-import { cn, plural } from "@/lib/utils";
+import { cn, monthDay, plural } from "@/lib/utils";
 import { AgentThread, Conversation } from "./AgentThread";
 import { Gate, mainOf } from "./Gate";
 import { ADD_KINDS, AssetChip, AssetPanel, KIND_LABEL, newAssetId } from "./story/AssetPanel";
@@ -2084,7 +2084,7 @@ export function ProductView({
           <div className="space-y-2.5 rounded-tile bg-surface p-3 ring-1 ring-border">
             <p className="text-xs text-muted-foreground">From your file</p>
             <p className="text-sm text-foreground">
-              {suggested.says}. Stop if fewer than {suggested.test.pass} by {new Date(`${suggested.test.by}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}.
+              {suggested.says}. Stop if fewer than {suggested.test.pass} by {monthDay(suggested.test.by)}.
             </p>
             <Button
               size="sm"

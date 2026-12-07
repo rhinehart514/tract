@@ -24,7 +24,7 @@ import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { holdDecision, isHeld, saidOf, useHeld } from "@/lib/held";
 import { keys } from "@/lib/queries";
-import { cn } from "@/lib/utils";
+import { cn, monthDay, plural } from "@/lib/utils";
 import { fullOf, mainOf, shortOf, vouches } from "./Gate";
 import { PeopleSheet } from "./People";
 
@@ -32,8 +32,6 @@ import { PeopleSheet } from "./People";
 const SHOWN_WIDE = 5;
 const SHOWN_PHONE = 3;
 
-const dayOf = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // The chance of passing in a word or two, or what stands in for it. Never a number nothing counted.
 const chanceOf = (r: PortfolioRow): string => {
@@ -61,7 +59,7 @@ const endsWords = (r: PortfolioRow): string => {
   if (!by) return "no date";
   // Counted the way the product's own bet card counts it, so both say the same number of days.
   const d = daysTo(by);
-  return `ends ${dayOf(by)}${d === null ? "" : d < 0 ? ` · ${-d} days over` : d === 0 ? " · today" : ` · ${plural(d, "day")}`}`;
+  return `ends ${monthDay(by)}${d === null ? "" : d < 0 ? ` · ${-d} days over` : d === 0 ? " · today" : ` · ${plural(d, "day")}`}`;
 };
 
 // The bet's own line toward its target: flat with no dot until something counts it.
@@ -103,7 +101,7 @@ function Measured({ m }: { m: PortfolioRow["measured"] }) {
 }
 
 const resultsOf = (r: PortfolioRow): { line: string; sub: string | null } =>
-  r.results ? { line: r.results, sub: r.pulled ? `Pulled ${dayOf(r.pulled)}` : "By ref" } : r.pulled ? { line: "Nothing came back", sub: `Pulled ${dayOf(r.pulled)}` } : { line: "Not pulled yet", sub: null };
+  r.results ? { line: r.results, sub: r.pulled ? `Pulled ${monthDay(r.pulled)}` : "By ref" } : r.pulled ? { line: "Nothing came back", sub: `Pulled ${monthDay(r.pulled)}` } : { line: "Not pulled yet", sub: null };
 
 export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings }: { products: ProductSummary[]; onOpen: (product: string, act?: string) => void; onStart: () => void; onSettings: () => void }) {
   const wide = useMedia("(min-width: 768px)");
@@ -488,7 +486,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
             <span className="min-w-0 flex-1">
               <span className="block truncate text-base text-foreground">{r.name}</span>
               {waitingIn(r.product) > 0 && <span className="block text-xs text-muted-foreground tabular-nums">{waitingIn(r.product)} waiting on you</span>}
-              <span className="block truncate text-sm text-muted-foreground">{r.bet?.test?.pass ? `${r.bet.test.pass}${r.bet.test.by ? ` by ${dayOf(r.bet.test.by)}` : ""}` : r.bet?.says || "No bet yet"}</span>
+              <span className="block truncate text-sm text-muted-foreground">{r.bet?.test?.pass ? `${r.bet.test.pass}${r.bet.test.by ? ` by ${monthDay(r.bet.test.by)}` : ""}` : r.bet?.says || "No bet yet"}</span>
             </span>
             <span className="shrink-0 text-sm text-foreground">{chanceOf(r)}</span>
           </button>
