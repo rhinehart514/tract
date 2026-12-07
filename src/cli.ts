@@ -1,6 +1,7 @@
 // tract: one command, run from any product repo.
 //   tract setup                   once per computer: tract on your PATH, the app built, Tract in Applications, the MCP in Claude Code
-//   tract init [slug] [Name]      write a blank .tract file here (or /mcp__tract__start in Claude Code drafts it from the code)
+//   tract start [--no-open]       in a repo: Claude reads the code and drafts the .tract file and the first board, then opens it
+//   tract init [slug] [Name]      write a .tract file here from what the repo says (its README's title, its description), no agent
 //   tract                         open the board
 //   tract status                  what to decide first across every product, then each product: its bet, its test, its number
 //   tract check [--strict] [--web]   fail when a fact's proof changed or is gone (CI and the commit hook); --web reads pages too
@@ -28,6 +29,8 @@
 //   tract subjects merge <a> <b> [--product p]   a and b are one thing: fold a into b (every reference moves; a's id stays in b's history)
 //   tract store                   where people data lives (Postgres), and the SQLite file it came from
 //   tract store export <file.db>  every row written back into a new SQLite file (a backup, or the way back)
+//   tract digest                  run the background jobs once, then one notification of what waits on you (launchd runs it at 08:30)
+//   tract digest --on | --off     turn the morning digest on or off
 //   tract doctor                  check the setup
 
 import { execFile, spawnSync } from "node:child_process";
@@ -41,7 +44,8 @@ import { shootWithPlaywright, type Shoot } from "./signal/shots.ts";
 import { createAgentRunner } from "./canvas/runner.ts";
 import { startMcp } from "./mcp/server.ts";
 import { startServer } from "./server/http.ts";
-import { appUrl, ensureApp } from "./server/launch.ts";
+import { appUrl, boardLink, ensureApp, nodeLauncher, serverLog } from "./server/launch.ts";
+import { digestInstalled, digestLog, digestSummary, installDigest, jobsLine, lastDigest, logDigest, notify, uninstallDigest } from "./digest.ts";
 import { defaultSqlitePath, defaultStorePath } from "./shared/store.ts";
 import { connectStore, hostInfo, importReportOf, sqliteChangedAfter } from "./shared/storehost.ts";
 import { exportSqlite } from "./shared/import.ts";
@@ -50,12 +54,12 @@ import { createProductTruth } from "./truth/index.ts";
 import { quoted } from "./core/claimtext.ts";
 import { checkOffer, factState, FIX_IN_APP } from "./truth/check.ts";
 import { localDay, shortDay, sinceLine } from "./core/dates.ts";
-import { expandHome, installHook, startRepo } from "./truth/start.ts";
+import { checkStartable, expandHome, installHook, MARKETING_NOTES, marketingNotes, startRepo } from "./truth/start.ts";
 import type { WebProof } from "./truth/anchors.ts";
 import { pageExcerpt, readPageNow } from "./signal/previews.ts";
 import { channelRecord, INDEX_VERSION, resolveChannels, type ChannelRecord } from "./core/distribution.ts";
 import { OUTCOME_KINDS, kindWords, moneyWords, totalsLine, type OutcomeKind } from "./core/outcomes.ts";
-import { pullNow, startCodeSchedule, startListSchedule, startResultsSchedule } from "./canvas/schedule.ts";
+import { pullNow, runJobsOnce, startCodeSchedule, startListSchedule, startResultsSchedule } from "./canvas/schedule.ts";
 import { proveLine } from "./canvas/proving.ts";
 import { likelySame } from "./core/subjects.ts";
 import { countsOf, peopleLine, RELATIONSHIP_STAGES } from "./core/relationships.ts";
@@ -158,10 +162,26 @@ const writeApp = (): void => {
 </dict></plist>
 `,
   );
-  // A login shell, so Tract finds claude and your tools the way your terminal does.
+  // A login shell, so Tract finds claude and your tools the way your terminal does, and node is
+  // found when the app opens (not the path setup saw), so a Node upgrade doesn't break it.
   const launcher = join(macos, "tract");
-  writeFileSync(launcher, `#!/bin/zsh -l\nexec "${NODE}" "${BIN}" window\n`);
+  writeFileSync(launcher, nodeLauncher(BIN, ["window"], NODE));
   chmodSync(launcher, 0o755);
+};
+
+// The local agent with the portfolio's daily budget, as the app's server runs it (null without Claude Code).
+const budgetedRunner = (g: Gtm) => createAgentRunner(g.requests, g.connectors, { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, { bin: process.env.TRACT_CLAUDE ?? "claude", budget: g.budget, ...(process.env.TRACT_BUDGET ? { budgetUsd: Number(process.env.TRACT_BUDGET) } : {}) });
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// A .tract file from what the repo says about itself, registered: `tract init`, and `tract start` without an agent.
+const initHere = async (g: Gtm, o: { slug?: string; name?: string } = {}): Promise<string> => {
+  const { slug, name, file, hook, says } = await attempt(() => startRepo(cwd, o));
+  await attempt(() => g.truth.register(cwd));
+  out(`✓ Wrote ${file} for ${name}${says?.from.name && !o.name ? ` (the name as ${says.from.name} writes it)` : ""}.`);
+  if (says?.promise) out(`  Draft promise, from ${says.from.promise}: “${says.promise}” Yours to change on the board.`);
+  else out("  Write its promise, who pays and the bet on the board.");
+  if (hook) out("  Commits are now checked against the facts.");
+  return slug;
 };
 
 // Opens the board as its own window (Chrome's app mode when it's there), else in the browser.
@@ -228,16 +248,102 @@ switch (cmd) {
       const a = spawnSync("codex", CODEX_ADD, { stdio: "ignore" });
       out(a.error || a.status !== 0 ? `! Couldn't add the MCP to Codex. Run it yourself: codex ${CODEX_ADD.join(" ")}` : "✓ Added the tract MCP to Codex (T3 Code picks it up too)");
     }
+    // 6. The morning digest: the jobs run and what waits on you arrives, even with Tract closed.
+    if (process.platform === "darwin") {
+      const d = installDigest({ bin: BIN, node: NODE });
+      out(d.loaded === false ? `! Wrote ${d.path} but launchd didn't take it. Run: launchctl bootstrap gui/$(id -u) ${d.path}` : `✓ Each morning at 8:30 Tract runs its jobs and tells you what waits${d.loaded === null ? ` (written to ${d.path}, not loaded: this HOME isn't your own)` : ""}. tract digest --off stops it.`);
+    }
     out("Other agents (Cursor and the rest): tract connect prints what to paste.");
-    out("\nNext: open Tract from Applications, or in Claude Code inside a product's repo type /mcp__tract__start.");
+    out("\nNext: in a product's repo, run tract start.");
     break;
   }
   case "init": {
-    const { slug, file, hook } = await attempt(() => startRepo(cwd, { slug: args[0], name: args[1] }));
-    await (await gtm()).truth.register(cwd);
-    out(`Wrote ${file} for "${slug}". Fill in the promise, the buyer and the bet, or open the board with \`tract\`.`);
-    if (hook) out("Commits are now checked against the facts.");
-    out("Or skip the writing: in Claude Code, type /mcp__tract__start and it drafts the file and the board from your code.");
+    const slug = await initHere(await gtm(), { ...(args[0] ? { slug: args[0] } : {}), ...(args[1] ? { name: args[1] } : {}) });
+    out(`Open the board: tract (or ${boardLink(slug)} while Tract runs). For Claude's draft of the facts and the first board, use tract start in a repo without a .tract file.`);
+    break;
+  }
+  case "start": {
+    // One command to a first board: Claude reads the code, writes the .tract file (name, promise, who
+    // it's for, facts tied to the code, the first board), proves the facts, and the board opens.
+    const open = !args.includes("--no-open");
+    const g = await gtm();
+    const show = async (product: string) => {
+      const link = boardLink(product);
+      out(`\nThe board: ${link}`);
+      if (!open) return;
+      await attempt(() => ensureApp());
+      openWindow(link);
+    };
+    if (hasTract(cwd)) {
+      const o = await attempt(() => g.truth.register(cwd));
+      out(`${o.name} already has a .tract file.`);
+      await show(o.product);
+      break;
+    }
+    await attempt(() => checkStartable(cwd));
+    const runner = budgetedRunner(g);
+    if (!runner) {
+      const slug = await initHere(g);
+      out("For Claude's draft of the facts and the first board: install Claude Code (claude.com/claude-code), run tract setup, then in this repo ask Claude Code to draft them with the tract MCP.");
+      await show(slug);
+      break;
+    }
+    const t0 = Date.now();
+    const notes = marketingNotes(cwd);
+    out(`… Claude is reading ${cwd}${notes ? ` (with your notes in ${MARKETING_NOTES})` : ""}. This takes a few minutes.`);
+    runner.start(cwd);
+    let said = "";
+    for (;;) {
+      const s = runner.starting(cwd);
+      if (!s || s.status !== "running") break;
+      if (s.step !== said) out(`… ${(said = s.step)}`);
+      await sleep(500);
+    }
+    const end = runner.starting(cwd);
+    const secs = Math.round((Date.now() - t0) / 1000);
+    const product = (await g.truth.list()).find((p) => p.dir === cwd || p.dir === realpathSync(cwd))?.id;
+    if (!product || end?.status === "failed") {
+      out(`! Claude didn't finish the draft${end?.error ? `: ${end.error}` : "."} Writing the file from what the repo says instead.`);
+      const slug = await initHere(g);
+      await show(slug);
+      process.exitCode = 1;
+      break;
+    }
+    out(`✓ Drafted in ${secs < 90 ? `${secs}s` : `${Math.round(secs / 60)} min`}: ${end?.step ?? "Ready"}`);
+    if (process.env.TRACT_PROVE !== "off") {
+      out("… Looking in the code for proof of each fact");
+      const r = await g.proveFacts(product, runner).catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }) as const);
+      out("checked" in r ? `${r.error ? "!" : "✓"} ${proveLine(r)}` : `! Couldn't prove the facts: ${r.error}`);
+    }
+    out("Every fact waits on your check; nothing goes out without your yes.");
+    await show(product);
+    break;
+  }
+  case "digest": {
+    if (args.includes("--on")) {
+      const d = installDigest({ bin: BIN, node: NODE });
+      out(d.loaded === false ? `! Wrote ${d.path} but launchd didn't take it. Run: launchctl bootstrap gui/$(id -u) ${d.path}` : `✓ The morning digest is on: each day at 8:30${d.loaded === null ? ` (written to ${d.path}, not loaded: this HOME isn't your own)` : ""}.`);
+      break;
+    }
+    if (args.includes("--off")) {
+      out(uninstallDigest() ? "✓ The morning digest is off." : "The morning digest wasn't on.");
+      break;
+    }
+    // The jobs the server runs while it's open, once (TRACT_PULLS=off skips them), then what waits.
+    const g = await gtm();
+    let jobs = "";
+    if (process.env.TRACT_PULLS !== "off") {
+      const r = await runJobsOnce(g, budgetedRunner(g)).catch((e: unknown) => {
+        jobs = `the jobs failed: ${e instanceof Error ? e.message : String(e)}`;
+        return null;
+      });
+      if (r) jobs = jobsLine(r);
+    }
+    const s = digestSummary((await g.home()).decisions);
+    const how = s && !args.includes("--quiet") ? notify(s) : null;
+    out(s ? s.text : "Nothing waits on you.");
+    if (jobs) out(`Jobs: ${jobs}.`);
+    logDigest([s ? s.text : "Nothing waits.", jobs && `· ${jobs}`, how && how !== "terminal-notifier" && how !== "osascript" ? `· not notified: ${how}` : ""].filter(Boolean).join(" "));
     break;
   }
   case "open":
@@ -753,6 +859,10 @@ switch (cmd) {
     );
     const codex = codexAdded();
     if (codex !== null) out(codex ? "Codex: has the tract MCP" : "Codex: no tract MCP yet (run tract setup)");
+    const last = lastDigest();
+    const ran = last ? `last ran ${new Date(last.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}: ${last.said}` : "hasn't run yet";
+    out(digestInstalled() ? `Morning digest: on, 8:30 each day; ${ran} (${digestLog()})` : `Morning digest: off (tract digest --on)${last ? `; ${ran}` : ""}`);
+    out(`Server log: ${serverLog()}`);
     break;
   }
   case "store": {
@@ -788,5 +898,5 @@ switch (cmd) {
     break;
   }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, init, open, status, check, ci, watch, hooks, facts, change, changes, mcp, connect, register, channels, outcomes, results, people, subjects, store, doctor.`);
+    fail(`Unknown command "${cmd}". Try: setup, start, init, open, status, digest, check, ci, watch, hooks, facts, change, changes, mcp, connect, register, channels, outcomes, results, people, subjects, store, doctor.`);
 }

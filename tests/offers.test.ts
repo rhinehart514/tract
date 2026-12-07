@@ -372,8 +372,16 @@ describe("publishing as a pull request", () => {
     await expect(gtm.assets.publishPullRequest(P, "hero")).rejects.toThrow(/already a pull request/);
   });
 
+  // Something shipped after Tract started following (the "start" commit added the .tract file, so it isn't news).
+  const shipOne = () => {
+    writeFileSync(join(dir, "approve.ts"), "export const BY_EMAIL = true;\n");
+    git(dir, "add", "approve.ts");
+    git(dir, "commit", "-q", "-m", "Owners approve by email", "--", "approve.ts");
+  };
+
   it("learns the pull request merged and counts the copy published, so the decision doesn't come back", async () => {
     setup();
+    shipOne();
     // gh, as the person's: open, then merged a minute from now.
     let now: PullRequestState | null = { state: "open", at: null };
     const asked: string[] = [];
@@ -409,6 +417,7 @@ describe("publishing as a pull request", () => {
 
   it("says when a pull request was closed without merging, and lets a new one open", async () => {
     setup();
+    shipOne();
     let now: PullRequestState | null = null; // gh can't say: nothing changes
     await gtm.close();
     gtm = await createGtm(await memoryStore(), undefined, { pullRequests: () => Promise.resolve(now) });
