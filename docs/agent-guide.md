@@ -37,7 +37,7 @@ it's going), [product-map.md](product-map.md) (the sections and their status), t
 | `src/server/http.ts` | The Hono API the app talks to (`/api/...`) and the live event stream. |
 | `src/app.ts` | Wires the three contexts together through ports. `createGtm(store)` is the whole backend in one object. |
 | `web/src/App.tsx` | Shell and routing: `#/` home, `#/p/<product>[/b/<card>]`, an optional `/s/settings` or `/s/start` sheet (`lib/route.ts`). |
-| `web/src/views/ProductView.tsx` | A product's one view, about 2,100 lines. Search for its `// ----` section markers: edits and undo, Claude, copy, what a card shows when open, the bar, watching it change, keys, narrow screens, the wide layout (pen.dev), discoverability, how a card reads at a glance. |
+| `web/src/views/ProductView.tsx` | A product's one view, about 2,500 lines. Search for its `// ----` section markers: edits and undo, Claude, copy, what a card shows when open, the bar, watching it change, keys, narrow screens, the wide layout (pen.dev), the board's own widgets, discoverability, how a card reads at a glance. |
 | `web/src/components/signature/FreeCanvas.tsx` | The canvas: pan and zoom, frames, links, ghost cards, flashes, hover bar, overview. |
 | `web/src/views/story/` | `StoryCard` (a card in one of nine shapes), `CardPanel` (the inspector), `BetSentence`, `plain.tsx` (the plain words and the lanes). |
 | `web/src/views/board/` | Parts around the canvas: `Panels` (GTMs, Inbox, Layers, CardLook), `Watch` (look pill, checks, numbers, Activity, replay), `ChangeReview`, `CommandPalette`, `Compare`. |
@@ -78,8 +78,9 @@ As of PR #43, December 2026 ([adr 0019](adr/0019-one-board-five-sections.md)):
     open it from its widget or By hand; Claude's last change; the conversation);
   - Activity, either way.
 - **Inspector** (`CardPanel`): the same sections in the same order on every card. Claude (the four
-  capabilities, and Claude's advice when it gave some), Live (the page with its facts and proof, or a
-  rival's changes), Result, On the board, Their words, Proof, Copy, Changes, then Properties folded at the foot. A section with nothing
+  capabilities, and Claude's advice when it gave some), List, Live (the page with its facts and proof, or a
+  rival's changes), Result, On the board, Their words, Proof, Live page (a card with a link and no Live),
+  Copy, Changes, then Properties folded at the foot. A section with nothing
   in it is hidden.
 - **Layouts and modes** (docs/intent.md): Map, Flow, Tree and List in the top bar, and Think or Run
   (`web/src/lib/boardview.ts`, `views/board/BoardList.tsx`). Flow and Tree place cards for the view only.
