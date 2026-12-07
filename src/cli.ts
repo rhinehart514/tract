@@ -55,7 +55,7 @@ import type { WebProof } from "./truth/anchors.ts";
 import { pageExcerpt, readPageNow } from "./signal/previews.ts";
 import { channelRecord, INDEX_VERSION, resolveChannels, type ChannelRecord } from "./core/distribution.ts";
 import { OUTCOME_KINDS, kindWords, moneyWords, totalsLine, type OutcomeKind } from "./core/outcomes.ts";
-import { pullNow, startCodeSchedule, startResultsSchedule } from "./canvas/schedule.ts";
+import { pullNow, startCodeSchedule, startListSchedule, startResultsSchedule } from "./canvas/schedule.ts";
 import { proveLine } from "./canvas/proving.ts";
 import { likelySame } from "./core/subjects.ts";
 import { countsOf, peopleLine, RELATIONSHIP_STAGES } from "./core/relationships.ts";
@@ -274,6 +274,13 @@ switch (cmd) {
             for (const m of t.merged) out(`✓ ${t.product}: you merged “${m}”.`);
             if (t.proved && !t.proved.skipped) out(`${t.proved.error ? "!" : "✓"} Facts for ${t.product}: ${proveLine(t.proved)}`);
           }
+        },
+      });
+    // While it runs: cards whose job the person turned on get their lists filled by Claude.
+    if (runner && process.env.TRACT_PULLS !== "off")
+      startListSchedule(g, runner, {
+        onTick: (ticks) => {
+          for (const t of ticks) out(t.did === "filled" ? `✓ ${t.product}: Claude is filling ${t.card}.` : `! ${t.product}: today's budget for agent work is spent, so ${t.card} waits.`);
         },
       });
     if (!args.includes("--no-open")) openWindow(url);

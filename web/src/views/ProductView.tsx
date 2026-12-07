@@ -60,6 +60,8 @@ import { BetSentence } from "./story/BetSentence";
 import { CardPanel, type CardEdits } from "./story/CardPanel";
 import { CAPABILITIES, COLUMNS, NEW_LABEL, nextFor, placeClaims, powersFor, shipAsk, writtenOnly } from "./story/plain";
 import { StoryCard, type Card } from "./story/StoryCard";
+import { ListSection, ListSheet, listWords } from "./board/List";
+import { countShort } from "@core/lists.ts";
 import { unquote } from "@core/claimtext.ts";
 import { PageDetail, RivalDetail, factsOn, useThings } from "./things/Live";
 import { BetWidget, DraftsWidget, FactsWidget, ShippedWidget, SourcesWidget, WIDGET, isWidget, type Verb } from "./board/Widgets";
@@ -250,6 +252,8 @@ export function ProductView({
   const [comparing, setComparing] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // The card whose list is open as a table.
+  const [listOf, setListOf] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ target: ContextTarget; x: number; y: number } | null>(null);
   const [zoomedOut, setZoomedOut] = useState(false);
   const [checklistHidden, setChecklistHidden] = useState(() => localStorage.getItem(`tract:checklist:${ws.product}`) === "hidden");
@@ -565,8 +569,10 @@ export function ProductView({
       const n = rival.changed.added.length + rival.changed.removed.length;
       return n ? `${n} ${n === 1 ? "change" : "changes"}` : null;
     }
-    return null;
+    return listWords(ws.lists[id]);
   };
+  // How big a step of the workflow is: its number from a tool, else how many are on its list.
+  const sizeOf = (id: string): number | null => leadOf(ws.readings[id])?.value ?? (ws.lists[id]?.total || null);
   const pictureOf = (n: ArchNode): string | null => n.image ?? shotOf.get(n.id) ?? (n.url ? (ws.previews.find((p) => p.url === n.url)?.image ?? null) : null);
   // What a buyer in this card said, word for word: the first quote saved on it.
   const quoteOf = (id: string): string | null => {
@@ -594,7 +600,7 @@ export function ProductView({
       />
     ) : (
       <>
-        <StoryCard card={c} ws={ws} proofs={proofs.byNode.get(c.node.id) ?? []} lane={inList ? "" : cardTag(c.node.kind)} selected={selection.includes(c.node.id)} onOpen={() => select([c.node.id])} picture={pictureOf(c.node)} logo={logoFor(c.node.label, c.node.url)} quote={c.node.kind === "audience" || c.node.kind === "competitor" ? quoteOf(c.node.id) : null} stats={statsOf(c.node.id)} />
+        <StoryCard card={c} ws={ws} proofs={proofs.byNode.get(c.node.id) ?? []} lane={inList ? "" : cardTag(c.node.kind)} selected={selection.includes(c.node.id)} onOpen={() => select([c.node.id])} picture={pictureOf(c.node)} logo={logoFor(c.node.label, c.node.url)} quote={(c.node.kind === "audience" || c.node.kind === "competitor") && !ws.lists[c.node.id]?.total ? quoteOf(c.node.id) : null} stats={statsOf(c.node.id)} />
         {chips(ws.assets.filter((a) => a.card === c.node.id))}
         {replay && (ws.heat[c.node.id] ?? 0) >= 2 && (
           // How often this card changed today: the warmer, the more it was rewritten.
@@ -668,6 +674,17 @@ export function ProductView({
         onTools={onTools}
         onConfirm={(claim) => api.confirmClaim(ws.product, claim).then(onReload)}
         live={liveOf(n.id)}
+        list={
+          <ListSection
+            product={ws.product}
+            node={n}
+            list={ws.lists[n.id]}
+            measured={Boolean(leadOf(ws.readings[n.id]))}
+            onRule={(find) => patch(n.id, find ? { find } : { find: undefined }, `What belongs on “${unquote(n.label)}”`)}
+            onOpen={() => setListOf(n.id)}
+            onChanged={onReload}
+          />
+        }
         look={<CardLook node={n} onChange={(change, said) => patch(n.id, change, said)} />}
         copy={
           <div className="space-y-2">
@@ -1380,10 +1397,11 @@ export function ProductView({
       : null;
   // A link between two cards that each have a number carries the share that got through.
   const latest = (id: string) => leadOf(ws.readings[id]);
+  // A list's count is a size too: 1,042 found, 180 of them fit, so the link says 17%.
   const linkNote = (e: { from: string; to: string }) => {
-    const a = latest(e.from);
-    const b = latest(e.to);
-    return a && b && a.value > 0 ? `${((b.value / a.value) * 100).toFixed(b.value / a.value < 0.1 ? 1 : 0)}%` : null;
+    const a = sizeOf(e.from);
+    const b = sizeOf(e.to);
+    return a && b && b <= a ? `${countShort(b)} · ${((b / a) * 100).toFixed(b / a < 0.1 ? 1 : 0)}%` : null;
   };
   // Every number a connected tool reports, once per label: what a bet can count itself from.
   const counters = [...new Map(Object.values(ws.readings).flat().map((r) => [r.label.toLowerCase(), { label: r.label, value: r.value, source: r.source }])).values()];
@@ -1535,10 +1553,12 @@ export function ProductView({
       ...FACE_OF_KIND[sectionKind(n)],
       image: pictureOf(n),
       logo: logoFor(n.label, n.url),
-      line: r ? `${amount(r.value)} ${r.label}` : null,
+      line: r ? `${amount(r.value)} ${r.label}` : listWords(ws.lists[id]),
+      running: Boolean(ws.lists[id]?.job?.on),
       spark: r?.history ?? null,
       down: r ? realDrop(r.before, r.value) !== null : false,
-      quote: r ? null : quoteOf(id),
+      // A list's size says more than one quote from it.
+      quote: r || ws.lists[id]?.total ? null : quoteOf(id),
     };
   };
   // What's wrong with a card, on its corner: the worst of its checks.
@@ -2225,6 +2245,13 @@ export function ProductView({
           const m = menuActions(menu.target);
           return <ContextMenu x={menu.x} y={menu.y} title={m.title} actions={m.actions} onClose={() => setMenu(null)} />;
         })()}
+        <ListSheet
+          product={ws.product}
+          node={prod.nodes.find((x) => x.id === listOf) ?? null}
+          open={listOf !== null}
+          onOpenChange={(o) => !o && setListOf(null)}
+          running={listOf !== null && ws.lists[listOf]?.last?.status === "running"}
+        />
         <Sheet open={historyOpen} onOpenChange={setHistoryOpen} title="History" className="max-w-md">
           <History
             now={now}

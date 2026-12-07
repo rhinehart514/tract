@@ -2,6 +2,11 @@
 
 Jacob's own verdicts on rendered screens, newest first. See the design-verdicts skill.
 
+## 2026-12-07 · the board is the workflow: lists, jobs, numbers on links (Tract) · direction
+![](shots/2026-12-07-workflow-lists.png)
+> "if I had like a 1000 people, wouldn't be able to fit on this board … something that Claude is running continuously … the whole point of the canvas is just to be able to get a workflow set up … towards production" · then "make all these improvements"
+What he reacted to: a board where every person or place would be its own card. Shipped as lists. A card holds its rows as a count ("1,042 · +1,042 this week"), and its panel says what belongs on it, has the "Claude fills it" switch (Daily or Weekly), Fill it now, and Open the list, which opens a searchable table with Drop. Links carry how many got through ("140 · 13%"), and each step says Sketch, By hand or Claude runs it.
+
 ## 2026-12-07 · sections as lanes, with groups and a face per kind (Tract) · direction
 ![](shots/2026-12-07-sections-as-lanes.png)
 > "I think the sections need to be more clear with different cards and ways to break this down further."

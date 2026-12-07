@@ -57,6 +57,7 @@ export function CardPanel({
   onOpenCard,
   onFollow,
   live = null,
+  list = null,
 }: {
   card: Card;
   ws: Workspace;
@@ -84,6 +85,8 @@ export function CardPanel({
   onFollow?: () => void;
   // What Tract read from its real page: the page with its facts, or a rival's changes.
   live?: React.ReactNode;
+  // Its list: how many, what belongs on it, and whether Claude fills it (views/board/List.tsx).
+  list?: React.ReactNode;
 }) {
   const { node: n } = card;
   const brief = ws.briefs[n.id];
@@ -133,6 +136,12 @@ export function CardPanel({
           })}
         </div>
       </Section>
+
+      {list && (
+        <Section title="List" label="Its list">
+          {list}
+        </Section>
+      )}
 
       {live && (
         <Section title="Live" label="What Tract read from it">

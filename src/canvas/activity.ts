@@ -135,6 +135,8 @@ export interface Activity {
   checkpoints(product: string): Promise<Checkpoint[]>;
   checkpoint(product: string, idOrName: number | string): Promise<Checkpoint & { board: Architecture }>;
   setting(product: string, key: string): Promise<string | null>;
+  // Every setting whose key starts with `prefix`, in one read.
+  settings(product: string, prefix: string): Promise<Map<string, string>>;
   setSetting(product: string, key: string, value: string | null): Promise<void>;
 }
 
@@ -284,6 +286,7 @@ export const createActivity = (db: Sql): Activity => {
       if (!r) throw new Error(`No checkpoint ${typeof idOrName === "number" ? `#${idOrName}` : `“${idOrName}”`}. list_checkpoints says which there are.`);
       return checkpointOf(r);
     },
+    settings: async (product, prefix) => new Map((await db.all("select key, value from product_settings where product = ? and key like ?", product, `${prefix}%`)).map((r) => [str(r.key), str(r.value)])),
     setting: async (product, key) => {
       const r = await db.one("select value from product_settings where product = ? and key = ?", product, key);
       return r ? str(r.value) : null;

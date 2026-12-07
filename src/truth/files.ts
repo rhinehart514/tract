@@ -42,6 +42,7 @@ export const BoardSchema = z.object({
         shape: z.enum(SHAPES).optional(),
         area: z.enum(AREAS).optional(),
         image: z.string().optional(),
+        find: z.string().max(300).optional(),
       })
       .refine((n) => n.label.trim() || n.subject, { message: "a card needs a label (or a subject to show)", path: ["label"] }),
     )

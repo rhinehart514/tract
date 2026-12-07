@@ -89,7 +89,7 @@ export const edgeKey = (e: ArchEdge) => `${e.from}->${e.to}`;
 // Its shape says what kind of thing it is before its name is read: a person is a pill, what someone
 // said is a speech bubble, a promise is a bold statement, a page has its picture. Without a picture or
 // logo, its kind's icon.
-export type CardFace = { image?: string | null; logo?: string | null; line?: string | null; quote?: string | null; spark?: number[] | null; down?: boolean; shape?: "pill" | "bubble" | "statement" | "page" | null; icon?: ComponentType<{ className?: string }> | null };
+export type CardFace = { image?: string | null; logo?: string | null; line?: string | null; quote?: string | null; spark?: number[] | null; down?: boolean; shape?: "pill" | "bubble" | "statement" | "page" | null; icon?: ComponentType<{ className?: string }> | null; running?: boolean };
 // Room between stacked cards, as Tidy leaves it.
 const FLOW_GAP = 28;
 // A zoomed-out card's face, on screen: wide enough for a short name, tall enough for three lines.
@@ -1495,6 +1495,7 @@ function CompactFace({ label, figure, face, k, h, room, on }: { label: string; f
             <Icon className="size-3.5" />
           </span>
         ) : null}
+        {face?.running && <span title="Claude fills it" className="absolute top-1 right-1 size-1.5 animate-pulse rounded-full bg-claude" />}
         <span className="flex min-w-0 flex-col justify-center">
           <span className={cn("block text-xs leading-4 text-foreground", shape === "statement" ? "font-semibold" : shape === "bubble" ? "italic" : "font-medium", nameLines >= 3 ? "line-clamp-3" : nameLines === 2 ? "line-clamp-2" : "truncate")}>{shape === "bubble" ? `“${unquote(label)}”` : label}</span>
           {line && lines >= 2 && (

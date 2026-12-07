@@ -7,6 +7,7 @@ import { excerpt, unquote, writtenOnly } from "@core/claimtext.ts";
 import type { Area, ArchNode, Bet, Claim, NodeKind, NodeStatus, Reading, Workspace } from "@core/types.ts";
 import { cameBackWords, dayWords, OUTCOME_KINDS, shortLine, type Totals } from "@core/outcomes.ts";
 import { leadOf } from "@core/noise.ts";
+import { countShort } from "@core/lists.ts";
 
 // A group: the kind of card it holds, its tag on a card ("Demand"), and its heading in the section.
 export type Group = { kind: NodeKind; label: string | null; title: string };
@@ -157,7 +158,7 @@ export function signalOf(n: ArchNode, ws: Workspace, proofs: Claim[]): Signal | 
     return { kind: "text", text: first ? `${proofWord(first)} ${sourceOf(first)}` : "Nothing on file proves it yet", warn: false };
   }
   const saved = ws.evidence[n.id]?.length ?? 0;
-  if (saved) return { kind: "text", text: `${saved} saved ${saved === 1 ? "find points" : "finds point"} to it`, warn: false };
+  if (saved) return { kind: "text", text: `${countShort(saved)} on its list`, warn: false };
   if (n.kind === "surface") return { kind: "text", text: "Nothing counts visits yet", warn: false };
   if (n.kind === "conversion") return { kind: "text", text: "Nothing counts sign-ups yet", warn: false };
   if (n.kind === "loop") return { kind: "text", text: "Nothing counts who it brings", warn: false };
@@ -185,7 +186,7 @@ export function isWorking(n: ArchNode, ws: Workspace, proofs: Claim[]): string {
     return proofs.length ? "True today. The quote below is what proves it." : "Can't tell. Nothing on file proves it yet.";
   }
   const saved = ws.evidence[n.id]?.length ?? 0;
-  if (saved) return `${saved === 1 ? "One saved find points" : `${saved} saved finds point`} to it. Nothing counts it.`;
+  if (saved) return `${countShort(saved)} on its list. Nothing counts what they do yet.`;
   switch (n.kind) {
     case "audience":
       // "What they said" sits right under it and says so itself.

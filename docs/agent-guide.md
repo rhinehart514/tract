@@ -44,6 +44,7 @@ it's going), [product-map.md](product-map.md) (the sections and their status), t
 | `web/src/views/things/Live.tsx` | What Tract reads from a card's real page: the page's picture, facts and proof, a rival's changes. Its glance is on the card; `PageDetail` and `RivalDetail` are its detail in the card's panel. |
 | `web/src/views/board/Widgets.tsx`, `StartHere.tsx` | The board's own widgets (the bet in Growth; sources, facts, shipped, drafts from ⌘K) and the Claude tab's Start here. |
 | `src/core/layout.ts` | Tidy: the board as a layered diagram, sections left to right ([adr 0019](adr/0019-one-board-five-sections.md)). |
+| `src/core/lists.ts`, `web/src/views/board/List.tsx` | A card's list: the finds pinned to it as a count and a table, its `find` rule, and the job that has Claude fill it (`startListSchedule` in `src/canvas/schedule.ts`) ([adr 0020](adr/0020-the-board-is-the-workflow.md)). |
 | `web/src/components/ui/` | Primitives on Base UI (button, menu, popover, sheet, tooltip...). `patterns/` holds shared patterns. |
 | `web/src/views/dev/Gallery.tsx` | Every component in its states at `#/dev`, screenshotted by `e2e/gallery.spec.ts`. |
 | `COMPONENTS.md`, `DESIGN.md` | What each component is for, and the repo's design rules. Update them when you change a surface. |

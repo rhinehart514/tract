@@ -155,6 +155,10 @@ Recorded in [explorations/ux](./explorations/ux/README.md), direction 2 with dir
   laid out as a diagram; each card shows what Tract read from it at a glance, its panel shows the detail
   with proof under every sentence, and every card has four capabilities (Observe, Explore, Execute,
   Measure). The pen.dev look ([adr 0019](./adr/0019-one-board-five-sections.md)).
+- **The board is the workflow, not the market.** A card's list holds its rows (the finds pinned to
+  it), shown as a count and opened as a table. Claude fills a list on a schedule once the person says
+  what belongs on it and turns its job on, and links say how many got through
+  ([adr 0020](./adr/0020-the-board-is-the-workflow.md)).
 - **Across products:** a ranked list of decisions above a portfolio table.
 - **Thirteen interactions work on every object:** select, open, edit, connect, compare, ask, make,
   check, watch, fork, decide, history, publish.

@@ -99,6 +99,8 @@ export const apply = (qc: QueryClient, e: Change, readRow?: ReadRow) => {
   if (e.kind === "file" || e.kind === "offer" || e.kind === "products") void qc.invalidateQueries({ queryKey: keys.offer(e.product) });
   // The real things read the board, the facts and the copy.
   void qc.invalidateQueries({ queryKey: keys.things(e.product) });
+  // A find pinned to a card, or a run that filled one: that card's open list reads again.
+  if (e.kind === "signals" || e.kind === "requests") void qc.invalidateQueries({ queryKey: ["list", e.product] });
   // A save in flight answers with the board itself; a load now could land under it, so it waits.
   afterSaves(qc, e.product);
 };

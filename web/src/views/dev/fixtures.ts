@@ -140,6 +140,7 @@ export const ws: Workspace = {
   },
   history,
   evidence: {},
+  lists: {},
   previews: [{ url: "https://strelva.com/website-check", title: "Free website check · Strelva", description: "Find what's broken on a client's site in a minute: links, forms, speed and what changed since last week.", image: null, fetchedAt: AT }],
   requests,
   readings: { "website-check": [{ nodeId: "website-check", label: "Visits", value: 412, period: "last 7 days", source: "Vercel", at: AT, before: 351, history: [180, 220, 205, 260, 300, 351, 412] }] },
