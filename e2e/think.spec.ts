@@ -6,7 +6,6 @@ import { expect, test } from "@playwright/test";
 import { RUN_DIR } from "../playwright.config.ts";
 import { createGtm } from "../src/app.ts";
 import { buildServer } from "../src/mcp/server.ts";
-import type { Architecture, ArchNode } from "../src/core/types.ts";
 import { connectStore } from "../src/shared/storehost.ts";
 
 const FILE = `${RUN_DIR}strelva/strelva.tract`;
@@ -17,18 +16,11 @@ test.beforeAll(async () => {
   const gtm = await createGtm(await connectStore(`${RUN_DIR}tract.pg`, { sqlite: `${RUN_DIR}tract.db` }));
   type Tool = { handler: (a: unknown) => Promise<unknown> };
   const tools = (buildServer(gtm) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools;
-  const now = await gtm.truth.architecture("strelva");
-  const note = (id: string, label: string, extra: Partial<ArchNode> = {}): ArchNode => ({ id, kind: "note", status: "idea", label, at: [2000, 200], ...extra });
-  const next: Architecture = {
-    ...now,
-    nodes: [
-      ...now.nodes,
-      note("c-opening", "4 agencies asked if it works with Codex. It does, and no page says so.", { by: "claude", on: "mcp-registry", act: "Make the listing" }),
-      note("c-loose", "Nothing on the board asks for Slack. New intent, or a detour?", { by: "claude" }),
-    ],
-    edges: [...now.edges, { from: "agents", to: "mcp-registry", label: "opening", says: "asked · already true · not said" }],
-  };
-  await (tools.propose_architecture as Tool).handler({ product: "strelva", description: "Thought on the board.", architecture: next, agent: "Claude" });
+  const call = (name: string, args: Record<string, unknown>) => (tools[name] as Tool).handler({ product: "strelva", agent: "Claude", ...args });
+  // Claude thinking on the board through its own tools, as an agent over MCP does.
+  await call("draw_line", { from: "agents", to: "mcp-registry", kind: "opening", says: "asked · already true · not said" });
+  await call("comment_on_board", { text: "4 agencies asked if it works with Codex. It does, and no page says so.", on: "mcp-registry", act: "Make the listing" });
+  await call("comment_on_board", { text: "Nothing on the board asks for Slack. New intent, or a detour?" });
 });
 
 test.afterAll(() => writeFileSync(FILE, before));
@@ -49,7 +41,7 @@ test("Claude's comments lead the List, openings first, and Not now clears one", 
   await expect(raised.getByRole("button").first()).toContainText("Opening");
   await expect(raised.getByRole("button", { name: "Make the listing" })).toBeVisible();
   await raised.getByRole("button", { name: "Clear" }).click();
-  await expect.poll(() => readFileSync(FILE, "utf8").includes("- id: c-loose"), { timeout: 10_000 }).toBe(false);
+  await expect.poll(() => readFileSync(FILE, "utf8").includes("asks for Slack"), { timeout: 10_000 }).toBe(false);
   await expect(page.getByRole("region", { name: "Notes" }).or(page.getByRole("region", { name: "Ideas" })).first()).toBeVisible();
 });
 

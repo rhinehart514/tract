@@ -179,6 +179,7 @@ export function FreeCanvas({
   pins = {},
   onPin,
   ghosts = null,
+  ghostLines = null,
   claude = null,
   linkNote,
   onLinkKind,
@@ -243,6 +244,8 @@ export function FreeCanvas({
   onPin?: (id: string) => void;
   // Claude's cards waiting for your keep: drawn faded until you keep them.
   ghosts?: Set<string> | null;
+  // Lines Claude drew that wait for your keep (from->to): drawn faded, like its cards.
+  ghostLines?: Set<string> | null;
   // Claude at work, as a cursor: on the cards it's working on, or the middle of the view.
   claude?: { on: string[]; label: string; color?: string } | null;
   // A card's number ("41 sign-ups"), shown under its name when zoomed out too far to read the card.
@@ -1160,7 +1163,7 @@ export function FreeCanvas({
               const lit = litOf(e);
               // Every link is a hairline until a card it touches is selected or under the pointer.
               return (
-                <g key={edgeKey(e)} className={cn(far && "hidden")}>
+                <g key={edgeKey(e)} className={cn(far && "hidden", ghostLines?.has(`${e.from}->${e.to}`) && "opacity-45")}>
                   <path d={p.d} fill="none" strokeWidth={(on ? 2.5 : lit ? 2 : MEANING[e.label ?? ""] ? 1.6 : 1) / Math.max(view.k, 0.5)} strokeDasharray={e.label === "tries" || e.label === "opening" ? "5 4" : e.label === "backs" || e.label === "about" ? "2 4" : undefined} className={cn("transition-[stroke,opacity] duration-150", on || lit ? "stroke-selection" : MEANING[e.label ?? ""] ?? (anyLit ? "stroke-muted-foreground/10" : "stroke-muted-foreground/25"))} />
                   <path
                     d={p.d}

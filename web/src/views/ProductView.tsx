@@ -1517,9 +1517,14 @@ export function ProductView({
   // sits on them. While Claude works, the cursor sits on what it's working on.
   const ghosts = last && !settled ? new Set(last.added) : null;
   const working = running[0] ?? null;
-  const claudeCursor = working
-    ? { on: working.selection, label: `Claude · ${working.progress || working.steps.at(-1) || "reading"}`.slice(0, 48), color: agentColor("Claude") }
-    : ghosts?.size
+  // An agent answering over MCP says where it is (show_working): on an open request, or with none.
+  const saying = working ?? ws.requests.find((r) => r.status === "open" && r.on?.length && r.progress) ?? null;
+  const present = (ws.presence ?? [])[0] ?? null;
+  const claudeCursor = saying
+    ? { on: saying.on?.length ? saying.on : saying.selection, label: `Claude · ${saying.progress || saying.steps.at(-1) || "reading"}`.slice(0, 48), color: agentColor("Claude") }
+    : present
+      ? { on: present.on, label: `${present.who === "Claude Code" ? "Claude" : present.who} · ${present.doing}`.slice(0, 48), color: agentColor(present.who) }
+      : ghosts?.size
       ? { on: last?.added ?? [], label: agentLabel === "Claude Code" ? "Claude" : agentLabel, color: agentColor(agentLabel) }
       : null;
   // A link between two cards that each have a number carries the share that got through.
@@ -2256,6 +2261,7 @@ export function ProductView({
                   sectionOf={sectionOfFrame}
                   laneArea={(col) => COLUMNS[col]?.area}
                   ghosts={ghosts}
+                  ghostLines={last && !settled && last.lines?.length ? new Set(last.lines) : null}
                   claude={claudeCursor}
                   linkNote={linkNote}
                   onLinkKind={setLinkKind}
