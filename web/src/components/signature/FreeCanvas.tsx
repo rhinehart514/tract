@@ -20,7 +20,7 @@ import { Toolbar } from "@base-ui/react/toolbar";
 import { animate, AnimatePresence, motion, MotionConfig, useIsPresent, useReducedMotion, type AnimationPlaybackControls } from "motion/react";
 import { MousePointer2, Plus, StickyNote, X } from "lucide-react";
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type PointerEvent as RPointerEvent, type ReactNode, type Ref } from "react";
-import { frameOf } from "@core/shapes.ts";
+import { faceName, frameOf } from "@core/shapes.ts";
 import type { Area, ArchEdge, BoardFrame, NodeKind } from "@core/types.ts";
 import { FloatPanel, modalOpen, typing } from "@/components/patterns/FloatPanel";
 import { Button } from "@/components/ui/button";
@@ -1572,7 +1572,7 @@ function CompactFace({ label, figure, face, k, h, room, on }: { label: string; f
         ) : null}
         {face?.running && <span title="Claude fills it" className="absolute top-1 right-1 size-1.5 animate-pulse rounded-full bg-claude" />}
         <span className="flex min-w-0 flex-col justify-center">
-          <span className={cn("block text-xs leading-4 text-foreground", shape === "statement" ? "font-semibold" : shape === "bubble" ? "italic" : "font-medium", nameLines >= 3 ? "line-clamp-3" : nameLines === 2 ? "line-clamp-2" : "truncate")}>{shape === "bubble" ? `“${unquote(label)}”` : label}</span>
+          <span className={cn("block text-xs leading-4 text-foreground", shape === "statement" ? "font-semibold" : shape === "bubble" ? "italic" : "font-medium", nameLines >= 3 ? "line-clamp-3" : nameLines === 2 ? "line-clamp-2" : "truncate")}>{shape === "bubble" ? `“${unquote(faceName(label))}”` : faceName(label)}</span>
           {line && lines >= 2 && (
             <span className={cn("flex items-center gap-1.5 text-xs leading-4 tabular-nums", face?.down ? "text-destructive" : "text-muted-foreground", face?.quote && "italic")}>
               <span className="truncate">{line}</span>

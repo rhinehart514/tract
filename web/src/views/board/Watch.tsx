@@ -61,9 +61,12 @@ const CheckIcon = ({ c }: { c: GtmCheck }) => (c.level === "fail" ? <CircleX cla
 
 export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix }: { checks: GtmChecks; checking: boolean; onCheck: () => void; onOpen: (c: GtmCheck) => void; onFix: (() => void) | null }) {
   const reds = checks.checks.filter((c) => c.level === "fail").length;
+  // A check's detail folds under it: Show can only open one place, and some checks (several numbers,
+  // facts nobody vouched for) have no one place to open.
+  const [open, setOpen] = useState<string | null>(null);
   return (
     <section aria-label="Checks" className="space-y-2 border-t border-border px-2 pt-2 pb-3">
-      <h2 className="flex h-8 items-center px-2 text-xs font-medium text-muted-foreground">Checks, run on every write</h2>
+      <h2 className="flex h-8 items-center px-2 text-xs font-medium text-muted-foreground">Checks</h2>
       {checks.checks.length === 0 ? (
         <p className="flex items-center gap-2 px-2 text-sm text-foreground">
           <CircleCheck className="size-4 text-success" aria-hidden="true" /> Everything passes.
@@ -72,14 +75,19 @@ export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix }: { chec
         <ul className="space-y-1" aria-label="What to fix">
           {checks.checks.map((c) => (
             <li key={c.id}>
-              <button type="button" onClick={() => onOpen(c)} disabled={!c.card && !c.asset} className="flex w-full items-start gap-2.5 rounded-tile px-2.5 py-2 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection disabled:hover:bg-transparent">
-                <CheckIcon c={c} />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm text-foreground">{c.title}</span>
-                  {c.detail && <span className="block text-xs text-muted-foreground">{c.detail}</span>}
-                </span>
-                {(c.card || c.asset) && <span className="shrink-0 text-xs text-muted-foreground">Show</span>}
-              </button>
+              <div className="flex items-start gap-1 rounded-tile hover:bg-muted">
+                <button type="button" onClick={() => onOpen(c)} disabled={!c.card && !c.asset} className="flex min-w-0 flex-1 items-start gap-2.5 rounded-tile px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection">
+                  <CheckIcon c={c} />
+                  <span className="min-w-0 flex-1 text-sm text-foreground">{c.title}</span>
+                  {(c.card || c.asset) && <span className="shrink-0 text-xs text-muted-foreground">Show</span>}
+                </button>
+                {c.detail?.trim() && (
+                  <button type="button" aria-expanded={open === c.id} onClick={() => setOpen(open === c.id ? null : c.id)} className="shrink-0 rounded-tile px-2 py-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
+                    {open === c.id ? "Hide" : "Details"}
+                  </button>
+                )}
+              </div>
+              {open === c.id && c.detail?.trim() && <p className="px-9 pb-2 text-xs whitespace-pre-wrap text-muted-foreground">{c.detail}</p>}
             </li>
           ))}
         </ul>
@@ -150,8 +158,8 @@ export function NumbersStrip({ readings, nodes, bet, activity, onCard, track = n
             title={undefined}
             className="flex h-7 shrink-0 items-center gap-2 rounded-full px-2.5 text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection"
           >
-            {/* A drop is said in red words and a red line; the chip itself stays quiet like the rest. */}
-            <span className="max-w-[14ch] truncate text-muted-foreground">{n?.label ?? r.nodeId}</span>
+            {/* The number and what it counts; its card's name is a click away. A drop is said in red. */}
+            <span className="sr-only">{n?.label ?? r.nodeId}: </span>
             <span className="font-medium text-foreground tabular-nums">
               {amount(r.value)} {r.label}
             </span>

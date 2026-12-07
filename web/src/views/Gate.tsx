@@ -4,6 +4,8 @@
 // one obvious action. The first row's action is the screen's one solid button.
 
 import { localDay } from "@core/dates.ts";
+import { unquote } from "@core/claimtext.ts";
+import { faceName } from "@core/shapes.ts";
 import { useState } from "react";
 import type { Bet, GateItem, Stage } from "@core/types.ts";
 import { Button } from "@/components/ui/button";
@@ -70,7 +72,7 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null): MainActio
     case "count": {
       // The change to the product's code that makes the bet countable stands in for the count.
       const change = t.ref?.change;
-      return change !== undefined ? { label: "Prepare the pull request", run: () => api.startChange(change) } : { label: "Count it", open: (a) => a.count() };
+      return change !== undefined ? { label: "Prepare the PR", run: () => api.startChange(change) } : { label: "Count it", open: (a) => a.count() };
     }
     case "copy":
     case "alert": {
@@ -116,7 +118,7 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null): MainActio
       // A pull request waiting on your merge opens on GitHub; anything else is a yes to prepare it.
       const url = t.ref?.url;
       if (url && t.title.startsWith("Waiting on your merge")) return { label: "Open the pull request", run: () => Promise.resolve(window.open(url, "_blank", "noopener")) };
-      return { label: t.title.startsWith("Change the product") ? "Prepare the pull request" : "Try again", run: () => api.startChange(change) };
+      return { label: t.title.startsWith("Change the product") ? "Prepare the PR" : "Try again", run: () => api.startChange(change) };
     }
     case "setup":
       return { label: "Turn it on", run: () => api.commitCheck(product), hold: true };
@@ -124,6 +126,11 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null): MainActio
       return t.id === "advice-taken" ? { label: "Done", run: () => api.doneAdvice(product), hold: true } : { label: "Take it", run: () => api.adoptAdvice(product), hold: true };
   }
 };
+
+// An action that vouches for exact words (a fact is true, the code's words replace a fact, a proposal
+// is accepted) shows those words in full before the click: a short name can drop the qualifier that matters.
+export const vouches = (t: GateItem): boolean => (t.kind === "fact" && !t.id.startsWith("fact-lost-")) || t.kind === "proposal";
+export const fullOf = (t: GateItem): string => [t.title, t.sub].filter((x) => x?.trim()).join(" · ");
 
 // The item in a few words, for a widget row: the full title stays in the Inbox and its detail.
 export const shortOf = (t: GateItem, bet: Bet | null): string => {
@@ -136,11 +143,11 @@ export const shortOf = (t: GateItem, bet: Bet | null): string => {
     case "copy":
       return t.title.replace("Read Claude's words for ", "Read ");
     case "fact":
-      return after("Is this true? ") ? `True? ${after("Is this true? ")}` : t.title;
+      return after("Is this true? ") ? `True? ${faceName(after("Is this true? ") ?? "")}` : t.title;
     case "proposal": {
       if (t.ref?.proposals?.length) return `${t.ref.proposals.length} facts proven by code`;
       const mine = /^Your fact says (.+?)\. The code says/.exec(t.title)?.[1];
-      return mine ? `Code disagrees: ${mine}` : t.title;
+      return mine ? `Code disagrees: ${faceName(unquote(mine))}` : t.title;
     }
     case "change":
       return after("Change the product: ") ?? t.title;
@@ -273,7 +280,7 @@ export function Gate({ product, items, bet, actions, onChanged, flat = false }: 
                 )}
                 {t.kind === "count" && t.ref?.change !== undefined && (
                   <Button size="sm" variant="ghost" disabled={off} onClick={actions.count}>
-                    Count by hand
+                    By hand
                   </Button>
                 )}
                 {(t.kind === "change" || t.kind === "count") && t.ref?.change !== undefined && !t.title.startsWith("Waiting on your merge") && (

@@ -280,8 +280,8 @@ test("coming back after a while: the catch-up pass until you finish it, then the
   // Leaving before it's done (a reload here) doesn't count as having looked: it's still there.
   await page.reload();
   await expect(pass).toBeVisible();
-  await page.keyboard.press("ArrowRight");
-  await expect(pass.getByText(/^2 of \d+$/)).toBeVisible();
+  // It walks what happened while you were away; what waits on you stays in Start here.
+  await expect(pass.getByText("Waiting on you")).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(pass).toBeHidden();
   // Finished, it marks the time: back within the hour goes straight to the board.
@@ -376,13 +376,13 @@ test("the selection bar says what a selected card can do, and right-click says t
 
 test("a card from Claude offers Keep and Undo over it, and the hint says the keys", async ({ page }) => {
   writeFileSync(FILE, original.replace(/\n {4}settled: true/g, ""));
-  await expect(page.getByRole("note").filter({ hasText: "Tab keeps them" })).toBeVisible({ timeout: 5000 });
+  await expect(page.getByRole("note").filter({ hasText: "Tab keeps" })).toBeVisible({ timeout: 5000 });
   await cardNamed(page, "Change receipt").first().click();
   const bar = page.getByRole("toolbar", { name: "Selection" });
   await expect(bar.getByText("From Claude")).toBeVisible();
   await bar.getByRole("button", { name: /^Keep/ }).click();
   await expect.poll(() => fileHas("settled: true"), { timeout: 5000 }).toBe(true);
-  await expect(page.getByRole("note").filter({ hasText: "Tab keeps them" })).toBeHidden();
+  await expect(page.getByRole("note").filter({ hasText: "Tab keeps" })).toBeHidden();
 });
 
 test("the board's own menu tidies it into frames, then shows each frame's totals", async ({ page }) => {
@@ -395,22 +395,19 @@ test("the board's own menu tidies it into frames, then shows each frame's totals
   await expect(page.getByText(/^\d+ cards?$/).first()).toBeVisible({ timeout: 5000 });
 });
 
-test("getting started folds to its progress, opens to four first steps, and Hide puts it away for good", async ({ page }) => {
-  // It sits at the foot of what needs a look.
+test("what waits on you reads in a few words: one row a line in the Inbox, no second checklist", async ({ page }) => {
   await look(page);
-  const list = page.getByRole("region", { name: "Getting started" });
-  await expect(list.getByRole("heading", { name: /Getting started · \d of 4/ })).toBeVisible();
-  // Folded to its progress until you open it: the Inbox says what to do now.
-  await expect(list.getByRole("button", { name: "Write the bet" })).toBeHidden();
-  await list.getByRole("button", { name: /Getting started/ }).click();
-  await expect(list.getByRole("button", { name: "Write the bet" })).toBeEnabled();
-  await list.getByRole("button", { name: "Hide" }).click();
-  await expect(list).toBeHidden();
-  await page.reload();
-  await expect(cardNamed(page, "Agency owners")).toBeVisible();
-  await look(page);
-  await expect(page.getByRole("region", { name: "Inbox" })).toBeVisible();
+  const inbox = page.getByRole("region", { name: "Inbox" });
+  await expect(inbox).toBeVisible();
+  // Start here owns the first steps: the look pill holds the Inbox and the checks, nothing else.
   await expect(page.getByRole("region", { name: "Getting started" })).toBeHidden();
+  // Every row is a short label, never a quoted fact or a file path.
+  const rows = await inbox.getByRole("listitem").allInnerTexts();
+  expect(rows.length).toBeGreaterThan(0);
+  for (const row of rows) {
+    expect(row.split(/\s+/).length, row).toBeLessThanOrEqual(12);
+    expect(row, row).not.toMatch(/\.(ts|tsx|md)\b|“.+”.+“/);
+  }
 });
 
 test("an agent's run from any harness lands live: the run, the feed, a number that dropped, kept as one", async ({ page }) => {
@@ -543,11 +540,11 @@ test("a change to the product's code an agent proposes waits on the person, who 
     // It lands live in the Inbox, and opens as one decision with the person's two choices.
     await look(page);
     const inbox = page.getByRole("region", { name: "Inbox" });
-    await inbox.getByRole("button", { name: /Change the product: Carry \?ref= through signup/ }).click({ timeout: 8000 });
+    await inbox.getByRole("button", { name: /^Carry \?ref= through signup/ }).click({ timeout: 8000 });
     const panel = page.getByRole("dialog", { name: "Waiting on you" });
     await expect(panel.getByText(/merging it is your yes/)).toBeVisible();
     // Without Claude Code it says so plainly, and nothing changes.
-    await panel.getByRole("button", { name: "Prepare the pull request" }).click();
+    await panel.getByRole("button", { name: "Prepare the PR" }).click();
     await expect(panel.getByRole("alert")).toHaveText("Changing the product needs Claude Code on this computer.");
     await panel.getByRole("button", { name: "Let it go" }).click();
     await expect(panel).toBeHidden({ timeout: 5000 });

@@ -200,13 +200,28 @@ function Turn({
 }
 
 // The turns alone, for an editor or the bar: what was asked, the steps, the answer.
+// Older than a day and finished: folded under "Earlier", so the tab leads with what's live.
+const FOLD_MS = 24 * 60 * 60 * 1000;
+const sqlMs = (s: string) => Date.parse(s.includes("T") ? s : `${s.replace(" ", "T")}Z`);
+
 export function Conversation({ requests, arch, runner, onChanged, onError }: { requests: AgentRequest[]; arch: Architecture; runner: string | null; onChanged: () => void; onError: (m: string) => void }) {
-  const turns = [...requests].reverse();
+  const [now] = useState(() => Date.now());
+  const [earlier, setEarlier] = useState(false);
+  const all = [...requests].reverse();
+  const old = all.filter((r) => (r.status === "done" || r.status === "failed") && now - sqlMs(r.createdAt) > FOLD_MS);
+  const turns = earlier ? all : all.filter((r) => !old.includes(r));
   // Card names only: an id with no card (copy, a deleted card) never shows as text.
   const labels = (ids: string[]) => ids.flatMap((id) => arch.nodes.find((n) => n.id === id)?.label ?? []);
-  if (turns.length === 0) return null;
+  if (all.length === 0) return null;
   return (
     <ol className="space-y-5">
+      {old.length > 0 && (
+        <li>
+          <button type="button" aria-expanded={earlier} onClick={() => setEarlier((e) => !e)} className="text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
+            {earlier ? "Hide earlier" : `Earlier · ${old.length}`}
+          </button>
+        </li>
+      )}
       {turns.map((r) => (
         <Turn
           key={r.id}

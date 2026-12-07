@@ -12,6 +12,13 @@ export default defineConfig({
   workers: 1,
   snapshotPathTemplate: "{testDir}/__screenshots__/{testFilePath}/{arg}{ext}",
   expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.01, animations: "disabled" } },
-  use: { baseURL: `http://127.0.0.1:${PORT}`, ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
+  // The fixture's board has no sections: mark it laid out already, so opening it doesn't tidy it under
+  // every test. board.spec.ts clears this to check that a never-sorted board lays itself out once.
+  use: {
+    baseURL: `http://127.0.0.1:${PORT}`,
+    ...devices["Desktop Chrome"],
+    viewport: { width: 1440, height: 900 },
+    storageState: { cookies: [], origins: [{ origin: `http://127.0.0.1:${PORT}`, localStorage: [{ name: "tract:laid-out:strelva", value: "1" }] }] },
+  },
   webServer: { command: "node e2e/serve.ts", url: `http://127.0.0.1:${PORT}/api/state`, reuseExistingServer: false, timeout: 30_000 },
 });
