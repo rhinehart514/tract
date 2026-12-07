@@ -11,14 +11,17 @@ import { leadOf } from "@core/noise.ts";
 export type Group = { kind: NodeKind; label: string | null };
 export type Column = { title: string; groups: Group[] };
 
-// Four lanes, left to right: who buys (and what they want, in their words), where they find
-// you, why it's true, and how they pay. A lane's first group is what "+ Add" makes. The
-// stored kinds don't change; this is only how they're laid out.
+// Five sections, left to right, that cover a business and its market: where it can win (Market),
+// why someone would choose it (Product), how the world meets it (Presence), how it reaches people
+// (Distribution) and whether it's growing (Growth). A section's first group is what "+ Add" makes.
+// The stored kinds don't change; this is only how they're laid out. Tidy frames each section, so
+// a person can rename, merge or split them like any frame.
 export const COLUMNS: Column[] = [
-  { title: "Who", groups: [{ kind: "audience", label: null }, { kind: "intent", label: "What they want" }, { kind: "competitor", label: "Who they'd pick instead" }] },
-  { title: "Where", groups: [{ kind: "surface", label: null }, { kind: "partner", label: "Who could send them" }] },
-  { title: "Proof", groups: [{ kind: "value", label: null }] },
-  { title: "Pay", groups: [{ kind: "conversion", label: null }, { kind: "loop", label: "What brings the next one" }] },
+  { title: "Market", groups: [{ kind: "audience", label: null }, { kind: "intent", label: "Demand" }, { kind: "competitor", label: "Rival" }] },
+  { title: "Product", groups: [{ kind: "value", label: null }] },
+  { title: "Presence", groups: [{ kind: "surface", label: null }] },
+  { title: "Distribution", groups: [{ kind: "partner", label: null }, { kind: "loop", label: "Loop" }] },
+  { title: "Growth", groups: [{ kind: "conversion", label: null }] },
 ];
 
 // Only things you build have a build status. People, needs and promises don't.
@@ -208,6 +211,48 @@ export type NextStep = { text: string; primary: Ask; more: Ask[] };
 
 // Words Claude writes for me become a draft I approve, never text stuffed into a card.
 const NOSEND = "Put the words in a draft I can read and approve: first add_signal (kind product, source_name \"claude\", a title saying what it's for), then draft_frame with that find and the right channel (post, page or email). Don't put the copy in the card's description, and don't send anything.";
+
+// ------------------------------------------------------------------ four capabilities, on every card
+
+// What an agent can do with any card: see what's real (Observe), find other ways to win (Explore),
+// make a change (Execute) and put a number on it (Measure). Observe reads the card's own kind of
+// reality; the other three are the same everywhere. Claude proposes; the person decides.
+export type Capability = "observe" | "explore" | "execute" | "measure";
+export const CAPABILITIES: { id: Capability; label: string }[] = [
+  { id: "observe", label: "Observe" },
+  { id: "explore", label: "Explore" },
+  { id: "execute", label: "Execute" },
+  { id: "measure", label: "Measure" },
+];
+
+export function powersFor(n: ArchNode): Record<Capability, Ask> {
+  const l = unquote(n.label);
+  const url = n.url && /^https?:\/\//.test(n.url) ? n.url : null;
+  const observe = ((): string => {
+    switch (n.kind) {
+      case "audience":
+        return `Find where ${lowerFirst(l)} are and what they say about this problem, in their own words. For each real quote, call add_signal with the exact words, where it came from as source_name and source_url, then link_evidence to the card "${n.id}". Add the places they gather as cards linked to this one. Never your own summary.`;
+      case "intent":
+        return `Find where and how often people ask "${l}" (search, forums, communities). Put what you find on this card in short lines with links.`;
+      case "competitor":
+        return `Read ${l}${url ? ` (${url})` : ""} as a buyer would: what they promise, their price, what changed lately. Put three short lines on this card, with links.`;
+      case "value":
+        return `Check "${l}" against the code and our facts. Is it true today? Say what backs it, file and line.`;
+      case "surface":
+        return url ? `Read ${url} as a first-time visitor: what it says, what it promises, what's missing. Three short lines on this card.` : `Find where "${l}" lives and who is there. Put the link and one line on this card.`;
+      case "partner":
+        return `Find out who ${l} reaches and what they care about. Two short lines on this card, with links.`;
+      default:
+        return `Look at what's real about "${l}" today, from the code, the live pages and the connected tools. Three short lines on this card.`;
+    }
+  })();
+  return {
+    observe: { label: "Observe", ask: observe },
+    explore: { label: "Explore", ask: `List three different ways to win with "${l}" that we aren't trying, one line each, ranked by how much each would move the bet. Add the best one as an idea card linked to "${n.id}".` },
+    execute: { label: "Execute", ask: `Make the one most useful change for "${l}" now: a change to the board, a draft (${NOSEND}), or a change to the product's code with propose_code_change, whichever fits. Say in one line what you did. Never send or publish anything.` },
+    measure: { label: "Measure", ask: `Put a number on "${l}": find what measures it in the connected tools or the code and record it on this card. Visits, sign-ups, replies or revenue, never deploys. If nothing measures it, say exactly what would.` },
+  };
+}
 
 // Claude's advised next step for this card wins over Tract's own guess; its buttons stay.
 export function nextFor(n: ArchNode, ws: Workspace, bet: Bet | null, proofs: Claim[]): NextStep {

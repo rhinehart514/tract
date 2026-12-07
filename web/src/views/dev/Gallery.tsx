@@ -36,7 +36,7 @@ import { nextFor, placeClaims } from "../story/plain";
 import { StoryCard, type Card } from "../story/StoryCard";
 import { BetCard } from "@/components/patterns/Bet";
 import { ChangeReview } from "../board/ChangeReview";
-import { ProofLine, Tracked } from "../things/RealThings";
+import { ProofLine, Tracked } from "../things/Live";
 import { assets, bet, claims, drafting, empty, outUntrue, LONG_LABEL, nodes, requests, waiting, ws } from "./fixtures";
 
 const noop = () => undefined;

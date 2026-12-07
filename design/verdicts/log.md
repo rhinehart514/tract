@@ -2,6 +2,11 @@
 
 Jacob's own verdicts on rendered screens, newest first. See the design-verdicts skill.
 
+## 2026-12-07 · one board in five sections (Tract) · direction, then accept the diagram layout
+![](shots/2026-12-07-one-board-sections.png)
+> "why can't it just be a free form canvas? · why have "things" · I'd run with five default sections … Market. Product. Presence. Distribution. Growth … Observe, Explore, Execute, Measure … Sources, drafts, tasks, agent activity, research, integrations, evidence and history … none deserves to define the experience · need to organize WAYYY better like a mermaid diagram"
+What he reacted to: two views of the same cards (Things and the Map), a Map in lanes named Who / Where / Proof / Pay, cards carrying sentences, and a Tidy that stacked every lane into one tall column. Shipped as one board in his five sections, laid out like a flowchart (a section is one centred column, linked cards level), each card a name and what Tract read from it, Observe / Explore / Execute / Measure on every card, and only the bet as a widget by default.
+
 ## 2026-12-07 · the Things canvas (Tract) · reject cards of sentences, want widgets with agent powers
 ![](shots/2026-12-07-start-here-widget.png)
 > "the canvas should be the widgets , no sentences think of it as a way to catch the eye and get ideas fast and if needing more click and open a complex modal · words should be always quite short and should be more about powers to the agent"

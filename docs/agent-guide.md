@@ -41,7 +41,9 @@ it's going), [product-map.md](product-map.md) (the sections and their status), t
 | `web/src/components/signature/FreeCanvas.tsx` | The canvas: pan and zoom, frames, links, ghost cards, flashes, hover bar, overview. |
 | `web/src/views/story/` | `StoryCard` (a card in one of nine shapes), `CardPanel` (the inspector), `BetSentence`, `plain.tsx` (the plain words and the lanes). |
 | `web/src/views/board/` | Parts around the canvas: `Panels` (GTMs, Inbox, Layers, CardLook), `Watch` (look pill, checks, numbers, Activity, replay), `ChangeReview`, `CommandPalette`, `Compare`. |
-| `web/src/views/things/RealThings.tsx` | The "Things" view: the real pages, buyers and rivals as widgets on a canvas (a picture or name, a few stats, what Claude can do); a click opens the full card in a sheet. |
+| `web/src/views/things/Live.tsx` | What Tract reads from a card's real page: the page's picture, facts and proof, a rival's changes. Its glance is on the card; `PageDetail` and `RivalDetail` are its detail in the card's panel. |
+| `web/src/views/board/Widgets.tsx`, `StartHere.tsx` | The board's own widgets (the bet in Growth; sources, facts, shipped, drafts from ⌘K) and the Claude tab's Start here. |
+| `src/core/layout.ts` | Tidy: the board as a layered diagram, sections left to right ([adr 0019](adr/0019-one-board-five-sections.md)). |
 | `web/src/components/ui/` | Primitives on Base UI (button, menu, popover, sheet, tooltip...). `patterns/` holds shared patterns. |
 | `web/src/views/dev/Gallery.tsx` | Every component in its states at `#/dev`, screenshotted by `e2e/gallery.spec.ts`. |
 | `COMPONENTS.md`, `DESIGN.md` | What each component is for, and the repo's design rules. Update them when you change a surface. |
@@ -49,24 +51,31 @@ it's going), [product-map.md](product-map.md) (the sections and their status), t
 
 ## The product view today (wide screens)
 
-As of PR #42, December 2026:
+As of PR #43, December 2026 ([adr 0019](adr/0019-one-board-five-sections.md)):
 
 - **One top bar:**
   - the product menu;
   - the open GTM's name, which opens the GTMs list, Compare and the file;
   - the numbers;
-  - Things or Map in the middle;
   - "Claude is working";
   - one pill that counts what needs a look and opens the Inbox, the checks and Getting started;
   - ⌘K.
-- **No left panel.** The canvas takes the full width. Layers float over the Map from the toolbar
-  (remembered in `localStorage` under `tract:layers`).
+- **One board, no left panel.** The canvas takes the full width, in five sections left to right: Market,
+  Product, Presence, Distribution, Growth (`COLUMNS` in `views/story/plain.tsx`). Tidy (⌘K, or "Lay out by
+  section" on a board never sorted) lays it out as a diagram (`src/core/layout.ts`). Cards show a glance,
+  not a sentence: their name, and what Tract read from their page ("2 facts · 2 to check"). The bet is a
+  widget in Growth (id `w:bet`); ⌘K puts Sources, Facts, Shipped and Drafts on the board. Layers float over
+  the board from the toolbar (remembered in `localStorage` under `tract:layers`).
+- **Four capabilities on every card:** Observe, Explore, Execute, Measure, in its hover bar and its panel
+  (`powersFor` in `plain.tsx`); each is an ask about that card.
 - **Right panel:**
   - with a card open: the Card tab (the inspector, with the ask box at its foot);
-  - with none open: the Claude tab (the bet, Claude's last change, the conversation);
+  - with none open: the Claude tab (Start here: what waits on you, in order; the bet's detail when you
+    open it from its widget or By hand; Claude's last change; the conversation);
   - Activity, either way.
-- **Inspector** (`CardPanel`): the same sections in the same order on every card. Next, Result, On the board,
-  Their words, Proof, Live page, Copy, Changes, then Properties folded at the foot. A section with nothing
+- **Inspector** (`CardPanel`): the same sections in the same order on every card. Claude (the four
+  capabilities, and Claude's advice when it gave some), Live (the page with its facts and proof, or a
+  rival's changes), Result, On the board, Their words, Proof, Copy, Changes, then Properties folded at the foot. A section with nothing
   in it is hidden.
 - **Narrow screens, below 1024px:** GTM chips, the Inbox deck, the bet sentence, the lanes as lists, and cards
   open as sheets.
@@ -89,7 +98,6 @@ open http://127.0.0.1:4791/#/p/strelva      # or drive it with Playwright and sc
   to `e2e/.run/tract.pg` with `connectStore`, build it with `createGtm`, then call
   `gtm.readings.record({...})`. For MCP tools, call `buildServer(gtm)._registeredTools[name].handler(args)`:
   for example `begin_run` and then `propose_architecture` with `agent: "Codex"`.
-- **Starting views:** `localStorage["tract:view"]` set to `"map"` or `"things"` picks the view a product opens on.
   The phone layout is any viewport under 1024px.
 - **Stop your preview server before running `pnpm e2e`.** Both use `e2e/.run/` and the second one wipes it.
 - **After a visual change you meant:** run `pnpm exec playwright test e2e/gallery.spec.ts --update-snapshots`,
@@ -136,6 +144,8 @@ screenshot. The `design-verdicts` skill does this.
 - **e2e selectors follow accessible names.** If you move a control, keep its `aria-label` or update the
   spec. The current names are:
   - `To look at:` (the look pill);
+  - `Capabilities` (the four buttons in a card's panel) and `What Tract read from it` (its Live section);
+  - `[data-card="w:bet"]` opens the bet's detail (the `The bet` region); board widget ids start with `w:`;
   - `GTM:` (the GTM menu);
   - `Layers`;
   - the `Inbox`, `Checks`, `GTMs`, `Every write` and `Getting started` regions.

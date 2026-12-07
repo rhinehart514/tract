@@ -22,7 +22,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { amount, Sparkline, Trend } from "@/lib/arch";
 import { leadOf } from "@core/noise.ts";
 import { cn } from "@/lib/utils";
-import { cardResults, excerpt, hasStatus, isActivity, isWorking, proofWord, sourceOf, STATUS_IN_WORDS, writtenOnly, type NextStep } from "./plain";
+import { CAPABILITIES, cardResults, excerpt, hasStatus, isActivity, isWorking, powersFor, proofWord, sourceOf, STATUS_IN_WORDS, writtenOnly, type NextStep } from "./plain";
 import type { Card } from "./StoryCard";
 
 export type CardEdits = {
@@ -56,6 +56,7 @@ export function CardPanel({
   working = null,
   onOpenCard,
   onFollow,
+  live = null,
 }: {
   card: Card;
   ws: Workspace;
@@ -81,6 +82,8 @@ export function CardPanel({
   onOpenCard?: (id: string) => void;
   // Light this buyer's route to what they pay (audiences only).
   onFollow?: () => void;
+  // What Tract read from its real page: the page with its facts, or a rival's changes.
+  live?: React.ReactNode;
 }) {
   const { node: n } = card;
   const brief = ws.briefs[n.id];
@@ -96,32 +99,44 @@ export function CardPanel({
         {brief?.text && <p className="max-w-[65ch] text-xs whitespace-pre-wrap text-muted-foreground">Claude's read: {brief.text}</p>}
       </div>
 
-      {/* The one next move, and Claude doing it: live here while it works. */}
-      {next.text && (
-        <Section
-          title="Next"
-          label="What to do next"
-          aside={
-            working ? (
-              <span className="flex min-w-0 items-center gap-1.5 text-xs text-claude">
-                <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-claude" aria-hidden="true" />
-                <span className="truncate">{working}</span>
-              </span>
-            ) : null
-          }
-        >
-          <p className="max-w-[65ch] text-[13px] leading-snug text-foreground">{next.text}</p>
-          <div className="flex flex-wrap items-center gap-1 pt-2">
+      {/* What Claude can do with it: the four capabilities every card has, and Claude's own advice
+          when it gave some. Live here while it works. */}
+      <Section
+        title="Claude"
+        label="What Claude can do"
+        aside={
+          working ? (
+            <span className="flex min-w-0 items-center gap-1.5 text-xs text-claude">
+              <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-claude" aria-hidden="true" />
+              <span className="truncate">{working}</span>
+            </span>
+          ) : null
+        }
+      >
+        {next.primary.label === "Do this" && (
+          <div className="space-y-2 pb-2">
+            <p className="line-clamp-3 max-w-[65ch] text-[13px] leading-snug text-foreground">{next.text}</p>
             <Button size="sm" disabled={busy} onClick={() => ask(next.primary.ask, next.primary.label)} className="gap-1.5">
-              {next.primary.label}
+              Do this
               <CornerDownLeft className="size-3 opacity-60" aria-hidden="true" />
             </Button>
-            {next.more.map((m) => (
-              <Button key={m.label} size="sm" variant="ghost" disabled={busy} onClick={() => ask(m.ask, m.label)}>
-                {m.label}
-              </Button>
-            ))}
           </div>
+        )}
+        <div role="group" aria-label="Capabilities" className="grid grid-cols-4 gap-1">
+          {CAPABILITIES.map((c) => {
+            const p = powersFor(n)[c.id];
+            return (
+              <Button key={c.id} size="sm" variant="secondary" disabled={busy} onClick={() => ask(p.ask, p.label)} className="px-0">
+                {c.label}
+              </Button>
+            );
+          })}
+        </div>
+      </Section>
+
+      {live && (
+        <Section title="Live" label="What Tract read from it">
+          {live}
         </Section>
       )}
 
@@ -198,7 +213,7 @@ export function CardPanel({
         </Section>
       )}
 
-      {n.url && <LivePage url={n.url} ws={ws} onCheck={edits.checkLive} />}
+      {n.url && !live && <LivePage url={n.url} ws={ws} onCheck={edits.checkLive} />}
 
       {copy && (
         <Section title="Copy" label="Copy for this card">

@@ -151,8 +151,10 @@ Work ships as pull requests, Gmail drafts, Stripe drafts and prefilled posts.
 
 Recorded in [explorations/ux](./explorations/ux/README.md), direction 2 with direction 4's portfolio:
 
-- **A product opens on a canvas of the real things:** its pages, threads, listings and rivals' pages,
-  with proof under every sentence, in the pen.dev look.
+- **A product opens on one board in five sections** (Market, Product, Presence, Distribution, Growth),
+  laid out as a diagram; each card shows what Tract read from it at a glance, its panel shows the detail
+  with proof under every sentence, and every card has four capabilities (Observe, Explore, Execute,
+  Measure). The pen.dev look ([adr 0019](./adr/0019-one-board-five-sections.md)).
 - **Across products:** a ranked list of decisions above a portfolio table.
 - **Thirteen interactions work on every object:** select, open, edit, connect, compare, ask, make,
   check, watch, fork, decide, history, publish.
@@ -270,6 +272,9 @@ file.
    with Keep edit and Undo. Until the bet's first count the canvas leads with the next decision. Where
    you put things is kept per product; the board of strategy cards stays as the Map. A fact only you
    can vouch for asks for your yes again after 90 days (`reconfirmDue` in `src/core/decide.ts`).
+   On 2026-12-07 the canvas of real things folded into the board ([adr 0019](./adr/0019-one-board-five-sections.md)):
+   one canvas in five sections, the real things' glance on each card and their detail in its panel
+   (`views/things/Live.tsx`); the Things view is gone.
    Of the thirteen interactions, select (and multi-select), open, ask (the selection is sent with the
    request), check and history work on the canvas; edit, connect, compare, make, watch, fork, decide
    and publish are still to come there.

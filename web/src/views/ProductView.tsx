@@ -24,14 +24,14 @@ import { History, type HistoryRow } from "./board/History";
 import { awayLongEnough, CatchUp, lastSeen, LOOKED_MS, markSeen, sinceWords, type CatchUpStep } from "./board/CatchUp";
 import { CommandPalette, type PaletteItem } from "./board/CommandPalette";
 import { ActivityPanel, ChecksPanel, ChecksPill, NumbersStrip, ReplayBar, useNotify } from "./board/Watch";
-import { BetCard, BetLine, daysTo, dueWords } from "@/components/patterns/Bet";
+import { BetCard } from "@/components/patterns/Bet";
 import { StartHere } from "./board/StartHere";
 import { ResultsPull } from "@/components/patterns/ResultsPull";
 import { atMs, cameBackWords, shortLine, totalsOf } from "@core/outcomes.ts";
 import { AREA_BG } from "./story/StoryCard";
 import { areaOf, SHAPE_LABEL, shapeOf } from "@core/shapes.ts";
 import { sinceLine, suggestBet } from "@core/dates.ts";
-import { primaryOf, startOf, targetOf } from "@core/bet.ts";
+import { primaryOf } from "@core/bet.ts";
 import { realDrop } from "@core/noise.ts";
 import { bindingOf, unitOne } from "@core/binding.ts";
 import { Above, AboveLine, BAR_INPUT, type Command } from "./board/Bar";
@@ -48,7 +48,6 @@ import { toast, Toaster } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import { edgeKey, FreeCanvas, type CanvasHandle, type CardFace } from "@/components/signature/FreeCanvas";
 import { useQuery } from "@tanstack/react-query";
-import { keys as queryKeys } from "@/lib/queries";
 import { agentColor, logoFor } from "@/lib/faces";
 import { api } from "@/lib/api";
 import { amount } from "@/lib/arch";
@@ -59,11 +58,11 @@ import { Gate, mainOf } from "./Gate";
 import { ADD_KINDS, AssetChip, AssetPanel, KIND_LABEL, newAssetId } from "./story/AssetPanel";
 import { BetSentence } from "./story/BetSentence";
 import { CardPanel, type CardEdits } from "./story/CardPanel";
-import { COLUMNS, NEW_LABEL, nextFor, placeClaims, shipAsk, writtenOnly } from "./story/plain";
+import { CAPABILITIES, COLUMNS, NEW_LABEL, nextFor, placeClaims, powersFor, shipAsk, writtenOnly } from "./story/plain";
 import { StoryCard, type Card } from "./story/StoryCard";
 import { unquote } from "@core/claimtext.ts";
-import { SegmentedControl } from "@/components/ui/segmented-control";
-import { RealThings } from "./things/RealThings";
+import { PageDetail, RivalDetail, factsOn, useThings } from "./things/Live";
+import { BetWidget, DraftsWidget, FactsWidget, ShippedWidget, SourcesWidget, WIDGET, isWidget, type Verb } from "./board/Widgets";
 
 const slug = (s: string) =>
   s
@@ -129,6 +128,13 @@ function KeysList() {
     </div>
   );
 }
+
+// The board's widgets sit in Growth: the section that asks whether the business is growing.
+const GROWTH = COLUMNS.findIndex((c) => c.title === "Growth");
+const DISTRIBUTION = COLUMNS.findIndex((c) => c.title === "Distribution");
+const hostOf = (url: string | undefined): string | null => (url ? (/^https?:\/\/(?:www\.)?([^/:?#]+)/i.exec(url)?.[1]?.toLowerCase() ?? null) : null);
+// A section's width on the canvas (FreeCanvas lays sections out at this pitch).
+const LANE_W = 388;
 
 export function ProductView({
   ws,
@@ -198,14 +204,15 @@ export function ProductView({
   const bet = ws.bet ?? offer?.bet ?? null;
   const empty = prod.nodes.length === 0;
   const canvas = useRef<CanvasHandle>(null);
-  // The product opens on its real things; the board of strategy cards is the Map.
-  const [view, setViewState] = useState<"things" | "map">(() => (localStorage.getItem("tract:view") === "map" ? "map" : "things"));
-  const setView = (v: "things" | "map") => {
-    localStorage.setItem("tract:view", v);
-    setViewState(v);
-    setSelection([]);
-    onSelect(null);
-  };
+  // One board: the cards and the board's own widgets (bet, sources, facts, shipped, drafts).
+  // The bet's detail (its card in the Claude tab), opened from the bet's widget or "By hand", and
+  // open once you've just written one.
+  const [betOpen, setBetOpen] = useState(false);
+  const [hadBet, setHadBet] = useState(Boolean(ws.bet?.says));
+  if (Boolean(ws.bet?.says) !== hadBet) {
+    setHadBet(Boolean(ws.bet?.says));
+    if (ws.bet?.says) setBetOpen(true);
+  }
 
   // What's selected on the canvas: one card (its id is in the address) or several.
   const [selection, setSelection] = useState<string[]>(() => (selected ? [selected] : []));
@@ -386,6 +393,9 @@ export function ProductView({
     const was = prod.frames ?? [];
     const said = Object.keys(moves).length && frames.length >= was.length ? (frames.some((f) => f.id.startsWith("lane-")) && !was.some((f) => f.id.startsWith("lane-")) ? "Tidied into frames" : "Moved a frame") : frames.length > was.length ? "Added a frame" : frames.length < was.length ? "Removed a frame" : "Changed a frame";
     commit({ ...prod, frames, nodes: prod.nodes.map((n) => (moves[n.id] ? { ...n, at: moves[n.id] } : n)) }, said, said === "Moved a frame" || said === "Changed a frame");
+    // The board's widgets move with Tidy and with their frame too; where they sit is kept apart.
+    const widgetMoves = Object.fromEntries(Object.entries(moves).filter(([id]) => isWidget(id)));
+    if (Object.keys(widgetMoves).length) moveWidgets(widgetMoves);
   };
   const link = (from: string, to: string) => commit({ ...prod, edges: [...prod.edges, { from, to }] }, `Linked “${unquote(labelOf(from))}” to “${unquote(labelOf(to))}”`);
   const unlink = (e: { from: string; to: string }) => commit({ ...prod, edges: prod.edges.filter((x) => !(x.from === e.from && x.to === e.to)) }, `Removed the link from “${unquote(labelOf(e.from))}” to “${unquote(labelOf(e.to))}”`);
@@ -490,9 +500,57 @@ export function ProductView({
   // ---------------------------------------------------------------- what a card shows when open
 
   // The pictures Tract already took of pages and rivals (the Things view's snapshots).
-  const thingsQuery = useQuery({ queryKey: queryKeys.things(ws.product), queryFn: () => api.things(ws.product), enabled: wide, staleTime: 60_000 });
+  const thingsQuery = useThings(ws.product);
+  // The tools Claude Code has, and which are on for this product: the Sources widget's line.
+  const connectorsQuery = useQuery({ queryKey: ["connectors", ws.product], queryFn: () => api.connectors(ws.product), enabled: wide, staleTime: 5 * 60_000 });
+  // Where you put the board's widgets, before the server has it back.
+  const [widgetAt, setWidgetAt] = useState<Record<string, [number, number]>>({});
+  // The board shows the bet by default; sources, facts, shipped and drafts are infrastructure you
+  // put on it from ⌘K when they're useful. Remembered per product, in this browser.
+  const widgetsKey = `tract:widgets:${ws.product}`;
+  const [shownWidgets, setShownWidgets] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(widgetsKey) ?? "[]") as string[];
+    } catch {
+      return [];
+    }
+  });
+  const toggleWidget = (id: string) => {
+    const next = shownWidgets.includes(id) ? shownWidgets.filter((x) => x !== id) : [...shownWidgets, id];
+    setShownWidgets(next);
+    try {
+      localStorage.setItem(widgetsKey, JSON.stringify(next));
+    } catch {
+      // Private window: it holds for this visit.
+    }
+  };
   const shotOf = new Map<string, string>();
   for (const p of [...(thingsQuery.data?.pages ?? []), ...(thingsQuery.data?.rivals ?? [])]) if (p.card && p.shot) shotOf.set(p.card, api.shotUrl(p.shot.id));
+  // What Tract read from a card's real page: the page with its facts and their proof, or a
+  // rival's page and what changed on it. Shown in the card's panel; its glance is on the card.
+  const pageOfCard = (id: string) => thingsQuery.data?.pages.find((p) => p.card === id);
+  const rivalOfCard = (id: string) => thingsQuery.data?.rivals.find((r) => r.card === id || r.id === id);
+  const liveOf = (id: string): React.ReactNode => {
+    const t = thingsQuery.data;
+    const page = pageOfCard(id);
+    if (t && page) return <PageDetail ws={ws} offer={offer} page={page} things={t} onAsk={askAbout} onReload={onReload} />;
+    const rival = rivalOfCard(id);
+    return rival?.url ? <RivalDetail ws={ws} rival={rival} /> : null;
+  };
+  // A card's glance from what Tract read: a page's facts, a rival's changes.
+  const statsOf = (id: string): string | null => {
+    const page = pageOfCard(id);
+    if (page) {
+      const f = factsOn(page, offer?.claims ?? []);
+      return f.all ? [`${f.all} ${f.all === 1 ? "fact" : "facts"}`, f.open ? `${f.open} to check` : `${f.proven} proven`].join(" · ") : page.error ? "Couldn't read it" : null;
+    }
+    const rival = rivalOfCard(id);
+    if (rival?.changed) {
+      const n = rival.changed.added.length + rival.changed.removed.length;
+      return n ? `${n} ${n === 1 ? "change" : "changes"}` : null;
+    }
+    return null;
+  };
   const pictureOf = (n: ArchNode): string | null => n.image ?? shotOf.get(n.id) ?? (n.url ? (ws.previews.find((p) => p.url === n.url)?.image ?? null) : null);
   // What a buyer in this card said, word for word: the first quote saved on it.
   const quoteOf = (id: string): string | null => {
@@ -520,7 +578,7 @@ export function ProductView({
       />
     ) : (
       <>
-        <StoryCard card={c} ws={ws} proofs={proofs.byNode.get(c.node.id) ?? []} lane={inList ? "" : cardTag(c.node.kind)} selected={selection.includes(c.node.id)} onOpen={() => select([c.node.id])} picture={pictureOf(c.node)} logo={logoFor(c.node.label, c.node.url)} quote={c.node.kind === "audience" || c.node.kind === "competitor" ? quoteOf(c.node.id) : null} />
+        <StoryCard card={c} ws={ws} proofs={proofs.byNode.get(c.node.id) ?? []} lane={inList ? "" : cardTag(c.node.kind)} selected={selection.includes(c.node.id)} onOpen={() => select([c.node.id])} picture={pictureOf(c.node)} logo={logoFor(c.node.label, c.node.url)} quote={c.node.kind === "audience" || c.node.kind === "competitor" ? quoteOf(c.node.id) : null} stats={statsOf(c.node.id)} />
         {chips(ws.assets.filter((a) => a.card === c.node.id))}
         {replay && (ws.heat[c.node.id] ?? 0) >= 2 && (
           // How often this card changed today: the warmer, the more it was rewritten.
@@ -593,6 +651,7 @@ export function ProductView({
         edits={edits}
         onTools={onTools}
         onConfirm={(claim) => api.confirmClaim(ws.product, claim).then(onReload)}
+        live={liveOf(n.id)}
         look={<CardLook node={n} onChange={(change, said) => patch(n.id, change, said)} />}
         copy={
           <div className="space-y-2">
@@ -717,7 +776,8 @@ export function ProductView({
     },
     count: () => {
       setPop(null);
-      // The bet's card sits in the Claude tab with nothing selected; it's where you count.
+      // The bet's card opens in the Claude tab with nothing selected; it's where you count.
+      setBetOpen(true);
       setInboxOpen(null);
       setTab("claude");
       setEditingBet(false);
@@ -829,6 +889,12 @@ export function ProductView({
   );
 
   const commands: Command[] = [
+    ...([
+      [WIDGET.sources, "Sources"],
+      [WIDGET.facts, "Facts"],
+      [WIDGET.shipped, "Shipped"],
+      [WIDGET.drafts, "Drafts"],
+    ] as const).map(([id, name]) => ({ id: `widget-${id}`, label: `${shownWidgets.includes(id) ? "Take off" : "Put on"} the board: ${name}`, run: () => toggleWidget(id) })),
     { id: "copy", label: "Copy", run: () => setPop("copy") },
     { id: "facts", label: "Facts", run: () => setPop("facts") },
     { id: "blocking", label: "What blocks the bet: only the cards with a red, amber or a decision", keys: "G", run: () => setPop(pop === "blocking" ? null : "blocking") },
@@ -1043,7 +1109,7 @@ export function ProductView({
   // ---------------------------------------------------------------- narrow screens: lists
 
   const laneFooter = (title: string) => {
-    if (title === "Proof") return facts.length > 0 ? factList : null;
+    if (title === "Product") return facts.length > 0 ? factList : null;
     const kinds = LANE_COPY[title];
     if (!kinds) return null;
     const loose = ws.assets.filter((a) => (!a.card || !prod.nodes.some((n) => n.id === a.card)) && kinds.includes(a.kind));
@@ -1142,6 +1208,82 @@ export function ProductView({
   const openInbox = (id: string | null) => {
     setInboxOpen(id);
     if (id) setOpenAsset(null);
+  };
+
+  // ---------------------------------------------------------------- the board's own widgets
+
+  // Which section a card belongs in. A page on the product's own site is Presence; a place
+  // elsewhere (a newsletter, a group, another site) is a channel, so it's Distribution.
+  const ownHost = (() => {
+    const hosts = prod.nodes.filter((n) => n.kind === "surface").flatMap((n) => hostOf(n.url) ?? []);
+    const count = new Map<string, number>();
+    for (const h of hosts) count.set(h, (count.get(h) ?? 0) + 1);
+    return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  })();
+  const sectionKind = (n: ArchNode): NodeKind => (n.kind === "surface" && (!n.url || hostOf(n.url) !== ownHost) ? ("channel" as NodeKind) : n.kind);
+
+  // Beside the cards, left of the first lane: the bet, the sources Tract reads, the facts, what
+  // shipped, the drafts. A glance each, Claude's verbs on it, and a click does its main thing.
+  const things = thingsQuery.data;
+  const claimsNow = offer?.claims ?? [];
+  const draftsNow = ws.assets.filter((a) => !a.delivered && !a.published && (a.suggested || a.body.trim()));
+  const firstFact = ws.waiting.find((t) => t.kind === "fact" || (t.kind === "proposal" && t.ref?.claim));
+  const readPages = () => {
+    const urls = (things?.pages ?? []).map((p) => p.url);
+    void Promise.allSettled(urls.map((u) => api.preview(u))).then((rs) => {
+      const failed = rs.filter((x) => x.status === "rejected").length;
+      toast.show(failed ? `Couldn't read ${plural(failed, "page")}` : `Read ${plural(urls.length, "page")} again`);
+      onReload();
+    });
+  };
+  const claudeDoes = (label: string, instruction: string): Verb => ({
+    label,
+    run: () => {
+      setTab("claude");
+      void askAbout([], instruction, label).then(() => toast.show(`Claude: ${label.toLowerCase()}`));
+    },
+  });
+  const openBet = () => {
+    select([]);
+    setInboxOpen(null);
+    setTab("claude");
+    setBetOpen(true);
+  };
+  type BoardWidget = { id: string; label: string; open: () => void; render: (on: boolean) => React.ReactNode };
+  const boardWidgets: BoardWidget[] = [];
+  // The bet is on the board once there is one; until then the Claude tab asks for it.
+  if (bet?.says) {
+    const uncounted = ws.waiting.some((t) => t.id === "count");
+    const verbs: Verb[] = uncounted ? [{ label: "Count it", run: gateActions.count }] : bet?.says ? [claudeDoes("Check pace", `Is the bet "${bet.says}" on pace for ${bet.test?.pass ?? "its target"}? Read the latest count and say yes or no in one line, then the one thing that would move it most.`)] : [{ label: "Write it", run: gateActions.bet }];
+    // Its name on the board when zoomed out: the count against the target.
+    const n = ws.betCount?.n ?? bet?.count?.n ?? null;
+    const label = !bet?.says ? "No bet yet" : uncounted || n === null ? `Bet · not counted · ${bet.test?.pass ?? ""}`.trim() : `Bet · ${n} of ${bet.test?.pass ?? "?"}`;
+    boardWidgets.push({ id: WIDGET.bet, label, open: bet?.says ? openBet : gateActions.bet, render: (on) => <BetWidget ws={ws} selected={on} verbs={verbs} /> });
+  }
+  {
+    const pages = { read: (things?.pages ?? []).filter((p) => p.snapshot).length, failed: (things?.pages ?? []).filter((p) => p.error).length };
+    const verbs: Verb[] = [{ label: "Connect", run: onTools }, ...(pages.read || pages.failed ? [{ label: "Read pages", run: readPages }] : [])];
+    if (shownWidgets.includes(WIDGET.sources)) boardWidgets.push({ id: WIDGET.sources, label: "Sources", open: onTools, render: (on) => <SourcesWidget ws={ws} pages={pages} connectors={connectorsQuery.data ?? null} selected={on} verbs={verbs} /> });
+  }
+  if (claimsNow.length && shownWidgets.includes(WIDGET.facts)) {
+    const open = claimsNow.some((c) => c.status !== "verified");
+    const verbs: Verb[] = open ? [claudeDoes("Prove all", "For every fact only my docs back or nothing proves, find the code that proves it and propose the proof with propose_fact_change. List the ones only I can vouch for, one short line each.")] : [];
+    boardWidgets.push({ id: WIDGET.facts, label: "Facts", open: () => (firstFact ? openInbox(firstFact.id) : setChecksOpen(true)), render: (on) => <FactsWidget claims={claimsNow} selected={on} verbs={verbs} /> });
+  }
+  if (ws.unshipped.commits.length && shownWidgets.includes(WIDGET.shipped)) boardWidgets.push({ id: WIDGET.shipped, label: "Shipped", open: gateActions.ship, render: (on) => <ShippedWidget ws={ws} selected={on} verbs={[{ label: "Write it up", run: gateActions.ship }]} /> });
+  if (draftsNow[0] && shownWidgets.includes(WIDGET.drafts)) {
+    const first = draftsNow[0].id;
+    boardWidgets.push({ id: WIDGET.drafts, label: "Drafts", open: () => showAsset(first), render: (on) => <DraftsWidget ws={ws} selected={on} verbs={[{ label: "Read", run: () => showAsset(first) }]} /> });
+  }
+  // Where each sits: where you put it, else at the top of Growth, top down (Tidy puts it there too).
+  const cardYs = prod.nodes.map((n) => n.at?.[1] ?? 0);
+  const widgetX = GROWTH * LANE_W;
+  const widgetY0 = cardYs.length ? Math.min(...cardYs) : 0;
+  const WIDGET_Y = [0, 210, 400, 560, 700];
+  const widgetItems = boardWidgets.map((w, i) => ({ id: w.id, label: w.label, kind: "widget" as NodeKind, at: widgetAt[w.id] ?? things?.layout[w.id] ?? ([widgetX, widgetY0 + (WIDGET_Y[i] ?? i * 180)] as [number, number]), w: 240 }));
+  const moveWidgets = (to: Record<string, [number, number]>) => {
+    setWidgetAt((m) => ({ ...m, ...to }));
+    void api.setThingsLayout(ws.product, to).catch((e: Error) => setError(`Couldn't keep where you put it: ${e.message}`));
   };
 
   // ⌘K: cards, GTMs, facts and commands, each with a preview.
@@ -1423,30 +1565,25 @@ export function ProductView({
     const links = new Set(prod.edges.filter((e) => cards.has(e.from) && cards.has(e.to)).map(edgeKey));
     return { cards, links };
   })();
-  // What the pointer is on can be done from there: the one or two things that card is for.
+  // What the pointer is on can be done from there: Claude's four capabilities on it, and asking.
+  // An audience also lights its path (P).
   const hoverBar = (id: string) => {
     const n = prod.nodes.find((x) => x.id === id);
     if (!n || n.kind === "note") return null;
-    const live = n.url && /^https?:\/\//.test(n.url) ? n.url : null;
+    const powers = powersFor(n);
     return (
       <div role="toolbar" aria-label={`Quick actions: ${n.label}`} className="flex items-center gap-0.5 rounded-[10px] bg-background p-0.5 shadow-float ring-1 ring-border">
+        {CAPABILITIES.map((c) =>
+          barButton(c.label, null, () => {
+            setTab("claude");
+            void askAbout([id], powers[c.id].ask, c.label).then(() => toast.show(`Claude: ${c.label.toLowerCase()} ${unquote(n.label)}`));
+          }),
+        )}
         {n.kind === "audience" &&
-          barButton(pathFrom === id ? "Stop following" : "Follow their path", "P", () => {
+          barButton(pathFrom === id ? "Stop following" : "Follow", "P", () => {
             select([id]);
             setPathFrom(pathFrom === id ? null : id);
           })}
-        {(n.kind === "audience" || n.kind === "competitor") &&
-          barButton("Add their words", null, () => {
-            openCard(id);
-            requestAnimationFrame(() => document.querySelector<HTMLElement>('[aria-label="What someone said, in their words"]')?.focus());
-          })}
-        {live &&
-          barButton("Check the page", null, () =>
-            void api.preview(live).then(
-              () => (toast.show("Read the page again"), onReload()),
-              (e: Error) => setError(`Couldn't read the page: ${e.message}`),
-            ),
-          )}
         {barButton("Ask", "A", () => {
           select([id]);
           setInboxOpen(null);
@@ -1456,30 +1593,7 @@ export function ProductView({
       </div>
     );
   };
-  // The bet, as a track: where the count is against the line to its date. It leads the strip of
-  // numbers under the top bar on the Map (the Things canvas draws its own across the top).
-  const betTrack =
-    bet?.says && bet.test?.by && bet.stage !== "killed" ? (
-      <button
-        type="button"
-        aria-label={`Bet track: ${bet.says}`}
-        onClick={() => {
-          select([]);
-          setInboxOpen(null);
-          setTab("claude");
-        }}
-        className="flex h-7 shrink-0 items-center gap-3 rounded-full px-2.5 text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection"
-      >
-        <span className="max-w-[30ch] truncate font-medium text-foreground">{bet.says}</span>
-        <span className="w-36 shrink-0">
-          <BetLine tally={ws.betCount?.tally ?? bet.tally ?? []} n={ws.betCount?.n ?? bet.count?.n ?? 0} of={targetOf(bet.test.pass)} start={startOf(bet)} by={bet.test.by} height={16} />
-        </span>
-        <span className="shrink-0 text-muted-foreground tabular-nums">
-          {ws.waiting.some((t) => t.id === "count") ? "not counted" : `${ws.betCount?.n ?? bet.count?.n ?? 0}${targetOf(bet.test.pass) ? ` of ${targetOf(bet.test.pass)}` : ""}`}
-          {dueWords(daysTo(bet.test.by, now)) ? ` · ${dueWords(daysTo(bet.test.by, now))}` : ""}
-        </span>
-      </button>
-    ) : null;
+
   // A lit route outranks a lens; either dims what isn't in it.
   const canvasDim = route ? route.cards : dim;
 
@@ -1519,30 +1633,6 @@ export function ProductView({
             {barButton(`Delete ${ids.length}`, "⌫", () => removeMany(ids), "danger")}
           </>
         )}
-      </div>
-    );
-  };
-  // On the canvas of real things: ask about it, read its pages again now, open it, its history.
-  const thingsBar = (ids: string[]) => {
-    const urls = ids.flatMap((id) => {
-      const n = prod.nodes.find((x) => x.id === id);
-      return n?.url && /^https?:\/\//.test(n.url) ? [n.url] : [];
-    });
-    const one = ids.length === 1 ? ids[0] ?? "" : "";
-    return (
-      <div role="toolbar" aria-label="Selection" className="flex items-center gap-0.5 rounded-[12px] bg-background p-1 shadow-float ring-1 ring-border">
-        {ids.length > 1 && <span className="px-1.5 text-xs text-muted-foreground">{ids.length} selected</span>}
-        {barButton("Ask Claude", "A", askAboutSelection)}
-        {urls.length > 0 &&
-          barButton(urls.length === 1 ? "Check the page" : `Check ${urls.length} pages`, null, () => {
-            void Promise.allSettled(urls.map((u) => api.preview(u))).then((rs) => {
-              const failed = rs.filter((x) => x.status === "rejected").length;
-              toast.show(failed ? `Couldn't read ${plural(failed, "page")} just now` : urls.length === 1 ? "Read the page again" : `Read ${urls.length} pages again`);
-              onReload();
-            });
-          })}
-        {one && prod.nodes.some((x) => x.id === one) && barButton("Open", null, () => openCard(one))}
-        {one.startsWith("asset:") && barButton("Open", null, () => showAsset(one.slice(6)))}
       </div>
     );
   };
@@ -1710,8 +1800,19 @@ export function ProductView({
         {claudeScope.length === 0 && !editingBet && start && <StartHere product={ws.product} items={ws.waiting} bet={bet} proposal={ws.countProposal} actions={gateActions} onChanged={onReload} onOpen={openInbox} onInbox={() => setChecksOpen(true)} />}
         {claudeScope.length === 0 &&
           (bet && !editingBet && (bet.says || bet.test?.pass) ? (
-            // While counting is the start, the choice of what counts it lives there, not twice.
-            betCard(start?.id === "count" ? null : ws.countProposal)
+            // The bet's glance is its widget on the board; its detail opens here on demand, once.
+            betOpen ? (
+              <section aria-label="Bet detail" className="space-y-1.5">
+                <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
+                  <span>Bet</span>
+                  <button type="button" onClick={() => setBetOpen(false)} className="outline-none hover:text-foreground focus-visible:underline">
+                    Close
+                  </button>
+                </div>
+                {/* While counting is the start, the choice of what counts it lives there, not twice. */}
+                {betCard(start?.id === "count" ? null : ws.countProposal)}
+              </section>
+            ) : null
           ) : (
             <section aria-label="Write the bet" className="space-y-2 rounded-[18px] bg-background p-4 shadow-card ring-1 ring-border/60">
               <h3 className="text-sm font-semibold">{bet?.says ? "Change the bet" : `What is ${gtmName} betting on?`}</h3>
@@ -1808,9 +1909,9 @@ export function ProductView({
               </PopoverContent>
             </Popover>
             <span className="mx-1 h-4 w-px shrink-0 bg-border" aria-hidden="true" />
-            <NumbersStrip bare readings={ws.readings} nodes={ws.architecture.nodes} bet={bet} activity={ws.activity} onCard={(id) => showCards([id])} track={view === "map" ? betTrack : null} />
+            <NumbersStrip bare readings={ws.readings} nodes={ws.architecture.nodes} bet={bet} activity={ws.activity} onCard={(id) => showCards([id])} />
           </div>
-          <SegmentedControl label="View" options={[{ value: "things", label: "Things" }, { value: "map", label: "Map" }]} value={view} onValueChange={setView} />
+          <span aria-hidden="true" />
           <div className="flex min-w-0 items-center justify-end gap-1.5">
             {running.length > 0 && (
               <button type="button" onClick={() => setTab("claude")} className="flex h-7 min-w-0 items-center gap-2 rounded-full bg-muted px-3 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-selection">
@@ -1909,38 +2010,7 @@ export function ProductView({
         <div className="flex min-h-0 min-w-0 flex-1">
           <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
             <div className="absolute inset-0">
-              {view === "things" && !empty ? (
-                <RealThings
-                  ws={ws}
-                  offer={offer}
-                  selection={selection}
-                  handle={canvas}
-                  onSelect={(ids) => {
-                    select(ids);
-                    if (ids.length) {
-                      openInbox(null);
-                      setTab(ids.length === 1 && prod.nodes.some((x) => x.id === ids[0]) ? "card" : "claude");
-                    }
-                  }}
-                  onOpenInbox={(id) => openInbox(id)}
-                  onOpenAsset={(id) => {
-                    showAsset(id);
-                    setTab("card");
-                  }}
-                  onOpenCard={openCard}
-                  onAsk={askAbout}
-                  onMap={() => setView("map")}
-                  onError={setError}
-                  onReload={onReload}
-                  selectionBar={thingsBar}
-                  bar={(tools) => (
-                    <div className="flex flex-col items-center gap-2">
-                      <AnimatePresence initial={false}>{[errorLine, popped].filter(Boolean)}</AnimatePresence>
-                      <div className="pointer-events-auto flex items-center gap-1 rounded-[14px] bg-background p-1 shadow-float ring-1 ring-border">{tools}</div>
-                    </div>
-                  )}
-                />
-              ) : empty ? (
+              {empty ? (
                 <div className="canvas-fill grid h-full place-items-center p-6">
                   <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} onAdd={(st) => (st ? addNamed(st.kind, st.label, st.at) : add("audience", [0, 0]))} />
                 </div>
@@ -1950,33 +2020,43 @@ export function ProductView({
                   fitKey={`${ws.product}/${ws.page}`}
                   fitTop={104}
                   focus={selected ? { id: selected } : null}
-                  items={cards.map((c) => ({ id: c.node.id, label: c.node.label, kind: c.node.kind, at: c.node.at ?? [0, 0] }))}
+                  items={[...widgetItems, ...cards.map((c) => ({ id: c.node.id, label: c.node.label, kind: sectionKind(c.node), at: c.node.at ?? [0, 0] }))]}
                   edges={prod.edges}
                   selected={selection}
                   kinds={PLACEABLE}
                   renderCard={(id) => {
+                    const w = boardWidgets.find((x) => x.id === id);
+                    if (w) return w.render(false);
                     const c = cards.find((x) => x.node.id === id);
                     return c ? cardView(c) : null;
                   }}
-                  onSelect={(ids) => {
+                  onSelect={(picked) => {
+                    // The board's widgets act on a click; they're never a selection.
+                    const ids = picked.filter((id) => !isWidget(id));
                     select(ids);
                     if (ids.length) {
                       openInbox(null);
                       setTab(ids.length === 1 ? "card" : "claude");
                     }
                   }}
-                  onMove={moveTo}
+                  onTap={(id) => boardWidgets.find((w) => w.id === id)?.open()}
+                  onMove={(to) => {
+                    const ws2 = Object.fromEntries(Object.entries(to).filter(([id]) => isWidget(id)));
+                    const cs = Object.fromEntries(Object.entries(to).filter(([id]) => !isWidget(id)));
+                    if (Object.keys(ws2).length) moveWidgets(ws2);
+                    if (Object.keys(cs).length) moveTo(cs);
+                  }}
                   onCreate={(kind, at) => add(kind, at)}
-                  onDelete={removeMany}
+                  onDelete={(ids) => removeMany(ids.filter((id) => !isWidget(id)))}
                   onOpen={(id) => {
                     // Double-click: edit it where it sits.
                     hintUsed("select");
                     select([id]);
                     setEditing(id);
                   }}
-                  onLink={link}
+                  onLink={(from, to) => !isWidget(from) && !isWidget(to) && link(from, to)}
                   onUnlink={unlink}
-                  laneOf={laneSlot}
+                  laneOf={(k) => (k === ("widget" as NodeKind) ? [GROWTH, -1] : k === ("channel" as NodeKind) ? [DISTRIBUTION, 0] : laneSlot(k))}
                   laneTitle={(col) => COLUMNS[col]?.title ?? "Notes"}
                   ghosts={ghosts}
                   claude={claudeCursor}
@@ -1985,8 +2065,8 @@ export function ProductView({
                   selectionBar={selectionBar}
                   onContext={(target, x, y) => setMenu({ target, x, y })}
                   onZoomChange={(k) => {
-                    setZoomedOut(k < 0.45);
-                    if (k < 0.45) hintUsed("overview");
+                    setZoomedOut(k < 0.3);
+                    if (k < 0.3) hintUsed("overview");
                   }}
                   frameSummary={frameSummary}
                   figureOf={(id) => {
@@ -2025,6 +2105,12 @@ export function ProductView({
                           Following {prod.nodes.find((n) => n.id === pathFrom)?.label ?? "this buyer"} · P or Esc stops
                         </p>
                       )}
+                      {/* A board whose cards aren't sorted into the five sections yet: one click lays it out. */}
+                      {!catchingUp && !replay && !route && prod.nodes.length > 3 && !(prod.frames ?? []).some((f) => f.id.startsWith("lane-")) && (
+                        <button type="button" onClick={() => canvas.current?.tidy()} className="pointer-events-auto rounded-full bg-background px-3 py-1 text-xs font-medium text-foreground shadow-card ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection">
+                          Lay out by section
+                        </button>
+                      )}
                       {hint && !catchingUp && !replay && !route && (
                         <p key={hint.id} role="note" className="pointer-events-none rounded-full bg-background/85 px-3 py-1 text-xs text-muted-foreground shadow-card backdrop-blur-sm">
                           {hint.text}
@@ -2049,7 +2135,7 @@ export function ProductView({
               )}
             </div>
             {/* The layers float over the Map's corner when you want them, as in pen.dev; ⌘K finds a card too. */}
-            {view === "map" && !empty && layersOpen && (
+            {!empty && layersOpen && (
               <div className="absolute top-3 bottom-20 left-3 z-raised w-60 overflow-y-auto overscroll-contain rounded-panel bg-background shadow-float ring-1 ring-border">
                 <LayersList arch={prod} selected={selection} onSelect={select} />
               </div>

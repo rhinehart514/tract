@@ -15,6 +15,7 @@
 // ones rise in, deleted ones fade out, and fit and zoom ease instead of snapping. Reduced
 // motion turns all of that into plain jumps.
 
+import { layered } from "@core/layout.ts";
 import { Toolbar } from "@base-ui/react/toolbar";
 import { animate, AnimatePresence, motion, MotionConfig, useIsPresent, useReducedMotion, type AnimationPlaybackControls } from "motion/react";
 import { MousePointer2, Plus, StickyNote, X } from "lucide-react";
@@ -54,7 +55,7 @@ export const LINK_KINDS = ["finds", "tries", "pays"] as const;
 // Below this zoom the board reads as its frames: each one's totals, and thick arrows between them.
 // Below this the board shows each frame as its totals. Low enough that "fit everything" on a
 // tidied board with roomy lanes still shows the cards.
-const FAR = 0.45;
+const FAR = 0.3;
 // Below this zoom a card's own text drops under about 11px, so each card shows just its name and
 // its number, drawn at screen size. Fit goes as far out as it needs to show the whole board.
 const READABLE = 0.75;
@@ -270,9 +271,12 @@ export function FreeCanvas({
     flight.current?.stop();
     flight.current = null;
   };
+  // Where the view is heading: quick zoom presses step on from there, not from mid-ease.
+  const heading = useRef<View | null>(null);
   const goTo = useCallback(
     (to: View, instant = false) => {
       flight.current?.stop();
+      heading.current = to;
       if (instant || reduce) return setView(to);
       const from = viewNow.current;
       flight.current = animate(0, 1, { duration: 0.38, ease: [0.2, 0.8, 0.2, 1], onUpdate: (t) => setView(lerp(from, to, t)) });
@@ -383,28 +387,21 @@ export function FreeCanvas({
     },
     [heights, goTo, barRoom, fitTop, frames.length],
   );
-  // Tidy: every card back in its lane, stacked by its real height, in the order it sits now.
+  // Tidy: the board as a diagram (core/layout.ts). Sections left to right, each group of cards its
+  // own column, linked cards level and uncrossed, a frame around each section.
   const tidy = () => {
-    const GAP = FLOW_GAP;
-    const next: Record<string, [number, number]> = {};
-    const lanes = new Map<number, FreeItem[]>();
-    const bottoms = new Map<number, number>();
-    for (const it of items) lanes.set(laneOf(it.kind)[0], [...(lanes.get(laneOf(it.kind)[0]) ?? []), it]);
-    for (const [col, list] of lanes) {
-      let y = 0;
-      const sorted = [...list].sort((a, b) => laneOf(a.kind)[1] - laneOf(b.kind)[1] || a.at[1] - b.at[1]);
-      sorted.forEach((it, i) => {
-        // A new group in the lane starts after a wider gap.
-        if (i > 0 && laneOf(it.kind)[1] !== laneOf(sorted[i - 1]?.kind ?? it.kind)[1]) y += 48;
-        next[it.id] = [col * COL, y];
-        y += (heights[it.id] ?? 80) + GAP;
-      });
-      bottoms.set(col, y - GAP);
-    }
-    if (!onFrames) return onMove(next);
-    // Each lane gets a frame named for it; frames you drew yourself stay as they are.
-    const lanes2 = [...bottoms].map(([col, bottom]): BoardFrame => ({ id: `lane-${col}`, label: laneTitle(col) || "Lane", at: [col * COL - FRAME_PAD, -FRAME_PAD], size: [CARD_W + FRAME_PAD * 2, bottom + FRAME_PAD * 2] }));
-    onFrames([...frames.filter((f) => !f.id.startsWith("lane-")), ...lanes2], next);
+    const { at, sections } = layered(
+      items.map((it) => ({ id: it.id, col: laneOf(it.kind)[0], group: laneOf(it.kind)[1], w: wOf(it), h: heights[it.id] ?? 80, y: it.at[1] })),
+      edges,
+      { pad: FRAME_PAD },
+    );
+    // Then the whole diagram in view, once the board has drawn it where it now sits.
+    const placed = items.map((it) => ({ ...it, at: at[it.id] ?? it.at }));
+    requestAnimationFrame(() => requestAnimationFrame(() => fitTo(placed)));
+    if (!onFrames) return onMove(at);
+    // Each section gets a frame named for it; frames you drew yourself stay as they are.
+    const lanes2 = sections.map((sc): BoardFrame => ({ id: `lane-${sc.col}`, label: laneTitle(sc.col) || "Section", at: [Math.round(sc.x), Math.round(sc.y)], size: [Math.round(sc.w), Math.round(sc.h)] }));
+    onFrames([...frames.filter((f) => !f.id.startsWith("lane-")), ...lanes2], at);
   };
 
   // Frame what's selected: a new frame around it, named so you can rename it.
@@ -554,6 +551,7 @@ export function FreeCanvas({
       e.preventDefault();
       stopView();
       const r = el.getBoundingClientRect();
+      heading.current = null;
       setView((v) => {
         if (!e.ctrlKey && !e.metaKey) return { ...v, x: v.x - e.deltaX, y: v.y - e.deltaY };
         const k = clampK(v.k * Math.exp(-e.deltaY * 0.01));
@@ -576,7 +574,8 @@ export function FreeCanvas({
     const k = clampK(target);
     goTo({ k, x: px - ((px - v.x) * k) / v.k, y: py - ((py - v.y) * k) / v.k });
   };
-  const zoomBy = (f: number) => zoomTo(view.k * f);
+  // From where the view is going, even mid-ease: quick presses each step further, not the same step again.
+  const zoomBy = (f: number) => zoomTo((heading.current ?? view).k * f);
 
   const toWorld = (cx: number, cy: number): [number, number] => {
     const r = box.current?.getBoundingClientRect();
@@ -726,7 +725,10 @@ export function FreeCanvas({
       setHover(null);
       return;
     }
-    if (g.kind === "pan") setView({ ...g.view, x: g.view.x + e.clientX - g.sx, y: g.view.y + e.clientY - g.sy });
+    if (g.kind === "pan") {
+      heading.current = null;
+      setView({ ...g.view, x: g.view.x + e.clientX - g.sx, y: g.view.y + e.clientY - g.sy });
+    }
     else if (g.kind === "move") {
       let dx = (e.clientX - g.sx) / view.k;
       let dy = (e.clientY - g.sy) / view.k;

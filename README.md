@@ -116,7 +116,7 @@ The app works like a design tool (pen.dev, Figma). A product's `.tract` file hol
 file holds pages: Landlords at $295, Pest pros in packs of 40, each with its own bet and its own board.
 
 - Top bar, one row: the product, the open GTM (its name opens the GTMs, each with a ring for how far its bet's test
-  has got, Compare, and the file it's saved in) and its numbers; Things or Map in the middle; what Claude is
+  has got, Compare, and the file it's saved in) and its numbers; what Claude is
   doing, one pill for everything that needs a look (the Inbox of what waits on you, the checks, Getting started),
   and ⌘K. There is no left panel: the canvas takes the width.
 - Layers: the open GTM's cards grouped by the frames you drew, floating over the Map's corner from the layers

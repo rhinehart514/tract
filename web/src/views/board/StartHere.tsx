@@ -55,10 +55,8 @@ export function StartHere({ product, items, bet, proposal, actions, onChanged, o
 
   return (
     <section aria-label="Start here" className="rounded-panel bg-background shadow-card ring-1 ring-border/60">
-      <div className="flex items-center justify-between px-4 pt-3 text-xs text-muted-foreground">
-        <span>Start here</span>
-        <span className="tabular-nums">{items.length} waiting</span>
-      </div>
+      {/* No count here: the pill in the top bar is the one count of what waits. */}
+      <p className="px-4 pt-3 text-xs text-muted-foreground">Start here</p>
       <div className="space-y-2.5 px-4 pt-2 pb-3.5">
         <button type="button" onClick={() => onOpen(first.id)} className="flex w-full items-start gap-2 text-left outline-none focus-visible:underline">
           <Icon className="mt-1 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
