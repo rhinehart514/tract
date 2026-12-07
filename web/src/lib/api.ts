@@ -33,7 +33,12 @@ export class ApiError extends Error {
 // The raw reason behind an error, when there is one to fold away.
 export const detailOf = (e: unknown): string => (e instanceof ApiError ? e.detail : e instanceof Error && e.stack ? e.stack : "");
 
-const client = hc<AppType>("/");
+// While the page closes, requests ride keepalive so a held decision still lands (web/src/lib/held.ts).
+let leaving = false;
+export const markLeaving = () => {
+  leaving = true;
+};
+const client = hc<AppType>("/", { fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, leaving ? { ...init, keepalive: true } : init) });
 const r = client.api;
 
 const Failure = z.object({ error: z.string().optional(), code: z.string().optional(), detail: z.string().optional() });

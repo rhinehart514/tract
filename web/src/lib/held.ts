@@ -6,6 +6,7 @@
 
 import { useSyncExternalStore } from "react";
 import { toast } from "@/components/ui/toast";
+import { markLeaving } from "@/lib/api";
 
 export const HOLD_MS = 6000;
 
@@ -67,7 +68,10 @@ export function holdDecision(product: string, id: string, said: string, work: ()
 }
 
 // Leaving the page sends whatever is still held: closing the tab is not an Undo.
-if (typeof window !== "undefined") window.addEventListener("pagehide", () => [...held.keys()].forEach(send));
+if (typeof window !== "undefined") window.addEventListener("pagehide", () => {
+    markLeaving();
+    [...held.keys()].forEach(send);
+  });
 
 const subscribe = (l: () => void) => {
   listeners.add(l);
