@@ -10,7 +10,7 @@ import type { Verdict } from "@core/checks.ts";
 import { removedPhrases, swappedPhrases } from "@core/edits.ts";
 import type { AgentRequest, Asset, AssetItem, AssetKind } from "@core/types.ts";
 import { gmailComposeUrl } from "@core/compose.ts";
-import { tagLinks } from "@core/ref.ts";
+import { isWebUrl, tagLinks } from "@core/ref.ts";
 import { CHANNEL_DEFS, type Delivery } from "@core/channels.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -334,7 +334,7 @@ export function AssetPanel({
   const [posting, setPosting] = useState<string | null>(null);
   const canApprove = !dirty && Boolean(body.trim()) && !factsBlock && !(needsReason && !reason.trim()) && Boolean(verdict);
   const openTo = (d: Delivery) => {
-    if (!d.url) return;
+    if (!d.url || !isWebUrl(d.url)) return setError("That link isn't a web address, so Tract won't open it.");
     if (!approved && vouch.length && !backedNow && confirm !== "approve") return setConfirm("approve");
     setConfirm(null);
     const text = tagLinks(reads.body, asset.id);

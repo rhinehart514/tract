@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { countsItself, proposeBinding } from "../src/core/binding.ts";
 import { CHANNEL_DEFS } from "../src/core/channels.ts";
 import { proofBadge, proofLine, proofPage } from "../src/core/proof.ts";
-import { tagLinks } from "../src/core/ref.ts";
+import { isWebUrl, tagLinks } from "../src/core/ref.ts";
 
 const ctx = (granted: string[] = [], connected: string[] = []) => ({ name: "Acme", granted, connected, code: { tools: [], site: null } });
 
@@ -62,5 +62,15 @@ describe("the proof page and badge", () => {
     expect(md).toContain("| Agents never send | none yet | not proven yet |");
     expect(md).toContain("0 so far, against 3 products by 2027-02-01.");
     expect(md).toContain("at abc1234");
+  });
+});
+
+describe("a thread Tract opens", () => {
+  it("is a web address, never a script", () => {
+    expect(isWebUrl("https://news.ycombinator.com/item?id=1")).toBe(true);
+    expect(isWebUrl("http://example.com")).toBe(true);
+    expect(isWebUrl("javascript:alert(1)")).toBe(false);
+    expect(isWebUrl("data:text/html,hi")).toBe(false);
+    expect(isWebUrl("not a url")).toBe(false);
   });
 });

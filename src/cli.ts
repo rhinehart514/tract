@@ -484,9 +484,12 @@ switch (cmd) {
     const g = await gtm();
     const offer = await attempt(() => g.truth.inspect(cwd));
     const listed = await g.truth.list();
-    const known = listed.find((p) => p.id === args[0]) ?? listed.find((p) => resolve(p.dir) === resolve(cwd));
+    // The count comes from the product this repo is, never another one named on the command line.
+    const known = listed.find((p) => resolve(p.dir) === resolve(cwd));
+    if (args[0] && args[0] !== (known?.id ?? offer.product)) fail(`This repo is ${known?.id ?? offer.product}, not ${args[0]}. Run tract proof in ${args[0]}'s repo.`);
     const row = known ? (await g.portfolioRow(known.id)).row : null;
-    const n = row?.primary?.value ?? row?.counted?.n ?? row?.bet?.count?.n ?? null;
+    // Unregistered, the file's own count still stands.
+    const n = row ? (row.primary?.value ?? row.counted?.n ?? row.bet?.count?.n ?? null) : (offer.bet?.count?.n ?? null);
     const head = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd, encoding: "utf8" });
     const input = {
       name: offer.name,

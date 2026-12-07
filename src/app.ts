@@ -52,6 +52,7 @@ import { hookInstalled } from "./truth/start.ts";
 import { claimsUsed, quoted, renderCitations, writtenOnly } from "./core/claimtext.ts";
 import { INDEX, placesNamed } from "./core/distribution.ts";
 import { fillInstruction, fillPrefix, jobKey, listCounts, parseJob, type Job, type JobRun, type ListInfo, type ListRow } from "./core/lists.ts";
+import { isWebUrl } from "./core/ref.ts";
 // Every channel's length and count limits, by check id.
 const LIMIT_IDS = new Set(Object.values(INDEX).flatMap((r) => r.limits.map((l) => l.id)));
 import { ClaimChange } from "./truth/index.ts";
@@ -305,7 +306,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   const threadsOf = async (product: string, copy: Asset[]): Promise<Record<string, string>> => {
     const replying = copy.filter((a) => a.replies.length);
     if (!replying.length) return {};
-    const url = new Map((await signal.signals({ product })).flatMap((s) => (s.sourceUrl ? [[s.id, s.sourceUrl] as const] : [])));
+    const url = new Map((await signal.signals({ product })).flatMap((s) => (s.sourceUrl && isWebUrl(s.sourceUrl) ? [[s.id, s.sourceUrl] as const] : [])));
     return Object.fromEntries(replying.flatMap((a) => {
       const u = a.replies.map((id) => url.get(id)).find(Boolean);
       return u ? [[a.id, u]] : [];
