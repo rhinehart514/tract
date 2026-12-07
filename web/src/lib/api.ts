@@ -21,16 +21,22 @@ type StartState = { run: { dir: string; status: "running" | "done" | "failed"; s
 
 export class ApiError extends Error {
   code: string;
-  constructor(message: string, code: string) {
+  // The raw reason behind a plain message (a query, the store, an SDK), for a folded "Details".
+  detail: string;
+  constructor(message: string, code: string, detail = "") {
     super(message);
     this.code = code;
+    this.detail = detail;
   }
 }
+
+// The raw reason behind an error, when there is one to fold away.
+export const detailOf = (e: unknown): string => (e instanceof ApiError ? e.detail : e instanceof Error && e.stack ? e.stack : "");
 
 const client = hc<AppType>("/");
 const r = client.api;
 
-const Failure = z.object({ error: z.string().optional(), code: z.string().optional() });
+const Failure = z.object({ error: z.string().optional(), code: z.string().optional(), detail: z.string().optional() });
 
 // The answer's body, or an ApiError with the server's message and code.
 const call = async <T,>(req: Promise<{ ok: boolean; status: number; json(): Promise<T> }>): Promise<T> => {
@@ -38,7 +44,10 @@ const call = async <T,>(req: Promise<{ ok: boolean; status: number; json(): Prom
   if (res.ok) return res.json();
   const raw: unknown = await res.json().catch(() => ({}));
   const d = Failure.safeParse(raw);
-  throw new ApiError((d.success ? d.data.error : undefined) ?? `The server answered ${res.status}.`, (d.success ? d.data.code : undefined) ?? "unknown");
+  const detail = (d.success ? d.data.detail : undefined) ?? "";
+  // Kept for whoever opens the console; the screen shows the plain line.
+  if (detail) console.error(`Tract: ${detail}`);
+  throw new ApiError((d.success ? d.data.error : undefined) ?? `The server answered ${res.status}.`, (d.success ? d.data.code : undefined) ?? "unknown", detail);
 };
 
 // Midnight where the person is: "today" in Replay today and "changed today" start here.

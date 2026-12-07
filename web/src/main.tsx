@@ -1,6 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
+import { ErrorBoundary } from "@/components/patterns/ErrorBoundary";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { createQueryClient } from "@/lib/queries";
 import { App } from "./App";
@@ -18,13 +19,16 @@ createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        {dev ? (
-          <Suspense>
-            <Gallery />
-          </Suspense>
-        ) : (
-          <App />
-        )}
+        {/* Anything that throws while drawing shows a plain line and Reload, never a white page. */}
+        <ErrorBoundary message="Tract hit a problem and stopped drawing. Your work is saved; reloading usually brings it back.">
+          {dev ? (
+            <Suspense>
+              <Gallery />
+            </Suspense>
+          ) : (
+            <App />
+          )}
+        </ErrorBoundary>
       </TooltipProvider>
     </QueryClientProvider>
   </StrictMode>,

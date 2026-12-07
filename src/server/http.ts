@@ -132,7 +132,9 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       if (err instanceof z.core.$ZodError) return c.json({ error: issues(err), code: "invalid" }, 400);
       if (err instanceof GtmError) return c.json({ error: err.message, code: err.code }, err.status as 400);
       if (err instanceof HTTPException) return c.json({ error: err.message, code: "invalid" }, err.status);
-      return c.json({ error: err.message || "Something broke.", code: "internal" }, 500);
+      // Anything else is Tract's own fault (a query, the store, an SDK): a plain line for the screen,
+      // and the raw text in `detail`, which the app folds away.
+      return c.json({ error: "Something went wrong in Tract. Try again; if it keeps happening, the details say why.", code: "internal", detail: (err.message || String(err)).slice(0, 2000) }, 500);
     })
     .use("/api/*", anyJson)
     // Writes run one at a time, in order (src/shared/serial.ts), except the few that wait on the
