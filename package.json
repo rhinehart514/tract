@@ -47,7 +47,7 @@
     "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm e2e",
     "e2e": "playwright test",
     "build:node": "node scripts/build-node.ts",
-    "prepublishOnly": "pnpm build && pnpm build:node"
+    "prepack": "pnpm build && pnpm build:node"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.337",

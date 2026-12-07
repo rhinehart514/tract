@@ -409,7 +409,7 @@ switch (cmd) {
     const g = await gtm();
     if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
     const { products: rows, decisions } = await g.home();
-    if (!rows.length) fail("No products yet. Run /mcp__tract__start in Claude Code, or `tract init` in a repo.");
+    if (!rows.length) fail("No products yet. In a product's repo, run `tract start`.");
     // What to decide first across every product, in the app home's order (core/decide.ts).
     if (decisions.length) {
       out(`${decisions.length} ${decisions.length === 1 ? "thing" : "things"} to decide, first things first:`);
