@@ -28,6 +28,7 @@ import { checkStartable, expandHome, hookInstalled, installHook, startRepo } fro
 import { findRepos } from "./repos.ts";
 import { createLive } from "./live.ts";
 import { ASSET_KINDS, STAGES, RULE_KINDS } from "../core/types.ts";
+import { EVERY } from "../core/lists.ts";
 import { GtmError } from "../shared/errors.ts";
 import { serial } from "../shared/serial.ts";
 import type { WorkspaceStore } from "../core/store.ts";
@@ -180,6 +181,19 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
 
     // The canvas of real things: pages with proof under each sentence, rivals, and where you put them.
     .get("/api/products/:product/things", async (c) => c.json(await gtm.things(c.req.param("product"))))
+    // A card's list: its rows for the table, its job's switch, and a run now. Tract only finds and
+    // saves; the person drops rows, and nothing is ever sent.
+    .get("/api/products/:product/lists/:card", async (c) => c.json(await gtm.listRows(c.req.param("product"), c.req.param("card"))))
+    .post("/api/products/:product/lists/:card/job", valid("json", z.object({ on: z.boolean(), every: z.enum(EVERY) }).nullable()), async (c) => {
+      await gtm.setJob(c.req.param("product"), c.req.param("card"), c.req.valid("json"));
+      return c.json(await gtm.lists(c.req.param("product")));
+    })
+    .post("/api/products/:product/lists/:card/fill", async (c) => {
+      const P = c.req.param("product");
+      const r = await gtm.fillRequest(P, c.req.param("card"));
+      if (r.status === "open") await runner?.run(r, await gtm.truth.repoOf(P));
+      return c.json(await gtm.requests.get(r.id));
+    })
     .put("/api/products/:product/things/layout", valid("json", z.object({ moves: z.record(z.string().max(120), z.tuple([z.number().finite(), z.number().finite()])) })), async (c) =>
       c.json({ layout: await gtm.setThingsLayout(c.req.param("product"), c.req.valid("json").moves) }),
     )

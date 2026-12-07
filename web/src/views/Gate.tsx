@@ -64,8 +64,11 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null): MainActio
       return bet?.stage === "killed" ? { label: "Bring it back", open: (a) => a.count() } : { label: "Keep or kill", open: (a) => a.count() };
     case "bet":
       return { label: "Write it", open: (a) => a.bet() };
-    case "count":
-      return { label: "Count it", open: (a) => a.count() };
+    case "count": {
+      // The change to the product's code that makes the bet countable stands in for the count.
+      const change = t.ref?.change;
+      return change !== undefined ? { label: "Prepare the pull request", run: () => api.startChange(change) } : { label: "Count it", open: (a) => a.count() };
+    }
     case "copy":
     case "alert": {
       const asset = t.ref?.asset;
@@ -115,6 +118,34 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null): MainActio
       return { label: "Turn it on", run: () => api.commitCheck(product) };
     case "advice":
       return t.id === "advice-taken" ? { label: "Done", run: () => api.doneAdvice(product) } : { label: "Take it", run: () => api.adoptAdvice(product) };
+  }
+};
+
+// The item in a few words, for a widget row: the full title stays in the Inbox and its detail.
+export const shortOf = (t: GateItem, bet: Bet | null): string => {
+  const after = (prefix: string) => (t.title.startsWith(prefix) ? t.title.slice(prefix.length) : null);
+  switch (t.kind) {
+    case "call":
+      return "Keep or kill the bet";
+    case "count":
+      return t.ref?.change !== undefined ? (after("Change the product: ") ?? t.title) : bet?.primary ? `Count ${bet.primary.toLowerCase()}` : "Count the bet";
+    case "copy":
+      return t.title.replace("Read Claude's words for ", "Read ");
+    case "fact":
+      return after("Is this true? ") ? `True? ${after("Is this true? ")}` : t.title;
+    case "proposal": {
+      if (t.ref?.proposals?.length) return `${t.ref.proposals.length} facts proven by code`;
+      const mine = /^Your fact says (.+?)\. The code says/.exec(t.title)?.[1];
+      return mine ? `Code disagrees: ${mine}` : t.title;
+    }
+    case "change":
+      return after("Change the product: ") ?? t.title;
+    case "ship":
+      return t.title.replace("Tell people what you shipped: ", "Announce ");
+    case "setup":
+      return "Check facts on commit";
+    default:
+      return t.title;
   }
 };
 
@@ -228,6 +259,11 @@ export function Gate({ product, items, bet, actions, onChanged, flat = false }: 
                     }
                   >
                     Reject all
+                  </Button>
+                )}
+                {t.kind === "count" && t.ref?.change !== undefined && (
+                  <Button size="sm" variant="ghost" disabled={off} onClick={actions.count}>
+                    Count by hand
                   </Button>
                 )}
                 {t.kind === "change" && t.ref?.change !== undefined && !t.title.startsWith("Waiting on your merge") && (

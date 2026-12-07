@@ -2,6 +2,45 @@
 
 Jacob's own verdicts on rendered screens, newest first. See the design-verdicts skill.
 
+## 2026-12-07 · sections are regions, laid out as a bento (Tract) · direction
+![](shots/2026-12-07-bento-sections.png)
+> "The sections are too rigid, like they're by columns … if I pull over a certain area, that should be considered the entire market … not just properly in order … like bubbles within a certain area, like a bento bubble"
+What he reacted to: five same-height columns with cards in ordered stacks. Shipped as soft regions, each faintly its section's colour with large radii, packed by Tidy into a bento of rows. The section's name, question and band sit inside the region, and each group is a loose staggered cluster. A card's section is the region it sits in, whatever its kind. Any frame can be made a section from its right-click menu, and a region's corner pulls to make it hold more of the board.
+
+## 2026-12-07 · sections say how they're doing; start where you are (Tract) · direction
+![](shots/2026-12-07-section-presence.png)
+![](shots/2026-12-07-start-selling.png)
+> "focus on making the observability 10 times better … easy for people to start to Greenfield or Brownfield … I can be able to go out and read everything … look at each section and be able to bring in as much value as possible … see how it's performing while also being able to ideate and explore … I need to be able to see the benefit of visualizing the go to market stuff"
+What he reacted to: a board that was a drawing with nothing measured, a home of "is this true?" chores, and a Start that assumed you'd never done go-to-market. Shipped as:
+- a band at the top of every section with its lead number and how much of it is measured, opening the section's tiles, steps, blind spots and Explore / Observe / Measure;
+- Start asking "Already selling it" (Claude reads what's out there onto the board) or "Starting fresh";
+- a Measured column on the home.
+
+## 2026-12-07 · the board is the workflow: lists, jobs, numbers on links (Tract) · direction
+![](shots/2026-12-07-workflow-lists.png)
+> "if I had like a 1000 people, wouldn't be able to fit on this board … something that Claude is running continuously … the whole point of the canvas is just to be able to get a workflow set up … towards production" · then "make all these improvements"
+What he reacted to: a board where every person or place would be its own card. Shipped as lists. A card holds its rows as a count ("1,042 · +1,042 this week"), and its panel says what belongs on it, has the "Claude fills it" switch (Daily or Weekly), Fill it now, and Open the list, which opens a searchable table with Drop. Links carry how many got through ("140 · 13%"), and each step says Sketch, By hand or Claude runs it.
+
+## 2026-12-07 · sections as lanes, with groups and a face per kind (Tract) · direction
+![](shots/2026-12-07-sections-as-lanes.png)
+> "I think the sections need to be more clear with different cards and ways to break this down further."
+What he reacted to: the diagram layout, where sections were small grey labels at different heights, centred columns ran into each other, and zoomed out every card was the same white box. Shipped as lanes that all start at the same top and run the same height, each headed by its pastel dot, name, count and question ("Market 11 · Where can we win?"). Inside a section, each group has its own heading and count (People, Demand, Rivals; Channels, Loops; Bet, Steps), and a card's zoomed-out face says its kind: people and channels are pills, demand is a speech bubble, a promise is a bold statement with a bar, rivals, loops and steps have their icon, and pages have their picture.
+
+## 2026-12-07 · one board in five sections (Tract) · direction, then accept the diagram layout
+![](shots/2026-12-07-one-board-sections.png)
+> "why can't it just be a free form canvas? · why have "things" · I'd run with five default sections … Market. Product. Presence. Distribution. Growth … Observe, Explore, Execute, Measure … Sources, drafts, tasks, agent activity, research, integrations, evidence and history … none deserves to define the experience · need to organize WAYYY better like a mermaid diagram"
+What he reacted to: two views of the same cards (Things and the Map), a Map in lanes named Who / Where / Proof / Pay, cards carrying sentences, and a Tidy that stacked every lane into one tall column. Shipped as one board in his five sections, laid out like a flowchart (a section is one centred column, linked cards level), each card a name and what Tract read from it, Observe / Explore / Execute / Measure on every card, and only the bet as a widget by default.
+
+## 2026-12-07 · the Things canvas (Tract) · reject cards of sentences, want widgets with agent powers
+![](shots/2026-12-07-start-here-widget.png)
+> "the canvas should be the widgets , no sentences think of it as a way to catch the eye and get ideas fast and if needing more click and open a complex modal · words should be always quite short and should be more about powers to the agent"
+What he reacted to: the Things canvas, where every page card listed its sentences with a proof line under each, audiences carried a paragraph and "Claude's words, not a buyer's", and rivals said "No address yet. Give it one on the Map and Tract keeps a snapshot of its page." Shipped as widgets ([after](shots/2026-12-07-canvas-widgets.png)): a picture or a short name, two or three stats, and Claude's verbs on each (Find them, Find quotes, Prove, Sharpen, Compare, Find link). A click opens the full card in a sheet.
+
+## 2026-12-07 · where to start on a product (Tract) · reject cards of prose, want widgets
+![](shots/2026-12-07-start-cards.png)
+> "almost like too many words it should almost be written fast and be like widgets rather than cards"
+What he reacted to: opening Buffalo Projects and not knowing where to start. The Claude tab led with a "Next · 1 of 7" card of full sentences, then the bet again as a big card with the same counting choice in a grey box, while the bet strip had its own solid Count it and the pill hid seven more. Shipped as one Start here widget: the first step in a few words with its one solid button, then numbered rows with an icon, a short label and the action inline, facts to vouch for folded into one row ([after](shots/2026-12-07-start-here-widget.png)).
+
 ## 2026-12-06 · card detail panel mockup (Tract) · reject
 ![](shots/2026-12-06-card-panel-mock.png)
 > "the components need to be pen dev agentic like ~ not generic slop"

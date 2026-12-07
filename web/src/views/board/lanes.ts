@@ -13,11 +13,11 @@ export const laneSlot = (k: NodeKind): [number, number] => {
 };
 
 // Which lane holds copy of each kind that belongs to no card.
-export const LANE_COPY: Record<string, AssetKind[]> = { Where: ["hero", "page", "post", "changelog"], Pay: ["pricing", "email"] };
+export const LANE_COPY: Record<string, AssetKind[]> = { Presence: ["hero", "page", "changelog"], Distribution: ["post", "email"], Growth: ["pricing"] };
 
 
-// The small tag on a card: only for the side groups of a lane ("What they want", "Who they'd
-// pick instead"). A lane's main cards need no tag; where they sit says it.
+// The small tag on a card: only for the side groups of a section ("Demand", "Rival", "Loop").
+// A section's main cards need no tag; where they sit says it.
 export const cardTag = (k: NodeKind): string => {
   const col = COLUMNS.find((c) => c.groups.some((g) => g.kind === k));
   const i = col?.groups.findIndex((g) => g.kind === k) ?? 0;

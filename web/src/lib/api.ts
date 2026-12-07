@@ -8,6 +8,7 @@ import type { Verdict } from "@core/checks.ts";
 import type { Decision, DecisionSource } from "@core/decide.ts";
 import type { Relationship } from "@core/relationships.ts";
 import type { Things } from "@core/things.ts";
+import type { Job, ListInfo, ListRow } from "@core/lists.ts";
 import type { Asset, AssetKind, AgentRequest, CodeChange, Bet, Connector, GtmChecks, PortfolioRow, Snapshot, You, Architecture, SurfacePreview, Workspace, Offer, ProductSummary, Proposal, Signal, State, StrategyRule } from "@core/types.ts";
 import type { AppType } from "../../../src/server/http.ts";
 
@@ -90,6 +91,10 @@ export const api = {
   restoreCheckpoint: (product: string, id: number): Promise<Workspace> => call(r.products[":product"].checkpoints[":id"].restore.$post({ param: { product, id: String(id) } })),
   // Today's boards: from the start of the person's own day, not the last 24 hours.
   replay: (product: string, since: Date = startOfDay()): Promise<Snapshot[]> => call(r.products[":product"].replay.$get({ param: { product }, query: { since: since.toISOString() } })),
+  // A card's list: its rows, its job's switch, and a run now.
+  listRows: (product: string, card: string): Promise<ListRow[]> => call(r.products[":product"].lists[":card"].$get({ param: { product, card } })),
+  setJob: (product: string, card: string, job: Job | null): Promise<Record<string, ListInfo>> => call(r.products[":product"].lists[":card"].job.$post({ param: { product, card }, json: job })),
+  fill: (product: string, card: string): Promise<AgentRequest> => call(r.products[":product"].lists[":card"].fill.$post({ param: { product, card } })),
   things: (product: string): Promise<Things> => call(r.products[":product"].things.$get({ param: { product } })),
   setThingsLayout: (product: string, moves: Record<string, [number, number]>): Promise<{ layout: Things["layout"] }> => call(r.products[":product"].things.layout.$put({ param: { product }, json: { moves } })),
   // A page's picture, as an image address.

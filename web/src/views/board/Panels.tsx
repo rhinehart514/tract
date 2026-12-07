@@ -156,7 +156,7 @@ const betLine = (bet: PageInfo["bet"], cards: number): string => {
   return [count, pace, due].filter(Boolean).join(" · ");
 };
 
-const GATE_ICON: Record<GateKind, typeof CircleDot> = { call: CircleDot, bet: PenLine, count: Hash, copy: FileText, fact: CircleHelp, alert: TriangleAlert, ship: Rocket, asked: Users, find: MessageSquareQuote, proposal: GitPullRequest, change: GitBranch, advice: Lightbulb, setup: Settings2 };
+export const GATE_ICON: Record<GateKind, typeof CircleDot> = { call: CircleDot, bet: PenLine, count: Hash, copy: FileText, fact: CircleHelp, alert: TriangleAlert, ship: Rocket, asked: Users, find: MessageSquareQuote, proposal: GitPullRequest, change: GitBranch, advice: Lightbulb, setup: Settings2 };
 
 // What waits on you, each pointing at what it's about. Opening one shows it in the right panel.
 export function InboxList({ items, open, onOpen }: { items: GateItem[]; open: string | null; onOpen: (item: GateItem) => void }) {

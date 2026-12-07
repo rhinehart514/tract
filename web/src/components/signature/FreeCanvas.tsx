@@ -15,12 +15,13 @@
 // ones rise in, deleted ones fade out, and fit and zoom ease instead of snapping. Reduced
 // motion turns all of that into plain jumps.
 
+import { bento } from "@core/layout.ts";
 import { Toolbar } from "@base-ui/react/toolbar";
 import { animate, AnimatePresence, motion, MotionConfig, useIsPresent, useReducedMotion, type AnimationPlaybackControls } from "motion/react";
 import { MousePointer2, Plus, StickyNote, X } from "lucide-react";
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type PointerEvent as RPointerEvent, type ReactNode, type Ref } from "react";
 import { frameOf } from "@core/shapes.ts";
-import type { ArchEdge, BoardFrame, NodeKind } from "@core/types.ts";
+import type { Area, ArchEdge, BoardFrame, NodeKind } from "@core/types.ts";
 import { FloatPanel, modalOpen, typing } from "@/components/patterns/FloatPanel";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
@@ -42,7 +43,9 @@ type Gesture =
   | { kind: "box"; x0: number; y0: number; x1: number; y1: number; base: string[] }
   | { kind: "link"; from: string; x: number; y: number }
   // A frame dragged by its name: it carries the cards inside it.
-  | { kind: "frame"; id: string; cards: string[]; sx: number; sy: number; dx: number; dy: number; moved: boolean };
+  | { kind: "frame"; id: string; cards: string[]; sx: number; sy: number; dx: number; dy: number; moved: boolean }
+  // A frame pulled wider or taller by its corner: what it holds changes with it.
+  | { kind: "resize"; id: string; sx: number; sy: number; dw: number; dh: number };
 
 const CARD_W = 260;
 // What the page can ask the canvas to do from its bar or its commands.
@@ -54,13 +57,21 @@ export const LINK_KINDS = ["finds", "tries", "pays"] as const;
 // Below this zoom the board reads as its frames: each one's totals, and thick arrows between them.
 // Below this the board shows each frame as its totals. Low enough that "fit everything" on a
 // tidied board with roomy lanes still shows the cards.
-const FAR = 0.45;
+const FAR = 0.3;
 // Below this zoom a card's own text drops under about 11px, so each card shows just its name and
 // its number, drawn at screen size. Fit goes as far out as it needs to show the whole board.
 const READABLE = 0.75;
 const FIT_MIN = 0.25;
 // Room around cards inside a frame, and above it for its name.
 const FRAME_PAD = 20;
+// Room Tidy leaves above a group inside a section for the group's heading, which reads at screen size.
+const GROUP_HEAD = 52;
+// How wide Tidy makes a section at least: room for a card's zoomed-out face, which is wider than the
+// card itself once the board is fit to the screen.
+// How wide Tidy makes each card's place in a cluster, at least: room for its zoomed-out face.
+const CELL_MIN = 400;
+// Room Tidy leaves at the top of a section's frame for its band: how it's doing, at screen size.
+const SECTION_HEAD = 190;
 // The editor beside a card: its width, and the gap to the card.
 const EDITOR_W = 384;
 const EDITOR_GAP = 14;
@@ -80,7 +91,10 @@ const clampK = (k: number) => Math.min(2, Math.max(0.25, k));
 export const edgeKey = (e: ArchEdge) => `${e.from}->${e.to}`;
 // A card's face zoomed out: a picture (a page's screenshot, a site's share image) or a logo, and
 // one line under the name: its number with its recent shape, or what a buyer said.
-export type CardFace = { image?: string | null; logo?: string | null; line?: string | null; quote?: string | null; spark?: number[] | null; down?: boolean };
+// Its shape says what kind of thing it is before its name is read: a person is a pill, what someone
+// said is a speech bubble, a promise is a bold statement, a page has its picture. Without a picture or
+// logo, its kind's icon.
+export type CardFace = { image?: string | null; logo?: string | null; line?: string | null; quote?: string | null; spark?: number[] | null; down?: boolean; shape?: "pill" | "bubble" | "statement" | "page" | null; icon?: ComponentType<{ className?: string }> | null; running?: boolean };
 // Room between stacked cards, as Tidy leaves it.
 const FLOW_GAP = 28;
 // A zoomed-out card's face, on screen: wide enough for a short name, tall enough for three lines.
@@ -148,10 +162,15 @@ export function FreeCanvas({
   onCreate,
   onDelete,
   onOpen,
+  onTap,
   onLink,
   onUnlink,
   laneOf,
   laneTitle = () => "",
+  laneArea,
+  sectionOf = (f: BoardFrame) => (f.id.startsWith("lane-") ? Number(f.id.slice(5)) : null),
+  laneHead,
+  groupTitle,
   frames = [],
   onFrames,
   pins = {},
@@ -195,12 +214,24 @@ export function FreeCanvas({
   onDelete: (ids: string[]) => void;
   // Double-click on a card: edit it in place (a note) or open it.
   onOpen: (id: string) => void;
+  // A plain click on a card (not a drag, not with Shift): where a board of widgets opens the card's detail.
+  onTap?: (id: string) => void;
   onLink: (from: string, to: string) => void;
   onUnlink: (e: ArchEdge) => void;
   // Where Tidy puts a kind: its lane (left to right) and its place within the lane.
   laneOf: (kind: NodeKind) => [number, number];
   // What Tidy names each lane's frame.
   laneTitle?: (lane: number) => string;
+  // A section's area (its pastel), kept on its frame so a renamed or redrawn frame stays that section.
+  laneArea?: (lane: number) => Area | undefined;
+  // Which section a frame is, if any: a frame is a region, and the cards inside it are that section's.
+  sectionOf?: (f: BoardFrame) => number | null;
+  // A section's heading under its name (the question it answers, its pastel dot), and the heading of
+  // each group inside it ("People", "Rivals"), shown where a section holds more than one.
+  // `stats`: how it's doing in a few words, `measured`: how many of its cards something measures, of
+  // how many; the band they make at the top of its frame opens the section (`onOpen`).
+  laneHead?: (lane: number) => { question: string; dot: string; stats?: string; measured?: [number, number]; onOpen?: () => void } | null;
+  groupTitle?: (lane: number, group: number) => string | null;
   // The frames you've drawn, and a change to them: with the cards that move along, so it saves as one edit.
   frames?: BoardFrame[];
   onFrames?: (frames: BoardFrame[], moves: Record<string, [number, number]>) => void;
@@ -267,9 +298,12 @@ export function FreeCanvas({
     flight.current?.stop();
     flight.current = null;
   };
+  // Where the view is heading: quick zoom presses step on from there, not from mid-ease.
+  const heading = useRef<View | null>(null);
   const goTo = useCallback(
     (to: View, instant = false) => {
       flight.current?.stop();
+      heading.current = to;
       if (instant || reduce) return setView(to);
       const from = viewNow.current;
       flight.current = animate(0, 1, { duration: 0.38, ease: [0.2, 0.8, 0.2, 1], onUpdate: (t) => setView(lerp(from, to, t)) });
@@ -292,7 +326,16 @@ export function FreeCanvas({
   // Where each card shows: where it was put, pushed down past any card above it that grew.
   const items = useMemo(() => flow(stored, heights), [stored, heights]);
   // Zoomed out, how much room each card's name has on the board before the next card over or under.
-  const room = useMemo(() => roomOf(items, heights), [items, heights]);
+  // A zoomed-out face also stays inside its section's frame, so the lanes stay readable as lanes.
+  const room = useMemo(() => {
+    const out = roomOf(items, heights);
+    for (const it of items) {
+      const f = frameOf(it.at, frames);
+      const r = out.get(it.id);
+      if (f && r) r.w = Math.min(r.w, f.at[0] + f.size[0] - it.at[0] - FRAME_PAD / 2);
+    }
+    return out;
+  }, [items, heights, frames]);
   const [hover, setHover] = useState<string | null>(null);
   // The card under the pointer (not while dragging a link): its links come forward and its hover bar shows.
   const [pointerOn, setPointerOn] = useState<string | null>(null);
@@ -380,28 +423,33 @@ export function FreeCanvas({
     },
     [heights, goTo, barRoom, fitTop, frames.length],
   );
-  // Tidy: every card back in its lane, stacked by its real height, in the order it sits now.
+  // Tidy: the board as a bento (core/layout.ts). A card already inside a section's region stays in
+  // that section, whatever its kind; the rest go where their kind belongs. Each region is a loose
+  // cluster of its groups, and the regions pack into rows.
   const tidy = () => {
-    const GAP = FLOW_GAP;
-    const next: Record<string, [number, number]> = {};
-    const lanes = new Map<number, FreeItem[]>();
-    const bottoms = new Map<number, number>();
-    for (const it of items) lanes.set(laneOf(it.kind)[0], [...(lanes.get(laneOf(it.kind)[0]) ?? []), it]);
-    for (const [col, list] of lanes) {
-      let y = 0;
-      const sorted = [...list].sort((a, b) => laneOf(a.kind)[1] - laneOf(b.kind)[1] || a.at[1] - b.at[1]);
-      sorted.forEach((it, i) => {
-        // A new group in the lane starts after a wider gap.
-        if (i > 0 && laneOf(it.kind)[1] !== laneOf(sorted[i - 1]?.kind ?? it.kind)[1]) y += 48;
-        next[it.id] = [col * COL, y];
-        y += (heights[it.id] ?? 80) + GAP;
-      });
-      bottoms.set(col, y - GAP);
-    }
-    if (!onFrames) return onMove(next);
-    // Each lane gets a frame named for it; frames you drew yourself stay as they are.
-    const lanes2 = [...bottoms].map(([col, bottom]): BoardFrame => ({ id: `lane-${col}`, label: laneTitle(col) || "Lane", at: [col * COL - FRAME_PAD, -FRAME_PAD], size: [CARD_W + FRAME_PAD * 2, bottom + FRAME_PAD * 2] }));
-    onFrames([...frames.filter((f) => !f.id.startsWith("lane-")), ...lanes2], next);
+    const { at, sections } = bento(
+      items.map((it) => {
+        const f = frameOf(it.at, frames);
+        const own = laneOf(it.kind);
+        const held = f ? (sectionOf(f) ?? null) : null;
+        // Each card gets room for its zoomed-out face, which is wider than the card once the board is fit.
+        return { id: it.id, col: held ?? own[0], group: held !== null && held !== own[0] ? 99 : own[1], w: Math.max(wOf(it), CELL_MIN), h: heights[it.id] ?? 80, y: it.at[1] };
+      }),
+      { pad: FRAME_PAD + 8, groupHead: GROUP_HEAD, groupGap: 64, sectionHead: laneHead ? SECTION_HEAD : 0, gap: 72, cardGap: 36, stagger: 40, aspect: 2.4 },
+    );
+    // Then the whole diagram in view, once the board has drawn it where it now sits.
+    const placed = items.map((it) => ({ ...it, at: at[it.id] ?? it.at }));
+    requestAnimationFrame(() => requestAnimationFrame(() => fitTo(placed)));
+    if (!onFrames) return onMove(at);
+    // Each section gets a frame named for it; frames you drew yourself stay as they are.
+    // Each section's region is its frame: the one that already is that section keeps its name and
+    // place in the list, else a new one named for it. Frames that aren't a section stay as they are.
+    const regions = sections.map((sc): BoardFrame => {
+      const was = frames.find((f) => sectionOf(f) === sc.col);
+      const area = laneArea?.(sc.col);
+      return { id: was?.id ?? `lane-${sc.col}`, label: was?.label ?? (laneTitle(sc.col) || "Section"), at: [Math.round(sc.x), Math.round(sc.y)], size: [Math.round(sc.w), Math.round(sc.h)], ...(area ? { area } : {}) };
+    });
+    onFrames([...frames.filter((f) => sectionOf(f) === null), ...regions], at);
   };
 
   // Frame what's selected: a new frame around it, named so you can rename it.
@@ -551,6 +599,7 @@ export function FreeCanvas({
       e.preventDefault();
       stopView();
       const r = el.getBoundingClientRect();
+      heading.current = null;
       setView((v) => {
         if (!e.ctrlKey && !e.metaKey) return { ...v, x: v.x - e.deltaX, y: v.y - e.deltaY };
         const k = clampK(v.k * Math.exp(-e.deltaY * 0.01));
@@ -573,7 +622,8 @@ export function FreeCanvas({
     const k = clampK(target);
     goTo({ k, x: px - ((px - v.x) * k) / v.k, y: py - ((py - v.y) * k) / v.k });
   };
-  const zoomBy = (f: number) => zoomTo(view.k * f);
+  // From where the view is going, even mid-ease: quick presses each step further, not the same step again.
+  const zoomBy = (f: number) => zoomTo((heading.current ?? view).k * f);
 
   const toWorld = (cx: number, cy: number): [number, number] => {
     const r = box.current?.getBoundingClientRect();
@@ -723,7 +773,10 @@ export function FreeCanvas({
       setHover(null);
       return;
     }
-    if (g.kind === "pan") setView({ ...g.view, x: g.view.x + e.clientX - g.sx, y: g.view.y + e.clientY - g.sy });
+    if (g.kind === "pan") {
+      heading.current = null;
+      setView({ ...g.view, x: g.view.x + e.clientX - g.sx, y: g.view.y + e.clientY - g.sy });
+    }
     else if (g.kind === "move") {
       let dx = (e.clientX - g.sx) / view.k;
       let dy = (e.clientY - g.sy) / view.k;
@@ -736,7 +789,7 @@ export function FreeCanvas({
       if (moved && lead && !e.altKey) {
         const reach = SNAP_PX / view.k;
         const still = items.filter((i) => !g.ids.includes(i.id));
-        const xs = [...still.map((i) => i.at[0]), ...new Set(items.map((i) => laneOf(i.kind)[0] * COL))];
+        const xs = still.map((i) => i.at[0]);
         const ys = still.map((i) => i.at[1]);
         const near = (want: number, list: number[]) => list.reduce<number | null>((best, v) => (Math.abs(v - want) <= reach && (best === null || Math.abs(v - want) < Math.abs(best - want)) ? v : best), null);
         const sx = near(lead.at[0] + dx, xs);
@@ -751,6 +804,9 @@ export function FreeCanvas({
         }
       }
       setG({ ...g, dx, dy, moved, gx, gy });
+    } else if (g.kind === "resize") {
+      box.current?.setPointerCapture(e.pointerId);
+      setG({ ...g, dw: (e.clientX - g.sx) / view.k, dh: (e.clientY - g.sy) / view.k });
     } else if (g.kind === "frame") {
       const dx = (e.clientX - g.sx) / view.k;
       const dy = (e.clientY - g.sy) / view.k;
@@ -769,6 +825,8 @@ export function FreeCanvas({
   };
 
   const onUp = () => {
+    if (g?.kind === "resize" && onFrames && (Math.abs(g.dw) > 2 || Math.abs(g.dh) > 2))
+      onFrames(frames.map((f) => (f.id === g.id ? { ...f, size: [Math.max(200, Math.round(f.size[0] + g.dw)), Math.max(160, Math.round(f.size[1] + g.dh))] } : f)), {});
     if (g?.kind === "frame" && g.moved && onFrames) {
       const dx = Math.round(g.dx);
       const dy = Math.round(g.dy);
@@ -785,7 +843,10 @@ export function FreeCanvas({
         onMove(Object.fromEntries(items.filter((i) => g.ids.includes(i.id)).map((i) => [i.id, [Math.round(i.at[0] + g.dx), Math.round(i.at[1] + g.dy)] as [number, number]])));
         if (!sel.has(g.id)) onSelect([g.id]);
       } else if (g.additive) onSelect(sel.has(g.id) ? selected.filter((x) => x !== g.id) : [...selected, g.id]);
-      else onSelect([g.id]);
+      else {
+        onSelect([g.id]);
+        onTap?.(g.id);
+      }
     }
     if (g?.kind === "box") {
       const [x0, x1] = [Math.min(g.x0, g.x1), Math.max(g.x0, g.x1)];
@@ -962,9 +1023,73 @@ export function FreeCanvas({
             const x = f.at[0] + (moving[0] ?? 0);
             const y = f.at[1] + (moving[1] ?? 0);
             const on = pickedFrame === f.id;
+            const grow = g?.kind === "resize" && g.id === f.id ? [g.dw, g.dh] : [0, 0];
+            const fw = Math.max(200, f.size[0] + (grow[0] ?? 0));
+            const fh = Math.max(160, f.size[1] + (grow[1] ?? 0));
+            // A section Tidy laid out: its heading says what it answers and how much is in it, and each
+            // group in it gets its own heading over its top card.
+            const lane = sectionOf(f);
+            const head = lane !== null ? (laneHead?.(lane) ?? null) : null;
+            const inside = items.filter((i) => frameOf(i.at, [f])?.id === f.id);
+            const groups = new Map<number, { x: number; y: number; n: number }>();
+            if (lane !== null)
+              for (const i of inside) {
+                const [c, gi] = laneOf(i.kind);
+                if (c !== lane) continue;
+                const p = groups.get(gi);
+                groups.set(gi, p ? { x: Math.min(p.x, i.at[0]), y: Math.min(p.y, i.at[1]), n: p.n + 1 } : { x: i.at[0], y: i.at[1], n: 1 });
+              }
+            // Headings read at screen size, down to a point: far out, a region's name shrinks with it
+            // rather than taking over the region.
+            const ls = 1 / Math.min(1, Math.max(view.k, 0.45));
             return (
-              <div key={f.id} className="absolute" style={{ left: x, top: y, width: f.size[0], height: f.size[1] }}>
-                <div aria-hidden="true" className={cn("absolute inset-0 rounded-[14px] border bg-background/35", on ? "border-selection" : "border-dashed border-(--frame-line)")} />
+              <div key={f.id} className="absolute" style={{ left: x, top: y, width: fw, height: fh }}>
+                {/* A section is a soft region, faintly its own colour; any other frame is a dashed outline. */}
+                <div
+                  aria-hidden="true"
+                  className={cn("absolute inset-0 border", lane !== null ? "rounded-[40px]" : "rounded-[14px] bg-background/35", on ? "border-selection" : lane !== null ? "border-transparent" : "border-dashed border-(--frame-line)")}
+                  style={lane !== null ? { background: `color-mix(in oklab, var(--area-${f.area ?? laneArea?.(lane) ?? "portfolio"}) 16%, var(--canvas, transparent))` } : undefined}
+                />
+                {head?.stats && (
+                  // How the section is doing, and how much of it is measured: opens the section.
+                  <button
+                    type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      head.onOpen?.();
+                    }}
+                    aria-label={`${f.label}: ${head.stats}. Open the section.`}
+                    className="absolute left-4 origin-top-left rounded-[10px] px-1.5 py-1 text-left outline-none hover:bg-background/60 focus-visible:ring-2 focus-visible:ring-selection"
+                    // Under the section's name, inside its region.
+                    style={{ top: 16 + 50 * ls, transform: `scale(${ls})`, width: `${(fw - 40) / ls}px` }}
+                  >
+                    <span className="block truncate text-[13px] font-medium text-foreground tabular-nums">{head.stats}</span>
+                    {head.measured && head.measured[1] > 0 && (
+                      <span className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground tabular-nums">
+                        <span className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
+                          <span className="block h-full rounded-full bg-foreground/70" style={{ width: `${(head.measured[0] / head.measured[1]) * 100}%` }} />
+                        </span>
+                        {head.measured[0]}/{head.measured[1]} measured
+                      </span>
+                    )}
+                  </button>
+                )}
+                {groups.size > 1 &&
+                  [...groups].map(([gi, gp]) => {
+                    const title = groupTitle?.(lane ?? 0, gi);
+                    if (!title) return null;
+                    return (
+                      <span
+                        key={gi}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute origin-bottom-left text-xs font-medium whitespace-nowrap text-muted-foreground"
+                        style={{ left: gp.x - f.at[0], top: gp.y - f.at[1] - 6, transform: `translateY(-100%) scale(${ls})` }}
+                      >
+                        {title} <span className="font-normal tabular-nums opacity-70">{gp.n}</span>
+                      </span>
+                    );
+                  })}
                 {!items.some((i) => frameOf(i.at, [f])) && (
                   <span className="pointer-events-none absolute inset-0 grid place-items-center text-xs text-muted-foreground">Drag cards in, or press C here</span>
                 )}
@@ -1004,11 +1129,21 @@ export function FreeCanvas({
                       e.stopPropagation();
                       setRenaming(f.id);
                     }}
-                    className={cn("absolute bottom-full left-0 mb-1 origin-bottom-left cursor-grab truncate rounded-[4px] px-1 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-selection", on ? "bg-selection text-background" : "text-muted-foreground hover:text-foreground")}
+                    className={cn(
+                      "absolute flex cursor-grab flex-wrap items-baseline gap-x-1.5 rounded-[6px] px-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection",
+                      // A section's name sits inside its region, top left; any other frame's sits above it.
+                      head ? "top-4 left-5 origin-top-left" : "bottom-full left-0 mb-1.5 origin-bottom-left",
+                      !head && "truncate",
+                      head ? "text-base" : "text-xs",
+                      on ? "bg-selection text-background" : head ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+                    )}
                     // The frame's name reads at screen size however far out you are.
-                    style={{ transform: `scale(${1 / Math.min(1, Math.max(view.k, 0.3))})`, maxWidth: `${f.size[0] * Math.min(1, Math.max(view.k, 0.3))}px` }}
+                    style={{ transform: `scale(${ls})`, maxWidth: `${(head ? fw - 40 : f.size[0]) / ls}px` }}
                   >
-                    {f.label}
+                    {head && <span aria-hidden="true" className={cn("size-2 shrink-0 self-center rounded-full", head.dot)} />}
+                    <span className="font-medium">{f.label}</span>
+                    {head && <span className="tabular-nums text-muted-foreground">{inside.length}</span>}
+                    {head && <span className="basis-full truncate text-[13px] text-muted-foreground">{head.question}</span>}
                   </button>
                 )}
               </div>
@@ -1060,6 +1195,34 @@ export function FreeCanvas({
                 );
               })}
           </svg>
+          {/* Each frame's corner, above the links so a link running past never takes the grab. Pull
+              it to make the frame hold more of the board, or less. */}
+          {editable &&
+            onFrames &&
+            frames.map((f) => {
+              const grow = g?.kind === "resize" && g.id === f.id ? [g.dw, g.dh] : [0, 0];
+              const moving = g?.kind === "frame" && g.id === f.id && g.moved ? [g.dx, g.dy] : [0, 0];
+              const right = f.at[0] + (moving[0] ?? 0) + Math.max(200, f.size[0] + (grow[0] ?? 0));
+              const bottom = f.at[1] + (moving[1] ?? 0) + Math.max(160, f.size[1] + (grow[1] ?? 0));
+              const hs = 1 / Math.min(1, Math.max(view.k, 0.3));
+              return (
+                <span
+                  key={f.id}
+                  aria-hidden="true"
+                  onPointerDown={(e) => {
+                    if (e.button !== 0) return;
+                    e.stopPropagation();
+                    setG({ kind: "resize", id: f.id, sx: e.clientX, sy: e.clientY, dw: 0, dh: 0 });
+                  }}
+                  className="absolute grid size-6 cursor-nwse-resize place-items-center rounded-full text-muted-foreground/50 hover:bg-foreground/10 hover:text-foreground"
+                  style={{ left: right - 28 * hs, top: bottom - 28 * hs, transform: `scale(${hs})`, transformOrigin: "top left" }}
+                >
+                  <svg viewBox="0 0 24 24" className="size-5" aria-hidden="true">
+                    <path d="M17 8v9H8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                  </svg>
+                </span>
+              );
+            })}
 
           {/* What each typed link is, and what it carries, at its middle. */}
           {!far &&
@@ -1326,26 +1489,6 @@ export function FreeCanvas({
           )}
         </div>
 
-        {/* The lanes' names, pinned to the top while you pan, so the board reads left to right as a
-            story. Frames you've drawn name their own groups, so the band steps aside for them. */}
-        {editable && !frames.length && !far && items.length > 0 && (
-          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 z-chrome h-8 border-b border-border/70 bg-canvas/85 backdrop-blur-sm">
-            {[...new Set(items.map((i) => laneOf(i.kind)[0]))]
-              .sort((a, b) => a - b)
-              .map((col, i, all) => {
-                const left = view.x + col * COL * view.k;
-                const name = laneTitle(col);
-                if (!name) return null;
-                return (
-                  <span key={col} className="absolute top-0 flex h-8 items-center gap-2 text-xs font-medium whitespace-nowrap text-muted-foreground" style={{ left: Math.max(8, left), width: Math.max(80, CARD_W * view.k) }}>
-                    <span className="truncate">{name}</span>
-                    {i < all.length - 1 && <span className="text-border">→</span>}
-                  </span>
-                );
-              })}
-          </div>
-        )}
-
         {items.length === 0 && <p className="pointer-events-none absolute inset-x-0 top-1/3 text-center text-sm text-muted-foreground">Empty canvas. C for a card, N for a note.</p>}
 
         <AnimatePresence>
@@ -1402,19 +1545,34 @@ function CompactFace({ label, figure, face, k, h, room, on }: { label: string; f
   const lines = Math.max(1, Math.floor((maxH - 4) / 16));
   const line = face?.quote ? `“${face.quote}”` : (face?.line ?? figure);
   const nameLines = line && lines >= 2 ? lines - 1 : lines;
+  const shape = face?.shape ?? null;
+  const Icon = face?.icon ?? null;
+  const round = shape === "pill" ? "rounded-full" : "rounded-[8px]";
   return (
-    <div aria-hidden="true" className={cn("pointer-events-none absolute top-0 left-0 z-raised overflow-hidden rounded-panel bg-background shadow-card", on && "ring-2 ring-selection")}>
+    <div
+      aria-hidden="true"
+      className={cn(
+        "pointer-events-none absolute top-0 left-0 z-raised overflow-hidden bg-background shadow-card",
+        shape === "pill" ? "rounded-[999px]" : shape === "bubble" ? "rounded-[14px_14px_14px_4px]" : shape === "statement" ? "rounded-[6px] border-l-[3px] border-foreground" : "rounded-panel",
+        on && "ring-2 ring-selection",
+      )}
+    >
       {/* zoom, not a transform, so the face's box follows the name at screen size. */}
-      <div className="flex w-max items-center gap-2 px-2 py-0.5" style={{ zoom: 1 / k, minWidth: min, maxWidth: maxW, minHeight: h * k, maxHeight: maxH }}>
+      <div className={cn("flex w-max items-center gap-2 py-0.5", shape === "pill" ? "pr-3 pl-1" : "px-2")} style={{ zoom: 1 / k, minWidth: min, maxWidth: maxW, minHeight: h * k, maxHeight: maxH }}>
         {face?.image ? (
-          <img src={face.image} alt="" draggable={false} className="size-7 shrink-0 rounded-[6px] object-cover object-top ring-1 ring-border" />
+          <img src={face.image} alt="" draggable={false} className={cn("size-7 shrink-0 object-cover object-top ring-1 ring-border", shape === "pill" ? "rounded-full" : "rounded-[6px]")} />
         ) : face?.logo ? (
           <span className="grid size-7 shrink-0 place-items-center rounded-full bg-background ring-1 ring-border">
             <img src={face.logo} alt="" draggable={false} className="size-4" />
           </span>
+        ) : Icon ? (
+          <span className={cn("grid size-7 shrink-0 place-items-center bg-muted text-muted-foreground", round)}>
+            <Icon className="size-3.5" />
+          </span>
         ) : null}
+        {face?.running && <span title="Claude fills it" className="absolute top-1 right-1 size-1.5 animate-pulse rounded-full bg-claude" />}
         <span className="flex min-w-0 flex-col justify-center">
-          <span className={cn("block text-xs leading-4 font-medium text-foreground", nameLines >= 3 ? "line-clamp-3" : nameLines === 2 ? "line-clamp-2" : "truncate")}>{label}</span>
+          <span className={cn("block text-xs leading-4 text-foreground", shape === "statement" ? "font-semibold" : shape === "bubble" ? "italic" : "font-medium", nameLines >= 3 ? "line-clamp-3" : nameLines === 2 ? "line-clamp-2" : "truncate")}>{shape === "bubble" ? `“${unquote(label)}”` : label}</span>
           {line && lines >= 2 && (
             <span className={cn("flex items-center gap-1.5 text-xs leading-4 tabular-nums", face?.down ? "text-destructive" : "text-muted-foreground", face?.quote && "italic")}>
               <span className="truncate">{line}</span>

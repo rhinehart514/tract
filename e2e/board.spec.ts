@@ -135,7 +135,8 @@ test("sixty cards stay quick to open and move between", async ({ page, request }
   try {
     const put = await request.put("/api/products/strelva/architecture", { data: { architecture: { ...original, nodes: [...original.nodes, ...extra] } } });
     expect(put.ok()).toBe(true);
-    await expect(page.locator("[data-card]")).toHaveCount(original.nodes.length + 60, { timeout: 5000 });
+    // The board's own widgets (the bet) aren't cards.
+    await expect(page.locator('[data-card]:not([data-card^="w:"])')).toHaveCount(original.nodes.length + 60, { timeout: 5000 });
     const t0 = Date.now();
     await page.keyboard.press("Shift+1");
     await cardNamed(page, "Bulk page 59").click();
@@ -325,11 +326,15 @@ test("zoomed out, frames read as their totals; ? lists the keys", async ({ page 
   await page.keyboard.type("Tidy");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog", { name: "Find anything" })).toBeHidden();
-  await page.mouse.click(700, 120);
-  for (let i = 0; i < 6; i++) await page.keyboard.press("ControlOrMeta+Minus");
+  // Tidy fits the new layout in view, easing; let it land before zooming.
+  await page.waitForTimeout(800);
+  // Focus the board itself: a click could land on a section, which opens it.
+  const board = page.getByLabel(/^The board\./);
+  await board.focus();
+  for (let i = 0; i < 10; i++) await page.keyboard.press("ControlOrMeta+Minus");
   await expect(page.getByText(/^\d+ cards?$/).first()).toBeVisible({ timeout: 5000 });
   await page.keyboard.press("Shift+Digit1");
-  await page.mouse.click(700, 120);
+  await board.focus();
   await page.keyboard.press("?");
   await expect(page.getByRole("dialog", { name: "Keys" })).toBeVisible();
 });

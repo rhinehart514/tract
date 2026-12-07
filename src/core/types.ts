@@ -204,6 +204,9 @@ export interface PortfolioRow {
   next: string | null;
   // Where people stand with it, counts only ("3 asked · 1 paid"), or null with nobody yet.
   people: string | null;
+  // How much of its go-to-market something measures: steps on the board with a tool's number or a
+  // list, of all its steps. Rows kept from before it existed have none.
+  measured?: { n: number; of: number };
 }
 
 export interface Offer {
@@ -360,6 +363,9 @@ export interface ArchNode {
   area?: Area;
   // A picture for the card: a page's screenshot, a person's face, a logo.
   image?: string;
+  // What belongs on its list, in words ("events in Buffalo this month"): the rule Claude fills it by
+  // when its job is on (core/lists.ts). The rows are finds pinned to it, in Postgres.
+  find?: string;
 }
 
 // How a card looks: nine shapes cover every kind of thing a go-to-market touches, plus the sticky note.
@@ -563,6 +569,8 @@ export interface Workspace {
   // Claude's last changes to the board, newest first; each can be undone.
   history: BoardChange[];
   evidence: Record<string, number[]>;
+  // Each card's list: its count, what's new this week, and its job (core/lists.ts).
+  lists: Record<string, import("./lists.ts").ListInfo>;
   previews: SurfacePreview[];
   requests: AgentRequest[];
   // The latest numbers per node, one per label, from connected tools.

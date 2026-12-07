@@ -151,8 +151,18 @@ Work ships as pull requests, Gmail drafts, Stripe drafts and prefilled posts.
 
 Recorded in [explorations/ux](./explorations/ux/README.md), direction 2 with direction 4's portfolio:
 
-- **A product opens on a canvas of the real things:** its pages, threads, listings and rivals' pages,
-  with proof under every sentence, in the pen.dev look.
+- **A product opens on one board in five sections** (Market, Product, Presence, Distribution, Growth),
+  laid out as a bento of soft regions ([adr 0022](./adr/0022-sections-are-regions.md)); each card shows what Tract read from it at a glance, its panel shows the detail
+  with proof under every sentence, and every card has four capabilities (Observe, Explore, Execute,
+  Measure). The pen.dev look ([adr 0019](./adr/0019-one-board-five-sections.md)).
+- **The board is the workflow, not the market.** A card's list holds its rows (the finds pinned to
+  it), shown as a count and opened as a table. Claude fills a list on a schedule once the person says
+  what belongs on it and turns its job on, and links say how many got through
+  ([adr 0020](./adr/0020-the-board-is-the-workflow.md)).
+- **Each section says how it's doing:** a band with its lead number and how much of it is measured,
+  opening the section's numbers, steps, blind spots and Explore / Observe / Measure. Start asks
+  whether you're already selling; if so, Claude reads what's already out there onto the board
+  ([adr 0021](./adr/0021-sections-say-how-they-are-doing.md)).
 - **Across products:** a ranked list of decisions above a portfolio table.
 - **Thirteen interactions work on every object:** select, open, edit, connect, compare, ask, make,
   check, watch, fork, decide, history, publish.
@@ -270,6 +280,9 @@ file.
    with Keep edit and Undo. Until the bet's first count the canvas leads with the next decision. Where
    you put things is kept per product; the board of strategy cards stays as the Map. A fact only you
    can vouch for asks for your yes again after 90 days (`reconfirmDue` in `src/core/decide.ts`).
+   On 2026-12-07 the canvas of real things folded into the board ([adr 0019](./adr/0019-one-board-five-sections.md)):
+   one canvas in five sections, the real things' glance on each card and their detail in its panel
+   (`views/things/Live.tsx`); the Things view is gone.
    Of the thirteen interactions, select (and multi-select), open, ask (the selection is sent with the
    request), check and history work on the canvas; edit, connect, compare, make, watch, fork, decide
    and publish are still to come there.

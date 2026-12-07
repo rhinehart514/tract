@@ -9,6 +9,8 @@ export const keys = {
   workspace: (product: string) => ["workspace", product] as const,
   // The canvas of real things: pages with proof under their sentences, rivals, where you put them.
   things: (product: string) => ["things", product] as const,
+  // One card's list, its rows for the table.
+  list: (product: string, card: string) => ["list", product, card] as const,
   repos: ["repos"] as const,
   portfolio: ["portfolio"] as const,
   people: (product: string) => ["people", product] as const,

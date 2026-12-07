@@ -51,13 +51,14 @@ import { findLost } from "./truth/lost.ts";
 import { hookInstalled } from "./truth/start.ts";
 import { claimsUsed, quoted, renderCitations, writtenOnly } from "./core/claimtext.ts";
 import { INDEX, placesNamed } from "./core/distribution.ts";
+import { fillInstruction, fillPrefix, jobKey, listCounts, parseJob, type Job, type JobRun, type ListInfo, type ListRow } from "./core/lists.ts";
 // Every channel's length and count limits, by check id.
 const LIMIT_IDS = new Set(Object.values(INDEX).flatMap((r) => r.limits.map((l) => l.id)));
 import { ClaimChange } from "./truth/index.ts";
 import { createActivity, type Activity } from "./canvas/activity.ts";
 import { createBudget, type Budget } from "./canvas/budget.ts";
 import { createLinkCheck, runChecks } from "./canvas/gtmchecks.ts";
-import type { Architecture, GtmChecks, Offer } from "./core/types.ts";
+import type { ArchNode, Architecture, GtmChecks, Offer } from "./core/types.ts";
 
 export interface Gtm {
   truth: ProductTruth;
@@ -132,6 +133,12 @@ export interface Gtm {
   waiting(product: string, today?: string): Promise<GateItem[]>;
   // Everything the app needs for one product.
   workspace(product: string): Promise<Workspace>;
+  // Cards' lists (core/lists.ts): every card's count and job; one card's rows for its table; the
+  // person's switch for its job; and the request that fills it (the caller starts the runner).
+  lists(product: string, now?: number): Promise<Record<string, ListInfo>>;
+  listRows(product: string, card: string): Promise<ListRow[]>;
+  setJob(product: string, card: string, job: Job | null): Promise<void>;
+  fillRequest(product: string, card: string): Promise<AgentRequest>;
   // The product's real things: its pages with proof under each sentence that states a fact, its
   // rivals' pages and what changed on them, and where you put each on the canvas.
   things(product: string): Promise<Things>;
@@ -431,6 +438,28 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     return end ? t.slice(0, end.index + 1) : t;
   };
 
+  // Each card's list: the finds pinned to it, its job's switch, and the last run its job filed.
+  const listsOf = async (product: string, now = Date.now()): Promise<Record<string, ListInfo>> => {
+    const arch = await truth.architecture(product);
+    const pinned = new Map(await truth.evidence(product));
+    const jobs = await activity.settings(product, jobKey(""));
+    // Most boards have no lists yet: nothing more to read.
+    if (!pinned.size && !jobs.size && !arch.nodes.some((n) => n.find)) return {};
+    const byId = new Map((await signal.signals({ product })).map((s) => [s.id, s]));
+    const asked = await requests.list(product);
+    const out: Record<string, ListInfo> = {};
+    for (const n of arch.nodes) {
+      const ids = pinned.get(n.id) ?? [];
+      const job = parseJob(jobs.get(jobKey(n.id)) ?? null);
+      if (!ids.length && !n.find && !job) continue;
+      const rows = ids.flatMap((id) => byId.get(id) ?? []);
+      const run = asked.filter((r) => r.instruction.startsWith(fillPrefix(n.id))).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+      const last: JobRun | null = run ? { at: run.createdAt, status: run.status, said: run.response.slice(0, 200) } : null;
+      out[n.id] = { ...listCounts(rows, now), job, last };
+    }
+    return out;
+  };
+
   // Where each person or company stands with the product, read fresh each time from what happened.
   const relationshipsFor = async (product: string, today = localDay(), given?: Asset[]): Promise<Relationship[]> => {
     const whose = await outcomes.whose(product);
@@ -581,7 +610,18 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     };
     for (const al of (await canvas.alerts(product)).filter((x) => x.kind === "promise_vs_product" && current(x))) items.push({ id: `alert-${al.id}`, kind: "alert", title: al.message, sub: "", ref: { asset: al.refs.find((r) => r.startsWith("asset:"))?.slice(6) } });
     // Changes to the product's code: one to start, a pull request to merge, a run that failed.
-    items.push(...(await changes.items(product)));
+    // A proposed change that names what the bet counts ("Count weekly visitors without cookies") is
+    // the step that makes the bet countable: one decision, in the count's place, never two.
+    const changeItems = await changes.items(product);
+    const countAt = items.findIndex((t) => t.id === "count");
+    const counts = bet?.primary?.trim().toLowerCase() ?? "";
+    const counting = countAt < 0 || !counts ? -1 : changeItems.findIndex((t) => t.title.startsWith("Change the product") && `${t.title} ${t.sub}`.toLowerCase().includes(counts));
+    const lever = changeItems[counting];
+    if (lever && bet?.test?.by) {
+      changeItems.splice(counting, 1);
+      items[countAt] = { ...lever, id: "count", kind: "count", sub: `${lever.sub} Or count it by hand on the bet. Ends ${day(bet.test.by)}.` };
+    }
+    items.push(...changeItems);
     const repo = repoDir;
     const shipped = unannounced(repo, assets.find((a) => a.kind === "changelog" && a.published)?.published?.on ?? null);
     if (shipped.commits.length && !(await announcing(product, assets)))
@@ -815,8 +855,13 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const uncounted = b?.stage === "testing" && !(await everCounted(p.id, b));
     const people = peopleLine(countsOf(await relationshipsFor(p.id, today)));
     const anchors = [...o.claims, ...o.held].flatMap((c) => (c.anchor ? [c.anchor] : []));
+    // How much of the board something measures: a tool's number on it, or finds on its list.
+    const steps = (await truth.architecture(p.id).catch(() => ({ nodes: [] as ArchNode[] }))).nodes.filter((x) => x.kind !== "note");
+    const numbered = await readings.latest(p.id);
+    const pinnedTo = await truth.evidence(p.id);
+    const measured = { n: steps.filter((x) => (numbered[x.id]?.length ?? 0) > 0 || (pinnedTo.get(x.id)?.length ?? 0) > 0).length, of: steps.length };
     return {
-      row: { people, uncounted, results: shortLine(totalsOf(all)), pulled: pulled?.at ?? null, waiting: items.length, next: items[0]?.title ?? null, product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due },
+      row: { people, measured, uncounted, results: shortLine(totalsOf(all)), pulled: pulled?.at ?? null, waiting: items.length, next: items[0]?.title ?? null, product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due },
       source: { product: p.id, name: p.name, daysLeft: b?.stage === "testing" ? daysLeft : null, items },
       summary: { truthVersion: o.version, open: (await signal.signals({ product: p.id, status: "open" })).length, claims: claimCounts, waiting: items.length },
       watch: [...new Set(anchors.flatMap((a) => (a.kind === "url" ? [] : [a.path])))],
@@ -999,6 +1044,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         subjects: await subjects(product, architecture),
         history,
         evidence: Object.fromEntries(await truth.evidence(product)),
+        lists: await listsOf(product),
         previews: previewsOf,
         requests: await requests.list(product),
         readings: latest,
@@ -1032,6 +1078,27 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       };
     },
 
+    lists: (product, now) => listsOf(product, now),
+    async listRows(product, card) {
+      const ids = new Set((await truth.evidence(product)).get(card) ?? []);
+      return (await signal.signals({ product }))
+        .filter((s) => ids.has(s.id))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .map((s): ListRow => ({ id: s.id, title: s.title, source: s.sourceName, url: s.sourceUrl, strength: s.strength, at: s.createdAt, dropped: s.status === "dismissed" }));
+    },
+    async setJob(product, card, job) {
+      const n = (await truth.architecture(product)).nodes.find((x) => x.id === card);
+      if (!n) throw new GtmError(`No card "${card}" on the board.`, 404, "no_card");
+      if (job?.on && !n.find?.trim()) throw new GtmError("Say what belongs on the list first, so Claude knows what to look for.", 400, "no_rule");
+      await activity.setSetting(product, jobKey(card), job ? JSON.stringify(job) : null);
+    },
+    async fillRequest(product, card) {
+      const n = (await truth.architecture(product)).nodes.find((x) => x.id === card);
+      if (!n) throw new GtmError(`No card "${card}" on the board.`, 404, "no_card");
+      const have = (await listsOf(product))[card]?.total ?? 0;
+      const going = (await requests.list(product)).find((r) => (r.status === "open" || r.status === "running") && r.instruction.startsWith(fillPrefix(card)));
+      return going ?? requests.file(product, [card], fillInstruction(n, have), `Fill “${n.label}”`);
+    },
     things: (product) => thingsOf(product),
     async setThingsLayout(product, moves) {
       const now = { ...(await layoutOf(product)), ...moves };

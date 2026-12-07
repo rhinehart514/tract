@@ -11,7 +11,7 @@ and three statuses. It replaced the near-black libraries.dev look on 2026-12-04.
 - **Areas:** nine pastels (`--area-*`), one per part of the go-to-market. They appear only as a card's dot, a tag, or the picked area in the card panel; never as a fill or a border on a card.
 - **Fonts:** Geist for everything people read; Geist Mono only for paths and code. Users read mono labels as machine output.
 - **Density:** balanced on lists and forms; compact on the product page's cards.
-- **Signature:** the product page (`views/ProductView.tsx`, `views/board/Panels.tsx`, `views/story/`), laid out like a design tool: one top bar (product, the open GTM whose name opens the GTMs and the file, its numbers, Things or Map, one pill for what needs a look: the Inbox, the checks, Getting started), the canvas the full width (waiting items pin onto their cards; the layers float over its corner on request), and the right panel, always there: the Card tab for the open card (the inspector, the ask box at its foot) or, with none open, the Claude tab (Claude's last change edit by edit, the bet card, the conversation, the ask box), and Activity. ⌘K finds anything. The floating bar holds only the tools. The bar floats at the foot of the canvas; the bet floats top left. Cards are drawn as one of nine shapes (`StoryCard`), sitting in frames you draw.
+- **Signature:** the product page (`views/ProductView.tsx`, `views/board/Panels.tsx`, `views/story/`), laid out like a design tool: one top bar (product, the open GTM whose name opens the GTMs and the file, its numbers, one pill for what needs a look: the Inbox, the checks, Getting started), the canvas the full width (waiting items pin onto their cards; the layers float over its corner on request), and the right panel, always there: the Card tab for the open card (the inspector, the ask box at its foot) or, with none open, the Claude tab (Claude's last change edit by edit, the bet card, the conversation, the ask box), and Activity. ⌘K finds anything. The floating bar holds only the tools. The bar floats at the foot of the canvas; the bet floats top left. Cards are drawn as one of nine shapes (`StoryCard`), sitting in frames you draw.
 
 ## Tokens (`web/src/styles.css`, the only place colors live)
 
@@ -23,7 +23,7 @@ and three statuses. It replaced the near-black libraries.dev look on 2026-12-04.
 | muted `#f0f1f4` | Hover, selected rows, icon tiles, the stage track |
 | border `#e3e5e9` | Every hairline ring and divider |
 | selection `#3d7bf7` | What's selected: a card's ring, a frame, the box you drag |
-| area pastels | One dot or tag per card or frame, never a fill |
+| area pastels | One dot or tag per card or frame, never a fill on a card. A section's region is the one exception: a faint tint (16%) so the board reads as areas (adr 0022) |
 | primary = foreground | The one solid pill per screen |
 | success / warning / destructive | Desaturated; dots and short labels only |
 

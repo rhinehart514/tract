@@ -6,12 +6,12 @@
 
 import { Building2, Handshake, Radio, Shield, User, Users } from "lucide-react";
 import type { ReactNode } from "react";
-import { AREA_LABEL, SHAPE_LABEL, areaOf, shapeOf } from "@core/shapes.ts";
+import { AREA_LABEL, areaOf, shapeOf } from "@core/shapes.ts";
 import type { Area, ArchNode, Claim, NodeKind, Workspace } from "@core/types.ts";
 import { Tooltip } from "@/components/ui/tooltip";
 import { amount, Trend } from "@/lib/arch";
 import { cn } from "@/lib/utils";
-import { BUILD_WORDS, sentence, signalOf } from "./plain";
+import { BUILD_WORDS, signalOf } from "./plain";
 
 // A card on the board. `fresh`: Claude added or changed it in its last change.
 export type Card = { node: ArchNode; fresh: "added" | "changed" | null };
@@ -107,6 +107,7 @@ export function StoryCard({
   picture = null,
   logo = null,
   quote = null,
+  stats = null,
 }: {
   card: Card;
   ws: Workspace;
@@ -119,12 +120,15 @@ export function StoryCard({
   picture?: string | null;
   logo?: string | null;
   quote?: string | null;
+  // What Tract read from its real page, in a few words ("2 facts · 2 to check", "3 changes").
+  stats?: string | null;
 }) {
   const { node: n, fresh } = card;
   const shape = shapeOf(n);
   const area = areaOf(n);
-  const said = sentence(n);
-  const meta = said || lane || (area ? AREA_LABEL[area] : SHAPE_LABEL[shape]);
+  // A glance, not a sentence: what Tract read from it, else its tag, else nothing but its name. The
+  // section it sits in says what it is; its own line is in its panel.
+  const meta = stats || lane || "";
   const changed = fresh === "changed";
   const signal = <SignalLine node={n} ws={ws} proofs={proofs} />;
   const ring = cn(selected && "ring-2 ring-selection", fresh === "added" && !selected && "outline-1 -outline-offset-1 outline-dashed outline-muted-foreground/60");
@@ -235,8 +239,8 @@ export function StoryCard({
   if (shape === "statement")
     return wrap(
       <span className="block space-y-2 px-4 py-3.5">
-        <span className="block text-[17px] leading-snug font-medium tracking-[-0.01em] text-foreground">{n.label}</span>
-        <Meta area={area} text={said || SHAPE_LABEL.statement} changed={changed} />
+        <span className="line-clamp-3 block text-[17px] leading-snug font-medium tracking-[-0.01em] text-foreground">{n.label}</span>
+        <Meta area={area} text={meta} changed={changed} />
         {signal}
       </span>,
       "rounded-[14px] bg-background shadow-card",

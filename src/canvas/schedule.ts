@@ -9,6 +9,7 @@
 // the run at what's left of it. A pull refused at the ceiling is recorded too, so it shows.
 
 import { localDay } from "../core/dates.ts";
+import { jobDue } from "../core/lists.ts";
 import type { Gtm } from "../app.ts";
 import { atMs, PULL_CEILING_USD, spentInDay } from "../core/outcomes.ts";
 import { SMALLEST_RUN_USD } from "./budget.ts";
@@ -165,6 +166,68 @@ export const startCodeSchedule = (gtm: Gtm, runner: AgentRunner | null, o: { eve
   const timer = setInterval(() => {
     pass().catch(() => undefined);
   }, o.every ?? CODE_TICK_MS);
+  timer.unref();
+  return {
+    ready,
+    stop() {
+      stopped = true;
+      clearInterval(timer);
+    },
+  };
+};
+
+// ---- Cards' lists, while Tract runs ----
+
+// Every half hour (and once at startup): each card whose job the person turned on, and whose last run
+// is a day or a week old, files the request that fills its list and starts Claude on it, one at a
+// time, until the portfolio's day of agent work is spent. Claude only finds and saves; nothing sends.
+export const LIST_TICK_MS = 30 * 60 * 1000;
+
+export interface ListTick {
+  product: string;
+  card: string;
+  did: "filled" | "over_budget";
+}
+
+export const listTickOnce = async (gtm: Gtm, runner: AgentRunner, now = Date.now()): Promise<ListTick[]> => {
+  const out: ListTick[] = [];
+  for (const { id } of await gtm.truth.list()) {
+    try {
+      const lists = await gtm.lists(id, now);
+      for (const [card, l] of Object.entries(lists)) {
+        if (!jobDue(l.job, l.last, now)) continue;
+        if ((await gtm.budget.today(now)).left < SMALLEST_RUN_USD) {
+          out.push({ product: id, card, did: "over_budget" });
+          return out;
+        }
+        const r = await gtm.fillRequest(id, card);
+        if (r.status === "open") await runner.run(r, await gtm.truth.repoOf(id));
+        out.push({ product: id, card, did: "filled" });
+      }
+    } catch {
+      // A product whose repo moved or whose file won't read is skipped; the next pass tries again.
+    }
+  }
+  return out;
+};
+
+export const startListSchedule = (gtm: Gtm, runner: AgentRunner, o: { every?: number; onTick?: (t: ListTick[]) => void } = {}): { ready: Promise<ListTick[]>; stop(): void } => {
+  let busy: Promise<ListTick[]> = Promise.resolve([]);
+  let stopped = false;
+  const pass = () => {
+    busy = busy
+      .then(() => (stopped ? [] : listTickOnce(gtm, runner)))
+      .catch((): ListTick[] => [])
+      .then((t) => {
+        o.onTick?.(t);
+        return t;
+      });
+    return busy;
+  };
+  const ready = pass();
+  const timer = setInterval(() => {
+    pass().catch(() => undefined);
+  }, o.every ?? LIST_TICK_MS);
   timer.unref();
   return {
     ready,

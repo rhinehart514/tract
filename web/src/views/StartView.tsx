@@ -12,6 +12,7 @@ import { ErrorState } from "@/components/patterns/ErrorState";
 import { Skeleton } from "@/components/patterns/Skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CATCH_UP_ASKED, catchUpAsk } from "@core/asks.ts";
 import { api, type Repo } from "@/lib/api";
 import { keys } from "@/lib/queries";
 import { cn } from "@/lib/utils";
@@ -24,8 +25,27 @@ const since = (ms: number): string => {
 };
 const short = (dir: string): string => dir.replace(/^\/Users\/[^/]+/, "~");
 
-export function StartView({ first, onStarted }: { first: boolean; onStarted: (product: string) => void }) {
+// Where the person is with go-to-market. Already selling: once the product exists, Claude also reads
+// what's out there (the live site, where it has gone, who's asking, rivals, numbers from connected
+// tools, copy already sent) onto the board. Fresh: the board is drafted from the code alone.
+type Mode = "fresh" | "selling";
+const MODES: { id: Mode; title: string; says: string }[] = [
+  { id: "selling", title: "Already selling it", says: "Claude reads the code, then the live site, the web and your connected tools, and puts what's already out there on the board, measured." },
+  { id: "fresh", title: "Starting fresh", says: "Claude drafts the go-to-market from the code: who it's for, where they'd find it, how they'd sign up." },
+];
+
+export function StartView({ first, onStarted: opened }: { first: boolean; onStarted: (product: string) => void }) {
   const qc = useQueryClient();
+  const [mode, setMode] = useState<Mode>("selling");
+  // A product started here, already selling, gets its catch-up filed once.
+  const caught = useRef(new Set<string>());
+  const onStarted = (product: string, fresh = false) => {
+    if (fresh && mode === "selling" && !caught.current.has(product)) {
+      caught.current.add(product);
+      api.request(product, [], catchUpAsk(), CATCH_UP_ASKED).catch(() => undefined);
+    }
+    opened(product);
+  };
   const reposQuery = useQuery({ queryKey: keys.repos, queryFn: api.repos });
   const repos = reposQuery.data ?? null;
   const [failure, setError] = useState<string | null>(null);
@@ -50,8 +70,10 @@ export function StartView({ first, onStarted }: { first: boolean; onStarted: (pr
 
   // Once the product exists, open it.
   useEffect(() => {
-    if (run?.product && run.run?.status !== "running") onStarted(run.product);
-  }, [run, onStarted]);
+    if (run?.product && run.run?.status !== "running") onStarted(run.product, true);
+    // onStarted reads the mode at the time; the run finishing is what this waits for.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run]);
 
   const choose = (r: { dir: string; tract: boolean; product: string | null }) => {
     if (running) return;
@@ -59,7 +81,7 @@ export function StartView({ first, onStarted }: { first: boolean; onStarted: (pr
     if (r.product) return onStarted(r.product);
     setBusyDir(r.dir);
     const go = r.tract
-      ? api.register(r.dir).then((x) => onStarted(x.product))
+      ? api.register(r.dir).then((x) => onStarted(x.product, true))
       : api.start(r.dir).then((st) => {
           const dir = st.run?.dir ?? r.dir;
           qc.setQueryData(keys.start(dir), st);
@@ -79,7 +101,7 @@ export function StartView({ first, onStarted }: { first: boolean; onStarted: (pr
     setError(null);
     void api
       .startBlank(dir)
-      .then((x) => onStarted(x.product), (e: Error) => setError(e.message))
+      .then((x) => onStarted(x.product, true), (e: Error) => setError(e.message))
       .finally(() => setBusyDir(null));
   };
 
@@ -106,9 +128,26 @@ export function StartView({ first, onStarted }: { first: boolean; onStarted: (pr
       {first && (
         <div className="space-y-2">
           <h2 className="text-2xl font-medium tracking-tight text-foreground">What are you working on?</h2>
-          <p className="max-w-[65ch] text-sm leading-relaxed text-muted-foreground">Pick a repo. Claude drafts its go-to-market from the code.</p>
+          <p className="max-w-[65ch] text-sm leading-relaxed text-muted-foreground">Say where you are, then pick a repo.</p>
         </div>
       )}
+
+      <div role="radiogroup" aria-label="Where you are with go-to-market" className="grid gap-2 sm:grid-cols-2">
+        {MODES.map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            role="radio"
+            aria-checked={mode === m.id}
+            disabled={running}
+            onClick={() => setMode(m.id)}
+            className={cn("flex flex-col items-start justify-start gap-1 rounded-panel bg-background p-3.5 text-left ring-1 transition-shadow duration-150 outline-none focus-visible:ring-2 focus-visible:ring-selection", mode === m.id ? "shadow-card ring-2 ring-foreground" : "ring-border hover:ring-foreground/30")}
+          >
+            <span className="block text-sm font-medium text-foreground">{m.title}</span>
+            <span className="block text-xs leading-relaxed text-muted-foreground">{m.says}</span>
+          </button>
+        ))}
+      </div>
 
       {running && run?.run && (
         <p className="flex items-center gap-2 rounded-panel bg-surface px-4 py-3 text-sm text-foreground ring-1 ring-border" aria-live="polite">

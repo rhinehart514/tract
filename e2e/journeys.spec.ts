@@ -17,6 +17,11 @@ const REPO = `${RUN_DIR}strelva`;
 // The same store the server uses, reached through the host that owns it (one owner per folder).
 const storeOf = () => connectStore(`${RUN_DIR}tract.pg`, { sqlite: `${RUN_DIR}tract.db` });
 const FILE = `${REPO}/strelva.tract`;
+// The bet is a widget on the board; its detail opens in the Claude tab.
+const openBet = async (page: Page) => {
+  await page.locator('[data-card="w:bet"]').click();
+  return page.getByRole("region", { name: /^The bet/ });
+};
 const cardNamed = (page: Page, label: string) => page.getByRole("button", { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( |$)`) });
 // The GTMs open from the GTM's name in the top bar; what needs a look, from the one pill beside Find.
 const gtms = async (page: Page) => {
@@ -71,7 +76,7 @@ test("the bet: written in place, counted by hand, tested longer, killed with a r
   await expect.poll(() => fileHas(/checkpoints:\n\s+- by: "?20\d\d-01-05"?\n\s+atLeast: 3/), { timeout: 8000 }).toBe(true);
 
   await page.reload();
-  const bet = page.getByRole("region", { name: /^The bet/ });
+  const bet = await openBet(page);
   await expect(bet).toBeVisible();
   await expect(bet.getByText("Next check: at least 3 by Jan 5, or stop.")).toBeVisible();
   await bet.getByRole("button", { name: /^\+ 1/ }).click();
@@ -179,7 +184,7 @@ test("a number from a connected tool counts the bet by itself", async ({ page, r
   const readings = createReadings(db);
   await readings.record({ product: "strelva", nodeId: "waitlist", label: "sign-ups", value: 22, period: "this week", source: "Vercel" });
   await page.reload();
-  const bet = page.getByRole("region", { name: /^The bet/ });
+  const bet = await openBet(page);
   await bet.getByRole("button", { name: "Count it from a tool" }).click();
   await bet.getByRole("button", { name: /^sign-ups · 22/ }).click();
   await expect(bet.getByText(/Counting sign-ups from Vercel, live/)).toBeVisible({ timeout: 5000 });
@@ -198,7 +203,7 @@ test("a bet nothing has counted can be counted as 0 today, then set to any numbe
   const decisions = async () => ((await (await request.get("/api/portfolio")).json()) as { decisions: D[] }).decisions.flatMap((d) => d.group ?? [d]).filter((d) => d.product === "strelva").map((d) => d.kind);
   expect(await decisions()).toContain("count");
   await page.reload();
-  const bet = page.getByRole("region", { name: /^The bet/ });
+  const bet = await openBet(page);
   await expect(bet.getByText("Not counted")).toBeVisible();
   // Counting zero is a count: the decision goes, and the chance math has a start.
   await bet.getByRole("button", { name: "It's 0 today" }).click();
@@ -502,7 +507,7 @@ test("results come back by ref: on the copy's chip, in the catch-up, and a pull 
 
     // The copy's chip says it in one quiet line; the bet counts the payments.
     await expect(page.getByRole("button", { name: /^Agency kit/ }).first()).toContainText("31 visits · $98");
-    const bet = page.getByRole("region", { name: /^The bet/ });
+    const bet = await openBet(page);
     await expect(bet.getByText("From 2 payments that came back by ref")).toBeVisible();
     await expect(bet.getByText("Not pulled yet")).toBeVisible();
     // No agent on this server: pulling says so instead of pretending.
@@ -547,7 +552,7 @@ test("the board reads at a glance: what's wrong sits on its card, a card says wh
   await cardNamed(page, "Agency owners").first().hover();
   const quick = page.getByRole("toolbar", { name: "Quick actions: Agency owners" });
   await expect(quick).toBeVisible();
-  await quick.getByRole("button", { name: /Follow their path/ }).click();
+  await quick.getByRole("button", { name: /^Follow/ }).click();
   const following = page.getByRole("status").filter({ hasText: "Following Agency owners" });
   await expect(following).toBeVisible();
   await page.keyboard.press("Escape");
