@@ -208,6 +208,22 @@ as readings; notable things land as finds. Only a person turns a tool on: no MCP
 Try it: copy `tests/fixtures/strelva` somewhere and run `tract` there. (`examples/strelva` still has the old `gtm/`
 folder; `tract migrate` brings a repo like it forward.)
 
+## Finding people
+
+Find runs and list fills read four sources through Tract's own code, never the agent's open web fetch, for
+posts from the last 60 days (`src/signal/sources.ts`, sources and the date each was checked in `LISTENING` in
+`src/core/distribution.ts`):
+
+- Hacker News, through the Algolia API. No key.
+- Bluesky post search, through `api.bsky.app`. No account.
+- GitHub issues and discussions, through your own `gh`. Skipped when `gh` isn't signed in.
+- Reddit. Its public JSON refuses most machines, so without an app Tract reads a public archive, which only
+  covers subreddits it names. For live search across Reddit, create a "script" app at
+  reddit.com/prefs/apps and set `TRACT_REDDIT_ID`, `TRACT_REDDIT_SECRET` and `TRACT_REDDIT_USER` before
+  starting Tract.
+
+Each person is saved as a find with the post as evidence. Replies are drafted as copy that waits for your yes.
+
 ## Develop
 
 ```bash

@@ -16,6 +16,10 @@ makes a claim untrue, the commit stops and names the claim, before a buyer ever 
 Every bet has a stop rule: "if fewer than 5 agencies pay by March 1, I stop." Tract counts toward it and tells
 you when to quit, keep going, or scale.
 
+It finds the people. Ask Claude to find five to talk to and it reads Hacker News, Bluesky, Reddit and GitHub
+for people who said they have your problem in the last 60 days, saves each one with the post that proves it,
+and drafts a reply for you to read.
+
 Nothing reaches a buyer without your yes. Agents draft and propose; you approve in the app. Tract never sends
 anything itself.
 
