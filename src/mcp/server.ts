@@ -123,7 +123,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     {
       title: "Start a product",
       description:
-        "Write the .tract file for a repo that doesn't have one, drafted from what you read in its code: the product's name, one promise sentence a buyer would remember, who pays, what they get and what it costs, 1-3 audiences, and 3-6 claims. Each claim is a fact the product really does, with a source that points at the code: a path, path:line, or path#phrase where the phrase appears in that file. Every claim starts unconfirmed; a person confirms them in the app. Refuses a repo that already has a .tract file. Then propose the first board with propose_architecture on production and give the person open_board's link.",
+        "Write the .tract file for a repo that doesn't have one, drafted from what you read in its code: the product's name, one promise sentence a buyer would remember, who pays, what they get and what it costs, 1-3 audiences, and 3-6 claims. Each claim is a fact the product really does, with a source that points at the code: a path, path:line, or path#phrase where the phrase appears in that file. Every claim starts unconfirmed; a person confirms them in the app. Refuses a repo that already has a .tract file. Then propose the first board with propose_architecture and give the person open_board's link.",
       inputSchema: z.object({
         dir: z.string().optional().describe("The repo's full path. Defaults to the current directory."),
         name: z.string().min(1).max(80),
@@ -460,7 +460,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     {
       title: "Record a number on the map",
       description:
-        "Store a number from a connected tool (Vercel, PostHog, Stripe, Search Console…) that measures one node in production: visits to a page, signups from a listing, revenue from a loop. The map shows the latest per label next to the one before. Never invent numbers.",
+        "Store a number from a connected tool (Vercel, PostHog, Stripe, Search Console…) that measures one node in production: visits to a page, signups from a listing, revenue from a loop. The board shows the latest per label next to the one before. Never invent numbers.",
       inputSchema: z.object({
         product: z.string(),
         node_id: z.string(),
