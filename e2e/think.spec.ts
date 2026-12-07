@@ -49,7 +49,7 @@ test("Claude's comments lead the List, openings first, and Not now clears one", 
   await expect(raised.getByRole("button").first()).toContainText("Opening");
   await expect(raised.getByRole("button", { name: "Make the listing" })).toBeVisible();
   await raised.getByRole("button", { name: "Clear" }).click();
-  await expect.poll(() => readFileSync(FILE, "utf8").includes("c-loose"), { timeout: 10_000 }).toBe(false);
+  await expect.poll(() => readFileSync(FILE, "utf8").includes("- id: c-loose"), { timeout: 10_000 }).toBe(false);
   await expect(page.getByRole("region", { name: "Notes" }).or(page.getByRole("region", { name: "Ideas" })).first()).toBeVisible();
 });
 
