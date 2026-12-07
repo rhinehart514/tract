@@ -87,6 +87,20 @@ function TowardTarget({ r }: { r: PortfolioRow }) {
   );
 }
 
+// How much of a product's go-to-market something measures: a bar and the steps, so a quiet product
+// never reads as a fine one.
+function Measured({ m }: { m: PortfolioRow["measured"] }) {
+  if (!m?.of) return <p className="text-muted-foreground">No board yet</p>;
+  return (
+    <div className="space-y-1.5">
+      <span className="block h-1 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
+        <span className="block h-full rounded-full bg-foreground/70" style={{ width: `${(m.n / m.of) * 100}%` }} />
+      </span>
+      <p className={cn("text-xs tabular-nums", m.n ? "text-foreground" : "text-muted-foreground")}>{m.n ? `${m.n} of ${m.of} steps` : `None of ${m.of} steps`}</p>
+    </div>
+  );
+}
+
 const resultsOf = (r: PortfolioRow): { line: string; sub: string | null } =>
   r.results ? { line: r.results, sub: r.pulled ? `Pulled ${dayOf(r.pulled)}` : "By ref" } : r.pulled ? { line: "Nothing came back", sub: `Pulled ${dayOf(r.pulled)}` } : { line: "Not pulled yet", sub: null };
 
@@ -385,6 +399,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart }: { produc
             <th scope="col" className="px-5 py-3 font-normal">Product</th>
             <th scope="col" className="px-3 py-3 font-normal">Bet</th>
             <th scope="col" className="px-3 py-3 font-normal">Toward the target</th>
+            <th scope="col" className="px-3 py-3 font-normal">Measured</th>
             <th scope="col" className="px-5 py-3 font-normal">Last results</th>
           </tr>
         </thead>
@@ -418,6 +433,9 @@ export function PortfolioHome({ products: summaries, onOpen, onStart }: { produc
                   // Said once across the columns it would otherwise repeat in.
                   <td colSpan={2} className="px-3 py-4 text-muted-foreground">No bet yet</td>
                 )}
+                <td className="w-40 px-3 py-4">
+                  <Measured m={r.measured} />
+                </td>
                 <td className="px-5 py-4 whitespace-nowrap">
                   <p className={res.line === "Not pulled yet" || res.line === "Nothing came back" ? "text-muted-foreground" : "text-foreground"}>{res.line}</p>
                   {res.sub && <p className="text-xs text-muted-foreground">{res.sub}</p>}
@@ -432,7 +450,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart }: { produc
                   {p.name}
                 </button>
               </th>
-              <td colSpan={3} className="px-3 py-4 text-muted-foreground">
+              <td colSpan={4} className="px-3 py-4 text-muted-foreground">
                 <span className="inline-flex items-center gap-1.5">
                   <FileX className="size-3.5 text-warning" aria-hidden="true" />
                   {p.missing ? "Its .tract file is gone. Open it to bring it back." : `Can't read its file: ${p.problem ?? ""}`}

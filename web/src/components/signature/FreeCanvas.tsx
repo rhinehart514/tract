@@ -67,6 +67,8 @@ const GROUP_HEAD = 52;
 // How wide Tidy makes a section at least: room for a card's zoomed-out face, which is wider than the
 // card itself once the board is fit to the screen.
 const LANE_MIN = 440;
+// Room Tidy leaves at the top of a section's frame for its band: how it's doing, at screen size.
+const SECTION_HEAD = 116;
 // The editor beside a card: its width, and the gap to the card.
 const EDITOR_W = 384;
 const EDITOR_GAP = 14;
@@ -217,7 +219,9 @@ export function FreeCanvas({
   laneTitle?: (lane: number) => string;
   // A section's heading under its name (the question it answers, its pastel dot), and the heading of
   // each group inside it ("People", "Rivals"), shown where a section holds more than one.
-  laneHead?: (lane: number) => { question: string; dot: string } | null;
+  // `stats`: how it's doing in a few words, `measured`: how many of its cards something measures, of
+  // how many; the band they make at the top of its frame opens the section (`onOpen`).
+  laneHead?: (lane: number) => { question: string; dot: string; stats?: string; measured?: [number, number]; onOpen?: () => void } | null;
   groupTitle?: (lane: number, group: number) => string | null;
   // The frames you've drawn, and a change to them: with the cards that move along, so it saves as one edit.
   frames?: BoardFrame[];
@@ -416,7 +420,7 @@ export function FreeCanvas({
     const { at, sections } = layered(
       items.map((it) => ({ id: it.id, col: laneOf(it.kind)[0], group: laneOf(it.kind)[1], w: Math.max(wOf(it), LANE_MIN), h: heights[it.id] ?? 80, y: it.at[1] })),
       edges,
-      { pad: FRAME_PAD, groupHead: GROUP_HEAD, groupGap: 72 },
+      { pad: FRAME_PAD, groupHead: GROUP_HEAD, groupGap: 72, sectionHead: laneHead ? SECTION_HEAD : 0 },
     );
     // Then the whole diagram in view, once the board has drawn it where it now sits.
     const placed = items.map((it) => ({ ...it, at: at[it.id] ?? it.at }));
@@ -1010,6 +1014,30 @@ export function FreeCanvas({
             return (
               <div key={f.id} className="absolute" style={{ left: x, top: y, width: f.size[0], height: f.size[1] }}>
                 <div aria-hidden="true" className={cn("absolute inset-0 rounded-[14px] border", lane !== null ? "bg-background/55" : "bg-background/35", on ? "border-selection" : lane !== null ? "border-border/70" : "border-dashed border-(--frame-line)")} />
+                {head?.stats && (
+                  // How the section is doing, and how much of it is measured: opens the section.
+                  <button
+                    type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      head.onOpen?.();
+                    }}
+                    aria-label={`${f.label}: ${head.stats}. Open the section.`}
+                    className="absolute top-2 left-2.5 origin-top-left rounded-[8px] px-1.5 py-1 text-left outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection"
+                    style={{ transform: `scale(${ls})`, width: `${(f.size[0] - 20) / ls}px` }}
+                  >
+                    <span className="block truncate text-[13px] font-medium text-foreground tabular-nums">{head.stats}</span>
+                    {head.measured && head.measured[1] > 0 && (
+                      <span className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground tabular-nums">
+                        <span className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
+                          <span className="block h-full rounded-full bg-foreground/70" style={{ width: `${(head.measured[0] / head.measured[1]) * 100}%` }} />
+                        </span>
+                        {head.measured[0]}/{head.measured[1]} measured
+                      </span>
+                    )}
+                  </button>
+                )}
                 {groups.size > 1 &&
                   [...groups].map(([gi, gp]) => {
                     const title = groupTitle?.(lane ?? 0, gi);

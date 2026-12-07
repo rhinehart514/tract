@@ -40,11 +40,13 @@ export interface LayoutOptions {
   groupHead: number;
   // How many cards a column holds before its group wraps into another column.
   maxRows: number;
-  // Room inside a section's frame around its cards.
+  // Room inside a section's frame around its cards, and above them for the section's own band
+  // (how it's doing, drawn inside the frame's top).
   pad: number;
+  sectionHead: number;
 }
 
-const DEFAULTS: LayoutOptions = { sectionGap: 96, columnGap: 40, rowGap: 32, groupGap: 40, groupHead: 0, maxRows: 7, pad: 24 };
+const DEFAULTS: LayoutOptions = { sectionGap: 96, columnGap: 40, rowGap: 32, groupGap: 40, groupHead: 0, maxRows: 7, pad: 24, sectionHead: 0 };
 
 type Group = { col: number; group: number; ids: string[]; cols: number };
 
@@ -136,7 +138,7 @@ export function layered(nodes: LayoutNode[], edges: LayoutEdge[], options: Parti
   const frames: Section[] = [];
   for (const [col, list] of sections) {
     const x0 = sectionX.get(col) ?? 0;
-    frames.push({ col, x: x0 - o.pad, y: -o.pad, w: Math.max(...list.map(groupW)) + o.pad * 2, h: bottom + o.pad * 2 });
+    frames.push({ col, x: x0 - o.pad, y: -o.pad - o.sectionHead, w: Math.max(...list.map(groupW)) + o.pad * 2, h: bottom + o.pad * 2 + o.sectionHead });
   }
   return { at: out, sections: frames };
 }

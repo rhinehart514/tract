@@ -159,6 +159,10 @@ Recorded in [explorations/ux](./explorations/ux/README.md), direction 2 with dir
   it), shown as a count and opened as a table. Claude fills a list on a schedule once the person says
   what belongs on it and turns its job on, and links say how many got through
   ([adr 0020](./adr/0020-the-board-is-the-workflow.md)).
+- **Each section says how it's doing:** a band with its lead number and how much of it is measured,
+  opening the section's numbers, steps, blind spots and Explore / Observe / Measure. Start asks
+  whether you're already selling; if so, Claude reads what's already out there onto the board
+  ([adr 0021](./adr/0021-sections-say-how-they-are-doing.md)).
 - **Across products:** a ranked list of decisions above a portfolio table.
 - **Thirteen interactions work on every object:** select, open, edit, connect, compare, ask, make,
   check, watch, fork, decide, history, publish.

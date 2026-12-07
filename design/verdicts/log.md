@@ -2,6 +2,15 @@
 
 Jacob's own verdicts on rendered screens, newest first. See the design-verdicts skill.
 
+## 2026-12-07 · sections say how they're doing; start where you are (Tract) · direction
+![](shots/2026-12-07-section-presence.png)
+![](shots/2026-12-07-start-selling.png)
+> "focus on making the observability 10 times better … easy for people to start to Greenfield or Brownfield … I can be able to go out and read everything … look at each section and be able to bring in as much value as possible … see how it's performing while also being able to ideate and explore … I need to be able to see the benefit of visualizing the go to market stuff"
+What he reacted to: a board that was a drawing with nothing measured, a home of "is this true?" chores, and a Start that assumed you'd never done go-to-market. Shipped as:
+- a band at the top of every section with its lead number and how much of it is measured, opening the section's tiles, steps, blind spots and Explore / Observe / Measure;
+- Start asking "Already selling it" (Claude reads what's out there onto the board) or "Starting fresh";
+- a Measured column on the home.
+
 ## 2026-12-07 · the board is the workflow: lists, jobs, numbers on links (Tract) · direction
 ![](shots/2026-12-07-workflow-lists.png)
 > "if I had like a 1000 people, wouldn't be able to fit on this board … something that Claude is running continuously … the whole point of the canvas is just to be able to get a workflow set up … towards production" · then "make all these improvements"

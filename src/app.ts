@@ -58,7 +58,7 @@ import { ClaimChange } from "./truth/index.ts";
 import { createActivity, type Activity } from "./canvas/activity.ts";
 import { createBudget, type Budget } from "./canvas/budget.ts";
 import { createLinkCheck, runChecks } from "./canvas/gtmchecks.ts";
-import type { Architecture, GtmChecks, Offer } from "./core/types.ts";
+import type { ArchNode, Architecture, GtmChecks, Offer } from "./core/types.ts";
 
 export interface Gtm {
   truth: ProductTruth;
@@ -855,8 +855,13 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const uncounted = b?.stage === "testing" && !(await everCounted(p.id, b));
     const people = peopleLine(countsOf(await relationshipsFor(p.id, today)));
     const anchors = [...o.claims, ...o.held].flatMap((c) => (c.anchor ? [c.anchor] : []));
+    // How much of the board something measures: a tool's number on it, or finds on its list.
+    const steps = (await truth.architecture(p.id).catch(() => ({ nodes: [] as ArchNode[] }))).nodes.filter((x) => x.kind !== "note");
+    const numbered = await readings.latest(p.id);
+    const pinnedTo = await truth.evidence(p.id);
+    const measured = { n: steps.filter((x) => (numbered[x.id]?.length ?? 0) > 0 || (pinnedTo.get(x.id)?.length ?? 0) > 0).length, of: steps.length };
     return {
-      row: { people, uncounted, results: shortLine(totalsOf(all)), pulled: pulled?.at ?? null, waiting: items.length, next: items[0]?.title ?? null, product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due },
+      row: { people, measured, uncounted, results: shortLine(totalsOf(all)), pulled: pulled?.at ?? null, waiting: items.length, next: items[0]?.title ?? null, product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due },
       source: { product: p.id, name: p.name, daysLeft: b?.stage === "testing" ? daysLeft : null, items },
       summary: { truthVersion: o.version, open: (await signal.signals({ product: p.id, status: "open" })).length, claims: claimCounts, waiting: items.length },
       watch: [...new Set(anchors.flatMap((a) => (a.kind === "url" ? [] : [a.path])))],

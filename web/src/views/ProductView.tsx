@@ -61,6 +61,9 @@ import { CardPanel, type CardEdits } from "./story/CardPanel";
 import { CAPABILITIES, COLUMNS, NEW_LABEL, nextFor, placeClaims, powersFor, shipAsk, writtenOnly } from "./story/plain";
 import { StoryCard, type Card } from "./story/StoryCard";
 import { ListSection, ListSheet, listWords } from "./board/List";
+import { SectionSheet } from "./board/SectionSheet";
+import { sectionStats, statsWords } from "@core/sections.ts";
+import { CATCH_UP_ASKED, catchUpAsk, sectionAsk } from "@core/asks.ts";
 import { countShort } from "@core/lists.ts";
 import { unquote } from "@core/claimtext.ts";
 import { PageDetail, RivalDetail, factsOn, useThings } from "./things/Live";
@@ -252,8 +255,9 @@ export function ProductView({
   const [comparing, setComparing] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  // The card whose list is open as a table.
+  // The card whose list is open as a table, and the section open as a whole.
   const [listOf, setListOf] = useState<string | null>(null);
+  const [sectionOpen, setSectionOpen] = useState<number | null>(null);
   const [menu, setMenu] = useState<{ target: ContextTarget; x: number; y: number } | null>(null);
   const [zoomedOut, setZoomedOut] = useState(false);
   const [checklistHidden, setChecklistHidden] = useState(() => localStorage.getItem(`tract:checklist:${ws.product}`) === "hidden");
@@ -922,6 +926,8 @@ export function ProductView({
   );
 
   const commands: Command[] = [
+    ...COLUMNS.map((c, col) => ({ id: `section-${col}`, label: `Section: ${c.title}, ${c.question.toLowerCase()}`, run: () => setSectionOpen(col) })),
+    { id: "catch-up", label: `${CATCH_UP_ASKED}: Claude reads the site, the web and your tools onto the board`, run: () => void askAbout([], catchUpAsk(), CATCH_UP_ASKED) },
     ...([
       [WIDGET.sources, "Sources"],
       [WIDGET.facts, "Facts"],
@@ -1257,6 +1263,15 @@ export function ProductView({
     return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   })();
   const sectionKind = (n: ArchNode): NodeKind => (n.kind === "surface" && (!n.url || hostOf(n.url) !== ownHost) ? ("channel" as NodeKind) : n.kind);
+  // Which section and group a kind sits in; a section's cards, by where their kind belongs.
+  const laneOfKind = (k: NodeKind): [number, number] => (k === ("widget" as NodeKind) ? [GROWTH, -1] : k === ("channel" as NodeKind) ? [DISTRIBUTION, -1] : laneSlot(k));
+  // A step picked in a section's sheet: the sheet closes on that card, centred on the board.
+  const openFromSection = (id: string) => {
+    setSectionOpen(null);
+    select([id]);
+    canvas.current?.focus(id);
+  };
+  const sectionNodes = (col: number) => prod.nodes.filter((n) => n.kind !== "note" && laneOfKind(sectionKind(n))[0] === col);
 
   // Beside the cards, left of the first lane: the bet, the sources Tract reads, the facts, what
   // shipped, the drafts. A glance each, Claude's verbs on it, and a click does its main thing.
@@ -2096,11 +2111,13 @@ export function ProductView({
                   }}
                   onLink={(from, to) => !isWidget(from) && !isWidget(to) && link(from, to)}
                   onUnlink={unlink}
-                  laneOf={(k) => (k === ("widget" as NodeKind) ? [GROWTH, -1] : k === ("channel" as NodeKind) ? [DISTRIBUTION, -1] : laneSlot(k))}
+                  laneOf={laneOfKind}
                   laneTitle={(col) => COLUMNS[col]?.title ?? "Notes"}
                   laneHead={(col) => {
                     const c = COLUMNS[col];
-                    return c ? { question: c.question, dot: AREA_BG[c.area] } : null;
+                    if (!c) return null;
+                    const s = sectionStats(ws, sectionNodes(col));
+                    return { question: c.question, dot: AREA_BG[c.area], stats: statsWords(s), measured: [s.measured, s.cards], onOpen: () => setSectionOpen(col) };
                   }}
                   groupTitle={groupTitle}
                   ghosts={ghosts}
@@ -2245,6 +2262,36 @@ export function ProductView({
           const m = menuActions(menu.target);
           return <ContextMenu x={menu.x} y={menu.y} title={m.title} actions={m.actions} onClose={() => setMenu(null)} />;
         })()}
+        {sectionOpen !== null &&
+          (() => {
+            const c = COLUMNS[sectionOpen];
+            if (!c) return null;
+            const nodes = sectionNodes(sectionOpen);
+            return (
+              <SectionSheet
+                open
+                onOpenChange={(o) => !o && setSectionOpen(null)}
+                title={c.title}
+                question={c.question}
+                dot={AREA_BG[c.area]}
+                ws={ws}
+                nodes={nodes}
+                stats={sectionStats(ws, nodes)}
+                asks={sectionAsk(c.title, c.question, nodes.map((n) => n.label))}
+                busy={busy}
+                onAsk={(sel, instruction, asked) => {
+                  void askAbout(sel, instruction, asked);
+                  toast.show(`Asked Claude: ${asked}`);
+                }}
+                onOpenCard={openFromSection}
+                onTools={onTools}
+                onCatchUp={() => {
+                  void askAbout([], catchUpAsk(), CATCH_UP_ASKED);
+                  toast.show(`Asked Claude: ${CATCH_UP_ASKED}`);
+                }}
+              />
+            );
+          })()}
         <ListSheet
           product={ws.product}
           node={prod.nodes.find((x) => x.id === listOf) ?? null}
