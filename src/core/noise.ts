@@ -6,6 +6,8 @@
 // noise (it happens half the time), 41 → 22 is not (under 1%).
 // Numbers that aren't counts (money, rates) have no such model: for them a fall of a fifth is enough.
 
+import type { Reading } from "./types.ts";
+
 // The smallest fall worth showing at all.
 export const DROP_SHARE = 0.2;
 // How unlikely by chance a count's fall must be to call it real.
@@ -45,4 +47,14 @@ export const realDrop = (before: number | null | undefined, now: number): number
   if (share < DROP_SHARE) return null;
   if (isCount(before) && isCount(now) && chanceOfDrop(before, now) >= NOISE_P) return null;
   return Math.round(share * 100);
+};
+
+// The number a card leads with when it has several (one per label): one that dropped, else the one
+// tracked longest, else the largest. Never simply the newest, or a side number recorded last
+// ("30 sources failing") hides the main one ("3,659 open jobs").
+export const leadOf = (readings: Reading[] | undefined): Reading | null => {
+  if (!readings?.length) return null;
+  const dropped = readings.find((r) => realDrop(r.before, r.value) !== null);
+  if (dropped) return dropped;
+  return readings.reduce((a, b) => (b.history.length > a.history.length || (b.history.length === a.history.length && Math.abs(b.value) > Math.abs(a.value)) ? b : a));
 };

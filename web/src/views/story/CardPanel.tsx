@@ -20,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { amount, Sparkline, Trend } from "@/lib/arch";
+import { leadOf } from "@core/noise.ts";
 import { cn } from "@/lib/utils";
 import { cardResults, excerpt, hasStatus, isActivity, isWorking, proofWord, sourceOf, STATUS_IN_WORDS, writtenOnly, type NextStep } from "./plain";
 import type { Card } from "./StoryCard";
@@ -82,10 +83,10 @@ export function CardPanel({
   onFollow?: () => void;
 }) {
   const { node: n } = card;
-  const r = ws.readings[n.id]?.[0];
   const brief = ws.briefs[n.id];
-
-  const r0 = r ?? null;
+  // Every number on the card, the one it leads with first.
+  const r0 = leadOf(ws.readings[n.id]);
+  const others = (ws.readings[n.id] ?? []).filter((x) => x !== r0);
   const results = cardResults(n, ws);
   const saidKinds = n.kind === "audience" || n.kind === "intent" || n.kind === "competitor" || n.kind === "value";
   return (
@@ -143,6 +144,17 @@ export function CardPanel({
                   {isActivity(r0) && " · your own activity"}
                 </span>
               </Row>
+              {others.map((x) => (
+                <Row key={x.label} name="Also">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="text-sm font-medium tabular-nums">{amount(x.value)}</span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {x.label.toLowerCase()} · {x.source}
+                    </span>
+                    <Trend r={x} className="text-xs" />
+                  </span>
+                </Row>
+              ))}
             </>
           ) : (
             <Row name="Number">

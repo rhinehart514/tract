@@ -51,6 +51,7 @@ import { keys as queryKeys } from "@/lib/queries";
 import { agentColor, logoFor } from "@/lib/faces";
 import { api } from "@/lib/api";
 import { amount } from "@/lib/arch";
+import { leadOf } from "@core/noise.ts";
 import { cn, plural } from "@/lib/utils";
 import { AgentThread, Conversation } from "./AgentThread";
 import { Gate, mainOf } from "./Gate";
@@ -549,8 +550,8 @@ export function ProductView({
   // Where a card sits: what leads into it and what it leads to, with the share that got through.
   const flowOf = (id: string) => {
     const share = (a: string, b: string) => {
-      const x = ws.readings[a]?.[0];
-      const y = ws.readings[b]?.[0];
+      const x = leadOf(ws.readings[a]);
+      const y = leadOf(ws.readings[b]);
       return x && y && x.value > 0 ? `${((y.value / x.value) * 100).toFixed(y.value / x.value < 0.1 ? 1 : 0)}%` : null;
     };
     const card = (other: string, kind: string | undefined, s: string | null) => {
@@ -1216,7 +1217,7 @@ export function ProductView({
       ? { on: last?.added ?? [], label: agentLabel === "Claude Code" ? "Claude" : agentLabel, color: agentColor(agentLabel) }
       : null;
   // A link between two cards that each have a number carries the share that got through.
-  const latest = (id: string) => ws.readings[id]?.[0] ?? null;
+  const latest = (id: string) => leadOf(ws.readings[id]);
   const linkNote = (e: { from: string; to: string }) => {
     const a = latest(e.from);
     const b = latest(e.to);

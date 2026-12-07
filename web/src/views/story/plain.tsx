@@ -6,6 +6,7 @@ import { hasStatus } from "@core/architecture.ts";
 import { excerpt, unquote, writtenOnly } from "@core/claimtext.ts";
 import type { ArchNode, Bet, Claim, NodeKind, NodeStatus, Reading, Workspace } from "@core/types.ts";
 import { cameBackWords, dayWords, OUTCOME_KINDS, shortLine, type Totals } from "@core/outcomes.ts";
+import { leadOf } from "@core/noise.ts";
 
 export type Group = { kind: NodeKind; label: string | null };
 export type Column = { title: string; groups: Group[] };
@@ -134,7 +135,7 @@ export function cardResults(n: Pick<ArchNode, "id">, ws: Pick<Workspace, "assets
 }
 
 export function signalOf(n: ArchNode, ws: Workspace, proofs: Claim[]): Signal | null {
-  const r = ws.readings[n.id]?.[0];
+  const r = leadOf(ws.readings[n.id]);
   if (r) return { kind: "number", r, activity: isActivity(r) };
   // Results that came back on the links in its copy count it as well as a tool's reading.
   const back = cardResults(n, ws);
@@ -160,7 +161,7 @@ export function signalOf(n: ArchNode, ws: Workspace, proofs: Claim[]): Signal | 
 // ------------------------------------------------------------------ "Is it working?"
 
 export function isWorking(n: ArchNode, ws: Workspace, proofs: Claim[]): string {
-  const r = ws.readings[n.id]?.[0];
+  const r = leadOf(ws.readings[n.id]);
   if (r) {
     if (isActivity(r)) return `Counts your own ${r.label.toLowerCase()}, not people.`;
     if (r.before === null) return "Measured once. Nothing earlier to compare with.";
@@ -212,7 +213,14 @@ const NOSEND = "Put the words in a draft I can read and approve: first add_signa
 export function nextFor(n: ArchNode, ws: Workspace, bet: Bet | null, proofs: Claim[]): NextStep {
   const guess = guessNext(n, ws, bet, proofs);
   const advised = ws.briefs[n.id]?.next;
-  return advised ? { ...guess, text: `Claude advises: ${advised}` } : guess;
+  if (!advised) return guess;
+  // What Claude advised is what the button does; the usual question moves beside it.
+  const l = unquote(n.label);
+  return {
+    text: `Claude advises: ${advised}`,
+    primary: { label: "Do this", ask: `On "${l}", you advised: ${advised} Do it now: read the code and the board first, make the change as a proposal I can keep or undo, and say in one line what you did. Don't send anything.` },
+    more: [guess.primary, ...guess.more].slice(0, 2),
+  };
 }
 
 function guessNext(n: ArchNode, ws: Workspace, bet: Bet | null, proofs: Claim[]): NextStep {
