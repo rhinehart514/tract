@@ -108,13 +108,27 @@ send (adr 0001); the test on tool names still holds.
 | Arrive with context | none | The product's live intent and top openings handed to every coding session at its start |
 | Do the work | `suggest_asset`, `propose_code_change`, `write_brief` | Unchanged: drafts and proposals that wait on your yes |
 
-## Order to build it
+## What's built
 
-1. Notes and Claude's margin comments on today's board, and the grouping move ("these 3 are one idea").
-2. Openings: asks matched against facts nobody has said. Prove it on Tract's own board first.
-3. The Flow layout and Think/Run.
-4. Intent read from commits, drift, and context handed to coding sessions.
-5. Tree and List.
+Landed in #50 (stacked on #48):
+
+- Notes anywhere, Claude's margin comments with one act, and grouping notes into an idea (`comment_on_board`,
+  `group_notes`; Make one idea on a selection).
+- Lines that mean something (`draw_line`): conflicts, openings, backs, because. A meaning line between two
+  cards already linked goes the other way round.
+- The raw material for openings, conflicts and drift (`get_openings`: unsaid facts, recent asks, loose notes,
+  the last 14 days of commits). Claude judges; Think with me (⌘K) runs the pass in that order.
+- Claude's cursor (`show_working`), its unkept cards and lines faded until kept.
+- Map, Flow, Tree and List; Think and Run.
+- Context at session start: `tract context`, run by the plugin's SessionStart hook.
+
+Not built yet:
+
+- A question Claude pins on the board that your answer turns into a note.
+- Reading back why an intent changed when new evidence arrives (the history keeps the why; nothing raises it).
+- A picture of a region for Claude to judge layout.
+- Comments on a region or a line (only on cards today).
+- Deciding whether a fact is already said by meaning, not word overlap.
 
 ## Open questions
 
