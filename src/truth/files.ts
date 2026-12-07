@@ -99,6 +99,8 @@ const HistorySchema = z
       settled: z.literal(true).optional(),
       // The agent run (one prompt's worth of work) this change belongs to.
       run: z.string().max(40).optional(),
+      // Lines (from->to) Claude drew or rewrote in this change: undoing it takes them back.
+      lines: z.array(z.string()).optional(),
       board: BoardSchema,
     }),
   )

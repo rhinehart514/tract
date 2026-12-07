@@ -30,3 +30,14 @@ export const SHIP_STEPS = [
   "5. If the change makes any fact untrue or adds a new thing worth claiming, say which, in plain words. Don't edit facts yourself.",
   "6. Reply in at most four lines: the changelog line, that the suggestions wait on the product's board in the Tract app, and any fact to fix.",
 ].join("\n");
+
+export const THINK_STEPS = [
+  "Think with me on this product's board.",
+  "1. Call list_products to find the product for this repo, then begin_run with \"Think on the board\", get_architecture and get_openings.",
+  "2. Openings first: an ask in get_openings that an unsaid fact already answers. For each (at most three), draw_line kind opening between the cards involved, with says in one short sentence, and comment_on_board on the card where it should be said, with an act like \"Say it on the homepage\".",
+  "3. Then conflicts: copy against a fact, the promise against what people ask, the bet against the numbers. draw_line kind conflicts with says naming the disagreement. At most three.",
+  "4. Then drift: commits in work that serve nothing on the board or the bet. comment_on_board on the nearest card (or in open space) asking whether it's a new intent or a detour, with act \"Make it an intent\" or \"Park it\". At most two.",
+  "5. My notes in loose: when several are one idea, group_notes; otherwise answer one with comment_on_board on it.",
+  "Call show_working as you move between steps so I see where you are. Never invent asks, facts or numbers.",
+  "6. Reply in at most four short lines: what you put on the board, most valuable first, and that each waits on the board for me to keep or undo.",
+].join("\n");

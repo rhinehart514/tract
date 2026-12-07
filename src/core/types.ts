@@ -425,6 +425,8 @@ export interface BoardChange {
   settled?: true;
   // The agent run (one prompt) it belongs to; a run is kept or undone as one.
   run?: string;
+  // Lines (from->to) it drew or rewrote. Like cards it added, they wait until kept and undo with it.
+  lines?: string[];
 }
 
 export interface ArchEdge {
@@ -463,6 +465,8 @@ export interface AgentRequest {
   progress: string;
   // Every step it took, in order.
   steps: string[];
+  // The cards the agent says it's on right now (show_working); empty while it hasn't said.
+  on?: string[];
   // Who answered: the agent that resolved it, or the one gtm started.
   agent: string;
   response: string;
@@ -472,6 +476,15 @@ export interface AgentRequest {
   costUsd: number | null;
   durationMs: number | null;
   model: string;
+}
+
+// An agent working on the board without a request (show_working): who, the cards it's on, what it's
+// doing, and when it last said so. Short-lived: only fresh ones are read.
+export interface Presence {
+  who: string;
+  on: string[];
+  doing: string;
+  at: string;
 }
 
 // A change to the product's own code that serves the bet (docs/adr/0010). An agent may propose it;
@@ -623,6 +636,8 @@ export interface Workspace {
   // What Tract would count the bet by and from where, until the person accepts it; with the one
   // smallest step that makes it countable when no granted tool can see it. Null when a tool's reading counts it.
   countProposal: import("./binding.ts").CountProposal | null;
+  // Agents working on the board without a request, and what each says it's doing (show_working).
+  presence?: Presence[];
   // Results recorded in the last 30 days, newest last (no people in them): what came back since you last looked.
   recentResults: import("./outcomes.ts").Outcome[];
   // The last pull of results, and what pulls spent in the last 24 hours against the daily ceiling.
