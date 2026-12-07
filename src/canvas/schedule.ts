@@ -2,7 +2,13 @@
 // tool, the local server pulls what came back by ref (src/canvas/results.ts). On startup it
 // pulls any product whose last pull is more than a day old, a few products at a time, then checks
 // every hour. Nothing runs when no tool is granted, once the portfolio's daily budget for agent work
-// is spent (src/canvas/budget.ts), or while Tract is closed: there is no launchd job yet.
+// is spent (src/canvas/budget.ts). While Tract is closed, `tract digest` (a LaunchAgent, each
+// morning) runs the same passes once (runJobsOnce).
+//
+// Two processes can run a pass at once (the app's server and the digest): a lease in the store
+// (takeLease) holds each product's job for one of them, and every guard reads the store, so a job
+// never runs twice or spends twice. A job that fails, or waits on the day's budget, says so once a
+// day in the product's activity feed (noteJob), so the app shows it.
 //
 // Every pull, scheduled or asked for, goes through pullNow, which holds a product to its daily
 // spend ceiling (PULL_CEILING_USD over the last 24 hours, read from the recorded pulls) and caps
@@ -17,6 +23,50 @@ import { pullResults, type PullResult } from "./results.ts";
 import { BUDGETS_USD, type AgentRunner } from "./runner.ts";
 
 export const DAY_MS = 86_400_000;
+
+// ---- Two processes, one job ----
+
+// Long enough for the slowest run (a list fill is capped at six minutes), short enough that a
+// process that died holding it doesn't stall the job past the next pass.
+export const LEASE_MS = 15 * 60_000;
+const leaseKey = (job: string) => `lease:${job}`;
+
+// Takes the product's lease on a job until now + ms, unless another process holds one that hasn't
+// run out. One statement, so two processes asking at once can't both get it.
+export const takeLease = async (gtm: Gtm, product: string, job: string, now = Date.now(), ms = LEASE_MS): Promise<boolean> =>
+  Boolean(
+    await gtm.store.one(
+      "insert into product_settings (product, key, value) values (?, ?, ?) on conflict (product, key) do update set value = excluded.value where product_settings.value < ? returning value",
+      product,
+      leaseKey(job),
+      new Date(now + ms).toISOString(),
+      new Date(now).toISOString(),
+    ),
+  );
+export const dropLease = async (gtm: Gtm, product: string, job: string): Promise<void> => {
+  await gtm.store.run("delete from product_settings where product = ? and key = ?", product, leaseKey(job));
+};
+const leased = async <T>(gtm: Gtm, product: string, job: string, now: number, f: () => Promise<T>): Promise<T | null> => {
+  if (!(await takeLease(gtm, product, job, now))) return null;
+  try {
+    return await f();
+  } finally {
+    await dropLease(gtm, product, job).catch(() => undefined);
+  }
+};
+
+const said = (e: unknown): string => (e instanceof Error ? e.message : String(e)).split("\n")[0]?.slice(0, 200) ?? "";
+
+// One plain line in the product's activity feed, at most once a day for the same thing: a job that
+// failed, or waits until tomorrow's budget. The app's Activity tab shows it.
+export const noteJob = async (gtm: Gtm, product: string, key: string, line: string, now = Date.now()): Promise<boolean> => {
+  const k = `note:${key}`;
+  const stamp = `${localDay(now)}|${line}`;
+  if ((await gtm.activity.setting(product, k)) === stamp) return false;
+  await gtm.activity.setSetting(product, k, stamp);
+  await gtm.activity.record(product, { who: "Tract", kind: key.startsWith("results") ? "number" : "advice", said: line });
+  return true;
+};
 export const TICK_MS = 60 * 60 * 1000;
 
 // Due when nothing was ever tried, or the last try (worked or not) is a day old.
@@ -67,10 +117,18 @@ export const tickOnce = async (gtm: Gtm, runner: AgentRunner, now = Date.now(), 
       // Asked only once due, so an hourly check never wakes the connector list for nothing.
       const open = await gtm.connectors.granted(id, await gtm.truth.repoOf(id));
       if (!open.length) return { product: id, did: "nothing_granted" };
-      if ((await gtm.budget.today(now)).left < SMALLEST_RUN_USD) return { product: id, did: "over_budget" };
-      return { product: id, did: "pulled", result: await pullNow(gtm, runner, id, now) };
-    } catch {
+      if ((await gtm.budget.today(now)).left < SMALLEST_RUN_USD) {
+        await noteJob(gtm, id, "results", "Today's budget for agent work is spent, so pulling results waits until tomorrow.", now);
+        return { product: id, did: "over_budget" };
+      }
+      // Another process (the server, or the morning digest) is pulling it now.
+      const result = await leased(gtm, id, "results", now, () => pullNow(gtm, runner, id, now));
+      if (!result) return { product: id, did: "not_due" };
+      if (!result.ok) await noteJob(gtm, id, "results", `Pulling results didn't work: ${result.note}`, now);
+      return { product: id, did: "pulled", result };
+    } catch (e) {
       // A product whose repo moved or whose tools won't list is skipped; the next hour tries again.
+      await noteJob(gtm, id, "results", `Couldn't pull results: ${said(e)}`, now).catch(() => undefined);
       return null;
     }
   };
@@ -139,10 +197,17 @@ export const codeTickOnce = async (gtm: Gtm, runner: AgentRunner | null, now = D
   for (const { id } of await gtm.truth.list()) {
     const tick: CodeTick = { product: id, merged: [], proved: null };
     try {
-      tick.merged = (await gtm.changes.refresh(id)).filter((c) => c.status === "merged").map((c) => c.title);
-      tick.proved = await gtm.proveFacts(id, runner, { now });
-    } catch {
+      const done = await leased(gtm, id, "code", now, async () => {
+        tick.merged = (await gtm.changes.refresh(id)).filter((c) => c.status === "merged").map((c) => c.title);
+        tick.proved = await gtm.proveFacts(id, runner, { now });
+        return true;
+      });
+      // Another process has this product's code in hand: its pass covers it.
+      if (!done) continue;
+      if (tick.proved?.error) await noteJob(gtm, id, "prove", `Looking for proof of the facts in the code didn't work: ${tick.proved.error}`, now);
+    } catch (e) {
       // A product whose repo moved or whose file won't read is skipped; the next pass tries again.
+      await noteJob(gtm, id, "code", `Couldn't check the code: ${said(e)}`, now).catch(() => undefined);
     }
     out.push(tick);
   }
@@ -189,25 +254,46 @@ export interface ListTick {
   did: "filled" | "over_budget";
 }
 
-export const listTickOnce = async (gtm: Gtm, runner: AgentRunner, now = Date.now()): Promise<ListTick[]> => {
+// `wait`: resolve only once every run it started has ended (the digest exits after; the server doesn't wait).
+export const listTickOnce = async (gtm: Gtm, runner: AgentRunner, now = Date.now(), o: { wait?: boolean; pollMs?: number } = {}): Promise<ListTick[]> => {
   const out: ListTick[] = [];
+  const started: number[] = [];
+  const settle = async () => {
+    for (const id of started) {
+      for (;;) {
+        const r = await gtm.requests.get(id).catch(() => null);
+        if (!r || (r.status !== "open" && r.status !== "running")) break;
+        await new Promise((res) => setTimeout(res, o.pollMs ?? 2000));
+      }
+    }
+  };
   for (const { id } of await gtm.truth.list()) {
+    let at = "";
     try {
       const lists = await gtm.lists(id, now);
       for (const [card, l] of Object.entries(lists)) {
+        at = card;
         if (!jobDue(l.job, l.last, now)) continue;
         if ((await gtm.budget.today(now)).left < SMALLEST_RUN_USD) {
           out.push({ product: id, card, did: "over_budget" });
+          await noteJob(gtm, id, `list:${card}`, `Today's budget for agent work is spent, so filling ${card} waits until tomorrow.`, now);
+          if (o.wait) await settle();
           return out;
         }
+        // A request already open or running (the other process filed it) is left to whoever has it.
         const r = await gtm.fillRequest(id, card);
-        if (r.status === "open") await runner.run(r, await gtm.truth.repoOf(id));
+        if (r.status === "open") {
+          await runner.run(r, await gtm.truth.repoOf(id));
+          started.push(r.id);
+        }
         out.push({ product: id, card, did: "filled" });
       }
-    } catch {
+    } catch (e) {
       // A product whose repo moved or whose file won't read is skipped; the next pass tries again.
+      await noteJob(gtm, id, `list:${at}`, `Couldn't fill ${at || "a list"}: ${said(e)}`, now).catch(() => undefined);
     }
   }
+  if (o.wait) await settle();
   return out;
 };
 
@@ -237,3 +323,19 @@ export const startListSchedule = (gtm: Gtm, runner: AgentRunner, o: { every?: nu
     },
   };
 };
+
+// ---- Once, while Tract is closed ----
+
+// Every job the server runs on its ticks, one pass each, for `tract digest`: results pulled, the code
+// read (merges noticed, facts re-proved), and due lists filled. The same guards hold (once a day,
+// the day's budget, the leases), so a digest and a running server never double up.
+export interface JobsReport {
+  results: Tick[];
+  code: CodeTick[];
+  lists: ListTick[];
+}
+export const runJobsOnce = async (gtm: Gtm, runner: AgentRunner | null, now = Date.now(), o: { pollMs?: number } = {}): Promise<JobsReport> => ({
+  results: runner ? await tickOnce(gtm, runner, now) : [],
+  code: await codeTickOnce(gtm, runner, now),
+  lists: runner ? await listTickOnce(gtm, runner, now, { wait: true, ...o }) : [],
+});

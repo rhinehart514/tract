@@ -91,6 +91,8 @@ test("the product menu, the Inbox and the checks pill count one thing each, and 
   expect(inbox).toBeGreaterThan(0);
   await expect(page.getByRole("region", { name: "Inbox" }).getByRole("listitem")).toHaveCount(inbox);
   await page.keyboard.press("Escape");
+  // The pill's own number is the Inbox's: the checks are counted beside it, never added in.
+  await expect(page.getByRole("button", { name: /^To look at:/ })).toHaveText(new RegExp(`^${inbox} waiting`));
   await page.getByRole("button", { name: /^Strelva/ }).first().click();
   await expect(page.getByRole("menuitem", { name: /Strelva/ }).getByLabel(`${inbox} waiting on you`)).toBeVisible();
   await page.keyboard.press("Escape");
@@ -245,7 +247,7 @@ test("fast arrow nudges all count, and undo takes the burst back in one go", asy
 
 // First run: an empty board while Claude drafts it, and a fact whose proof left the code.
 
-test("while Claude drafts an empty board, it says so and offers no second draft", async ({ page, request }) => {
+test("while Claude drafts an empty board, it says so, offers no second draft, keeps the board yours, and Cancel takes it back", async ({ page, request }) => {
   const ws = await (await request.get("/api/products/strelva/workspace")).json();
   const original = ws.architecture;
   const draft = page.getByRole("button", { name: "Draft from the code" });
@@ -259,6 +261,15 @@ test("while Claude drafts an empty board, it says so and offers no second draft"
     await page.reload();
     await expect(drafting).toBeVisible({ timeout: 5000 });
     await expect(draft).toHaveCount(0);
+    // No agent here: the starters stay, the one thing to type is there to copy, and Cancel withdraws the ask.
+    const waiting = page.getByRole("region", { name: "Waiting for an agent" });
+    await expect(waiting.getByText("/mcp__tract__start")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add the first card" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Who you sell to" })).toBeVisible();
+    await waiting.getByRole("button", { name: "Cancel" }).click();
+    await expect(draft).toBeVisible({ timeout: 5000 });
+    await page.reload();
+    await expect(draft).toBeVisible({ timeout: 5000 });
   } finally {
     const now = await (await request.get("/api/products/strelva/workspace")).json();
     for (const r of now.requests as { id: number; asked: string; status: string }[]) if (r.asked === "Draft from the code" && (r.status === "open" || r.status === "running")) await request.delete(`/api/requests/${r.id}`);
@@ -282,7 +293,9 @@ test("a fact that lost its proof: ask Claude to fix it, or drop it", async ({ pa
     await row.getByRole("button", { name: "Drop it" }).click();
     // Dropped, never deleted: it leaves the facts and keeps its history under `dropped`.
     const live = () => readFileSync(FILE, "utf8").split(/^dropped:/m);
-    await expect.poll(() => fact.test(live()[0] ?? ""), { timeout: 5000 }).toBe(false);
+    // Held a few seconds with Undo in the toast before it's sent.
+    await expect(page.getByText("Dropped", { exact: true })).toBeVisible();
+    await expect.poll(() => fact.test(live()[0] ?? ""), { timeout: 12000 }).toBe(false);
     expect(fact.test(live()[1] ?? "")).toBe(true);
     await expect(row).toHaveCount(0, { timeout: 5000 });
   } finally {
@@ -337,4 +350,46 @@ test("zoomed out, frames read as their totals; ? lists the keys", async ({ page 
   await board.focus();
   await page.keyboard.press("?");
   await expect(page.getByRole("dialog", { name: "Keys" })).toBeVisible();
+});
+
+test("⌘K finds a card by what it is, not only its name: price finds the paid step", async ({ page }) => {
+  await page.getByRole("button", { name: "Find", exact: true }).click();
+  await page.getByRole("combobox").fill("price");
+  await expect(page.getByRole("option", { name: /^Paid workspace/ })).toBeVisible();
+  await expect(page.getByText(/Nothing matches/)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+});
+
+test("the right panel's tab and the open waiting item are in the address: a reload lands in the same place, and old addresses still open", async ({ page }) => {
+  await page.getByRole("tab", { name: /^Activity/ }).click();
+  await expect(page).toHaveURL(/#\/p\/strelva\?tab=activity$/);
+  await page.reload();
+  await expect(page.getByRole("tab", { name: /^Activity/ })).toHaveAttribute("aria-selected", "true");
+
+  await page.getByRole("button", { name: /^To look at:/ }).click();
+  await page.getByRole("region", { name: "Inbox" }).getByRole("button").first().click();
+  await expect(page).toHaveURL(/inbox=/);
+  await page.reload();
+  await expect(page.getByRole("dialog", { name: "Waiting on you" })).toBeVisible();
+
+  await page.goto("/#/p/strelva");
+  await expect(page.getByRole("dialog", { name: "Waiting on you" })).toBeHidden();
+  await expect(cardNamed(page, "Agency owners")).toBeVisible();
+});
+
+test("Settings opens from the portfolio home, with a product's tools to pick", async ({ page }) => {
+  await page.goto("/#/");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page).toHaveURL(/#\/s\/settings$/);
+  const sheet = page.getByRole("dialog", { name: "Settings" });
+  await expect(sheet.getByRole("region", { name: "Tools" })).toBeVisible();
+  await expect(sheet.getByRole("region", { name: "You" })).toBeVisible();
+});
+
+test("the GTM's name and the replay and checkpoint controls stay out of the way with one GTM", async ({ page }) => {
+  await expect(page.getByRole("button", { name: /^GTM:/ })).toHaveCount(0);
+  await page.getByRole("tab", { name: /^Activity/ }).click();
+  await expect(page.getByRole("button", { name: "Replay today" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Checkpoints" })).toHaveCount(0);
+  await page.getByRole("tab", { name: /^Claude/ }).click();
 });

@@ -1,0 +1,199 @@
+// The way in and the way back: `tract init` reads what the repo says about itself, "what you
+// shipped" counts only work since Tract started following the product, and the morning digest
+// (one notification, a LaunchAgent) brings the person back.
+
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, statSync, writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createGtm, type Gtm } from "../src/app.ts";
+import { dropLease, noteJob, takeLease } from "../src/canvas/schedule.ts";
+import type { Decision } from "../src/core/decide.ts";
+import { digestPlist, digestPlistXml, digestSummary, installDigest, jobsLine, lastDigest, logDigest, uninstallDigest } from "../src/digest.ts";
+import { nodeLauncher, trimLog } from "../src/server/launch.ts";
+import { memoryStore } from "../src/shared/store.ts";
+import { unannounced } from "../src/truth/shipped.ts";
+import { marketingNotes, readmeSays, readRepo, startRepo } from "../src/truth/start.ts";
+
+const temp = (name: string) => mkdtempSync(join(tmpdir(), `tract-${name}-`));
+
+describe("tract init reads the repo", () => {
+  it("takes the name as the README's title writes it, and the README's first paragraph as the draft promise", () => {
+    const dir = temp("init");
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "@acme/buffalo-projects", description: "Monorepo" }));
+    writeFileSync(join(dir, "README.md"), "# Buffalo Projects\n\n[![CI](https://x/badge.svg)](https://x)\n\n<img src=\"logo.png\">\n\nThe open lab where **Buffalo** builders ship [side projects](https://bp.dev) together.\n\n## Setup\n\nRun it.\n");
+    const r = startRepo(dir);
+    expect(r.name).toBe("Buffalo Projects");
+    expect(r.slug).toBe("buffalo-projects");
+    const file = readFileSync(join(dir, r.file), "utf8");
+    expect(file).toContain("name: Buffalo Projects");
+    expect(file).toContain("The open lab where Buffalo builders ship side projects together.");
+    expect(file).not.toContain("Replace with");
+    expect(r.says?.from).toEqual({ name: "README.md", promise: "README.md" });
+  });
+
+  it("keeps package.json's casing, and prefers its description when it says something", () => {
+    const dir = temp("init");
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "rodentRadar", description: "Find where rodents get into a house before they do." }));
+    expect(readRepo(dir)).toEqual({ name: "rodentRadar", promise: "Find where rodents get into a house before they do.", from: { name: "package.json", promise: "package.json" } });
+  });
+
+  it("drops what a title trails, skips badges and code, and invents nothing when the repo is silent", () => {
+    expect(readmeSays("# Tract: go-to-market as code\n\n```sh\nnpm i\n```\n\nEach product's strategy lives next to its code.")).toEqual({ title: "Tract", paragraph: "Each product's strategy lives next to its code." });
+    expect(readmeSays("Kit Shop\n========\n\nKits for pest pros, sold in packs of forty.").title).toBe("Kit Shop");
+    const dir = temp("silent");
+    expect(readRepo(dir)).toEqual({ name: null, promise: null, from: { name: null, promise: null } });
+    const r = startRepo(dir);
+    expect(readFileSync(join(dir, r.file), "utf8")).toContain("Replace with the one thing");
+  });
+
+  it("reads the marketingskills notes for a start, as data", () => {
+    const dir = temp("notes");
+    expect(marketingNotes(dir)).toBeNull();
+    mkdirSync(join(dir, ".agents"));
+    writeFileSync(join(dir, ".agents", "product-marketing.md"), "# Product marketing\n\nWho pays: landlords with 5-50 units.\n");
+    expect(marketingNotes(dir)).toContain("landlords with 5-50 units");
+  });
+});
+
+describe("what you shipped counts only since Tract started following", () => {
+  const env = (date?: string) => ({ ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com", ...(date ? { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } : {}) });
+  const commit = (repo: string, m: string, date?: string, file = "f.txt") => {
+    writeFileSync(join(repo, file), m);
+    execFileSync("git", ["-C", repo, "add", file], { stdio: "ignore", env: env(date) });
+    execFileSync("git", ["-C", repo, "commit", "-q", "-m", m], { stdio: "ignore", env: env(date) });
+  };
+  const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+
+  it("never the commit that added the .tract file, nor the history before it", () => {
+    const repo = temp("shipped");
+    execFileSync("git", ["init", "-q", repo]);
+    commit(repo, "Owners can sign up", daysAgo(5));
+    commit(repo, "Add the pricing page", daysAgo(4));
+    commit(repo, "init", daysAgo(3), "product.tract");
+    commit(repo, "Owners can undo a change", daysAgo(2));
+    commit(repo, "Receipts for every change", daysAgo(1));
+    expect(unannounced(repo, null).commits.map((c) => c.subject)).toEqual(["Receipts for every change", "Owners can undo a change"]);
+  });
+
+  it("with the .tract file not committed yet, the work before it was written is history", () => {
+    const repo = temp("shipped");
+    execFileSync("git", ["init", "-q", repo]);
+    commit(repo, "init", daysAgo(3));
+    commit(repo, "Owners can sign up", daysAgo(1));
+    writeFileSync(join(repo, "product.tract"), "tract: 1\n");
+    expect(unannounced(repo, null).commits).toEqual([]);
+    commit(repo, "Owners can undo a change", new Date(Date.now() + 120_000).toISOString());
+    expect(unannounced(repo, null).commits.map((c) => c.subject)).toEqual(["Owners can undo a change"]);
+  });
+});
+
+describe("the morning digest", () => {
+  const d = (product: string, name: string, title: string): Decision => ({ id: "x", kind: "count", title, sub: "", ref: null, product, name, score: 1 });
+
+  it("says how many things wait, then the first by product, and opens its board", () => {
+    const s = digestSummary([d("buffalo-projects", "Buffalo Projects", "Count weekly visitors"), d("rodentradar", "RodentRadar", "Write the bet"), d("tract", "Tract", "Check 2 facts")]);
+    expect(s?.text).toBe("Tract: 3 things wait on you · Buffalo Projects: count weekly visitors");
+    expect(s?.message).toBe("3 things wait on you · Buffalo Projects: count weekly visitors");
+    expect(s?.url).toMatch(/\/#\/p\/buffalo-projects$/);
+    expect(digestSummary([d("tract", "Tract", "AI Overviews dropped you")])?.text).toBe("Tract: 1 thing waits on you · Tract: AI Overviews dropped you");
+    expect(digestSummary([])).toBeNull();
+  });
+
+  it("says what the jobs did in one clause, and nothing when they did nothing", () => {
+    expect(jobsLine({ results: [], code: [], lists: [] })).toBe("");
+    expect(jobsLine({ results: [{ product: "a", did: "over_budget" }], code: [{ product: "a", merged: ["Undo"], proved: null }], lists: [{ product: "a", card: "leads", did: "filled" }] })).toBe("1 merged, filled 1 list, the day's budget is spent");
+  });
+
+  describe("on disk", () => {
+    const saved = { HOME: process.env.HOME, XDG_STATE_HOME: process.env.XDG_STATE_HOME, TRACT_LAUNCHCTL: process.env.TRACT_LAUNCHCTL };
+    let home: string;
+    beforeEach(() => {
+      home = temp("home");
+      process.env.HOME = home;
+      process.env.XDG_STATE_HOME = join(home, "state");
+      // Never tell this machine's launchd about a test's plist.
+      process.env.TRACT_LAUNCHCTL = "off";
+    });
+    afterEach(() => {
+      // Unset again what wasn't set before (a deleted key, not the string "undefined").
+      for (const [k, v] of Object.entries(saved)) {
+        Reflect.deleteProperty(process.env, k);
+        if (v !== undefined) process.env[k] = v;
+      }
+    });
+
+    it("writes a LaunchAgent for 08:30 that plutil accepts, finds node when it runs, and turns off", () => {
+      const xml = digestPlistXml({ bin: "/opt/tract/bin/tract.mjs", node: "/usr/local/bin/node", env: { XDG_STATE_HOME: "/tmp/s & t", PATH: "/nope" } });
+      expect(xml).toContain("<key>Label</key><string>com.tract.digest</string>");
+      expect(xml).toContain("<key>Hour</key><integer>8</integer><key>Minute</key><integer>30</integer>");
+      expect(xml).toContain("<key>XDG_STATE_HOME</key><string>/tmp/s &amp; t</string>");
+      expect(xml).not.toContain("PATH");
+      const r = installDigest({ bin: "/opt/tract/bin/tract.mjs", node: "/usr/local/bin/node" });
+      expect(r).toEqual({ path: join(home, "Library", "LaunchAgents", "com.tract.digest.plist"), loaded: null });
+      expect(digestPlist().startsWith(home)).toBe(true);
+      if (process.platform === "darwin") expect(spawnSync("plutil", ["-lint", r.path], { encoding: "utf8" }).stdout).toContain("OK");
+      expect(uninstallDigest()).toBe(true);
+      expect(uninstallDigest()).toBe(false);
+    });
+
+    it("keeps one line per run, and doctor reads the last", () => {
+      expect(lastDigest()).toBeNull();
+      logDigest("Nothing waits.", new Date("2026-12-07T13:30:00Z"));
+      logDigest("Tract: 1 thing waits on you · Tract: write the bet", new Date("2026-12-08T13:30:00Z"));
+      expect(lastDigest()).toEqual({ at: "2026-12-08T13:30:00.000Z", said: "Tract: 1 thing waits on you · Tract: write the bet" });
+    });
+  });
+
+  it("the launcher script is valid zsh, tries PATH's node first and the setup-time one last", () => {
+    const script = nodeLauncher("/opt/tract/bin/tract.mjs", ["window"], "/Users/x/.nvm/versions/node/v24.15.0/bin/node");
+    const f = join(temp("launcher"), "tract");
+    writeFileSync(f, script);
+    if (spawnSync("zsh", ["--version"]).status === 0) expect(spawnSync("zsh", ["-n", f]).status).toBe(0);
+    expect(script.indexOf("command -v node")).toBeLessThan(script.indexOf("/opt/homebrew/bin/node"));
+    expect(script).toMatch(/'\/Users\/x\/\.nvm\/versions\/node\/v24\.15\.0\/bin\/node'; do/);
+  });
+
+  it("a log over the limit keeps its newest lines", () => {
+    const f = join(temp("log"), "server.log");
+    writeFileSync(f, Array.from({ length: 2000 }, (_, i) => `line ${i}`).join("\n"));
+    expect(trimLog(f, 1000, 200)).toBe(true);
+    expect(statSync(f).size).toBeLessThan(300);
+    expect(readFileSync(f, "utf8")).toContain("line 1999");
+    expect(trimLog(f, 1000, 200)).toBe(false);
+  });
+});
+
+describe("two processes, one job", () => {
+  let gtm: Gtm;
+  beforeEach(async () => {
+    gtm = await createGtm(await memoryStore());
+  });
+  afterEach(async () => {
+    await gtm.close();
+  });
+
+  it("only one process holds a product's job at a time, until it lets go or the lease runs out", async () => {
+    const now = Date.parse("2026-12-07T08:30:00Z");
+    expect(await takeLease(gtm, "alpha", "results", now)).toBe(true);
+    expect(await takeLease(gtm, "alpha", "results", now + 1000)).toBe(false);
+    expect(await takeLease(gtm, "beta", "results", now)).toBe(true);
+    expect(await takeLease(gtm, "alpha", "results", now + 16 * 60_000)).toBe(true);
+    await dropLease(gtm, "alpha", "results");
+    expect(await takeLease(gtm, "alpha", "results", now)).toBe(true);
+  });
+
+  it("a job that waits on the budget says so in the activity feed once a day", async () => {
+    const now = Date.parse("2026-12-07T12:00:00Z");
+    const line = "Today's budget for agent work is spent, so filling leads waits until tomorrow.";
+    expect(await noteJob(gtm, "alpha", "list:leads", line, now)).toBe(true);
+    expect(await noteJob(gtm, "alpha", "list:leads", line, now + 3_600_000)).toBe(false);
+    expect(await noteJob(gtm, "alpha", "list:leads", line, now + 86_400_000)).toBe(true);
+    const feed = await gtm.activity.list("alpha");
+    expect(feed.map((a) => [a.who, a.said])).toEqual([
+      ["Tract", line],
+      ["Tract", line],
+    ]);
+  });
+});

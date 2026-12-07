@@ -1,0 +1,92 @@
+{
+ "data": {
+  "issues": {
+   "nodes": [
+    {
+     "__typename": "Issue",
+     "url": "https://github.com/example/repo1/issues/7",
+     "title": "Docs: how do new users find this?",
+     "createdAt": "2026-12-01T21:31:14Z",
+     "author": {
+      "login": "gh-person-1"
+     },
+     "bodyText": "Shipping is easy now; distribution is the wall. What worked for you?",
+     "repository": {
+      "nameWithOwner": "example/repo1"
+     },
+     "comments": {
+      "totalCount": 0
+     }
+    },
+    {
+     "__typename": "Issue",
+     "url": "https://github.com/example/repo2/issues/14",
+     "title": "Feature request: share link",
+     "createdAt": "2026-12-02T11:57:49Z",
+     "author": {
+      "login": "gh-person-2"
+     },
+     "bodyText": " I've tried posting on Reddit & HN, nothing stuck. Any advice?",
+     "repository": {
+      "nameWithOwner": "example/repo2"
+     },
+     "comments": {
+      "totalCount": 0
+     }
+    },
+    {
+     "__typename": "Issue",
+     "url": "https://github.com/example/bot/issues/1",
+     "title": "Dependency update",
+     "createdAt": "2026-12-01T21:31:14Z",
+     "author": {
+      "login": "renovate[bot]"
+     },
+     "bodyText": "Bump",
+     "repository": {
+      "nameWithOwner": "example/bot"
+     },
+     "comments": {
+      "totalCount": 0
+     }
+    }
+   ]
+  },
+  "discussions": {
+   "nodes": [
+    {
+     "__typename": "Discussion",
+     "url": "https://github.com/example/repo3/discussions/21",
+     "title": "How are you getting users?",
+     "createdAt": "2026-12-06T18:57:15Z",
+     "author": {
+      "login": "gh-person-3"
+     },
+     "bodyText": "How do you get your first users for a side project? I built three and nobody came.",
+     "repository": {
+      "nameWithOwner": "example/repo3"
+     },
+     "comments": {
+      "totalCount": 0
+     }
+    },
+    {
+     "__typename": "Discussion",
+     "url": "https://github.com/example/repo4/discussions/28",
+     "title": "Show and tell: my launch",
+     "createdAt": "2026-12-04T16:37:43Z",
+     "author": {
+      "login": "gh-person-4"
+     },
+     "bodyText": "Shipping is easy now; distribution is the wall. What worked for you?",
+     "repository": {
+      "nameWithOwner": "example/repo4"
+     },
+     "comments": {
+      "totalCount": 2
+     }
+    }
+   ]
+  }
+ }
+}

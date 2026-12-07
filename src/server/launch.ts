@@ -1,7 +1,11 @@
-// The app on demand: an agent (through gtm mcp) or a command can ask for the board,
-// and if nothing answers on the port yet, it starts the app in the background.
+// The app on demand: an agent (through tract mcp) or a command can ask for the board,
+// and if nothing answers on the port yet, it starts the app in the background. What the server
+// prints (its jobs, their failures) goes to a log under XDG_STATE_HOME, not into the void.
 
 import { spawn } from "node:child_process";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { GtmError } from "../shared/errors.ts";
 
@@ -11,6 +15,29 @@ export const appUrl = (port = Number(process.env.TRACT_PORT ?? process.env.GTM_P
 
 // A link that opens the board on one product, with one block selected and in view.
 export const boardLink = (product: string, block?: string): string => `${appUrl()}/#/p/${encodeURIComponent(product)}${block ? `/b/${encodeURIComponent(block)}` : ""}`;
+
+// Where Tract keeps what it did while nobody watched: ~/.local/state/tract (XDG_STATE_HOME wins).
+export const stateDir = (): string => join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "tract");
+export const serverLog = (): string => join(stateDir(), "server.log");
+
+// Over this, the log keeps only its newest part.
+export const LOG_MAX_BYTES = 1024 * 1024;
+const LOG_KEEP_BYTES = 256 * 1024;
+
+// Trims a log over `max` to its newest `keep` bytes, starting at a whole line.
+export const trimLog = (path: string, max = LOG_MAX_BYTES, keep = LOG_KEEP_BYTES): boolean => {
+  if (!existsSync(path) || statSync(path).size <= max) return false;
+  const text = readFileSync(path).subarray(-keep).toString("utf8");
+  writeFileSync(path, `… older lines trimmed\n${text.slice(text.indexOf("\n") + 1)}`);
+  return true;
+};
+
+// Appends to a log under the state folder, trimming it first when it grew too big.
+export const openLog = (path: string): number => {
+  mkdirSync(dirname(path), { recursive: true });
+  trimLog(path);
+  return openSync(path, "a");
+};
 
 const answers = async (): Promise<boolean> => {
   try {
@@ -22,10 +49,37 @@ const answers = async (): Promise<boolean> => {
 
 export const ensureApp = async (): Promise<string> => {
   if (await answers()) return appUrl();
-  spawn(process.execPath, [CLI, "open", "--no-open"], { detached: true, stdio: "ignore", env: process.env }).unref();
+  const log = serverLog();
+  const fd = openLog(log);
+  try {
+    writeFileSync(fd, `\n— ${new Date().toISOString()} starting Tract on ${appUrl()}\n`);
+    spawn(process.execPath, [CLI, "open", "--no-open"], { detached: true, stdio: ["ignore", fd, fd], env: process.env }).unref();
+  } finally {
+    closeSync(fd);
+  }
   for (let i = 0; i < 40; i++) {
     await new Promise((r) => setTimeout(r, 250));
     if (await answers()) return appUrl();
   }
-  throw new GtmError(`The board didn't start on ${appUrl()}. Run \`gtm\` in a terminal to see why.`, 503, "no_app");
+  throw new GtmError(`The board didn't start on ${appUrl()}. See why in ${log}, or run \`tract --no-open\` in a terminal.`, 503, "no_app");
+};
+
+// ---- Finding node when the app launches ----
+
+// A zsh script that runs Tract with the node found now, not the one setup saw: the node on PATH
+// (a login shell, so it's the terminal's), then Homebrew's, the newest nvm, Volta and fnm, then
+// the path setup found. A Node upgrade or a moved install no longer breaks the app or the digest.
+export const nodeLauncher = (bin: string, args: string[], setupNode: string): string => {
+  const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+  return [
+    "#!/bin/zsh -l",
+    "# Tract: find node at launch time, so a Node upgrade doesn't break this.",
+    "setopt null_glob",
+    `for n in "$(command -v node)" /opt/homebrew/bin/node /usr/local/bin/node $HOME/.nvm/versions/node/*/bin/node(nOn) $HOME/.volta/bin/node $HOME/.local/share/fnm/aliases/default/bin/node ${q(setupNode)}; do`,
+    `  [ -n "$n" ] && [ -x "$n" ] && exec "$n" ${q(bin)} ${args.map(q).join(" ")}`,
+    "done",
+    `echo "tract: node wasn't found. Install Node 24 or newer, then run tract setup." >&2`,
+    "exit 127",
+    "",
+  ].join("\n");
 };

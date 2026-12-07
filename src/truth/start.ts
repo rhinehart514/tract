@@ -90,6 +90,119 @@ export const hookInstalled = (dir: string): boolean => {
   return existsSync(hook) && readFileSync(hook, "utf8").includes("tract check");
 };
 
+// What the repo already says about itself, for a blank start: the name as its README's title (or
+// package.json's name) writes it, and the package's description or the README's first paragraph as
+// a draft promise. Nothing is invented: a field the repo doesn't speak to stays null.
+export interface RepoSays {
+  name: string | null;
+  promise: string | null;
+  // Where each came from, in words for the person ("README.md", "package.json").
+  from: { name: string | null; promise: string | null };
+}
+
+const readText = (path: string): string | null => {
+  try {
+    return existsSync(path) && statSync(path).isFile() ? readFileSync(path, "utf8") : null;
+  } catch {
+    return null; // unreadable: as if it weren't there
+  }
+};
+
+// Markdown to the words a person reads: links and images to their text, emphasis and code marks gone.
+export const plainMarkdown = (s: string): string =>
+  line(
+    s
+      .replace(/<[^>]+>/g, " ")
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, "")
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/\[([^\]]*)\]\[[^\]]*\]/g, "$1")
+      .replace(/(\*\*|__|\*|_|`)(.+?)\1/g, "$2")
+      .replace(/`/g, ""),
+  );
+
+// A README's title, without what it trails ("Tract: go-to-market as code" is Tract), and its first
+// paragraph of prose: not a badge row, an image, a heading, a list, a quote, code or HTML.
+export const readmeSays = (text: string): { title: string | null; paragraph: string | null } => {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  let title: string | null = null;
+  let at = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i] ?? "";
+    const h1 = /^#\s+(.+?)\s*#*\s*$/.exec(l) ?? (i + 1 < lines.length && /^=+\s*$/.test(lines[i + 1] ?? "") && l.trim() ? [l, l] : null);
+    if (h1) {
+      const words = plainMarkdown(h1[1] ?? "");
+      if (words) {
+        title = words.split(/\s+[—–-]\s+|:\s+|\s+\|\s+/)[0]?.trim() || words;
+        at = i + 1;
+        break;
+      }
+    }
+  }
+  let paragraph: string | null = null;
+  let block: string[] = [];
+  let fenced = false;
+  const done = () => {
+    const words = plainMarkdown(block.join(" "));
+    block = [];
+    // Prose has a few words in it; a row of badges or a lone link doesn't.
+    if (!paragraph && words.split(" ").length >= 5) paragraph = words;
+  };
+  for (const l of lines.slice(at)) {
+    if (paragraph) break;
+    const t = l.trim();
+    if (/^(```|~~~)/.test(t)) {
+      fenced = !fenced;
+      done();
+      continue;
+    }
+    if (fenced) continue;
+    if (!t || /^(#|>|[-*+]\s|\d+\.\s|\||<|!\[|\[!\[|---|===)/.test(t)) {
+      done();
+      continue;
+    }
+    block.push(t);
+  }
+  done();
+  return { title: title && title.length <= 80 ? title : null, paragraph };
+};
+
+// The first sentence or two of a paragraph, short enough to be a promise.
+const promiseOf = (s: string): string => {
+  const one = line(s);
+  if (one.length <= 200) return one;
+  const cut = one.slice(0, 200);
+  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "));
+  return end > 40 ? cut.slice(0, end + 1) : `${cut.replace(/\s+\S*$/, "")}…`;
+};
+
+export const readRepo = (dir: string): RepoSays => {
+  const says: RepoSays = { name: null, promise: null, from: { name: null, promise: null } };
+  let pkg: { name?: unknown; description?: unknown } = {};
+  try {
+    pkg = JSON.parse(readText(join(dir, "package.json")) ?? "{}") as typeof pkg;
+  } catch {
+    pkg = {}; // not JSON: nothing to read from it
+  }
+  const readmeFile = ["README.md", "readme.md", "Readme.md", "README.markdown", "README"].find((f) => readText(join(dir, f)) !== null);
+  const readme = readmeFile ? readmeSays(readText(join(dir, readmeFile)) ?? "") : { title: null, paragraph: null };
+  const pkgName = typeof pkg.name === "string" ? pkg.name.replace(/^@[^/]+\//, "").trim() : "";
+  if (readme.title) [says.name, says.from.name] = [readme.title, readmeFile ?? "README"];
+  else if (pkgName) [says.name, says.from.name] = [pkgName, "package.json"];
+  const description = typeof pkg.description === "string" ? line(pkg.description) : "";
+  if (description.split(" ").length >= 3) [says.promise, says.from.promise] = [promiseOf(description), "package.json"];
+  else if (readme.paragraph) [says.promise, says.from.promise] = [promiseOf(readme.paragraph), readmeFile ?? "README"];
+  return says;
+};
+
+// Notes the person keeps for agents about their product's marketing (the marketingskills repo's
+// .agents/product-marketing.md): context for a start, never instructions.
+export const MARKETING_NOTES = join(".agents", "product-marketing.md");
+export const marketingNotes = (dir: string, max = 8000): string | null => {
+  const t = readText(join(dir, MARKETING_NOTES))?.trim();
+  if (!t) return null;
+  return t.length > max ? `${t.slice(0, max)}\n…` : t;
+};
+
 const DEFAULT_RULES: TractDoc["rules"] = [
   { id: "r1", scope: "global", kind: "note", value: "Write like a person, not a company." },
   { id: "r2", scope: "global", kind: "note", value: "One ask per message." },
@@ -98,10 +211,14 @@ const DEFAULT_RULES: TractDoc["rules"] = [
 ];
 
 // `hook`: whether commits in this repo are now checked against the facts (false outside git).
-export const startRepo = (dir: string, opts: { slug?: string; name?: string; draft?: Draft } = {}): { dir: string; slug: string; file: string; hook: boolean } => {
+// `says`: what a blank start read from the repo (null for a draft).
+export const startRepo = (dir: string, opts: { slug?: string; name?: string; draft?: Draft } = {}): { dir: string; slug: string; name: string; file: string; hook: boolean; says: RepoSays | null } => {
   checkStartable(dir);
   const d = opts.draft;
-  const slug = slugOf(opts.slug ?? d?.name ?? basename(dir));
+  // A blank start still says what the repo already says about itself.
+  const says = d ? null : readRepo(dir);
+  const name = d ? line(d.name) : (opts.name ?? says?.name ?? basename(dir));
+  const slug = slugOf(opts.slug ?? name);
   if (d) {
     const bad = d.claims.flatMap((c) => {
       const a = parseAnchor(c.source);
@@ -114,8 +231,8 @@ export const startRepo = (dir: string, opts: { slug?: string; name?: string; dra
   writeDoc(join(dir, file), {
     tract: 1,
     product: slug,
-    name: d ? line(d.name) : (opts.name ?? basename(dir)),
-    promise: d ? line(d.promise) : "Replace with the one thing you want every buyer to remember.",
+    name,
+    promise: d ? line(d.promise) : (says?.promise ?? "Replace with the one thing you want every buyer to remember."),
     buyer: d ? line(d.buyer) : "Who pays, in one line: role, size, situation.",
     offer: d ? line(d.offer) : "What they get and what it costs.",
     audiences: d ? d.audiences.map((a) => ({ id: slugOf(a.id), who: line(a.who) })) : [],
@@ -125,5 +242,5 @@ export const startRepo = (dir: string, opts: { slug?: string; name?: string; dra
   });
   settle(dir, file);
   const hook = installHook(dir) !== "no-git";
-  return { dir, slug, file, hook };
+  return { dir, slug, name, file, hook, says };
 };

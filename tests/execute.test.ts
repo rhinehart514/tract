@@ -53,7 +53,8 @@ describe("Reading what shipped", () => {
     }
     const out = await tools(gtm).get_shipped?.handler({ product: P });
     const got = JSON.parse(out?.content[0]?.text ?? "{}") as { count: number; commits: { title: string; body: string; files: string[] }[] };
-    expect(got.count).toBe(18);
+    // The commit that added the .tract file is where Tract started following: not news.
+    expect(got.count).toBe(17);
     expect(got.commits[0]).toMatchObject({ title: "Owners can approve change 16 from their phone", body: "The approval page now fits a phone screen.", files: ["feature-16.ts"] });
     // Who wrote it isn't what changed.
     expect(got.commits.some((c) => c.body.includes("Co-Authored-By"))).toBe(false);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addressOf, historyStep, linkOf, sheetOf } from "../web/src/lib/route.ts";
+import { addressOf, historyStep, linkOf, sheetOf, viewOf } from "../web/src/lib/route.ts";
 
 describe("the app's address", () => {
   it("reads the product, the card and the sheet", () => {
@@ -78,5 +78,26 @@ describe("the portfolio home has an address too", () => {
   it("opens and closes a sheet on the home like anywhere else", () => {
     expect(historyStep("#/", "#/s/start", false)).toEqual({ action: "push", sheetPushed: true });
     expect(historyStep("#/s/start", "#/", true)).toEqual({ action: "back", sheetPushed: false });
+  });
+});
+
+describe("what a product's panels show is in its address", () => {
+  it("reads and writes the tab, the open waiting item and the look list, and old addresses still work", () => {
+    expect(viewOf("#/p/alpha")).toEqual({ tab: null, inbox: null, look: false });
+    expect(viewOf("#/p/alpha?tab=activity&inbox=bet&look=1")).toEqual({ tab: "activity", inbox: "bet", look: true });
+    expect(linkOf("#/p/alpha?tab=activity")).toEqual({ product: "alpha", block: null });
+    expect(linkOf("#/p/alpha/b/pricing?inbox=fact-1")).toEqual({ product: "alpha", block: "pricing" });
+    expect(sheetOf("#/p/alpha/s/settings?tab=activity")).toBe("settings");
+    const a = addressOf("alpha", "pricing", null, { tab: "activity", inbox: "fact 1", look: false });
+    expect(a).toBe("#/p/alpha/b/pricing?tab=activity&inbox=fact+1");
+    expect(viewOf(a)).toEqual({ tab: "activity", inbox: "fact 1", look: false });
+    expect(addressOf(null, null, null, { tab: "activity", inbox: null, look: true })).toBe("#/");
+  });
+
+  it("replaces the address when only the panels change, and still adds a step for a card", () => {
+    expect(historyStep("#/p/alpha", "#/p/alpha?tab=activity", false)).toEqual({ action: "replace", sheetPushed: false });
+    expect(historyStep("#/p/alpha?tab=activity", "#/p/alpha", false)).toEqual({ action: "replace", sheetPushed: false });
+    expect(historyStep("#/p/alpha?tab=activity", "#/p/alpha/b/pricing?tab=activity", false)).toEqual({ action: "push", sheetPushed: false });
+    expect(historyStep("", "#/p/alpha?inbox=bet", false)).toEqual({ action: "replace", sheetPushed: false });
   });
 });

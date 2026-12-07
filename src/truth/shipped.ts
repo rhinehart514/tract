@@ -1,9 +1,12 @@
 // What you shipped that nobody has heard about yet: commits since the changelog was last
-// published, read straight from git. Merges and housekeeping (chore, tests, ci, formatting,
+// published, read straight from git. Only work since Tract started following the product counts:
+// the commit that added its .tract file and everything before it is the product's history, not news
+// (a five-year-old repo would otherwise open on "50+ changes"). A .tract file not committed yet
+// counts from when it was written. Merges and housekeeping (chore, tests, ci, formatting,
 // dependency bumps) are left out: they're not news to a buyer.
 
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 export interface Shipped {
@@ -16,13 +19,63 @@ const HOUSEKEEPING = /^(chore|test|tests|ci|build|style|refactor|wip|lint|format
 // Enough for a changelog entry; older work was either announced or isn't news any more.
 const MAX = 50;
 
+// The git log arguments for "since the changelog, and only since Tract started following".
+const sinceArgs = (repo: string, since: string | null): string[] => {
+  const f = followedSince(repo);
+  const window = `--since=${since ?? "14 days ago"}`;
+  if (!f) return [window];
+  // After the commit that added the .tract file (never it, never before it); uncommitted, after it was written.
+  if (f.sha) return [window, `${f.sha}..HEAD`];
+  // Not committed yet: from when the file was written, or the window, whichever is later.
+  const from = Math.max(Date.parse(f.at), since ? Date.parse(since) || 0 : Date.now() - 14 * 86_400_000);
+  return [`--since=${new Date(from).toISOString()}`];
+};
+
+// Where Tract started following a repo: the commit that first added a .tract file at its root, or
+// (not committed yet) when the file was written. Null when the repo has no .tract file at all.
+export interface Followed {
+  // The commit that added the file; commits after it are news. Null while the file isn't committed.
+  sha: string | null;
+  at: string;
+}
+// The adding commit never changes, so it's read once per repo.
+const added = new Map<string, Followed>();
+export const followedSince = (repo: string): Followed | null => {
+  const known = added.get(repo);
+  if (known) return known;
+  let files: string[];
+  try {
+    files = readdirSync(repo).filter((f) => f.endsWith(".tract"));
+  } catch {
+    return null;
+  }
+  if (!files.length) return null;
+  try {
+    // Oldest last: the first commit to add any root .tract file.
+    const log = execFileSync("git", ["-C", repo, "log", "--diff-filter=A", "--format=%H%x1f%cI", "--", ...files.map((f) => `:(top,literal)${f}`)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000 });
+    const [sha, at] = (log.trim().split("\n").pop() ?? "").split("\x1f");
+    if (sha && at) {
+      const f = { sha, at };
+      added.set(repo, f);
+      return f;
+    }
+  } catch {
+    // Not a repo git can read: fall through to the file's own age.
+  }
+  const born = Math.min(...files.map((f) => {
+    const st = statSync(join(repo, f));
+    return st.birthtimeMs > 0 ? st.birthtimeMs : st.mtimeMs;
+  }));
+  return { sha: null, at: new Date(born).toISOString() };
+};
+
 // `since`: when the changelog was last published (ISO), or null for the last two weeks.
 // A folder with no git history has nothing to announce; git failing is reported, not hidden.
 export const unannounced = (repo: string, since: string | null): { commits: Shipped[]; problem: string | null } => {
   if (!existsSync(join(repo, ".git"))) return { commits: [], problem: null };
   let out: string;
   try {
-    out = execFileSync("git", ["-C", repo, "log", "--no-merges", `--since=${since ?? "14 days ago"}`, "--format=%h%x1f%s%x1f%cI", "-n", String(MAX * 2)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000 });
+    out = execFileSync("git", ["-C", repo, "log", "--no-merges", ...sinceArgs(repo, since), "--format=%h%x1f%s%x1f%cI", "-n", String(MAX * 2)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000 });
   } catch (e) {
     return { commits: [], problem: `Couldn't read git history: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}` };
   }
@@ -53,7 +106,7 @@ export const unannouncedDetail = (repo: string, since: string | null): { commits
   const want = new Set(listed.commits.map((c) => c.sha));
   let out: string;
   try {
-    out = execFileSync("git", ["-C", repo, "log", "--no-merges", `--since=${since ?? "14 days ago"}`, "--format=%x1e%h%x1f%b%x1f", "--name-only", "-n", String(MAX * 2)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000, maxBuffer: 16 * 1024 * 1024 });
+    out = execFileSync("git", ["-C", repo, "log", "--no-merges", ...sinceArgs(repo, since), "--format=%x1e%h%x1f%b%x1f", "--name-only", "-n", String(MAX * 2)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000, maxBuffer: 16 * 1024 * 1024 });
   } catch (e) {
     return { commits: listed.commits.map((c) => ({ ...c, body: "", files: [], more: 0 })), problem: `Couldn't read what each commit changed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}` };
   }

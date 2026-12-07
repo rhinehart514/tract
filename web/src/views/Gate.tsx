@@ -9,6 +9,7 @@ import type { Bet, GateItem, Stage } from "@core/types.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
+import { holdDecision, saidOf } from "@/lib/held";
 
 export type GateActions = {
   // Put the cursor in the bet's first blank.
@@ -56,7 +57,9 @@ const proofAsk = (claim: string): string =>
 // The one obvious action on an item, wherever it shows: the Inbox, the phone deck, the portfolio
 // home. `run` acts right where you are, through the same person-only calls the Inbox makes; an
 // action without it needs the product's board (the bet, the copy, Claude), so `open` takes it there.
-export type MainAction = { label: string; run?: () => Promise<unknown>; open?: (a: GateActions) => void };
+// `hold`: a decision that waits a few seconds with Undo in the toast before it's sent (lib/held.ts);
+// starting work or opening a page goes at once.
+export type MainAction = { label: string; run?: () => Promise<unknown>; open?: (a: GateActions) => void; hold?: boolean };
 export const mainOf = (t: GateItem, product: string, bet: Bet | null): MainAction | null => {
   const claim = t.ref?.claim ?? "";
   switch (t.kind) {
@@ -77,7 +80,7 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null): MainActio
     }
     case "fact":
       if (!claim) return null;
-      return t.id.startsWith("fact-lost-") ? { label: "Ask Claude to fix it", open: (a) => a.ask(proofAsk(claim), "Fix this fact") } : { label: "It's true", run: () => api.confirmClaim(product, claim) };
+      return t.id.startsWith("fact-lost-") ? { label: "Ask Claude to fix it", open: (a) => a.ask(proofAsk(claim), "Fix this fact") } : { label: "It's true", run: () => api.confirmClaim(product, claim), hold: true };
     case "ship":
       return { label: "Write it up", open: (a) => a.ship() };
     case "asked": {
@@ -102,9 +105,10 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null): MainActio
           run: async () => {
             for (const p of many) await api.decide(p, "accepted");
           },
+          hold: true,
         };
       const proposal = t.ref?.proposal;
-      return proposal === undefined ? null : { label: t.id.startsWith("contradiction-") ? "Use the code's words" : "Accept", run: () => api.decide(proposal, "accepted") };
+      return proposal === undefined ? null : { label: t.id.startsWith("contradiction-") ? "Use the code's words" : "Accept", run: () => api.decide(proposal, "accepted"), hold: true };
     }
     case "change": {
       const change = t.ref?.change;
@@ -115,9 +119,9 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null): MainActio
       return { label: t.title.startsWith("Change the product") ? "Prepare the pull request" : "Try again", run: () => api.startChange(change) };
     }
     case "setup":
-      return { label: "Turn it on", run: () => api.commitCheck(product) };
+      return { label: "Turn it on", run: () => api.commitCheck(product), hold: true };
     case "advice":
-      return t.id === "advice-taken" ? { label: "Done", run: () => api.doneAdvice(product) } : { label: "Take it", run: () => api.adoptAdvice(product) };
+      return t.id === "advice-taken" ? { label: "Done", run: () => api.doneAdvice(product), hold: true } : { label: "Take it", run: () => api.adoptAdvice(product), hold: true };
   }
 };
 
@@ -156,17 +160,19 @@ export function Gate({ product, items, bet, actions, onChanged, flat = false }: 
   const [killing, setKilling] = useState(false);
   const [why, setWhy] = useState("");
 
-  const run = (id: string, work: () => Promise<unknown>) => {
-    setBusy(id);
+  // `said`: a decision, held a few seconds with Undo in the toast before it's sent.
+  const run = (id: string, work: () => Promise<unknown>, said?: string) => {
     setError(null);
+    if (said) return holdDecision(product, id, said, work, onChanged, (e) => setError(e.message));
+    setBusy(id);
     work()
       .then(onChanged, (e: Error) => setError(e.message))
       .finally(() => setBusy(null));
   };
   // A call on the bet, kept in its log with the date and why.
-  const call = (stage: Stage, reason: string) => {
+  const call = (stage: Stage, reason: string, said: string) => {
     const b: Bet = bet ?? { stage, says: "", test: null, primary: "", log: [] };
-    run("call", () => api.setBet(product, { ...b, count: undefined, stage, log: [...b.log, { on: todayIso(), stage, why: reason }] }));
+    run("call", () => api.setBet(product, { ...b, count: undefined, stage, log: [...b.log, { on: todayIso(), stage, why: reason }] }), said);
   };
   const before = [...(bet?.log ?? [])].reverse().find((e, i) => i > 0 && e.stage !== "killed")?.stage ?? "holding";
 
@@ -193,7 +199,7 @@ export function Gate({ product, items, bet, actions, onChanged, flat = false }: 
               <div className="flex flex-wrap gap-1.5">
                 {t.kind === "call" ? (
                   bet?.stage === "killed" ? (
-                    <Button size="sm" variant={main} disabled={off} onClick={() => call(before, "Brought back.")}>
+                    <Button size="sm" variant={main} disabled={off} onClick={() => call(before, "Brought back.", "Brought back")}>
                       Bring it back
                     </Button>
                   ) : killing ? (
@@ -201,7 +207,7 @@ export function Gate({ product, items, bet, actions, onChanged, flat = false }: 
                       className="flex w-full flex-wrap gap-1.5"
                       onSubmit={(e) => {
                         e.preventDefault();
-                        if (why.trim()) call("killed", why.trim());
+                        if (why.trim()) call("killed", why.trim(), "Killed the bet");
                       }}
                     >
                       <Input autoFocus aria-label="Why kill it" className="h-8 min-w-40 flex-1" value={why} placeholder="No one asked for it" onChange={(e) => setWhy(e.target.value)} />
@@ -214,7 +220,7 @@ export function Gate({ product, items, bet, actions, onChanged, flat = false }: 
                     </form>
                   ) : (
                     <>
-                      <Button size="sm" variant={main} disabled={off} onClick={() => call("scaling", "Kept it: scale it.")}>
+                      <Button size="sm" variant={main} disabled={off} onClick={() => call("scaling", "Kept it: scale it.", "Kept and scaling")}>
                         Keep and scale
                       </Button>
                       <Button size="sm" variant="ghost" disabled={off} onClick={actions.bet}>
@@ -227,23 +233,23 @@ export function Gate({ product, items, bet, actions, onChanged, flat = false }: 
                   )
                 ) : (
                   act && (
-                    <Button size="sm" variant={main} disabled={off} onClick={() => (act.run ? run(t.id, act.run) : act.open?.(actions))}>
+                    <Button size="sm" variant={main} disabled={off} onClick={() => (act.run ? run(t.id, act.run, act.hold ? saidOf(act.label) : undefined) : act.open?.(actions))}>
                       {act.label}
                     </Button>
                   )
                 )}
                 {t.kind === "fact" && t.ref?.claim && (
-                  <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.dropClaim(product, t.ref?.claim ?? ""))}>
+                  <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.dropClaim(product, t.ref?.claim ?? ""), saidOf("Drop it"))}>
                     Drop it
                   </Button>
                 )}
                 {t.kind === "find" && (t.ref?.signal !== undefined || t.ref?.signals) && (
-                  <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.dismiss(t.ref?.signals ?? [t.ref?.signal ?? 0], "Not for us"))}>
+                  <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.dismiss(t.ref?.signals ?? [t.ref?.signal ?? 0], "Not for us"), saidOf("Not for us"))}>
                     Not for us
                   </Button>
                 )}
                 {t.kind === "proposal" && t.ref?.proposal !== undefined && (
-                  <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.decide(t.ref?.proposal ?? 0, "rejected"))}>
+                  <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.decide(t.ref?.proposal ?? 0, "rejected"), saidOf(t.id.startsWith("contradiction-") ? "Keep mine" : "Reject"))}>
                     {t.id.startsWith("contradiction-") ? "Keep mine" : "Reject"}
                   </Button>
                 )}
@@ -253,9 +259,13 @@ export function Gate({ product, items, bet, actions, onChanged, flat = false }: 
                     variant="ghost"
                     disabled={off}
                     onClick={() =>
-                      run(t.id, async () => {
-                        for (const p of t.ref?.proposals ?? []) await api.decide(p, "rejected");
-                      })
+                      run(
+                        t.id,
+                        async () => {
+                          for (const p of t.ref?.proposals ?? []) await api.decide(p, "rejected");
+                        },
+                        saidOf("Reject all"),
+                      )
                     }
                   >
                     Reject all
@@ -266,13 +276,13 @@ export function Gate({ product, items, bet, actions, onChanged, flat = false }: 
                     Count by hand
                   </Button>
                 )}
-                {t.kind === "change" && t.ref?.change !== undefined && !t.title.startsWith("Waiting on your merge") && (
-                  <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.dropChange(t.ref?.change ?? 0))}>
+                {(t.kind === "change" || t.kind === "count") && t.ref?.change !== undefined && !t.title.startsWith("Waiting on your merge") && (
+                  <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.dropChange(t.ref?.change ?? 0), saidOf("Let it go"))}>
                     Let it go
                   </Button>
                 )}
                 {t.kind === "advice" && t.id !== "advice-taken" && (
-                  <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.doneAdvice(product))}>
+                  <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.doneAdvice(product), saidOf("Dismiss"))}>
                     Dismiss
                   </Button>
                 )}

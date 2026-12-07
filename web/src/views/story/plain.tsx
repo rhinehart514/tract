@@ -214,7 +214,7 @@ export type Ask = { label: string; ask: string };
 export type NextStep = { text: string; primary: Ask; more: Ask[] };
 
 // Words Claude writes for me become a draft I approve, never text stuffed into a card.
-const NOSEND = "Put the words in a draft I can read and approve: first add_signal (kind product, source_name \"claude\", a title saying what it's for), then draft_frame with that find and the right channel (post, page or email). Don't put the copy in the card's description, and don't send anything.";
+const NOSEND = "Put the words in a draft I can read and approve: first add_signal (kind product, source_name \"claude\", a title saying what it's for), then suggest_asset with kind post, page or email, replies set to that find's id when it answers someone. Don't put the copy in the card's description, and don't send anything.";
 
 // ------------------------------------------------------------------ four capabilities, on every card
 

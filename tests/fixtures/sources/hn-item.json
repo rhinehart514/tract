@@ -1,0 +1,31 @@
+{
+ "author": "hn_person_10",
+ "children": [
+  {
+   "author": "hn_person_11",
+   "children": [],
+   "created_at": "2026-12-06T23:45:51.000Z",
+   "created_at_i": 1796600751,
+   "id": 50789143,
+   "options": [],
+   "parent_id": 50788771,
+   "points": null,
+   "story_id": 50759372,
+   "text": "Shipping is easy now; distribution is the wall. What worked for you?",
+   "title": null,
+   "type": "comment",
+   "url": null
+  }
+ ],
+ "created_at": "2026-12-06T22:53:11.000Z",
+ "created_at_i": 1796597591,
+ "id": 50788771,
+ "options": [],
+ "parent_id": 50788478,
+ "points": null,
+ "story_id": 50759372,
+ "text": "How do you get your first users for a side project? I built three and nobody came.",
+ "title": null,
+ "type": "comment",
+ "url": null
+}

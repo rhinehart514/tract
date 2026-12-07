@@ -1,22 +1,79 @@
 // Reading Reddit for research runs, read-only: search a few subreddits for recent threads and read
 // one thread's comments. Buyers ask on Reddit, and a run's WebFetch can't open it (Reddit refuses
-// unsigned requests from most machines, and old.reddit.com asks for a login). So these try Reddit's
+// unsigned requests from most machines, and old.reddit.com asks for a login). When the person set
+// up a Reddit app (TRACT_REDDIT_ID and TRACT_REDDIT_SECRET), these sign in as that app, read-only
+// (OAuth client credentials, no user), and search all of Reddit live. Without it they try Reddit's
 // public JSON first, then Arctic Shift (a public read-only archive of Reddit, minutes to hours
 // behind, whose searches time out often, so each is tried a few times), then PullPush (an older
 // archive that answers steadily but can be weeks behind). Nothing here signs in, posts or votes.
 //
-// Only recent threads come back (the last 90 days unless asked otherwise): an answer to a thread from
+// Only recent threads come back (the last 60 days unless asked otherwise): an answer to a thread from
 // last year reaches nobody. Everything returned is outside content: the runner fences it before the
 // model reads it (src/canvas/runner.ts, outsideHook).
 
-export const RECENT_DAYS = 90;
+import { FRESH_DAYS } from "../core/lists.ts";
+
+export const RECENT_DAYS = FRESH_DAYS;
 const DAY = 86_400_000;
 const UA = "tract-research/0.1 (read-only)";
+// Reddit asks API clients for "<platform>:<app id>:<version> (by /u/<name>)".
+const appUa = (c: RedditApp): string => `node:tract-research:0.2 (read-only${c.user ? `; by /u/${c.user}` : ""})`;
 const REDDIT = "https://www.reddit.com";
+const OAUTH = "https://oauth.reddit.com";
 const ARCHIVE = "https://arctic-shift.photon-reddit.com/api";
 const PULLPUSH = "https://api.pullpush.io/reddit";
 
-export type Fetch = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<{ ok: boolean; json(): Promise<unknown> }>;
+export type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{ ok: boolean; status?: number; json(): Promise<unknown> }>;
+
+// A Reddit app the person made (reddit.com/prefs/apps, type "script"): read-only, no user signs in.
+export interface RedditApp {
+  id: string;
+  secret: string;
+  // Their Reddit name, for the User-Agent Reddit asks for. Optional.
+  user?: string;
+}
+export const REDDIT_SETUP = "To read Reddit live, make a free app at https://www.reddit.com/prefs/apps (type \"script\"), then set TRACT_REDDIT_ID and TRACT_REDDIT_SECRET (and TRACT_REDDIT_USER, your Reddit name) and restart Tract.";
+export const redditAppFromEnv = (env: Record<string, string | undefined> = process.env): RedditApp | null => {
+  const id = env.TRACT_REDDIT_ID?.trim();
+  const secret = env.TRACT_REDDIT_SECRET?.trim();
+  const user = env.TRACT_REDDIT_USER?.trim();
+  return id && secret ? { id, secret, ...(user ? { user } : {}) } : null;
+};
+
+// An app-only token, kept until a minute before it runs out. null when Reddit refused the app.
+const tokens = new Map<string, { token: string; until: number }>();
+export const redditToken = async (f: Fetch, app: RedditApp, now = Date.now()): Promise<string | null> => {
+  const had = tokens.get(app.id);
+  if (had && had.until > now) return had.token;
+  try {
+    const r = await f(`${REDDIT}/api/v1/access_token`, {
+      method: "POST",
+      headers: { authorization: `Basic ${Buffer.from(`${app.id}:${app.secret}`).toString("base64")}`, "content-type": "application/x-www-form-urlencoded", "user-agent": appUa(app) },
+      body: "grant_type=client_credentials",
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!r.ok) return null;
+    const j = (await r.json()) as { access_token?: unknown; expires_in?: unknown };
+    if (typeof j.access_token !== "string") return null;
+    tokens.set(app.id, { token: j.access_token, until: now + (typeof j.expires_in === "number" ? j.expires_in : 3600) * 1000 - 60_000 });
+    return j.access_token;
+  } catch {
+    return null;
+  }
+};
+export const forgetRedditTokens = (): void => tokens.clear();
+
+// JSON from Reddit's API as the app, or null.
+const oauthJson = async (f: Fetch, app: RedditApp, path: string): Promise<unknown> => {
+  const token = await redditToken(f, app);
+  if (!token) return null;
+  try {
+    const r = await f(`${OAUTH}${path}`, { headers: { authorization: `Bearer ${token}`, "user-agent": appUa(app), accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
+    return r.ok ? await r.json() : null;
+  } catch {
+    return null;
+  }
+};
 
 export interface RedditPost {
   id: string;
@@ -48,9 +105,10 @@ export interface Found<T> {
 const ARCHIVE_SAYS = "Arctic Shift, a public archive of Reddit that can be a few hours behind";
 const PULLPUSH_SAYS = "PullPush, a public archive of Reddit that can be weeks behind";
 
-// How long to wait between tries of a busy archive; none in tests.
+// How long to wait between tries of a busy archive (none in tests), and the person's Reddit app, if any.
 export interface Pace {
   wait?: (ms: number) => Promise<void>;
+  app?: RedditApp | null;
 }
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -101,7 +159,7 @@ const postOf = (raw: unknown): RedditPost | null => {
   };
 };
 // Posts from a Reddit listing ({ data: { children } }) or the archive's ({ data: [...] }).
-const postsOf = (j: unknown): RedditPost[] | null => {
+export const postsOf = (j: unknown): RedditPost[] | null => {
   const data = j && typeof j === "object" ? (j as { data?: unknown }).data : null;
   const list = Array.isArray(data) ? data : data && typeof data === "object" && Array.isArray((data as { children?: unknown }).children) ? (data as { children: unknown[] }).children : null;
   return list ? list.map(postOf).filter((p): p is RedditPost => p !== null) : null;
@@ -117,6 +175,10 @@ const says = (p: RedditPost, want: string[]): boolean => {
 
 // One subreddit's matching threads since the cut, from the first source that answers.
 const searchSub = async (f: Fetch, sub: string, q: string, words: string, cut: string, pace: Pace): Promise<{ posts: RedditPost[]; source: string } | null> => {
+  if (pace.app) {
+    const signed = postsOf(await oauthJson(f, pace.app, `/r/${sub}/search?q=${q}&restrict_sr=1&sort=new&t=year&limit=50&raw_json=1`));
+    if (signed) return { posts: signed, source: "Reddit" };
+  }
   const direct = postsOf(await getJson(f, `${REDDIT}/r/${sub}/search.json?q=${q}&restrict_sr=1&sort=new&t=year&limit=50&raw_json=1`));
   if (direct) return { posts: direct, source: "Reddit" };
   const titled = postsOf(await getJson(f, `${ARCHIVE}/posts/search?subreddit=${sub}&title=${q}&after=${cut}&limit=25`, 3, pace));
@@ -142,11 +204,12 @@ export const searchReddit = async (f: Fetch, ask: { words: string; subreddits?: 
   const notes: string[] = [];
   const all: RedditPost[] = [];
   if (!subs.length) {
-    const direct = postsOf(await getJson(f, `${REDDIT}/search.json?q=${q}&sort=new&t=year&limit=50&raw_json=1`));
+    const signed = pace.app ? postsOf(await oauthJson(f, pace.app, `/search?q=${q}&sort=new&t=year&limit=50&raw_json=1`)) : null;
+    const direct = signed ?? postsOf(await getJson(f, `${REDDIT}/search.json?q=${q}&sort=new&t=year&limit=50&raw_json=1`));
     if (direct) {
       all.push(...direct);
       sources.add("Reddit");
-    } else notes.push("Reddit-wide search isn't reachable from here. Name the subreddits where these people ask (find them with WebSearch, e.g. site:reddit.com plus the words), then search those.");
+    } else notes.push(`Reddit-wide search isn't reachable from here. Name the subreddits where these people ask (find them with WebSearch, e.g. site:reddit.com plus the words), then search those.${pace.app ? " Reddit refused the app's sign-in: check TRACT_REDDIT_ID and TRACT_REDDIT_SECRET." : ` ${REDDIT_SETUP}`}`);
   }
   for (const sub of subs) {
     const got = await searchSub(f, sub, q, ask.words, cut, pace);
@@ -187,7 +250,8 @@ export const readThread = async (f: Fetch, ask: { url: string; days?: number; no
     const old = post.day < cut;
     return { source, items: { post, comments: comments.slice(0, 30), old }, older: old ? 1 : 0, note: old ? `This thread is from ${post.day}, older than the last ${days} days: don't answer it.` : "" };
   };
-  const direct = await getJson(f, `${REDDIT}/comments/${id}.json?limit=60&sort=top&raw_json=1`);
+  const signed = pace.app ? await oauthJson(f, pace.app, `/comments/${id}?limit=60&sort=top&raw_json=1`) : null;
+  const direct = Array.isArray(signed) ? signed : await getJson(f, `${REDDIT}/comments/${id}.json?limit=60&sort=top&raw_json=1`);
   if (Array.isArray(direct) && direct.length >= 2) {
     const post = postsOf(direct[0])?.[0];
     const listing = (direct[1] as { data?: { children?: unknown[] } }).data?.children ?? [];

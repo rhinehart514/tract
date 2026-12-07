@@ -1,0 +1,99 @@
+{
+ "exhaustive": {
+  "nbHits": false,
+  "typo": false
+ },
+ "exhaustiveNbHits": false,
+ "exhaustiveTypo": false,
+ "hits": [
+  {
+   "_tags": [
+    "comment",
+    "author_hn_person_1",
+    "story_50759372"
+   ],
+   "author": "hn_person_1",
+   "children": [
+    50789143,
+    50789132
+   ],
+   "comment_text": "How do you get your first users for a side project? I built three and nobody came.",
+   "created_at": "2026-12-06T22:53:11Z",
+   "created_at_i": 1796597591,
+   "objectID": "50788771",
+   "parent_id": 50788478,
+   "story_id": 50759372,
+   "story_title": "Show HN: A board for a product's go-to-market",
+   "updated_at": "2026-12-07T11:06:15Z"
+  },
+  {
+   "_tags": [
+    "comment",
+    "author_hn_person_2",
+    "story_50759372"
+   ],
+   "author": "hn_person_2",
+   "children": [
+    50788964,
+    50788818,
+    50788977,
+    50793016
+   ],
+   "comment_text": "Shipping is easy now; distribution is the wall. What worked for you?",
+   "created_at": "2026-12-06T22:32:49Z",
+   "created_at_i": 1796596369,
+   "objectID": "50788571",
+   "parent_id": 50759372,
+   "story_id": 50759372,
+   "story_title": "Show HN: A board for a product's go-to-market",
+   "updated_at": "2026-12-07T13:37:29Z"
+  },
+  {
+   "_tags": [
+    "story",
+    "author_hn_person_3",
+    "story_50793808"
+   ],
+   "author": "hn_person_3",
+   "created_at": "2026-12-07T11:07:08Z",
+   "created_at_i": 1796641628,
+   "num_comments": 0,
+   "objectID": "50793808",
+   "points": 4,
+   "story_id": 50793808,
+   "title": "Ask HN: How did you find your first ten users?",
+   "updated_at": "2026-12-07T13:20:29Z",
+   "url": null,
+   "story_text": "<p>I&#x27;ve tried posting on Reddit &amp; HN, nothing stuck.<p>Any advice?"
+  },
+  {
+   "_tags": [
+    "comment",
+    "author_bot"
+   ],
+   "author": null,
+   "comment_text": "",
+   "created_at_i": 1796597591,
+   "objectID": "1"
+  }
+ ],
+ "hitsPerPage": 3,
+ "nbHits": 23,
+ "nbPages": 8,
+ "page": 0,
+ "processingTimeMS": 35,
+ "processingTimingsMS": {
+  "_request": {
+   "queue": 10,
+   "roundTrip": 20
+  },
+  "fetch": {
+   "query": 32,
+   "scanning": 1,
+   "total": 34
+  },
+  "total": 35
+ },
+ "query": "marketing side project",
+ "serverTimeMS": 46
+}

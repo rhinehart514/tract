@@ -7,7 +7,7 @@
 
 import { localDay } from "@core/dates.ts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileX, Plus } from "lucide-react";
+import { FileX, Plus, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
 import { flatDecisions, type Decision } from "@core/decide.ts";
 import type { PortfolioRow, ProductSummary } from "@core/types.ts";
@@ -22,6 +22,7 @@ import { useKeys } from "@/hooks/useKeys";
 import { useMedia } from "@/hooks/useMedia";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
+import { holdDecision, isHeld, saidOf, useHeld } from "@/lib/held";
 import { keys } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { mainOf } from "./Gate";
@@ -104,7 +105,7 @@ function Measured({ m }: { m: PortfolioRow["measured"] }) {
 const resultsOf = (r: PortfolioRow): { line: string; sub: string | null } =>
   r.results ? { line: r.results, sub: r.pulled ? `Pulled ${dayOf(r.pulled)}` : "By ref" } : r.pulled ? { line: "Nothing came back", sub: `Pulled ${dayOf(r.pulled)}` } : { line: "Not pulled yet", sub: null };
 
-export function PortfolioHome({ products: summaries, onOpen, onStart }: { products: ProductSummary[]; onOpen: (product: string, act?: string) => void; onStart: () => void }) {
+export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings }: { products: ProductSummary[]; onOpen: (product: string, act?: string) => void; onStart: () => void; onSettings: () => void }) {
   const wide = useMedia("(min-width: 768px)");
   const qc = useQueryClient();
   const query = useQuery({ queryKey: keys.portfolio, queryFn: api.portfolio });
@@ -120,7 +121,13 @@ export function PortfolioHome({ products: summaries, onOpen, onStart }: { produc
   // The day's budget for agent work, while it's being changed.
   const [budgetDraft, setBudgetDraft] = useState<string | null>(null);
 
-  const decisions = query.data?.decisions ?? [];
+  // A decision held for its Undo leaves the list (and the count) at once, like in the product's Inbox.
+  const held = useHeld();
+  const decisions = (query.data?.decisions ?? []).flatMap((d): Decision[] => {
+    if (!d.group) return isHeld(held, d.product, d.id) ? [] : [d];
+    const group = d.group.filter((m) => !isHeld(held, m.product, m.id));
+    return group.length ? [{ ...d, group }] : [];
+  });
   // Every decision, groups opened: the count, and the table's order.
   const flat = flatDecisions(decisions);
   // Products in the order of their first decision, so the table reads like the list above it.
@@ -134,6 +141,8 @@ export function PortfolioHome({ products: summaries, onOpen, onStart }: { produc
   // Products Tract can't read (file gone or broken) aren't in the table's numbers; they still get a row.
   const broken = summaries.filter((p) => p.problem);
   const betOf = (product: string) => rows.find((r) => r.product === product)?.bet ?? null;
+  // What waits on you in one product: the same items its Inbox lists and its pill counts.
+  const waitingIn = (product: string) => flat.filter((d) => d.product === product && !isHeld(held, d.product, d.id)).length;
 
   // A decision acted on can change any product's list: read both again.
   const refresh = () => {
@@ -158,6 +167,8 @@ export function PortfolioHome({ products: summaries, onOpen, onStart }: { produc
     }
     const main = mainOf(d, d.product, betOf(d.product));
     if (!main?.run) return onOpen(d.product, d.id);
+    setError(null);
+    if (main.hold) return holdDecision(d.product, d.id, saidOf(main.label), main.run, refresh, (e) => setError(e.message));
     setBusy(d.id);
     setError(null);
     main
@@ -230,6 +241,11 @@ export function PortfolioHome({ products: summaries, onOpen, onStart }: { produc
       <Tooltip label="Start another product">
         <Button variant="ghost" size="icon" className="size-8 rounded-tile" aria-label="Start another product" onClick={onStart}>
           <Plus />
+        </Button>
+      </Tooltip>
+      <Tooltip label="Settings: tools Claude may read, you, and your rules">
+        <Button variant="ghost" size="icon" className="size-8 rounded-tile text-muted-foreground" aria-label="Settings" onClick={onSettings}>
+          <Settings />
         </Button>
       </Tooltip>
     </header>
@@ -322,13 +338,13 @@ export function PortfolioHome({ products: summaries, onOpen, onStart }: { produc
                       </button>
                       <p className="min-w-0 flex-1 truncate text-sm text-foreground">{m.title}</p>
                       {!d.batch && (
-                        <Button size="sm" variant="ghost" disabled={busy === key} onClick={() => (mm?.run ? run(key, mm.run) : onOpen(m.product, m.id))}>
+                        <Button size="sm" variant="ghost" disabled={busy === key} onClick={() => (mm?.run ? (mm.hold ? holdDecision(m.product, m.id, saidOf(mm.label), mm.run, refresh, (e) => setError(e.message)) : run(key, mm.run)) : onOpen(m.product, m.id))}>
                           {mm?.label ?? "Open"}
                         </Button>
                       )}
                       {/* Sorting a find costs nothing; writing a reply runs Claude. Both stay one by one. */}
                       {m.kind === "find" && (m.ref?.signal !== undefined || m.ref?.signals) && (
-                        <Button size="sm" variant="ghost" disabled={busy === key} onClick={() => run(key, () => api.dismiss(m.ref?.signals ?? [m.ref?.signal ?? 0], "Not for us"))}>
+                        <Button size="sm" variant="ghost" disabled={busy === key} onClick={() => holdDecision(m.product, m.id, saidOf("Not for us"), () => api.dismiss(m.ref?.signals ?? [m.ref?.signal ?? 0], "Not for us"), refresh, (e) => setError(e.message))}>
                           Not for us
                         </Button>
                       )}
@@ -412,6 +428,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart }: { produc
                   <button type="button" onClick={(e) => { e.stopPropagation(); onOpen(r.product); }} className="text-left text-sm font-medium text-foreground outline-none hover:underline focus-visible:underline">
                     {r.name}
                   </button>
+                  {waitingIn(r.product) > 0 && <span className="block text-xs text-muted-foreground tabular-nums" aria-label={`${waitingIn(r.product)} waiting on you`}>{waitingIn(r.product)} waiting on you</span>}
                   {r.people && (
                     <button type="button" onClick={(e) => { e.stopPropagation(); setPeople({ product: r.product, name: r.name }); }} className="block text-left text-xs text-muted-foreground tabular-nums outline-none hover:text-foreground hover:underline focus-visible:underline">
                       {r.people}
@@ -468,6 +485,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart }: { produc
           <button type="button" onClick={() => onOpen(r.product)} className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-muted/50 focus-visible:bg-muted">
             <span className="min-w-0 flex-1">
               <span className="block truncate text-base text-foreground">{r.name}</span>
+              {waitingIn(r.product) > 0 && <span className="block text-xs text-muted-foreground tabular-nums">{waitingIn(r.product)} waiting on you</span>}
               <span className="block truncate text-sm text-muted-foreground">{r.bet?.test?.pass ? `${r.bet.test.pass}${r.bet.test.by ? ` by ${dayOf(r.bet.test.by)}` : ""}` : r.bet?.says || "No bet yet"}</span>
             </span>
             <span className="shrink-0 text-sm text-foreground">{chanceOf(r)}</span>

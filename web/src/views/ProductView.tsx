@@ -44,7 +44,8 @@ import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet } from "@/components/ui/sheet";
-import { toast, Toaster } from "@/components/ui/toast";
+import { toast } from "@/components/ui/toast";
+import { NO_VIEW, type PanelView } from "@/lib/route";
 import { Tooltip } from "@/components/ui/tooltip";
 import { edgeKey, FreeCanvas, type CanvasHandle, type CardFace } from "@/components/signature/FreeCanvas";
 import { useQuery } from "@tanstack/react-query";
@@ -165,12 +166,28 @@ const sectionOfFrame = (f: BoardFrame): number | null => {
 const hostOf = (url: string | undefined): string | null => (url ? (/^https?:\/\/(?:www\.)?([^/:?#]+)/i.exec(url)?.[1]?.toLowerCase() ?? null) : null);
 // A section's width on the canvas (FreeCanvas lays sections out at this pitch).
 const LANE_W = 388;
+// The words ⌘K finds a card by besides its name: its line, its address, what goes on its list,
+// its section, and the plain words for its kind ("price" finds a pay step).
+const KIND_TERMS: Record<string, string> = {
+  audience: "people buyers customers who audience group",
+  intent: "demand need ask want",
+  competitor: "rival alternative competitor",
+  value: "promise value why",
+  surface: "page site place landing presence",
+  partner: "partner",
+  loop: "loop referral spread share",
+  conversion: "step pay paid price pricing plan checkout buy sign-up signup trial upgrade revenue",
+  note: "note",
+};
+const searchTerms = (n: ArchNode): string => [n.notes, n.perception, n.url, n.find, KIND_TERMS[n.kind], COLUMNS.find((c) => c.groups.some((g) => g.kind === n.kind))?.title].filter(Boolean).join(" ");
 
 export function ProductView({
   ws,
   offer,
   selected,
   onSelect,
+  view = NO_VIEW,
+  onView,
   onChange,
   wsError,
   onReload,
@@ -184,6 +201,9 @@ export function ProductView({
   offer: Offer | null;
   selected: string | null;
   onSelect: (id: string | null) => void;
+  // What the panels show (the right panel's tab, the open waiting item, the look list), kept in the address.
+  view?: PanelView;
+  onView?: (v: PanelView) => void;
   // The edited board, and the board it was made on.
   onChange: (a: Architecture, base: Architecture) => Promise<void>;
   // The board's own trouble (a refused save, a .tract file that won't load), shown on the
@@ -258,8 +278,8 @@ export function ProductView({
   // What's stacked above the bar, and where the queue is.
   const [pop, setPop] = useState<Pop>(null);
   // Wide layout: the right panel's tab, the waiting item it shows, ⌘K, the ask box, and the bet editor.
-  const [tab, setTab] = useState<"card" | "claude" | "activity">("claude");
-  const [inboxOpen, setInboxOpen] = useState<string | null>(null);
+  const [tab, setTab] = useState<"card" | "claude" | "activity">(() => view.tab ?? "claude");
+  const [inboxOpen, setInboxOpen] = useState<string | null>(() => view.inbox);
   const [palette, setPalette] = useState(false);
   const [comparing, setComparing] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
@@ -862,8 +882,21 @@ export function ProductView({
   // The checks come with every workspace; "Check links now" waits for the links and shows that answer until the next write.
   const [checked, setChecked] = useState<{ for: Workspace; checks: GtmChecks } | null>(null);
   const checks = checked && checked.for === ws ? checked.checks : ws.checks;
-  const [checksOpen, setChecksOpen] = useState(false);
+  const [checksOpen, setChecksOpen] = useState(() => view.look);
   const [gtmOpen, setGtmOpen] = useState(false);
+  // The checkpoints show in Activity only when asked for from ⌘K.
+  const [checkpointsShown, setCheckpointsShown] = useState(false);
+  // A link or Back changed what the panels show: follow it. Then the address follows the panels.
+  const [viewSeen, setViewSeen] = useState(view);
+  if (view !== viewSeen) {
+    setViewSeen(view);
+    if (view.tab === "activity" || tab === "activity") setTab(view.tab ?? "claude");
+    if (view.inbox !== inboxOpen) setInboxOpen(view.inbox);
+    if (view.look !== checksOpen) setChecksOpen(view.look);
+  }
+  useEffect(() => {
+    onView?.({ tab: tab === "activity" ? "activity" : null, inbox: inboxOpen, look: checksOpen });
+  }, [tab, inboxOpen, checksOpen, onView]);
   // The layers panel, remembered: closed until you want it.
   const [layersOpen, setLayersOpen] = useState(() => {
     try {
@@ -921,7 +954,7 @@ export function ProductView({
       onCard={showCards}
       onKeepRun={(run) => void api.keepRun(ws.product, run).then(onReload, (e: Error) => setError(e.message))}
       onUndoRun={(run) => void api.undoRun(ws.product, run).then(onReload, (e: Error) => setError(e.message))}
-      onReplay={startReplay}
+      checkpoints={checkpointsShown}
       onHistory={() => setHistoryOpen(true)}
       onTrust={(on) => void api.setTrust(ws.product, on).then(onReload, (e: Error) => setError(e.message))}
       onSaveCheckpoint={(name) => void api.saveCheckpoint(ws.product, name).then(() => (onReload(), toast.show("Checkpoint saved")), (e: Error) => setError(e.message))}
@@ -968,6 +1001,15 @@ export function ProductView({
     { id: "activity", label: "Activity: every write, runs, checkpoints", run: () => setTab("activity") },
     { id: "replay", label: "Replay today", run: startReplay },
     { id: "checkpoint", label: "Save a checkpoint", run: () => void api.saveCheckpoint(ws.product, "").then(() => (onReload(), toast.show("Checkpoint saved")), (e: Error) => setError(e.message)) },
+    {
+      id: "checkpoints",
+      label: `Checkpoints: go back to one${ws.checkpoints.length ? ` (${ws.checkpoints.length})` : ""}`,
+      run: () => {
+        setCheckpointsShown(true);
+        setTab("activity");
+      },
+    },
+    { id: "gtms", label: `GTMs: ${ws.pages.length > 1 ? "open, add, rename" : "add one to try something"}`, run: () => setGtmOpen(true) },
     { id: "fork", label: "Fork this GTM to try something", run: () => void api.addPage(ws.product, `${ws.pages.find((x) => x.id === ws.page)?.name ?? "Main"} (fork)`, true).then(onReload, (e: Error) => setError(e.message)) },
     { id: "settings", label: "Settings", run: onTools },
     { id: "start", label: "Start another product", run: onStart },
@@ -1362,6 +1404,7 @@ export function ProductView({
           group: "Cards",
           label: c.node.label,
           meta: cardTag(c.node.kind) || undefined,
+          terms: searchTerms(c.node),
           dot: a ? AREA_BG[a] : "bg-border",
           preview: <div className="w-[260px]">{cardView(c)}</div>,
           run: () => {
@@ -1394,7 +1437,32 @@ export function ProductView({
         },
       }),
     ),
-    ...facts.map(
+    // The offer: what it promises and what it costs, so "price" or "offer" finds it.
+    ...(offer && (offer.offer || offer.price)
+      ? [
+          {
+            id: "offer",
+            group: "Facts" as const,
+            label: `The offer: ${[offer.offer, offer.price].filter(Boolean).join(" · ")}`,
+            meta: "price",
+            terms: `offer price pricing cost plan pay paid ${offer.primaryPromise} ${offer.pricingTiers.map((t) => t.text).join(" ")}`,
+            icon: "fact" as const,
+            preview: (
+              <div className="w-full max-w-[300px] space-y-2">
+                <p className="text-sm text-foreground">{offer.offer || "No offer line yet"}</p>
+                {offer.price && <p className="text-sm font-medium text-foreground">{offer.price}</p>}
+                {offer.pricingTiers.map((t) => (
+                  <p key={t.id} className="text-xs text-muted-foreground">
+                    {t.text}
+                  </p>
+                ))}
+              </div>
+            ),
+            run: () => setPop("facts"),
+          },
+        ]
+      : []),
+    ...[...facts, ...(offer?.pricingTiers ?? []).filter((t) => !facts.some((f) => f.id === t.id))].map(
       (f): PaletteItem => ({
         id: `fact-${f.id}`,
         group: "Facts",
@@ -1957,6 +2025,9 @@ export function ProductView({
         <header className="grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-border bg-background pr-3 pl-2">
           <div className="flex min-w-0 items-center gap-1">
             {switcher}
+            {/* The GTM's name and its list show once there's more than one, or when ⌘K asks for them. */}
+            {(ws.pages.length > 1 || gtmOpen) && (
+              <>
             <span className="text-sm text-border" aria-hidden="true">
               /
             </span>
@@ -1968,10 +2039,6 @@ export function ProductView({
               <PopoverContent title="GTMs" hideTitle align="start" className="w-72">
                 <PagesList
                   ws={ws}
-                  onCompare={() => {
-                    setGtmOpen(false);
-                    setComparing(true);
-                  }}
                   onOpened={() => setGtmOpen(false)}
                   onChanged={() => {
                     select([]);
@@ -1986,6 +2053,8 @@ export function ProductView({
                 </p>
               </PopoverContent>
             </Popover>
+              </>
+            )}
             <span className="mx-1 h-4 w-px shrink-0 bg-border" aria-hidden="true" />
             <NumbersStrip bare readings={ws.readings} nodes={ws.architecture.nodes} bet={bet} activity={ws.activity} onCard={(id) => showCards([id])} />
           </div>
@@ -2345,7 +2414,6 @@ export function ProductView({
         </Sheet>
         <CommandPalette open={palette} onOpenChange={setPalette} items={paletteItems} commands={commands} hide={["waiting", "talk"]} />
         {undoDialog}
-        <Toaster />
       </div>
     );
 
@@ -2368,12 +2436,11 @@ export function ProductView({
             ))}
           </nav>
         )}
-        {/* The bet is written in its sentence just below, so the deck doesn't ask for it twice. */}
-        {(queue.length === 0 || queue.some((t) => t.id !== "bet")) && (
-          <section aria-label="Waiting on you" className="shrink-0 space-y-2 border-b border-border px-4 py-4">
-            <InboxDeck product={ws.product} items={queue.filter((t) => t.id !== "bet")} bet={bet} onChanged={onReload} actions={gateActions} />
-          </section>
-        )}
+        {/* Every item that waits, the bet too (its Write it goes to the sentence just below), so the
+            deck's count is the one on the product's tab. */}
+        <section aria-label="Waiting on you" className="shrink-0 space-y-2 border-b border-border px-4 py-4">
+          <InboxDeck product={ws.product} items={queue} bet={bet} onChanged={onReload} actions={gateActions} />
+        </section>
         <div className="border-b border-border px-4 py-3">
           <BetSentence key={ws.product} product={ws.product} bet={bet} onSaved={onReload} />
         </div>
@@ -2391,7 +2458,7 @@ export function ProductView({
             </AnimatePresence>
           </div>
         )}
-        {empty ? <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} /> : lists}
+        {empty ? <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} onAdd={(st) => (st ? addNamed(st.kind, st.label, st.at) : add("audience", [0, 0]))} /> : lists}
       </main>
       <Sheet open={Boolean(current)} onOpenChange={(o) => !o && select([])} title={current ? (current.node.kind === "note" ? "Note" : SHAPE_LABEL[shapeOf(current.node)]) : ""} className="max-w-md">
         {current && sheetThread(current)}
@@ -2400,7 +2467,6 @@ export function ProductView({
         {asset && <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-3">{assetBody(asset)}</div>}
       </Sheet>
       {undoDialog}
-      <Toaster />
     </div>
   );
 }

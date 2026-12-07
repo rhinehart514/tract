@@ -4,11 +4,13 @@
 import { Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AgentRequest, AssetKind } from "@core/types.ts";
+import { CopyLine } from "@/components/patterns/CopyLine";
 import { EmptyState } from "@/components/patterns/EmptyState";
 import { Skeleton } from "@/components/patterns/Skeleton";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { api } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import { KIND_LABEL } from "../story/AssetPanel";
 import { COLUMNS, DRAFT_BOARD } from "../story/plain";
 
@@ -114,8 +116,11 @@ const STARTERS: { kind: "audience" | "surface" | "conversion"; label: string; at
   { kind: "conversion", label: "What they pay", at: [660, 0] },
 ];
 
+// No agent can pick up an ask yet: the one thing to type to connect one, to copy.
+export const DRAFT_COMMAND = "/mcp__tract__start";
+
 export function EmptyBoard({ product, runner, requests, onReload, onAdd }: { product: string; runner: string | null; requests: AgentRequest[]; onReload: () => void; onAdd?: (starter?: { kind: "audience" | "surface" | "conversion"; label: string; at: [number, number] }) => void }) {
-  const [state, setState] = useState<{ s: "idle" } | { s: "asking" } | { s: "error"; message: string }>({ s: "idle" });
+  const [state, setState] = useState<{ s: "idle" } | { s: "asking" } | { s: "cancelling" } | { s: "error"; message: string }>({ s: "idle" });
   const drafting = draftingRequest(requests);
   const draft = () => {
     setState({ s: "asking" });
@@ -128,41 +133,81 @@ export function EmptyBoard({ product, runner, requests, onReload, onAdd }: { pro
       (e: Error) => setState({ s: "error", message: e.message }),
     );
   };
-  if (drafting) {
+  // Withdraw the ask: your own request, taken back. The board stays as it is.
+  const cancel = (id: number) => {
+    setState({ s: "cancelling" });
+    api.cancelRequest(id).then(
+      () => {
+        setState({ s: "idle" });
+        onReload();
+      },
+      (e: Error) => setState({ s: "error", message: e.message }),
+    );
+  };
+  // Claude is on it (or about to be): say what it's doing, and offer to stop it.
+  if (drafting && (drafting.status === "running" || runner)) {
     const step = drafting.progress || drafting.steps.at(-1) || "";
-    const line =
-      drafting.status === "running"
-        ? step
-          ? `Claude is reading your code · ${step}`
-          : "Claude is reading your code. Its board shows up here."
-        : runner
-          ? "Claude is starting to read your code. Its board shows up here."
-          : "Claude will draft your board when it picks this up: in Claude Code inside this repo, type /mcp__tract__start.";
+    const line = drafting.status === "running" ? (step ? `Claude is reading your code · ${step}` : "Claude is reading your code. Its board shows up here.") : "Claude is starting to read your code. Its board shows up here.";
     return (
-      <div role="status" aria-live="polite" className="flex h-full min-h-40 flex-col items-center justify-center p-6 text-center">
-        <p className="max-w-[65ch] text-sm text-muted-foreground">{line}</p>
+      <div className="flex h-full min-h-40 flex-col items-center justify-center gap-3 p-6 text-center">
+        <p role="status" aria-live="polite" className="max-w-[65ch] text-sm text-muted-foreground">
+          {line}
+        </p>
+        <Button size="sm" variant="ghost" disabled={state.s === "cancelling"} onClick={() => cancel(drafting.id)}>
+          Stop
+        </Button>
       </div>
     );
   }
+  // Waiting for an agent with none connected: the board stays yours to start, and it says the one
+  // thing that gets the draft going, with Cancel to take the ask back.
+  const waiting = drafting && drafting.status === "open" ? drafting : null;
   return (
-    <div>
-      <EmptyState
-        title={runner ? "Claude reads the repo and lays out who buys, where they find you, and what you charge. Or start with one card." : "Claude drafts it from your code once an agent picks it up (in Claude Code, /mcp__tract__start). Or start with one card."}
-        action={
-          <div className="flex flex-wrap justify-center gap-2">
-            <Button disabled={state.s === "asking"} onClick={draft}>
-              {state.s === "asking" ? "Asking Claude…" : "Draft from the code"}
-            </Button>
-            {onAdd && (
-              <Button variant="outline" onClick={() => onAdd()}>
-                Add the first card
+    <div className="flex flex-col items-center">
+      {waiting ? (
+        <div className="w-full px-4">
+          <section aria-label="Waiting for an agent" className="mx-auto mb-2 max-w-md space-y-2.5 rounded-panel bg-background p-4 text-left shadow-card ring-1 ring-border/60">
+            <p role="status" aria-live="polite" className="text-sm text-foreground">
+              Claude will draft your board once an agent picks this up. No agent is connected yet.
+            </p>
+            <p className="text-xs text-muted-foreground">In Claude Code, inside this repo, type:</p>
+            <CopyLine text={DRAFT_COMMAND} label="The command that drafts the board" />
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <p className="text-xs text-muted-foreground">
+                Another agent? <code className="font-mono">tract connect</code> says what to paste.
+              </p>
+              <Button size="sm" variant="ghost" className="-mr-2" disabled={state.s === "cancelling"} onClick={() => cancel(waiting.id)}>
+                {state.s === "cancelling" ? "Cancelling…" : "Cancel"}
               </Button>
-            )}
-          </div>
-        }
-      />
+            </div>
+          </section>
+        </div>
+      ) : (
+        <EmptyState
+          title={runner ? "Claude reads the repo and lays out who buys, where they find you, and what you charge. Or start with one card." : "Claude drafts it from your code once an agent picks it up (in Claude Code, /mcp__tract__start). Or start with one card."}
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button disabled={state.s === "asking"} onClick={draft}>
+                {state.s === "asking" ? "Asking Claude…" : "Draft from the code"}
+              </Button>
+              {onAdd && (
+                <Button variant="outline" onClick={() => onAdd()}>
+                  Add the first card
+                </Button>
+              )}
+            </div>
+          }
+        />
+      )}
+      {waiting && onAdd && (
+        <div className="flex justify-center p-3">
+          <Button variant="outline" onClick={() => onAdd()}>
+            Add the first card
+          </Button>
+        </div>
+      )}
       {onAdd && (
-        <div className="mx-auto -mt-2 flex max-w-xl flex-wrap justify-center gap-2 px-6">
+        <div className={cn("mx-auto flex max-w-xl flex-wrap justify-center gap-2 px-6", !waiting && "-mt-2")}>
           <span className="w-full text-center text-xs text-muted-foreground">Or start from one of these:</span>
           {STARTERS.map((st) => (
             <button key={st.label} type="button" onClick={() => onAdd(st)} className="rounded-[14px] border border-dashed border-(--frame-line) bg-background/60 px-3.5 py-2.5 text-sm text-muted-foreground outline-none hover:border-solid hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
@@ -172,7 +217,7 @@ export function EmptyBoard({ product, runner, requests, onReload, onAdd }: { pro
         </div>
       )}
       {state.s === "error" && (
-        <p role="alert" className="px-6 pb-6 text-center text-sm text-destructive">
+        <p role="alert" className="px-6 py-4 text-center text-sm text-destructive">
           {state.message}
         </p>
       )}

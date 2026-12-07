@@ -1,0 +1,23 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.rhinehart514/tract",
+  "title": "Tract",
+  "description": "Your coding agent runs your go-to-market from a file in your repo, with facts checked against code.",
+  "websiteUrl": "https://github.com/rhinehart514/tract",
+  "repository": {
+    "url": "https://github.com/rhinehart514/tract",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "tract-gtm",
+      "version": "0.1.0",
+      "runtimeHint": "npx",
+      "transport": { "type": "stdio" },
+      "packageArguments": [{ "type": "positional", "value": "mcp" }]
+    }
+  ]
+}

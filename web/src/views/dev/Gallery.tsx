@@ -37,7 +37,7 @@ import { StoryCard, type Card } from "../story/StoryCard";
 import { BetCard } from "@/components/patterns/Bet";
 import { ChangeReview } from "../board/ChangeReview";
 import { ProofLine, Tracked } from "../things/Live";
-import { assets, bet, claims, drafting, empty, outUntrue, LONG_LABEL, nodes, requests, waiting, ws } from "./fixtures";
+import { assets, bet, claims, drafting, draftWaiting, empty, outUntrue, LONG_LABEL, nodes, requests, unanswered, waiting, ws } from "./fixtures";
 
 const noop = () => undefined;
 const later = () => Promise.resolve();
@@ -253,6 +253,9 @@ export function Gallery() {
             <State label="Error" className="min-w-0 space-y-2 rounded-panel ring-1 ring-border">
               <ErrorState message="Can't reach Tract: the server answered 502." onRetry={noop} />
             </State>
+            <State label="Error with details folded (a screen that threw, or Tract's own fault)" className="min-w-0 space-y-2 rounded-panel ring-1 ring-border">
+              <ErrorState message="This screen hit a problem and stopped drawing. Your work is saved; reloading usually brings it back." retry="Reload" onRetry={noop} detail={"TypeError: Cannot read properties of undefined (reading 'label')\n    at cardView (ProductView.tsx:612:31)"} />
+            </State>
             <State label="Loading" className="min-w-0 space-y-2 rounded-panel p-4 ring-1 ring-border">
               <Skeleton className="h-4 w-3/4" />
               <Skeleton className="h-4 w-1/2" />
@@ -398,6 +401,11 @@ export function Gallery() {
                 <Conversation requests={requests} arch={ws.architecture} runner={ws.runner} onChanged={noop} onError={noop} />
               </Above>
             </State>
+            <State label="Conversation: an ask with no agent connected">
+              <Above id="g-talk-none" title="Strelva" onClose={noop}>
+                <Conversation requests={[unanswered]} arch={ws.architecture} runner={null} onChanged={noop} onError={noop} />
+              </Above>
+            </State>
           </div>
         </Section>
 
@@ -420,6 +428,9 @@ export function Gallery() {
           </div>
           <div className="mt-3 rounded-panel ring-1 ring-border">
             <EmptyBoard product={empty.product} runner={empty.runner} requests={[drafting]} onReload={noop} />
+          </div>
+          <div className="mt-3 rounded-panel py-4 ring-1 ring-border">
+            <EmptyBoard product={empty.product} runner={null} requests={[draftWaiting]} onReload={noop} onAdd={noop} />
           </div>
         </Section>
       </main>
