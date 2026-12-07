@@ -328,11 +328,13 @@ test("zoomed out, frames read as their totals; ? lists the keys", async ({ page 
   await expect(page.getByRole("dialog", { name: "Find anything" })).toBeHidden();
   // Tidy fits the new layout in view, easing; let it land before zooming.
   await page.waitForTimeout(800);
-  await page.mouse.click(700, 120);
+  // Focus the board itself: a click could land on a section, which opens it.
+  const board = page.getByLabel(/^The board\./);
+  await board.focus();
   for (let i = 0; i < 10; i++) await page.keyboard.press("ControlOrMeta+Minus");
   await expect(page.getByText(/^\d+ cards?$/).first()).toBeVisible({ timeout: 5000 });
   await page.keyboard.press("Shift+Digit1");
-  await page.mouse.click(700, 120);
+  await board.focus();
   await page.keyboard.press("?");
   await expect(page.getByRole("dialog", { name: "Keys" })).toBeVisible();
 });

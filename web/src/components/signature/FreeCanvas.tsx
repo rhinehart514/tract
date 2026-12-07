@@ -15,13 +15,13 @@
 // ones rise in, deleted ones fade out, and fit and zoom ease instead of snapping. Reduced
 // motion turns all of that into plain jumps.
 
-import { layered } from "@core/layout.ts";
+import { bento } from "@core/layout.ts";
 import { Toolbar } from "@base-ui/react/toolbar";
 import { animate, AnimatePresence, motion, MotionConfig, useIsPresent, useReducedMotion, type AnimationPlaybackControls } from "motion/react";
 import { MousePointer2, Plus, StickyNote, X } from "lucide-react";
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type PointerEvent as RPointerEvent, type ReactNode, type Ref } from "react";
 import { frameOf } from "@core/shapes.ts";
-import type { ArchEdge, BoardFrame, NodeKind } from "@core/types.ts";
+import type { Area, ArchEdge, BoardFrame, NodeKind } from "@core/types.ts";
 import { FloatPanel, modalOpen, typing } from "@/components/patterns/FloatPanel";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
@@ -43,7 +43,9 @@ type Gesture =
   | { kind: "box"; x0: number; y0: number; x1: number; y1: number; base: string[] }
   | { kind: "link"; from: string; x: number; y: number }
   // A frame dragged by its name: it carries the cards inside it.
-  | { kind: "frame"; id: string; cards: string[]; sx: number; sy: number; dx: number; dy: number; moved: boolean };
+  | { kind: "frame"; id: string; cards: string[]; sx: number; sy: number; dx: number; dy: number; moved: boolean }
+  // A frame pulled wider or taller by its corner: what it holds changes with it.
+  | { kind: "resize"; id: string; sx: number; sy: number; dw: number; dh: number };
 
 const CARD_W = 260;
 // What the page can ask the canvas to do from its bar or its commands.
@@ -66,9 +68,10 @@ const FRAME_PAD = 20;
 const GROUP_HEAD = 52;
 // How wide Tidy makes a section at least: room for a card's zoomed-out face, which is wider than the
 // card itself once the board is fit to the screen.
-const LANE_MIN = 440;
+// How wide Tidy makes each card's place in a cluster, at least: room for its zoomed-out face.
+const CELL_MIN = 400;
 // Room Tidy leaves at the top of a section's frame for its band: how it's doing, at screen size.
-const SECTION_HEAD = 116;
+const SECTION_HEAD = 190;
 // The editor beside a card: its width, and the gap to the card.
 const EDITOR_W = 384;
 const EDITOR_GAP = 14;
@@ -164,6 +167,8 @@ export function FreeCanvas({
   onUnlink,
   laneOf,
   laneTitle = () => "",
+  laneArea,
+  sectionOf = (f: BoardFrame) => (f.id.startsWith("lane-") ? Number(f.id.slice(5)) : null),
   laneHead,
   groupTitle,
   frames = [],
@@ -217,6 +222,10 @@ export function FreeCanvas({
   laneOf: (kind: NodeKind) => [number, number];
   // What Tidy names each lane's frame.
   laneTitle?: (lane: number) => string;
+  // A section's area (its pastel), kept on its frame so a renamed or redrawn frame stays that section.
+  laneArea?: (lane: number) => Area | undefined;
+  // Which section a frame is, if any: a frame is a region, and the cards inside it are that section's.
+  sectionOf?: (f: BoardFrame) => number | null;
   // A section's heading under its name (the question it answers, its pastel dot), and the heading of
   // each group inside it ("People", "Rivals"), shown where a section holds more than one.
   // `stats`: how it's doing in a few words, `measured`: how many of its cards something measures, of
@@ -414,21 +423,33 @@ export function FreeCanvas({
     },
     [heights, goTo, barRoom, fitTop, frames.length],
   );
-  // Tidy: the board as a diagram (core/layout.ts). Sections left to right, each group of cards its
-  // own column, linked cards level and uncrossed, a frame around each section.
+  // Tidy: the board as a bento (core/layout.ts). A card already inside a section's region stays in
+  // that section, whatever its kind; the rest go where their kind belongs. Each region is a loose
+  // cluster of its groups, and the regions pack into rows.
   const tidy = () => {
-    const { at, sections } = layered(
-      items.map((it) => ({ id: it.id, col: laneOf(it.kind)[0], group: laneOf(it.kind)[1], w: Math.max(wOf(it), LANE_MIN), h: heights[it.id] ?? 80, y: it.at[1] })),
-      edges,
-      { pad: FRAME_PAD, groupHead: GROUP_HEAD, groupGap: 72, sectionHead: laneHead ? SECTION_HEAD : 0 },
+    const { at, sections } = bento(
+      items.map((it) => {
+        const f = frameOf(it.at, frames);
+        const own = laneOf(it.kind);
+        const held = f ? (sectionOf(f) ?? null) : null;
+        // Each card gets room for its zoomed-out face, which is wider than the card once the board is fit.
+        return { id: it.id, col: held ?? own[0], group: held !== null && held !== own[0] ? 99 : own[1], w: Math.max(wOf(it), CELL_MIN), h: heights[it.id] ?? 80, y: it.at[1] };
+      }),
+      { pad: FRAME_PAD + 8, groupHead: GROUP_HEAD, groupGap: 64, sectionHead: laneHead ? SECTION_HEAD : 0, gap: 72, cardGap: 36, stagger: 40, aspect: 2.4 },
     );
     // Then the whole diagram in view, once the board has drawn it where it now sits.
     const placed = items.map((it) => ({ ...it, at: at[it.id] ?? it.at }));
     requestAnimationFrame(() => requestAnimationFrame(() => fitTo(placed)));
     if (!onFrames) return onMove(at);
     // Each section gets a frame named for it; frames you drew yourself stay as they are.
-    const lanes2 = sections.map((sc): BoardFrame => ({ id: `lane-${sc.col}`, label: laneTitle(sc.col) || "Section", at: [Math.round(sc.x), Math.round(sc.y)], size: [Math.round(sc.w), Math.round(sc.h)] }));
-    onFrames([...frames.filter((f) => !f.id.startsWith("lane-")), ...lanes2], at);
+    // Each section's region is its frame: the one that already is that section keeps its name and
+    // place in the list, else a new one named for it. Frames that aren't a section stay as they are.
+    const regions = sections.map((sc): BoardFrame => {
+      const was = frames.find((f) => sectionOf(f) === sc.col);
+      const area = laneArea?.(sc.col);
+      return { id: was?.id ?? `lane-${sc.col}`, label: was?.label ?? (laneTitle(sc.col) || "Section"), at: [Math.round(sc.x), Math.round(sc.y)], size: [Math.round(sc.w), Math.round(sc.h)], ...(area ? { area } : {}) };
+    });
+    onFrames([...frames.filter((f) => sectionOf(f) === null), ...regions], at);
   };
 
   // Frame what's selected: a new frame around it, named so you can rename it.
@@ -768,7 +789,7 @@ export function FreeCanvas({
       if (moved && lead && !e.altKey) {
         const reach = SNAP_PX / view.k;
         const still = items.filter((i) => !g.ids.includes(i.id));
-        const xs = [...still.map((i) => i.at[0]), ...new Set(items.map((i) => laneOf(i.kind)[0] * COL))];
+        const xs = still.map((i) => i.at[0]);
         const ys = still.map((i) => i.at[1]);
         const near = (want: number, list: number[]) => list.reduce<number | null>((best, v) => (Math.abs(v - want) <= reach && (best === null || Math.abs(v - want) < Math.abs(best - want)) ? v : best), null);
         const sx = near(lead.at[0] + dx, xs);
@@ -783,6 +804,9 @@ export function FreeCanvas({
         }
       }
       setG({ ...g, dx, dy, moved, gx, gy });
+    } else if (g.kind === "resize") {
+      box.current?.setPointerCapture(e.pointerId);
+      setG({ ...g, dw: (e.clientX - g.sx) / view.k, dh: (e.clientY - g.sy) / view.k });
     } else if (g.kind === "frame") {
       const dx = (e.clientX - g.sx) / view.k;
       const dy = (e.clientY - g.sy) / view.k;
@@ -801,6 +825,8 @@ export function FreeCanvas({
   };
 
   const onUp = () => {
+    if (g?.kind === "resize" && onFrames && (Math.abs(g.dw) > 2 || Math.abs(g.dh) > 2))
+      onFrames(frames.map((f) => (f.id === g.id ? { ...f, size: [Math.max(200, Math.round(f.size[0] + g.dw)), Math.max(160, Math.round(f.size[1] + g.dh))] } : f)), {});
     if (g?.kind === "frame" && g.moved && onFrames) {
       const dx = Math.round(g.dx);
       const dy = Math.round(g.dy);
@@ -997,9 +1023,12 @@ export function FreeCanvas({
             const x = f.at[0] + (moving[0] ?? 0);
             const y = f.at[1] + (moving[1] ?? 0);
             const on = pickedFrame === f.id;
+            const grow = g?.kind === "resize" && g.id === f.id ? [g.dw, g.dh] : [0, 0];
+            const fw = Math.max(200, f.size[0] + (grow[0] ?? 0));
+            const fh = Math.max(160, f.size[1] + (grow[1] ?? 0));
             // A section Tidy laid out: its heading says what it answers and how much is in it, and each
             // group in it gets its own heading over its top card.
-            const lane = f.id.startsWith("lane-") ? Number(f.id.slice(5)) : null;
+            const lane = sectionOf(f);
             const head = lane !== null ? (laneHead?.(lane) ?? null) : null;
             const inside = items.filter((i) => frameOf(i.at, [f])?.id === f.id);
             const groups = new Map<number, { x: number; y: number; n: number }>();
@@ -1010,10 +1039,17 @@ export function FreeCanvas({
                 const p = groups.get(gi);
                 groups.set(gi, p ? { x: Math.min(p.x, i.at[0]), y: Math.min(p.y, i.at[1]), n: p.n + 1 } : { x: i.at[0], y: i.at[1], n: 1 });
               }
-            const ls = 1 / Math.min(1, Math.max(view.k, 0.3));
+            // Headings read at screen size, down to a point: far out, a region's name shrinks with it
+            // rather than taking over the region.
+            const ls = 1 / Math.min(1, Math.max(view.k, 0.45));
             return (
-              <div key={f.id} className="absolute" style={{ left: x, top: y, width: f.size[0], height: f.size[1] }}>
-                <div aria-hidden="true" className={cn("absolute inset-0 rounded-[14px] border", lane !== null ? "bg-background/55" : "bg-background/35", on ? "border-selection" : lane !== null ? "border-border/70" : "border-dashed border-(--frame-line)")} />
+              <div key={f.id} className="absolute" style={{ left: x, top: y, width: fw, height: fh }}>
+                {/* A section is a soft region, faintly its own colour; any other frame is a dashed outline. */}
+                <div
+                  aria-hidden="true"
+                  className={cn("absolute inset-0 border", lane !== null ? "rounded-[40px]" : "rounded-[14px] bg-background/35", on ? "border-selection" : lane !== null ? "border-transparent" : "border-dashed border-(--frame-line)")}
+                  style={lane !== null ? { background: `color-mix(in oklab, var(--area-${f.area ?? laneArea?.(lane) ?? "portfolio"}) 16%, var(--canvas, transparent))` } : undefined}
+                />
                 {head?.stats && (
                   // How the section is doing, and how much of it is measured: opens the section.
                   <button
@@ -1024,8 +1060,9 @@ export function FreeCanvas({
                       head.onOpen?.();
                     }}
                     aria-label={`${f.label}: ${head.stats}. Open the section.`}
-                    className="absolute top-2 left-2.5 origin-top-left rounded-[8px] px-1.5 py-1 text-left outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection"
-                    style={{ transform: `scale(${ls})`, width: `${(f.size[0] - 20) / ls}px` }}
+                    className="absolute left-4 origin-top-left rounded-[10px] px-1.5 py-1 text-left outline-none hover:bg-background/60 focus-visible:ring-2 focus-visible:ring-selection"
+                    // Under the section's name, inside its region.
+                    style={{ top: 16 + 50 * ls, transform: `scale(${ls})`, width: `${(fw - 40) / ls}px` }}
                   >
                     <span className="block truncate text-[13px] font-medium text-foreground tabular-nums">{head.stats}</span>
                     {head.measured && head.measured[1] > 0 && (
@@ -1093,18 +1130,20 @@ export function FreeCanvas({
                       setRenaming(f.id);
                     }}
                     className={cn(
-                      "absolute bottom-full left-0 mb-1.5 flex origin-bottom-left cursor-grab flex-wrap items-baseline gap-x-1.5 rounded-[4px] px-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection",
+                      "absolute flex cursor-grab flex-wrap items-baseline gap-x-1.5 rounded-[6px] px-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection",
+                      // A section's name sits inside its region, top left; any other frame's sits above it.
+                      head ? "top-4 left-5 origin-top-left" : "bottom-full left-0 mb-1.5 origin-bottom-left",
                       !head && "truncate",
-                      head ? "text-sm" : "text-xs",
+                      head ? "text-base" : "text-xs",
                       on ? "bg-selection text-background" : head ? "text-foreground" : "text-muted-foreground hover:text-foreground",
                     )}
                     // The frame's name reads at screen size however far out you are.
-                    style={{ transform: `scale(${ls})`, maxWidth: `${f.size[0] / ls}px` }}
+                    style={{ transform: `scale(${ls})`, maxWidth: `${(head ? fw - 40 : f.size[0]) / ls}px` }}
                   >
                     {head && <span aria-hidden="true" className={cn("size-2 shrink-0 self-center rounded-full", head.dot)} />}
                     <span className="font-medium">{f.label}</span>
                     {head && <span className="tabular-nums text-muted-foreground">{inside.length}</span>}
-                    {head && <span className="basis-full truncate text-xs text-muted-foreground">{head.question}</span>}
+                    {head && <span className="basis-full truncate text-[13px] text-muted-foreground">{head.question}</span>}
                   </button>
                 )}
               </div>
@@ -1156,6 +1195,34 @@ export function FreeCanvas({
                 );
               })}
           </svg>
+          {/* Each frame's corner, above the links so a link running past never takes the grab. Pull
+              it to make the frame hold more of the board, or less. */}
+          {editable &&
+            onFrames &&
+            frames.map((f) => {
+              const grow = g?.kind === "resize" && g.id === f.id ? [g.dw, g.dh] : [0, 0];
+              const moving = g?.kind === "frame" && g.id === f.id && g.moved ? [g.dx, g.dy] : [0, 0];
+              const right = f.at[0] + (moving[0] ?? 0) + Math.max(200, f.size[0] + (grow[0] ?? 0));
+              const bottom = f.at[1] + (moving[1] ?? 0) + Math.max(160, f.size[1] + (grow[1] ?? 0));
+              const hs = 1 / Math.min(1, Math.max(view.k, 0.3));
+              return (
+                <span
+                  key={f.id}
+                  aria-hidden="true"
+                  onPointerDown={(e) => {
+                    if (e.button !== 0) return;
+                    e.stopPropagation();
+                    setG({ kind: "resize", id: f.id, sx: e.clientX, sy: e.clientY, dw: 0, dh: 0 });
+                  }}
+                  className="absolute grid size-6 cursor-nwse-resize place-items-center rounded-full text-muted-foreground/50 hover:bg-foreground/10 hover:text-foreground"
+                  style={{ left: right - 28 * hs, top: bottom - 28 * hs, transform: `scale(${hs})`, transformOrigin: "top left" }}
+                >
+                  <svg viewBox="0 0 24 24" className="size-5" aria-hidden="true">
+                    <path d="M17 8v9H8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                  </svg>
+                </span>
+              );
+            })}
 
           {/* What each typed link is, and what it carries, at its middle. */}
           {!far &&
@@ -1421,26 +1488,6 @@ export function FreeCanvas({
             </div>
           )}
         </div>
-
-        {/* The lanes' names, pinned to the top while you pan, so the board reads left to right as a
-            story. Frames you've drawn name their own groups, so the band steps aside for them. */}
-        {editable && !frames.length && !far && items.length > 0 && (
-          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 z-chrome h-8 border-b border-border/70 bg-canvas/85 backdrop-blur-sm">
-            {[...new Set(items.map((i) => laneOf(i.kind)[0]))]
-              .sort((a, b) => a - b)
-              .map((col, i, all) => {
-                const left = view.x + col * COL * view.k;
-                const name = laneTitle(col);
-                if (!name) return null;
-                return (
-                  <span key={col} className="absolute top-0 flex h-8 items-center gap-2 text-xs font-medium whitespace-nowrap text-muted-foreground" style={{ left: Math.max(8, left), width: Math.max(80, CARD_W * view.k) }}>
-                    <span className="truncate">{name}</span>
-                    {i < all.length - 1 && <span className="text-border">→</span>}
-                  </span>
-                );
-              })}
-          </div>
-        )}
 
         {items.length === 0 && <p className="pointer-events-none absolute inset-x-0 top-1/3 text-center text-sm text-muted-foreground">Empty canvas. C for a card, N for a note.</p>}
 

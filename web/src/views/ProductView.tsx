@@ -152,7 +152,16 @@ const FACE_OF_KIND: Partial<Record<string, Pick<CardFace, "shape" | "icon">>> = 
 };
 // The groups a section holds that aren't a stored kind: Distribution's channels and Growth's bet,
 // at the head of their section.
-const groupTitle = (col: number, group: number): string | null => (group < 0 ? (col === DISTRIBUTION ? "Channels" : col === GROWTH ? "Bet" : null) : (COLUMNS[col]?.groups[group]?.title ?? null));
+const groupTitle = (col: number, group: number): string | null => (group === 99 ? "Also here" : group < 0 ? (col === DISTRIBUTION ? "Channels" : col === GROWTH ? "Bet" : null) : (COLUMNS[col]?.groups[group]?.title ?? null));
+// Which section a frame is: one Tidy made (lane-N), one given a section's colour, or one named for it.
+// A frame is a region; the cards inside it are that section's, whatever their kind.
+const sectionOfFrame = (f: BoardFrame): number | null => {
+  const byArea = f.area ? COLUMNS.findIndex((c) => c.area === f.area) : -1;
+  if (byArea >= 0) return byArea;
+  if (f.id.startsWith("lane-")) return Number(f.id.slice(5));
+  const byName = COLUMNS.findIndex((c) => c.title.toLowerCase() === f.label.trim().toLowerCase());
+  return byName >= 0 ? byName : null;
+};
 const hostOf = (url: string | undefined): string | null => (url ? (/^https?:\/\/(?:www\.)?([^/:?#]+)/i.exec(url)?.[1]?.toLowerCase() ?? null) : null);
 // A section's width on the canvas (FreeCanvas lays sections out at this pitch).
 const LANE_W = 388;
@@ -1271,7 +1280,12 @@ export function ProductView({
     select([id]);
     canvas.current?.focus(id);
   };
-  const sectionNodes = (col: number) => prod.nodes.filter((n) => n.kind !== "note" && laneOfKind(sectionKind(n))[0] === col);
+  // A card's section is the region it sits in; a card outside every region goes by its kind.
+  const sectionAt = (n: ArchNode): number => {
+    const f = frameOf(n.at, (prod.frames ?? []).filter((x) => sectionOfFrame(x) !== null));
+    return f ? (sectionOfFrame(f) ?? laneOfKind(sectionKind(n))[0]) : laneOfKind(sectionKind(n))[0];
+  };
+  const sectionNodes = (col: number) => prod.nodes.filter((n) => n.kind !== "note" && sectionAt(n) === col);
 
   // Beside the cards, left of the first lane: the bet, the sources Tract reads, the facts, what
   // shipped, the drafts. A glance each, Claude's verbs on it, and a click does its main thing.
@@ -1734,6 +1748,15 @@ export function ProductView({
         actions: [
           { label: "Rename", keys: "2×click", run: () => canvas.current?.renameFrame(t.id) },
           { label: `Select its ${plural(inside.length, "card")}`, disabled: !inside.length, run: () => select(inside) },
+          "-",
+          // Any area of the board can be a section: what's inside it is that section's.
+          ...COLUMNS.map((c) => ({
+            label: f && sectionOfFrame(f) === COLUMNS.indexOf(c) ? `It's the ${c.title}` : `Make it the ${c.title}`,
+            disabled: f ? sectionOfFrame(f) === COLUMNS.indexOf(c) : true,
+            run: () => setFrames((prod.frames ?? []).map((x) => (x.id === t.id ? { ...x, area: c.area, label: /^Frame \d+$/.test(x.label) || sectionOfFrame(x) !== null ? c.title : x.label } : x)), {}),
+          })),
+          ...(f && sectionOfFrame(f) !== null && !f.id.startsWith("lane-") ? [{ label: "Not a section", run: () => setFrames((prod.frames ?? []).map((x) => (x.id === t.id ? { ...x, area: undefined } : x)), {}) }] : []),
+          "-",
           { label: "Ask Claude about it", disabled: !inside.length, run: () => {
             select(inside);
             askAboutSelection();
@@ -2120,6 +2143,8 @@ export function ProductView({
                     return { question: c.question, dot: AREA_BG[c.area], stats: statsWords(s), measured: [s.measured, s.cards], onOpen: () => setSectionOpen(col) };
                   }}
                   groupTitle={groupTitle}
+                  sectionOf={sectionOfFrame}
+                  laneArea={(col) => COLUMNS[col]?.area}
                   ghosts={ghosts}
                   claude={claudeCursor}
                   linkNote={linkNote}
@@ -2168,7 +2193,7 @@ export function ProductView({
                         </p>
                       )}
                       {/* A board whose cards aren't sorted into the five sections yet: one click lays it out. */}
-                      {!catchingUp && !replay && !route && prod.nodes.length > 3 && !(prod.frames ?? []).some((f) => f.id.startsWith("lane-")) && (
+                      {!catchingUp && !replay && !route && prod.nodes.length > 3 && !(prod.frames ?? []).some((f) => sectionOfFrame(f) !== null) && (
                         <button type="button" onClick={() => canvas.current?.tidy()} className="pointer-events-auto rounded-full bg-background px-3 py-1 text-xs font-medium text-foreground shadow-card ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection">
                           Lay out by section
                         </button>

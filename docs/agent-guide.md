@@ -43,7 +43,7 @@ it's going), [product-map.md](product-map.md) (the sections and their status), t
 | `web/src/views/board/` | Parts around the canvas: `Panels` (GTMs, Inbox, Layers, CardLook), `Watch` (look pill, checks, numbers, Activity, replay), `ChangeReview`, `CommandPalette`, `Compare`. |
 | `web/src/views/things/Live.tsx` | What Tract reads from a card's real page: the page's picture, facts and proof, a rival's changes. Its glance is on the card; `PageDetail` and `RivalDetail` are its detail in the card's panel. |
 | `web/src/views/board/Widgets.tsx`, `StartHere.tsx` | The board's own widgets (the bet in Growth; sources, facts, shipped, drafts from ⌘K) and the Claude tab's Start here. |
-| `src/core/layout.ts` | Tidy: the board as a layered diagram, sections left to right ([adr 0019](adr/0019-one-board-five-sections.md)). |
+| `src/core/layout.ts` | Tidy: the board as a bento of section regions, each a loose cluster of its groups ([adr 0022](adr/0022-sections-are-regions.md)). |
 | `src/core/sections.ts`, `web/src/views/board/SectionSheet.tsx` | How each section is doing (its band on the board) and the section's sheet: numbers, steps, blind spots, Explore / Observe / Measure ([adr 0021](adr/0021-sections-say-how-they-are-doing.md)). |
 | `src/core/lists.ts`, `web/src/views/board/List.tsx` | A card's list: the finds pinned to it as a count and a table, its `find` rule, and the job that has Claude fill it (`startListSchedule` in `src/canvas/schedule.ts`) ([adr 0020](adr/0020-the-board-is-the-workflow.md)). |
 | `web/src/components/ui/` | Primitives on Base UI (button, menu, popover, sheet, tooltip...). `patterns/` holds shared patterns. |
@@ -64,7 +64,7 @@ As of PR #43, December 2026 ([adr 0019](adr/0019-one-board-five-sections.md)):
   - ⌘K.
 - **One board, no left panel.** The canvas takes the full width, in five sections left to right: Market,
   Product, Presence, Distribution, Growth (`COLUMNS` in `views/story/plain.tsx`). Tidy (⌘K, or "Lay out by
-  section" on a board never sorted) lays it out as a diagram (`src/core/layout.ts`). Cards show a glance,
+  section" on a board never sorted) lays it out as a bento of regions (`src/core/layout.ts`). Cards show a glance,
   not a sentence: their name, and what Tract read from their page ("2 facts · 2 to check"). The bet is a
   widget in Growth (id `w:bet`); ⌘K puts Sources, Facts, Shipped and Drafts on the board. Layers float over
   the board from the toolbar (remembered in `localStorage` under `tract:layers`).

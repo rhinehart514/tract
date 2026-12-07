@@ -2,6 +2,11 @@
 
 Jacob's own verdicts on rendered screens, newest first. See the design-verdicts skill.
 
+## 2026-12-07 · sections are regions, laid out as a bento (Tract) · direction
+![](shots/2026-12-07-bento-sections.png)
+> "The sections are too rigid, like they're by columns … if I pull over a certain area, that should be considered the entire market … not just properly in order … like bubbles within a certain area, like a bento bubble"
+What he reacted to: five same-height columns with cards in ordered stacks. Shipped as soft regions, each faintly its section's colour with large radii, packed by Tidy into a bento of rows. The section's name, question and band sit inside the region, and each group is a loose staggered cluster. A card's section is the region it sits in, whatever its kind. Any frame can be made a section from its right-click menu, and a region's corner pulls to make it hold more of the board.
+
 ## 2026-12-07 · sections say how they're doing; start where you are (Tract) · direction
 ![](shots/2026-12-07-section-presence.png)
 ![](shots/2026-12-07-start-selling.png)

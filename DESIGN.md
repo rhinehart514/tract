@@ -23,7 +23,7 @@ and three statuses. It replaced the near-black libraries.dev look on 2026-12-04.
 | muted `#f0f1f4` | Hover, selected rows, icon tiles, the stage track |
 | border `#e3e5e9` | Every hairline ring and divider |
 | selection `#3d7bf7` | What's selected: a card's ring, a frame, the box you drag |
-| area pastels | One dot or tag per card or frame, never a fill |
+| area pastels | One dot or tag per card or frame, never a fill on a card. A section's region is the one exception: a faint tint (16%) so the board reads as areas (adr 0022) |
 | primary = foreground | The one solid pill per screen |
 | success / warning / destructive | Desaturated; dots and short labels only |
 

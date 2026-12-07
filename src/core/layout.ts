@@ -1,24 +1,19 @@
-// The board as a diagram: sections as lanes, left to right (Market, Product, Presence, Distribution,
-// Growth), every lane starting at the same top so their headings read as one row. Inside a lane its
-// groups (People, Demand, Rivals) stack in order, each under room for its own heading, and a group
-// taller than a few cards wraps into a grid. Cards in a group are ordered so linked cards sit level
-// with each other (barycenter sweeps, as in Sugiyama layouts), which cuts the crossings. Every lane's
-// frame is as tall as the tallest, like swimlanes. Pure: positions in, positions out.
+// The board as a bento: each section is a soft region sized by what's in it, and the regions pack into
+// rows that fill one width, so the board reads as a few big areas instead of five rigid columns.
+// Inside a region its groups (People, Demand, Rivals) sit one under another, each a loose cluster:
+// a few columns, every other one set a little lower, so it reads as a cluster and not as a table.
+// Where a card sits is what section it's in afterwards (a frame holds the cards inside it); this
+// only gives a good first arrangement. Pure: positions in, positions out.
 
 export interface LayoutNode {
   id: string;
-  // Its section, left to right, and its group within the section.
+  // Its section and its group within the section.
   col: number;
   group: number;
   w: number;
   h: number;
-  // Where it sits now: the first ordering, before links reorder it.
+  // Where it sits now: the order it keeps inside its group.
   y: number;
-}
-
-export interface LayoutEdge {
-  from: string;
-  to: string;
 }
 
 export interface Section {
@@ -30,115 +25,102 @@ export interface Section {
 }
 
 export interface LayoutOptions {
-  // Space between sections, between columns inside a group, and between cards in a column.
-  sectionGap: number;
-  columnGap: number;
-  rowGap: number;
-  // Space between two groups in a section, and the room above each group for its heading
-  // (only in a section with more than one group).
+  // Space between regions, and between cards in a cluster.
+  gap: number;
+  cardGap: number;
+  // Every other column of a cluster sits this much lower.
+  stagger: number;
+  // Space between two groups in a region, and the room above each for its heading (only in a region
+  // with more than one group).
   groupGap: number;
   groupHead: number;
-  // How many cards a column holds before its group wraps into another column.
-  maxRows: number;
-  // Room inside a section's frame around its cards, and above them for the section's own band
-  // (how it's doing, drawn inside the frame's top).
+  // The most columns a cluster spreads over.
+  maxCols: number;
+  // Room inside a region around its cards, and above them for the region's own band.
   pad: number;
   sectionHead: number;
+  // How much wider than tall the whole board aims to be.
+  aspect: number;
 }
 
-const DEFAULTS: LayoutOptions = { sectionGap: 96, columnGap: 40, rowGap: 32, groupGap: 40, groupHead: 0, maxRows: 7, pad: 24, sectionHead: 0 };
+const DEFAULTS: LayoutOptions = { gap: 64, cardGap: 28, stagger: 28, groupGap: 40, groupHead: 0, maxCols: 3, pad: 24, sectionHead: 0, aspect: 1.7 };
 
-type Group = { col: number; group: number; ids: string[]; cols: number };
+type Box = { col: number; w: number; h: number; at: Map<string, [number, number]> };
 
-export function layered(nodes: LayoutNode[], edges: LayoutEdge[], options: Partial<LayoutOptions> = {}): { at: Record<string, [number, number]>; sections: Section[] } {
+export function bento(nodes: LayoutNode[], options: Partial<LayoutOptions> = {}): { at: Record<string, [number, number]>; sections: Section[] } {
   const o = { ...DEFAULTS, ...options };
   if (!nodes.length) return { at: {}, sections: [] };
-  const byId = new Map(nodes.map((n) => [n.id, n]));
-  const near = new Map<string, string[]>();
-  for (const e of edges) {
-    if (!byId.has(e.from) || !byId.has(e.to) || e.from === e.to) continue;
-    near.set(e.from, [...(near.get(e.from) ?? []), e.to]);
-    near.set(e.to, [...(near.get(e.to) ?? []), e.from]);
-  }
-  const h = (id: string) => byId.get(id)?.h ?? 0;
-  const w = (id: string) => byId.get(id)?.w ?? 0;
 
-  // Sections, each a list of groups in order, each group starting in today's order.
-  const sections = new Map<number, Group[]>();
-  for (const n of [...nodes].sort((a, b) => a.col - b.col || a.group - b.group || a.y - b.y)) {
-    const list = sections.get(n.col) ?? [];
-    const last = list[list.length - 1];
-    if (last?.group === n.group) last.ids.push(n.id);
-    else list.push({ col: n.col, group: n.group, ids: [n.id], cols: 1 });
-    sections.set(n.col, list);
-  }
-  for (const list of sections.values()) for (const g of list) g.cols = Math.ceil(g.ids.length / o.maxRows);
-
-  // Left to right: each section as wide as its widest group (a wrapped group is a grid).
-  const colW = (g: Group) => Math.max(...g.ids.map(w));
-  const groupW = (g: Group) => g.cols * colW(g) + (g.cols - 1) * o.columnGap;
-  const sectionX = new Map<number, number>();
-  let x = 0;
-  for (const [col, list] of sections) {
-    sectionX.set(col, x);
-    x += Math.max(...list.map(groupW)) + o.sectionGap;
-  }
-
-  // Places every card of a section from its current order: groups top to bottom, each under its
-  // heading's room, a wrapped group filled column by column.
-  const at = new Map<string, [number, number]>();
-  const place = (col: number) => {
-    const list = sections.get(col) ?? [];
-    const head = list.length > 1 ? o.groupHead : 0;
-    let top = 0;
-    list.forEach((g, gi) => {
+  // Each region, laid out on its own: groups one under another, each a staggered cluster.
+  const bySection = new Map<number, LayoutNode[]>();
+  for (const n of [...nodes].sort((a, b) => a.col - b.col || a.group - b.group || a.y - b.y)) bySection.set(n.col, [...(bySection.get(n.col) ?? []), n]);
+  const boxes: Box[] = [];
+  for (const [col, list] of bySection) {
+    const groups: LayoutNode[][] = [];
+    for (const n of list) {
+      const last = groups[groups.length - 1];
+      if (last?.[0]?.group === n.group) last.push(n);
+      else groups.push([n]);
+    }
+    const head = groups.length > 1 ? o.groupHead : 0;
+    const at = new Map<string, [number, number]>();
+    let top = o.pad + o.sectionHead;
+    let width = 0;
+    groups.forEach((g, gi) => {
       if (gi > 0) top += o.groupGap;
       top += head;
-      const per = Math.ceil(g.ids.length / g.cols);
-      let bottom = top;
-      for (let c = 0; c < g.cols; c++) {
-        let y = top;
-        for (const id of g.ids.slice(c * per, (c + 1) * per)) {
-          at.set(id, [(sectionX.get(col) ?? 0) + c * (colW(g) + o.columnGap), y]);
-          y += h(id) + o.rowGap;
-        }
-        bottom = Math.max(bottom, y - o.rowGap);
-      }
-      top = bottom;
+      const cols = Math.min(o.maxCols, Math.max(1, Math.round(Math.sqrt(g.length * 0.9))));
+      const cw = Math.max(...g.map((n) => n.w));
+      const bottoms = Array.from({ length: cols }, (_, c) => top + (c % 2 ? o.stagger : 0));
+      g.forEach((n, i) => {
+        const c = i % cols;
+        at.set(n.id, [o.pad + c * (cw + o.cardGap), bottoms[c] ?? top]);
+        bottoms[c] = (bottoms[c] ?? top) + n.h + o.cardGap;
+      });
+      width = Math.max(width, cols * cw + (cols - 1) * o.cardGap);
+      top = Math.max(...bottoms) - o.cardGap;
     });
-  };
-  for (const col of sections.keys()) place(col);
+    boxes.push({ col, w: width + o.pad * 2, h: top + o.pad, at });
+  }
 
-  // Order: sweep right, then left, a few times; inside each group, cards sort by where their links
-  // to other sections pull them. Groups never mix.
-  const mid = (id: string) => (at.get(id)?.[1] ?? 0) + h(id) / 2;
-  const pull = (id: string): number | null => {
-    const others = (near.get(id) ?? []).filter((m) => byId.get(m)?.col !== byId.get(id)?.col);
-    return others.length ? others.reduce((s, m) => s + mid(m), 0) / others.length : null;
-  };
-  const cols = [...sections.keys()];
-  for (let sweep = 0; sweep < 6; sweep++) {
-    for (const col of sweep % 2 === 0 ? cols : [...cols].reverse()) {
-      for (const g of sections.get(col) ?? []) {
-        const keyed = g.ids.map((id, i) => ({ id, k: pull(id) ?? mid(id), i }));
-        keyed.sort((a, b) => a.k - b.k || a.i - b.i);
-        g.ids = keyed.map((e) => e.id);
-      }
-      place(col);
+  // Rows that fill one width: as wide as the widest region, or wider when there's a lot, so the
+  // whole board comes out about `aspect` times as wide as it is tall.
+  const area = boxes.reduce((s, b) => s + b.w * b.h, 0);
+  const W = Math.max(...boxes.map((b) => b.w), Math.sqrt(area * o.aspect));
+  const rows: Box[][] = [];
+  let row: Box[] = [];
+  let rowW = 0;
+  for (const b of boxes) {
+    if (row.length && rowW + o.gap + b.w > W) {
+      rows.push(row);
+      row = [];
+      rowW = 0;
     }
+    rowW += (row.length ? o.gap : 0) + b.w;
+    row.push(b);
   }
+  if (row.length) rows.push(row);
+  const full = Math.max(...rows.map((r) => r.reduce((s, b) => s + b.w, 0) + o.gap * (r.length - 1)));
 
-  // A frame around each section, all as tall as the tallest, so the lanes read as one table.
+  // Each row stretched to the same width and its own height: regions grow to fill it, their cards
+  // centred across the room they gained, like tiles in a bento.
   const out: Record<string, [number, number]> = {};
-  for (const n of nodes) {
-    const p = at.get(n.id) ?? [0, 0];
-    out[n.id] = [Math.round(p[0]), Math.round(p[1])];
+  const sections: Section[] = [];
+  let y = 0;
+  for (const r of rows) {
+    const h = Math.max(...r.map((b) => b.h));
+    const natural = r.reduce((s, b) => s + b.w, 0);
+    const room = full - o.gap * (r.length - 1);
+    let x = 0;
+    for (const b of r) {
+      const w = (b.w / natural) * room;
+      // Centred across the room it gained; kept at the top, under the region's band.
+      const dx = (w - b.w) / 2;
+      for (const [id, p] of b.at) out[id] = [Math.round(x + p[0] + dx), Math.round(y + p[1])];
+      sections.push({ col: b.col, x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) });
+      x += w + o.gap;
+    }
+    y += h + o.gap;
   }
-  const bottom = Math.max(...nodes.map((n) => (out[n.id]?.[1] ?? 0) + n.h));
-  const frames: Section[] = [];
-  for (const [col, list] of sections) {
-    const x0 = sectionX.get(col) ?? 0;
-    frames.push({ col, x: x0 - o.pad, y: -o.pad - o.sectionHead, w: Math.max(...list.map(groupW)) + o.pad * 2, h: bottom + o.pad * 2 + o.sectionHead });
-  }
-  return { at: out, sections: frames };
+  return { at: out, sections };
 }
