@@ -100,7 +100,7 @@ export function Gallery() {
           <p className="max-w-[65ch] text-sm text-muted-foreground">Every primitive and pattern in its states, on Strelva's board. Switch the system to light to check the other theme.</p>
         </header>
 
-        <Section title="Tokens" note="Radius by role, five type steps, and the stacking order (canvas → card-selected → editor → chrome → bar → overlay → sheet → popover → toast).">
+        <Section title="Tokens" note="Radius by role, five type steps, and the stacking order (canvas → card-selected → editor → bar → overlay → sheet → popover → toast).">
           <div className="flex flex-wrap gap-4">
             {Object.entries(RADII).map(([name, cls]) => (
               <State key={name} label={cls}>
