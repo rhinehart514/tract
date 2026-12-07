@@ -10,7 +10,8 @@ import type { Verdict } from "@core/checks.ts";
 import { removedPhrases, swappedPhrases } from "@core/edits.ts";
 import type { AgentRequest, Asset, AssetItem, AssetKind } from "@core/types.ts";
 import { gmailComposeUrl } from "@core/compose.ts";
-import { tagLinks } from "@core/ref.ts";
+import { isWebUrl, tagLinks } from "@core/ref.ts";
+import { CHANNEL_DEFS, type Delivery } from "@core/channels.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -97,6 +98,7 @@ export function AssetPanel({
   live,
   untrue = false,
   results = null,
+  thread = null,
   requests,
   onAsk,
   onChanged,
@@ -113,6 +115,8 @@ export function AssetPanel({
   untrue?: boolean;
   // What came back by ref for these words, in one line: "12 visits · 2 sign-ups · $295 since Dec 6".
   results?: string | null;
+  // A reply's thread: where the person said it, so the reply goes there.
+  thread?: string | null;
   // This product's requests to Claude: its meaning check and the Gmail draft show from these.
   requests: AgentRequest[];
   onAsk: (instruction: string, asked: string) => void;
@@ -322,6 +326,43 @@ export function AssetPanel({
       () => setCopied(true),
       (e: Error) => setError(`Couldn't copy: ${e.message}`),
     );
+  // A post leaves in one click: approve these exact words and open X, Bluesky or the thread with them
+  // in, links carrying the ref (src/core/channels.ts). The window opens inside the click, before the
+  // approval lands, so no popup blocker stops it; if the approval fails it closes again. The person
+  // still presses Post there: Tract never sends.
+  const deliveries: Delivery[] = asset.kind === "post" && !sent ? CHANNEL_DEFS.post.deliveries({ to: "", subject: "", title: "", body: tagLinks(reads.body, asset.id) }, thread) : [];
+  const [posting, setPosting] = useState<string | null>(null);
+  const canApprove = !dirty && Boolean(body.trim()) && !factsBlock && !(needsReason && !reason.trim()) && Boolean(verdict);
+  const openTo = (d: Delivery) => {
+    if (!d.url || !isWebUrl(d.url)) return setError("That link isn't a web address, so Tract won't open it.");
+    if (!approved && vouch.length && !backedNow && confirm !== "approve") return setConfirm("approve");
+    setConfirm(null);
+    const text = tagLinks(reads.body, asset.id);
+    // A reply is pasted into the thread: the words go on the clipboard in the same click.
+    if (d.url === thread) void navigator.clipboard?.writeText(text).catch(() => undefined);
+    const w = window.open("", "_blank");
+    const go = () => {
+      if (w) {
+        w.opener = null;
+        w.location.href = d.url ?? "";
+      }
+      setPosting(d.label.replace(/^Open (the )?/, "").replace(/ to reply$/, ""));
+    };
+    if (approved) return go();
+    api.approveAsset(product, asset.id, saved.hash, needsReason ? reason.trim() : undefined, saved.reads).then(
+      (a) => {
+        setSaved(a);
+        setError(null);
+        onChanged();
+        go();
+      },
+      (e: Error) => {
+        w?.close();
+        setError(e.message);
+      },
+    );
+  };
+  const posted = () => void act(api.deliverAsset(product, asset.id, "copied"), () => setPosting(null));
   const askClaude = () =>
     onAsk(
       [
@@ -502,7 +543,46 @@ export function AssetPanel({
         </p>
       ) : (
       <section aria-label={sends ? "Approve and send" : "Approve and publish"} className="space-y-3">
-        {!approved ? (
+        {deliveries.length > 0 ? (
+          <div className="space-y-2">
+            {needsReason && !approved && (
+              <label className="block space-y-1.5">
+                <span className="text-sm text-muted-foreground">Approve past the limit because…</span>
+                <Input value={reason} maxLength={300} placeholder="It's long on purpose" onChange={(e) => setReason(e.target.value)} />
+              </label>
+            )}
+            {posting !== null ? (
+              <div role="group" aria-label="Did it go out" className="flex flex-wrap items-center gap-2">
+                <p className="text-sm text-foreground">{posting ? `Posted it on ${posting}?` : "Posted it?"}</p>
+                <Button onClick={posted}>Yes, it's out</Button>
+                <Button variant="ghost" onClick={() => setPosting(null)}>
+                  Not yet
+                </Button>
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {deliveries.map((d, i) => {
+                  const where = d.label.replace(/^Open /, "open ");
+                  return (
+                    <Button key={d.label} variant={i === 0 ? "default" : "outline"} disabled={!approved && !canApprove} onClick={() => openTo(d)} onBlur={() => confirm === "approve" && setConfirm(null)}>
+                      <ExternalLink /> {approved ? d.label : confirm === "approve" ? `Yes, approve and ${where}` : `Approve and ${where}`}
+                    </Button>
+                  );
+                })}
+                <Button variant="ghost" disabled={!body.trim()} onClick={() => void copy()} onBlur={() => setCopied(false)}>
+                  <Copy /> {copied ? "Copied" : "Copy text"}
+                </Button>
+                {approved && (
+                  <Button variant="ghost" onClick={() => setPosting("")}>
+                    I posted it
+                  </Button>
+                )}
+              </div>
+            )}
+            {factsBlock && <p className="text-sm text-muted-foreground">Fix the facts in red first.</p>}
+            {confirm === "approve" && <p className="text-sm text-muted-foreground">You're saying you checked: {vouch.join("; ")}.</p>}
+          </div>
+        ) : !approved ? (
           <div className="space-y-2">
             {needsReason && (
               <label className="block space-y-1.5">
@@ -526,7 +606,7 @@ export function AssetPanel({
             <Check className="size-4" /> Approved. Changing a word takes it back.
           </p>
         )}
-        {sends ? (
+        {deliveries.length > 0 ? null : sends ? (
           <div className="space-y-2">
             <div className="flex flex-wrap gap-2">
               {asset.kind === "email" && (

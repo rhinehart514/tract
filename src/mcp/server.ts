@@ -243,7 +243,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
         title: z.string().max(200),
         evidence: z.string().max(4000).default(""),
         why_now: z.string().max(500).default(""),
-        source_url: z.url().optional(),
+        source_url: z.url({ protocol: /^https?$/ }).optional(),
         source_name: z.string().default("agent"),
         strength: z.number().min(0).max(100).default(50),
         themes: z.array(z.string().max(40)).max(6).default([]),

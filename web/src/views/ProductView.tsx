@@ -32,6 +32,7 @@ import { AREA_BG } from "./story/StoryCard";
 import { areaOf, SHAPE_LABEL, shapeOf } from "@core/shapes.ts";
 import { sinceLine, suggestBet } from "@core/dates.ts";
 import { realDrop } from "@core/noise.ts";
+import { countsItself } from "@core/binding.ts";
 import { Above, AboveLine, BAR_INPUT, type Command } from "./board/Bar";
 import { cardTag, LANE_COPY, laneSlot, PLACEABLE } from "./board/lanes";
 import { rebase } from "@core/architecture.ts";
@@ -157,9 +158,20 @@ const groupTitle = (col: number, group: number): string | null => (group === 99 
 const sectionOfFrame = (f: BoardFrame): number | null => {
   const byArea = f.area ? COLUMNS.findIndex((c) => c.area === f.area) : -1;
   if (byArea >= 0) return byArea;
-  if (f.id.startsWith("lane-")) return Number(f.id.slice(5));
+  // Only a lane that is one of the five: an older board's "lane-5" was its Notes, not a section.
+  const lane = f.id.startsWith("lane-") ? Number(f.id.slice(5)) : -1;
+  if (Number.isInteger(lane) && lane >= 0 && lane < COLUMNS.length) return lane;
   const byName = COLUMNS.findIndex((c) => c.title.toLowerCase() === f.label.trim().toLowerCase());
   return byName >= 0 ? byName : null;
+};
+// The lane names boards had before the five sections (the Map's Who / Where / Proof / Pay). A
+// section still wearing one shows, and is saved with, its section's own name, so its name and its
+// question agree. A name you gave it yourself stays.
+const OLD_LANE_NAMES = new Set(["who", "where", "proof", "pay"]);
+const namedForSection = (f: BoardFrame): BoardFrame => {
+  const col = sectionOfFrame(f);
+  const c = col === null ? undefined : COLUMNS[col];
+  return c && OLD_LANE_NAMES.has(f.label.trim().toLowerCase()) ? { ...f, label: c.title } : f;
 };
 const hostOf = (url: string | undefined): string | null => (url ? (/^https?:\/\/(?:www\.)?([^/:?#]+)/i.exec(url)?.[1]?.toLowerCase() ?? null) : null);
 // A section's width on the canvas (FreeCanvas lays sections out at this pitch).
@@ -745,6 +757,7 @@ export function ProductView({
       })()}
       untrue={untrue.has(a.id)}
       results={ws.results[a.id]?.line ?? null}
+      thread={ws.threads[a.id] ?? null}
       requests={ws.requests}
       onAsk={(i, asked) => void askAbout(a.card ? [a.card] : [], i, asked)}
       onChanged={onReload}
@@ -1358,7 +1371,7 @@ export function ProductView({
     const uncounted = ws.waiting.some((t) => t.id === "count");
     const verbs: Verb[] = uncounted ? [{ label: "Count it", run: gateActions.count }] : bet?.says ? [claudeDoes("Check pace", `Is the bet "${bet.says}" on pace for ${bet.test?.pass ?? "its target"}? Read the latest count and say yes or no in one line, then the one thing that would move it most.`)] : [{ label: "Write it", run: gateActions.bet }];
     // Its name on the board when zoomed out: the count against the target.
-    const n = ws.betCount?.n ?? bet?.count?.n ?? null;
+    const n = ws.betCount?.n ?? bet?.count?.n ?? (countsItself(ws.countProposal, bet.binding) ? 0 : null);
     const label = !bet?.says ? "No bet yet" : uncounted || n === null ? `Bet · not counted · ${bet.test?.pass ?? ""}`.trim() : `Bet · ${n} of ${bet.test?.pass ?? "?"}`;
     boardWidgets.push({ id: WIDGET.bet, label, open: bet?.says ? openBet : gateActions.bet, render: (on) => <BetWidget ws={ws} selected={on} verbs={verbs} /> });
   }
@@ -1582,10 +1595,21 @@ export function ProductView({
   // A board never sorted into the five sections lays itself out once, the first time it opens here
   // (adr 0022): a card already inside a section's region stays in it, and the toast's Undo puts every
   // card back where it was. Once tried, never again on its own; ⌘K "Tidy into frames" does it by hand.
-  const unsorted = wide && !replay && !catchingUp && prod.nodes.length > 3 && !(prod.frames ?? []).some((f) => sectionOfFrame(f) !== null);
+  // A board sorted before it had all five (an older board with no Distribution) does the same once,
+  // so cards of a section with no region get one instead of sitting in Notes.
+  const sectioned = (prod.frames ?? []).filter((f) => sectionOfFrame(f) !== null);
+  const lacking =
+    sectioned.length > 0 &&
+    prod.nodes.some((n) => {
+      if (n.kind === "note" || frameOf(n.at, sectioned)) return false;
+      const col = laneOfKind(sectionKind(n))[0];
+      return !sectioned.some((f) => sectionOfFrame(f) === col);
+    });
+  const unsorted = wide && !replay && !catchingUp && prod.nodes.length > 3 && (sectioned.length === 0 || lacking);
+  const layoutKey = sectioned.length ? `tract:sections-filled:${ws.product}` : `tract:laid-out:${ws.product}`;
   useEffect(() => {
     if (!unsorted) return;
-    const key = `tract:laid-out:${ws.product}`;
+    const key = layoutKey;
     const done = () => {
       try {
         return localStorage.getItem(key) !== null;
@@ -1605,7 +1629,7 @@ export function ProductView({
       canvas.current.tidy();
     }, 400);
     return () => window.clearTimeout(t);
-  }, [unsorted, ws.product]);
+  }, [unsorted, layoutKey]);
   // Last seen is when you last really looked: the catch-up finished (it marks the time itself), or
   // you were on the board a while and then left. A reload, a glance, or leaving mid catch-up doesn't
   // count, so coming back after an hour still shows what happened.
@@ -2194,7 +2218,7 @@ export function ProductView({
                     return r ? `${amount(r.value)} ${r.label}` : null;
                   }}
                   flashes={flashes}
-                  frames={prod.frames ?? []}
+                  frames={(prod.frames ?? []).map(namedForSection)}
                   onFrames={setFrames}
                   pins={pins}
                   onPin={(id) => openInbox(ws.waiting.find((t) => t.ref?.card === id)?.id ?? null)}

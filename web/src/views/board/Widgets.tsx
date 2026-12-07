@@ -5,6 +5,7 @@
 
 import type { ReactNode } from "react";
 import { perOf, startOf, targetOf } from "@core/bet.ts";
+import { countsItself } from "@core/binding.ts";
 import { proofOf } from "@core/things.ts";
 import type { Claim, Connector, Workspace } from "@core/types.ts";
 import { BetLine, daysTo } from "@/components/patterns/Bet";
@@ -75,7 +76,8 @@ export function BetWidget({ ws, selected, verbs }: { ws: Workspace; selected: bo
   const bet = ws.bet;
   if (!bet?.says) return <Widget tag="Bet" warn selected={selected} verbs={verbs}><Big n="No bet" /></Widget>;
   const of = targetOf(bet.test?.pass);
-  const count = ws.betCount?.n ?? bet.count?.n ?? null;
+  const self = countsItself(ws.countProposal, bet.binding);
+  const count = ws.betCount?.n ?? bet.count?.n ?? (self ? 0 : null);
   const uncounted = ws.waiting.some((x) => x.id === "count") || count === null;
   const left = daysTo(bet.test?.by ?? "");
   const weekly = perOf({ pass: bet.test?.pass, primary: bet.primary, binding: bet.binding }).per === "week";

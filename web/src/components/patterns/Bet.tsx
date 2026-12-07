@@ -8,7 +8,7 @@ import type { Asset, Bet, Stage } from "@core/types.ts";
 import { oddsWords } from "@core/chance.ts";
 import { daysLeft, localDay } from "@core/dates.ts";
 import { checkpointsOf, checkpointWords, isAmount, momentsOf, nextCheckpoint, paceDetail, paceInput, paceOf, paceWords, primaryOf, startOf, targetOf, type Moment, type PaceVerdict, type Tally } from "@core/bet.ts";
-import { bindingOf, bindingWords, howWords, kindsOf, type CountProposal } from "@core/binding.ts";
+import { bindingOf, bindingWords, countsItself, howWords, kindsOf, type CountProposal } from "@core/binding.ts";
 import { moneyWords } from "@core/outcomes.ts";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -223,10 +223,12 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
   const verdictWord = pace ? (odds ? null : (HEADLINE[pace.verdict] ?? (pace.amount && pace.projected !== null && pace.verdict !== "unknown" ? `On track for ${pace.projected}` : null))) : null;
   // Under the line: the detail when the chance leads, else the plain sentence on how it's going.
   const status = pace ? (odds ? detail : pace.verdict === "unknown" || pace.verdict === "over" || pace.verdict === "early" || pace.amount || pace.daysLeft === 0 ? paceWords(pace) : detail) : null;
-  const sourceWords = auto ? `Counting ${auto.label.toLowerCase()} from ${auto.source}, live` : byRef ? byRef.says : bet.count?.on ? `You counted it ${dayOf(bet.count.on)}` : proposal && !bet.binding ? "Or by hand:" : "Nothing counts it yet";
+  // A bet that counts itself (Tract's own results, a granted tool) stands at 0 instead.
+  const self = countsItself(proposal, typed.binding);
+  const sourceWords = auto ? `Counting ${auto.label.toLowerCase()} from ${auto.source}, live` : byRef ? byRef.says : bet.count?.on ? `You counted it ${dayOf(bet.count.on)}` : self ? "Counting itself. Nothing has come back yet" : proposal && !bet.binding ? "Or by hand:" : "Nothing counts it yet";
   const stop = bet.test?.pass ? `Stop if fewer than ${bet.test.pass}${bet.test.by ? ` by ${dayOf(bet.test.by)}` : ""}.` : "No stop rule yet. Click to write one.";
   // Nothing has ever counted it: no number to lead with, no line to draw, no chance to give.
-  const never = !dead && !auto && !byRef && !bet.count && !bet.tally?.length;
+  const never = !dead && !auto && !byRef && !bet.count && !bet.tally?.length && !self;
   const lineShown = Boolean(of && bet.test?.by && !dead && !never);
   return (
     <section ref={card} tabIndex={-1} id="bet-card" aria-label={`The bet: ${gtm}`} className="rounded-panel bg-background shadow-card ring-1 ring-border/60 outline-none focus-visible:ring-2 focus-visible:ring-selection">
@@ -477,6 +479,18 @@ function Binding({ bet, proposal, counted, busy, onSave }: { bet: Bet; proposal:
   const p = proposal.binding;
   const products = "products" in p.what;
   const where = products ? "from every product's results by ref" : p.from === "you" ? "counted by hand" : p.from ? `from ${p.from}` : "from any tool that reports it";
+  // Nothing to accept: it already counts itself. Say how, and keep counting by hand one click away.
+  if (countsItself(proposal))
+    return (
+      <p aria-label="What counts it" className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
+        <span className="min-w-0 flex-1">
+          Counts {howWords(p)} {where}.
+        </span>
+        <button type="button" disabled={busy} onClick={() => accept({ ...p, from: "you" })} className="shrink-0 outline-none hover:text-foreground focus-visible:underline disabled:opacity-45">
+          By hand instead
+        </button>
+      </p>
+    );
   return (
     <div role="group" aria-label="What counts it" className="space-y-2 rounded-tile bg-muted/50 px-3 py-2.5 text-xs leading-relaxed">
       {proposal.step ? (

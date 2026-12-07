@@ -584,6 +584,8 @@ export interface Workspace {
   assets: Asset[];
   // What buyers said, in their exact words, by the card it's about.
   said: Record<string, Quote[]>;
+  // A reply's thread, by copy id: where the first person it answers said it, so the reply goes there.
+  threads: Record<string, string>;
   // Commits since the changelog was last published (merges and housekeeping left out).
   unshipped: { commits: { sha: string; subject: string; at: string }[]; problem: string | null };
   // Whether commits in this repo run tract check first.

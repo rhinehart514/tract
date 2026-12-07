@@ -64,7 +64,9 @@ As of PR #43, December 2026 ([adr 0019](adr/0019-one-board-five-sections.md)):
   - ⌘K.
 - **One board, no left panel.** The canvas takes the full width, in five sections left to right: Market,
   Product, Presence, Distribution, Growth (`COLUMNS` in `views/story/plain.tsx`). Tidy (⌘K, and once on its own when a board
-  with no sections first opens) lays it out as a bento of regions (`src/core/layout.ts`). Cards show a glance,
+  with no sections first opens, or one whose cards belong to a section it has no region for) lays it out as a bento
+  of regions (`src/core/layout.ts`). A section still named for the old Map (Who, Where, Proof, Pay) shows its
+  section's name; a `lane-N` frame past the fifth (an older board's Notes) is not a section. Cards show a glance,
   not a sentence: their name, and what Tract read from their page ("2 facts · 2 to check"). The bet is a
   widget in Growth (id `w:bet`); ⌘K puts Sources, Facts, Shipped and Drafts on the board. Layers float over
   the board from the toolbar (remembered in `localStorage` under `tract:layers`).
@@ -127,6 +129,8 @@ screenshot. The `design-verdicts` skill does this.
 
 ## Traps earlier sessions hit
 
+- **Home rows are kept in the store** (`portfolio_rows`, `src/home.ts`). Change what a row holds or how it's
+  worked out and bump `VERSION` there, or every product shows its old row until something else changes.
 - **The fixture board has no sections**, so opening it would lay it out (and write the file) once.
   `playwright.config.ts` marks it laid out already through `storageState`; a test that wants the
   first-open layout clears `tract:laid-out:strelva` itself (see `board.spec.ts`).
@@ -157,6 +161,8 @@ screenshot. The `design-verdicts` skill does this.
   - `Layers`;
   - the `Inbox`, `Checks`, `GTMs`, `Every write` and `Waiting for an agent` regions
     (`Checkpoints` only after the ⌘K command);
+  - a post's send buttons are `Approve and open X` (then `Yes, approve and open X` when a check needs vouching),
+    and the `Did it go out` group with `Yes, it's out`; tests route x.com and bsky.app to an empty page;
   - decisions in the Inbox are held 6 seconds with Undo in the toast before they're sent: poll the file
     with a longer timeout, or check the toast's words ("Dropped", "Accepted").
 

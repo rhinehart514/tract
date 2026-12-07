@@ -217,7 +217,8 @@ export function App() {
     <div className="flex h-full min-w-0 flex-col">
       {product !== null && !(wide && ws) && (
         <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border pr-2 pl-3">
-          <div className="min-w-0 flex-1">{wide && broken ? switcher : tabs}</div>
+          {/* Wide, the product's own bar is its menu, loading or not, so nothing jumps when the board lands. */}
+          <div className="min-w-0 flex-1">{wide ? switcher : tabs}</div>
         </header>
       )}
 
