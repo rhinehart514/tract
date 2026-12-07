@@ -434,6 +434,12 @@ export const proposeBinding = (bet: Pick<Bet, "primary" | "test">, ctx: { name: 
   return { binding: { ...words, from: r.say }, step: `Grant ${r.say} to ${ctx.name}`, why: `No connected tool can see ${plural} yet.` };
 };
 
+// The proposal counts the bet with nothing left for the person to do: Tract's own results by ref, or a
+// tool that's already granted. Such a bet is counting itself from the day it's written, at 0 until
+// something comes back, never "not counted".
+export const countsItself = (p: CountProposal | null | undefined, accepted?: BetBinding | null): boolean =>
+  Boolean(p && !p.step && p.binding.from !== "you" && (!accepted || accepted.from === p.binding.from));
+
 // The same tool by two names: "PostHog" in code and "claude.ai PostHog" as a connector.
 const sameTool = (a: string, b: string): boolean => {
   const x = a.toLowerCase().replace(/[^a-z0-9]/g, "");

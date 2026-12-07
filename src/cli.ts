@@ -6,6 +6,7 @@
 //   tract status                  what to decide first across every product, then each product: its bet, its test, its number
 //   tract check [--strict] [--web]   fail when a fact's proof changed or is gone (CI and the commit hook); --web reads pages too
 //   tract hooks                   run tract check before every commit in this repo
+//   tract proof [product]         write PROOF.md and tract-proof.svg here: each fact beside its proof, and the bet's number
 //   tract facts                   each fact and whether its code still proves it
 //   tract facts confirm <id|--all>   confirm facts whose proof you checked
 //   tract facts --history <id>    every version a fact (or belief, number, decision) has had, and who made each
@@ -54,6 +55,7 @@ import { createProductTruth } from "./truth/index.ts";
 import { quoted } from "./core/claimtext.ts";
 import { checkOffer, factState, FIX_IN_APP } from "./truth/check.ts";
 import { localDay, shortDay, sinceLine } from "./core/dates.ts";
+import { BADGE_FILE, PAGE_FILE, proofBadge, proofLine, proofPage } from "./core/proof.ts";
 import { checkStartable, expandHome, installHook, MARKETING_NOTES, marketingNotes, startRepo } from "./truth/start.ts";
 import type { WebProof } from "./truth/anchors.ts";
 import { pageExcerpt, readPageNow } from "./signal/previews.ts";
@@ -471,6 +473,32 @@ switch (cmd) {
     if (!found.length) out(`✓ ${o.name}: every fact still holds.`);
     const factFailed = found.some((f) => f.level === "fail");
     if (failed) fail(`${failed} problem${failed === 1 ? "" : "s"} in ${o.name}'s .tract file. ${factFailed ? FIX_IN_APP : "Open Tract to settle them."}`);
+    break;
+  }
+  case "proof": {
+    // Written into the repo, not hosted: committing them is the person's yes, and `tract proof` again
+    // brings them up to date.
+    // Read-only like tract check: it never registers the repo. The bet's number comes from the store
+    // when this repo is a product Tract already knows.
+    if (!hasTract(cwd)) fail("Run this in a repo with a .tract file.");
+    const g = await gtm();
+    const offer = await attempt(() => g.truth.inspect(cwd));
+    const listed = await g.truth.list();
+    const known = listed.find((p) => p.id === args[0]) ?? listed.find((p) => resolve(p.dir) === resolve(cwd));
+    const row = known ? (await g.portfolioRow(known.id)).row : null;
+    const n = row?.primary?.value ?? row?.counted?.n ?? row?.bet?.count?.n ?? null;
+    const head = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd, encoding: "utf8" });
+    const input = {
+      name: offer.name,
+      facts: offer.claims.filter((c) => c.kind === undefined || c.kind === "fact"),
+      bet: offer.bet?.says ? { says: offer.bet.says, n: row?.uncounted ? null : n, pass: offer.bet.test?.pass ?? null, by: offer.bet.test?.by ?? null } : null,
+      commit: head.status === 0 ? head.stdout.trim() || null : null,
+      today: localDay(),
+    };
+    writeFileSync(join(cwd, BADGE_FILE), proofBadge(input));
+    writeFileSync(join(cwd, PAGE_FILE), proofPage(input));
+    out(`✓ ${proofLine(input)}: wrote ${PAGE_FILE} and ${BADGE_FILE}.`);
+    out(`  In the README: [![${proofLine(input)}](./${BADGE_FILE})](./${PAGE_FILE})`);
     break;
   }
   case "hooks": {

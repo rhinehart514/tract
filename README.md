@@ -1,5 +1,7 @@
 # Tract
 
+[![5 facts proven by code](./tract-proof.svg)](./PROOF.md)
+
 Tract lets your coding agent run your go-to-market from a file in your repo.
 
 It's for the solo founder who ships with Claude Code and can build almost anything, but keeps hitting the same
@@ -11,14 +13,16 @@ Code, Codex or Cursor reads and changes it through Tract's MCP server, and you w
 Tract app.
 
 Every claim in your copy points at the code that proves it. A commit hook runs `tract check`, so when a change
-makes a claim untrue, the commit stops and names the claim, before a buyer ever reads it.
+makes a claim untrue, the commit stops and names the claim, before a buyer ever reads it. `tract proof` writes
+the badge at the top of this page and [PROOF.md](./PROOF.md): each fact beside the file that proves it.
 
 Every bet has a stop rule: "if fewer than 5 agencies pay by March 1, I stop." Tract counts toward it and tells
 you when to quit, keep going, or scale.
 
 It finds the people. Ask Claude to find five to talk to and it reads Hacker News, Bluesky, Reddit and GitHub
 for people who said they have your problem in the last 60 days, saves each one with the post that proves it,
-and drafts a reply for you to read.
+and drafts a reply for you to read. Approving a reply opens the thread, or X or Bluesky, with the words in and a
+ref on every link, so what comes back is counted.
 
 Nothing reaches a buyer without your yes. Agents draft and propose; you approve in the app. Tract never sends
 anything itself.

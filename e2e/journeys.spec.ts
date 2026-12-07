@@ -576,3 +576,33 @@ test("the board reads at a glance: what's wrong sits on its card, a card says wh
   await page.keyboard.press("g");
   await expect(page.getByRole("dialog", { name: /blocks the bet/ })).toBeHidden();
 });
+
+test("a post goes out in one click: approved, opened on X with its ref, then marked as out", async ({ page, context }) => {
+  const gtm = await createGtm(await storeOf());
+  try {
+    await gtm.assets.save("strelva", "launch-note", { kind: "post", card: "home", title: "Launch note", body: "Client sites, checked before they break: https://strelva.com/check" });
+    // X and Bluesky are never reached from a test: the window that opens gets an empty page.
+    await context.route(/^https:\/\/(x\.com|bsky\.app)\//, (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<title>compose</title>" }));
+    await page.reload();
+    await page.getByRole("button", { name: /^Launch note/ }).first().click();
+    const copy = page.locator('aside[role="dialog"]');
+    const open = copy.getByRole("button", { name: /^(Yes, )?[Aa]pprove and open X$/ });
+    await expect(open).toBeEnabled({ timeout: 5000 });
+    // A check the person vouches for asks once more, in the same button.
+    const popup = context.waitForEvent("page");
+    await open.click();
+    const yes = copy.getByRole("button", { name: "Yes, approve and open X" });
+    await Promise.race([popup, yes.waitFor({ timeout: 3000 }).then(() => yes.click(), () => undefined)]);
+    const x = await popup;
+    await expect.poll(() => decodeURIComponent(x.url())).toMatch(/x\.com\/intent\/post\?text=.*strelva\.com\/check\?ref=launch-note/);
+    await x.close();
+    const out = copy.getByRole("group", { name: "Did it go out" });
+    await expect(out.getByText("Posted it on X?")).toBeVisible();
+    await out.getByRole("button", { name: "Yes, it's out" }).click();
+    await expect.poll(async () => (await gtm.assets.list("strelva")).find((a) => a.id === "launch-note")?.delivered?.via, { timeout: 5000 }).toBe("copied");
+    await expect(copy.getByText(/^Sent/)).toBeVisible();
+  } finally {
+    await gtm.assets.remove("strelva", "launch-note").catch(() => undefined);
+    await gtm.close();
+  }
+});

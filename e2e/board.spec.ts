@@ -422,3 +422,15 @@ test("a board never sorted into sections lays itself out once when it opens, and
     writeFileSync(FILE, before);
   }
 });
+
+test("a section still named for the old Map shows its section's name, so its name and question agree", async ({ page }) => {
+  const before = readFileSync(FILE, "utf8");
+  try {
+    writeFileSync(FILE, before.replace(/^board:\n/m, "board:\n  frames:\n    - id: lane-0\n      label: Who\n      at: [-4000, -4000]\n      size: [12000, 12000]\n      area: intelligence\n"));
+    await expect(page.getByText("Where can we win?").first()).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText("Market", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Who", { exact: true })).toHaveCount(0);
+  } finally {
+    writeFileSync(FILE, before);
+  }
+});

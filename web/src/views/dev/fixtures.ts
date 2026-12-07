@@ -152,6 +152,7 @@ export const ws: Workspace = {
   briefs: { "website-check": { nodeId: "website-check", text: "It's the only place owners meet Strelva before an agency tells them about it.", agent: "Claude Code", at: AT } },
   bet,
   assets,
+  threads: {},
   said: { "agency-owners": [{ id: 1, quote: "I answer for every change on 30 sites. I can't have an agent push something my client never saw.", source: "A call with Dana, Northwind Studio", url: null }] },
   unshipped: { commits: [{ sha: "a1b2c3d", subject: "Approval links carry the agency's referral code", at: AT }], problem: null },
   commitCheck: true,

@@ -9,7 +9,7 @@
 
 import { basename } from "node:path";
 import { checkpointsOf, checkpointWords, chanceShort, nextCheckpoint, paceInput, paceOf, paceWords, perWeek, primaryOf } from "./core/bet.ts";
-import { bindingOf, boundWords, countBet, countsProducts, proposeBinding, type BoundCount, type CountProposal } from "./core/binding.ts";
+import { bindingOf, boundWords, countBet, countsItself, countsProducts, proposeBinding, type BoundCount, type CountProposal } from "./core/binding.ts";
 import { codeTools, codeToolsNow } from "./truth/codetools.ts";
 import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
 import { localDay } from "./core/dates.ts";
@@ -302,6 +302,15 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       ]),
     );
   };
+  const threadsOf = async (product: string, copy: Asset[]): Promise<Record<string, string>> => {
+    const replying = copy.filter((a) => a.replies.length);
+    if (!replying.length) return {};
+    const url = new Map((await signal.signals({ product })).flatMap((s) => (s.sourceUrl ? [[s.id, s.sourceUrl] as const] : [])));
+    return Object.fromEntries(replying.flatMap((a) => {
+      const u = a.replies.map((id) => url.get(id)).find(Boolean);
+      return u ? [[a.id, u]] : [];
+    }));
+  };
   const quotesOf = async (product: string): Promise<Quote[]> => Object.values(await saidOf(product)).flat();
 
   // A verdict on copy, given what it's checked against (read once when many pieces are checked).
@@ -516,7 +525,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const proposed = bet.binding?.from === "you" ? null : await proposalFor(product, bet);
       const step = proposed?.step ?? null;
       const what = bet.primary ? bet.primary.toLowerCase() : "it";
-      items.push({ id: "count", kind: "count", title: step ? `${step} to count ${what}` : "The bet has never been counted", sub: step ? `${proposed?.why ?? ""} Or count it by hand on the bet. Ends ${day(bet.test.by)}.`.trim() : `Ends ${day(bet.test.by)}. Nothing counts ${what} yet, so there's no chance to show.`, ref: null });
+      // Counting itself already (Tract's own results, a granted tool): nothing to ask.
+      if (!countsItself(proposed, bet.binding)) items.push({ id: "count", kind: "count", title: step ? `${step} to count ${what}` : "The bet has never been counted", sub: step ? `${proposed?.why ?? ""} Or count it by hand on the bet. Ends ${day(bet.test.by)}.`.trim() : `Ends ${day(bet.test.by)}. Nothing counts ${what} yet, so there's no chance to show.`, ref: null });
     }
     // Words ready to go out, then words Claude wrote for you to read.
     const assets = await assetsOf(product);
@@ -852,7 +862,10 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const items = await waiting(p.id, today);
     const all = await outcomes.list(p.id);
     const pulled = await outcomes.lastPull(p.id);
-    const uncounted = b?.stage === "testing" && !(await everCounted(p.id, b));
+    const never = b?.stage === "testing" && !(await everCounted(p.id, b));
+    // A bet that counts itself stands at 0 until something comes back, not "not counted".
+    const self = never && b ? countsItself(await proposalFor(p.id, b), b.binding) : false;
+    const uncounted = never && !self;
     const people = peopleLine(countsOf(await relationshipsFor(p.id, today)));
     const anchors = [...o.claims, ...o.held].flatMap((c) => (c.anchor ? [c.anchor] : []));
     // How much of the board something measures: a tool's number on it, or finds on its list.
@@ -861,7 +874,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const pinnedTo = await truth.evidence(p.id);
     const measured = { n: steps.filter((x) => (numbered[x.id]?.length ?? 0) > 0 || (pinnedTo.get(x.id)?.length ?? 0) > 0).length, of: steps.length };
     return {
-      row: { people, measured, uncounted, results: shortLine(totalsOf(all)), pulled: pulled?.at ?? null, waiting: items.length, next: items[0]?.title ?? null, product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due },
+      row: { people, measured, uncounted, results: shortLine(totalsOf(all)), pulled: pulled?.at ?? null, waiting: items.length, next: items[0]?.title ?? null, product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : self ? { n: 0, says: "Counting itself" } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due },
       source: { product: p.id, name: p.name, daysLeft: b?.stage === "testing" ? daysLeft : null, items },
       summary: { truthVersion: o.version, open: (await signal.signals({ product: p.id, status: "open" })).length, claims: claimCounts, waiting: items.length },
       watch: [...new Set(anchors.flatMap((a) => (a.kind === "url" ? [] : [a.path])))],
@@ -1064,6 +1077,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         // Commits since the changelog was last published: what you shipped that nobody's heard about.
         unshipped: unannounced(repo, copy.find((a) => a.kind === "changelog" && a.published)?.published?.on ?? null),
         said: await saidOf(product),
+        threads: await threadsOf(product, copy),
         bet: offer.bet,
         commitCheck: hookInstalled(repo),
         waiting: await waiting(product),
