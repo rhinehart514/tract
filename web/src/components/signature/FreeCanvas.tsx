@@ -52,7 +52,9 @@ export type ContextTarget = { kind: "card"; id: string } | { kind: "link"; edge:
 // A link's kind: what moves along it. Stored as the link's label.
 export const LINK_KINDS = ["finds", "tries", "pays"] as const;
 // Below this zoom the board reads as its frames: each one's totals, and thick arrows between them.
-const FAR = 0.55;
+// Below this the board shows each frame as its totals. Low enough that "fit everything" on a
+// tidied board with roomy lanes still shows the cards.
+const FAR = 0.45;
 // Below this zoom a card's own text drops under about 11px, so each card shows just its name and
 // its number, drawn at screen size. Fit goes as far out as it needs to show the whole board.
 const READABLE = 0.75;
@@ -65,7 +67,8 @@ const EDITOR_GAP = 14;
 // Room the bar takes at the foot when it's just the bar; it grows with what stacks above it.
 const BAR_ROOM = 92;
 // Tidy's lane width, and how close (on screen) a dragged card's edge must come to snap.
-const COL = CARD_W + 72;
+// Lanes far enough apart that a link between them reads as a link, not a seam.
+const COL = CARD_W + 128;
 const SNAP_PX = 6;
 // How long the arrow keys rest before a burst of nudges is sent as one move.
 const NUDGE_REST = 250;
@@ -79,7 +82,7 @@ export const edgeKey = (e: ArchEdge) => `${e.from}->${e.to}`;
 // one line under the name: its number with its recent shape, or what a buyer said.
 export type CardFace = { image?: string | null; logo?: string | null; line?: string | null; quote?: string | null; spark?: number[] | null; down?: boolean };
 // Room between stacked cards, as Tidy leaves it.
-const FLOW_GAP = 14;
+const FLOW_GAP = 28;
 // A zoomed-out card's face, on screen: wide enough for a short name, tall enough for three lines.
 const FACE_W = 168;
 const FACE_H = 52;
@@ -369,14 +372,17 @@ export function FreeCanvas({
       const top = fitTop;
       const room = el.clientHeight - top - barRoom;
       // Small enough to see everything; below READABLE the cards switch to their name and number.
-      const k = clampK(Math.max(FIT_MIN, Math.min(1, (w - 96) / (x1 - x0), room / (y1 - y0))));
+      // With frames drawn, never so far out that the frames turn into their totals: a long lane
+      // runs past the foot of the view and scrolls instead (the overview stays a choice, ⌘ −).
+      const floor = frames.length ? FAR + 0.03 : FIT_MIN;
+      const k = clampK(Math.max(floor, Math.min(1, (w - 96) / (x1 - x0), room / (y1 - y0))));
       goTo({ k, x: Math.max(24, (w - (x1 - x0) * k) / 2) - x0 * k, y: top + Math.max(0, (room - (y1 - y0) * k) / 2) - y0 * k }, instant);
     },
-    [heights, goTo, barRoom, fitTop],
+    [heights, goTo, barRoom, fitTop, frames.length],
   );
   // Tidy: every card back in its lane, stacked by its real height, in the order it sits now.
   const tidy = () => {
-    const GAP = 14;
+    const GAP = FLOW_GAP;
     const next: Record<string, [number, number]> = {};
     const lanes = new Map<number, FreeItem[]>();
     const bottoms = new Map<number, number>();
@@ -386,7 +392,7 @@ export function FreeCanvas({
       const sorted = [...list].sort((a, b) => laneOf(a.kind)[1] - laneOf(b.kind)[1] || a.at[1] - b.at[1]);
       sorted.forEach((it, i) => {
         // A new group in the lane starts after a wider gap.
-        if (i > 0 && laneOf(it.kind)[1] !== laneOf(sorted[i - 1]?.kind ?? it.kind)[1]) y += 28;
+        if (i > 0 && laneOf(it.kind)[1] !== laneOf(sorted[i - 1]?.kind ?? it.kind)[1]) y += 48;
         next[it.id] = [col * COL, y];
         y += (heights[it.id] ?? 80) + GAP;
       });
@@ -998,7 +1004,9 @@ export function FreeCanvas({
                       e.stopPropagation();
                       setRenaming(f.id);
                     }}
-                    className={cn("absolute -top-6 left-0 max-w-full cursor-grab truncate rounded-[4px] px-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-selection", on ? "bg-selection text-background" : "text-muted-foreground hover:text-foreground")}
+                    className={cn("absolute bottom-full left-0 mb-1 origin-bottom-left cursor-grab truncate rounded-[4px] px-1 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-selection", on ? "bg-selection text-background" : "text-muted-foreground hover:text-foreground")}
+                    // The frame's name reads at screen size however far out you are.
+                    style={{ transform: `scale(${1 / Math.min(1, Math.max(view.k, 0.3))})`, maxWidth: `${f.size[0] * Math.min(1, Math.max(view.k, 0.3))}px` }}
                   >
                     {f.label}
                   </button>

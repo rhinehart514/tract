@@ -544,6 +544,22 @@ export function ProductView({
       </div>
     </div>
   );
+  // Where a card sits: what leads into it and what it leads to, with the share that got through.
+  const flowOf = (id: string) => {
+    const share = (a: string, b: string) => {
+      const x = ws.readings[a]?.[0];
+      const y = ws.readings[b]?.[0];
+      return x && y && x.value > 0 ? `${((y.value / x.value) * 100).toFixed(y.value / x.value < 0.1 ? 1 : 0)}%` : null;
+    };
+    const card = (other: string, kind: string | undefined, s: string | null) => {
+      const o = prod.nodes.find((x) => x.id === other);
+      return o ? [{ id: o.id, label: o.label, area: areaOf(o), kind: kind ?? null, share: s }] : [];
+    };
+    return {
+      into: prod.edges.filter((e) => e.to === id).flatMap((e) => card(e.from, e.label, share(e.from, id))),
+      out: prod.edges.filter((e) => e.from === id).flatMap((e) => card(e.to, e.label, share(id, e.to))),
+    };
+  };
   const cardBody = (c: Card) => (ask: (instruction: string, asked?: string) => void, working: boolean) => {
     const n = c.node;
     if (n.kind === "note") return noteBody(n)(ask, working);
@@ -575,11 +591,19 @@ export function ProductView({
         onConfirm={(claim) => api.confirmClaim(ws.product, claim).then(onReload)}
         look={<CardLook node={n} onChange={(change, said) => patch(n.id, change, said)} />}
         copy={
-          <section aria-label="Copy for this card" className="space-y-2">
+          <div className="space-y-2">
             {chips(ws.assets.filter((a) => a.card === n.id), false)}
             <AddCopy kinds={ADD_KINDS} onAdd={(k) => startCopy(k, n.id)} />
-          </section>
+          </div>
         }
+        flow={flowOf(n.id)}
+        history={ws.activity.filter((a) => a.cards.includes(n.id))}
+        working={(() => {
+          const r = ws.requests.find((x) => x.status === "running" && x.selection.includes(n.id));
+          return r ? r.progress || r.steps.at(-1) || "Claude is reading" : null;
+        })()}
+        onOpenCard={(id) => select([id])}
+        onFollow={n.kind === "audience" ? () => setPathFrom(pathFrom === n.id ? null : n.id) : undefined}
       />
     );
   };
@@ -642,10 +666,11 @@ export function ProductView({
           {/* The name is edited at the top of the card itself, so the header says what kind of thing it is. */}
           {head(current.node.kind === "note" ? "Note" : SHAPE_LABEL[shapeOf(current.node)], () => select([]))}
           {/* What the card proves and what to do next lead; how it looks waits, folded, above Delete. */}
-          <div className="space-y-6 px-4 pb-4">
+          {/* The inspector's sections run edge to edge, each with its own gutter. */}
+          <div className="pb-4">
             {cardBody(current)((i, asked) => void askAbout([current.node.id], i, asked ?? ""), busy)}
             {talk.length > 0 && (
-              <section aria-label="Conversation" className="space-y-3 border-t border-border pt-4">
+              <section aria-label="Conversation" className="space-y-3 border-t border-border px-4 pt-4">
                 <Conversation requests={talk} arch={prod} runner={ws.runner} onChanged={onReload} onError={setError} />
               </section>
             )}
@@ -1884,8 +1909,8 @@ export function ProductView({
                   selectionBar={selectionBar}
                   onContext={(target, x, y) => setMenu({ target, x, y })}
                   onZoomChange={(k) => {
-                    setZoomedOut(k < 0.55);
-                    if (k < 0.55) hintUsed("overview");
+                    setZoomedOut(k < 0.45);
+                    if (k < 0.45) hintUsed("overview");
                   }}
                   frameSummary={frameSummary}
                   figureOf={(id) => {
@@ -1943,7 +1968,7 @@ export function ProductView({
               )}
             </div>
           </main>
-          <aside aria-label={inboxItem ? "Waiting on you" : shownTab === "card" && editor ? editor.label : "Claude"} role="dialog" data-canvas-panel className="flex w-[320px] shrink-0 flex-col border-l border-border bg-background 2xl:w-[360px]">
+          <aside aria-label={inboxItem ? "Waiting on you" : shownTab === "card" && editor ? editor.label : "Claude"} role="dialog" data-canvas-panel className={cn("flex shrink-0 flex-col border-l border-border bg-background transition-[width] duration-200", shownTab === "card" && editor ? "w-[380px] 2xl:w-[400px]" : "w-[320px] 2xl:w-[360px]")}>
             {inboxItem ? (
               <div className="min-h-0 flex-1 overflow-y-auto">
                 {head("Waiting on you", () => openInbox(null))}

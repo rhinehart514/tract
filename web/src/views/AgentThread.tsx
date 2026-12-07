@@ -243,7 +243,8 @@ export function AgentThread({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-        {rundown((i, asked) => ask(i, selection, asked), busy || running)}
+        {/* The card's inspector runs edge to edge, with its own gutter. */}
+        <div className="-mx-4">{rundown((i, asked) => ask(i, selection, asked), busy || running)}</div>
         {turns.length > 0 && (
           <>
             <SectionHead>Conversation</SectionHead>

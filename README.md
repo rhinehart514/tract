@@ -122,8 +122,9 @@ file holds pages: Landlords at $295, Pest pros in packs of 40, each with its own
   stages, a channel, a group, a note), one pastel dot for the part of the go-to-market they're in. Draw frames
   (F frames the selection, Tidy draws one per lane). Things waiting on you pin onto the card they're about.
   The floating bar holds only the tools: select (V), card (C), note (N) and the zoom.
-- Right: the Card tab for the open card (its shape, area and picture, then what it is, is it working, what next,
-  what buyers said, its copy) and the Claude tab: the bet card when nothing is selected (ring, stop rule, + 1
+- Right: the Card tab, an inspector like pen.dev's for the open card (its name and line, then fixed sections: next,
+  result, where it sits on the board, their words, proof, the live page, copy, what changed, and its properties
+  folded at the foot) and the Claude tab: the bet card when nothing is selected (ring, stop rule, + 1
   when a sale lands, Keep and scale / Test longer / Kill it), Claude's last change edit by edit, and the
   conversation about what's selected, with the ask box under it.
 - ⌘K (or /) finds any card, GTM, fact or command, with a preview.

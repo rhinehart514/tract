@@ -2,6 +2,11 @@
 
 Jacob's own verdicts on rendered screens, newest first. See the design-verdicts skill.
 
+## 2026-12-06 · card detail panel mockup (Tract) · reject
+![](shots/2026-12-06-card-panel-mock.png)
+> "the components need to be pen dev agentic like ~ not generic slop"
+What he reacted to: a proposed panel for a clicked card built from generic SaaS parts: a big avatar circle with an emoji, a grey callout box holding a sentence and two pill buttons, pill chips joined by arrows for the card's links, a quote in a grey bubble, outlined rows for copy, and a sample number ("3 of 10 agencies paid came from here · sample"). He wants pen.dev's inspector instead, and to feel agentic.
+
 ## 2026-12-04 · GTM OS shapes and the board (Tract) · accept pen.dev, reject the dark tinted board
 > "keep pendev asesthic though · ai lsop tells all over here"
 What he reacted to: a dark board where every card was tinted in its area's hue, icons sat in coloured squares, every number had a sparkline, statements were set in a serif, and screenshots were gradient stand-ins. He kept the nine shapes and the area colours but wants pen.dev's look: light gray canvas, white objects on a soft shadow, real photos, small quiet type, and colour only as a small pastel tag or dot. Shipped that way; this replaces the libraries.dev dark look.
