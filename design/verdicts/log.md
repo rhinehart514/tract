@@ -2,6 +2,11 @@
 
 Jacob's own verdicts on rendered screens, newest first. See the design-verdicts skill.
 
+## 2026-12-07 · the Things canvas (Tract) · reject cards of sentences, want widgets with agent powers
+![](shots/2026-12-07-start-here-widget.png)
+> "the canvas should be the widgets , no sentences think of it as a way to catch the eye and get ideas fast and if needing more click and open a complex modal · words should be always quite short and should be more about powers to the agent"
+What he reacted to: the Things canvas, where every page card listed its sentences with a proof line under each, audiences carried a paragraph and "Claude's words, not a buyer's", and rivals said "No address yet. Give it one on the Map and Tract keeps a snapshot of its page." Shipped as widgets ([after](shots/2026-12-07-canvas-widgets.png)): a picture or a short name, two or three stats, and Claude's verbs on each (Find them, Find quotes, Prove, Sharpen, Compare, Find link). A click opens the full card in a sheet.
+
 ## 2026-12-07 · where to start on a product (Tract) · reject cards of prose, want widgets
 ![](shots/2026-12-07-start-cards.png)
 > "almost like too many words it should almost be written fast and be like widgets rather than cards"

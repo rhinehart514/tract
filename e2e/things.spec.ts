@@ -59,65 +59,100 @@ test.afterAll(async () => {
 });
 
 const sentence = (page: Page, text: string) => page.getByRole("button", { name: new RegExp(`^${text}`) });
+// Each thing is a widget; a click opens its detail in a sheet.
+const detail = (page: Page) => page.getByRole("dialog").filter({ has: page.getByRole("button", { name: "Back to the board" }) });
+// The board has its pictures and has stopped fitting itself: widgets sit still under the mouse.
+const settled = async (page: Page) => {
+  await expect(page.locator('img[src^="/api/shots/"]').first()).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(400);
+};
+const openHome = async (page: Page) => {
+  await page.getByText(new RegExp(`^${base.replace("http://", "").replace(/\./g, "\\.")}$`)).first().click();
+  await expect(detail(page)).toBeVisible();
+};
 
-test("a product opens on its real things, with proof under every sentence that states a fact", async ({ page }) => {
+test("a product opens on its real things as widgets; a click opens the detail with the proof under every sentence", async ({ page }) => {
   await page.goto("/#/p/strelva");
   await expect(page.getByRole("radio", { name: "Things" })).toBeChecked();
-  await expect(sentence(page, "Strelva gets the owner's yes")).toBeVisible();
-  // Its proof is a doc, so only the person can vouch for it.
-  await expect(sentence(page, "Strelva gets the owner's yes")).toContainText("DECISIONS.md");
-  await expect(sentence(page, "Strelva gets the owner's yes")).toContainText("only your docs say it");
-  await expect(page.getByText("No sentence on this page states one of your facts yet.")).toBeVisible();
-  // Audiences in the words someone wrote for them, saying no buyer has been quoted.
-  await expect(page.getByText("Your words, not a buyer's.").first()).toBeVisible();
-  // The rival's page, and what changed since its last snapshot.
-  await expect(page.getByText(/Changed since/)).toBeVisible();
-  await expect(page.getByText("Plans from $199 a month, with a free trial for every agency.")).toBeVisible();
+  // Widgets, not sentences: a page says how many facts it states and how many wait on you.
+  await expect(page.getByText(/^\d+ facts?$/).first()).toBeVisible();
+  await expect(sentence(page, "Strelva gets the owner's yes")).toHaveCount(0);
+  // Audiences, with what Claude can do for them.
+  await expect(page.getByText("No quotes").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Find them" }).first()).toBeVisible();
+  // The rival, with how much its page changed.
+  await expect(page.getByText(/^Rival · Agency site builders/)).toBeVisible();
+  await expect(page.getByText(/changes$/).first()).toBeVisible();
   // The server's own Chromium takes each page's picture.
   await expect(page.locator('img[src^="/api/shots/"]').first()).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(400);
+  await shot(page, "1-strelva-canvas");
+
+  // The detail: the page, and the proof under the sentence that states a fact.
+  await openHome(page);
+  const d = detail(page);
+  await expect(d.getByRole("button", { name: /^Strelva gets the owner's yes/ })).toContainText("DECISIONS.md");
+  await expect(d.getByRole("button", { name: /^Strelva gets the owner's yes/ })).toContainText("only your docs say it");
+  await page.keyboard.press("Escape");
+  await expect(detail(page)).toHaveCount(0);
+  // The rival's detail says what changed since its last snapshot.
+  await page.getByText(/^Rival · Agency site builders/).click();
+  await expect(detail(page)).toContainText(/Changed since/);
+  await expect(detail(page)).toContainText("Plans from $199 a month, with a free trial for every agency.");
+  await page.keyboard.press("Escape");
+
   // What waits on you opens from the pill in the top bar, the same as on the Map.
   await page.getByRole("button", { name: /^To look at:/ }).click();
   await expect(page.getByRole("region", { name: "Inbox" }).getByRole("button", { name: /Write the bet/ })).toBeVisible();
   await page.keyboard.press("Escape");
-  await page.waitForTimeout(400);
-  await shot(page, "1-strelva-canvas");
 
   // The board of strategy cards is the Map, one click away, and back.
   await page.getByRole("radio", { name: "Map" }).click();
   await expect(page.getByRole("button", { name: /^Agency owners( |$)/ }).first()).toBeVisible();
-  // What a product opened on before the canvas of real things.
   await page.waitForTimeout(400);
   await shot(page, "0-before-the-map");
   await page.getByRole("radio", { name: "Things" }).click();
-  await expect(sentence(page, "Strelva gets the owner's yes")).toBeVisible();
+  await expect(page.getByText(/^Rival · Agency site builders/)).toBeVisible();
 });
 
-test("selecting a sentence opens its proof; Claude's new words show as a tracked change; asking sends the selection", async ({ page }) => {
+test("a power on a widget asks Claude about that thing", async ({ page }) => {
+  await page.goto("/#/p/strelva");
+  const sent = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/products/strelva/requests"));
+  await page.getByRole("button", { name: "Compare" }).first().click();
+  const body = (await sent).postDataJSON() as { selection: string[]; asked: string };
+  expect(body.asked).toBe("Compare");
+  expect(body.selection).toEqual(["webflow-agencies"]);
+});
+
+test("picking a sentence in the detail shows its proof; Claude's new words show as a tracked change; asking sends the selection", async ({ page }) => {
   // Claude suggests new words for the fact the second sentence states.
   const g = await createGtm(await connectStore(`${RUN_DIR}tract.pg`, { sqlite: `${RUN_DIR}tract.db` }));
   await g.truth.propose("strelva", "claim", { claim: "check", text: "A change counts as done only once Strelva has seen it live on the client's site" }, "Say where Strelva looks, in the words the home page uses.", "claude");
   await page.goto("/#/p/strelva");
-  await sentence(page, "Only work Strelva saw live counts").click();
-  const proof = page.getByRole("dialog", { name: "Proof" });
-  await expect(proof).toBeVisible();
-  await expect(proof).toContainText("DECISIONS.md");
-  await expect(proof).toContainText("Said in 1 place");
-  await expect(proof).toContainText("Claude suggests new words");
-  await expect(proof.locator("ins").first()).toBeVisible();
-  await expect(proof.getByRole("button", { name: /Keep edit/ })).toBeVisible();
+  await settled(page);
+  await openHome(page);
+  const d = detail(page);
+  await d.getByRole("button", { name: /^Only work Strelva saw live counts/ }).click();
+  await expect(d).toContainText("DECISIONS.md");
+  await expect(d).toContainText("Said in 1 place");
+  await expect(d).toContainText("Claude suggests new words");
+  await expect(d.locator("ins").first()).toBeVisible();
+  await expect(d.getByRole("button", { name: /Keep edit/ })).toBeVisible();
   await page.waitForTimeout(300);
   await shot(page, "2-sentence-selected");
 
-  // The selection is what Claude is asked about.
+  // Closing the detail keeps the sentence picked: it's what Claude is asked about.
+  await page.keyboard.press("Escape");
   const sent = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/products/strelva/requests"));
   await page.getByPlaceholder("Ask about this sentence").fill("Is this how agencies say it?");
   await page.keyboard.press("Enter");
   expect((await sent).postDataJSON().selection).toEqual(["claim:check"]);
 
   // Undo takes Claude's words back; the fact keeps its own.
-  await sentence(page, "Only work Strelva saw live counts").click();
-  await page.getByRole("dialog", { name: "Proof" }).getByRole("button", { name: /^Undo/ }).click();
-  await expect(page.getByRole("dialog", { name: "Proof" }).locator("ins")).toHaveCount(0);
+  await openHome(page);
+  await detail(page).getByRole("button", { name: /^Only work Strelva saw live counts/ }).click();
+  await detail(page).getByRole("button", { name: /^Undo/ }).last().click();
+  await expect(detail(page).locator("ins")).toHaveCount(0);
   expect(readFileSync(FILE, "utf8")).toContain("says: A change counts as done only when Strelva sees it live");
   await g.close();
 });
@@ -126,6 +161,7 @@ test("where you put a thing is kept", async ({ page, request }) => {
   await page.goto("/#/p/strelva");
   const caption = page.getByText(/^Rival · Agency site builders/);
   await expect(caption).toBeVisible();
+  await settled(page);
   const box = await caption.boundingBox();
   if (!box) throw new Error("no rival card");
   await page.mouse.move(box.x + 20, box.y + 4);
@@ -133,6 +169,8 @@ test("where you put a thing is kept", async ({ page, request }) => {
   await page.mouse.move(box.x + 60, box.y + 120, { steps: 6 });
   await page.mouse.up();
   await expect.poll(async () => Object.keys((await (await request.get("/api/products/strelva/things")).json()).layout as object)).toContain("webflow-agencies");
+  // A drag is a move, not a click: the detail stays shut.
+  await expect(detail(page)).toHaveCount(0);
 });
 
 test("the top bar and the Inbox take a mouse: nothing invisible sits over Things/Map or what waits", async ({ page }) => {

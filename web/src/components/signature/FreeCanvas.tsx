@@ -148,6 +148,7 @@ export function FreeCanvas({
   onCreate,
   onDelete,
   onOpen,
+  onTap,
   onLink,
   onUnlink,
   laneOf,
@@ -195,6 +196,8 @@ export function FreeCanvas({
   onDelete: (ids: string[]) => void;
   // Double-click on a card: edit it in place (a note) or open it.
   onOpen: (id: string) => void;
+  // A plain click on a card (not a drag, not with Shift): where a board of widgets opens the card's detail.
+  onTap?: (id: string) => void;
   onLink: (from: string, to: string) => void;
   onUnlink: (e: ArchEdge) => void;
   // Where Tidy puts a kind: its lane (left to right) and its place within the lane.
@@ -785,7 +788,10 @@ export function FreeCanvas({
         onMove(Object.fromEntries(items.filter((i) => g.ids.includes(i.id)).map((i) => [i.id, [Math.round(i.at[0] + g.dx), Math.round(i.at[1] + g.dy)] as [number, number]])));
         if (!sel.has(g.id)) onSelect([g.id]);
       } else if (g.additive) onSelect(sel.has(g.id) ? selected.filter((x) => x !== g.id) : [...selected, g.id]);
-      else onSelect([g.id]);
+      else {
+        onSelect([g.id]);
+        onTap?.(g.id);
+      }
     }
     if (g?.kind === "box") {
       const [x0, x1] = [Math.min(g.x0, g.x1), Math.max(g.x0, g.x1)];

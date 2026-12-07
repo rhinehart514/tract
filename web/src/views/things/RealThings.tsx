@@ -24,6 +24,7 @@ import { BetLine, daysTo } from "@/components/patterns/Bet";
 import { typing } from "@/components/patterns/FloatPanel";
 import { FreeCanvas, type CanvasHandle } from "@/components/signature/FreeCanvas";
 import { Button } from "@/components/ui/button";
+import { Sheet } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -40,9 +41,11 @@ const SAID = "thing:said";
 const UNADDRESSED = "thing:unaddressed";
 
 // Widths, and where each column starts, before you move anything.
-const W = { audience: 340, page: 560, page2: 520, copy: 520, rival: 420 } as const;
-const X = { audience: 0, page: 380, page2: 980, rival: 1540 } as const;
+const W = { audience: 240, page: 300, page2: 300, copy: 260, rival: 240 } as const;
+const X = { audience: 0, page: 270, page2: 600, rival: 930 } as const;
 
+// A name in a few words: what's before a bracket or a colon.
+const shortName = (name: string) => name.split(/\s*[(:–—]\s*/)[0]?.trim() || name;
 const day = (iso: string) => new Date(iso.length > 10 ? iso : `${iso}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 const where = (url: string) => {
   try {
@@ -131,8 +134,10 @@ function Panel({ on, className, children }: { on: boolean; className?: string; c
 }
 
 // The page as it looks: its picture when Tract has one, else its link preview, saying why.
-function PagePicture({ shot, preview, note, error }: { shot: ThingPage["shot"]; preview: { title: string; description: string; image: string | null } | null; note: string | null; error: string | null }) {
-  if (shot) return <img src={api.shotUrl(shot.id)} alt="" width={shot.width} height={shot.height} draggable={false} className="block aspect-[16/10] w-full border-b border-border object-cover object-top" />;
+function PagePicture({ shot, preview, note, error, compact = false }: { shot: ThingPage["shot"]; preview: { title: string; description: string; image: string | null } | null; note: string | null; error: string | null; compact?: boolean }) {
+  if (shot) return <img src={api.shotUrl(shot.id)} alt="" width={shot.width} height={shot.height} draggable={false} className={cn("block w-full border-b border-border object-cover object-top", compact ? "aspect-[16/9]" : "aspect-[16/10]")} />;
+  // On a widget: the picture or nothing but a quiet tile; the words wait in the detail.
+  if (compact) return preview?.image ? <img src={preview.image} alt="" draggable={false} className="block aspect-[16/9] w-full border-b border-border object-cover" /> : <div className="aspect-[16/9] w-full border-b border-border bg-surface" aria-hidden="true" />;
   return (
     <div className="border-b border-border bg-surface">
       {preview?.image && <img src={preview.image} alt="" draggable={false} className="block aspect-[1.91/1] w-full object-cover" />}
@@ -193,6 +198,8 @@ export function RealThings({
   const [saying, setSaying] = useState<string | null>(null);
   // The page a selected sentence was picked on (a fact can be on more than one).
   const [pickedFrom, setPickedFrom] = useState<string | null>(null);
+  // The widget whose detail is open in the sheet.
+  const [opened, setOpened] = useState<string | null>(null);
   const claims = useMemo(() => offer?.claims ?? [], [offer]);
   const claimOf = (id: string) => claims.find((c) => c.id === id);
   const editOf = (id: string) => t?.edits.find((e) => e.claim === id);
@@ -205,26 +212,28 @@ export function RealThings({
   const nodeOf = (id: string | undefined) => ws.architecture.nodes.find((n) => n.id === id);
   const waitingCopy = ws.assets.filter((a) => (a.suggested && !a.suggested.stale) || (a.approved && !a.delivered && !(a.published && a.published.hash === a.hash)) || (!a.approved && !a.published && !a.delivered && a.body.trim().length > 0)).slice(0, 4);
 
-  type Item = { id: string; label: string; w: number; at: [number, number]; render: (on: boolean) => ReactNode };
+  // Each thing is a widget on the canvas (a picture, a number, a few words, what Claude can do with it);
+  // a click opens its detail, the full card, in a sheet.
+  type Item = { id: string; label: string; w: number; at: [number, number]; render: (on: boolean) => ReactNode; detail?: () => ReactNode };
   const items: Item[] = [];
   const place = (id: string, x: number, order: number): [number, number] => t?.layout[id] ?? moved[id] ?? [x, order];
   let n = 0;
   for (const s of audiences) {
     const id = s.cards[0] ?? `subject:${s.id}`;
-    items.push({ id, label: s.name, w: W.audience, at: moved[id] ?? place(id, X.audience, n++), render: (on) => audienceCard(s, id, on) });
+    items.push({ id, label: s.name, w: W.audience, at: moved[id] ?? place(id, X.audience, n++), render: (on) => audienceWidget(s, id, on), detail: () => audienceCard(s, id, false) });
   }
-  if (audiences.length) items.push({ id: SAID, label: "Paste what a buyer said", w: W.audience, at: moved[SAID] ?? place(SAID, X.audience, n++), render: () => saidCard(audiences[0]?.cards[0] ?? null) });
+  if (audiences.length) items.push({ id: SAID, label: "Add a quote", w: W.audience, at: moved[SAID] ?? place(SAID, X.audience, n++), render: () => saidCard(audiences[0]?.cards[0] ?? null) });
   const pages = t?.pages ?? [];
   pages.forEach((p, i) => {
     const x = i % 2 === 0 ? X.page : X.page2;
-    items.push({ id: p.card, label: p.label, w: i % 2 === 0 ? W.page : W.page2, at: moved[p.card] ?? place(p.card, x, n++), render: (on) => pageCard(p, on) });
+    items.push({ id: p.card, label: p.label, w: i % 2 === 0 ? W.page : W.page2, at: moved[p.card] ?? place(p.card, x, n++), render: (on) => pageWidget(p, on), detail: () => pageCard(p, false) });
   });
   for (const a of waitingCopy) {
     const id = assetRef(a.id);
-    items.push({ id, label: a.title || a.kind, w: W.copy, at: moved[id] ?? place(id, pages.length > 1 ? X.page2 : X.page2, n++), render: (on) => copyCard(a, on) });
+    items.push({ id, label: a.title || a.kind, w: W.copy, at: moved[id] ?? place(id, pages.length > 1 ? X.page2 : X.page2, n++), render: (on) => copyWidget(a, on), detail: () => copyCard(a, false) });
   }
-  for (const r of t?.rivals ?? []) items.push({ id: r.id, label: r.name, w: W.rival, at: moved[r.id] ?? place(r.id, X.rival, n++), render: (on) => rivalCard(r, on) });
-  if (t?.unaddressed.length) items.push({ id: UNADDRESSED, label: "Places with no address", w: W.rival, at: moved[UNADDRESSED] ?? place(UNADDRESSED, X.rival, n++), render: () => unaddressedCard(t.unaddressed) });
+  for (const r of t?.rivals ?? []) items.push({ id: r.id, label: r.name, w: W.rival, at: moved[r.id] ?? place(r.id, X.rival, n++), render: (on) => rivalWidget(r, on), detail: () => rivalCard(r, false) });
+  if (t?.unaddressed.length) items.push({ id: UNADDRESSED, label: "Places with no address", w: W.rival, at: moved[UNADDRESSED] ?? place(UNADDRESSED, X.rival, n++), render: () => unaddressedWidget(t.unaddressed) });
 
   // ------------------------------------------------------------- the proof beside a sentence
 
@@ -348,7 +357,8 @@ export function RealThings({
   // The proof's keys, while it's open: Y, F, D, and Tab and U for Claude's words.
   useKeys(
     (e) => {
-      if (!picked || typing(e.target) || e.metaKey || e.ctrlKey || e.altKey || busy) return;
+      // Only while the detail shows the proof: a key never acts on a fact you can't see.
+      if (!picked || !opened || typing(e.target) || e.metaKey || e.ctrlKey || e.altKey || busy) return;
       const edit = editOf(picked.id);
       const k = e.key.toLowerCase();
       const p = proofOf(picked);
@@ -416,7 +426,7 @@ export function RealThings({
           onClick={() => setSaying("")}
           className="flex w-full items-center gap-2.5 rounded-panel border border-dashed border-muted-foreground/40 px-5 py-3.5 text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection"
         >
-          <QuoteIcon className="size-4" aria-hidden="true" /> Paste a review, call note or thread
+          <QuoteIcon className="size-4" aria-hidden="true" /> Add a quote
         </button>
       );
     const save = () => {
@@ -600,16 +610,129 @@ export function RealThings({
     );
   }
 
-  function unaddressedCard(list: Things["unaddressed"]) {
-    return (
-      <button type="button" data-inner onPointerDown={(e) => e.stopPropagation()} onClick={onMap} className="w-full rounded-panel border border-dashed border-muted-foreground/40 px-5 py-3.5 text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
-        {list
-          .slice(0, 3)
-          .map((u) => u.label)
-          .join(", ")}
-        {list.length > 3 ? ` and ${list.length - 3} more` : ""} {list.length === 1 ? "is" : "are"} on the Map but {list.length === 1 ? "has" : "have"} no address yet. Add one to see {list.length === 1 ? "it" : "them"} here.
-      </button>
-    );
+  // ------------------------------------------------------------- the widgets
+
+  // What Claude can do with a thing, one or two verbs on it. Each is an ask: Claude proposes, you decide.
+  type Power = { label: string; ask: string; about: string[] };
+  const powerRow = (powers: Power[]) => (
+    <div className="flex flex-wrap gap-1">
+      {powers.map((p) => (
+        <button
+          key={p.label}
+          type="button"
+          data-inner
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => void onAsk(p.about, p.ask, p.label).then(() => toast.show(`Claude: ${p.label.toLowerCase()}`))}
+          className="h-6 rounded-full bg-muted px-2.5 text-xs font-medium text-foreground outline-none hover:bg-foreground hover:text-background focus-visible:ring-2 focus-visible:ring-selection"
+        >
+          {p.label}
+        </button>
+      ))}
+    </div>
+  );
+  // A widget: a tag, a picture or a big number, a few short stats, and Claude's verbs.
+  const widget = ({ on, tag, dot, hero, stats, powers, warn = false }: { on: boolean; tag: string; dot?: string | null; hero: ReactNode; stats: ReactNode[]; powers: Power[]; warn?: boolean }) => (
+    <Panel on={on} className="cursor-pointer">
+      {hero}
+      <div className="space-y-2 px-3.5 pt-2.5 pb-3">
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          {dot && <span className={cn("size-1.5 shrink-0 rounded-full", dot)} aria-hidden="true" />}
+          <span className="truncate">{tag}</span>
+          {warn && <span className="ml-auto size-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true" />}
+        </p>
+        {stats.length > 0 && <p className="flex flex-wrap gap-x-2.5 text-sm text-foreground tabular-nums">{stats}</p>}
+        {powers.length > 0 && powerRow(powers)}
+      </div>
+    </Panel>
+  );
+  const bigNumber = (n: number, unit: string) => (
+    <p className="px-3.5 pt-3.5 leading-none">
+      <span className="text-2xl font-medium tracking-tight text-foreground tabular-nums">{n}</span>
+      <span className="ml-1.5 text-xs text-muted-foreground">{unit}</span>
+    </p>
+  );
+  const stat = (key: string, n: number, word: string, tone?: string) => (
+    <span key={key} className={tone}>
+      {n} <span className="text-muted-foreground">{word}</span>
+    </span>
+  );
+
+  function audienceWidget(s: (typeof audiences)[number], card: string, on: boolean) {
+    const node = nodeOf(s.cards[0]);
+    const area = node ? areaOf(node) : null;
+    const quotes = ws.said[card] ?? [];
+    return widget({
+      on,
+      tag: "Audience",
+      dot: area ? AREA_BG[area] : null,
+      hero: <p className="line-clamp-2 px-3.5 pt-3.5 text-base leading-snug font-medium text-foreground">{s.name}</p>,
+      stats: [quotes.length ? stat("quotes", quotes.length, quotes.length === 1 ? "quote" : "quotes") : <span key="none" className="text-muted-foreground">No quotes</span>],
+      powers: [
+        { label: "Find them", about: [card], ask: `Find where "${s.name}" actually gather for this product: real communities, groups, newsletters, places and partners, by name. Add each as a card on the board with its link. Short labels, no sentences.` },
+        { label: "Find quotes", about: [card], ask: `Find what real people in "${s.name}" have said in public about the problem this product solves. Keep each quote in their exact words with where it came from, on this card.` },
+      ],
+    });
+  }
+
+  function pageWidget(p: ThingPage, on: boolean) {
+    const facts = [...new Set(p.sentences.flatMap((x) => x.claims))].map(claimOf).filter((c): c is Claim => Boolean(c));
+    const proven = facts.filter((c) => {
+      const pr = proofOf(c);
+      return pr.confirmed && (pr.state === "code" || pr.state === "page");
+    }).length;
+    const open = facts.length - proven;
+    return widget({
+      on,
+      tag: where(p.url),
+      warn: open > 0 || Boolean(p.error),
+      hero: <PagePicture shot={p.shot} preview={previewOf(p.url)} note={p.shotNote} error={p.error} compact />,
+      stats: facts.length ? [stat("facts", facts.length, facts.length === 1 ? "fact" : "facts"), proven ? stat("proven", proven, "proven", "text-success") : null, open ? stat("open", open, "to check", "text-warning") : null].filter(Boolean) : [<span key="none" className="text-muted-foreground">No facts on it</span>],
+      powers: [
+        ...(open ? [{ label: "Prove", about: [p.card], ask: `For each fact on ${p.url} that only my docs back, find the code that proves it and propose the proof. Say which ones only I can vouch for, in one short line each.` }] : []),
+        { label: "Sharpen", about: [p.card], ask: `Read ${p.url} as a first-time visitor. Propose the one change to this page that would most help the bet, as a code change for me to start. Title it in a few words.` },
+      ],
+    });
+  }
+
+  function copyWidget(a: Asset, on: boolean) {
+    const node = nodeOf(a.card ?? undefined);
+    const area = node ? areaOf(node) : null;
+    const state = a.suggested ? "Claude's draft" : a.approved ? "Approved" : "Draft";
+    return widget({
+      on,
+      tag: `${a.kind === "changelog" ? "Changelog" : a.kind} · ${state}`,
+      dot: area ? AREA_BG[area] : null,
+      warn: Boolean(a.suggested),
+      hero: <p className="line-clamp-2 px-3.5 pt-3.5 text-base leading-snug font-medium text-foreground">{a.shown.title || a.title || "Untitled"}</p>,
+      stats: [],
+      powers: [{ label: "Tighten", about: [assetRef(a.id)], ask: `Suggest a shorter, sharper version of this copy that keeps every fact it states. Suggest it as an edit for me to keep or undo.` }],
+    });
+  }
+
+  function rivalWidget(r: ThingRival, on: boolean) {
+    const preview = r.url ? previewOf(r.url) : null;
+    const changed = r.changed ? r.changed.added.length + r.changed.removed.length : 0;
+    return widget({
+      on,
+      // With a link the picture leads, so the tag names it; without, the name is the widget.
+      tag: r.url ? `Rival · ${shortName(r.name)}` : "Rival",
+      // A rival with a link keeps its picture's place while it loads, so the widget never jumps.
+      hero: r.url ? <PagePicture shot={r.shot} preview={preview} note={r.shotNote} error={r.error} compact /> : <p className="line-clamp-2 px-3.5 pt-3.5 text-base leading-snug font-medium text-foreground">{shortName(r.name)}</p>,
+      stats: r.url ? [changed ? stat("changed", changed, "changes", "text-warning") : <span key="same" className="text-muted-foreground">{r.snapshot ? "No change" : "Reading"}</span>] : [<span key="nolink" className="text-muted-foreground">No link</span>],
+      powers: r.url
+        ? [{ label: "Compare", about: [r.id], ask: `Compare ${r.name} (${r.url}) with us: what they promise that we don't, and the one gap we should close. Add it as a short note on the board.` }]
+        : [{ label: "Find link", about: [r.id], ask: `Find the web address for ${r.name} and set it on its card, so Tract can watch its page.` }],
+    });
+  }
+
+  function unaddressedWidget(list: Things["unaddressed"]) {
+    return widget({
+      on: false,
+      tag: "No address yet",
+      hero: bigNumber(list.length, list.length === 1 ? "place" : "places"),
+      stats: [],
+      powers: [{ label: "Find links", about: list.map((u) => u.id), ask: `Find the web address for each of these and set it on its card: ${list.map((u) => u.label).join("; ")}.` }],
+    });
   }
 
   // ------------------------------------------------------------- the bet, across the top
@@ -637,9 +760,10 @@ export function RealThings({
       </div>
       <div className="w-[24%] min-w-0">
         <p className="text-base text-foreground">
-          {uncounted ? "Not counted" : `${count ?? 0}${of ? ` of ${of}` : ""}${perOf({ pass: bet.test?.pass, primary: bet.primary, binding: bet.binding }).per ? " a week" : ""}`} {left !== null && <span className="text-sm text-muted-foreground tabular-nums">{left < 0 ? `${-left} days over` : `${left} days left`}</span>}
+          {uncounted ? "—" : `${count ?? 0}`}
+          {of ? <span className="text-muted-foreground"> / {of}{perOf({ pass: bet.test?.pass, primary: bet.primary, binding: bet.binding }).per ? " a week" : ""}</span> : null} {left !== null && <span className="text-sm text-muted-foreground tabular-nums">· {left < 0 ? `${-left}d over` : `${left}d`}</span>}
         </p>
-        <p className="truncate text-sm text-muted-foreground">{uncounted ? "Count once to see the chance of passing." : (bet.primary ?? "")}</p>
+        <p className="truncate text-sm text-muted-foreground">{bet.primary ?? ""}</p>
       </div>
       {/* Secondary: Start here, in the Claude tab, holds the one solid button. */}
       {next && (
@@ -668,6 +792,11 @@ export function RealThings({
         fitTop={betStrip ? 124 : 24}
         renderCard={(id) => byId.get(id)?.render(sel.has(id)) ?? null}
         onSelect={(ids) => onSelect(ids)}
+        onTap={(id) => {
+          // Places with no address are set on the Map.
+          if (id === UNADDRESSED) onMap();
+          else if (byId.get(id)?.detail) setOpened(id);
+        }}
         onMove={(to) => {
           setMoved((m) => ({ ...m, ...to }));
           void api.setThingsLayout(ws.product, to).then(
@@ -685,10 +814,18 @@ export function RealThings({
         onUnlink={() => undefined}
         laneOf={() => [0, 0]}
         selectionBar={selectionBar}
-        open={picked && pickedPage ? { card: pickedPage.card, label: "Proof", content: proofPanel(picked) } : picked ? { card: null, label: "Proof", content: proofPanel(picked) } : null}
+        // A fact's proof shows in the detail, never as a popup over the widgets.
+        open={null}
         bar={bar}
       />
       <div className="pointer-events-none absolute inset-x-4 top-4 z-chrome">{betStrip}</div>
+      {/* The detail: the whole card, and the proof of a sentence picked in it. */}
+      <Sheet open={opened !== null} onOpenChange={(o) => !o && setOpened(null)} title={opened ? (byId.get(opened)?.label ?? "") : ""} className="max-w-2xl">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-canvas p-5">
+          {opened && byId.get(opened)?.detail?.()}
+          {opened && picked && <div className="rounded-panel bg-background p-4 shadow-card ring-1 ring-border/60">{proofPanel(picked)}</div>}
+        </div>
+      </Sheet>
       {things.isError && <p className="absolute top-32 left-1/2 -translate-x-1/2 rounded-full bg-background px-3 py-1 text-sm text-destructive shadow-card">Couldn't load the pages: {(things.error as Error).message}</p>}
     </div>
   );

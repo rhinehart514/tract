@@ -41,7 +41,7 @@ it's going), [product-map.md](product-map.md) (the sections and their status), t
 | `web/src/components/signature/FreeCanvas.tsx` | The canvas: pan and zoom, frames, links, ghost cards, flashes, hover bar, overview. |
 | `web/src/views/story/` | `StoryCard` (a card in one of nine shapes), `CardPanel` (the inspector), `BetSentence`, `plain.tsx` (the plain words and the lanes). |
 | `web/src/views/board/` | Parts around the canvas: `Panels` (GTMs, Inbox, Layers, CardLook), `Watch` (look pill, checks, numbers, Activity, replay), `ChangeReview`, `CommandPalette`, `Compare`. |
-| `web/src/views/things/RealThings.tsx` | The "Things" view: the real pages, buyers and rivals as a canvas. |
+| `web/src/views/things/RealThings.tsx` | The "Things" view: the real pages, buyers and rivals as widgets on a canvas (a picture or name, a few stats, what Claude can do); a click opens the full card in a sheet. |
 | `web/src/components/ui/` | Primitives on Base UI (button, menu, popover, sheet, tooltip...). `patterns/` holds shared patterns. |
 | `web/src/views/dev/Gallery.tsx` | Every component in its states at `#/dev`, screenshotted by `e2e/gallery.spec.ts`. |
 | `COMPONENTS.md`, `DESIGN.md` | What each component is for, and the repo's design rules. Update them when you change a surface. |
