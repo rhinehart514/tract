@@ -106,19 +106,22 @@ const sqlMs = (s: string) => Date.parse(s.includes("T") ? s : `${s.replace(" ", 
 const changeBefore = (r: Reading, activity: ActivityEntry[]): ActivityEntry | null => {
   const at = sqlMs(r.at);
   // Readings are stored to the second, changes to the millisecond: a change in the same second counts as before.
-  return activity.find((a) => a.kind === "board" && !PEOPLE.has(a.who) && Date.parse(a.at) < at + 1000 && at - Date.parse(a.at) < 7 * 86_400_000) ?? null;
+  // Tract's own writes (a number it recorded, a check) are not an agent's change to blame.
+  return activity.find((a) => a.kind === "board" && !PEOPLE.has(a.who) && a.who !== "Tract" && Date.parse(a.at) < at + 1000 && at - Date.parse(a.at) < 7 * 86_400_000) ?? null;
 };
 
-export function NumbersStrip({ readings, nodes, bet, activity, onCard }: { readings: Record<string, Reading[]>; nodes: ArchNode[]; bet: Bet | null; activity: ActivityEntry[]; onCard: (id: string) => void }) {
+export function NumbersStrip({ readings, nodes, bet, activity, onCard, track = null }: { readings: Record<string, Reading[]>; nodes: ArchNode[]; bet: Bet | null; activity: ActivityEntry[]; onCard: (id: string) => void; track?: ReactNode }) {
   const all = Object.values(readings)
     .flat()
     .filter((r) => nodes.some((n) => n.id === r.nodeId));
-  if (!all.length && !bet?.count) return null;
+  if (!all.length && !bet?.count && !track) return null;
   // Drops first: they're what to look at.
   all.sort((a, b) => (dropOf(b) ?? 0) - (dropOf(a) ?? 0));
   return (
     <div role="region" aria-label="Numbers" className="flex h-10 shrink-0 items-center gap-1 overflow-x-auto border-b border-border bg-background px-3">
-      {bet?.count && (
+      {track}
+      {track && all.length > 0 && <span className="mx-1 h-4 w-px shrink-0 bg-border" aria-hidden="true" />}
+      {!track && bet?.count && (
         <span className="flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs">
           <span className="text-muted-foreground">The bet</span>
           <span className="font-medium text-foreground tabular-nums">{bet.count.n}</span>

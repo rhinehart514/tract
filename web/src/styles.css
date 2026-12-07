@@ -25,6 +25,11 @@
   --selection: #3d7bf7;
   /* Claude's cursor on the canvas, so you always know which hand is moving. */
   --claude: #b4532e;
+  /* Every other agent's cursor and glow: Codex first, then the rest, each keeping its own. */
+  --agent-1: #2f7d6d;
+  --agent-2: #5b5bd6;
+  --agent-3: #a15c9a;
+  --agent-4: #8a6d1f;
   --destructive: oklch(0.55 0.18 25);
   --success: oklch(0.55 0.12 155);
   --warning: oklch(0.62 0.12 70);

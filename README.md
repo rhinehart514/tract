@@ -135,7 +135,13 @@ How it feels to use:
 - While Claude works you see its cursor on the board. Its new cards arrive faded; Tab (or K) keeps them, U undoes.
 - Double-click a card to edit its name and line where it sits. Alt plus the arrow keys jumps card to card; Enter
   opens one.
-- Links say what they are (finds, tries, pays) and carry the share that got through when both ends have numbers.
+- Links stay hairlines until you point at or select a card; then its links come forward saying what they are (finds,
+  tries, pays) and the share that got through. P on a buyer (or Follow their path) lights their route to what they pay.
+- Cards show what they are at any zoom: a page's picture, a channel's logo, a number with its line (red when it
+  dropped), or a buyer's own words. What's wrong sits on the card as a red or amber dot; G keeps only what blocks the
+  bet bright. Point at a card and its one or two actions float over it.
+- A result that lands runs along the links into its card and pops its "+N"; cards an agent just wrote glow in that
+  agent's colour for a minute and a half.
 - Zoom out past about half and each frame becomes its totals ("592 visits"), with thick arrows for the links
   between frames.
 - A number a connected tool reports can be the bet's count: it counts itself, and a rise floats up off its card.

@@ -24,13 +24,14 @@ import { History, type HistoryRow } from "./board/History";
 import { awayLongEnough, CatchUp, lastSeen, LOOKED_MS, markSeen, sinceWords, type CatchUpStep } from "./board/CatchUp";
 import { CommandPalette, type PaletteItem } from "./board/CommandPalette";
 import { ActivityPanel, ChecksPanel, ChecksPill, NumbersStrip, ReplayBar, useNotify } from "./board/Watch";
-import { BetCard, daysTo, dueWords } from "@/components/patterns/Bet";
+import { BetCard, BetLine, daysTo, dueWords } from "@/components/patterns/Bet";
 import { ResultsPull } from "@/components/patterns/ResultsPull";
 import { atMs, cameBackWords, shortLine, totalsOf } from "@core/outcomes.ts";
 import { AREA_BG } from "./story/StoryCard";
 import { areaOf, SHAPE_LABEL, shapeOf } from "@core/shapes.ts";
 import { sinceLine, suggestBet } from "@core/dates.ts";
-import { primaryOf } from "@core/bet.ts";
+import { primaryOf, startOf, targetOf } from "@core/bet.ts";
+import { realDrop } from "@core/noise.ts";
 import { bindingOf, unitOne } from "@core/binding.ts";
 import { Above, AboveLine, BAR_INPUT, type Command } from "./board/Bar";
 import { cardTag, LANE_COPY, laneSlot, PLACEABLE } from "./board/lanes";
@@ -42,7 +43,10 @@ import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { toast, Toaster } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
-import { FreeCanvas, type CanvasHandle } from "@/components/signature/FreeCanvas";
+import { edgeKey, FreeCanvas, type CanvasHandle, type CardFace } from "@/components/signature/FreeCanvas";
+import { useQuery } from "@tanstack/react-query";
+import { keys as queryKeys } from "@/lib/queries";
+import { agentColor, logoFor } from "@/lib/faces";
 import { api } from "@/lib/api";
 import { amount } from "@/lib/arch";
 import { cn, plural } from "@/lib/utils";
@@ -92,11 +96,11 @@ const clock = () => Date.now();
 const scopeOf = (requests: AgentRequest[], ids: string[]) =>
   requests.filter((r) => (ids.length === 0 ? r.selection.length === 0 : ids.length === 1 ? r.selection.includes(ids[0] ?? "") : r.selection.length > 1 && r.selection.every((id) => ids.includes(id))));
 
-type Pop = "queue" | "talk" | "copy" | "facts" | null;
+type Pop = "queue" | "talk" | "copy" | "facts" | "blocking" | null;
 
 // Every key the board answers to, grouped the way you'd reach for them. "?" opens it.
 const KEYS: [string, [string, string][]][] = [
-  ["Find and ask", [["Right-click", "Every action for what's under the pointer, with its key"], ["⌘K or /", "Find a card, GTM, fact or command (History, Compare, Keys too)"], ["A", "Ask Claude about what's selected"], ["B", "The bet (then K, T or X to make the call)"], ["?", "These keys"]]],
+  ["Find and ask", [["Right-click", "Every action for what's under the pointer, with its key"], ["⌘K or /", "Find a card, GTM, fact or command (History, Compare, Keys too)"], ["A", "Ask Claude about what's selected"], ["B", "The bet (then K, T or X to make the call)"], ["G", "Only what blocks the bet stays bright"], ["P", "Follow the selected buyer's route through the board"], ["?", "These keys"]]],
   ["Claude's change", [["Tab or K", "Keep it"], ["U", "Undo it"], ["⌘Z", "Undo your last edit, then Claude's change"]]],
   ["Cards", [["Click, Shift-click", "Select, add to the selection"], ["Double-click", "Edit it where it sits"], ["Enter", "Open it in the Card tab"], ["Alt + arrows", "Jump to the next card that way"], ["Arrows", "Nudge (Shift for 10)"], ["⌫", "Delete"]]],
   ["Board", [["V, H, C, N", "Select, pan, card, note"], ["F", "Frame the selection"], ["⇧1, ⇧2", "Fit everything, fit the selection"], ["⌘ + / ⌘ −", "Zoom; zoomed out, frames show their totals (or Overview in the zoom menu)"], ["L", "Step through the selection's links"]]],
@@ -255,6 +259,10 @@ export function ProductView({
   const [ask, setAsk] = useState("");
   const [editingBet, setEditingBet] = useState(false);
   const [now] = useState(() => Date.now());
+  // A buyer whose route through the board is lit (P on an audience; Esc ends it).
+  const [pathFrom, setPathFrom] = useState<string | null>(null);
+  // The clock the agent glow fades by: moved on only while a glow is showing.
+  const [clockNow, setClockNow] = useState(now);
   // On wide screens the queue and the conversation live in the panels, not above the bar.
   if (wide && pop === "talk") {
     setPop(null);
@@ -477,6 +485,16 @@ export function ProductView({
 
   // ---------------------------------------------------------------- what a card shows when open
 
+  // The pictures Tract already took of pages and rivals (the Things view's snapshots).
+  const thingsQuery = useQuery({ queryKey: queryKeys.things(ws.product), queryFn: () => api.things(ws.product), enabled: wide, staleTime: 60_000 });
+  const shotOf = new Map<string, string>();
+  for (const p of [...(thingsQuery.data?.pages ?? []), ...(thingsQuery.data?.rivals ?? [])]) if (p.card && p.shot) shotOf.set(p.card, api.shotUrl(p.shot.id));
+  const pictureOf = (n: ArchNode): string | null => n.image ?? shotOf.get(n.id) ?? (n.url ? (ws.previews.find((p) => p.url === n.url)?.image ?? null) : null);
+  // What a buyer in this card said, word for word: the first quote saved on it.
+  const quoteOf = (id: string): string | null => {
+    const q = ws.said[id]?.[0]?.quote;
+    return q ? unquote(q) : null;
+  };
   const cardView = (c: Card) =>
     c.node.kind === "note" && editing === c.node.id ? (
       <NoteEditor
@@ -498,7 +516,7 @@ export function ProductView({
       />
     ) : (
       <>
-        <StoryCard card={c} ws={ws} proofs={proofs.byNode.get(c.node.id) ?? []} lane={cardTag(c.node.kind)} selected={selection.includes(c.node.id)} onOpen={() => select([c.node.id])} />
+        <StoryCard card={c} ws={ws} proofs={proofs.byNode.get(c.node.id) ?? []} lane={cardTag(c.node.kind)} selected={selection.includes(c.node.id)} onOpen={() => select([c.node.id])} picture={pictureOf(c.node)} logo={logoFor(c.node.label, c.node.url)} quote={c.node.kind === "audience" || c.node.kind === "competitor" ? quoteOf(c.node.id) : null} />
         {chips(ws.assets.filter((a) => a.card === c.node.id))}
         {replay && (ws.heat[c.node.id] ?? 0) >= 2 && (
           // How often this card changed today: the warmer, the more it was rewritten.
@@ -698,7 +716,8 @@ export function ProductView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [act]);
   // A lens dims every card it doesn't name.
-  const lens = pop === "copy" ? new Set(ws.assets.flatMap((a) => (a.card ? [a.card] : []))) : pop === "facts" ? new Set([...proofs.byNode].filter(([, list]) => list.length > 0).map(([id]) => id)) : null;
+  const blockingCards = new Set([...ws.checks.checks.flatMap((c) => (c.card ? [c.card] : [])), ...ws.waiting.flatMap((t) => (t.ref?.card ? [t.ref.card] : []))]);
+  const lens = pop === "blocking" ? blockingCards : pop === "copy" ? new Set(ws.assets.flatMap((a) => (a.card ? [a.card] : []))) : pop === "facts" ? new Set([...proofs.byNode].filter(([, list]) => list.length > 0).map(([id]) => id)) : null;
   // A lens that names no card leaves the board alone.
   const dim = lens && lens.size > 0 ? lens : null;
 
@@ -766,6 +785,7 @@ export function ProductView({
   const commands: Command[] = [
     { id: "copy", label: "Copy", run: () => setPop("copy") },
     { id: "facts", label: "Facts", run: () => setPop("facts") },
+    { id: "blocking", label: "What blocks the bet: only the cards with a red, amber or a decision", keys: "G", run: () => setPop(pop === "blocking" ? null : "blocking") },
     { id: "waiting", label: "Waiting on you", run: () => setPop("queue") },
     { id: "talk", label: "Conversation", run: () => setPop("talk") },
     { id: "note", label: "New note", keys: "N", run: () => canvas.current?.place("note") },
@@ -855,6 +875,30 @@ export function ProductView({
       <Above key="facts" id="facts" title={`Facts · ${facts.length}`} onClose={() => setPop(null)}>
         {facts.length ? factList : <p className="text-sm text-muted-foreground">No facts yet.</p>}
       </Above>
+    ) : pop === "blocking" ? (
+      <Above key="blocking" id="blocking" title={blockingCards.size ? `What blocks the bet · ${blockingCards.size}` : "Nothing blocks the bet"} onClose={() => setPop(null)}>
+        {blockingCards.size ? (
+          <ul className="space-y-px">
+            {[...blockingCards].map((id) => {
+              const n = prod.nodes.find((x) => x.id === id);
+              if (!n) return null;
+              const why = ws.checks.checks.find((c) => c.card === id) ?? null;
+              const wait = ws.waiting.find((t) => t.ref?.card === id) ?? null;
+              return (
+                <li key={id}>
+                  <button type="button" onClick={() => showCards([id])} className="flex w-full items-center gap-2.5 rounded-item px-2 py-1.5 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection">
+                    <span className={cn("size-2 shrink-0 rounded-full", why?.level === "fail" ? "bg-destructive" : "bg-warning")} aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate text-foreground">{n.label}</span>
+                    <span className="shrink-0 truncate text-xs text-muted-foreground">{why?.title ?? wait?.title ?? ""}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">Every card on the way to the sale has its number and no red.</p>
+        )}
+      </Above>
     ) : null;
 
 
@@ -921,6 +965,14 @@ export function ProductView({
         setInboxOpen(null);
         setTab("claude");
         requestAnimationFrame(() => document.getElementById("bet-card")?.focus());
+      } else if (wide && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "g") {
+        // G: only what blocks the bet stays bright.
+        e.preventDefault();
+        setPop(pop === "blocking" ? null : "blocking");
+      } else if (wide && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "p" && (pathFrom || (selection.length === 1 && prod.nodes.find((n) => n.id === selection[0])?.kind === "audience"))) {
+        // P: follow the selected buyer's route through the board; again to stop.
+        e.preventDefault();
+        setPathFrom(pathFrom ? null : (selection[0] ?? null));
       } else if (wide && e.key === "Enter" && selection.length === 1 && !e.metaKey) {
         e.preventDefault();
         setInboxOpen(null);
@@ -929,7 +981,8 @@ export function ProductView({
         e.preventDefault();
         setKeysOpen(true);
       } else if (e.key === "Escape") {
-        if (pop) setPop(null);
+        if (pathFrom) setPathFrom(null);
+        else if (pop) setPop(null);
         else {
           select([]);
           setOpenAsset(null);
@@ -1096,9 +1149,9 @@ export function ProductView({
   const ghosts = last && !settled ? new Set(last.added) : null;
   const working = running[0] ?? null;
   const claudeCursor = working
-    ? { on: working.selection, label: `Claude · ${working.progress || working.steps.at(-1) || "reading"}`.slice(0, 48) }
+    ? { on: working.selection, label: `Claude · ${working.progress || working.steps.at(-1) || "reading"}`.slice(0, 48), color: agentColor("Claude") }
     : ghosts?.size
-      ? { on: last?.added ?? [], label: `${agentLabel === "Claude Code" ? "Claude" : agentLabel} · Tab to keep, U to undo` }
+      ? { on: last?.added ?? [], label: `${agentLabel === "Claude Code" ? "Claude" : agentLabel} · Tab to keep, U to undo`, color: agentColor(agentLabel) }
       : null;
   // A link between two cards that each have a number carries the share that got through.
   const latest = (id: string) => ws.readings[id]?.[0] ?? null;
@@ -1247,6 +1300,125 @@ export function ProductView({
       {keys && <kbd className={cn("font-mono text-[10px]", tone === "solid" ? "text-background/60" : "text-muted-foreground")}>{keys}</kbd>}
     </button>
   );
+  // ---------------------------------------------------------------- how a card reads at a glance
+
+  const faceOf = (id: string): CardFace | null => {
+    const n = prod.nodes.find((x) => x.id === id);
+    if (!n) return null;
+    const r = latest(id);
+    return {
+      image: pictureOf(n),
+      logo: logoFor(n.label, n.url),
+      line: r ? `${amount(r.value)} ${r.label}` : null,
+      spark: r?.history ?? null,
+      down: r ? realDrop(r.before, r.value) !== null : false,
+      quote: r ? null : quoteOf(id),
+    };
+  };
+  // What's wrong with a card, on its corner: the worst of its checks.
+  const flags: Record<string, { level: "fail" | "warn"; text: string }> = {};
+  for (const c of checks.checks) if (c.card && flags[c.card]?.level !== "fail") flags[c.card] = { level: c.level, text: c.title };
+  // Cards an agent touched in the last minute and a half glow in that agent's colour.
+  const GLOW_MS = 90_000;
+  const touched: Record<string, { who: string; color: string }> = {};
+  for (const a of ws.activity) {
+    if (clockNow - Date.parse(a.at) > GLOW_MS) break;
+    if (a.who === "you" || a.who === "file" || a.who === "Tract") continue;
+    for (const id of a.cards) if (!touched[id]) touched[id] = { who: a.who, color: agentColor(a.who) };
+  }
+  const glowing = Object.keys(touched).length > 0;
+  useEffect(() => {
+    if (!glowing) return;
+    const t = window.setTimeout(() => setClockNow(Date.now()), 15_000);
+    return () => window.clearTimeout(t);
+  }, [glowing, clockNow]);
+  // A buyer's route: from the selected audience along the links to what they pay, the last lane.
+  // Only cards that are on the way there light up; side branches that lead nowhere stay back.
+  const route = (() => {
+    if (!pathFrom || !prod.nodes.some((n) => n.id === pathFrom)) return null;
+    const reach = (start: string[], next: (e: (typeof prod.edges)[number]) => [string, string]) => {
+      const seen = new Set(start);
+      const queue = [...start];
+      while (queue.length) {
+        const id = queue.shift() ?? "";
+        for (const e of prod.edges) {
+          const [a, b] = next(e);
+          if (a === id && !seen.has(b)) {
+            seen.add(b);
+            queue.push(b);
+          }
+        }
+      }
+      return seen;
+    };
+    const ahead = reach([pathFrom], (e) => [e.from, e.to]);
+    const lastLane = Math.max(...prod.nodes.filter((n) => n.kind !== "note").map((n) => laneSlot(n.kind)[0]));
+    const ends = [...ahead].filter((id) => laneSlot(prod.nodes.find((n) => n.id === id)?.kind ?? "note")[0] === lastLane);
+    // Nothing reaches the last lane: show everything ahead of them instead.
+    const cards = ends.length ? new Set([...reach(ends, (e) => [e.to, e.from])].filter((id) => ahead.has(id))) : ahead;
+    const links = new Set(prod.edges.filter((e) => cards.has(e.from) && cards.has(e.to)).map(edgeKey));
+    return { cards, links };
+  })();
+  // What the pointer is on can be done from there: the one or two things that card is for.
+  const hoverBar = (id: string) => {
+    const n = prod.nodes.find((x) => x.id === id);
+    if (!n || n.kind === "note") return null;
+    const live = n.url && /^https?:\/\//.test(n.url) ? n.url : null;
+    return (
+      <div role="toolbar" aria-label={`Quick actions: ${n.label}`} className="flex items-center gap-0.5 rounded-[10px] bg-background p-0.5 shadow-float ring-1 ring-border">
+        {n.kind === "audience" &&
+          barButton(pathFrom === id ? "Stop following" : "Follow their path", "P", () => {
+            select([id]);
+            setPathFrom(pathFrom === id ? null : id);
+          })}
+        {(n.kind === "audience" || n.kind === "competitor") &&
+          barButton("Add their words", null, () => {
+            openCard(id);
+            requestAnimationFrame(() => document.querySelector<HTMLElement>('[aria-label="What someone said, in their words"]')?.focus());
+          })}
+        {live &&
+          barButton("Check the page", null, () =>
+            void api.preview(live).then(
+              () => (toast.show("Read the page again"), onReload()),
+              (e: Error) => setError(`Couldn't read the page: ${e.message}`),
+            ),
+          )}
+        {barButton("Ask", "A", () => {
+          select([id]);
+          setInboxOpen(null);
+          setTab("claude");
+          requestAnimationFrame(() => document.getElementById(BAR_INPUT)?.focus());
+        })}
+      </div>
+    );
+  };
+  // The bet, as a track: where the count is against the line to its date. It leads the strip of
+  // numbers under the top bar on the Map (the Things canvas draws its own across the top).
+  const betTrack =
+    bet?.says && bet.test?.by && bet.stage !== "killed" ? (
+      <button
+        type="button"
+        aria-label={`Bet track: ${bet.says}`}
+        onClick={() => {
+          select([]);
+          setInboxOpen(null);
+          setTab("claude");
+        }}
+        className="flex h-7 shrink-0 items-center gap-3 rounded-full px-2.5 text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection"
+      >
+        <span className="max-w-[30ch] truncate font-medium text-foreground">{bet.says}</span>
+        <span className="w-36 shrink-0">
+          <BetLine tally={ws.betCount?.tally ?? bet.tally ?? []} n={ws.betCount?.n ?? bet.count?.n ?? 0} of={targetOf(bet.test.pass)} start={startOf(bet)} by={bet.test.by} height={16} />
+        </span>
+        <span className="shrink-0 text-muted-foreground tabular-nums">
+          {ws.waiting.some((t) => t.id === "count") ? "not counted" : `${ws.betCount?.n ?? bet.count?.n ?? 0}${targetOf(bet.test.pass) ? ` of ${targetOf(bet.test.pass)}` : ""}`}
+          {dueWords(daysTo(bet.test.by, now)) ? ` · ${dueWords(daysTo(bet.test.by, now))}` : ""}
+        </span>
+      </button>
+    ) : null;
+  // A lit route outranks a lens; either dims what isn't in it.
+  const canvasDim = route ? route.cards : dim;
+
   // What floats over the selection: the actions you'd otherwise have to know the keys for.
   const selectionBar = (ids: string[]) => {
     const ghost = ids.length === 1 && ghosts?.has(ids[0] ?? "");
@@ -1269,6 +1441,7 @@ export function ProductView({
             {/* Selecting a card already opens it in the right panel, so there's no Open here. */}
             {barButton("Edit", null, () => editCard(ids[0] ?? ""))}
             {barButton("Ask Claude", "A", askAboutSelection)}
+            {prod.nodes.find((n) => n.id === ids[0])?.kind === "audience" && barButton(pathFrom === ids[0] ? "Stop following" : "Follow path", "P", () => setPathFrom(pathFrom === ids[0] ? null : (ids[0] ?? null)))}
             {barButton("Frame", "F", frameIt)}
             {barButton("More", null, () => {
               const el = document.querySelector<HTMLElement>(`[data-card="${ids[0]}"]`)?.getBoundingClientRect();
@@ -1532,7 +1705,6 @@ export function ProductView({
           </span>
           <span className="min-w-0 leading-tight">
             <span className="block truncate text-sm font-medium text-foreground">{gtmName}</span>
-            {bet?.says && <span className="block max-w-[60ch] truncate text-[11px] text-muted-foreground">{bet.says}{ws.waiting.some((t) => t.id === "count") ? " · not counted" : page?.bet?.of ? ` · ${page.bet.n ?? 0} of ${page.bet.of}${page.bet.per ? " a week" : ""}` : ""}{dueWords(daysTo(bet.test?.by ?? "", now)) ? ` · ${dueWords(daysTo(bet.test?.by ?? "", now))}` : ""}</span>}
           </span>
           <span className="flex-1" />
           <SegmentedControl label="View" options={[{ value: "things", label: "Things" }, { value: "map", label: "Map" }]} value={view} onValueChange={setView} />
@@ -1576,7 +1748,7 @@ export function ProductView({
             </span>
           </Tooltip>
         </header>
-        <NumbersStrip readings={ws.readings} nodes={ws.architecture.nodes} bet={bet} activity={ws.activity} onCard={(id) => showCards([id])} />
+        <NumbersStrip readings={ws.readings} nodes={ws.architecture.nodes} bet={bet} activity={ws.activity} onCard={(id) => showCards([id])} track={view === "map" ? betTrack : null} />
         <div className="flex min-h-0 min-w-0 flex-1">
           {/* The real things fill the width, as the design draws them; the GTMs, Inbox and layers are the Map's. */}
           <aside aria-label="GTMs, inbox and layers" className="w-64 shrink-0 overflow-y-auto border-r border-border bg-background">
@@ -1675,6 +1847,7 @@ export function ProductView({
                 <FreeCanvas
                   handle={canvas}
                   fitKey={`${ws.product}/${ws.page}`}
+                  fitTop={104}
                   focus={selected ? { id: selected } : null}
                   items={cards.map((c) => ({ id: c.node.id, label: c.node.label, kind: c.node.kind, at: c.node.at ?? [0, 0] }))}
                   edges={prod.edges}
@@ -1725,7 +1898,12 @@ export function ProductView({
                   pins={pins}
                   onPin={(id) => openInbox(ws.waiting.find((t) => t.ref?.card === id)?.id ?? null)}
                   open={null}
-                  dim={dim}
+                  dim={canvasDim}
+                  faceOf={faceOf}
+                  flags={flags}
+                  touched={touched}
+                  hoverBar={hoverBar}
+                  litPath={route?.links ?? null}
                   bar={(tools) => (
                     <div className="flex flex-col items-center gap-2">
                       {catchingUp && (
@@ -1741,7 +1919,12 @@ export function ProductView({
                       )}
                       <AnimatePresence initial={false}>{[errorLine, popped].filter(Boolean)}</AnimatePresence>
                       {replay && <ReplayBar snaps={replay.snaps} i={replay.i} onIndex={replayTo} onExit={() => setReplay(null)} onRestore={restoreReplay} />}
-                      {hint && !catchingUp && !replay && (
+                      {route && (
+                        <p role="status" className="pointer-events-none rounded-full bg-selection px-3 py-1 text-xs font-medium text-background shadow-card">
+                          Following {prod.nodes.find((n) => n.id === pathFrom)?.label ?? "this buyer"} · P or Esc stops
+                        </p>
+                      )}
+                      {hint && !catchingUp && !replay && !route && (
                         <p key={hint.id} role="note" className="pointer-events-none rounded-full bg-background/85 px-3 py-1 text-xs text-muted-foreground shadow-card backdrop-blur-sm">
                           {hint.text}
                         </p>

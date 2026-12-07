@@ -517,3 +517,23 @@ test("a change to the product's code an agent proposes waits on the person, who 
     await gtm.close();
   }
 });
+
+test("the board reads at a glance: what's wrong sits on its card, a card says what to do with it, a buyer's route lights up, and G keeps only what blocks the bet", async ({ page }) => {
+  // A check pins to the card it's about.
+  await expect(page.getByRole("img", { name: /no number/ }).first()).toBeVisible();
+  // Pointing at a card floats what it's for; its own links come forward.
+  await cardNamed(page, "Agency owners").first().hover();
+  const quick = page.getByRole("toolbar", { name: "Quick actions: Agency owners" });
+  await expect(quick).toBeVisible();
+  await quick.getByRole("button", { name: /Follow their path/ }).click();
+  const following = page.getByRole("status").filter({ hasText: "Following Agency owners" });
+  await expect(following).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(following).toBeHidden();
+  // The lens: only what blocks the bet stays bright, listed with why.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("g");
+  await expect(page.getByRole("dialog", { name: /blocks the bet/ })).toBeVisible();
+  await page.keyboard.press("g");
+  await expect(page.getByRole("dialog", { name: /blocks the bet/ })).toBeHidden();
+});
