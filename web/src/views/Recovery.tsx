@@ -8,9 +8,8 @@ import type { ProductSummary } from "@core/types.ts";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/alert-dialog";
 import { api } from "@/lib/api";
-import { plural } from "@/lib/utils";
+import { plural, tildeDir } from "@/lib/utils";
 
-const home = (dir: string) => dir.replace(/^\/Users\/[^/]+/, "~");
 const ago = (at: string): string => {
   const d = Math.round((Date.now() - Date.parse(at)) / 86_400_000);
   return d <= 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`;
@@ -37,7 +36,7 @@ export function Recovery({ product, onDone, onDraft }: { product: ProductSummary
             {product.name} lost its .tract file
           </h1>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            Tract kept it in {home(product.dir)} and it isn't there any more. Your other products are fine.
+            Tract kept it in {tildeDir(product.dir)} and it isn't there any more. Your other products are fine.
           </p>
         </div>
         {lost && (
