@@ -68,6 +68,8 @@ test("/ runs a command: the facts lens lists the facts", async ({ page }) => {
 });
 
 test("what waits on you is in the inbox, and opens in the right panel", async ({ page }) => {
+  // The Inbox opens from the one pill in the top bar.
+  await page.getByRole("button", { name: /^To look at:/ }).click();
   const inbox = page.getByRole("region", { name: "Inbox" });
   const first = inbox.getByRole("button").first();
   await expect(first).toBeVisible();
@@ -81,15 +83,17 @@ test("what waits on you is in the inbox, and opens in the right panel", async ({
 });
 
 test("the product menu, the Inbox and the checks pill count one thing each, and the first two agree", async ({ page }) => {
+  // The pill counts what waits and the checks, and says both to a screen reader.
+  await expect(page.getByRole("button", { name: /^To look at: \d+ things? waiting, (Checks pass|\d+ checks? (to look at|failing))$/ })).toBeVisible();
+  await page.getByRole("button", { name: /^To look at:/ }).click();
   const heading = await page.getByRole("region", { name: "Inbox" }).getByRole("heading").textContent();
   const inbox = Number(/· (\d+)/.exec(heading ?? "")?.[1] ?? 0);
   expect(inbox).toBeGreaterThan(0);
   await expect(page.getByRole("region", { name: "Inbox" }).getByRole("listitem")).toHaveCount(inbox);
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: /^Strelva/ }).first().click();
   await expect(page.getByRole("menuitem", { name: /Strelva/ }).getByLabel(`${inbox} waiting on you`)).toBeVisible();
   await page.keyboard.press("Escape");
-  // The pill counts checks on the plan, and says so.
-  await expect(page.getByRole("button", { name: /^Checks: (Checks pass|\d+ checks? (to look at|failing))$/ })).toBeVisible();
 });
 
 test("a press that ends off the canvas never drags a card later", async ({ page }) => {
@@ -306,10 +310,10 @@ test("Tab keeps Claude's change: its ghost cards go solid", async ({ page }) => 
   try {
     // Mark Claude's last change as not kept yet, the way it lands.
     writeFileSync(FILE, before.replace(/\n {4}settled: true/g, ""));
-    await expect(page.getByText("Claude · Tab to keep, U to undo")).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole("note").filter({ hasText: "Tab keeps them" })).toBeVisible({ timeout: 5000 });
     await page.mouse.click(700, 120);
     await page.keyboard.press("Tab");
-    await expect(page.getByText("Claude · Tab to keep, U to undo")).toBeHidden({ timeout: 5000 });
+    await expect(page.getByRole("note").filter({ hasText: "Tab keeps them" })).toBeHidden({ timeout: 5000 });
     await expect.poll(() => readFileSync(FILE, "utf8").includes("settled: true"), { timeout: 5000 }).toBe(true);
   } finally {
     writeFileSync(FILE, before);

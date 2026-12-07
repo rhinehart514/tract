@@ -8,17 +8,18 @@ import { cn } from "@/lib/utils";
 export const Popover = PopoverPrimitive.Root;
 export const PopoverTrigger = PopoverPrimitive.Trigger;
 
-export function PopoverContent({ className, title, children, align = "end" }: { className?: string; title: string; children: React.ReactNode; align?: "start" | "center" | "end" }) {
+// `hideTitle`: the panel's own first heading already says what it is; the title stays for screen readers.
+export function PopoverContent({ className, title, hideTitle = false, children, align = "end" }: { className?: string; title: string; hideTitle?: boolean; children: React.ReactNode; align?: "start" | "center" | "end" }) {
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Positioner sideOffset={8} align={align} side="bottom" collisionPadding={12} className="z-popover">
         <PopoverPrimitive.Popup
           className={cn(
-            "max-h-(--available-height) w-96 origin-(--transform-origin) overflow-y-auto rounded-panel bg-background text-sm shadow-float ring-1 ring-border outline-none transition duration-150 ease-out data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0",
+            "max-h-(--available-height) w-96 origin-(--transform-origin) overflow-y-auto overscroll-contain rounded-panel bg-background text-sm shadow-float ring-1 ring-border outline-none transition duration-150 ease-out data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0",
             className,
           )}
         >
-          <PopoverPrimitive.Title className="px-4 pt-3.5 text-sm font-medium text-foreground">{title}</PopoverPrimitive.Title>
+          <PopoverPrimitive.Title className={hideTitle ? "sr-only" : "px-4 pt-3.5 text-sm font-medium text-foreground"}>{title}</PopoverPrimitive.Title>
           {children}
         </PopoverPrimitive.Popup>
       </PopoverPrimitive.Positioner>

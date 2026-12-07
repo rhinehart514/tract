@@ -124,34 +124,37 @@ export function CardPanel({
         </Section>
       )}
 
-      <Section title="Result" label="Is it working?">
-        {r0 ? (
-          <>
+      {/* Sections with nothing in them stay out of the way; an empty one that has a next step says it. */}
+      {(r0 || (!results && n.status === "live" && (n.kind === "surface" || n.kind === "conversion" || n.kind === "loop")) || isWorking(n, ws, proofs)) && (
+        <Section title="Result" label="Is it working?">
+          {r0 ? (
+            <>
+              <Row name="Number">
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="text-base leading-none font-medium tabular-nums">{amount(r0.value)}</span>
+                  <span className="truncate text-xs text-muted-foreground">{r0.label.toLowerCase()}</span>
+                  <Trend r={r0} className="text-xs" />
+                  <Sparkline values={r0.history} className="ml-auto h-4 w-14 text-muted-foreground" />
+                </span>
+              </Row>
+              <Row name="From">
+                <span className="text-xs text-muted-foreground">
+                  {r0.source} · {r0.period}
+                  {isActivity(r0) && " · your own activity"}
+                </span>
+              </Row>
+            </>
+          ) : (
             <Row name="Number">
-              <span className="flex min-w-0 items-center gap-2">
-                <span className="text-base leading-none font-medium tabular-nums">{amount(r0.value)}</span>
-                <span className="truncate text-xs text-muted-foreground">{r0.label.toLowerCase()}</span>
-                <Trend r={r0} className="text-xs" />
-                <Sparkline values={r0.history} className="ml-auto h-4 w-14 text-muted-foreground" />
-              </span>
+              {!results && n.status === "live" && (n.kind === "surface" || n.kind === "conversion" || n.kind === "loop") ? (
+                <Action onClick={onTools}>Connect a tool that counts it</Action>
+              ) : (
+                <span className="text-xs text-muted-foreground">{working0(n, ws, proofs)}</span>
+              )}
             </Row>
-            <Row name="From">
-              <span className="text-xs text-muted-foreground">
-                {r0.source} · {r0.period}
-                {isActivity(r0) && " · your own activity"}
-              </span>
-            </Row>
-          </>
-        ) : (
-          <Row name="Number">
-            {!results && n.status === "live" && (n.kind === "surface" || n.kind === "conversion" || n.kind === "loop") ? (
-              <Action onClick={onTools}>Connect a tool that counts it</Action>
-            ) : (
-              <span className="text-xs text-muted-foreground">{working0(n, ws, proofs)}</span>
-            )}
-          </Row>
-        )}
-      </Section>
+          )}
+        </Section>
+      )}
 
       <Section
         title="On the board"
@@ -166,8 +169,9 @@ export function CardPanel({
           ) : null
         }
       >
-        <Row name="Comes from">{flow.into.length ? <FlowList cards={flow.into} onOpen={onOpenCard} /> : <span className="text-xs text-muted-foreground">Nothing leads here</span>}</Row>
-        <Row name="Leads to">{flow.out.length ? <FlowList cards={flow.out} onOpen={onOpenCard} /> : <span className="text-xs text-muted-foreground">Nowhere yet: drag from its edge dot</span>}</Row>
+        {flow.into.length > 0 && <Row name="Comes from"><FlowList cards={flow.into} onOpen={onOpenCard} /></Row>}
+        {flow.out.length > 0 && <Row name="Leads to"><FlowList cards={flow.out} onOpen={onOpenCard} /></Row>}
+        {!flow.into.length && !flow.out.length && <p className="text-xs text-muted-foreground">Not linked yet: drag from its edge dot to another card.</p>}
       </Section>
 
       {saidKinds && <Said quotes={ws.said[n.id] ?? []} edits={edits} />}
@@ -190,8 +194,8 @@ export function CardPanel({
         </Section>
       )}
 
-      <Section title="Changes" label="What changed">
-        {history.length ? (
+      {history.length > 0 && (
+        <Section title="Changes" label="What changed">
           <ol className="space-y-px">
             {history.slice(0, 5).map((h) => (
               <li key={h.id} className="flex items-baseline gap-2 py-0.5 text-xs">
@@ -203,10 +207,8 @@ export function CardPanel({
               </li>
             ))}
           </ol>
-        ) : (
-          <p className="text-xs text-muted-foreground">No edits yet, from you or any agent.</p>
-        )}
-      </Section>
+        </Section>
+      )}
 
       <Fields card={card} edits={edits} look={look} />
     </div>
@@ -491,7 +493,6 @@ function Said({ quotes, edits }: { quotes: Quote[]; edits: CardEdits }) {
           </Button>
         </div>
       )}
-      {quotes.length === 0 && !quote && <p className="pt-1.5 text-xs text-muted-foreground">Their exact words make copy that sounds like them.</p>}
       {state.s === "error" && (
         <p role="alert" className="pt-1 text-xs text-destructive">
           {state.message}

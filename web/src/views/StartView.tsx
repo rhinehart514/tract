@@ -6,11 +6,9 @@
 // command palette (21st.dev): one list, the highlight follows the keys.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ErrorState } from "@/components/patterns/ErrorState";
-import { Frame } from "@/components/patterns/Frame";
-import { IconTile, ListRow } from "@/components/patterns/ListRow";
 import { Skeleton } from "@/components/patterns/Skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -104,13 +102,13 @@ export function StartView({ first, onStarted }: { first: boolean; onStarted: (pr
 
   return (
     <div className={cn("mx-auto w-full max-w-2xl space-y-6 px-4", first ? "py-10 md:py-14" : "py-6")}>
-      <div className="space-y-2">
-        {/* In the sheet its title already says what this is; the whole screen needs its own. */}
-        {first && <h2 className="text-2xl font-medium tracking-tight text-foreground">What are you working on?</h2>}
-        <p className="max-w-[65ch] text-sm leading-relaxed text-muted-foreground">
-          Pick a repo. Claude drafts its go-to-market from the code.
-        </p>
-      </div>
+      {/* In the sheet its title already says what this is; the whole screen needs its own. */}
+      {first && (
+        <div className="space-y-2">
+          <h2 className="text-2xl font-medium tracking-tight text-foreground">What are you working on?</h2>
+          <p className="max-w-[65ch] text-sm leading-relaxed text-muted-foreground">Pick a repo. Claude drafts its go-to-market from the code.</p>
+        </div>
+      )}
 
       {running && run?.run && (
         <p className="flex items-center gap-2 rounded-panel bg-surface px-4 py-3 text-sm text-foreground ring-1 ring-border" aria-live="polite">
@@ -146,14 +144,7 @@ export function StartView({ first, onStarted }: { first: boolean; onStarted: (pr
           ))}
         </div>
       ) : (
-        <Frame
-          label={repos.length ? `${repos.length} repos, most recent first` : "Your repos"}
-          aside={
-            <button type="button" onClick={() => setOther((v) => !v)} className="text-xs text-muted-foreground hover:text-foreground">
-              {other ? "Back to the list" : "Somewhere else?"}
-            </button>
-          }
-        >
+        <div className="overflow-hidden rounded-panel bg-background ring-1 ring-border">
           {other ? (
             <form
               className="flex gap-2 p-3"
@@ -174,7 +165,7 @@ export function StartView({ first, onStarted }: { first: boolean; onStarted: (pr
                   autoFocus
                   aria-label="Find a repo"
                   aria-controls="repo-list"
-                  placeholder="Find a repo"
+                  placeholder={repos.length ? `Find among ${repos.length} repos, most recent first` : "Find a repo"}
                   value={q}
                   onChange={(e) => {
                     setQ(e.target.value);
@@ -187,33 +178,38 @@ export function StartView({ first, onStarted }: { first: boolean; onStarted: (pr
               {shown.length === 0 ? (
                 <p className="px-4 py-6 text-sm text-muted-foreground">{repos.length ? "No repo matches. Try another name, or use Somewhere else." : "No git repos found in your usual folders. Use Somewhere else."}</p>
               ) : (
-                <ul id="repo-list" ref={list} role="listbox" aria-label="Your repos" className="max-h-96 divide-y divide-border overflow-y-auto">
+                <ul id="repo-list" ref={list} role="listbox" aria-label="Your repos" className="max-h-[28rem] divide-y divide-border overflow-y-auto overscroll-contain">
                   {shown.map((r, i) => (
                     <li key={r.dir} role="option" aria-selected={i === at} onMouseEnter={() => setAt(i)}>
-                      <ListRow
-                        active={i === at}
-                        tile={<IconTile strong={Boolean(r.product)}>{r.name.slice(0, 1).toUpperCase()}</IconTile>}
-                        title={r.name}
-                        sub={short(r.dir)}
-                        meta={<span>{since(r.active)}</span>}
-                        action={
-                          <Button size="sm" variant={i === at ? "default" : "outline"} onClick={() => choose(r)} disabled={running || busyDir === r.dir}>
-                            {busyDir === r.dir ? <Loader2 className="animate-spin" /> : null}
-                            {label(r)} <ArrowRight />
-                          </Button>
-                        }
-                      />
+                      {/* The whole row picks it; what picking does shows on the row you're on. */}
+                      <button type="button" onClick={() => choose(r)} disabled={running || busyDir === r.dir} aria-label={`${label(r)} ${r.name}`} className={cn("flex w-full items-center gap-3 px-4 py-2.5 text-left outline-none transition-colors duration-150 focus-visible:bg-muted", i === at && "bg-muted/60")}>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium text-foreground">{r.name}</span>
+                          <span className="block truncate text-xs text-muted-foreground">{short(r.dir)}</span>
+                        </span>
+                        {i === at ? (
+                          <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-foreground">
+                            {busyDir === r.dir && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
+                            {label(r)} <kbd className="font-sans text-muted-foreground">↵</kbd>
+                          </span>
+                        ) : (
+                          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{since(r.active)}</span>
+                        )}
+                      </button>
                     </li>
                   ))}
                 </ul>
               )}
             </>
           )}
-        </Frame>
+        </div>
       )}
 
-      <p className="text-sm text-muted-foreground">
-        Or, in Claude Code inside the repo, type <span className="font-mono text-foreground">/mcp__tract__start</span>.
+      <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
+        <button type="button" onClick={() => setOther((v) => !v)} className="text-foreground outline-none hover:underline focus-visible:underline">
+          {other ? "Back to the list" : "Somewhere else?"}
+        </button>
+        <span>Or, in Claude Code inside the repo, type</span> <span className="font-mono text-foreground">/mcp__tract__start</span>.
       </p>
     </div>
   );

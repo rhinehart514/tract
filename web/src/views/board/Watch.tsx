@@ -13,6 +13,7 @@ import type { ActivityEntry, AgentRequest, AgentRun, ArchNode, Bet, GtmCheck, Gt
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
+import { Tooltip } from "@/components/ui/tooltip";
 import { amount, Sparkline } from "@/lib/arch";
 import { unquote } from "@core/claimtext.ts";
 import { realDrop } from "@core/noise.ts";
@@ -31,19 +32,24 @@ const STATUS: Record<GtmChecks["status"], { dot: string; words: (c: GtmChecks) =
   fail: { dot: "bg-destructive", words: (c) => `${plural(c.checks.filter((x) => x.level === "fail").length, "check")} failing` },
 };
 
-// The pill in the top bar; the checks open right under it, a short read, not a sheet.
-export function ChecksPill({ checks, open, onOpenChange, children }: { checks: GtmChecks; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
+// The one pill in the top bar for what needs a look: what waits on you and the checks, counted
+// together. It opens right under itself, a short read, not a sheet.
+export function ChecksPill({ checks, waiting = 0, open, onOpenChange, children }: { checks: GtmChecks; waiting?: number; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
   const s = STATUS[checks.status];
+  const total = waiting + checks.checks.length;
+  const fail = checks.status === "fail";
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
-        aria-label={`Checks: ${s.words(checks)}`}
-        className={cn("flex h-7 items-center gap-2 rounded-full px-2.5 text-xs ring-1 outline-none focus-visible:ring-selection data-popup-open:bg-muted", checks.status === "fail" ? "text-destructive ring-destructive/40 hover:bg-destructive/5" : "text-muted-foreground ring-border hover:text-foreground")}
+        aria-label={`To look at: ${plural(waiting, "thing")} waiting, ${s.words(checks)}`}
+        className={cn("flex h-7 items-center gap-2 rounded-full px-2.5 text-xs ring-1 outline-none focus-visible:ring-selection data-popup-open:bg-muted", fail ? "text-destructive ring-destructive/40 hover:bg-destructive/5" : "text-muted-foreground ring-border hover:text-foreground")}
       >
-        <span className={cn("size-1.5 rounded-full", s.dot)} aria-hidden="true" />
-        {s.words(checks)}
+        <span className={cn("size-1.5 rounded-full", fail ? "bg-destructive" : total ? "bg-warning" : "bg-success")} aria-hidden="true" />
+        {total ? `${total} to look at` : "All clear"}
       </PopoverTrigger>
-      <PopoverContent title="Checks">{children}</PopoverContent>
+      <PopoverContent title="To look at" hideTitle>
+        {children}
+      </PopoverContent>
     </Popover>
   );
 }
@@ -53,10 +59,10 @@ const CheckIcon = ({ c }: { c: GtmCheck }) => (c.level === "fail" ? <CircleX cla
 export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix }: { checks: GtmChecks; checking: boolean; onCheck: () => void; onOpen: (c: GtmCheck) => void; onFix: (() => void) | null }) {
   const reds = checks.checks.filter((c) => c.level === "fail").length;
   return (
-    <div className="space-y-3 px-2 pt-1 pb-3">
-      <p className="px-2 text-xs text-muted-foreground">Run on every write, yours or an agent's. Agents see the same list.</p>
+    <section aria-label="Checks" className="space-y-2 border-t border-border px-2 pt-2 pb-3">
+      <h2 className="flex h-8 items-center px-2 text-xs font-medium text-muted-foreground">Checks, run on every write</h2>
       {checks.checks.length === 0 ? (
-        <p className="flex items-center gap-2 text-sm text-foreground">
+        <p className="flex items-center gap-2 px-2 text-sm text-foreground">
           <CircleCheck className="size-4 text-success" aria-hidden="true" /> Everything passes.
         </p>
       ) : (
@@ -81,7 +87,7 @@ export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix }: { chec
           {checks.passed.join(" · ")}
         </p>
       )}
-      <div className="flex items-center gap-2 border-t border-border px-2 pt-3">
+      <div className="flex items-center gap-2 px-2 pt-1">
         {onFix && reds > 0 && (
           <Button size="sm" onClick={onFix}>
             Ask Claude to fix the {reds === 1 ? "red" : `${reds} reds`}
@@ -91,7 +97,7 @@ export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix }: { chec
           {checking ? "Checking links…" : "Check links now"}
         </Button>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -110,7 +116,8 @@ const changeBefore = (r: Reading, activity: ActivityEntry[]): ActivityEntry | nu
   return activity.find((a) => a.kind === "board" && !PEOPLE.has(a.who) && a.who !== "Tract" && Date.parse(a.at) < at + 1000 && at - Date.parse(a.at) < 7 * 86_400_000) ?? null;
 };
 
-export function NumbersStrip({ readings, nodes, bet, activity, onCard, track = null }: { readings: Record<string, Reading[]>; nodes: ArchNode[]; bet: Bet | null; activity: ActivityEntry[]; onCard: (id: string) => void; track?: ReactNode }) {
+// `bare`: set inside the top bar, beside the GTM's name, instead of as a bar of its own.
+export function NumbersStrip({ readings, nodes, bet, activity, onCard, track = null, bare = false }: { readings: Record<string, Reading[]>; nodes: ArchNode[]; bet: Bet | null; activity: ActivityEntry[]; onCard: (id: string) => void; track?: ReactNode; bare?: boolean }) {
   const all = Object.values(readings)
     .flat()
     .filter((r) => nodes.some((n) => n.id === r.nodeId));
@@ -118,7 +125,7 @@ export function NumbersStrip({ readings, nodes, bet, activity, onCard, track = n
   // Drops first: they're what to look at.
   all.sort((a, b) => (dropOf(b) ?? 0) - (dropOf(a) ?? 0));
   return (
-    <div role="region" aria-label="Numbers" className="flex h-10 shrink-0 items-center gap-1 overflow-x-auto border-b border-border bg-background px-3">
+    <div role="region" aria-label="Numbers" className={cn("flex items-center gap-0.5 overflow-x-auto", bare ? "min-w-0 [scrollbar-width:none] [mask-image:linear-gradient(to_right,black_calc(100%-32px),transparent)]" : "h-10 shrink-0 border-b border-border bg-background px-3")}>
       {track}
       {track && all.length > 0 && <span className="mx-1 h-4 w-px shrink-0 bg-border" aria-hidden="true" />}
       {!track && bet?.count && (
@@ -312,6 +319,13 @@ export function ActivityPanel({
         <Button size="sm" variant="ghost" className="h-7 gap-1.5 px-2 text-xs" onClick={onReplay}>
           <HistoryIcon className="size-3.5" aria-hidden="true" /> Replay today
         </Button>
+        {naming === null && (
+          <Tooltip label="Save a checkpoint: the board as it is, to come back to in one click">
+            <Button size="icon" variant="ghost" className="size-7" aria-label="Save a checkpoint" onClick={() => setNaming("")}>
+              <Bookmark className="size-3.5" aria-hidden="true" />
+            </Button>
+          </Tooltip>
+        )}
       </div>
 
       {waiting.length > 0 && (
@@ -362,7 +376,7 @@ export function ActivityPanel({
         </Section>
       )}
 
-      <Section title="Every write">
+      <section aria-label="Every write">
         {ws.activity.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nothing yet. Edits from here, from any agent on tract mcp, and to the file by hand show up as they land.</p>
         ) : (
@@ -399,7 +413,7 @@ export function ActivityPanel({
             ))}
           </div>
         )}
-      </Section>
+      </section>
 
       {done.length > 0 && (
         <Section title="Earlier runs">
@@ -417,34 +431,23 @@ export function ActivityPanel({
         </Section>
       )}
 
-      <Section
-        title="Checkpoints"
-        aside={
-          naming === null && (
-            <button type="button" onClick={() => setNaming("")} className="flex items-center gap-1 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
-              <Bookmark className="size-3.5" aria-hidden="true" /> Save one
-            </button>
-          )
-        }
-      >
-        {naming !== null && (
-          <form
-            className="flex items-center gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              onSaveCheckpoint(naming);
-              setNaming(null);
-            }}
-          >
-            <input autoFocus value={naming} onChange={(e) => setNaming(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setNaming(null)} placeholder="Before the pricing blitz" aria-label="Checkpoint name" className="h-8 min-w-0 flex-1 rounded-tile bg-background px-2.5 text-sm ring-1 ring-border outline-none focus:ring-selection" />
-            <Button size="sm" type="submit">
-              Save
-            </Button>
-          </form>
-        )}
-        {ws.checkpoints.length === 0 && naming === null ? (
-          <p className="text-sm text-muted-foreground">Save the board before a big run, and come back to it in one click. Agents can too.</p>
-        ) : (
+      {(ws.checkpoints.length > 0 || naming !== null) && (
+        <Section title="Checkpoints">
+          {naming !== null && (
+            <form
+              className="flex items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                onSaveCheckpoint(naming);
+                setNaming(null);
+              }}
+            >
+              <input autoFocus value={naming} onChange={(e) => setNaming(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setNaming(null)} placeholder="Before the pricing blitz" aria-label="Checkpoint name" className="h-8 min-w-0 flex-1 rounded-tile bg-background px-2.5 text-sm ring-1 ring-border outline-none focus:ring-selection" />
+              <Button size="sm" type="submit">
+                Save
+              </Button>
+            </form>
+          )}
           <ul className="space-y-px">
             {ws.checkpoints.map((c) => (
               <li key={c.id} className="flex items-center gap-2 rounded-item px-2 py-1.5 text-sm hover:bg-muted">
@@ -461,14 +464,14 @@ export function ActivityPanel({
               </li>
             ))}
           </ul>
-        )}
-      </Section>
+        </Section>
+      )}
 
       <label className="flex items-start gap-3 border-t border-border pt-4">
         <Switch checked={ws.trusted} onCheckedChange={(on) => onTrust(on)} aria-label="Keep agents' board changes as they land" className="mt-0.5" />
         <span className="min-w-0">
           <span className="block text-sm text-foreground">Keep agents' board changes as they land</span>
-          <span className="block text-xs text-muted-foreground">Copy, publishing and sending still wait for you. Undo still works.</span>
+          <span className="block text-xs text-muted-foreground">Copy and sending still wait for you.</span>
         </span>
       </label>
     </div>

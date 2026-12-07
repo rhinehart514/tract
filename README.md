@@ -115,18 +115,22 @@ Never exposed: approve, override, commit, confirm, send.
 The app works like a design tool (pen.dev, Figma). A product's `.tract` file holds its GTMs the way a design
 file holds pages: Landlords at $295, Pest pros in packs of 40, each with its own bet and its own board.
 
-- Top bar: the product, the open GTM and its bet ("… · 4 of 10 · 7d left"), what Claude is doing, ⌘K, the file.
-- Left: the GTMs, each with a ring for how far its bet's test has got (Compare puts them side by side); the Inbox
-  of what waits on you; the layers of the open GTM, grouped by the frames you drew.
+- Top bar, one row: the product, the open GTM (its name opens the GTMs, each with a ring for how far its bet's test
+  has got, Compare, and the file it's saved in) and its numbers; Things or Map in the middle; what Claude is
+  doing, one pill for everything that needs a look (the Inbox of what waits on you, the checks, Getting started),
+  and ⌘K. There is no left panel: the canvas takes the width.
+- Layers: the open GTM's cards grouped by the frames you drew, floating over the Map's corner from the layers
+  button in the tool bar, remembered open or closed.
 - Canvas: cards drawn as what they are (a person or company, a quote, a page, a number, a bet, a statement,
   stages, a channel, a group, a note), one pastel dot for the part of the go-to-market they're in. Draw frames
   (F frames the selection, Tidy draws one per lane). Things waiting on you pin onto the card they're about.
   The floating bar holds only the tools: select (V), card (C), note (N) and the zoom.
 - Right: the Card tab, an inspector like pen.dev's for the open card (its name and line, then fixed sections: next,
   result, where it sits on the board, their words, proof, the live page, copy, what changed, and its properties
-  folded at the foot) and the Claude tab: the bet card when nothing is selected (ring, stop rule, + 1
+  folded at the foot; a section with nothing in it stays out of the way), with the ask box at its foot: an open
+  card is where you ask about it. With no card open, the Claude tab: the bet card (ring, stop rule, + 1
   when a sale lands, Keep and scale / Test longer / Kill it), Claude's last change edit by edit, and the
-  conversation about what's selected, with the ask box under it.
+  conversation, with the ask box under it. Activity is the other tab.
 - ⌘K (or /) finds any card, GTM, fact or command, with a preview.
 
 How it feels to use:
@@ -157,7 +161,7 @@ Finding what you can do, without knowing the keys:
 - An empty board offers three starter cards (who you sell to, where they find you, what they pay); an empty frame
   says to drag cards in.
 - ⌘K finds actions by their verb ("keep", "frame", "count", "overview"), not only cards and GTMs.
-- Getting started in the left panel folds to its progress under the Inbox; open it for four first steps (write the bet, keep Claude's first board, count a sale,
+- Getting started sits at the foot of what needs a look, folded to its progress under the Inbox and the checks; open it for four first steps (write the bet, keep Claude's first board, count a sale,
   publish or send one piece of copy), ticks them off as they happen, and hides for good.
 
 Claude changes the board directly and never touches a card you wrote. Its first draft of an empty board is kept as
