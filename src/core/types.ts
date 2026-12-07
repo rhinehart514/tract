@@ -366,7 +366,20 @@ export interface ArchNode {
   // What belongs on its list, in words ("events in Buffalo this month"): the rule Claude fills it by
   // when its job is on (core/lists.ts). The rows are finds pinned to it, in Postgres.
   find?: string;
+  // A note Claude left (by: "claude") is a comment in the margin: `on` is the card it's about, and `act`
+  // the one thing it offers to do about it ("Make it an idea"). Pressing it asks Claude to do just that.
+  on?: string;
+  act?: string;
 }
+
+// What a line between two things means, beyond the workflow's finds / tries / pays. `says` on the line
+// carries the words: what disagrees on a conflict, why on an opening.
+//   backs: a note, quote or fact that backs an idea
+//   because: the intent a piece of work serves
+//   conflicts: two things that disagree (drawn red)
+//   opening: people asked for it, it's already true, nobody's said so (drawn green, dashed)
+export const LINE_KINDS = ["backs", "because", "conflicts", "opening"] as const;
+export type LineKind = (typeof LINE_KINDS)[number];
 
 // How a card looks: nine shapes cover every kind of thing a go-to-market touches, plus the sticky note.
 export const SHAPES = ["entity", "quote", "page", "metric", "bet", "statement", "stage", "channel", "container", "note"] as const;
@@ -418,6 +431,7 @@ export interface ArchEdge {
   from: string;
   to: string;
   label?: string;
+  says?: string;
 }
 
 export interface Architecture {

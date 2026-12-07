@@ -43,11 +43,13 @@ export const BoardSchema = z.object({
         area: z.enum(AREAS).optional(),
         image: z.string().optional(),
         find: z.string().max(300).optional(),
+        on: Slug.optional(),
+        act: z.string().max(40).optional(),
       })
       .refine((n) => n.label.trim() || n.subject, { message: "a card needs a label (or a subject to show)", path: ["label"] }),
     )
     .default([]),
-  edges: z.array(z.object({ from: z.string(), to: z.string(), label: z.string().optional() })).default([]),
+  edges: z.array(z.object({ from: z.string(), to: z.string(), label: z.string().optional(), says: z.string().max(140).optional() })).default([]),
   // Named regions you draw on the board. A card is in the frame that holds its corner.
   frames: z.array(z.object({ id: Slug, label: z.string(), at: Point, size: Point, area: z.enum(AREAS).optional() })).optional(),
 });
