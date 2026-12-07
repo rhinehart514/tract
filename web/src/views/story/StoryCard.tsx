@@ -120,6 +120,9 @@ export function StoryCard({
   logo = null,
   quote = null,
   stats = null,
+  onAct,
+  onDismiss,
+  think = false,
 }: {
   card: Card;
   ws: Workspace;
@@ -134,6 +137,11 @@ export function StoryCard({
   quote?: string | null;
   // What Tract read from its real page, in a few words ("2 facts · 2 to check", "3 changes").
   stats?: string | null;
+  // A comment Claude left: do the one thing it offers, or clear it away.
+  onAct?: () => void;
+  onDismiss?: () => void;
+  // Thinking, not running: a card that's still an idea shows as a dashed outline.
+  think?: boolean;
 }) {
   const { node: n, fresh } = card;
   const shape = shapeOf(n);
@@ -143,7 +151,8 @@ export function StoryCard({
   const meta = stats || lane || "";
   const changed = fresh === "changed";
   const signal = <SignalLine node={n} ws={ws} proofs={proofs} />;
-  const ring = cn(selected && "ring-2 ring-selection", fresh === "added" && !selected && "outline-1 -outline-offset-1 outline-dashed outline-muted-foreground/60");
+  const sketch = think && n.kind !== "note" && n.status === "idea";
+  const ring = cn(selected && "ring-2 ring-selection", fresh === "added" && !selected && "outline-1 -outline-offset-1 outline-dashed outline-muted-foreground/60", sketch && !selected && "bg-background/70! shadow-none! outline-[1.5px] -outline-offset-1 outline-dashed outline-muted-foreground/50");
   const wrap = (body: ReactNode, cls: string, label?: string) => (
     <div id={`card-${n.id}`} className={cn("transition-shadow duration-150 ease-out", cls, ring)}>
       <button type="button" onClick={onOpen} aria-pressed={selected} aria-label={label} className={cn(FACE, "rounded-[inherit]")}>
@@ -151,6 +160,31 @@ export function StoryCard({
       </button>
     </div>
   );
+
+  // A note Claude left is a comment in the margin: its words, the one thing it offers to do, and a
+  // way to clear it. It's Claude talking, so it reads as Claude, not as paper.
+  if (n.kind === "note" && n.by === "claude")
+    return (
+      <div id={`card-${n.id}`} role="group" aria-label={`Claude: ${n.label}`} className={cn("rounded-[14px_14px_14px_4px] bg-background px-3 py-2.5 shadow-card ring-1 ring-claude/30", ring)}>
+        <button type="button" onClick={onOpen} aria-pressed={selected} className={cn(FACE, "text-[13px] leading-snug text-foreground")}>
+          <span className="font-medium text-claude">Claude</span> · {n.label}
+        </button>
+        {(n.act || onDismiss) && (
+          <span className="mt-2 flex flex-wrap items-center gap-1.5">
+            {n.act && onAct && (
+              <button type="button" onClick={onAct} className="rounded-md bg-foreground px-2 py-1 text-[12px] font-medium text-background hover:bg-foreground/85">
+                {n.act}
+              </button>
+            )}
+            {onDismiss && (
+              <button type="button" onClick={onDismiss} className="rounded-md px-2 py-1 text-[12px] text-muted-foreground ring-1 ring-border hover:text-foreground">
+                {n.act ? "Not now" : "Clear"}
+              </button>
+            )}
+          </span>
+        )}
+      </div>
+    );
 
   // A sticky note is just its words, on warm paper.
   if (shape === "note") return wrap(<span className="block min-h-20 px-3.5 py-3 text-sm whitespace-pre-wrap text-(--note-ink)">{n.label}</span>, "rounded-[4px_4px_4px_14px] bg-(--note) shadow-card", `Note: ${n.label}`);

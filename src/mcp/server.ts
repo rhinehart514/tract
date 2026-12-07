@@ -10,7 +10,7 @@ import type { Gtm } from "../app.ts";
 import { boardLink, ensureApp } from "../server/launch.ts";
 import { ArchitectureSchema } from "../truth/architecture.ts";
 import { slugOf, startRepo } from "../truth/start.ts";
-import { SHIP_STEPS, STATUS_STEPS, startSteps } from "./prompts.ts";
+import { SHIP_STEPS, STATUS_STEPS, THINK_STEPS, startSteps } from "./prompts.ts";
 import { ASSET_KIND_LABEL, ASSET_KINDS, CONFIDENCES, ENTITY_KINDS, RULE_KINDS, SIGNAL_KINDS } from "../core/types.ts";
 import { briefClaimId, FactChange } from "../truth/index.ts";
 import { agentName } from "../canvas/activity.ts";
@@ -25,6 +25,7 @@ import { registerRelationshipTools } from "./relationships.ts";
 import { registerClaimTools } from "./claims.ts";
 import { registerSubjectTools } from "./subjects.ts";
 import { peopleScope } from "./scope.ts";
+import { registerThinkTools } from "./think.ts";
 
 // What get_architecture can return in full; by default the latest few of each.
 const ARCH_DETAIL = ["results", "requests", "history"] as const;
@@ -40,6 +41,11 @@ Working fast:
 - Before writing copy for a channel, get_channels gives its current limits and rules, each with a source and date.
 - get_activity shows what changed since you last looked, from anyone: the person, other agents, the file edited by hand.
 - Results come back by ref: every link in copy carries ?ref=<copy id>. With a read-only tool (Stripe, Vercel, PostHog, Gmail), record what came back with record_outcome; get_outcomes shows the totals and the bet's count.
+Thinking on the board with the person:
+- Call get_openings and bring what you find in this order: openings first (something people asked for that is already true and nobody has said), then conflicts (two things that disagree), then drift (recent work that serves nothing on the board or the bet).
+- Place an opening with draw_line kind opening and comment_on_board with an act; flag a conflict with draw_line kind conflicts, its says naming the disagreement; ask about drift with comment_on_board ("new intent, or a detour?").
+- When several of the person's notes are one idea, group_notes. Answer a note with comment_on_board on it.
+- While you work, show_working says on the board what you're doing and where.
 You never approve copy, confirm facts, keep your own changes or send anything; the person does that in the app.`;
 
 const text = (v: unknown) => ({ content: [{ type: "text" as const, text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });
@@ -89,6 +95,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
   registerRelationshipTools(server, gtm, people);
   registerClaimTools(server, gtm, { who, logRun: run });
   registerSubjectTools(server, gtm, { who, logRun: run });
+  registerThinkTools(server, gtm, people, { who, runOf, logRun: run });
 
   // ------------------------------------------------------------------ start
 
@@ -168,7 +175,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     },
   );
 
-  // Slash commands in Claude Code: /mcp__tract__start, /mcp__tract__status and /mcp__tract__ship.
+  // Slash commands in Claude Code: /mcp__tract__start, /mcp__tract__status, /mcp__tract__ship and /mcp__tract__think.
   server.registerPrompt("start", { title: "Start Tract for this repo", description: "Read this repo and draft its go-to-market: the promise, who it's for, claims tied to the code, and the first board." }, () => ({
     messages: [
       {
@@ -198,6 +205,14 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     { title: "Announce what you just shipped", description: "Turn the change you just made into a changelog entry and posts for your channels, checked against the product's facts, waiting for your yes." },
     () => ({
       messages: [{ role: "user" as const, content: { type: "text" as const, text: SHIP_STEPS } }],
+    }),
+  );
+
+  server.registerPrompt(
+    "think",
+    { title: "Think on the board", description: "Openings first, then conflicts, then drift: Claude reads what people asked, what's true and what you've been building, and puts what it finds on the board for you to keep or undo." },
+    () => ({
+      messages: [{ role: "user" as const, content: { type: "text" as const, text: THINK_STEPS } }],
     }),
   );
 

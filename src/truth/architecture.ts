@@ -5,7 +5,7 @@
 
 import { anchorTo, layout, problems, rebase } from "../core/architecture.ts";
 import { cardText, findSubject, subjectProblems } from "../core/subjects.ts";
-import type { ArchNode, Architecture, BoardChange, Subject } from "../core/types.ts";
+import { LINE_KINDS, type ArchNode, type Architecture, type BoardChange, type Subject } from "../core/types.ts";
 import { GtmError, TruthError } from "../shared/errors.ts";
 import { BoardSchema, readDoc, updateDoc, type Tract } from "./files.ts";
 
@@ -118,9 +118,21 @@ export const applyByAgent = (file: string, next: Architecture, by: string, why: 
       nodes.push({ ...w, by: "claude" });
     }
     const ids = new Set(nodes.map((n) => n.id));
-    // Links Claude drew, plus yours that still join two cards.
-    const edges = [...new Map([...next.edges, ...now.edges].filter((e) => ids.has(e.from) && ids.has(e.to)).map((e) => [edgeKey(e), e])).values()];
-    if (!added.length && !changed.length && !removed.length && edges.length === now.edges.length) {
+    // Links Claude drew, plus yours that still join two cards. A line that means something (backs,
+    // because, conflicts, opening) takes Claude's words; any other link (finds, tries, pays, or one
+    // with no kind) keeps its own.
+    const joined = new Map(now.edges.filter((e) => ids.has(e.from) && ids.has(e.to)).map((e) => [edgeKey(e), e]));
+    const lines: string[] = [];
+    for (const e of next.edges) {
+      if (!ids.has(e.from) || !ids.has(e.to)) continue;
+      const k = edgeKey(e);
+      const was = joined.get(k);
+      if (was && !(LINE_KINDS as readonly string[]).includes(was.label ?? "")) continue;
+      if (!was || JSON.stringify(was) !== JSON.stringify(e)) lines.push(k);
+      joined.set(k, e);
+    }
+    const edges = [...joined.values()];
+    if (!added.length && !changed.length && !removed.length && !lines.length && edges.length === now.edges.length) {
       change = { ...change, kept };
       return;
     }
@@ -129,7 +141,7 @@ export const applyByAgent = (file: string, next: Architecture, by: string, why: 
     // (still undoable), so the first thing you see isn't a review of every card.
     // With the person's trust switch on, it's kept as it lands too.
     const first = now.nodes.length === 0;
-    change = { at, by, why, added, changed, removed, kept, ...(first || o.settled ? { settled: true as const } : {}), ...(o.run ? { run: o.run } : {}) };
+    change = { at, by, why, added, changed, removed, kept, ...(lines.length ? { lines } : {}), ...(first || o.settled ? { settled: true as const } : {}), ...(o.run ? { run: o.run } : {}) };
     d.history = [...d.history, { ...change, board: d.board }].slice(-KEEP);
     const frames = next.frames ?? now.frames;
     d.board = clean(placed({ nodes, edges, ...(frames ? { frames } : {}) }, "board", now));
@@ -139,7 +151,7 @@ export const applyByAgent = (file: string, next: Architecture, by: string, why: 
 
 export const listHistory = (file: string): BoardChange[] =>
   readDoc(file)
-    .history.map((h): BoardChange => ({ at: h.at, by: h.by, why: h.why, added: h.added, changed: h.changed, removed: h.removed, kept: h.kept, ...(h.settled ? { settled: true as const } : {}), ...(h.run ? { run: h.run } : {}) }))
+    .history.map((h): BoardChange => ({ at: h.at, by: h.by, why: h.why, added: h.added, changed: h.changed, removed: h.removed, kept: h.kept, ...(h.lines?.length ? { lines: h.lines } : {}), ...(h.settled ? { settled: true as const } : {}), ...(h.run ? { run: h.run } : {}) }))
     .reverse();
 
 // Keep one of Claude's changes: it stays undoable, but no window marks its cards any more.
@@ -166,7 +178,12 @@ export const undoAgent = (file: string, at: string): Architecture => {
     const back = (h.board.nodes as ArchNode[]).filter((n) => !yours.some((y) => y.id === n.id)).map((n) => (n.subject && mine.has(n.subject) ? shown({ ...n, label: "" }, subjects) : n));
     const nodes = [...back, ...yours];
     const ids = new Set(nodes.map((n) => n.id));
-    const edges = [...new Map([...h.board.edges, ...d.board.edges].filter((e) => ids.has(e.from) && ids.has(e.to)).map((e) => [edgeKey(e), e])).values()];
+    // Lines Claude drew or rewrote in this change or a later one go back to how they were before it;
+    // links drawn any other way since stay.
+    const drawn = new Set(d.history.slice(i).flatMap((x) => x.lines ?? []));
+    const before = new Map(h.board.edges.map((e) => [edgeKey(e), e]));
+    const now = d.board.edges.flatMap((e) => (drawn.has(edgeKey(e)) ? (before.has(edgeKey(e)) ? [before.get(edgeKey(e)) as (typeof h.board.edges)[number]] : []) : [e]));
+    const edges = [...new Map([...h.board.edges, ...now].filter((e) => ids.has(e.from) && ids.has(e.to)).map((e) => [edgeKey(e), e])).values()];
     const frames = (h.board.frames ?? d.board.frames) as Architecture["frames"];
     d.board = clean({ nodes, edges, ...(frames ? { frames } : {}) });
     // This change and every later one of Claude's are undone together.

@@ -13,6 +13,7 @@
 //   tract facts prove [--force]   look in the code for proof of facts only your docs back (Haiku, $0.10 cap)
 //   tract change "<what>" [--card id] [--why "..."]   Claude prepares a pull request that changes the product ($2 cap)
 //   tract changes [--start <id>]  changes to the product's code: proposed, waiting on your merge, merged
+//   tract context                 in a repo with a .tract file: a short brief for a coding session (the plugin's SessionStart hook)
 //   tract mcp                     serve the agent interface over stdio
 //   tract connect                 how to add the tract MCP to Codex, Cursor, T3 Code or any other agent
 //   tract watch [product]         every write to a product as it happens, in plain words
@@ -66,6 +67,7 @@ import { proveLine } from "./canvas/proving.ts";
 import { likelySame } from "./core/subjects.ts";
 import { countsOf, peopleLine, RELATIONSHIP_STAGES } from "./core/relationships.ts";
 import { SUBJECT_KIND_WORDS, SUBJECT_KINDS } from "./core/types.ts";
+import { sessionBrief } from "./core/think.ts";
 
 const [cmd = "open", ...args] = process.argv.slice(2);
 const cwd = process.cwd();
@@ -624,6 +626,43 @@ switch (cmd) {
     setInterval(() => undefined, 60_000);
     break;
   }
+  case "context": {
+    // Runs at the start of every coding session (the plugin's SessionStart hook): it never fails
+    // the session. Outside a Tract repo, or on any error, it prints nothing and exits 0.
+    const repo = ((): string | null => {
+      for (let d = resolve(cwd); ; d = resolve(d, "..")) {
+        if (hasTract(d)) return d;
+        if (d === resolve(d, "..") || d === homedir()) return null;
+      }
+    })();
+    if (!repo) process.exit(0);
+    try {
+      const g = await createGtm(await connectStore());
+      const known = (await g.truth.list()).find((p) => resolve(p.dir) === repo);
+      const product = known?.id ?? (await g.truth.register(repo)).product;
+      const offer = await g.truth.offer(product);
+      const row = (await g.portfolioRow(product).catch(() => null))?.row ?? null;
+      const n = row?.primary?.value ?? row?.counted?.n ?? row?.bet?.count?.n ?? offer.bet?.count?.n ?? null;
+      const board = await g.truth.architecture(product);
+      const { pages, page } = await g.truth.pages(product);
+      const label = (id: string | undefined) => board.nodes.find((x) => x.id === id)?.label || id || null;
+      out(
+        sessionBrief({
+          name: offer.name,
+          promise: offer.primaryPromise,
+          buyer: offer.audiences.find((a) => a.id === "default")?.who ?? offer.audiences[0]?.who ?? "",
+          bet: offer.bet ? { says: offer.bet.says, pass: offer.bet.test?.pass || null, by: offer.bet.test?.by || null, n: row?.uncounted ? null : n } : null,
+          gtm: pages.find((p) => p.id === page)?.name ?? page,
+          notes: board.nodes.filter((x) => x.kind === "note").map((x) => ({ label: x.label, by: x.by === "claude" ? "claude" : "you", on: x.on ? label(x.on) : null, act: x.act ?? null })),
+          openings: await g.openings(product),
+        }),
+      );
+    } catch {
+      // A brief is a nicety: a session starts without one.
+    }
+    process.exit(0);
+    break;
+  }
   case "mcp": {
     const g = await gtm();
     if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
@@ -936,5 +975,5 @@ switch (cmd) {
     break;
   }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, start, init, open, status, digest, check, ci, watch, hooks, facts, change, changes, mcp, connect, register, channels, outcomes, results, people, subjects, store, doctor.`);
+    fail(`Unknown command "${cmd}". Try: setup, start, init, open, status, digest, check, ci, watch, hooks, facts, change, changes, context, mcp, connect, register, channels, outcomes, results, people, subjects, store, doctor.`);
 }

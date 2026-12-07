@@ -81,6 +81,10 @@ As of PR #43, December 2026 ([adr 0019](adr/0019-one-board-five-sections.md)):
   capabilities, and Claude's advice when it gave some), Live (the page with its facts and proof, or a
   rival's changes), Result, On the board, Their words, Proof, Copy, Changes, then Properties folded at the foot. A section with nothing
   in it is hidden.
+- **Layouts and modes** (docs/intent.md): Map, Flow, Tree and List in the top bar, and Think or Run
+  (`web/src/lib/boardview.ts`, `views/board/BoardList.tsx`). Flow and Tree place cards for the view only.
+  Claude's comments are notes with `by: "claude"`, `on` and `act`; lines carry a `LINE_KINDS` label and
+  `says`. One edge per pair of cards: a meaning line between two cards already linked goes the other way.
 - **Narrow screens, below 1024px:** GTM chips, the Inbox deck, the bet sentence, the lanes as lists, and cards
   open as sheets.
 

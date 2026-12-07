@@ -46,7 +46,8 @@ import { approveAsset, approveTemplate, decideSuggestion, deleteAsset, DELIVERED
 import { freshWorktree, lookWithGh, pullRequestReady, pushAndOpen, runCommand, watchPullRequests, type GhRun, type PullRequestLook } from "./truth/pullrequest.ts";
 import { namedValues, offerOn, ownAudiences } from "./core/offers.ts";
 import { createProductTruth, type ProductTruth } from "./truth/index.ts";
-import { unannounced, unannouncedDetail, type ShippedDetail } from "./truth/shipped.ts";
+import { recentWork, unannounced, unannouncedDetail, type ShippedDetail } from "./truth/shipped.ts";
+import { FROM_PEOPLE, looseNotes, unsaidFacts, type Openings } from "./core/think.ts";
 import { findLost } from "./truth/lost.ts";
 import { hookInstalled } from "./truth/start.ts";
 import { claimsUsed, quoted, renderCitations, writtenOnly } from "./core/claimtext.ts";
@@ -107,6 +108,10 @@ export interface Gtm {
   // What shipped since the changelog last went out, each commit with a short body and the files it touched.
   shipped(product: string): Promise<{ commits: ShippedDetail[]; problem: string | null }>;
   checksNow(product: string): Promise<GtmChecks>;
+  // What Claude judges openings, conflicts and drift from (get_openings, tract context): facts nothing
+  // public says yet, what people asked in the last 30 days, the person's notes nothing has answered,
+  // and the last 14 days of commits. `problem`: git couldn't be read.
+  openings(product: string): Promise<Openings & { problem: string | null }>;
   // Read the pages the product's facts rest on (each at most once per cache window), then the offer.
   offerNow(product: string): Promise<Offer>;
   // Keep or undo every change in one agent run.
@@ -946,6 +951,27 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const published = (await assetsOf(product)).find((a) => a.kind === "changelog" && a.published)?.published?.on ?? null;
       return unannouncedDetail(await truth.repoOf(product), published);
     },
+    async openings(product) {
+      const offer = await truth.offer(product);
+      const copy = await assetsOf(product);
+      const said = [offer.primaryPromise, offer.offer, ...offer.pillars, ...offer.gtms.flatMap((g) => [g.promise, g.offer]), ...copy.flatMap((a) => [`${a.title}\n${a.body}`, `${a.shown.title}\n${a.shown.body}`])];
+      const since = Date.now() - 30 * 86_400_000;
+      const pinned = new Map<number, string[]>();
+      for (const [card, ids] of await truth.evidence(product)) for (const id of ids) pinned.set(id, [...(pinned.get(id) ?? []), card]);
+      const asks = (await signal.signals({ product }))
+        .filter((x) => x.status !== "dismissed" && (FROM_PEOPLE.has(x.kind) || x.entityId !== null) && atMs(x.createdAt) >= since)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 40)
+        .map((x) => ({ id: x.id, quote: (x.evidence.trim() || x.title).slice(0, 400), source: x.sourceName, url: x.sourceUrl, on: x.createdAt.slice(0, 10), cards: pinned.get(x.id) ?? [] }));
+      const work = recentWork(await truth.repoOf(product));
+      return {
+        unsaid: unsaidFacts(offer.claims, said),
+        asks,
+        loose: looseNotes(await truth.architecture(product)),
+        work: work.commits.map((c) => ({ sha: c.sha, subject: c.subject, on: c.at.slice(0, 10), files: c.more ? [...c.files, `…and ${c.more} more`] : c.files })),
+        problem: work.problem,
+      };
+    },
     async checksNow(product) {
       await Promise.all([links.settle((await truth.architecture(product)).nodes.flatMap((n) => (n.url ? [n.url] : []))), previews.settle(await pageProofs(product))]);
       return checks(product);
@@ -1061,6 +1087,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         lists: await listsOf(product),
         previews: previewsOf,
         requests: await requests.list(product),
+        presence: await requests.presence(product),
         readings: latest,
         runner: null,
         briefs: await board.briefs(product),

@@ -271,6 +271,16 @@ alter table signal_outcomes add column key text;
 alter table signal_outcomes add column event text;
 `;
 
+// Where an agent is working right now, so its cursor on the board says what it's doing and where
+// (show_working). On a request: the cards it's on now, beside the progress line it already had. Without
+// a request: one short-lived line per product and agent, read only while it's fresh. Not in TABLES:
+// nothing here is worth keeping across an import.
+const PRESENCE = `
+alter table agent_requests add column working_on text not null default '[]';
+create table agent_presence (product text not null, who text not null, cards text not null default '[]', doing text not null default '', at text not null, primary key (product, who));
+create trigger agent_presence_changed after insert or update or delete on agent_presence for each statement execute function tract_changed();
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -281,4 +291,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 7, name: "outcome keys", sql: OUTCOME_KEYS },
   { version: 8, name: "portfolio rows", sql: PORTFOLIO_ROWS },
   { version: 9, name: "agent spend", sql: AGENT_SPEND },
+  { version: 10, name: "agent presence", sql: PRESENCE },
 ];
