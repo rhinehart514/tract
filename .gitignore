@@ -4,3 +4,8 @@ dist
 .DS_Store
 e2e/.run
 test-results
+
+# Product explorer: state is committed, screenshots are not
+.product/snapshots/
+.product/spaces/*.html
+.playwright-mcp/

@@ -20,7 +20,7 @@ import { Toolbar } from "@base-ui/react/toolbar";
 import { animate, AnimatePresence, motion, MotionConfig, useIsPresent, useReducedMotion, type AnimationPlaybackControls } from "motion/react";
 import { MousePointer2, Plus, StickyNote, X } from "lucide-react";
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type PointerEvent as RPointerEvent, type ReactNode, type Ref } from "react";
-import { frameOf } from "@core/shapes.ts";
+import { faceName, frameOf } from "@core/shapes.ts";
 import type { Area, ArchEdge, BoardFrame, NodeKind } from "@core/types.ts";
 import { FloatPanel, modalOpen, typing } from "@/components/patterns/FloatPanel";
 import { Button } from "@/components/ui/button";
@@ -54,6 +54,9 @@ export type CanvasHandle = { tidy: () => void; fit: () => void; place: (kind: No
 export type ContextTarget = { kind: "card"; id: string } | { kind: "link"; edge: ArchEdge } | { kind: "frame"; id: string } | { kind: "board"; at: [number, number] };
 // A link's kind: what moves along it. Stored as the link's label.
 export const LINK_KINDS = ["finds", "tries", "pays"] as const;
+// Lines that say what two things mean to each other (src/core/types.ts LINE_KINDS), drawn in their
+// own colour whether or not they're in play. Claude's comment hangs off its card by an "about" line.
+const MEANING: Record<string, string> = { conflicts: "stroke-destructive/80", opening: "stroke-success/80", backs: "stroke-muted-foreground/45", because: "stroke-muted-foreground/35", about: "stroke-claude/35" };
 // Below this zoom the board reads as its frames: each one's totals, and thick arrows between them.
 // Below this the board shows each frame as its totals. Low enough that "fit everything" on a
 // tidied board with roomy lanes still shows the cards.
@@ -176,6 +179,7 @@ export function FreeCanvas({
   pins = {},
   onPin,
   ghosts = null,
+  ghostLines = null,
   claude = null,
   linkNote,
   onLinkKind,
@@ -240,6 +244,8 @@ export function FreeCanvas({
   onPin?: (id: string) => void;
   // Claude's cards waiting for your keep: drawn faded until you keep them.
   ghosts?: Set<string> | null;
+  // Lines Claude drew that wait for your keep (from->to): drawn faded, like its cards.
+  ghostLines?: Set<string> | null;
   // Claude at work, as a cursor: on the cards it's working on, or the middle of the view.
   claude?: { on: string[]; label: string; color?: string } | null;
   // A card's number ("41 sign-ups"), shown under its name when zoomed out too far to read the card.
@@ -1157,8 +1163,8 @@ export function FreeCanvas({
               const lit = litOf(e);
               // Every link is a hairline until a card it touches is selected or under the pointer.
               return (
-                <g key={edgeKey(e)} className={cn(far && "hidden")}>
-                  <path d={p.d} fill="none" strokeWidth={(on ? 2.5 : lit ? 2 : 1) / Math.max(view.k, 0.5)} strokeDasharray={e.label === "tries" ? "5 4" : undefined} className={cn("transition-[stroke,opacity] duration-150", on || lit ? "stroke-selection" : anyLit ? "stroke-muted-foreground/10" : "stroke-muted-foreground/25")} />
+                <g key={edgeKey(e)} className={cn(far && "hidden", ghostLines?.has(`${e.from}->${e.to}`) && "opacity-45")}>
+                  <path d={p.d} fill="none" strokeWidth={(on ? 2.5 : lit ? 2 : MEANING[e.label ?? ""] ? 1.6 : 1) / Math.max(view.k, 0.5)} strokeDasharray={e.label === "tries" || e.label === "opening" ? "5 4" : e.label === "backs" || e.label === "about" ? "2 4" : undefined} className={cn("transition-[stroke,opacity] duration-150", on || lit ? "stroke-selection" : MEANING[e.label ?? ""] ?? (anyLit ? "stroke-muted-foreground/10" : "stroke-muted-foreground/25"))} />
                   <path
                     d={p.d}
                     fill="none"
@@ -1232,11 +1238,14 @@ export function FreeCanvas({
               const p = path(e);
               if (!p) return null;
               const lit = litOf(e) || (picked && edgeKey(picked) === edgeKey(e));
+              // A conflict or an opening always says what it is: that's the point of drawing it.
+              const loud = e.label === "conflicts" || e.label === "opening";
               // What a link carries is said only on the links in play, and at a size you can read.
-              if (!lit) return null;
+              if (!lit && !loud) return null;
+              if (e.label === "about") return null;
               return (
-                <span key={`lbl-${edgeKey(e)}`} aria-hidden="true" className="pointer-events-none absolute z-card-selected rounded-full bg-background px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-selection shadow-card" style={{ left: p.mx, top: p.my, transform: `translate(-50%, -50%) scale(${1 / Math.max(view.k, 0.4)})` }}>
-                  {[e.label, note].filter(Boolean).join(" · ")}
+                <span key={`lbl-${edgeKey(e)}`} aria-hidden={!loud} className={cn("pointer-events-none absolute z-card-selected rounded-full bg-background px-2 py-0.5 text-[11px] font-medium whitespace-nowrap shadow-card", e.label === "conflicts" ? "text-destructive" : e.label === "opening" ? "text-success" : "text-selection")} style={{ left: p.mx, top: p.my, transform: `translate(-50%, -50%) scale(${1 / Math.max(view.k, 0.4)})` }}>
+                  {loud ? (e.says ?? (e.label === "conflicts" ? "these disagree" : "an opening")) : [e.label, e.says, note].filter(Boolean).join(" · ")}
                 </span>
               );
             })}
@@ -1572,7 +1581,7 @@ function CompactFace({ label, figure, face, k, h, room, on }: { label: string; f
         ) : null}
         {face?.running && <span title="Claude fills it" className="absolute top-1 right-1 size-1.5 animate-pulse rounded-full bg-claude" />}
         <span className="flex min-w-0 flex-col justify-center">
-          <span className={cn("block text-xs leading-4 text-foreground", shape === "statement" ? "font-semibold" : shape === "bubble" ? "italic" : "font-medium", nameLines >= 3 ? "line-clamp-3" : nameLines === 2 ? "line-clamp-2" : "truncate")}>{shape === "bubble" ? `“${unquote(label)}”` : label}</span>
+          <span className={cn("block text-xs leading-4 text-foreground", shape === "statement" ? "font-semibold" : shape === "bubble" ? "italic" : "font-medium", nameLines >= 3 ? "line-clamp-3" : nameLines === 2 ? "line-clamp-2" : "truncate")}>{shape === "bubble" ? `“${unquote(faceName(label))}”` : faceName(label)}</span>
           {line && lines >= 2 && (
             <span className={cn("flex items-center gap-1.5 text-xs leading-4 tabular-nums", face?.down ? "text-destructive" : "text-muted-foreground", face?.quote && "italic")}>
               <span className="truncate">{line}</span>

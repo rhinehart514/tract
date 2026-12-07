@@ -60,11 +60,13 @@ As of PR #43, December 2026 ([adr 0019](adr/0019-one-board-five-sections.md)):
   - the open GTM's name, which opens the GTMs list, Compare and the file;
   - the numbers;
   - "Claude is working";
-  - one pill that counts what needs a look and opens the Inbox, the checks and Getting started;
+  - one pill that counts what needs a look and opens the Inbox and the checks;
   - ⌘K.
 - **One board, no left panel.** The canvas takes the full width, in five sections left to right: Market,
-  Product, Presence, Distribution, Growth (`COLUMNS` in `views/story/plain.tsx`). Tidy (⌘K, or "Lay out by
-  section" on a board never sorted) lays it out as a bento of regions (`src/core/layout.ts`). Cards show a glance,
+  Product, Presence, Distribution, Growth (`COLUMNS` in `views/story/plain.tsx`). Tidy (⌘K, and once on its own when a board
+  with no sections first opens, or one whose cards belong to a section it has no region for) lays it out as a bento
+  of regions (`src/core/layout.ts`). A section still named for the old Map (Who, Where, Proof, Pay) shows its
+  section's name; a `lane-N` frame past the fifth (an older board's Notes) is not a section. Cards show a glance,
   not a sentence: their name, and what Tract read from their page ("2 facts · 2 to check"). The bet is a
   widget in Growth (id `w:bet`); ⌘K puts Sources, Facts, Shipped and Drafts on the board. Layers float over
   the board from the toolbar (remembered in `localStorage` under `tract:layers`).
@@ -79,6 +81,10 @@ As of PR #43, December 2026 ([adr 0019](adr/0019-one-board-five-sections.md)):
   capabilities, and Claude's advice when it gave some), Live (the page with its facts and proof, or a
   rival's changes), Result, On the board, Their words, Proof, Copy, Changes, then Properties folded at the foot. A section with nothing
   in it is hidden.
+- **Layouts and modes** (docs/intent.md): Map, Flow, Tree and List in the top bar, and Think or Run
+  (`web/src/lib/boardview.ts`, `views/board/BoardList.tsx`). Flow and Tree place cards for the view only.
+  Claude's comments are notes with `by: "claude"`, `on` and `act`; lines carry a `LINE_KINDS` label and
+  `says`. One edge per pair of cards: a meaning line between two cards already linked goes the other way.
 - **Narrow screens, below 1024px:** GTM chips, the Inbox deck, the bet sentence, the lanes as lists, and cards
   open as sheets.
 
@@ -127,6 +133,11 @@ screenshot. The `design-verdicts` skill does this.
 
 ## Traps earlier sessions hit
 
+- **Home rows are kept in the store** (`portfolio_rows`, `src/home.ts`). Change what a row holds or how it's
+  worked out and bump `VERSION` there, or every product shows its old row until something else changes.
+- **The fixture board has no sections**, so opening it would lay it out (and write the file) once.
+  `playwright.config.ts` marks it laid out already through `storageState`; a test that wants the
+  first-open layout clears `tract:laid-out:strelva` itself (see `board.spec.ts`).
 - **Date tests fail after 7pm US Eastern**, because UTC has rolled over to the next day. They fail on main too.
   Run the gate as `TZ=UTC pnpm check`.
 - **Timing tests flake when the machine is busy** (`import.test.ts`, `live.test.ts`). Rerun the file alone
@@ -152,8 +163,10 @@ screenshot. The `design-verdicts` skill does this.
   - `Find` (the ⌘K button; its `combobox`, then an `option` by name runs a command). Compare GTMs, Replay
     today and Checkpoints are ⌘K commands now, not buttons;
   - `Layers`;
-  - the `Inbox`, `Checks`, `GTMs`, `Every write`, `Getting started` and `Waiting for an agent` regions
+  - the `Inbox`, `Checks`, `GTMs`, `Every write` and `Waiting for an agent` regions
     (`Checkpoints` only after the ⌘K command);
+  - a post's send buttons are `Approve and open X` (then `Yes, approve and open X` when a check needs vouching),
+    and the `Did it go out` group with `Yes, it's out`; tests route x.com and bsky.app to an empty page;
   - decisions in the Inbox are held 6 seconds with Undo in the toast before they're sent: poll the file
     with a longer timeout, or check the toast's words ("Dropped", "Accepted").
 

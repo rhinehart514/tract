@@ -25,7 +25,7 @@ import { api } from "@/lib/api";
 import { holdDecision, isHeld, saidOf, useHeld } from "@/lib/held";
 import { keys } from "@/lib/queries";
 import { cn } from "@/lib/utils";
-import { mainOf } from "./Gate";
+import { fullOf, mainOf, shortOf, vouches } from "./Gate";
 import { PeopleSheet } from "./People";
 
 // How many decisions show before "more": five on a wide screen, three on a phone.
@@ -141,6 +141,8 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
   // Products Tract can't read (file gone or broken) aren't in the table's numbers; they still get a row.
   const broken = summaries.filter((p) => p.problem);
   const betOf = (product: string) => rows.find((r) => r.product === product)?.bet ?? null;
+  // A decision in a few words, the same words its product's Inbox and Start here use; a group keeps its own.
+  const titleOf = (d: Decision) => (d.group ? d.title : shortOf(d, betOf(d.product)));
   // What waits on you in one product: the same items its Inbox lists and its pill counts.
   const waitingIn = (product: string) => flat.filter((d) => d.product === product && !isHeld(held, d.product, d.id)).length;
 
@@ -336,7 +338,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
                       <button type="button" onClick={() => onOpen(m.product)} className="w-40 shrink-0 truncate text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
                         {m.name}
                       </button>
-                      <p className="min-w-0 flex-1 truncate text-sm text-foreground">{m.title}</p>
+                      <p className={cn("min-w-0 flex-1 text-sm text-foreground", !vouches(m) && "truncate")}>{vouches(m) ? fullOf(m) : shortOf(m, betOf(m.product))}</p>
                       {!d.batch && (
                         <Button size="sm" variant="ghost" disabled={busy === key} onClick={() => (mm?.run ? (mm.hold ? holdDecision(m.product, m.id, saidOf(mm.label), mm.run, refresh, (e) => setError(e.message)) : run(key, mm.run)) : onOpen(m.product, m.id))}>
                           {mm?.label ?? "Open"}
@@ -368,8 +370,8 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
                   </button>
                 )}
                 <div className="min-w-0">
-                  <p className="text-base font-medium break-words text-foreground">{d.title}</p>
-                  {d.sub && <p className="line-clamp-2 text-sm text-muted-foreground">{d.sub}</p>}
+                  <p className="truncate text-base font-medium text-foreground">{titleOf(d)}</p>
+                  {!d.group && vouches(d) && <p className="text-sm text-muted-foreground">{fullOf(d)}</p>}
                   {showInside}
                 </div>
                 {button}
@@ -383,8 +385,8 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
                   </button>
                 </div>
                 <div className="space-y-1">
-                  <p className="text-base font-medium break-words text-foreground">{d.title}</p>
-                  {d.sub && <p className="line-clamp-3 text-sm text-muted-foreground">{d.sub}</p>}
+                  <p className="text-base font-medium break-words text-foreground">{titleOf(d)}</p>
+                  {!d.group && vouches(d) && <p className="text-sm text-muted-foreground">{fullOf(d)}</p>}
                   {showInside}
                 </div>
                 {inside}

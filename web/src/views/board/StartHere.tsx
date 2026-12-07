@@ -79,7 +79,7 @@ export function StartHere({ product, items, bet, proposal, actions, onChanged, o
             <>
               {main && (
                 <Button size="sm" disabled={busy !== null} onClick={() => (main.run ? run(first.id, main.run, main.hold ? saidOf(main.label) : undefined) : main.open?.(actions))}>
-                  {main.label === "Prepare the pull request" ? "Prepare the PR" : main.label}
+                  {main.label}
                 </Button>
               )}
               {first.kind === "count" && first.ref?.change !== undefined && (

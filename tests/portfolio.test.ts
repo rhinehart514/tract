@@ -62,7 +62,9 @@ describe("the portfolio home", () => {
 
   it("counts a bet on products with results from every product's results by ref", async () => {
     await gtm.truth.setBet("gamma", { stage: "testing", says: "Running GTM through Tract makes results visible", test: { by: "2027-02-01", pass: "3 products with results tied to their links" }, primary: "Products with results", log: [{ on: "2026-12-01", stage: "testing", why: "" }] });
-    expect((await gtm.waiting("gamma", TODAY)).map((i) => i.kind)).toContain("count");
+    // It counts itself from every product's results by ref: nothing to ask, and it stands at 0, not "not counted".
+    expect((await gtm.waiting("gamma", TODAY)).map((i) => i.kind)).not.toContain("count");
+    expect((await gtm.portfolio(TODAY)).find((r) => r.product === "gamma")).toMatchObject({ uncounted: false, counted: { n: 0, says: "Counting itself" } });
     // Alpha's result names a piece of its copy; beta's ref names none, so it traces to nothing.
     await gtm.assets.save("alpha", "launch-post", { kind: "post", title: "", body: "Out now: https://alpha.dev" });
     await gtm.recordOutcome({ product: "alpha", ref: "launch-post", kind: "signup", value: 1, observedAt: "2026-12-04", source: "you", createdBy: "you" });

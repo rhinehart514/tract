@@ -7,12 +7,13 @@
 // product, and what it's betting. Below 1024px it stacks into lists.
 
 import { AnimatePresence } from "motion/react";
-import { ArrowUp, Check, ChevronDown, ChevronRight, Globe, Handshake, Layers, MessageCircle, MousePointerClick, Plus, Radio, Repeat, Search, Shield, Undo2, Users, X } from "lucide-react";
+import { ArrowUp, ChevronDown, Globe, Handshake, Layers, MessageCircle, MousePointerClick, Plus, Radio, Repeat, Search, Shield, Undo2, Users, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMedia } from "@/hooks/useMedia";
 import { useKeys } from "@/hooks/useKeys";
 import { ContextMenu, type MenuAction } from "@/components/patterns/ContextMenu";
 import { hintLearned, hintUsed } from "@/lib/hints";
+import { BOARD_LAYOUTS, BOARD_MODES, flowLayout, LAYOUT_LABEL, readPref, treeLayout, writePref, type BoardLayout, type BoardMode } from "@/lib/boardview";
 import { frameOf } from "@core/shapes.ts";
 import type { ContextTarget } from "@/components/signature/FreeCanvas";
 import { AddButton, AddCopy, CardEditor, EmptyBoard, NoteEditor } from "./board/parts";
@@ -29,21 +30,22 @@ import { StartHere } from "./board/StartHere";
 import { ResultsPull } from "@/components/patterns/ResultsPull";
 import { atMs, cameBackWords, shortLine, totalsOf } from "@core/outcomes.ts";
 import { AREA_BG } from "./story/StoryCard";
+import { BoardList } from "./board/BoardList";
 import { areaOf, SHAPE_LABEL, shapeOf } from "@core/shapes.ts";
 import { sinceLine, suggestBet } from "@core/dates.ts";
-import { primaryOf } from "@core/bet.ts";
 import { realDrop } from "@core/noise.ts";
-import { bindingOf, unitOne } from "@core/binding.ts";
+import { countsItself } from "@core/binding.ts";
 import { Above, AboveLine, BAR_INPUT, type Command } from "./board/Bar";
 import { cardTag, LANE_COPY, laneSlot, PLACEABLE } from "./board/lanes";
 import { rebase } from "@core/architecture.ts";
-import type { AgentRequest, ArchNode, Architecture, BoardFrame, Asset, AssetKind, BoardChange, GtmChecks, NodeKind, NodeStatus, Offer, Snapshot, Workspace } from "@core/types.ts";
+import type { AgentRequest, ArchEdge, ArchNode, Architecture, BoardFrame, Asset, AssetKind, BoardChange, GtmChecks, NodeKind, NodeStatus, Offer, Snapshot, Workspace } from "@core/types.ts";
 import { modalOpen, typing } from "@/components/patterns/FloatPanel";
 import { ConfirmDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet } from "@/components/ui/sheet";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { toast } from "@/components/ui/toast";
 import { NO_VIEW, type PanelView } from "@/lib/route";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -64,7 +66,7 @@ import { StoryCard, type Card } from "./story/StoryCard";
 import { ListSection, ListSheet, listWords } from "./board/List";
 import { SectionSheet } from "./board/SectionSheet";
 import { sectionStats, statsWords } from "@core/sections.ts";
-import { CATCH_UP_ASKED, catchUpAsk, sectionAsk } from "@core/asks.ts";
+import { actAsk, CATCH_UP_ASKED, catchUpAsk, groupAsk, sectionAsk, THINK_ASKED, thinkAsk } from "@core/asks.ts";
 import { countShort } from "@core/lists.ts";
 import { unquote } from "@core/claimtext.ts";
 import { PageDetail, RivalDetail, factsOn, useThings } from "./things/Live";
@@ -159,9 +161,20 @@ const groupTitle = (col: number, group: number): string | null => (group === 99 
 const sectionOfFrame = (f: BoardFrame): number | null => {
   const byArea = f.area ? COLUMNS.findIndex((c) => c.area === f.area) : -1;
   if (byArea >= 0) return byArea;
-  if (f.id.startsWith("lane-")) return Number(f.id.slice(5));
+  // Only a lane that is one of the five: an older board's "lane-5" was its Notes, not a section.
+  const lane = f.id.startsWith("lane-") ? Number(f.id.slice(5)) : -1;
+  if (Number.isInteger(lane) && lane >= 0 && lane < COLUMNS.length) return lane;
   const byName = COLUMNS.findIndex((c) => c.title.toLowerCase() === f.label.trim().toLowerCase());
   return byName >= 0 ? byName : null;
+};
+// The lane names boards had before the five sections (the Map's Who / Where / Proof / Pay). A
+// section still wearing one shows, and is saved with, its section's own name, so its name and its
+// question agree. A name you gave it yourself stays.
+const OLD_LANE_NAMES = new Set(["who", "where", "proof", "pay"]);
+const namedForSection = (f: BoardFrame): BoardFrame => {
+  const col = sectionOfFrame(f);
+  const c = col === null ? undefined : COLUMNS[col];
+  return c && OLD_LANE_NAMES.has(f.label.trim().toLowerCase()) ? { ...f, label: c.title } : f;
 };
 const hostOf = (url: string | undefined): string | null => (url ? (/^https?:\/\/(?:www\.)?([^/:?#]+)/i.exec(url)?.[1]?.toLowerCase() ?? null) : null);
 // A section's width on the canvas (FreeCanvas lays sections out at this pitch).
@@ -219,6 +232,13 @@ export function ProductView({
   onActed?: () => void;
 }) {
   const wide = useMedia(WIDE);
+  // How the board is laid out (the same cards every way) and whether you're thinking or running it.
+  // Remembered per browser; the board itself doesn't change.
+  const [layout, setLayoutState] = useState<BoardLayout>(() => readPref("tract:layout", BOARD_LAYOUTS, "map"));
+  const [mode, setModeState] = useState<BoardMode>(() => readPref("tract:mode", BOARD_MODES, "run"));
+  const setLayout = (l: BoardLayout) => (setLayoutState(l), writePref("tract:layout", l));
+  const setMode = (m: BoardMode) => (setModeState(m), writePref("tract:mode", m));
+  const think = mode === "think";
   // Replaying the day: the board as it was after one write, read-only, until Esc.
   const [replay, setReplay] = useState<{ snaps: Snapshot[]; i: number } | null>(null);
   const shown = replay ? (replay.snaps[replay.i]?.board ?? ws.architecture) : ws.architecture;
@@ -289,9 +309,6 @@ export function ProductView({
   const [sectionOpen, setSectionOpen] = useState<number | null>(null);
   const [menu, setMenu] = useState<{ target: ContextTarget; x: number; y: number } | null>(null);
   const [zoomedOut, setZoomedOut] = useState(false);
-  const [checklistHidden, setChecklistHidden] = useState(() => localStorage.getItem(`tract:checklist:${ws.product}`) === "hidden");
-  // Folded to its progress by default: what to do next is the Inbox's job.
-  const [checklistOpen, setChecklistOpen] = useState(false);
   // Back after a while: a catch-up pass through what happened, before the board. The first visit
   // just marks the time.
   const [catchUpFor, setCatchUpFor] = useState<string | null>(() => {
@@ -444,7 +461,7 @@ export function ProductView({
   // Frames change as one list, with any cards that moved along (a frame dragged with its cards, Tidy).
   const setFrames = (frames: BoardFrame[], moves: Record<string, [number, number]>) => {
     const was = prod.frames ?? [];
-    const said = Object.keys(moves).length && frames.length >= was.length ? (frames.some((f) => f.id.startsWith("lane-")) && !was.some((f) => f.id.startsWith("lane-")) ? "Tidied into frames" : "Moved a frame") : frames.length > was.length ? "Added a frame" : frames.length < was.length ? "Removed a frame" : "Changed a frame";
+    const said = Object.keys(moves).length && frames.length >= was.length ? (frames.some((f) => f.id.startsWith("lane-")) && !was.some((f) => f.id.startsWith("lane-")) ? "Laid out by section" : "Moved a frame") : frames.length > was.length ? "Added a frame" : frames.length < was.length ? "Removed a frame" : "Changed a frame";
     commit({ ...prod, frames, nodes: prod.nodes.map((n) => (moves[n.id] ? { ...n, at: moves[n.id] } : n)) }, said, said === "Moved a frame" || said === "Changed a frame");
     // The board's widgets move with Tidy and with their frame too; where they sit is kept apart.
     const widgetMoves = Object.fromEntries(Object.entries(moves).filter(([id]) => isWidget(id)));
@@ -633,7 +650,7 @@ export function ProductView({
       />
     ) : (
       <>
-        <StoryCard card={c} ws={ws} proofs={proofs.byNode.get(c.node.id) ?? []} lane={inList ? "" : cardTag(c.node.kind)} selected={selection.includes(c.node.id)} onOpen={() => select([c.node.id])} picture={pictureOf(c.node)} logo={logoFor(c.node.label, c.node.url)} quote={(c.node.kind === "audience" || c.node.kind === "competitor") && !ws.lists[c.node.id]?.total ? quoteOf(c.node.id) : null} stats={statsOf(c.node.id)} />
+        <StoryCard card={c} ws={ws} proofs={proofs.byNode.get(c.node.id) ?? []} lane={inList ? "" : cardTag(c.node.kind)} selected={selection.includes(c.node.id)} onOpen={() => select([c.node.id])} picture={pictureOf(c.node)} logo={logoFor(c.node.label, c.node.url)} quote={(c.node.kind === "audience" || c.node.kind === "competitor") && !ws.lists[c.node.id]?.total ? quoteOf(c.node.id) : null} stats={think ? null : statsOf(c.node.id)} think={think} onAct={c.node.act ? () => { const n = c.node; void askAbout(n.on ? [n.on] : [], actAsk(n.label, n.act ?? ""), n.act ?? "").then(() => remove(n)); } : undefined} onDismiss={c.node.kind === "note" && c.node.by === "claude" ? () => remove(c.node) : undefined} />
         {chips(ws.assets.filter((a) => a.card === c.node.id))}
         {replay && (ws.heat[c.node.id] ?? 0) >= 2 && (
           // How often this card changed today: the warmer, the more it was rewritten.
@@ -750,6 +767,7 @@ export function ProductView({
       })()}
       untrue={untrue.has(a.id)}
       results={ws.results[a.id]?.line ?? null}
+      thread={ws.threads[a.id] ?? null}
       requests={ws.requests}
       onAsk={(i, asked) => void askAbout(a.card ? [a.card] : [], i, asked)}
       onChanged={onReload}
@@ -969,6 +987,9 @@ export function ProductView({
 
   const commands: Command[] = [
     ...COLUMNS.map((c, col) => ({ id: `section-${col}`, label: `Section: ${c.title}, ${c.question.toLowerCase()}`, run: () => setSectionOpen(col) })),
+    { id: "think", label: `${THINK_ASKED}: Claude brings openings, conflicts and drift onto the board`, run: () => void askAbout([], thinkAsk(), THINK_ASKED).then(() => toast.show("Claude is thinking on the board")) },
+    ...BOARD_LAYOUTS.map((l) => ({ id: `layout-${l}`, label: `Layout: ${LAYOUT_LABEL[l]}`, run: () => setLayout(l) })),
+    { id: "mode", label: think ? "Run the board: numbers and status back" : "Think: quiet the numbers, bring notes and ideas forward", run: () => setMode(think ? "run" : "think") },
     { id: "catch-up", label: `${CATCH_UP_ASKED}: Claude reads the site, the web and your tools onto the board`, run: () => void askAbout([], catchUpAsk(), CATCH_UP_ASKED) },
     ...([
       [WIDGET.sources, "Sources"],
@@ -1363,7 +1384,7 @@ export function ProductView({
     const uncounted = ws.waiting.some((t) => t.id === "count");
     const verbs: Verb[] = uncounted ? [{ label: "Count it", run: gateActions.count }] : bet?.says ? [claudeDoes("Check pace", `Is the bet "${bet.says}" on pace for ${bet.test?.pass ?? "its target"}? Read the latest count and say yes or no in one line, then the one thing that would move it most.`)] : [{ label: "Write it", run: gateActions.bet }];
     // Its name on the board when zoomed out: the count against the target.
-    const n = ws.betCount?.n ?? bet?.count?.n ?? null;
+    const n = ws.betCount?.n ?? bet?.count?.n ?? (countsItself(ws.countProposal, bet.binding) ? 0 : null);
     const label = !bet?.says ? "No bet yet" : uncounted || n === null ? `Bet · not counted · ${bet.test?.pass ?? ""}`.trim() : `Bet · ${n} of ${bet.test?.pass ?? "?"}`;
     boardWidgets.push({ id: WIDGET.bet, label, open: bet?.says ? openBet : gateActions.bet, render: (on) => <BetWidget ws={ws} selected={on} verbs={verbs} /> });
   }
@@ -1387,6 +1408,15 @@ export function ProductView({
   const widgetX = GROWTH * LANE_W;
   const widgetY0 = cardYs.length ? Math.min(...cardYs) : 0;
   const WIDGET_Y = [0, 210, 400, 560, 700];
+  // Flow and Tree place the same cards by rule, for this view only: nothing moves in the file.
+  const arranged = useMemo(() => {
+    if (layout === "flow") return { ...flowLayout(prod.nodes, prod.edges, sectionAt, COLUMNS.length, (c) => COLUMNS[c]?.title ?? ""), loose: [] as string[] };
+    if (layout === "tree") return { ...treeLayout(prod.nodes, prod.edges), frames: [] as BoardFrame[] };
+    return null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layout, prod]);
+  // Each comment of Claude's hangs off the card it's about by a faint line, drawn only, never saved.
+  const aboutEdges: ArchEdge[] = prod.nodes.filter((n) => n.kind === "note" && n.by === "claude" && n.on && prod.nodes.some((m) => m.id === n.on)).map((n) => ({ from: n.on ?? "", to: n.id, label: "about" }));
   const widgetItems = boardWidgets.map((w, i) => ({ id: w.id, label: w.label, kind: "widget" as NodeKind, at: widgetAt[w.id] ?? things?.layout[w.id] ?? ([widgetX, widgetY0 + (WIDGET_Y[i] ?? i * 180)] as [number, number]), w: 240 }));
   const moveWidgets = (to: Record<string, [number, number]>) => {
     setWidgetAt((m) => ({ ...m, ...to }));
@@ -1487,9 +1517,14 @@ export function ProductView({
   // sits on them. While Claude works, the cursor sits on what it's working on.
   const ghosts = last && !settled ? new Set(last.added) : null;
   const working = running[0] ?? null;
-  const claudeCursor = working
-    ? { on: working.selection, label: `Claude · ${working.progress || working.steps.at(-1) || "reading"}`.slice(0, 48), color: agentColor("Claude") }
-    : ghosts?.size
+  // An agent answering over MCP says where it is (show_working): on an open request, or with none.
+  const saying = working ?? ws.requests.find((r) => r.status === "open" && r.on?.length && r.progress) ?? null;
+  const present = (ws.presence ?? [])[0] ?? null;
+  const claudeCursor = saying
+    ? { on: saying.on?.length ? saying.on : saying.selection, label: `Claude · ${saying.progress || saying.steps.at(-1) || "reading"}`.slice(0, 48), color: agentColor("Claude") }
+    : present
+      ? { on: present.on, label: `${present.who === "Claude Code" ? "Claude" : present.who} · ${present.doing}`.slice(0, 48), color: agentColor(present.who) }
+      : ghosts?.size
       ? { on: last?.added ?? [], label: agentLabel === "Claude Code" ? "Claude" : agentLabel, color: agentColor(agentLabel) }
       : null;
   // A link between two cards that each have a number carries the share that got through.
@@ -1513,7 +1548,8 @@ export function ProductView({
     return parts.length ? parts.join(" · ") : `${ids.length} ${ids.length === 1 ? "card" : "cards"}`;
   };
 
-  // What the catch-up pass walks through: Claude's change, what waits on you, and numbers that moved.
+  // What the catch-up pass walks through: what happened while you were away (Claude's change, numbers
+  // that moved, results that came back). What waits on you is Start here's job, not the tour's.
   const catchUpSteps: CatchUpStep[] = [];
   if (last && !settled)
     catchUpSteps.push({
@@ -1530,8 +1566,6 @@ export function ProductView({
         </div>
       ),
     });
-  for (const t of ws.waiting.slice(0, 6))
-    catchUpSteps.push({ id: `wait-${t.id}`, card: t.ref?.card ?? null, kicker: "Waiting on you", body: <Gate flat product={ws.product} items={[t]} bet={bet} onChanged={onReload} actions={gateActions} /> });
   for (const [id, list] of Object.entries(ws.readings)) {
     const r = list[0];
     const n = prod.nodes.find((x) => x.id === id);
@@ -1585,6 +1619,44 @@ export function ProductView({
     canvas.current?.focus(id);
   }, []);
   const catchingUp = wide && catchUpFor === ws.product && catchUpSteps.length > 0 && !empty;
+  // A board never sorted into the five sections lays itself out once, the first time it opens here
+  // (adr 0022): a card already inside a section's region stays in it, and the toast's Undo puts every
+  // card back where it was. Once tried, never again on its own; ⌘K "Tidy into frames" does it by hand.
+  // A board sorted before it had all five (an older board with no Distribution) does the same once,
+  // so cards of a section with no region get one instead of sitting in Notes.
+  const sectioned = (prod.frames ?? []).filter((f) => sectionOfFrame(f) !== null);
+  const lacking =
+    sectioned.length > 0 &&
+    prod.nodes.some((n) => {
+      if (n.kind === "note" || frameOf(n.at, sectioned)) return false;
+      const col = laneOfKind(sectionKind(n))[0];
+      return !sectioned.some((f) => sectionOfFrame(f) === col);
+    });
+  const unsorted = wide && !replay && !catchingUp && prod.nodes.length > 3 && (sectioned.length === 0 || lacking);
+  const layoutKey = sectioned.length ? `tract:sections-filled:${ws.product}` : `tract:laid-out:${ws.product}`;
+  useEffect(() => {
+    if (!unsorted) return;
+    const key = layoutKey;
+    const done = () => {
+      try {
+        return localStorage.getItem(key) !== null;
+      } catch {
+        return true;
+      }
+    };
+    if (done()) return;
+    // After the cards have drawn, so each is laid out at its real height.
+    const t = window.setTimeout(() => {
+      if (done() || !canvas.current) return;
+      try {
+        localStorage.setItem(key, "1");
+      } catch {
+        return;
+      }
+      canvas.current.tidy();
+    }, 400);
+    return () => window.clearTimeout(t);
+  }, [unsorted, layoutKey]);
   // Last seen is when you last really looked: the catch-up finished (it marks the time itself), or
   // you were on the board a while and then left. A reload, a glance, or leaving mid catch-up doesn't
   // count, so coming back after an hour still shows what happened.
@@ -1645,6 +1717,8 @@ export function ProductView({
   const faceOf = (id: string): CardFace | null => {
     const n = prod.nodes.find((x) => x.id === id);
     if (!n) return null;
+    // A note is its words, never a logo a word in it happens to match; Claude's reads as speech.
+    if (n.kind === "note") return { shape: n.by === "claude" ? "bubble" : null, logo: null, image: null, line: null, quote: null };
     const r = latest(id);
     return {
       ...FACE_OF_KIND[sectionKind(n)],
@@ -1765,6 +1839,11 @@ export function ProductView({
         ) : (
           <>
             <span className="px-1.5 text-xs text-muted-foreground">{ids.length} selected</span>
+            {(() => {
+              // Two or more notes picked together: Claude makes them one idea, if they are one.
+              const notes = prod.nodes.filter((n) => ids.includes(n.id) && n.kind === "note" && n.by !== "claude");
+              return notes.length >= 2 ? barButton("Make one idea", "I", () => void askAbout(notes.map((n) => n.id), groupAsk(notes.map((n) => n.label)), "Make these one idea").then(() => toast.show("Claude: making them one idea")), "solid") : null;
+            })()}
             {barButton("Frame them", "F", frameIt)}
             {barButton("Ask Claude", "A", askAboutSelection)}
             {barButton(`Delete ${ids.length}`, "⌫", () => removeMany(ids), "danger")}
@@ -1856,22 +1935,13 @@ export function ProductView({
   // One line at the foot of the canvas that teaches the next thing, until you've done it three times.
   const hint = (() => {
     const pick = (id: string, text: string) => (hintLearned(id) ? null : { id, text });
-    if (ghosts?.size) return pick("keep", `${agentLabel === "Claude Code" ? "Claude" : agentLabel}'s new cards are faded: Tab keeps them, U undoes`);
-    if (zoomedOut && prod.frames?.length) return pick("far", "Each frame shows its totals; zoom in to see its cards");
-    if (selection.length > 1) return pick("multi", "F frames them · A asks Claude about them · ⌫ deletes · right-click for more");
-    if (selection.length === 1) return pick("select", "Double-click to edit · A asks Claude · F frames it · right-click for more");
-    if ((prod.frames ?? []).length > 1 && prod.nodes.length > 8) return pick("overview", "Zoom out (⌘ −) to see each frame's totals");
-    return pick("start", "Click a card to select it · double-click the board for a note · ⌘K finds anything · ? lists the keys");
+    if (ghosts?.size) return pick("keep", "Claude's new cards: Tab keeps · U undoes");
+    if (zoomedOut && prod.frames?.length) return pick("far", "Zoom in for cards");
+    if (selection.length > 1) return pick("multi", "A asks Claude · F frames");
+    if (selection.length === 1) return pick("select", "A asks Claude · double-click edits");
+    if ((prod.frames ?? []).length > 1 && prod.nodes.length > 8) return pick("overview", "⌘ − for totals");
+    return pick("start", "⌘K finds anything · ? keys");
   })();
-  // First run, in the GTM's own terms: four things that make Tract useful, each a click away.
-  const checklist = [
-    { id: "bet", label: "Write the bet", done: Boolean(bet?.says), run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true })) },
-    { id: "board", label: "Keep Claude's first board", done: prod.nodes.length > 0 && (!last || settled), run: () => (last && !settled ? keep() : undefined) },
-    // In the bet's own unit ("Count your first visitor"), ticked only once something has counted it.
-    { id: "count", label: `Count your first ${unitOne(bindingOf(bet))}`, done: Boolean(bet?.count || bet?.tally?.length || ws.betCount || primaryOf(bet?.primary, counters)), run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true })) },
-    { id: "copy", label: "Publish or send one piece of copy", done: ws.assets.some((a) => a.published || a.delivered), run: () => (ws.assets[0] ? showAsset(ws.assets[0].id) : setPop("copy")) },
-  ];
-  const checklistShown = wide && !checklistHidden && checklist.some((c) => !c.done);
 
   // The Claude tab: about the selection, or the whole GTM when nothing is selected.
   const claudeScope = selection;
@@ -2055,10 +2125,18 @@ export function ProductView({
             </Popover>
               </>
             )}
-            <span className="mx-1 h-4 w-px shrink-0 bg-border" aria-hidden="true" />
-            <NumbersStrip bare readings={ws.readings} nodes={ws.architecture.nodes} bet={bet} activity={ws.activity} onCard={(id) => showCards([id])} />
+            {!think && (
+              <>
+                <span className="mx-1 h-4 w-px shrink-0 bg-border" aria-hidden="true" />
+                <NumbersStrip bare readings={ws.readings} nodes={ws.architecture.nodes} bet={bet} activity={ws.activity} onCard={(id) => showCards([id])} />
+              </>
+            )}
           </div>
-          <span aria-hidden="true" />
+          {/* The same board four ways, and whether you're thinking on it or running it. */}
+          <div className="flex items-center gap-2">
+            <SegmentedControl label="Layout" value={layout} options={BOARD_LAYOUTS.map((l) => ({ value: l, label: LAYOUT_LABEL[l] }))} onValueChange={setLayout} />
+            <SegmentedControl<BoardMode> label="Mode" value={mode} options={[{ value: "think", label: "Think" }, { value: "run", label: "Run" }]} onValueChange={setMode} />
+          </div>
           <div className="flex min-w-0 items-center justify-end gap-1.5">
             {running.length > 0 && (
               <button type="button" onClick={() => setTab("claude")} className="flex h-7 min-w-0 items-center gap-2 rounded-full bg-muted px-3 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-selection">
@@ -2069,6 +2147,7 @@ export function ProductView({
             <ChecksPill checks={lookChecks} waiting={ws.waiting.length} open={checksOpen} onOpenChange={setChecksOpen}>
               <InboxList
                 items={ws.waiting}
+                bet={bet}
                 open={inboxOpen}
                 onOpen={(t) => {
                   setChecksOpen(false);
@@ -2096,55 +2175,6 @@ export function ProductView({
                     : null
                 }
               />
-              {checklistShown && (
-                <section aria-label="Getting started" className="border-t border-border px-2 py-2">
-                  <div className="flex h-8 items-center gap-1 pr-1">
-                    <h2 className="min-w-0 flex-1">
-                      <button type="button" aria-expanded={checklistOpen} onClick={() => setChecklistOpen((o) => !o)} className="flex w-full items-center gap-2 rounded-item px-2 py-1 text-left text-xs font-medium text-muted-foreground outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
-                        <ChevronRight className={cn("size-3.5 shrink-0 transition-transform duration-150", checklistOpen && "rotate-90")} aria-hidden="true" />
-                        Getting started · {checklist.filter((c) => c.done).length} of {checklist.length}
-                        <span className="ml-auto h-1 w-12 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-                          <span className="block h-full rounded-full bg-success" style={{ width: `${(checklist.filter((c) => c.done).length / checklist.length) * 100}%` }} />
-                        </span>
-                      </button>
-                    </h2>
-                    {checklistOpen && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          localStorage.setItem(`tract:checklist:${ws.product}`, "hidden");
-                          setChecklistHidden(true);
-                        }}
-                        className="px-1 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:underline"
-                      >
-                        Hide
-                      </button>
-                    )}
-                  </div>
-                  {checklistOpen && (
-                    <ul className="space-y-px pt-1">
-                      {checklist.map((c) => (
-                        <li key={c.id}>
-                          <button
-                            type="button"
-                            disabled={c.done}
-                            onClick={() => {
-                              setChecksOpen(false);
-                              c.run();
-                            }}
-                            className="flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left text-[12.5px] outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-selection disabled:hover:bg-transparent"
-                          >
-                            <span className={cn("grid size-4 shrink-0 place-items-center rounded-full ring-1", c.done ? "bg-success text-background ring-success" : "ring-border")} aria-hidden="true">
-                              {c.done && <Check className="size-2.5" strokeWidth={3} />}
-                            </span>
-                            <span className={c.done ? "text-muted-foreground line-through" : "text-foreground"}>{c.label}</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </section>
-              )}
             </ChecksPill>
             <Tooltip label="Find cards, GTMs and commands" keys="⌘K">
               <button type="button" aria-label="Find" onClick={() => setPalette(true)} className="flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs text-muted-foreground ring-1 ring-border outline-none hover:text-foreground focus-visible:ring-selection">
@@ -2161,14 +2191,28 @@ export function ProductView({
                 <div className="canvas-fill grid h-full place-items-center p-6">
                   <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} onAdd={(st) => (st ? addNamed(st.kind, st.label, st.at) : add("audience", [0, 0]))} />
                 </div>
+              ) : layout === "list" ? (
+                <BoardList
+                  nodes={prod.nodes}
+                  edges={prod.edges}
+                  sectionOf={(n) => COLUMNS[sectionAt(n)]?.title ?? "Loose"}
+                  selected={selection}
+                  think={think}
+                  onOpen={(id) => {
+                    select([id]);
+                    setTab("card");
+                  }}
+                  onAct={(n) => void askAbout(n.on ? [n.on] : [], actAsk(n.label, n.act ?? ""), n.act ?? "").then(() => remove(n))}
+                  onDismiss={remove}
+                />
               ) : (
                 <FreeCanvas
                   handle={canvas}
-                  fitKey={`${ws.product}/${ws.page}`}
+                  fitKey={`${ws.product}/${ws.page}/${layout}`}
                   fitTop={104}
                   focus={selected ? { id: selected } : null}
-                  items={[...widgetItems, ...cards.map((c) => ({ id: c.node.id, label: c.node.label, kind: sectionKind(c.node), at: c.node.at ?? [0, 0] }))]}
-                  edges={prod.edges}
+                  items={[...(arranged ? [] : widgetItems), ...cards.map((c) => ({ id: c.node.id, label: c.node.label, kind: sectionKind(c.node), at: arranged?.at[c.node.id] ?? c.node.at ?? [0, 0] }))]}
+                  edges={[...prod.edges, ...aboutEdges]}
                   selected={selection}
                   kinds={PLACEABLE}
                   renderCard={(id) => {
@@ -2190,6 +2234,8 @@ export function ProductView({
                   onMove={(to) => {
                     const ws2 = Object.fromEntries(Object.entries(to).filter(([id]) => isWidget(id)));
                     const cs = Object.fromEntries(Object.entries(to).filter(([id]) => !isWidget(id)));
+                    // Flow and Tree are placed by rule: a card dragged there settles back.
+                    if (arranged) return toast.show(`Cards move on the Map. ${LAYOUT_LABEL[layout]} places them by their links.`);
                     if (Object.keys(ws2).length) moveWidgets(ws2);
                     if (Object.keys(cs).length) moveTo(cs);
                   }}
@@ -2202,7 +2248,7 @@ export function ProductView({
                     setEditing(id);
                   }}
                   onLink={(from, to) => !isWidget(from) && !isWidget(to) && link(from, to)}
-                  onUnlink={unlink}
+                  onUnlink={(e) => e.label !== "about" && unlink(e)}
                   laneOf={laneOfKind}
                   laneTitle={(col) => COLUMNS[col]?.title ?? "Notes"}
                   laneHead={(col) => {
@@ -2215,6 +2261,7 @@ export function ProductView({
                   sectionOf={sectionOfFrame}
                   laneArea={(col) => COLUMNS[col]?.area}
                   ghosts={ghosts}
+                  ghostLines={last && !settled && last.lines?.length ? new Set(last.lines) : null}
                   claude={claudeCursor}
                   linkNote={linkNote}
                   onLinkKind={setLinkKind}
@@ -2230,8 +2277,8 @@ export function ProductView({
                     return r ? `${amount(r.value)} ${r.label}` : null;
                   }}
                   flashes={flashes}
-                  frames={prod.frames ?? []}
-                  onFrames={setFrames}
+                  frames={(arranged ? arranged.frames : (prod.frames ?? [])).map(namedForSection)}
+                  onFrames={arranged ? undefined : setFrames}
                   pins={pins}
                   onPin={(id) => openInbox(ws.waiting.find((t) => t.ref?.card === id)?.id ?? null)}
                   open={null}
@@ -2260,12 +2307,6 @@ export function ProductView({
                         <p role="status" className="pointer-events-none rounded-full bg-selection px-3 py-1 text-xs font-medium text-background shadow-card">
                           Following {prod.nodes.find((n) => n.id === pathFrom)?.label ?? "this buyer"} · P or Esc stops
                         </p>
-                      )}
-                      {/* A board whose cards aren't sorted into the five sections yet: one click lays it out. */}
-                      {!catchingUp && !replay && !route && prod.nodes.length > 3 && !(prod.frames ?? []).some((f) => sectionOfFrame(f) !== null) && (
-                        <button type="button" onClick={() => canvas.current?.tidy()} className="pointer-events-auto rounded-full bg-background px-3 py-1 text-xs font-medium text-foreground shadow-card ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection">
-                          Lay out by section
-                        </button>
                       )}
                       {hint && !catchingUp && !replay && !route && (
                         <p key={hint.id} role="note" className="pointer-events-none rounded-full bg-background/85 px-3 py-1 text-xs text-muted-foreground shadow-card backdrop-blur-sm">
@@ -2470,3 +2511,4 @@ export function ProductView({
     </div>
   );
 }
+

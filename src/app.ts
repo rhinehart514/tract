@@ -9,7 +9,7 @@
 
 import { basename } from "node:path";
 import { checkpointsOf, checkpointWords, chanceShort, nextCheckpoint, paceInput, paceOf, paceWords, perWeek, primaryOf } from "./core/bet.ts";
-import { bindingOf, boundWords, countBet, countsProducts, proposeBinding, type BoundCount, type CountProposal } from "./core/binding.ts";
+import { bindingOf, boundWords, countBet, countsItself, countsProducts, proposeBinding, type BoundCount, type CountProposal } from "./core/binding.ts";
 import { codeTools, codeToolsNow } from "./truth/codetools.ts";
 import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
 import { localDay } from "./core/dates.ts";
@@ -46,12 +46,14 @@ import { approveAsset, approveTemplate, decideSuggestion, deleteAsset, DELIVERED
 import { freshWorktree, lookWithGh, pullRequestReady, pushAndOpen, runCommand, watchPullRequests, type GhRun, type PullRequestLook } from "./truth/pullrequest.ts";
 import { namedValues, offerOn, ownAudiences } from "./core/offers.ts";
 import { createProductTruth, type ProductTruth } from "./truth/index.ts";
-import { unannounced, unannouncedDetail, type ShippedDetail } from "./truth/shipped.ts";
+import { recentWork, unannounced, unannouncedDetail, type ShippedDetail } from "./truth/shipped.ts";
+import { FROM_PEOPLE, looseNotes, unsaidFacts, type Openings } from "./core/think.ts";
 import { findLost } from "./truth/lost.ts";
 import { hookInstalled } from "./truth/start.ts";
 import { claimsUsed, quoted, renderCitations, writtenOnly } from "./core/claimtext.ts";
 import { INDEX, placesNamed } from "./core/distribution.ts";
 import { fillInstruction, fillPrefix, jobKey, listCounts, parseJob, type Job, type JobRun, type ListInfo, type ListRow } from "./core/lists.ts";
+import { isWebUrl } from "./core/ref.ts";
 // Every channel's length and count limits, by check id.
 const LIMIT_IDS = new Set(Object.values(INDEX).flatMap((r) => r.limits.map((l) => l.id)));
 import { ClaimChange } from "./truth/index.ts";
@@ -106,6 +108,10 @@ export interface Gtm {
   // What shipped since the changelog last went out, each commit with a short body and the files it touched.
   shipped(product: string): Promise<{ commits: ShippedDetail[]; problem: string | null }>;
   checksNow(product: string): Promise<GtmChecks>;
+  // What Claude judges openings, conflicts and drift from (get_openings, tract context): facts nothing
+  // public says yet, what people asked in the last 30 days, the person's notes nothing has answered,
+  // and the last 14 days of commits. `problem`: git couldn't be read.
+  openings(product: string): Promise<Openings & { problem: string | null }>;
   // Read the pages the product's facts rest on (each at most once per cache window), then the offer.
   offerNow(product: string): Promise<Offer>;
   // Keep or undo every change in one agent run.
@@ -301,6 +307,15 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         }),
       ]),
     );
+  };
+  const threadsOf = async (product: string, copy: Asset[]): Promise<Record<string, string>> => {
+    const replying = copy.filter((a) => a.replies.length);
+    if (!replying.length) return {};
+    const url = new Map((await signal.signals({ product })).flatMap((s) => (s.sourceUrl && isWebUrl(s.sourceUrl) ? [[s.id, s.sourceUrl] as const] : [])));
+    return Object.fromEntries(replying.flatMap((a) => {
+      const u = a.replies.map((id) => url.get(id)).find(Boolean);
+      return u ? [[a.id, u]] : [];
+    }));
   };
   const quotesOf = async (product: string): Promise<Quote[]> => Object.values(await saidOf(product)).flat();
 
@@ -516,7 +531,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const proposed = bet.binding?.from === "you" ? null : await proposalFor(product, bet);
       const step = proposed?.step ?? null;
       const what = bet.primary ? bet.primary.toLowerCase() : "it";
-      items.push({ id: "count", kind: "count", title: step ? `${step} to count ${what}` : "The bet has never been counted", sub: step ? `${proposed?.why ?? ""} Or count it by hand on the bet. Ends ${day(bet.test.by)}.`.trim() : `Ends ${day(bet.test.by)}. Nothing counts ${what} yet, so there's no chance to show.`, ref: null });
+      // Counting itself already (Tract's own results, a granted tool): nothing to ask.
+      if (!countsItself(proposed, bet.binding)) items.push({ id: "count", kind: "count", title: step ? `${step} to count ${what}` : "The bet has never been counted", sub: step ? `${proposed?.why ?? ""} Or count it by hand on the bet. Ends ${day(bet.test.by)}.`.trim() : `Ends ${day(bet.test.by)}. Nothing counts ${what} yet, so there's no chance to show.`, ref: null });
     }
     // Words ready to go out, then words Claude wrote for you to read.
     const assets = await assetsOf(product);
@@ -852,7 +868,10 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const items = await waiting(p.id, today);
     const all = await outcomes.list(p.id);
     const pulled = await outcomes.lastPull(p.id);
-    const uncounted = b?.stage === "testing" && !(await everCounted(p.id, b));
+    const never = b?.stage === "testing" && !(await everCounted(p.id, b));
+    // A bet that counts itself stands at 0 until something comes back, not "not counted".
+    const self = never && b ? countsItself(await proposalFor(p.id, b), b.binding) : false;
+    const uncounted = never && !self;
     const people = peopleLine(countsOf(await relationshipsFor(p.id, today)));
     const anchors = [...o.claims, ...o.held].flatMap((c) => (c.anchor ? [c.anchor] : []));
     // How much of the board something measures: a tool's number on it, or finds on its list.
@@ -861,7 +880,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const pinnedTo = await truth.evidence(p.id);
     const measured = { n: steps.filter((x) => (numbered[x.id]?.length ?? 0) > 0 || (pinnedTo.get(x.id)?.length ?? 0) > 0).length, of: steps.length };
     return {
-      row: { people, measured, uncounted, results: shortLine(totalsOf(all)), pulled: pulled?.at ?? null, waiting: items.length, next: items[0]?.title ?? null, product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due },
+      row: { people, measured, uncounted, results: shortLine(totalsOf(all)), pulled: pulled?.at ?? null, waiting: items.length, next: items[0]?.title ?? null, product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : self ? { n: 0, says: "Counting itself" } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due },
       source: { product: p.id, name: p.name, daysLeft: b?.stage === "testing" ? daysLeft : null, items },
       summary: { truthVersion: o.version, open: (await signal.signals({ product: p.id, status: "open" })).length, claims: claimCounts, waiting: items.length },
       watch: [...new Set(anchors.flatMap((a) => (a.kind === "url" ? [] : [a.path])))],
@@ -931,6 +950,27 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     async shipped(product) {
       const published = (await assetsOf(product)).find((a) => a.kind === "changelog" && a.published)?.published?.on ?? null;
       return unannouncedDetail(await truth.repoOf(product), published);
+    },
+    async openings(product) {
+      const offer = await truth.offer(product);
+      const copy = await assetsOf(product);
+      const said = [offer.primaryPromise, offer.offer, ...offer.pillars, ...offer.gtms.flatMap((g) => [g.promise, g.offer]), ...copy.flatMap((a) => [`${a.title}\n${a.body}`, `${a.shown.title}\n${a.shown.body}`])];
+      const since = Date.now() - 30 * 86_400_000;
+      const pinned = new Map<number, string[]>();
+      for (const [card, ids] of await truth.evidence(product)) for (const id of ids) pinned.set(id, [...(pinned.get(id) ?? []), card]);
+      const asks = (await signal.signals({ product }))
+        .filter((x) => x.status !== "dismissed" && (FROM_PEOPLE.has(x.kind) || x.entityId !== null) && atMs(x.createdAt) >= since)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 40)
+        .map((x) => ({ id: x.id, quote: (x.evidence.trim() || x.title).slice(0, 400), source: x.sourceName, url: x.sourceUrl, on: x.createdAt.slice(0, 10), cards: pinned.get(x.id) ?? [] }));
+      const work = recentWork(await truth.repoOf(product));
+      return {
+        unsaid: unsaidFacts(offer.claims, said),
+        asks,
+        loose: looseNotes(await truth.architecture(product)),
+        work: work.commits.map((c) => ({ sha: c.sha, subject: c.subject, on: c.at.slice(0, 10), files: c.more ? [...c.files, `…and ${c.more} more`] : c.files })),
+        problem: work.problem,
+      };
     },
     async checksNow(product) {
       await Promise.all([links.settle((await truth.architecture(product)).nodes.flatMap((n) => (n.url ? [n.url] : []))), previews.settle(await pageProofs(product))]);
@@ -1047,6 +1087,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         lists: await listsOf(product),
         previews: previewsOf,
         requests: await requests.list(product),
+        presence: await requests.presence(product),
         readings: latest,
         runner: null,
         briefs: await board.briefs(product),
@@ -1064,6 +1105,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         // Commits since the changelog was last published: what you shipped that nobody's heard about.
         unshipped: unannounced(repo, copy.find((a) => a.kind === "changelog" && a.published)?.published?.on ?? null),
         said: await saidOf(product),
+        threads: await threadsOf(product, copy),
         bet: offer.bet,
         commitCheck: hookInstalled(repo),
         waiting: await waiting(product),

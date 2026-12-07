@@ -6,7 +6,7 @@
 
 import { Building2, Handshake, Radio, Shield, User, Users } from "lucide-react";
 import type { ReactNode } from "react";
-import { AREA_LABEL, areaOf, shapeOf } from "@core/shapes.ts";
+import { AREA_LABEL, areaOf, faceName, shapeOf } from "@core/shapes.ts";
 import type { Area, ArchNode, Claim, NodeKind, Workspace } from "@core/types.ts";
 import { Tooltip } from "@/components/ui/tooltip";
 import { amount, Trend } from "@/lib/arch";
@@ -44,6 +44,18 @@ function Glyph({ node, className }: { node: ArchNode; className: string }) {
 const shortUrl = (url: string): string => url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
 
 // The number a metric card leads with, and the words after it.
+// The short name on the face; the full words stay for screen readers and in the card's panel.
+export const FaceText = ({ label }: { label: string }) => {
+  const short = faceName(label);
+  if (short === label) return <>{label}</>;
+  return (
+    <>
+      <span aria-hidden="true">{short}</span>
+      <span className="sr-only">{label}</span>
+    </>
+  );
+};
+
 const splitNumber = (label: string): [string, string] => {
   const m = /^([+-]?[$€£]?\d[\d,.]*\s*(?:k|m|%|\/\s*mo)?)\s*[·:-]?\s*(.*)$/i.exec(label.trim());
   return m ? [m[1] ?? label, m[2] ?? ""] : [label, ""];
@@ -108,6 +120,9 @@ export function StoryCard({
   logo = null,
   quote = null,
   stats = null,
+  onAct,
+  onDismiss,
+  think = false,
 }: {
   card: Card;
   ws: Workspace;
@@ -122,6 +137,11 @@ export function StoryCard({
   quote?: string | null;
   // What Tract read from its real page, in a few words ("2 facts · 2 to check", "3 changes").
   stats?: string | null;
+  // A comment Claude left: do the one thing it offers, or clear it away.
+  onAct?: () => void;
+  onDismiss?: () => void;
+  // Thinking, not running: a card that's still an idea shows as a dashed outline.
+  think?: boolean;
 }) {
   const { node: n, fresh } = card;
   const shape = shapeOf(n);
@@ -131,7 +151,8 @@ export function StoryCard({
   const meta = stats || lane || "";
   const changed = fresh === "changed";
   const signal = <SignalLine node={n} ws={ws} proofs={proofs} />;
-  const ring = cn(selected && "ring-2 ring-selection", fresh === "added" && !selected && "outline-1 -outline-offset-1 outline-dashed outline-muted-foreground/60");
+  const sketch = think && n.kind !== "note" && n.status === "idea";
+  const ring = cn(selected && "ring-2 ring-selection", fresh === "added" && !selected && "outline-1 -outline-offset-1 outline-dashed outline-muted-foreground/60", sketch && !selected && "bg-background/70! shadow-none! outline-[1.5px] -outline-offset-1 outline-dashed outline-muted-foreground/50");
   const wrap = (body: ReactNode, cls: string, label?: string) => (
     <div id={`card-${n.id}`} className={cn("transition-shadow duration-150 ease-out", cls, ring)}>
       <button type="button" onClick={onOpen} aria-pressed={selected} aria-label={label} className={cn(FACE, "rounded-[inherit]")}>
@@ -139,6 +160,31 @@ export function StoryCard({
       </button>
     </div>
   );
+
+  // A note Claude left is a comment in the margin: its words, the one thing it offers to do, and a
+  // way to clear it. It's Claude talking, so it reads as Claude, not as paper.
+  if (n.kind === "note" && n.by === "claude")
+    return (
+      <div id={`card-${n.id}`} role="group" aria-label={`Claude: ${n.label}`} className={cn("rounded-[14px_14px_14px_4px] bg-background px-3 py-2.5 shadow-card ring-1 ring-claude/30", ring)}>
+        <button type="button" onClick={onOpen} aria-pressed={selected} className={cn(FACE, "text-[13px] leading-snug text-foreground")}>
+          <span className="font-medium text-claude">Claude</span> · {n.label}
+        </button>
+        {(n.act || onDismiss) && (
+          <span className="mt-2 flex flex-wrap items-center gap-1.5">
+            {n.act && onAct && (
+              <button type="button" onClick={onAct} className="rounded-md bg-foreground px-2 py-1 text-[12px] font-medium text-background hover:bg-foreground/85">
+                {n.act}
+              </button>
+            )}
+            {onDismiss && (
+              <button type="button" onClick={onDismiss} className="rounded-md px-2 py-1 text-[12px] text-muted-foreground ring-1 ring-border hover:text-foreground">
+                {n.act ? "Not now" : "Clear"}
+              </button>
+            )}
+          </span>
+        )}
+      </div>
+    );
 
   // A sticky note is just its words, on warm paper.
   if (shape === "note") return wrap(<span className="block min-h-20 px-3.5 py-3 text-sm whitespace-pre-wrap text-(--note-ink)">{n.label}</span>, "rounded-[4px_4px_4px_14px] bg-(--note) shadow-card", `Note: ${n.label}`);
@@ -152,7 +198,7 @@ export function StoryCard({
             {pic ? <img src={pic} alt="" className="size-full object-cover object-top" /> : logo ? <img src={logo} alt="" className="size-4.5" /> : <Glyph node={n} className="size-4" />}
           </span>
           <span className="min-w-0 flex-1 space-y-0.5">
-            <span className="block text-sm leading-snug font-medium text-foreground">{n.label}</span>
+            <span className="block text-sm leading-snug font-medium text-foreground"><FaceText label={n.label} /></span>
             <Meta area={area} text={meta} changed={changed} />
           </span>
         </span>
@@ -168,7 +214,7 @@ export function StoryCard({
       <div id={`card-${n.id}`} className="space-y-1.5">
         <div className={cn("rounded-[18px_18px_18px_5px] bg-background shadow-card", ring)}>
           <button type="button" onClick={onOpen} aria-pressed={selected} className={cn(FACE, "rounded-[inherit] px-4 py-3 text-[15px] leading-snug text-foreground")}>
-            {n.label}
+            <FaceText label={n.label} />
           </button>
         </div>
         <span className="block space-y-1 px-1.5">
@@ -194,7 +240,7 @@ export function StoryCard({
         )}
         {img && <img src={img} alt="" className="block h-28 w-full object-cover" />}
         <span className={cn("block space-y-1 px-3 pb-3", n.url ? "pt-2" : "pt-3")}>
-          <span className="block text-sm font-medium text-foreground">{n.label}</span>
+          <span className="block text-sm font-medium text-foreground"><FaceText label={n.label} /></span>
           <Meta area={area} text={meta} changed={changed} />
           {signal}
         </span>
@@ -224,7 +270,7 @@ export function StoryCard({
           <span className="font-medium text-foreground">{BUILD_WORDS[n.status]}</span>
         </span>
         <span className="block text-sm font-medium text-foreground">
-          {n.label}
+          <FaceText label={n.label} />
           <span className="sr-only">, bet, {BUILD_WORDS[n.status]}</span>
         </span>
         <span className="block h-[3px] rounded-full bg-muted" aria-hidden="true">
@@ -239,7 +285,7 @@ export function StoryCard({
   if (shape === "statement")
     return wrap(
       <span className="block space-y-2 px-4 py-3.5">
-        <span className="line-clamp-3 block text-[17px] leading-snug font-medium tracking-[-0.01em] text-foreground">{n.label}</span>
+        <span className="line-clamp-3 block text-[17px] leading-snug font-medium tracking-[-0.01em] text-foreground"><FaceText label={n.label} /></span>
         <Meta area={area} text={meta} changed={changed} />
         {signal}
       </span>,
@@ -252,7 +298,7 @@ export function StoryCard({
     return wrap(
       <span className="block space-y-2 px-3.5 py-3">
         <span className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 text-sm font-medium text-foreground">{n.label}</span>
+          <span className="min-w-0 flex-1 text-sm font-medium text-foreground"><FaceText label={n.label} /></span>
           <span className="text-[11px] font-medium text-foreground">{BUILD_WORDS[n.status]}</span>
         </span>
         <span className="flex gap-1" aria-label={`Stage: ${BUILD_WORDS[n.status]}`}>
@@ -275,7 +321,7 @@ export function StoryCard({
             {n.image ? <img src={n.image} alt="" className="size-full object-cover" /> : logo ? <img src={logo} alt="" className="size-7" /> : <Glyph node={n} className="size-6" />}
           </button>
         </div>
-        <span className="max-w-full text-center text-sm font-medium text-foreground">{n.label}</span>
+        <span className="max-w-full text-center text-sm font-medium text-foreground"><FaceText label={n.label} /></span>
         <Meta area={area} text={meta} changed={changed} />
       </div>
     );
@@ -283,7 +329,7 @@ export function StoryCard({
   // A group: a dashed region with its name, for a segment, market or campaign.
   return wrap(
     <span className="block space-y-1.5 p-3">
-      <span className="block text-sm font-medium text-foreground">{n.label}</span>
+      <span className="block text-sm font-medium text-foreground"><FaceText label={n.label} /></span>
       <Meta area={area} text={meta} changed={changed} />
       {signal}
     </span>,

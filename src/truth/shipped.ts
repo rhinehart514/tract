@@ -127,3 +127,36 @@ export const unannouncedDetail = (repo: string, since: string | null): { commits
     problem: null,
   };
 };
+
+// The work of the last few days, whatever it was announced as: what Claude reads for drift (work
+// that serves no current intent). Merges and housekeeping are left out; each commit keeps the files
+// it touched, so the subject isn't all there is to go on.
+export interface Work {
+  sha: string;
+  subject: string;
+  at: string;
+  files: string[];
+  more: number;
+}
+const WORK_MAX = 30;
+const WORK_FILES = 8;
+export const recentWork = (repo: string, days = 14): { commits: Work[]; problem: string | null } => {
+  if (!existsSync(join(repo, ".git"))) return { commits: [], problem: null };
+  let out: string;
+  try {
+    out = execFileSync("git", ["-C", repo, "log", "--no-merges", `--since=${days} days ago`, "--format=%x1e%h%x1f%s%x1f%cI%x1f", "--name-only", "-n", String(WORK_MAX * 2)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000, maxBuffer: 16 * 1024 * 1024 });
+  } catch (e) {
+    return { commits: [], problem: `Couldn't read git history: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}` };
+  }
+  const commits = out
+    .split("\x1e")
+    .map((rec) => rec.split("\x1f"))
+    .filter((p) => p.length === 4 && Boolean(p[0]?.trim()))
+    .map(([sha = "", subject = "", at = "", names = ""]) => {
+      const files = names.split("\n").map((f) => f.trim()).filter(Boolean);
+      return { sha: sha.trim(), subject: subject.trim(), at: at.trim(), files: files.slice(0, WORK_FILES), more: Math.max(0, files.length - WORK_FILES) };
+    })
+    .filter((c) => c.subject && !HOUSEKEEPING.test(c.subject))
+    .slice(0, WORK_MAX);
+  return { commits, problem: null };
+};

@@ -6,12 +6,14 @@
 //   tract status                  what to decide first across every product, then each product: its bet, its test, its number
 //   tract check [--strict] [--web]   fail when a fact's proof changed or is gone (CI and the commit hook); --web reads pages too
 //   tract hooks                   run tract check before every commit in this repo
+//   tract proof [product]         write PROOF.md and tract-proof.svg here: each fact beside its proof, and the bet's number
 //   tract facts                   each fact and whether its code still proves it
 //   tract facts confirm <id|--all>   confirm facts whose proof you checked
 //   tract facts --history <id>    every version a fact (or belief, number, decision) has had, and who made each
 //   tract facts prove [--force]   look in the code for proof of facts only your docs back (Haiku, $0.10 cap)
 //   tract change "<what>" [--card id] [--why "..."]   Claude prepares a pull request that changes the product ($2 cap)
 //   tract changes [--start <id>]  changes to the product's code: proposed, waiting on your merge, merged
+//   tract context                 in a repo with a .tract file: a short brief for a coding session (the plugin's SessionStart hook)
 //   tract mcp                     serve the agent interface over stdio
 //   tract connect                 how to add the tract MCP to Codex, Cursor, T3 Code or any other agent
 //   tract watch [product]         every write to a product as it happens, in plain words
@@ -54,6 +56,7 @@ import { createProductTruth } from "./truth/index.ts";
 import { quoted } from "./core/claimtext.ts";
 import { checkOffer, factState, FIX_IN_APP } from "./truth/check.ts";
 import { localDay, shortDay, sinceLine } from "./core/dates.ts";
+import { BADGE_FILE, PAGE_FILE, proofBadge, proofLine, proofPage } from "./core/proof.ts";
 import { checkStartable, expandHome, installHook, MARKETING_NOTES, marketingNotes, startRepo } from "./truth/start.ts";
 import type { WebProof } from "./truth/anchors.ts";
 import { pageExcerpt, readPageNow } from "./signal/previews.ts";
@@ -64,6 +67,7 @@ import { proveLine } from "./canvas/proving.ts";
 import { likelySame } from "./core/subjects.ts";
 import { countsOf, peopleLine, RELATIONSHIP_STAGES } from "./core/relationships.ts";
 import { SUBJECT_KIND_WORDS, SUBJECT_KINDS } from "./core/types.ts";
+import { sessionBrief } from "./core/think.ts";
 
 const [cmd = "open", ...args] = process.argv.slice(2);
 const cwd = process.cwd();
@@ -473,6 +477,35 @@ switch (cmd) {
     if (failed) fail(`${failed} problem${failed === 1 ? "" : "s"} in ${o.name}'s .tract file. ${factFailed ? FIX_IN_APP : "Open Tract to settle them."}`);
     break;
   }
+  case "proof": {
+    // Written into the repo, not hosted: committing them is the person's yes, and `tract proof` again
+    // brings them up to date.
+    // Read-only like tract check: it never registers the repo. The bet's number comes from the store
+    // when this repo is a product Tract already knows.
+    if (!hasTract(cwd)) fail("Run this in a repo with a .tract file.");
+    const g = await gtm();
+    const offer = await attempt(() => g.truth.inspect(cwd));
+    const listed = await g.truth.list();
+    // The count comes from the product this repo is, never another one named on the command line.
+    const known = listed.find((p) => resolve(p.dir) === resolve(cwd));
+    if (args[0] && args[0] !== (known?.id ?? offer.product)) fail(`This repo is ${known?.id ?? offer.product}, not ${args[0]}. Run tract proof in ${args[0]}'s repo.`);
+    const row = known ? (await g.portfolioRow(known.id)).row : null;
+    // Unregistered, the file's own count still stands.
+    const n = row ? (row.primary?.value ?? row.counted?.n ?? row.bet?.count?.n ?? null) : (offer.bet?.count?.n ?? null);
+    const head = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd, encoding: "utf8" });
+    const input = {
+      name: offer.name,
+      facts: offer.claims.filter((c) => c.kind === undefined || c.kind === "fact"),
+      bet: offer.bet?.says ? { says: offer.bet.says, n: row?.uncounted ? null : n, pass: offer.bet.test?.pass ?? null, by: offer.bet.test?.by ?? null } : null,
+      commit: head.status === 0 ? head.stdout.trim() || null : null,
+      today: localDay(),
+    };
+    writeFileSync(join(cwd, BADGE_FILE), proofBadge(input));
+    writeFileSync(join(cwd, PAGE_FILE), proofPage(input));
+    out(`✓ ${proofLine(input)}: wrote ${PAGE_FILE} and ${BADGE_FILE}.`);
+    out(`  In the README: [![${proofLine(input)}](./${BADGE_FILE})](./${PAGE_FILE})`);
+    break;
+  }
   case "hooks": {
     if (!hasTract(cwd)) fail("Run this in a repo with a .tract file.");
     const r = installHook(cwd);
@@ -591,6 +624,43 @@ switch (cmd) {
     });
     // Stay open until Ctrl-C.
     setInterval(() => undefined, 60_000);
+    break;
+  }
+  case "context": {
+    // Runs at the start of every coding session (the plugin's SessionStart hook): it never fails
+    // the session. Outside a Tract repo, or on any error, it prints nothing and exits 0.
+    const repo = ((): string | null => {
+      for (let d = resolve(cwd); ; d = resolve(d, "..")) {
+        if (hasTract(d)) return d;
+        if (d === resolve(d, "..") || d === homedir()) return null;
+      }
+    })();
+    if (!repo) process.exit(0);
+    try {
+      const g = await createGtm(await connectStore());
+      const known = (await g.truth.list()).find((p) => resolve(p.dir) === repo);
+      const product = known?.id ?? (await g.truth.register(repo)).product;
+      const offer = await g.truth.offer(product);
+      const row = (await g.portfolioRow(product).catch(() => null))?.row ?? null;
+      const n = row?.primary?.value ?? row?.counted?.n ?? row?.bet?.count?.n ?? offer.bet?.count?.n ?? null;
+      const board = await g.truth.architecture(product);
+      const { pages, page } = await g.truth.pages(product);
+      const label = (id: string | undefined) => board.nodes.find((x) => x.id === id)?.label || id || null;
+      out(
+        sessionBrief({
+          name: offer.name,
+          promise: offer.primaryPromise,
+          buyer: offer.audiences.find((a) => a.id === "default")?.who ?? offer.audiences[0]?.who ?? "",
+          bet: offer.bet ? { says: offer.bet.says, pass: offer.bet.test?.pass || null, by: offer.bet.test?.by || null, n: row?.uncounted ? null : n } : null,
+          gtm: pages.find((p) => p.id === page)?.name ?? page,
+          notes: board.nodes.filter((x) => x.kind === "note").map((x) => ({ label: x.label, by: x.by === "claude" ? "claude" : "you", on: x.on ? label(x.on) : null, act: x.act ?? null })),
+          openings: await g.openings(product),
+        }),
+      );
+    } catch {
+      // A brief is a nicety: a session starts without one.
+    }
+    process.exit(0);
     break;
   }
   case "mcp": {
@@ -905,5 +975,5 @@ switch (cmd) {
     break;
   }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, start, init, open, status, digest, check, ci, watch, hooks, facts, change, changes, mcp, connect, register, channels, outcomes, results, people, subjects, store, doctor.`);
+    fail(`Unknown command "${cmd}". Try: setup, start, init, open, status, digest, check, ci, watch, hooks, facts, change, changes, context, mcp, connect, register, channels, outcomes, results, people, subjects, store, doctor.`);
 }

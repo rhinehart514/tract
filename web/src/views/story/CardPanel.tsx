@@ -515,7 +515,7 @@ function Said({ quotes, edits }: { quotes: Quote[]; edits: CardEdits }) {
       {/* One line until you paste: then where you heard it, and Add. */}
       <Textarea
         aria-label="What someone said, in their words"
-        placeholder={quotes.length ? "Paste another, word for word" : "Paste what someone said, word for word"}
+        placeholder={quotes.length ? "Paste another" : "Paste their words"}
         value={quote}
         rows={1}
         className="min-h-8 resize-none py-1.5 text-[13px] [field-sizing:content]"

@@ -366,7 +366,20 @@ export interface ArchNode {
   // What belongs on its list, in words ("events in Buffalo this month"): the rule Claude fills it by
   // when its job is on (core/lists.ts). The rows are finds pinned to it, in Postgres.
   find?: string;
+  // A note Claude left (by: "claude") is a comment in the margin: `on` is the card it's about, and `act`
+  // the one thing it offers to do about it ("Make it an idea"). Pressing it asks Claude to do just that.
+  on?: string;
+  act?: string;
 }
+
+// What a line between two things means, beyond the workflow's finds / tries / pays. `says` on the line
+// carries the words: what disagrees on a conflict, why on an opening.
+//   backs: a note, quote or fact that backs an idea
+//   because: the intent a piece of work serves
+//   conflicts: two things that disagree (drawn red)
+//   opening: people asked for it, it's already true, nobody's said so (drawn green, dashed)
+export const LINE_KINDS = ["backs", "because", "conflicts", "opening"] as const;
+export type LineKind = (typeof LINE_KINDS)[number];
 
 // How a card looks: nine shapes cover every kind of thing a go-to-market touches, plus the sticky note.
 export const SHAPES = ["entity", "quote", "page", "metric", "bet", "statement", "stage", "channel", "container", "note"] as const;
@@ -412,12 +425,15 @@ export interface BoardChange {
   settled?: true;
   // The agent run (one prompt) it belongs to; a run is kept or undone as one.
   run?: string;
+  // Lines (from->to) it drew or rewrote. Like cards it added, they wait until kept and undo with it.
+  lines?: string[];
 }
 
 export interface ArchEdge {
   from: string;
   to: string;
   label?: string;
+  says?: string;
 }
 
 export interface Architecture {
@@ -449,6 +465,8 @@ export interface AgentRequest {
   progress: string;
   // Every step it took, in order.
   steps: string[];
+  // The cards the agent says it's on right now (show_working); empty while it hasn't said.
+  on?: string[];
   // Who answered: the agent that resolved it, or the one gtm started.
   agent: string;
   response: string;
@@ -458,6 +476,15 @@ export interface AgentRequest {
   costUsd: number | null;
   durationMs: number | null;
   model: string;
+}
+
+// An agent working on the board without a request (show_working): who, the cards it's on, what it's
+// doing, and when it last said so. Short-lived: only fresh ones are read.
+export interface Presence {
+  who: string;
+  on: string[];
+  doing: string;
+  at: string;
 }
 
 // A change to the product's own code that serves the bet (docs/adr/0010). An agent may propose it;
@@ -584,6 +611,8 @@ export interface Workspace {
   assets: Asset[];
   // What buyers said, in their exact words, by the card it's about.
   said: Record<string, Quote[]>;
+  // A reply's thread, by copy id: where the first person it answers said it, so the reply goes there.
+  threads: Record<string, string>;
   // Commits since the changelog was last published (merges and housekeeping left out).
   unshipped: { commits: { sha: string; subject: string; at: string }[]; problem: string | null };
   // Whether commits in this repo run tract check first.
@@ -607,6 +636,8 @@ export interface Workspace {
   // What Tract would count the bet by and from where, until the person accepts it; with the one
   // smallest step that makes it countable when no granted tool can see it. Null when a tool's reading counts it.
   countProposal: import("./binding.ts").CountProposal | null;
+  // Agents working on the board without a request, and what each says it's doing (show_working).
+  presence?: Presence[];
   // Results recorded in the last 30 days, newest last (no people in them): what came back since you last looked.
   recentResults: import("./outcomes.ts").Outcome[];
   // The last pull of results, and what pulls spent in the last 24 hours against the daily ceiling.

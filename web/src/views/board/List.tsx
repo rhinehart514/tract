@@ -85,7 +85,6 @@ export function ListSection({ product, node, list, measured, onRule, onOpen, onC
           Fill it now
         </Button>
       </div>
-      {!node.find?.trim() && <p className="text-xs text-muted-foreground">Say what belongs on it, and Claude can fill it.</p>}
       {error && (
         <p role="alert" className="text-xs text-destructive">
           {error}

@@ -4,7 +4,7 @@
 // same thing twice while the first is still on its way returns the first, and a
 // request left running when Tract stopped is marked failed so it can be asked again.
 
-import type { AgentRequest } from "../core/types.ts";
+import type { AgentRequest, Presence } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { json, num, numOrNull, str, type Row, type Sql } from "../shared/sql.ts";
 
@@ -16,6 +16,11 @@ export interface AgentRequests {
   list(product?: string, status?: AgentRequest["status"]): Promise<AgentRequest[]>;
   start(id: number, agent: string): Promise<AgentRequest>;
   progress(id: number, text: string): Promise<void>;
+  // show_working: what an agent is doing on a request and the cards it's on now, open or running.
+  working(id: number, on: string[], doing: string): Promise<AgentRequest>;
+  // show_working without a request: a short-lived line per product and agent, and the fresh ones.
+  present(product: string, who: string, on: string[], doing: string): Promise<void>;
+  presence(product: string, freshMs?: number): Promise<Presence[]>;
   resolve(id: number, response: string, agent?: string): Promise<AgentRequest>;
   // A proposal or board change made for a request. While Tract's own run is on it, the change is a
   // step of that run and the run's end closes it; an open request (an agent over MCP) is answered by it.
@@ -40,6 +45,7 @@ const toRequest = (r: Row): AgentRequest => ({
   status: str(r.status) as AgentRequest["status"],
   progress: str(r.progress),
   steps: json<string[]>(r.steps, []),
+  on: json<string[]>(r.working_on, []),
   agent: str(r.agent),
   response: str(r.response),
   createdAt: str(r.created_at),
@@ -48,6 +54,8 @@ const toRequest = (r: Row): AgentRequest => ({
   model: str(r.model),
 });
 
+// How long a line from show_working (without a request) stays on the board after the agent last said it.
+export const PRESENCE_MS = 2 * 60_000;
 const live = (r: AgentRequest) => r.status === "open" || r.status === "running";
 // A run's step log: every step in order, a repeat of the last one isn't logged twice.
 const MAX_STEPS = 200;
@@ -94,6 +102,30 @@ export const createAgentRequests = (db: Sql): AgentRequests => {
         const step = text.slice(0, 200);
         await db.run("update agent_requests set progress = ?, steps = ? where id = ?", step, JSON.stringify(withStep(r.steps, step)), id);
       }),
+    // Open or running: an agent over MCP answers an open request without starting it, and its cursor
+    // still says where it is. The step goes in the log as progress's does.
+    working: (id, on, doing) =>
+      db.tx(async () => {
+        const r = await get(id);
+        if (!live(r)) throw new GtmError("That request is already answered.", 409, "answered");
+        const step = doing.slice(0, 200);
+        await db.run("update agent_requests set progress = ?, steps = ?, working_on = ? where id = ?", step, JSON.stringify(withStep(r.steps, step)), JSON.stringify(on), id);
+        return get(id);
+      }),
+    async present(product, who, on, doing) {
+      await db.run(
+        "insert into agent_presence (product, who, cards, doing, at) values (?, ?, ?, ?, ?) on conflict (product, who) do update set cards = excluded.cards, doing = excluded.doing, at = excluded.at",
+        product,
+        who,
+        JSON.stringify(on),
+        doing.slice(0, 200),
+        new Date().toISOString(),
+      );
+    },
+    async presence(product, freshMs = PRESENCE_MS) {
+      const since = new Date(Date.now() - freshMs).toISOString();
+      return (await db.all("select * from agent_presence where product = ? and at >= ? order by at desc", product, since)).map((r) => ({ who: str(r.who), on: json<string[]>(r.cards, []), doing: str(r.doing), at: str(r.at) }));
+    },
     resolve: (id, response, agent) =>
       db.tx(async () => {
         if (!live(await get(id))) throw new GtmError("Already answered.", 409, "answered");

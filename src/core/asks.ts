@@ -37,3 +37,25 @@ export const sectionAsk = (section: string, question: string, cards: string[]) =
     measure: `Measure the ${section} section (${question}). ${on} For each card nothing measures: if a connected tool can count it, record_reading it on that card; if it's a list of people, places or events, propose a find rule for it in its card (what belongs on its list); otherwise say which tool or tracking would count it. Never invent a number. Answer with what's measured now and what still isn't.`,
   };
 };
+
+// Think with Claude: a pass over the board that brings openings first, then conflicts, then drift,
+// and groups the person's loose notes. It thinks on the board (comments, lines, ideas); it changes
+// nothing a person wrote and sends nothing.
+export const THINK_ASKED = "Think with me";
+export const thinkAsk = (): string =>
+  [
+    `Think with me on this board. Work on the board itself, the way an agent works in a pen.dev file: show_working while you work, so I can see where you are.`,
+    `1. Call get_openings. Openings first: people asked for something the code already does and nothing says. For each real one, draw_line kind opening from their ask to the fact, and comment_on_board on it with one act (for example "Make the listing" or "Say it on the README").`,
+    `2. Conflicts: copy or a promise that the code, the market or the numbers disagree with. draw_line kind conflicts between the two, with says naming the disagreement in a few words, and comment_on_board with the fix as its act.`,
+    `3. My notes: where two or more say the same thing, group_notes them into one idea and say why in a comment. Where a note is a question you can answer from the board, the facts or the code, answer it in a comment on it.`,
+    `4. Drift: recent work that serves nothing on the board. comment_on_board asking whether it's a new intent or a detour, with act "Make it an intent".`,
+    `At most six comments in all, the most valuable first. Never change or remove a card I wrote. Answer in three short lines: openings, conflicts, drift.`,
+  ].join("\n");
+
+// One comment's offer, taken up: Claude does the one thing it offered.
+export const actAsk = (comment: string, act: string): string =>
+  `On the board you commented: "${comment}" and offered to "${act}". Do it now with the board tools (group_notes, draw_line, comment_on_board, propose_architecture) or suggest_asset for copy. Nothing goes out; drafts wait for my yes. Answer in one line.`;
+
+// Several notes picked together: one idea from them, if they are one.
+export const groupAsk = (notes: string[]): string =>
+  `These notes are picked together: ${notes.map((n) => `"${n}"`).join("; ")}. If they share one idea, group_notes them into it and comment_on_board on the idea saying what backs it (notes, quotes from get_signals, facts). If they don't, comment_on_board saying how they differ. Answer in one line.`;

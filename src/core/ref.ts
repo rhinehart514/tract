@@ -9,6 +9,17 @@
 export const REF = /^[A-Za-z0-9_-]{1,200}$/;
 export const isRef = (s: string): boolean => REF.test(s);
 
+// A link Tract will open or hand on: http or https only. A javascript: or data: address opened in a
+// window the app made would run with the app's origin.
+export const isWebUrl = (s: string): boolean => {
+  try {
+    const u = new URL(s);
+    return u.protocol === "https:" || u.protocol === "http:";
+  } catch {
+    return false;
+  }
+};
+
 const STRIPE_LINK = /^(?:buy|checkout)\.stripe\.com$/i;
 export const isPaymentLink = (u: URL): boolean => STRIPE_LINK.test(u.hostname);
 
