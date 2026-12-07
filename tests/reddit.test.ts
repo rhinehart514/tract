@@ -1,6 +1,6 @@
 // Research runs read Reddit read-only (docs/evaluation/round-2.md: two of three find runs found
 // nobody because the agent couldn't open Reddit). Reddit itself first, then the public archive when
-// Reddit refuses, and only threads from the last 90 days.
+// Reddit refuses, and only threads from the last 60 days.
 
 import { describe, expect, it } from "vitest";
 import { readThread, searchReddit, searchWords, subOf, threadId, threadWords, type Fetch } from "../src/signal/reddit.ts";
@@ -23,7 +23,7 @@ const web = (routes: [string, unknown][]): { f: Fetch; asked: string[] } => {
 };
 
 describe("Reading Reddit", () => {
-  it("reads Reddit's own JSON when it answers, newest first, and leaves out threads older than 90 days", async () => {
+  it("reads Reddit's own JSON when it answers, newest first, and leaves out threads older than 60 days", async () => {
     const listing = { data: { children: [post("old1", "2026-07-01", "Mice in March"), post("new1", "2026-12-05", "Mice under the sink"), post("new2", "2026-11-20", "Gnawed pipes")].map((data) => ({ kind: "t3", data })) } };
     const { f, asked } = web([["https://www.reddit.com/r/pestcontrol/search.json", listing]]);
     const r = await searchReddit(f, { words: "mice sink", subreddits: ["r/pestcontrol"], now: NOW }, fast);
@@ -32,7 +32,7 @@ describe("Reading Reddit", () => {
     expect(r.items.map((p) => p.id)).toEqual(["new1", "new2"]);
     expect(r.older).toBe(1);
     const said = searchWords(r, { words: "mice sink", subreddits: ["pestcontrol"] });
-    expect(said).toMatch(/^2 threads in r\/pestcontrol from the last 90 days/);
+    expect(said).toMatch(/^2 threads in r\/pestcontrol from the last 60 days/);
     expect(said).toContain("https://www.reddit.com/r/pestcontrol/comments/new1/x/");
     expect(said).toMatch(/1 older thread was left out/);
   });
@@ -40,7 +40,7 @@ describe("Reading Reddit", () => {
   it("falls back to the archive when Reddit refuses, searching titles since the cut", async () => {
     const { f, asked } = web([["https://arctic-shift.photon-reddit.com/api/posts/search", { data: [post("a1", "2026-12-06", "Can't catch these mice!")] }]]);
     const r = await searchReddit(f, { words: "mice", subreddits: ["pestcontrol"], now: NOW }, fast);
-    expect(asked[1]).toBe("https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=pestcontrol&title=mice&after=2026-09-07&limit=25");
+    expect(asked[1]).toBe("https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=pestcontrol&title=mice&after=2026-10-07&limit=25");
     expect(r.source).toMatch(/Arctic Shift/);
     expect(r.items[0]).toMatchObject({ id: "a1", day: "2026-12-06", url: "https://www.reddit.com/r/pestcontrol/comments/a1/x/" });
   });
@@ -92,7 +92,7 @@ describe("Reading Reddit", () => {
     const { f } = web([["https://arctic-shift.photon-reddit.com/api/posts/ids", { data: [post("ol1d9", "2026-03-01", "Old mice")] }]]);
     const r = await readThread(f, { url: "ol1d9", now: NOW }, fast);
     expect(r.items?.old).toBe(true);
-    expect(threadWords(r)).toMatch(/older than the last 90 days: don't answer it/);
+    expect(threadWords(r)).toMatch(/older than the last 60 days: don't answer it/);
   });
 
   it("knows a subreddit and a thread id however they're written", () => {

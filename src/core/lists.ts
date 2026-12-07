@@ -72,12 +72,19 @@ export const FILL = "Fill the list on card";
 export const fillPrefix = (card: string) => `${FILL} ${card}:`;
 // The most a run adds: a run is a batch, and the person reads what came.
 export const FILL_MAX = 25;
+// Tract's own readers for people (src/signal/sources.ts, served to runs by src/canvas/runner.ts),
+// and how recent a post has to be to be worth answering.
+export const FIND_SERVER = "tract_find";
+export const FIND_PEOPLE = `mcp__${FIND_SERVER}__people`;
+export const FIND_READ = `mcp__${FIND_SERVER}__read`;
+export const FRESH_DAYS = 60;
 
 // What Claude is told. Prompt strings stay in backticks (an apostrophe broke a build twice).
 export const fillInstruction = (n: Pick<ArchNode, "id" | "label" | "find">, have: number): string =>
   `${fillPrefix(n.id)} "${n.label}". What belongs on it: ${n.find ?? n.label}. It has ${have} already. ` +
-  `Search the web and read the pages for new ones. Save each new one with add_signal, card "${n.id}", with its source_url, so one already saved comes back as a duplicate instead of twice. ` +
-  `Add at most ${FILL_MAX}, only ones that match, and skip anything you can't link to. Never contact anyone. Answer with how many you added and where you looked.`;
+  `When they are people or what people wrote, search with ${FIND_PEOPLE} first: phrases the way they would say it, from the card and the board's audience, promise and rivals. It returns fresh posts from Hacker News, GitHub, Bluesky and Reddit with links, and leaves out the ones already saved. Read a post with ${FIND_READ} before you save it, and prefer the last ${FRESH_DAYS} days. For anything else, search the web and read the pages. ` +
+  `Save each new one with add_signal, card "${n.id}", with its source_url, so one already saved comes back as a duplicate instead of twice. ` +
+  `Add at most ${FILL_MAX}, only ones that match, and skip anything you can't link to. Never contact anyone. Answer with how many you added and where you looked; if a source said it couldn't be reached, say which and how to turn it on.`;
 
 // A list's size from the finds pinned to it: dropped ones don't count; "this week" is the last seven days.
 export const listCounts = (rows: Pick<Signal, "status" | "createdAt">[], now: number): { total: number; week: number } => {

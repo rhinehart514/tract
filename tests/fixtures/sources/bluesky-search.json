@@ -1,0 +1,107 @@
+{
+ "posts": [
+  {
+   "uri": "at://did:plc:person1/app.bsky.feed.post/3n3ug2ppevb2r",
+   "cid": "bafyreieae574bqaf33rz77yz7atkz75rod2ogsmrphiff4zocvs2x3xt2q",
+   "author": {
+    "did": "did:plc:person1",
+    "handle": "person1.bsky.social",
+    "displayName": "Person 1",
+    "avatar": "",
+    "associated": {
+     "chat": {
+      "allowIncoming": "all"
+     },
+     "activitySubscription": {
+      "allowSubscriptions": "followers"
+     }
+    },
+    "labels": [],
+    "createdAt": "2023-02-05T20:24:44.340Z"
+   },
+   "record": {
+    "$type": "app.bsky.feed.post",
+    "createdAt": "2026-12-04T18:25:48.918562+00:00",
+    "facets": [],
+    "langs": [
+     "en"
+    ],
+    "text": "How do you get your first users for a side project? I built three and nobody came."
+   },
+   "bookmarkCount": 0,
+   "replyCount": 9,
+   "repostCount": 1,
+   "likeCount": 7,
+   "quoteCount": 0,
+   "indexedAt": "2026-12-04T18:25:49.151Z",
+   "labels": []
+  },
+  {
+   "uri": "at://did:plc:person2/app.bsky.feed.post/3n2fmpjzgpa25",
+   "cid": "bafyreiaf23b4slilqchih5gjznfvydrk52vpjkyo4oct5ukztxlzjnagcy",
+   "author": {
+    "did": "did:plc:person2",
+    "handle": "person2.bsky.social",
+    "displayName": "Person 2",
+    "avatar": "",
+    "associated": {
+     "activitySubscription": {
+      "allowSubscriptions": "followers"
+     }
+    },
+    "labels": [],
+    "createdAt": "2026-04-23T11:33:54.042Z"
+   },
+   "record": {
+    "$type": "app.bsky.feed.post",
+    "createdAt": "2026-11-16T03:49:42.000Z",
+    "langs": [
+     "en"
+    ],
+    "text": "Shipping is easy now; distribution is the wall. What worked for you?",
+    "facets": []
+   },
+   "bookmarkCount": 0,
+   "replyCount": 12,
+   "repostCount": 1,
+   "likeCount": 8,
+   "quoteCount": 0,
+   "indexedAt": "2026-11-16T03:49:43.143Z",
+   "labels": []
+  },
+  {
+   "uri": "at://did:plc:person3/app.bsky.feed.post/3n2escojt2k2l",
+   "cid": "bafyreigscyks3zsmmo5wv7rap6k3ltbhaloy5lomtbp46vspahkv7xsqy4",
+   "author": {
+    "did": "did:plc:person3",
+    "handle": "person3.bsky.social",
+    "displayName": "Person 3",
+    "avatar": "",
+    "associated": {
+     "activitySubscription": {
+      "allowSubscriptions": "followers"
+     }
+    },
+    "labels": [],
+    "createdAt": "2026-10-09T12:00:48.756Z"
+   },
+   "record": {
+    "$type": "app.bsky.feed.post",
+    "createdAt": "2026-11-15T19:57:13.641Z",
+    "langs": [
+     "en"
+    ],
+    "text": " I've tried posting on Reddit & HN, nothing stuck. Any advice?",
+    "facets": []
+   },
+   "bookmarkCount": 0,
+   "replyCount": 16,
+   "repostCount": 1,
+   "likeCount": 8,
+   "quoteCount": 0,
+   "indexedAt": "2026-11-15T19:57:16.750Z",
+   "labels": []
+  }
+ ],
+ "hitsTotal": 4
+}

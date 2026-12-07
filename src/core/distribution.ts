@@ -345,6 +345,69 @@ export const INDEX: Record<ChannelId, ChannelRecord> = {
   },
 };
 
+// Where Tract reads people from, for find runs and list fills (src/signal/sources.ts, reddit.ts).
+// Read-only: Tract's own code calls these, never the agent's web fetch, and none of them can post.
+// Each says what was seen when it was last checked live, so a source that stops answering is found.
+export interface ListeningSource extends Sourced {
+  id: "hn" | "github" | "bluesky" | "reddit" | "reddit-archive";
+  label: string;
+  // What's called, as a template.
+  endpoint: string;
+  // What it needs from the person: nothing, their `gh` sign-in, or an app they make.
+  needs: string;
+  // What the live check saw.
+  seen: string;
+}
+
+const HEARD = "2026-12-07";
+export const LISTENING: ListeningSource[] = [
+  {
+    id: "hn",
+    label: "Hacker News",
+    endpoint: "https://hn.algolia.com/api/v1/search_by_date?query={words}&tags=(story,comment)&numericFilters=created_at_i>{since}",
+    needs: "nothing",
+    seen: "Answered without a key: stories and comments newest first, each with objectID, author, created_at_i and comment_text or story_text (HTML). items/{id} returns a thread with its replies.",
+    source: "https://hn.algolia.com/api",
+    checkedAt: HEARD,
+  },
+  {
+    id: "github",
+    label: "GitHub issues and discussions",
+    endpoint: "gh api graphql: search(type: ISSUE | DISCUSSION, query: \"{words} created:>={day}\")",
+    needs: "gh signed in on this machine; skipped quietly without it",
+    seen: "Answered through gh with url, title, createdAt, author login, bodyText, repository and comment count. Bot accounts (github-actions, [bot]) are common and are left out.",
+    source: "https://docs.github.com/en/graphql/reference/queries#search",
+    checkedAt: HEARD,
+  },
+  {
+    id: "bluesky",
+    label: "Bluesky",
+    endpoint: "https://api.bsky.app/xrpc/app.bsky.feed.searchPosts?q={words}&sort=latest&since={iso}",
+    needs: "nothing",
+    seen: "api.bsky.app answered without an account (posts with author handle, record.text, record.createdAt, replyCount); public.api.bsky.app refused the same search with 403. getPostThread takes a handle in the at:// link.",
+    source: "https://docs.bsky.app/docs/api/app-bsky-feed-search-posts",
+    checkedAt: HEARD,
+  },
+  {
+    id: "reddit",
+    label: "Reddit (the person's app)",
+    endpoint: "POST https://www.reddit.com/api/v1/access_token (client_credentials), then https://oauth.reddit.com/search and /r/{sub}/search",
+    needs: "a script app from reddit.com/prefs/apps: TRACT_REDDIT_ID, TRACT_REDDIT_SECRET, and TRACT_REDDIT_USER for the User-Agent",
+    seen: "The token endpoint answered 401 without credentials, as expected; not yet run with an app. Reddit's public JSON refused this machine (403).",
+    source: "https://github.com/reddit-archive/reddit/wiki/OAuth2",
+    checkedAt: HEARD,
+  },
+  {
+    id: "reddit-archive",
+    label: "Reddit, from the Arctic Shift archive",
+    endpoint: "https://arctic-shift.photon-reddit.com/api/posts/search?subreddit={sub}&title={words}&after={day}",
+    needs: "nothing, but a subreddit: a search without one is refused (400)",
+    seen: "Answered with posts from the last day; its title search times out under load, so Tract retries and falls back to PullPush.",
+    source: "https://github.com/ArthurHeitmann/arctic_shift/blob/master/api/README.md",
+    checkedAt: HEARD,
+  },
+];
+
 export const channelRecords = (): ChannelRecord[] => Object.values(INDEX);
 
 export const channelRecord = (id: string): ChannelRecord | null => (id in INDEX ? INDEX[id as ChannelId] : null);
