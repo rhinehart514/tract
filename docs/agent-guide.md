@@ -12,7 +12,7 @@ live, how to see a change running, and the traps earlier sessions fell into.
 - **The app** (`tract open`) is where the person watches and decides:
   - the portfolio home: what to decide first across every product;
   - a product's board: cards on a canvas, laid out like pen.dev or Figma;
-  - the inspector for the open card;
+  - the window a card opens in, over the board;
   - Claude, and the activity feed.
 - **Agents propose; people decide.** No tool lets an agent approve, confirm, commit or send
   ([adr 0001](adr/0001-agents-never-deliver.md)). Anything that leaves the machine waits on the person, in
@@ -39,7 +39,7 @@ it's going), [product-map.md](product-map.md) (the sections and their status), t
 | `web/src/App.tsx` | Shell and routing: `#/` home, `#/p/<product>[/b/<card>]`, an optional `/s/settings` or `/s/start` sheet (`lib/route.ts`). |
 | `web/src/views/ProductView.tsx` | A product's one view, about 2,100 lines. Search for its `// ----` section markers: edits and undo, Claude, copy, what a card shows when open, the bar, watching it change, keys, narrow screens, the wide layout (pen.dev), discoverability, how a card reads at a glance. |
 | `web/src/components/signature/FreeCanvas.tsx` | The canvas: pan and zoom, frames, links, ghost cards, flashes, hover bar, overview. |
-| `web/src/views/story/` | `StoryCard` (a card in one of nine shapes), `CardPanel` (the inspector), `BetSentence`, `plain.tsx` (the plain words and the lanes). |
+| `web/src/views/story/` | `StoryCard` (a card in one of nine shapes), `CardPanel` (the inspector, also laid out split inside `CardWindow`, the window a clicked card opens in), `BetSentence`, `plain.tsx` (the plain words and the lanes). |
 | `web/src/views/board/` | Parts around the canvas: `Panels` (GTMs, Inbox, Layers, CardLook), `Watch` (look pill, checks, numbers, Activity, replay), `ChangeReview`, `CommandPalette`, `Compare`. |
 | `web/src/views/things/Live.tsx` | What Tract reads from a card's real page: the page's picture, facts and proof, a rival's changes. Its glance is on the card; `PageDetail` and `RivalDetail` are its detail in the card's panel. |
 | `web/src/views/board/Widgets.tsx`, `StartHere.tsx` | The board's own widgets (the bet in Growth; sources, facts, shipped, drafts from ⌘K) and the Claude tab's Start here. |
@@ -71,10 +71,18 @@ As of PR #43, December 2026 ([adr 0019](adr/0019-one-board-five-sections.md)):
 - **Four capabilities on every card:** Observe, Explore, Execute, Measure, in its hover bar and its panel
   (`powersFor` in `plain.tsx`); each is an ask about that card.
 - **Right panel:**
-  - with a card open: the Card tab (the inspector, with the ask box at its foot);
+  - with a note or copy open: the Card tab (the inspector, with the ask box at its foot);
   - with none open: the Claude tab (Start here: what waits on you, in order; the bet's detail when you
     open it from its widget or By hand; Claude's last change; the conversation);
   - Activity, either way.
+- **A card's window** (`CardWindow`, wide screens): a click opens the card over the board a moment later
+  (a double-click still edits it in place; Shift-click and a dragged box select without opening). The
+  left is the thing itself: its name, the live page or a rival's changes, the list's rows, their words,
+  the proof, its copy. The right column is the same on every card: what waits on you about it (Claude's
+  unkept change with Keep and Undo, then its gate items), its number, Claude (the four capabilities, an
+  ask box, this card's conversation), its list's rule, and Changes and Properties folded. The top bar is
+  where it sits; the arrow keys walk to the card it comes from or leads to. Enter, A, ⌘K and an Inbox
+  item about a card all open it here. Several selected cards get an ask box in the bar over them.
 - **Inspector** (`CardPanel`): the same sections in the same order on every card. Claude (the four
   capabilities, and Claude's advice when it gave some), Live (the page with its facts and proof, or a
   rival's changes), Result, On the board, Their words, Proof, Copy, Changes, then Properties folded at the foot. A section with nothing

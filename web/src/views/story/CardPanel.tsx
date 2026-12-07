@@ -58,6 +58,7 @@ export function CardPanel({
   onFollow,
   live = null,
   list = null,
+  split,
 }: {
   card: Card;
   ws: Workspace;
@@ -87,6 +88,10 @@ export function CardPanel({
   live?: React.ReactNode;
   // Its list: how many, what belongs on it, and whether Claude fills it (views/board/List.tsx).
   list?: React.ReactNode;
+  // The card's window (CardWindow): the thing on the left, a narrow column on the right holding
+  // what waits on you, its number, Claude (with the ask box and this card's conversation), its
+  // list's rule, and its history and properties folded. Where it sits is the window's top bar.
+  split?: { waiting?: React.ReactNode; ask?: React.ReactNode; talk?: React.ReactNode; table?: React.ReactNode };
 }) {
   const { node: n } = card;
   const brief = ws.briefs[n.id];
@@ -95,6 +100,154 @@ export function CardPanel({
   const others = (ws.readings[n.id] ?? []).filter((x) => x !== r0);
   const results = cardResults(n, ws);
   const saidKinds = n.kind === "audience" || n.kind === "intent" || n.kind === "competitor" || n.kind === "value";
+  // What it is (its name, Claude's read) and the thing itself, then the rest of the card.
+  if (split)
+    return (
+      <div className="grid min-h-[380px] grid-cols-[minmax(0,1fr)_340px]">
+        {/* The thing itself: the live page, the list, their words, the proof, the copy. */}
+        <div className="max-h-[calc(min(780px,88vh)-44px)] overflow-y-auto pt-4 pb-6">
+      <div className="space-y-1.5 px-4 pb-3">
+        <Title card={card} fresh={fresh} edits={edits} />
+        {brief?.text && <p className="max-w-[65ch] text-xs whitespace-pre-wrap text-muted-foreground">Claude's read: {brief.text}</p>}
+      </div>
+          {split.table}
+      {live && (
+        <Section title="Live" label="What Tract read from it">
+          {live}
+        </Section>
+      )}
+      {saidKinds && <Said quotes={ws.said[n.id] ?? []} edits={edits} />}
+      {n.kind === "value" && proofs.length > 0 && (
+        <Section title="Proof" label="What proves it">
+          <div className="space-y-3">
+            {proofs.map((c) => (
+              <Proof key={c.id} claim={c} onConfirm={() => onConfirm(c.id)} />
+            ))}
+          </div>
+        </Section>
+      )}
+      {n.url && !live && <LivePage url={n.url} ws={ws} onCheck={edits.checkLive} />}
+      {copy && (
+        <Section title="Copy" label="Copy for this card">
+          {copy}
+        </Section>
+      )}
+        </div>
+        {/* Waiting on you, whether it works, Claude on it; history and properties folded. */}
+        <div className="max-h-[calc(min(780px,88vh)-44px)] overflow-y-auto border-l border-border pb-4">
+          {split.waiting && (
+            <section aria-label="Waiting on you" className="px-4 pt-3 pb-3">
+              <h3 className="flex h-6 items-center gap-1.5 text-xs font-medium text-foreground">
+                <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" />
+                Waiting on you
+              </h3>
+              <div className="pt-1">{split.waiting}</div>
+            </section>
+          )}
+      {/* Sections with nothing in them stay out of the way; an empty one that has a next step says it. */}
+      {(r0 || (!results && n.status === "live" && (n.kind === "surface" || n.kind === "conversion" || n.kind === "loop")) || isWorking(n, ws, proofs)) && (
+        <Section title="Result" label="Is it working?">
+          {r0 ? (
+            <>
+              <Row name="Number">
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="text-base leading-none font-medium tabular-nums">{amount(r0.value)}</span>
+                  <span className="truncate text-xs text-muted-foreground">{r0.label.toLowerCase()}</span>
+                  <Trend r={r0} className="text-xs" />
+                  <Sparkline values={r0.history} className="ml-auto h-4 w-14 text-muted-foreground" />
+                </span>
+              </Row>
+              <Row name="From">
+                <span className="text-xs text-muted-foreground">
+                  {r0.source} · {r0.period}
+                  {isActivity(r0) && " · your own activity"}
+                </span>
+              </Row>
+              {others.map((x) => (
+                <Row key={x.label} name="Also">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="text-sm font-medium tabular-nums">{amount(x.value)}</span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {x.label.toLowerCase()} · {x.source}
+                    </span>
+                    <Trend r={x} className="text-xs" />
+                  </span>
+                </Row>
+              ))}
+            </>
+          ) : (
+            <Row name="Number">
+              {!results && n.status === "live" && (n.kind === "surface" || n.kind === "conversion" || n.kind === "loop") ? (
+                <Action onClick={onTools}>Connect a tool that counts it</Action>
+              ) : (
+                <span className="text-xs text-muted-foreground">{working0(n, ws, proofs)}</span>
+              )}
+            </Row>
+          )}
+        </Section>
+      )}
+
+      {/* What Claude can do with it: the four capabilities every card has, and Claude's own advice
+          when it gave some. Live here while it works. */}
+      <Section
+        title="Claude"
+        label="What Claude can do"
+        aside={
+          working ? (
+            <span className="flex min-w-0 items-center gap-1.5 text-xs text-claude">
+              <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-claude" aria-hidden="true" />
+              <span className="truncate">{working}</span>
+            </span>
+          ) : null
+        }
+      >
+        {next.primary.label === "Do this" && (
+          <div className="space-y-2 pb-2">
+            <p className="line-clamp-3 max-w-[65ch] text-[13px] leading-snug text-foreground">{next.text}</p>
+            <Button size="sm" disabled={busy} onClick={() => ask(next.primary.ask, next.primary.label)} className="gap-1.5">
+              Do this
+              <CornerDownLeft className="size-3 opacity-60" aria-hidden="true" />
+            </Button>
+          </div>
+        )}
+        <div role="group" aria-label="Capabilities" className="grid grid-cols-4 gap-1">
+          {CAPABILITIES.map((c) => {
+            const p = powersFor(n)[c.id];
+            return (
+              <Button key={c.id} size="sm" variant="secondary" disabled={busy} onClick={() => ask(p.ask, p.label)} className="px-0">
+                {c.label}
+              </Button>
+            );
+          })}
+        </div>
+        {split?.ask}
+        {split?.talk}
+      </Section>
+      {list && (
+        // A card with nothing listed keeps its list folded: it's there to start one, not to read.
+        <Section title={ws.lists[n.id]?.total ? "List" : "List · empty"} label="Its list" fold={!ws.lists[n.id]?.total && !n.find}>
+          {list}
+        </Section>
+      )}
+      {history.length > 0 && (
+        <Section title={`Changes · ${history.length}`} label="What changed" fold>
+          <ol className="space-y-px">
+            {history.slice(0, 5).map((h) => (
+              <li key={h.id} className="flex items-baseline gap-2 py-0.5 text-xs">
+                <span className="size-1.5 shrink-0 translate-y-[-1px] rounded-full" style={{ background: agentColor(h.who) }} aria-hidden="true" />
+                <span className="min-w-0 flex-1 text-muted-foreground">
+                  <span className="font-medium text-foreground">{h.who === "you" ? "You" : h.who === "file" ? "The file" : h.who}</span> {h.said.charAt(0).toLowerCase() + h.said.slice(1)}
+                </span>
+                <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{ago(h.at) || ""}</span>
+              </li>
+            ))}
+          </ol>
+        </Section>
+      )}
+      <Fields card={card} edits={edits} look={look} />
+        </div>
+      </div>
+    );
   return (
     <div className="pb-2">
       <div className="space-y-1.5 px-4 pb-3">
@@ -257,7 +410,19 @@ const working0 = (n: Card["node"], ws: Workspace, proofs: Claim[]): string => is
 export type FlowCard = { id: string; label: string; area: Area | null; kind: string | null; share: string | null };
 
 // One section of the inspector: a quiet label, an optional aside, its rows. Same order on every card.
-function Section({ title, label, aside, children }: { title: string; label?: string; aside?: React.ReactNode; children: React.ReactNode }) {
+function Section({ title, label, aside, fold = false, children }: { title: string; label?: string; aside?: React.ReactNode; fold?: boolean; children: React.ReactNode }) {
+  if (fold)
+    return (
+      <section aria-label={label ?? title} className="border-t border-border px-4 pt-2.5 pb-3">
+        <details className="group/fold">
+          <summary className="flex h-6 cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection [&::-webkit-details-marker]:hidden">
+            <ChevronRight className="size-3.5 transition-transform duration-150 group-open/fold:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
+            {title}
+          </summary>
+          <div className="pt-1">{children}</div>
+        </details>
+      </section>
+    );
   return (
     <section aria-label={label ?? title} className="border-t border-border px-4 pt-2.5 pb-3">
       <div className="flex h-6 items-center justify-between gap-3">

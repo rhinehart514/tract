@@ -59,9 +59,10 @@ import { Gate, mainOf } from "./Gate";
 import { ADD_KINDS, AssetChip, AssetPanel, KIND_LABEL, newAssetId } from "./story/AssetPanel";
 import { BetSentence } from "./story/BetSentence";
 import { CardPanel, type CardEdits } from "./story/CardPanel";
+import { CardWindow } from "./story/CardWindow";
 import { CAPABILITIES, COLUMNS, NEW_LABEL, nextFor, placeClaims, powersFor, shipAsk, writtenOnly } from "./story/plain";
 import { StoryCard, type Card } from "./story/StoryCard";
-import { ListSection, ListSheet, listWords } from "./board/List";
+import { ListSection, ListSheet, ListTable, listWords } from "./board/List";
 import { SectionSheet } from "./board/SectionSheet";
 import { sectionStats, statsWords } from "@core/sections.ts";
 import { CATCH_UP_ASKED, catchUpAsk, sectionAsk } from "@core/asks.ts";
@@ -264,6 +265,8 @@ export function ProductView({
     if (ws.bet?.says) setBetOpen(true);
   }
 
+  // The card open in its window over the board (wide screens). A card linked to directly opens in it.
+  const [windowOf, setWindowOf] = useState<string | null>(() => selected ?? null);
   // What's selected on the canvas: one card (its id is in the address) or several.
   const [selection, setSelection] = useState<string[]>(() => (selected ? [selected] : []));
   const [seen, setSeen] = useState(selected);
@@ -271,6 +274,8 @@ export function ProductView({
     setSeen(selected);
     if (selected && !(selection.length === 1 && selection[0] === selected)) setSelection([selected]);
     if (!selected && selection.length === 1) setSelection([]);
+    // The address lost its card (back, or the board's own link): its window closes with it.
+    if (!selected) setWindowOf(null);
   }
   const current = selection.length === 1 ? (cards.find((c) => c.node.id === selection[0]) ?? null) : null;
   const many = selection.length > 1 ? cards.filter((c) => selection.includes(c.node.id)) : [];
@@ -338,12 +343,15 @@ export function ProductView({
   }
   const [openAsset, setOpenAsset] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  // A click opens the window a moment later, so a double-click can still edit the card in place.
+  const tapTimer = useRef<number | undefined>(undefined);
   const [prodSeen, setProdSeen] = useState(ws.product);
   if (ws.product !== prodSeen) {
     setProdSeen(ws.product);
     setPop(null);
     setOpenAsset(null);
     setEditing(null);
+    setWindowOf(null);
   }
   const asset = ws.assets.find((a) => a.id === openAsset) ?? null;
 
@@ -413,6 +421,13 @@ export function ProductView({
     onSelect(ids.length === 1 ? (ids[0] ?? null) : null);
     if (ids.length) setOpenAsset(null);
     if (ids.length && pop === "talk") setPop(null);
+  };
+  // Open a card: its window over the board on wide screens; a note opens in the panel.
+  const openCard = (id: string) => {
+    select([id]);
+    setInboxOpen(null);
+    if (prod.nodes.find((n) => n.id === id)?.kind === "note") setTab("card");
+    else setWindowOf(id);
   };
   // A new card or note where you put it (or at the foot of its lane, from the lists).
   const add = (kind: NodeKind, at?: [number, number]) => {
@@ -677,7 +692,7 @@ export function ProductView({
       out: prod.edges.filter((e) => e.from === id).flatMap((e) => card(e.to, e.label, share(id, e.to))),
     };
   };
-  const cardBody = (c: Card) => (ask: (instruction: string, asked?: string) => void, working: boolean) => {
+  const cardBody = (c: Card, split?: Parameters<typeof CardPanel>[0]["split"]) => (ask: (instruction: string, asked?: string) => void, working: boolean) => {
     const n = c.node;
     if (n.kind === "note") return noteBody(n)(ask, working);
     const mine = proofs.byNode.get(n.id) ?? [];
@@ -733,6 +748,7 @@ export function ProductView({
         })()}
         onOpenCard={(id) => select([id])}
         onFollow={n.kind === "audience" ? () => setPathFrom(pathFrom === n.id ? null : n.id) : undefined}
+        split={split}
       />
     );
   };
@@ -786,6 +802,8 @@ export function ProductView({
       };
     }
     if (!current || editing === current.node.id) return null;
+    // A card opens in its window over the board; the panel keeps notes.
+    if (current.node.kind !== "note") return null;
     const talk = scopeOf(ws.requests, [current.node.id]);
     return {
       card: current.node.id,
@@ -1155,8 +1173,17 @@ export function ProductView({
         hintUsed("keep");
         undoClaude();
       } else if (wide && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "a") {
-        // A: ask Claude about what's selected.
+        // A: ask Claude about what's selected, where it is: one card's window, or the box under several.
         e.preventDefault();
+        if (selection.length === 1 && prod.nodes.find((n) => n.id === selection[0])?.kind !== "note") {
+          openCard(selection[0] ?? "");
+          window.setTimeout(() => document.getElementById(WINDOW_ASK)?.focus(), 60);
+          return;
+        }
+        if (selection.length > 1 && document.getElementById(SELECTION_ASK)) {
+          document.getElementById(SELECTION_ASK)?.focus();
+          return;
+        }
         setInboxOpen(null);
         setTab("claude");
         requestAnimationFrame(() => document.getElementById(BAR_INPUT)?.focus());
@@ -1177,8 +1204,7 @@ export function ProductView({
         setPathFrom(pathFrom ? null : (selection[0] ?? null));
       } else if (wide && e.key === "Enter" && selection.length === 1 && !e.metaKey) {
         e.preventDefault();
-        setInboxOpen(null);
-        setTab("card");
+        openCard(selection[0] ?? "");
       } else if (wide && e.key === "?") {
         e.preventDefault();
         setKeysOpen(true);
@@ -1288,6 +1314,37 @@ export function ProductView({
     />
   );
 
+  // ---------------------------------------------------------------- the open card's window
+
+  const windowCard = wide && windowOf && editing !== windowOf ? (cards.find((c) => c.node.id === windowOf && c.node.kind !== "note") ?? null) : null;
+  const windowTalk = windowCard ? scopeOf(ws.requests, [windowCard.node.id]) : [];
+  // What waits on you about the open card: Claude's unkept change to it, then the gate's items.
+  const windowWaiting = (() => {
+    if (!windowCard) return null;
+    const id = windowCard.node.id;
+    const mine = ws.waiting.filter((t) => t.ref?.card === id);
+    const changed = last && !settled && (last.added.includes(id) || last.changed.includes(id));
+    if (!mine.length && !changed) return null;
+    return (
+      <div className="space-y-3">
+        {changed && (
+          <div className="space-y-2">
+            <p className="text-[13px] leading-snug text-foreground">{last?.why || `Claude ${last?.added.includes(id) ? "added" : "changed"} this card.`}</p>
+            <div className="flex gap-1.5">
+              <Button size="sm" onClick={keep}>
+                Keep it
+              </Button>
+              <Button size="sm" variant="ghost" disabled={undoing} onClick={undoClaude}>
+                {undoing ? "Undoing…" : "Undo"}
+              </Button>
+            </div>
+          </div>
+        )}
+        {mine.length > 0 && <Gate flat product={ws.product} items={mine} bet={bet} onChanged={onReload} actions={gateActions} />}
+      </div>
+    );
+  })();
+
   // ---------------------------------------------------------------- wide: the pen.dev layout
 
   const page = ws.pages.find((p) => p.id === ws.page) ?? null;
@@ -1299,6 +1356,14 @@ export function ProductView({
   const pins: Record<string, number> = {};
   for (const t of ws.waiting) if (t.ref?.card) pins[t.ref.card] = (pins[t.ref.card] ?? 0) + 1;
   const openInbox = (id: string | null) => {
+    // Something waiting on a card opens the card itself, with the decision at the top of its window.
+    const about = id ? ws.waiting.find((t) => t.id === id)?.ref?.card : undefined;
+    if (about && prod.nodes.some((n) => n.id === about && n.kind !== "note")) {
+      setInboxOpen(null);
+      select([about]);
+      setWindowOf(about);
+      return;
+    }
     setInboxOpen(id);
     if (id) setOpenAsset(null);
   };
@@ -1409,8 +1474,7 @@ export function ProductView({
           preview: <div className="w-[260px]">{cardView(c)}</div>,
           run: () => {
             openInbox(null);
-            select([c.node.id]);
-            setTab("card");
+            openCard(c.node.id);
           },
           ask: () => {
             select([c.node.id]);
@@ -1608,6 +1672,16 @@ export function ProductView({
 
   const askAboutSelection = () => {
     hintUsed("select");
+    // One card: its window, with the ask box ready. Several: the box under them.
+    if (wide && selection.length === 1 && prod.nodes.find((n) => n.id === selection[0])?.kind !== "note") {
+      openCard(selection[0] ?? "");
+      window.setTimeout(() => document.getElementById(WINDOW_ASK)?.focus(), 60);
+      return;
+    }
+    if (wide && selection.length > 1 && document.getElementById(SELECTION_ASK)) {
+      document.getElementById(SELECTION_ASK)?.focus();
+      return;
+    }
     setInboxOpen(null);
     setTab("claude");
     requestAnimationFrame(() => document.getElementById(BAR_INPUT)?.focus());
@@ -1616,11 +1690,6 @@ export function ProductView({
     hintUsed("select");
     select([id]);
     setEditing(id);
-  };
-  const openCard = (id: string) => {
-    select([id]);
-    setInboxOpen(null);
-    setTab("card");
   };
   const frameIt = () => {
     hintUsed("select", "multi");
@@ -1722,10 +1791,8 @@ export function ProductView({
             setPathFrom(pathFrom === id ? null : id);
           })}
         {barButton("Ask", "A", () => {
-          select([id]);
-          setInboxOpen(null);
-          setTab("claude");
-          requestAnimationFrame(() => document.getElementById(BAR_INPUT)?.focus());
+          openCard(id);
+          window.setTimeout(() => document.getElementById(WINDOW_ASK)?.focus(), 60);
         })}
       </div>
     );
@@ -1755,7 +1822,7 @@ export function ProductView({
           <>
             {/* Selecting a card already opens it in the right panel, so there's no Open here; editing in
                 place (double-click) and framing (F) sit under More with the rest. */}
-            {barButton("Ask Claude", "A", askAboutSelection)}
+            {barButton("Open", "↵", () => openCard(ids[0] ?? ""))}
             {prod.nodes.find((n) => n.id === ids[0])?.kind === "audience" && barButton(pathFrom === ids[0] ? "Stop following" : "Follow path", "P", () => setPathFrom(pathFrom === ids[0] ? null : (ids[0] ?? null)))}
             {barButton("More", null, () => {
               const el = document.querySelector<HTMLElement>(`[data-card="${ids[0]}"]`)?.getBoundingClientRect();
@@ -1764,9 +1831,18 @@ export function ProductView({
           </>
         ) : (
           <>
-            <span className="px-1.5 text-xs text-muted-foreground">{ids.length} selected</span>
+            <AskHere
+              id={SELECTION_ASK}
+              placeholder={`Ask about these ${ids.length}`}
+              busy={asking}
+              onAsk={(t) => {
+                setInboxOpen(null);
+                setTab("claude");
+                askToNotify();
+                return askAbout(ids, t, t).then(() => toast.show(`Asked Claude about ${ids.length} cards`));
+              }}
+            />
             {barButton("Frame them", "F", frameIt)}
-            {barButton("Ask Claude", "A", askAboutSelection)}
             {barButton(`Delete ${ids.length}`, "⌫", () => removeMany(ids), "danger")}
           </>
         )}
@@ -2186,7 +2262,13 @@ export function ProductView({
                       setTab(ids.length === 1 ? "card" : "claude");
                     }
                   }}
-                  onTap={(id) => boardWidgets.find((w) => w.id === id)?.open()}
+                  onTap={(id) => {
+                    const w = boardWidgets.find((x) => x.id === id);
+                    if (w) return w.open();
+                    window.clearTimeout(tapTimer.current);
+                    if (prod.nodes.find((n) => n.id === id)?.kind === "note") return;
+                    tapTimer.current = window.setTimeout(() => setWindowOf(id), 220);
+                  }}
                   onMove={(to) => {
                     const ws2 = Object.fromEntries(Object.entries(to).filter(([id]) => isWidget(id)));
                     const cs = Object.fromEntries(Object.entries(to).filter(([id]) => !isWidget(id)));
@@ -2197,6 +2279,7 @@ export function ProductView({
                   onDelete={(ids) => removeMany(ids.filter((id) => !isWidget(id)))}
                   onOpen={(id) => {
                     // Double-click: edit it where it sits.
+                    window.clearTimeout(tapTimer.current);
                     hintUsed("select");
                     select([id]);
                     setEditing(id);
@@ -2339,6 +2422,30 @@ export function ProductView({
             )}
           </aside>
         </div>
+        {windowCard && (
+          <CardWindow
+            open
+            title={windowCard.node.label}
+            kind={SHAPE_LABEL[shapeOf(windowCard.node)]}
+            flow={flowOf(windowCard.node.id)}
+            onWalk={(id) => {
+              select([id]);
+              setWindowOf(id);
+            }}
+            onClose={() => setWindowOf(null)}
+          >
+            {cardBody(windowCard, {
+              waiting: windowWaiting,
+              ask: <AskHere key={windowCard.node.id} id={WINDOW_ASK} className="w-full pt-2" placeholder={`Ask about ${unquote(windowCard.node.label)}`} busy={asking} onAsk={(t) => askAbout([windowCard.node.id], t, t)} />,
+              talk: windowTalk.length > 0 ? <Conversation requests={windowTalk} arch={prod} runner={ws.runner} onChanged={onReload} onError={setError} /> : null,
+              table: ws.lists[windowCard.node.id]?.total ? (
+                <section aria-label="The list" className="border-t border-border">
+                  <ListTable product={ws.product} card={windowCard.node.id} active running={ws.requests.some((r) => r.status === "running" && r.selection.includes(windowCard.node.id))} />
+                </section>
+              ) : null,
+            })((i, asked) => void askAbout([windowCard.node.id], i, asked ?? ""), busy)}
+          </CardWindow>
+        )}
         <Sheet open={comparing} onOpenChange={setComparing} title={`Compare ${plural(ws.pages.length, "GTM")}`} className="max-w-3xl">
           <Compare
             pages={ws.pages}
@@ -2468,5 +2575,40 @@ export function ProductView({
       </Sheet>
       {undoDialog}
     </div>
+  );
+}
+
+const WINDOW_ASK = "card-window-ask";
+const SELECTION_ASK = "selection-ask";
+
+// Ask where you're looking: a one-line box under a selection, or in a card's window.
+function AskHere({ id, placeholder, busy, onAsk, className }: { id: string; placeholder: string; busy: boolean; onAsk: (text: string) => Promise<unknown>; className?: string }) {
+  const [text, setText] = useState("");
+  return (
+    <form
+      className={cn("flex min-w-0 items-center", className ?? "w-60")}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const t = text.trim();
+        if (!t || busy) return;
+        void onAsk(t).then(() => setText(""));
+      }}
+    >
+      <input
+        id={id}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          // Escape leaves the box; the board's own keys stay out of it while you type.
+          if (e.key === "Escape" && text) {
+            e.stopPropagation();
+            setText("");
+          }
+        }}
+        placeholder={placeholder}
+        aria-label={placeholder}
+        className="h-8 w-full min-w-0 rounded-[8px] bg-muted/60 px-2.5 text-xs text-foreground outline-none placeholder:text-muted-foreground focus:bg-surface focus:ring-1 focus:ring-selection"
+      />
+    </form>
   );
 }

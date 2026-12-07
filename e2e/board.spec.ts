@@ -33,14 +33,17 @@ test.beforeEach(async ({ page }) => {
   await expect(cardNamed(page, "Agency owners")).toBeVisible();
 });
 
-test("a card opens its editor beside it, and looking writes nothing", async ({ page }) => {
+test("a card opens in its window, walks along its links, and looking writes nothing", async ({ page }) => {
   const sent = writes(page);
   await cardNamed(page, "Agency owners").click();
   const editor = page.getByRole("dialog", { name: /Agency owners/ });
   await expect(editor).toBeVisible();
-  const card = await page.locator("[data-card]", { has: cardNamed(page, "Agency owners") }).boundingBox();
-  const box = await editor.boundingBox();
-  expect(card && box && (box.x >= card.x + card.width - 1 || box.x + box.width <= card.x + 1)).toBe(true);
+  // The right arrow walks to the card it leads to, without closing.
+  await page.keyboard.press("ArrowRight");
+  await expect(editor).toBeHidden();
+  await expect(page.locator("[data-card-window]")).toBeVisible();
+  await page.keyboard.press("ArrowLeft");
+  await expect(editor).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(editor).toBeHidden();
   expect(sent).toEqual([]);
@@ -177,8 +180,8 @@ test("undo takes back your edit and keeps Claude's change made after it", async 
     // A group of buyers lives once, as a subject: the card's new name is the subject's.
     await expect.poll(() => fileHas("name: Agency owners U1")).toBe(true);
     writeFileSync(FILE, readFileSync(FILE, "utf8").replace("name: Coding agents\n", "name: Coding agents by Claude\n"));
-    await expect(cardNamed(page, "Coding agents by Claude")).toBeVisible({ timeout: 5000 });
     await page.keyboard.press("Escape");
+    await expect(cardNamed(page, "Coding agents by Claude")).toBeVisible({ timeout: 5000 });
     await page.keyboard.press("ControlOrMeta+z");
     await expect.poll(() => fileHas("name: Agency owners\n")).toBe(true);
     expect(fileHas("name: Coding agents by Claude")).toBe(true);
@@ -230,8 +233,10 @@ test("fast arrow nudges all count, and undo takes the burst back in one go", asy
     const x0 = await xOf();
     if (x0 === undefined) throw new Error("No position");
     await cardNamed(page, "Coding agents").click();
-    // The card stays selected with its editor open; the keys go to the board.
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    // Closing its window leaves the card selected; the keys go to the board.
+    await expect(page.getByRole("dialog", { name: /Coding agents/ })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: /Coding agents/ })).toBeHidden();
     for (let i = 0; i < 15; i++) await page.keyboard.press("Shift+ArrowRight");
     // Nudges made while a save is in flight go out together as the next save, so the burst lands in
     // a write or two, not fifteen.

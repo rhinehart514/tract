@@ -99,9 +99,20 @@ const PAGE = 100;
 
 // Every row, newest first, a hundred at a time: search, open the source, drop what doesn't belong.
 export function ListSheet({ product, node, open, onOpenChange, running }: { product: string; node: ArchNode | null; open: boolean; onOpenChange: (open: boolean) => void; running: boolean }) {
-  const qc = useQueryClient();
   const card = node?.id ?? "";
-  const rows = useQuery({ queryKey: keys.list(product, card), queryFn: () => api.listRows(product, card), enabled: open && Boolean(card), refetchInterval: open && running ? 5000 : false });
+  const rows = useQuery({ queryKey: keys.list(product, card), queryFn: () => api.listRows(product, card), enabled: open && Boolean(card) });
+  const kept = (rows.data ?? []).filter((r) => !r.dropped).length;
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange} title={node ? `${node.label} · ${countShort(kept)}` : "List"} className="max-w-3xl">
+      {node && <ListTable product={product} card={node.id} active={open} running={running} />}
+    </Sheet>
+  );
+}
+
+// The rows themselves: in the list's sheet, and as the open card's window when the card is a list.
+export function ListTable({ product, card, active, running }: { product: string; card: string; active: boolean; running: boolean }) {
+  const qc = useQueryClient();
+  const rows = useQuery({ queryKey: keys.list(product, card), queryFn: () => api.listRows(product, card), enabled: active && Boolean(card), refetchInterval: active && running ? 5000 : false });
   const [q, setQ] = useState("");
   const [shown, setShown] = useState(PAGE);
   const [dropped, setDropped] = useState(false);
@@ -115,7 +126,7 @@ export function ListSheet({ product, node, open, onOpenChange, running }: { prod
       void qc.invalidateQueries({ queryKey: keys.workspace(product) });
     });
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title={node ? `${node.label} · ${countShort(kept)}` : "List"} className="max-w-3xl">
+    <>
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5">
         <label className="relative min-w-48 flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -187,6 +198,6 @@ export function ListSheet({ product, node, open, onOpenChange, running }: { prod
           </div>
         )}
       </div>
-    </Sheet>
+    </>
   );
 }

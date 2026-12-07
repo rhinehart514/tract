@@ -160,8 +160,10 @@ test("GTMs: a blank one named as it's made, compared, opened, and removed", asyn
 });
 
 test("frames: draw one around a selection, name it, remove it", async ({ page }) => {
-  await cardNamed(page, "Agency owners").first().click();
+  // Shift-click picks cards without opening them.
+  await cardNamed(page, "Agency owners").first().click({ modifiers: ["Shift"] });
   await cardNamed(page, "Freelance developers").first().click({ modifiers: ["Shift"] });
+  await expect(page.locator("[data-card-window]")).toHaveCount(0);
   await page.keyboard.press("f");
   const name = page.getByLabel("Frame name");
   await expect(name).toBeFocused();
@@ -356,10 +358,25 @@ test("on a phone: what waits on you is a deck, and See all shows the list", asyn
 
 test("the selection bar says what a selected card can do, and right-click says the rest", async ({ page }) => {
   await cardNamed(page, "Vercel partner directory").first().click();
+  const open = page.getByRole("dialog", { name: /Vercel partner directory/ });
+  await expect(open).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(open).toBeHidden();
   const bar = page.getByRole("toolbar", { name: "Selection" });
   await expect(bar).toBeVisible();
-  await bar.getByRole("button", { name: /Ask Claude/ }).click();
-  await expect(page.locator("#bar-ask")).toBeFocused();
+  await bar.getByRole("button", { name: /^Open/ }).click();
+  await expect(open).toBeVisible();
+  await page.keyboard.press("Escape");
+  // A asks: the card's window, with its ask box ready.
+  await page.keyboard.press("a");
+  await expect(page.locator("#card-window-ask")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(open).toBeHidden();
+  // Several cards: the ask box sits under them.
+  await cardNamed(page, "Guides").first().click({ modifiers: ["Shift"] });
+  await expect(bar.getByRole("textbox", { name: "Ask about these 2" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(bar).toBeHidden();
   await cardNamed(page, "Vercel partner directory").first().click({ button: "right" });
   const menu = page.getByRole("menu", { name: "Vercel partner directory" });
   await expect(menu).toBeVisible();
@@ -456,11 +473,13 @@ test("an agent's run from any harness lands live: the run, the feed, a number th
 
 test("replay steps through the day read-only; checks list what to fix; the trust switch is the person's", async ({ page }) => {
   await cardNamed(page, "Agency owners").first().click();
-  await page.keyboard.press("Enter");
+  await expect(page.locator("[data-card-window]")).toBeVisible();
   await page.keyboard.press("Escape");
   // Two edits of yours make a day to replay.
   await page.mouse.click(700, 120);
   await cardNamed(page, "Guides").first().click();
+  await expect(page.locator("[data-card-window]")).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.keyboard.press("ArrowRight");
   await expect.poll(() => fileHas(/id: guides[\s\S]*?at:\n\s+- \d+/), { timeout: 5000 }).toBe(true);
   await page.getByRole("tab", { name: /^Activity/ }).click();
