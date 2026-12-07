@@ -276,7 +276,7 @@ export function Gate({ product, items, bet, actions, onChanged, flat = false }: 
                     Count by hand
                   </Button>
                 )}
-                {t.kind === "change" && t.ref?.change !== undefined && !t.title.startsWith("Waiting on your merge") && (
+                {(t.kind === "change" || t.kind === "count") && t.ref?.change !== undefined && !t.title.startsWith("Waiting on your merge") && (
                   <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.dropChange(t.ref?.change ?? 0), saidOf("Let it go"))}>
                     Let it go
                   </Button>
