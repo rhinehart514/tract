@@ -145,12 +145,17 @@ screenshot. The `design-verdicts` skill does this.
   `.tract` shapes, URLs, env vars (`TRACT_*`).
 - **e2e selectors follow accessible names.** If you move a control, keep its `aria-label` or update the
   spec. The current names are:
-  - `To look at:` (the look pill);
+  - `To look at:` (the look pill; its text is "N waiting · N checks", the first number the Inbox's);
   - `Capabilities` (the four buttons in a card's panel) and `What Tract read from it` (its Live section);
   - `[data-card="w:bet"]` opens the bet's detail (the `The bet` region); board widget ids start with `w:`;
-  - `GTM:` (the GTM menu);
+  - `GTM:` (the GTM menu, in the top bar only with two or more GTMs; with one, the ⌘K command `GTMs:` opens it);
+  - `Find` (the ⌘K button; its `combobox`, then an `option` by name runs a command). Compare GTMs, Replay
+    today and Checkpoints are ⌘K commands now, not buttons;
   - `Layers`;
-  - the `Inbox`, `Checks`, `GTMs`, `Every write` and `Getting started` regions.
+  - the `Inbox`, `Checks`, `GTMs`, `Every write`, `Getting started` and `Waiting for an agent` regions
+    (`Checkpoints` only after the ⌘K command);
+  - decisions in the Inbox are held 6 seconds with Undo in the toast before they're sent: poll the file
+    with a longer timeout, or check the toast's words ("Dropped", "Accepted").
 
 ## Where to put new knowledge
 

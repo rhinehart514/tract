@@ -37,16 +37,23 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterAll(() => writeFileSync(FILE, original));
 
+// A ⌘K command, run by name: the GTMs list and Compare live there while a product has one GTM.
+const command = async (page: Page, name: string) => {
+  await page.getByRole("button", { name: "Find", exact: true }).click();
+  await page.getByRole("combobox").fill(name);
+  await page.getByRole("option", { name: new RegExp(`^${name}`) }).first().click();
+};
+
 test("Compare shows each GTM's offer, and changes one in place", async ({ page }) => {
-  await page.getByRole("button", { name: /^GTM:/ }).click();
+  await command(page, "GTMs:");
   await page.getByRole("button", { name: "New GTM" }).click();
   await page.getByRole("menuitem", { name: /Blank GTM/ }).click();
   await page.getByLabel("GTM name").fill("Solo developers");
   await page.getByLabel("GTM name").press("Enter");
   await expect.poll(() => fileHas("name: Solo developers"), { timeout: 5000 }).toBe(true);
 
-  if (!(await page.getByRole("region", { name: "GTMs" }).isVisible())) await page.getByRole("button", { name: /^GTM:/ }).click();
-  await page.getByRole("button", { name: "Compare" }).click();
+  if (await page.getByRole("region", { name: "GTMs" }).isVisible()) await page.keyboard.press("Escape");
+  await command(page, "Compare GTMs");
   const compare = page.getByRole("dialog", { name: /^Compare 2 GTMs/ });
   const solo = compare.getByRole("region", { name: "Solo developers" });
   await expect(solo.getByText("The product's offer")).toBeVisible();

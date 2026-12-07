@@ -7,6 +7,7 @@ import type { CountProposal } from "@core/binding.ts";
 import type { Bet, GateItem } from "@core/types.ts";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
+import { holdDecision, saidOf } from "@/lib/held";
 import { cn } from "@/lib/utils";
 import { Gate, mainOf, shortOf, type GateActions, type MainAction } from "../Gate";
 import { GATE_ICON } from "./Panels";
@@ -18,9 +19,11 @@ type Row = { id: string; kind: GateItem["kind"]; label: string; act: MainAction 
 export function StartHere({ product, items, bet, proposal, actions, onChanged, onOpen, onInbox }: { product: string; items: GateItem[]; bet: Bet | null; proposal: CountProposal | null; actions: GateActions; onChanged: () => void; onOpen: (id: string) => void; onInbox: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const run = (id: string, work: () => Promise<unknown>) => {
-    setBusy(id);
+  // `said`: a decision, held a few seconds with Undo in the toast before it's sent.
+  const run = (id: string, work: () => Promise<unknown>, said?: string) => {
     setError(null);
+    if (said) return holdDecision(product, id, said, work, onChanged, (e) => setError(e.message));
+    setBusy(id);
     work()
       .then(onChanged, (e: Error) => setError(e.message))
       .finally(() => setBusy(null));
@@ -75,7 +78,7 @@ export function StartHere({ product, items, bet, proposal, actions, onChanged, o
           ) : (
             <>
               {main && (
-                <Button size="sm" disabled={busy !== null} onClick={() => (main.run ? run(first.id, main.run) : main.open?.(actions))}>
+                <Button size="sm" disabled={busy !== null} onClick={() => (main.run ? run(first.id, main.run, main.hold ? saidOf(main.label) : undefined) : main.open?.(actions))}>
                   {main.label === "Prepare the pull request" ? "Prepare the PR" : main.label}
                 </Button>
               )}
@@ -101,7 +104,7 @@ export function StartHere({ product, items, bet, proposal, actions, onChanged, o
                   <span className="truncate text-[12.5px] text-foreground">{t.label}</span>
                 </button>
                 {act && (
-                  <button type="button" disabled={busy !== null} onClick={() => (act.run ? run(t.id, act.run) : act.open?.(actions))} className="mr-1 h-6 shrink-0 rounded-full px-2 text-[11.5px] font-medium text-muted-foreground outline-none hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">
+                  <button type="button" disabled={busy !== null} onClick={() => (act.run ? run(t.id, act.run, act.hold ? saidOf(act.label) : undefined) : act.open?.(actions))} className="mr-1 h-6 shrink-0 rounded-full px-2 text-[11.5px] font-medium text-muted-foreground outline-none hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">
                     {busy === t.id ? "…" : act.label}
                   </button>
                 )}

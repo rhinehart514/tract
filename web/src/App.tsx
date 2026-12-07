@@ -6,19 +6,22 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, FileX, LayoutList, Plus, Settings } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveEvents } from "@/hooks/useLiveEvents";
 import { useMedia } from "@/hooks/useMedia";
+import { ErrorBoundary } from "@/components/patterns/ErrorBoundary";
 import { ErrorState } from "@/components/patterns/ErrorState";
 import { Skeleton } from "@/components/patterns/Skeleton";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { Sheet } from "@/components/ui/sheet";
+import { Toaster } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useWorkspace } from "@/hooks/useWorkspace";
-import { api } from "@/lib/api";
+import { api, detailOf } from "@/lib/api";
+import { heldIn, isHeld, useHeld } from "@/lib/held";
 import { keys } from "@/lib/queries";
-import { addressOf, historyStep, linkOf, SHEET_TITLE, sheetOf, type SheetId } from "@/lib/route";
+import { addressOf, historyStep, linkOf, NO_VIEW, sameView, SHEET_TITLE, sheetOf, viewOf, type PanelView, type SheetId } from "@/lib/route";
 import { cn } from "@/lib/utils";
 import { PortfolioHome } from "@/views/PortfolioHome";
 import { ProductView } from "@/views/ProductView";
@@ -41,12 +44,19 @@ export function App() {
   const [sheet, setSheet] = useState<SheetId | null>(() => sheetOf(window.location.hash));
   const sheetPushed = useRef(false);
   const [selected, setSelected] = useState<string | null>(() => linkOf(window.location.hash)?.block ?? null);
+  // What the product's panels show (its tab, the open waiting item, the look list): in the address too.
+  const [view, setView] = useState<PanelView>(() => viewOf(window.location.hash));
+  const onView = useCallback((v: PanelView) => setView((was) => (sameView(was, v) ? was : v)), []);
   // A decision picked on the home that its product's board acts on when it opens.
   const [act, setAct] = useState<{ product: string; id: string } | null>(null);
 
   // The product named in the link; none is the portfolio home.
   const product = picked && state?.products.some((p) => p.id === picked) ? picked : null;
-  const { ws, error: wsError, reload, save } = useWorkspace(product);
+  const { ws: loaded, error: wsError, reload, save } = useWorkspace(product);
+  // A decision held for its Undo (lib/held.ts) is gone from what waits everywhere at once: the pill,
+  // the Inbox, Start here, the pins, the menu's counts. One list, so they all say the same.
+  const held = useHeld();
+  const ws = useMemo(() => (loaded && heldIn(held, loaded.product) ? { ...loaded, waiting: loaded.waiting.filter((t) => !isHeld(held, loaded.product, t.id)) } : loaded), [loaded, held]);
 
   // The product's facts, for the board's offer and the settings' rules.
   const offerQuery = useQuery({ queryKey: keys.offer(product ?? ""), queryFn: () => api.offer(product ?? ""), enabled: product !== null });
@@ -60,13 +70,14 @@ export function App() {
       setSheet(sheetOf(window.location.hash));
       setPicked(l?.product ?? null);
       setSelected(l?.block ?? null);
+      onView(viewOf(window.location.hash));
     };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
-  }, []);
+  }, [onView]);
 
   // The address follows what you're looking at; opening a card or a sheet adds a step, so Back closes it.
-  const address = addressOf(product, selected, sheet);
+  const address = addressOf(product, selected, sheet, view);
   useEffect(() => {
     if (!state) return;
     const step = historyStep(window.location.hash, address, sheetPushed.current);
@@ -85,12 +96,14 @@ export function App() {
     setPicked(id);
     setSelected(null);
     setSheet(null);
+    setView(NO_VIEW);
     setAct(decision ? { product: id, id: decision } : null);
   }, []);
   const goHome = useCallback(() => {
     setPicked(null);
     setSelected(null);
     setSheet(null);
+    setView(NO_VIEW);
   }, []);
   const opened = useCallback(
     (id: string) => {
@@ -104,13 +117,16 @@ export function App() {
     refresh();
   }, [reload, refresh]);
 
-  if (error && !state) return <ErrorState message={`Can't reach Tract: ${error}`} onRetry={refresh} />;
+  if (error && !state) return <ErrorState message={`Can't reach Tract: ${error}`} detail={detailOf(stateQuery.error)} onRetry={refresh} />;
 
   const productName = state?.products.find((p) => p.id === product)?.name ?? "";
   // Products whose file is gone go last, so the menu leads with ones you can work on.
   const products = state ? [...state.products].sort((a, b) => Number(Boolean(a.missing)) - Number(Boolean(b.missing))) : [];
+  // What waits on you in a product: the open one counts its own list (the one its pill and Inbox
+  // show); the others, the server's count less anything held for its Undo.
+  const waitingOf = (p: (typeof products)[number]) => (ws && p.id === ws.product ? ws.waiting.length : Math.max(0, p.waiting - heldIn(held, p.id)));
   // Everything waiting on you, across every product: the home's count, and the sum of the menu's.
-  const waitingAll = products.reduce((n, p) => n + p.waiting, 0);
+  const waitingAll = products.reduce((n, p) => n + waitingOf(p), 0);
   // A product whose file is gone gets the recovery screen; one whose file is only unreadable keeps its board and says why.
   const broken = state?.products.find((p) => p.id === product && p.missing) ?? null;
   const closeSheet = (open: boolean) => {
@@ -149,9 +165,9 @@ export function App() {
           )}
         >
           {p.name}
-          {p.waiting > 0 && (
-            <span className="grid h-4.5 min-w-4.5 place-items-center rounded-full bg-foreground/10 px-1 text-xs text-foreground tabular-nums" aria-label={`${p.waiting} waiting on you`}>
-              {p.waiting}
+          {waitingOf(p) > 0 && (
+            <span className="grid h-4.5 min-w-4.5 place-items-center rounded-full bg-foreground/10 px-1 text-xs text-foreground tabular-nums" aria-label={`${waitingOf(p)} waiting on you`}>
+              {waitingOf(p)}
             </span>
           )}
         </button>
@@ -184,7 +200,7 @@ export function App() {
         {products.map((p) => (
           <MenuItem key={p.id} onClick={() => goProduct(p.id)} className={p.id === product ? "font-medium" : undefined}>
             <span className="min-w-0 flex-1 truncate">{p.name}</span>
-            {p.missing ? <FileX className="text-warning" aria-label="Lost its file" /> : p.waiting > 0 && <span className="text-xs text-muted-foreground tabular-nums" aria-label={`${p.waiting} waiting on you`}>{p.waiting}</span>}
+            {p.missing ? <FileX className="text-warning" aria-label="Lost its file" /> : waitingOf(p) > 0 && <span className="text-xs text-muted-foreground tabular-nums" aria-label={`${waitingOf(p)} waiting on you`}>{waitingOf(p)}</span>}
           </MenuItem>
         ))}
         <MenuSeparator />
@@ -215,7 +231,7 @@ export function App() {
           <StartView first onStarted={opened} />
         </main>
       ) : product === null ? (
-        <PortfolioHome products={state.products} onOpen={goProduct} onStart={() => setSheet("start")} />
+        <PortfolioHome products={state.products} onOpen={goProduct} onStart={() => setSheet("start")} onSettings={() => setSheet("settings")} />
       ) : broken ? (
         <Recovery
           key={broken.id}
@@ -234,19 +250,24 @@ export function App() {
           <ProductViewSkeleton />
         )
       ) : (
-        <ProductView ws={ws} offer={offer} selected={selected} onSelect={setSelected} onChange={save} wsError={wsError} onReload={reloadAll} onTools={() => setSheet("settings")} onStart={() => setSheet("start")} switcher={switcher} act={act && ws.product === act.product ? act.id : null} onActed={() => setAct(null)} />
+        // A board that throws while drawing says so here and leaves the shell working.
+        <ErrorBoundary resetKey={ws.product}>
+          <ProductView ws={ws} offer={offer} selected={selected} onSelect={setSelected} view={view} onView={onView} onChange={save} wsError={wsError} onReload={reloadAll} onTools={() => setSheet("settings")} onStart={() => setSheet("start")} switcher={switcher} act={act && ws.product === act.product ? act.id : null} onActed={() => setAct(null)} />
+        </ErrorBoundary>
       )}
 
       {state && (ws || broken || product === null) && (
         <Sheet open={sheet !== null} onOpenChange={closeSheet} title={sheet ? SHEET_TITLE[sheet] : ""} className="max-w-xl">
           {sheet === "start" && <StartView first={false} onStarted={opened} />}
-          {sheet === "settings" && ws && (
+          {sheet === "settings" && (
             <Suspense fallback={<Skeleton className="m-4 h-40 rounded-panel" />}>
-              <SettingsView product={ws.product} productName={productName} rules={offer?.rules ?? []} onChanged={reload} />
+              {/* From a product, its tools and rules; from the home, the product you pick in it. */}
+              <SettingsView product={ws?.product ?? null} products={products.filter((p) => !p.problem)} onChanged={reloadAll} />
             </Suspense>
           )}
         </Sheet>
       )}
+      <Toaster />
     </div>
   );
 }

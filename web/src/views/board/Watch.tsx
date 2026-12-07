@@ -7,13 +7,12 @@
 //   ReplayBar                 scrub through the day's boards
 //   useNotify                 a system notification when an ask finishes or something new waits, while you're away
 
-import { Bookmark, Bot, Eye, CircleCheck, CircleX, FileWarning, History as HistoryIcon, Pause, Play, TriangleAlert, User, X } from "lucide-react";
+import { Bot, Eye, CircleCheck, CircleX, FileWarning, Pause, Play, TriangleAlert, User, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ActivityEntry, AgentRequest, AgentRun, ArchNode, Bet, GtmCheck, GtmChecks, Reading, Snapshot, Workspace } from "@core/types.ts";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
-import { Tooltip } from "@/components/ui/tooltip";
 import { amount, Sparkline } from "@/lib/arch";
 import { unquote } from "@core/claimtext.ts";
 import { realDrop } from "@core/noise.ts";
@@ -32,8 +31,12 @@ const STATUS: Record<GtmChecks["status"], { dot: string; words: (c: GtmChecks) =
   fail: { dot: "bg-destructive", words: (c) => `${plural(c.checks.filter((x) => x.level === "fail").length, "check")} failing` },
 };
 
-// The one pill in the top bar for what needs a look: what waits on you and the checks, counted
-// together. It opens right under itself, a short read, not a sheet.
+// The one pill in the top bar for what needs a look: what waits on you, then the checks, each
+// counted on its own so its number is the one the Inbox (and the product menu, and the home) shows.
+// It opens right under itself, a short read, not a sheet.
+export const lookWords = (waiting: number, checks: number): string =>
+  waiting && checks ? `${waiting} waiting · ${plural(checks, "check")}` : waiting ? `${waiting} waiting on you` : checks ? `${plural(checks, "check")} to look at` : "All clear";
+
 export function ChecksPill({ checks, waiting = 0, open, onOpenChange, children }: { checks: GtmChecks; waiting?: number; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
   const s = STATUS[checks.status];
   const total = waiting + checks.checks.length;
@@ -45,7 +48,7 @@ export function ChecksPill({ checks, waiting = 0, open, onOpenChange, children }
         className={cn("flex h-7 items-center gap-2 rounded-full px-2.5 text-xs ring-1 outline-none focus-visible:ring-selection data-popup-open:bg-muted", fail ? "text-destructive ring-destructive/40 hover:bg-destructive/5" : "text-muted-foreground ring-border hover:text-foreground")}
       >
         <span className={cn("size-1.5 rounded-full", fail ? "bg-destructive" : total ? "bg-warning" : "bg-success")} aria-hidden="true" />
-        {total ? `${total} to look at` : "All clear"}
+        {lookWords(waiting, checks.checks.length)}
       </PopoverTrigger>
       <PopoverContent title="To look at" hideTitle>
         {children}
@@ -275,7 +278,7 @@ export function ActivityPanel({
   onCard,
   onKeepRun,
   onUndoRun,
-  onReplay,
+  checkpoints = false,
   onTrust,
   onSaveCheckpoint,
   onRestoreCheckpoint,
@@ -287,7 +290,8 @@ export function ActivityPanel({
   onCard: (ids: string[]) => void;
   onKeepRun: (run: string) => void;
   onUndoRun: (run: string) => void;
-  onReplay: () => void;
+  // Checkpoints show only when asked for (⌘K: Checkpoints), with the name box ready; replay is ⌘K's too.
+  checkpoints?: boolean;
   onTrust: (on: boolean) => void;
   onSaveCheckpoint: (name: string) => void;
   onRestoreCheckpoint: (id: number, name: string) => void;
@@ -304,7 +308,7 @@ export function ActivityPanel({
     .sort((a, b) => b[1] - a[1])
     .slice(0, 3);
   const asks = ws.requests.filter((r) => r.status === "open" || r.status === "running");
-  const [naming, setNaming] = useState<string | null>(null);
+  const [naming, setNaming] = useState<string | null>(checkpoints ? "" : null);
   return (
     <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
       <div className="flex items-center gap-2">
@@ -316,16 +320,6 @@ export function ActivityPanel({
         <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={onHistory}>
           History
         </Button>
-        <Button size="sm" variant="ghost" className="h-7 gap-1.5 px-2 text-xs" onClick={onReplay}>
-          <HistoryIcon className="size-3.5" aria-hidden="true" /> Replay today
-        </Button>
-        {naming === null && (
-          <Tooltip label="Save a checkpoint: the board as it is, to come back to in one click">
-            <Button size="icon" variant="ghost" className="size-7" aria-label="Save a checkpoint" onClick={() => setNaming("")}>
-              <Bookmark className="size-3.5" aria-hidden="true" />
-            </Button>
-          </Tooltip>
-        )}
       </div>
 
       {waiting.length > 0 && (
@@ -431,8 +425,18 @@ export function ActivityPanel({
         </Section>
       )}
 
-      {(ws.checkpoints.length > 0 || naming !== null) && (
-        <Section title="Checkpoints">
+      {checkpoints && (
+        <Section
+          title="Checkpoints"
+          aside={
+            naming === null && (
+              <button type="button" onClick={() => setNaming("")} className="text-xs font-medium text-foreground outline-none hover:underline focus-visible:underline">
+                Save one
+              </button>
+            )
+          }
+        >
+          {ws.checkpoints.length === 0 && naming === null && <p className="text-sm text-muted-foreground">None yet. A checkpoint is the board as it is, to come back to in one click.</p>}
           {naming !== null && (
             <form
               className="flex items-center gap-2"
