@@ -25,7 +25,7 @@ import { api } from "@/lib/api";
 import { holdDecision, isHeld, saidOf, useHeld } from "@/lib/held";
 import { keys } from "@/lib/queries";
 import { cn } from "@/lib/utils";
-import { mainOf, shortOf } from "./Gate";
+import { fullOf, mainOf, shortOf, vouches } from "./Gate";
 import { PeopleSheet } from "./People";
 
 // How many decisions show before "more": five on a wide screen, three on a phone.
@@ -338,7 +338,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
                       <button type="button" onClick={() => onOpen(m.product)} className="w-40 shrink-0 truncate text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
                         {m.name}
                       </button>
-                      <p className="min-w-0 flex-1 truncate text-sm text-foreground">{shortOf(m, betOf(m.product))}</p>
+                      <p className={cn("min-w-0 flex-1 text-sm text-foreground", !vouches(m) && "truncate")}>{vouches(m) ? fullOf(m) : shortOf(m, betOf(m.product))}</p>
                       {!d.batch && (
                         <Button size="sm" variant="ghost" disabled={busy === key} onClick={() => (mm?.run ? (mm.hold ? holdDecision(m.product, m.id, saidOf(mm.label), mm.run, refresh, (e) => setError(e.message)) : run(key, mm.run)) : onOpen(m.product, m.id))}>
                           {mm?.label ?? "Open"}
@@ -371,6 +371,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
                 )}
                 <div className="min-w-0">
                   <p className="truncate text-base font-medium text-foreground">{titleOf(d)}</p>
+                  {!d.group && vouches(d) && <p className="text-sm text-muted-foreground">{fullOf(d)}</p>}
                   {showInside}
                 </div>
                 {button}
@@ -385,6 +386,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
                 </div>
                 <div className="space-y-1">
                   <p className="text-base font-medium break-words text-foreground">{titleOf(d)}</p>
+                  {!d.group && vouches(d) && <p className="text-sm text-muted-foreground">{fullOf(d)}</p>}
                   {showInside}
                 </div>
                 {inside}

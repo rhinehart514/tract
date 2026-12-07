@@ -127,6 +127,11 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null): MainActio
   }
 };
 
+// An action that vouches for exact words (a fact is true, the code's words replace a fact, a proposal
+// is accepted) shows those words in full before the click: a short name can drop the qualifier that matters.
+export const vouches = (t: GateItem): boolean => (t.kind === "fact" && !t.id.startsWith("fact-lost-")) || t.kind === "proposal";
+export const fullOf = (t: GateItem): string => [t.title, t.sub].filter((x) => x?.trim()).join(" · ");
+
 // The item in a few words, for a widget row: the full title stays in the Inbox and its detail.
 export const shortOf = (t: GateItem, bet: Bet | null): string => {
   const after = (prefix: string) => (t.title.startsWith(prefix) ? t.title.slice(prefix.length) : null);
