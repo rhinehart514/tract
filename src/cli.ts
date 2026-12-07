@@ -87,9 +87,12 @@ const WEB = fileURLToPath(new URL("../dist/web/index.html", import.meta.url));
 const WEB_SRC = fileURLToPath(new URL("../web/src", import.meta.url));
 const APP = join(homedir(), "Applications", "Tract.app");
 
+// Installed from npm: the app ships built and there are no sources to rebuild it from.
+const PACKAGED = !existsSync(WEB_SRC);
 // The app needs building when it never was, or its sources changed since.
 const appStale = (): boolean => {
   if (!existsSync(WEB)) return true;
+  if (PACKAGED) return false;
   const built = statSync(WEB).mtimeMs;
   const newer = (dir: string): boolean => readdirSync(dir, { withFileTypes: true }).some((e) => (e.isDirectory() ? newer(join(dir, e.name)) : statSync(join(dir, e.name)).mtimeMs > built));
   return newer(WEB_SRC);
@@ -197,24 +200,28 @@ const openWindow = (url: string): void => {
 
 switch (cmd) {
   case "setup": {
-    // 1. The command, on PATH. The gtm link from before the rename goes.
-    const binDir = join(homedir(), ".local", "bin");
-    const link = join(binDir, "tract");
-    mkdirSync(binDir, { recursive: true });
-    const there = lstat(link);
-    if (!there) symlinkSync(BIN, link);
-    else if (there.isSymbolicLink() && readlinkSync(link) !== BIN) {
-      unlinkSync(link);
-      symlinkSync(BIN, link);
+    // 1. The command, on PATH. The gtm link from before the rename goes. npm already put it there.
+    if (PACKAGED) out("✓ tract is on your PATH");
+    else {
+      const binDir = join(homedir(), ".local", "bin");
+      const link = join(binDir, "tract");
+      mkdirSync(binDir, { recursive: true });
+      const there = lstat(link);
+      if (!there) symlinkSync(BIN, link);
+      else if (there.isSymbolicLink() && readlinkSync(link) !== BIN) {
+        unlinkSync(link);
+        symlinkSync(BIN, link);
+      }
+      if (there && !there.isSymbolicLink()) out(`! ${link} exists and isn't Tract's link. Left it alone; run ${BIN} directly or remove it.`);
+      else out(`✓ tract is on your PATH (${link})`);
+      const old = join(binDir, "gtm");
+      if (lstat(old)?.isSymbolicLink() && readlinkSync(old).endsWith("/bin/gtm.mjs")) unlinkSync(old);
+      if (!(process.env.PATH ?? "").split(":").includes(binDir)) out(`! Add ${binDir} to your PATH to type \`tract\`.`);
     }
-    if (there && !there.isSymbolicLink()) out(`! ${link} exists and isn't Tract's link. Left it alone; run ${BIN} directly or remove it.`);
-    else out(`✓ tract is on your PATH (${link})`);
-    const old = join(binDir, "gtm");
-    if (lstat(old)?.isSymbolicLink() && readlinkSync(old).endsWith("/bin/gtm.mjs")) unlinkSync(old);
-    if (!(process.env.PATH ?? "").split(":").includes(binDir)) out(`! Add ${binDir} to your PATH to type \`tract\`.`);
 
     // 2. The app, built.
     if (!appStale()) out("✓ The app is built");
+    else if (PACKAGED) fail("The app is missing from this install. Reinstall it: npm install -g tract-gtm");
     else {
       out("… Building the app");
       const b = spawnSync("pnpm", ["build"], { cwd: ROOT, stdio: "inherit" });
