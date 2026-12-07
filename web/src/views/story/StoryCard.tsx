@@ -55,8 +55,8 @@ export function SignalLine({ node, ws, proofs }: { node: ArchNode; ws: Workspace
   if (!s || (s.kind === "text" && !s.warn)) return null;
   if (s.kind === "number")
     return (
-      <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-foreground">
-        <span className="tabular-nums">{amount(s.r.value)}</span>
+      <span className="flex flex-wrap items-baseline gap-x-1.5 text-xs text-foreground">
+        <span className="text-xl leading-tight font-medium tracking-tight tabular-nums">{amount(s.r.value)}</span>
         <span>{s.r.label.toLowerCase()}</span>
         <span className="text-muted-foreground">· {s.r.period}</span>
         <Trend r={s.r} className="text-xs" />
@@ -104,6 +104,9 @@ export function StoryCard({
   lane,
   selected,
   onOpen,
+  picture = null,
+  logo = null,
+  quote = null,
 }: {
   card: Card;
   ws: Workspace;
@@ -111,6 +114,11 @@ export function StoryCard({
   lane: string;
   selected: boolean;
   onOpen: () => void;
+  // Its picture (a page's screenshot, a site's share image), the logo of the channel or tool it
+  // names, and what a buyer in it said: so it's recognised before it's read.
+  picture?: string | null;
+  logo?: string | null;
+  quote?: string | null;
 }) {
   const { node: n, fresh } = card;
   const shape = shapeOf(n);
@@ -131,17 +139,25 @@ export function StoryCard({
   // A sticky note is just its words, on warm paper.
   if (shape === "note") return wrap(<span className="block min-h-20 px-3.5 py-3 text-sm whitespace-pre-wrap text-(--note-ink)">{n.label}</span>, "rounded-[4px_4px_4px_14px] bg-(--note) shadow-card", `Note: ${n.label}`);
 
-  if (shape === "entity")
+  if (shape === "entity") {
+    const pic = n.image ?? picture;
     return wrap(
-      <span className="flex items-center gap-2.5 py-1.5 pr-4 pl-1.5">
-        <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-muted text-muted-foreground">{n.image ? <img src={n.image} alt="" className="size-full object-cover" /> : <Glyph node={n} className="size-4" />}</span>
-        <span className="min-w-0 flex-1 space-y-0.5">
-          <span className="block text-sm leading-snug font-medium text-foreground">{n.label}</span>
-          <Meta area={area} text={meta} changed={changed} />
+      <span className="block">
+        <span className="flex items-center gap-2.5 py-1.5 pr-4 pl-1.5">
+          <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-muted text-muted-foreground">
+            {pic ? <img src={pic} alt="" className="size-full object-cover object-top" /> : logo ? <img src={logo} alt="" className="size-4.5" /> : <Glyph node={n} className="size-4" />}
+          </span>
+          <span className="min-w-0 flex-1 space-y-0.5">
+            <span className="block text-sm leading-snug font-medium text-foreground">{n.label}</span>
+            <Meta area={area} text={meta} changed={changed} />
+          </span>
         </span>
+        {/* What someone in it said, word for word: the card leads with their voice. */}
+        {quote && <span className="mx-2 mb-2 line-clamp-3 block rounded-[14px_14px_14px_4px] bg-muted px-3 py-2 text-[13px] leading-snug text-foreground">“{quote}”</span>}
       </span>,
-      "rounded-[26px] bg-background shadow-card",
+      quote ? "rounded-[20px] bg-background shadow-card" : "rounded-[26px] bg-background shadow-card",
     );
+  }
 
   if (shape === "quote")
     return (
@@ -160,7 +176,7 @@ export function StoryCard({
 
   if (shape === "page") {
     const pv = n.url ? ws.previews.find((p) => p.url === n.url) : undefined;
-    const img = n.image ?? pv?.image ?? null;
+    const img = n.image ?? pv?.image ?? picture;
     return wrap(
       <span className="block overflow-hidden rounded-[inherit]">
         {/* The browser bar is decoration for the eye; the link is in the card's editor. */}
@@ -252,7 +268,7 @@ export function StoryCard({
       <div id={`card-${n.id}`} className="flex flex-col items-center gap-2">
         <div className={cn("rounded-full", ring)}>
           <button type="button" onClick={onOpen} aria-pressed={selected} aria-label={n.label} className={cn(FACE, "grid size-16 place-items-center overflow-hidden rounded-full bg-background text-muted-foreground shadow-card")}>
-            {n.image ? <img src={n.image} alt="" className="size-full object-cover" /> : <Glyph node={n} className="size-6" />}
+            {n.image ? <img src={n.image} alt="" className="size-full object-cover" /> : logo ? <img src={logo} alt="" className="size-7" /> : <Glyph node={n} className="size-6" />}
           </button>
         </div>
         <span className="max-w-full text-center text-sm font-medium text-foreground">{n.label}</span>

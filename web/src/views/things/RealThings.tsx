@@ -12,7 +12,7 @@
 
 import { localDay } from "@core/dates.ts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Quote as QuoteIcon } from "lucide-react";
+import { Quote as QuoteIcon } from "lucide-react";
 import { useMemo, useState, type ReactNode, type Ref } from "react";
 import { perOf, startOf, targetOf } from "@core/bet.ts";
 import { claimsUsed } from "@core/claimtext.ts";
@@ -399,7 +399,7 @@ export function RealThings({
         ) : (
           <>
             {words && <p className="text-base text-foreground">{words}</p>}
-            <p className="text-sm text-muted-foreground">{words ? (node?.by === "claude" ? "Claude's summary. No words from them yet." : "Words you wrote for them. No quote from a real buyer yet.") : "No buyer quote yet."}</p>
+            <p className="text-sm text-muted-foreground">{words ? (node?.by === "claude" ? "Claude's words, not a buyer's." : "Your words, not a buyer's.") : "No buyer quote yet."}</p>
           </>
         )}
       </Panel>
@@ -484,8 +484,11 @@ export function RealThings({
     const live = p.error ? `couldn't check${p.checkedAt ? ` ${day(p.checkedAt)}` : ""}` : p.snapshot ? `read ${day(p.snapshot.at)}` : "reading…";
     return (
       <div>
+        {/* The address opens the page; how many snapshots Tract keeps is the history's to say. */}
         <Caption>
-          {where(p.url)}
+          <a href={p.url} target="_blank" rel="noreferrer" data-inner onPointerDown={(e) => e.stopPropagation()} className="outline-none hover:text-foreground hover:underline focus-visible:underline">
+            {where(p.url)}
+          </a>
           {p.label.toLowerCase() !== where(p.url).toLowerCase() ? ` · ${p.label}` : ""} · {live}
         </Caption>
         <Panel on={on}>
@@ -496,12 +499,6 @@ export function RealThings({
             ) : (
               <p className="text-sm text-muted-foreground">{p.snapshot ? "No sentence on this page states one of your facts yet." : p.error ? "Tract keeps the last snapshot it read; there isn't one yet." : "Reading the page…"}</p>
             )}
-            <div className="flex items-center justify-between gap-2 pt-3 text-xs text-muted-foreground">
-              <span>{p.snapshot ? `${plural(p.snapshot.versions, "snapshot")} kept` : ""}</span>
-              <a href={p.url} target="_blank" rel="noreferrer" data-inner onPointerDown={(e) => e.stopPropagation()} className="flex items-center gap-1 outline-none hover:text-foreground focus-visible:underline">
-                Open the page <ExternalLink className="size-3" aria-hidden="true" />
-              </a>
-            </div>
           </div>
         </Panel>
       </div>
@@ -652,13 +649,6 @@ export function RealThings({
         </Tooltip>
       )}
     </section>
-  ) : next ? (
-    <section aria-label="Next decision" className="pointer-events-auto flex items-center gap-4 rounded-panel bg-background px-6 py-4 shadow-card ring-1 ring-border/60">
-      <p className="min-w-0 flex-1 truncate text-lede text-foreground">{next.title}</p>
-      <Button size="sm" onClick={() => onOpenInbox(next.id)}>
-        Decide
-      </Button>
-    </section>
   ) : null;
 
   const byId = new Map(items.map((i) => [i.id, i]));
@@ -674,7 +664,7 @@ export function RealThings({
         kinds={[]}
         faces={false}
         editable={false}
-        fitTop={124}
+        fitTop={betStrip ? 124 : 24}
         renderCard={(id) => byId.get(id)?.render(sel.has(id)) ?? null}
         onSelect={(ids) => onSelect(ids)}
         onMove={(to) => {

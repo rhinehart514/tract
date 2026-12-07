@@ -1,0 +1,149 @@
+# Agent guide
+
+Context for an agent starting work on Tract with no memory of earlier sessions. The rules are in
+[AGENTS.md](../AGENTS.md). This file covers what the rules leave out: what the product is for, where things
+live, how to see a change running, and the traps earlier sessions fell into.
+
+## What Tract is, in one minute
+
+- **Go-to-market as code.** Each product's strategy lives in a `.tract` file next to its code: the bet,
+  the board of cards, the copy, and facts tied to the code. The person's coding agent reads it through
+  `tract mcp`. A commit hook (`tract check`) blocks a commit that makes a fact untrue.
+- **The app** (`tract open`) is where the person watches and decides:
+  - the portfolio home: what to decide first across every product;
+  - a product's board: cards on a canvas, laid out like pen.dev or Figma;
+  - the inspector for the open card;
+  - Claude, and the activity feed.
+- **Agents propose; people decide.** No tool lets an agent approve, confirm, commit or send
+  ([adr 0001](adr/0001-agents-never-deliver.md)). Anything that leaves the machine waits on the person, in
+  the Inbox ("waiting on you").
+- **Built for a studio of many products**, one founder ([adr 0015](adr/0015-studio-first.md)). Its own go-to-market is
+  in `tract.tract`. Don't edit that file by hand; change it through the tract MCP.
+
+For the longer story read, in order: [README](../README.md), [architecture.md](architecture.md) (where
+it's going), [product-map.md](product-map.md) (the sections and their status), then
+[exploration.md](exploration.md) before proposing what Tract should become.
+
+## Map of the code
+
+| Where | What |
+|---|---|
+| `src/core/` | Pure shared kernel: types, bet math, checks, shapes, channels, dates. No Node imports, because the web app imports it too. |
+| `src/truth/` | Product Truth: the `.tract` file (`files.ts` is its only reader and writer), claims anchored to code, assets, pages (GTMs). |
+| `src/signal/` | Live Signal: readings (numbers from tools), finds, evidence, page snapshots and pictures, connectors. |
+| `src/canvas/` | Strategy Canvas: the gate (what waits on you), board changes, agent requests and runs, checks, results by ref. |
+| `src/shared/` | Store host (PGlite behind one background process), schema migrations, domain events. |
+| `src/mcp/` | The `tract mcp` server: the tools agents call. |
+| `src/server/http.ts` | The Hono API the app talks to (`/api/...`) and the live event stream. |
+| `src/app.ts` | Wires the three contexts together through ports. `createGtm(store)` is the whole backend in one object. |
+| `web/src/App.tsx` | Shell and routing: `#/` home, `#/p/<product>[/b/<card>]`, an optional `/s/settings` or `/s/start` sheet (`lib/route.ts`). |
+| `web/src/views/ProductView.tsx` | A product's one view, about 2,100 lines. Search for its `// ----` section markers: edits and undo, Claude, copy, what a card shows when open, the bar, watching it change, keys, narrow screens, the wide layout (pen.dev), discoverability, how a card reads at a glance. |
+| `web/src/components/signature/FreeCanvas.tsx` | The canvas: pan and zoom, frames, links, ghost cards, flashes, hover bar, overview. |
+| `web/src/views/story/` | `StoryCard` (a card in one of nine shapes), `CardPanel` (the inspector), `BetSentence`, `plain.tsx` (the plain words and the lanes). |
+| `web/src/views/board/` | Parts around the canvas: `Panels` (GTMs, Inbox, Layers, CardLook), `Watch` (look pill, checks, numbers, Activity, replay), `ChangeReview`, `CommandPalette`, `Compare`. |
+| `web/src/views/things/RealThings.tsx` | The "Things" view: the real pages, buyers and rivals as a canvas. |
+| `web/src/components/ui/` | Primitives on Base UI (button, menu, popover, sheet, tooltip...). `patterns/` holds shared patterns. |
+| `web/src/views/dev/Gallery.tsx` | Every component in its states at `#/dev`, screenshotted by `e2e/gallery.spec.ts`. |
+| `COMPONENTS.md`, `DESIGN.md` | What each component is for, and the repo's design rules. Update them when you change a surface. |
+| `GLOSSARY-MAP.md` + `src/*/GLOSSARY.md` | Words in code, and the plain words the UI uses instead (a claim is a "fact", an asset is "copy"). |
+
+## The product view today (wide screens)
+
+As of PR #42, December 2026:
+
+- **One top bar:**
+  - the product menu;
+  - the open GTM's name, which opens the GTMs list, Compare and the file;
+  - the numbers;
+  - Things or Map in the middle;
+  - "Claude is working";
+  - one pill that counts what needs a look and opens the Inbox, the checks and Getting started;
+  - ⌘K.
+- **No left panel.** The canvas takes the full width. Layers float over the Map from the toolbar
+  (remembered in `localStorage` under `tract:layers`).
+- **Right panel:**
+  - with a card open: the Card tab (the inspector, with the ask box at its foot);
+  - with none open: the Claude tab (the bet, Claude's last change, the conversation);
+  - Activity, either way.
+- **Inspector** (`CardPanel`): the same sections in the same order on every card. Next, Result, On the board,
+  Their words, Proof, Live page, Copy, Changes, then Properties folded at the foot. A section with nothing
+  in it is hidden.
+- **Narrow screens, below 1024px:** GTM chips, the Inbox deck, the bet sentence, the lanes as lists, and cards
+  open as sheets.
+
+## Seeing a change running
+
+`pnpm check` is the gate: typecheck, lint, unit tests, build, then the browser tests. A UI change also needs
+you to look at it. The browser tests and a manual preview both run the **built** app (`pnpm build`) against
+a throwaway copy of the Strelva fixture (`tests/fixtures/strelva`):
+
+```bash
+pnpm build
+E2E_PORT=4791 node e2e/serve.ts &          # own DB, own repo copy, no agent; nothing touches real data
+curl -s -XPOST localhost:4791/api/register -H 'content-type: application/json' \
+  -d "{\"dir\":\"$PWD/e2e/.run/strelva\"}"
+open http://127.0.0.1:4791/#/p/strelva      # or drive it with Playwright and screenshot
+```
+
+- **Seeding numbers or an agent's run:** call the backend directly, as `e2e/journeys.spec.ts` does. Connect
+  to `e2e/.run/tract.pg` with `connectStore`, build it with `createGtm`, then call
+  `gtm.readings.record({...})`. For MCP tools, call `buildServer(gtm)._registeredTools[name].handler(args)`:
+  for example `begin_run` and then `propose_architecture` with `agent: "Codex"`.
+- **Starting views:** `localStorage["tract:view"]` set to `"map"` or `"things"` picks the view a product opens on.
+  The phone layout is any viewport under 1024px.
+- **Stop your preview server before running `pnpm e2e`.** Both use `e2e/.run/` and the second one wipes it.
+- **After a visual change you meant:** run `pnpm exec playwright test e2e/gallery.spec.ts --update-snapshots`,
+  then look at the new PNGs before committing them.
+- **Measuring "less UI":** count visible controls and text runs per screen with Playwright. Leave out the
+  canvas world layer: the element whose inline style has both `translate(` and `scale(`. Compare against
+  the old build with `git stash`, `pnpm build`, measure, `git stash pop`, then rebuild. Before and after shots
+  from earlier passes are in `docs/explorations/ux/shots/`.
+
+## Design: read before touching UI
+
+1. **`design/verdicts/log.md`.** Jacob's own accept and reject calls on rendered screens, newest first.
+   They override everything else. In short:
+   - the look is pen.dev: a light gray canvas, white objects on a soft shadow, small quiet type, colour only
+     as a small pastel dot or tag;
+   - no dark tinted boards, no sparkle icons, no metric tiles without meaning;
+   - no generic SaaS parts (avatar circles, grey callout boxes, pill chips joined by arrows);
+   - it should feel agentic: show what Claude is doing, live, where it's doing it.
+2. **`DESIGN.md`.** One solid button per screen, a `Tooltip` instead of a `title=` attribute, no all-caps
+   labels, semantic tokens from `web/src/styles.css` (no raw colours), plain words (adr 0004).
+3. **`COMPONENTS.md`.** Reuse or extend a pattern before you build a new one, and record new ones there.
+
+When Jacob reacts to a screen ("slop", "generic", "this is it"), record it in the verdicts log with a
+screenshot. The `design-verdicts` skill does this.
+
+## Traps earlier sessions hit
+
+- **Date tests fail after 7pm US Eastern**, because UTC has rolled over to the next day. They fail on main too.
+  Run the gate as `TZ=UTC pnpm check`.
+- **Timing tests flake when the machine is busy** (`import.test.ts`, `live.test.ts`). Rerun the file alone
+  before you believe a failure.
+- **On the canvas, motion's `animate` scale overrides a `style` transform.** To keep a label the same size
+  at any zoom, put `scale(1/k)` on an inner element.
+- **`ProductView` builds card lists eagerly.** A helper they call (such as `pictureOf` or `quoteOf`) must be
+  declared above `cardView`, or it throws a temporal-dead-zone error at runtime.
+- **The `react-hooks/refs` lint rule** rejects a render-time helper function that gets a ref-touching
+  callback. Make it a small component instead.
+- **Prompt strings:** write them in double quotes or backticks. An apostrophe in a single-quoted string has
+  broken the build twice.
+- **Commits:** stage and commit by explicit path (`git commit -- <paths>`), never `git add -A`. Other sessions
+  may have work in the tree. The repo's pre-commit hook runs `tract check`.
+- **Ask first** before renaming or removing anything people or agents depend on: MCP tool names, API fields,
+  `.tract` shapes, URLs, env vars (`TRACT_*`).
+- **e2e selectors follow accessible names.** If you move a control, keep its `aria-label` or update the
+  spec. The current names are:
+  - `To look at:` (the look pill);
+  - `GTM:` (the GTM menu);
+  - `Layers`;
+  - the `Inbox`, `Checks`, `GTMs`, `Every write` and `Getting started` regions.
+
+## Where to put new knowledge
+
+- A decision with lasting consequences: a new ADR in `docs/adr/`.
+- A rule every agent must follow: one line in `AGENTS.md`.
+- Context, a map or a trap: this file.
+- A design verdict: `design/verdicts/log.md`.
+- What a component is for: `COMPONENTS.md`.

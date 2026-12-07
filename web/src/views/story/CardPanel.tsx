@@ -1,11 +1,18 @@
-// What opens when you click a card: three questions (what is this, is it working, what
-// should I do next) with one button that hands the next step to Claude, the facts that
-// prove a promise, and the card's own fields. The conversation with Claude sits below
-// (AgentThread).
+// What opens when you click a card: an inspector, after pen.dev's and Figma's. Fixed sections in
+// the same order on every card, each a short label over property rows (a muted name on the left,
+// the value on the right, edited where it sits); an empty value reads as its action. Top to
+// bottom: what it is, the next move (run by Claude, live while it works), whether it's working,
+// where it sits on the board, the buyers' own words, the facts that prove it, its copy, what
+// people and agents did to it, and its properties folded at the foot. The conversation with
+// Claude sits below (AgentThread).
 
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
-import type { Claim, NodeStatus, Quote, Workspace } from "@core/types.ts";
+import { ArrowUpRight, ChevronRight, CornerDownLeft, Route, X } from "lucide-react";
+import type { ActivityEntry, Area, Claim, NodeStatus, Quote, Workspace } from "@core/types.ts";
+import { Tooltip } from "@/components/ui/tooltip";
+import { agentColor } from "@/lib/faces";
+import { ago } from "@/lib/api";
+import { AREA_BG } from "./StoryCard";
 import { unquote } from "@core/claimtext.ts";
 import { sinceLine } from "@core/dates.ts";
 import { Button } from "@/components/ui/button";
@@ -13,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { amount, Sparkline, Trend } from "@/lib/arch";
+import { leadOf } from "@core/noise.ts";
 import { cn } from "@/lib/utils";
 import { cardResults, excerpt, hasStatus, isActivity, isWorking, proofWord, sourceOf, STATUS_IN_WORDS, writtenOnly, type NextStep } from "./plain";
 import type { Card } from "./StoryCard";
@@ -43,6 +51,11 @@ export function CardPanel({
   onConfirm,
   copy,
   look,
+  flow = { into: [], out: [] },
+  history = [],
+  working = null,
+  onOpenCard,
+  onFollow,
 }: {
   card: Card;
   ws: Workspace;
@@ -58,75 +71,216 @@ export function CardPanel({
   copy?: React.ReactNode;
   // How the card looks (shape, area, picture), folded at the foot above Delete.
   look?: React.ReactNode;
+  // Where it sits: the cards that lead into it and the ones it leads to, each with what the link
+  // is and the share that got through.
+  flow?: { into: FlowCard[]; out: FlowCard[] };
+  // What people and agents did to it, newest first.
+  history?: ActivityEntry[];
+  // What Claude is doing on it right now, in a few words.
+  working?: string | null;
+  onOpenCard?: (id: string) => void;
+  // Light this buyer's route to what they pay (audiences only).
+  onFollow?: () => void;
 }) {
   const { node: n } = card;
-  const r = ws.readings[n.id]?.[0];
   const brief = ws.briefs[n.id];
-  const said = n.notes?.trim() || (n.perception ? `People should leave thinking “${n.perception}”` : "");
-
+  // Every number on the card, the one it leads with first.
+  const r0 = leadOf(ws.readings[n.id]);
+  const others = (ws.readings[n.id] ?? []).filter((x) => x !== r0);
+  const results = cardResults(n, ws);
+  const saidKinds = n.kind === "audience" || n.kind === "intent" || n.kind === "competitor" || n.kind === "value";
   return (
-    <div className="space-y-6 pb-2">
-      {(said || brief?.text) && (
-        <section className="space-y-1.5">
-          {said && <p className="max-w-[65ch] text-sm text-foreground">{said}</p>}
-          {brief?.text && <p className="max-w-[65ch] text-sm whitespace-pre-wrap text-muted-foreground">Claude's read: {brief.text}</p>}
-        </section>
-      )}
+    <div className="pb-2">
+      <div className="space-y-1.5 px-4 pb-3">
+        <Title card={card} fresh={fresh} edits={edits} />
+        {brief?.text && <p className="max-w-[65ch] text-xs whitespace-pre-wrap text-muted-foreground">Claude's read: {brief.text}</p>}
+      </div>
 
-      <section className="space-y-1.5" aria-label="Is it working?">
-        {r && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1">
-            <span className="text-2xl font-medium tabular-nums">{amount(r.value)}</span>
-            <span className="text-sm text-muted-foreground">
-              {r.label.toLowerCase()} · {r.period} · from {r.source}
-              {isActivity(r) && " · your own activity"}
-            </span>
-            <Trend r={r} className="text-xs" />
-            <Sparkline values={r.history} className="ml-auto" />
-          </div>
-        )}
-        <p className="max-w-[65ch] text-sm text-muted-foreground">{isWorking(n, ws, proofs)}</p>
-        {!r && !cardResults(n, ws) && n.status === "live" && (n.kind === "surface" || n.kind === "conversion" || n.kind === "loop") && (
-          <Button variant="ghost" size="sm" className="-ml-3" onClick={onTools}>
-            Connect a tool that counts it
-          </Button>
-        )}
-      </section>
-
-      {n.kind === "value" && proofs.length > 0 && (
-        <section className="space-y-3">
-          <h3 className="text-sm font-medium">What proves it</h3>
-          {proofs.map((c) => (
-            <Proof key={c.id} claim={c} onConfirm={() => onConfirm(c.id)} />
-          ))}
-        </section>
-      )}
-
-      {/* Nothing to do next on a card that isn't on the board yet, or that Claude suggests removing. */}
+      {/* The one next move, and Claude doing it: live here while it works. */}
       {next.text && (
-        <section className="space-y-3" aria-label="What to do next">
-          <p className="max-w-[65ch] text-sm text-foreground">{next.text}</p>
-          <div className="flex flex-wrap gap-1.5">
-            <Button disabled={busy} onClick={() => ask(next.primary.ask, next.primary.label)}>
+        <Section
+          title="Next"
+          label="What to do next"
+          aside={
+            working ? (
+              <span className="flex min-w-0 items-center gap-1.5 text-xs text-claude">
+                <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-claude" aria-hidden="true" />
+                <span className="truncate">{working}</span>
+              </span>
+            ) : null
+          }
+        >
+          <p className="max-w-[65ch] text-[13px] leading-snug text-foreground">{next.text}</p>
+          <div className="flex flex-wrap items-center gap-1 pt-2">
+            <Button size="sm" disabled={busy} onClick={() => ask(next.primary.ask, next.primary.label)} className="gap-1.5">
               {next.primary.label}
+              <CornerDownLeft className="size-3 opacity-60" aria-hidden="true" />
             </Button>
-            {next.more.map((a) => (
-              <Button key={a.label} variant="ghost" disabled={busy} onClick={() => ask(a.ask, a.label)}>
-                {a.label}
+            {next.more.map((m) => (
+              <Button key={m.label} size="sm" variant="ghost" disabled={busy} onClick={() => ask(m.ask, m.label)}>
+                {m.label}
               </Button>
             ))}
           </div>
-        </section>
+        </Section>
       )}
 
-      {(n.kind === "audience" || n.kind === "intent" || n.kind === "competitor" || n.kind === "value") && <Said quotes={ws.said[n.id] ?? []} edits={edits} />}
+      {/* Sections with nothing in them stay out of the way; an empty one that has a next step says it. */}
+      {(r0 || (!results && n.status === "live" && (n.kind === "surface" || n.kind === "conversion" || n.kind === "loop")) || isWorking(n, ws, proofs)) && (
+        <Section title="Result" label="Is it working?">
+          {r0 ? (
+            <>
+              <Row name="Number">
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="text-base leading-none font-medium tabular-nums">{amount(r0.value)}</span>
+                  <span className="truncate text-xs text-muted-foreground">{r0.label.toLowerCase()}</span>
+                  <Trend r={r0} className="text-xs" />
+                  <Sparkline values={r0.history} className="ml-auto h-4 w-14 text-muted-foreground" />
+                </span>
+              </Row>
+              <Row name="From">
+                <span className="text-xs text-muted-foreground">
+                  {r0.source} · {r0.period}
+                  {isActivity(r0) && " · your own activity"}
+                </span>
+              </Row>
+              {others.map((x) => (
+                <Row key={x.label} name="Also">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="text-sm font-medium tabular-nums">{amount(x.value)}</span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {x.label.toLowerCase()} · {x.source}
+                    </span>
+                    <Trend r={x} className="text-xs" />
+                  </span>
+                </Row>
+              ))}
+            </>
+          ) : (
+            <Row name="Number">
+              {!results && n.status === "live" && (n.kind === "surface" || n.kind === "conversion" || n.kind === "loop") ? (
+                <Action onClick={onTools}>Connect a tool that counts it</Action>
+              ) : (
+                <span className="text-xs text-muted-foreground">{working0(n, ws, proofs)}</span>
+              )}
+            </Row>
+          )}
+        </Section>
+      )}
+
+      <Section
+        title="On the board"
+        label="Where it sits"
+        aside={
+          onFollow && n.kind === "audience" ? (
+            <Tooltip label="Light their route to what they pay" keys="P">
+              <button type="button" onClick={onFollow} className="flex items-center gap-1 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
+                <Route className="size-3.5" aria-hidden="true" /> Follow
+              </button>
+            </Tooltip>
+          ) : null
+        }
+      >
+        {flow.into.length > 0 && <Row name="Comes from"><FlowList cards={flow.into} onOpen={onOpenCard} /></Row>}
+        {flow.out.length > 0 && <Row name="Leads to"><FlowList cards={flow.out} onOpen={onOpenCard} /></Row>}
+        {!flow.into.length && !flow.out.length && <p className="text-xs text-muted-foreground">Not linked yet: drag from its edge dot to another card.</p>}
+      </Section>
+
+      {saidKinds && <Said quotes={ws.said[n.id] ?? []} edits={edits} />}
+
+      {n.kind === "value" && proofs.length > 0 && (
+        <Section title="Proof" label="What proves it">
+          <div className="space-y-3">
+            {proofs.map((c) => (
+              <Proof key={c.id} claim={c} onConfirm={() => onConfirm(c.id)} />
+            ))}
+          </div>
+        </Section>
+      )}
 
       {n.url && <LivePage url={n.url} ws={ws} onCheck={edits.checkLive} />}
 
-      {copy}
+      {copy && (
+        <Section title="Copy" label="Copy for this card">
+          {copy}
+        </Section>
+      )}
 
-      <Fields card={card} fresh={fresh} edits={edits} look={look} />
+      {history.length > 0 && (
+        <Section title="Changes" label="What changed">
+          <ol className="space-y-px">
+            {history.slice(0, 5).map((h) => (
+              <li key={h.id} className="flex items-baseline gap-2 py-0.5 text-xs">
+                <span className="size-1.5 shrink-0 translate-y-[-1px] rounded-full" style={{ background: agentColor(h.who) }} aria-hidden="true" />
+                <span className="min-w-0 flex-1 text-muted-foreground">
+                  <span className="font-medium text-foreground">{h.who === "you" ? "You" : h.who === "file" ? "The file" : h.who}</span> {h.said.charAt(0).toLowerCase() + h.said.slice(1)}
+                </span>
+                <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{ago(h.at) || ""}</span>
+              </li>
+            ))}
+          </ol>
+        </Section>
+      )}
+
+      <Fields card={card} edits={edits} look={look} />
     </div>
+  );
+}
+
+// What "is it working" says when there's no number: the plain line, or that nothing counts it.
+const working0 = (n: Card["node"], ws: Workspace, proofs: Claim[]): string => isWorking(n, ws, proofs) || "Nothing counts it yet";
+
+export type FlowCard = { id: string; label: string; area: Area | null; kind: string | null; share: string | null };
+
+// One section of the inspector: a quiet label, an optional aside, its rows. Same order on every card.
+function Section({ title, label, aside, children }: { title: string; label?: string; aside?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section aria-label={label ?? title} className="border-t border-border px-4 pt-2.5 pb-3">
+      <div className="flex h-6 items-center justify-between gap-3">
+        <h3 className="shrink-0 text-xs font-medium text-muted-foreground">{title}</h3>
+        {aside}
+      </div>
+      <div className="pt-1">{children}</div>
+    </section>
+  );
+}
+
+// A property: its name on the left, its value on the right.
+function Row({ name, children }: { name: string; children: React.ReactNode }) {
+  return (
+    <div className="grid min-h-7 grid-cols-[84px_minmax(0,1fr)] items-start gap-2">
+      <span className="pt-1.5 text-xs text-muted-foreground">{name}</span>
+      <div className="flex min-h-7 min-w-0 flex-col justify-center">{children}</div>
+    </div>
+  );
+}
+
+// An empty value, read as what to do about it.
+function Action({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className="flex items-center gap-1 text-xs text-selection outline-none hover:underline focus-visible:underline">
+      {children}
+      <ArrowUpRight className="size-3" aria-hidden="true" />
+    </button>
+  );
+}
+
+// The cards on one side of this one, each a row you can open.
+function FlowList({ cards, onOpen }: { cards: FlowCard[]; onOpen?: (id: string) => void }) {
+  return (
+    <ul className="-my-0.5">
+      {cards.slice(0, 4).map((c) => (
+        <li key={c.id}>
+          <button type="button" onClick={() => onOpen?.(c.id)} className="-mx-1.5 flex w-[calc(100%+0.75rem)] items-center gap-2 rounded-item px-1.5 py-1 text-left text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection">
+            <span className={cn("size-1.5 shrink-0 rounded-full", c.area ? AREA_BG[c.area] : "bg-border")} aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate text-foreground">{c.label}</span>
+            {c.kind && <span className="shrink-0 text-muted-foreground">{c.kind}</span>}
+            {c.share && <span className="shrink-0 font-medium text-selection tabular-nums">{c.share}</span>}
+          </button>
+        </li>
+      ))}
+      {cards.length > 4 && <li className="py-0.5 text-xs text-muted-foreground">and {cards.length - 4} more</li>}
+    </ul>
   );
 }
 
@@ -182,14 +336,14 @@ function Proof({ claim, onConfirm }: { claim: Claim; onConfirm: () => Promise<vo
 }
 
 // Keeps an uncontrolled field showing `value`, except while someone is typing in it.
-function useSynced(ref: React.RefObject<HTMLInputElement | null>, value: string) {
+function useSynced(ref: React.RefObject<HTMLInputElement | HTMLTextAreaElement | null>, value: string) {
   useEffect(() => {
     const el = ref.current;
     if (el && document.activeElement !== el) el.value = value;
   }, [ref, value]);
 }
 
-function Fields({ card, fresh, edits, look }: { card: Card; fresh: boolean; edits: CardEdits; look?: React.ReactNode }) {
+function Title({ card, fresh, edits }: { card: Card; fresh: boolean; edits: CardEdits }) {
   const n = card.node;
   const name = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -198,7 +352,7 @@ function Fields({ card, fresh, edits, look }: { card: Card; fresh: boolean; edit
     name.current?.select();
   }, [fresh]);
 
-  const commit = (el: HTMLInputElement, was: string, save: (v: string) => void, required: boolean) => {
+  const commit = (el: HTMLInputElement | HTMLTextAreaElement, was: string, save: (v: string) => void, required: boolean) => {
     const v = el.value.trim();
     if (required && !v) {
       el.value = was;
@@ -207,6 +361,52 @@ function Fields({ card, fresh, edits, look }: { card: Card; fresh: boolean; edit
     if (v !== was) save(v);
   };
   // Enter keeps what you typed (saving on the way out); Escape puts back what was there. Both leave the field.
+  const keys = (was: string) => (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if (e.key === "Escape") e.currentTarget.value = was;
+    if (e.key === "Enter" || e.key === "Escape") {
+      // One line: Enter never adds a second.
+      e.preventDefault();
+      e.stopPropagation();
+      e.currentTarget.blur();
+    }
+  };
+  const notes = useRef<HTMLTextAreaElement>(null);
+  // A change from elsewhere (Claude, another window) shows in a field you aren't typing in;
+  // what you're typing is never replaced.
+  useSynced(name, n.label);
+  useSynced(notes, n.notes ?? n.perception ?? "");
+
+  return (
+    <div className="space-y-0.5">
+      <input
+        key={`name:${n.id}`}
+        ref={name}
+        aria-label="Name"
+        defaultValue={n.label}
+        maxLength={80}
+        onBlur={(e) => commit(e.currentTarget, n.label, edits.rename, true)}
+        onKeyDown={keys(n.label)}
+        className="-mx-2 block w-[calc(100%+1rem)] rounded-item bg-transparent px-2 py-1 text-base font-medium text-foreground outline-none hover:bg-muted/60 focus:bg-surface focus:ring-1 focus:ring-selection"
+      />
+      <textarea
+        key={`notes:${n.id}`}
+        ref={notes}
+        rows={1}
+        aria-label="One line about it"
+        defaultValue={n.notes ?? n.perception ?? ""}
+        maxLength={200}
+        placeholder="Who it's for, or what it does"
+        onBlur={(e) => commit(e.currentTarget, n.notes ?? n.perception ?? "", edits.describe, false)}
+        onKeyDown={keys(n.notes ?? n.perception ?? "")}
+        className="-mx-2 block w-[calc(100%+1rem)] resize-none rounded-item bg-transparent px-2 py-1 text-sm text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground hover:bg-muted/60 focus:bg-surface focus:ring-1 focus:ring-selection"
+      />
+    </div>
+  );
+}
+
+function Fields({ card, edits, look }: { card: Card; edits: CardEdits; look?: React.ReactNode }) {
+  const n = card.node;
+  // Enter keeps what you typed (saving on the way out); Escape puts back what was there. Both leave the field.
   const keys = (was: string) => (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Escape") e.currentTarget.value = was;
     if (e.key === "Enter" || e.key === "Escape") {
@@ -214,46 +414,34 @@ function Fields({ card, fresh, edits, look }: { card: Card; fresh: boolean; edit
       e.currentTarget.blur();
     }
   };
-  const notes = useRef<HTMLInputElement>(null);
-  // A change from elsewhere (Claude, another window) shows in a field you aren't typing in;
-  // what you're typing is never replaced.
-  useSynced(name, n.label);
-  useSynced(notes, n.notes ?? n.perception ?? "");
-
+  // Set once and left alone, so folded at the foot like a design tool's less-used properties.
   return (
-    <section className="space-y-4 border-t border-border pt-5" aria-label="Edit this card">
-      <label className="block space-y-1.5">
-        <span className="text-sm text-muted-foreground">Name</span>
-        <Input key={`name:${n.id}`} ref={name} defaultValue={n.label} maxLength={80} onBlur={(e) => commit(e.currentTarget, n.label, edits.rename, true)} onKeyDown={keys(n.label)} />
-      </label>
-      <label className="block space-y-1.5">
-        <span className="text-sm text-muted-foreground">One line about it</span>
-        <Input
-          key={`notes:${n.id}`}
-          ref={notes}
-          defaultValue={n.notes ?? n.perception ?? ""}
-          maxLength={200}
-          placeholder="Who it's for, or what it does"
-          onBlur={(e) => commit(e.currentTarget, n.notes ?? n.perception ?? "", edits.describe, false)}
-          onKeyDown={keys(n.notes ?? n.perception ?? "")}
-        />
-      </label>
-      {(n.kind === "surface" || n.kind === "conversion" || n.kind === "loop") && <LinkField key={`url:${n.id}:${n.url ?? ""}`} url={n.url ?? ""} onSave={edits.setLink} onEnter={keys(n.url ?? "")} />}
-      {hasStatus(n.kind) && (
-        <div className="space-y-1.5">
-          <span className="block text-sm text-muted-foreground">Status</span>
-          <SegmentedControl
-            label="Status"
-            value={n.status}
-            onValueChange={edits.setStatus}
-            options={(["live", "building", "idea"] as const).map((s) => ({ value: s, label: STATUS_IN_WORDS[n.kind][s] }))}
-          />
+    <section className="border-t border-border px-4 pt-2.5 pb-3" aria-label="Edit this card">
+      <details className="group/props">
+        <summary className="flex h-6 cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection [&::-webkit-details-marker]:hidden">
+          <ChevronRight className="size-3.5 transition-transform duration-150 group-open/props:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
+          Properties
+          <span className="truncate font-normal">· {[n.url ? "link" : null, hasStatus(n.kind) ? STATUS_IN_WORDS[n.kind][n.status].toLowerCase() : null, "look"].filter(Boolean).join(", ")}</span>
+        </summary>
+        <div className="space-y-3 pt-2.5">
+          {(n.kind === "surface" || n.kind === "conversion" || n.kind === "loop") && <LinkField key={`url:${n.id}:${n.url ?? ""}`} url={n.url ?? ""} onSave={edits.setLink} onEnter={keys(n.url ?? "")} />}
+          {hasStatus(n.kind) && (
+            <div className="grid grid-cols-[84px_minmax(0,1fr)] items-center gap-2">
+              <span className="text-xs text-muted-foreground">Status</span>
+              <SegmentedControl
+                label="Status"
+                value={n.status}
+                onValueChange={edits.setStatus}
+                options={(["live", "building", "idea"] as const).map((s) => ({ value: s, label: STATUS_IN_WORDS[n.kind][s] }))}
+              />
+            </div>
+          )}
+          {look}
+          <Button variant="ghost" size="sm" className="-ml-3 text-destructive hover:text-destructive" onClick={edits.remove}>
+            Delete this card
+          </Button>
         </div>
-      )}
-      {look}
-      <Button variant="ghost" size="sm" className="-ml-3 text-destructive hover:text-destructive" onClick={edits.remove}>
-        Delete this card
-      </Button>
+      </details>
     </section>
   );
 }
@@ -276,17 +464,14 @@ function Said({ quotes, edits }: { quotes: Quote[]; edits: CardEdits }) {
     );
   };
   return (
-    <section aria-label="What they said" className="space-y-3">
-      <h3 className="text-sm font-medium">What they said</h3>
-      {quotes.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Nothing yet. Their exact words make copy that sounds like them.</p>
-      ) : (
-        <ul className="space-y-2">
+    <Section title={quotes.length ? `Their words · ${quotes.length}` : "Their words"} label="What they said">
+      {quotes.length > 0 && (
+        <ul className="space-y-2 pb-2">
           {quotes.map((q) => (
-            <li key={q.id} className="group flex items-start gap-2">
-              <blockquote className="min-w-0 flex-1 border-l-2 border-border pl-3 text-sm text-foreground">
+            <li key={q.id} className="group/q flex items-start gap-1">
+              <blockquote className="min-w-0 flex-1 border-l-2 border-border pl-2.5 text-[13px] leading-snug text-foreground">
                 “{unquote(q.quote)}”
-                <span className="mt-0.5 block text-xs text-muted-foreground">
+                <span className="mt-0.5 block text-[11px] text-muted-foreground">
                   {q.url ? (
                     <a href={q.url} target="_blank" rel="noreferrer" className="underline-offset-4 hover:underline">
                       {q.source}
@@ -296,28 +481,36 @@ function Said({ quotes, edits }: { quotes: Quote[]; edits: CardEdits }) {
                   )}
                 </span>
               </blockquote>
-              <Button variant="ghost" size="icon" className="size-7 shrink-0" aria-label="Take this quote off the card" onClick={() => void edits.removeSaid(q.id).catch((e: Error) => setState({ s: "error", message: e.message }))}>
-                <X />
+              <Button variant="ghost" size="icon" className="size-6 shrink-0 opacity-0 group-hover/q:opacity-100 focus-visible:opacity-100" aria-label="Take this quote off the card" onClick={() => void edits.removeSaid(q.id).catch((e: Error) => setState({ s: "error", message: e.message }))}>
+                <X className="size-3.5" />
               </Button>
             </li>
           ))}
         </ul>
       )}
-      <div className="space-y-2">
-        <Textarea aria-label="What someone said, in their words" placeholder="Paste what someone said, word for word" value={quote} className="min-h-16" onChange={(e) => setQuote(e.target.value)} />
-        <div className="flex gap-2">
-          <Input aria-label="Where you heard it" placeholder="Where: a call with Dana, a support email…" value={source} onChange={(e) => setSource(e.target.value)} />
-          <Button variant="outline" disabled={state.s === "saving" || !quote.trim()} onClick={add}>
+      {/* One line until you paste: then where you heard it, and Add. */}
+      <Textarea
+        aria-label="What someone said, in their words"
+        placeholder={quotes.length ? "Paste another, word for word" : "Paste what someone said, word for word"}
+        value={quote}
+        rows={1}
+        className="min-h-8 resize-none py-1.5 text-[13px] [field-sizing:content]"
+        onChange={(e) => setQuote(e.target.value)}
+      />
+      {quote.trim() && (
+        <div className="flex gap-1.5 pt-1.5">
+          <Input aria-label="Where you heard it" placeholder="Where: a call with Dana, a support email…" value={source} className="h-8 text-[13px]" onChange={(e) => setSource(e.target.value)} />
+          <Button size="sm" disabled={state.s === "saving"} onClick={add}>
             {state.s === "saving" ? "Saving…" : "Add"}
           </Button>
         </div>
-      </div>
+      )}
       {state.s === "error" && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="pt-1 text-xs text-destructive">
           {state.message}
         </p>
       )}
-    </section>
+    </Section>
   );
 }
 
@@ -326,9 +519,11 @@ function Said({ quotes, edits }: { quotes: Quote[]; edits: CardEdits }) {
 function LinkField({ url, onSave, onEnter }: { url: string; onSave: (u: string | null) => void; onEnter: (e: React.KeyboardEvent<HTMLInputElement>) => void }) {
   const [error, setError] = useState<string | null>(null);
   return (
-    <label className="block space-y-1.5">
-      <span className="text-sm text-muted-foreground">Link to it, live</span>
+    <label className="grid grid-cols-[84px_minmax(0,1fr)] items-center gap-2">
+      <span className="text-xs text-muted-foreground">Link</span>
       <Input
+        aria-label="Link to it, live"
+        className="h-8 font-mono text-xs"
         defaultValue={url}
         inputMode="url"
         placeholder="https://yoursite.com/pricing"
@@ -351,7 +546,7 @@ function LinkField({ url, onSave, onEnter }: { url: string; onSave: (u: string |
         }}
       />
       {error && (
-        <span role="alert" className="block text-sm text-destructive">
+        <span role="alert" className="col-start-2 block text-xs text-destructive">
           {error}
         </span>
       )}
@@ -372,31 +567,37 @@ function LivePage({ url, ws, onCheck }: { url: string; ws: Workspace; onCheck: (
     );
   };
   return (
-    <section aria-label="The live page" className="space-y-2">
-      {p && <h3 className="text-sm font-medium">What the live page says</h3>}
-      {p ? (
-        <figure className="space-y-2 rounded-panel bg-surface p-3 ring-1 ring-border">
-          {p.image && <img src={p.image} alt="The page's share image" className="aspect-video w-full rounded-tile object-cover ring-1 ring-border" />}
-          <figcaption className="space-y-0.5">
-            <span className="block text-sm text-foreground">{p.title || "No title"}</span>
-            <span className="block text-sm text-muted-foreground">{p.description || "No description: links to it show no summary."}</span>
-          </figcaption>
-        </figure>
-      ) : null}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="outline" disabled={state.s === "checking"} onClick={check}>
+    <Section
+      title="Live page"
+      label="The live page"
+      aside={
+        <button type="button" disabled={state.s === "checking"} onClick={check} className="text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:underline disabled:opacity-60">
           {state.s === "checking" ? "Checking…" : p ? "Check again" : "Check the live page"}
-        </Button>
-        <a href={url} target="_blank" rel="noreferrer" className="truncate text-sm text-muted-foreground underline-offset-4 hover:underline">
-          {url}
+        </button>
+      }
+    >
+      <Row name="Address">
+        <a href={url} target="_blank" rel="noreferrer" className="block truncate font-mono text-xs text-foreground underline-offset-4 hover:underline">
+          {url.replace(/^https?:\/\/(www\.)?/, "")}
         </a>
-      </div>
+      </Row>
+      {p && (
+        <>
+          <Row name="Title">
+            <span className="block truncate text-xs text-foreground">{p.title || "No title"}</span>
+          </Row>
+          <Row name="Says">
+            <span className="line-clamp-2 block text-xs text-muted-foreground">{p.description || "No description: links to it show no summary."}</span>
+          </Row>
+          {p.image && <img src={p.image} alt="The page's share image" className="mt-2 aspect-video w-full rounded-tile object-cover object-top ring-1 ring-border" />}
+        </>
+      )}
       {state.s === "error" && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="pt-1 text-xs text-destructive">
           Couldn't reach it: {state.message}
         </p>
       )}
-    </section>
+    </Section>
   );
 }
 

@@ -26,7 +26,8 @@ const noteOf = (c: Connector): string => {
   if (c.status === "needs-auth") return "Sign in to Claude to use it";
   if (c.status === "failed") return "Didn't connect. Check it in Claude.";
   if (c.reads === 0) return "Can't be limited to reading";
-  return c.on ? "Claude can read it" : "Off";
+  // On or off is the switch's to say; a line only when there's more to it.
+  return c.on ? "Claude can read it" : "";
 };
 
 // The same tool for other products, the ones the person picks, in one step.
@@ -73,13 +74,10 @@ function Row({ c, busy, onToggle, product, onChanged }: { c: Connector; busy: bo
   const [sharing, setSharing] = useState(false);
   return (
     <li>
-      <div className="flex items-center gap-3 px-4 py-3">
-        <span className={cn("grid size-10 shrink-0 place-items-center rounded-tile text-sm ring-1 ring-border", c.on ? "bg-foreground text-background" : "bg-muted/60 text-foreground")} aria-hidden="true">
-          {c.label.slice(0, 1)}
-        </span>
+      <div className="flex items-center gap-3 px-4 py-2.5">
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium text-foreground">{c.label}</span>
-          <span className={cn("block truncate text-xs", c.status === "failed" ? "text-destructive" : "text-muted-foreground")}>
+          <span className={cn("block truncate text-xs empty:hidden", c.status === "failed" ? "text-destructive" : "text-muted-foreground")}>
             {noteOf(c)}
             {c.on && usable && product && (
               <>
@@ -99,7 +97,7 @@ function Row({ c, busy, onToggle, product, onChanged }: { c: Connector; busy: bo
           onToggle && <Switch aria-label={`Let Claude read ${c.label} for this product`} checked={c.on} disabled={!usable || busy} onCheckedChange={onToggle} />
         )}
       </div>
-      {c.says && c.status === "connected" && <p className="-mt-1 pr-4 pb-3 pl-[4.25rem] text-xs leading-relaxed text-muted-foreground">{c.says}</p>}
+      {c.says && c.status === "connected" && c.on && <p className="-mt-1 px-4 pb-2.5 text-xs leading-relaxed text-muted-foreground">{c.says}</p>}
       {sharing && product && <ForOthers c={c} product={product} onDone={() => onChanged?.()} />}
     </li>
   );
@@ -132,11 +130,10 @@ export function ConnectorsView({ product, productName, onChanged }: { product: s
   const rest = list?.filter((c) => c.status !== "connected") ?? [];
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-2xl space-y-6 px-4 py-6 md:px-6 md:py-8">
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          Turn a tool on and Claude can read it for <span className="text-foreground">{productName}</span>. Claude only reads it, never changes anything, and only for this product. Turn off anything Claude shouldn't see.
-        </p>
+    <div>
+      {/* Inside Settings, which scrolls: one scroll, the heading's own spacing. */}
+      <div className="space-y-4 px-6 pt-1 pb-5">
+        <p className="text-xs text-muted-foreground">Read only, and only for {productName}.</p>
 
         {rowError && (
           <p role="alert" className="text-sm text-destructive">
@@ -146,8 +143,8 @@ export function ConnectorsView({ product, productName, onChanged }: { product: s
 
         {loading && !list ? (
           <div className="space-y-2" aria-busy="true" aria-label="Asking Claude for your tools">
-            {[0, 1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-14 w-full rounded-tile" />
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-11 w-full rounded-tile" />
             ))}
           </div>
         ) : list && list.length === 0 ? (

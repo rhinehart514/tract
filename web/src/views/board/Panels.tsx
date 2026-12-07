@@ -30,7 +30,7 @@ function Heading({ children, action }: { children: string; action?: React.ReactN
 }
 
 // The GTMs in the file. Opening one makes its board the one everything works on.
-export function PagesList({ ws, onChanged, onError, onCompare }: { ws: Workspace; onChanged: () => void; onError: (m: string) => void; onCompare?: () => void }) {
+export function PagesList({ ws, onChanged, onError, onCompare, onOpened }: { ws: Workspace; onChanged: () => void; onError: (m: string) => void; onCompare?: () => void; onOpened?: () => void }) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const run = (p: Promise<unknown>) => void p.then(onChanged, (e: Error) => onError(e.message));
   return (
@@ -96,7 +96,11 @@ export function PagesList({ ws, onChanged, onError, onCompare }: { ws: Workspace
                   type="button"
                   aria-current={open ? "page" : undefined}
                   aria-label={`${p.name}, ${betLine(p.bet, p.cards)}`}
-                  onClick={() => !open && run(api.openPage(ws.product, p.id))}
+                  onClick={() => {
+                    if (open) return;
+                    onOpened?.();
+                    run(api.openPage(ws.product, p.id));
+                  }}
                   onDoubleClick={() => setRenaming(p.id)}
                   className={cn("flex w-full items-center gap-2.5 rounded-[10px] py-2 pr-8 pl-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection", open ? "bg-muted" : "hover:bg-muted/60")}
                 >
@@ -157,7 +161,7 @@ const GATE_ICON: Record<GateKind, typeof CircleDot> = { call: CircleDot, bet: Pe
 // What waits on you, each pointing at what it's about. Opening one shows it in the right panel.
 export function InboxList({ items, open, onOpen }: { items: GateItem[]; open: string | null; onOpen: (item: GateItem) => void }) {
   return (
-    <section aria-label="Inbox" className="border-t border-border px-2 pt-2 pb-3">
+    <section aria-label="Inbox" className="px-2 pt-2 pb-3">
       <Heading>{`Inbox${items.length ? ` · ${items.length}` : ""}`}</Heading>
       {items.length === 0 ? (
         <p className="px-2 text-xs text-muted-foreground">Nothing waits on you.</p>
@@ -208,7 +212,7 @@ export function LayersList({ arch, selected, onSelect }: { arch: Architecture; s
   };
   const loose = groups.get(null) ?? [];
   return (
-    <section aria-label="Layers" className="border-t border-border px-2 pt-2 pb-3">
+    <section aria-label="Layers" className="px-2 pt-2 pb-3">
       <Heading>Layers</Heading>
       {arch.nodes.length === 0 ? (
         <p className="px-2 text-xs text-muted-foreground">Nothing on this GTM yet.</p>

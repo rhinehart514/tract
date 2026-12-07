@@ -31,7 +31,7 @@
 //   tract doctor                  check the setup
 
 import { execFile, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, statSync, symlinkSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -111,7 +111,17 @@ const mcpAdded = (name = "tract"): boolean | "stale" | null => {
   const r = spawnSync("claude", ["mcp", "get", name], { encoding: "utf8" });
   if (r.error) return null;
   if (r.status !== 0) return false;
-  return r.stdout.includes(`Command: ${NODE}`) && r.stdout.includes(`Args: ${BIN} mcp`) ? true : "stale";
+  // The same Tract by any path to it (a symlinked folder, a version manager's node shim), not by spelling.
+  const command = /Command: (.+)/.exec(r.stdout)?.[1]?.trim() ?? "";
+  const bin = /Args: (.+) mcp\s*$/m.exec(r.stdout)?.[1]?.trim() ?? "";
+  const real = (path: string): string => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return path;
+    }
+  };
+  return /(^|\/)node$/.test(command) && real(bin) === real(BIN) ? true : "stale";
 };
 
 // People data lives in Postgres, owned by one background host every Tract process shares

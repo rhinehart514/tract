@@ -18,6 +18,13 @@ const REPO = `${RUN_DIR}strelva`;
 const storeOf = () => connectStore(`${RUN_DIR}tract.pg`, { sqlite: `${RUN_DIR}tract.db` });
 const FILE = `${REPO}/strelva.tract`;
 const cardNamed = (page: Page, label: string) => page.getByRole("button", { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( |$)`) });
+// The GTMs open from the GTM's name in the top bar; what needs a look, from the one pill beside Find.
+const gtms = async (page: Page) => {
+  const list = page.getByRole("region", { name: "GTMs" });
+  if (!(await list.isVisible())) await page.getByRole("button", { name: /^GTM:/ }).click();
+  return list;
+};
+const look = (page: Page) => page.getByRole("button", { name: /^To look at:/ }).click();
 const fileHas = (text: string | RegExp) => {
   const f = readFileSync(FILE, "utf8");
   return typeof text === "string" ? f.includes(text) : text.test(f);
@@ -69,7 +76,8 @@ test("the bet: written in place, counted by hand, tested longer, killed with a r
   await expect(bet.getByText("Next check: at least 3 by Jan 5, or stop.")).toBeVisible();
   await bet.getByRole("button", { name: /^\+ 1/ }).click();
   await expect.poll(() => fileHas(/count:\n\s+n: 1/), { timeout: 5000 }).toBe(true);
-  await expect(page.getByRole("region", { name: "GTMs" }).getByText(/^1 of 10/)).toBeVisible();
+  await expect((await gtms(page)).getByText(/^1 of 10/)).toBeVisible();
+  await page.keyboard.press("Escape");
   // Saving a count keeps the checkpoint.
   expect(fileHas("atLeast: 3")).toBe(true);
 
@@ -112,6 +120,7 @@ test("copy: written on a card, approved, published into the repo", async ({ page
 });
 
 test("GTMs: a blank one named as it's made, compared, opened, and removed", async ({ page }) => {
+  await gtms(page);
   await page.getByRole("button", { name: "New GTM" }).click();
   await page.getByRole("menuitem", { name: /Blank GTM/ }).click();
   const name = page.getByLabel("GTM name");
@@ -119,15 +128,16 @@ test("GTMs: a blank one named as it's made, compared, opened, and removed", asyn
   await name.fill("Pest pros, packs of 40");
   await name.press("Enter");
   await expect(page.getByRole("button", { name: /^Pest pros, packs of 40, / })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByText("Nothing on this GTM yet.")).toBeVisible();
+  await expect(cardNamed(page, "Agency owners")).toHaveCount(0);
   await expect.poll(() => fileHas("name: Pest pros, packs of 40"), { timeout: 5000 }).toBe(true);
 
-  await page.getByRole("button", { name: "Compare" }).click();
+  await (await gtms(page)).getByRole("button", { name: "Compare" }).click();
   const compare = page.getByRole("dialog", { name: /^Compare 2 GTMs/ });
   await expect(compare.getByRole("region")).toHaveCount(2);
   await compare.getByRole("region", { name: "Main" }).getByRole("button", { name: "Open" }).click();
   await expect(cardNamed(page, "Agency owners")).toBeVisible();
 
+  await gtms(page);
   await page.getByRole("button", { name: "More for Pest pros, packs of 40" }).click();
   await page.getByRole("menuitem", { name: /Delete GTM/ }).click();
   await expect(page.getByRole("button", { name: /^Pest pros/ })).toHaveCount(0);
@@ -143,6 +153,8 @@ test("frames: draw one around a selection, name it, remove it", async ({ page })
   await name.fill("Buyers");
   await name.press("Enter");
   await expect.poll(() => fileHas("label: Buyers"), { timeout: 5000 }).toBe(true);
+  // The layers float over the Map when you ask for them.
+  await page.getByRole("button", { name: "Layers", exact: true }).click();
   await expect(page.getByRole("region", { name: "Layers" }).getByText("Buyers")).toBeVisible();
   await page.getByRole("button", { name: /^Frame Buyers/ }).click();
   await page.keyboard.press("Backspace");
@@ -171,10 +183,10 @@ test("a number from a connected tool counts the bet by itself", async ({ page, r
   await bet.getByRole("button", { name: "Count it from a tool" }).click();
   await bet.getByRole("button", { name: /^sign-ups · 22/ }).click();
   await expect(bet.getByText(/Counting sign-ups from Vercel, live/)).toBeVisible({ timeout: 5000 });
-  await expect(page.getByRole("region", { name: "GTMs" }).getByText(/^22 of 30/)).toBeVisible();
+  await expect((await gtms(page)).getByText(/^22 of 30/)).toBeVisible();
   await readings.record({ product: "strelva", nodeId: "waitlist", label: "sign-ups", value: 25, period: "this week", source: "Vercel" });
   await page.reload();
-  await expect(page.getByRole("region", { name: "GTMs" }).getByText(/^25 of 30/)).toBeVisible();
+  await expect((await gtms(page)).getByText(/^25 of 30/)).toBeVisible();
   await db.run("delete from signal_readings where product = 'strelva'");
   await db.close();
 });
@@ -365,14 +377,21 @@ test("the board's own menu tidies it into frames, then shows each frame's totals
   await expect(page.getByText(/^\d+ cards?$/).first()).toBeVisible({ timeout: 5000 });
 });
 
-test("getting started lists four first steps, and Hide puts it away for good", async ({ page }) => {
+test("getting started folds to its progress, opens to four first steps, and Hide puts it away for good", async ({ page }) => {
+  // It sits at the foot of what needs a look.
+  await look(page);
   const list = page.getByRole("region", { name: "Getting started" });
   await expect(list.getByRole("heading", { name: /Getting started · \d of 4/ })).toBeVisible();
+  // Folded to its progress until you open it: the Inbox says what to do now.
+  await expect(list.getByRole("button", { name: "Write the bet" })).toBeHidden();
+  await list.getByRole("button", { name: /Getting started/ }).click();
   await expect(list.getByRole("button", { name: "Write the bet" })).toBeEnabled();
   await list.getByRole("button", { name: "Hide" }).click();
   await expect(list).toBeHidden();
   await page.reload();
   await expect(cardNamed(page, "Agency owners")).toBeVisible();
+  await look(page);
+  await expect(page.getByRole("region", { name: "Inbox" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Getting started" })).toBeHidden();
 });
 
@@ -398,7 +417,7 @@ test("an agent's run from any harness lands live: the run, the feed, a number th
 
     // It shows without a reload: the numbers strip flags the drop (41 to 22 is more than chance) and says which change came before it.
     await expect(page.getByRole("region", { name: "Numbers" }).getByText(/down 46%, after Codex's change/)).toBeVisible({ timeout: 8000 });
-    await expect(page.getByRole("button", { name: /^Checks:/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^To look at:/ })).toBeVisible();
     await page.getByRole("tab", { name: /Activity · 1/ }).click();
     const run = page.getByRole("article", { name: "Run by Codex" });
     await expect(run.getByText("“make agents the front door”")).toBeVisible();
@@ -434,9 +453,12 @@ test("replay steps through the day read-only; checks list what to fix; the trust
   await page.keyboard.press("Escape");
   await expect(replay).toBeHidden();
 
-  await page.getByRole("button", { name: /^Checks:/ }).click();
-  const checks = page.getByRole("dialog", { name: "Checks" });
-  await expect(checks.getByText("No bet written")).toBeVisible();
+  await look(page);
+  const checks = page.getByRole("dialog", { name: "To look at" });
+  await expect(checks.getByRole("region", { name: "Checks" })).toBeVisible();
+  // The missing bet is said once, as what waits on you, not again as a check.
+  await expect(checks.getByRole("region", { name: "Inbox" }).getByText("Write the bet")).toBeVisible();
+  await expect(checks.getByText("No bet written")).toBeHidden();
   await page.keyboard.press("Escape");
 
   const trust = page.getByRole("switch", { name: "Keep agents' board changes as they land" });
@@ -499,6 +521,7 @@ test("a change to the product's code an agent proposes waits on the person, who 
   try {
     await (tools.propose_code_change as Tool).handler({ product: "strelva", title: "Carry ?ref= through signup", change: "Keep the landing page's ref through the signup form into the account record.", why: "No signup can be traced to a reply today. The bet counts signups.", agent: "claude" });
     // It lands live in the Inbox, and opens as one decision with the person's two choices.
+    await look(page);
     const inbox = page.getByRole("region", { name: "Inbox" });
     await inbox.getByRole("button", { name: /Change the product: Carry \?ref= through signup/ }).click({ timeout: 8000 });
     const panel = page.getByRole("dialog", { name: "Waiting on you" });
@@ -507,10 +530,32 @@ test("a change to the product's code an agent proposes waits on the person, who 
     await panel.getByRole("button", { name: "Prepare the pull request" }).click();
     await expect(panel.getByRole("alert")).toHaveText("Changing the product needs Claude Code on this computer.");
     await panel.getByRole("button", { name: "Let it go" }).click();
+    await expect(panel).toBeHidden({ timeout: 5000 });
+    await look(page);
     await expect(inbox.getByRole("button", { name: /Change the product/ })).toBeHidden();
   } finally {
     await gtm.store.run("delete from code_changes where product = 'strelva'");
     for (const t of ["activity", "agent_runs", "runs"]) await gtm.store.run(`delete from ${t} where product = 'strelva'`);
     await gtm.close();
   }
+});
+
+test("the board reads at a glance: what's wrong sits on its card, a card says what to do with it, a buyer's route lights up, and G keeps only what blocks the bet", async ({ page }) => {
+  // A check pins to the card it's about.
+  await expect(page.getByRole("img", { name: /no number/ }).first()).toBeVisible();
+  // Pointing at a card floats what it's for; its own links come forward.
+  await cardNamed(page, "Agency owners").first().hover();
+  const quick = page.getByRole("toolbar", { name: "Quick actions: Agency owners" });
+  await expect(quick).toBeVisible();
+  await quick.getByRole("button", { name: /Follow their path/ }).click();
+  const following = page.getByRole("status").filter({ hasText: "Following Agency owners" });
+  await expect(following).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(following).toBeHidden();
+  // The lens: only what blocks the bet stays bright, listed with why.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("g");
+  await expect(page.getByRole("dialog", { name: /blocks the bet/ })).toBeVisible();
+  await page.keyboard.press("g");
+  await expect(page.getByRole("dialog", { name: /blocks the bet/ })).toBeHidden();
 });

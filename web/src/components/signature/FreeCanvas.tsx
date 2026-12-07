@@ -52,7 +52,9 @@ export type ContextTarget = { kind: "card"; id: string } | { kind: "link"; edge:
 // A link's kind: what moves along it. Stored as the link's label.
 export const LINK_KINDS = ["finds", "tries", "pays"] as const;
 // Below this zoom the board reads as its frames: each one's totals, and thick arrows between them.
-const FAR = 0.55;
+// Below this the board shows each frame as its totals. Low enough that "fit everything" on a
+// tidied board with roomy lanes still shows the cards.
+const FAR = 0.45;
 // Below this zoom a card's own text drops under about 11px, so each card shows just its name and
 // its number, drawn at screen size. Fit goes as far out as it needs to show the whole board.
 const READABLE = 0.75;
@@ -65,7 +67,8 @@ const EDITOR_GAP = 14;
 // Room the bar takes at the foot when it's just the bar; it grows with what stacks above it.
 const BAR_ROOM = 92;
 // Tidy's lane width, and how close (on screen) a dragged card's edge must come to snap.
-const COL = CARD_W + 72;
+// Lanes far enough apart that a link between them reads as a link, not a seam.
+const COL = CARD_W + 128;
 const SNAP_PX = 6;
 // How long the arrow keys rest before a burst of nudges is sent as one move.
 const NUDGE_REST = 250;
@@ -74,9 +77,12 @@ const GLIDE = { type: "spring", stiffness: 260, damping: 30, mass: 0.9 } as cons
 const HAND = { duration: 0 } as const;
 const wOf = (it: { w?: number } | undefined): number => it?.w ?? CARD_W;
 const clampK = (k: number) => Math.min(2, Math.max(0.25, k));
-const edgeKey = (e: ArchEdge) => `${e.from}->${e.to}`;
+export const edgeKey = (e: ArchEdge) => `${e.from}->${e.to}`;
+// A card's face zoomed out: a picture (a page's screenshot, a site's share image) or a logo, and
+// one line under the name: its number with its recent shape, or what a buyer said.
+export type CardFace = { image?: string | null; logo?: string | null; line?: string | null; quote?: string | null; spark?: number[] | null; down?: boolean };
 // Room between stacked cards, as Tidy leaves it.
-const FLOW_GAP = 14;
+const FLOW_GAP = 28;
 // A zoomed-out card's face, on screen: wide enough for a short name, tall enough for three lines.
 const FACE_W = 168;
 const FACE_H = 52;
@@ -156,6 +162,11 @@ export function FreeCanvas({
   onLinkKind,
   frameSummary,
   figureOf,
+  faceOf,
+  flags = {},
+  touched = {},
+  hoverBar,
+  litPath = null,
   flashes = {},
   selectionBar,
   onContext,
@@ -199,7 +210,7 @@ export function FreeCanvas({
   // Claude's cards waiting for your keep: drawn faded until you keep them.
   ghosts?: Set<string> | null;
   // Claude at work, as a cursor: on the cards it's working on, or the middle of the view.
-  claude?: { on: string[]; label: string } | null;
+  claude?: { on: string[]; label: string; color?: string } | null;
   // A card's number ("41 sign-ups"), shown under its name when zoomed out too far to read the card.
   figureOf?: (id: string) => string | null;
   // What a link carries in numbers ("4.2%"), and setting what kind of link it is.
@@ -207,7 +218,19 @@ export function FreeCanvas({
   onLinkKind?: (e: ArchEdge, kind: string | null) => void;
   // A frame's totals for the zoomed-out view ("412 visits · 3 sign-ups").
   frameSummary?: (cardIds: string[]) => string;
-  // A number that just rose on a card, shown floating up off it ("+3 visits").
+  // What a card shows of itself when zoomed out past reading: its picture or logo, its number
+  // and line, or the buyer's words. Without it the face is the name and figureOf.
+  faceOf?: (id: string) => CardFace | null;
+  // What's wrong with a card, pinned to its corner: a red or amber dot with its words on hover.
+  flags?: Record<string, { level: "fail" | "warn"; text: string }>;
+  // Cards an agent touched a moment ago, in that agent's colour.
+  touched?: Record<string, { who: string; color: string }>;
+  // The one or two things to do with a card, floated over it while the pointer is on it.
+  hoverBar?: (id: string) => ReactNode;
+  // A path drawn through the board (a buyer's route): these links stay lit with what they carry.
+  litPath?: Set<string> | null;
+  // A number that just rose on a card, shown floating up off it ("+3 visits"); a dot also runs
+  // in along the links that lead to it, so you see which way the result came.
   flashes?: Record<string, string>;
   // The bar that floats over what's selected: its actions, drawn at screen size above the selection.
   selectionBar?: (ids: string[]) => ReactNode;
@@ -271,6 +294,18 @@ export function FreeCanvas({
   // Zoomed out, how much room each card's name has on the board before the next card over or under.
   const room = useMemo(() => roomOf(items, heights), [items, heights]);
   const [hover, setHover] = useState<string | null>(null);
+  // The card under the pointer (not while dragging a link): its links come forward and its hover bar shows.
+  const [pointerOn, setPointerOn] = useState<string | null>(null);
+  const leaving = useRef<number | null>(null);
+  const enterCard = (id: string) => {
+    if (leaving.current) window.clearTimeout(leaving.current);
+    setPointerOn(id);
+  };
+  // A short grace, so the pointer can travel from the card up to its hover bar.
+  const leaveCard = () => {
+    if (leaving.current) window.clearTimeout(leaving.current);
+    leaving.current = window.setTimeout(() => setPointerOn(null), 140);
+  };
   const [picked, setPicked] = useState<ArchEdge | null>(null);
   const dragged = useRef(false);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -337,14 +372,17 @@ export function FreeCanvas({
       const top = fitTop;
       const room = el.clientHeight - top - barRoom;
       // Small enough to see everything; below READABLE the cards switch to their name and number.
-      const k = clampK(Math.max(FIT_MIN, Math.min(1, (w - 96) / (x1 - x0), room / (y1 - y0))));
+      // With frames drawn, never so far out that the frames turn into their totals: a long lane
+      // runs past the foot of the view and scrolls instead (the overview stays a choice, ⌘ −).
+      const floor = frames.length ? FAR + 0.03 : FIT_MIN;
+      const k = clampK(Math.max(floor, Math.min(1, (w - 96) / (x1 - x0), room / (y1 - y0))));
       goTo({ k, x: Math.max(24, (w - (x1 - x0) * k) / 2) - x0 * k, y: top + Math.max(0, (room - (y1 - y0) * k) / 2) - y0 * k }, instant);
     },
-    [heights, goTo, barRoom, fitTop],
+    [heights, goTo, barRoom, fitTop, frames.length],
   );
   // Tidy: every card back in its lane, stacked by its real height, in the order it sits now.
   const tidy = () => {
-    const GAP = 14;
+    const GAP = FLOW_GAP;
     const next: Record<string, [number, number]> = {};
     const lanes = new Map<number, FreeItem[]>();
     const bottoms = new Map<number, number>();
@@ -354,7 +392,7 @@ export function FreeCanvas({
       const sorted = [...list].sort((a, b) => laneOf(a.kind)[1] - laneOf(b.kind)[1] || a.at[1] - b.at[1]);
       sorted.forEach((it, i) => {
         // A new group in the lane starts after a wider gap.
-        if (i > 0 && laneOf(it.kind)[1] !== laneOf(sorted[i - 1]?.kind ?? it.kind)[1]) y += 28;
+        if (i > 0 && laneOf(it.kind)[1] !== laneOf(sorted[i - 1]?.kind ?? it.kind)[1]) y += 48;
         next[it.id] = [col * COL, y];
         y += (heights[it.id] ?? 80) + GAP;
       });
@@ -848,6 +886,9 @@ export function FreeCanvas({
   );
 
   const far = view.k < FAR && frames.length > 0;
+  const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const litOf = (e: ArchEdge) => sel.has(e.from) || sel.has(e.to) || (pointerOn !== null && !g && (e.from === pointerOn || e.to === pointerOn)) || Boolean(litPath?.has(edgeKey(e)));
+  const anyLit = sel.size > 0 || (pointerOn !== null && !g) || Boolean(litPath?.size);
   const compact = faces && view.k < READABLE;
   // Where Claude's cursor sits: on the first card it's working on, else the middle of the view.
   const claudeAt = (() => {
@@ -963,7 +1004,9 @@ export function FreeCanvas({
                       e.stopPropagation();
                       setRenaming(f.id);
                     }}
-                    className={cn("absolute -top-6 left-0 max-w-full cursor-grab truncate rounded-[4px] px-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-selection", on ? "bg-selection text-background" : "text-muted-foreground hover:text-foreground")}
+                    className={cn("absolute bottom-full left-0 mb-1 origin-bottom-left cursor-grab truncate rounded-[4px] px-1 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-selection", on ? "bg-selection text-background" : "text-muted-foreground hover:text-foreground")}
+                    // The frame's name reads at screen size however far out you are.
+                    style={{ transform: `scale(${1 / Math.min(1, Math.max(view.k, 0.3))})`, maxWidth: `${f.size[0] * Math.min(1, Math.max(view.k, 0.3))}px` }}
                   >
                     {f.label}
                   </button>
@@ -976,10 +1019,11 @@ export function FreeCanvas({
               const p = path(e);
               if (!p) return null;
               const on = picked && edgeKey(picked) === edgeKey(e);
-              const lit = sel.has(e.from) || sel.has(e.to);
+              const lit = litOf(e);
+              // Every link is a hairline until a card it touches is selected or under the pointer.
               return (
                 <g key={edgeKey(e)} className={cn(far && "hidden")}>
-                  <path d={p.d} fill="none" strokeWidth={on ? 2.5 : lit ? 2 : e.label === "pays" ? 1.75 : 1.25} strokeDasharray={e.label === "tries" ? "5 4" : undefined} className={on || lit ? "stroke-selection" : sel.size ? "stroke-muted-foreground/15" : e.label === "pays" ? "stroke-foreground/45" : "stroke-muted-foreground/30"} />
+                  <path d={p.d} fill="none" strokeWidth={(on ? 2.5 : lit ? 2 : 1) / Math.max(view.k, 0.5)} strokeDasharray={e.label === "tries" ? "5 4" : undefined} className={cn("transition-[stroke,opacity] duration-150", on || lit ? "stroke-selection" : anyLit ? "stroke-muted-foreground/10" : "stroke-muted-foreground/25")} />
                   <path
                     d={p.d}
                     fill="none"
@@ -1001,6 +1045,20 @@ export function FreeCanvas({
               );
             })}
             {linking && g?.kind === "link" && <path d={`M${rect(linking).x + rect(linking).w},${rect(linking).y + 28} L${g.x},${g.y}`} fill="none" strokeWidth={1.5} strokeDasharray="5 4" className="stroke-foreground" />}
+            {/* A result just landed: a dot runs in along each link that leads to its card. */}
+            {!far &&
+              !reduced &&
+              edges.map((e) => {
+                const f = flashes[e.to];
+                const p = f ? path(e) : null;
+                if (!f || !p) return null;
+                return (
+                  <circle key={`run-${edgeKey(e)}-${f}`} r={5 / Math.max(view.k, 0.5)} className="fill-success" opacity="0">
+                    <animateMotion dur="1.4s" path={p.d} fill="freeze" calcMode="spline" keyTimes="0;1" keySplines="0.4 0 0.2 1" />
+                    <animate attributeName="opacity" dur="1.6s" values="0;1;1;0" keyTimes="0;0.1;0.85;1" fill="freeze" />
+                  </circle>
+                );
+              })}
           </svg>
 
           {/* What each typed link is, and what it carries, at its middle. */}
@@ -1010,9 +1068,11 @@ export function FreeCanvas({
               if (!e.label && !note) return null;
               const p = path(e);
               if (!p) return null;
-              const lit = sel.has(e.from) || sel.has(e.to) || (picked && edgeKey(picked) === edgeKey(e));
+              const lit = litOf(e) || (picked && edgeKey(picked) === edgeKey(e));
+              // What a link carries is said only on the links in play, and at a size you can read.
+              if (!lit) return null;
               return (
-                <span key={`lbl-${edgeKey(e)}`} aria-hidden="true" className={cn("pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full px-1.5 py-px text-[10px] whitespace-nowrap shadow-card", lit ? "bg-selection text-background" : "bg-background text-muted-foreground")} style={{ left: p.mx, top: p.my }}>
+                <span key={`lbl-${edgeKey(e)}`} aria-hidden="true" className="pointer-events-none absolute z-card-selected rounded-full bg-background px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-selection shadow-card" style={{ left: p.mx, top: p.my, transform: `translate(-50%, -50%) scale(${1 / Math.max(view.k, 0.4)})` }}>
                   {[e.label, note].filter(Boolean).join(" · ")}
                 </span>
               );
@@ -1082,15 +1142,35 @@ export function FreeCanvas({
                   className={cn(held ? "z-card-drag" : on && "z-card-selected")}
                   face={cn(held && "opacity-90", hover === it.id && "rounded-panel ring-2 ring-selection", dim && !dim.has(it.id) && "opacity-25", ghosts?.has(it.id) && !on && "opacity-55 saturate-50")}
                   onPointerDown={(e) => onCardDown(e, it.id)}
+                  onPointerEnter={() => enterCard(it.id)}
+                  onPointerLeave={leaveCard}
                 >
                   {compact ? (
                     <>
                       {/* The card stays (its size, its button, its name for assistive tech); its face shows at screen size on top. */}
                       <div className="opacity-0">{renderCard(it.id)}</div>
-                      <CompactFace label={it.label} figure={figureOf?.(it.id) ?? null} k={view.k} h={r.h} room={room.get(it.id) ?? null} on={on} />
+                      <CompactFace label={it.label} figure={figureOf?.(it.id) ?? null} face={faceOf?.(it.id) ?? null} k={view.k} h={r.h} room={room.get(it.id) ?? null} on={on} />
                     </>
                   ) : (
                     renderCard(it.id)
+                  )}
+                  {touched[it.id] && (
+                    // An agent touched this a moment ago: its colour, faintly, and its name.
+                    <span aria-hidden="true" className="pointer-events-none absolute -inset-1 rounded-[22px] ring-2" style={{ ["--tw-ring-color" as string]: `color-mix(in oklch, ${touched[it.id]?.color} 55%, transparent)`, boxShadow: `0 0 24px color-mix(in oklch, ${touched[it.id]?.color} 30%, transparent)` }}>
+                      <span className="absolute -bottom-2.5 left-3 origin-top-left rounded-full px-1.5 py-px text-[10px] font-medium whitespace-nowrap text-background" style={{ background: touched[it.id]?.color, transform: `scale(${1 / Math.max(view.k, 0.4)})` }}>
+                        {touched[it.id]?.who}
+                      </span>
+                    </span>
+                  )}
+                  {flags[it.id] && !pins[it.id] && (
+                    <Tooltip label={flags[it.id]?.text ?? ""}>
+                      <span
+                        role="img"
+                        aria-label={flags[it.id]?.text}
+                        className={cn("absolute -top-1.5 -left-1.5 z-raised size-3.5 origin-center rounded-full ring-2 ring-background", flags[it.id]?.level === "fail" ? "bg-destructive" : "bg-warning")}
+                        style={{ transform: `scale(${1 / Math.max(view.k, 0.5)})` }}
+                      />
+                    </Tooltip>
                   )}
                   <AnimatePresence>
                     {flashes[it.id] && (
@@ -1101,9 +1181,12 @@ export function FreeCanvas({
                         animate={{ opacity: 1, y: -18, scale: 1 }}
                         exit={{ opacity: 0, y: -30 }}
                         transition={{ type: "spring", stiffness: 260, damping: 18 }}
-                        className="pointer-events-none absolute -top-3 left-3 z-raised rounded-full bg-success px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-background shadow-card"
+                        className="pointer-events-none absolute -top-3 left-3 z-raised"
                       >
-                        {flashes[it.id]}
+                        {/* Screen size on its own layer: the motion above owns this element's scale. */}
+                        <span className="block origin-bottom-left rounded-full bg-success px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-background shadow-card" style={{ transform: `scale(${1 / Math.max(view.k, 0.4)})` }}>
+                          {flashes[it.id]}
+                        </span>
                       </motion.span>
                     )}
                   </AnimatePresence>
@@ -1147,13 +1230,16 @@ export function FreeCanvas({
                 animate={{ opacity: 1, scale: 1, x: claudeAt.x, y: claudeAt.y }}
                 exit={{ opacity: 0, scale: 0.8 }}
                 transition={{ type: "spring", stiffness: 160, damping: 22 }}
-                className="pointer-events-none absolute top-0 left-0 z-card-drag flex items-start"
-                style={{ scale: 1 / Math.max(view.k, 0.5) }}
+                className="pointer-events-none absolute top-0 left-0 z-card-drag"
               >
-                <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" className="drop-shadow-sm">
-                  <path d="M2 1.5 L15 8 L9 9.5 L6.5 16 Z" className="fill-claude stroke-background" strokeWidth="1.5" strokeLinejoin="round" />
-                </svg>
-                <span className="mt-3 -ml-1 rounded-full bg-claude px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-background shadow-card">{claude.label}</span>
+                {/* Screen size at any zoom: the counter-scale sits on its own layer, because the
+                    motion above owns this element's scale for the pop in and out. */}
+                <span className="flex origin-top-left items-start" style={{ transform: `scale(${1 / Math.max(view.k, 0.3)})` }}>
+                  <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" className="drop-shadow-sm">
+                    <path d="M2 1.5 L15 8 L9 9.5 L6.5 16 Z" className="stroke-background" style={{ fill: claude.color ?? "var(--claude)" }} strokeWidth="1.5" strokeLinejoin="round" />
+                  </svg>
+                  <span className="mt-3 -ml-1 rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-background shadow-card" style={{ background: claude.color ?? "var(--claude)" }}>{claude.label}</span>
+                </span>
               </motion.div>
             )}
           </AnimatePresence>
@@ -1173,6 +1259,27 @@ export function FreeCanvas({
             return (
               <div ref={measureBar} data-bar className="absolute z-card-drag" style={{ left: x, top, transform: `translate(-50%, calc(-100% - ${12 / view.k}px)) scale(${1 / view.k})`, transformOrigin: "50% 100%" }} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
                 {selectionBar(selected)}
+              </div>
+            );
+          })()}
+
+          {hoverBar && pointerOn && !sel.has(pointerOn) && !g && !far && (() => {
+            const it = byId.get(pointerOn);
+            if (!it) return null;
+            const r = rect(it);
+            const content = hoverBar(pointerOn);
+            if (!content) return null;
+            return (
+              <div
+                data-bar
+                className="absolute z-card-drag"
+                style={{ left: r.x + r.w / 2, top: r.y, transform: `translate(-50%, calc(-100% - ${6 / view.k}px)) scale(${1 / view.k})`, transformOrigin: "50% 100%" }}
+                onPointerEnter={() => enterCard(pointerOn)}
+                onPointerLeave={leaveCard}
+                onPointerDown={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+              >
+                {content}
               </div>
             );
           })()}
@@ -1219,6 +1326,26 @@ export function FreeCanvas({
           )}
         </div>
 
+        {/* The lanes' names, pinned to the top while you pan, so the board reads left to right as a
+            story. Frames you've drawn name their own groups, so the band steps aside for them. */}
+        {editable && !frames.length && !far && items.length > 0 && (
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 z-chrome h-8 border-b border-border/70 bg-canvas/85 backdrop-blur-sm">
+            {[...new Set(items.map((i) => laneOf(i.kind)[0]))]
+              .sort((a, b) => a - b)
+              .map((col, i, all) => {
+                const left = view.x + col * COL * view.k;
+                const name = laneTitle(col);
+                if (!name) return null;
+                return (
+                  <span key={col} className="absolute top-0 flex h-8 items-center gap-2 text-xs font-medium whitespace-nowrap text-muted-foreground" style={{ left: Math.max(8, left), width: Math.max(80, CARD_W * view.k) }}>
+                    <span className="truncate">{name}</span>
+                    {i < all.length - 1 && <span className="text-border">→</span>}
+                  </span>
+                );
+              })}
+          </div>
+        )}
+
         {items.length === 0 && <p className="pointer-events-none absolute inset-x-0 top-1/3 text-center text-sm text-muted-foreground">Empty canvas. C for a card, N for a note.</p>}
 
         <AnimatePresence>
@@ -1241,12 +1368,14 @@ export function FreeCanvas({
 // exactly while you drag it, rises in when it's new and fades out when it's deleted.
 // className goes on the moving shell (stacking); face on the card inside (dimming, rings), so
 // motion's own opacity never fights a lens.
-function CardShell({ id, x, y, w, held, className, face, onPointerDown, children }: { id: string; x: number; y: number; w: number; held: boolean; className?: string; face?: string; onPointerDown: (e: RPointerEvent) => void; children: ReactNode }) {
+function CardShell({ id, x, y, w, held, className, face, onPointerDown, onPointerEnter, onPointerLeave, children }: { id: string; x: number; y: number; w: number; held: boolean; className?: string; face?: string; onPointerDown: (e: RPointerEvent) => void; onPointerEnter?: () => void; onPointerLeave?: () => void; children: ReactNode }) {
   const present = useIsPresent();
   return (
     <motion.div
       data-card={present ? id : undefined}
       onPointerDown={present ? onPointerDown : undefined}
+      onPointerEnter={present ? onPointerEnter : undefined}
+      onPointerLeave={present ? onPointerLeave : undefined}
       initial={{ opacity: 0, scale: 0.98, x, y: y + 8 }}
       animate={{ opacity: 1, scale: 1, x, y }}
       exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.16, ease: "easeIn" } }}
@@ -1263,22 +1392,50 @@ function CardShell({ id, x, y, w, held, className, face, onPointerDown, children
 // set at screen size so the text stays legible however far out. The face may grow past the card's
 // own box into the empty board beside and under it (never onto the next card), so a short name
 // reads whole and a longer one wraps to two lines.
-function CompactFace({ label, figure, k, h, room, on }: { label: string; figure: string | null; k: number; h: number; room: { w: number; h: number } | null; on: boolean }) {
+function CompactFace({ label, figure, face, k, h, room, on }: { label: string; figure: string | null; face: CardFace | null; k: number; h: number; room: { w: number; h: number } | null; on: boolean }) {
   // On screen: at least the card's own box; at most a readable width and three 16px lines, within
-  // the room it has. In between, as big as the name needs.
+  // the room it has. In between, as big as the name needs. A picture or logo sits to the left.
+  const pic = face?.image ?? face?.logo ?? null;
   const min = CARD_W * k;
-  const maxW = Math.max(min, Math.min(FACE_W, (room?.w ?? COL) * k - 12));
+  const maxW = Math.max(min, Math.min(FACE_W + (pic ? 34 : 0), (room?.w ?? COL) * k - 12));
   const maxH = Math.max(h * k, Math.min(FACE_H, (room?.h ?? Infinity) * k - 6));
   const lines = Math.max(1, Math.floor((maxH - 4) / 16));
-  const nameLines = figure && lines >= 2 ? lines - 1 : lines;
+  const line = face?.quote ? `“${face.quote}”` : (face?.line ?? figure);
+  const nameLines = line && lines >= 2 ? lines - 1 : lines;
   return (
     <div aria-hidden="true" className={cn("pointer-events-none absolute top-0 left-0 z-raised overflow-hidden rounded-panel bg-background shadow-card", on && "ring-2 ring-selection")}>
       {/* zoom, not a transform, so the face's box follows the name at screen size. */}
-      <div className="flex w-max flex-col justify-center px-2 py-0.5" style={{ zoom: 1 / k, minWidth: min, maxWidth: maxW, minHeight: h * k, maxHeight: maxH }}>
-        <p className={cn("text-xs leading-4 font-medium text-foreground", nameLines >= 3 ? "line-clamp-3" : nameLines === 2 ? "line-clamp-2" : "truncate")}>{label}</p>
-        {figure && lines >= 2 && <p className="truncate text-xs leading-4 text-muted-foreground tabular-nums">{figure}</p>}
+      <div className="flex w-max items-center gap-2 px-2 py-0.5" style={{ zoom: 1 / k, minWidth: min, maxWidth: maxW, minHeight: h * k, maxHeight: maxH }}>
+        {face?.image ? (
+          <img src={face.image} alt="" draggable={false} className="size-7 shrink-0 rounded-[6px] object-cover object-top ring-1 ring-border" />
+        ) : face?.logo ? (
+          <span className="grid size-7 shrink-0 place-items-center rounded-full bg-background ring-1 ring-border">
+            <img src={face.logo} alt="" draggable={false} className="size-4" />
+          </span>
+        ) : null}
+        <span className="flex min-w-0 flex-col justify-center">
+          <span className={cn("block text-xs leading-4 font-medium text-foreground", nameLines >= 3 ? "line-clamp-3" : nameLines === 2 ? "line-clamp-2" : "truncate")}>{label}</span>
+          {line && lines >= 2 && (
+            <span className={cn("flex items-center gap-1.5 text-xs leading-4 tabular-nums", face?.down ? "text-destructive" : "text-muted-foreground", face?.quote && "italic")}>
+              <span className="truncate">{line}</span>
+              {face?.spark && face.spark.length > 1 && <Spark values={face.spark} />}
+            </span>
+          )}
+        </span>
       </div>
     </div>
+  );
+}
+
+// A number's recent shape, small enough to sit beside it.
+function Spark({ values }: { values: number[] }) {
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  const pts = values.map((v, i) => `${(i / (values.length - 1)) * 32},${10 - ((v - lo) / (hi - lo || 1)) * 9}`).join(" ");
+  return (
+    <svg width="32" height="11" viewBox="0 0 32 11" aria-hidden="true" className="shrink-0">
+      <polyline points={pts} fill="none" stroke="currentColor" strokeWidth="1.25" />
+    </svg>
   );
 }
 

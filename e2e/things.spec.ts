@@ -69,14 +69,16 @@ test("a product opens on its real things, with proof under every sentence that s
   await expect(sentence(page, "Strelva gets the owner's yes")).toContainText("only your docs say it");
   await expect(page.getByText("No sentence on this page states one of your facts yet.")).toBeVisible();
   // Audiences in the words someone wrote for them, saying no buyer has been quoted.
-  await expect(page.getByText("Words you wrote for them. No quote from a real buyer yet.").first()).toBeVisible();
+  await expect(page.getByText("Your words, not a buyer's.").first()).toBeVisible();
   // The rival's page, and what changed since its last snapshot.
   await expect(page.getByText(/Changed since/)).toBeVisible();
   await expect(page.getByText("Plans from $199 a month, with a free trial for every agency.")).toBeVisible();
   // The server's own Chromium takes each page's picture.
   await expect(page.locator('img[src^="/api/shots/"]').first()).toBeVisible({ timeout: 20_000 });
-  // Until the bet's first count, the next decision leads.
-  await expect(page.getByRole("region", { name: "Next decision" })).toBeVisible();
+  // What waits on you opens from the pill in the top bar, the same as on the Map.
+  await page.getByRole("button", { name: /^To look at:/ }).click();
+  await expect(page.getByRole("region", { name: "Inbox" }).getByRole("button", { name: /Write the bet/ })).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.waitForTimeout(400);
   await shot(page, "1-strelva-canvas");
 
@@ -133,14 +135,13 @@ test("where you put a thing is kept", async ({ page, request }) => {
   await expect.poll(async () => Object.keys((await (await request.get("/api/products/strelva/things")).json()).layout as object)).toContain("webflow-agencies");
 });
 
-test("the top bar takes a mouse: nothing invisible sits over Things/Map or the waiting pill", async ({ page }) => {
+test("the top bar and the Inbox take a mouse: nothing invisible sits over Things/Map or what waits", async ({ page }) => {
   for (const width of [1024, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/#/p/strelva");
     await page.reload();
     const map = page.getByRole("radio", { name: "Map" });
-    const pill = page.getByRole("button", { name: /wait on you$/ });
-    await expect(pill).toBeVisible();
+    const pill = page.getByRole("button", { name: /^To look at:/ });
     // What a real mouse would land on is the control itself, not a layer over it.
     for (const target of [pill, map]) {
       const hit = await target.evaluate((el) => {
@@ -149,8 +150,11 @@ test("the top bar takes a mouse: nothing invisible sits over Things/Map or the w
       });
       expect(hit, `${width}px`).toBe(true);
     }
-    // The pill opens the first thing that waits; a real click on Map switches the view.
+    // The pill opens the Inbox, whose first item opens beside the canvas; a real click on Map switches the view.
     await pill.click();
+    const first = page.getByRole("region", { name: "Inbox" }).getByRole("button").first();
+    await expect(first).toBeVisible();
+    await first.click();
     await expect(page.getByRole("dialog", { name: "Waiting on you" }), `${width}px`).toBeVisible();
     await map.click();
     await expect(map).toBeChecked();

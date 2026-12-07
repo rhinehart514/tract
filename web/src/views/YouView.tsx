@@ -6,7 +6,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import type { You } from "@core/types.ts";
 import { ErrorState } from "@/components/patterns/ErrorState";
-import { Frame } from "@/components/patterns/Frame";
 import { Skeleton } from "@/components/patterns/Skeleton";
 import { api } from "@/lib/api";
 import { keys } from "@/lib/queries";
@@ -17,6 +16,18 @@ const list = (s: string): string[] =>
     .split(",")
     .map((x) => x.trim())
     .filter(Boolean);
+
+// Label on the left, the field on the right, as in the card inspector: no box around a box.
+function Field({ id, name, value, placeholder, onSave }: { id: string; name: string; value: string; placeholder: string; onSave: (v: string) => void }) {
+  return (
+    <div className="grid grid-cols-[9rem_minmax(0,1fr)] items-center gap-3">
+      <label htmlFor={id} className="text-sm text-muted-foreground">
+        {name}
+      </label>
+      <Blur id={id} value={value} placeholder={placeholder} onSave={onSave} />
+    </div>
+  );
+}
 
 export function YouView() {
   const qc = useQueryClient();
@@ -39,8 +50,8 @@ export function YouView() {
   if (query.error && !you) return <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />;
   if (!you)
     return (
-      <div className="space-y-3 p-6" aria-busy="true" aria-label="Loading">
-        <Skeleton className="h-40 w-full rounded-frame" />
+      <div className="space-y-3 px-6 py-4" aria-busy="true" aria-label="Loading">
+        <Skeleton className="h-36 w-full rounded-panel" />
       </div>
     );
 
@@ -53,34 +64,16 @@ export function YouView() {
   const saveError = mutation.error?.message ?? null;
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-2xl space-y-4 px-4 py-6">
-        <Frame>
-          <div className="space-y-4 p-4">
-            <label className="block space-y-1.5">
-              <span className="text-sm text-foreground">Buyer</span>
-              <Blur id="you-buyer" value={you.buyer} placeholder="e.g. owners of small agencies running client sites" onSave={(buyer) => save({ buyer })} />
-            </label>
-            <label className="block space-y-1.5">
-              <span className="text-sm text-foreground">Where you post</span>
-              <Blur id="you-channels" value={you.channels.join(", ")} placeholder="e.g. X, LinkedIn" onSave={(v) => save({ channels: list(v) })} />
-            </label>
-            <label className="block space-y-1.5">
-              <span className="text-sm text-foreground">Where buyers gather</span>
-              <Blur id="you-communities" value={you.communities.join(", ")} placeholder="e.g. r/webdev, Indie Hackers" onSave={(v) => save({ communities: list(v) })} />
-            </label>
-            <label className="block space-y-1.5">
-              <span className="text-sm text-foreground">Voice</span>
-              <Blur id="you-voice" value={you.voice.join(", ")} placeholder="e.g. plain words, no hype" onSave={(v) => save({ voice: list(v) })} />
-            </label>
-          </div>
-        </Frame>
-        {saveError && (
-          <p role="alert" className="text-sm text-destructive">
-            {saveError}
-          </p>
-        )}
-      </div>
+    <div className="space-y-2 px-6 pt-3 pb-5">
+      <Field id="you-buyer" name="Buyer" value={you.buyer} placeholder="e.g. owners of small agencies running client sites" onSave={(buyer) => save({ buyer })} />
+      <Field id="you-channels" name="Where you post" value={you.channels.join(", ")} placeholder="e.g. X, LinkedIn" onSave={(v) => save({ channels: list(v) })} />
+      <Field id="you-communities" name="Where buyers gather" value={you.communities.join(", ")} placeholder="e.g. r/webdev, Indie Hackers" onSave={(v) => save({ communities: list(v) })} />
+      <Field id="you-voice" name="Voice" value={you.voice.join(", ")} placeholder="e.g. plain words, no hype" onSave={(v) => save({ voice: list(v) })} />
+      {saveError && (
+        <p role="alert" className="text-sm text-destructive">
+          {saveError}
+        </p>
+      )}
     </div>
   );
 }

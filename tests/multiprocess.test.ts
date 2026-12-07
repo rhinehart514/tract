@@ -3,7 +3,7 @@
 // the folder; nothing is lost, nothing lands twice, and the feed hears the other processes' writes.
 // Also: the CLI with the app closed, and the store coming back after its host stops.
 import { spawn, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/server";
 import { afterAll, describe, expect, it } from "vitest";
-import { connectStore, stopHost } from "../src/shared/storehost.ts";
+import { connectStore, socketOf, stopHost } from "../src/shared/storehost.ts";
 
 const BIN = fileURLToPath(new URL("../bin/tract.mjs", import.meta.url));
 const FIXTURE = fileURLToPath(new URL("./fixtures/strelva", import.meta.url));
@@ -181,4 +181,22 @@ describe("several processes on one store", () => {
     expect((JSON.parse(again.out) as { outcomes: unknown[] }).outcomes).toHaveLength(4 * N + 1);
     expect(Number(readFileSync(`${STORE}.lock`, "utf8"))).not.toBe(owner);
   }, 120_000);
+  it("a host whose socket was swept from the temp folder gives way: the next process reaches a new one", async () => {
+    // A host started by older code never notices its socket going; stand in for it with a host that doesn't watch.
+    process.env.TRACT_STORE_WATCH_MS = "600000";
+    const store = await connectStore(STORE, { sqlite: env.TRACT_DB });
+    delete process.env.TRACT_STORE_WATCH_MS;
+    await store.all("select 1");
+    const stuck = Number(readFileSync(`${STORE}.lock`, "utf8"));
+    rmSync(socketOf(STORE));
+    // Before, this waited for the stuck host forever; now the new host stops it and serves.
+    const r = await cli("outcomes", "--json", "strelva");
+    expect(r.code).toBe(0);
+    const owner = Number(readFileSync(`${STORE}.lock`, "utf8"));
+    expect(owner).not.toBe(stuck);
+    expect(readFileSync(`${STORE}.log`, "utf8")).toContain(`host ${stuck} lost its socket`);
+    // The process that held the old host carries on with the new one.
+    expect(await store.all("select 1 as one")).toEqual([{ one: 1 }]);
+    await store.close();
+  }, 60_000);
 });

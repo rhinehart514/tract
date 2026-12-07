@@ -115,17 +115,22 @@ Never exposed: approve, override, commit, confirm, send.
 The app works like a design tool (pen.dev, Figma). A product's `.tract` file holds its GTMs the way a design
 file holds pages: Landlords at $295, Pest pros in packs of 40, each with its own bet and its own board.
 
-- Top bar: the product, the open GTM and its bet ("… · 4 of 10 · 7d left"), what Claude is doing, ⌘K, the file.
-- Left: the GTMs, each with a ring for how far its bet's test has got (Compare puts them side by side); the Inbox
-  of what waits on you; the layers of the open GTM, grouped by the frames you drew.
+- Top bar, one row: the product, the open GTM (its name opens the GTMs, each with a ring for how far its bet's test
+  has got, Compare, and the file it's saved in) and its numbers; Things or Map in the middle; what Claude is
+  doing, one pill for everything that needs a look (the Inbox of what waits on you, the checks, Getting started),
+  and ⌘K. There is no left panel: the canvas takes the width.
+- Layers: the open GTM's cards grouped by the frames you drew, floating over the Map's corner from the layers
+  button in the tool bar, remembered open or closed.
 - Canvas: cards drawn as what they are (a person or company, a quote, a page, a number, a bet, a statement,
   stages, a channel, a group, a note), one pastel dot for the part of the go-to-market they're in. Draw frames
   (F frames the selection, Tidy draws one per lane). Things waiting on you pin onto the card they're about.
   The floating bar holds only the tools: select (V), card (C), note (N) and the zoom.
-- Right: the Card tab for the open card (its shape, area and picture, then what it is, is it working, what next,
-  what buyers said, its copy) and the Claude tab: the bet card when nothing is selected (ring, stop rule, + 1
+- Right: the Card tab, an inspector like pen.dev's for the open card (its name and line, then fixed sections: next,
+  result, where it sits on the board, their words, proof, the live page, copy, what changed, and its properties
+  folded at the foot; a section with nothing in it stays out of the way), with the ask box at its foot: an open
+  card is where you ask about it. With no card open, the Claude tab: the bet card (ring, stop rule, + 1
   when a sale lands, Keep and scale / Test longer / Kill it), Claude's last change edit by edit, and the
-  conversation about what's selected, with the ask box under it.
+  conversation, with the ask box under it. Activity is the other tab.
 - ⌘K (or /) finds any card, GTM, fact or command, with a preview.
 
 How it feels to use:
@@ -135,22 +140,28 @@ How it feels to use:
 - While Claude works you see its cursor on the board. Its new cards arrive faded; Tab (or K) keeps them, U undoes.
 - Double-click a card to edit its name and line where it sits. Alt plus the arrow keys jumps card to card; Enter
   opens one.
-- Links say what they are (finds, tries, pays) and carry the share that got through when both ends have numbers.
+- Links stay hairlines until you point at or select a card; then its links come forward saying what they are (finds,
+  tries, pays) and the share that got through. P on a buyer (or Follow their path) lights their route to what they pay.
+- Cards show what they are at any zoom: a page's picture, a channel's logo, a number with its line (red when it
+  dropped), or a buyer's own words. What's wrong sits on the card as a red or amber dot; G keeps only what blocks the
+  bet bright. Point at a card and its one or two actions float over it.
+- A result that lands runs along the links into its card and pops its "+N"; cards an agent just wrote glow in that
+  agent's colour for a minute and a half.
 - Zoom out past about half and each frame becomes its totals ("592 visits"), with thick arrows for the links
   between frames.
 - A number a connected tool reports can be the bet's count: it counts itself, and a rise floats up off its card.
-- History (top bar or ⌘K) lists your edits and Claude's together; undo to any point. "?" lists every key.
+- History (the Activity tab or ⌘K) lists your edits and Claude's together; undo to any point. "?" lists every key.
 
 Finding what you can do, without knowing the keys:
 
-- Select a card and a small bar floats over it: Edit, Ask Claude, Frame, Open, More (two or more: Frame them, Ask
+- Select a card and a small bar floats over it: Edit, Ask Claude, Frame, More (two or more: Frame them, Ask
   Claude, Delete). On one of Claude's new cards it says Keep or Undo. Each button shows its key.
 - Right-click anything (a card, a selection, a link, a frame, the empty board) for every action on it, with keys.
 - One line at the foot of the canvas says what you can do right now, and stops once you've used it three times.
 - An empty board offers three starter cards (who you sell to, where they find you, what they pay); an empty frame
   says to drag cards in.
 - ⌘K finds actions by their verb ("keep", "frame", "count", "overview"), not only cards and GTMs.
-- Getting started in the left panel lists four first steps (write the bet, keep Claude's first board, count a sale,
+- Getting started sits at the foot of what needs a look, folded to its progress under the Inbox and the checks; open it for four first steps (write the bet, keep Claude's first board, count a sale,
   publish or send one piece of copy), ticks them off as they happen, and hides for good.
 
 Claude changes the board directly and never touches a card you wrote. Its first draft of an empty board is kept as
@@ -160,7 +171,7 @@ waits for your yes, checked against your facts; you publish it into the repo or 
 what your file says (buyer, price, a test four weeks out) or from what you type; dates without a year mean the next
 one. Settings (tools Claude may read, you, rules) and starting a product open as sheets; without Claude Code you
 can still start with a blank board. A product whose `.tract` file went missing offers to bring it back from git.
-Below 1024px: GTM chips, what waits on you as a deck you swipe, the bet, then the cards by lane.
+Below 1024px: GTM chips, what waits on you as a deck you swipe (the bet is asked for once, in its sentence), the bet, then the cards by lane.
 
 If the Claude Code CLI is installed, the app starts it headless for each request, with Tract's read and propose
 tools and read-only access to the repo: no shell, no edits, no web. Otherwise any agent on `tract mcp` picks it up.

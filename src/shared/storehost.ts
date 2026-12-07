@@ -15,7 +15,7 @@
 // The host takes a lock file beside the folder, so two hosts can never open it, and moves the old
 // SQLite file's rows in (src/shared/import.ts) the first time, before anyone can connect.
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
@@ -81,6 +81,21 @@ const takeLock = (lock: string): boolean => {
     }
   }
   return false;
+};
+// A host that holds the lock but lost its socket: it said it was serving, it's still running, and the
+// socket file is gone (a temp-folder sweep, or someone deleting it). Nobody can reach it, so it would
+// keep every process waiting until it idles out, which it never does while the app holds it open.
+// Only a host we can name as one (its log line and its command) is ever stopped.
+const orphanOf = (dir: string): number | null => {
+  try {
+    const pid = Number(readFileSync(lockOf(dir), "utf8").trim());
+    if (!pid || pid === process.pid || !alive(pid) || existsSync(socketOf(dir))) return null;
+    if (!readFileSync(logOf(dir), "utf8").includes(`[${pid}] serving `)) return null;
+    const command = execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" });
+    return command.includes("storehost") && command.includes("--host") ? pid : null;
+  } catch {
+    return null;
+  }
 };
 const stillOurs = (lock: string): boolean => {
   try {
@@ -153,7 +168,16 @@ export interface Host {
 export const host = async (dir: string, o: { sqlite?: string; idleMs?: number } = {}): Promise<Host | null> => {
   mkdirSync(dirname(resolve(dir)), { recursive: true });
   const lock = lockOf(dir);
-  if (!takeLock(lock)) return null;
+  if (!takeLock(lock)) {
+    const orphan = orphanOf(dir);
+    if (orphan === null) return null;
+    log(dir, `host ${orphan} lost its socket; stopping it so this one can serve`);
+    process.kill(orphan, "SIGTERM");
+    const until = Date.now() + 10_000;
+    while (alive(orphan) && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+    if (alive(orphan)) process.kill(orphan, "SIGKILL");
+    if (!takeLock(lock)) return null;
+  }
   // Two hosts that both found a dead host's lock: the last writer holds it.
   await new Promise((r) => setTimeout(r, 30));
   if (!stillOurs(lock)) return null;
@@ -272,8 +296,18 @@ export const host = async (dir: string, o: { sqlite?: string; idleMs?: number } 
     socket.on("error", gone);
   });
 
+  // If the socket file goes (a temp-folder sweep), nobody can reach this host: close, so the next
+  // process starts one that can be reached.
+  const watch = setInterval(() => {
+    if (closing || !server.listening || existsSync(path)) return;
+    log(dir, "its socket was removed; closing so the next process starts a host it can reach");
+    closeQuietly();
+  }, Number(process.env.TRACT_STORE_WATCH_MS ?? 2000));
+  watch.unref();
+
   const close = (): Promise<void> => {
     closing ??= (async () => {
+      clearInterval(watch);
       if (idle) clearTimeout(idle);
       // Stop taking connections, end the ones open (their transactions roll back), then wait for both.
       const stopped = new Promise<void>((r) => server.close(() => r()));

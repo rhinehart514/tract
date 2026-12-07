@@ -7,7 +7,7 @@
 // product, and what it's betting. Below 1024px it stacks into lists.
 
 import { AnimatePresence } from "motion/react";
-import { ArrowUp, Check, History as History2, Search, Undo2, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, ChevronRight, Layers, Plus, Search, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMedia } from "@/hooks/useMedia";
 import { useKeys } from "@/hooks/useKeys";
@@ -24,13 +24,14 @@ import { History, type HistoryRow } from "./board/History";
 import { awayLongEnough, CatchUp, lastSeen, LOOKED_MS, markSeen, sinceWords, type CatchUpStep } from "./board/CatchUp";
 import { CommandPalette, type PaletteItem } from "./board/CommandPalette";
 import { ActivityPanel, ChecksPanel, ChecksPill, NumbersStrip, ReplayBar, useNotify } from "./board/Watch";
-import { BetCard, daysTo, dueWords } from "@/components/patterns/Bet";
+import { BetCard, BetLine, daysTo, dueWords } from "@/components/patterns/Bet";
 import { ResultsPull } from "@/components/patterns/ResultsPull";
 import { atMs, cameBackWords, shortLine, totalsOf } from "@core/outcomes.ts";
 import { AREA_BG } from "./story/StoryCard";
-import { areaOf } from "@core/shapes.ts";
+import { areaOf, SHAPE_LABEL, shapeOf } from "@core/shapes.ts";
 import { sinceLine, suggestBet } from "@core/dates.ts";
-import { primaryOf } from "@core/bet.ts";
+import { primaryOf, startOf, targetOf } from "@core/bet.ts";
+import { realDrop } from "@core/noise.ts";
 import { bindingOf, unitOne } from "@core/binding.ts";
 import { Above, AboveLine, BAR_INPUT, type Command } from "./board/Bar";
 import { cardTag, LANE_COPY, laneSlot, PLACEABLE } from "./board/lanes";
@@ -39,12 +40,18 @@ import type { AgentRequest, ArchNode, Architecture, BoardFrame, Asset, AssetKind
 import { modalOpen, typing } from "@/components/patterns/FloatPanel";
 import { ConfirmDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet } from "@/components/ui/sheet";
 import { toast, Toaster } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
-import { FreeCanvas, type CanvasHandle } from "@/components/signature/FreeCanvas";
+import { edgeKey, FreeCanvas, type CanvasHandle, type CardFace } from "@/components/signature/FreeCanvas";
+import { useQuery } from "@tanstack/react-query";
+import { keys as queryKeys } from "@/lib/queries";
+import { agentColor, logoFor } from "@/lib/faces";
 import { api } from "@/lib/api";
 import { amount } from "@/lib/arch";
+import { leadOf } from "@core/noise.ts";
 import { cn, plural } from "@/lib/utils";
 import { AgentThread, Conversation } from "./AgentThread";
 import { Gate, mainOf } from "./Gate";
@@ -92,11 +99,11 @@ const clock = () => Date.now();
 const scopeOf = (requests: AgentRequest[], ids: string[]) =>
   requests.filter((r) => (ids.length === 0 ? r.selection.length === 0 : ids.length === 1 ? r.selection.includes(ids[0] ?? "") : r.selection.length > 1 && r.selection.every((id) => ids.includes(id))));
 
-type Pop = "queue" | "talk" | "copy" | "facts" | null;
+type Pop = "queue" | "talk" | "copy" | "facts" | "blocking" | null;
 
 // Every key the board answers to, grouped the way you'd reach for them. "?" opens it.
 const KEYS: [string, [string, string][]][] = [
-  ["Find and ask", [["Right-click", "Every action for what's under the pointer, with its key"], ["⌘K or /", "Find a card, GTM, fact or command (History, Compare, Keys too)"], ["A", "Ask Claude about what's selected"], ["B", "The bet (then K, T or X to make the call)"], ["?", "These keys"]]],
+  ["Find and ask", [["Right-click", "Every action for what's under the pointer, with its key"], ["⌘K or /", "Find a card, GTM, fact or command (History, Compare, Keys too)"], ["A", "Ask Claude about what's selected"], ["B", "The bet (then K, T or X to make the call)"], ["G", "Only what blocks the bet stays bright"], ["P", "Follow the selected buyer's route through the board"], ["?", "These keys"]]],
   ["Claude's change", [["Tab or K", "Keep it"], ["U", "Undo it"], ["⌘Z", "Undo your last edit, then Claude's change"]]],
   ["Cards", [["Click, Shift-click", "Select, add to the selection"], ["Double-click", "Edit it where it sits"], ["Enter", "Open it in the Card tab"], ["Alt + arrows", "Jump to the next card that way"], ["Arrows", "Nudge (Shift for 10)"], ["⌫", "Delete"]]],
   ["Board", [["V, H, C, N", "Select, pan, card, note"], ["F", "Frame the selection"], ["⇧1, ⇧2", "Fit everything, fit the selection"], ["⌘ + / ⌘ −", "Zoom; zoomed out, frames show their totals (or Overview in the zoom menu)"], ["L", "Step through the selection's links"]]],
@@ -222,6 +229,8 @@ export function ProductView({
   const [menu, setMenu] = useState<{ target: ContextTarget; x: number; y: number } | null>(null);
   const [zoomedOut, setZoomedOut] = useState(false);
   const [checklistHidden, setChecklistHidden] = useState(() => localStorage.getItem(`tract:checklist:${ws.product}`) === "hidden");
+  // Folded to its progress by default: what to do next is the Inbox's job.
+  const [checklistOpen, setChecklistOpen] = useState(false);
   // Back after a while: a catch-up pass through what happened, before the board. The first visit
   // just marks the time.
   const [catchUpFor, setCatchUpFor] = useState<string | null>(() => {
@@ -253,6 +262,10 @@ export function ProductView({
   const [ask, setAsk] = useState("");
   const [editingBet, setEditingBet] = useState(false);
   const [now] = useState(() => Date.now());
+  // A buyer whose route through the board is lit (P on an audience; Esc ends it).
+  const [pathFrom, setPathFrom] = useState<string | null>(null);
+  // The clock the agent glow fades by: moved on only while a glow is showing.
+  const [clockNow, setClockNow] = useState(now);
   // On wide screens the queue and the conversation live in the panels, not above the bar.
   if (wide && pop === "talk") {
     setPop(null);
@@ -475,7 +488,17 @@ export function ProductView({
 
   // ---------------------------------------------------------------- what a card shows when open
 
-  const cardView = (c: Card) =>
+  // The pictures Tract already took of pages and rivals (the Things view's snapshots).
+  const thingsQuery = useQuery({ queryKey: queryKeys.things(ws.product), queryFn: () => api.things(ws.product), enabled: wide, staleTime: 60_000 });
+  const shotOf = new Map<string, string>();
+  for (const p of [...(thingsQuery.data?.pages ?? []), ...(thingsQuery.data?.rivals ?? [])]) if (p.card && p.shot) shotOf.set(p.card, api.shotUrl(p.shot.id));
+  const pictureOf = (n: ArchNode): string | null => n.image ?? shotOf.get(n.id) ?? (n.url ? (ws.previews.find((p) => p.url === n.url)?.image ?? null) : null);
+  // What a buyer in this card said, word for word: the first quote saved on it.
+  const quoteOf = (id: string): string | null => {
+    const q = ws.said[id]?.[0]?.quote;
+    return q ? unquote(q) : null;
+  };
+  const cardView = (c: Card, inList = false) =>
     c.node.kind === "note" && editing === c.node.id ? (
       <NoteEditor
         key={c.node.id}
@@ -496,7 +519,7 @@ export function ProductView({
       />
     ) : (
       <>
-        <StoryCard card={c} ws={ws} proofs={proofs.byNode.get(c.node.id) ?? []} lane={cardTag(c.node.kind)} selected={selection.includes(c.node.id)} onOpen={() => select([c.node.id])} />
+        <StoryCard card={c} ws={ws} proofs={proofs.byNode.get(c.node.id) ?? []} lane={inList ? "" : cardTag(c.node.kind)} selected={selection.includes(c.node.id)} onOpen={() => select([c.node.id])} picture={pictureOf(c.node)} logo={logoFor(c.node.label, c.node.url)} quote={c.node.kind === "audience" || c.node.kind === "competitor" ? quoteOf(c.node.id) : null} />
         {chips(ws.assets.filter((a) => a.card === c.node.id))}
         {replay && (ws.heat[c.node.id] ?? 0) >= 2 && (
           // How often this card changed today: the warmer, the more it was rewritten.
@@ -524,6 +547,22 @@ export function ProductView({
       </div>
     </div>
   );
+  // Where a card sits: what leads into it and what it leads to, with the share that got through.
+  const flowOf = (id: string) => {
+    const share = (a: string, b: string) => {
+      const x = leadOf(ws.readings[a]);
+      const y = leadOf(ws.readings[b]);
+      return x && y && x.value > 0 ? `${((y.value / x.value) * 100).toFixed(y.value / x.value < 0.1 ? 1 : 0)}%` : null;
+    };
+    const card = (other: string, kind: string | undefined, s: string | null) => {
+      const o = prod.nodes.find((x) => x.id === other);
+      return o ? [{ id: o.id, label: o.label, area: areaOf(o), kind: kind ?? null, share: s }] : [];
+    };
+    return {
+      into: prod.edges.filter((e) => e.to === id).flatMap((e) => card(e.from, e.label, share(e.from, id))),
+      out: prod.edges.filter((e) => e.from === id).flatMap((e) => card(e.to, e.label, share(id, e.to))),
+    };
+  };
   const cardBody = (c: Card) => (ask: (instruction: string, asked?: string) => void, working: boolean) => {
     const n = c.node;
     if (n.kind === "note") return noteBody(n)(ask, working);
@@ -555,11 +594,19 @@ export function ProductView({
         onConfirm={(claim) => api.confirmClaim(ws.product, claim).then(onReload)}
         look={<CardLook node={n} onChange={(change, said) => patch(n.id, change, said)} />}
         copy={
-          <section aria-label="Copy for this card" className="space-y-2">
+          <div className="space-y-2">
             {chips(ws.assets.filter((a) => a.card === n.id), false)}
             <AddCopy kinds={ADD_KINDS} onAdd={(k) => startCopy(k, n.id)} />
-          </section>
+          </div>
         }
+        flow={flowOf(n.id)}
+        history={ws.activity.filter((a) => a.cards.includes(n.id))}
+        working={(() => {
+          const r = ws.requests.find((x) => x.status === "running" && x.selection.includes(n.id));
+          return r ? r.progress || r.steps.at(-1) || "Claude is reading" : null;
+        })()}
+        onOpenCard={(id) => select([id])}
+        onFollow={n.kind === "audience" ? () => setPathFrom(pathFrom === n.id ? null : n.id) : undefined}
       />
     );
   };
@@ -590,7 +637,7 @@ export function ProductView({
   // The editor beside the open card (or the open copy), with the card's conversation under it.
   const head = (title: string, close: () => void) => (
     <header className="sticky top-0 z-raised flex h-11 shrink-0 items-center gap-2 bg-background pr-1.5 pl-4">
-      <h2 className="min-w-0 flex-1 truncate text-sm font-medium">{title}</h2>
+      <h2 className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{title}</h2>
       <Tooltip label="Close" keys="Esc">
         <Button variant="ghost" size="icon" className="size-8" aria-label="Close" onClick={close}>
           <X />
@@ -619,12 +666,14 @@ export function ProductView({
       label: current.node.kind === "note" ? "Note" : current.node.label,
       content: (
         <>
-          {head(current.node.kind === "note" ? "Note" : current.node.label, () => select([]))}
+          {/* The name is edited at the top of the card itself, so the header says what kind of thing it is. */}
+          {head(current.node.kind === "note" ? "Note" : SHAPE_LABEL[shapeOf(current.node)], () => select([]))}
           {/* What the card proves and what to do next lead; how it looks waits, folded, above Delete. */}
-          <div className="space-y-6 px-4 pb-4">
+          {/* The inspector's sections run edge to edge, each with its own gutter. */}
+          <div className="pb-4">
             {cardBody(current)((i, asked) => void askAbout([current.node.id], i, asked ?? ""), busy)}
             {talk.length > 0 && (
-              <section aria-label="Conversation" className="space-y-3 border-t border-border pt-4">
+              <section aria-label="Conversation" className="space-y-3 border-t border-border px-4 pt-4">
                 <Conversation requests={talk} arch={prod} runner={ws.runner} onChanged={onReload} onError={setError} />
               </section>
             )}
@@ -695,7 +744,8 @@ export function ProductView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [act]);
   // A lens dims every card it doesn't name.
-  const lens = pop === "copy" ? new Set(ws.assets.flatMap((a) => (a.card ? [a.card] : []))) : pop === "facts" ? new Set([...proofs.byNode].filter(([, list]) => list.length > 0).map(([id]) => id)) : null;
+  const blockingCards = new Set([...ws.checks.checks.flatMap((c) => (c.card ? [c.card] : [])), ...ws.waiting.flatMap((t) => (t.ref?.card ? [t.ref.card] : []))]);
+  const lens = pop === "blocking" ? blockingCards : pop === "copy" ? new Set(ws.assets.flatMap((a) => (a.card ? [a.card] : []))) : pop === "facts" ? new Set([...proofs.byNode].filter(([, list]) => list.length > 0).map(([id]) => id)) : null;
   // A lens that names no card leaves the board alone.
   const dim = lens && lens.size > 0 ? lens : null;
 
@@ -706,6 +756,23 @@ export function ProductView({
   const [checked, setChecked] = useState<{ for: Workspace; checks: GtmChecks } | null>(null);
   const checks = checked && checked.for === ws ? checked.checks : ws.checks;
   const [checksOpen, setChecksOpen] = useState(false);
+  const [gtmOpen, setGtmOpen] = useState(false);
+  // The layers panel, remembered: closed until you want it.
+  const [layersOpen, setLayersOpen] = useState(() => {
+    try {
+      return localStorage.getItem("tract:layers") === "open";
+    } catch {
+      return false;
+    }
+  });
+  const setLayers = (on: boolean) => {
+    setLayersOpen(on);
+    try {
+      localStorage.setItem("tract:layers", on ? "open" : "closed");
+    } catch {
+      /* private window: it just won't be remembered */
+    }
+  };
   const [checking, setChecking] = useState(false);
   const checkNow = () => {
     setChecking(true);
@@ -748,6 +815,7 @@ export function ProductView({
       onKeepRun={(run) => void api.keepRun(ws.product, run).then(onReload, (e: Error) => setError(e.message))}
       onUndoRun={(run) => void api.undoRun(ws.product, run).then(onReload, (e: Error) => setError(e.message))}
       onReplay={startReplay}
+      onHistory={() => setHistoryOpen(true)}
       onTrust={(on) => void api.setTrust(ws.product, on).then(onReload, (e: Error) => setError(e.message))}
       onSaveCheckpoint={(name) => void api.saveCheckpoint(ws.product, name).then(() => (onReload(), toast.show("Checkpoint saved")), (e: Error) => setError(e.message))}
       onRestoreCheckpoint={(id, name) => void api.restoreCheckpoint(ws.product, id).then(() => (onReload(), toast.show(`Back to “${name}”. ⌘Z or History takes it back.`)), (e: Error) => setError(e.message))}
@@ -762,6 +830,7 @@ export function ProductView({
   const commands: Command[] = [
     { id: "copy", label: "Copy", run: () => setPop("copy") },
     { id: "facts", label: "Facts", run: () => setPop("facts") },
+    { id: "blocking", label: "What blocks the bet: only the cards with a red, amber or a decision", keys: "G", run: () => setPop(pop === "blocking" ? null : "blocking") },
     { id: "waiting", label: "Waiting on you", run: () => setPop("queue") },
     { id: "talk", label: "Conversation", run: () => setPop("talk") },
     { id: "note", label: "New note", keys: "N", run: () => canvas.current?.place("note") },
@@ -851,6 +920,30 @@ export function ProductView({
       <Above key="facts" id="facts" title={`Facts · ${facts.length}`} onClose={() => setPop(null)}>
         {facts.length ? factList : <p className="text-sm text-muted-foreground">No facts yet.</p>}
       </Above>
+    ) : pop === "blocking" ? (
+      <Above key="blocking" id="blocking" title={blockingCards.size ? `What blocks the bet · ${blockingCards.size}` : "Nothing blocks the bet"} onClose={() => setPop(null)}>
+        {blockingCards.size ? (
+          <ul className="space-y-px">
+            {[...blockingCards].map((id) => {
+              const n = prod.nodes.find((x) => x.id === id);
+              if (!n) return null;
+              const why = ws.checks.checks.find((c) => c.card === id) ?? null;
+              const wait = ws.waiting.find((t) => t.ref?.card === id) ?? null;
+              return (
+                <li key={id}>
+                  <button type="button" onClick={() => showCards([id])} className="flex w-full items-center gap-2.5 rounded-item px-2 py-1.5 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection">
+                    <span className={cn("size-2 shrink-0 rounded-full", why?.level === "fail" ? "bg-destructive" : "bg-warning")} aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate text-foreground">{n.label}</span>
+                    <span className="shrink-0 truncate text-xs text-muted-foreground">{why?.title ?? wait?.title ?? ""}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">Every card on the way to the sale has its number and no red.</p>
+        )}
+      </Above>
     ) : null;
 
 
@@ -917,6 +1010,14 @@ export function ProductView({
         setInboxOpen(null);
         setTab("claude");
         requestAnimationFrame(() => document.getElementById("bet-card")?.focus());
+      } else if (wide && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "g") {
+        // G: only what blocks the bet stays bright.
+        e.preventDefault();
+        setPop(pop === "blocking" ? null : "blocking");
+      } else if (wide && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "p" && (pathFrom || (selection.length === 1 && prod.nodes.find((n) => n.id === selection[0])?.kind === "audience"))) {
+        // P: follow the selected buyer's route through the board; again to stop.
+        e.preventDefault();
+        setPathFrom(pathFrom ? null : (selection[0] ?? null));
       } else if (wide && e.key === "Enter" && selection.length === 1 && !e.metaKey) {
         e.preventDefault();
         setInboxOpen(null);
@@ -925,7 +1026,8 @@ export function ProductView({
         e.preventDefault();
         setKeysOpen(true);
       } else if (e.key === "Escape") {
-        if (pop) setPop(null);
+        if (pathFrom) setPathFrom(null);
+        else if (pop) setPop(null);
         else {
           select([]);
           setOpenAsset(null);
@@ -952,6 +1054,7 @@ export function ProductView({
       </div>
     );
   };
+  const FIRST_GROUP: Record<string, string> = { Who: "Who buys", Where: "Where they find you", Pay: "What they pay" };
   const lists = (
     <ol className="grid gap-y-8 px-4 pt-5 pb-20">
       {COLUMNS.map((col) => (
@@ -965,15 +1068,32 @@ export function ProductView({
                 {g.label && <h3 className="px-1 text-sm text-muted-foreground">{g.label}</h3>}
                 {here.length > 0 && (
                   <ul className="space-y-2">
+                    {/* Under its group's heading a card doesn't need the group's name again. */}
                     {here.map((c) => (
-                      <li key={c.node.id}>{cardView(c)}</li>
+                      <li key={c.node.id}>{cardView(c, true)}</li>
                     ))}
                   </ul>
                 )}
-                <AddButton column={g.label ?? col.title} onAdd={() => add(g.kind)} />
               </div>
             );
           })}
+          {/* One Add per lane; a lane with more than one kind asks which. */}
+          {col.groups.length === 1 ? (
+            <AddButton column={col.title} onAdd={() => add(col.groups[0]?.kind ?? "audience")} />
+          ) : (
+            <Menu>
+              <MenuTrigger render={<Button variant="ghost" size="sm" className="-ml-1" aria-label={`Add to ${col.title}`} />}>
+                <Plus aria-hidden="true" /> Add
+              </MenuTrigger>
+              <MenuContent>
+                {col.groups.map((g) => (
+                  <MenuItem key={g.kind} onClick={() => add(g.kind)}>
+                    {g.label ?? FIRST_GROUP[col.title] ?? col.title}
+                  </MenuItem>
+                ))}
+              </MenuContent>
+            </Menu>
+          )}
           {laneFooter(col.title)}
         </li>
       ))}
@@ -1092,12 +1212,12 @@ export function ProductView({
   const ghosts = last && !settled ? new Set(last.added) : null;
   const working = running[0] ?? null;
   const claudeCursor = working
-    ? { on: working.selection, label: `Claude · ${working.progress || working.steps.at(-1) || "reading"}`.slice(0, 48) }
+    ? { on: working.selection, label: `Claude · ${working.progress || working.steps.at(-1) || "reading"}`.slice(0, 48), color: agentColor("Claude") }
     : ghosts?.size
-      ? { on: last?.added ?? [], label: `${agentLabel === "Claude Code" ? "Claude" : agentLabel} · Tab to keep, U to undo` }
+      ? { on: last?.added ?? [], label: agentLabel === "Claude Code" ? "Claude" : agentLabel, color: agentColor(agentLabel) }
       : null;
   // A link between two cards that each have a number carries the share that got through.
-  const latest = (id: string) => ws.readings[id]?.[0] ?? null;
+  const latest = (id: string) => leadOf(ws.readings[id]);
   const linkNote = (e: { from: string; to: string }) => {
     const a = latest(e.from);
     const b = latest(e.to);
@@ -1243,6 +1363,125 @@ export function ProductView({
       {keys && <kbd className={cn("font-mono text-[10px]", tone === "solid" ? "text-background/60" : "text-muted-foreground")}>{keys}</kbd>}
     </button>
   );
+  // ---------------------------------------------------------------- how a card reads at a glance
+
+  const faceOf = (id: string): CardFace | null => {
+    const n = prod.nodes.find((x) => x.id === id);
+    if (!n) return null;
+    const r = latest(id);
+    return {
+      image: pictureOf(n),
+      logo: logoFor(n.label, n.url),
+      line: r ? `${amount(r.value)} ${r.label}` : null,
+      spark: r?.history ?? null,
+      down: r ? realDrop(r.before, r.value) !== null : false,
+      quote: r ? null : quoteOf(id),
+    };
+  };
+  // What's wrong with a card, on its corner: the worst of its checks.
+  const flags: Record<string, { level: "fail" | "warn"; text: string }> = {};
+  for (const c of checks.checks) if (c.card && flags[c.card]?.level !== "fail") flags[c.card] = { level: c.level, text: c.title };
+  // Cards an agent touched in the last minute and a half glow in that agent's colour.
+  const GLOW_MS = 90_000;
+  const touched: Record<string, { who: string; color: string }> = {};
+  for (const a of ws.activity) {
+    if (clockNow - Date.parse(a.at) > GLOW_MS) break;
+    if (a.who === "you" || a.who === "file" || a.who === "Tract") continue;
+    for (const id of a.cards) if (!touched[id]) touched[id] = { who: a.who, color: agentColor(a.who) };
+  }
+  const glowing = Object.keys(touched).length > 0;
+  useEffect(() => {
+    if (!glowing) return;
+    const t = window.setTimeout(() => setClockNow(Date.now()), 15_000);
+    return () => window.clearTimeout(t);
+  }, [glowing, clockNow]);
+  // A buyer's route: from the selected audience along the links to what they pay, the last lane.
+  // Only cards that are on the way there light up; side branches that lead nowhere stay back.
+  const route = (() => {
+    if (!pathFrom || !prod.nodes.some((n) => n.id === pathFrom)) return null;
+    const reach = (start: string[], next: (e: (typeof prod.edges)[number]) => [string, string]) => {
+      const seen = new Set(start);
+      const queue = [...start];
+      while (queue.length) {
+        const id = queue.shift() ?? "";
+        for (const e of prod.edges) {
+          const [a, b] = next(e);
+          if (a === id && !seen.has(b)) {
+            seen.add(b);
+            queue.push(b);
+          }
+        }
+      }
+      return seen;
+    };
+    const ahead = reach([pathFrom], (e) => [e.from, e.to]);
+    const lastLane = Math.max(...prod.nodes.filter((n) => n.kind !== "note").map((n) => laneSlot(n.kind)[0]));
+    const ends = [...ahead].filter((id) => laneSlot(prod.nodes.find((n) => n.id === id)?.kind ?? "note")[0] === lastLane);
+    // Nothing reaches the last lane: show everything ahead of them instead.
+    const cards = ends.length ? new Set([...reach(ends, (e) => [e.to, e.from])].filter((id) => ahead.has(id))) : ahead;
+    const links = new Set(prod.edges.filter((e) => cards.has(e.from) && cards.has(e.to)).map(edgeKey));
+    return { cards, links };
+  })();
+  // What the pointer is on can be done from there: the one or two things that card is for.
+  const hoverBar = (id: string) => {
+    const n = prod.nodes.find((x) => x.id === id);
+    if (!n || n.kind === "note") return null;
+    const live = n.url && /^https?:\/\//.test(n.url) ? n.url : null;
+    return (
+      <div role="toolbar" aria-label={`Quick actions: ${n.label}`} className="flex items-center gap-0.5 rounded-[10px] bg-background p-0.5 shadow-float ring-1 ring-border">
+        {n.kind === "audience" &&
+          barButton(pathFrom === id ? "Stop following" : "Follow their path", "P", () => {
+            select([id]);
+            setPathFrom(pathFrom === id ? null : id);
+          })}
+        {(n.kind === "audience" || n.kind === "competitor") &&
+          barButton("Add their words", null, () => {
+            openCard(id);
+            requestAnimationFrame(() => document.querySelector<HTMLElement>('[aria-label="What someone said, in their words"]')?.focus());
+          })}
+        {live &&
+          barButton("Check the page", null, () =>
+            void api.preview(live).then(
+              () => (toast.show("Read the page again"), onReload()),
+              (e: Error) => setError(`Couldn't read the page: ${e.message}`),
+            ),
+          )}
+        {barButton("Ask", "A", () => {
+          select([id]);
+          setInboxOpen(null);
+          setTab("claude");
+          requestAnimationFrame(() => document.getElementById(BAR_INPUT)?.focus());
+        })}
+      </div>
+    );
+  };
+  // The bet, as a track: where the count is against the line to its date. It leads the strip of
+  // numbers under the top bar on the Map (the Things canvas draws its own across the top).
+  const betTrack =
+    bet?.says && bet.test?.by && bet.stage !== "killed" ? (
+      <button
+        type="button"
+        aria-label={`Bet track: ${bet.says}`}
+        onClick={() => {
+          select([]);
+          setInboxOpen(null);
+          setTab("claude");
+        }}
+        className="flex h-7 shrink-0 items-center gap-3 rounded-full px-2.5 text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection"
+      >
+        <span className="max-w-[30ch] truncate font-medium text-foreground">{bet.says}</span>
+        <span className="w-36 shrink-0">
+          <BetLine tally={ws.betCount?.tally ?? bet.tally ?? []} n={ws.betCount?.n ?? bet.count?.n ?? 0} of={targetOf(bet.test.pass)} start={startOf(bet)} by={bet.test.by} height={16} />
+        </span>
+        <span className="shrink-0 text-muted-foreground tabular-nums">
+          {ws.waiting.some((t) => t.id === "count") ? "not counted" : `${ws.betCount?.n ?? bet.count?.n ?? 0}${targetOf(bet.test.pass) ? ` of ${targetOf(bet.test.pass)}` : ""}`}
+          {dueWords(daysTo(bet.test.by, now)) ? ` · ${dueWords(daysTo(bet.test.by, now))}` : ""}
+        </span>
+      </button>
+    ) : null;
+  // A lit route outranks a lens; either dims what isn't in it.
+  const canvasDim = route ? route.cards : dim;
+
   // What floats over the selection: the actions you'd otherwise have to know the keys for.
   const selectionBar = (ids: string[]) => {
     const ghost = ids.length === 1 && ghosts?.has(ids[0] ?? "");
@@ -1262,10 +1501,10 @@ export function ProductView({
           </>
         ) : ids.length === 1 ? (
           <>
-            {barButton("Edit", "2×click", () => editCard(ids[0] ?? ""))}
+            {/* Selecting a card already opens it in the right panel, so there's no Open here; editing in
+                place (double-click) and framing (F) sit under More with the rest. */}
             {barButton("Ask Claude", "A", askAboutSelection)}
-            {barButton("Frame", "F", frameIt)}
-            {barButton("Open", "↵", () => openCard(ids[0] ?? ""))}
+            {prod.nodes.find((n) => n.id === ids[0])?.kind === "audience" && barButton(pathFrom === ids[0] ? "Stop following" : "Follow path", "P", () => setPathFrom(pathFrom === ids[0] ? null : (ids[0] ?? null)))}
             {barButton("More", null, () => {
               const el = document.querySelector<HTMLElement>(`[data-card="${ids[0]}"]`)?.getBoundingClientRect();
               setMenu({ target: { kind: "card", id: ids[0] ?? "" }, x: (el?.right ?? 400) - 40, y: (el?.top ?? 200) - 4 });
@@ -1301,9 +1540,8 @@ export function ProductView({
               onReload();
             });
           })}
-        {one && prod.nodes.some((x) => x.id === one) && barButton("Open", "2×click", () => openCard(one))}
-        {one.startsWith("asset:") && barButton("Open", "2×click", () => showAsset(one.slice(6)))}
-        {barButton("History", null, () => setHistoryOpen(true))}
+        {one && prod.nodes.some((x) => x.id === one) && barButton("Open", null, () => openCard(one))}
+        {one.startsWith("asset:") && barButton("Open", null, () => showAsset(one.slice(6)))}
       </div>
     );
   };
@@ -1402,14 +1640,49 @@ export function ProductView({
   const claudeScope = selection;
   const claudeTalk = scopeOf(ws.requests, claudeScope);
   const suggested = offer ? suggestBet(offer, new Date(now)) : null;
+  // The box to ask Claude: at the foot of the Claude tab, and of an open card, which is where you ask about it.
+  const composer = (
+    <form
+      className="border-t border-border p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const t = ask.trim();
+        if (!t || asking) return;
+        askToNotify();
+        void onAsk(t).then(() => setAsk(""));
+      }}
+    >
+      <div className="overflow-hidden rounded-[16px] bg-background ring-1 ring-border focus-within:ring-selection">
+        <textarea
+          id={BAR_INPUT}
+          value={ask}
+          onChange={(e) => setAsk(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }
+          }}
+          rows={1}
+          placeholder={selection.length === 0 ? `Ask about ${gtmName}` : selection.every((id) => id.startsWith("claim:")) ? (selection.length === 1 ? "Ask about this sentence" : `Ask about these ${selection.length} sentences`) : placeholder.replace(", or / for anything", "")}
+          aria-label="Ask Claude"
+          className="block w-full resize-none bg-transparent px-3.5 pt-3 text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
+        />
+        <div className="flex items-center gap-2 px-2 pb-1.5">
+          {busy && <span className="text-[11px] text-muted-foreground">Claude is working · ↵ queues another</span>}
+          <Button type="submit" size="icon" disabled={!ask.trim() || asking} className="ml-auto size-7" aria-label="Send">
+            <ArrowUp />
+          </Button>
+        </div>
+      </div>
+    </form>
+  );
   const claudePanel = (
     <div className="flex min-h-0 flex-1 flex-col">
+      {claudeScope.length > 0 && (
       <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-4 py-2.5 text-xs text-muted-foreground">
         <span>About</span>
-        {claudeScope.length === 0 ? (
-          <span className="rounded-[6px] bg-muted px-2 py-0.5 text-foreground">{gtmName}</span>
-        ) : (
-          claudeScope.slice(0, 3).map((id) => {
+        {claudeScope.slice(0, 3).map((id) => {
             const n = prod.nodes.find((x) => x.id === id) ?? (id.startsWith("claim:") ? { label: offer?.claims.find((c) => c.id === id.slice(6))?.text ?? id.slice(6), kind: "value" as const, id } : id.startsWith("asset:") ? { label: ws.assets.find((a) => a.id === id.slice(6))?.title || "Copy", kind: "value" as const, id } : id.startsWith("subject:") ? { label: ws.subjects.find((x) => x.id === id.slice(8))?.name ?? id, kind: "audience" as const, id } : undefined);
             const a = n ? areaOf(n) : null;
             return (
@@ -1418,10 +1691,10 @@ export function ProductView({
                 <span className="truncate">{n?.label ?? id}</span>
               </span>
             );
-          })
-        )}
+          })}
         {claudeScope.length > 3 && <span>+{claudeScope.length - 3}</span>}
       </div>
+      )}
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
         {/* Until the bet's first count there are no numbers to lead with: the next decision leads. */}
         {claudeScope.length === 0 && !editingBet && ws.waiting.some((t) => t.id === "count") && ws.waiting[0] && (
@@ -1473,47 +1746,20 @@ export function ProductView({
           </div>
         )}
         {last && !settled && claudeScope.length === 0 && <ChangeReview who={agentLabel} change={last} nodes={prod.nodes} settled={false} busy={undoing} now={now} onSelect={(id) => select([id])} onKeep={keep} onUndo={undoClaude} />}
-        {claudeTalk.length > 0 ? <Conversation requests={claudeTalk} arch={prod} runner={ws.runner} onChanged={onReload} onError={setError} /> : <p className="text-sm text-muted-foreground">{claudeScope.length ? "Ask Claude anything about what's selected." : `Ask Claude anything about ${gtmName}.`}</p>}
+        {claudeTalk.length > 0 && <Conversation requests={claudeTalk} arch={prod} runner={ws.runner} onChanged={onReload} onError={setError} />}
       </div>
-      <form
-        className="border-t border-border p-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const t = ask.trim();
-          if (!t || asking) return;
-          askToNotify();
-          void onAsk(t).then(() => setAsk(""));
-        }}
-      >
-        <div className="overflow-hidden rounded-[16px] bg-background ring-1 ring-border focus-within:ring-selection">
-          <textarea
-            id={BAR_INPUT}
-            value={ask}
-            onChange={(e) => setAsk(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                e.currentTarget.form?.requestSubmit();
-              }
-            }}
-            rows={2}
-            placeholder={selection.length === 0 ? `Ask about ${gtmName}` : selection.every((id) => id.startsWith("claim:")) ? (selection.length === 1 ? "Ask about this sentence" : `Ask about these ${selection.length} sentences`) : placeholder.replace(", or / for anything", "")}
-            aria-label="Ask Claude"
-            className="block w-full resize-none bg-transparent px-3.5 pt-3 text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
-          />
-          <div className="flex items-center gap-2 border-t border-border px-2 py-1.5">
-            <span className="text-[11px] text-muted-foreground">{busy ? "Claude is working · ↵ queues another" : "↵ to send · ⇧↵ new line"}</span>
-            <Button type="submit" size="icon" disabled={!ask.trim() || asking} className="ml-auto size-7" aria-label="Send">
-              <ArrowUp />
-            </Button>
-          </div>
-        </div>
-      </form>
+      {composer}
     </div>
   );
 
-  // With no card open there's only the Claude tab, whatever was last picked.
-  const shownTab = editor ? tab : tab === "card" ? "claude" : tab;
+  // The pill counts each thing once: "Write the bet" waiting on you is the missing-bet check.
+  const lookChecks: GtmChecks = (() => {
+    if (!ws.waiting.some((t) => t.id === "bet")) return checks;
+    const rest = checks.checks.filter((c) => c.id !== "bet-none");
+    return { ...checks, checks: rest, status: rest.some((c) => c.level === "fail") ? "fail" : rest.length ? "warn" : "pass" };
+  })();
+  // An open card is its own Claude tab: you ask about it at its foot. With none open, the Claude tab.
+  const shownTab = tab === "activity" ? "activity" : editor ? "card" : "claude";
   const tabBtn = (id: "card" | "claude" | "activity", label: string) => (
     <button type="button" role="tab" aria-selected={shownTab === id} onClick={() => setTab(id)} className={cn("relative h-11 text-[13px] outline-none focus-visible:text-foreground", shownTab === id ? "font-medium text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-foreground" : "text-muted-foreground hover:text-foreground")}>
       {label}
@@ -1523,94 +1769,140 @@ export function ProductView({
   if (wide)
     return (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {/* The top bar, after pen.dev: which product, which GTM and its bet, what Claude is doing, the file. */}
-        <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border bg-background pr-3 pl-2">
-          {switcher}
-          <span className="text-sm text-border" aria-hidden="true">
-            /
-          </span>
-          <span className="min-w-0 leading-tight">
-            <span className="block truncate text-sm font-medium text-foreground">{gtmName}</span>
-            {bet?.says && <span className="block max-w-[60ch] truncate text-[11px] text-muted-foreground">{bet.says}{ws.waiting.some((t) => t.id === "count") ? " · not counted" : page?.bet?.of ? ` · ${page.bet.n ?? 0} of ${page.bet.of}${page.bet.per ? " a week" : ""}` : ""}{dueWords(daysTo(bet.test?.by ?? "", now)) ? ` · ${dueWords(daysTo(bet.test?.by ?? "", now))}` : ""}</span>}
-          </span>
-          <SegmentedControl label="View" className="ml-3" options={[{ value: "things", label: "Things" }, { value: "map", label: "Map" }]} value={view} onValueChange={setView} />
-          <span className="flex-1" />
-          {running.length > 0 && (
-            <button type="button" onClick={() => setTab("claude")} className="flex h-7 items-center gap-2 rounded-full bg-muted px-3 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-selection">
-              <span className="size-1.5 animate-pulse rounded-full bg-selection" aria-hidden="true" />
-              Claude is working{running[0]?.selection.length ? ` on ${running[0].selection.length} card${running[0].selection.length === 1 ? "" : "s"}` : ""}
-            </button>
-          )}
-          {view === "things" && !empty && ws.waiting.length > 0 && (
-            <button type="button" onClick={() => openInbox(inboxOpen ? null : (ws.waiting[0]?.id ?? null))} className="flex h-7 items-center gap-2 rounded-full px-3 text-xs text-foreground ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-selection">
-              <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" />
-              {ws.waiting.length} wait on you
-            </button>
-          )}
-          <ChecksPill checks={checks} onClick={() => setChecksOpen(true)} />
-          <Tooltip label="History: yours and Claude's, undo to any point">
-            <Button variant="ghost" size="sm" className="h-7 gap-1.5 px-2.5 text-xs text-muted-foreground" aria-label="History" onClick={() => setHistoryOpen(true)}>
-              <History2 className="size-3.5" /> History
-            </Button>
-          </Tooltip>
-          <button type="button" onClick={() => setPalette(true)} className="flex h-7 items-center gap-2 rounded-full px-2.5 text-xs text-muted-foreground ring-1 ring-border outline-none hover:text-foreground focus-visible:ring-selection">
-            <Search className="size-3.5" aria-hidden="true" /> Find <kbd className="font-sans">⌘K</kbd>
-          </button>
-          <Tooltip label="Where this GTM lives: one plain file in the repo, read by your coding agent">
-            <span className="flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 font-mono text-[11px] text-muted-foreground ring-1 ring-border">
-              <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
-              {ws.file}
+        {/* The top bar, after pen.dev: which product and GTM with its numbers beside it, the view, and
+            one pill for everything that needs a look. The GTMs and the file open from the GTM's name. */}
+        <header className="grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-border bg-background pr-3 pl-2">
+          <div className="flex min-w-0 items-center gap-1">
+            {switcher}
+            <span className="text-sm text-border" aria-hidden="true">
+              /
             </span>
-          </Tooltip>
-        </header>
-        <NumbersStrip readings={ws.readings} nodes={ws.architecture.nodes} bet={bet} activity={ws.activity} onCard={(id) => showCards([id])} />
-        <div className="flex min-h-0 min-w-0 flex-1">
-          {/* The real things fill the width, as the design draws them; the GTMs, Inbox and layers are the Map's. */}
-          <aside aria-label="GTMs, inbox and layers" className={cn("w-64 shrink-0 overflow-y-auto border-r border-border bg-background", view === "things" && !empty && "hidden")}>
-            <PagesList
-              ws={ws}
-              onCompare={() => setComparing(true)}
-              onChanged={() => {
-                select([]);
-                openInbox(null);
-                onReload();
-              }}
-              onError={setError}
-            />
-            {checklistShown && (
-              <section aria-label="Getting started" className="border-t border-border px-2 pt-2 pb-3">
-                <div className="flex h-8 items-center justify-between pr-1 pl-2">
-                  <h2 className="text-xs font-medium text-muted-foreground">
-                    Getting started · {checklist.filter((c) => c.done).length} of {checklist.length}
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      localStorage.setItem(`tract:checklist:${ws.product}`, "hidden");
-                      setChecklistHidden(true);
-                    }}
-                    className="text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:underline"
-                  >
-                    Hide
-                  </button>
-                </div>
-                <ul className="space-y-px">
-                  {checklist.map((c) => (
-                    <li key={c.id}>
-                      <button type="button" disabled={c.done} onClick={c.run} className="flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left text-[12.5px] outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-selection disabled:hover:bg-transparent">
-                        <span className={cn("grid size-4 shrink-0 place-items-center rounded-full ring-1", c.done ? "bg-success text-background ring-success" : "ring-border")} aria-hidden="true">
-                          {c.done && <Check className="size-2.5" strokeWidth={3} />}
-                        </span>
-                        <span className={c.done ? "text-muted-foreground line-through" : "text-foreground"}>{c.label}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
+            <Popover open={gtmOpen} onOpenChange={setGtmOpen}>
+              <PopoverTrigger aria-label={`GTM: ${gtmName}`} className="flex h-7 shrink-0 items-center gap-1 rounded-item px-1.5 text-sm font-medium text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection data-popup-open:bg-muted">
+                <span className="max-w-[18ch] truncate">{gtmName}</span>
+                <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              </PopoverTrigger>
+              <PopoverContent title="GTMs" hideTitle align="start" className="w-72">
+                <PagesList
+                  ws={ws}
+                  onCompare={() => {
+                    setGtmOpen(false);
+                    setComparing(true);
+                  }}
+                  onOpened={() => setGtmOpen(false)}
+                  onChanged={() => {
+                    select([]);
+                    openInbox(null);
+                    onReload();
+                  }}
+                  onError={setError}
+                />
+                <p className="flex items-center gap-1.5 border-t border-border px-4 py-2.5 text-[11px] text-muted-foreground">
+                  <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
+                  Saved to <span className="font-mono">{ws.file}</span>, read by your coding agent
+                </p>
+              </PopoverContent>
+            </Popover>
+            <span className="mx-1 h-4 w-px shrink-0 bg-border" aria-hidden="true" />
+            <NumbersStrip bare readings={ws.readings} nodes={ws.architecture.nodes} bet={bet} activity={ws.activity} onCard={(id) => showCards([id])} track={view === "map" ? betTrack : null} />
+          </div>
+          <SegmentedControl label="View" options={[{ value: "things", label: "Things" }, { value: "map", label: "Map" }]} value={view} onValueChange={setView} />
+          <div className="flex min-w-0 items-center justify-end gap-1.5">
+            {running.length > 0 && (
+              <button type="button" onClick={() => setTab("claude")} className="flex h-7 min-w-0 items-center gap-2 rounded-full bg-muted px-3 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-selection">
+                <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-selection" aria-hidden="true" />
+                <span className="truncate">Claude is working{running[0]?.selection.length ? ` on ${running[0].selection.length} card${running[0].selection.length === 1 ? "" : "s"}` : ""}</span>
+              </button>
             )}
-            <InboxList items={ws.waiting} open={inboxOpen} onOpen={(t) => openInbox(inboxOpen === t.id ? null : t.id)} />
-            <LayersList arch={prod} selected={selection} onSelect={select} />
-          </aside>
+            <ChecksPill checks={lookChecks} waiting={ws.waiting.length} open={checksOpen} onOpenChange={setChecksOpen}>
+              <InboxList
+                items={ws.waiting}
+                open={inboxOpen}
+                onOpen={(t) => {
+                  setChecksOpen(false);
+                  openInbox(inboxOpen === t.id ? null : t.id);
+                }}
+              />
+              <ChecksPanel
+                checks={lookChecks}
+                checking={checking}
+                onCheck={checkNow}
+                onOpen={(c) => {
+                  setChecksOpen(false);
+                  const a = c.asset ? ws.assets.find((x) => x.id === c.asset) : null;
+                  if (a) showAsset(a.id);
+                  else if (c.card) showCards([c.card]);
+                }}
+                onFix={
+                  ws.runner
+                    ? () => {
+                        setChecksOpen(false);
+                        const reds = checks.checks.filter((c) => c.level === "fail");
+                        void askAbout([...new Set(reds.flatMap((c) => (c.card ? [c.card] : [])))], `Fix these red checks on the GTM, then call get_checks to confirm they pass. Say which you couldn't fix and why.\n${reds.map((c) => `- ${c.title}. ${c.detail}`).join("\n")}`, `Fix the ${reds.length === 1 ? "red check" : `${reds.length} red checks`}`);
+                        setTab("claude");
+                      }
+                    : null
+                }
+              />
+              {checklistShown && (
+                <section aria-label="Getting started" className="border-t border-border px-2 py-2">
+                  <div className="flex h-8 items-center gap-1 pr-1">
+                    <h2 className="min-w-0 flex-1">
+                      <button type="button" aria-expanded={checklistOpen} onClick={() => setChecklistOpen((o) => !o)} className="flex w-full items-center gap-2 rounded-item px-2 py-1 text-left text-xs font-medium text-muted-foreground outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
+                        <ChevronRight className={cn("size-3.5 shrink-0 transition-transform duration-150", checklistOpen && "rotate-90")} aria-hidden="true" />
+                        Getting started · {checklist.filter((c) => c.done).length} of {checklist.length}
+                        <span className="ml-auto h-1 w-12 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                          <span className="block h-full rounded-full bg-success" style={{ width: `${(checklist.filter((c) => c.done).length / checklist.length) * 100}%` }} />
+                        </span>
+                      </button>
+                    </h2>
+                    {checklistOpen && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          localStorage.setItem(`tract:checklist:${ws.product}`, "hidden");
+                          setChecklistHidden(true);
+                        }}
+                        className="px-1 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:underline"
+                      >
+                        Hide
+                      </button>
+                    )}
+                  </div>
+                  {checklistOpen && (
+                    <ul className="space-y-px pt-1">
+                      {checklist.map((c) => (
+                        <li key={c.id}>
+                          <button
+                            type="button"
+                            disabled={c.done}
+                            onClick={() => {
+                              setChecksOpen(false);
+                              c.run();
+                            }}
+                            className="flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left text-[12.5px] outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-selection disabled:hover:bg-transparent"
+                          >
+                            <span className={cn("grid size-4 shrink-0 place-items-center rounded-full ring-1", c.done ? "bg-success text-background ring-success" : "ring-border")} aria-hidden="true">
+                              {c.done && <Check className="size-2.5" strokeWidth={3} />}
+                            </span>
+                            <span className={c.done ? "text-muted-foreground line-through" : "text-foreground"}>{c.label}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              )}
+            </ChecksPill>
+            <Tooltip label="Find cards, GTMs and commands" keys="⌘K">
+              <button type="button" aria-label="Find" onClick={() => setPalette(true)} className="flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs text-muted-foreground ring-1 ring-border outline-none hover:text-foreground focus-visible:ring-selection">
+                <Search className="size-3.5" aria-hidden="true" />
+                <kbd className="font-sans">⌘K</kbd>
+              </button>
+            </Tooltip>
+          </div>
+        </header>
+        <div className="flex min-h-0 min-w-0 flex-1">
           <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
             <div className="absolute inset-0">
               {view === "things" && !empty ? (
@@ -1652,6 +1944,7 @@ export function ProductView({
                 <FreeCanvas
                   handle={canvas}
                   fitKey={`${ws.product}/${ws.page}`}
+                  fitTop={104}
                   focus={selected ? { id: selected } : null}
                   items={cards.map((c) => ({ id: c.node.id, label: c.node.label, kind: c.node.kind, at: c.node.at ?? [0, 0] }))}
                   edges={prod.edges}
@@ -1688,8 +1981,8 @@ export function ProductView({
                   selectionBar={selectionBar}
                   onContext={(target, x, y) => setMenu({ target, x, y })}
                   onZoomChange={(k) => {
-                    setZoomedOut(k < 0.55);
-                    if (k < 0.55) hintUsed("overview");
+                    setZoomedOut(k < 0.45);
+                    if (k < 0.45) hintUsed("overview");
                   }}
                   frameSummary={frameSummary}
                   figureOf={(id) => {
@@ -1702,7 +1995,12 @@ export function ProductView({
                   pins={pins}
                   onPin={(id) => openInbox(ws.waiting.find((t) => t.ref?.card === id)?.id ?? null)}
                   open={null}
-                  dim={dim}
+                  dim={canvasDim}
+                  faceOf={faceOf}
+                  flags={flags}
+                  touched={touched}
+                  hoverBar={hoverBar}
+                  litPath={route?.links ?? null}
                   bar={(tools) => (
                     <div className="flex flex-col items-center gap-2">
                       {catchingUp && (
@@ -1718,12 +2016,22 @@ export function ProductView({
                       )}
                       <AnimatePresence initial={false}>{[errorLine, popped].filter(Boolean)}</AnimatePresence>
                       {replay && <ReplayBar snaps={replay.snaps} i={replay.i} onIndex={replayTo} onExit={() => setReplay(null)} onRestore={restoreReplay} />}
-                      {hint && !catchingUp && !replay && (
+                      {route && (
+                        <p role="status" className="pointer-events-none rounded-full bg-selection px-3 py-1 text-xs font-medium text-background shadow-card">
+                          Following {prod.nodes.find((n) => n.id === pathFrom)?.label ?? "this buyer"} · P or Esc stops
+                        </p>
+                      )}
+                      {hint && !catchingUp && !replay && !route && (
                         <p key={hint.id} role="note" className="pointer-events-none rounded-full bg-background/85 px-3 py-1 text-xs text-muted-foreground shadow-card backdrop-blur-sm">
                           {hint.text}
                         </p>
                       )}
                       <div className="pointer-events-auto flex items-center gap-1 rounded-[14px] bg-background p-1 shadow-float ring-1 ring-border">
+                        <Tooltip label={layersOpen ? "Hide layers" : "Layers"}>
+                          <button type="button" aria-label="Layers" aria-pressed={layersOpen} onClick={() => setLayers(!layersOpen)} className={cn("grid size-8 place-items-center rounded-tile outline-none focus-visible:ring-2 focus-visible:ring-selection", layersOpen ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
+                            <Layers className="size-4" aria-hidden="true" />
+                          </button>
+                        </Tooltip>
                         {tools}
                         {many.length > 0 && (
                           <Button size="sm" variant="ghost" className="h-8 rounded-tile text-destructive hover:text-destructive" onClick={() => removeMany(many.map((c) => c.node.id))}>
@@ -1736,8 +2044,14 @@ export function ProductView({
                 />
               )}
             </div>
+            {/* The layers float over the Map's corner when you want them, as in pen.dev; ⌘K finds a card too. */}
+            {view === "map" && !empty && layersOpen && (
+              <div className="absolute top-3 bottom-20 left-3 z-raised w-60 overflow-y-auto overscroll-contain rounded-panel bg-background shadow-float ring-1 ring-border">
+                <LayersList arch={prod} selected={selection} onSelect={select} />
+              </div>
+            )}
           </main>
-          <aside aria-label={inboxItem ? "Waiting on you" : shownTab === "card" && editor ? editor.label : "Claude"} role="dialog" data-canvas-panel className="flex w-[320px] shrink-0 flex-col border-l border-border bg-background 2xl:w-[360px]">
+          <aside aria-label={inboxItem ? "Waiting on you" : shownTab === "card" && editor ? editor.label : "Claude"} role="dialog" data-canvas-panel className={cn("flex shrink-0 flex-col border-l border-border bg-background transition-[width] duration-200", shownTab === "card" && editor ? "w-[380px] 2xl:w-[400px]" : "w-[320px] 2xl:w-[360px]")}>
             {inboxItem ? (
               <div className="min-h-0 flex-1 overflow-y-auto">
                 {head("Waiting on you", () => openInbox(null))}
@@ -1762,11 +2076,19 @@ export function ProductView({
             ) : (
               <>
                 <div role="tablist" aria-label="Right panel" className="flex shrink-0 items-center gap-5 border-b border-border px-4">
-                  {editor && tabBtn("card", asset ? "Copy" : current?.node.kind === "note" ? "Note" : "Card")}
-                  {tabBtn("claude", "Claude")}
+                  {editor ? tabBtn("card", asset ? "Copy" : current?.node.kind === "note" ? "Note" : "Card") : tabBtn("claude", "Claude")}
                   {tabBtn("activity", waitingRuns ? `Activity · ${waitingRuns}` : "Activity")}
                 </div>
-                {shownTab === "card" && editor ? <div className="min-h-0 flex-1 overflow-y-auto">{editor.content}</div> : shownTab === "activity" ? activityPanel : claudePanel}
+                {shownTab === "card" && editor ? (
+                  <div className="flex min-h-0 flex-1 flex-col">
+                    <div className="min-h-0 flex-1 overflow-y-auto">{editor.content}</div>
+                    {composer}
+                  </div>
+                ) : shownTab === "activity" ? (
+                  activityPanel
+                ) : (
+                  claudePanel
+                )}
               </>
             )}
           </aside>
@@ -1804,29 +2126,6 @@ export function ProductView({
             ].sort((a, b) => b.at - a.at)}
           />
         </Sheet>
-        <Sheet open={checksOpen} onOpenChange={setChecksOpen} title="Checks" className="max-w-md">
-          <ChecksPanel
-            checks={checks}
-            checking={checking}
-            onCheck={checkNow}
-            onOpen={(c) => {
-              setChecksOpen(false);
-              const a = c.asset ? ws.assets.find((x) => x.id === c.asset) : null;
-              if (a) showAsset(a.id);
-              else if (c.card) showCards([c.card]);
-            }}
-            onFix={
-              ws.runner
-                ? () => {
-                    setChecksOpen(false);
-                    const reds = checks.checks.filter((c) => c.level === "fail");
-                    void askAbout([...new Set(reds.flatMap((c) => (c.card ? [c.card] : [])))], `Fix these red checks on the GTM, then call get_checks to confirm they pass. Say which you couldn't fix and why.\n${reds.map((c) => `- ${c.title}. ${c.detail}`).join("\n")}`, `Fix the ${reds.length === 1 ? "red check" : `${reds.length} red checks`}`);
-                    setTab("claude");
-                  }
-                : null
-            }
-          />
-        </Sheet>
         <Sheet open={keysOpen} onOpenChange={setKeysOpen} title="Keys" className="max-w-md">
           <KeysList />
         </Sheet>
@@ -1855,9 +2154,12 @@ export function ProductView({
             ))}
           </nav>
         )}
-        <section aria-label="Waiting on you" className="shrink-0 space-y-2 border-b border-border px-4 py-4">
-          <InboxDeck product={ws.product} items={queue} bet={bet} onChanged={onReload} actions={gateActions} />
-        </section>
+        {/* The bet is written in its sentence just below, so the deck doesn't ask for it twice. */}
+        {(queue.length === 0 || queue.some((t) => t.id !== "bet")) && (
+          <section aria-label="Waiting on you" className="shrink-0 space-y-2 border-b border-border px-4 py-4">
+            <InboxDeck product={ws.product} items={queue.filter((t) => t.id !== "bet")} bet={bet} onChanged={onReload} actions={gateActions} />
+          </section>
+        )}
         <div className="border-b border-border px-4 py-3">
           <BetSentence key={ws.product} product={ws.product} bet={bet} onSaved={onReload} />
         </div>
@@ -1877,7 +2179,7 @@ export function ProductView({
         )}
         {empty ? <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} /> : lists}
       </main>
-      <Sheet open={Boolean(current)} onOpenChange={(o) => !o && select([])} title={current ? (current.node.kind === "note" ? "Note" : current.node.label) : ""} className="max-w-md">
+      <Sheet open={Boolean(current)} onOpenChange={(o) => !o && select([])} title={current ? (current.node.kind === "note" ? "Note" : SHAPE_LABEL[shapeOf(current.node)]) : ""} className="max-w-md">
         {current && sheetThread(current)}
       </Sheet>
       <Sheet open={Boolean(asset) && !current} onOpenChange={(o) => !o && showAsset(null)} title={asset ? asset.title || KIND_LABEL[asset.kind] : ""} className="max-w-md">

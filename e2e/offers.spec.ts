@@ -38,12 +38,14 @@ test.beforeEach(async ({ page }) => {
 test.afterAll(() => writeFileSync(FILE, original));
 
 test("Compare shows each GTM's offer, and changes one in place", async ({ page }) => {
+  await page.getByRole("button", { name: /^GTM:/ }).click();
   await page.getByRole("button", { name: "New GTM" }).click();
   await page.getByRole("menuitem", { name: /Blank GTM/ }).click();
   await page.getByLabel("GTM name").fill("Solo developers");
   await page.getByLabel("GTM name").press("Enter");
   await expect.poll(() => fileHas("name: Solo developers"), { timeout: 5000 }).toBe(true);
 
+  if (!(await page.getByRole("region", { name: "GTMs" }).isVisible())) await page.getByRole("button", { name: /^GTM:/ }).click();
   await page.getByRole("button", { name: "Compare" }).click();
   const compare = page.getByRole("dialog", { name: /^Compare 2 GTMs/ });
   const solo = compare.getByRole("region", { name: "Solo developers" });
