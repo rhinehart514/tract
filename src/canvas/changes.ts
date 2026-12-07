@@ -11,6 +11,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { oneLine as line, slugify } from "../core/text.ts";
 import type { AgentRequest, CodeChange, CodeChangeStatus, GateItem } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { num, numOrNull, str, type Row, type Sql, type Value } from "../shared/sql.ts";
@@ -75,16 +76,9 @@ const toChange = (r: Row): CodeChange => ({
   doneAt: r.done_at === null || r.done_at === undefined ? null : str(r.done_at),
 });
 
-const line = (s: string): string => s.replace(/\s+/g, " ").trim();
 const firstSentence = (s: string): string => /^.*?[.!?](?=\s|$)/.exec(line(s))?.[0] ?? line(s);
 const money = (usd: number | null): string => (usd === null ? "" : `$${usd < 0.01 ? usd.toFixed(3) : usd.toFixed(2)}`);
-const slug = (s: string): string =>
-  s
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 40)
-    .replace(/-$/, "") || "change";
+const slug = (s: string): string => slugify(s).replace(/-$/, "") || "change";
 
 // The repo's own test command, when it declares one: a package.json test script (run with the
 // package manager its lockfile names), a composer test script, or a Makefile test target.

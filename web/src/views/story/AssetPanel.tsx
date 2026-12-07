@@ -18,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { agoWords, api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { unquote } from "@core/claimtext.ts";
+import { slugify as slug } from "@core/text.ts";
 import { Cost } from "@/views/AgentThread";
 
 export const KIND_LABEL: Record<AssetKind, string> = { hero: "Homepage hero", pricing: "Pricing", page: "Page", post: "Post", email: "Email", changelog: "Changelog" };
@@ -30,7 +31,6 @@ const SENT: ReadonlySet<AssetKind> = new Set(["post", "email"]);
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 // Where publishing writes it when no file is named yet: a value you can change.
-const slug = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
 export const defaultFile = (a: Pick<Asset, "kind" | "title" | "file">): string =>
   a.file ?? (a.kind === "changelog" ? "CHANGELOG.md" : a.kind === "page" ? `content/${slug(a.title) || "page"}.md` : `content/${a.kind}.md`);
 

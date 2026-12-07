@@ -16,6 +16,7 @@ import { applyByAgent, arrangeByAgent, keepChange, type Arrangement, listHistory
 import { addPage, listPages, openPage, removePage, renamePage } from "./pages.ts";
 import { addSubjects, claimHistory, dropClaimVersion, findTract, mergeSubjectsIn, readDoc, readSubjects, readTruth, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, applyOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
 import { findSubject } from "../core/subjects.ts";
+import { slugify } from "../core/text.ts";
 import { aSubjectKind, type Subject } from "../core/types.ts";
 
 // One change to a claim, of any kind: new words, new proof, new evidence, a new number, a new
@@ -333,7 +334,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
         const pages = x.pages.length ? x.pages : [{ id: x.page, name: "Main" }];
         const taken = new Set(pages.map((p) => p.id));
         for (const [name, v] of mine) {
-          let id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "gtm";
+          let id = slugify(name, Infinity) || "gtm";
           while (taken.has(id)) id = `${id}-2`;
           taken.add(id);
           pages.push({ id, name: v.description.split(/[.:]/)[0]?.trim() || name, board: v.board });

@@ -2,6 +2,7 @@
 // the raw material it judges openings, conflicts and drift from. Pure: the caller reads the file,
 // the store and git, and hands the pieces in.
 
+import { clip, slugify } from "./text.ts";
 import type { ArchNode, Architecture } from "./types.ts";
 
 // A card's footprint on the board, as the app draws it (FreeCanvas: 260 wide). Notes run shorter,
@@ -57,13 +58,7 @@ export const intoFrame = (frame: { at: [number, number]; size: [number, number] 
 
 // A card id from words: lowercase-with-dashes, not taken yet.
 export const freeId = (a: Architecture, base: string): string => {
-  const slug =
-    base
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 40)
-      .replace(/-+$/, "") || "note";
+  const slug = slugify(base).replace(/-$/, "") || "note";
   const taken = new Set(a.nodes.map((n) => n.id));
   if (!taken.has(slug)) return slug;
   for (let i = 2; ; i++) if (!taken.has(`${slug}-${i}`)) return `${slug}-${i}`;
@@ -156,11 +151,6 @@ export interface BriefInput {
   notes: { label: string; by: "you" | "claude"; on: string | null; act: string | null }[];
   openings: Openings;
 }
-
-const clip = (s: string, n: number): string => {
-  const one = s.replace(/\s+/g, " ").trim();
-  return one.length > n ? `${one.slice(0, n - 1).replace(/\s+\S*$/, "")}…` : one;
-};
 
 // What `tract context` prints at the start of a coding session: what the product is going for, the
 // board's notes, and the top of get_openings. Plain text, at most `max` lines.

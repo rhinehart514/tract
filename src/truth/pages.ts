@@ -5,16 +5,12 @@
 
 import { perOf, startOf, targetOf } from "../core/bet.ts";
 import type { GtmOffer } from "../core/offers.ts";
+import { slugify } from "../core/text.ts";
 import type { PageInfo } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { MAIN_PAGE, offerParts, readDoc, updateDoc, type Tract } from "./files.ts";
 
-const slug = (s: string): string =>
-  s
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 40) || "gtm";
+const slug = (s: string): string => slugify(s) || "gtm";
 
 // A file from before pages has one page, named after nothing in particular.
 const withPages = (d: Tract): Tract["pages"] => (d.pages.length ? d.pages : [{ id: d.page || MAIN_PAGE, name: "Main" }]);

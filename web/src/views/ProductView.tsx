@@ -35,6 +35,7 @@ import { AREA_BG } from "./story/StoryCard";
 import { BoardList } from "./board/BoardList";
 import { areaOf, SHAPE_LABEL, shapeOf } from "@core/shapes.ts";
 import { sinceLine, suggestBet } from "@core/dates.ts";
+import { slugify } from "@core/text.ts";
 import { realDrop } from "@core/noise.ts";
 import { countsItself } from "@core/binding.ts";
 import { Above, AboveLine, BAR_INPUT, type Command } from "./board/Bar";
@@ -75,12 +76,7 @@ import { unquote } from "@core/claimtext.ts";
 import { PageDetail, RivalDetail, factsOn, useThings } from "./things/Live";
 import { BetWidget, DraftsWidget, FactsWidget, ShippedWidget, SourcesWidget, WIDGET, isWidget, type Verb } from "./board/Widgets";
 
-const slug = (s: string) =>
-  s
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 40) || "card";
+const slug = (s: string) => slugify(s) || "card";
 
 const WIDE = "(min-width: 1024px)";
 const UNDO_EVENT = "tract:undo";

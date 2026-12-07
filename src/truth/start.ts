@@ -7,6 +7,7 @@
 import { appendFileSync, chmodSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
+import { oneLine as line } from "../core/text.ts";
 import { GtmError } from "../shared/errors.ts";
 import { parseAnchor, readAnchor } from "./anchors.ts";
 import { writeDoc, type TractDoc } from "./files.ts";
@@ -29,7 +30,6 @@ export const slugOf = (s: string): string =>
     .replace(/^-|-$/g, "") || "product";
 
 // One line of text: no line breaks, trimmed.
-const line = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 const hasTract = (dir: string): boolean => readdirSync(dir).some((f) => f.endsWith(".tract"));
 

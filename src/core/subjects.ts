@@ -2,6 +2,7 @@
 // channel, a market), each kept once with a stable id (docs/adr/0012). Cards, rule scopes, claims and
 // copy reference them by id; none of them owns the thing. Pure, so the web app can use it too.
 
+import { slugify } from "./text.ts";
 import { aSubjectKind, type ArchNode, type NodeKind, type Subject, type SubjectKind } from "./types.ts";
 
 // The cards that show a subject, and the kind of subject each shows.
@@ -18,13 +19,7 @@ export const domainOf = (url: string | null | undefined): string | null => {
   }
 };
 
-export const slugOf = (s: string): string =>
-  s
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40)
-    .replace(/-+$/, "") || "subject";
+export const slugOf = (s: string): string => slugify(s).replace(/-$/, "") || "subject";
 
 const norm = (s: string): string => s.trim().toLowerCase().replace(/\s+/g, " ");
 

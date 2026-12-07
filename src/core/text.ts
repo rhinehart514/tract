@@ -1,0 +1,19 @@
+// Small string helpers the server, the CLI and the web app share. Pure: no Node.
+
+// One line of text: no line breaks, runs of space as one, trimmed.
+export const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
+
+// One line cut to at most `n` characters at a word, with "…" when it was cut.
+export const clip = (s: string, n: number): string => {
+  const t = oneLine(s);
+  return t.length <= n ? t : `${t.slice(0, n - 1).replace(/\s+\S*$/, "")}…`;
+};
+
+// Words as lowercase-with-dashes, no dash at either end, cut to `max` characters. A cut can leave
+// a dash at the end; callers that mind strip it. "" when nothing is left: callers pick a fallback.
+export const slugify = (s: string, max = 40): string =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, max);

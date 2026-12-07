@@ -8,6 +8,7 @@
 // them is stored except which person a result was (src/signal/outcomes.ts). People data: it stays in
 // Postgres on this machine and never goes into a .tract file (docs/adr/0002, 0011).
 
+import { slugify } from "./text.ts";
 import type { Entity, EntityKind, Signal } from "./types.ts";
 
 export const RELATIONSHIP_STAGES = ["asked", "told", "tried", "paid", "left"] as const;
@@ -256,4 +257,4 @@ export const answeredAsks = (rs: Relationship[], shipped: Shipped[]): AnsweredAs
 };
 
 // The copy id the replies to one group are drafted under: asked-csv-export.
-export const askedAssetId = (theme: string): string => `asked-${theme.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50) || "theme"}`;
+export const askedAssetId = (theme: string): string => `asked-${slugify(theme, 50) || "theme"}`;

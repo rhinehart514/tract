@@ -12,6 +12,7 @@
 // model reads it (src/canvas/runner.ts, outsideHook).
 
 import { FRESH_DAYS } from "../core/lists.ts";
+import { clip } from "../core/text.ts";
 
 export const RECENT_DAYS = FRESH_DAYS;
 const DAY = 86_400_000;
@@ -133,10 +134,6 @@ const getJson = async (f: Fetch, url: string, tries = 1, pace: Pace = {}): Promi
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 const dayOf = (utc: number): string => new Date(utc * 1000).toISOString().slice(0, 10);
-const clip = (s: string, n: number): string => {
-  const t = s.replace(/\s+/g, " ").trim();
-  return t.length <= n ? t : `${t.slice(0, n - 1).replace(/\s+\S*$/, "")}…`;
-};
 // A subreddit as Reddit spells it in a path: "r/pestcontrol", "/r/pestcontrol/" and "pestcontrol" are one.
 export const subOf = (s: string): string => s.trim().replace(/^\/?r\//i, "").replace(/\/+$/, "").replace(/[^A-Za-z0-9_]/g, "");
 // A thread's id from its link (".../comments/1ye2kqh/...") or as given.

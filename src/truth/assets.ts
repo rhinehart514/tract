@@ -24,6 +24,7 @@ import { renderCitations } from "../core/claimtext.ts";
 import { citedValues, namedValues, type NamedValue } from "../core/offers.ts";
 import { tagLinks } from "../core/ref.ts";
 import type { WorkspaceStore } from "../core/store.ts";
+import { slugify } from "../core/text.ts";
 import type { Asset, AssetItem, AssetKind } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { offerParts, readDoc, updateDoc, type Tract } from "./files.ts";
@@ -129,12 +130,7 @@ const one = (d: Tract, people: Map<string, People>, id: string): Asset => toAsse
 // ------------------------------------------------------------------ people out of the file
 
 // How older files keyed an item: by its recipient, spelled out.
-const oldKeyOf = (to: string): string =>
-  to
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 40);
+const oldKeyOf = (to: string): string => slugify(to);
 // An item's key from its recipient: the same person keeps the same key, and the key doesn't say who.
 const keyOf = (to: string): string => `to-${createHash("sha256").update(to.trim().toLowerCase()).digest("hex").slice(0, 10)}`;
 
@@ -226,12 +222,7 @@ const toItems = (kind: AssetKind, given: ItemInput[], was: Item[] = []): Item[] 
   if (!DELIVERED.has(kind)) throw new GtmError("Only a post or an email can be a template filled in for many.", 400, "not_template");
   const keys = new Set<string>();
   const items = given.map((g, n): Item => {
-    const base =
-      (g.key ?? (g.to?.trim() ? keyOf(g.to) : `item-${n + 1}`))
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "")
-        .slice(0, 40) || `item-${n + 1}`;
+    const base = slugify(g.key ?? (g.to?.trim() ? keyOf(g.to) : `item-${n + 1}`)) || `item-${n + 1}`;
     let key = base;
     for (let i = 2; keys.has(key); i++) key = `${base}-${i}`;
     keys.add(key);
