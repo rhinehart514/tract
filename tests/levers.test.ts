@@ -144,6 +144,22 @@ describe("Changing the product", () => {
     await expect(gtm.changes.start(c.id, runner)).rejects.toThrow(/already merged/);
   });
 
+  it("a change that makes the bet countable is the count decision, not a second one", async () => {
+    // A change about something else stays its own decision.
+    await gtm.changes.propose(P, REF_CHANGE);
+    const before = await gtm.waiting(P);
+    expect(before.find((t) => t.id === "count")?.ref?.change).toBeUndefined();
+    expect(before.filter((t) => t.kind === "change")).toHaveLength(1);
+
+    const c = await gtm.changes.propose(P, { title: "Count kits sold without a tool", change: "Write each paid checkout to a public weekly count.", why: "Nothing counts kits sold today.", by: "Claude" });
+    const after = await gtm.waiting(P);
+    const count = after.find((t) => t.id === "count");
+    expect(count).toMatchObject({ kind: "count", title: "Change the product: Count kits sold without a tool", ref: { change: c.id } });
+    expect(count?.sub).toContain("Or count it by hand on the bet.");
+    expect(after.filter((t) => t.kind === "change").map((t) => t.ref?.change)).not.toContain(c.id);
+    expect(after.filter((t) => t.kind === "change")).toHaveLength(1);
+  });
+
   it("says what's missing before anything runs", async () => {
     const { query, seen } = fake(async function* () {
       yield result({});

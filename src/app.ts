@@ -581,7 +581,18 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     };
     for (const al of (await canvas.alerts(product)).filter((x) => x.kind === "promise_vs_product" && current(x))) items.push({ id: `alert-${al.id}`, kind: "alert", title: al.message, sub: "", ref: { asset: al.refs.find((r) => r.startsWith("asset:"))?.slice(6) } });
     // Changes to the product's code: one to start, a pull request to merge, a run that failed.
-    items.push(...(await changes.items(product)));
+    // A proposed change that names what the bet counts ("Count weekly visitors without cookies") is
+    // the step that makes the bet countable: one decision, in the count's place, never two.
+    const changeItems = await changes.items(product);
+    const countAt = items.findIndex((t) => t.id === "count");
+    const counts = bet?.primary?.trim().toLowerCase() ?? "";
+    const counting = countAt < 0 || !counts ? -1 : changeItems.findIndex((t) => t.title.startsWith("Change the product") && `${t.title} ${t.sub}`.toLowerCase().includes(counts));
+    const lever = changeItems[counting];
+    if (lever && bet?.test?.by) {
+      changeItems.splice(counting, 1);
+      items[countAt] = { ...lever, id: "count", kind: "count", sub: `${lever.sub} Or count it by hand on the bet. Ends ${day(bet.test.by)}.` };
+    }
+    items.push(...changeItems);
     const repo = repoDir;
     const shipped = unannounced(repo, assets.find((a) => a.kind === "changelog" && a.published)?.published?.on ?? null);
     if (shipped.commits.length && !(await announcing(product, assets)))

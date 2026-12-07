@@ -2,6 +2,11 @@
 
 Jacob's own verdicts on rendered screens, newest first. See the design-verdicts skill.
 
+## 2026-12-07 · where to start on a product (Tract) · reject cards of prose, want widgets
+![](shots/2026-12-07-start-cards.png)
+> "almost like too many words it should almost be written fast and be like widgets rather than cards"
+What he reacted to: opening Buffalo Projects and not knowing where to start. The Claude tab led with a "Next · 1 of 7" card of full sentences, then the bet again as a big card with the same counting choice in a grey box, while the bet strip had its own solid Count it and the pill hid seven more. Shipped as one Start here widget: the first step in a few words with its one solid button, then numbered rows with an icon, a short label and the action inline, facts to vouch for folded into one row ([after](shots/2026-12-07-start-here-widget.png)).
+
 ## 2026-12-06 · card detail panel mockup (Tract) · reject
 ![](shots/2026-12-06-card-panel-mock.png)
 > "the components need to be pen dev agentic like ~ not generic slop"

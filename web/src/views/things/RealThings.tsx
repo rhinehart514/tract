@@ -641,9 +641,10 @@ export function RealThings({
         </p>
         <p className="truncate text-sm text-muted-foreground">{uncounted ? "Count once to see the chance of passing." : (bet.primary ?? "")}</p>
       </div>
+      {/* Secondary: Start here, in the Claude tab, holds the one solid button. */}
       {next && (
         <Tooltip label={next.title}>
-          <Button variant={uncounted ? "default" : "secondary"} size="sm" className="max-w-[220px] shrink-0" onClick={() => onOpenInbox(next.id)}>
+          <Button variant="secondary" size="sm" className="max-w-[220px] shrink-0" onClick={() => onOpenInbox(next.id)}>
             <span className="truncate">{next.id === "count" ? "Count it" : next.title}</span>
           </Button>
         </Tooltip>

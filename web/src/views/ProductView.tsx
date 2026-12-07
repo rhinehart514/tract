@@ -25,6 +25,7 @@ import { awayLongEnough, CatchUp, lastSeen, LOOKED_MS, markSeen, sinceWords, typ
 import { CommandPalette, type PaletteItem } from "./board/CommandPalette";
 import { ActivityPanel, ChecksPanel, ChecksPill, NumbersStrip, ReplayBar, useNotify } from "./board/Watch";
 import { BetCard, BetLine, daysTo, dueWords } from "@/components/patterns/Bet";
+import { StartHere } from "./board/StartHere";
 import { ResultsPull } from "@/components/patterns/ResultsPull";
 import { atMs, cameBackWords, shortLine, totalsOf } from "@core/outcomes.ts";
 import { AREA_BG } from "./story/StoryCard";
@@ -1677,6 +1678,14 @@ export function ProductView({
       </div>
     </form>
   );
+  // Where to start (the Claude tab with nothing selected). Writing the bet has its own section.
+  const start = ws.waiting[0] && ws.waiting[0].id !== "bet" ? ws.waiting[0] : null;
+  const betCard = (proposal: typeof ws.countProposal) =>
+    bet ? (
+      <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} byRef={ws.betCount} proposal={proposal}>
+        {ws.pulls.last || ws.betCount || ws.assets.some((x) => x.published || x.delivered) ? <ResultsPull product={ws.product} pulls={ws.pulls} onPulled={onReload} /> : null}
+      </BetCard>
+    ) : null;
   const claudePanel = (
     <div className="flex min-h-0 flex-1 flex-col">
       {claudeScope.length > 0 && (
@@ -1696,18 +1705,13 @@ export function ProductView({
       </div>
       )}
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-        {/* Until the bet's first count there are no numbers to lead with: the next decision leads. */}
-        {claudeScope.length === 0 && !editingBet && ws.waiting.some((t) => t.id === "count") && ws.waiting[0] && (
-          <section aria-label="Next decision" className="space-y-2 rounded-panel bg-background p-4 shadow-card ring-1 ring-border/60">
-            <p className="text-xs text-muted-foreground">Next · 1 of {ws.waiting.length}</p>
-            <Gate flat product={ws.product} items={[ws.waiting[0]]} bet={bet} onChanged={onReload} actions={gateActions} />
-          </section>
-        )}
+        {/* Where to start: one widget, what waits on you in order (board/StartHere.tsx). Writing the
+            bet is its own start, below. */}
+        {claudeScope.length === 0 && !editingBet && start && <StartHere product={ws.product} items={ws.waiting} bet={bet} proposal={ws.countProposal} actions={gateActions} onChanged={onReload} onOpen={openInbox} onInbox={() => setChecksOpen(true)} />}
         {claudeScope.length === 0 &&
           (bet && !editingBet && (bet.says || bet.test?.pass) ? (
-            <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} byRef={ws.betCount} proposal={ws.countProposal}>
-              {ws.pulls.last || ws.betCount || ws.assets.some((a) => a.published || a.delivered) ? <ResultsPull product={ws.product} pulls={ws.pulls} onPulled={onReload} /> : null}
-            </BetCard>
+            // While counting is the start, the choice of what counts it lives there, not twice.
+            betCard(start?.id === "count" ? null : ws.countProposal)
           ) : (
             <section aria-label="Write the bet" className="space-y-2 rounded-[18px] bg-background p-4 shadow-card ring-1 ring-border/60">
               <h3 className="text-sm font-semibold">{bet?.says ? "Change the bet" : `What is ${gtmName} betting on?`}</h3>
