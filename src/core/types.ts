@@ -640,8 +640,18 @@ export interface Brief {
   next?: string;
   // You made Claude's next step yours. Until then it's only a suggestion beside your own.
   adopted?: boolean;
+  // Up to three moves Claude worked out for this card, best first: what to do, and why it moves the
+  // number. The first is `next`. The card's window opens on them; each is one button.
+  moves?: Move[];
   agent: string;
   at: string;
+}
+
+// One thing that would change a card's number: a sentence starting with a verb, and the reason
+// grounded in what Tract holds (a count, a failing source, a quote). Doing it files a request.
+export interface Move {
+  text: string;
+  why?: string;
 }
 
 // A number from a connected tool that measures one node: visits to a page last week.

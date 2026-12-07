@@ -272,7 +272,7 @@ const DocSchema = z.object({
     )
     .default({}),
   // Claude's read on a card ("" is the whole product), and the one next step it advises.
-  briefs: z.record(z.string(), z.object({ text: z.string(), next: z.string().optional(), adopted: z.boolean().optional(), by: z.string(), at: z.string() })).default({}),
+  briefs: z.record(z.string(), z.object({ text: z.string(), next: z.string().optional(), adopted: z.boolean().optional(), moves: z.array(z.object({ text: z.string(), why: z.string().optional() })).max(3).optional(), by: z.string(), at: z.string() })).default({}),
 });
 
 export type TractDoc = z.input<typeof DocSchema>;

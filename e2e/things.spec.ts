@@ -95,6 +95,8 @@ test("every card has Claude's four capabilities, and each asks about that card",
   await page.goto("/#/p/strelva");
   await settled(page);
   await cardNamed(page, "Agency owners").first().click();
+  // In a card's window they sit under its moves, folded.
+  await page.getByRole("dialog").getByText("More from Claude").click();
   const caps = page.getByRole("group", { name: "Capabilities" });
   for (const c of ["Observe", "Explore", "Execute", "Measure"]) await expect(caps.getByRole("button", { name: c })).toBeVisible();
   const sent = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/products/strelva/requests"));
@@ -102,6 +104,37 @@ test("every card has Claude's four capabilities, and each asks about that card",
   const body = (await sent).postDataJSON() as { selection: string[]; asked: string };
   expect(body.asked).toBe("Observe");
   expect(body.selection).toEqual(["agency-owners"]);
+});
+
+test("a card opens on its moves: one does it as a request, one is set aside with why", async ({ page }) => {
+  const g = await createGtm(await connectStore(`${RUN_DIR}tract.pg`, { sqlite: `${RUN_DIR}tract.db` }));
+  await g.board.brief("strelva", "agency-owners", "", "claude", undefined, [
+    { text: "Ask five agency owners what they check after a deploy", why: "Three quotes say they find breakage from clients first." },
+    { text: "Post in r/webdev" },
+  ]);
+  await page.goto("/#/p/strelva");
+  await settled(page);
+  // The board says which cards have moves waiting.
+  await expect(page.getByText("2 moves", { exact: true })).toBeVisible();
+  await cardNamed(page, "Agency owners").first().click();
+  const w = page.getByRole("dialog");
+  const moves = w.getByRole("list", { name: /^Moves for/ });
+  await expect(moves.getByRole("listitem")).toHaveCount(2);
+  await expect(moves).toContainText("Three quotes say they find breakage from clients first.");
+  await shot(page, "card-moves");
+  // Setting one aside asks why, and the feed keeps it for Claude.
+  await moves.getByRole("button", { name: "Set aside: Post in r/webdev" }).click();
+  await w.getByRole("textbox", { name: "Why not" }).fill("not our crowd");
+  await w.getByRole("button", { name: "Set aside", exact: true }).click();
+  await expect(moves.getByRole("listitem")).toHaveCount(1);
+  // Doing one files the request that does it, in the person's words.
+  const sent = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/products/strelva/moves/do"));
+  await moves.getByRole("button", { name: "Do it" }).click();
+  expect((await sent).postDataJSON()).toEqual({ card: "agency-owners", at: 0 });
+  await expect(w.getByText("Ask five agency owners what they check after a deploy").first()).toBeVisible();
+  await expect(w.getByRole("button", { name: "Look again" })).toBeVisible();
+  expect((await g.activity.list("strelva")).some((a) => a.said === "Set aside “Post in r/webdev”: not our crowd")).toBe(true);
+  await g.close();
 });
 
 test("picking a sentence in the panel shows its proof; Claude's new words show as a tracked change you can undo", async ({ page }) => {

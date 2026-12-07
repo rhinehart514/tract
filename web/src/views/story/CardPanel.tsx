@@ -88,10 +88,10 @@ export function CardPanel({
   live?: React.ReactNode;
   // Its list: how many, what belongs on it, and whether Claude fills it (views/board/List.tsx).
   list?: React.ReactNode;
-  // The card's window (CardWindow): the thing on the left, a narrow column on the right holding
-  // what waits on you, its number, Claude (with the ask box and this card's conversation), its
-  // list's rule, and its history and properties folded. Where it sits is the window's top bar.
-  split?: { waiting?: React.ReactNode; ask?: React.ReactNode; talk?: React.ReactNode; table?: React.ReactNode };
+  // The card's window (CardWindow): its name and number over the thing itself on the left; its
+  // moves on the right (what waits on you, what Claude is doing, what to do next), with its list's
+  // rule, history and properties folded. Where it sits is the window's top bar.
+  split?: { moves: React.ReactNode; table?: React.ReactNode };
 }) {
   const { node: n } = card;
   const brief = ws.briefs[n.id];
@@ -103,148 +103,81 @@ export function CardPanel({
   // What it is (its name, Claude's read) and the thing itself, then the rest of the card.
   if (split)
     return (
-      <div className="grid min-h-[380px] grid-cols-[minmax(0,1fr)_340px]">
-        {/* The thing itself: the live page, the list, their words, the proof, the copy. */}
+      <div className="grid min-h-[380px] grid-cols-[minmax(0,1fr)_360px]">
+        {/* What it is and whether it works, then the thing itself: the live page, the list, their words, the proof, the copy. */}
         <div className="max-h-[calc(min(780px,88vh)-44px)] overflow-y-auto pt-4 pb-6">
-      <div className="space-y-1.5 px-4 pb-3">
-        <Title card={card} fresh={fresh} edits={edits} />
-        {brief?.text && <p className="max-w-[65ch] text-xs whitespace-pre-wrap text-muted-foreground">Claude's read: {brief.text}</p>}
-      </div>
-          {split.table}
-      {live && (
-        <Section title="Live" label="What Tract read from it">
-          {live}
-        </Section>
-      )}
-      {saidKinds && <Said quotes={ws.said[n.id] ?? []} edits={edits} />}
-      {n.kind === "value" && proofs.length > 0 && (
-        <Section title="Proof" label="What proves it">
-          <div className="space-y-3">
-            {proofs.map((c) => (
-              <Proof key={c.id} claim={c} onConfirm={() => onConfirm(c.id)} />
-            ))}
+          <div className="space-y-1.5 px-4 pb-3">
+            <Title card={card} fresh={fresh} edits={edits} />
+            {brief?.text && <p className="max-w-[65ch] text-xs whitespace-pre-wrap text-muted-foreground">Claude's read: {brief.text}</p>}
           </div>
-        </Section>
-      )}
-      {n.url && !live && <LivePage url={n.url} ws={ws} onCheck={edits.checkLive} />}
-      {copy && (
-        <Section title="Copy" label="Copy for this card">
-          {copy}
-        </Section>
-      )}
-        </div>
-        {/* Waiting on you, whether it works, Claude on it; history and properties folded. */}
-        <div className="max-h-[calc(min(780px,88vh)-44px)] overflow-y-auto border-l border-border pb-4">
-          {split.waiting && (
-            <section aria-label="Waiting on you" className="px-4 pt-3 pb-3">
-              <h3 className="flex h-6 items-center gap-1.5 text-xs font-medium text-foreground">
-                <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" />
-                Waiting on you
-              </h3>
-              <div className="pt-1">{split.waiting}</div>
-            </section>
-          )}
-      {/* Sections with nothing in them stay out of the way; an empty one that has a next step says it. */}
-      {(r0 || (!results && n.status === "live" && (n.kind === "surface" || n.kind === "conversion" || n.kind === "loop")) || isWorking(n, ws, proofs)) && (
-        <Section title="Result" label="Is it working?">
-          {r0 ? (
-            <>
-              <Row name="Number">
-                <span className="flex min-w-0 items-center gap-2">
-                  <span className="text-base leading-none font-medium tabular-nums">{amount(r0.value)}</span>
-                  <span className="truncate text-xs text-muted-foreground">{r0.label.toLowerCase()}</span>
+          <section aria-label="Is it working?" className="mx-4 mb-4 flex flex-wrap items-baseline gap-x-5 gap-y-1.5 rounded-[12px] bg-muted/50 px-4 py-3">
+            {r0 ? (
+              <>
+                <span className="flex min-w-0 items-baseline gap-2">
+                  <span className="text-2xl leading-none font-medium tabular-nums">{amount(r0.value)}</span>
+                  <span className="truncate text-sm text-muted-foreground">{r0.label.toLowerCase()}</span>
                   <Trend r={r0} className="text-xs" />
-                  <Sparkline values={r0.history} className="ml-auto h-4 w-14 text-muted-foreground" />
+                  <Sparkline values={r0.history} className="h-5 w-16 self-center text-muted-foreground" />
                 </span>
-              </Row>
-              <Row name="From">
-                <span className="text-xs text-muted-foreground">
+                {others.map((x) => (
+                  <span key={x.label} className="flex min-w-0 items-baseline gap-1.5 text-xs">
+                    <span className="font-medium tabular-nums">{amount(x.value)}</span>
+                    <span className="truncate text-muted-foreground">{x.label.toLowerCase()}</span>
+                    <Trend r={x} className="text-xs" />
+                  </span>
+                ))}
+                <span className="basis-full text-[11px] text-muted-foreground">
                   {r0.source} · {r0.period}
                   {isActivity(r0) && " · your own activity"}
                 </span>
-              </Row>
-              {others.map((x) => (
-                <Row key={x.label} name="Also">
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className="text-sm font-medium tabular-nums">{amount(x.value)}</span>
-                    <span className="truncate text-xs text-muted-foreground">
-                      {x.label.toLowerCase()} · {x.source}
-                    </span>
-                    <Trend r={x} className="text-xs" />
-                  </span>
-                </Row>
-              ))}
-            </>
-          ) : (
-            <Row name="Number">
-              {!results && n.status === "live" && (n.kind === "surface" || n.kind === "conversion" || n.kind === "loop") ? (
+              </>
+            ) : !results && n.status === "live" && (n.kind === "surface" || n.kind === "conversion" || n.kind === "loop") ? (
+              <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                Nothing counts it yet.
                 <Action onClick={onTools}>Connect a tool that counts it</Action>
-              ) : (
-                <span className="text-xs text-muted-foreground">{working0(n, ws, proofs)}</span>
-              )}
-            </Row>
+              </span>
+            ) : (
+              <span className="text-xs text-muted-foreground">{working0(n, ws, proofs)}</span>
+            )}
+          </section>
+          {split.table}
+          {live && (
+            <Section title="Live" label="What Tract read from it">
+              {live}
+            </Section>
           )}
-        </Section>
-      )}
-
-      {/* What Claude can do with it: the four capabilities every card has, and Claude's own advice
-          when it gave some. Live here while it works. */}
-      <Section
-        title="Claude"
-        label="What Claude can do"
-        aside={
-          working ? (
-            <span className="flex min-w-0 items-center gap-1.5 text-xs text-claude">
-              <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-claude" aria-hidden="true" />
-              <span className="truncate">{working}</span>
-            </span>
-          ) : null
-        }
-      >
-        {next.primary.label === "Do this" && (
-          <div className="space-y-2 pb-2">
-            <p className="line-clamp-3 max-w-[65ch] text-[13px] leading-snug text-foreground">{next.text}</p>
-            <Button size="sm" disabled={busy} onClick={() => ask(next.primary.ask, next.primary.label)} className="gap-1.5">
-              Do this
-              <CornerDownLeft className="size-3 opacity-60" aria-hidden="true" />
-            </Button>
-          </div>
-        )}
-        <div role="group" aria-label="Capabilities" className="grid grid-cols-4 gap-1">
-          {CAPABILITIES.map((c) => {
-            const p = powersFor(n)[c.id];
-            return (
-              <Button key={c.id} size="sm" variant="secondary" disabled={busy} onClick={() => ask(p.ask, p.label)} className="px-0">
-                {c.label}
-              </Button>
-            );
-          })}
+          {saidKinds && <Said quotes={ws.said[n.id] ?? []} edits={edits} />}
+          {n.kind === "value" && proofs.length > 0 && (
+            <Section title="Proof" label="What proves it">
+              <div className="space-y-3">
+                {proofs.map((c) => (
+                  <Proof key={c.id} claim={c} onConfirm={() => onConfirm(c.id)} />
+                ))}
+              </div>
+            </Section>
+          )}
+          {n.url && !live && <LivePage url={n.url} ws={ws} onCheck={edits.checkLive} />}
+          {copy && (
+            <Section title="Copy" label="Copy for this card">
+              {copy}
+            </Section>
+          )}
         </div>
-        {split?.ask}
-        {split?.talk}
-      </Section>
-      {list && (
-        // A card with nothing listed keeps its list folded: it's there to start one, not to read.
-        <Section title={ws.lists[n.id]?.total ? "List" : "List · empty"} label="Its list" fold={!ws.lists[n.id]?.total && !n.find}>
-          {list}
-        </Section>
-      )}
-      {history.length > 0 && (
-        <Section title={`Changes · ${history.length}`} label="What changed" fold>
-          <ol className="space-y-px">
-            {history.slice(0, 5).map((h) => (
-              <li key={h.id} className="flex items-baseline gap-2 py-0.5 text-xs">
-                <span className="size-1.5 shrink-0 translate-y-[-1px] rounded-full" style={{ background: agentColor(h.who) }} aria-hidden="true" />
-                <span className="min-w-0 flex-1 text-muted-foreground">
-                  <span className="font-medium text-foreground">{h.who === "you" ? "You" : h.who === "file" ? "The file" : h.who}</span> {h.said.charAt(0).toLowerCase() + h.said.slice(1)}
-                </span>
-                <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{ago(h.at) || ""}</span>
-              </li>
-            ))}
-          </ol>
-        </Section>
-      )}
-      <Fields card={card} edits={edits} look={look} />
+        {/* What to do about it: its moves (src/views/story/Moves.tsx); its list rule, history and properties folded. */}
+        <div className="max-h-[calc(min(780px,88vh)-44px)] overflow-y-auto border-l border-border pb-4">
+          {split.moves}
+          {list && (
+            // A card with nothing listed keeps its list folded: it's there to start one, not to read.
+            <Section title={ws.lists[n.id]?.total ? "List" : "List · empty"} label="Its list" fold={!ws.lists[n.id]?.total && !n.find}>
+              {list}
+            </Section>
+          )}
+          {history.length > 0 && (
+            <Section title={`Changes · ${history.length}`} label="What changed" fold>
+              <History history={history} />
+            </Section>
+          )}
+          <Fields card={card} edits={edits} look={look} />
         </div>
       </div>
     );
@@ -278,16 +211,7 @@ export function CardPanel({
             </Button>
           </div>
         )}
-        <div role="group" aria-label="Capabilities" className="grid grid-cols-4 gap-1">
-          {CAPABILITIES.map((c) => {
-            const p = powersFor(n)[c.id];
-            return (
-              <Button key={c.id} size="sm" variant="secondary" disabled={busy} onClick={() => ask(p.ask, p.label)} className="px-0">
-                {c.label}
-              </Button>
-            );
-          })}
-        </div>
+        <Capabilities node={n} ask={ask} busy={busy} />
       </Section>
 
       {list && (
@@ -385,21 +309,44 @@ export function CardPanel({
 
       {history.length > 0 && (
         <Section title="Changes" label="What changed">
-          <ol className="space-y-px">
-            {history.slice(0, 5).map((h) => (
-              <li key={h.id} className="flex items-baseline gap-2 py-0.5 text-xs">
-                <span className="size-1.5 shrink-0 translate-y-[-1px] rounded-full" style={{ background: agentColor(h.who) }} aria-hidden="true" />
-                <span className="min-w-0 flex-1 text-muted-foreground">
-                  <span className="font-medium text-foreground">{h.who === "you" ? "You" : h.who === "file" ? "The file" : h.who}</span> {h.said.charAt(0).toLowerCase() + h.said.slice(1)}
-                </span>
-                <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{ago(h.at) || ""}</span>
-              </li>
-            ))}
-          </ol>
+          <History history={history} />
         </Section>
       )}
 
       <Fields card={card} edits={edits} look={look} />
+    </div>
+  );
+}
+
+// What it changed lately, newest first, five at most.
+function History({ history }: { history: ActivityEntry[] }) {
+  return (
+    <ol className="space-y-px">
+      {history.slice(0, 5).map((h) => (
+        <li key={h.id} className="flex items-baseline gap-2 py-0.5 text-xs">
+          <span className="size-1.5 shrink-0 translate-y-[-1px] rounded-full" style={{ background: agentColor(h.who) }} aria-hidden="true" />
+          <span className="min-w-0 flex-1 text-muted-foreground">
+            <span className="font-medium text-foreground">{h.who === "you" ? "You" : h.who === "file" ? "The file" : h.who}</span> {h.said.charAt(0).toLowerCase() + h.said.slice(1)}
+          </span>
+          <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{ago(h.at) || ""}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+// The four things Claude can do with any card (plain.tsx), as one row of buttons.
+export function Capabilities({ node, ask, busy }: { node: Card["node"]; ask: (instruction: string, asked?: string) => void; busy: boolean }) {
+  return (
+    <div role="group" aria-label="Capabilities" className="grid grid-cols-4 gap-1">
+      {CAPABILITIES.map((c) => {
+        const p = powersFor(node)[c.id];
+        return (
+          <Button key={c.id} size="sm" variant="secondary" disabled={busy} onClick={() => ask(p.ask, p.label)} className="px-0">
+            {c.label}
+          </Button>
+        );
+      })}
     </div>
   );
 }

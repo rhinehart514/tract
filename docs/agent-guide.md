@@ -77,12 +77,19 @@ As of PR #43, December 2026 ([adr 0019](adr/0019-one-board-five-sections.md)):
   - Activity, either way.
 - **A card's window** (`CardWindow`, wide screens): a click opens the card over the board a moment later
   (a double-click still edits it in place; Shift-click and a dragged box select without opening). The
-  left is the thing itself: its name, the live page or a rival's changes, the list's rows, their words,
-  the proof, its copy. The right column is the same on every card: what waits on you about it (Claude's
-  unkept change with Keep and Undo, then its gate items), its number, Claude (the four capabilities, an
-  ask box, this card's conversation), its list's rule, and Changes and Properties folded. The top bar is
+  window answers three questions in the same order on every card. Is it working: its name, then a band
+  with its number. What should change: the right column, its moves (`Moves`). What is it: the thing
+  itself under the band (the live page or a rival's changes, the list's rows, their words, the proof,
+  its copy). The top bar is
   where it sits; the arrow keys walk to the card it comes from or leads to. Enter, A, ⌘K and an Inbox
   item about a card all open it here. Several selected cards get an ask box in the bar over them.
+- **Moves** (`src/core/moves.ts`, `Moves`): every action on a card is one kind of thing with one life:
+  worked out (up to three on its brief, from `write_brief` with `moves`), being done (a request), waiting
+  on you (keep or undo), done. Each stage lives where it did before (brief, request, run); the window
+  shows them together. Do it takes the move off the brief and files the request, whose run writes the
+  card's moves again. Set aside records why in the feed so Claude reads it next time. Once a day (with
+  the lists' half hour, and in `tract digest`) cards never worked out, or a week old, get one request
+  that works out their moves, six at most, held to the day's budget.
 - **Inspector** (`CardPanel`): the same sections in the same order on every card. Claude (the four
   capabilities, and Claude's advice when it gave some), Live (the page with its facts and proof, or a
   rival's changes), Result, On the board, Their words, Proof, Copy, Changes, then Properties folded at the foot. A section with nothing

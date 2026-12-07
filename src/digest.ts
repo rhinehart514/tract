@@ -47,9 +47,10 @@ export const jobsLine = (r: JobsReport): string => {
   const merged = r.code.reduce((a, t) => a + t.merged.length, 0);
   const proved = r.code.filter((t) => t.proved && !t.proved.skipped).length;
   const filled = r.lists.filter((t) => t.did === "filled").length;
-  const waits = r.results.some((t) => t.did === "over_budget") || r.lists.some((t) => t.did === "over_budget");
+  const movesFor = r.moves.filter((t) => t.did === "worked_out").reduce((a, t) => a + t.cards.length, 0);
+  const waits = r.results.some((t) => t.did === "over_budget") || r.lists.some((t) => t.did === "over_budget") || r.moves.some((t) => t.did === "over_budget");
   const failed = r.results.filter((t) => t.result && !t.result.ok).length + r.code.filter((t) => t.proved?.error).length;
-  return [pulled && `pulled results for ${pulled}`, merged && `${merged} merged`, proved && `checked facts for ${proved}`, filled && `filled ${filled} ${filled === 1 ? "list" : "lists"}`, failed && `${failed} failed (see the app's Activity)`, waits && "the day's budget is spent"].filter(Boolean).join(", ");
+  return [pulled && `pulled results for ${pulled}`, merged && `${merged} merged`, proved && `checked facts for ${proved}`, filled && `filled ${filled} ${filled === 1 ? "list" : "lists"}`, movesFor && `worked out moves for ${movesFor} ${movesFor === 1 ? "card" : "cards"}`, failed && `${failed} failed (see the app's Activity)`, waits && "the day's budget is spent"].filter(Boolean).join(", ");
 };
 
 // One line per run: when, what it said (or that nothing waits), and what the jobs did.

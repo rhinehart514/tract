@@ -58,7 +58,8 @@ import { AgentThread, Conversation } from "./AgentThread";
 import { Gate, mainOf } from "./Gate";
 import { ADD_KINDS, AssetChip, AssetPanel, KIND_LABEL, newAssetId } from "./story/AssetPanel";
 import { BetSentence } from "./story/BetSentence";
-import { CardPanel, type CardEdits } from "./story/CardPanel";
+import { Capabilities, CardPanel, type CardEdits } from "./story/CardPanel";
+import { Moves } from "./story/Moves";
 import { CardWindow } from "./story/CardWindow";
 import { CAPABILITIES, COLUMNS, NEW_LABEL, nextFor, placeClaims, powersFor, shipAsk, writtenOnly } from "./story/plain";
 import { StoryCard, type Card } from "./story/StoryCard";
@@ -1355,6 +1356,9 @@ export function ProductView({
   // How many things wait on you about each card: the pins on the canvas.
   const pins: Record<string, number> = {};
   for (const t of ws.waiting) if (t.ref?.card) pins[t.ref.card] = (pins[t.ref.card] ?? 0) + 1;
+  // How many moves Claude worked out for each card: a quiet count on its corner.
+  const moveCounts: Record<string, number> = {};
+  for (const [id, b] of Object.entries(ws.briefs)) if (b.moves?.length) moveCounts[id] = b.moves.length;
   const openInbox = (id: string | null) => {
     // Something waiting on a card opens the card itself, with the decision at the top of its window.
     const about = id ? ws.waiting.find((t) => t.id === id)?.ref?.card : undefined;
@@ -2316,6 +2320,7 @@ export function ProductView({
                   frames={prod.frames ?? []}
                   onFrames={setFrames}
                   pins={pins}
+                  moves={moveCounts}
                   onPin={(id) => openInbox(ws.waiting.find((t) => t.ref?.card === id)?.id ?? null)}
                   open={null}
                   dim={canvasDim}
@@ -2435,9 +2440,23 @@ export function ProductView({
             onClose={() => setWindowOf(null)}
           >
             {cardBody(windowCard, {
-              waiting: windowWaiting,
-              ask: <AskHere key={windowCard.node.id} id={WINDOW_ASK} className="w-full pt-2" placeholder={`Ask about ${unquote(windowCard.node.label)}`} busy={asking} onAsk={(t) => askAbout([windowCard.node.id], t, t)} />,
-              talk: windowTalk.length > 0 ? <Conversation requests={windowTalk} arch={prod} runner={ws.runner} onChanged={onReload} onError={setError} /> : null,
+              moves: (
+                <Moves
+                  key={windowCard.node.id}
+                  product={ws.product}
+                  card={windowCard.node.id}
+                  label={unquote(windowCard.node.label)}
+                  brief={ws.briefs[windowCard.node.id]}
+                  requests={windowTalk}
+                  arch={prod}
+                  runner={ws.runner}
+                  waiting={windowWaiting}
+                  ask={<AskHere id={WINDOW_ASK} className="w-full pt-3" placeholder={`Or ask about ${unquote(windowCard.node.label)}`} busy={asking} onAsk={(t) => askAbout([windowCard.node.id], t, t)} />}
+                  more={<Capabilities node={windowCard.node} ask={(i, asked) => void askAbout([windowCard.node.id], i, asked ?? "")} busy={busy} />}
+                  onChanged={onReload}
+                  onError={setError}
+                />
+              ),
               table: ws.lists[windowCard.node.id]?.total ? (
                 <section aria-label="The list" className="border-t border-border">
                   <ListTable product={ws.product} card={windowCard.node.id} active running={ws.requests.some((r) => r.status === "running" && r.selection.includes(windowCard.node.id))} />

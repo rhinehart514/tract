@@ -51,6 +51,7 @@ import { findLost } from "./truth/lost.ts";
 import { hookInstalled } from "./truth/start.ts";
 import { claimsUsed, quoted, renderCitations, writtenOnly } from "./core/claimtext.ts";
 import { INDEX, placesNamed } from "./core/distribution.ts";
+import { doInstruction, workOutAsked, workOutInstruction, WORK_OUT } from "./core/moves.ts";
 import { fillInstruction, fillPrefix, jobKey, listCounts, parseJob, type Job, type JobRun, type ListInfo, type ListRow } from "./core/lists.ts";
 // Every channel's length and count limits, by check id.
 const LIMIT_IDS = new Set(Object.values(INDEX).flatMap((r) => r.limits.map((l) => l.id)));
@@ -139,6 +140,12 @@ export interface Gtm {
   listRows(product: string, card: string): Promise<ListRow[]>;
   setJob(product: string, card: string, job: Job | null): Promise<void>;
   fillRequest(product: string, card: string): Promise<AgentRequest>;
+  // Moves (core/moves.ts): the request that works out some cards' moves (one already going for
+  // them is returned instead), doing one of a card's moves (it leaves the card and becomes a
+  // request), and setting one aside, with why when the person says. The caller starts the runner.
+  movesRequest(product: string, cards: string[]): Promise<AgentRequest>;
+  doMove(product: string, card: string, at: number): Promise<AgentRequest>;
+  dropMove(product: string, card: string, at: number, why?: string): Promise<void>;
   // The product's real things: its pages with proof under each sentence that states a fact, its
   // rivals' pages and what changed on them, and where you put each on the canvas.
   things(product: string): Promise<Things>;
@@ -1098,6 +1105,24 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const have = (await listsOf(product))[card]?.total ?? 0;
       const going = (await requests.list(product)).find((r) => (r.status === "open" || r.status === "running") && r.instruction.startsWith(fillPrefix(card)));
       return going ?? requests.file(product, [card], fillInstruction(n, have), `Fill “${n.label}”`);
+    },
+    async movesRequest(product, ids) {
+      const nodes = (await truth.architecture(product)).nodes;
+      const cards = ids.map((id) => nodes.find((x) => x.id === id)).filter((n): n is ArchNode => Boolean(n));
+      if (!cards.length) throw new GtmError("None of those cards is on the board.", 404, "no_card");
+      const going = (await requests.list(product)).find((r) => (r.status === "open" || r.status === "running") && r.instruction.startsWith(WORK_OUT) && cards.every((c) => r.selection.includes(c.id)));
+      return going ?? requests.file(product, cards.map((c) => c.id), workOutInstruction(cards), workOutAsked(cards));
+    },
+    async doMove(product, card, at) {
+      const n = (await truth.architecture(product)).nodes.find((x) => x.id === card);
+      if (!n) throw new GtmError(`No card "${card}" on the board.`, 404, "no_card");
+      const m = await board.takeMove(product, card, at);
+      return requests.file(product, [card], doInstruction(n, m), m.text);
+    },
+    async dropMove(product, card, at, why) {
+      const m = await board.takeMove(product, card, at);
+      // Said in the feed, so the next time Claude works out this card's moves it reads why.
+      await activity.record(product, { page: await pageOf(product), who: "you", kind: "advice", said: `Set aside “${m.text}”${why?.trim() ? `: ${why.trim()}` : ""}`, cards: [card] });
     },
     things: (product) => thingsOf(product),
     async setThingsLayout(product, moves) {

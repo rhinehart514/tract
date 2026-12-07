@@ -471,29 +471,31 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     {
       title: "Say why a card matters and what to do next",
       description:
-        'Write your read on one card: why it matters to the strategy right now, in at most three plain sentences someone new to go-to-market understands, and `next`: the one next step you advise, one sentence starting with a verb. Use node_id "" for the whole product. The app shows your next step instead of its own guess, so give one whenever your advice changes what the person should do, and pass next "" once it is done or no longer right. Ground it in the board, finds, numbers and code; never invent facts. Your read is also kept as a belief by you (claim brief.<card>, or brief for the whole product) with the confidence you give, so a new brief supersedes the last instead of erasing it.',
+        'Write your read on one card: why it matters to the strategy right now, in at most three plain sentences someone new to go-to-market understands, and `next`: the one next step you advise, one sentence starting with a verb. Use node_id "" for the whole product. On a card, give `moves` too: up to three things that would change its number, best first, each a sentence starting with a verb plus `why`, grounded in a count, a failing source, a quote or the code (30 sources are failing; the 4 biggest feed about 2,100 of the jobs). The window of the card opens on them and the person does each with one click; the first is also `next`. Pass moves [] once none is right. The app shows your next step instead of its own guess, so give one whenever your advice changes what the person should do, and pass next "" once it is done or no longer right. Ground it in the board, finds, numbers and code; never invent facts. Your read is also kept as a belief by you (claim brief.<card>, or brief for the whole product) with the confidence you give, so a new brief supersedes the last instead of erasing it.',
       inputSchema: z
         .object({
           product: z.string(),
           node_id: z.string().max(80),
           text: z.string().max(600).default(""),
           next: z.string().max(240).optional(),
+          moves: z.array(z.object({ text: z.string().min(1).max(240), why: z.string().max(240).optional() })).max(3).optional().describe("Up to three moves for this card, best first."),
           confidence: z.enum(CONFIDENCES).optional().describe("How sure you are of this read: low, medium or high."),
           agent: z.string().default("agent"),
         })
-        .refine((b) => b.text.trim() || b.next !== undefined, "Give text, next, or both."),
+        .refine((b) => b.text.trim() || b.next !== undefined || b.moves !== undefined, "Give text, next, moves, or some of them."),
     },
-    async ({ product, node_id, text: t, next, confidence, agent }) => {
+    async ({ product, node_id, text: t, next, moves, confidence, agent }) => {
       if (node_id && !(await gtm.truth.architecture(product)).nodes.some((n) => n.id === node_id))
         throw new Error(`No node "${node_id}" in production. Use an id from get_architecture, or "" for the whole product.`);
-      const b = await gtm.board.brief(product, node_id, t, agent, next);
+      const b = await gtm.board.brief(product, node_id, t, agent, next, moves);
       // The read itself is a belief by this agent: its history stays when the next brief replaces it.
-      if (t.trim()) await gtm.truth.recordBelief(product, briefClaimId(node_id), b.text, who(agent), confidence);
+      if (t?.trim()) await gtm.truth.recordBelief(product, briefClaimId(node_id), b.text, who(agent), confidence);
       await run(product, agent, [], [`brief:${node_id || "product"}`]);
-      if (next) {
+      const advised = next || moves?.[0]?.text;
+      if (advised) {
         const page = await pageOf(product);
         const runId = await runOf(product, who(agent));
-        await gtm.activity.record(product, { page, who: who(agent), kind: "advice", said: `Advises: ${next}`, cards: node_id ? [node_id] : [], run: runId });
+        await gtm.activity.record(product, { page, who: who(agent), kind: "advice", said: moves?.length ? `Worked out ${moves.length === 1 ? "a move" : `${moves.length} moves`}: ${advised}` : `Advises: ${advised}`, cards: node_id ? [node_id] : [], run: runId });
       }
       return text(b);
     },

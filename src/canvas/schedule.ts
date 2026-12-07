@@ -16,6 +16,7 @@
 
 import { localDay } from "../core/dates.ts";
 import { jobDue } from "../core/lists.ts";
+import { movesDue } from "../core/moves.ts";
 import type { Gtm } from "../app.ts";
 import { atMs, PULL_CEILING_USD, spentInDay } from "../core/outcomes.ts";
 import { SMALLEST_RUN_USD } from "./budget.ts";
@@ -302,7 +303,12 @@ export const startListSchedule = (gtm: Gtm, runner: AgentRunner, o: { every?: nu
   let stopped = false;
   const pass = () => {
     busy = busy
-      .then(() => (stopped ? [] : listTickOnce(gtm, runner)))
+      .then(async () => {
+        if (stopped) return [];
+        const lists = await listTickOnce(gtm, runner);
+        await movesTickOnce(gtm, runner).catch(() => []);
+        return lists;
+      })
       .catch((): ListTick[] => [])
       .then((t) => {
         o.onTick?.(t);
@@ -324,6 +330,46 @@ export const startListSchedule = (gtm: Gtm, runner: AgentRunner, o: { every?: nu
   };
 };
 
+// ---- Cards' moves, while Tract runs ----
+
+// Once a day per product (checked with the lists' half hour): the cards with no moves, or moves a
+// week old, a few at a time, get one request that works out their moves, so a card opens on what to
+// do. Claude only writes briefs here; the person does each move. Held to the day's budget.
+export const MOVES_KEY = "moves:last";
+
+export interface MovesTick {
+  product: string;
+  cards: string[];
+  did: "worked_out" | "over_budget";
+}
+
+export const movesTickOnce = async (gtm: Gtm, runner: AgentRunner, now = Date.now()): Promise<MovesTick[]> => {
+  const out: MovesTick[] = [];
+  for (const { id } of await gtm.truth.list()) {
+    try {
+      const last = await gtm.activity.setting(id, MOVES_KEY);
+      if (last && now - Date.parse(last) < DAY_MS) continue;
+      const cards = movesDue((await gtm.truth.architecture(id)).nodes, await gtm.board.briefs(id), now);
+      if (!cards.length) continue;
+      if ((await gtm.budget.today(now)).left < SMALLEST_RUN_USD) {
+        out.push({ product: id, cards: cards.map((c) => c.id), did: "over_budget" });
+        await noteJob(gtm, id, "moves", "Today's budget for agent work is spent, so working out moves waits until tomorrow.", now);
+        return out;
+      }
+      const done = await leased(gtm, id, "moves", now, async () => {
+        await gtm.activity.setSetting(id, MOVES_KEY, new Date(now).toISOString());
+        const r = await gtm.movesRequest(id, cards.map((c) => c.id));
+        if (r.status === "open") await runner.run(r, await gtm.truth.repoOf(id));
+        return true;
+      });
+      if (done) out.push({ product: id, cards: cards.map((c) => c.id), did: "worked_out" });
+    } catch (e) {
+      await noteJob(gtm, id, "moves", `Couldn't work out moves: ${said(e)}`, now).catch(() => undefined);
+    }
+  }
+  return out;
+};
+
 // ---- Once, while Tract is closed ----
 
 // Every job the server runs on its ticks, one pass each, for `tract digest`: results pulled, the code
@@ -333,9 +379,11 @@ export interface JobsReport {
   results: Tick[];
   code: CodeTick[];
   lists: ListTick[];
+  moves: MovesTick[];
 }
 export const runJobsOnce = async (gtm: Gtm, runner: AgentRunner | null, now = Date.now(), o: { pollMs?: number } = {}): Promise<JobsReport> => ({
   results: runner ? await tickOnce(gtm, runner, now) : [],
   code: await codeTickOnce(gtm, runner, now),
   lists: runner ? await listTickOnce(gtm, runner, now, { wait: true, ...o }) : [],
+  moves: runner ? await movesTickOnce(gtm, runner, now) : [],
 });

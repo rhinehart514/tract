@@ -128,6 +128,10 @@ export const api = {
   grantMany: (name: string, on: boolean, products: string[]): Promise<{ granted: number }> => call(r.portfolio.connectors.$post({ json: { name, on, products } })),
   setBudget: (daily: number): Promise<Spend> => call(r.portfolio.budget.$put({ json: { daily } })),
   saveYou: (you: You): Promise<You> => call(r.you.$put({ json: you })),
+  // A card's moves: Claude works them out, the person does one or sets it aside (src/core/moves.ts).
+  workOutMoves: (product: string, cards: string[]): Promise<AgentRequest> => call(r.products[":product"].moves.work.$post({ param: { product }, json: { cards } })),
+  doMove: (product: string, card: string, at: number): Promise<AgentRequest> => call(r.products[":product"].moves.do.$post({ param: { product }, json: { card, at } })),
+  dropMove: (product: string, card: string, at: number, why = ""): Promise<{ ok: true }> => call(r.products[":product"].moves.$delete({ param: { product }, query: { card, at: String(at), why } })),
   doneAdvice: (product: string, node = ""): Promise<{ ok: true }> => call(r.products[":product"].advice.$delete({ param: { product }, query: { node } })),
   adoptAdvice: (product: string, node = ""): Promise<{ ok: true }> => call(r.products[":product"].advice.adopt.$post({ param: { product }, query: { node } })),
   assets: (product: string): Promise<(Asset & { verdict: Verdict })[]> => call(r.products[":product"].assets.$get({ param: { product } })),

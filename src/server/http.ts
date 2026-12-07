@@ -467,6 +467,25 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       return c.json({ ok: true as const });
     })
 
+    // A card's moves (core/moves.ts): have Claude work them out, do one, or set one aside.
+    .post("/api/products/:product/moves/work", valid("json", z.object({ cards: z.array(z.string().max(80)).min(1).max(12) })), async (c) => {
+      const P = c.req.param("product");
+      const r = await gtm.movesRequest(P, c.req.valid("json").cards);
+      if (r.status === "open") await runner?.run(r, await gtm.truth.repoOf(P));
+      return c.json(await gtm.requests.get(r.id));
+    })
+    .post("/api/products/:product/moves/do", valid("json", z.object({ card: z.string().max(80), at: z.number().int().min(0).max(9) })), async (c) => {
+      const P = c.req.param("product");
+      const b = c.req.valid("json");
+      const r = await gtm.doMove(P, b.card, b.at);
+      await runner?.run(r, await gtm.truth.repoOf(P));
+      return c.json(await gtm.requests.get(r.id));
+    })
+    .delete("/api/products/:product/moves", valid("query", z.object({ card: z.string().max(80), at: z.coerce.number().int().min(0).max(9), why: z.string().max(200).default("") })), async (c) => {
+      const q = c.req.valid("query");
+      await gtm.dropMove(c.req.param("product"), q.card, q.at, q.why);
+      return c.json({ ok: true as const });
+    })
     // You did Claude's advised next step (or don't want it): Today goes back to its own.
     .delete("/api/products/:product/advice", valid("query", z.object({ node: z.string().max(80).default("") })), async (c) => {
       await gtm.board.brief(c.req.param("product"), c.req.valid("query").node, "", "you", "");

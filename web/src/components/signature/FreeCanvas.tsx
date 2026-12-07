@@ -183,6 +183,7 @@ export function FreeCanvas({
   figureOf,
   faceOf,
   flags = {},
+  moves = {},
   touched = {},
   hoverBar,
   litPath = null,
@@ -254,6 +255,8 @@ export function FreeCanvas({
   faceOf?: (id: string) => CardFace | null;
   // What's wrong with a card, pinned to its corner: a red or amber dot with its words on hover.
   flags?: Record<string, { level: "fail" | "warn"; text: string }>;
+  // How many moves Claude worked out for each card (src/core/moves.ts): a quiet count on its corner.
+  moves?: Record<string, number>;
   // Cards an agent touched a moment ago, in that agent's colour.
   touched?: Record<string, { who: string; color: string }>;
   // The one or two things to do with a card, floated over it while the pointer is on it.
@@ -1353,6 +1356,11 @@ export function FreeCanvas({
                       </motion.span>
                     )}
                   </AnimatePresence>
+                  {moves[it.id] && !pins[it.id] ? (
+                    <span className="pointer-events-none absolute top-full right-2 z-raised mt-1 origin-top-right rounded-full bg-background px-1.5 py-px text-[10px] font-medium whitespace-nowrap text-claude shadow-card ring-1 ring-border" style={{ transform: `scale(${1 / Math.max(view.k, 0.5)})` }}>
+                      {moves[it.id] === 1 ? "1 move" : `${moves[it.id]} moves`}
+                    </span>
+                  ) : null}
                   {pins[it.id] ? (
                     <button
                       type="button"
