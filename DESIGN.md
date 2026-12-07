@@ -53,8 +53,6 @@ sentence over the canvas), `text-base` (panel titles), `text-2xl` (one page titl
 
 | Pattern | Slots and caps |
 |---|---|
-| `Frame` | Optional label and one aside link; one panel. Never nest frames. |
-| `ListRow` + `IconTile` | 40px tile, title, one quiet line, up to 2 meta, 1 action. |
 | `EmptyState`, `ErrorState`, `Skeleton`, `SectionLabel` | Required states. |
 
 ## Interaction rules
