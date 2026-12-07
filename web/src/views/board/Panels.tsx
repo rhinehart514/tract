@@ -8,7 +8,7 @@ import { chanceShort, isAmount, paceOf } from "@core/bet.ts";
 import { ChevronRight, CircleDot, CircleHelp, Copy, FileText, Frame, GitBranch, GitPullRequest, Hash, Lightbulb, MessageSquareQuote, MoreHorizontal, PenLine, Plus, Rocket, Settings2, Trash2, TriangleAlert, Users } from "lucide-react";
 import { useState } from "react";
 import { AREA_LABEL, SHAPE_LABEL, areaOf, frameOf, shapeOf } from "@core/shapes.ts";
-import { AREAS, SHAPES, type Area, type ArchNode, type Architecture, type GateItem, type GateKind, type PageInfo, type Shape, type Workspace } from "@core/types.ts";
+import { AREAS, SHAPES, type Area, type ArchNode, type Architecture, type Bet, type GateItem, type GateKind, type PageInfo, type Shape, type Workspace } from "@core/types.ts";
 import { daysTo, dueWords, Ring } from "@/components/patterns/Bet";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
@@ -17,6 +17,7 @@ import { api } from "@/lib/api";
 import { cn, plural } from "@/lib/utils";
 import { AREA_BG } from "../story/StoryCard";
 import { unquote } from "@core/claimtext.ts";
+import { shortOf } from "../Gate";
 
 const ROW = "flex h-7 w-full items-center gap-2 rounded-item px-2 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-selection";
 
@@ -158,8 +159,8 @@ const betLine = (bet: PageInfo["bet"], cards: number): string => {
 
 export const GATE_ICON: Record<GateKind, typeof CircleDot> = { call: CircleDot, bet: PenLine, count: Hash, copy: FileText, fact: CircleHelp, alert: TriangleAlert, ship: Rocket, asked: Users, find: MessageSquareQuote, proposal: GitPullRequest, change: GitBranch, advice: Lightbulb, setup: Settings2 };
 
-// What waits on you, each pointing at what it's about. Opening one shows it in the right panel.
-export function InboxList({ items, open, onOpen }: { items: GateItem[]; open: string | null; onOpen: (item: GateItem) => void }) {
+// What waits on you, each in a few words, pointing at what it's about. Opening one shows it in the right panel.
+export function InboxList({ items, bet, open, onOpen }: { items: GateItem[]; bet: Bet | null; open: string | null; onOpen: (item: GateItem) => void }) {
   return (
     <section aria-label="Inbox" className="px-2 pt-2 pb-3">
       <Heading>{`Inbox${items.length ? ` · ${items.length}` : ""}`}</Heading>
@@ -174,10 +175,8 @@ export function InboxList({ items, open, onOpen }: { items: GateItem[]; open: st
               <li key={t.id}>
                 <button type="button" aria-pressed={on} onClick={() => onOpen(t)} className={cn("flex w-full items-start gap-2.5 rounded-[10px] px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection", on ? "bg-selection/10" : "hover:bg-muted/60")}>
                   <Icon className={cn("mt-0.5 size-3.5 shrink-0", t.kind === "alert" || (t.kind === "fact" && !/^Is this true/.test(t.title)) ? "text-destructive" : t.kind === "call" || t.kind === "fact" ? "text-warning" : "text-muted-foreground")} aria-hidden="true" />
-                  <span className="min-w-0 flex-1">
-                    <span className="line-clamp-2 block text-[12.5px] leading-snug text-foreground">{t.title}</span>
-                    {t.sub && <span className="block truncate text-[11px] text-muted-foreground">{t.sub}</span>}
-                  </span>
+                  {/* A few words a row; the full wording and its detail open in the panel. */}
+                  <span className="min-w-0 flex-1 truncate text-[12.5px] leading-snug text-foreground">{shortOf(t, bet)}</span>
                 </button>
               </li>
             );

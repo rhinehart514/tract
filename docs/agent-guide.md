@@ -60,11 +60,11 @@ As of PR #43, December 2026 ([adr 0019](adr/0019-one-board-five-sections.md)):
   - the open GTM's name, which opens the GTMs list, Compare and the file;
   - the numbers;
   - "Claude is working";
-  - one pill that counts what needs a look and opens the Inbox, the checks and Getting started;
+  - one pill that counts what needs a look and opens the Inbox and the checks;
   - ⌘K.
 - **One board, no left panel.** The canvas takes the full width, in five sections left to right: Market,
-  Product, Presence, Distribution, Growth (`COLUMNS` in `views/story/plain.tsx`). Tidy (⌘K, or "Lay out by
-  section" on a board never sorted) lays it out as a bento of regions (`src/core/layout.ts`). Cards show a glance,
+  Product, Presence, Distribution, Growth (`COLUMNS` in `views/story/plain.tsx`). Tidy (⌘K, and once on its own when a board
+  with no sections first opens) lays it out as a bento of regions (`src/core/layout.ts`). Cards show a glance,
   not a sentence: their name, and what Tract read from their page ("2 facts · 2 to check"). The bet is a
   widget in Growth (id `w:bet`); ⌘K puts Sources, Facts, Shipped and Drafts on the board. Layers float over
   the board from the toolbar (remembered in `localStorage` under `tract:layers`).
@@ -127,6 +127,9 @@ screenshot. The `design-verdicts` skill does this.
 
 ## Traps earlier sessions hit
 
+- **The fixture board has no sections**, so opening it would lay it out (and write the file) once.
+  `playwright.config.ts` marks it laid out already through `storageState`; a test that wants the
+  first-open layout clears `tract:laid-out:strelva` itself (see `board.spec.ts`).
 - **Date tests fail after 7pm US Eastern**, because UTC has rolled over to the next day. They fail on main too.
   Run the gate as `TZ=UTC pnpm check`.
 - **Timing tests flake when the machine is busy** (`import.test.ts`, `live.test.ts`). Rerun the file alone
@@ -152,7 +155,7 @@ screenshot. The `design-verdicts` skill does this.
   - `Find` (the ⌘K button; its `combobox`, then an `option` by name runs a command). Compare GTMs, Replay
     today and Checkpoints are ⌘K commands now, not buttons;
   - `Layers`;
-  - the `Inbox`, `Checks`, `GTMs`, `Every write`, `Getting started` and `Waiting for an agent` regions
+  - the `Inbox`, `Checks`, `GTMs`, `Every write` and `Waiting for an agent` regions
     (`Checkpoints` only after the ⌘K command);
   - decisions in the Inbox are held 6 seconds with Undo in the toast before they're sent: poll the file
     with a longer timeout, or check the toast's words ("Dropped", "Accepted").

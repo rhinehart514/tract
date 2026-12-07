@@ -7,7 +7,7 @@
 // product, and what it's betting. Below 1024px it stacks into lists.
 
 import { AnimatePresence } from "motion/react";
-import { ArrowUp, Check, ChevronDown, ChevronRight, Globe, Handshake, Layers, MessageCircle, MousePointerClick, Plus, Radio, Repeat, Search, Shield, Undo2, Users, X } from "lucide-react";
+import { ArrowUp, ChevronDown, Globe, Handshake, Layers, MessageCircle, MousePointerClick, Plus, Radio, Repeat, Search, Shield, Undo2, Users, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMedia } from "@/hooks/useMedia";
 import { useKeys } from "@/hooks/useKeys";
@@ -31,9 +31,7 @@ import { atMs, cameBackWords, shortLine, totalsOf } from "@core/outcomes.ts";
 import { AREA_BG } from "./story/StoryCard";
 import { areaOf, SHAPE_LABEL, shapeOf } from "@core/shapes.ts";
 import { sinceLine, suggestBet } from "@core/dates.ts";
-import { primaryOf } from "@core/bet.ts";
 import { realDrop } from "@core/noise.ts";
-import { bindingOf, unitOne } from "@core/binding.ts";
 import { Above, AboveLine, BAR_INPUT, type Command } from "./board/Bar";
 import { cardTag, LANE_COPY, laneSlot, PLACEABLE } from "./board/lanes";
 import { rebase } from "@core/architecture.ts";
@@ -289,9 +287,6 @@ export function ProductView({
   const [sectionOpen, setSectionOpen] = useState<number | null>(null);
   const [menu, setMenu] = useState<{ target: ContextTarget; x: number; y: number } | null>(null);
   const [zoomedOut, setZoomedOut] = useState(false);
-  const [checklistHidden, setChecklistHidden] = useState(() => localStorage.getItem(`tract:checklist:${ws.product}`) === "hidden");
-  // Folded to its progress by default: what to do next is the Inbox's job.
-  const [checklistOpen, setChecklistOpen] = useState(false);
   // Back after a while: a catch-up pass through what happened, before the board. The first visit
   // just marks the time.
   const [catchUpFor, setCatchUpFor] = useState<string | null>(() => {
@@ -444,7 +439,7 @@ export function ProductView({
   // Frames change as one list, with any cards that moved along (a frame dragged with its cards, Tidy).
   const setFrames = (frames: BoardFrame[], moves: Record<string, [number, number]>) => {
     const was = prod.frames ?? [];
-    const said = Object.keys(moves).length && frames.length >= was.length ? (frames.some((f) => f.id.startsWith("lane-")) && !was.some((f) => f.id.startsWith("lane-")) ? "Tidied into frames" : "Moved a frame") : frames.length > was.length ? "Added a frame" : frames.length < was.length ? "Removed a frame" : "Changed a frame";
+    const said = Object.keys(moves).length && frames.length >= was.length ? (frames.some((f) => f.id.startsWith("lane-")) && !was.some((f) => f.id.startsWith("lane-")) ? "Laid out by section" : "Moved a frame") : frames.length > was.length ? "Added a frame" : frames.length < was.length ? "Removed a frame" : "Changed a frame";
     commit({ ...prod, frames, nodes: prod.nodes.map((n) => (moves[n.id] ? { ...n, at: moves[n.id] } : n)) }, said, said === "Moved a frame" || said === "Changed a frame");
     // The board's widgets move with Tidy and with their frame too; where they sit is kept apart.
     const widgetMoves = Object.fromEntries(Object.entries(moves).filter(([id]) => isWidget(id)));
@@ -1513,7 +1508,8 @@ export function ProductView({
     return parts.length ? parts.join(" · ") : `${ids.length} ${ids.length === 1 ? "card" : "cards"}`;
   };
 
-  // What the catch-up pass walks through: Claude's change, what waits on you, and numbers that moved.
+  // What the catch-up pass walks through: what happened while you were away (Claude's change, numbers
+  // that moved, results that came back). What waits on you is Start here's job, not the tour's.
   const catchUpSteps: CatchUpStep[] = [];
   if (last && !settled)
     catchUpSteps.push({
@@ -1530,8 +1526,6 @@ export function ProductView({
         </div>
       ),
     });
-  for (const t of ws.waiting.slice(0, 6))
-    catchUpSteps.push({ id: `wait-${t.id}`, card: t.ref?.card ?? null, kicker: "Waiting on you", body: <Gate flat product={ws.product} items={[t]} bet={bet} onChanged={onReload} actions={gateActions} /> });
   for (const [id, list] of Object.entries(ws.readings)) {
     const r = list[0];
     const n = prod.nodes.find((x) => x.id === id);
@@ -1585,6 +1579,33 @@ export function ProductView({
     canvas.current?.focus(id);
   }, []);
   const catchingUp = wide && catchUpFor === ws.product && catchUpSteps.length > 0 && !empty;
+  // A board never sorted into the five sections lays itself out once, the first time it opens here
+  // (adr 0022): a card already inside a section's region stays in it, and the toast's Undo puts every
+  // card back where it was. Once tried, never again on its own; ⌘K "Tidy into frames" does it by hand.
+  const unsorted = wide && !replay && !catchingUp && prod.nodes.length > 3 && !(prod.frames ?? []).some((f) => sectionOfFrame(f) !== null);
+  useEffect(() => {
+    if (!unsorted) return;
+    const key = `tract:laid-out:${ws.product}`;
+    const done = () => {
+      try {
+        return localStorage.getItem(key) !== null;
+      } catch {
+        return true;
+      }
+    };
+    if (done()) return;
+    // After the cards have drawn, so each is laid out at its real height.
+    const t = window.setTimeout(() => {
+      if (done() || !canvas.current) return;
+      try {
+        localStorage.setItem(key, "1");
+      } catch {
+        return;
+      }
+      canvas.current.tidy();
+    }, 400);
+    return () => window.clearTimeout(t);
+  }, [unsorted, ws.product]);
   // Last seen is when you last really looked: the catch-up finished (it marks the time itself), or
   // you were on the board a while and then left. A reload, a glance, or leaving mid catch-up doesn't
   // count, so coming back after an hour still shows what happened.
@@ -1856,22 +1877,13 @@ export function ProductView({
   // One line at the foot of the canvas that teaches the next thing, until you've done it three times.
   const hint = (() => {
     const pick = (id: string, text: string) => (hintLearned(id) ? null : { id, text });
-    if (ghosts?.size) return pick("keep", `${agentLabel === "Claude Code" ? "Claude" : agentLabel}'s new cards are faded: Tab keeps them, U undoes`);
-    if (zoomedOut && prod.frames?.length) return pick("far", "Each frame shows its totals; zoom in to see its cards");
-    if (selection.length > 1) return pick("multi", "F frames them · A asks Claude about them · ⌫ deletes · right-click for more");
-    if (selection.length === 1) return pick("select", "Double-click to edit · A asks Claude · F frames it · right-click for more");
-    if ((prod.frames ?? []).length > 1 && prod.nodes.length > 8) return pick("overview", "Zoom out (⌘ −) to see each frame's totals");
-    return pick("start", "Click a card to select it · double-click the board for a note · ⌘K finds anything · ? lists the keys");
+    if (ghosts?.size) return pick("keep", "Claude's new cards: Tab keeps · U undoes");
+    if (zoomedOut && prod.frames?.length) return pick("far", "Zoom in for cards");
+    if (selection.length > 1) return pick("multi", "A asks Claude · F frames");
+    if (selection.length === 1) return pick("select", "A asks Claude · double-click edits");
+    if ((prod.frames ?? []).length > 1 && prod.nodes.length > 8) return pick("overview", "⌘ − for totals");
+    return pick("start", "⌘K finds anything · ? keys");
   })();
-  // First run, in the GTM's own terms: four things that make Tract useful, each a click away.
-  const checklist = [
-    { id: "bet", label: "Write the bet", done: Boolean(bet?.says), run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true })) },
-    { id: "board", label: "Keep Claude's first board", done: prod.nodes.length > 0 && (!last || settled), run: () => (last && !settled ? keep() : undefined) },
-    // In the bet's own unit ("Count your first visitor"), ticked only once something has counted it.
-    { id: "count", label: `Count your first ${unitOne(bindingOf(bet))}`, done: Boolean(bet?.count || bet?.tally?.length || ws.betCount || primaryOf(bet?.primary, counters)), run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true })) },
-    { id: "copy", label: "Publish or send one piece of copy", done: ws.assets.some((a) => a.published || a.delivered), run: () => (ws.assets[0] ? showAsset(ws.assets[0].id) : setPop("copy")) },
-  ];
-  const checklistShown = wide && !checklistHidden && checklist.some((c) => !c.done);
 
   // The Claude tab: about the selection, or the whole GTM when nothing is selected.
   const claudeScope = selection;
@@ -2069,6 +2081,7 @@ export function ProductView({
             <ChecksPill checks={lookChecks} waiting={ws.waiting.length} open={checksOpen} onOpenChange={setChecksOpen}>
               <InboxList
                 items={ws.waiting}
+                bet={bet}
                 open={inboxOpen}
                 onOpen={(t) => {
                   setChecksOpen(false);
@@ -2096,55 +2109,6 @@ export function ProductView({
                     : null
                 }
               />
-              {checklistShown && (
-                <section aria-label="Getting started" className="border-t border-border px-2 py-2">
-                  <div className="flex h-8 items-center gap-1 pr-1">
-                    <h2 className="min-w-0 flex-1">
-                      <button type="button" aria-expanded={checklistOpen} onClick={() => setChecklistOpen((o) => !o)} className="flex w-full items-center gap-2 rounded-item px-2 py-1 text-left text-xs font-medium text-muted-foreground outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
-                        <ChevronRight className={cn("size-3.5 shrink-0 transition-transform duration-150", checklistOpen && "rotate-90")} aria-hidden="true" />
-                        Getting started · {checklist.filter((c) => c.done).length} of {checklist.length}
-                        <span className="ml-auto h-1 w-12 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-                          <span className="block h-full rounded-full bg-success" style={{ width: `${(checklist.filter((c) => c.done).length / checklist.length) * 100}%` }} />
-                        </span>
-                      </button>
-                    </h2>
-                    {checklistOpen && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          localStorage.setItem(`tract:checklist:${ws.product}`, "hidden");
-                          setChecklistHidden(true);
-                        }}
-                        className="px-1 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:underline"
-                      >
-                        Hide
-                      </button>
-                    )}
-                  </div>
-                  {checklistOpen && (
-                    <ul className="space-y-px pt-1">
-                      {checklist.map((c) => (
-                        <li key={c.id}>
-                          <button
-                            type="button"
-                            disabled={c.done}
-                            onClick={() => {
-                              setChecksOpen(false);
-                              c.run();
-                            }}
-                            className="flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left text-[12.5px] outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-selection disabled:hover:bg-transparent"
-                          >
-                            <span className={cn("grid size-4 shrink-0 place-items-center rounded-full ring-1", c.done ? "bg-success text-background ring-success" : "ring-border")} aria-hidden="true">
-                              {c.done && <Check className="size-2.5" strokeWidth={3} />}
-                            </span>
-                            <span className={c.done ? "text-muted-foreground line-through" : "text-foreground"}>{c.label}</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </section>
-              )}
             </ChecksPill>
             <Tooltip label="Find cards, GTMs and commands" keys="⌘K">
               <button type="button" aria-label="Find" onClick={() => setPalette(true)} className="flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs text-muted-foreground ring-1 ring-border outline-none hover:text-foreground focus-visible:ring-selection">
@@ -2260,12 +2224,6 @@ export function ProductView({
                         <p role="status" className="pointer-events-none rounded-full bg-selection px-3 py-1 text-xs font-medium text-background shadow-card">
                           Following {prod.nodes.find((n) => n.id === pathFrom)?.label ?? "this buyer"} · P or Esc stops
                         </p>
-                      )}
-                      {/* A board whose cards aren't sorted into the five sections yet: one click lays it out. */}
-                      {!catchingUp && !replay && !route && prod.nodes.length > 3 && !(prod.frames ?? []).some((f) => sectionOfFrame(f) !== null) && (
-                        <button type="button" onClick={() => canvas.current?.tidy()} className="pointer-events-auto rounded-full bg-background px-3 py-1 text-xs font-medium text-foreground shadow-card ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection">
-                          Lay out by section
-                        </button>
                       )}
                       {hint && !catchingUp && !replay && !route && (
                         <p key={hint.id} role="note" className="pointer-events-none rounded-full bg-background/85 px-3 py-1 text-xs text-muted-foreground shadow-card backdrop-blur-sm">

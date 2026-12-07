@@ -30,8 +30,8 @@ const short = (dir: string): string => dir.replace(/^\/Users\/[^/]+/, "~");
 // tools, copy already sent) onto the board. Fresh: the board is drafted from the code alone.
 type Mode = "fresh" | "selling";
 const MODES: { id: Mode; title: string; says: string }[] = [
-  { id: "selling", title: "Already selling it", says: "Claude reads the code, then the live site, the web and your connected tools, and puts what's already out there on the board, measured." },
-  { id: "fresh", title: "Starting fresh", says: "Claude drafts the go-to-market from the code: who it's for, where they'd find it, how they'd sign up." },
+  { id: "selling", title: "Already selling it", says: "Claude reads what's out there" },
+  { id: "fresh", title: "Starting fresh", says: "Claude drafts it from the code" },
 ];
 
 export function StartView({ first, onStarted: opened }: { first: boolean; onStarted: (product: string) => void }) {
@@ -204,7 +204,7 @@ export function StartView({ first, onStarted: opened }: { first: boolean; onStar
                   autoFocus
                   aria-label="Find a repo"
                   aria-controls="repo-list"
-                  placeholder={repos.length ? `Find among ${repos.length} repos, most recent first` : "Find a repo"}
+                  placeholder="Find a repo"
                   value={q}
                   onChange={(e) => {
                     setQ(e.target.value);
@@ -248,7 +248,6 @@ export function StartView({ first, onStarted: opened }: { first: boolean; onStar
         <button type="button" onClick={() => setOther((v) => !v)} className="text-foreground outline-none hover:underline focus-visible:underline">
           {other ? "Back to the list" : "Somewhere else?"}
         </button>
-        <span>Or, in Claude Code inside the repo, type</span> <span className="font-mono text-foreground">/mcp__tract__start</span>.
       </p>
     </div>
   );

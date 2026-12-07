@@ -73,11 +73,12 @@ test("what waits on you is in the inbox, and opens in the right panel", async ({
   const inbox = page.getByRole("region", { name: "Inbox" });
   const first = inbox.getByRole("button").first();
   await expect(first).toBeVisible();
-  const title = (await first.locator("span span").first().textContent()) ?? "";
+  // The row is a few words; the panel has the full wording and the actions.
   await first.click();
+  await expect(first).toHaveAttribute("aria-pressed", "true");
   const panel = page.getByRole("dialog", { name: "Waiting on you" });
   await expect(panel).toBeVisible();
-  await expect(panel.getByText(title, { exact: true }).first()).toBeVisible();
+  await expect(panel.getByRole("button").first()).toBeVisible();
   await panel.getByRole("button", { name: "Close" }).click();
   await expect(panel).toBeHidden();
 });
@@ -324,10 +325,10 @@ test("Tab keeps Claude's change: its ghost cards go solid", async ({ page }) => 
   try {
     // Mark Claude's last change as not kept yet, the way it lands.
     writeFileSync(FILE, before.replace(/\n {4}settled: true/g, ""));
-    await expect(page.getByRole("note").filter({ hasText: "Tab keeps them" })).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole("note").filter({ hasText: "Tab keeps" })).toBeVisible({ timeout: 5000 });
     await page.mouse.click(700, 120);
     await page.keyboard.press("Tab");
-    await expect(page.getByRole("note").filter({ hasText: "Tab keeps them" })).toBeHidden({ timeout: 5000 });
+    await expect(page.getByRole("note").filter({ hasText: "Tab keeps" })).toBeHidden({ timeout: 5000 });
     await expect.poll(() => readFileSync(FILE, "utf8").includes("settled: true"), { timeout: 5000 }).toBe(true);
   } finally {
     writeFileSync(FILE, before);
@@ -392,4 +393,32 @@ test("the GTM's name and the replay and checkpoint controls stay out of the way 
   await expect(page.getByRole("button", { name: "Replay today" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Checkpoints" })).toHaveCount(0);
   await page.getByRole("tab", { name: /^Claude/ }).click();
+});
+
+test("a board never sorted into sections lays itself out once when it opens, and Undo puts it back", async ({ page }) => {
+  // This test's own first visit: nothing says the board was laid out yet.
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("laid-out-cleared")) {
+      localStorage.removeItem("tract:laid-out:strelva");
+      sessionStorage.setItem("laid-out-cleared", "1");
+    }
+  });
+  const before = readFileSync(FILE, "utf8");
+  try {
+    // The fixture as shipped: no sections yet (tests before this one may have tidied it).
+    writeFileSync(FILE, original);
+    await page.reload();
+    await expect.poll(() => readFileSync(FILE, "utf8").includes("lane-"), { timeout: 5000 }).toBe(true);
+    // One step to undo, like any edit: its toast says what happened, with Undo.
+    await expect(page.getByText("Laid out by section")).toBeVisible();
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect.poll(() => readFileSync(FILE, "utf8").includes("lane-"), { timeout: 5000 }).toBe(false);
+    // Once tried, never again on its own.
+    await page.reload();
+    await expect(cardNamed(page, "Agency owners")).toBeVisible();
+    await page.waitForTimeout(800);
+    expect(readFileSync(FILE, "utf8").includes("lane-")).toBe(false);
+  } finally {
+    writeFileSync(FILE, before);
+  }
 });
