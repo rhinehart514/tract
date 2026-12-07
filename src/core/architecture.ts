@@ -79,8 +79,6 @@ export const anchorTo = (base: Architecture, next: Architecture): Architecture =
   };
 };
 
-export { edgeKey };
-
 // One edit, carried onto the board as it is now: the cards and links that changed between
 // `from` and `to` take the edit's version (added, changed or gone); everything else stays as
 // `current` has it, since someone else (Claude, another window) may have changed it meanwhile.

@@ -168,8 +168,6 @@ const hasFigure = (text: string, figure: string): boolean => {
   return new RegExp(`(?<![\\w.,])\\$?${f}(?![\\w%])`).test(bare(text));
 };
 
-export const unknownCitations = (text: string, claims: Pick<Claim, "id">[]): string[] => citedIds(text).filter((id) => !claims.some((c) => c.id === id));
-
 // Words without the quote marks around them, so wrapping them in new ones never doubles up:
 // a quote card labelled "Who's hiring?" reads “Who's hiring?”, not “"Who's hiring?"”.
 export const unquote = (text: string): string => text.trim().replace(/^["“”„«»]+\s*/, "").replace(/\s*["“”«»]+$/, "");
