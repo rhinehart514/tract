@@ -19,7 +19,7 @@ import { layered } from "@core/layout.ts";
 import { Toolbar } from "@base-ui/react/toolbar";
 import { animate, AnimatePresence, motion, MotionConfig, useIsPresent, useReducedMotion, type AnimationPlaybackControls } from "motion/react";
 import { MousePointer2, Plus, StickyNote, X } from "lucide-react";
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type PointerEvent as RPointerEvent, type ReactNode, type Ref } from "react";
 import { frameOf } from "@core/shapes.ts";
 import type { ArchEdge, BoardFrame, NodeKind } from "@core/types.ts";
 import { FloatPanel, modalOpen, typing } from "@/components/patterns/FloatPanel";
@@ -62,6 +62,11 @@ const READABLE = 0.75;
 const FIT_MIN = 0.25;
 // Room around cards inside a frame, and above it for its name.
 const FRAME_PAD = 20;
+// Room Tidy leaves above a group inside a section for the group's heading, which reads at screen size.
+const GROUP_HEAD = 52;
+// How wide Tidy makes a section at least: room for a card's zoomed-out face, which is wider than the
+// card itself once the board is fit to the screen.
+const LANE_MIN = 440;
 // The editor beside a card: its width, and the gap to the card.
 const EDITOR_W = 384;
 const EDITOR_GAP = 14;
@@ -81,7 +86,10 @@ const clampK = (k: number) => Math.min(2, Math.max(0.25, k));
 export const edgeKey = (e: ArchEdge) => `${e.from}->${e.to}`;
 // A card's face zoomed out: a picture (a page's screenshot, a site's share image) or a logo, and
 // one line under the name: its number with its recent shape, or what a buyer said.
-export type CardFace = { image?: string | null; logo?: string | null; line?: string | null; quote?: string | null; spark?: number[] | null; down?: boolean };
+// Its shape says what kind of thing it is before its name is read: a person is a pill, what someone
+// said is a speech bubble, a promise is a bold statement, a page has its picture. Without a picture or
+// logo, its kind's icon.
+export type CardFace = { image?: string | null; logo?: string | null; line?: string | null; quote?: string | null; spark?: number[] | null; down?: boolean; shape?: "pill" | "bubble" | "statement" | "page" | null; icon?: ComponentType<{ className?: string }> | null };
 // Room between stacked cards, as Tidy leaves it.
 const FLOW_GAP = 28;
 // A zoomed-out card's face, on screen: wide enough for a short name, tall enough for three lines.
@@ -154,6 +162,8 @@ export function FreeCanvas({
   onUnlink,
   laneOf,
   laneTitle = () => "",
+  laneHead,
+  groupTitle,
   frames = [],
   onFrames,
   pins = {},
@@ -205,6 +215,10 @@ export function FreeCanvas({
   laneOf: (kind: NodeKind) => [number, number];
   // What Tidy names each lane's frame.
   laneTitle?: (lane: number) => string;
+  // A section's heading under its name (the question it answers, its pastel dot), and the heading of
+  // each group inside it ("People", "Rivals"), shown where a section holds more than one.
+  laneHead?: (lane: number) => { question: string; dot: string } | null;
+  groupTitle?: (lane: number, group: number) => string | null;
   // The frames you've drawn, and a change to them: with the cards that move along, so it saves as one edit.
   frames?: BoardFrame[];
   onFrames?: (frames: BoardFrame[], moves: Record<string, [number, number]>) => void;
@@ -299,7 +313,16 @@ export function FreeCanvas({
   // Where each card shows: where it was put, pushed down past any card above it that grew.
   const items = useMemo(() => flow(stored, heights), [stored, heights]);
   // Zoomed out, how much room each card's name has on the board before the next card over or under.
-  const room = useMemo(() => roomOf(items, heights), [items, heights]);
+  // A zoomed-out face also stays inside its section's frame, so the lanes stay readable as lanes.
+  const room = useMemo(() => {
+    const out = roomOf(items, heights);
+    for (const it of items) {
+      const f = frameOf(it.at, frames);
+      const r = out.get(it.id);
+      if (f && r) r.w = Math.min(r.w, f.at[0] + f.size[0] - it.at[0] - FRAME_PAD / 2);
+    }
+    return out;
+  }, [items, heights, frames]);
   const [hover, setHover] = useState<string | null>(null);
   // The card under the pointer (not while dragging a link): its links come forward and its hover bar shows.
   const [pointerOn, setPointerOn] = useState<string | null>(null);
@@ -391,9 +414,9 @@ export function FreeCanvas({
   // own column, linked cards level and uncrossed, a frame around each section.
   const tidy = () => {
     const { at, sections } = layered(
-      items.map((it) => ({ id: it.id, col: laneOf(it.kind)[0], group: laneOf(it.kind)[1], w: wOf(it), h: heights[it.id] ?? 80, y: it.at[1] })),
+      items.map((it) => ({ id: it.id, col: laneOf(it.kind)[0], group: laneOf(it.kind)[1], w: Math.max(wOf(it), LANE_MIN), h: heights[it.id] ?? 80, y: it.at[1] })),
       edges,
-      { pad: FRAME_PAD },
+      { pad: FRAME_PAD, groupHead: GROUP_HEAD, groupGap: 72 },
     );
     // Then the whole diagram in view, once the board has drawn it where it now sits.
     const placed = items.map((it) => ({ ...it, at: at[it.id] ?? it.at }));
@@ -970,9 +993,38 @@ export function FreeCanvas({
             const x = f.at[0] + (moving[0] ?? 0);
             const y = f.at[1] + (moving[1] ?? 0);
             const on = pickedFrame === f.id;
+            // A section Tidy laid out: its heading says what it answers and how much is in it, and each
+            // group in it gets its own heading over its top card.
+            const lane = f.id.startsWith("lane-") ? Number(f.id.slice(5)) : null;
+            const head = lane !== null ? (laneHead?.(lane) ?? null) : null;
+            const inside = items.filter((i) => frameOf(i.at, [f])?.id === f.id);
+            const groups = new Map<number, { x: number; y: number; n: number }>();
+            if (lane !== null)
+              for (const i of inside) {
+                const [c, gi] = laneOf(i.kind);
+                if (c !== lane) continue;
+                const p = groups.get(gi);
+                groups.set(gi, p ? { x: Math.min(p.x, i.at[0]), y: Math.min(p.y, i.at[1]), n: p.n + 1 } : { x: i.at[0], y: i.at[1], n: 1 });
+              }
+            const ls = 1 / Math.min(1, Math.max(view.k, 0.3));
             return (
               <div key={f.id} className="absolute" style={{ left: x, top: y, width: f.size[0], height: f.size[1] }}>
-                <div aria-hidden="true" className={cn("absolute inset-0 rounded-[14px] border bg-background/35", on ? "border-selection" : "border-dashed border-(--frame-line)")} />
+                <div aria-hidden="true" className={cn("absolute inset-0 rounded-[14px] border", lane !== null ? "bg-background/55" : "bg-background/35", on ? "border-selection" : lane !== null ? "border-border/70" : "border-dashed border-(--frame-line)")} />
+                {groups.size > 1 &&
+                  [...groups].map(([gi, gp]) => {
+                    const title = groupTitle?.(lane ?? 0, gi);
+                    if (!title) return null;
+                    return (
+                      <span
+                        key={gi}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute origin-bottom-left text-xs font-medium whitespace-nowrap text-muted-foreground"
+                        style={{ left: gp.x - f.at[0], top: gp.y - f.at[1] - 6, transform: `translateY(-100%) scale(${ls})` }}
+                      >
+                        {title} <span className="font-normal tabular-nums opacity-70">{gp.n}</span>
+                      </span>
+                    );
+                  })}
                 {!items.some((i) => frameOf(i.at, [f])) && (
                   <span className="pointer-events-none absolute inset-0 grid place-items-center text-xs text-muted-foreground">Drag cards in, or press C here</span>
                 )}
@@ -1012,11 +1064,19 @@ export function FreeCanvas({
                       e.stopPropagation();
                       setRenaming(f.id);
                     }}
-                    className={cn("absolute bottom-full left-0 mb-1 origin-bottom-left cursor-grab truncate rounded-[4px] px-1 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-selection", on ? "bg-selection text-background" : "text-muted-foreground hover:text-foreground")}
+                    className={cn(
+                      "absolute bottom-full left-0 mb-1.5 flex origin-bottom-left cursor-grab flex-wrap items-baseline gap-x-1.5 rounded-[4px] px-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection",
+                      !head && "truncate",
+                      head ? "text-sm" : "text-xs",
+                      on ? "bg-selection text-background" : head ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+                    )}
                     // The frame's name reads at screen size however far out you are.
-                    style={{ transform: `scale(${1 / Math.min(1, Math.max(view.k, 0.3))})`, maxWidth: `${f.size[0] * Math.min(1, Math.max(view.k, 0.3))}px` }}
+                    style={{ transform: `scale(${ls})`, maxWidth: `${f.size[0] / ls}px` }}
                   >
-                    {f.label}
+                    {head && <span aria-hidden="true" className={cn("size-2 shrink-0 self-center rounded-full", head.dot)} />}
+                    <span className="font-medium">{f.label}</span>
+                    {head && <span className="tabular-nums text-muted-foreground">{inside.length}</span>}
+                    {head && <span className="basis-full truncate text-xs text-muted-foreground">{head.question}</span>}
                   </button>
                 )}
               </div>
@@ -1410,19 +1470,33 @@ function CompactFace({ label, figure, face, k, h, room, on }: { label: string; f
   const lines = Math.max(1, Math.floor((maxH - 4) / 16));
   const line = face?.quote ? `“${face.quote}”` : (face?.line ?? figure);
   const nameLines = line && lines >= 2 ? lines - 1 : lines;
+  const shape = face?.shape ?? null;
+  const Icon = face?.icon ?? null;
+  const round = shape === "pill" ? "rounded-full" : "rounded-[8px]";
   return (
-    <div aria-hidden="true" className={cn("pointer-events-none absolute top-0 left-0 z-raised overflow-hidden rounded-panel bg-background shadow-card", on && "ring-2 ring-selection")}>
+    <div
+      aria-hidden="true"
+      className={cn(
+        "pointer-events-none absolute top-0 left-0 z-raised overflow-hidden bg-background shadow-card",
+        shape === "pill" ? "rounded-[999px]" : shape === "bubble" ? "rounded-[14px_14px_14px_4px]" : shape === "statement" ? "rounded-[6px] border-l-[3px] border-foreground" : "rounded-panel",
+        on && "ring-2 ring-selection",
+      )}
+    >
       {/* zoom, not a transform, so the face's box follows the name at screen size. */}
-      <div className="flex w-max items-center gap-2 px-2 py-0.5" style={{ zoom: 1 / k, minWidth: min, maxWidth: maxW, minHeight: h * k, maxHeight: maxH }}>
+      <div className={cn("flex w-max items-center gap-2 py-0.5", shape === "pill" ? "pr-3 pl-1" : "px-2")} style={{ zoom: 1 / k, minWidth: min, maxWidth: maxW, minHeight: h * k, maxHeight: maxH }}>
         {face?.image ? (
-          <img src={face.image} alt="" draggable={false} className="size-7 shrink-0 rounded-[6px] object-cover object-top ring-1 ring-border" />
+          <img src={face.image} alt="" draggable={false} className={cn("size-7 shrink-0 object-cover object-top ring-1 ring-border", shape === "pill" ? "rounded-full" : "rounded-[6px]")} />
         ) : face?.logo ? (
           <span className="grid size-7 shrink-0 place-items-center rounded-full bg-background ring-1 ring-border">
             <img src={face.logo} alt="" draggable={false} className="size-4" />
           </span>
+        ) : Icon ? (
+          <span className={cn("grid size-7 shrink-0 place-items-center bg-muted text-muted-foreground", round)}>
+            <Icon className="size-3.5" />
+          </span>
         ) : null}
         <span className="flex min-w-0 flex-col justify-center">
-          <span className={cn("block text-xs leading-4 font-medium text-foreground", nameLines >= 3 ? "line-clamp-3" : nameLines === 2 ? "line-clamp-2" : "truncate")}>{label}</span>
+          <span className={cn("block text-xs leading-4 text-foreground", shape === "statement" ? "font-semibold" : shape === "bubble" ? "italic" : "font-medium", nameLines >= 3 ? "line-clamp-3" : nameLines === 2 ? "line-clamp-2" : "truncate")}>{shape === "bubble" ? `“${unquote(label)}”` : label}</span>
           {line && lines >= 2 && (
             <span className={cn("flex items-center gap-1.5 text-xs leading-4 tabular-nums", face?.down ? "text-destructive" : "text-muted-foreground", face?.quote && "italic")}>
               <span className="truncate">{line}</span>

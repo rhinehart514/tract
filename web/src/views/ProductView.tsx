@@ -7,7 +7,7 @@
 // product, and what it's betting. Below 1024px it stacks into lists.
 
 import { AnimatePresence } from "motion/react";
-import { ArrowUp, Check, ChevronDown, ChevronRight, Layers, Plus, Search, Undo2, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, ChevronRight, Globe, Handshake, Layers, MessageCircle, MousePointerClick, Plus, Radio, Repeat, Search, Shield, Undo2, Users, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMedia } from "@/hooks/useMedia";
 import { useKeys } from "@/hooks/useKeys";
@@ -132,6 +132,22 @@ function KeysList() {
 // The board's widgets sit in Growth: the section that asks whether the business is growing.
 const GROWTH = COLUMNS.findIndex((c) => c.title === "Growth");
 const DISTRIBUTION = COLUMNS.findIndex((c) => c.title === "Distribution");
+// How each kind reads zoomed out, before its name is read: its shape and its icon. A channel is a
+// place off the product's own site (sectionKind), so it's Distribution's, drawn as a pill.
+const FACE_OF_KIND: Partial<Record<string, Pick<CardFace, "shape" | "icon">>> = {
+  audience: { shape: "pill", icon: Users },
+  intent: { shape: "bubble", icon: MessageCircle },
+  competitor: { shape: null, icon: Shield },
+  value: { shape: "statement", icon: null },
+  surface: { shape: "page", icon: Globe },
+  channel: { shape: "pill", icon: Radio },
+  partner: { shape: "pill", icon: Handshake },
+  loop: { shape: null, icon: Repeat },
+  conversion: { shape: null, icon: MousePointerClick },
+};
+// The groups a section holds that aren't a stored kind: Distribution's channels and Growth's bet,
+// at the head of their section.
+const groupTitle = (col: number, group: number): string | null => (group < 0 ? (col === DISTRIBUTION ? "Channels" : col === GROWTH ? "Bet" : null) : (COLUMNS[col]?.groups[group]?.title ?? null));
 const hostOf = (url: string | undefined): string | null => (url ? (/^https?:\/\/(?:www\.)?([^/:?#]+)/i.exec(url)?.[1]?.toLowerCase() ?? null) : null);
 // A section's width on the canvas (FreeCanvas lays sections out at this pitch).
 const LANE_W = 388;
@@ -1121,18 +1137,21 @@ export function ProductView({
       </div>
     );
   };
-  const FIRST_GROUP: Record<string, string> = { Who: "Who buys", Where: "Where they find you", Pay: "What they pay" };
   const lists = (
     <ol className="grid gap-y-8 px-4 pt-5 pb-20">
       {COLUMNS.map((col) => (
         <li key={col.title} className="min-w-0 space-y-3">
-          <h2 className="px-1 text-sm font-medium text-foreground">{col.title}</h2>
+          <h2 className="flex items-baseline gap-2 px-1 text-sm font-medium text-foreground">
+            <span className={cn("size-2 shrink-0 self-center rounded-full", AREA_BG[col.area])} aria-hidden="true" />
+            {col.title}
+            <span className="text-xs font-normal text-muted-foreground">{col.question}</span>
+          </h2>
           {col.groups.map((g, gi) => {
             const here = cards.filter((c) => c.node.kind === g.kind);
             if (gi > 0 && here.length === 0) return null;
             return (
               <div key={g.kind} className={cn("space-y-2", gi > 0 && "pt-3")}>
-                {g.label && <h3 className="px-1 text-sm text-muted-foreground">{g.label}</h3>}
+                {col.groups.length > 1 && <h3 className="px-1 text-sm text-muted-foreground">{g.title}</h3>}
                 {here.length > 0 && (
                   <ul className="space-y-2">
                     {/* Under its group's heading a card doesn't need the group's name again. */}
@@ -1155,7 +1174,7 @@ export function ProductView({
               <MenuContent>
                 {col.groups.map((g) => (
                   <MenuItem key={g.kind} onClick={() => add(g.kind)}>
-                    {g.label ?? FIRST_GROUP[col.title] ?? col.title}
+                    {g.title}
                   </MenuItem>
                 ))}
               </MenuContent>
@@ -1513,6 +1532,7 @@ export function ProductView({
     if (!n) return null;
     const r = latest(id);
     return {
+      ...FACE_OF_KIND[sectionKind(n)],
       image: pictureOf(n),
       logo: logoFor(n.label, n.url),
       line: r ? `${amount(r.value)} ${r.label}` : null,
@@ -2056,8 +2076,13 @@ export function ProductView({
                   }}
                   onLink={(from, to) => !isWidget(from) && !isWidget(to) && link(from, to)}
                   onUnlink={unlink}
-                  laneOf={(k) => (k === ("widget" as NodeKind) ? [GROWTH, -1] : k === ("channel" as NodeKind) ? [DISTRIBUTION, 0] : laneSlot(k))}
+                  laneOf={(k) => (k === ("widget" as NodeKind) ? [GROWTH, -1] : k === ("channel" as NodeKind) ? [DISTRIBUTION, -1] : laneSlot(k))}
                   laneTitle={(col) => COLUMNS[col]?.title ?? "Notes"}
+                  laneHead={(col) => {
+                    const c = COLUMNS[col];
+                    return c ? { question: c.question, dot: AREA_BG[c.area] } : null;
+                  }}
+                  groupTitle={groupTitle}
                   ghosts={ghosts}
                   claude={claudeCursor}
                   linkNote={linkNote}

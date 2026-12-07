@@ -1,9 +1,9 @@
-// The board as a diagram: a layered layout, the way flowchart tools draw a graph. Sections run
-// left to right (Market, Product, Presence, Distribution, Growth); a section is one column with
-// its groups stacked in order, and a column taller than a few cards wraps into a second one. Cards are
-// ordered so linked cards sit level with each other (barycenter sweeps, as in Sugiyama layouts),
-// which cuts the crossings, then each column is stacked tight and centred. Pure: positions in,
-// positions out.
+// The board as a diagram: sections as lanes, left to right (Market, Product, Presence, Distribution,
+// Growth), every lane starting at the same top so their headings read as one row. Inside a lane its
+// groups (People, Demand, Rivals) stack in order, each under room for its own heading, and a group
+// taller than a few cards wraps into a grid. Cards in a group are ordered so linked cards sit level
+// with each other (barycenter sweeps, as in Sugiyama layouts), which cuts the crossings. Every lane's
+// frame is as tall as the tallest, like swimlanes. Pure: positions in, positions out.
 
 export interface LayoutNode {
   id: string;
@@ -30,17 +30,23 @@ export interface Section {
 }
 
 export interface LayoutOptions {
-  // Space between sections, between columns inside one, and between cards in a column.
+  // Space between sections, between columns inside a group, and between cards in a column.
   sectionGap: number;
   columnGap: number;
   rowGap: number;
-  // How many cards a column holds before it wraps into a second.
+  // Space between two groups in a section, and the room above each group for its heading
+  // (only in a section with more than one group).
+  groupGap: number;
+  groupHead: number;
+  // How many cards a column holds before its group wraps into another column.
   maxRows: number;
   // Room inside a section's frame around its cards.
   pad: number;
 }
 
-const DEFAULTS: LayoutOptions = { sectionGap: 96, columnGap: 56, rowGap: 40, maxRows: 7, pad: 24 };
+const DEFAULTS: LayoutOptions = { sectionGap: 96, columnGap: 40, rowGap: 32, groupGap: 40, groupHead: 0, maxRows: 7, pad: 24 };
+
+type Group = { col: number; group: number; ids: string[]; cols: number };
 
 export function layered(nodes: LayoutNode[], edges: LayoutEdge[], options: Partial<LayoutOptions> = {}): { at: Record<string, [number, number]>; sections: Section[] } {
   const o = { ...DEFAULTS, ...options };
@@ -52,86 +58,85 @@ export function layered(nodes: LayoutNode[], edges: LayoutEdge[], options: Parti
     near.set(e.from, [...(near.get(e.from) ?? []), e.to]);
     near.set(e.to, [...(near.get(e.to) ?? []), e.from]);
   }
+  const h = (id: string) => byId.get(id)?.h ?? 0;
+  const w = (id: string) => byId.get(id)?.w ?? 0;
 
-  // Columns: one per section, its groups stacked in order, each starting in today's order. A
-  // section is one column, like a subgraph, so the diagram stays about as tall as it is wide.
-  const groups = new Map<number, LayoutNode[]>();
-  for (const n of [...nodes].sort((a, b) => a.col - b.col || a.group - b.group || a.y - b.y)) groups.set(n.col, [...(groups.get(n.col) ?? []), n]);
-  // A tall group wraps: the links decide which card goes in which half, after ordering.
-  type Column = { col: number; ids: string[]; x: number; w: number };
-  const columns: Column[] = [];
-  for (const list of groups.values()) {
-    const parts = Math.ceil(list.length / o.maxRows);
-    const per = Math.ceil(list.length / parts);
-    for (let i = 0; i < parts; i++) columns.push({ col: list[0]?.col ?? 0, ids: list.slice(i * per, (i + 1) * per).map((n) => n.id), x: 0, w: 0 });
+  // Sections, each a list of groups in order, each group starting in today's order.
+  const sections = new Map<number, Group[]>();
+  for (const n of [...nodes].sort((a, b) => a.col - b.col || a.group - b.group || a.y - b.y)) {
+    const list = sections.get(n.col) ?? [];
+    const last = list[list.length - 1];
+    if (last?.group === n.group) last.ids.push(n.id);
+    else list.push({ col: n.col, group: n.group, ids: [n.id], cols: 1 });
+    sections.set(n.col, list);
+  }
+  for (const list of sections.values()) for (const g of list) g.cols = Math.ceil(g.ids.length / o.maxRows);
+
+  // Left to right: each section as wide as its widest group (a wrapped group is a grid).
+  const colW = (g: Group) => Math.max(...g.ids.map(w));
+  const groupW = (g: Group) => g.cols * colW(g) + (g.cols - 1) * o.columnGap;
+  const sectionX = new Map<number, number>();
+  let x = 0;
+  for (const [col, list] of sections) {
+    sectionX.set(col, x);
+    x += Math.max(...list.map(groupW)) + o.sectionGap;
   }
 
-  // Left to right: a wider gap where a new section starts.
-  let x = 0;
-  columns.forEach((c, i) => {
-    if (i > 0) x += columns[i - 1]?.col === c.col ? o.columnGap : o.sectionGap;
-    c.x = x;
-    c.w = Math.max(...c.ids.map((id) => byId.get(id)?.w ?? 0));
-    x += c.w;
-  });
-  const colOf = new Map<string, Column>();
-  for (const c of columns) for (const id of c.ids) colOf.set(id, c);
-
-  // A column's cards stacked from the top, in its current order.
-  const y = new Map<string, number>();
-  const stack = (c: Column) => {
-    let at = 0;
-    for (const id of c.ids) {
-      y.set(id, at);
-      at += (byId.get(id)?.h ?? 0) + o.rowGap;
-    }
+  // Places every card of a section from its current order: groups top to bottom, each under its
+  // heading's room, a wrapped group filled column by column.
+  const at = new Map<string, [number, number]>();
+  const place = (col: number) => {
+    const list = sections.get(col) ?? [];
+    const head = list.length > 1 ? o.groupHead : 0;
+    let top = 0;
+    list.forEach((g, gi) => {
+      if (gi > 0) top += o.groupGap;
+      top += head;
+      const per = Math.ceil(g.ids.length / g.cols);
+      let bottom = top;
+      for (let c = 0; c < g.cols; c++) {
+        let y = top;
+        for (const id of g.ids.slice(c * per, (c + 1) * per)) {
+          at.set(id, [(sectionX.get(col) ?? 0) + c * (colW(g) + o.columnGap), y]);
+          y += h(id) + o.rowGap;
+        }
+        bottom = Math.max(bottom, y - o.rowGap);
+      }
+      top = bottom;
+    });
   };
-  columns.forEach(stack);
-  const mid = (id: string) => (y.get(id) ?? 0) + (byId.get(id)?.h ?? 0) / 2;
-  // Where a card's links pull it: the middle of the cards it's linked to in other columns.
+  for (const col of sections.keys()) place(col);
+
+  // Order: sweep right, then left, a few times; inside each group, cards sort by where their links
+  // to other sections pull them. Groups never mix.
+  const mid = (id: string) => (at.get(id)?.[1] ?? 0) + h(id) / 2;
   const pull = (id: string): number | null => {
-    const others = (near.get(id) ?? []).filter((m) => colOf.get(m) !== colOf.get(id));
+    const others = (near.get(id) ?? []).filter((m) => byId.get(m)?.col !== byId.get(id)?.col);
     return others.length ? others.reduce((s, m) => s + mid(m), 0) / others.length : null;
   };
-
-  // Order: sweep right, then left, a few times; each column sorts by where its links pull it.
+  const cols = [...sections.keys()];
   for (let sweep = 0; sweep < 6; sweep++) {
-    const order = sweep % 2 === 0 ? columns : [...columns].reverse();
-    for (const c of order) {
-      // Groups stay together, in their order; inside a group, cards follow their links.
-      const keyed = c.ids.map((id, i) => ({ id, g: byId.get(id)?.group ?? 0, k: pull(id) ?? mid(id), i }));
-      keyed.sort((a, b) => a.g - b.g || a.k - b.k || a.i - b.i);
-      c.ids = keyed.map((e) => e.id);
-      stack(c);
+    for (const col of sweep % 2 === 0 ? cols : [...cols].reverse()) {
+      for (const g of sections.get(col) ?? []) {
+        const keyed = g.ids.map((id, i) => ({ id, k: pull(id) ?? mid(id), i }));
+        keyed.sort((a, b) => a.k - b.k || a.i - b.i);
+        g.ids = keyed.map((e) => e.id);
+      }
+      place(col);
     }
   }
 
-  // Height: each column stacked tight in that order and centred on the tallest, the way a
-  // flowchart centres its ranks. The order already lines linked cards up; no gaps open to do it.
-  const heightOf = (c: Column) => c.ids.reduce((sum, id) => sum + (byId.get(id)?.h ?? 0), 0) + o.rowGap * Math.max(0, c.ids.length - 1);
-  const tallest = Math.max(...columns.map(heightOf));
-  for (const c of columns) {
-    let at = (tallest - heightOf(c)) / 2;
-    for (const id of c.ids) {
-      y.set(id, at);
-      at += (byId.get(id)?.h ?? 0) + o.rowGap;
-    }
+  // A frame around each section, all as tall as the tallest, so the lanes read as one table.
+  const out: Record<string, [number, number]> = {};
+  for (const n of nodes) {
+    const p = at.get(n.id) ?? [0, 0];
+    out[n.id] = [Math.round(p[0]), Math.round(p[1])];
   }
-
-  // Everything starts at the top: the highest card sits at 0.
-  const top = Math.min(...nodes.map((n) => y.get(n.id) ?? 0));
-  const at: Record<string, [number, number]> = {};
-  for (const n of nodes) at[n.id] = [Math.round(colOf.get(n.id)?.x ?? 0), Math.round((y.get(n.id) ?? 0) - top)];
-
-  // A frame around each section's cards.
-  const sections: Section[] = [];
-  for (const col of [...new Set(columns.map((c) => c.col))]) {
-    const ids = nodes.filter((n) => n.col === col).map((n) => n.id);
-    const x0 = Math.min(...ids.map((id) => at[id]?.[0] ?? 0));
-    const x1 = Math.max(...ids.map((id) => (at[id]?.[0] ?? 0) + (byId.get(id)?.w ?? 0)));
-    const y0 = Math.min(...ids.map((id) => at[id]?.[1] ?? 0));
-    const y1 = Math.max(...ids.map((id) => (at[id]?.[1] ?? 0) + (byId.get(id)?.h ?? 0)));
-    sections.push({ col, x: x0 - o.pad, y: y0 - o.pad, w: x1 - x0 + o.pad * 2, h: y1 - y0 + o.pad * 2 });
+  const bottom = Math.max(...nodes.map((n) => (out[n.id]?.[1] ?? 0) + n.h));
+  const frames: Section[] = [];
+  for (const [col, list] of sections) {
+    const x0 = sectionX.get(col) ?? 0;
+    frames.push({ col, x: x0 - o.pad, y: -o.pad, w: Math.max(...list.map(groupW)) + o.pad * 2, h: bottom + o.pad * 2 });
   }
-  return { at, sections };
+  return { at: out, sections: frames };
 }

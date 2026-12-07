@@ -2,6 +2,11 @@
 
 Jacob's own verdicts on rendered screens, newest first. See the design-verdicts skill.
 
+## 2026-12-07 · sections as lanes, with groups and a face per kind (Tract) · direction
+![](shots/2026-12-07-sections-as-lanes.png)
+> "I think the sections need to be more clear with different cards and ways to break this down further."
+What he reacted to: the diagram layout, where sections were small grey labels at different heights, centred columns ran into each other, and zoomed out every card was the same white box. Shipped as lanes that all start at the same top and run the same height, each headed by its pastel dot, name, count and question ("Market 11 · Where can we win?"). Inside a section, each group has its own heading and count (People, Demand, Rivals; Channels, Loops; Bet, Steps), and a card's zoomed-out face says its kind: people and channels are pills, demand is a speech bubble, a promise is a bold statement with a bar, rivals, loops and steps have their icon, and pages have their picture.
+
 ## 2026-12-07 · one board in five sections (Tract) · direction, then accept the diagram layout
 ![](shots/2026-12-07-one-board-sections.png)
 > "why can't it just be a free form canvas? · why have "things" · I'd run with five default sections … Market. Product. Presence. Distribution. Growth … Observe, Explore, Execute, Measure … Sources, drafts, tasks, agent activity, research, integrations, evidence and history … none deserves to define the experience · need to organize WAYYY better like a mermaid diagram"

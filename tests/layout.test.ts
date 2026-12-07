@@ -36,6 +36,20 @@ describe("the board as a diagram", () => {
     for (const a of nodes) for (const b of nodes) if (a !== b) expect(overlaps(at[a.id] ?? [0, 0], a.h, at[b.id] ?? [0, 0], b.h)).toBe(false);
   });
 
+  it("lines every section up at the same top, as lanes of the same height", () => {
+    const { at, sections } = layered([node("a", 0, 0), node("b", 0, 100), node("c", 0, 200), node("p", 2)], []);
+    expect(at.p?.[1]).toBe(at.a?.[1]);
+    expect(new Set(sections.map((s) => s.y)).size).toBe(1);
+    expect(new Set(sections.map((s) => s.h)).size).toBe(1);
+  });
+
+  it("leaves room for a heading above each group, only where a section has more than one", () => {
+    const { at } = layered([node("a", 0, 0), node("d", 0, 0, 1), node("p", 2)], [], { groupHead: 30, groupGap: 40, rowGap: 10 });
+    expect(at.a?.[1]).toBe(30);
+    expect(at.d?.[1]).toBe(30 + 80 + 40 + 30);
+    expect(at.p?.[1]).toBe(0);
+  });
+
   it("starts at the top", () => {
     const { at } = layered([node("x", 0, 900), node("y", 1, 1200)], [{ from: "x", to: "y" }]);
     expect(Math.min(...Object.values(at).map((p) => p[1]))).toBe(0);

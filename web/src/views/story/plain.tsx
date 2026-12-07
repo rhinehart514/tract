@@ -4,24 +4,27 @@
 
 import { hasStatus } from "@core/architecture.ts";
 import { excerpt, unquote, writtenOnly } from "@core/claimtext.ts";
-import type { ArchNode, Bet, Claim, NodeKind, NodeStatus, Reading, Workspace } from "@core/types.ts";
+import type { Area, ArchNode, Bet, Claim, NodeKind, NodeStatus, Reading, Workspace } from "@core/types.ts";
 import { cameBackWords, dayWords, OUTCOME_KINDS, shortLine, type Totals } from "@core/outcomes.ts";
 import { leadOf } from "@core/noise.ts";
 
-export type Group = { kind: NodeKind; label: string | null };
-export type Column = { title: string; groups: Group[] };
+// A group: the kind of card it holds, its tag on a card ("Demand"), and its heading in the section.
+export type Group = { kind: NodeKind; label: string | null; title: string };
+// A section: its name, the question it answers, its pastel and its groups.
+export type Column = { title: string; question: string; area: Area; groups: Group[] };
 
 // Five sections, left to right, that cover a business and its market: where it can win (Market),
 // why someone would choose it (Product), how the world meets it (Presence), how it reaches people
 // (Distribution) and whether it's growing (Growth). A section's first group is what "+ Add" makes.
 // The stored kinds don't change; this is only how they're laid out. Tidy frames each section, so
-// a person can rename, merge or split them like any frame.
+// a person can rename, merge or split them like any frame. Two groups aren't stored kinds: places
+// off the product's own site are Distribution's Channels, and the bet heads Growth (ProductView).
 export const COLUMNS: Column[] = [
-  { title: "Market", groups: [{ kind: "audience", label: null }, { kind: "intent", label: "Demand" }, { kind: "competitor", label: "Rival" }] },
-  { title: "Product", groups: [{ kind: "value", label: null }] },
-  { title: "Presence", groups: [{ kind: "surface", label: null }] },
-  { title: "Distribution", groups: [{ kind: "partner", label: null }, { kind: "loop", label: "Loop" }] },
-  { title: "Growth", groups: [{ kind: "conversion", label: null }] },
+  { title: "Market", question: "Where can we win?", area: "intelligence", groups: [{ kind: "audience", label: null, title: "People" }, { kind: "intent", label: "Demand", title: "Demand" }, { kind: "competitor", label: "Rival", title: "Rivals" }] },
+  { title: "Product", question: "Why choose us?", area: "strategy", groups: [{ kind: "value", label: null, title: "Promises" }] },
+  { title: "Presence", question: "How the world meets us", area: "creative", groups: [{ kind: "surface", label: null, title: "Pages" }] },
+  { title: "Distribution", question: "How we reach people", area: "distribution", groups: [{ kind: "partner", label: null, title: "Partners" }, { kind: "loop", label: "Loop", title: "Loops" }] },
+  { title: "Growth", question: "Is it growing?", area: "revenue", groups: [{ kind: "conversion", label: null, title: "Steps" }] },
 ];
 
 // Only things you build have a build status. People, needs and promises don't.
