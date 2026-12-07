@@ -166,6 +166,9 @@ export interface Connectors {
   // Without waiting on discovery: the tools granted for this product (by name, from the database),
   // and the ones discovery already found connected for this repo (null until it has run once).
   peek(product: string, repo: string): Promise<{ granted: string[]; connected: string[] | null }>;
+  // Links of the finds already saved for this product, dropped ones too: a search for people
+  // leaves them out, so a run only reads what's new.
+  seenLinks(product: string): Promise<string[]>;
 }
 
 export const createConnectors = (db: Sql, discover: Discover): Connectors => {
@@ -215,6 +218,7 @@ export const createConnectors = (db: Sql, discover: Discover): Connectors => {
     },
     servers: async (repo) => (await found(repo)).map((d) => d.name),
     mailDraft: async (repo) => (await found(repo)).find((d) => d.status === "connected" && d.mailDraft)?.mailDraft ?? null,
+    seenLinks: async (product) => (await db.all("select source_url from signals where product = ? and source_url is not null", product)).map((r) => str(r.source_url)),
     async peek(product, repo) {
       const on = await grants(product);
       const known = settled.get(repo);
