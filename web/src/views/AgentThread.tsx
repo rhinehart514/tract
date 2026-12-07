@@ -6,10 +6,21 @@
 import { ArrowUp, Check, ChevronDown, FileCode2, GitBranch, Hash, Loader2, Map as MapIcon, Plug, Quote, RotateCw, ShieldCheck, CircleStop, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AgentRequest, Architecture } from "@core/types.ts";
+import { CopyLine } from "@/components/patterns/CopyLine";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { ago, api } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { DRAFT_BOARD } from "./story/plain";
+
+// What to say to an agent that has the tract MCP, so it picks up what waits for one.
+export const ANSWER_ASKS = "Answer my open Tract requests";
+
+// Asked in the last few seconds: the turn you just sent.
+const fresh = (r: AgentRequest) => {
+  const t = Date.parse(r.createdAt.includes("T") ? r.createdAt : `${r.createdAt.replace(" ", "T")}Z`);
+  return !Number.isNaN(t) && Date.now() - t < 15_000;
+};
 
 // The agent's answer, without the "Proposed on branch x:" prefix older answers carry.
 const answerOf = (r: AgentRequest) => r.response.replace(/^Proposed on branch [a-z0-9-]+:\s*/, "");
@@ -105,8 +116,14 @@ function Turn({
   onStop: () => void;
 }) {
   const sel = labels(r.selection);
+  // The question you just sent stays in view where you asked it, however long the panel above it.
+  const row = useRef<HTMLLIElement>(null);
+  const [mine] = useState(() => fresh(r));
+  useEffect(() => {
+    if (mine) row.current?.scrollIntoView({ block: "nearest" });
+  }, [mine]);
   return (
-    <li className="space-y-2">
+    <li ref={row} className="space-y-2">
       <div className="ml-8 rounded-item bg-muted px-3 py-2 text-sm text-foreground">
         {sel.length > 0 && <p className="mb-1 truncate text-xs text-muted-foreground">On {sel.join(", ")}</p>}
         <p className="whitespace-pre-wrap">{r.asked}</p>
@@ -117,16 +134,43 @@ function Turn({
             <span className="font-medium text-foreground">{r.agent || "Agent"}</span>
             <span className="tabular-nums">{ago(r.createdAt)}</span>
           </p>
-          {r.status === "open" && (
-            <>
-              <p className="mt-1 text-muted-foreground">Waiting for an agent connected with tract mcp.</p>
-              {runner && (
-                <Button size="sm" variant="ghost" className="-ml-2.5 h-7" onClick={onRun}>
-                  Run with {runner}
+          {r.status === "open" &&
+            (runner ? (
+              <>
+                <p className="mt-1 text-muted-foreground">Waiting to start.</p>
+                <div className="flex gap-1">
+                  <Button size="sm" variant="ghost" className="-ml-2.5 h-7" onClick={onRun}>
+                    Run with {runner}
+                  </Button>
+                  <Button size="sm" variant="ghost" className="h-7" onClick={onStop}>
+                    Cancel
+                  </Button>
+                </div>
+              </>
+            ) : r.instruction.trim() === DRAFT_BOARD.trim() ? (
+              // The empty board already says how to connect an agent for its draft.
+              <div className="flex items-center gap-1">
+                <p className="mt-1 flex-1 text-muted-foreground">No agent is connected yet. The board says how to connect one.</p>
+                <Button size="sm" variant="ghost" className="h-7" onClick={onStop}>
+                  Cancel
                 </Button>
-              )}
-            </>
-          )}
+              </div>
+            ) : (
+              // No agent can pick it up yet: say so, and the one thing that connects one.
+              <div role="status" className="mt-1.5 space-y-2 rounded-tile p-3 ring-1 ring-border">
+                <p className="text-foreground">No agent is connected, so this waits here.</p>
+                <p className="text-xs text-muted-foreground">In Claude Code (or any agent with the tract MCP), inside this repo, say:</p>
+                <CopyLine text={ANSWER_ASKS} label="What to say to your agent" />
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs text-muted-foreground">
+                    Not set up? <code className="font-mono">tract connect</code> says what to paste.
+                  </p>
+                  <Button size="sm" variant="ghost" className="-mr-2 h-7" onClick={onStop}>
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            ))}
           {r.status === "running" && <Steps steps={r.steps.length ? r.steps : ["Starting"]} live />}
           {r.status === "done" && (
             <>

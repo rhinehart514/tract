@@ -12,6 +12,8 @@ export type PaletteItem = {
   group: "Cards" | "GTMs" | "Facts" | "Commands";
   label: string;
   meta?: string;
+  // More words it answers to, never shown: a card's line and kind ("price" finds a pay step).
+  terms?: string;
   keys?: string;
   dot?: string;
   icon?: "card" | "gtm" | "fact" | "command" | "ask";
@@ -53,12 +55,21 @@ export function CommandPalette({ open, onOpenChange, items: given, commands = []
   const [cursor, setCursor] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   const shown = useMemo(() => {
-    const hits = items.filter((i) => at(i.label, q.trim()) >= 0 || (q.trim() && i.meta?.toLowerCase().includes(q.trim().toLowerCase())));
-    // Grouped in a fixed order, the best match (earliest in the label) first within each group.
+    const query = q.trim().toLowerCase();
+    // Every word typed has to be somewhere in the row: its name, its meta, or the words it answers to.
+    const words = query.split(/\s+/).filter(Boolean);
+    const said = (i: PaletteItem) => `${i.label} ${i.meta ?? ""} ${i.terms ?? ""}`.toLowerCase();
+    const hits = items.filter((i) => at(i.label, query) >= 0 || words.every((w) => said(i).includes(w)));
+    // Where it matched: in the name first (the earlier the better), then anywhere else.
+    const rank = (i: PaletteItem) => {
+      const n = at(i.label, query);
+      return n >= 0 ? n : 1000;
+    };
+    // Grouped in a fixed order, the best match first within each group.
     return GROUPS.flatMap((g) =>
       hits
         .filter((i) => i.group === g)
-        .sort((a, b) => Math.max(0, at(a.label, q.trim())) - Math.max(0, at(b.label, q.trim())))
+        .sort((a, b) => rank(a) - rank(b))
         .slice(0, g === "Commands" ? 8 : 6),
     );
   }, [items, q]);

@@ -107,6 +107,10 @@ export const requests: AgentRequest[] = [
   req({ id: 3, asked: "Check the live page", status: "failed", response: "Couldn't reach strelva.com: the request timed out after 10 seconds." }),
 ];
 
+// An ask with no agent connected to pick it up, and a draft waiting the same way.
+export const unanswered: AgentRequest = req({ id: 5, asked: "What should I post this week?", status: "open", selection: [] });
+export const draftWaiting: AgentRequest = req({ id: 6, asked: "Draft from the code", status: "open", selection: [], instruction: DRAFT_BOARD });
+
 // Claude drafting an empty board, mid-way.
 export const drafting: AgentRequest = req({ id: 4, asked: "Draft from the code", status: "running", selection: [], instruction: DRAFT_BOARD, progress: "Reading the README", steps: ["Reading the board", "Reading the README"] });
 

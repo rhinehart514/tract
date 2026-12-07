@@ -24,9 +24,19 @@ const openBet = async (page: Page) => {
 };
 const cardNamed = (page: Page, label: string) => page.getByRole("button", { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( |$)`) });
 // The GTMs open from the GTM's name in the top bar; what needs a look, from the one pill beside Find.
+// A ⌘K command, run by name: Compare, Replay, checkpoints and (with one GTM) the GTMs list live there.
+const command = async (page: Page, name: string) => {
+  await page.getByRole("button", { name: "Find", exact: true }).click();
+  await page.getByRole("combobox").fill(name);
+  await page.getByRole("option", { name: new RegExp(`^${name}`) }).first().click();
+};
+// The GTM's name shows in the top bar once there are two; with one, ⌘K opens the list.
 const gtms = async (page: Page) => {
   const list = page.getByRole("region", { name: "GTMs" });
-  if (!(await list.isVisible())) await page.getByRole("button", { name: /^GTM:/ }).click();
+  if (await list.isVisible()) return list;
+  const menu = page.getByRole("button", { name: /^GTM:/ });
+  if (await menu.isVisible()) await menu.click();
+  else await command(page, "GTMs:");
   return list;
 };
 const look = (page: Page) => page.getByRole("button", { name: /^To look at:/ }).click();
@@ -136,7 +146,7 @@ test("GTMs: a blank one named as it's made, compared, opened, and removed", asyn
   await expect(cardNamed(page, "Agency owners")).toHaveCount(0);
   await expect.poll(() => fileHas("name: Pest pros, packs of 40"), { timeout: 5000 }).toBe(true);
 
-  await (await gtms(page)).getByRole("button", { name: "Compare" }).click();
+  await command(page, "Compare GTMs");
   const compare = page.getByRole("dialog", { name: /^Compare 2 GTMs/ });
   await expect(compare.getByRole("region")).toHaveCount(2);
   await compare.getByRole("region", { name: "Main" }).getByRole("button", { name: "Open" }).click();
@@ -337,6 +347,9 @@ test("on a phone: what waits on you is a deck, and See all shows the list", asyn
   await page.setViewportSize({ width: 390, height: 844 });
   const deck = page.getByRole("region", { name: "Waiting on you" });
   await expect(deck.getByText(/^Needs you · \d+/)).toBeVisible();
+  // The deck's count is the product tab's: one list, one number.
+  const n = Number(/· (\d+)/.exec((await deck.getByText(/^Needs you/).textContent()) ?? "")?.[1] ?? -1);
+  await expect(page.getByRole("navigation", { name: "Products" }).getByRole("button", { name: /^Strelva/ }).getByLabel(`${n} waiting on you`)).toBeVisible();
   await deck.getByRole("button", { name: "See all" }).click();
   await expect(deck.getByRole("list", { name: /Waiting on you/ })).toBeVisible();
 });
@@ -428,6 +441,8 @@ test("an agent's run from any harness lands live: the run, the feed, a number th
     await expect(run.getByText("“make agents the front door”")).toBeVisible();
     await expect(run.getByText("Added 2")).toBeVisible();
     await expect(page.getByRole("region", { name: "Every write" }).getByText(/added “Change receipt”/)).toBeVisible();
+    // Checkpoints aren't in the default panel: ⌘K brings them in.
+    await command(page, "Checkpoints");
     await expect(page.getByRole("region", { name: "Checkpoints" }).getByText("Before agents")).toBeVisible();
     // Kept as one: both changes in the run settle.
     await run.getByRole("button", { name: "Keep the run" }).click();
@@ -450,7 +465,7 @@ test("replay steps through the day read-only; checks list what to fix; the trust
   await expect.poll(() => fileHas(/id: guides[\s\S]*?at:\n\s+- \d+/), { timeout: 5000 }).toBe(true);
   await page.getByRole("tab", { name: /^Activity/ }).click();
   await expect(page.getByRole("region", { name: "Every write" }).getByText(/moved “Guides”/)).toBeVisible({ timeout: 5000 });
-  await page.getByRole("button", { name: "Replay today" }).click();
+  await command(page, "Replay today");
   const replay = page.getByRole("region", { name: "Replay" });
   await expect(replay).toBeVisible();
   await page.keyboard.press("ArrowRight");
