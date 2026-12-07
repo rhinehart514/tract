@@ -1,12 +1,39 @@
 {
-  "name": "tract",
+  "name": "tract-gtm",
   "version": "0.1.0",
-  "private": true,
-  "description": "Go-to-market as code: each product's strategy in a .tract file next to its code, read by your coding agent, checked on every commit.",
+  "description": "Your coding agent runs your go-to-market from a .tract file in your repo. Every claim in your copy is checked against your code on each commit, and nothing reaches a buyer without your yes.",
+  "keywords": [
+    "go-to-market",
+    "gtm",
+    "mcp",
+    "mcp-server",
+    "claude-code",
+    "claude",
+    "codex",
+    "marketing",
+    "founder",
+    "cli"
+  ],
+  "homepage": "https://github.com/rhinehart514/tract#readme",
+  "bugs": "https://github.com/rhinehart514/tract/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rhinehart514/tract.git"
+  },
+  "license": "MIT",
+  "author": "Jacob Rhinehart",
+  "mcpName": "io.github.rhinehart514/tract",
   "type": "module",
   "bin": {
     "tract": "./bin/tract.mjs"
   },
+  "files": [
+    "bin/",
+    "dist/",
+    "!dist/web/**/*.map",
+    "LICENSE",
+    "README.md"
+  ],
   "engines": {
     "node": ">=24.15"
   },
@@ -18,40 +45,42 @@
     "lint": "eslint .",
     "test": "vitest run",
     "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm e2e",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "build:node": "node scripts/build-node.ts",
+    "prepublishOnly": "pnpm build && pnpm build:node"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.337",
-    "@base-ui/react": "1.9.0",
     "@electric-sql/pglite": "0.6.1",
     "@electric-sql/pglite-pgvector": "0.1.1",
-    "@fontsource-variable/geist": "^5.3.0",
-    "@fontsource-variable/geist-mono": "^5.3.0",
     "@hono/node-server": "2.1.11",
     "@hono/zod-validator": "0.9.1",
     "@modelcontextprotocol/server": "2.4.0",
+    "hono": "4.13.23",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@base-ui/react": "1.9.0",
+    "@eslint/js": "10.0.1",
+    "@fontsource-variable/geist": "^5.3.0",
+    "@fontsource-variable/geist-mono": "^5.3.0",
+    "@playwright/test": "1.65.2",
+    "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-query": "5.108.4",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
-    "hono": "4.13.23",
+    "eslint": "10.16.0",
+    "eslint-plugin-react-hooks": "7.1.1",
     "lucide-react": "1.85.0",
     "motion": "14.14.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "tailwind-merge": "3.7.2",
-    "yaml": "2.9.1",
-    "zod": "4.6.7"
-  },
-  "devDependencies": {
-    "@eslint/js": "10.0.1",
-    "@playwright/test": "1.65.2",
-    "@tailwindcss/vite": "4.3.5",
-    "@types/node": "26.6.11",
-    "@types/react": "19.3.3",
-    "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.3.0",
-    "eslint": "10.16.0",
-    "eslint-plugin-react-hooks": "7.1.1",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0",

@@ -1,0 +1,14 @@
+{
+  "name": "tract",
+  "description": "Tract: go-to-market that lives in your repo and is checked against your code.",
+  "owner": { "name": "Jacob Rhinehart", "url": "https://github.com/rhinehart514" },
+  "plugins": [
+    {
+      "name": "tract",
+      "source": "./",
+      "description": "Your coding agent runs your go-to-market from a .tract file in your repo, with every claim checked against your code.",
+      "category": "productivity",
+      "tags": ["go-to-market", "marketing", "launch", "mcp"]
+    }
+  ]
+}

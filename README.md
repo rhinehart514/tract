@@ -1,199 +1,73 @@
 # Tract
 
-Go-to-market as code. Each product's strategy lives in a `.tract` file next to its code: the promise, the facts it may
-say (each tied to the code that proves it), the bet it's making and the test that decides it, and the board. Your coding
-agent reads it through MCP, `tract check` keeps the facts true on every commit, and once a week it tells you which
-products to keep, kill or scale. Nothing reaches a buyer without a person's yes.
+Tract lets your coding agent run your go-to-market from a file in your repo.
 
-## Three contexts
+It's for the solo founder who ships with Claude Code and can build almost anything, but keeps hitting the same
+wall: getting it in front of people who pay.
 
-| Context | Owns |
-|---|---|
-| **Product Truth** | The Offer (one primary promise, audiences, pricing), claims anchored to code, strategy rules, proposals |
-| **Live Signal** | Signals (what people said and did), the people and companies behind them |
-| **Strategy Canvas** | Coherence alerts, and the gate: what waits on a person |
+Your agent already knows your code. Tract gives it the rest: one `.tract` file next to the code holds who you
+sell to, the promise, the price, the facts your copy is allowed to state, and the bet you're making. Claude
+Code, Codex or Cursor reads and changes it through Tract's MCP server, and you watch every change land in the
+Tract app.
 
-They change each other only through domain events (`CodeClaimChanged`, `SignalsDismissed`, …). See [GLOSSARY-MAP.md](./GLOSSARY-MAP.md) and [docs/adr](./docs/adr).
+Every claim in your copy points at the code that proves it. A commit hook runs `tract check`, so when a change
+makes a claim untrue, the commit stops and names the claim, before a buyer ever reads it.
 
-## Invariants the system enforces
+Every bet has a stop rule: "if fewer than 5 agencies pay by March 1, I stop." Tract counts toward it and tells
+you when to quit, keep going, or scale.
 
-- Each GTM has exactly one promise: the product's, unless the GTM sets its own (docs/adr/0013).
-- A fact proven by code is checked the first time Tract sees it, and stays confirmed only while that proof matches. When code changes it, the fact goes stale, copy using it can't be approved, and an alert appears. A fact only docs back waits for a person.
-- Copy can't be approved on an unverified fact (never overridable) or past a word or length limit (unless a person gives a reason). Any edit, or a new recipient, takes the approval back.
-- Tract never sends. An approved email goes into your Gmail drafts (through Claude's Gmail connector, allowed only to create that one draft); anything else you copy and post yourself.
-- Claude edits the board directly; every change it makes can be undone, and it never changes a card a person wrote. Claude only suggests copy, rules and offer changes; a person approves them. Only a person sets a product's bet.
+Nothing reaches a buyer without your yes. Agents draft and propose; you approve in the app. Tract never sends
+anything itself.
 
-## Files
+![A fact going red: tract check passes, an edit removes the line that proves a fact, tract check fails, and the app shows the fact with no proof](docs/media/demo.gif)
 
-```
-your-repo/
-  strelva.tract    the product's whole go-to-market (see docs/adr/0007): promise, buyer, offer, bet,
-                   facts with proof and confirmations, rules, the board and Claude's last changes, briefs,
-                   and the public copy (hero, pricing, pages, posts, emails, changelog)
-  .ignore          *.tract, so coding agents' searches skip it
-~/.tract/you.tract the buyer every product shares, where you post, your voice
-```
+## Install
 
-People data (finds, drafts, readings, results, tool permissions) lives in Postgres, embedded on your
-machine through PGlite, in `~/.local/share/tract/tract.pg`, never in git. A small background process
-keeps it open while Tract, the CLI or an agent uses it, and stops on its own after. The first start
-moves everything from the old `tract.db` into it and leaves that file untouched as a backup; `tract store`
-says where things are, and `tract store export <file.db>` writes every row back into a SQLite file.
-
-## Use
-
-Once per computer:
+You need Node 24.15 or newer.
 
 ```bash
-pnpm install && node bin/tract.mjs setup   # tract on your PATH, the app built, Tract in ~/Applications, the MCP in Claude Code and Codex
+npm install -g tract-gtm
 ```
 
-Open **Tract** from Applications (or Spotlight). It opens on the product with the most waiting on you. The product
-menu at the top left switches products, starts another one and opens Settings.
+And in Claude Code, the plugin (the MCP server plus a skill that tells Claude when to use it):
 
-In Claude Code, inside any product repo:
+```
+/plugin install tract --marketplace rhinehart514/tract
+```
 
-- `/mcp__tract__start` reads the code, writes the `.tract` file (one promise, who it's for, facts tied to the code, all
-  unconfirmed), proposes the first board and hands you its link.
-- `/mcp__tract__ship` after a change: a changelog entry, posts for your channel and community checked against the
-  facts and waiting for your yes, and any fact the change affects.
-- `/mcp__tract__status` once a week: keep, kill or scale for each product, and the one next move.
+## First run
 
-From the terminal:
+Inside your product's repo:
 
 ```bash
-tract init            # a blank .tract file here
-tract status          # every product: bet, test, number, and what waits on you first (as the app lists it)
-tract check           # fails when a fact's proof changed or is gone; --strict also fails on warnings; --web also reads pages facts rest on
-tract hooks           # before every commit, check the facts against what's being committed
-tract facts           # each fact: proven by code, you said it's true, waiting on you, proof gone, changed since you checked
-tract facts confirm --all
-tract                 # the board at http://127.0.0.1:4317 (--no-open: don't open a window)
-tract register [dir]  # add a repo with a .tract file to Tract (~/ works, here and in the app)
-tract mcp             # the agent interface over stdio
-tract connect         # what to paste to add the MCP to Codex, T3 Code, Cursor, Windsurf, Zed or anything else
-tract watch           # every write to this product as it lands, in plain words, with the run it belongs to
-tract ci              # the GTM's checks (bet, copy, facts, links, numbers, frames); exits 1 on a red, GitHub annotations in Actions
-tract channels [id]   # how each channel works today: limits, rules, APIs, each with its source
-tract people          # where each person or company stands (asked, told, tried, paid, left, quiet), with the evidence; stays on this machine
-tract subjects        # the real things the GTM is about (audiences, rivals, partners, channels, markets), each kept once
-tract subjects merge <a> <b>   # a and b are one thing: every card, rule and claim on a moves to b; a's id stays in b's history
-tract doctor          # data, app build, Tract app, and the MCP in Claude Code and Codex
+tract start
 ```
 
-### Going fast with agents
+Claude reads your code and drafts the file: the name, the promise, who it's for and facts tied to the code. It
+lays out your first board, checks each fact against the code and opens the board. Nothing it wrote counts until
+you've looked at it there. Without Claude Code, `tract start` writes the file from your README and
+`package.json` and tells you how to get Claude's draft.
 
-Any agent on `tract mcp` (Claude Code, Codex, Cursor, T3 Code, which runs Codex and Claude Code with their own
-settings) works the same board, and Tract shows who did what:
+## What's in the file
 
-- Runs. An agent calls `begin_run` with what you asked; everything it changes until the next one is one run, named
-  after your ask. Asks you make from the app name their run themselves. The Activity tab shows each run waiting on
-  you with what it did in the end (a card added then changed is just added), and Keep the run / Undo the run take
-  it as one. Tab and U on the board do the same for the latest run.
-- Every write, live. Your edits, each agent's, numbers from tools, the bet, and the `.tract` file changed outside
-  Tract (a git checkout, a hand edit) as one feed in the Activity tab, in `tract watch`, and over MCP (`get_activity`).
-- Checks, like CI. The pill in the top bar runs on every write: a bet without a stop rule or a date, copy that fails
-  its checks or is out saying something no longer true, facts without proof, links that don't load, live cards with
-  no number, empty frames. Agents get the reds back after every board change and from `get_checks`; Ask Claude to
-  fix the reds files one ask.
-- Checkpoints and forks. Save the board before a big pass (you, or an agent with `save_checkpoint`) and go back in
-  one click; an agent going back only takes back agents' cards. Fork the GTM to try something wild, then Compare.
-- Replay today. Scrub through the day's boards; cards that changed most glow. "Keeps changing" in the Activity tab
-  lists cards rewritten four or more times, with Ask why.
-- Numbers under the top bar. Every connected number with its line; a drop of a fifth or more turns red and names
-  the agent change before it ("down 46% since Codex's change at 3:12").
-- Ask while Claude works: asks queue, and a system notification says when one finishes or something new waits.
-- Keep agents' board changes as they land: a switch in the Activity tab, off until you turn it on. Copy, publishing
-  and sending always wait for you. No agent tool can turn it on.
-
-Agents (added by `tract setup`): `{ "tract": { "command": "node", "args": ["<tract>/bin/tract.mjs", "mcp"] } }`. Start: `list_products`, `get_portfolio`, `start_product`, `open_board`, and the prompts `start`, `ship` and `status`. Read: `get_offer`, `get_signals`, `get_coherence_alerts`,
-`get_architecture`, `get_assets`, `get_channels`, `get_channel` (the distribution index, typed output), `get_subjects` (audiences, rivals, partners, channels and markets, each once, with the cards, rules and claims on it; typed). Safe writes: `add_signal` (something seen that matters), `suggest_asset` (copy, including replies, waiting for a yes),
-`propose_offer_change`, `propose_rule`, `propose_same_subject` (two subjects are one thing; a person folds them), `propose_fact_change` (new words, a new proof or dropping a fact the code moved; a person accepts it), `propose_architecture` (changes the board; undoable, never a person's cards; answers with the checks it left), `link_evidence`, `record_reading`, `write_brief`, `resolve_agent_request`.
-Working fast: `begin_run`, `get_activity` (since an id), `get_runs`, `get_checks`, `save_checkpoint`, `list_checkpoints`, `restore_checkpoint` (agents' cards only), `fork_gtm`. The server's instructions tell every harness this loop.
-Never exposed: approve, override, commit, confirm, send.
-
-The app works like a design tool (pen.dev, Figma). A product's `.tract` file holds its GTMs the way a design
-file holds pages: Landlords at $295, Pest pros in packs of 40, each with its own bet and its own board.
-
-- Top bar, one row: the product, the open GTM (its name opens the GTMs, each with a ring for how far its bet's test
-  has got, Compare, and the file it's saved in) and its numbers; what Claude is
-  doing, one pill for everything that needs a look (the Inbox of what waits on you, the checks, Getting started),
-  and ⌘K. There is no left panel: the canvas takes the width.
-- Layers: the open GTM's cards grouped by the frames you drew, floating over the Map's corner from the layers
-  button in the tool bar, remembered open or closed.
-- Canvas: cards drawn as what they are (a person or company, a quote, a page, a number, a bet, a statement,
-  stages, a channel, a group, a note), one pastel dot for the part of the go-to-market they're in. Draw frames
-  (F frames the selection, Tidy draws one per lane). Things waiting on you pin onto the card they're about.
-  The floating bar holds only the tools: select (V), card (C), note (N) and the zoom.
-- Right: the Card tab, an inspector like pen.dev's for the open card (its name and line, then fixed sections: next,
-  result, where it sits on the board, their words, proof, the live page, copy, what changed, and its properties
-  folded at the foot; a section with nothing in it stays out of the way), with the ask box at its foot: an open
-  card is where you ask about it. With no card open, the Claude tab: the bet card (ring, stop rule, + 1
-  when a sale lands, Keep and scale / Test longer / Kill it), Claude's last change edit by edit, and the
-  conversation, with the ask box under it. Activity is the other tab.
-- ⌘K (or /) finds any card, GTM, fact or command, with a preview.
-
-How it feels to use:
-
-- Coming back after a while, a catch-up pass walks what happened ("Since Wednesday, 1 of 6"): each step brings
-  its card to the middle with its one action; the right arrow moves on, Esc goes to the board.
-- While Claude works you see its cursor on the board. Its new cards arrive faded; Tab (or K) keeps them, U undoes.
-- Double-click a card to edit its name and line where it sits. Alt plus the arrow keys jumps card to card; Enter
-  opens one.
-- Links stay hairlines until you point at or select a card; then its links come forward saying what they are (finds,
-  tries, pays) and the share that got through. P on a buyer (or Follow their path) lights their route to what they pay.
-- Cards show what they are at any zoom: a page's picture, a channel's logo, a number with its line (red when it
-  dropped), or a buyer's own words. What's wrong sits on the card as a red or amber dot; G keeps only what blocks the
-  bet bright. Point at a card and its one or two actions float over it.
-- A result that lands runs along the links into its card and pops its "+N"; cards an agent just wrote glow in that
-  agent's colour for a minute and a half.
-- Zoom out past about half and each frame becomes its totals ("592 visits"), with thick arrows for the links
-  between frames.
-- A number a connected tool reports can be the bet's count: it counts itself, and a rise floats up off its card.
-- History (the Activity tab or ⌘K) lists your edits and Claude's together; undo to any point. "?" lists every key.
-
-Finding what you can do, without knowing the keys:
-
-- Select a card and a small bar floats over it: Edit, Ask Claude, Frame, More (two or more: Frame them, Ask
-  Claude, Delete). On one of Claude's new cards it says Keep or Undo. Each button shows its key.
-- Right-click anything (a card, a selection, a link, a frame, the empty board) for every action on it, with keys.
-- One line at the foot of the canvas says what you can do right now, and stops once you've used it three times.
-- An empty board offers three starter cards (who you sell to, where they find you, what they pay); an empty frame
-  says to drag cards in.
-- ⌘K finds actions by their verb ("keep", "frame", "count", "overview"), not only cards and GTMs.
-- Getting started sits at the foot of what needs a look, folded to its progress under the Inbox and the checks; open it for four first steps (write the bet, keep Claude's first board, count a sale,
-  publish or send one piece of copy), ticks them off as they happen, and hides for good.
-
-Claude changes the board directly and never touches a card you wrote. Its first draft of an empty board is kept as
-it lands; after that its new cards are dashed until you keep the change, and the Claude tab lists every edit with
-Keep all / Undo all. ⌘Z undoes your own edits first, then Claude's change if you haven't kept it. Copy Claude writes
-waits for your yes, checked against your facts; you publish it into the repo or send it yourself. A bet starts from
-what your file says (buyer, price, a test four weeks out) or from what you type; dates without a year mean the next
-one. Settings (tools Claude may read, you, rules) and starting a product open as sheets; without Claude Code you
-can still start with a blank board. A product whose `.tract` file went missing offers to bring it back from git.
-Below 1024px: GTM chips, what waits on you as a deck you swipe (the bet is asked for once, in its sentence), the bet, then the cards by lane.
-
-If the Claude Code CLI is installed, the app starts it headless for each request, with Tract's read and propose
-tools and read-only access to the repo: no shell, no edits, no web. Otherwise any agent on `tract mcp` picks it up.
-Your click is the only way anything goes out.
-
-Tools: Tract builds no integrations. Connect tools in Claude (claude.ai/settings/connectors: Vercel, Gmail, Stripe,
-HubSpot and the rest), then turn on what Claude may read for each product in Settings.
-Agents get only tools whose names read (get, list, search…) and never ones that could change, send or expose secrets; a
-tool that can't be limited that way (one catch-all `exec`) can't be turned on. Runs use Claude Code's restricted mode,
-so your own Claude settings and allow rules never apply, and anything Tract didn't name is denied. Numbers land on cards
-as readings; notable things land as finds. Only a person turns a tool on: no MCP tool can.
-
-Try it: copy `tests/fixtures/strelva` somewhere and run `tract` there. (`examples/strelva` still has the old `gtm/`
-folder; `tract migrate` brings a repo like it forward.)
-
-## Develop
-
-```bash
-pnpm dev                          # the app with hot reload (it talks to a running `tract`)
-pnpm check                        # typecheck, lint, unit tests, build, browser tests
-pnpm e2e --update-snapshots       # after a visual change you meant: new reference screenshots
+```yaml
+product: strelva
+promise: Your agent can build each client exactly what they need. Strelva lets you sell it to the next fifty, safely.
+buyer: Owner of a code-first agency running client sites on monthly care plans
+facts:
+  - id: approval
+    says: Nothing goes live without the owner's yes on the exact version they saw
+    proof: DECISIONS.md#Nothing goes live without it
+bet:
+  says: Agencies pay for a safe way to let agents change client sites
+  test:
+    by: 2027-03-01
+    pass: 5 agencies on a paid plan
 ```
 
-`pnpm check` is the gate: it passes before anything ships. Every component in its states (long text, empty, loading,
-error) is at `#/dev` in the app, on Strelva's data. COMPONENTS.md says what each one is for.
+Plus the board, the copy waiting for your yes, and what your agents changed and why. It's plain YAML, it lives
+in git, and your people data (leads, replies, results) stays on your machine, never in the repo.
+
+How it works underneath, every command and every agent tool: [docs/how-it-works.md](docs/how-it-works.md).
+
+MIT licensed.
