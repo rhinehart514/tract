@@ -44,6 +44,17 @@ export const belowNotes = (a: Architecture, ids: string[]): [number, number] => 
   return clearFrom(x, y, a.nodes);
 };
 
+// The first clear spot inside a frame, row by row from its top left; below it when it's full.
+// `others` are the cards to keep clear of (the ones not moving).
+export const intoFrame = (frame: { at: [number, number]; size: [number, number] }, others: ArchNode[]): [number, number] => {
+  const [fx, fy] = frame.at;
+  const [fw, fh] = frame.size;
+  const pad = GAP * 2;
+  for (let y = fy + pad + GAP; y + CARD_H <= fy + fh; y += CARD_H + GAP)
+    for (let x = fx + pad; x + CARD_W <= fx + fw; x += CARD_W + GAP) if (!overlaps(x, y, others)) return [Math.round(x), Math.round(y)];
+  return clearFrom(fx + pad, fy + fh + GAP, others);
+};
+
 // A card id from words: lowercase-with-dashes, not taken yet.
 export const freeId = (a: Architecture, base: string): string => {
   const slug =

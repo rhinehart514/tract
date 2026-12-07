@@ -427,6 +427,8 @@ export interface BoardChange {
   run?: string;
   // Lines (from->to) it drew or rewrote. Like cards it added, they wait until kept and undo with it.
   lines?: string[];
+  // Cards it moved when asked to arrange the board (arrange_board). Undoing it puts them back.
+  moved?: string[];
 }
 
 export interface ArchEdge {

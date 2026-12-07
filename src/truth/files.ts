@@ -101,6 +101,8 @@ const HistorySchema = z
       run: z.string().max(40).optional(),
       // Lines (from->to) Claude drew or rewrote in this change: undoing it takes them back.
       lines: z.array(z.string()).optional(),
+      // Cards Claude moved when asked to arrange the board: undoing it puts them back, yours too.
+      moved: z.array(z.string()).optional(),
       board: BoardSchema,
     }),
   )

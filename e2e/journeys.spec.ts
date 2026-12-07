@@ -63,6 +63,8 @@ test.afterAll(() => writeFileSync(FILE, original));
 
 test("the bet: written in place, counted by hand, tested longer, killed with a reason", async ({ page }) => {
   await page.mouse.click(700, 120);
+  // The bet opens when you ask for it: its suggestion in the thread.
+  await page.getByRole("button", { name: "Write the bet" }).first().click();
   await page.getByLabel("Who will pay").click();
   await page.keyboard.type("agency owners");
   await page.getByLabel("What they pay for").click();
@@ -266,6 +268,9 @@ test("without Claude Code, a repo starts blank and gets its first card", async (
 });
 
 test("coming back after a while: the catch-up pass until you finish it, then the board", async ({ page, context }) => {
+  // Something happened while you were away: a new number. (Claude's changes are in the thread, not the tour.)
+  const db = await storeOf();
+  await createReadings(db).record({ product: "strelva", nodeId: "waitlist", label: "sign-ups", value: 12, period: "this week", source: "Vercel" });
   await context.addInitScript(() => {
     localStorage.setItem("tract:view", "map");
     if (!sessionStorage.getItem("seeded")) {
@@ -280,7 +285,7 @@ test("coming back after a while: the catch-up pass until you finish it, then the
   // Leaving before it's done (a reload here) doesn't count as having looked: it's still there.
   await page.reload();
   await expect(pass).toBeVisible();
-  // It walks what happened while you were away; what waits on you stays in Start here.
+  // It walks what happened while you were away; what waits on you stays in the pill.
   await expect(pass.getByText("Waiting on you")).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(pass).toBeHidden();
@@ -288,6 +293,8 @@ test("coming back after a while: the catch-up pass until you finish it, then the
   await page.reload();
   await expect(cardNamed(page, "Agency owners")).toBeVisible();
   await expect(pass).toBeHidden();
+  await db.run("delete from signal_readings where product = 'strelva'");
+  await db.close();
 });
 
 test("the app opens on the portfolio home: one count, ranked decisions, rows that open products, Back comes home", async ({ page, request }) => {

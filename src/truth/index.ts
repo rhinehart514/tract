@@ -12,7 +12,7 @@ import type { EventBus } from "../shared/events.ts";
 import { json, num, str, type Sql } from "../shared/sql.ts";
 import { writtenOnly } from "../core/claimtext.ts";
 import { addressFingerprint, parseAnchor, readAnchor, type WebProof, type WebRead } from "./anchors.ts";
-import { applyByAgent, keepChange, listHistory, readProduction, undoAgent, writeProduction } from "./architecture.ts";
+import { applyByAgent, arrangeByAgent, keepChange, type Arrangement, listHistory, readProduction, undoAgent, writeProduction } from "./architecture.ts";
 import { addPage, listPages, openPage, removePage, renamePage } from "./pages.ts";
 import { addSubjects, claimHistory, dropClaimVersion, findTract, mergeSubjectsIn, readDoc, readSubjects, readTruth, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, applyOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
 import { findSubject } from "../core/subjects.ts";
@@ -128,6 +128,8 @@ export interface ProductTruth {
   architecture(product: string): Promise<Architecture>;
   saveProduction(product: string, a: Architecture, base?: Architecture): Promise<Architecture>;
   applyByAgent(product: string, a: Architecture, by: string, why: string, o?: { run?: string; settled?: boolean }): Promise<BoardChange>;
+  // Claude moving cards and frames because the person asked; any card, words untouched.
+  arrangeByAgent(product: string, a: Arrangement, by: string, why: string, o?: { run?: string }): Promise<BoardChange>;
   history(product: string): Promise<BoardChange[]>;
   undo(product: string, at: string): Promise<Architecture>;
   // Keep one of Claude's changes: it stops being marked, in every window.
@@ -580,6 +582,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       return architecture(product);
     },
     applyByAgent: async (product, a, by, why, o) => applyByAgent(await fileOf(product), a, by, why, o),
+    arrangeByAgent: async (product, a, by, why, o) => arrangeByAgent(await fileOf(product), a, by, why, o),
     history: async (product) => listHistory(await fileOf(product)),
     undo: async (product, at) => undoAgent(await fileOf(product), at),
     keep: async (product, at) => keepChange(await fileOf(product), at),

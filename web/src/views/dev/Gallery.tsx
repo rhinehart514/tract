@@ -35,7 +35,7 @@ import { CardPanel, type CardEdits } from "../story/CardPanel";
 import { nextFor, placeClaims } from "../story/plain";
 import { StoryCard, type Card } from "../story/StoryCard";
 import { BetCard } from "@/components/patterns/Bet";
-import { ChangeReview } from "../board/ChangeReview";
+import { Thread } from "../board/Thread";
 import { ProofLine, Tracked } from "../things/Live";
 import { assets, bet, claims, drafting, draftWaiting, empty, outUntrue, LONG_LABEL, nodes, requests, unanswered, waiting, ws } from "./fixtures";
 
@@ -332,13 +332,35 @@ export function Gallery() {
           </div>
         </Section>
 
-        <Section title="The bet and Claude's change" note="The bet card in the Claude tab when nothing is selected; Claude's last change above it, edit by edit, until you keep or undo it.">
+        <Section title="The bet and the thread" note="The bet card, opened from its widget; the Claude tab's thread: what you asked, Claude's steps and answer, and what it did to the board with Undo and Keep.">
           <div className="grid gap-6 rounded-frame bg-canvas p-6 md:grid-cols-2">
             <State label="Bet, 3 of 10 with days left" className="max-w-[360px]">
               <BetCard product="strelva" gtm="Agencies first" bet={{ ...bet, says: "Agency owners pay $49/mo for owner approval", test: { by: "2027-01-05", pass: "10 paying agencies" }, count: { n: 3, on: "2026-12-01" }, tally: [{ on: "2026-11-24", n: 1 }, { on: "2026-12-01", n: 3 }], checkpoints: [{ by: "2026-12-28", atLeast: 5 }] }} onChanged={noop} onEdit={noop} />
             </State>
-            <State label="Claude's change" className="max-w-[360px]">
-              <ChangeReview change={{ at: "2026-12-04T10:00:00Z", by: "claude", why: "Make agents the front door.", added: ["mcp-registry"], changed: ["agents"], removed: [], kept: ["agency-owners"] }} nodes={ws.architecture.nodes} settled={false} busy={false} now={Date.parse("2026-12-04T10:05:00Z")} onSelect={noop} onKeep={noop} onUndo={noop} />
+            <State label="The thread" className="max-w-[380px] overflow-hidden rounded-panel bg-background">
+              <div className="flex h-[440px] flex-col">
+                <Thread
+                  requests={[{ id: 1, product: "strelva", branch: "", selection: [], instruction: "Put the rival next to who it competes for", asked: "Put the rival next to who it competes for", status: "done", progress: "", steps: ["Reading the board", "Checking the rivals", "Arranging the board"], agent: "Claude", response: "Moved the rival beside the agencies it competes for.", createdAt: "2026-12-04T10:00:00Z", costUsd: 0.04, durationMs: 38000, model: "" }]}
+                  runs={[]}
+                  history={[{ at: "2026-12-04T10:01:00Z", by: "claude", why: "Make agents the front door.", added: ["mcp-registry"], changed: ["agents"], removed: [], kept: [] }]}
+                  arch={ws.architecture}
+                  runner={null}
+                  trusted={false}
+                  local={[{ id: "1", at: Date.parse("2026-12-04T10:02:00Z"), text: "Showing the board as a Flow" }]}
+                  suggestions={[{ id: "next", label: "What should I do next?" }, { id: "think", label: "Think with me" }]}
+                  onSuggest={noop}
+                  now={Date.parse("2026-12-04T10:05:00Z")}
+                  busy={false}
+                  onCard={noop}
+                  onKeepRun={noop}
+                  onUndoRun={noop}
+                  onKeepChange={noop}
+                  onUndoChange={noop}
+                  onTrust={noop}
+                  onChanged={noop}
+                  onError={noop}
+                />
+              </div>
             </State>
             <State label="Bet that missed a checkpoint" className="max-w-[360px]">
               <BetCard product="strelva" gtm="Freelancers" bet={{ ...bet, says: "Freelancers pay $19/mo for client approvals", test: { by: "2027-01-05", pass: "10 paying freelancers" }, count: { n: 1, on: "2026-11-28" }, tally: [{ on: "2026-11-28", n: 1 }], checkpoints: [{ by: "2026-12-01", atLeast: 3 }] }} onChanged={noop} onEdit={noop} />

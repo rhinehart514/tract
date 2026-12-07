@@ -50,7 +50,7 @@ export const RESULTS_TOOLS = ["record_outcome", "get_outcomes"];
 
 // The read and propose tools an agent needs for the board. Nothing that sends. begin_run only
 // names the run the agent's writes are grouped under.
-const TOOLS = ["begin_run", "get_architecture", "get_offer", "get_signals", "get_coherence_alerts", "propose_architecture", "link_evidence", "add_signal", "record_reading", "write_brief", "get_assets", "get_shipped", "suggest_asset", "propose_fact_change", "propose_code_change", "resolve_agent_request", "get_openings", "comment_on_board", "group_notes", "draw_line", "show_working"];
+const TOOLS = ["begin_run", "get_architecture", "get_offer", "get_signals", "get_coherence_alerts", "propose_architecture", "link_evidence", "add_signal", "record_reading", "write_brief", "get_assets", "get_shipped", "suggest_asset", "propose_fact_change", "propose_code_change", "resolve_agent_request", "get_openings", "comment_on_board", "group_notes", "draw_line", "arrange_board", "show_working"];
 // The only tools a start needs: read the repo, write the draft, propose the board.
 const START_TOOLS = ["list_products", "get_portfolio", "start_product", "get_architecture", "propose_architecture"];
 const READERS = ["Read", "Grep", "Glob"];
@@ -92,6 +92,7 @@ const SAYS: Record<string, string> = {
   comment_on_board: "Leaving a comment",
   group_notes: "Grouping notes into an idea",
   draw_line: "Drawing a line",
+  arrange_board: "Arranging the board",
   show_working: "Working",
   [`mcp__${REDDIT_SERVER}__search`]: "Searching Reddit",
   [`mcp__${REDDIT_SERVER}__thread`]: "Reading a Reddit thread",
@@ -214,7 +215,7 @@ export const promptFor = (r: AgentRequest, earlier: AgentRequest[], open: Discov
     "After each suggest_asset, read what it says fails and fix it in this run: a post meant for X must fit 280 characters, and every {name} must be a real fact or offer line. Suggest again with the fixed words before you finish.",
     ...toolsNote(open),
     "To change the board, call propose_architecture once with the whole changed board and a one-sentence description in plain words.",
-    `For a smaller move, comment_on_board leaves a comment beside one card (with an act, the one thing you offer to do), group_notes turns notes that are one idea into an idea card, and draw_line draws a line that means something (opening, conflicts, backs, because). get_openings has what to look for: openings first, then conflicts, then drift. Pass request_id ${r.id} and agent "claude".`,
+    `For a smaller move, comment_on_board leaves a comment beside one card (with an act, the one thing you offer to do), group_notes turns notes that are one idea into an idea card, and draw_line draws a line that means something (opening, conflicts, backs, because). get_openings has what to look for: openings first, then conflicts, then drift. When I ask to change the layout (move cards, make, move or resize a section), arrange_board moves any card or frame without touching its words. Pass request_id ${r.id} and agent "claude".`,
     `Pass request_id ${r.id} and agent "claude". Keep every node you didn't mean to change exactly as it was, including its "at". Leave "at" out on new nodes. Mark anything that doesn't exist yet as status "idea".`,
     "If they asked a question, or only to pull data, just answer it and don't change the board.",
     'If they asked why something matters or to explain the strategy, also save your read with write_brief (the node id, or "" for the whole product): at most three plain sentences on why it matters now and what is weakest.',

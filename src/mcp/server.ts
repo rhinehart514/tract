@@ -46,6 +46,7 @@ Thinking on the board with the person:
 - Place an opening with draw_line kind opening and comment_on_board with an act; flag a conflict with draw_line kind conflicts, its says naming the disagreement; ask about drift with comment_on_board ("new intent, or a detour?").
 - When several of the person's notes are one idea, group_notes. Answer a note with comment_on_board on it.
 - While you work, show_working says on the board what you're doing and where.
+- When the person asks to change the layout (move cards, make or move a section), arrange_board moves any card or frame; undo puts them back.
 You never approve copy, confirm facts, keep your own changes or send anything; the person does that in the app.`;
 
 const text = (v: unknown) => ({ content: [{ type: "text" as const, text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });

@@ -72,11 +72,17 @@ As of PR #43, December 2026 ([adr 0019](adr/0019-one-board-five-sections.md)):
   the board from the toolbar (remembered in `localStorage` under `tract:layers`).
 - **Four capabilities on every card:** Observe, Explore, Execute, Measure, in its hover bar and its panel
   (`powersFor` in `plain.tsx`); each is an ask about that card.
-- **Right panel:**
-  - with a card open: the Card tab (the inspector, with the ask box at its foot);
-  - with none open: the Claude tab (Start here: what waits on you, in order; the bet's detail when you
-    open it from its widget or By hand; Claude's last change; the conversation);
-  - Activity, either way.
+- **Right panel:** three tabs, Claude, Card (while one is open) and Activity.
+  - Claude is the product's one thread (`views/board/Thread.tsx`), in time order like an agent chat:
+    what you asked, Claude's steps on a rail and its answer, and what each run did to the board with
+    Undo and Keep. Runs from a terminal agent and changes in no run show there too. Your message shows
+    the moment you press Enter. With nothing in it, suggestions for where the product is.
+  - The ask box sits at the foot of both Claude and Card, its scope chip saying what it's about.
+    Short layout commands ("flow", "tidy", "zoom to market", `src/core/boardcommand.ts`) run in the
+    app and leave a line in the thread; anything else goes to Claude, which moves cards and sections
+    with `arrange_board` (undo puts every card back, the person's too).
+  - The bet's sentence opens only when asked (its suggestion, the Inbox's Write it); a written bet's
+    detail opens from its widget.
 - **Inspector** (`CardPanel`): the same sections in the same order on every card. Claude (the four
   capabilities, and Claude's advice when it gave some), Live (the page with its facts and proof, or a
   rival's changes), Result, On the board, Their words, Proof, Copy, Changes, then Properties folded at the foot. A section with nothing

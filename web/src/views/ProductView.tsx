@@ -7,7 +7,7 @@
 // product, and what it's betting. Below 1024px it stacks into lists.
 
 import { AnimatePresence } from "motion/react";
-import { ArrowUp, ChevronDown, Globe, Handshake, Layers, MessageCircle, MousePointerClick, Plus, Radio, Repeat, Search, Shield, Undo2, Users, X } from "lucide-react";
+import { ArrowUp, ChevronDown, Globe, Handshake, LayoutGrid, Layers, MessageCircle, MousePointerClick, Plus, Radio, Repeat, Search, Shield, Undo2, Users, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMedia } from "@/hooks/useMedia";
 import { useKeys } from "@/hooks/useKeys";
@@ -18,7 +18,6 @@ import { frameOf } from "@core/shapes.ts";
 import type { ContextTarget } from "@/components/signature/FreeCanvas";
 import { AddButton, AddCopy, CardEditor, EmptyBoard, NoteEditor } from "./board/parts";
 import { CardLook, InboxList, LayersList, PagesList } from "./board/Panels";
-import { ChangeReview } from "./board/ChangeReview";
 import { InboxDeck } from "./board/InboxDeck";
 import { Compare } from "./board/Compare";
 import { History, type HistoryRow } from "./board/History";
@@ -26,7 +25,10 @@ import { awayLongEnough, CatchUp, lastSeen, LOOKED_MS, markSeen, sinceWords, typ
 import { CommandPalette, type PaletteItem } from "./board/CommandPalette";
 import { ActivityPanel, ChecksPanel, ChecksPill, NumbersStrip, ReplayBar, useNotify } from "./board/Watch";
 import { BetCard } from "@/components/patterns/Bet";
-import { StartHere } from "./board/StartHere";
+import { Thread, type LocalLine, type Sending, type Suggestion } from "./board/Thread";
+
+// Each ask sent from this window, counted, so the one just sent can be told from the rest.
+let sent = 0;
 import { ResultsPull } from "@/components/patterns/ResultsPull";
 import { atMs, cameBackWords, shortLine, totalsOf } from "@core/outcomes.ts";
 import { AREA_BG } from "./story/StoryCard";
@@ -66,7 +68,8 @@ import { StoryCard, type Card } from "./story/StoryCard";
 import { ListSection, ListSheet, listWords } from "./board/List";
 import { SectionSheet } from "./board/SectionSheet";
 import { sectionStats, statsWords } from "@core/sections.ts";
-import { actAsk, CATCH_UP_ASKED, catchUpAsk, groupAsk, sectionAsk, THINK_ASKED, thinkAsk } from "@core/asks.ts";
+import { actAsk, CATCH_UP_ASKED, catchUpAsk, groupAsk, NEXT_ASKED, nextAsk, sectionAsk, THINK_ASKED, thinkAsk } from "@core/asks.ts";
+import { boardCommand, boardCommandDone, type BoardCommand } from "@core/boardcommand.ts";
 import { countShort } from "@core/lists.ts";
 import { unquote } from "@core/claimtext.ts";
 import { PageDetail, RivalDetail, factsOn, useThings } from "./things/Live";
@@ -278,11 +281,6 @@ export function ProductView({
   // The bet's detail (its card in the Claude tab), opened from the bet's widget or "By hand", and
   // open once you've just written one.
   const [betOpen, setBetOpen] = useState(false);
-  const [hadBet, setHadBet] = useState(Boolean(ws.bet?.says));
-  if (Boolean(ws.bet?.says) !== hadBet) {
-    setHadBet(Boolean(ws.bet?.says));
-    if (ws.bet?.says) setBetOpen(true);
-  }
 
   // What's selected on the canvas: one card (its id is in the address) or several.
   const [selection, setSelection] = useState<string[]>(() => (selected ? [selected] : []));
@@ -298,7 +296,14 @@ export function ProductView({
   // What's stacked above the bar, and where the queue is.
   const [pop, setPop] = useState<Pop>(null);
   // Wide layout: the right panel's tab, the waiting item it shows, ⌘K, the ask box, and the bet editor.
-  const [tab, setTab] = useState<"card" | "claude" | "activity">(() => view.tab ?? "claude");
+  const [tab, setTabState] = useState<"card" | "claude" | "activity">(() => view.tab ?? "claude");
+  // The thread stays a click away with a card open: choosing Claude over the open card is remembered
+  // for that card (or copy) only, so opening another one shows its inspector again.
+  const [claudeOver, setClaudeOver] = useState<string | null>(null);
+  const setTab = (t: "card" | "claude" | "activity") => {
+    setTabState(t);
+    setClaudeOver(t === "claude" ? (openAsset ?? (selection.length === 1 ? (selection[0] ?? null) : null)) : null);
+  };
   const [inboxOpen, setInboxOpen] = useState<string | null>(() => view.inbox);
   const [palette, setPalette] = useState(false);
   const [comparing, setComparing] = useState(false);
@@ -339,11 +344,22 @@ export function ProductView({
   }, [flashes]);
   const [ask, setAsk] = useState("");
   const [editingBet, setEditingBet] = useState(false);
+  // A bet just written shows as its card, open, in place of the sentence you wrote it in.
+  const [hadBet, setHadBet] = useState(Boolean(ws.bet?.says));
+  if (Boolean(ws.bet?.says) !== hadBet) {
+    setHadBet(Boolean(ws.bet?.says));
+    if (ws.bet?.says) {
+      setBetOpen(true);
+      setEditingBet(false);
+    }
+  }
   const [now] = useState(() => Date.now());
   // A buyer whose route through the board is lit (P on an audience; Esc ends it).
   const [pathFrom, setPathFrom] = useState<string | null>(null);
   // The clock the agent glow fades by: moved on only while a glow is showing.
   const [clockNow, setClockNow] = useState(now);
+  // The open copy. Declared before anything during render can switch tabs (setTab reads it).
+  const [openAsset, setOpenAsset] = useState<string | null>(null);
   // On wide screens the queue and the conversation live in the panels, not above the bar.
   if (wide && pop === "talk") {
     setPop(null);
@@ -353,7 +369,6 @@ export function ProductView({
     setPop(null);
     setInboxOpen(ws.waiting[0]?.id ?? null);
   }
-  const [openAsset, setOpenAsset] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [prodSeen, setProdSeen] = useState(ws.product);
   if (ws.product !== prodSeen) {
@@ -501,11 +516,24 @@ export function ProductView({
 
   const [asking, setAsking] = useState(false);
   const busy = asking || ws.requests.some((r) => r.status === "running");
+  // What you just sent shows in the thread at once; it gives way to the filed request when that arrives.
+  const [sending, setSending] = useState<Sending[]>([]);
   const askAbout = (sel: string[], instruction: string, asked: string) => {
     setAsking(true);
+    const id = `${++sent}`;
+    const after = Math.max(0, ...ws.requests.map((r) => r.id));
+    setSending((x) => [...x, { id, text: asked || instruction, on: sel, after }]);
+    const drop = () => setSending((x) => x.filter((y) => y.id !== id));
     return api
       .request(ws.product, sel, instruction, asked)
-      .then(onReload, (e: Error) => setError(e.message))
+      .then(
+        () => {
+          onReload();
+          // Shown until the filed ask reaches this window (below); gone for good a while after.
+          setTimeout(drop, 30_000);
+        },
+        (e: Error) => (drop(), setError(e.message)),
+      )
       .finally(() => setAsking(false));
   };
 
@@ -1037,7 +1065,37 @@ export function ProductView({
   ];
 
   const placeholder = asset ? `Ask about this ${KIND_LABEL[asset.kind].toLowerCase()}` : current ? (current.node.kind === "note" ? "Ask about this note" : `Ask about ${current.node.label}`) : many.length ? `Ask about these ${many.length}` : "Ask, or / for anything";
+  // What the app does itself when you type it to Claude: the view, Tidy, Fit, a section
+  // (src/core/boardcommand.ts). It says so in the thread, so the thread stays the one record.
+  const [localLines, setLocalLines] = useState<LocalLine[]>([]);
+  const runCommand = (c: BoardCommand) => {
+    let said = boardCommandDone(c);
+    const onCanvas = (f: () => void) => {
+      if (layout === "list" || (c.kind === "tidy" && layout !== "map")) {
+        setLayout("map");
+        setTimeout(f, 80);
+      } else f();
+    };
+    if (c.kind === "layout") setLayout(c.layout);
+    else if (c.kind === "mode") setMode(c.mode);
+    else if (c.kind === "tidy") onCanvas(() => canvas.current?.tidy());
+    else if (c.kind === "fit") onCanvas(() => canvas.current?.fit());
+    else {
+      const first = sectionNodes(COLUMNS.findIndex((x) => x.title === c.section))[0];
+      if (first) onCanvas(() => canvas.current?.focus(first.id));
+      else said = `Nothing in ${c.section} yet`;
+    }
+    setLocalLines((l) => {
+      const at = Date.now();
+      return [...l, { id: `${at}`, at, text: said }].slice(-20);
+    });
+  };
   const onAsk = (text: string) => {
+    const cmd = asset ? null : boardCommand(text, COLUMNS.map((c) => c.title));
+    if (cmd) {
+      runCommand(cmd);
+      return Promise.resolve();
+    }
     if (asset) return askAbout(asset.card ? [asset.card] : [], `About the copy "${asset.id}" (get_assets): ${text}`, text);
     if (selection.length !== 1) setPop("talk");
     return askAbout(selection, text, text);
@@ -1551,21 +1609,7 @@ export function ProductView({
   // What the catch-up pass walks through: what happened while you were away (Claude's change, numbers
   // that moved, results that came back). What waits on you is Start here's job, not the tour's.
   const catchUpSteps: CatchUpStep[] = [];
-  if (last && !settled)
-    catchUpSteps.push({
-      id: `change-${last.at}`,
-      card: last.added[0] ?? last.changed[0] ?? null,
-      kicker: "Claude changed the board",
-      body: (
-        <div className="space-y-3">
-          <p className="text-sm">{last.why || `Claude ${tally(last, ["added # cards", "changed # cards", "removed # cards"])}.`}</p>
-          <div className="flex gap-2">
-            <Button size="sm" onClick={keep}>Keep it</Button>
-            <Button size="sm" variant="ghost" onClick={undoClaude}>Undo</Button>
-          </div>
-        </div>
-      ),
-    });
+  // Claude's change itself is in the thread, with Keep and Undo, so the tour doesn't repeat it.
   for (const [id, list] of Object.entries(ws.readings)) {
     const r = list[0];
     const n = prod.nodes.find((x) => x.id === id);
@@ -1943,23 +1987,33 @@ export function ProductView({
     return pick("start", "⌘K finds anything · ? keys");
   })();
 
-  // The Claude tab: about the selection, or the whole GTM when nothing is selected.
-  const claudeScope = selection;
-  const claudeTalk = scopeOf(ws.requests, claudeScope);
   const suggested = offer ? suggestBet(offer, new Date(now)) : null;
   // The box to ask Claude: at the foot of the Claude tab, and of an open card, which is where you ask about it.
+  // What an ask is about, in the box's foot: the whole board, or what's selected (× asks about the board).
+  const scopeLabel = (id: string): { label: string; area: string | null } => {
+    const n = prod.nodes.find((x) => x.id === id);
+    const a = n ? areaOf(n) : null;
+    if (n) return { label: n.label, area: a ? AREA_BG[a] : null };
+    if (id.startsWith("claim:")) return { label: offer?.claims.find((c) => c.id === id.slice(6))?.text ?? id.slice(6), area: null };
+    if (id.startsWith("asset:")) return { label: ws.assets.find((a) => a.id === id.slice(6))?.title || "Copy", area: null };
+    if (id.startsWith("subject:")) return { label: ws.subjects.find((x) => x.id === id.slice(8))?.name ?? id, area: null };
+    return { label: id, area: null };
+  };
+  const scoped = asset ? [`asset:${asset.id}`] : selection;
+  const talked = ws.requests.length > 0 || sending.length > 0;
   const composer = (
     <form
-      className="border-t border-border p-3"
+      className="p-3 pt-2"
       onSubmit={(e) => {
         e.preventDefault();
         const t = ask.trim();
-        if (!t || asking) return;
+        if (!t) return;
         askToNotify();
-        void onAsk(t).then(() => setAsk(""));
+        setAsk("");
+        void onAsk(t);
       }}
     >
-      <div className="overflow-hidden rounded-[16px] bg-background ring-1 ring-border focus-within:ring-selection">
+      <div className="rounded-[16px] bg-background shadow-card ring-1 ring-border transition-shadow focus-within:ring-selection/60">
         <textarea
           id={BAR_INPUT}
           value={ask}
@@ -1971,13 +2025,28 @@ export function ProductView({
             }
           }}
           rows={1}
-          placeholder={selection.length === 0 ? `Ask about ${gtmName}` : selection.every((id) => id.startsWith("claim:")) ? (selection.length === 1 ? "Ask about this sentence" : `Ask about these ${selection.length} sentences`) : placeholder.replace(", or / for anything", "")}
+          placeholder={selection.length === 0 ? (talked ? "Ask a follow-up, or say “tidy”" : "Ask Claude anything, or say “tidy” or “flow”") : selection.every((id) => id.startsWith("claim:")) ? (selection.length === 1 ? "Ask about this sentence" : `Ask about these ${selection.length} sentences`) : placeholder.replace(", or / for anything", "")}
           aria-label="Ask Claude"
-          className="block w-full resize-none bg-transparent px-3.5 pt-3 text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
+          className="field-sizing-content block max-h-40 min-h-[48px] w-full resize-none bg-transparent px-3.5 pt-3 text-[13px] leading-snug text-foreground outline-none placeholder:text-muted-foreground"
         />
-        <div className="flex items-center gap-2 px-2 pb-1.5">
-          {busy && <span className="text-[11px] text-muted-foreground">Claude is working · ↵ queues another</span>}
-          <Button type="submit" size="icon" disabled={!ask.trim() || asking} className="ml-auto size-7" aria-label="Send">
+        <div className="flex items-center gap-2 px-2 pt-1 pb-2">
+          {scoped.length === 0 ? (
+            <span className="flex h-6 items-center gap-1.5 rounded-full px-2 text-[11px] text-muted-foreground ring-1 ring-border">
+              <LayoutGrid className="size-3" aria-hidden="true" />
+              Whole board
+            </span>
+          ) : (
+            <span className="flex h-6 max-w-[60%] min-w-0 items-center gap-1.5 rounded-full bg-selection/10 pr-1 pl-2 text-[11px] text-foreground">
+              {scopeLabel(scoped[0] ?? "").area && <span className={cn("size-1.5 shrink-0 rounded-full", scopeLabel(scoped[0] ?? "").area)} aria-hidden="true" />}
+              <span className="truncate">{scopeLabel(scoped[0] ?? "").label}</span>
+              {scoped.length > 1 && <span className="shrink-0 text-muted-foreground">+{scoped.length - 1}</span>}
+              <button type="button" aria-label="Ask about the whole board" onClick={() => (asset ? showAsset(null) : select([]))} className="grid size-4 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
+                <X className="size-2.5" />
+              </button>
+            </span>
+          )}
+          <span className="ml-auto truncate text-[11px] text-muted-foreground">{busy ? "Claude is working · ↵ queues" : ask.trim() ? "↵ to send" : ""}</span>
+          <Button type="submit" size="icon" disabled={!ask.trim()} className="size-7 shrink-0 rounded-full" aria-label="Send">
             <ArrowUp />
           </Button>
         </div>
@@ -1992,83 +2061,100 @@ export function ProductView({
         {ws.pulls.last || ws.betCount || ws.assets.some((x) => x.published || x.delivered) ? <ResultsPull product={ws.product} pulls={ws.pulls} onPulled={onReload} /> : null}
       </BetCard>
     ) : null;
-  const claudePanel = (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {claudeScope.length > 0 && (
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-4 py-2.5 text-xs text-muted-foreground">
-        <span>About</span>
-        {claudeScope.slice(0, 3).map((id) => {
-            const n = prod.nodes.find((x) => x.id === id) ?? (id.startsWith("claim:") ? { label: offer?.claims.find((c) => c.id === id.slice(6))?.text ?? id.slice(6), kind: "value" as const, id } : id.startsWith("asset:") ? { label: ws.assets.find((a) => a.id === id.slice(6))?.title || "Copy", kind: "value" as const, id } : id.startsWith("subject:") ? { label: ws.subjects.find((x) => x.id === id.slice(8))?.name ?? id, kind: "audience" as const, id } : undefined);
-            const a = n ? areaOf(n) : null;
-            return (
-              <span key={id} className="flex max-w-[150px] items-center gap-1.5 rounded-[6px] bg-selection/10 px-2 py-0.5 text-foreground">
-                {a && <span className={cn("size-1.5 shrink-0 rounded-full", AREA_BG[a])} aria-hidden="true" />}
-                <span className="truncate">{n?.label ?? id}</span>
-              </span>
-            );
-          })}
-        {claudeScope.length > 3 && <span>+{claudeScope.length - 3}</span>}
-      </div>
-      )}
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-        {/* Where to start: one widget, what waits on you in order (board/StartHere.tsx). Writing the
-            bet is its own start, below. */}
-        {claudeScope.length === 0 && !editingBet && start && <StartHere product={ws.product} items={ws.waiting} bet={bet} proposal={ws.countProposal} actions={gateActions} onChanged={onReload} onOpen={openInbox} onInbox={() => setChecksOpen(true)} />}
-        {claudeScope.length === 0 &&
-          (bet && !editingBet && (bet.says || bet.test?.pass) ? (
-            // The bet's glance is its widget on the board; its detail opens here on demand, once.
-            betOpen ? (
-              <section aria-label="Bet detail" className="space-y-1.5">
-                <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
-                  <span>Bet</span>
-                  <button type="button" onClick={() => setBetOpen(false)} className="outline-none hover:text-foreground focus-visible:underline">
-                    Close
-                  </button>
-                </div>
-                {/* While counting is the start, the choice of what counts it lives there, not twice. */}
-                {betCard(start?.id === "count" ? null : ws.countProposal)}
-              </section>
-            ) : null
-          ) : (
-            <section aria-label="Write the bet" className="space-y-2 rounded-[18px] bg-background p-4 shadow-card ring-1 ring-border/60">
-              <h3 className="text-sm font-semibold">{bet?.says ? "Change the bet" : `What is ${gtmName} betting on?`}</h3>
-              {!bet?.says && suggested && (
-                <div className="space-y-2.5 rounded-tile bg-surface p-3 ring-1 ring-border">
-                  <p className="text-xs text-muted-foreground">From your file</p>
-                  <p className="text-sm text-foreground">
-                    {suggested.says}. Stop if fewer than {suggested.test.pass} by {new Date(`${suggested.test.by}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}.
-                  </p>
-                  <Button
-                    size="sm"
-                    onClick={() => void api.setBet(ws.product, { stage: "testing", says: suggested.says, test: suggested.test, primary: "", log: [] }).then(onReload, (e: Error) => setError(e.message))}
-                  >
-                    Use this bet
-                  </Button>
-                  <p className="text-xs text-muted-foreground">Or write your own below.</p>
-                </div>
-              )}
-              <BetSentence key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} onSaved={onReload} />
-              {editingBet && (
-                <Button size="sm" variant="ghost" onClick={() => setEditingBet(false)}>
-                  Done
-                </Button>
-              )}
-            </section>
-          ))}
-        {last && !settled && claudeScope.length > 0 && (
-          <div className="flex items-center gap-2 rounded-[12px] bg-muted px-3 py-2 text-xs">
-            <span className="min-w-0 flex-1 truncate text-muted-foreground">Claude's last change: {plural(last.added.length + last.changed.length + last.removed.length, "edit")}</span>
-            <button type="button" onClick={undoClaude} disabled={undoing} className="text-muted-foreground hover:text-foreground">
-              Undo
-            </button>
-            <button type="button" onClick={keep} className="font-medium text-foreground">
-              Keep
+  // The bet, when you open it on purpose: its detail from its widget, or the sentence while you write it.
+  const pinnedBet =
+    bet && !editingBet && (bet.says || bet.test?.pass) ? (
+      betOpen ? (
+        <section aria-label="Bet detail" className="space-y-1.5">
+          <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
+            <span>Bet</span>
+            <button type="button" onClick={() => setBetOpen(false)} className="outline-none hover:text-foreground focus-visible:underline">
+              Close
             </button>
           </div>
+          {/* While counting is the start, the choice of what counts it lives there, not twice. */}
+          {betCard(start?.id === "count" ? null : ws.countProposal)}
+        </section>
+      ) : null
+    ) : editingBet ? (
+      <section aria-label="Write the bet" className="space-y-2 rounded-[18px] bg-background p-4 shadow-card ring-1 ring-border/60">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold">{bet?.says ? "Change the bet" : `What is ${gtmName} betting on?`}</h3>
+          <Button size="sm" variant="ghost" className="-mr-2 h-7" onClick={() => setEditingBet(false)}>
+            Done
+          </Button>
+        </div>
+        {!bet?.says && suggested && (
+          <div className="space-y-2.5 rounded-tile bg-surface p-3 ring-1 ring-border">
+            <p className="text-xs text-muted-foreground">From your file</p>
+            <p className="text-sm text-foreground">
+              {suggested.says}. Stop if fewer than {suggested.test.pass} by {new Date(`${suggested.test.by}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}.
+            </p>
+            <Button
+              size="sm"
+              onClick={() => void api.setBet(ws.product, { stage: "testing", says: suggested.says, test: suggested.test, primary: "", log: [] }).then(onReload, (e: Error) => setError(e.message))}
+            >
+              Use this bet
+            </Button>
+            <p className="text-xs text-muted-foreground">Or write your own below.</p>
+          </div>
         )}
-        {last && !settled && claudeScope.length === 0 && <ChangeReview who={agentLabel} change={last} nodes={prod.nodes} settled={false} busy={undoing} now={now} onSelect={(id) => select([id])} onKeep={keep} onUndo={undoClaude} />}
-        {claudeTalk.length > 0 && <Conversation requests={claudeTalk} arch={prod} runner={ws.runner} onChanged={onReload} onError={setError} />}
-      </div>
+        <BetSentence key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} onSaved={onReload} />
+      </section>
+    ) : null;
+  // What to ask now, for where this product is: an empty board drafts, a board with no bet gets one,
+  // a board in progress gets thought through. Each one sends a prompt (or does it in the app).
+  const suggestions: Suggestion[] = (() => {
+    if (busy || editingBet) return [];
+    const out: Suggestion[] = [];
+    // An empty board offers its draft on the canvas itself, so it isn't offered twice.
+    if (!bet?.says) out.push({ id: "bet", label: "Write the bet" });
+    if (!empty) {
+      out.push({ id: "next", label: NEXT_ASKED });
+      out.push({ id: "think", label: THINK_ASKED });
+      if (!Object.keys(ws.readings).length) out.push({ id: "catch-up", label: CATCH_UP_ASKED });
+      if (!(prod.frames ?? []).length) out.push({ id: "tidy", label: "Tidy into sections" });
+    }
+    const top = ws.waiting.find((t) => t.id !== "bet");
+    if (top) out.push({ id: `wait:${top.id}`, label: top.title });
+    return out;
+  })();
+  const pickSuggestion = (s: Suggestion) => {
+    if (s.id === "bet") gateActions.bet();
+    else if (s.id === "next") void askAbout([], nextAsk(), NEXT_ASKED);
+    else if (s.id === "think") void askAbout([], thinkAsk(), THINK_ASKED);
+    else if (s.id === "catch-up") void askAbout([], catchUpAsk(), CATCH_UP_ASKED);
+    else if (s.id === "tidy") runCommand({ kind: "tidy" });
+    else if (s.id.startsWith("wait:")) openInbox(s.id.slice(5));
+  };
+  const claudePanel = (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <Thread
+        requests={ws.requests}
+        runs={ws.runs}
+        history={ws.history}
+        arch={prod}
+        runner={ws.runner}
+        trusted={ws.trusted}
+        local={localLines}
+        sending={sending.filter((x) => !ws.requests.some((r) => r.id > x.after && (r.asked || r.instruction) === x.text))}
+        suggestions={suggestions}
+        onSuggest={pickSuggestion}
+        now={now}
+        pinned={pinnedBet}
+        busy={undoing || keeping !== null}
+        onCard={(ids) => {
+          showCards(ids);
+          setClaudeOver(ids.length === 1 ? (ids[0] ?? null) : null);
+        }}
+        onKeepRun={(run) => void api.keepRun(ws.product, run).then(onReload, (e: Error) => setError(e.message))}
+        onUndoRun={(run) => void api.undoRun(ws.product, run).then(onReload, (e: Error) => setError(e.message))}
+        onKeepChange={(at) => void api.keepChange(ws.product, at).then(onReload, (e: Error) => setError(e.message))}
+        onUndoChange={(at) => void api.undo(ws.product, at).then(onReload, (e: Error) => setError(e.message))}
+        onTrust={() => void api.setTrust(ws.product, true).then(() => (onReload(), toast.show("Agents' board changes are kept as they land. Undo still works.")), (e: Error) => setError(e.message))}
+        onChanged={onReload}
+        onError={setError}
+      />
       {composer}
     </div>
   );
@@ -2080,7 +2166,7 @@ export function ProductView({
     return { ...checks, checks: rest, status: rest.some((c) => c.level === "fail") ? "fail" : rest.length ? "warn" : "pass" };
   })();
   // An open card is its own Claude tab: you ask about it at its foot. With none open, the Claude tab.
-  const shownTab = tab === "activity" ? "activity" : editor ? "card" : "claude";
+  const shownTab = tab === "activity" ? "activity" : editor && claudeOver !== (openAsset ?? selection[0] ?? null) ? "card" : "claude";
   const tabBtn = (id: "card" | "claude" | "activity", label: string) => (
     <button type="button" role="tab" aria-selected={shownTab === id} onClick={() => setTab(id)} className={cn("relative h-11 text-[13px] outline-none focus-visible:text-foreground", shownTab === id ? "font-medium text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-foreground" : "text-muted-foreground hover:text-foreground")}>
       {label}
@@ -2338,7 +2424,7 @@ export function ProductView({
               </div>
             )}
           </main>
-          <aside aria-label={inboxItem ? "Waiting on you" : shownTab === "card" && editor ? editor.label : "Claude"} role="dialog" data-canvas-panel className={cn("flex shrink-0 flex-col border-l border-border bg-background transition-[width] duration-200", shownTab === "card" && editor ? "w-[380px] 2xl:w-[400px]" : "w-[320px] 2xl:w-[360px]")}>
+          <aside aria-label={inboxItem ? "Waiting on you" : shownTab === "card" && editor ? editor.label : "Claude"} role="dialog" data-canvas-panel className={cn("flex shrink-0 flex-col border-l border-border bg-background transition-[width] duration-200", "w-[380px] 2xl:w-[420px]")}>
             {inboxItem ? (
               <div className="min-h-0 flex-1 overflow-y-auto">
                 {head("Waiting on you", () => openInbox(null))}
@@ -2363,7 +2449,8 @@ export function ProductView({
             ) : (
               <>
                 <div role="tablist" aria-label="Right panel" className="flex shrink-0 items-center gap-5 border-b border-border px-4">
-                  {editor ? tabBtn("card", asset ? "Copy" : current?.node.kind === "note" ? "Note" : "Card") : tabBtn("claude", "Claude")}
+                  {tabBtn("claude", "Claude")}
+                  {editor && tabBtn("card", asset ? "Copy" : current?.node.kind === "note" ? "Note" : "Card")}
                   {tabBtn("activity", waitingRuns ? `Activity · ${waitingRuns}` : "Activity")}
                 </div>
                 {shownTab === "card" && editor ? (

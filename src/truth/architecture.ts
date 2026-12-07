@@ -149,9 +149,44 @@ export const applyByAgent = (file: string, next: Architecture, by: string, why: 
   return change;
 };
 
+// Claude arranging the board because the person asked: where cards sit and the frames around them.
+// Words never change, so it can move any card, the person's too. It's kept as it lands (a layout
+// isn't something to review card by card) and undoes like any other change, cards going back where
+// they were.
+export interface Arrangement {
+  // Each card to move, to a point on the board.
+  moves: { card: string; at: [number, number] }[];
+  // The frames as they should be, whole; unset leaves them as they are.
+  frames?: NonNullable<Architecture["frames"]>;
+}
+
+export const arrangeByAgent = (file: string, a: Arrangement, by: string, why: string, o: { run?: string } = {}): BoardChange => {
+  let change: BoardChange = { at: "", by, why, added: [], changed: [], removed: [], kept: [] };
+  updateDoc(file, (d) => {
+    const now = d.board as Architecture;
+    const to = new Map(a.moves.map((m) => [m.card, m.at]));
+    for (const id of to.keys()) if (!now.nodes.some((n) => n.id === id)) throw new GtmError(`No card "${id}" on the board.`, 400, "no_card");
+    const moved: string[] = [];
+    const nodes = now.nodes.map((n) => {
+      const at = to.get(n.id);
+      if (!at || (n.at && n.at[0] === at[0] && n.at[1] === at[1])) return n;
+      moved.push(n.id);
+      return { ...n, at: [Math.round(at[0]), Math.round(at[1])] as [number, number] };
+    });
+    const framesChanged = a.frames !== undefined && JSON.stringify(a.frames) !== JSON.stringify(now.frames ?? []);
+    if (!moved.length && !framesChanged) return;
+    const at = new Date().toISOString();
+    change = { at, by, why, added: [], changed: [], removed: [], kept: [], moved, settled: true, ...(o.run ? { run: o.run } : {}) };
+    d.history = [...d.history, { ...change, board: d.board }].slice(-KEEP);
+    const frames = a.frames ?? now.frames;
+    d.board = clean({ nodes, edges: now.edges, ...(frames?.length ? { frames } : {}) });
+  });
+  return change;
+};
+
 export const listHistory = (file: string): BoardChange[] =>
   readDoc(file)
-    .history.map((h): BoardChange => ({ at: h.at, by: h.by, why: h.why, added: h.added, changed: h.changed, removed: h.removed, kept: h.kept, ...(h.lines?.length ? { lines: h.lines } : {}), ...(h.settled ? { settled: true as const } : {}), ...(h.run ? { run: h.run } : {}) }))
+    .history.map((h): BoardChange => ({ at: h.at, by: h.by, why: h.why, added: h.added, changed: h.changed, removed: h.removed, kept: h.kept, ...(h.lines?.length ? { lines: h.lines } : {}), ...(h.moved?.length ? { moved: h.moved } : {}), ...(h.settled ? { settled: true as const } : {}), ...(h.run ? { run: h.run } : {}) }))
     .reverse();
 
 // Keep one of Claude's changes: it stays undoable, but no window marks its cards any more.
@@ -176,7 +211,10 @@ export const undoAgent = (file: string, at: string): Architecture => {
     // A card coming back shows its subject as it is now when a person's card shows it too: undoing
     // Claude never takes back a person's words.
     const back = (h.board.nodes as ArchNode[]).filter((n) => !yours.some((y) => y.id === n.id)).map((n) => (n.subject && mine.has(n.subject) ? shown({ ...n, label: "" }, subjects) : n));
-    const nodes = [...back, ...yours];
+    // Cards of yours that Claude moved in this change or a later one go back where they were.
+    const movedYours = new Set(d.history.slice(i).flatMap((x) => x.moved ?? []));
+    const was = new Map((h.board.nodes as ArchNode[]).map((n) => [n.id, n.at]));
+    const nodes = [...back, ...yours.map((n) => (movedYours.has(n.id) && was.get(n.id) ? { ...n, at: was.get(n.id) } : n))];
     const ids = new Set(nodes.map((n) => n.id));
     // Lines Claude drew or rewrote in this change or a later one go back to how they were before it;
     // links drawn any other way since stay.
@@ -184,7 +222,8 @@ export const undoAgent = (file: string, at: string): Architecture => {
     const before = new Map(h.board.edges.map((e) => [edgeKey(e), e]));
     const now = d.board.edges.flatMap((e) => (drawn.has(edgeKey(e)) ? (before.has(edgeKey(e)) ? [before.get(edgeKey(e)) as (typeof h.board.edges)[number]] : []) : [e]));
     const edges = [...new Map([...h.board.edges, ...now].filter((e) => ids.has(e.from) && ids.has(e.to)).map((e) => [edgeKey(e), e])).values()];
-    const frames = (h.board.frames ?? d.board.frames) as Architecture["frames"];
+    // An arrangement takes its frames back exactly, even to none.
+    const frames = (h.moved ? (h.board.frames ?? []) : (h.board.frames ?? d.board.frames)) as Architecture["frames"];
     d.board = clean({ nodes, edges, ...(frames ? { frames } : {}) });
     // This change and every later one of Claude's are undone together.
     d.history = d.history.slice(0, i);

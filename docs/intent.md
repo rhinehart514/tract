@@ -98,7 +98,7 @@ send (adr 0001); the test on tool names still holds.
 | Think on the board | `propose_architecture` (cards, links, notes) | Leave a note anywhere or in Loose; comment in the margin on any card, region or link |
 | Shape ideas | none | Group notes into one idea that cites the notes and evidence behind it |
 | Draw meaning | Link labels | Typed lines: because, evidence, conflict, opening |
-| Arrange | Tidy in the app | Choose a layout, make a frame, place and tidy a region, as an agent does in pen.dev |
+| Arrange | `arrange_board`: move any card, add, move or resize frames; layout commands in the ask box | Tidy a region by rule from Claude, and a picture of it to judge by |
 | Show itself | "Claude is working" | Its cursor and a short line on what it's doing, where it's doing it |
 | Notice | `get_coherence_alerts`, `get_checks` | Openings and drift next to conflicts, ranked, each with its fix |
 | Read your work | `get_shipped` | Commits and coding sessions read as intent: "you seem to be building X" |
@@ -121,6 +121,7 @@ Landed in #50 (stacked on #48):
 - Claude's cursor (`show_working`), its unkept cards and lines faded until kept.
 - Map, Flow, Tree and List; Think and Run.
 - Context at session start: `tract context`, run by the plugin's SessionStart hook.
+- The Claude tab as one thread with Claude's work and its board changes (Undo inline), and layout by prompt: commands in the ask box, `arrange_board` for Claude.
 
 Not built yet:
 

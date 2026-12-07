@@ -411,7 +411,7 @@ test("a board never sorted into sections lays itself out once when it opens, and
     await expect.poll(() => readFileSync(FILE, "utf8").includes("lane-"), { timeout: 5000 }).toBe(true);
     // One step to undo, like any edit: its toast says what happened, with Undo.
     await expect(page.getByText("Laid out by section")).toBeVisible();
-    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await page.getByRole("region", { name: "Notifications" }).getByRole("button", { name: "Undo", exact: true }).click();
     await expect.poll(() => readFileSync(FILE, "utf8").includes("lane-"), { timeout: 5000 }).toBe(false);
     // Once tried, never again on its own.
     await page.reload();

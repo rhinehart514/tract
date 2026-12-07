@@ -59,3 +59,11 @@ export const actAsk = (comment: string, act: string): string =>
 // Several notes picked together: one idea from them, if they are one.
 export const groupAsk = (notes: string[]): string =>
   `These notes are picked together: ${notes.map((n) => `"${n}"`).join("; ")}. If they share one idea, group_notes them into it and comment_on_board on the idea saying what backs it (notes, quotes from get_signals, facts). If they don't, comment_on_board saying how they differ. Answer in one line.`;
+
+// The one thing to do next: Claude reads the board, the bet and what waits, and offers to do it.
+export const NEXT_ASKED = "What should I do next?";
+export const nextAsk = (): string =>
+  [
+    `Look at the board, the bet, the checks and what waits on me (get_architecture, get_checks, get_openings).`,
+    `Say the one thing I should do next and why, in two short sentences. If it's work on the board or a draft, do it now with the board tools or suggest_asset, and say what you did. Nothing goes out; anything that leaves the machine waits for my yes.`,
+  ].join("\n");
