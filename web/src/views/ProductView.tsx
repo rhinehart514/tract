@@ -16,17 +16,15 @@ import { hintLearned, hintUsed } from "@/lib/hints";
 import { BOARD_LAYOUTS, BOARD_MODES, LAYOUT_LABEL, readPref, writePref, type BoardLayout, type BoardMode } from "@/lib/boardview";
 import type { ContextTarget } from "@/components/signature/FreeCanvas";
 import { AddButton, AddCopy, EmptyBoard, NoteEditor } from "./board/parts";
-import { InboxList, LayersList } from "./board/Panels";
+import { LayersList } from "./board/Panels";
 import { ChangeReview } from "./board/ChangeReview";
 import { RunReviewSheet } from "./board/RunReview";
 import { pictureView, useReportView } from "@/lib/seenview";
-import { InboxDeck } from "./board/InboxDeck";
 import { History, type HistoryRow } from "./board/History";
 import { awayLongEnough, CatchUp, lastSeen, LOOKED_MS, markSeen, sinceWords, type CatchUpStep } from "./board/CatchUp";
 import { CommandPalette, type PaletteItem } from "./board/CommandPalette";
 import { ActivityPanel, ChecksPanel, ChecksPill, NumbersStrip, ReplayBar, useNotify } from "./board/Watch";
 import { BetCard } from "@/components/patterns/Bet";
-import { StartHere } from "./board/StartHere";
 import { ResultsPull } from "@/components/patterns/ResultsPull";
 import { atMs, cameBackWords, shortLine, totalsOf } from "@core/outcomes.ts";
 import { BoardList } from "./board/BoardList";
@@ -59,7 +57,7 @@ import { amount } from "@/lib/arch";
 import { leadOf } from "@core/noise.ts";
 import { cn, plural } from "@/lib/utils";
 import { AgentThread, Conversation } from "./AgentThread";
-import { Gate, mainOf } from "./Gate";
+import { Decisions, mainOf } from "./Decisions";
 import { ADD_KINDS, AssetChip, AssetPanel, KIND_LABEL, newAssetId } from "./story/AssetPanel";
 import { BetSentence } from "./story/BetSentence";
 import { CardPanel, type CardEdits } from "./story/CardPanel";
@@ -858,6 +856,9 @@ export function ProductView({
   // ---------------------------------------------------------------- the bar
 
   const queue = ws.waiting;
+  // On a phone, the item you opened leads the list with every answer; the rest stay a row each.
+  const [phoneOpen, setPhoneOpen] = useState<string | null>(null);
+  const phoneQueue = phoneOpen && queue.some((t) => t.id === phoneOpen) ? [...queue.filter((t) => t.id === phoneOpen), ...queue.filter((t) => t.id !== phoneOpen)] : queue;
   const gateActions = {
     bet: () => {
       setPop(null);
@@ -1867,9 +1868,14 @@ export function ProductView({
       </div>
       )}
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-        {/* Where to start: one widget, what waits on you in order (board/StartHere.tsx). Writing the
-            bet is its own start, below. */}
-        {claudeScope.length === 0 && !editingBet && start && <StartHere product={ws.product} items={ws.waiting} bet={bet} proposal={ws.countProposal} actions={gateActions} onChanged={onReload} onOpen={openInbox} onInbox={() => setChecksOpen(true)} />}
+        {/* Where to start: what waits on you in order, the one list narrow (Decisions.tsx). Writing the
+            bet is its own start, below. No count here: the pill in the top bar is the one count. */}
+        {claudeScope.length === 0 && !editingBet && start && ws.waiting.length > 0 && (
+          <section aria-label="Start here" className="space-y-2 rounded-panel bg-background px-4 pt-3 pb-3.5 shadow-card ring-1 ring-border/60">
+            <p className="text-xs text-muted-foreground">Start here</p>
+            <Decisions density="narrow" lead limit={4} label="Start here" product={ws.product} items={ws.waiting} bet={bet} proposal={ws.countProposal} actions={gateActions} onChanged={onReload} onOpen={(t) => openInbox(t.id)} onMore={() => setChecksOpen(true)} moreLabel={(n) => `+${n} in the Inbox`} />
+          </section>
+        )}
         {claudeScope.length === 0 &&
           (bet && !editingBet && (bet.says || bet.test?.pass) ? (
             // The bet's glance is its widget on the board; its detail opens here on demand, once.
@@ -1971,15 +1977,24 @@ export function ProductView({
               </button>
             )}
             <ChecksPill checks={lookChecks} waiting={ws.waiting.length} open={checksOpen} onOpenChange={setChecksOpen}>
-              <InboxList
-                items={ws.waiting}
-                bet={bet}
-                open={inboxOpen}
-                onOpen={(t) => {
-                  setChecksOpen(false);
-                  openInbox(inboxOpen === t.id ? null : t.id);
-                }}
-              />
+              <section aria-label="Inbox" className="px-2 pt-2 pb-3">
+                <h2 className="flex h-8 items-center pl-2 text-xs font-medium text-muted-foreground">{`Inbox${ws.waiting.length ? ` · ${ws.waiting.length}` : ""}`}</h2>
+                <Decisions
+                  density="narrow"
+                  label="Inbox"
+                  product={ws.product}
+                  items={ws.waiting}
+                  bet={bet}
+                  proposal={ws.countProposal}
+                  open={inboxOpen}
+                  empty="Nothing waits on you."
+                  onChanged={onReload}
+                  onOpen={(t) => {
+                    setChecksOpen(false);
+                    openInbox(inboxOpen === t.id ? null : t.id);
+                  }}
+                />
+              </section>
               <ChecksPanel
                 checks={lookChecks}
                 checking={checking}
@@ -2153,7 +2168,7 @@ export function ProductView({
               <div className="min-h-0 flex-1 overflow-y-auto">
                 {head("Waiting on you", () => openInbox(null))}
                 <div className="space-y-4 px-4 pb-4">
-                  <Gate flat product={ws.product} items={[inboxItem]} bet={bet} onChanged={onReload} actions={gateActions} />
+                  <Decisions density="narrow" full lead label="Waiting on you" product={ws.product} items={[inboxItem]} bet={bet} proposal={ws.countProposal} onChanged={onReload} actions={gateActions} />
                   {inboxItem.ripple?.length ? <RippleReview ripples={inboxItem.ripple} /> : null}
                   {inboxItem.ref?.card && prod.nodes.some((n) => n.id === inboxItem.ref?.card) && (
                     <Button
@@ -2250,9 +2265,10 @@ export function ProductView({
     <div className="flex min-h-0 min-w-0 flex-1">
       <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
         {/* Every item that waits, the bet too (its Write it goes to the sentence just below), so the
-            deck's count is the one on the product's tab. */}
+            list's count is the one on the product's tab. */}
         <section aria-label="Waiting on you" className="shrink-0 space-y-2 border-b border-border px-4 py-4">
-          <InboxDeck product={ws.product} items={queue} bet={bet} onChanged={onReload} actions={gateActions} />
+          <h2 className="px-1 text-sm font-medium text-muted-foreground">Needs you · {queue.length}</h2>
+          <Decisions density="narrow" lead full={phoneOpen !== null} label="Waiting on you, most pressing first" product={ws.product} items={phoneQueue} bet={bet} proposal={ws.countProposal} actions={gateActions} onChanged={onReload} onOpen={(t) => setPhoneOpen(phoneOpen === t.id ? null : t.id)} empty="All clear. Nothing waits on you." />
         </section>
         <div className="border-b border-border px-4 py-3">
           <BetSentence key={ws.product} product={ws.product} bet={bet} onSaved={onReload} />

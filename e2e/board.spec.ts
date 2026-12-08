@@ -300,11 +300,12 @@ test("a fact that lost its proof: ask Claude to fix it, or drop it", async ({ pa
   expect(before).toMatch(fact);
   try {
     writeFileSync(FILE, before.replace("proof: DECISIONS.md#Claude Code, Codex, Cursor", "proof: DECISIONS.md#A phrase nothing has any more"));
-    // Below 1024px what waits on you is a deck; "See all" shows the list, every row with its actions.
+    // Below 1024px what waits on you is the one list, narrow: opening a row puts it first with every answer.
     await page.setViewportSize({ width: 800, height: 900 });
-    await page.getByRole("button", { name: "See all" }).click();
-    const row = page.getByRole("listitem").filter({ hasText: "“Works with Claude Code, Codex or Cursor” has no proof" });
-    await expect(row).toBeVisible({ timeout: 5000 });
+    const list = page.getByRole("region", { name: "Waiting on you" });
+    const words = list.getByRole("button", { name: /“Works with Claude Code, Codex or Cursor” has no proof/ });
+    await words.click({ timeout: 5000 });
+    const row = list;
     await expect(row.getByRole("button", { name: "Ask Claude to fix it" })).toBeVisible();
     await row.getByRole("button", { name: "Drop it" }).click();
     // Dropped, never deleted: it leaves the facts and keeps its history under `dropped`.
@@ -313,7 +314,7 @@ test("a fact that lost its proof: ask Claude to fix it, or drop it", async ({ pa
     await expect(page.getByText("Dropped", { exact: true })).toBeVisible();
     await expect.poll(() => fact.test(live()[0] ?? ""), { timeout: 12000 }).toBe(false);
     expect(fact.test(live()[1] ?? "")).toBe(true);
-    await expect(row).toHaveCount(0, { timeout: 5000 });
+    await expect(words).toHaveCount(0, { timeout: 5000 });
   } finally {
     writeFileSync(FILE, before);
   }

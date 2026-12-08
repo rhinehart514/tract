@@ -26,7 +26,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast, Toaster } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import { Conversation } from "../AgentThread";
-import { Gate, type GateActions } from "../Gate";
+import { Decisions, type GateActions } from "../Decisions";
 import { Above, AboveLine } from "../board/Bar";
 import { EmptyBoard, ProductViewSkeleton } from "../board/parts";
 import { AssetChip } from "../story/AssetPanel";
@@ -483,20 +483,23 @@ export function Gallery() {
           </div>
         </Section>
 
-        <Section title="Waiting on you (Gate)">
+        <Section title="Waiting on you (Decisions)" note="One list, two densities: wide on the home and wide lists, narrow in the panel, the Inbox and on a phone.">
           <div className="grid gap-6 md:grid-cols-2">
-            <State label="List, five kinds">
-              <Gate product="strelva" items={waiting} bet={bet} actions={actions} onChanged={noop} />
+            <State label="Wide, five kinds, the first leading">
+              <Decisions density="wide" lead label="Waiting on you" product="strelva" items={waiting} bet={bet} actions={actions} onChanged={noop} />
             </State>
             <div className="space-y-6">
-              <State label="Flat, one item (inside the queue)">
-                <Gate flat product="strelva" items={item("call-1")} bet={bet} actions={actions} onChanged={noop} />
+              <State label="Narrow, leading, at most four">
+                <Decisions density="narrow" lead limit={4} label="Start here" product="strelva" items={waiting} bet={bet} actions={actions} onChanged={noop} onOpen={noop} onMore={noop} moreLabel={(n) => `+${n} in the Inbox`} />
               </State>
-              <State label="Flat, long text">
-                <Gate flat product="strelva" items={item("find-7")} bet={bet} actions={actions} onChanged={noop} />
+              <State label="One item opened: keep or kill">
+                <Decisions density="narrow" full lead label="Waiting on you" product="strelva" items={item("call-1")} bet={bet} actions={actions} onChanged={noop} />
+              </State>
+              <State label="One item opened, long text">
+                <Decisions density="narrow" full lead label="Waiting on you" product="strelva" items={item("find-7")} bet={bet} actions={actions} onChanged={noop} />
               </State>
               <State label="Empty">
-                <Gate product="strelva" items={[]} bet={bet} actions={actions} onChanged={noop} />
+                <Decisions density="narrow" label="Waiting on you" product="strelva" items={[]} bet={bet} actions={actions} onChanged={noop} empty="Nothing waits on you." />
               </State>
             </div>
           </div>
@@ -506,7 +509,7 @@ export function Gallery() {
           <div className="grid gap-6 md:grid-cols-2">
             <State label="Queue">
               <Above id="g-queue" title="1 of 5" onClose={noop}>
-                <Gate flat product="strelva" items={item("copy-hero")} bet={bet} actions={actions} onChanged={noop} />
+                <Decisions density="narrow" full lead label="Waiting on you" product="strelva" items={item("copy-hero")} bet={bet} actions={actions} onChanged={noop} />
               </Above>
             </State>
             <State label="Queue, all clear">

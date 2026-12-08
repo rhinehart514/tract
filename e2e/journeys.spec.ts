@@ -316,15 +316,15 @@ test("on a phone the home is the decisions as cards, then the products", async (
   await expect(page.getByRole("button", { name: /^Portfolio/ })).toBeVisible();
 });
 
-test("on a phone: what waits on you is a deck, and See all shows the list", async ({ page }) => {
+test("on a phone: what waits on you is the one list, narrow, the first item with every answer", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const deck = page.getByRole("region", { name: "Waiting on you" });
   await expect(deck.getByText(/^Needs you · \d+/)).toBeVisible();
-  // The deck's count is the product tab's: one list, one number.
+  // The list's count is the product tab's: one list, one number.
   const n = Number(/· (\d+)/.exec((await deck.getByText(/^Needs you/).textContent()) ?? "")?.[1] ?? -1);
   await expect(page.getByRole("navigation", { name: "Products" }).getByRole("button", { name: /^Strelva/ }).getByLabel(`${n} waiting on you`)).toBeVisible();
-  await deck.getByRole("button", { name: "See all" }).click();
   await expect(deck.getByRole("list", { name: /Waiting on you/ })).toBeVisible();
+  await expect(deck.getByRole("button", { name: "See all" })).toHaveCount(0);
 });
 
 test("the selection bar says what a selected card can do, and right-click says the rest", async ({ page }) => {
