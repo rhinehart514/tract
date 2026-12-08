@@ -422,7 +422,13 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   };
   // What a first touch is checked against: who was told what, the communities' rules and pauses, and
   // the product's own repo. Read once when many pieces are checked.
-  type TouchInput = { copy: Asset[]; signals: Signal[]; people: { id: number; email: string | null }[]; rules: CommunityRule[]; pauses: Map<string, Pause>; own: string | null; today: string };
+  // `unpredicted`: branches (every GTM but main) with no prediction yet, by id, with their names.
+  type TouchInput = { copy: Asset[]; signals: Signal[]; people: { id: number; email: string | null }[]; rules: CommunityRule[]; pauses: Map<string, Pause>; own: string | null; today: string; unpredicted: Map<string, string> };
+  const unpredictedOf = async (product: string): Promise<Map<string, string>> => {
+    const { pages } = await truth.pages(product);
+    const main = mainOf(pages);
+    return new Map(pages.filter((p) => p.id !== main && !p.bet).map((p) => [p.id, p.name]));
+  };
   const touchInput = async (product: string): Promise<TouchInput> => {
     const copy = await assetsOf(product);
     const sigs = await signal.signals({ product });
@@ -434,6 +440,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       pauses: await pausesOf(product, copy, sigs),
       own: remoteCommunity(originOf(await truth.repoOf(product))),
       today: localDay(),
+      unpredicted: await unpredictedOf(product),
     };
   };
   // A delivery's time as a local day, like relationships read it.
@@ -452,7 +459,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     // Copy already out isn't held to today's count: it went.
     const today = me.delivered ? {} : firstTouchesOn(t.today, localOf, t.copy, t.signals, t.people, me.id);
     const theirWords = me.replies.flatMap((id) => t.signals.find((s) => s.id === id)?.evidence ?? []);
-    return firstTouchChecks({ body, theirWords, productNames, community, rules: t.rules, today, own: t.own, pauses: t.pauses });
+    return firstTouchChecks({ body, theirWords, productNames, community, rules: t.rules, today, own: t.own, pauses: t.pauses, unpredicted: a.gtm ? (t.unpredicted.get(a.gtm) ?? null) : null });
   };
 
   const pausedCommunities: Gtm["pausedCommunities"] = async (product) => {
