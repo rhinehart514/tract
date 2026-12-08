@@ -49,6 +49,14 @@ describe("branches, derived", () => {
     expect(branchLine(land as never)).toBe("landlords · 2 people · 0 of 3 · live 2 days");
   });
 
+  it("counts someone found by two branches' own fills on both", () => {
+    const pages = [pg("main"), pg("landlords"), pg("at-5")];
+    const boards = { main: { nodes: [{ id: "who" }] }, landlords: { nodes: [{ id: "landlord-list" }] }, "at-5": { nodes: [{ id: "at-5-people" }] } };
+    const relationships = [person(1, "asked", [{ stage: "asked", on: "2026-11-30", what: "", ref: { signal: 10 } }])];
+    const [main, land, cheap] = branchesOf(base({ pages, boards, evidence: new Map([["landlord-list", [10]], ["at-5-people", [10]]]), relationships, copy: [] }));
+    expect([main?.people, land?.people, cheap?.people]).toEqual([0, 1, 1]);
+  });
+
   it("keeps finds on a card a fork copied with main, and a payment through main's copy off the branch", () => {
     const boards = { main: { nodes: [{ id: "who" }] }, landlords: { nodes: [{ id: "who" }, { id: "landlord-list" }] } };
     const relationships = [

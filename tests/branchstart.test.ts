@@ -167,6 +167,32 @@ describe("branching from main in the .tract file", () => {
     expect(pages.find((p) => p.id === "main")?.bet).toBeNull();
     expect(readDoc(join(dir, "tidy.tract")).pages.find((p) => p.id === "at-19")?.bet?.test).toEqual({ by: "2026-12-22", pass: "2 paying agencies" });
   });
+
+  it("reserves each fill's share of the day before it starts, so three fills never spend past it", async () => {
+    const dir = bareRepo();
+    const { product } = (await call(gtm, "start_product", { dir, ...DRAFT })) as { product: string };
+    for (const b of BRANCHES) await call(gtm, "branch_from_main", { product, ...b });
+    await gtm.budget.setDaily(1.5);
+    // Runs that never finish on their own: every fill holds its cap while the next one asks.
+    const caps: number[] = [];
+    let release = (): void => undefined;
+    const ended = new Promise<void>((r) => (release = r));
+    const query: QueryFn = ({ options = {} }) => {
+      caps.push(options.maxBudgetUsd ?? -1);
+      return (async function* (): AsyncGenerator<SDKMessage> {
+        await ended;
+        yield* [];
+      })();
+    };
+    const runner = createAgentRunner(gtm.requests, gtm.connectors, { dir: ":memory:", sqlite: ":memory:" }, { query, budget: gtm.budget });
+    if (!runner) throw new Error("no runner");
+    const fills = await fillBranches(gtm, runner, product);
+    expect(fills.map((f) => f.did)).toEqual(["filling", "filling", "over_budget"]);
+    await until(() => caps.length === 2);
+    expect(caps).toEqual([1, 0.5]);
+    expect((await gtm.budget.today()).left).toBe(0);
+    release();
+  });
 });
 
 describe("a start with the agent stubbed", () => {

@@ -55,12 +55,22 @@ test("the portfolio row says where people stand, and opens the list with each on
     await expect(sheet).toBeVisible();
     await expect(sheet.getByRole("heading", { name: "Asked · 3" })).toBeVisible();
     await expect(sheet.getByRole("heading", { name: "Paid · 1" })).toBeVisible();
-    await expect(sheet.getByText("Paid $295 (by ref launch-post)").first()).toBeVisible();
+    await expect(sheet.getByText("Paid $295").first()).toBeVisible();
     // Opening someone shows every piece of evidence behind their stage.
     await sheet.locator("summary", { hasText: "Ana Ruiz" }).click();
     const ana = sheet.getByRole("list", { name: "What happened with Ana Ruiz" });
     await expect(ana.getByText("ana@agency.test")).toBeVisible();
-    await expect(ana.getByText(/^Asked: “Is there a way to export/)).toBeVisible();
+    await expect(ana.getByText(/^“Is there a way to export/)).toBeVisible();
+    // A result in one sentence: a name two people share asks which one; the pick records it on their thread.
+    await gtm.signal.addSignal({ product: "strelva", kind: "inbound", title: "Asks for CSV export", evidence: "CSV please.", sourceName: "Gmail", themes: [], observedAt: daysAgo(1), entity: { kind: "person", name: "Dee Lane", email: "dee.lane@e2e.test" } });
+    await sheet.getByLabel("What came back").fill("Dee signed up via launch-post");
+    await sheet.getByLabel("What came back").press("Enter");
+    const which = sheet.getByRole("group", { name: "Which Dee?" });
+    await expect(which).toBeVisible();
+    await which.getByRole("button", { name: /Dee Park/ }).click();
+    await expect(sheet.getByText("Recorded: A signup from Dee Park · launch-post")).toBeVisible();
+    await sheet.locator("summary", { hasText: "Dee Park" }).click();
+    await expect(sheet.getByRole("list", { name: "What happened with Dee Park" }).getByText("Signed up")).toBeVisible();
     await page.screenshot({ path: "e2e/.run/people.png" });
     // The row opens the product as before.
     await page.keyboard.press("Escape");
@@ -84,6 +94,8 @@ test("the portfolio row says where people stand, and opens the list with each on
     await gtm.store.run("delete from code_changes where product = 'strelva' and theme = 'csv export'");
     await gtm.store.run("delete from signal_outcome_people where outcome in (select id from signal_outcomes where product = 'strelva' and source_ref like '%_e2e_%')");
     await gtm.store.run("delete from signal_outcomes where product = 'strelva' and source_ref like '%_e2e_%'");
+    await gtm.store.run("delete from signal_outcome_people where outcome in (select id from signal_outcomes where product = 'strelva' and source = 'you' and kind = 'signup' and ref = 'launch-post')");
+    await gtm.store.run("delete from signal_outcomes where product = 'strelva' and source = 'you' and kind = 'signup' and ref = 'launch-post'");
     await gtm.store.run("update signals set status = 'dismissed' where product = 'strelva' and title = 'Asks for CSV export'");
     await gtm.close();
   }

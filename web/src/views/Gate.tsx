@@ -33,6 +33,14 @@ const replyAsk = (id: number): string =>
     `Then call suggest_asset with a new asset_id "reply-${id}", kind post (or email, with their address as to, if they gave one), and replies [${id}]. Plain and short, in their words where they fit, facts as worded, one ask. Don't send or post anything.`,
   ].join(" ");
 
+// Someone answered and waits on your word back: Claude reads their thread and drafts the reply, as
+// copy waiting for your yes. It never sends.
+const personAsk = (entity: number): string =>
+  [
+    `Someone is waiting on your answer (entity ${entity}). Read their thread with get_relationships: what they said, what went to them, and what came back last. Read the facts with get_offer.`,
+    `Then call suggest_asset with a new asset_id "reply-person-${entity}", kind email with their address as to if they have one (else kind post). Plain and short, answer what came back last, facts as worded, one ask. Keep any promise you make dated. Don't send or post anything.`,
+  ].join(" ");
+
 // People asked for something and it shipped: Claude drafts one email filled in for each of them, as
 // copy waiting for your yes (read a sample, approve the template). It never sends.
 const askedAsk = (theme: string, signals: number[], asset: string): string =>
@@ -108,6 +116,11 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null, noAgent = 
       if (signals) return asset ? { label: "Read the replies", open: (a) => a.openAsset(asset) } : { label: "Draft the replies", open: (a) => a.ask(repliesAsk(theme, signals), "Draft the replies") };
       return signal === undefined ? null : { label: "Write a reply", open: (a) => a.ask(replyAsk(signal), "Write a reply") };
     }
+    case "person": {
+      const { signal, entity } = t.ref ?? {};
+      if (signal !== undefined) return { label: "Write a reply", open: (a) => a.ask(replyAsk(signal), "Write a reply") };
+      return entity === undefined ? null : { label: "Write a reply", open: (a) => a.ask(personAsk(entity), "Write a reply") };
+    }
     case "proposal": {
       // Code proof for several facts: one yes accepts them all.
       const many = t.ref?.proposals;
@@ -165,6 +178,8 @@ export const shortOf = (t: GateItem, bet: Bet | null): string => {
       return t.title.replace("Tell people what you shipped: ", "Announce ");
     case "setup":
       return "Check facts on commit";
+    case "person":
+      return t.title.replace(/ is waiting on you$/, " waits on you");
     case "advice":
     case "alert":
     case "asked":

@@ -10,6 +10,7 @@
 
 import { localDay } from "./dates.ts";
 import { slugify } from "./text.ts";
+import { after, promisesIn, waitingOf, type ThreadSide, type Touch, type Waiting } from "./thread.ts";
 import type { Entity, EntityKind, Signal } from "./types.ts";
 
 export const RELATIONSHIP_STAGES = ["asked", "told", "tried", "paid", "left"] as const;
@@ -46,18 +47,39 @@ export interface Relationship {
   steps: Step[];
   // What they asked, with its themes: the asks a shipped change can answer.
   asks: { signal: number; on: string; themes: string[] }[];
+  // Their one thread across every channel, oldest first: what they said (a find, with its link), what
+  // went to them (copy), and what came back tied to them (a reply, a call, a payment).
+  thread: ThreadEntry[];
+  // What copy that went to them promised, with a day, and nothing has gone to them since. `late`: due
+  // before today.
+  promises: { says: string; due: string; made: string; late: boolean; ref: { asset: string; item?: string } }[];
+  // Who the thread waits on: you (they answered, you haven't) or them (no answer in 24 hours or more).
+  waiting: Waiting | null;
+}
+
+export interface ThreadEntry {
+  side: ThreadSide;
+  on: string;
+  // In a line, without their name: their words quoted, the copy's title, or what came back.
+  what: string;
+  // Where they said it, when the find has a link.
+  link: string | null;
+  ref: Step["ref"];
 }
 
 export interface RelationshipInput {
   product: string;
   entities: Pick<Entity, "id" | "kind" | "name" | "email" | "org" | "url">[];
-  signals: Pick<Signal, "id" | "entityId" | "kind" | "title" | "evidence" | "themes" | "observedAt" | "status" | "sourceName">[];
+  signals: (Pick<Signal, "id" | "entityId" | "kind" | "title" | "evidence" | "themes" | "observedAt" | "status" | "sourceName"> & { sourceUrl?: string | null })[];
   // Copy that went to someone: an email's recipient, the finds a reply answers, a template's items.
-  copy: { id: string; title: string; to: string | null; replies: number[]; delivered: { on: string } | null; items: { key: string; to: string | null; delivered: { on: string } | null }[] }[];
+  // Its words, when given, are read for promises.
+  copy: { id: string; title: string; body?: string; to: string | null; replies: number[]; delivered: { on: string } | null; items: { key: string; to: string | null; delivered: { on: string } | null }[] }[];
   // Results a tool tied to a person (src/signal/outcomes.ts). Results with no person are left out.
-  outcomes: { id: number; kind: string; value: number; currency: string | null; observedAt: string; entityId: number | null; ref: string }[];
+  outcomes: { id: number; kind: string; value: number; currency: string | null; observedAt: string; entityId: number | null; ref: string; event?: string | null }[];
   // YYYY-MM-DD.
   today: string;
+  // Now, in milliseconds, for the 24-hour flag. The end of `today` when left out.
+  now?: number;
 }
 
 // The local day of a stored day or timestamp: a delivery at 00:30Z is still yesterday evening west of
@@ -78,6 +100,19 @@ const clip = (s: string, n = 90) => {
 };
 const named = (title: string) => (title.trim() ? `“${clip(title, 60)}”` : "a reply");
 const money = (v: number, cur: string) => `${cur === "USD" ? "$" : ""}${Number.isInteger(v) ? v : v.toFixed(2)}${cur === "USD" ? "" : ` ${cur}`}`;
+
+// Results that are them answering, and want an answer back: a reply (a "no" too), a call, a booking.
+const ANSWERS = new Set(["reply", "call", "booking"]);
+const backWords = (o: RelationshipInput["outcomes"][number]): string => {
+  if (o.kind === "reply") return o.event === "no" ? "Said no" : "Replied";
+  if (o.kind === "call") return "Had a call";
+  if (o.kind === "booking") return "Booked a call";
+  if (o.kind === "signup") return "Signed up";
+  if (o.kind === "install") return "Installed it";
+  if (o.kind === "payment" || o.kind === "donation") return `${o.kind === "payment" ? "Paid" : "Gave"}${o.currency ? ` ${money(o.value, o.currency)}` : ""}`;
+  if (o.kind === "cancel") return "Cancelled";
+  return `${o.kind[0]?.toUpperCase() ?? ""}${o.kind.slice(1)}`;
+};
 
 // Order within one day: what was asked comes before the answer, the answer before the trial. Tools
 // give a day or a full time, so days compare first and the stage settles the rest.
@@ -102,6 +137,9 @@ export const relationshipsOf = (i: RelationshipInput): Relationship[] => {
   const steps = new Map<number, Step[]>();
   const asks = new Map<number, Relationship["asks"]>();
   const add = (entity: number, s: Step) => steps.set(entity, [...(steps.get(entity) ?? []), s]);
+  const threads = new Map<number, ThreadEntry[]>();
+  const say = (entity: number, t: ThreadEntry) => threads.set(entity, [...(threads.get(entity) ?? []), t]);
+  const bodies = new Map(i.copy.map((c) => [c.id, c.body ?? ""]));
   const people = new Map(i.entities.filter((e) => WITH.has(e.kind)).map((e) => [e.id, e]));
   const byEmail = new Map<string, number>();
   for (const e of people.values()) {
@@ -115,6 +153,7 @@ export const relationshipsOf = (i: RelationshipInput): Relationship[] => {
     if (s.entityId === null || !people.has(s.entityId) || s.status === "dismissed" || !ASKING.has(s.kind) || s.sourceName.trim().toLowerCase() === "claude") continue;
     whose.set(s.id, s.entityId);
     add(s.entityId, { stage: "asked", on: s.observedAt, what: `Asked: “${clip(s.evidence || s.title)}”`, ref: { signal: s.id } });
+    say(s.entityId, { side: "said", on: s.observedAt, what: `“${clip(s.evidence || s.title)}”`, link: s.sourceUrl ?? null, ref: { signal: s.id } });
     asks.set(s.entityId, [...(asks.get(s.entityId) ?? []), { signal: s.id, on: s.observedAt, themes: s.themes }]);
   }
 
@@ -129,25 +168,37 @@ export const relationshipsOf = (i: RelationshipInput): Relationship[] => {
         const e = whose.get(id);
         if (e !== undefined) told.add(e);
       }
-      for (const e of told) add(e, { stage: "told", on: c.delivered.on, what: `Sent ${named(c.title)}`, ref: { asset: c.id } });
+      for (const e of told) {
+        add(e, { stage: "told", on: c.delivered.on, what: `Sent ${named(c.title)}`, ref: { asset: c.id } });
+        say(e, { side: "sent", on: c.delivered.on, what: named(c.title), link: null, ref: { asset: c.id } });
+      }
     }
     for (const it of c.items) {
       const e = byEmail.get(addressOf(it.to) ?? "");
       if (!it.delivered || e === undefined || told.has(e)) continue;
       told.add(e);
       add(e, { stage: "told", on: it.delivered.on, what: `Sent ${named(c.title)}`, ref: { asset: c.id, item: it.key } });
+      say(e, { side: "sent", on: it.delivered.on, what: named(c.title), link: null, ref: { asset: c.id, item: it.key } });
     }
   }
 
-  // Tried, paid, left: results a tool tied to them. Visits and replies say nothing about a stage.
+  // Tried, paid, left: results a tool tied to them. Visits and replies say nothing about a stage, but
+  // every result tied to them is in their thread, and a reply or a call wants an answer.
+  const answered = new Set<number>();
   for (const o of i.outcomes) {
     if (o.entityId === null || !people.has(o.entityId)) continue;
+    say(o.entityId, { side: "back", on: o.observedAt, what: backWords(o), link: null, ref: { outcome: o.id } });
+    if (ANSWERS.has(o.kind)) answered.add(o.id);
     const via = ` (by ref ${o.ref})`;
     if (o.kind === "signup" || o.kind === "install") add(o.entityId, { stage: "tried", on: o.observedAt, what: `${o.kind === "signup" ? "Signed up" : "Installed it"}${via}`, ref: { outcome: o.id } });
     else if (o.kind === "payment") add(o.entityId, { stage: "paid", on: o.observedAt, what: `Paid${o.currency ? ` ${money(o.value, o.currency)}` : ""}${via}`, ref: { outcome: o.id } });
     else if (o.kind === "cancel") add(o.entityId, { stage: "left", on: o.observedAt, what: `Cancelled${via}`, ref: { outcome: o.id } });
   }
 
+  const now = i.now ?? (() => {
+    const [y, m, d] = i.today.split("-").map(Number) as [number, number, number];
+    return new Date(y, m - 1, d, 23, 59, 59).getTime();
+  })();
   const out: Relationship[] = [];
   for (const [id, raw] of steps) {
     const e = people.get(id);
@@ -160,7 +211,19 @@ export const relationshipsOf = (i: RelationshipInput): Relationship[] => {
     const lastLeft = sorted.filter((s) => s.stage === "left").at(-1)?.on ?? "";
     const mine = sorted.filter((s) => s.stage === stage);
     const since = (stage === "left" ? mine.at(-1) : (mine.find((s) => day(s.on) >= day(lastLeft)) ?? mine[0]))?.on ?? last;
-    out.push({ entity: e, product: i.product, stage, quiet: stage !== "left" && daysBetween(last, i.today) >= QUIET_DAYS, since, last, steps: sorted, asks: asks.get(id) ?? [] });
+    const thread = [...(threads.get(id) ?? [])].sort((a, b) => (after(a, b) ? 1 : after(b, a) ? -1 : 0));
+    const touch = (t: ThreadEntry): Touch => ({ side: t.side, on: t.on });
+    const sent = thread.filter((t) => t.side === "sent");
+    const answers = thread.filter((t) => t.side === "said" || (t.side === "back" && answered.has(t.ref.outcome ?? -1)));
+    const latestAnswer = answers.at(-1);
+    const waiting = waitingOf({ sent: sent.map(touch), answers: answers.map(touch), heard: thread.filter((t) => t.side !== "sent").map(touch), repliedTo: latestAnswer?.side === "back", now });
+    // A promise stays open until something else goes to them after it.
+    const promises = sent.flatMap((s) =>
+      promisesIn(bodies.get(s.ref.asset ?? "") ?? "", s.on)
+        .filter(() => !sent.some((x) => after({ side: "sent", on: x.on }, { side: "sent", on: s.on })))
+        .map((p) => ({ ...p, made: s.on, late: p.due < i.today, ref: { asset: s.ref.asset ?? "", ...(s.ref.item ? { item: s.ref.item } : {}) } })),
+    );
+    out.push({ entity: e, product: i.product, stage, quiet: stage !== "left" && daysBetween(last, i.today) >= QUIET_DAYS, since, last, steps: sorted, asks: asks.get(id) ?? [], thread, promises, waiting });
   }
   // Furthest along first (those who left last), then the most recent.
   const order = (r: Relationship) => (r.stage === "left" ? -1 : RANK[r.stage]);

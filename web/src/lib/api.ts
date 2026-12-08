@@ -9,6 +9,7 @@ import type { Decision, DecisionSource } from "@core/decide.ts";
 import type { Relationship } from "@core/relationships.ts";
 import type { AskChain } from "@core/ship.ts";
 import type { Branch } from "@core/branches.ts";
+import type { SaidChoice } from "@core/said.ts";
 import type { ReplyBatch } from "@core/replies.ts";
 import type { Things } from "@core/things.ts";
 import type { Job, ListInfo, ListRow } from "@core/lists.ts";
@@ -102,6 +103,8 @@ export const api = {
 
   // Where each person or company stands with a product: people data, read from this machine only.
   people: (product: string): Promise<{ product: string; relationships: Relationship[]; asks: AskChain[] }> => call(r.products[":product"].people.$get({ param: { product } })),
+  // A result in one sentence: recorded and tied to the person, or a question back with its choices.
+  said: (product: string, sentence: string, choice: SaidChoice = {}) => call(r.products[":product"].results.said.$post({ param: { product }, json: { sentence, ...choice } })),
   // The person's yes to build what people asked for (docs/done.md step 10).
   buildAsk: (product: string, theme: string): Promise<CodeChange> => call(r.products[":product"].asks.build.$post({ param: { product }, json: { theme } })),
   settleShipped: (product: string, theme: string, shipped: boolean): Promise<{ change: CodeChange | null }> => call(r.products[":product"].asks.shipped.$post({ param: { product }, json: { theme, shipped } })),

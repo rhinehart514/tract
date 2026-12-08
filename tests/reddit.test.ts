@@ -2,8 +2,8 @@
 // nobody because the agent couldn't open Reddit). Reddit itself first, then the public archive when
 // Reddit refuses, and only threads from the last 60 days.
 
-import { describe, expect, it } from "vitest";
-import { readThread, searchReddit, searchWords, subOf, threadId, threadWords, type Fetch } from "../src/signal/reddit.ts";
+import { afterEach, describe, expect, it } from "vitest";
+import { forgetRedditListings, readThread, recentPosts, searchReddit, searchWords, subOf, threadId, threadWords, type Fetch } from "../src/signal/reddit.ts";
 
 const NOW = Date.parse("2026-12-06T12:00:00Z");
 // No waiting between tries of a busy archive.
@@ -22,6 +22,8 @@ const web = (routes: [string, unknown][]): { f: Fetch; asked: string[] } => {
   return { f, asked };
 };
 
+afterEach(() => forgetRedditListings());
+
 describe("Reading Reddit", () => {
   it("reads Reddit's own JSON when it answers, newest first, and leaves out threads older than 60 days", async () => {
     const listing = { data: { children: [post("old1", "2026-07-01", "Mice in March"), post("new1", "2026-12-05", "Mice under the sink"), post("new2", "2026-11-20", "Gnawed pipes")].map((data) => ({ kind: "t3", data })) } };
@@ -37,28 +39,57 @@ describe("Reading Reddit", () => {
     expect(said).toMatch(/1 older thread was left out/);
   });
 
-  it("falls back to the archive when Reddit refuses, searching titles since the cut", async () => {
-    const { f, asked } = web([["https://arctic-shift.photon-reddit.com/api/posts/search", { data: [post("a1", "2026-12-06", "Can't catch these mice!")] }]]);
+  it("falls back to the archive when Reddit refuses, reading the subreddit's newest posts since the cut and matching the words here", async () => {
+    const { f, asked } = web([["https://arctic-shift.photon-reddit.com/api/posts/search", { data: [post("a1", "2026-12-06", "Can't catch these mice!"), post("a2", "2026-12-05", "Ants again", { selftext: "" })] }]]);
     const r = await searchReddit(f, { words: "mice", subreddits: ["pestcontrol"], now: NOW }, fast);
-    expect(asked[1]).toBe("https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=pestcontrol&title=mice&after=2026-10-07&limit=25");
+    expect(asked[1]).toBe("https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=pestcontrol&after=2026-10-07&limit=100");
+    // Its title search, the part that times out, isn't needed.
+    expect(asked.some((u) => u.includes("&title="))).toBe(false);
+    expect(r.items.map((p) => p.id)).toEqual(["a1"]);
     expect(r.source).toMatch(/Arctic Shift/);
     expect(r.items[0]).toMatchObject({ id: "a1", day: "2026-12-06", url: "https://www.reddit.com/r/pestcontrol/comments/a1/x/" });
   });
 
-  it("when the archive's title search times out, matches its newest posts by hand, then tries the older archive", async () => {
+  it("when the archive's listing is busy, tries its title search, then the older archive", async () => {
     const busy = { data: null, error: "Timeout. Maybe slow down a bit" };
-    const recent = { data: [post("r1", "2026-12-04", "Mice behind the stove"), post("r2", "2026-12-03", "Ants in the yard", { selftext: "" })] };
-    const byHand = web([
-      ["https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=pestcontrol&title=", busy],
-      ["https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=pestcontrol&after=", recent],
+    const titled = web([
+      ["https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=pestcontrol&after=", busy],
+      ["https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=pestcontrol&title=", { data: [post("t1", "2026-12-04", "Mice behind the stove")] }],
     ]);
-    const r = await searchReddit(byHand.f, { words: "mice", subreddits: ["pestcontrol"], now: NOW }, fast);
-    expect(byHand.asked.filter((u) => u.includes("&title=")).length).toBe(3);
-    expect(r.items.map((p) => p.id)).toEqual(["r1"]);
+    const r = await searchReddit(titled.f, { words: "mice", subreddits: ["pestcontrol"], now: NOW }, fast);
+    expect(titled.asked.filter((u) => u.includes("&after=") && !u.includes("&title=")).length).toBe(2);
+    expect(r.items.map((p) => p.id)).toEqual(["t1"]);
+    forgetRedditListings();
     const older = web([["https://api.pullpush.io/reddit/search/submission/", { data: [post("p1", "2026-10-12", "Mice in the attic")] }]]);
     const o = await searchReddit(older.f, { words: "mice", subreddits: ["pestcontrol"], now: NOW }, fast);
     expect(o.source).toMatch(/PullPush/);
     expect(o.items.map((p) => p.id)).toEqual(["p1"]);
+  });
+
+  it("pages a busy subreddit's listing back to the cut, keeps it ten minutes for the next search, and stops at its deadline", async () => {
+    // Page one is 100 posts from Dec 5 and 6; page two, everything before the oldest of them.
+    const page1 = Array.from({ length: 100 }, (_, i) => post(`a${i}`, i < 50 ? "2026-12-06" : "2026-12-05", `Post ${i}`, { created_utc: utc("2026-12-06") - i * 600 }));
+    const oldest = utc("2026-12-06") - 99 * 600;
+    const { f, asked } = web([
+      [`https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=Landlord&after=2026-10-07&limit=100&before=${oldest}`, { data: [post("b1", "2026-11-20", "Tenant paid late again")] }],
+      ["https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=Landlord&after=2026-10-07&limit=100", { data: page1 }],
+    ]);
+    const posts = await recentPosts(f, "Landlord", "2026-10-07", { ...fast, now: NOW });
+    expect(posts).toHaveLength(101);
+    expect(posts?.at(-1)?.id).toBe("b1");
+    expect(asked).toHaveLength(2);
+    // The next fill a few minutes later reads the same listing without asking again.
+    expect(await recentPosts(f, "landlord", "2026-11-01", { ...fast, now: NOW + 5 * 60_000 })).toHaveLength(101);
+    expect(asked).toHaveLength(2);
+    // Three fills asking at once share one read.
+    forgetRedditListings();
+    const three = await Promise.all([1, 2, 3].map(() => recentPosts(f, "Landlord", "2026-10-07", { ...fast, now: NOW })));
+    expect(three.map((p) => p?.length)).toEqual([101, 101, 101]);
+    expect(asked).toHaveLength(4);
+    // Past its deadline, nothing is asked.
+    forgetRedditListings();
+    expect(await recentPosts(f, "Landlord", "2026-10-07", { ...fast, now: NOW, until: Date.now() - 1 })).toBeNull();
+    expect(asked).toHaveLength(4);
   });
 
   it("says plainly when nothing can be read, and asks for subreddits for a Reddit-wide search", async () => {

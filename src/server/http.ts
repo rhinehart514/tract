@@ -5,6 +5,7 @@
 // Routes are chained so `AppType` carries every path, input and answer to the web
 // app's typed client (web/src/lib/api.ts): change a route here and the app stops compiling.
 
+import { SAID_KINDS } from "../core/said.ts";
 import { primaryOf } from "../core/bet.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
@@ -215,6 +216,14 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       const product = c.req.param("product");
       await gtm.truth.repoOf(product);
       return c.json({ product, relationships: await gtm.relationships(product), asks: await gtm.asks(product) });
+    })
+    // A result in one sentence, typed by the person ("Dee replied", "Sam paid $49"). A question back
+    // with its choices when the sentence is unclear; the app sends it again with the choice.
+    .post("/api/products/:product/results/said", valid("json", z.object({ sentence: z.string().trim().min(1).max(500), who: z.number().int().optional(), kind: z.enum(SAID_KINDS).optional(), ref: z.string().max(200).optional() })), async (c) => {
+      const product = c.req.param("product");
+      await gtm.truth.repoOf(product);
+      const { sentence, ...choice } = c.req.valid("json");
+      return c.json(await gtm.said(product, sentence, choice));
     })
     // A person's edit: cards they change become theirs, and Claude leaves those alone.
     // With `base`, the board the edit was made on, only what the edit changed is written.
