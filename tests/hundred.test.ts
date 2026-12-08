@@ -10,7 +10,9 @@ import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { createAgentRunner, type AgentRunner, type QueryFn } from "../src/canvas/runner.ts";
+import { createBudget } from "../src/canvas/budget.ts";
 import { tickOnce } from "../src/canvas/schedule.ts";
+import type { WorkspaceStore } from "../src/core/store.ts";
 import { flatDecisions, groupDecisions, rankDecisions, type DecisionSource } from "../src/core/decide.ts";
 import type { AgentRequest, GateItem } from "../src/core/types.ts";
 import { buildServer } from "../src/mcp/server.ts";
@@ -77,6 +79,33 @@ describe("one daily budget for agent work across every product", () => {
     expect(refused.error).toMatch(/Today's \$1\.00 for agent work across every product is spent/);
     // Each run's MCP server is told the product it's for.
     expect((runs[0]?.mcpServers?.tract as { env?: Record<string, string> }).env?.TRACT_PRODUCT).toBe("bakery");
+  });
+
+  it("reserves the day atomically: three fills asking at once never hold more than the day", async () => {
+    await gtm.budget.setDaily(2.5);
+    // Three branch fills start together, each asking for a $1 board run.
+    const grants = await Promise.all(["a", "b", "c"].map((card) => gtm.budget.take("bakery", `board:${card}`, 1)));
+    expect(grants.map((g) => g.cap)).toEqual([1, 1, 0.5]);
+    expect((await gtm.budget.today()).left).toBe(0);
+    // A fourth while they run gets nothing.
+    expect((await gtm.budget.take("bakery", "board", 1)).cap).toBe(0);
+    // Each keeps what it cost before its hold is let go: the day never reads as freer than it is.
+    await Promise.all(grants.map((g) => g.done(0.4)));
+    expect(await gtm.budget.today()).toMatchObject({ spent: 1.2, held: 0, left: 1.3 });
+  });
+
+  it("holds when the store answers several reads in one go, as the store host can", async () => {
+    // A store that answers every waiting read in the same tick: the day is $2, nothing spent yet.
+    const waiting: (() => void)[] = [];
+    const flush = () => setImmediate(() => waiting.splice(0).forEach((f) => f()));
+    const one = (sql: string) =>
+      new Promise((r) => {
+        if (!waiting.length) flush();
+        waiting.push(() => r(sql.includes("product_settings") ? { value: "2" } : { s: 0 }));
+      });
+    const budget = createBudget({ one, run: () => Promise.resolve({ changes: 1 }) } as unknown as WorkspaceStore);
+    const caps = (await Promise.all([1, 2, 3].map(() => budget.take("p", "board", 1)))).map((g) => g.cap);
+    expect(caps).toEqual([1, 1, 0]);
   });
 
   it("counts code changes and proving runs in the same day, under each run's product", async () => {

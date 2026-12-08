@@ -11,7 +11,7 @@
 
 import { execFile } from "node:child_process";
 import { clip } from "../core/text.ts";
-import { readThread, RECENT_DAYS, REDDIT_SETUP, searchReddit, subOf, threadWords, type Fetch, type Pace, type RedditApp } from "./reddit.ts";
+import { readThread, RECENT_DAYS, recentPosts, REDDIT_SETUP, searchReddit, subOf, threadWords, WIDE_DAYS, type Fetch, type Pace, type RedditApp } from "./reddit.ts";
 
 export const SOURCES = ["hn", "github", "bluesky", "reddit"] as const;
 export type Source = (typeof SOURCES)[number];
@@ -36,6 +36,8 @@ export interface Post {
   title: string;
   text: string;
   replies: number;
+  // Already saved as a find for this product (on this card or another).
+  saved?: boolean;
 }
 
 // `gh` with arguments: its output, or null when it isn't installed, isn't signed in, or failed.
@@ -167,15 +169,19 @@ export const searchGithub = async (gh: Gh, words: string, since: number): Promis
 // ---- Finding people across every source ----
 
 export interface FindAsk {
-  // Short phrases the way these people write them ("no users for my side project").
+  // Short phrases the way these people write them ("no users for my side project"). Up to six:
+  // each is searched on every source at once.
   phrases: string[];
   // Products they'd pick instead: people talking about them.
   rivals?: string[];
   // Where on Reddit they ask; without a Reddit app, Reddit is only searched there.
   subreddits?: string[];
   sources?: Source[];
+  // A window asked for: searched as given, never widened.
   days?: number;
   limit?: number;
+  // How many fresh posts are enough. Fewer, and the search runs again over the last WIDE_DAYS.
+  target?: number;
 }
 
 export interface FindDeps {
@@ -183,7 +189,8 @@ export interface FindDeps {
   gh?: Gh | null;
   // The person's Reddit app, if they made one.
   reddit?: RedditApp | null;
-  // Links already saved as finds for this product: left out.
+  // Links already saved as finds for this product: kept, marked and ranked last, because a person
+  // another branch saved may belong on this one too.
   known?: Set<string>;
   now?: number;
   pace?: Pace;
@@ -198,6 +205,8 @@ export interface Found {
   // Posts the search engine matched on too few of the words.
   loose: number;
   days: number;
+  // The fresh window came back short, so older posts (up to `days`) were searched too.
+  widened: boolean;
 }
 
 // A link as one thing: no trailing slash, no tracking, lower-case host.
@@ -211,7 +220,11 @@ export const sameLink = (url: string): string => {
   }
 };
 
-const MAX_PHRASES = 4;
+export const MAX_PHRASES = 6;
+// Fresh posts a search wants before it stops looking further back.
+export const FIND_TARGET = 12;
+// The Reddit leg's share of a search: the archive is slow, and the other sources shouldn't wait on it.
+const REDDIT_MS = 45_000;
 
 // How well a post says what was searched: the share of a phrase's words it holds, best phrase wins.
 // Search engines match loosely (Bluesky and Algolia return posts holding one word of three), so a
@@ -225,9 +238,22 @@ const stem = (w: string): string => {
 const keyWords = (phrase: string): string[] => [...new Set(phrase.toLowerCase().split(/[^a-z0-9']+/).filter((w) => w.length > 2 && !LITTLE.has(w)).map(stem))];
 // A word at the start of a word: "app" in "apps" but not in "happy" or "approach".
 const holds = (text: string, w: string): boolean => new RegExp(`(?:^|[^a-z0-9])${w.replace(/[^a-z0-9']/g, "")}${w.length <= 4 ? "(?:s|es|ed|ing|ped|ping|er|ers)?(?![a-z0-9])" : ""}`).test(text);
+// A rival named in a post, as a whole word. A name that is also a plain word ("Avail", "Butler")
+// counts only written as the name is, next to a word of the problem: "to no avail" isn't the product.
+const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// "TurboTenant", "ManageWP", "itch.io", "Notion AI": a name no sentence uses by accident.
+const distinct = (name: string): boolean => /[A-Z0-9.]/.test(name.slice(1)) || /\s/.test(name.trim());
+const names = (rival: string, text: string, words: string[]): boolean => {
+  const name = rival.trim();
+  if (!name) return false;
+  const at = new RegExp(`(?:^|[^A-Za-z0-9])${escape(name)}(?![A-Za-z0-9])`, distinct(name) ? "i" : "");
+  return at.test(text) && (distinct(name) || words.some((w) => holds(text.toLowerCase(), w)));
+};
 export const coverage = (p: Pick<Post, "title" | "text">, phrases: string[], rivals: string[] = []): number => {
-  const t = `${p.title} ${p.text}`.toLowerCase();
-  const named = rivals.some((r) => r.trim() && t.includes(r.trim().toLowerCase())) ? 1 : 0;
+  const original = `${p.title} ${p.text}`;
+  const t = original.toLowerCase();
+  const problem = [...new Set(phrases.flatMap(keyWords))];
+  const named = rivals.some((r) => names(r, original, problem)) ? 1 : 0;
   const best = phrases.reduce((m, ph) => {
     const want = keyWords(ph);
     if (!want.length) return m;
@@ -236,6 +262,14 @@ export const coverage = (p: Pick<Post, "title" | "text">, phrases: string[], riv
   }, 0);
   return Math.max(best, named);
 };
+
+// Someone speaking for themselves ("my tenant", "I can't") over a company announcing something.
+const FIRST_PERSON = /(?:^|[^a-z'])(?:i|i'm|i've|i'd|im|my|me|we|we're|our|us)(?![a-z'])/;
+const PROMO = /(?:#\w+.*){3,}|\b(?:dm (?:me|to|for)|link in bio|sign up (?:today|now|free)|free trial|book a (?:demo|call)|we're hiring|giveaway|use code|% off)\b/i;
+export const voice = (p: Pick<Post, "title" | "text">): number => {
+  const t = `${p.title} ${p.text}`;
+  return (FIRST_PERSON.test(t.toLowerCase()) ? 0.25 : 0) + (/\?/.test(t) ? 0.1 : 0) - (PROMO.test(t) ? 0.5 : 0);
+};
 const ENOUGH = 0.66;
 // Each search's best first: the first of every list, then the second of every list.
 const interleave = <T>(lists: T[][]): T[] => Array.from({ length: Math.max(0, ...lists.map((l) => l.length)) }, (_, i) => lists.flatMap((l) => (i < l.length ? [l[i] as T] : []))).flat();
@@ -243,101 +277,138 @@ const MAX_RIVALS = 3;
 
 export const findPeople = async (ask: FindAsk, deps: FindDeps): Promise<Found> => {
   const now = deps.now ?? Date.now();
-  const days = Math.min(Math.max(ask.days ?? RECENT_DAYS, 1), 365);
-  const since = now - days * DAY;
-  const cut = new Date(since).toISOString().slice(0, 10);
+  const asked = ask.days === undefined ? null : Math.min(Math.max(ask.days, 1), 365);
+  const fresh = asked ?? RECENT_DAYS;
+  const wide = Math.max(fresh, asked ?? WIDE_DAYS);
+  const cutOf = (days: number) => new Date(now - days * DAY).toISOString().slice(0, 10);
   const want = new Set<Source>(ask.sources?.length ? ask.sources : SOURCES);
   const phrases = [...new Set(ask.phrases.map((p) => p.trim()).filter(Boolean))].slice(0, MAX_PHRASES);
   const rivals = [...new Set((ask.rivals ?? []).map((p) => p.trim()).filter(Boolean))].slice(0, MAX_RIVALS);
   const words = [...phrases, ...rivals];
   const subs = [...new Set((ask.subreddits ?? []).map(subOf).filter(Boolean))].slice(0, 5);
+  const target = Math.min(Math.max(ask.target ?? FIND_TARGET, 1), 40);
 
   const each = async (source: Source, run: (w: string) => Promise<Searched>, list = words): Promise<Searched> => {
     const all = await Promise.all(list.map(run));
     const reached = all.some((s) => s.reached);
     return { source, posts: interleave(all.map((s) => s.posts)), note: reached ? "" : (all[0]?.note ?? ""), reached };
   };
+  const asPost = (p: { subreddit: string; url: string; day: string; author: string; title: string; text: string; comments: number }): Post => ({ source: "reddit", place: `r/${p.subreddit}`, kind: "post", url: p.url, day: p.day, author: p.author, title: p.title, text: p.text, replies: p.comments });
+  // Reddit, read once over the wide window: the person's app searches it live; without one, each
+  // subreddit's newest posts come from the archive, one listing at a time, matched here.
   const reddit = async (): Promise<Searched> => {
-    if (!deps.reddit && !subs.length) return { source: "reddit", posts: [], note: `Reddit skipped: without a Reddit app it can only be searched in named subreddits; pass subreddits. ${REDDIT_SETUP}`, reached: false };
-    // The archives are slow and busy: two phrases per subreddit at most.
-    const all = await Promise.all(
-      words.slice(0, deps.reddit ? MAX_PHRASES : 2).map((w) => searchReddit(deps.fetch, { words: w, ...(subs.length ? { subreddits: subs } : {}), days, now, limit: 25 }, { ...deps.pace, app: deps.reddit ?? null })),
-    );
-    const posts = interleave(all.map((r) => r.items)).map((p): Post => ({ source: "reddit", place: `r/${p.subreddit}`, kind: "post", url: p.url, day: p.day, author: p.author, title: p.title, text: p.text, replies: p.comments }));
-    const via = [...new Set(all.flatMap((r) => r.source.split("; ")).filter((x) => /archive/i.test(x)))].join("; ");
-    const unread = all.every((r) => !r.items.length && r.note);
-    const archive = !deps.reddit && via !== "";
-    const note = unread
-      ? `Reddit couldn't be reached just now (${[...new Set(all.map((r) => r.note))].join(" ")}).${deps.reddit ? "" : ` ${REDDIT_SETUP}`}`
-      : archive
-        ? `Reddit itself refused this machine, so these came from ${via}. ${REDDIT_SETUP}`
-        : "";
-    return { source: "reddit", posts, note: note.trim(), reached: !unread };
+    if (deps.reddit) {
+      const all = await Promise.all(words.slice(0, MAX_PHRASES).map((w) => searchReddit(deps.fetch, { words: w, ...(subs.length ? { subreddits: subs } : {}), days: wide, now, limit: 25 }, { ...deps.pace, app: deps.reddit ?? null })));
+      const unread = all.every((r) => !r.items.length && r.note);
+      return { source: "reddit", posts: interleave(all.map((r) => r.items)).map(asPost), note: unread ? `Reddit couldn't be reached just now (${[...new Set(all.map((r) => r.note))].join(" ")}).` : "", reached: !unread };
+    }
+    if (!subs.length) return { source: "reddit", posts: [], note: `Reddit skipped: without a Reddit app it can only be read in named subreddits; pass subreddits. ${REDDIT_SETUP}`, reached: false };
+    const end = Date.now() + REDDIT_MS;
+    const read: { sub: string; posts: Post[] | null }[] = [];
+    // Each subreddit gets a fair share of what's left, so a busy one can't starve the rest.
+    for (const [i, sub] of subs.entries()) {
+      const until = Date.now() + (end - Date.now()) / (subs.length - i);
+      read.push({ sub, posts: (await recentPosts(deps.fetch, sub, cutOf(wide), { ...deps.pace, until, now }))?.map(asPost) ?? null });
+    }
+    const missed = read.filter((r) => r.posts === null).map((r) => `r/${r.sub}`);
+    if (missed.length === read.length) return { source: "reddit", posts: [], note: `Reddit couldn't be read just now: Reddit refuses this machine without an app, and the archive didn't answer for ${missed.join(", ")}. ${REDDIT_SETUP}`, reached: false };
+    const note = `Reddit itself refuses this machine without an app, so these came from Arctic Shift, a public archive minutes behind Reddit${missed.length ? `; ${missed.join(", ")} didn't answer` : ""}. ${REDDIT_SETUP}`;
+    return { source: "reddit", posts: interleave(read.map((r) => r.posts ?? [])), note, reached: true };
+  };
+  // Hacker News, Bluesky and GitHub since a day: every phrase on every source at once.
+  const search = (days: number): Promise<Searched>[] => {
+    const since = now - days * DAY;
+    const runs: Promise<Searched>[] = [];
+    if (want.has("hn")) runs.push(each("hn", (w) => searchHn(deps.fetch, w, since)));
+    if (want.has("bluesky")) runs.push(each("bluesky", (w) => searchBluesky(deps.fetch, w, since)));
+    if (want.has("github")) runs.push(deps.gh ? each("github", (w) => searchGithub(deps.gh as Gh, w, since), phrases.length ? phrases : words) : Promise.resolve({ source: "github", posts: [], note: "GitHub skipped: `gh` isn't available.", reached: false }));
+    return runs;
   };
 
-  const runs: Promise<Searched>[] = [];
-  if (want.has("hn")) runs.push(each("hn", (w) => searchHn(deps.fetch, w, since)));
-  if (want.has("bluesky")) runs.push(each("bluesky", (w) => searchBluesky(deps.fetch, w, since)));
-  if (want.has("github")) runs.push(deps.gh ? each("github", (w) => searchGithub(deps.gh as Gh, w, since), phrases.length ? phrases : words) : Promise.resolve({ source: "github", posts: [], note: "GitHub skipped: `gh` isn't available.", reached: false }));
-  if (want.has("reddit")) runs.push(reddit());
-  const got = await Promise.all(runs);
-
-  // One post once (the same thread found by two phrases counts as a stronger match), fresh only,
-  // and not one already saved.
-  const seen = new Map<string, { post: Post; hits: number; rank: number; fit: number }>();
+  // One post once (the same thread found by two phrases counts as a stronger match), recent only.
+  // One already saved stays, marked: three branch fills run at once, and a person one of them saved
+  // may fit the others too.
+  const seen = new Map<string, { post: Post; hits: number; rank: number; score: number }>();
   let older = 0;
   let known = 0;
   let loose = 0;
-  for (const s of got)
-    for (const [rank, p] of s.posts.entries()) {
-      const key = sameLink(p.url);
-      const had = seen.get(key);
-      if (had) {
-        if (had.hits > 0) had.hits++;
-        continue;
+  const take = (got: Searched[], cut: string) => {
+    for (const s of got)
+      for (const [rank, p] of s.posts.entries()) {
+        const key = sameLink(p.url);
+        const had = seen.get(key);
+        if (had) {
+          if (had.hits > 0) had.hits++;
+          continue;
+        }
+        const fit = coverage(p, phrases, rivals);
+        const score = fit + voice(p);
+        if (fit < ENOUGH) loose++;
+        else if (p.day < cut) older++;
+        else {
+          const saved = deps.known?.has(key) ?? false;
+          if (saved) known++;
+          seen.set(key, { post: saved ? { ...p, saved } : p, hits: 1, rank, score });
+          continue;
+        }
+        seen.set(key, { post: p, hits: -1, rank, score });
       }
-      const fit = coverage(p, phrases, rivals);
-      if (fit < ENOUGH) {
-        loose++;
-        seen.set(key, { post: p, hits: -1, rank, fit });
-        continue;
-      }
-      if (p.day < cut) {
-        older++;
-        seen.set(key, { post: p, hits: -1, rank, fit });
-        continue;
-      }
-      if (deps.known?.has(key)) {
-        known++;
-        seen.set(key, { post: p, hits: -1, rank, fit });
-        continue;
-      }
-      seen.set(key, { post: p, hits: 1, rank, fit });
+  };
+  const freshCut = cutOf(fresh);
+  const kept = () => [...seen.values()].filter((x) => x.hits > 0);
+  const unsaved = () => kept().filter((x) => !x.post.saved);
+  const [redditRun, ...first] = [want.has("reddit") ? reddit() : null, ...search(fresh)];
+  const got = await Promise.all(first);
+  const redditGot = redditRun ? await redditRun : null;
+  // Reddit was read over the wide window: its older posts wait for the second pass.
+  take([...got, ...(redditGot ? [{ ...redditGot, posts: redditGot.posts.filter((p) => p.day >= freshCut) }] : [])], freshCut);
+  let widened = false;
+  if (wide > fresh && unsaved().length < target) {
+    widened = true;
+    const wideCut = cutOf(wide);
+    const again = await Promise.all(search(wide));
+    // Posts already left out as older are counted again below, from the wider window.
+    older = 0;
+    for (const [k, v] of [...seen.entries()]) if (v.hits < 0 && v.post.day < freshCut) seen.delete(k);
+    known = kept().filter((x) => x.post.saved).length;
+    take([...again, ...(redditGot ? [{ ...redditGot, posts: redditGot.posts.filter((p) => p.day < freshCut) }] : [])], wideCut);
+    for (const s of again) {
+      const was = got.find((g) => g.source === s.source);
+      if (was && !was.reached && s.reached) Object.assign(was, s);
     }
-  const kept = [...seen.values()].filter((x) => x.hits > 0).sort((a, b) => b.fit + b.hits / 4 - (a.fit + a.hits / 4) || a.rank - b.rank);
+  }
+  // Fresh first, then the best match: one found by several phrases, said in the first person.
+  const ranked = kept().sort((a, b) => Number(!b.post.saved) - Number(!a.post.saved) || Number(b.post.day >= freshCut) - Number(a.post.day >= freshCut) || b.score + b.hits / 4 - (a.score + a.hits / 4) || a.rank - b.rank);
   // Take turns across sources, so one loud source doesn't crowd out the others.
   const queues = new Map<Source, Post[]>();
-  for (const { post } of kept) queues.set(post.source, [...(queues.get(post.source) ?? []), post]);
+  for (const { post } of ranked) queues.set(post.source, [...(queues.get(post.source) ?? []), post]);
   const limit = Math.min(Math.max(ask.limit ?? 24, 1), 40);
   const posts: Post[] = [];
   while (posts.length < limit && [...queues.values()].some((q) => q.length)) for (const q of queues.values()) if (q.length && posts.length < limit) posts.push(q.shift() as Post);
   posts.sort((a, b) => b.day.localeCompare(a.day));
-  const bySource = got.map((s) => ({ source: s.source, found: posts.filter((p) => p.source === s.source).length, note: s.note, reached: s.reached }));
-  return { posts, bySource, older, known, loose, days };
+  const all = [...got, ...(redditGot ? [redditGot] : [])];
+  const order = SOURCES.filter((x) => all.some((s) => s.source === x));
+  const bySource = order.map((x) => {
+    const s = all.find((g) => g.source === x) as Searched;
+    return { source: x, found: posts.filter((p) => p.source === x).length, note: s.note, reached: s.reached };
+  });
+  return { posts, bySource, older, known, loose, days: widened ? wide : fresh, widened };
 };
 
 // What the agent reads: a line per source, then each post, newest first, with its link.
 export const foundWords = (r: Found, ask: Pick<FindAsk, "phrases" | "rivals">): string => {
   const asked = [...ask.phrases, ...(ask.rivals ?? [])].map((w) => `“${w}”`).join(", ");
   const head = r.posts.length ? `${r.posts.length} post${r.posts.length === 1 ? "" : "s"} from the last ${r.days} days matching ${asked}, newest first.` : `No posts from the last ${r.days} days match ${asked}. Try other words: the way these people would say it, not the product's own words.`;
+  const wider = r.widened ? [`Few fresh posts matched, so this looked back ${r.days} days. Answer an older one only if its thread is still open.`] : [];
+  const more = r.posts.filter((p) => !p.saved).length < FIND_TARGET ? [`Thin: search again with other phrases (first person, the words someone with the problem would post: "my tenant still hasn't paid"), other subreddits, or a rival's name.`] : [];
   const sources = r.bySource.map((s) => `- ${SOURCE_NAMES[s.source]}: ${s.found} kept${s.note ? `. ${s.note}` : ""}`);
-  const left = [r.older ? `${r.older} older post${r.older === 1 ? " was" : "s were"} left out.` : "", r.known ? `${r.known} already saved as finds ${r.known === 1 ? "was" : "were"} left out.` : "", r.loose ? `${r.loose} that held too few of the words ${r.loose === 1 ? "was" : "were"} left out.` : ""].filter(Boolean);
+  const left = [r.older ? `${r.older} older post${r.older === 1 ? " was" : "s were"} left out.` : "", r.known ? `${r.known} marked "saved already" ${r.known === 1 ? "is" : "are"} a find for this product, maybe on another branch's card: if one fits this card too, add_signal it with this card and it gets pinned here.` : "", r.loose ? `${r.loose} that held too few of the words ${r.loose === 1 ? "was" : "were"} left out.` : ""].filter(Boolean);
   const lines = r.posts.map((p) => {
     const what = p.kind === "comment" ? `comment on “${p.title}”` : `“${p.title}”`;
     const body = p.text && p.text !== p.title ? `\n  ${p.text}` : "";
-    return `- ${p.day} · ${p.place} · ${what} by ${p.author} · ${p.replies} repl${p.replies === 1 ? "y" : "ies"} · ${p.url}${body}`;
+    return `- ${p.day} · ${p.place} · ${what} by ${p.author} · ${p.replies} repl${p.replies === 1 ? "y" : "ies"} · ${p.url}${p.saved ? " · saved already" : ""}${body}`;
   });
-  return [head, "Sources:", ...sources, ...left, ...lines].join("\n");
+  return [head, ...wider, "Sources:", ...sources, ...left, ...lines, ...more].join("\n");
 };
 
 // ---- Reading one thread, wherever it is ----

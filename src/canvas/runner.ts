@@ -25,13 +25,13 @@ import { z } from "zod";
 import { readRefusal } from "../core/readpolicy.ts";
 import type { AgentRequest } from "../core/types.ts";
 import { prefixOf, type Connectors, type Discovered } from "../signal/connectors.ts";
-import { FIND_PEOPLE, FIND_READ, FIND_SERVER } from "../core/lists.ts";
+import { FIND_PEOPLE, FIND_READ, FIND_SERVER, FIND_WANT, WIDE_DAYS } from "../core/lists.ts";
 import { RECENT_DAYS, readThread, redditAppFromEnv, searchReddit, searchWords, threadWords, type Fetch, type RedditApp } from "../signal/reddit.ts";
-import { findPeople, foundWords, ghCli, readPost, sameLink, SOURCES, type FindDeps, type Gh } from "../signal/sources.ts";
+import { findPeople, foundWords, ghCli, MAX_PHRASES, readPost, sameLink, SOURCES, type FindDeps, type Gh } from "../signal/sources.ts";
 import type { AgentRequests } from "./requests.ts";
 import { startSteps } from "../mcp/prompts.ts";
 import { MARKETING_NOTES, marketingNotes } from "../truth/start.ts";
-import type { Budget } from "./budget.ts";
+import type { Budget, Grant } from "./budget.ts";
 
 const CLI = fileURLToPath(new URL("../cli.ts", import.meta.url));
 const LIMIT_MS = 6 * 60 * 1000;
@@ -196,8 +196,8 @@ const toolsNote = (open: Discovered[]): string[] =>
 
 // How a run finds people: Tract's own readers first, the open web only for what they don't cover.
 export const FIND_STEPS = [
-  `To find people (who's asking, where they talk, what a rival says), start with ${FIND_PEOPLE}: Tract itself searches Hacker News, GitHub issues and discussions, Bluesky and Reddit, and returns posts from the last ${RECENT_DAYS} days with their link, day, author and words, leaving out the ones already saved. Pass phrases: two to four short ones (two or three words each) the way these people would write about their problem, from the board's audience cards and the promise in get_offer, never the product's own words; rivals: the competitor cards' names; subreddits: two to five where they ask (Reddit is only searched there unless the person set up a Reddit app). Keep github in sources only for a product developers use. If a search comes back thin, search again with other phrases or subreddits before you give up.`,
-  `Read a promising post with ${FIND_READ} (any of those links) before you record it. WebFetch can't open reddit.com: use ${FIND_READ}, or mcp__${REDDIT_SERVER}__search to search one subreddit with other words. Use WebSearch and WebFetch for places these don't cover (forums, communities, a rival's page). Never ask the person to paste links.`,
+  `To find people (who's asking, where they talk, what a rival says), start with ${FIND_PEOPLE}: Tract itself searches Hacker News, GitHub issues and discussions, Bluesky and Reddit, and returns posts from the last ${RECENT_DAYS} days with their link, day, author and words, leaving out the ones already saved. Pass phrases: four to six short ones, each a different way someone with the problem would post about it, in the first person and their own words ("my tenant paid late again", "chasing rent every month"), from the board's audience cards and the promise in get_offer, never the product's own words; rivals: the competitor cards' names; subreddits: two to five where they ask (Reddit is only read there unless the person set up a Reddit app). Keep github in sources only for a product developers use: elsewhere it finds people building the product, not buying it. Keep going until you have saved ${FIND_WANT} people or three searches in a row bring no one who fits (a post marked "saved already" that fits counts: save it with your card and it is pinned there too): each new search uses phrasings you haven't tried, other subreddits, or a rival's name.`,
+  `Read a post with ${FIND_READ} (any of those links) only when its words in the search don't show the problem plainly; when they do, save it straight away. WebFetch can't open reddit.com: use ${FIND_READ}, or mcp__${REDDIT_SERVER}__search to search one subreddit with other words. Use WebSearch and WebFetch for places these don't cover (forums, communities, a rival's page). Never ask the person to paste links.`,
   `Record each real person who has the problem with add_signal, kind person (community for a place), before any draft: their words quoted (one line at most), source_url the post's link, source_name the place (Hacker News, r/name, Bluesky, owner/repo), why_now starting with the post's day and saying what you couldn't confirm, and themes. Save a likely fit even if one detail is unconfirmed: the person drops rows that don't belong. Reuse the same theme words for the same need, so finds about one thing land together. Prefer posts from the last ${RECENT_DAYS} days and skip anything older: an answer to an old thread reaches nobody. Skip bots, companies announcing things, and people selling their own tool.`,
   "If the search's Sources lines say Reddit couldn't be reached or was read from an archive, or a source was skipped, say so in your answer in one short sentence with how to turn it on.",
 ];
@@ -313,9 +313,9 @@ export const findServer = (deps: () => Promise<FindDeps>) =>
     tools: [
       sdkTool(
         "people",
-        `Search for people talking about a problem: Hacker News stories and comments, GitHub issues and discussions, Bluesky posts and Reddit threads, newest first, from the last ${RECENT_DAYS} days unless you pass days. Read-only. Leaves out posts already saved as finds. Each post comes with its link, day, author and words; the Sources lines say what each place returned or why it couldn't be read.`,
+        `Search for people talking about a problem: every phrase on Hacker News stories and comments, GitHub issues and discussions, Bluesky posts and Reddit threads at once, newest first, from the last ${RECENT_DAYS} days (back to ${WIDE_DAYS} when that comes back thin) unless you pass days. Read-only. Leaves out posts already saved as finds. Each post comes with its link, day, author and words; the Sources lines say what each place returned or why it couldn't be read.`,
         {
-          phrases: z.array(z.string().min(2).max(80)).min(1).max(4).describe("Two to four short phrases, as these people would write them: \"no users side project\", \"how to market my app\""),
+          phrases: z.array(z.string().min(2).max(80)).min(1).max(MAX_PHRASES).describe("Four to six short phrases, each a different way someone with the problem would say it, in the first person: \"my tenant paid late again\", \"chasing rent every month\", \"no users for my side project\""),
           rivals: z.array(z.string().min(2).max(60)).max(3).optional().describe("Products they'd pick instead, by name"),
           subreddits: z.array(z.string().max(60)).max(5).optional().describe("Where they ask on Reddit, like SaaS or r/indiehackers"),
           sources: z.array(z.enum(SOURCES)).min(1).optional().describe("Leave out to search all. github only for products developers use."),
@@ -480,7 +480,8 @@ export interface AgentRunner {
   // `product`: whose facts, so its spend counts against the portfolio's day.
   prove(prompt: string, repo: string, budgetUsd?: number, product?: string): Promise<ProveRun>;
   // Resolves once the request is taken (it throws if someone already is on it); the run goes on.
-  run(request: AgentRequest, repo: string): Promise<void>;
+  // `grant`: budget already reserved for it (src/canvas/budget.ts); the run gives it back when it ends.
+  run(request: AgentRequest, repo: string, grant?: Grant): Promise<void>;
   stop(id: number): void;
   // `then`: once the start ends (done or failed), with its run, e.g. to find people for its branches.
   start(dir: string, then?: (s: StartRun) => unknown): StartRun;
@@ -544,6 +545,9 @@ interface Spec {
   // No MCP servers at all: the run only works on files.
   noMcp?: boolean;
   limitMs?: number;
+  // A share of the day already reserved for this run (a branch fill): the run spends from it
+  // instead of taking its own.
+  grant?: Grant;
 }
 
 interface Outcome {
@@ -626,7 +630,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
   const drive = async (asked: Spec, abort: AbortController, each: (m: SDKMessage) => void, onDenied: (tool: string) => void): Promise<Outcome> => {
     const model = opts.model ?? MODELS[asked.kind];
     // The portfolio's day comes first: a run gets at most what's left of it, and none once it's spent.
-    const grant = opts.budget ? await opts.budget.take(asked.product, asked.kind, capOf(asked)) : null;
+    const grant = asked.grant ?? (opts.budget ? await opts.budget.take(asked.product, asked.kind, capOf(asked)) : null);
     if (grant && grant.cap <= 0) {
       await grant.done(null);
       return { output: null, error: opts.budget?.spentWords(await opts.budget.daily()) ?? "", costUsd: null, durationMs: 0, model };
@@ -723,13 +727,18 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
 
   return {
     name: "claude",
-    async run(request, repo) {
-      await requests.start(request.id, "claude");
+    async run(request, repo, grant) {
+      try {
+        await requests.start(request.id, "claude");
+      } catch (e) {
+        await grant?.done(null);
+        throw e;
+      }
       stopped.delete(request.id);
       connectors
         .granted(request.product, repo)
         .then(async (open) => {
-          if (stopped.has(request.id)) return;
+          if (stopped.has(request.id)) return void (await grant?.done(null));
           if (open.length) await requests.progress(request.id, `Opening ${open.map((c) => c.label).join(", ")}`);
           const earlier = (await requests.list(request.product))
             .filter((e) => e.id < request.id && (e.status === "done" || e.status === "failed"))
@@ -738,12 +747,15 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
           const reads = open.flatMap((c) => c.reads);
           runRequest(
             request,
-            { kind: "board", product: request.product, prompt: promptFor(request, earlier, open), cwd: repo, builtins: [...READERS, ...WEB], allowed: [...tract(TOOLS), ...reads, ...READERS, ...WEB, ...REDDIT, ...FIND], reads, strict: open.length === 0, servers: open.map((c) => c.name), schema: ANSWER_SCHEMA },
+            { kind: "board", product: request.product, prompt: promptFor(request, earlier, open), cwd: repo, builtins: [...READERS, ...WEB], allowed: [...tract(TOOLS), ...reads, ...READERS, ...WEB, ...REDDIT, ...FIND], reads, strict: open.length === 0, servers: open.map((c) => c.name), schema: ANSWER_SCHEMA, ...(grant ? { grant } : {}) },
             open,
             answerOf,
           );
         })
-        .catch((e: unknown) => requests.fail(request.id, e instanceof Error ? e.message : String(e)).catch(() => undefined));
+        .catch(async (e: unknown) => {
+          await grant?.done(null);
+          await requests.fail(request.id, e instanceof Error ? e.message : String(e)).catch(() => undefined);
+        });
     },
     async mail(request, repo) {
       await requests.start(request.id, "claude");

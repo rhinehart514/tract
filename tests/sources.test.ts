@@ -6,9 +6,9 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { findServer } from "../src/canvas/runner.ts";
 import { LISTENING } from "../src/core/distribution.ts";
-import { FRESH_DAYS, fillInstruction } from "../src/core/lists.ts";
-import { forgetRedditTokens, readThread, redditAppFromEnv, searchReddit, type Fetch } from "../src/signal/reddit.ts";
-import { blueskyPosts, bskyUrl, coverage, findPeople, foundWords, githubPosts, hnPosts, plain, readPost, sameLink, type Gh } from "../src/signal/sources.ts";
+import { FRESH_DAYS, WIDE_DAYS, fillInstruction } from "../src/core/lists.ts";
+import { forgetRedditListings, forgetRedditTokens, readThread, redditAppFromEnv, searchReddit, type Fetch } from "../src/signal/reddit.ts";
+import { blueskyPosts, bskyUrl, coverage, findPeople, foundWords, githubPosts, hnPosts, plain, readPost, sameLink, voice, type Gh } from "../src/signal/sources.ts";
 
 const fixture = (name: string): unknown => JSON.parse(readFileSync(new URL(`./fixtures/sources/${name}.json`, import.meta.url), "utf8"));
 const NOW = Date.parse("2026-12-07T15:00:00Z");
@@ -29,7 +29,10 @@ const ghFrom = (answer: unknown): { gh: Gh; asked: string[][] } => {
   return { gh: (args) => (asked.push(args), Promise.resolve(answer === null ? null : JSON.stringify(answer))), asked };
 };
 
-afterEach(() => forgetRedditTokens());
+afterEach(() => {
+  forgetRedditTokens();
+  forgetRedditListings();
+});
 
 describe("Parsing what each source returns", () => {
   it("reads Hacker News stories and comments, with the link, day, author and plain words, and skips posts with no author", () => {
@@ -60,8 +63,18 @@ describe("Parsing what each source returns", () => {
     const post = { title: "Ask HN: How did you find your first ten users?", text: "" };
     expect(coverage(post, ["first users"])).toBe(1);
     expect(coverage(post, ["marketing first launch"])).toBe(0);
-    expect(coverage({ title: "Switched off Linear last week", text: "" }, ["issue tracker pricing"], ["Linear"])).toBe(1);
+    expect(coverage({ title: "Switched off Linear last week, the pricing got silly", text: "" }, ["issue tracker pricing"], ["Linear"])).toBe(1);
+    expect(coverage({ title: "Moved my four units to TurboTenant", text: "" }, ["tenant late rent"], ["TurboTenant"])).toBe(1);
+    // A rival whose name is a plain word counts only written as the name, next to a word of the problem.
+    expect(coverage({ title: "Tried everything to no avail", text: "" }, ["tenant late rent"], ["Avail"])).toBe(0);
+    expect(coverage({ title: "Avail on toyhouse!", text: "" }, ["tenant late rent"], ["Avail"])).toBe(0);
+    expect(coverage({ title: "Avail keeps sending my tenant the wrong rent date", text: "" }, ["tenant late rent"], ["Avail"])).toBe(1);
     expect(coverage({ title: "Building in public, week 3", text: "nobody signs up" }, ["building in public struggling"])).toBeCloseTo(2 / 3);
+  });
+
+  it("ranks someone speaking for themselves above a company announcing something", () => {
+    expect(voice({ title: "My tenant paid late again, what do I do?", text: "" })).toBeGreaterThan(voice({ title: "Screening tenants like a pro", text: "Protect your rental income." }));
+    expect(voice({ title: "Late rent? DM me for our free trial #landlord #rent #proptech", text: "" })).toBeLessThan(0);
   });
 
   it("treats one link with or without tracking, www or a trailing slash as the same", () => {
@@ -74,7 +87,7 @@ describe("Finding people across the sources", () => {
   const routes = (): [string, unknown][] => [
     ["https://hn.algolia.com/api/v1/search?", fixture("hn-search")],
     ["https://api.bsky.app/xrpc/app.bsky.feed.searchPosts", fixture("bluesky-search")],
-    ["https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=SaaS&title=", { data: [{ id: "r1", subreddit: "SaaS", title: "No users after launch", author: "reddit_person", permalink: "/r/SaaS/comments/r1/no_users/", created_utc: NOW / 1000 - 86_400, num_comments: 4, selftext: "Built it, nobody came." }] }],
+    ["https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=SaaS&after=", { data: [{ id: "r1", subreddit: "SaaS", title: "No users after launch", author: "reddit_person", permalink: "/r/SaaS/comments/r1/no_users/", created_utc: NOW / 1000 - 86_400, num_comments: 4, selftext: "Built it, nobody came." }, { id: "r2", subreddit: "SaaS", title: "Our Q3 roadmap", author: "company", permalink: "/r/SaaS/comments/r2/roadmap/", created_utc: NOW / 1000 - 7200, num_comments: 0, selftext: "" }] }],
   ];
 
   it("searches every source with fresh-only windows, leaves out old and already-saved posts, and says where each came from", async () => {
@@ -82,14 +95,15 @@ describe("Finding people across the sources", () => {
     const { gh, asked: ghAsked } = ghFrom(fixture("github-search"));
     const known = new Set([sameLink("https://news.ycombinator.com/item?id=50788571")]);
     const phrases = ["first users", "distribution", "getting users", "no users"];
-    const r = await findPeople({ phrases, subreddits: ["r/SaaS"] }, { fetch: f, gh, known, now: NOW, pace: fast });
+    const r = await findPeople({ phrases, subreddits: ["r/SaaS"], target: 1 }, { fetch: f, gh, known, now: NOW, pace: fast });
     // The window is the last 60 days, in each source's own terms.
     const since = Math.floor((NOW - FRESH_DAYS * 86_400_000) / 1000);
     expect(asked.some((a) => a.url.includes(`numericFilters=created_at_i%3E${since}`) && a.url.includes("tags=story") && a.url.includes("restrictSearchableAttributes=title"))).toBe(true);
     expect(asked.some((a) => a.url.includes("searchPosts?q=first+users&sort=top&since=2026-10-08T15%3A00%3A00.000Z"))).toBe(true);
     expect(ghAsked[0]).toContain("issues=first users in:title is:issue created:>=2026-10-08");
-    // The HN comment already saved is left out; GitHub's issue from before the window too, if any.
-    expect(r.posts.map((p) => p.url)).not.toContain("https://news.ycombinator.com/item?id=50788571");
+    // The HN comment already saved stays, marked and ranked after the new ones: another branch's fill may
+    // have saved someone who fits this one too.
+    expect(r.posts.find((p) => p.url === "https://news.ycombinator.com/item?id=50788571")).toMatchObject({ saved: true });
     expect(r.known).toBeGreaterThanOrEqual(1);
     expect(r.posts.every((p) => p.day >= "2026-10-08")).toBe(true);
     expect(new Set(r.posts.map((p) => p.source))).toEqual(new Set(["hn", "bluesky", "github", "reddit"]));
@@ -99,7 +113,27 @@ describe("Finding people across the sources", () => {
     expect(said).toMatch(/^\d+ posts from the last 60 days matching “first users”, “distribution”/);
     expect(said).toContain("https://www.reddit.com/r/SaaS/comments/r1/no_users/");
     // Reddit refused, so the archive answered: the person hears how to read Reddit live.
-    expect(said).toMatch(/Reddit: 1 kept\. Reddit itself refused this machine, so these came from Arctic Shift[^\n]*TRACT_REDDIT_ID/);
+    expect(said).toMatch(/Reddit: 1 kept\. Reddit itself refuses this machine without an app, so these came from Arctic Shift[^\n]*TRACT_REDDIT_ID/);
+    // Every source was asked at once, and Reddit's archive once per subreddit, not once per phrase.
+    expect(asked.filter((a) => a.url.startsWith("https://arctic-shift.photon-reddit.com/")).length).toBe(1);
+    expect(asked.filter((a) => a.url.includes("searchPosts?")).length).toBe(phrases.length);
+    expect(r.widened).toBe(false);
+  });
+
+  it("looks back further when the fresh window comes back short, and says so", async () => {
+    const { f, asked } = web(routes());
+    const r = await findPeople({ phrases: ["first users", "no users"], subreddits: ["SaaS"], sources: ["hn", "bluesky", "reddit"] }, { fetch: f, now: NOW, pace: fast });
+    expect(r).toMatchObject({ widened: true, days: WIDE_DAYS });
+    // The second pass asks each source again from 90 days back; Reddit's listing was read once, already that far.
+    const wide = Math.floor((NOW - WIDE_DAYS * 86_400_000) / 1000);
+    expect(asked.some((a) => a.url.includes(`numericFilters=created_at_i%3E${wide}`))).toBe(true);
+    expect(asked.filter((a) => a.url.startsWith("https://arctic-shift.photon-reddit.com/")).map((a) => a.url)).toEqual(["https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=SaaS&after=2026-09-08&limit=100"]);
+    const said = foundWords(r, { phrases: ["first users", "no users"] });
+    expect(said).toMatch(/^\d+ posts? from the last 90 days/);
+    expect(said).toContain("looked back 90 days. Answer an older one only if its thread is still open.");
+    expect(said).toMatch(/Thin: search again with other phrases \(first person/);
+    // A window the run asked for is searched as given, never widened.
+    expect((await findPeople({ phrases: ["first users"], sources: ["hn"], days: 30 }, { fetch: f, now: NOW, pace: fast })).widened).toBe(false);
   });
 
   it("skips GitHub quietly when gh isn't signed in, and Reddit with no subreddits and no app, saying how to turn each on", async () => {
@@ -186,8 +220,10 @@ describe("Wiring", () => {
     expect(Object.values(tools).every((t) => t.annotations?.readOnlyHint)).toBe(true);
     const out = await tools.people?.handler({ phrases: ["first users"], sources: ["hn"] }, {});
     // One fits; one is already saved; one holds "first" but not "users" and is left out as loose.
-    expect(out?.content[0]?.text).toMatch(/^1 post from the last 60 days/);
-    expect(out?.content[0]?.text).toMatch(/1 already saved as finds was left out\.\n1 that held too few of the words was left out/);
+    // Thin at 60 days, so it looked back 90.
+    expect(out?.content[0]?.text).toMatch(/^2 posts from the last 90 days/);
+    expect(out?.content[0]?.text).toMatch(/1 marked "saved already" is a find for this product[^\n]*pinned here\.\n1 that held too few of the words was left out/);
+    expect(out?.content[0]?.text).toContain("https://news.ycombinator.com/item?id=50793808 · saved already");
     expect(calls).toBe(1);
   });
 
@@ -198,7 +234,7 @@ describe("Wiring", () => {
   });
 
   it("lists every source it reads with where it was checked and when", () => {
-    expect(LISTENING.map((s) => s.id)).toEqual(["hn", "github", "bluesky", "reddit", "reddit-archive"]);
+    expect(LISTENING.map((s) => s.id)).toEqual(["hn", "github", "bluesky", "reddit-public", "reddit", "reddit-archive"]);
     for (const s of LISTENING) {
       expect(s.source).toMatch(/^https:\/\//);
       expect(s.checkedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
