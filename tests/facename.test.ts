@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FACE_WORDS, faceName } from "../src/core/shapes.ts";
+import { FACE_WORDS, faceName } from "../src/core/facename.ts";
 
 describe("a card's name at a glance", () => {
   it("keeps the head before the first aside", () => {

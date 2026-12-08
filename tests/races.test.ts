@@ -70,12 +70,11 @@ describe("compareArms", () => {
 describe("forkPlan", () => {
   const board: Architecture = {
     nodes: [
-      { id: "hero-card", kind: "copy", label: "", status: "idea", copy: "hero", frame: "hero-desktop", at: [0, 0] },
-      { id: "hero-visits", kind: "number", label: "", status: "idea", source: { from: "results", asset: "hero", kind: "visit" }, at: [0, 440] },
+      { id: "hero-card", kind: "copy", label: "", copy: "hero", frame: "hero-desktop", at: [0, 0] },
+      { id: "hero-visits", kind: "number", label: "", source: { from: "results", asset: "hero", kind: "visit" }, at: [0, 440] },
       // Right where the first arm would go.
-      { id: "in-the-way", kind: "note", label: "In the way", status: "idea", at: [560, 100] },
+      { id: "in-the-way", kind: "note", label: "In the way", on: "hero-card", at: [560, 100] },
     ],
-    edges: [{ from: "hero-card", to: "hero-visits" }],
   };
 
   it("places each arm right of the group, clear of every card", () => {
@@ -121,11 +120,10 @@ describe("forkCards", () => {
     const next = structuredClone(base);
     const right = Math.max(...base.nodes.map((n) => (n.at?.[0] ?? 0) + 300));
     next.nodes.push(
-      { id: "hero-card", kind: "copy", label: "", status: "idea", copy: "hero", frame: "hero-desktop", at: [right, 0] },
-      { id: "hero-visits", kind: "number", label: "", status: "idea", source: { from: "results", asset: "hero", kind: "visit" }, at: [right, 340] },
-      { id: "in-the-way", kind: "note", label: "In the way", status: "idea", at: [right + 560, 0] },
+      { id: "hero-card", kind: "copy", label: "", copy: "hero", frame: "hero-desktop", at: [right, 0] },
+      { id: "hero-visits", kind: "number", label: "", source: { from: "results", asset: "hero", kind: "visit" }, at: [right, 340] },
+      { id: "in-the-way", kind: "note", label: "In the way", on: "hero-card", at: [right + 560, 0] },
     );
-    next.edges.push({ from: "hero-card", to: "hero-visits" });
     await gtm.truth.saveProduction("alpha", next, base);
   });
   afterEach(async () => {
@@ -137,7 +135,7 @@ describe("forkCards", () => {
     expect(Object.keys(t).some((x) => /keep|approve|override|commit|confirm|send|execute|deliver/.test(x))).toBe(false);
   });
 
-  it("forks into a new arm with its own copy, its links, and a number reading its own results; undo takes it all back", async () => {
+  it("forks into a new arm with its own copy, its line, and a number reading its own results; undo takes it all back", async () => {
     const before = await board();
     const r = await call("fork_cards", { cards: ["hero-card", "hero-visits"], name: "Hero", why: "Try a promise-led headline." });
     expect(r.race).toBe("race-hero");
@@ -151,7 +149,8 @@ describe("forkCards", () => {
     expect(await card("hero-card")).toMatchObject({ race: { race: "race-hero", arm: "A", of: "hero-card" } });
     expect(await card(arm.cards["hero-card"])).toMatchObject({ kind: "copy", copy, frame: "hero-desktop", by: "claude", race: { race: "race-hero", arm: "B", of: "hero-card" } });
     expect((await card(arm.cards["hero-visits"]))?.source).toEqual({ from: "results", asset: copy, kind: "visit" });
-    expect(b.edges).toContainEqual({ from: arm.cards["hero-card"], to: arm.cards["hero-visits"] });
+    // The board draws the arm's own line: its number counts its own copy.
+    expect((await gtm.workspace("alpha")).wires).toContainEqual({ from: arm.cards["hero-card"], to: arm.cards["hero-visits"], kind: "counts" });
     // The new copy carries the original's words, as a suggestion waiting for the agent's rewrite.
     const a = (await gtm.assets.list("alpha")).find((x) => x.id === copy);
     expect(a).toMatchObject({ title: "Check any site", approved: null, published: null, suggested: { by: "claude", title: "Check any site" } });
@@ -166,7 +165,6 @@ describe("forkCards", () => {
     const after = await board();
     const same = (a: Architecture) => a.nodes.map((n) => ({ ...n, by: undefined })).sort((x, y) => x.id.localeCompare(y.id));
     expect(same(after)).toEqual(same(before));
-    expect(new Set(after.edges.map((e) => `${e.from}>${e.to}`))).toEqual(new Set(before.edges.map((e) => `${e.from}>${e.to}`)));
     expect(after.frames ?? []).toEqual(before.frames ?? []);
     expect((await gtm.assets.list("alpha")).some((x) => x.id === copy)).toBe(false);
   });

@@ -42,7 +42,7 @@ const session = () => {
   const tools = (buildServer(gtm) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools;
   return async (name: string, args: Record<string, unknown>) => JSON.parse((await (tools[name] as Tool).handler(args)).content[0]?.text ?? "null") as Record<string, unknown>;
 };
-const card = (id: string, label: string, at: [number, number] = [2000, 2000]): ArchNode => ({ id, kind: "audience", label, status: "idea", at });
+const card = (id: string, label: string, at: [number, number] = [2000, 2000]): ArchNode => ({ id, kind: "note", label, on: "agency-owners", at });
 const withCards = async (...extra: ArchNode[]): Promise<Architecture> => {
   const a = await gtm.truth.architecture(P);
   const ids = new Set(extra.map((n) => n.id));
@@ -51,7 +51,7 @@ const withCards = async (...extra: ArchNode[]): Promise<Architecture> => {
 
 describe("the feed", () => {
   it("says what changed in words, and which frame new cards went into", async () => {
-    const before: Architecture = { nodes: [card("a", "Agency owners", [0, 0])], edges: [], frames: [{ id: "who", label: "Who", at: [-10, -10], size: [800, 800] }] };
+    const before: Architecture = { nodes: [card("a", "Agency owners", [0, 0])], frames: [{ id: "who", label: "Who", at: [-10, -10], size: [800, 800] }] };
     const after: Architecture = { ...before, nodes: [...before.nodes, card("b", "Freelancers", [10, 10]), card("c", "Studios", [20, 20]), card("d", "Shops", [30, 30])] };
     expect(sayDiff(diffBoards(before, after), before, after)).toBe("Added 3 cards to Who");
     const renamed: Architecture = { ...before, nodes: [{ ...card("a", "Agency owners who ship"), at: [0, 0] }] };
@@ -158,7 +158,7 @@ describe("checkpoints", () => {
 describe("checks", () => {
   const base = (): ChecksInput => ({
     bet: { stage: "testing", says: "Agencies pay", test: { by: "2027-01-05", pass: "10 paid" }, primary: "", log: [] },
-    board: { nodes: [], edges: [] },
+    board: { nodes: [] },
     assets: [],
     outdated: [],
     claims: [],
@@ -174,7 +174,8 @@ describe("checks", () => {
   it("fails a bet with no stop rule, and a link that doesn't load, reds first", async () => {
     const i = base();
     i.bet = { stage: "testing", says: "Agencies pay", test: { by: "2027-01-05", pass: "" }, primary: "", log: [] };
-    i.board = { nodes: [{ ...card("site", "strelva.com"), url: "https://strelva.example" }], edges: [], frames: [{ id: "f", label: "Empty", at: [5000, 5000], size: [10, 10] }] };
+    i.claims = [{ id: "site", text: "strelva.com is up", anchor: { kind: "url", raw: "https://strelva.example", url: "https://strelva.example" }, status: "verified", confirmedExcerpt: null, currentExcerpt: null }];
+    i.board = { nodes: [{ id: "site-card", kind: "fact", label: "", claim: "site", at: [2000, 2000] }], frames: [{ id: "f", label: "Empty", at: [5000, 5000], size: [10, 10] }] };
     i.links = () => ({ ok: false, status: 404, at: Date.now() });
     const c = runChecks(i);
     expect(c.status).toBe("fail");
@@ -183,7 +184,7 @@ describe("checks", () => {
       ["fail", "link-site"],
       ["warn", "frame-f"],
     ]);
-    expect(c.checks.find((x) => x.id === "link-site")).toMatchObject({ card: "site", detail: "https://strelva.example answered 404." });
+    expect(c.checks.find((x) => x.id === "link-site")).toMatchObject({ card: "site-card", detail: "https://strelva.example answered 404." });
   });
 
   it("warns when the bet missed a checkpoint it set, until a call answers it", async () => {
@@ -198,19 +199,19 @@ describe("checks", () => {
   });
 
   describe("every number has a trail", () => {
-    const priced = (label: string, notes = ""): ArchNode => ({ ...card("c", label), kind: "surface", notes });
-    it("flags a number on a card that no fact, reading, result or offer has", async () => {
+    const priced = (label: string, notes = ""): ArchNode => card("c", notes ? `${label}: ${notes}` : label);
+    it("flags a number in a comment that no fact, reading, result or offer has", async () => {
       const i = base();
-      i.board = { nodes: [priced("Landing page", "Converts 12% of 1,200 visitors a month")], edges: [] };
+      i.board = { nodes: [priced("Landing page", "Converts 12% of 1,200 visitors a month")] };
       const c = runChecks(i);
       expect(c.checks).toEqual([expect.objectContaining({ id: "numbers-trail", level: "warn", title: "A number has no trail", card: "c" })]);
-      expect(c.checks[0]?.detail).toBe("12%, 1,200 on “Landing page”. Point each at a fact or a result, or say it's a guess.");
+      expect(c.checks[0]?.detail).toBe("12%, 1,200 on “Landing page: Converts 12% of 1,200 visitors a month”. Point each at a fact or a result, or say it's a guess.");
       expect(c.status).toBe("warn");
     });
 
     it("lets a fact, a reading, a result or a guess be the trail", async () => {
       const i = base();
-      i.board = { nodes: [priced("Landing page", "Converts 12% of 1,200 visitors a month")], edges: [] };
+      i.board = { nodes: [priced("Landing page", "Converts 12% of 1,200 visitors a month")] };
       i.claims = [{ id: "conv", text: "12% of visitors start a trial", status: "verified" } as never];
       i.readings = { c: [{ nodeId: "c", label: "Visitors", value: 1200, period: "month", source: "Vercel", at: "", before: null, history: [] }] };
       expect(runChecks(i).checks.map((x) => x.id)).toEqual(["fact-conv"]);
@@ -219,16 +220,13 @@ describe("checks", () => {
       i.trail = ["Converts 12%", "1200"];
       expect(runChecks(i).checks).toEqual([]);
       i.trail = [];
-      i.board = { nodes: [priced("Landing page", "Guess: converts 12% of 1,200 visitors")], edges: [] };
+      i.board = { nodes: [priced("Landing page", "Guess: converts 12% of 1,200 visitors")] };
       expect(runChecks(i).checks).toEqual([]);
     });
 
     it("isn't fooled by names, ordinals and dates", async () => {
       const i = base();
-      i.board = { nodes: [priced("Week 2: B2B launch on Web3 forums", "Step 3, 9am Jan 5 2027, 1st post, 24/7")], edges: [] };
-      expect(runChecks(i).checks).toEqual([]);
-      // Who you chose to sell to is a choice, not a claim.
-      i.board = { nodes: [{ ...card("a", "Agency owners"), notes: "Run 5-50 client sites." }], edges: [] };
+      i.board = { nodes: [priced("Week 2: B2B launch on Web3 forums", "Step 3, 9am Jan 5 2027, 1st post, 24/7")] };
       expect(runChecks(i).checks).toEqual([]);
     });
 

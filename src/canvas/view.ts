@@ -10,6 +10,7 @@
 // ripple across the copy that names the value, the copy it suggested drawn in its frame, and the code
 // changes it proposed with their pull request. Keep and Undo stay the person's.
 
+import { foldBoard, type LegacyBoard } from "../core/fold.ts";
 import { countedFit, names, resolveCard, type BoardCard, type CardsInput, type FrameFit, type FrameId, type NamedValueId } from "../core/cards.ts";
 import { renderCitations } from "../core/claimtext.ts";
 import { DEFAULT_FRAME, FRAME_SPECS } from "../core/distribution.ts";
@@ -79,16 +80,6 @@ export interface ReviewCard {
   was: string | null;
   now: string | null;
 }
-export interface ReviewLine {
-  from: string;
-  to: string;
-  fromLabel: string;
-  toLabel: string;
-  label: string | null;
-  says: string | null;
-  // Drawn by the run, or taken away by it.
-  drawn: boolean;
-}
 export interface ReviewProposal {
   id: number;
   kind: Proposal["kind"];
@@ -122,7 +113,7 @@ export interface ReviewCode {
 }
 export interface RunReview {
   run: Pick<AgentRun, "id" | "agent" | "prompt" | "startedAt" | "lastAt" | "settled" | "changes">;
-  board: { added: ReviewCard[]; changed: ReviewCard[]; removed: ReviewCard[]; moved: { id: string; label: string; from: [number, number]; to: [number, number] }[]; lines: ReviewLine[] };
+  board: { added: ReviewCard[]; changed: ReviewCard[]; removed: ReviewCard[]; moved: { id: string; label: string; from: [number, number]; to: [number, number] }[] };
   proposals: ReviewProposal[];
   copy: ReviewCopy[];
   code: ReviewCode[];
@@ -147,9 +138,9 @@ export const wordsOf = (n: ArchNode): string => {
     case "fact":
       return `Shows the fact ${n.claim ?? "?"}`;
     case "number":
-      return `Counts ${!n.source ? "nothing yet" : n.source.from === "bet" ? "the bet" : n.source.from === "results" ? `results for ${n.source.asset}` : `${n.source.label} on ${n.source.card}`}`;
-    default:
-      return [n.label, n.notes].filter((x) => x?.trim()).join("\n");
+      return `Counts ${!n.source ? "nothing yet" : n.source.from === "bet" ? "the bet" : n.source.from === "results" ? `results for ${n.source.asset}` : `${n.source.label ?? "a reading"} on ${n.source.card}`}`;
+    case "note":
+      return n.label;
   }
 };
 // What a resolved lens card says, as the board shows it.
@@ -167,8 +158,6 @@ export const lensWords = (c: BoardCard): string => {
       return c.says;
     case "note":
       return c.text;
-    default:
-      return wordsOf(c.node);
   }
 };
 const labelOf = (n: ArchNode | undefined, id: string): string => (n ? (n.label.trim() || wordsOf(n)).split("\n")[0] || id : id);
@@ -279,9 +268,11 @@ export const createRunReviews = (db: Sql, ports: ReviewPorts): RunReviews => ({
     const rows = await db.all("select id, page, board from activity where product = ? and run = ? and board is not null order by id", product, runId);
     const first = rows[0];
     const last = rows.at(-1);
-    const after = last ? json<Architecture | null>(last.board, null) : null;
+    const lastBoard = last ? json<LegacyBoard | null>(last.board, null) : null;
+    const after = lastBoard ? foldBoard(lastBoard) : null;
     const prior = first ? await db.one("select board from activity where product = ? and page = ? and board is not null and id < ? order by id desc limit 1", product, str(first.page), first.id ?? 0) : null;
-    const before = prior ? json<Architecture | null>(prior.board, null) : null;
+    const priorBoard = prior ? json<LegacyBoard | null>(prior.board, null) : null;
+    const before = priorBoard ? foldBoard(priorBoard) : null;
     const [offer, assets, proposals, changes, now] = await Promise.all([ports.offer(product), ports.assets(product), ports.proposals(product), ports.changes(product), ports.board(product)]);
     // A lens card reads as what it shows; copy that's only a suggestion so far reads as the suggestion.
     const page = first ? str(first.page) : "";
@@ -290,7 +281,7 @@ export const createRunReviews = (db: Sql, ports: ReviewPorts): RunReviews => ({
     const lensInput = (b: Architecture): CardsInput => ({ board: b, offer: gtmOffer, claims: [...offer.claims, ...offer.pricingTiers, ...offer.held], assets: shownAssets, readings: {}, results: {}, bet: null });
     const said = (n: ArchNode, b: Architecture): string => (isRefKind(n.kind) ? lensWords(resolveCard(n, lensInput(b))) : wordsOf(n));
     const named = (n: ArchNode | undefined, b: Architecture | null, id: string): string => (n && b && isRefKind(n.kind) ? said(n, b).split("\n")[0] || id : labelOf(n, id));
-    const board: RunReview["board"] = { added: [], changed: [], removed: [], moved: [], lines: [] };
+    const board: RunReview["board"] = { added: [], changed: [], removed: [], moved: [] };
     if (after) {
       const d = diffBoards(before, after);
       const was = new Map((before?.nodes ?? []).map((n) => [n.id, n]));
@@ -309,15 +300,6 @@ export const createRunReviews = (db: Sql, ports: ReviewPorts): RunReviews => ({
         const n = is.get(id);
         return w && n?.at ? [{ id, label: named(n, after, id), from: w, to: n.at }] : [];
       });
-      const key = (e: { from: string; to: string }) => `${e.from}->${e.to}`;
-      const wasEdges = new Map((before?.edges ?? []).map((e) => [key(e), e]));
-      const isEdges = new Map(after.edges.map((e) => [key(e), e]));
-      const label = (id: string) => (is.has(id) ? named(is.get(id), after, id) : named(was.get(id), before, id));
-      for (const e of after.edges) {
-        const o = wasEdges.get(key(e));
-        if (!o || o.label !== e.label || o.says !== e.says) board.lines.push({ from: e.from, to: e.to, fromLabel: label(e.from), toLabel: label(e.to), label: e.label ?? null, says: e.says ?? null, drawn: true });
-      }
-      for (const e of before?.edges ?? []) if (!isEdges.has(key(e)) && is.has(e.from) && is.has(e.to)) board.lines.push({ from: e.from, to: e.to, fromLabel: label(e.from), toLabel: label(e.to), label: e.label ?? null, says: e.says ?? null, drawn: false });
     }
 
     // Work that recorded its run matches by id, exactly. Older rows with no run fall back to the guess:

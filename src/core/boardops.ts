@@ -5,7 +5,7 @@
 // server applies it to the file, the app diffs its edits into it.
 
 import { sizeOf, type CardRef, type Point } from "./cards.ts";
-import { LINE_KINDS, type ArchEdge, type ArchNode, type Architecture, type BoardChange, type BoardFrame } from "./types.ts";
+import type { ArchNode, Architecture, BoardChange, BoardFrame } from "./types.ts";
 
 // The sha256 of the .tract file's bytes, first 16 hex.
 export type Rev = string;
@@ -23,13 +23,12 @@ export type Placement =
 
 export type BoardOp =
   | { op: "add"; card: NewCard; place: Placement }
-  | { op: "words"; card: string; label?: string; notes?: string }
-  // Any other field of a card's content: its status, surface, url, pointer, area. `unset` clears fields.
+  // A comment's words.
+  | { op: "words"; card: string; label: string }
+  // Any other field of a card's content: its pointer, what a comment is on. `unset` clears fields.
   | { op: "edit"; card: string; set?: Partial<CardFields>; unset?: (keyof CardFields)[] }
   | { op: "move"; card: string; at: Point; pin: boolean }
   | { op: "bind"; card: string; to: CardRef }
-  | { op: "link"; from: string; to: string; label?: string; says?: string }
-  | { op: "unlink"; from: string; to: string }
   | { op: "remove"; card: string }
   | { op: "frame"; frame: BoardFrame | { id: string; remove: true } };
 
@@ -62,14 +61,14 @@ export const layoutOf = (board: Pick<Architecture, "nodes">): BoardLayout =>
   );
 
 // Each card takes its position (and pin) from the layout block; a card it doesn't name keeps its own.
-export const withLayout = <A extends Pick<Architecture, "nodes">>(board: A, layout: BoardLayout | undefined): A => {
+export const withLayout = <N extends Pick<ArchNode, "id" | "at" | "pinned">, A extends { nodes: N[] }>(board: A, layout: BoardLayout | undefined): A => {
   if (!layout) return board;
   return {
     ...board,
     nodes: board.nodes.map((n) => {
       const l = layout[n.id];
       if (!l) return n;
-      const out: ArchNode = { ...n, at: [l[0], l[1]] };
+      const out: N = { ...n, at: [l[0], l[1]] };
       if (l[2] === "you") out.pinned = true;
       else delete out.pinned;
       return out;
@@ -138,7 +137,6 @@ export const placeCard = (board: Architecture, card: Pick<ArchNode, "kind" | "fr
 };
 
 // ------------------------------------------------------------------ apply
-const edgeKey = (e: { from: string; to: string }): string => `${e.from}->${e.to}`;
 // What a card says, keys in order, without where it sits, who wrote it or its pin.
 const said = (n: ArchNode): string =>
   JSON.stringify(
@@ -158,7 +156,6 @@ export type Applied =
       removed: string[];
       // Cards the batch couldn't change: a person's card an agent tried to change, or a pinned one it tried to move.
       kept: string[];
-      lines: string[];
       moved: string[];
       // The frames changed.
       frames: boolean;
@@ -179,12 +176,10 @@ export const applyOps = (board: Architecture, layout: BoardLayout | undefined, b
   const start = withLayout(structuredClone(board), layout);
   const nodes = new Map(start.nodes.map((n) => [n.id, n]));
   const order = start.nodes.map((n) => n.id);
-  const edges = new Map(start.edges.map((e) => [edgeKey(e), e]));
   let frames = start.frames ? [...start.frames] : undefined;
   const was = new Map(start.nodes.map((n) => [n.id, { said: said(n), at: n.at ? `${n.at[0]},${n.at[1]}` : "", by: n.by }]));
   const gone = new Set<string>();
   const kept = new Set<string>();
-  const lines = new Set<string>();
   const added: string[] = [];
   const removed = new Set<string>();
   const placed: Record<string, Point> = {};
@@ -207,6 +202,15 @@ export const applyOps = (board: Architecture, layout: BoardLayout | undefined, b
     }
     return true;
   };
+  // Comments on a card or frame that went, and comments on those, go too.
+  const dropCommentsOn = (id: string): void => {
+    for (const c of [...nodes.values()])
+      if (c.kind === "note" && c.on === id) {
+        nodes.delete(c.id);
+        removed.add(c.id);
+        dropCommentsOn(c.id);
+      }
+  };
   const touch = (n: ArchNode, next: ArchNode): void => {
     nodes.set(n.id, said(next) !== said(n) ? { ...next, by: agent ? "claude" : "you" } : next);
   };
@@ -216,7 +220,7 @@ export const applyOps = (board: Architecture, layout: BoardLayout | undefined, b
       case "add": {
         const id = freeId(new Set(nodes.keys()), op.card.id);
         if (id !== op.card.id) renamed.set(op.card.id, id);
-        const at = placeCard({ nodes: [...nodes.values()], edges: [], ...(frames ? { frames } : {}) }, op.card, op.place, { agent });
+        const at = placeCard({ nodes: [...nodes.values()], ...(frames ? { frames } : {}) }, op.card, op.place, { agent });
         const n: ArchNode = { ...structuredClone(op.card), id, at, by: agent ? "claude" : "you" };
         nodes.set(id, n);
         order.push(id);
@@ -228,11 +232,7 @@ export const applyOps = (board: Architecture, layout: BoardLayout | undefined, b
         const n = target(op.card);
         if (!n || !mayChange(n)) break;
         const next = { ...n };
-        if (op.label !== undefined) next.label = op.label;
-        if (op.notes !== undefined) {
-          if (op.notes.trim()) next.notes = op.notes;
-          else delete next.notes;
-        }
+        next.label = op.label;
         touch(n, next);
         break;
       }
@@ -274,37 +274,8 @@ export const applyOps = (board: Architecture, layout: BoardLayout | undefined, b
         if (!n || !mayChange(n)) break;
         nodes.delete(n.id);
         removed.add(n.id);
-        for (const [k, e] of edges) if (e.from === n.id || e.to === n.id) edges.delete(k);
-        break;
-      }
-      case "link": {
-        const from = target(op.from);
-        const to = target(op.to);
-        if (!from || !to) break;
-        const e: ArchEdge = { from: from.id, to: to.id, ...(op.label ? { label: op.label } : {}), ...(op.says ? { says: op.says } : {}) };
-        const k = edgeKey(e);
-        const had = edges.get(k);
-        // An agent rewrites only a line that means something (backs, because, conflicts, opening); a
-        // plain link (finds, tries, pays) keeps its own words.
-        if (agent && had && !(LINE_KINDS as readonly string[]).includes(had.label ?? "")) break;
-        if (had && JSON.stringify(had) === JSON.stringify(e)) break;
-        edges.set(k, e);
-        lines.add(k);
-        break;
-      }
-      case "unlink": {
-        const k = edgeKey({ from: idOf(op.from), to: idOf(op.to) });
-        const e = edges.get(k);
-        if (!e) break;
-        // An agent can't take away a link that ends on a person's card.
-        const ends = [nodes.get(e.from), nodes.get(e.to)].filter((n): n is ArchNode => Boolean(n));
-        const mine = ends.find((n) => yours(n));
-        if (agent && mine) {
-          kept.add(mine.id);
-          break;
-        }
-        edges.delete(k);
-        lines.delete(k);
+        // Its comments go with it: a comment is always on something (docs/adr/0023).
+        dropCommentsOn(n.id);
         break;
       }
       case "frame": {
@@ -313,6 +284,7 @@ export const applyOps = (board: Architecture, layout: BoardLayout | undefined, b
         if ("remove" in f) {
           if (!list.some((x) => x.id === f.id)) break;
           frames = list.filter((x) => x.id !== f.id);
+          dropCommentsOn(f.id);
         } else {
           const i = list.findIndex((x) => x.id === f.id);
           if (i >= 0 && JSON.stringify(list[i]) === JSON.stringify(f)) break;
@@ -334,10 +306,7 @@ export const applyOps = (board: Architecture, layout: BoardLayout | undefined, b
     if (w.said !== said(n)) changed.push(n.id);
     if (w.at !== (n.at ? `${n.at[0]},${n.at[1]}` : "")) moved.push(n.id);
   }
-  // A link whose card went goes with it.
-  const ids = new Set(out.map((n) => n.id));
-  const keptEdges = [...edges.values()].filter((e) => ids.has(e.from) && ids.has(e.to));
-  const next: Architecture = { nodes: out, edges: keptEdges, ...(frames?.length ? { frames } : {}) };
+  const next: Architecture = { nodes: out, ...(frames?.length ? { frames } : {}) };
   return {
     ok: true,
     board: next,
@@ -346,7 +315,6 @@ export const applyOps = (board: Architecture, layout: BoardLayout | undefined, b
     changed,
     removed: [...removed],
     kept: [...kept],
-    lines: [...lines].filter((k) => keptEdges.some((e) => edgeKey(e) === k)),
     moved,
     frames: framesChanged,
     placed,
@@ -384,17 +352,13 @@ export const diffOps = (from: Architecture, to: Architecture): BoardOp[] => {
           if (a !== undefined && a !== "") unset.push(k);
         } else (set as Record<string, unknown>)[k] = structuredClone(b);
       }
-      const words = Object.keys(set).every((k) => k === "label" || k === "notes") && unset.every((k) => k === "notes");
-      if (words) ops.push({ op: "words", card: n.id, ...("label" in set ? { label: set.label } : {}), ...("notes" in set ? { notes: set.notes } : unset.includes("notes") ? { notes: "" } : {}) });
+      const words = Object.keys(set).length === 1 && typeof set.label === "string" && !unset.length;
+      if (words) ops.push({ op: "words", card: n.id, label: set.label ?? "" });
       else ops.push({ op: "edit", card: n.id, ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}) });
     }
     const moved = n.at && (!was.at || was.at[0] !== n.at[0] || was.at[1] !== n.at[1]);
     if (n.at && (moved || (n.pinned && !was.pinned))) ops.push({ op: "move", card: n.id, at: n.at, pin: Boolean(n.pinned) });
   }
-  const fromE = new Map(from.edges.map((e) => [edgeKey(e), e]));
-  const toE = new Map(to.edges.map((e) => [edgeKey(e), e]));
-  for (const [k, e] of fromE) if (!toE.has(k)) ops.push({ op: "unlink", from: e.from, to: e.to });
-  for (const [k, e] of toE) if (JSON.stringify(fromE.get(k)) !== JSON.stringify(e)) ops.push({ op: "link", from: e.from, to: e.to, ...(e.label ? { label: e.label } : {}), ...(e.says ? { says: e.says } : {}) });
   const fromF = new Map((from.frames ?? []).map((f) => [f.id, f]));
   const toF = new Map((to.frames ?? []).map((f) => [f.id, f]));
   for (const id of fromF.keys()) if (!toF.has(id)) ops.push({ op: "frame", frame: { id, remove: true } });

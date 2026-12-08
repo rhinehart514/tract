@@ -175,10 +175,10 @@ export const boardChecks = (i: FlagInput, scope: FlagScope, only: readonly FlagC
     }
   }
 
-  // Numbers on the board's own cards (a market's size, a goal) with nothing behind them.
+  // Numbers in comments with nothing behind them.
   for (const c of i.cards) {
-    if (!("node" in c)) continue;
-    const loose = untracedFigures(c.node.label, [...i.claims.map((x) => x.text), ...known, ...(i.trail ?? [])]);
+    if (c.kind !== "note") continue;
+    const loose = untracedFigures(c.text, [...i.claims.map((x) => x.text), ...known, ...(i.trail ?? [])]);
     if (loose.length) add({ card: c.id, level: "info", check: "trail", says: `${loose.slice(0, 3).join(", ")}: no fact, number or quote backs ${loose.length === 1 ? "it" : "them"}.`, cites: [c.id] });
   }
 

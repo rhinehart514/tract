@@ -125,15 +125,15 @@ describe("Product Truth", () => {
     const p = await gtm.truth.propose("alpha", "rule", { scope: "audience:agency-owners", kind: "avoid", value: "hustle" }, "Owners don't hustle.", "agent");
     await gtm.truth.decide(p.id, "accepted");
     const body = "Stop the hustle: every client change gets the owner's yes.";
-    await gtm.assets.suggest("alpha", "home-hero", { kind: "hero", card: "home", title: "Ship safely", body, why: "test", by: "you" });
-    await gtm.assets.suggest("alpha", "guides-hero", { kind: "hero", card: "guides", title: "Ship safely", body, why: "test", by: "you" });
+    await gtm.assets.suggest("alpha", "home-hero", { kind: "hero", card: "agency-owners", title: "Ship safely", body, why: "test", by: "you" });
+    await gtm.assets.suggest("alpha", "guides-hero", { kind: "hero", card: "freelancers", title: "Ship safely", body, why: "test", by: "you" });
     const labels = async (id: string) => (await gtm.assets.verdict("alpha", (await gtm.assets.decide("alpha", id, true)))).blocking.map((c) => c.label);
     expect(await labels("home-hero")).toContain('Avoid "hustle"');
     expect(await labels("guides-hero")).not.toContain('Avoid "hustle"');
-    // An audience card counts as itself; a card linked to one takes its audience.
+    // A value card showing a group of buyers is that audience; any other card is the default's.
     const board = await gtm.truth.architecture("alpha");
     expect(audienceOf(board, "agency-owners")).toBe("agency-owners");
-    expect(audienceOf(board, "is-my-site-ok")).toBe("agency-owners");
+    expect(audienceOf(board, "is-my-site-ok")).toBe("default");
     expect(audienceOf(board, null)).toBe("default");
   });
 
@@ -425,8 +425,7 @@ describe("Distribution architecture", () => {
     // Cards from before Tract knew who wrote them are yours.
     expect(home?.by).toBeUndefined();
     const next = {
-      edges: before.edges,
-      nodes: [...before.nodes.map((n) => (n.id === "home" ? { ...n, label: "Claude's home" } : n)), { id: "podcast", kind: "surface" as const, surface: "human" as const, label: "Agency podcast", status: "idea" as const }],
+      nodes: [...before.nodes.map((n) => (n.id === "home" ? { ...n, label: "Claude's home" } : n)), { id: "podcast", kind: "note" as const, label: "Agency podcast", on: "agency-owners" }],
     };
     const req = await gtm.requests.file("alpha", ["home"], "Find a human channel");
     const out = await tool("propose_architecture").handler({ product: "alpha", description: "Try a podcast", architecture: next, agent: "claude", request_id: req.id });
@@ -446,7 +445,7 @@ describe("Distribution architecture", () => {
     expect(await gtm.truth.history("alpha")).toHaveLength(earlier);
 
     // Claude's own card it can change and remove; an undo takes that back too.
-    const mine = await gtm.truth.applyByAgent("alpha", { ...before, nodes: [...before.nodes, { id: "pod2", kind: "surface", surface: "human", label: "Pod", status: "idea" }] }, "claude", "Add");
+    const mine = await gtm.truth.applyByAgent("alpha", { ...before, nodes: [...before.nodes, { id: "pod2", kind: "note", label: "Pod", on: "agency-owners" }] }, "claude", "Add");
     await gtm.truth.applyByAgent("alpha", before, "claude", "Take it out again");
     expect((await gtm.truth.architecture("alpha")).nodes.some((n) => n.id === "pod2")).toBe(false);
     await gtm.truth.undo("alpha", (await gtm.truth.history("alpha"))[0]?.at ?? "");
@@ -457,7 +456,7 @@ describe("Distribution architecture", () => {
 
   it("keeping Claude's change is saved for every window, outside the .tract file, and it stays undoable", async () => {
     const before = await gtm.truth.architecture("alpha");
-    await gtm.truth.applyByAgent("alpha", { ...before, nodes: [...before.nodes, { id: "pod3", kind: "surface", surface: "human", label: "Pod", status: "idea" }] }, "claude", "Add a pod");
+    await gtm.truth.applyByAgent("alpha", { ...before, nodes: [...before.nodes, { id: "pod3", kind: "note", label: "Pod", on: "agency-owners" }] }, "claude", "Add a pod");
     const [change] = await gtm.truth.history("alpha");
     expect(change?.settled).toBeUndefined();
     expect(readFileSync((await gtm.truth.fileOf("alpha")), "utf8")).not.toMatch(/settled/);
@@ -476,8 +475,9 @@ describe("Distribution architecture", () => {
 
   it("refuses a broken board", async () => {
     const a = await gtm.truth.architecture("alpha");
-    await expect(gtm.truth.applyByAgent("alpha", { ...a, edges: [...a.edges, { from: "home", to: "nowhere" }] }, "claude", "x")).rejects.toThrow(/nowhere/);
-    await expect(gtm.truth.saveProduction("alpha", { ...a, edges: [...a.edges, { from: "home", to: "nowhere" }] })).rejects.toThrow(/nowhere/);
+    const broken = { ...a, nodes: [...a.nodes, { id: "lost", kind: "note" as const, label: "On nothing", on: "nowhere" }] };
+    await expect(gtm.truth.applyByAgent("alpha", broken, "claude", "x")).rejects.toThrow(/nowhere/);
+    await expect(gtm.truth.saveProduction("alpha", broken)).rejects.toThrow(/nowhere/);
   });
 
   it("pins evidence to a card", async () => {
@@ -490,7 +490,7 @@ describe("Distribution architecture", () => {
     const file = findTract(dirA);
     const board = await gtm.truth.architecture("alpha");
     updateDoc(file, (d) => {
-      d.versions = { "first-board": { description: "First board", by: "claude", board: { nodes: [...board.nodes, { id: "pod", kind: "surface", surface: "human", label: "Podcast", status: "idea" }], edges: board.edges } } };
+      d.versions = { "first-board": { description: "First board", by: "claude", board: { nodes: [...board.nodes, { id: "pod", kind: "note", label: "Podcast", on: "agency-owners" }] } } };
     });
     await gtm.truth.register(dirA);
     expect((await gtm.truth.architecture("alpha")).nodes.some((n) => n.id === "pod")).toBe(true);
@@ -524,7 +524,7 @@ describe("Agents answering requests", () => {
     await tool("propose_architecture").handler({
       product: "alpha",
       description: "Podcast",
-      architecture: { nodes: [...prod.nodes.map(unplaced), { id: "pod", kind: "surface", surface: "human", label: "Podcast", status: "idea" }], edges: prod.edges },
+      architecture: { nodes: [...prod.nodes.map(unplaced), { id: "pod", kind: "note", label: "Podcast", on: "agency-owners" }] },
       agent: "claude",
       request_id: r.id,
     });
@@ -1071,9 +1071,9 @@ describe("What you shipped", () => {
 });
 
 describe("Board layout", () => {
-  it("a kept block without a place goes under its column, never on top of another", async () => {
-    const placed = layout({ nodes: [{ id: "a", kind: "audience", label: "A", status: "live" }, { id: "b", kind: "audience", label: "B", status: "live" }], edges: [] });
-    const next = layout({ ...placed, nodes: [...placed.nodes, { id: "c", kind: "audience", label: "C", status: "idea" }] });
+  it("a card without a place goes right of the board, never on top of another", async () => {
+    const placed = layout({ nodes: [{ id: "a", kind: "named", label: "", value: "price" }, { id: "b", kind: "named", label: "", value: "promise" }] });
+    const next = layout({ ...placed, nodes: [...placed.nodes, { id: "c", kind: "named", label: "", value: "offer" }] });
     const spots = next.nodes.map((n) => JSON.stringify(n.at));
     expect(new Set(spots).size).toBe(3);
   });
@@ -1188,8 +1188,8 @@ describe("What waits on you", () => {
 // One edit carried onto a board that moved on: what the edit changed lands, the rest stays.
 import { rebase } from "../src/core/architecture.ts";
 describe("rebase", () => {
-  const card = (id: string, label: string) => ({ id, kind: "surface" as const, label, status: "idea" as const, at: [0, 0] as [number, number] });
-  const base = { nodes: [card("a", "A"), card("b", "B")], edges: [{ from: "a", to: "b" }] };
+  const card = (id: string, label: string) => ({ id, kind: "note" as const, label, on: "a", at: [0, 0] as [number, number] });
+  const base = { nodes: [card("a", "A"), card("b", "B")] };
   it("keeps a change made elsewhere when an older window saves", async () => {
     const now = { ...base, nodes: [card("a", "A"), card("b", "B by Claude")] };
     const mine = { ...base, nodes: [card("a", "A renamed"), card("b", "B")] };
@@ -1200,11 +1200,10 @@ describe("rebase", () => {
     const now = { ...after, nodes: [card("a", "A renamed"), card("b", "B by Claude"), card("c", "C")] };
     expect(rebase(now, after, base).nodes.map((n) => n.label)).toEqual(["A", "B by Claude", "C"]);
   });
-  it("adds and deletes cards and links, and drops links to cards that are gone", async () => {
-    const mine = { nodes: [card("a", "A"), card("c", "C")], edges: [{ from: "a", to: "c" }] };
+  it("adds and deletes cards", async () => {
+    const mine = { nodes: [card("a", "A"), card("c", "C")] };
     const r = rebase(base, base, mine);
     expect(r.nodes.map((n) => n.id)).toEqual(["a", "c"]);
-    expect(r.edges).toEqual([{ from: "a", to: "c" }]);
   });
 });
 

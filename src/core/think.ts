@@ -1,4 +1,4 @@
-// Claude thinking on the board (docs/intent.md): where its margin comments and grouped ideas go, and
+// Claude thinking on the board (docs/intent.md): where its margin comments go, and
 // the raw material it judges openings, conflicts and drift from. Pure: the caller reads the file,
 // the store and git, and hands the pieces in.
 
@@ -25,23 +25,6 @@ export const besideCard = (a: Architecture, on: string): [number, number] => {
   const card = a.nodes.find((n) => n.id === on);
   const [x, y] = card?.at ?? [0, 0];
   return clearFrom(x + CARD_W + GAP, y, a.nodes);
-};
-
-// Open space to the right of everything on the board (frames included), level with the top.
-export const openSpace = (a: Architecture): [number, number] => {
-  const xs = [...a.nodes.flatMap((n) => (n.at ? [n.at[0] + CARD_W] : [])), ...(a.frames ?? []).map((f) => f.at[0] + f.size[0])];
-  const ys = [...a.nodes.flatMap((n) => (n.at ? [n.at[1]] : [])), ...(a.frames ?? []).map((f) => f.at[1])];
-  if (!xs.length) return [0, 0];
-  return clearFrom(Math.max(...xs) + GAP * 4, Math.min(...ys), a.nodes);
-};
-
-// Below the notes it groups, centred under them.
-export const belowNotes = (a: Architecture, ids: string[]): [number, number] => {
-  const at = a.nodes.filter((n) => ids.includes(n.id) && n.at).map((n) => n.at as [number, number]);
-  if (!at.length) return openSpace(a);
-  const x = at.reduce((s, p) => s + p[0], 0) / at.length;
-  const y = Math.max(...at.map((p) => p[1])) + CARD_H + GAP * 2;
-  return clearFrom(x, y, a.nodes);
 };
 
 // A card id from words: lowercase-with-dashes, not taken yet.
@@ -123,11 +106,10 @@ export interface Openings {
 export const unsaidFacts = (facts: { id: string; text: string; status: string }[], texts: string[]): UnsaidFact[] =>
   facts.filter((f) => f.status === "verified" && !isSaid(f, texts)).map((f) => ({ id: f.id, text: f.text }));
 
-// A person's notes nothing has answered: no comment of Claude's is on them, and they back nothing.
+// A person's comments nothing has answered: no comment of Claude's is on them.
 export const looseNotes = (a: Architecture): LooseNote[] => {
   const answered = new Set(a.nodes.flatMap((n) => (n.by === "claude" && n.on ? [n.on] : [])));
-  const backing = new Set(a.edges.filter((e) => e.label === "backs").map((e) => e.from));
-  return a.nodes.filter((n) => n.kind === "note" && n.by !== "claude" && !answered.has(n.id) && !backing.has(n.id)).map((n) => ({ id: n.id, label: n.label }));
+  return a.nodes.filter((n) => n.kind === "note" && n.by !== "claude" && !answered.has(n.id)).map((n) => ({ id: n.id, label: n.label }));
 };
 
 // Kinds of signal that are people speaking, not a tool's number or a market move.

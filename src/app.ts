@@ -7,7 +7,7 @@
 //   Live Signal ───SignalsDismissed───────────▶ Product Truth (rule proposal)
 //   Copy delivered (a reply sent) ─────────────▶ Live Signal (the finds it answers, answered)
 
-import { priceTrouble, resolveCards, type Arm } from "./core/cards.ts";
+import { priceTrouble, resolveCards, wiresOf, type Arm } from "./core/cards.ts";
 import type { StripePrice } from "./core/stripe.ts";
 import { pinnedOf } from "./core/boardops.ts";
 import { proposalChanges, ripples, type NamedValueChange, type Ripple } from "./core/ripple.ts";
@@ -59,9 +59,8 @@ import { recentWork, unannounced, unannouncedDetail, type ShippedDetail } from "
 import { FROM_PEOPLE, looseNotes, unsaidFacts, type Openings } from "./core/think.ts";
 import { findLost } from "./truth/lost.ts";
 import { hookInstalled } from "./truth/start.ts";
-import { claimsUsed, quoted, renderCitations, writtenOnly } from "./core/claimtext.ts";
+import { citedIds, claimsUsed, quoted, renderCitations, writtenOnly } from "./core/claimtext.ts";
 import { INDEX, placesNamed } from "./core/distribution.ts";
-import { fillInstruction, fillPrefix, jobKey, listCounts, parseJob, type Job, type JobRun, type ListInfo, type ListRow } from "./core/lists.ts";
 import { isWebUrl } from "./core/ref.ts";
 // Every channel's length and count limits, by check id.
 const LIMIT_IDS = new Set(Object.values(INDEX).flatMap((r) => r.limits.map((l) => l.id)));
@@ -155,12 +154,6 @@ export interface Gtm {
   waiting(product: string, today?: string): Promise<GateItem[]>;
   // Everything the app needs for one product.
   workspace(product: string): Promise<Workspace>;
-  // Cards' lists (core/lists.ts): every card's count and job; one card's rows for its table; the
-  // person's switch for its job; and the request that fills it (the caller starts the runner).
-  lists(product: string, now?: number): Promise<Record<string, ListInfo>>;
-  listRows(product: string, card: string): Promise<ListRow[]>;
-  setJob(product: string, card: string, job: Job | null): Promise<void>;
-  fillRequest(product: string, card: string): Promise<AgentRequest>;
   // The product's real things: its pages with proof under each sentence that states a fact, its
   // rivals' pages and what changed on them, and where you put each on the canvas.
   things(product: string): Promise<Things>;
@@ -307,7 +300,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const claims = [...new Map([...offer.claims, ...offer.pricingTiers, ...offer.held].map((c) => [c.id, c])).values()];
       const latest = await readings.latest(product);
       const trail = [...Object.values(latest).flat().map((r) => `${r.label} ${r.value}`), ...(await quotesOf(product)).map((q) => q.quote)];
-      return { page, input: { board, cards: resolveCards({ board, offer: gtm, claims, assets, readings: latest, results: {}, bet: null }), assets, claims, offer, gtm, trail, stripe: await stripeOf(product, claims) } };
+      return { page, input: { board, cards: resolveCards({ board, offer: gtm, claims, assets, readings: latest, results: {}, bet: null, subjects: await truth.subjects(product) }), assets, claims, offer, gtm, trail, stripe: await stripeOf(product, claims) } };
     },
     async resolves(product, id) {
       if ((await truth.architecture(product)).nodes.some((n) => n.id === id)) return true;
@@ -376,7 +369,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   const quotesOf = async (product: string): Promise<Quote[]> => Object.values(await saidOf(product)).flat();
 
   // A verdict on copy, given what it's checked against (read once when many pieces are checked).
-  type VerdictInput = { offer: Offer; buyerWords: string[]; board: Architecture; boards: Record<string, Pick<Architecture, "nodes" | "edges">>; stripe: Record<string, StripePrice> };
+  type VerdictInput = { offer: Offer; buyerWords: string[]; board: Architecture; boards: Record<string, Architecture>; stripe: Record<string, StripePrice> };
   const verdictWith = async (i: VerdictInput, a: Parameters<Assets["verdict"]>[1], item?: string): Promise<Verdict> => {
     // Copy is checked against the offer of the GTM it's for, and finds its card on that GTM's board.
     // With no group of its own, it's for the groups that GTM chose, so their rules apply only there.
@@ -523,28 +516,6 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const t = s.replace(/\s+/g, " ").trim();
     const end = /[.!?](\s|$)/.exec(t);
     return end ? t.slice(0, end.index + 1) : t;
-  };
-
-  // Each card's list: the finds pinned to it, its job's switch, and the last run its job filed.
-  const listsOf = async (product: string, now = Date.now()): Promise<Record<string, ListInfo>> => {
-    const arch = await truth.architecture(product);
-    const pinned = new Map(await truth.evidence(product));
-    const jobs = await activity.settings(product, jobKey(""));
-    // Most boards have no lists yet: nothing more to read.
-    if (!pinned.size && !jobs.size && !arch.nodes.some((n) => n.find)) return {};
-    const byId = new Map((await signal.signals({ product })).map((s) => [s.id, s]));
-    const asked = await requests.list(product);
-    const out: Record<string, ListInfo> = {};
-    for (const n of arch.nodes) {
-      const ids = pinned.get(n.id) ?? [];
-      const job = parseJob(jobs.get(jobKey(n.id)) ?? null);
-      if (!ids.length && !n.find && !job) continue;
-      const rows = ids.flatMap((id) => byId.get(id) ?? []);
-      const run = asked.filter((r) => r.instruction.startsWith(fillPrefix(n.id))).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-      const last: JobRun | null = run ? { at: run.createdAt, status: run.status, said: run.response.slice(0, 200) } : null;
-      out[n.id] = { ...listCounts(rows, now), job, last };
-    }
-    return out;
   };
 
   // Where each person or company stands with the product, read fresh each time from what happened.
@@ -799,15 +770,18 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const offer = await truth.offer(product);
     const claims = offer.claims;
     const pagesOut: Things["pages"] = [];
-    for (const n of board.nodes.filter((x) => x.kind === "surface" && x.url && /^https?:\/\//i.test(x.url))) {
-      const url = n.url ?? "";
+    // The product's pages: each page a fact rests on, as the fact card that shows it (or the fact).
+    const pageUrls = new Map<string, string>();
+    for (const c of claims) if (c.anchor?.kind === "url" && /^https?:\/\//i.test(c.anchor.url) && !pageUrls.has(c.anchor.url)) pageUrls.set(c.anchor.url, c.id);
+    for (const [url, claim] of pageUrls) {
       const p = await pageNow(url);
       const { state, ...seen } = p;
-      pagesOut.push({ card: n.id, url, label: n.label, audience: n.audience ?? null, ...seen, sentences: state.latest ? claimSentences(state.latest.evidence.content, claims) : [] });
+      const card = board.nodes.find((x) => x.kind === "fact" && x.claim === claim)?.id ?? claim;
+      pagesOut.push({ card, url, label: url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, ""), ...seen, sentences: state.latest ? claimSentences(state.latest.evidence.content, claims) : [] });
     }
     const rivals: ThingRival[] = [];
     const subjectsNow = await truth.subjects(product);
-    const cardFor = new Map(board.nodes.filter((x) => x.subject).map((x) => [x.subject ?? "", x]));
+    const cardFor = new Map(board.nodes.flatMap((x) => (x.value?.startsWith("subject:") ? [[x.value.slice(8), x] as const] : [])));
     const seen = new Set<string>();
     const addRival = async (id: string, card: string | null, name: string, url: string | null) => {
       if (seen.has(id)) return;
@@ -820,16 +794,14 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     };
     for (const x of subjectsNow.filter((y) => y.kind === "rival")) {
       const card = cardFor.get(x.id);
-      await addRival(card?.id ?? x.id, card?.id ?? null, x.name, x.url ?? card?.url ?? null);
+      await addRival(card?.id ?? x.id, card?.id ?? null, x.name, x.url ?? null);
     }
-    for (const n of board.nodes.filter((x) => x.kind === "competitor")) await addRival(n.id, n.id, n.label, n.url ?? null);
-    const unaddressed = board.nodes.filter((x) => x.kind === "surface" && !(x.url && /^https?:\/\//i.test(x.url))).map((x) => ({ id: x.id, label: x.label }));
     const edits: Things["edits"] = [];
     for (const pr of (await truth.proposals(product)).filter((x) => x.status === "open" && (x.kind === "fact" || x.kind === "claim"))) {
       const fix = ClaimChange.safeParse(pr.payload);
       if (fix.success && fix.data.text && !fix.data.drop) edits.push({ proposal: pr.id, claim: fix.data.claim, text: fix.data.text, why: pr.rationale });
     }
-    return { pages: pagesOut, rivals, unaddressed, edits, layout: await layoutOf(product) };
+    return { pages: pagesOut, rivals, edits, layout: await layoutOf(product) };
   };
 
   // Each subject with the cards that show it on the open GTM, the rules scoped to it, the claims about
@@ -841,7 +813,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const companies = new Map((await signal.entities()).flatMap((e) => (e.kind === "company" && domainOf(e.url) ? [[domainOf(e.url) as string, e.id] as const] : [])));
     return (await truth.subjects(product)).map((x) => ({
       ...x,
-      cards: board.nodes.filter((n) => n.subject === x.id).map((n) => n.id),
+      cards: board.nodes.filter((n) => n.value === `subject:${x.id}` || x.mergedFrom?.some((m) => n.value === `subject:${m.id}`)).map((n) => n.id),
       rules: offer.rules.filter((r) => r.scope === `audience:${x.id}`).map((r) => r.id),
       claims: [...offer.claims, ...offer.held].filter((c) => c.subject === x.id).map((c) => c.id),
       entity: x.domain ? (companies.get(x.domain) ?? null) : null,
@@ -900,7 +872,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const repo = await truth.repoOf(product);
     const name = (await truth.list()).find((p) => p.id === product)?.name ?? product;
     const tools = o.wait ? await codeTools(repo) : (codeToolsNow(repo) ?? []);
-    const site = (await truth.architecture(product)).nodes.flatMap((n) => (n.url ? [n.url] : [])).map((u) => /^https?:\/\/(?:www\.)?([^/:?#]+)/i.exec(u)?.[1] ?? "").find((h) => h && !/localhost|127\.0\.0\.1|github\.com|stripe\.com/.test(h)) ?? null;
+    const site = (await pageProofs(product)).map((u) => /^https?:\/\/(?:www\.)?([^/:?#]+)/i.exec(u)?.[1] ?? "").find((h) => h && !/localhost|127\.0\.0\.1|github\.com|stripe\.com/.test(h)) ?? null;
     const { granted, connected } = await connectors.peek(product, repo);
     return proposeBinding(bet, { name, granted, connected: connected ?? [], code: { tools, site } });
   };
@@ -969,7 +941,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       row: { people, measured, uncounted, results: shortLine(totalsOf(all)), pulled: pulled?.at ?? null, waiting: items.length, next: items[0]?.title ?? null, product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : self ? { n: 0, says: "Counting itself" } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due },
       source: { product: p.id, name: p.name, daysLeft: b?.stage === "testing" ? daysLeft : null, items },
       summary: { truthVersion: o.version, open: (await signal.signals({ product: p.id, status: "open" })).length, claims: claimCounts, waiting: items.length },
-      watch: [...new Set(anchors.flatMap((a) => (a.kind === "url" || a.kind === "stripe" ? [] : a.kind === "route" ? (a.file ? [a.file] : []) : [a.path])))],
+      watch: [...new Set(anchors.flatMap((a) => (a.kind === "url" || a.kind === "stripe" || a.kind === "event" ? [] : a.kind === "route" ? (a.file ? [a.file] : []) : [a.path])))],
       wide: countsProducts(bindingOf(b)),
       web: anchors.some((a) => a.kind === "url"),
     };
@@ -1060,7 +1032,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       };
     },
     async checksNow(product) {
-      await Promise.all([links.settle((await truth.architecture(product)).nodes.flatMap((n) => (n.url ? [n.url] : []))), previews.settle(await pageProofs(product))]);
+      await Promise.all([links.settle(await pageProofs(product)), previews.settle(await pageProofs(product))]);
       return checks(product);
     },
     async offerNow(product) {
@@ -1148,10 +1120,10 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const rev = await truth.rev(product);
       const architecture = await truth.architecture(product);
       const pinned = pinnedOf(architecture);
-      const urls = new Set(architecture.nodes.flatMap((n) => (n.url ? [n.url] : [])));
       const { pages: listed, page } = await truth.pages(product);
       const latest = await readings.latest(product);
       const offer = await truth.offer(product);
+      const urls = new Set(offer.claims.flatMap((c) => (c.anchor?.kind === "url" ? [c.anchor.url] : [])));
       // The open GTM's bet counts itself when its primary number is a tool's reading, or results by ref.
       const counted = primaryOf(offer.bet?.primary, Object.values(latest).flat());
       const byRef = await betCount(product, offer.bet);
@@ -1172,18 +1144,21 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const history = await truth.history(product);
       const gtmOffer = offer.gtms.find((g) => g.id === page) ?? { id: page, name: page, promise: offer.primaryPromise, offer: offer.offer, price: offer.price, audiences: offer.audiences, own: [] };
       const claims = [...new Map([...offer.claims, ...offer.pricingTiers, ...offer.held].map((c) => [c.id, c])).values()];
-      const cards = resolveCards({ board: architecture, offer: gtmOffer, claims, assets: copy, readings: latest, results: totals, bet: byRef ? { n: byRef.n, tally: byRef.tally.map(({ on, n }) => ({ on, n })) } : null, pinned: new Set(pinned), flags: await flags.open(product, page) });
+      const cards = resolveCards({ board: architecture, offer: gtmOffer, claims, assets: copy, readings: latest, results: totals, bet: byRef ? { n: byRef.n, tally: byRef.tally.map(({ on, n }) => ({ on, n })) } : null, pinned: new Set(pinned), flags: await flags.open(product, page), subjects: await truth.subjects(product) });
+      // The lines the board draws: from what each card points at, and the facts each piece of copy cites.
+      const factIds = new Set(claims.map((c) => c.id));
+      const wires = wiresOf(cards, Object.fromEntries(copy.map((a) => [a.id, citedIds(`${a.title}\n${a.body}`).filter((id) => factIds.has(id))])));
       return {
         product,
         pages,
         cards,
+        wires,
         page,
         file: basename(await truth.fileOf(product)),
         architecture,
         subjects: await subjects(product, architecture),
         history,
         evidence: Object.fromEntries(await truth.evidence(product)),
-        lists: await listsOf(product),
         previews: previewsOf,
         requests: await requests.list(product),
         presence: await requests.presence(product),
@@ -1223,27 +1198,6 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       };
     },
 
-    lists: (product, now) => listsOf(product, now),
-    async listRows(product, card) {
-      const ids = new Set((await truth.evidence(product)).get(card) ?? []);
-      return (await signal.signals({ product }))
-        .filter((s) => ids.has(s.id))
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .map((s): ListRow => ({ id: s.id, title: s.title, source: s.sourceName, url: s.sourceUrl, strength: s.strength, at: s.createdAt, dropped: s.status === "dismissed" }));
-    },
-    async setJob(product, card, job) {
-      const n = (await truth.architecture(product)).nodes.find((x) => x.id === card);
-      if (!n) throw new GtmError(`No card "${card}" on the board.`, 404, "no_card");
-      if (job?.on && !n.find?.trim()) throw new GtmError("Say what belongs on the list first, so Claude knows what to look for.", 400, "no_rule");
-      await activity.setSetting(product, jobKey(card), job ? JSON.stringify(job) : null);
-    },
-    async fillRequest(product, card) {
-      const n = (await truth.architecture(product)).nodes.find((x) => x.id === card);
-      if (!n) throw new GtmError(`No card "${card}" on the board.`, 404, "no_card");
-      const have = (await listsOf(product))[card]?.total ?? 0;
-      const going = (await requests.list(product)).find((r) => (r.status === "open" || r.status === "running") && r.instruction.startsWith(fillPrefix(card)));
-      return going ?? requests.file(product, [card], fillInstruction(n, have), `Fill “${n.label}”`);
-    },
     things: (product) => thingsOf(product),
     async setThingsLayout(product, moves) {
       const now = { ...(await layoutOf(product)), ...moves };

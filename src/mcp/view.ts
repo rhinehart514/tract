@@ -16,7 +16,7 @@ import { DEFAULT_FRAME, FRAMES } from "../core/distribution.ts";
 import { OUTCOME_KINDS } from "../core/outcomes.ts";
 import { placeAll, freeSpots, rectOf, touches, type Placement, type ToPlace, type ViewBox } from "../core/placement.ts";
 import { freeId } from "../core/think.ts";
-import { ASSET_CHANNEL, ASSET_KIND_LABEL, isRefKind, NODE_KINDS, SURFACE_TYPES, type ArchEdge, type ArchNode, type Architecture, type Asset } from "../core/types.ts";
+import { ASSET_CHANNEL, ASSET_KIND_LABEL, isRefKind, NODE_KINDS, type ArchNode, type Architecture, type Asset } from "../core/types.ts";
 import { stateDir } from "../server/launch.ts";
 import { GtmError } from "../shared/errors.ts";
 
@@ -70,7 +70,7 @@ export const pictureWithPlaywright: TakePicture = async (a) => {
       (s) => {
         for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v);
       },
-      { "tract:layout": a.layout, "tract:mode": a.mode, [`tract:laid-out:${a.product}`]: "1", [`tract:sections-filled:${a.product}`]: "1" },
+      { "tract:layout": a.layout, "tract:mode": a.mode, [`tract:laid-out:${a.product}`]: "1" },
     );
     const at = `${Math.round(a.view.x)},${Math.round(a.view.y)},${a.view.zoom.toFixed(3)}`;
     await page.goto(`${a.origin}/?view=${at}#/p/${encodeURIComponent(a.product)}`, { waitUntil: "load", timeout: 20_000 });
@@ -95,12 +95,12 @@ const NumberSourceIn = z.union([
 ]);
 const NamedValueIn = z
   .string()
-  .regex(NAMED_VALUE, "promise, price, offer or fact:<id>")
+  .regex(NAMED_VALUE, "promise, price, offer, fact:<id> or subject:<id>")
   .transform((v) => v as NamedValueId);
 const PlaceIn = z
   .object({
     near: z.string().max(80).optional().describe("A card id: just right of it, lower down when taken."),
-    into: z.string().max(80).optional().describe("A frame's id or label, or a section's name (Market, Product, Presence, Distribution, Growth)."),
+    into: z.string().max(80).optional().describe("A frame's id or label."),
     at: PointIn.optional().describe("A point in board units; moved down when a card is there."),
     view: z.literal(true).optional().describe("The largest clear spot in the person's view (the default)."),
   })
@@ -109,10 +109,10 @@ const CardIn = z.object({
   kind: z.enum(NODE_KINDS),
   id: Slug.optional().describe("Its id; left out, one is made from its words."),
   // note
-  text: z.string().min(1).max(280).optional().describe("A note's words."),
-  on: z.string().max(80).optional().describe("A note: the card it's a comment on."),
+  text: z.string().min(1).max(280).optional().describe("A comment's words."),
+  on: z.string().max(80).optional().describe("A comment: the card or frame it's on (required for a note; a card placed earlier in the same call works)."),
   // named
-  value: NamedValueIn.optional().describe("A value card: promise, price, offer, or fact:<claim id>."),
+  value: NamedValueIn.optional().describe("A value card: promise, price, offer, fact:<claim id> or subject:<subject id>."),
   // copy
   asset: Slug.optional().describe("A copy card: the copy it shows (an id from get_assets)."),
   frame: z.enum(FRAMES).optional().describe("A copy card: the real place it's drawn in."),
@@ -124,11 +124,7 @@ const CardIn = z.object({
   claim: z.string().max(80).optional().describe("A fact card: the claim id from get_offer."),
   // number
   source: NumberSourceIn.optional().describe("A number card: results for a piece of copy, a tool's reading on a card, or the bet's count."),
-  // the map's kinds
-  label: z.string().max(200).optional(),
-  notes: z.string().max(1000).optional(),
-  surface: z.enum(SURFACE_TYPES).optional(),
-  subject: z.string().max(60).optional(),
+  label: z.string().max(200).optional().describe("A number card: its name, when the reading's own label isn't enough."),
   place: PlaceIn.optional(),
 });
 type CardInput = z.infer<typeof CardIn>;
@@ -156,8 +152,6 @@ export const titleOf = (c: BoardCard): string => {
       return c.label;
     case "missing":
       return c.says;
-    default:
-      return c.node.label;
   }
 };
 
@@ -236,17 +230,16 @@ export const registerViewTools = (server: McpServer, gtm: Gtm, d: ViewDeps): voi
     "place_cards",
     {
       title: "Place cards on the board",
-      description: `Add up to ${PLACE_MAX} cards where the person can see them, without landing on anything: each is measured at its real size, never overlaps a card already there or another you place, and no card already on the board moves. Kinds: note (text, optionally on: a card it comments on), named (value: promise, price, offer or fact:<id>, shown as the open GTM says it), copy (asset: an existing piece of copy, or draft: new words filed as your suggestion for the person to approve; frame: the real place it's drawn in, like hero-desktop, email-inbox or x-post), fact (claim: an id from get_offer), number (source: results for a piece of copy, a tool's reading on a card, or the bet), or any map kind with a label. place: near a card, into a frame or section (Market, Product, Presence, Distribution, Growth), at a point, or view (the default: the largest clear spot in the person's view, from get_view). link draws lines between new or existing cards (label: backs, because, conflicts, opening, or a plain word). It lands as your change in the current run: the person keeps or undoes it. Returns each card's id, position and size, and anything skipped with why. Say in why what you're laying out, in one plain sentence.`,
+      description: `Add up to ${PLACE_MAX} cards where the person can see them, without landing on anything: each is measured at its real size, never overlaps a card already there or another you place, and no card already on the board moves. Kinds: note (a comment: text, and on: the card or frame it's about), named (value: promise, price, offer, fact:<id> or subject:<id>, shown as the open GTM says it), copy (asset: an existing piece of copy, or draft: new words filed as your suggestion for the person to approve; frame: the real place it's drawn in, like hero-desktop, email-inbox or x-post), fact (claim: an id from get_offer), number (source: results for a piece of copy, a tool's reading on a card, or the bet). place: near a card, into a frame, at a point, or view (the default: the largest clear spot in the person's view, from get_view). The lines between cards are drawn from what they point at; there's nothing to draw by hand. It lands as your change in the current run: the person keeps or undoes it. Returns each card's id, position and size, and anything skipped with why. Say in why what you're laying out, in one plain sentence.`,
       inputSchema: z.object({
         product: z.string(),
         cards: z.array(CardIn).min(1).max(PLACE_MAX),
-        link: z.array(z.object({ from: z.string().max(80), to: z.string().max(80), label: z.string().max(40).optional() })).max(24).optional(),
         why: z.string().min(1).max(200),
         agent: z.string().default("agent"),
         request_id: z.number().int().optional(),
       }),
     },
-    async ({ product, cards, link, why, agent: named, request_id }) => {
+    async ({ product, cards, why, agent: named, request_id }) => {
       if (cards.length > PLACE_MAX) throw new GtmError(`At most ${PLACE_MAX} cards a call, so the board isn't flooded. Place the most useful ones first.`, 400, "too_many");
       const agent = d.who(named);
       const board = structuredClone(await gtm.truth.architecture(product));
@@ -265,18 +258,23 @@ export const registerViewTools = (server: McpServer, gtm: Gtm, d: ViewDeps): voi
           continue;
         }
         const fail = (why: string) => skipped.push({ id, why });
-        const node: ArchNode = { id, kind: c.kind, label: "", status: "idea", by: "claude" };
+        const node: ArchNode = { id, kind: c.kind, label: "", by: "claude" };
         let draft: { title: string; body: string } | undefined;
         if (c.kind === "note") {
           if (!c.text?.trim()) {
             fail("A note needs text.");
             continue;
           }
-          if (c.on && !naming.nodes.some((n) => n.id === c.on)) {
-            fail(`No card "${c.on}" for the note to be on.`);
+          if (!c.on) {
+            fail("A note is a comment on something: give on, a card or frame id.");
             continue;
           }
-          Object.assign(node, { label: c.text.trim(), ...(c.on ? { on: c.on } : {}) });
+          const on = c.on;
+          if (!naming.nodes.some((n) => n.id === on) && !(board.frames ?? []).some((f) => f.id === on)) {
+            fail(`No card or frame "${on}" for the comment to be on.`);
+            continue;
+          }
+          Object.assign(node, { label: c.text.trim(), on });
         } else if (c.kind === "named") {
           if (!c.value) {
             fail("A value card needs value: promise, price, offer or fact:<id>.");
@@ -333,16 +331,6 @@ export const registerViewTools = (server: McpServer, gtm: Gtm, d: ViewDeps): voi
           }
           node.source = s;
           if (c.label?.trim()) node.label = c.label.trim();
-        } else {
-          if (!c.label?.trim() && !c.subject) {
-            fail(`A ${c.kind} card needs a label (or a subject to show).`);
-            continue;
-          }
-          if (c.kind === "surface" && !c.surface) {
-            fail("A surface needs a surface type.");
-            continue;
-          }
-          Object.assign(node, { label: c.label?.trim() ?? "", ...(c.notes?.trim() ? { notes: c.notes.trim() } : {}), ...(c.surface ? { surface: c.surface } : {}), ...(c.subject ? { subject: c.subject } : {}) });
         }
         naming.nodes.push(node);
         ready.push({ node, ...(draft ? { draft } : {}), place: placementOf(c.place) });
@@ -373,27 +361,14 @@ export const registerViewTools = (server: McpServer, gtm: Gtm, d: ViewDeps): voi
         }
       }
       landing = landing.filter((r) => r.node.kind !== "copy" || r.node.copy);
-      const ids = new Set([...board.nodes.map((n) => n.id), ...landing.map((r) => r.node.id)]);
-      const lines: ArchEdge[] = [];
-      for (const l of link ?? []) {
-        if (!ids.has(l.from) || !ids.has(l.to)) {
-          skipped.push({ id: `${l.from}->${l.to}`, why: `A link joins two cards on the board: ${!ids.has(l.from) ? l.from : l.to} isn't one.` });
-          continue;
-        }
-        if (l.from === l.to || board.edges.some((e) => (e.from === l.from && e.to === l.to) || (e.from === l.to && e.to === l.from)) || lines.some((e) => e.from === l.from && e.to === l.to)) {
-          skipped.push({ id: `${l.from}->${l.to}`, why: "Those two cards are already joined (or it's one card)." });
-          continue;
-        }
-        lines.push({ from: l.from, to: l.to, ...(l.label?.trim() ? { label: l.label.trim() } : {}) });
-      }
-      if (!landing.length && !lines.length) return out({ placed: [], skipped, changed: false });
+      if (!landing.length) return out({ placed: [], skipped, changed: false });
 
       await gtm.baseline(product);
       const settled = await gtm.trusted(product);
       const nodes = landing.map((r) => ({ ...r.node, at: (at.get(r.node.id) as { at: Point }).at }));
-      // One batch of ops against the board's revision: each card added where placeAll found room, then the lines.
+      // One batch of ops against the board's revision: each card added where placeAll found room.
       const card = (n: ArchNode): NewCard => Object.fromEntries(Object.entries(n).filter(([k]) => k !== "at" && k !== "by" && k !== "pinned")) as NewCard;
-      const ops: BoardOp[] = [...nodes.map((n): BoardOp => ({ op: "add", card: card(n), place: { at: n.at } })), ...lines.map((l): BoardOp => ({ op: "link", from: l.from, to: l.to, ...(l.label ? { label: l.label } : {}) }))];
+      const ops: BoardOp[] = nodes.map((n): BoardOp => ({ op: "add", card: card(n), place: { at: n.at } }));
       const res = await gtm.truth.applyOps(product, { base: await gtm.truth.rev(product), ops, by: named, why: why.trim(), run: runId }, { settled });
       if (!res.ok) throw new GtmError(`${res.cards.join(", ")} left the board while placing, so nothing was placed. Read the board again and retry.`, 409, "card_gone");
       const change = res.change;
@@ -406,7 +381,6 @@ export const registerViewTools = (server: McpServer, gtm: Gtm, d: ViewDeps): voi
           const p = at.get(r.node.id) as { at: Point; size: Point; note?: string };
           return { id: r.node.id, kind: r.node.kind, at: res.placed[r.node.id] ?? p.at, size: p.size, ...(r.node.copy && r.draft ? { copy: r.node.copy, suggested: true } : {}), ...(p.note ? { note: p.note } : {}) };
         }),
-        lines: lines.map((l) => `${l.from}->${l.to}`),
         skipped,
         inView: Boolean(view),
         rev: res.rev,

@@ -231,7 +231,7 @@ describe("The Agent SDK runner", () => {
     const { query } = fake(async function* () {
       const ws = await gtm.workspace("alpha");
       yield toolUse("mcp__tract__propose_architecture", "a");
-      await tool("propose_architecture").handler({ product: "alpha", description: "Add a podcast", architecture: { ...ws.architecture, nodes: [...ws.architecture.nodes, { id: "podcast", kind: "surface", surface: "human", label: "Podcast", status: "idea" }] }, agent: "claude", request_id: 1 });
+      await tool("propose_architecture").handler({ product: "alpha", description: "Add a podcast", architecture: { ...ws.architecture, nodes: [...ws.architecture.nodes, { id: "podcast", kind: "note", label: "Podcast", on: "agency-owners" }] }, agent: "claude", request_id: 1 });
       expect((await gtm.requests.get(1)).status).toBe("running");
       yield toolResult("a");
       yield toolUse("mcp__tract__suggest_asset", "b");

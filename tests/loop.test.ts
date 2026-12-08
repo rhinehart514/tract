@@ -102,8 +102,8 @@ describe("the morning digest", () => {
   });
 
   it("says what the jobs did in one clause, and nothing when they did nothing", () => {
-    expect(jobsLine({ results: [], code: [], lists: [] })).toBe("");
-    expect(jobsLine({ results: [{ product: "a", did: "over_budget" }], code: [{ product: "a", merged: ["Undo"], proved: null }], lists: [{ product: "a", card: "leads", did: "filled" }] })).toBe("1 merged, filled 1 list, the day's budget is spent");
+    expect(jobsLine({ results: [], code: [] })).toBe("");
+    expect(jobsLine({ results: [{ product: "a", did: "over_budget" }], code: [{ product: "a", merged: ["Undo"], proved: null }] })).toBe("1 merged, the day's budget is spent");
   });
 
   describe("on disk", () => {

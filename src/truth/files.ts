@@ -10,71 +10,76 @@ import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileS
 import { join } from "node:path";
 import { Document, isMap, isSeq, parse } from "yaml";
 import { z } from "zod";
-import { AREAS, ASSET_KINDS, CHANNELS, CLAIM_KINDS, CONFIDENCES, type ClaimKind, type ClaimVersion, type Confidence, NODE_KINDS, isRefKind, SHAPES, NODE_STATUSES, RULE_KINDS, STAGES, SUBJECT_KINDS, SURFACE_TYPES, type Audience, type Bet, type StrategyRule, type Subject } from "../core/types.ts";
-import { cardText, domainOf, findSubject, freeSubjectId, mergeSubjects, SUBJECT_OF_CARD, subjectFromCard } from "../core/subjects.ts";
+import { AREAS, ASSET_KINDS, CHANNELS, CLAIM_KINDS, CONFIDENCES, type ClaimKind, type ClaimVersion, type Confidence, NODE_KINDS, RULE_KINDS, STAGES, SUBJECT_KINDS, type Audience, type Bet, type StrategyRule, type Subject, type SubjectKind } from "../core/types.ts";
+import { domainOf, findSubject, freeSubjectId, mergeSubjects, subjectFromCard } from "../core/subjects.ts";
 import { ownFields, resolveGtm, type BaseOffer, type GtmOffer, type OfferOverride } from "../core/offers.ts";
 import { TruthError } from "../shared/errors.ts";
 import { OUTCOME_KINDS } from "../core/outcomes.ts";
 import { ARMS, NAMED_VALUE, type NamedValueId } from "../core/cards.ts";
 import { FRAMES } from "../core/distribution.ts";
 import { layoutOf, withLayout, type BoardLayout } from "../core/boardops.ts";
-import { layout as placeUnplaced } from "../core/architecture.ts";
-import type { Architecture } from "../core/types.ts";
+import { layout as placeUnplaced, problems } from "../core/architecture.ts";
+import { foldBoard, LEGACY_KINDS, type LegacyBoard } from "../core/fold.ts";
+import type { ArchNode, Architecture } from "../core/types.ts";
 
 const Slug = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "use lowercase-with-dashes");
 const Point = z.tuple([z.number(), z.number()]);
 export const NumberSourceSchema = z.union([
   z.object({ from: z.literal("results"), asset: Slug, kind: z.enum(OUTCOME_KINDS).optional() }),
-  z.object({ from: z.literal("reading"), card: Slug, label: z.string().min(1).max(120) }),
+  z.object({ from: z.literal("reading"), card: Slug, label: z.string().min(1).max(120).optional() }),
   z.object({ from: z.literal("bet") }),
 ]);
 
+// A card as the file holds it (docs/adr/0023): one of the five kinds and its pointer, or a comment's words
+// and what it's on.
+const CardShape = z.object({
+  id: Slug,
+  kind: z.enum(NODE_KINDS),
+  // A comment's words. Empty on every other kind: their words come from what they point at.
+  label: z.string().default(""),
+  at: Point.optional(),
+  // Who wrote the card. Claude never changes a card a person wrote or edited.
+  by: z.enum(["you", "claude"]).optional(),
+  // A comment: the card or frame it's about, and the one thing Claude offers to do about it.
+  on: Slug.optional(),
+  act: z.string().max(40).optional(),
+  // A lens card's pointer (core/cards.ts): only the pointer is stored, the words come from the object.
+  value: z.string().regex(NAMED_VALUE, "value is promise, price, offer, fact:<id> or subject:<id>").transform((v) => v as NamedValueId).optional(),
+  copy: Slug.optional(),
+  frame: z.enum(FRAMES).optional(),
+  claim: z.string().regex(/^[a-z0-9_.-]+$/i).optional(),
+  source: NumberSourceSchema.optional(),
+  race: z.object({ race: Slug, arm: z.enum(ARMS), of: Slug }).optional(),
+  // In memory only: a person placed it. The file keeps it in the layout block (`you`).
+  pinned: z.literal(true).optional(),
+});
+const hasPointer = (n: { kind: string; value?: unknown; copy?: unknown; claim?: unknown; source?: unknown }): boolean =>
+  n.kind === "named" ? Boolean(n.value) : n.kind === "copy" ? Boolean(n.copy) : n.kind === "fact" ? Boolean(n.claim) : n.kind === "number" ? Boolean(n.source) : true;
+const POINTER = { message: "a value card needs value, a copy card copy, a fact card claim, a number card source", path: ["kind"] };
+// A card in today's shape, as a write sends it.
+export const CardSchema = CardShape.refine(hasPointer, POINTER);
+// A card as a file holds it: today's, or an older file's map card (its kind, subject, notes, address and
+// the belief it aimed at). Older cards fold into the five on read (core/fold.ts); every other old key is dropped.
+const NodeSchema = CardShape.extend({
+  kind: z.enum([...NODE_KINDS, ...LEGACY_KINDS]),
+  subject: Slug.optional(),
+  notes: z.string().optional(),
+  url: z.string().optional(),
+  perception: z.string().optional(),
+}).refine(hasPointer, POINTER);
+
+// Named regions on the board. A card is in the frame that holds its corner. A frame can set its own
+// values for the copy inside it (a fork's one change), and say which frame it was forked from.
+export const FrameSchema = z.object({ id: Slug, label: z.string(), at: Point, size: Point, area: z.enum(AREAS).optional(), values: z.object({ promise: z.string().optional(), price: z.string().optional(), offer: z.string().optional() }).optional(), of: Slug.optional() });
+
+// A board in today's shape, as a write sends it.
+export const ArchitectureSchema = z.object({ nodes: z.array(CardSchema).default([]), frames: z.array(FrameSchema).optional() });
+
 export const BoardSchema = z.object({
-  nodes: z
-    .array(
-      z.object({
-        id: Slug,
-        kind: z.enum(NODE_KINDS),
-        // A card that shows a subject has no label of its own in the file: it's the subject's name.
-        label: z.string().default(""),
-        subject: Slug.optional(),
-        status: z.enum(NODE_STATUSES).default("idea"),
-        surface: z.enum(SURFACE_TYPES).optional(),
-        url: z.url().optional(),
-        audience: z.string().optional(),
-        perception: z.string().optional(),
-        agentReadable: z.boolean().optional(),
-        notes: z.string().optional(),
-        at: Point.optional(),
-        // Who wrote the card. Claude never changes a card a person wrote or edited.
-        by: z.enum(["you", "claude"]).optional(),
-        // How it looks and which part of the go-to-market it's in; unset, its kind decides.
-        shape: z.enum(SHAPES).optional(),
-        area: z.enum(AREAS).optional(),
-        image: z.string().optional(),
-        find: z.string().max(300).optional(),
-        on: Slug.optional(),
-        act: z.string().max(40).optional(),
-        // A lens card's pointer (core/cards.ts): only the pointer is stored, the words come from the object.
-        value: z.string().regex(NAMED_VALUE, "value is promise, price, offer or fact:<id>").transform((v) => v as NamedValueId).optional(),
-        copy: Slug.optional(),
-        frame: z.enum(FRAMES).optional(),
-        claim: z.string().regex(/^[a-z0-9_.-]+$/i).optional(),
-        source: NumberSourceSchema.optional(),
-        race: z.object({ race: Slug, arm: z.enum(ARMS), of: Slug }).optional(),
-        // In memory only: a person placed it. The file keeps it in the layout block (`you`).
-        pinned: z.literal(true).optional(),
-      })
-      .refine((n) => n.label.trim() || n.subject || isRefKind(n.kind), { message: "a card needs a label (or a subject to show)", path: ["label"] })
-      .refine((n) => (n.kind === "named" ? Boolean(n.value) : n.kind === "copy" ? Boolean(n.copy) : n.kind === "fact" ? Boolean(n.claim) : n.kind === "number" ? Boolean(n.source) : true), {
-        message: "a value card needs value, a copy card copy, a fact card claim, a number card source",
-        path: ["kind"],
-      }),
-    )
-    .default([]),
-  edges: z.array(z.object({ from: z.string(), to: z.string(), label: z.string().optional(), says: z.string().max(140).optional() })).default([]),
-  // Named regions you draw on the board. A card is in the frame that holds its corner.
-  frames: z.array(z.object({ id: Slug, label: z.string(), at: Point, size: Point, area: z.enum(AREAS).optional() })).optional(),
+  nodes: z.array(NodeSchema).default([]),
+  // Read only from older files: hand-drawn lines. Those with words become comments; the rest go.
+  edges: z.array(z.object({ from: z.string(), to: z.string(), label: z.string().optional(), says: z.string().optional() })).optional(),
+  frames: z.array(FrameSchema).optional(),
 });
 
 // What counts toward the bet's number, how, and from where (src/core/binding.ts). Older files have none.
@@ -127,7 +132,7 @@ const HistorySchema = z
       settled: z.literal(true).optional(),
       // The agent run (one prompt's worth of work) this change belongs to.
       run: z.string().max(40).optional(),
-      // Lines (from->to) Claude drew or rewrote in this change: undoing it takes them back.
+      // Read only from older files: lines Claude drew in this change.
       lines: z.array(z.string()).optional(),
       board: BoardSchema,
     }),
@@ -239,7 +244,7 @@ const DocSchema = z.object({
       }),
     )
     .default([]),
-  board: BoardSchema.default({ nodes: [], edges: [] }),
+  board: BoardSchema.default({ nodes: [] }),
   layout: LayoutSchema.optional(),
   // Read only to bring old files forward: Claude's suggestion sets from before it edited the board directly.
   versions: z.record(z.string(), z.object({ description: z.string().default(""), by: z.string().default("you"), board: BoardSchema })).default({}),
@@ -309,7 +314,19 @@ const DocSchema = z.object({
 });
 
 export type TractDoc = z.input<typeof DocSchema>;
-export type Tract = z.output<typeof DocSchema>;
+// The file as parsed, before its boards fold into the five primitives.
+type RawTract = z.output<typeof DocSchema>;
+type RawPage = RawTract["pages"][number];
+type RawHistory = RawTract["history"][number];
+// The file in memory: every board (the open GTM's, each page's, every snapshot) in today's shape.
+export type HistoryEntry = Omit<RawHistory, "board"> & { board: Architecture };
+export type PageEntry = Omit<RawPage, "board" | "layout" | "history"> & { board?: Architecture; history?: HistoryEntry[] };
+export type Tract = Omit<RawTract, "board" | "layout" | "pages" | "history" | "versions"> & {
+  board: Architecture;
+  pages: PageEntry[];
+  history: HistoryEntry[];
+  versions: Record<string, Omit<RawTract["versions"][string], "board"> & { board: Architecture }>;
+};
 
 // The one .tract file at a repo's root.
 export const findTract = (repo: string): string => {
@@ -328,70 +345,42 @@ export const readDoc = (path: string): Tract => {
   }
   const r = DocSchema.safeParse(raw ?? {});
   if (!r.success) throw new TruthError(`${path}: ${r.error.issues.map((i) => `${i.path.join(".") || "file"} ${i.message}`).join("; ")}`);
-  foldLayout(r.data);
-  withSubjects(r.data);
-  READ.set(r.data, shown(r.data));
-  return r.data;
+  return broughtForward(r.data);
 };
 
-// Each board's layout block goes into its cards' positions; a card the block doesn't name keeps the
-// `at` an older file gave it.
-const foldLayout = (d: Tract): void => {
-  d.board = withLayout(d.board as Architecture, d.layout as BoardLayout | undefined) as Tract["board"];
-  delete d.layout;
-  for (const p of d.pages) {
-    if (p.board) p.board = withLayout(p.board as Architecture, p.layout as BoardLayout | undefined) as Tract["board"];
-    delete p.layout;
-  }
-};
+// ------------------------------------------------------------------ bringing a file forward
+// Every read brings the file to today's shape in memory: each board's layout block goes into its cards'
+// positions, an older file's audiences and map cards get their subjects, and every board folds into the
+// five primitives (core/fold.ts). The file itself changes only when it's next written. Running it on a
+// file already in today's shape changes nothing.
 
-// ------------------------------------------------------------------ subjects
-// Every subject lives once, in `subjects`. Reading fills each card that shows one with its name, line
-// and address; writing leaves them out of the card again, so the file holds each thing once. Older
-// files (offer `audiences`, cards that own their words, `audience:` written as free text) are brought
-// forward in memory on every read, and written in the new shape only when the file is next written.
+type RawBoard = RawTract["board"];
+type RawNode = RawBoard["nodes"][number];
 
-type Node = Tract["board"]["nodes"][number];
-const boardsOf = (d: Tract): Tract["board"][] => [d.board, ...d.pages.flatMap((p) => (p.board ? [p.board] : []))];
+// The kind of subject an older file's map card shows.
+const SUBJECT_OF: Partial<Record<RawNode["kind"], SubjectKind>> = { audience: "audience", competitor: "rival", partner: "partner" };
 
-// What each card on the open board showed of its subject when the file was read, so a write can
-// tell a card someone edited (its words become the subject's) from one that only came along.
-type Shown = Map<string, { subject: string; label: string; notes?: string; url?: string }>;
-const READ = new WeakMap<object, Shown>();
-const shown = (d: Tract): Shown => new Map(d.board.nodes.flatMap((n) => (n.subject ? [[n.id, { subject: n.subject, label: n.label, notes: n.notes, url: n.url }] as const] : [])));
+// Each card takes its position (and pin) from the layout block; a card it doesn't name keeps its own.
+const placed = (b: RawBoard, layout: BoardLayout | undefined): RawBoard => withLayout(b, layout);
 
-const fill = (n: Node, s: Subject): void => {
-  const t = cardText(s);
-  n.label = t.label;
-  if (t.notes) n.notes = t.notes;
-  else delete n.notes;
-  if (t.url) n.url = t.url;
-  else delete n.url;
-};
-
-// Bring a file forward and fill every card from its subject. Run on every read and before every
-// write; running it twice changes nothing.
-const withSubjects = (d: Tract): void => {
+// An older file's offer audiences become subjects of kind audience (same ids), and each audience, rival
+// or partner card gets a subject: its own reference (or one merged since), else one with the card's id,
+// else a new one made from the card's words.
+const withSubjects = (d: RawTract): void => {
   const subjects = d.subjects as Subject[];
   const byId = (id: string) => subjects.find((s) => s.id === id);
-  // The offer's audiences are subjects of kind audience, with the same ids.
   for (const a of d.audiences) if (!byId(a.id)) subjects.push({ id: a.id, kind: "audience", name: a.who.trim() || a.id });
   d.audiences = [];
-  const boards = boardsOf(d);
+  const boards = [d.board, ...d.pages.flatMap((p) => (p.board ? [p.board] : []))];
   for (const b of boards)
     for (const n of b.nodes) {
-      const want = SUBJECT_OF_CARD[n.kind];
-      if (!want) {
-        delete n.subject;
-        continue;
-      }
-      // Its own reference (or one merged since), else a subject with the card's id: the same group,
-      // drawn before cards referenced anything. A card of another kind than its subject gets its own.
+      const want = SUBJECT_OF[n.kind];
+      if (!want) continue;
       const named = n.subject ? findSubject(subjects, n.subject) : null;
       const found = named ?? (!n.subject ? (byId(n.id) ?? subjects.find((s) => s.mergedFrom?.some((m) => m.id === n.id))) : undefined);
       if (found && found.kind === want) {
         if (!n.subject && n.label.trim()) {
-          // A card from before subjects: it's what the person sees, so its words win; the offer's line stays as the about.
+          // A card from before subjects: it's what the person saw, so its words win; the offer's line stays as the about.
           if (found.name !== n.label.trim()) {
             if (!found.about && !n.notes?.trim()) found.about = found.name;
             found.name = n.label.trim();
@@ -403,27 +392,8 @@ const withSubjects = (d: Tract): void => {
         continue;
       }
       const id = n.subject && !found && !byId(n.subject) ? n.subject : freeSubjectId(subjects, n.subject && !found ? n.subject : n.id);
-      subjects.push(subjectFromCard({ label: n.label || n.subject || n.id, notes: n.notes, url: n.url }, id, want));
+      subjects.push(subjectFromCard({ label: n.label || n.subject || n.id, ...(n.notes ? { notes: n.notes } : {}), ...(n.url ? { url: n.url } : {}) }, id, want));
       n.subject = id;
-    }
-  // `audience:` names a subject by id. Older files wrote a card's id or the group's name.
-  for (const b of boards)
-    for (const n of b.nodes) {
-      const said = n.audience?.trim();
-      if (!said) continue;
-      const card = b.nodes.find((x) => x.id === said && x.kind === "audience" && x.subject);
-      const s = card ? byId(card.subject ?? "") : findSubject(subjects.filter((x) => x.kind === "audience"), said);
-      if (s) n.audience = s.id;
-      else {
-        const id = freeSubjectId(subjects, said);
-        subjects.push({ id, kind: "audience", name: said });
-        n.audience = id;
-      }
-    }
-  for (const b of boards)
-    for (const n of b.nodes) {
-      const s = n.subject ? byId(n.subject) : undefined;
-      if (s) fill(n, s);
     }
   for (const f of d.facts) {
     const s = f.subject ? findSubject(subjects, f.subject) : null;
@@ -431,50 +401,60 @@ const withSubjects = (d: Tract): void => {
   }
 };
 
-// A card on the open board whose words someone changed since the file was read changes its subject.
-const takeEdits = (d: Tract, before: Shown | undefined): void => {
-  if (!before) return;
-  for (const n of d.board.nodes) {
-    const was = before.get(n.id);
-    const s = n.subject ? (d.subjects as Subject[]).find((x) => x.id === n.subject) : undefined;
-    if (!was || !s || was.subject !== n.subject || SUBJECT_OF_CARD[n.kind] !== s.kind) continue;
-    if (n.label.trim() && n.label !== was.label) s.name = n.label.trim();
-    if ((n.notes ?? "") !== (was.notes ?? "")) {
-      if (n.notes?.trim()) s.about = n.notes.trim();
-      else delete s.about;
-    }
-    if ((n.url ?? "") !== (was.url ?? "")) {
-      const domain = domainOf(n.url);
-      if (n.url) s.url = n.url;
-      else delete s.url;
-      if (domain) s.domain = domain;
-      else delete s.domain;
-    }
-  }
+// One board in today's shape. A comment on a card or frame that's gone counts as loose, so the fold
+// hangs it on the frame it sits in or the nearest card instead of leaving it on nothing.
+export const folded = (b: LegacyBoard): Architecture => {
+  const ids = new Set([...b.nodes.map((n) => n.id), ...(b.frames ?? []).map((f) => f.id)]);
+  const nodes = b.nodes.map((n) => (n.kind === "note" && n.on && !ids.has(n.on) ? { ...n, on: undefined } : n));
+  return foldBoard({ ...b, nodes });
 };
 
-// A card as the file holds it: a card that shows a subject keeps only the reference.
-const stored = (n: Node): Record<string, unknown> => {
-  const out = Object.fromEntries(Object.entries(n).filter(([k, v]) => v !== undefined && v !== "" && k !== "at" && k !== "pinned"));
-  if (n.subject) {
-    delete out.label;
-    delete out.notes;
-    delete out.url;
-  }
-  return out;
+// `repair`: a comment on something that's gone is hung on its frame or nearest card (reading). A write
+// leaves it as it is, so the check before writing refuses it instead.
+const broughtForward = (r: RawTract, repair = true): Tract => {
+  const fold = repair ? folded : foldBoard;
+  r.board = placed(r.board, r.layout as BoardLayout | undefined);
+  for (const p of r.pages) if (p.board) p.board = placed(p.board, p.layout as BoardLayout | undefined);
+  withSubjects(r);
+  const { layout: _layout, ...rest } = r;
+  void _layout;
+  return {
+    ...rest,
+    board: fold(r.board),
+    pages: r.pages.map(({ layout: _l, ...p }) => {
+      void _l;
+      return { ...p, ...(p.board ? { board: fold(p.board) } : {}), ...(p.history ? { history: p.history.map((h) => ({ ...h, board: folded(h.board) })) } : {}) } as PageEntry;
+    }),
+    history: r.history.map((h) => ({ ...h, board: folded(h.board) })),
+    versions: Object.fromEntries(Object.entries(r.versions).map(([k, v]) => [k, { ...v, board: folded(v.board) }])),
+  };
 };
+
+// What's wrong with a board about to be written: a comment on nothing, a lens card without its pointer.
+const boardProblems = (where: string, b: Architecture): string[] => problems(b).map((p) => `${where}: ${p}`);
+
+const boardsOf = (d: Tract): Architecture[] => [d.board, ...d.pages.flatMap((p) => (p.board ? [p.board] : []))];
+
+// A card as the file holds it: its kind, its pointer or its words, and who wrote it; where it sits goes
+// to the layout block.
+// Words are kept only where they're the card's own: a comment's, and a number's name.
+const ownWords = (n: ArchNode): boolean => n.kind === "note" || (n.kind === "number" && Boolean(n.label));
+const kept = (n: ArchNode, k: string, v: unknown): boolean => v !== undefined && k !== "pinned" && (k === "label" ? ownWords(n) : v !== "");
+const stored = (n: ArchNode): Record<string, unknown> => Object.fromEntries(Object.entries(n).filter(([k, v]) => k !== "at" && kept(n, k, v)));
 // Cards sorted by id, so a reorder in memory never shows as a diff; where they sit goes to the layout block.
 // Frames come last, just above the layout block: a Tidy that moves cards and resizes frames is one hunk.
-const storedBoard = (b: Tract["board"]) => ({ nodes: [...b.nodes].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0)).map(stored), edges: b.edges, ...(b.frames?.length ? { frames: b.frames } : {}) });
-// A board's layout block. A card that never had a place gets the one every reader gives it (the
-// board's columns), so the order it's written in can't move it.
-const storedLayout = (b: Tract["board"]): BoardLayout => layoutOf(b.nodes.some((n) => !n.at) ? placeUnplaced(b as Architecture) : (b as Architecture));
+const storedBoard = (b: Architecture) => ({ nodes: [...b.nodes].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0)).map(stored), ...(b.frames?.length ? { frames: b.frames } : {}) });
+// A board's layout block. A card that never had a place gets the one every reader gives it, so the
+// order it's written in can't move it.
+const storedLayout = (b: Architecture): BoardLayout => layoutOf(b.nodes.some((n) => !n.at) ? placeUnplaced(b) : b);
+// A snapshot of a board (history, versions): the board itself, positions on its cards.
+const storedSnapshot = (b: Architecture) => ({ nodes: b.nodes.map((n) => Object.fromEntries(Object.entries(n).filter(([k, v]) => kept(n, k, v)))), ...(b.frames?.length ? { frames: b.frames } : {}) });
 // Only the fields a GTM really sets: blank ones fall back to the product's, so they aren't written.
 const storedOverride = (o: OfferOverride): OfferOverride => Object.fromEntries(ownFields(o).map((f) => [f, f === "audiences" ? o.audiences : o[f]?.trim()]));
 const storedSubject = (s: Subject) => Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined && v !== "" && !(Array.isArray(v) && !v.length)));
 
-// Fold one subject into another everywhere in the file: cards on every GTM and in Claude's history,
-// audience links, rule scopes and claims. Returns the subject that's left.
+// Fold one subject into another everywhere in the file: value cards on every GTM and in Claude's
+// history, rule scopes and claims. Returns the subject that's left.
 export const mergeSubjectsIn = (path: string, from: string, into: string, on = today()): Subject => {
   let left: Subject | undefined;
   updateDoc(path, (d) => {
@@ -482,14 +462,11 @@ export const mergeSubjectsIn = (path: string, from: string, into: string, on = t
     const boards = [...boardsOf(d), ...histories];
     const w = mergeSubjects({ subjects: d.subjects as Subject[], boards, rules: d.rules, claims: d.facts }, from, into, on);
     d.subjects = w.subjects;
-    boards.forEach((b, i) => (b.nodes = (w.boards[i]?.nodes ?? b.nodes) as Node[]));
+    boards.forEach((b, i) => (b.nodes = w.boards[i]?.nodes ?? b.nodes));
     d.rules = w.rules;
     d.facts = w.claims;
     // A GTM's own groups of buyers name the one that's left.
     for (const p of d.pages) if (p.offer?.audiences) p.offer.audiences = [...new Set(p.offer.audiences.map((a) => (a === from ? into : a)))];
-    // Every card now shows the subject that's left.
-    for (const b of boardsOf(d)) for (const n of b.nodes) if (n.subject === into) fill(n, w.subjects.find((s) => s.id === into) as Subject);
-    READ.delete(d);
     left = w.subjects.find((s) => s.id === into);
   });
   return left as Subject;
@@ -514,35 +491,40 @@ export const readSubjects = (path: string): Subject[] => readDoc(path).subjects 
 const HEADER = "# Go-to-market for this product, kept by Tract. Change it in the Tract app or through the tract MCP.\n";
 
 // Written in a fixed order so diffs stay small and readable; empty sections are left out.
-export const writeDoc = (path: string, doc: TractDoc): void => {
-  const d = DocSchema.parse(doc);
-  takeEdits(d, READ.get(doc));
-  withSubjects(d);
+export const writeDoc = (path: string, doc: TractDoc | Tract): void => {
+  const raw = DocSchema.parse(doc);
+  // A comment written on nothing is refused, not folded: only an older file's loose notes fold.
+  const bare = (where: string, b: RawBoard): string[] => b.nodes.filter((n) => n.kind === "note" && !n.on).map((n) => `${where}: Comment "${n.id}" isn't on anything: a comment needs \`on\`, a card or a frame.`);
+  const d = broughtForward(raw, false);
+  const bad = [...bare("board", raw.board), ...boardProblems("board", d.board), ...d.pages.flatMap((p) => (p.board && p.id !== d.page ? boardProblems(`pages.${p.id}.board`, p.board) : []))];
+  if (bad.length) throw new TruthError(`Not written: ${bad.join(" ")}`);
   const out: Record<string, unknown> = { tract: 1, product: d.product, name: d.name, promise: d.promise, buyer: d.buyer, offer: d.offer, ...(d.price.trim() ? { price: d.price } : {}) };
   if (d.bet) out.bet = d.bet;
   if (d.subjects.length) out.subjects = (d.subjects as Subject[]).map(storedSubject);
   for (const k of ["pillars", "disqualifiers", "facts", "dropped", "rules"] as const) if (d[k].length) out[k] = d[k];
   if (d.pages.length) {
     out.page = d.page;
-    const offer = (p: Tract["pages"][number]) => (ownFields(p.offer).length ? { offer: storedOverride(p.offer ?? {}) } : {});
-    const layoutOfPage = (b: Tract["board"]) => {
+    const offer = (p: PageEntry) => (ownFields(p.offer).length ? { offer: storedOverride(p.offer ?? {}) } : {});
+    const layoutOfPage = (b: Architecture) => {
       const l = storedLayout(b);
       return Object.keys(l).length ? { layout: l } : {};
     };
-    out.pages = d.pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name, ...offer(p) } : { id: p.id, name: p.name, ...offer(p), ...(p.board ? { board: storedBoard(p.board), ...layoutOfPage(p.board) } : {}), ...(p.history?.length ? { history: p.history } : {}), ...(p.bet ? { bet: p.bet } : {}) }));
+    out.pages = d.pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name, ...offer(p) } : { id: p.id, name: p.name, ...offer(p), ...(p.board ? { board: storedBoard(p.board), ...layoutOfPage(p.board) } : {}), ...(p.history?.length ? { history: p.history.map(storedHistory) } : {}), ...(p.bet ? { bet: p.bet } : {}) }));
   }
   out.board = storedBoard(d.board);
   const layout = storedLayout(d.board);
   if (Object.keys(layout).length) out.layout = layout;
-  if (Object.keys(d.versions).length) out.versions = d.versions;
+  if (Object.keys(d.versions).length) out.versions = Object.fromEntries(Object.entries(d.versions).map(([k, v]) => [k, { ...v, board: storedSnapshot(v.board) }]));
   if (Object.keys(d.assets).length) out.assets = d.assets;
-  if (d.history.length) out.history = d.history;
+  if (d.history.length) out.history = d.history.map(storedHistory);
   if (Object.keys(d.briefs).length) out.briefs = d.briefs;
   // Written beside it and moved into place, so a reader never sees half a file.
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, HEADER + yamlOf(out));
   renameSync(tmp, path);
 };
+
+const storedHistory = (h: HistoryEntry) => ({ ...h, board: storedSnapshot(h.board) });
 
 // YAML as the file keeps it: every layout line in flow style ([x, y]), so one card is one line.
 const yamlOf = (out: Record<string, unknown>): string => {
@@ -572,8 +554,7 @@ export const readRaw = (path: string): Record<string, unknown> | null => {
 export const writeMerged = (path: string, raw: Record<string, unknown>): void => {
   const r = DocSchema.safeParse(raw);
   if (r.success) {
-    foldLayout(r.data);
-    writeDoc(path, r.data);
+    writeDoc(path, broughtForward(r.data));
     return;
   }
   const tmp = `${path}.${process.pid}.tmp`;

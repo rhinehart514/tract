@@ -1,11 +1,11 @@
 // Where an agent's new cards go (docs/explorations/visual-canvas.md, section 4): beside a card, into a
-// frame or section, at a point, or in the largest clear spot of what the person is looking at. Every
+// frame, at a point, or in the largest clear spot of what the person is looking at. Every
 // card is measured at its real size (sizeOf), nothing lands on a card already there or on another card
 // placed in the same call, and no card already on the board ever moves. Pure: the MCP and the tests
 // run the same placement.
 
 import { sizeOf, type FrameId, type Point } from "./cards.ts";
-import type { Area, ArchNode, Architecture, BoardFrame, NodeKind } from "./types.ts";
+import type { ArchNode, Architecture, BoardFrame, NodeKind } from "./types.ts";
 
 export interface Rect {
   at: Point;
@@ -43,43 +43,15 @@ export interface PlaceResult {
 
 // Room kept between cards.
 export const GAP = 24;
-// Room a section's frame keeps at its top for its heading and its band.
-export const SECTION_HEAD = 190;
 // A clear spot smaller than this isn't worth naming: no card fits in it.
 const MIN_SPOT: Point = [200, 88];
 
-// The board's five sections, in Tidy's order (lane-0 … lane-4), each with the colour (area) that makes
-// a frame that section. The app's columns (web/src/views/story/plain.tsx COLUMNS) use the same.
-export const SECTION_NAMES = [
-  { title: "Market", area: "intelligence" },
-  { title: "Product", area: "strategy" },
-  { title: "Presence", area: "creative" },
-  { title: "Distribution", area: "distribution" },
-  { title: "Growth", area: "revenue" },
-] as const satisfies readonly { title: string; area: Area }[];
-
-// Which section a frame is, the way the app reads it: one Tidy made (lane-N), one given a section's
-// colour, or one named for it. Null for any other frame.
-export const sectionOfFrame = (f: BoardFrame): number | null => {
-  const lane = f.id.startsWith("lane-") ? Number(f.id.slice(5)) : -1;
-  if (Number.isInteger(lane) && lane >= 0 && lane < SECTION_NAMES.length) return lane;
-  const byArea = f.area ? SECTION_NAMES.findIndex((s) => s.area === f.area) : -1;
-  if (byArea >= 0) return byArea;
-  const byName = SECTION_NAMES.findIndex((s) => s.title.toLowerCase() === f.label.trim().toLowerCase());
-  return byName >= 0 ? byName : null;
-};
-
-// A frame by its id, its label, a section's name, or the start of its label.
+// A frame by its id, its label, or the start of its label.
 export const findFrame = (frames: BoardFrame[], name: string): BoardFrame | null => {
   const t = name.trim().toLowerCase();
   if (!t) return null;
   const named = frames.find((f) => f.id === t || f.label.trim().toLowerCase() === t);
   if (named) return named;
-  const col = SECTION_NAMES.findIndex((s) => s.title.toLowerCase() === t);
-  if (col >= 0) {
-    const held = frames.find((f) => sectionOfFrame(f) === col);
-    if (held) return held;
-  }
   return frames.find((f) => f.label.trim().toLowerCase().startsWith(t)) ?? null;
 };
 
@@ -167,12 +139,11 @@ const nearCard = (of: Rect, size: Point, taken: Rect[]): Point => {
   return downFrom([of.at[0], bottom(of) + GAP], size, taken);
 };
 
-// The first clear spot inside a frame, row by row, under a section's heading; below the frame when full.
+// The first clear spot inside a frame, row by row; below the frame when full.
 const intoFrame = (f: BoardFrame, size: Point, taken: Rect[]): Point => {
   const pad = GAP * 2;
-  const head = sectionOfFrame(f) !== null ? SECTION_HEAD : 0;
   const box: Rect = { at: f.at, size: f.size };
-  for (let y = f.at[1] + pad + head; y + size[1] <= bottom(box); y += GAP)
+  for (let y = f.at[1] + pad; y + size[1] <= bottom(box); y += GAP)
     for (let x = f.at[0] + pad; x + size[0] <= right(box); x += GAP) {
       const r: Rect = { at: [x, y], size };
       if (clearOf(r, taken)) return round([x, y]);
@@ -228,7 +199,7 @@ export const placeAll = (board: Architecture, cards: ToPlace[], view: ViewBox | 
     } else if ("into" in p) {
       const f = findFrame(frames, p.into);
       if (!f) {
-        skipped.push({ id: c.id, why: `No frame or section "${p.into}". Frames: ${frames.map((x) => x.label).join(", ") || "none yet"}.` });
+        skipped.push({ id: c.id, why: `No frame "${p.into}". Frames: ${frames.map((x) => x.label).join(", ") || "none yet"}.` });
         continue;
       }
       to = intoFrame(f, size, taken);

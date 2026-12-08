@@ -15,7 +15,6 @@
 // the run at what's left of it. A pull refused at the ceiling is recorded too, so it shows.
 
 import { localDay } from "../core/dates.ts";
-import { jobDue } from "../core/lists.ts";
 import type { Gtm } from "../app.ts";
 import { atMs, PULL_CEILING_USD, spentInDay } from "../core/outcomes.ts";
 import { SMALLEST_RUN_USD } from "./budget.ts";
@@ -241,101 +240,16 @@ export const startCodeSchedule = (gtm: Gtm, runner: AgentRunner | null, o: { eve
   };
 };
 
-// ---- Cards' lists, while Tract runs ----
-
-// Every half hour (and once at startup): each card whose job the person turned on, and whose last run
-// is a day or a week old, files the request that fills its list and starts Claude on it, one at a
-// time, until the portfolio's day of agent work is spent. Claude only finds and saves; nothing sends.
-export const LIST_TICK_MS = 30 * 60 * 1000;
-
-export interface ListTick {
-  product: string;
-  card: string;
-  did: "filled" | "over_budget";
-}
-
-// `wait`: resolve only once every run it started has ended (the digest exits after; the server doesn't wait).
-export const listTickOnce = async (gtm: Gtm, runner: AgentRunner, now = Date.now(), o: { wait?: boolean; pollMs?: number } = {}): Promise<ListTick[]> => {
-  const out: ListTick[] = [];
-  const started: number[] = [];
-  const settle = async () => {
-    for (const id of started) {
-      for (;;) {
-        const r = await gtm.requests.get(id).catch(() => null);
-        if (!r || (r.status !== "open" && r.status !== "running")) break;
-        await new Promise((res) => setTimeout(res, o.pollMs ?? 2000));
-      }
-    }
-  };
-  for (const { id } of await gtm.truth.list()) {
-    let at = "";
-    try {
-      const lists = await gtm.lists(id, now);
-      for (const [card, l] of Object.entries(lists)) {
-        at = card;
-        if (!jobDue(l.job, l.last, now)) continue;
-        if ((await gtm.budget.today(now)).left < SMALLEST_RUN_USD) {
-          out.push({ product: id, card, did: "over_budget" });
-          await noteJob(gtm, id, `list:${card}`, `Today's budget for agent work is spent, so filling ${card} waits until tomorrow.`, now);
-          if (o.wait) await settle();
-          return out;
-        }
-        // A request already open or running (the other process filed it) is left to whoever has it.
-        const r = await gtm.fillRequest(id, card);
-        if (r.status === "open") {
-          await runner.run(r, await gtm.truth.repoOf(id));
-          started.push(r.id);
-        }
-        out.push({ product: id, card, did: "filled" });
-      }
-    } catch (e) {
-      // A product whose repo moved or whose file won't read is skipped; the next pass tries again.
-      await noteJob(gtm, id, `list:${at}`, `Couldn't fill ${at || "a list"}: ${said(e)}`, now).catch(() => undefined);
-    }
-  }
-  if (o.wait) await settle();
-  return out;
-};
-
-export const startListSchedule = (gtm: Gtm, runner: AgentRunner, o: { every?: number; onTick?: (t: ListTick[]) => void } = {}): { ready: Promise<ListTick[]>; stop(): void } => {
-  let busy: Promise<ListTick[]> = Promise.resolve([]);
-  let stopped = false;
-  const pass = () => {
-    busy = busy
-      .then(() => (stopped ? [] : listTickOnce(gtm, runner)))
-      .catch((): ListTick[] => [])
-      .then((t) => {
-        o.onTick?.(t);
-        return t;
-      });
-    return busy;
-  };
-  const ready = pass();
-  const timer = setInterval(() => {
-    pass().catch(() => undefined);
-  }, o.every ?? LIST_TICK_MS);
-  timer.unref();
-  return {
-    ready,
-    stop() {
-      stopped = true;
-      clearInterval(timer);
-    },
-  };
-};
-
 // ---- Once, while Tract is closed ----
 
 // Every job the server runs on its ticks, one pass each, for `tract digest`: results pulled, the code
-// read (merges noticed, facts re-proved), and due lists filled. The same guards hold (once a day,
+// read (merges noticed, facts re-proved). The same guards hold (once a day,
 // the day's budget, the leases), so a digest and a running server never double up.
 export interface JobsReport {
   results: Tick[];
   code: CodeTick[];
-  lists: ListTick[];
 }
-export const runJobsOnce = async (gtm: Gtm, runner: AgentRunner | null, now = Date.now(), o: { pollMs?: number } = {}): Promise<JobsReport> => ({
+export const runJobsOnce = async (gtm: Gtm, runner: AgentRunner | null, now = Date.now()): Promise<JobsReport> => ({
   results: runner ? await tickOnce(gtm, runner, now) : [],
   code: await codeTickOnce(gtm, runner, now),
-  lists: runner ? await listTickOnce(gtm, runner, now, { wait: true, ...o }) : [],
 });

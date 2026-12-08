@@ -6,7 +6,7 @@
 
 import { ARMS, sizeOf, type Arm, type Point } from "./cards.ts";
 import type { OutcomeKind, Totals } from "./outcomes.ts";
-import type { ArchEdge, ArchNode, Architecture, BoardFrame } from "./types.ts";
+import type { ArchNode, Architecture, BoardFrame } from "./types.ts";
 
 // Room between arms, and around the arms inside the race frame (the top holds each arm's letter and number).
 export const ARM_GAP = 56;
@@ -136,7 +136,6 @@ export const forkPlan = (a: Architecture, what: { cards: string[] } | { frame: s
     dy += gh + ARM_GAP;
   }
   const arms: ForkArm[] = [];
-  const edges: ArchEdge[] = [...a.edges];
   letters.forEach((arm, k) => {
     const ids: Record<string, string> = {};
     const copy: Record<string, string> = {};
@@ -151,16 +150,17 @@ export const forkPlan = (a: Architecture, what: { cards: string[] } | { frame: s
     for (const x of group) {
       const r = shifted(x, k, dy);
       const src = x.source?.from === "results" && copy[x.source.asset] ? { ...x.source, asset: copy[x.source.asset] as string } : x.source;
-      nodes.push({ ...x, by: undefined, id: ids[x.id] as string, at: [Math.round(r[0]), Math.round(r[1])], race: { race, arm, of: x.id }, ...(x.copy ? { copy: copy[x.copy] ?? x.copy } : {}), ...(src ? { source: src } : {}) });
+      // A comment on a card of the group is on that card's copy in the arm.
+      const on = x.on && ids[x.on] ? { on: ids[x.on] } : {};
+      nodes.push({ ...x, by: undefined, id: ids[x.id] as string, at: [Math.round(r[0]), Math.round(r[1])], race: { race, arm, of: x.id }, ...(x.copy ? { copy: copy[x.copy] ?? x.copy } : {}), ...(src ? { source: src } : {}), ...on });
     }
-    for (const e of a.edges) if (groupIds.has(e.from) && groupIds.has(e.to)) edges.push({ ...e, from: ids[e.from] as string, to: ids[e.to] as string });
     arms.push({ arm, cards: ids, copy });
   });
   const all = [...have, ...letters];
   const box = frameAround(nodes.filter((x) => x.race?.race === race));
   const raceFrame: BoardFrame = { ...(frame ?? {}), id: race, label: raceLabel(name, all), ...box };
   const frames = [...(a.frames ?? []).filter((f) => f.id !== race), raceFrame];
-  return { race, name, arms, board: { ...a, nodes, edges, frames } };
+  return { race, name, arms, board: { ...a, nodes, frames } };
 };
 
 // ------------------------------------------------------------------ keeping one arm
@@ -178,13 +178,22 @@ export const keepPlan = (a: Architecture, race: string, arm: Arm): KeepPlan => {
   const cards = raceCards(a, race);
   if (!cards.length) throw new Error(`No race "${race}" on the board.`);
   if (!cards.some((n) => n.race?.arm === arm)) throw new Error(`The race has no arm ${arm}.`);
-  const dropped = cards.filter((n) => n.race?.arm !== arm).map((n) => n.id);
-  const gone = new Set(dropped);
+  const gone = new Set(cards.filter((n) => n.race?.arm !== arm).map((n) => n.id));
+  // Comments on a card that goes go with it.
+  for (let more = true; more; ) {
+    more = false;
+    for (const n of a.nodes)
+      if (n.kind === "note" && n.on && gone.has(n.on) && !gone.has(n.id)) {
+        gone.add(n.id);
+        more = true;
+      }
+  }
+  const dropped = [...gone];
   const nodes = a.nodes.filter((n) => !gone.has(n.id)).map((n) => (n.race?.race === race ? { ...n, race: undefined } : n));
   const shown = new Set(nodes.flatMap((n) => (n.copy ? [n.copy] : [])));
   const copy = [...new Set(cards.filter((n) => gone.has(n.id) && n.copy).map((n) => n.copy as string))].filter((c) => !shown.has(c));
   const frames = (a.frames ?? []).filter((f) => f.id !== race);
-  return { board: { nodes, edges: a.edges.filter((e) => !gone.has(e.from) && !gone.has(e.to)), ...(frames.length || a.frames ? { frames } : {}) }, dropped, copy };
+  return { board: { nodes, ...(frames.length || a.frames ? { frames } : {}) }, dropped, copy };
 };
 
 // Races left half there by an undone fork: a race frame with one arm or none, or race marks with no

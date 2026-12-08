@@ -149,7 +149,7 @@ export interface ProductTruth {
   // Human-only: a GTM's own promise, price, offer line or groups of buyers. Empty takes one back.
   setGtmOffer(product: string, gtm: string, fields: z.output<typeof GtmOfferEdit>): Promise<void>;
   // Every GTM's board by page id: copy on a GTM finds its card there.
-  boards(product: string): Promise<Record<string, Pick<Architecture, "nodes" | "edges">>>;
+  boards(product: string): Promise<Record<string, Architecture>>;
   // The real things this product's GTM is about (audiences, rivals, partners, channels, markets).
   subjects(product: string): Promise<Subject[]>;
   // A person's call: fold one subject into another. Every reference moves; the history is kept.
@@ -433,7 +433,8 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     const anchor = parseAnchor(proof);
     const now = anchor ? readAnchor(t.repo, anchor) : { found: false as const, why: "no proof" };
     // A Stripe price can't be read from here: it's checked the next time the person's Stripe is read.
-    if (!now.found && !(anchor?.kind === "stripe" && now.unchecked)) throw new GtmError(`The new proof isn't in the code (${proof}: ${now.why}). Ask Claude to look again.`, 422, "anchor_missing");
+    // An event's check isn't built yet: it stays unverified until it is.
+    if (!now.found && !((anchor?.kind === "stripe" || anchor?.kind === "event") && now.unchecked)) throw new GtmError(`The new proof isn't in the code (${proof}: ${now.why}). Ask Claude to look again.`, 422, "anchor_missing");
   };
 
   // A change is checked when it's proposed and again when it's accepted (the file may have moved
@@ -655,8 +656,8 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     setGtmOffer: async (product, gtm, fields) => writeOfferFields(readTruth(await repoOf(product)), { ...fields, gtm }),
     async boards(product) {
       const d = readDoc(await fileOf(product));
-      const out: Record<string, Pick<Architecture, "nodes" | "edges">> = { [d.page]: d.board as Architecture };
-      for (const p of d.pages) if (p.id !== d.page) out[p.id] = (p.board ?? { nodes: [], edges: [] }) as Architecture;
+      const out: Record<string, Architecture> = { [d.page]: d.board };
+      for (const p of d.pages) if (p.id !== d.page) out[p.id] = p.board ?? { nodes: [] };
       return out;
     },
     subjects: async (product) => readSubjects(await fileOf(product)),

@@ -19,7 +19,7 @@ import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import type { AgentRunner } from "../canvas/runner.ts";
 import { pullNow } from "../canvas/schedule.ts";
-import { ArchitectureSchema, OpBatchSchema } from "../truth/architecture.ts";
+import { OpBatchSchema } from "../truth/architecture.ts";
 import type { BoardOp } from "../core/boardops.ts";
 import { BindingSchema } from "../truth/files.ts";
 import { GtmOfferEdit } from "../truth/index.ts";
@@ -31,7 +31,6 @@ import { createLive } from "./live.ts";
 import { VIEW_LAYOUTS, VIEW_MODES } from "../canvas/view.ts";
 import { ASSET_KINDS, STAGES, RULE_KINDS } from "../core/types.ts";
 import { ARMS } from "../core/cards.ts";
-import { EVERY } from "../core/lists.ts";
 import { GtmError } from "../shared/errors.ts";
 import { serial } from "../shared/serial.ts";
 import type { WorkspaceStore } from "../core/store.ts";
@@ -200,19 +199,6 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
 
     // The canvas of real things: pages with proof under each sentence, rivals, and where you put them.
     .get("/api/products/:product/things", async (c) => c.json(await gtm.things(c.req.param("product"))))
-    // A card's list: its rows for the table, its job's switch, and a run now. Tract only finds and
-    // saves; the person drops rows, and nothing is ever sent.
-    .get("/api/products/:product/lists/:card", async (c) => c.json(await gtm.listRows(c.req.param("product"), c.req.param("card"))))
-    .post("/api/products/:product/lists/:card/job", valid("json", z.object({ on: z.boolean(), every: z.enum(EVERY) }).nullable()), async (c) => {
-      await gtm.setJob(c.req.param("product"), c.req.param("card"), c.req.valid("json"));
-      return c.json(await gtm.lists(c.req.param("product")));
-    })
-    .post("/api/products/:product/lists/:card/fill", async (c) => {
-      const P = c.req.param("product");
-      const r = await gtm.fillRequest(P, c.req.param("card"));
-      if (r.status === "open") await runner?.run(r, await gtm.truth.repoOf(P));
-      return c.json(await gtm.requests.get(r.id));
-    })
     .put("/api/products/:product/things/layout", valid("json", z.object({ moves: z.record(z.string().max(120), z.tuple([z.number().finite(), z.number().finite()])) })), async (c) =>
       c.json({ layout: await gtm.setThingsLayout(c.req.param("product"), c.req.valid("json").moves) }),
     )
@@ -231,15 +217,6 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       const product = c.req.param("product");
       await gtm.truth.repoOf(product);
       return c.json({ product, relationships: await gtm.relationships(product) });
-    })
-    // A person's edit: cards they change become theirs, and Claude leaves those alone.
-    // With `base`, the board the edit was made on, only what the edit changed is written.
-    .put("/api/products/:product/architecture", valid("json", z.object({ architecture: ArchitectureSchema, base: ArchitectureSchema.optional() })), async (c) => {
-      const b = c.req.valid("json");
-      await gtm.baseline(c.req.param("product"));
-      await gtm.truth.saveProduction(c.req.param("product"), b.architecture, b.base);
-      await gtm.observe(c.req.param("product"), "you");
-      return c.json(await ws(c.req.param("product")));
     })
     // A person's edit as ops against the revision it was made on (core/boardops.ts): a drag is a move
     // that pins the card, a card's words are a words op. Made on an older file, it's replayed onto

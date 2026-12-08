@@ -25,7 +25,6 @@ import { z } from "zod";
 import { readRefusal } from "../core/readpolicy.ts";
 import type { AgentRequest } from "../core/types.ts";
 import { prefixOf, type Connectors, type Discovered } from "../signal/connectors.ts";
-import { FIND_PEOPLE, FIND_READ, FIND_SERVER } from "../core/lists.ts";
 import { RECENT_DAYS, readThread, redditAppFromEnv, searchReddit, searchWords, threadWords, type Fetch, type RedditApp } from "../signal/reddit.ts";
 import { findPeople, foundWords, ghCli, readPost, sameLink, SOURCES, type FindDeps, type Gh } from "../signal/sources.ts";
 import type { AgentRequests } from "./requests.ts";
@@ -63,7 +62,10 @@ export const REDDIT_SERVER = "tract_reddit";
 export const REDDIT = [`mcp__${REDDIT_SERVER}__search`, `mcp__${REDDIT_SERVER}__thread`];
 // People, read by Tract itself for board runs and list fills: Hacker News, GitHub, Bluesky and Reddit
 // in one search, fresh posts only, the ones already saved left out (src/signal/sources.ts).
-export { FIND_SERVER };
+// Tract's own readers for people (src/signal/sources.ts, served to runs below).
+export const FIND_SERVER = "tract_find";
+const FIND_PEOPLE = `mcp__${FIND_SERVER}__people`;
+const FIND_READ = `mcp__${FIND_SERVER}__read`;
 export const FIND = [FIND_PEOPLE, FIND_READ];
 // A code change: the readers, edits, and a shell held to git and the repo's own test command.
 export const CHANGERS = [...READERS, "Edit", "Write", "Bash"];

@@ -6,8 +6,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { findServer } from "../src/canvas/runner.ts";
 import { LISTENING } from "../src/core/distribution.ts";
-import { FRESH_DAYS, fillInstruction } from "../src/core/lists.ts";
-import { forgetRedditTokens, readThread, redditAppFromEnv, searchReddit, type Fetch } from "../src/signal/reddit.ts";
+import { RECENT_DAYS as FRESH_DAYS, forgetRedditTokens, readThread, redditAppFromEnv, searchReddit, type Fetch } from "../src/signal/reddit.ts";
 import { blueskyPosts, bskyUrl, coverage, findPeople, foundWords, githubPosts, hnPosts, plain, readPost, sameLink, type Gh } from "../src/signal/sources.ts";
 
 const fixture = (name: string): unknown => JSON.parse(readFileSync(new URL(`./fixtures/sources/${name}.json`, import.meta.url), "utf8"));
@@ -189,12 +188,6 @@ describe("Wiring", () => {
     expect(out?.content[0]?.text).toMatch(/^1 post from the last 60 days/);
     expect(out?.content[0]?.text).toMatch(/1 already saved as finds was left out\.\n1 that held too few of the words was left out/);
     expect(calls).toBe(1);
-  });
-
-  it("tells a list fill to search people with Tract's own readers first", () => {
-    const say = fillInstruction({ id: "builders", label: "Solo builders", find: "solo developers asking how to get users" }, 3);
-    expect(say).toContain("mcp__tract_find__people");
-    expect(say).toContain("last 60 days");
   });
 
   it("lists every source it reads with where it was checked and when", () => {

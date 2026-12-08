@@ -29,10 +29,10 @@ const offer = (over: Partial<Offer> = {}): Offer => ({
   gtms: [gtm0, { id: "teams", name: "Teams", promise: gtm0.promise, offer: gtm0.offer, price: "$49 a month", audiences: [], own: ["price"] }],
   claims: [], pricingTiers: [], held: [], rules: [], bet: null, version: "v", dir: "/x", ...over,
 });
-const node = (id: string, over: Partial<ArchNode>): ArchNode => ({ id, kind: "value", label: id, status: "idea", at: [0, 0], ...over });
+const node = (id: string, over: Partial<ArchNode>): ArchNode => ({ id, kind: "note", label: id, on: "f1", at: [0, 0], ...over });
 
 const inputOf = (nodes: ArchNode[], assets: Asset[], claims: Claim[], o: Offer = offer({ claims })): FlagInput => {
-  const board: Architecture = { nodes, edges: [], frames: [{ id: "f1", label: "Launch", at: [-10, -10], size: [500, 500] }] };
+  const board: Architecture = { nodes, frames: [{ id: "f1", label: "Launch", at: [-10, -10], size: [500, 500] }] };
   return { board, cards: resolveCards({ board, offer: gtm0, claims, assets, readings: {}, results: {}, bet: null }), assets, claims, offer: o, gtm: gtm0 };
 };
 const all = { board: true } as const;
@@ -99,7 +99,7 @@ describe("the board's checks", () => {
     expect(hardcodedValues("Undo any change your agent makes in one click.", o({ promise: "Undo any change your agent makes in one click" })).map((h) => h.token)).toEqual(["{promise}"]);
   });
 
-  it("trail: a number nothing backs, on copy and on the board's own cards", () => {
+  it("trail: a number nothing backs, in copy and in a comment", () => {
     const a = asset({ id: "p", body: "Teams ship 40% faster." });
     const flags = boardChecks(inputOf([node("c", { kind: "copy", copy: "p", frame: "x-post" }), node("m", { label: "3,000 agencies in the US" })], [a], []), all, ["trail"]);
     expect(flags.map((f) => [f.card, f.says])).toEqual([
@@ -145,7 +145,7 @@ const putPost = async (body: string) => {
   const base = await gtm.truth.architecture("alpha");
   if (base.nodes.some((n) => n.id === "launch-card")) return;
   const next = structuredClone(base);
-  next.nodes.push({ id: "launch-card", kind: "copy", label: "", status: "idea", copy: "launch-post", frame: "x-post", at: [4000, 0] });
+  next.nodes.push({ id: "launch-card", kind: "copy", label: "", copy: "launch-post", frame: "x-post", at: [4000, 0] });
   await gtm.truth.saveProduction("alpha", next, base);
 };
 

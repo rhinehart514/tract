@@ -13,7 +13,7 @@ const approved = { hash: "h", on: "2026-12-01" };
 
 describe("ripple", () => {
   it("lists every piece of copy that names the value, filled in before and after, in its frame", () => {
-    const board = { nodes: [{ id: "hero-card", kind: "copy" as const, label: "", status: "idea" as const, copy: "hero", frame: "hero-mobile" as const }] };
+    const board = { nodes: [{ id: "hero-card", kind: "copy" as const, label: "" as const, copy: "hero", frame: "hero-mobile" as const }] };
     const r = ripple({ offer, assets: [asset("hero"), asset("post", { kind: "post", title: "", body: "Now {price}." }), asset("other", { body: "No price here." })], board }, { value: "price", to: "$24 a month", gtm: "main" });
     expect(r.was).toBe("$19 a month");
     expect(r.now).toBe("$24 a month");

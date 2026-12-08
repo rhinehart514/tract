@@ -11,9 +11,8 @@
 // last year reaches nobody. Everything returned is outside content: the runner fences it before the
 // model reads it (src/canvas/runner.ts, outsideHook).
 
-import { FRESH_DAYS } from "../core/lists.ts";
 
-export const RECENT_DAYS = FRESH_DAYS;
+export const RECENT_DAYS = 60;
 const DAY = 86_400_000;
 const UA = "tract-research/0.1 (read-only)";
 // Reddit asks API clients for "<platform>:<app id>:<version> (by /u/<name>)".

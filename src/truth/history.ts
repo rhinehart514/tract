@@ -3,6 +3,7 @@
 // It used to live in the .tract file; a file that still has some gives it up on first read.
 
 import type { Architecture, BoardChange } from "../core/types.ts";
+import { foldBoard, type LegacyBoard } from "../core/fold.ts";
 import { json, num, str, type Sql } from "../shared/sql.ts";
 
 export interface HistoryEntry extends BoardChange {
@@ -41,7 +42,7 @@ const toEntry = (r: Record<string, unknown>): HistoryEntry & { id: number } => {
     ...(moved.length ? { moved } : {}),
     ...(num(r.settled as number) ? { settled: true as const } : {}),
     ...(r.run ? { run: str(r.run as string) } : {}),
-    board: json<Architecture>(r.board as string, { nodes: [], edges: [] }),
+    board: foldBoard(json<LegacyBoard>(r.board as string, { nodes: [] })),
   };
 };
 
@@ -85,7 +86,7 @@ export const createBoardHistory = (db: Sql): BoardHistory => {
       await db.tx(async () => {
         for (const r of await db.all("select id, board from board_history where product = ?", product)) {
           const was = str(r.board as string);
-          const next = JSON.stringify(f(json<Architecture>(was, { nodes: [], edges: [] })));
+          const next = JSON.stringify(f(foldBoard(json<LegacyBoard>(was, { nodes: [] }))));
           if (next !== was) await db.run("update board_history set board = ? where id = ?", next, num(r.id as number));
         }
       });

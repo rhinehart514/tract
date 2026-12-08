@@ -1,4 +1,4 @@
-// GTMs as pages of one file, frames on the board, and how a card picks its shape.
+// GTMs as pages of one file, and frames on the board.
 
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { rebase } from "../src/core/architecture.ts";
-import { areaOf, frameOf, shapeOf } from "../src/core/shapes.ts";
+import { frameOf } from "../src/core/cards.ts";
 import type { Architecture } from "../src/core/types.ts";
 import { memoryStore } from "../src/shared/store.ts";
 import { readDoc, updateDoc } from "../src/truth/files.ts";
@@ -45,7 +45,7 @@ describe("GTMs as pages", () => {
     expect((await gtm.truth.pages("strelva")).page).toBe(id);
     expect((await gtm.truth.architecture("strelva")).nodes).toEqual([]);
     // Edits land on the open page only.
-    await gtm.truth.saveProduction("strelva", { nodes: [{ id: "pros", kind: "audience", label: "Pest pros", status: "idea", at: [0, 0] }], edges: [] });
+    await gtm.truth.saveProduction("strelva", { nodes: [{ id: "pros", kind: "named", label: "", value: "promise", at: [0, 0] }] });
     await gtm.truth.openPage("strelva", "main");
     expect((await gtm.truth.architecture("strelva")).nodes.map((n) => n.id)).toEqual(before.nodes.map((n) => n.id));
     await gtm.truth.openPage("strelva", id);
@@ -58,7 +58,7 @@ describe("GTMs as pages", () => {
 
   it("copies the open GTM without Claude's changes to undo, and keeps each page's own undo", async () => {
     const had = (await gtm.truth.history("strelva")).length;
-    await gtm.truth.applyByAgent("strelva", { ...(await gtm.truth.architecture("strelva")), nodes: [...(await gtm.truth.architecture("strelva")).nodes, { id: "c1", kind: "note", label: "From Claude", status: "idea" }] }, "claude", "a note");
+    await gtm.truth.applyByAgent("strelva", { ...(await gtm.truth.architecture("strelva")), nodes: [...(await gtm.truth.architecture("strelva")).nodes, { id: "c1", kind: "note", label: "From Claude", on: "agency-owners" }] }, "claude", "a note");
     expect(await gtm.truth.history("strelva")).toHaveLength(had + 1);
     await gtm.truth.addPage("strelva", "Copy", true);
     expect(await gtm.truth.history("strelva")).toHaveLength(0);
@@ -115,38 +115,23 @@ describe("Frames", () => {
       { id: "big", label: "Big", at: [0, 0] as [number, number], size: [1000, 1000] as [number, number] },
       { id: "small", label: "Small", at: [100, 100] as [number, number], size: [200, 200] as [number, number] },
     ];
-    expect(frameOf([150, 150], frames)?.id).toBe("small");
-    expect(frameOf([500, 500], frames)?.id).toBe("big");
-    expect(frameOf([2000, 0], frames)).toBeNull();
+    expect(frameOf({ frames }, [150, 150])?.id).toBe("small");
+    expect(frameOf({ frames }, [500, 500])?.id).toBe("big");
+    expect(frameOf({ frames }, [2000, 0])).toBeNull();
   });
 
   it("are left alone by Claude unless it sends its own", async () => {
     const a = await gtm.truth.architecture("strelva");
     await gtm.truth.saveProduction("strelva", { ...a, frames: [{ id: "mine", label: "Mine", at: [0, 0], size: [10, 10] }] }, a);
-    await gtm.truth.applyByAgent("strelva", { nodes: [...a.nodes, { id: "c2", kind: "note", label: "x", status: "idea" }], edges: a.edges }, "claude", "note");
+    await gtm.truth.applyByAgent("strelva", { nodes: [...a.nodes, { id: "c2", kind: "note", label: "x", on: a.nodes[0]?.id ?? "" }] }, "claude", "note");
     expect((await gtm.truth.architecture("strelva")).frames?.map((f) => f.id)).toEqual(["mine"]);
   });
 });
 
-describe("Shapes", () => {
-  const card = (over: Partial<Parameters<typeof shapeOf>[0]> & { kind: Parameters<typeof shapeOf>[0]["kind"] }) => ({ label: "x", ...over });
-  it("follows the words first: a link is a page, quotes are a quote, a leading number is a number", async () => {
-    expect(shapeOf(card({ kind: "surface", label: "Home", url: "https://x.example" }))).toBe("page");
-    expect(shapeOf(card({ kind: "intent", label: "“Where are they getting in?”" }))).toBe("quote");
-    expect(shapeOf(card({ kind: "conversion", label: "$295 kit" }))).toBe("metric");
-    expect(shapeOf(card({ kind: "value", label: "4.2% visit to checkout" }))).toBe("metric");
-  });
-  it("then the kind, and a shape the person picked beats both", async () => {
-    expect(shapeOf(card({ kind: "audience", label: "Landlords" }))).toBe("entity");
-    expect(shapeOf(card({ kind: "loop", label: "Refurbished kits" }))).toBe("stage");
-    expect(shapeOf(card({ kind: "audience", label: "$295", shape: "bet" }))).toBe("bet");
-    expect(areaOf({ kind: "conversion" })).toBe("revenue");
-    expect(areaOf({ kind: "conversion", area: "experiments" })).toBe("experiments");
-    expect(areaOf({ kind: "note" })).toBeNull();
-  });
-  it("keeps an unknown shape out of the file", async () => {
+describe("Cards", () => {
+  it("keeps an unknown kind or key out of the file", async () => {
     const a = await gtm.truth.architecture("strelva");
-    await expect(gtm.truth.saveProduction("strelva", { ...a, nodes: [{ ...a.nodes[0], shape: "blob" } as never, ...a.nodes.slice(1)] })).rejects.toThrow();
+    await expect(gtm.truth.saveProduction("strelva", { ...a, nodes: [{ ...a.nodes[0], kind: "blob" } as never, ...a.nodes.slice(1)] })).rejects.toThrow();
     expect(readFileSync(file(), "utf8")).not.toContain("blob");
   });
 });
@@ -194,15 +179,15 @@ describe("A product that lost its file", () => {
 describe("Claude's first draft", () => {
   it("is kept as it lands on an empty board, and still undoes", async () => {
     await gtm.truth.addPage("strelva", "Blank", false);
-    const change = await gtm.truth.applyByAgent("strelva", { nodes: [{ id: "who", kind: "audience", label: "Founders", status: "idea" }], edges: [] }, "claude", "first board");
+    const change = await gtm.truth.applyByAgent("strelva", { nodes: [{ id: "who", kind: "named", label: "", value: "promise" }] }, "claude", "first board");
     expect(change.settled).toBe(true);
     expect((await gtm.truth.history("strelva"))[0]?.settled).toBe(true);
     await gtm.truth.undo("strelva", change.at);
     expect((await gtm.truth.architecture("strelva")).nodes).toEqual([]);
     // A second change on a board that has cards waits for your keep.
-    const next = await gtm.truth.applyByAgent("strelva", { nodes: [{ id: "who", kind: "audience", label: "Founders", status: "idea" }], edges: [] }, "claude", "again");
+    const next = await gtm.truth.applyByAgent("strelva", { nodes: [{ id: "who", kind: "named", label: "", value: "promise" }] }, "claude", "again");
     expect(next.settled).toBe(true);
-    const third = await gtm.truth.applyByAgent("strelva", { nodes: [{ id: "who", kind: "audience", label: "Founders", status: "idea" }, { id: "x", kind: "note", label: "x", status: "idea" }], edges: [] }, "claude", "more");
+    const third = await gtm.truth.applyByAgent("strelva", { nodes: [{ id: "who", kind: "named", label: "", value: "promise" }, { id: "x", kind: "note", label: "x", on: "who" }] }, "claude", "more");
     expect(third.settled).toBeUndefined();
   });
 });

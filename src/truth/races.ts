@@ -9,6 +9,7 @@
 // undone with its run, the copy it made goes with it (sweepRaces).
 
 import { rebase } from "../core/architecture.ts";
+import { foldBoard, type LegacyBoard } from "../core/fold.ts";
 import type { Arm } from "../core/cards.ts";
 import { forkPlan, keepPlan, strayRaces, type ForkArm } from "../core/race.ts";
 import type { WorkspaceStore } from "../core/store.ts";
@@ -153,8 +154,8 @@ export const undoRaceStep = async (p: RacePlace, at: string): Promise<{ said: st
   const r = await p.db.one("select * from race_steps where product = ? and at = ?", p.product, at);
   if (!r) throw new GtmError("That race change is gone, so there's nothing to undo.", 404, "no_step");
   if (r.undone) throw new GtmError("That race change was already undone.", 409, "undone");
-  const before = json<Architecture>(r.before, { nodes: [], edges: [] });
-  const after = json<Architecture>(r.after, { nodes: [], edges: [] });
+  const before = foldBoard(json<LegacyBoard>(r.before, { nodes: [] }));
+  const after = foldBoard(json<LegacyBoard>(r.after, { nodes: [] }));
   const assets = json<Record<string, Stored | null>>(r.assets, {});
   const now = readProduction(p.file);
   const next = plain(rebase(now, after, before));

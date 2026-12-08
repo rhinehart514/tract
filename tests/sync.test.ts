@@ -24,16 +24,16 @@ promise: Ship it with a yes
 board:
   nodes:
     - id: hero
-      kind: value
-      label: Undo anything
+      kind: named
+      value: promise
     - id: agencies
-      kind: value
+      kind: note
       label: Agencies
+      on: hero
       at: [10, 20]
     - id: price
-      kind: value
-      label: Pilot pricing
-  edges: []
+      kind: named
+      value: price
 layout:
   hero: [400, 0, you]
   price: [0, 300]
@@ -115,7 +115,7 @@ describe("the board as ops", () => {
     const ws = await gtm.workspace("strelva");
     await gtm.truth.applyOps("strelva", { base: ws.rev, by: "you", why: "", ops: [{ op: "move", card: a?.id ?? "", at: [3000, 3000], pin: true }, { op: "move", card: b?.id ?? "", at: [3400, 3000], pin: true }] });
     // The agent sends back the whole board as it read it, plus ten new cards, some on top of the drags.
-    const adds = Array.from({ length: 10 }, (_, i) => ({ id: `idea-${i}`, kind: "value" as const, label: `Idea ${i}`, status: "idea" as const, at: [3000 + (i % 2) * 400, 3000] as [number, number] }));
+    const adds = Array.from({ length: 10 }, (_, i) => ({ id: `idea-${i}`, kind: "note" as const, label: `Idea ${i}`, on: a?.id ?? "", at: [3000 + (i % 2) * 400, 3000] as [number, number] }));
     const tools = (buildServer(gtm) as unknown as { _registeredTools: Record<string, { handler: (a: unknown) => Promise<{ content: { text: string }[] }> }> })._registeredTools;
     const out = JSON.parse((await tools.propose_architecture?.handler({ product: "strelva", description: "Ten ideas", agent: "Codex", architecture: { ...read, nodes: [...read.nodes, ...adds] } }))?.content[0]?.text ?? "{}") as { added: string[]; rev: string };
     expect(out.added).toHaveLength(10);
@@ -149,7 +149,7 @@ describe("undo history in Postgres", () => {
     const path = join(dir, "strelva.tract");
     // An older Tract wrote the undo history into the file.
     const d = readDoc(path);
-    const before = { nodes: d.board.nodes.slice(0, 3), edges: [] };
+    const before = { nodes: d.board.nodes.slice(0, 3) };
     writeFileSync(
       path,
       `${readFileSync(path, "utf8")}history:\n  - at: "2026-12-01T10:00:00.000Z"\n    by: claude\n    why: Drew the first board\n    added: [${d.board.nodes
@@ -166,7 +166,7 @@ describe("undo history in Postgres", () => {
     const had = await gtm.truth.history("strelva");
     expect(had.find((h) => h.run === "run-1")).toMatchObject({ at: "2026-12-01T10:00:00.000Z", by: "claude", why: "Drew the first board" });
     const board = await gtm.truth.architecture("strelva");
-    await gtm.truth.applyByAgent("strelva", { ...board, nodes: [...board.nodes, { id: "pod", kind: "surface", surface: "human", label: "Pod", status: "idea" }] }, "claude", "Add a pod", { run: "run-2" });
+    await gtm.truth.applyByAgent("strelva", { ...board, nodes: [...board.nodes, { id: "pod", kind: "note", label: "Pod", on: board.nodes[0]?.id ?? "" }] }, "claude", "Add a pod", { run: "run-2" });
     const [latest] = await gtm.truth.history("strelva");
     await gtm.truth.keep("strelva", latest?.at ?? "");
     await gtm.close();

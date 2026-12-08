@@ -1,87 +1,86 @@
 // Pure operations on a board: check it, and place cards that have no position yet.
 
-import type { ArchEdge, ArchNode, Architecture, NodeKind } from "./types.ts";
+import { sizeOf } from "./cards.ts";
+import { isRefKind, type ArchNode, type Architecture } from "./types.ts";
 
+// What's wrong with a board as the file would hold it (docs/adr/0023): two cards or frames with one id,
+// a lens card without its pointer, a comment that isn't on a card or frame.
 export const problems = (a: Architecture): string[] => {
   const out: string[] = [];
   const ids = new Set<string>();
   for (const n of a.nodes) {
-    if (ids.has(n.id)) out.push(`Two nodes share the id "${n.id}".`);
+    if (ids.has(n.id)) out.push(`Two cards share the id "${n.id}".`);
     ids.add(n.id);
-    if (n.kind === "surface" && !n.surface) out.push(`Surface "${n.id}" needs a surface type.`);
   }
   const frames = new Set<string>();
   for (const f of a.frames ?? []) {
     if (frames.has(f.id)) out.push(`Two frames share the id "${f.id}".`);
     frames.add(f.id);
   }
-  for (const e of a.edges) {
-    if (!ids.has(e.from)) out.push(`An edge starts at "${e.from}", which isn't a node.`);
-    if (!ids.has(e.to)) out.push(`An edge ends at "${e.to}", which isn't a node.`);
+  for (const n of a.nodes) {
+    if (n.kind === "note") {
+      if (!n.on) out.push(`Comment "${n.id}" isn't on anything: a comment needs \`on\`, a card or a frame.`);
+      else if (!ids.has(n.on) && !frames.has(n.on)) out.push(`Comment "${n.id}" is on "${n.on}", which isn't a card or a frame.`);
+      continue;
+    }
+    if (isRefKind(n.kind)) {
+      const has = n.kind === "named" ? n.value : n.kind === "copy" ? n.copy : n.kind === "fact" ? n.claim : n.source;
+      if (!has) out.push(`Card "${n.id}" is a ${n.kind} card without its pointer (${n.kind === "named" ? "value" : n.kind === "copy" ? "copy" : n.kind === "fact" ? "claim" : "source"}).`);
+    }
   }
   return out;
 };
 
-const edgeKey = (e: ArchEdge): string => `${e.from}->${e.to}`;
+// Where a card with no place starts: a comment just above what it's on, every other card in a row to
+// the right of everything already placed. Only where it starts; after that it goes wherever it's put.
+const GAP = 40;
+export const layout = (a: Architecture): Architecture => anchorTo({ ...a, nodes: a.nodes.filter((n) => n.at) }, a);
 
-// People, needs and promises have no status of their own; only what you build and who could send them do.
-export const hasStatus = (k: NodeKind): boolean => k === "surface" || k === "conversion" || k === "loop" || k === "partner";
-
-// The four lanes, left to right: who, where, proof, pay; sticky notes to the right of them.
-// Rows stack within a lane. Only where a card starts; after that it goes wherever it's put.
-export const COLUMN: Record<NodeKind, number> = { audience: 0, intent: 0, competitor: 0, surface: 1, partner: 1, value: 2, conversion: 3, loop: 3, note: 4, named: 2, copy: 1, fact: 2, number: 3 };
-export const COL_W = 320;
-export const ROW_H = 150;
-
-// Unplaced nodes go in their kind's column. Within a column they're ordered by the
-// average row of what feeds them, which keeps links from crossing, and each
-// column is centred on the tallest one.
-export const layout = (a: Architecture): Architecture => {
-  const free = a.nodes.filter((n) => !n.at);
-  if (free.length === 0) return a;
-  // On a board that's already placed, new blocks go under their column, never on top of a block.
-  if (free.length < a.nodes.length) return anchorTo({ ...a, nodes: a.nodes.filter((n) => n.at) }, a);
-  const cols = new Map<number, ArchNode[]>();
-  for (const n of free) cols.set(COLUMN[n.kind], [...(cols.get(COLUMN[n.kind]) ?? []), n]);
-  const tallest = Math.max(...[...cols.values()].map((c) => c.length));
-  const row = new Map<string, number>();
-  for (const col of [...cols.keys()].sort((x, y) => x - y)) {
-    const nodes = cols.get(col) ?? [];
-    const score = (n: ArchNode): number => {
-      const feeds = a.edges.filter((e) => e.to === n.id && row.has(e.from)).map((e) => row.get(e.from) as number);
-      return feeds.length ? feeds.reduce((x, y) => x + y, 0) / feeds.length : Number.POSITIVE_INFINITY;
-    };
-    const order = nodes.map((n, i) => ({ n, i, s: score(n) })).sort((x, y) => x.s - y.s || x.i - y.i);
-    const offset = (tallest - nodes.length) / 2;
-    order.forEach(({ n }, i) => row.set(n.id, offset + i));
-  }
-  return { ...a, nodes: a.nodes.map((n) => (n.at ? n : { ...n, at: [COLUMN[n.kind] * COL_W, Math.round((row.get(n.id) ?? 0) * ROW_H)] as [number, number] })) };
-};
-
-// A new version of the board keeps the old one's positions: cards already placed keep
-// their place; new ones go to the bottom of their kind's column.
+// A new version of the board keeps the old one's positions: cards already placed keep their place;
+// a new comment goes just above what it's on, any other new card to the right of everything placed.
 export const anchorTo = (base: Architecture, next: Architecture): Architecture => {
   const at = new Map(base.nodes.flatMap((n) => (n.at ? [[n.id, n.at] as const] : [])));
-  const bottom = new Map<number, number>();
-  const all = [...base.nodes, ...next.nodes.filter((n) => n.at)];
-  for (const n of all) if (n.at) bottom.set(COLUMN[n.kind], Math.max(bottom.get(COLUMN[n.kind]) ?? -ROW_H, n.at[1]));
+  const placed = [...base.nodes, ...next.nodes].filter((n) => n.at);
+  const right = Math.max(0, ...placed.map((n) => (n.at as [number, number])[0] + sizeOf(n)[0] + GAP), ...(next.frames ?? []).map((f) => f.at[0] + f.size[0] + GAP));
+  const top = placed.length ? Math.min(...placed.map((n) => (n.at as [number, number])[1])) : 0;
+  let x = placed.length || next.frames?.length ? right : 0;
+  const nodes = next.nodes.map((n) => {
+    if (n.at) return n;
+    const kept = at.get(n.id);
+    if (kept) return { ...n, at: kept };
+    if (n.kind !== "note") {
+      const out: ArchNode = { ...n, at: [x, top] };
+      x += sizeOf(n)[0] + GAP;
+      at.set(n.id, out.at as [number, number]);
+      return out;
+    }
+    return n;
+  });
+  // Comments last, so they can sit by a card placed just now: stacked under what they're on.
+  const under = new Map<string, number>();
+  const placedById = new Map(nodes.flatMap((n) => (n.at ? [[n.id, n] as const] : [])));
   return {
     ...next,
-    nodes: next.nodes.map((n) => {
+    nodes: nodes.map((n) => {
       if (n.at) return n;
-      const kept = at.get(n.id);
-      if (kept) return { ...n, at: kept };
-      const col = COLUMN[n.kind];
-      const y = (bottom.get(col) ?? -ROW_H) + ROW_H;
-      bottom.set(col, y);
-      return { ...n, at: [col * COL_W, y] as [number, number] };
+      const target = n.on ? placedById.get(n.on) : undefined;
+      const frame = n.on ? next.frames?.find((f) => f.id === n.on) : undefined;
+      const k = under.get(n.on ?? "") ?? 0;
+      under.set(n.on ?? "", k + 1);
+      const [, h] = sizeOf(n);
+      let at: [number, number];
+      if (target?.at) at = [target.at[0], target.at[1] + sizeOf(target)[1] + GAP / 2 + k * (h + GAP / 2)];
+      else if (frame) at = [frame.at[0] + GAP, frame.at[1] + GAP + k * (h + GAP / 2)];
+      else {
+        at = [x, top];
+        x += sizeOf(n)[0] + GAP;
+      }
+      return { ...n, at };
     }),
   };
 };
 
-export { edgeKey };
-
-// One edit, carried onto the board as it is now: the cards and links that changed between
+// One edit, carried onto the board as it is now: the cards that changed between
 // `from` and `to` take the edit's version (added, changed or gone); everything else stays as
 // `current` has it, since someone else (Claude, another window) may have changed it meanwhile.
 // Saves and undo both go through this, so neither can roll back a change it didn't make.
@@ -100,22 +99,8 @@ export const rebase = (current: Architecture, from: Architecture, to: Architectu
     const mine = after.get(id);
     if (mine && !here.has(id)) nodes.push(mine);
   }
-  const ids = new Set(nodes.map((n) => n.id));
-  const fromE = new Set(from.edges.map(edgeKey));
-  const toE = new Set(to.edges.map(edgeKey));
-  const edges = [...current.edges.filter((e) => toE.has(edgeKey(e)) || !fromE.has(edgeKey(e))), ...to.edges.filter((e) => !fromE.has(edgeKey(e)))];
-  const seen = new Set<string>();
   // Frames move as one list: the edit's, if it changed them; otherwise as they are now.
   const framesChanged = JSON.stringify(from.frames ?? []) !== JSON.stringify(to.frames ?? []);
   const frames = framesChanged ? to.frames : current.frames;
-  return {
-    ...(frames?.length ? { frames } : {}),
-    nodes,
-    edges: edges.filter((e) => {
-      const k = edgeKey(e);
-      if (seen.has(k) || !ids.has(e.from) || !ids.has(e.to)) return false;
-      seen.add(k);
-      return true;
-    }),
-  };
+  return { ...(frames?.length ? { frames } : {}), nodes };
 };

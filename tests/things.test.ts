@@ -127,9 +127,9 @@ describe("a product's real things", () => {
     const file = join(dir, "strelva.tract");
     writeFileSync(file, readFileSync(file, "utf8").replace("product: strelva", "product: th"));
     updateDoc(file, (d) => {
-      d.facts.push({ id: "pro", says: "Pro costs $49 a month", proof: "DECISIONS.md" });
-      for (const n of d.board.nodes) if (n.url) n.url = n.id === "home" ? `${base}/` : `${base}/rival`;
-      d.board.nodes.push({ id: "rival-co", kind: "competitor", label: "Rival Co", status: "live", url: `${base}/rival` });
+      d.facts.push({ id: "pro", says: "Pro costs $49 a month", proof: "DECISIONS.md" }, { id: "home", says: "Strelva checks client sites", proof: `${base}/` });
+      d.subjects.push({ id: "rival-co", kind: "rival", name: "Rival Co", url: `${base}/rival` });
+      d.board.nodes.push({ id: "rival-co", kind: "named", label: "", value: "subject:rival-co", at: [0, 900] });
     });
     await gtm.truth.register(dir);
   });
@@ -154,7 +154,6 @@ describe("a product's real things", () => {
     expect(rival?.changed?.added).toEqual(["Now with a free trial for every agency."]);
     // A rival with no address says so instead of a page.
     expect(t.rivals.find((r) => r.id === "webflow-agencies")).toMatchObject({ url: null, snapshot: null });
-    expect(t.unaddressed.map((u) => u.id)).toContain("guides");
 
     expect(await gtm.setThingsLayout("th", { home: [400, 20] })).toEqual({ home: [400, 20] });
     expect((await gtm.things("th")).layout).toEqual({ home: [400, 20] });

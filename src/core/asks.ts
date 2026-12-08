@@ -19,36 +19,25 @@ export const CATCH_UP_ASKED = "Read what's already out there";
 export const catchUpAsk = (): string =>
   [
     `Catch up on the go-to-market this product already has. Read what's out there and put it on the board. Change nothing outside Tract and contact no one.`,
-    `1. Pages: read the live site at the product's real address (get_architecture, the code's links). Mark each page card live with its url; propose cards for public pages that are missing.`,
-    `2. Where it has gone out: search the web for the product's name and domain (launches, directories, posts, press, communities, its own social profiles). Propose a Distribution card per place, live, and pin what you found there with add_signal and card.`,
-    `3. Market: real people, companies and questions asking for this, pinned with add_signal to the audience or demand card they fit. Rivals people compare it with, as rival cards with their url.`,
-    `4. Numbers: if a connected tool can read visits, sign-ups, installs or revenue, record_reading each one on the card it measures. Never invent a number.`,
-    `5. Copy that already went out (changelog, launch posts, emails in the repo): suggest_asset each on its card so results can be tied to it.`,
-    `Use propose_architecture for the board. Answer in three lines: what you found, what's measured now, and the biggest blind spot.`,
+    `1. Pages: read the live site at the product's real address (the code's links). For each thing a page says that the code proves, propose_claim_change a fact with the page or the code as its proof, and put a fact card for it on the board.`,
+    `2. Where it has gone out: search the web for the product's name and domain (launches, directories, posts, press, communities, its own social profiles). Save what you found with add_signal.`,
+    `3. Market: real people, companies and questions asking for this, saved with add_signal. Rivals people compare it with, as subjects (get_subjects, propose_architecture subjects) shown on the board as value cards (value subject:<id>).`,
+    `4. Numbers: if a connected tool can read visits, sign-ups, installs or revenue, record_reading each one, and place a number card that reads it. Never invent a number.`,
+    `5. Copy that already went out (changelog, launch posts, emails in the repo): suggest_asset each, and place it as a copy card in its frame so results can be tied to it.`,
+    `Use propose_architecture or place_cards for the board. Answer in three lines: what you found, what's measured now, and the biggest blind spot.`,
   ].join("\n");
 
-// One section of the board, asked about as a whole: how it's doing, other ways to win it, and how
-// to measure what nothing measures yet.
-export const sectionAsk = (section: string, question: string, cards: string[]) => {
-  const on = cards.length ? `Its cards: ${cards.slice(0, 20).join("; ")}.` : "It has no cards yet.";
-  return {
-    observe: `Observe the ${section} section of the board (${question}). ${on} Read get_architecture with its readings, the lists pinned to its cards (get_signals), and the results on its copy (get_outcomes). Answer in at most five short lines: what's working, what isn't, what nothing measures, and the one move most likely to help. Don't change the board.`,
-    explore: `Explore other ways to win the ${section} section (${question}). ${on} Read the board, the offer and what's on its lists first. Propose three different approaches as new cards in this section with status idea: three different bets, not variations of one, each with notes saying in one sentence why it could work and which number would show it. Use propose_architecture; the person keeps or undoes them. Answer with the three, one line each.`,
-    measure: `Measure the ${section} section (${question}). ${on} For each card nothing measures: if a connected tool can count it, record_reading it on that card; if it's a list of people, places or events, propose a find rule for it in its card (what belongs on its list); otherwise say which tool or tracking would count it. Never invent a number. Answer with what's measured now and what still isn't.`,
-  };
-};
-
 // Think with Claude: a pass over the board that brings openings first, then conflicts, then drift,
-// and groups the person's loose notes. It thinks on the board (comments, lines, ideas); it changes
-// nothing a person wrote and sends nothing.
+// and answers the person's comments. It works in comments and flags; it changes nothing a person
+// wrote and sends nothing.
 export const THINK_ASKED = "Think with me";
 export const thinkAsk = (): string =>
   [
     `Think with me on this board. Work on the board itself, the way an agent works in a pen.dev file: show_working while you work, so I can see where you are.`,
-    `1. Call get_openings. Openings first: people asked for something the code already does and nothing says. For each real one, draw_line kind opening from their ask to the fact, and comment_on_board on it with one act (for example "Make the listing" or "Say it on the README").`,
-    `2. Conflicts: copy or a promise that the code, the market or the numbers disagree with. draw_line kind conflicts between the two, with says naming the disagreement in a few words, and comment_on_board with the fix as its act.`,
-    `3. My notes: where two or more say the same thing, group_notes them into one idea and say why in a comment. Where a note is a question you can answer from the board, the facts or the code, answer it in a comment on it.`,
-    `4. Drift: recent work that serves nothing on the board. comment_on_board asking whether it's a new intent or a detour, with act "Make it an intent".`,
+    `1. Call get_openings. Openings first: people asked for something the code already does and nothing says. For each real one, comment_on_board on the card or frame where it should be said, with one act (for example "Make the listing" or "Say it on the README").`,
+    `2. Conflicts: copy or a promise that the code, the market or the numbers disagree with. draw_line kind conflicts from the card that's wrong to the one it disagrees with, with says naming the disagreement in a few words: it files a flag on the card.`,
+    `3. My comments: where two or more on one card say the same thing, group_notes merges them into one. Where a comment is a question you can answer from the board, the facts or the code, answer it in a comment on it.`,
+    `4. Drift: recent work that serves nothing on the board. comment_on_board on the nearest card or frame asking whether it's new work for the bet or a detour, with act "Make it a value".`,
     `At most six comments in all, the most valuable first. Never change or remove a card I wrote. Answer in three short lines: openings, conflicts, drift.`,
   ].join("\n");
 
@@ -56,6 +45,6 @@ export const thinkAsk = (): string =>
 export const actAsk = (comment: string, act: string): string =>
   `On the board you commented: "${comment}" and offered to "${act}". Do it now with the board tools (group_notes, draw_line, comment_on_board, propose_architecture) or suggest_asset for copy. Nothing goes out; drafts wait for my yes. Answer in one line.`;
 
-// Several notes picked together: one idea from them, if they are one.
+// Several comments picked together: one comment from them, if they say one thing.
 export const groupAsk = (notes: string[]): string =>
-  `These notes are picked together: ${notes.map((n) => `"${n}"`).join("; ")}. If they share one idea, group_notes them into it and comment_on_board on the idea saying what backs it (notes, quotes from get_signals, facts). If they don't, comment_on_board saying how they differ. Answer in one line.`;
+  `These comments are picked together: ${notes.map((n) => `"${n}"`).join("; ")}. If they say one thing about the same card, group_notes merges them into one, saying what backs it (quotes from get_signals, facts). If they don't, comment_on_board saying how they differ. Answer in one line.`;

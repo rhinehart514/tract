@@ -30,6 +30,10 @@ export const parseAnchor = (raw: string | null, repo?: string): Anchor | null =>
   }
   const stripe = /^stripe:\s*(price_[A-Za-z0-9]+)$/i.exec(s);
   if (stripe) return { kind: "stripe", raw: s, price: stripe[1] ?? "" };
+  // event:signup_completed, an event the product's code sends. Where it's sent is found by the event
+  // check (not built yet), so `file` is "" for now.
+  const event = /^event:\s*([A-Za-z0-9_.:$-]+)$/i.exec(s);
+  if (event) return { kind: "event", raw: s, event: event[1] ?? "", file: "" };
   const hash = s.indexOf("#");
   if (hash > 0) return { kind: "phrase", raw: s, path: s.slice(0, hash).trim(), phrase: s.slice(hash + 1).trim() };
   const lines = /^(.+?):(\d+)(?:-(\d+))?$/.exec(s);
@@ -82,6 +86,8 @@ export const readAnchor = (repo: string, a: Anchor, web?: WebProof, stripe?: Str
     if (!r.found) return { found: false, why: r.why, unchecked: true };
     return { found: true, fingerprint: sha(stripePrint(r.price)), excerpt: priceWords(r.price), ...(r.note ? { unchecked: r.note } : {}) };
   }
+  // The seam for the event check: until it's built, an event's fact keeps its last status, unchecked.
+  if (a.kind === "event") return { found: false, why: "the event check isn't built yet", unchecked: true };
   if (a.kind === "route") {
     const file = routeFile(pageFiles(repo), a.route);
     if (!file) return { found: false, why: `no page for ${a.route}` };

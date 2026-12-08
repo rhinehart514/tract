@@ -1,126 +1,111 @@
-// The board as a bento: each section is a soft region sized by what's in it, and the regions pack into
-// rows that fill one width, so the board reads as a few big areas instead of five rigid columns.
-// Inside a region its groups (People, Demand, Rivals) sit one under another, each a loose cluster:
-// a few columns, every other one set a little lower, so it reads as a cluster and not as a table.
-// Where a card sits is what section it's in afterwards (a frame holds the cards inside it); this
-// only gives a good first arrangement. Pure: positions in, positions out.
+// Tidy (docs/adr/0023): each frame's cards packed into rows inside it, by their real size (sizeOf), and
+// the cards outside every frame packed the same way to the right of the frames. A card a person placed
+// by hand (pinned) stays where it is and the rest pack around it. A comment sits right after what it's
+// on. A frame grows taller when its cards need the room; it never shrinks or moves. Pure: board in,
+// positions and frames out.
 
-export interface LayoutNode {
-  id: string;
-  // Its section and its group within the section.
-  col: number;
-  group: number;
-  w: number;
-  h: number;
-  // Where it sits now: the order it keeps inside its group.
-  y: number;
-}
+import { frameOf, sizeOf, type Point } from "./cards.ts";
+import type { ArchNode, Architecture, BoardFrame } from "./types.ts";
 
-export interface Section {
-  col: number;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-export interface LayoutOptions {
-  // Space between regions, and between cards in a cluster.
+export interface TidyOptions {
+  // Room between cards, and inside a frame around them.
   gap: number;
-  cardGap: number;
-  // Every other column of a cluster sits this much lower.
-  stagger: number;
-  // Space between two groups in a region, and the room above each for its heading (only in a region
-  // with more than one group).
-  groupGap: number;
-  groupHead: number;
-  // The most columns a cluster spreads over.
-  maxCols: number;
-  // Room inside a region around its cards, and above them for the region's own band.
   pad: number;
-  sectionHead: number;
-  // How much wider than tall the whole board aims to be.
-  aspect: number;
+  // Room at a frame's top for its name.
+  head: number;
+  // How wide the cards outside every frame run before a new row starts.
+  looseWidth: number;
+}
+const DEFAULTS: TidyOptions = { gap: 28, pad: 32, head: 40, looseWidth: 1400 };
+
+export interface Tidied {
+  at: Record<string, Point>;
+  frames: BoardFrame[];
 }
 
-const DEFAULTS: LayoutOptions = { gap: 64, cardGap: 28, stagger: 28, groupGap: 40, groupHead: 0, maxCols: 3, pad: 24, sectionHead: 0, aspect: 1.7 };
+type Box = { x: number; y: number; w: number; h: number };
+const hits = (a: Box, b: Box, gap: number): boolean => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
 
-type Box = { col: number; w: number; h: number; at: Map<string, [number, number]> };
+// Rows from left to right inside [x0, x0 + width), clear of what's fixed; returns each card's place
+// and the bottom of the last row.
+const pack = (cards: ArchNode[], x0: number, y0: number, width: number, fixed: Box[], o: TidyOptions): { at: Record<string, Point>; bottom: number } => {
+  const at: Record<string, Point> = {};
+  let x = x0;
+  let y = y0;
+  let rowH = 0;
+  let bottom = y0;
+  for (const n of cards) {
+    const [w, h] = sizeOf(n);
+    for (let i = 0; i < 400; i++) {
+      if (x > x0 && x + w > x0 + width) {
+        x = x0;
+        y += rowH + o.gap;
+        rowH = 0;
+      }
+      const me: Box = { x, y, w, h };
+      const hit = fixed.find((f) => hits(me, f, o.gap));
+      if (!hit) break;
+      x = hit.x + hit.w + o.gap;
+    }
+    at[n.id] = [Math.round(x), Math.round(y)];
+    fixed.push({ x, y, w, h });
+    x += w + o.gap;
+    rowH = Math.max(rowH, h);
+    bottom = Math.max(bottom, y + h);
+  }
+  return { at, bottom };
+};
 
-export function bento(nodes: LayoutNode[], options: Partial<LayoutOptions> = {}): { at: Record<string, [number, number]>; sections: Section[] } {
+// Cards in reading order, each comment right after what it's on.
+const ordered = (cards: ArchNode[]): ArchNode[] => {
+  const ids = new Set(cards.map((n) => n.id));
+  const byOn = new Map<string, ArchNode[]>();
+  for (const n of cards) if (n.kind === "note" && n.on && ids.has(n.on)) byOn.set(n.on, [...(byOn.get(n.on) ?? []), n]);
+  const out: ArchNode[] = [];
+  const put = (n: ArchNode): void => {
+    out.push(n);
+    for (const c of byOn.get(n.id) ?? []) put(c);
+  };
+  const top = cards.filter((n) => !(n.kind === "note" && n.on && ids.has(n.on))).sort((a, b) => (a.at?.[1] ?? 0) - (b.at?.[1] ?? 0) || (a.at?.[0] ?? 0) - (b.at?.[0] ?? 0));
+  for (const n of top) put(n);
+  return out;
+};
+
+export const tidy = (board: Architecture, pinned: ReadonlySet<string> = new Set(), options: Partial<TidyOptions> = {}): Tidied => {
   const o = { ...DEFAULTS, ...options };
-  if (!nodes.length) return { at: {}, sections: [] };
-
-  // Each region, laid out on its own: groups one under another, each a staggered cluster.
-  const bySection = new Map<number, LayoutNode[]>();
-  for (const n of [...nodes].sort((a, b) => a.col - b.col || a.group - b.group || a.y - b.y)) bySection.set(n.col, [...(bySection.get(n.col) ?? []), n]);
-  const boxes: Box[] = [];
-  for (const [col, list] of bySection) {
-    const groups: LayoutNode[][] = [];
-    for (const n of list) {
-      const last = groups[groups.length - 1];
-      if (last?.[0]?.group === n.group) last.push(n);
-      else groups.push([n]);
+  const frames = (board.frames ?? []).map((f) => ({ ...f, at: [...f.at] as Point, size: [...f.size] as Point }));
+  const byId = new Map(board.nodes.map((n) => [n.id, n]));
+  // The frame each card belongs to: a comment follows what it's on, every other card the frame its corner is in.
+  const home = (n: ArchNode, seen = new Set<string>()): string | null => {
+    if (n.kind === "note" && n.on && !seen.has(n.id)) {
+      if (frames.some((f) => f.id === n.on)) return n.on;
+      const target = byId.get(n.on);
+      if (target) return home(target, seen.add(n.id));
     }
-    const head = groups.length > 1 ? o.groupHead : 0;
-    const at = new Map<string, [number, number]>();
-    let top = o.pad + o.sectionHead;
-    let width = 0;
-    groups.forEach((g, gi) => {
-      if (gi > 0) top += o.groupGap;
-      top += head;
-      const cols = Math.min(o.maxCols, Math.max(1, Math.round(Math.sqrt(g.length * 0.9))));
-      const cw = Math.max(...g.map((n) => n.w));
-      const bottoms = Array.from({ length: cols }, (_, c) => top + (c % 2 ? o.stagger : 0));
-      g.forEach((n, i) => {
-        const c = i % cols;
-        at.set(n.id, [o.pad + c * (cw + o.cardGap), bottoms[c] ?? top]);
-        bottoms[c] = (bottoms[c] ?? top) + n.h + o.cardGap;
-      });
-      width = Math.max(width, cols * cw + (cols - 1) * o.cardGap);
-      top = Math.max(...bottoms) - o.cardGap;
-    });
-    boxes.push({ col, w: width + o.pad * 2, h: top + o.pad, at });
+    return n.at ? (frameOf({ frames }, n.at)?.id ?? null) : null;
+  };
+  const fixed: Box[] = board.nodes.filter((n) => pinned.has(n.id) && n.at).map((n) => {
+    const [w, h] = sizeOf(n);
+    const p = n.at as Point;
+    return { x: p[0], y: p[1], w, h };
+  });
+  const moving = board.nodes.filter((n) => !pinned.has(n.id));
+  const at: Record<string, Point> = {};
+  // Inside each frame, smallest first, so a frame inside another keeps its own cards.
+  for (const f of [...frames].sort((a, b) => a.size[0] * a.size[1] - b.size[0] * b.size[1])) {
+    const mine = ordered(moving.filter((n) => home(n) === f.id));
+    if (!mine.length) continue;
+    const width = Math.max(f.size[0] - o.pad * 2, ...mine.map((n) => sizeOf(n)[0]));
+    const r = pack(mine, f.at[0] + o.pad, f.at[1] + o.head, width, fixed, o);
+    Object.assign(at, r.at);
+    f.size = [Math.max(f.size[0], width + o.pad * 2), Math.max(f.size[1], r.bottom + o.pad - f.at[1])];
   }
-
-  // Rows that fill one width: as wide as the widest region, or wider when there's a lot, so the
-  // whole board comes out about `aspect` times as wide as it is tall.
-  const area = boxes.reduce((s, b) => s + b.w * b.h, 0);
-  const W = Math.max(...boxes.map((b) => b.w), Math.sqrt(area * o.aspect));
-  const rows: Box[][] = [];
-  let row: Box[] = [];
-  let rowW = 0;
-  for (const b of boxes) {
-    if (row.length && rowW + o.gap + b.w > W) {
-      rows.push(row);
-      row = [];
-      rowW = 0;
-    }
-    rowW += (row.length ? o.gap : 0) + b.w;
-    row.push(b);
+  // Outside every frame: to the right of the frames, level with the top.
+  const loose = ordered(moving.filter((n) => home(n) === null));
+  if (loose.length) {
+    const right = frames.length ? Math.max(...frames.map((f) => f.at[0] + f.size[0])) + o.gap * 2 : 0;
+    const top = frames.length ? Math.min(...frames.map((f) => f.at[1])) : 0;
+    Object.assign(at, pack(loose, right, top, o.looseWidth, [...fixed, ...frames.map((f) => ({ x: f.at[0], y: f.at[1], w: f.size[0], h: f.size[1] }))], o).at);
   }
-  if (row.length) rows.push(row);
-  const full = Math.max(...rows.map((r) => r.reduce((s, b) => s + b.w, 0) + o.gap * (r.length - 1)));
-
-  // Each row stretched to the same width and its own height: regions grow to fill it, their cards
-  // centred across the room they gained, like tiles in a bento.
-  const out: Record<string, [number, number]> = {};
-  const sections: Section[] = [];
-  let y = 0;
-  for (const r of rows) {
-    const h = Math.max(...r.map((b) => b.h));
-    const natural = r.reduce((s, b) => s + b.w, 0);
-    const room = full - o.gap * (r.length - 1);
-    let x = 0;
-    for (const b of r) {
-      const w = (b.w / natural) * room;
-      // Centred across the room it gained; kept at the top, under the region's band.
-      const dx = (w - b.w) / 2;
-      for (const [id, p] of b.at) out[id] = [Math.round(x + p[0] + dx), Math.round(y + p[1])];
-      sections.push({ col: b.col, x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) });
-      x += w + o.gap;
-    }
-    y += h + o.gap;
-  }
-  return { at: out, sections };
-}
+  return { at, frames };
+};

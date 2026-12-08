@@ -8,7 +8,7 @@ export const startSteps = (dir?: string): string =>
     "1. Call list_products and get_portfolio. If this repo is already a product, skip to step 5. If get_portfolio names a buyer, this product should sell to that same buyer unless the code clearly says otherwise.",
     "2. Read what the product really does: the README, the landing or marketing page code, pricing, sign-up. If connected tools like Vercel, Stripe or Gmail are available, a quick look at who uses it helps. Never invent facts.",
     `3. Call start_product${dir ? ` with dir "${dir}"` : ""} and: the name, one promise sentence a buyer would remember, who pays, what they get and what it costs, 1-3 audiences, and 3-6 facts, each with a source pointing at the code (path#a phrase that appears in that file). If the product charges, one fact per price, pointing at the pricing code or page where that exact price appears, so a changed price is caught.`,
-    '4. Call get_architecture for the product, then propose_architecture with the first board: the audiences, what each needs in their words, where they would find us (pages and places that exist as status "live", ideas as "idea"), the promise, and how they sign up. Give the live website card the real address of the product as url: the canonical domain the code links to most (or the Vercel production domain if a Vercel connector is available).',
+    "4. Call get_architecture for the product, then propose_architecture with the first board: a value card for the promise, the price and each group of buyers (value subject:<id>), a fact card for each fact, and a frame around each part. Give a fact about the website the product's real address as its proof: the canonical domain the code links to most (or the Vercel production domain if a Vercel connector is available).",
     "5. Call open_board and give the person the link. Then, in at most three short lines: what you drafted, and the two or three things to check first, including writing the bet and its test (what has to be true, and the date that decides it).",
   ].join("\n");
 
@@ -34,10 +34,10 @@ export const SHIP_STEPS = [
 export const THINK_STEPS = [
   "Think with me on this product's board.",
   "1. Call list_products to find the product for this repo, then begin_run with \"Think on the board\", get_architecture and get_openings.",
-  "2. Openings first: an ask in get_openings that an unsaid fact already answers. For each (at most three), draw_line kind opening between the cards involved, with says in one short sentence, and comment_on_board on the card where it should be said, with an act like \"Say it on the homepage\".",
-  "3. Then conflicts: copy against a fact, the promise against what people ask, the bet against the numbers. draw_line kind conflicts with says naming the disagreement. At most three.",
-  "4. Then drift: commits in work that serve nothing on the board or the bet. comment_on_board on the nearest card (or in open space) asking whether it's a new intent or a detour, with act \"Make it an intent\" or \"Park it\". At most two.",
-  "5. My notes in loose: when several are one idea, group_notes; otherwise answer one with comment_on_board on it.",
+  "2. Openings first: an ask in get_openings that an unsaid fact already answers. For each (at most three), comment_on_board on the card or frame where it should be said, saying the opening in one short sentence, with an act like \"Say it on the homepage\".",
+  "3. Then conflicts: copy against a fact, the promise against what people ask, the bet against the numbers. draw_line kind conflicts with says naming the disagreement: it files a flag on the card. At most three.",
+  "4. Then drift: commits in work that serve nothing on the board or the bet. comment_on_board on the nearest card or frame asking whether it's new work for the bet or a detour, with act \"Make it a value\" or \"Park it\". At most two.",
+  "5. My comments in loose: when several on one card say one thing, group_notes; otherwise answer one with comment_on_board on it.",
   "Call show_working as you move between steps so I see where you are. Never invent asks, facts or numbers.",
   "6. Reply in at most four short lines: what you put on the board, most valuable first, and that each waits on the board for me to keep or undo.",
 ].join("\n");

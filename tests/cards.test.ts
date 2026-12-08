@@ -30,9 +30,9 @@ board:
         asset: hero-v1
         kind: visit
     - id: idea
-      kind: value
+      kind: note
       label: One click undo
-  edges: []
+      on: hero
 `;
 
 const asset = (over: Partial<Asset>): Asset => ({
@@ -50,7 +50,7 @@ describe("lens cards", () => {
     writeDoc(path, d);
     const again = readDoc(path);
     // Written sorted by id (src/truth/files.ts), so a reorder in memory never shows as a diff.
-    expect(again.board.nodes.map((n) => [n.id, n.kind])).toEqual([["hero", "copy"], ["idea", "value"], ["price", "named"], ["proof", "fact"], ["visits", "number"]]);
+    expect(again.board.nodes.map((n) => [n.id, n.kind])).toEqual([["hero", "copy"], ["idea", "note"], ["price", "named"], ["proof", "fact"], ["visits", "number"]]);
     expect(readFileSync(path, "utf8")).not.toMatch(/label: ""/);
   });
 
@@ -67,7 +67,7 @@ describe("lens cards", () => {
     writeFileSync(path, FILE);
     const board = readDoc(path).board;
     const input: CardsInput = {
-      board: { nodes: board.nodes, edges: board.edges },
+      board: { nodes: board.nodes },
       offer: { id: "main", name: "Main", promise: "Ship it with a yes", offer: "", price: "$19 a month", audiences: [], own: [] },
       claims: [claim],
       assets: [asset({})],
@@ -80,7 +80,7 @@ describe("lens cards", () => {
     expect(hero).toMatchObject({ kind: "copy", frame: "hero-desktop", state: "draft" });
     expect(proof).toMatchObject({ kind: "fact", status: "verified", excerpt: "undo()" });
     expect(visits).toMatchObject({ kind: "number", value: 31 });
-    expect(idea?.kind).toBe("value");
+    expect(idea).toMatchObject({ kind: "note", text: "One click undo", on: "hero" });
     expect(resolveCards({ ...input, assets: [] })[1]).toMatchObject({ kind: "missing", was: "copy" });
     // A real 0 among other results stays 0; copy with no results at all has nothing measuring it yet.
     const had = input.results["hero-v1"] as CardsInput["results"][string];

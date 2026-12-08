@@ -9,7 +9,7 @@ import { likelySame } from "../core/subjects.ts";
 import { CHANNELS, SUBJECT_KINDS, type SubjectView } from "../core/types.ts";
 
 export const SubjectSchema = z.object({
-  id: z.string().describe("Stable id. Cards reference it as subject, surfaces as audience, rules as audience:<id>, claims as subject."),
+  id: z.string().describe("Stable id. Value cards show it as subject:<id>, rules scope it as audience:<id>, claims name it as subject."),
   kind: z.enum(SUBJECT_KINDS),
   name: z.string(),
   about: z.string().optional(),
@@ -37,7 +37,7 @@ export const registerSubjectTools = (server: McpServer, gtm: Gtm, o: { who: (age
     {
       title: "Get subjects",
       description:
-        "The real things a product's go-to-market is about, each kept once with a stable id: audiences (groups of buyers; the offer's audiences), rivals, partners, channels and markets. Cards on the board reference a subject by id (subject), and its name is their label: renaming the subject renames every card. Surfaces name their audience by subject id, rules are scoped audience:<id>, claims can be about a subject. Each comes with the cards that show it, the rules and claims on it, and the company record with its domain, if one is known. Pass kind to list one kind. maybeSame lists pairs that look like one thing written twice.",
+        "The real things a product's go-to-market is about, each kept once with a stable id: audiences (groups of buyers; the offer's audiences), rivals, partners, channels and markets. A value card on the board shows a subject by its id (value subject:<id>) and reads its name and line, so renaming the subject renames every card. Rules are scoped audience:<id>, claims can be about a subject. Each comes with the cards that show it, the rules and claims on it, and the company record with its domain, if one is known. Pass kind to list one kind. maybeSame lists pairs that look like one thing written twice.",
       inputSchema: z.object({ product: z.string(), kind: z.enum(SUBJECT_KINDS).optional() }),
       outputSchema: SubjectsOut,
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
@@ -54,7 +54,7 @@ export const registerSubjectTools = (server: McpServer, gtm: Gtm, o: { who: (age
     {
       title: "Propose that two subjects are one",
       description:
-        "Say two subjects are the same real thing (from get_subjects: the same group of buyers written twice, one rival under two names). A person decides; if they agree, `from` is folded into `into`: every card, audience link, rule scope and claim that pointed at `from` points at `into`, `into` keeps its name, and `from`'s id stays in its history so it still resolves. Only two of the same kind. Say in rationale, in one plain sentence, why they're the same.",
+        "Say two subjects are the same real thing (from get_subjects: the same group of buyers written twice, one rival under two names). A person decides; if they agree, `from` is folded into `into`: every value card, rule scope and claim that pointed at `from` points at `into`, `into` keeps its name, and `from`'s id stays in its history so it still resolves. Only two of the same kind. Say in rationale, in one plain sentence, why they're the same.",
       inputSchema: z.object({
         product: z.string(),
         from: z.string().describe("The subject that goes."),

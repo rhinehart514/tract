@@ -182,7 +182,7 @@ describe("a price value with Stripe proof", () => {
 
   it("carries the fact's status on the price card", () => {
     const input: CardsInput = {
-      board: { nodes: [{ id: "price", kind: "named", label: "", status: "idea", value: "price" }], edges: [] },
+      board: { nodes: [{ id: "price", kind: "named", label: "", value: "price" }] },
       offer: { id: "main", name: "Main", promise: "p", offer: "o", price: "$19 a month", audiences: [], own: [] },
       claims: [claim({})],
       assets: [],
@@ -276,7 +276,7 @@ describe("facts on routes and Stripe prices, end to end", () => {
 
     // On the board, a check pins it to the price card and to the copy card.
     const board = await gtm.truth.architecture("pf");
-    await gtm.truth.saveProduction("pf", { ...board, nodes: [...board.nodes, { id: "v-price", kind: "named", label: "", status: "idea", value: "price", at: [0, 900] }, { id: "c-hero", kind: "copy", label: "", status: "idea", copy: a.id, frame: "hero-desktop", at: [400, 900] }] }, board);
+    await gtm.truth.saveProduction("pf", { ...board, nodes: [...board.nodes, { id: "v-price", kind: "named", label: "", value: "price", at: [0, 900] }, { id: "c-hero", kind: "copy", label: "", copy: a.id, frame: "hero-desktop", at: [400, 900] }] }, board);
     const r = await gtm.flags.checkBoard("pf", { board: true }, { by: "you", checks: ["price"] });
     expect(r.flags.map((f) => f.card).sort()).toEqual(["c-hero", "v-price"]);
     expect(r.flags[0]?.says).toMatch(/Stripe charges \$24 a month/);

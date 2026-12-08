@@ -15,7 +15,7 @@ import { memoryStore } from "../src/shared/store.ts";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/strelva", import.meta.url));
 
-const card = (id: string, at: Point, kind: ArchNode["kind"] = "audience", extra: Partial<ArchNode> = {}): ArchNode => ({ id, kind, label: id, status: "idea", at, ...extra });
+const card = (id: string, at: Point, kind: ArchNode["kind"] = "note", extra: Partial<ArchNode> = {}): ArchNode => ({ id, kind, label: id, at, ...extra });
 const noOverlap = (rects: Rect[]) => {
   for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) expect(touches(rects[i] as Rect, rects[j] as Rect, 0), `${i} and ${j} overlap`).toBe(false);
 };
@@ -23,7 +23,6 @@ const noOverlap = (rects: Rect[]) => {
 describe("placeAll", () => {
   const board: Architecture = {
     nodes: [card("a", [0, 0]), card("b", [300, 0]), card("hero", [0, 200], "copy", { copy: "h", frame: "hero-desktop" })],
-    edges: [],
     frames: [{ id: "lane-0", label: "Market", at: [1000, 0], size: [700, 700], area: "intelligence" }],
   };
 
@@ -36,18 +35,18 @@ describe("placeAll", () => {
     expect(r.skipped).toEqual([]);
   });
 
-  it("goes into a frame by its section's name, under the heading, and skips a frame that isn't there", () => {
+  it("goes into a frame by its name, and skips a frame that isn't there", () => {
     expect(findFrame(board.frames ?? [], "market")?.id).toBe("lane-0");
     const r = placeAll(board, [
-      { id: "x", kind: "audience", place: { into: "Market" } },
-      { id: "y", kind: "audience", place: { into: "Market" } },
-      { id: "z", kind: "audience", place: { into: "Nowhere" } },
+      { id: "x", kind: "named", place: { into: "Market" } },
+      { id: "y", kind: "named", place: { into: "Market" } },
+      { id: "z", kind: "named", place: { into: "Nowhere" } },
     ]);
     const [x, y] = r.placed;
     expect(x?.at[0]).toBeGreaterThanOrEqual(1000);
-    expect(x?.at[1]).toBeGreaterThanOrEqual(190);
+    expect(x?.at[1]).toBeGreaterThanOrEqual(0);
     expect(y && x && touches({ at: x.at, size: x.size }, { at: y.at, size: y.size }, 0)).toBe(false);
-    expect(r.skipped).toEqual([{ id: "z", why: expect.stringContaining("No frame or section") }]);
+    expect(r.skipped).toEqual([{ id: "z", why: expect.stringContaining("No frame") }]);
   });
 
   it("fills the largest clear spot in view, and every card of mixed sizes lands clear of the rest", () => {
@@ -162,7 +161,7 @@ describe("get_view", () => {
     const v = await call("get_view", {});
     expect(v).toMatchObject({ open: true, mode: "think", layout: "map", selection: ["home"], card: "home" });
     const seen = v.inView.find((c: { id: string }) => c.id === "home");
-    expect(seen).toMatchObject({ kind: "surface", size: sizeOf(home), flags: 0 });
+    expect(seen).toMatchObject({ kind: "note", size: sizeOf(home), flags: 0 });
     expect(v.free.length).toBeGreaterThan(0);
     for (const f of v.free as Rect[]) for (const n of b.nodes) expect(touches(f, rectOf(n), 0)).toBe(false);
   });
@@ -197,7 +196,6 @@ describe("place_cards", () => {
         { kind: "named", value: "promise" },
         { kind: "fact", claim: "approval", place: { view: true } },
       ],
-      link: [{ from: "approval", to: "home", label: "backs" }],
     });
     expect(r.skipped).toEqual([]);
     expect(r.inView).toBe(true);
@@ -217,7 +215,6 @@ describe("place_cards", () => {
     const asset = (await gtm.assets.list("alpha")).find((a) => a.id === copyCard?.copy);
     expect(asset).toMatchObject({ kind: "hero", card: copyCard?.id });
     expect(asset?.suggested?.title).toBe("Sell to the next fifty clients");
-    expect(after.edges).toEqual(expect.arrayContaining([{ from: "approval", to: "home", label: "backs" }]));
     // Undoable: it's a change of the agent's, not settled.
     const h = await gtm.truth.history("alpha");
     expect(h[0]?.added).toEqual(expect.arrayContaining((r.placed as { id: string }[]).map((p) => p.id)));
@@ -226,20 +223,20 @@ describe("place_cards", () => {
   it("skips what points at nothing, with why, and places the rest", async () => {
     const r = await call("place_cards", {
       why: "Try a few",
-      cards: [{ kind: "fact", claim: "nope" }, { kind: "copy", asset: "missing" }, { kind: "note", text: "Ask about Webflow", place: { near: "home" } }, { kind: "note", text: "x", place: { into: "Nowhere" } }],
+      cards: [{ kind: "fact", claim: "nope" }, { kind: "copy", asset: "missing" }, { kind: "note", text: "Ask about Webflow", on: "home", place: { near: "home" } }, { kind: "note", text: "x", on: "home", place: { into: "Nowhere" } }, { kind: "note", text: "On nothing" }],
     });
     expect(r.placed.map((p: { id: string }) => p.id)).toEqual(["ask-about-webflow"]);
-    expect(r.skipped.map((s: { why: string }) => s.why)).toEqual([expect.stringContaining("No fact"), expect.stringContaining("No copy"), expect.stringContaining("No frame or section")]);
+    expect(r.skipped.map((s: { why: string }) => s.why)).toEqual([expect.stringContaining("No fact"), expect.stringContaining("No copy"), expect.stringContaining("comment on something"), expect.stringContaining("No frame")]);
   });
 
   it("refuses more than twelve at once", async () => {
-    await expect(call("place_cards", { why: "Flood", cards: Array.from({ length: 13 }, (_, i) => ({ kind: "note", text: `n${i}` })) })).rejects.toThrow();
+    await expect(call("place_cards", { why: "Flood", cards: Array.from({ length: 13 }, (_, i) => ({ kind: "note", text: `n${i}`, on: "home" })) })).rejects.toThrow();
   });
 });
 
 describe("bind_card", () => {
   it("turns Claude's note into a value card and returns it as it reads", async () => {
-    const r = await call("place_cards", { why: "A note", cards: [{ kind: "note", text: "The price goes here" }] });
+    const r = await call("place_cards", { why: "A note", cards: [{ kind: "note", text: "The price goes here", on: "home" }] });
     const id = r.placed[0].id;
     const bound = await call("bind_card", { card: id, to: { to: "named", value: "promise" }, why: "Show the promise" });
     expect(bound.card).toMatchObject({ id, kind: "named", value: "promise", label: "Promise", reads: expect.stringContaining("Your agent can build") });
@@ -274,7 +271,7 @@ describe("the run review", () => {
     // Copy that names the price, so a price proposal ripples through it.
     await gtm.assets.save("alpha", "pricing-page", { kind: "pricing", title: "Pricing", body: "Strelva is {price}." });
     await call("begin_run", { prompt: "Rework the offer" });
-    const placed = await call("place_cards", { why: "Hero angle", cards: [{ kind: "copy", frame: "x-post", draft: { body: "Your agent builds it; the owner says yes." } }, { kind: "note", text: "Try annual" }] });
+    const placed = await call("place_cards", { why: "Hero angle", cards: [{ kind: "copy", frame: "x-post", draft: { body: "Your agent builds it; the owner says yes." } }, { kind: "note", text: "Try annual", on: "home" }] });
     const note = placed.placed[1].id;
     await call("bind_card", { card: note, to: { to: "named", value: "price" }, why: "Show the price" });
     await call("propose_offer_change", { price: "$49 a month", rationale: "Owners pay monthly" });

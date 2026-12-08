@@ -48,7 +48,8 @@ afterEach(async () => {
 describe("the portfolio home", () => {
   it("asks for the first count of a bet nothing has counted, and stops asking once it's counted", async () => {
     const count = async () => (await gtm.waiting("alpha", TODAY)).find((i) => i.kind === "count");
-    expect(await count()).toMatchObject({ id: "count", title: "Add PostHog to strelva.com to count weekly visitors", sub: "Nothing on strelva.com counts weekly visitors yet. Or count it by hand on the bet. Ends Jan 31." });
+    // The fixture's facts name no page, so the product's site is its name (a fact proven by a URL names it).
+    expect(await count()).toMatchObject({ id: "count", title: "Add PostHog to Strelva to count weekly visitors", sub: "Nothing on Strelva counts weekly visitors yet. Or count it by hand on the bet. Ends Jan 31." });
     expect((await gtm.portfolio(TODAY)).find((r) => r.product === "alpha")).toMatchObject({ uncounted: true, results: null, pulled: null });
     const bet = (await gtm.truth.offer("alpha")).bet;
     if (!bet) throw new Error("no bet");

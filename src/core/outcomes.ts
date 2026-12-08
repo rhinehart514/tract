@@ -301,3 +301,6 @@ export const pullWords = (p: PullSummary, now: number): string => {
   const what = p.last.ok ? (p.last.recorded ? `${p.last.recorded} new` : "nothing new") : "didn't finish";
   return `Pulled ${agoWords(now - atMs(p.last.at))} · ${what} · ${cents(p.spent)} of ${cents(p.ceiling)} a day`;
 };
+
+// A count said short: 1,042 · 12.4k · 1.2M.
+export const countShort = (n: number): string => (n < 10_000 ? n.toLocaleString("en-US") : n < 1_000_000 ? `${(n / 1000).toFixed(n < 100_000 ? 1 : 0)}k` : `${(n / 1_000_000).toFixed(1)}M`);

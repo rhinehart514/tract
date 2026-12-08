@@ -3,8 +3,8 @@
 // list over MCP (get_checks) and fix their own reds; `tract ci` exits 1 on a red.
 //
 // The checks: the bet has a stop rule and a date; copy passes its own checks and isn't out with
-// a fact the code no longer backs; facts have proof; every card's link loads; live cards have a
-// number; every number on a card or in copy has a trail (a fact, a result, a reading, the offer, or
+// a fact the code no longer backs; facts have proof; every page a fact rests on loads; a number card
+// reading a tool has a reading; every number in a comment or in copy has a trail (a fact, a result, a reading, the offer, or
 // words saying it's a guess); a checkpoint the bet set on the way isn't missed; no frame is empty.
 
 import { checkpointsOf, checkpointWords, type Tally } from "../core/bet.ts";
@@ -87,21 +87,22 @@ export const runChecks = (i: ChecksInput): GtmChecks => {
   if (unsure.length) add({ id: "facts-unsure", level: "warn", title: `${unsure.length} fact${unsure.length === 1 ? " isn't" : "s aren't"} confirmed`, detail: unsure.slice(0, 3).map((c) => quote(c.text)).join(", ") });
   if (lost.length || unsure.length) failedKind("Facts");
 
-  // Links.
-  for (const n of i.board.nodes) {
-    if (!n.url) continue;
-    const s = i.links(n.url);
+  // Links: the page a fact rests on.
+  for (const c of i.claims) {
+    if (c.anchor?.kind !== "url") continue;
+    const s = i.links(c.anchor.url);
     if (s && !s.ok) {
-      add({ id: `link-${n.id}`, level: "fail", title: `${quote(n.label)}'s link doesn't load`, detail: `${n.url} ${s.status ? `answered ${s.status}` : "didn't answer"}.`, card: n.id });
+      const card = i.board.nodes.find((n) => n.kind === "fact" && n.claim === c.id)?.id ?? null;
+      add({ id: `link-${c.id}`, level: "fail", title: `The page behind ${quote(c.text)} doesn't load`, detail: `${c.anchor.url} ${s.status ? `answered ${s.status}` : "didn't answer"}.`, card });
       failedKind("Links");
     }
   }
 
-  // Numbers: a live card nobody measures is a guess.
-  const measured = new Set(Object.keys(i.readings));
-  const blind = i.board.nodes.filter((n) => n.status === "live" && (n.kind === "surface" || n.kind === "conversion" || n.kind === "loop") && !measured.has(n.id));
+  // Numbers: a number card that reads a tool nothing has reported to is a guess.
+  const blind = i.board.nodes.filter((n) => n.kind === "number" && n.source?.from === "reading" && !(i.readings[n.source.card] ?? []).length);
   if (blind.length) {
-    add({ id: "numbers", level: "warn", title: `${blind.length} live card${blind.length === 1 ? " has" : "s have"} no number`, detail: `${blind.slice(0, 3).map((n) => quote(n.label)).join(", ")}. Connect a tool that counts ${blind.length === 1 ? "it" : "them"}.`, card: blind[0]?.id ?? null });
+    const name = (n: (typeof blind)[number]) => quote(n.label || n.id);
+    add({ id: "numbers", level: "warn", title: `${blind.length} number${blind.length === 1 ? " has" : "s have"} nothing measuring ${blind.length === 1 ? "it" : "them"}`, detail: `${blind.slice(0, 3).map(name).join(", ")}. Connect a tool that counts ${blind.length === 1 ? "it" : "them"}.`, card: blind[0]?.id ?? null });
     failedKind("Numbers");
   }
 
@@ -109,10 +110,10 @@ export const runChecks = (i: ChecksInput): GtmChecks => {
   // Copy already red for unbacked numbers isn't flagged twice.
   const trail = [...i.claims.map((c) => c.text), ...(i.trail ?? []), ...Object.values(i.readings).flat().flatMap((r) => [String(r.value), ...(r.before === null || r.before === undefined ? [] : [String(r.before)])])];
   const loose: { where: string; figures: string[]; card: string | null; asset: string | null }[] = [];
-  // An audience card's numbers say who you chose to sell to ("run 5-50 client sites"): a choice, not a claim.
+  // Comments' words; every other card's words come from what it points at.
   for (const n of i.board.nodes) {
-    if (n.kind === "audience") continue;
-    const figures = untracedFigures([n.label, n.notes ?? "", n.perception ?? ""].join("\n"), trail);
+    if (n.kind !== "note") continue;
+    const figures = untracedFigures(n.label, trail);
     if (figures.length) loose.push({ where: quote(n.label), figures, card: n.id, asset: null });
   }
   for (const a of i.assets) {

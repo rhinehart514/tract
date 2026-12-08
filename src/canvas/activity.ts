@@ -10,6 +10,7 @@
 import type { ActivityEntry, ActivityKind, AgentRun, Architecture, ArchNode, BoardChange, Checkpoint, Snapshot } from "../core/types.ts";
 import { json, num, str, type Row, type Sql } from "../shared/sql.ts";
 import { unquote } from "../core/claimtext.ts";
+import { foldBoard, type LegacyBoard } from "../core/fold.ts";
 
 
 // How long an agent's unnamed writes keep falling into the same run.
@@ -36,8 +37,6 @@ export interface BoardDiff {
   changed: string[];
   removed: string[];
   moved: string[];
-  linked: [string, string][];
-  unlinked: [string, string][];
   framesAdded: string[];
   framesRemoved: string[];
   framesRenamed: string[];
@@ -46,7 +45,7 @@ export interface BoardDiff {
 export const diffBoards = (before: Architecture | null, after: Architecture): BoardDiff => {
   const was = new Map((before?.nodes ?? []).map((n) => [n.id, n]));
   const is = new Map(after.nodes.map((n) => [n.id, n]));
-  const d: BoardDiff = { added: [], changed: [], removed: [], moved: [], linked: [], unlinked: [], framesAdded: [], framesRemoved: [], framesRenamed: [] };
+  const d: BoardDiff = { added: [], changed: [], removed: [], moved: [], framesAdded: [], framesRemoved: [], framesRenamed: [] };
   for (const n of after.nodes) {
     const w = was.get(n.id);
     if (!w) d.added.push(n.id);
@@ -54,11 +53,6 @@ export const diffBoards = (before: Architecture | null, after: Architecture): Bo
     else if (JSON.stringify(w.at) !== JSON.stringify(n.at)) d.moved.push(n.id);
   }
   for (const n of before?.nodes ?? []) if (!is.has(n.id)) d.removed.push(n.id);
-  const key = (e: { from: string; to: string }) => `${e.from}\u0000${e.to}`;
-  const edgesWere = new Set((before?.edges ?? []).map(key));
-  const edgesAre = new Set(after.edges.map(key));
-  for (const e of after.edges) if (!edgesWere.has(key(e)) && was.has(e.from) && was.has(e.to)) d.linked.push([e.from, e.to]);
-  for (const e of before?.edges ?? []) if (!edgesAre.has(key(e)) && is.has(e.from) && is.has(e.to)) d.unlinked.push([e.from, e.to]);
   const fw = new Map((before?.frames ?? []).map((f) => [f.id, f]));
   const fa = new Map((after.frames ?? []).map((f) => [f.id, f]));
   for (const f of after.frames ?? []) {
@@ -83,7 +77,7 @@ const frameName = (board: Architecture, id: string): string | null => {
 
 // A diff in words: "added 3 cards to Pricing; changed “Waitlist”".
 export const sayDiff = (d: BoardDiff, before: Architecture | null, after: Architecture): string => {
-  const label = (id: string) => after.nodes.find((n) => n.id === id)?.label ?? before?.nodes.find((n) => n.id === id)?.label ?? id;
+  const label = (id: string) => (after.nodes.find((n) => n.id === id)?.label || before?.nodes.find((n) => n.id === id)?.label || id);
   const parts: string[] = [];
   if (d.added.length) {
     const frames = new Set(d.added.map((id) => frameName(after, id)));
@@ -92,8 +86,6 @@ export const sayDiff = (d: BoardDiff, before: Architecture | null, after: Archit
   }
   if (d.changed.length) parts.push(`changed ${list(d.changed.map(label))}`);
   if (d.removed.length) parts.push(d.removed.length > 2 ? `removed ${cards(d.removed.length)}` : `removed ${list(d.removed.map(label))}`);
-  if (d.linked.length) parts.push(d.linked.length === 1 ? `linked ${quote(label(d.linked[0]?.[0] ?? ""))} to ${quote(label(d.linked[0]?.[1] ?? ""))}` : `drew ${d.linked.length} links`);
-  if (d.unlinked.length) parts.push(`removed ${d.unlinked.length === 1 ? "a link" : `${d.unlinked.length} links`}`);
   if (d.framesAdded.length) parts.push(`framed ${list(d.framesAdded)}`);
   if (d.framesRenamed.length) parts.push(`renamed a frame to ${list(d.framesRenamed)}`);
   if (d.framesRemoved.length) parts.push(`removed the frame ${list(d.framesRemoved)}`);
@@ -102,7 +94,7 @@ export const sayDiff = (d: BoardDiff, before: Architecture | null, after: Archit
   return s.charAt(0).toUpperCase() + s.slice(1);
 };
 
-const touched = (d: BoardDiff): string[] => [...new Set([...d.added, ...d.changed, ...d.removed, ...d.moved, ...d.linked.flat(), ...d.unlinked.flat()])];
+const touched = (d: BoardDiff): string[] => [...new Set([...d.added, ...d.changed, ...d.removed, ...d.moved])];
 
 // Who an MCP client is, by the name it gives when it connects.
 export const agentName = (client: string | undefined): string => {
@@ -154,7 +146,8 @@ export const createActivity = (db: Sql): Activity => {
   });
   const lastBoard = async (product: string, page: string): Promise<Architecture | null> => {
     const r = await db.one("select board from activity where product = ? and page = ? and board is not null order by id desc limit 1", product, page);
-    return r ? json<Architecture | null>(r.board, null) : null;
+    const b = r ? json<LegacyBoard | null>(r.board, null) : null;
+    return b ? foldBoard(b) : null;
   };
   const record: Activity["record"] = (product, e) =>
     db.tx(async () => {
@@ -179,7 +172,7 @@ export const createActivity = (db: Sql): Activity => {
     });
 
   const checkpointOf = (r: Row): Checkpoint & { board: Architecture } => {
-    const board = json<Architecture>(r.board, { nodes: [], edges: [] });
+    const board = foldBoard(json<LegacyBoard>(r.board, { nodes: [] }));
     return { id: num(r.id), page: str(r.page), name: str(r.name), by: str(r.by), at: str(r.at), cards: board.nodes.length, board };
   };
 
@@ -214,7 +207,7 @@ export const createActivity = (db: Sql): Activity => {
         at: str(r.at),
         who: str(r.who),
         said: str(r.said),
-        board: json<Architecture>(r.board, { nodes: [], edges: [] }),
+        board: foldBoard(json<LegacyBoard>(r.board, { nodes: [] })),
       })),
     async heat(product, sinceIso) {
       const out: Record<string, number> = {};

@@ -1,5 +1,5 @@
-// Claude thinking on the board (docs/intent.md): margin comments, grouping notes, lines that mean
-// something, openings to judge, its cursor, and the brief a coding session starts with.
+// Claude thinking on the board (docs/intent.md, docs/adr/0023): comments on a card or frame, merging
+// comments, a conflict as a flag, openings to judge, its cursor, and the brief a coding session starts with.
 
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -33,10 +33,10 @@ const card = async (id: string): Promise<ArchNode | undefined> => (await board()
 const git = (...a: string[]) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
 // The person's notes, written as a person writes them.
-const addNotes = async (...notes: [string, string][]) => {
+const addNotes = async (...notes: ([string, string] | [string, string, string])[]) => {
   const base = await board();
   const next: Architecture = structuredClone(base);
-  notes.forEach(([id, label], i) => next.nodes.push({ id, kind: "note", label, status: "idea", at: [2000 + i * 300, 0] }));
+  notes.forEach(([id, label, on], i) => next.nodes.push({ id, kind: "note", label, on: on ?? "agency-owners", at: [2000 + i * 300, 0] }));
   await gtm.truth.saveProduction("alpha", next, base);
 };
 
@@ -75,83 +75,60 @@ describe("comment_on_board", () => {
     expect(await card(r.comment)).toBeUndefined();
   });
 
-  it("with no card, lands in open space right of everything", async () => {
-    const r = await call("comment_on_board", { text: "Nothing on the board says who pays." });
-    const b = await board();
-    const right = Math.max(...b.nodes.filter((n) => n.id !== r.comment).map((n) => n.at?.[0] ?? 0));
-    expect((await card(r.comment))?.at?.[0]).toBeGreaterThan(right + CARD_W);
-    expect((await card(r.comment))?.on).toBeUndefined();
+  it("on a frame, lands inside it", async () => {
+    const base = await board();
+    await gtm.truth.saveProduction("alpha", { ...base, frames: [{ id: "proof", label: "Proof", at: [4000, 0], size: [800, 600] }] }, base);
+    const r = await call("comment_on_board", { text: "Nothing in here says who pays.", on: "proof" });
+    const c = await card(r.comment);
+    expect(c?.on).toBe("proof");
+    expect(c?.at?.[0]).toBeGreaterThanOrEqual(4000);
+    expect(c?.at?.[1]).toBeLessThan(600);
   });
 
-  it("refuses a card that isn't there", async () => {
-    await expect(call("comment_on_board", { text: "Hm.", on: "nope" })).rejects.toThrow(/No card "nope"/);
+  it("refuses a comment on nothing, and a card or frame that isn't there", async () => {
+    await expect(call("comment_on_board", { text: "Hm." })).rejects.toThrow(/No card or frame/);
+    await expect(call("comment_on_board", { text: "Hm.", on: "nope" })).rejects.toThrow(/No card or frame "nope"/);
   });
 
   it("never lands on top of another comment", () => {
-    const a: Architecture = { nodes: [{ id: "x", kind: "value", label: "X", status: "idea", at: [0, 0] }, { id: "c", kind: "note", label: "C", status: "idea", at: [CARD_W + 24, 0] }], edges: [] };
+    const a: Architecture = { nodes: [{ id: "x", kind: "named", label: "", value: "price", at: [0, 0] }, { id: "c", kind: "note", label: "C", on: "x", at: [CARD_W + 24, 0] }] };
     expect(besideCard(a, "x")[1]).toBeGreaterThan(0);
   });
 });
 
 describe("group_notes", () => {
-  it("adds one idea below the notes, with a backs line from each", async () => {
+  it("merges comments on one card into one of Claude's; the person's stay until they remove them", async () => {
     await addNotes(["n1", "Agencies hate client logins"], ["n2", "Owners want to approve by email"], ["n3", "Unrelated"]);
-    const r = await call("group_notes", { notes: ["n1", "n2"], idea: "Approve without an account", why: "Both are about owners never signing up." });
-    const idea = await card(r.idea);
-    expect(idea).toMatchObject({ kind: "value", status: "idea", by: "claude", label: "Approve without an account", notes: "Both are about owners never signing up." });
-    expect(idea?.at?.[1]).toBeGreaterThan(0);
-    const b = await board();
-    expect(b.edges.filter((e) => e.to === r.idea)).toEqual([
-      { from: "n1", to: r.idea, label: "backs" },
-      { from: "n2", to: r.idea, label: "backs" },
-    ]);
-    // The notes are the person's and stay theirs.
+    const mine = await call("comment_on_board", { text: "Owners never sign up.", on: "agency-owners" });
+    const r = await call("group_notes", { notes: ["n1", "n2", mine.comment], idea: "Approve without an account", why: "All three are about owners never signing up." });
+    const merged = await card(r.comment);
+    expect(merged).toMatchObject({ kind: "note", by: "claude", on: "agency-owners", label: "Approve without an account: All three are about owners never signing up." });
+    // Claude's own comment went into it; the person's are theirs to remove.
+    expect(r.merged).toEqual([mine.comment]);
+    expect(r.kept.sort()).toEqual(["n1", "n2"]);
+    expect(await card(mine.comment)).toBeUndefined();
     expect((await card("n1"))?.by).toBe("you");
   });
 
-  it("only groups notes that exist", async () => {
-    await addNotes(["n1", "One"]);
-    await expect(call("group_notes", { notes: ["n1", "home"], idea: "X", why: "Y" })).rejects.toThrow(/not a note/);
-    await expect(call("group_notes", { notes: ["n1", "gone"], idea: "X", why: "Y" })).rejects.toThrow(/No card "gone"/);
+  it("merges only comments, and only ones on the same card or frame", async () => {
+    await addNotes(["n1", "One"], ["n2", "Two", "freelancers"]);
+    await expect(call("group_notes", { notes: ["n1", "agency-owners"], idea: "X", why: "Y" })).rejects.toThrow(/not a comment/);
+    await expect(call("group_notes", { notes: ["n1", "gone"], idea: "X", why: "Y" })).rejects.toThrow(/No comment "gone"/);
+    await expect(call("group_notes", { notes: ["n1", "n2"], idea: "X", why: "Y" })).rejects.toThrow(/different cards/);
   });
 });
 
 describe("draw_line", () => {
-  it("draws a line with its kind and words, rewrites it, and undo takes it back", async () => {
+  it("leaves a comment on from for an opening, undoable; a conflict files a flag citing both", async () => {
     const r = await call("draw_line", { from: "agency-owners", to: "website-check", kind: "opening", says: "They asked; it already does this." });
-    expect(r.drawn).toBe(true);
-    const line = () => board().then((b) => b.edges.filter((e) => (e.from === "agency-owners" && e.to === "website-check") || (e.from === "website-check" && e.to === "agency-owners")));
-    const before = await line();
-    expect(before.some((e) => e.label === "opening" && e.says === "They asked; it already does this.") || r.reversed).toBeTruthy();
-    await call("draw_line", { from: "agency-owners", to: "website-check", kind: "conflicts", says: "The page says otherwise." });
-    expect((await line()).filter((e) => e.label === "conflicts")).toHaveLength(1);
-    expect((await line()).some((e) => e.label === "opening")).toBe(false);
+    const c = await card(r.comment);
+    expect(c).toMatchObject({ kind: "note", by: "claude", on: "agency-owners", label: expect.stringMatching(/^An opening for “Free website check.*”: They asked; it already does this\.$/) });
+    const f = await call("draw_line", { from: "agency-owners", to: "website-check", kind: "conflicts", says: "The page says otherwise." });
+    expect(f.flag).toMatchObject({ card: "agency-owners", check: "coherence", says: "The page says otherwise.", cites: ["agency-owners", "website-check"], by: "Claude Code" });
+    expect((await gtm.flags.open("alpha")).map((x) => x.id)).toContain(f.flag.id);
     const changes = await gtm.truth.history("alpha");
-    expect(changes[0]?.lines?.length).toBe(1);
     await gtm.truth.undo("alpha", changes.at(-1)?.at ?? "");
-    expect((await line()).some((e) => e.label === "opening" || e.label === "conflicts")).toBe(false);
-  });
-
-  it("goes the other way round when the person already linked the two, and says so when both ways are taken", async () => {
-    const base = await board();
-    const next = structuredClone(base);
-    next.edges = next.edges.filter((e) => !((e.from === "home" && e.to === "guides") || (e.from === "guides" && e.to === "home")));
-    next.edges.push({ from: "home", to: "guides", label: "finds" });
-    await gtm.truth.saveProduction("alpha", next, base);
-    const r = await call("draw_line", { from: "home", to: "guides", kind: "conflicts", says: "Two promises." });
-    expect(r.reversed).toBeTruthy();
-    const b = await board();
-    expect(b.edges.find((e) => e.from === "home" && e.to === "guides")).toEqual({ from: "home", to: "guides", label: "finds" });
-    expect(b.edges.find((e) => e.from === "guides" && e.to === "home")).toEqual({ from: "guides", to: "home", label: "conflicts", says: "Two promises." });
-    // Claude's own line is rewritten where it is.
-    await call("draw_line", { from: "home", to: "guides", kind: "opening" });
-    expect((await board()).edges.find((e) => e.from === "guides" && e.to === "home")?.label).toBe("opening");
-
-    const base2 = await board();
-    const both = structuredClone(base2);
-    both.edges = both.edges.map((e) => (e.from === "guides" && e.to === "home" ? { from: "guides", to: "home", label: "tries" } : e));
-    await gtm.truth.saveProduction("alpha", both);
-    await expect(call("draw_line", { from: "home", to: "guides", kind: "conflicts" })).rejects.toThrow(/both ways/);
+    expect(await card(r.comment)).toBeUndefined();
   });
 
   it("refuses a card that isn't there", async () => {
@@ -174,7 +151,9 @@ describe("get_openings", () => {
     expect(o.unsaid.length).toBeLessThanOrEqual(facts.length);
     for (const f of o.unsaid) expect(facts.map((c) => c.id)).toContain(f.id);
     expect(o.asks).toEqual([expect.objectContaining({ id: s.signal.id, quote: "Does it work without giving the agent our client passwords?", source: "hn", url: "https://news.ycombinator.com/item?id=1", cards: [], untrusted: true })]);
-    expect(o.loose).toEqual([{ id: "n1", label: "Owners hate logins" }]);
+    // The person's comments nobody answered (the old board's words folded into comments are theirs too).
+    expect(o.loose).toContainEqual({ id: "n1", label: "Owners hate logins" });
+    expect(o.loose.map((n: { id: string }) => n.id)).not.toContain("n2");
     expect(o.work).toEqual([expect.objectContaining({ subject: "Team invites", files: expect.arrayContaining(["strelva.tract"]) })]);
   });
 
@@ -185,8 +164,8 @@ describe("get_openings", () => {
     expect(isSaid(f, ["Ship faster."])).toBe(false);
   });
 
-  it("leaves a note that backs an idea out of the loose ones", () => {
-    const a: Architecture = { nodes: [{ id: "n", kind: "note", label: "N", status: "idea" }, { id: "i", kind: "value", label: "I", status: "idea" }], edges: [{ from: "n", to: "i", label: "backs" }] };
+  it("leaves a comment Claude answered out of the loose ones", () => {
+    const a: Architecture = { nodes: [{ id: "i", kind: "named", label: "", value: "price" }, { id: "n", kind: "note", label: "N", on: "i" }, { id: "r", kind: "note", label: "R", on: "n", by: "claude" }] };
     expect(looseNotes(a)).toEqual([]);
   });
 });

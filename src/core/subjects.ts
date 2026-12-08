@@ -2,11 +2,7 @@
 // channel, a market), each kept once with a stable id (docs/adr/0012). Cards, rule scopes, claims and
 // copy reference them by id; none of them owns the thing. Pure, so the web app can use it too.
 
-import { aSubjectKind, CHANNELS, type ArchNode, type ChannelId, type NodeKind, type Subject, type SubjectKind } from "./types.ts";
-
-// The cards that show a subject, and the kind of subject each shows.
-export const SUBJECT_OF_CARD: Partial<Record<NodeKind, SubjectKind>> = { audience: "audience", competitor: "rival", partner: "partner" };
-export const showsSubject = (k: NodeKind): boolean => k in SUBJECT_OF_CARD;
+import { aSubjectKind, CHANNELS, type ArchNode, type ChannelId, type Subject, type SubjectKind } from "./types.ts";
 
 // A site's domain without "www.", lowercase: the external id two records of one company share.
 export const domainOf = (url: string | null | undefined): string | null => {
@@ -46,32 +42,28 @@ export const freeSubjectId = (subjects: readonly Subject[], base: string): strin
 
 export const isChannelId = (s: string | undefined): s is ChannelId => !!s && (CHANNELS as readonly string[]).includes(s);
 
-// What a card shows of its subject: its name, line and address.
-export const cardText = (s: Subject): Pick<ArchNode, "label" | "notes" | "url"> => ({ label: s.name, notes: s.about, url: s.url });
-
-// The subject a card would make: its label, line and address, with the address's domain.
-export const subjectFromCard = (n: Pick<ArchNode, "label" | "notes" | "url">, id: string, kind: SubjectKind): Subject => {
+// A subject from a card's words: its label, line and address, with the address's domain.
+export const subjectFromCard = (n: { label: string; notes?: string; url?: string }, id: string, kind: SubjectKind): Subject => {
   const domain = domainOf(n.url);
   return { id, kind, name: n.label.trim() || id, ...(n.notes?.trim() ? { about: n.notes.trim() } : {}), ...(n.url ? { url: n.url } : {}), ...(domain ? { domain } : {}) };
 };
 
 // Everything that references subjects, in one shape so a merge moves every reference at once.
-export interface SubjectRefs<N extends Pick<ArchNode, "subject" | "audience"> = ArchNode, R extends { scope: string } = { scope: string }, C extends { subject?: string } = { subject?: string }> {
+export interface SubjectRefs<N extends Pick<ArchNode, "value"> = ArchNode, R extends { scope: string } = { scope: string }, C extends { subject?: string } = { subject?: string }> {
   subjects: Subject[];
   boards: { nodes: N[] }[];
   rules: R[];
   claims: C[];
 }
 
-// Fold `from` into `into`: every card, audience link, rule scope and claim that pointed at `from`
+// Fold `from` into `into`: every value card, rule scope and claim that pointed at `from`
 // points at `into`; `into` keeps its own name and takes what it was missing (a line, an address);
 // `from` goes, and its id (and any it had absorbed) stays in `into`'s history, so it still resolves.
 // Only two subjects of the same kind are the same thing.
-// Cards that pointed at `from` (as their subject or their audience) point at `into`.
-export const moveSubject = <N extends Pick<ArchNode, "subject" | "audience">>(nodes: N[], from: string, into: string): N[] =>
-  nodes.map((n) => (n.subject === from || n.audience === from ? { ...n, ...(n.subject === from ? { subject: into } : {}), ...(n.audience === from ? { audience: into } : {}) } : n));
+// Value cards that showed `from` (subject:<id>) show `into`.
+export const moveSubject = <N extends Pick<ArchNode, "value">>(nodes: N[], from: string, into: string): N[] => nodes.map((n) => (n.value === `subject:${from}` ? { ...n, value: `subject:${into}` } : n));
 
-export const mergeSubjects = <N extends Pick<ArchNode, "subject" | "audience">, R extends { scope: string }, C extends { subject?: string }>(w: SubjectRefs<N, R, C>, fromId: string, intoId: string, on: string): SubjectRefs<N, R, C> => {
+export const mergeSubjects = <N extends Pick<ArchNode, "value">, R extends { scope: string }, C extends { subject?: string }>(w: SubjectRefs<N, R, C>, fromId: string, intoId: string, on: string): SubjectRefs<N, R, C> => {
   const from = w.subjects.find((s) => s.id === fromId);
   const into = w.subjects.find((s) => s.id === intoId);
   if (!from) throw new Error(`No subject "${fromId}".`);
@@ -109,14 +101,11 @@ export const likelySame = (subjects: readonly Subject[]): [string, string][] => 
   return out;
 };
 
-// What's wrong with the cards' references, for a board an agent sends: a reference to no subject
-// with no label to make one from, or to a subject of another kind.
-export const subjectProblems = (nodes: readonly Pick<ArchNode, "id" | "kind" | "label" | "subject">[], subjects: readonly Subject[]): string[] =>
+// What's wrong with the cards' references, for a board an agent sends: a value card that shows a subject
+// the product doesn't have.
+export const subjectProblems = (nodes: readonly Pick<ArchNode, "id" | "value">[], subjects: readonly Subject[]): string[] =>
   nodes.flatMap((n) => {
-    if (!n.subject) return [];
-    const want = SUBJECT_OF_CARD[n.kind];
-    if (!want) return [`Card "${n.id}" is a ${n.kind}: only audience, competitor and partner cards reference a subject.`];
-    const s = findSubject(subjects, n.subject);
-    if (!s) return n.label?.trim() ? [] : [`Card "${n.id}" references "${n.subject}", which isn't a subject. Subjects: ${subjects.map((x) => x.id).join(", ") || "none yet"}.`];
-    return s.kind === want ? [] : [`Card "${n.id}" is a ${n.kind} card but "${s.id}" is ${aSubjectKind(s.kind)}.`];
+    if (!n.value?.startsWith("subject:")) return [];
+    const ref = n.value.slice(8);
+    return findSubject(subjects, ref) ? [] : [`Card "${n.id}" shows "${ref}", which isn't a subject. Subjects: ${subjects.map((x) => x.id).join(", ") || "none yet"}.`];
   });

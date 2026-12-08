@@ -35,7 +35,6 @@ export interface ThingPage {
   card: string;
   url: string;
   label: string;
-  audience: string | null;
   snapshot: ThingSnapshot | null;
   shot: ThingShot | null;
   // Why there's no picture (no browser here, the last try failed), in words. Null when there is one.
@@ -63,8 +62,6 @@ export interface ThingRival {
 export interface Things {
   pages: ThingPage[];
   rivals: ThingRival[];
-  // Places on the board with no address, so nothing real to show: named so they aren't lost.
-  unaddressed: { id: string; label: string }[];
   // Claude's new words for a fact, waiting on you: shown as a tracked change on the sentence.
   edits: { proposal: number; claim: string; text: string; why: string }[];
   // Where you put each thing on this canvas, by its id. Things you never moved lay themselves out.
@@ -129,7 +126,7 @@ const short = (iso: string): string => new Date(`${iso.slice(0, 10)}T12:00:00Z`)
 
 export const proofOf = (c: Claim): Proof => {
   const a = c.anchor;
-  const where = !a ? null : a.kind === "url" ? a.url : a.kind === "lines" ? `${a.path}:${a.from}` : a.kind === "route" ? a.route : a.kind === "stripe" ? `Stripe ${a.price}` : a.path;
+  const where = !a ? null : a.kind === "url" ? a.url : a.kind === "lines" ? `${a.path}:${a.from}` : a.kind === "route" ? a.route : a.kind === "stripe" ? `Stripe ${a.price}` : a.kind === "event" ? `event ${a.event}` : a.path;
   const on = c.confirmedOn ? c.confirmedOn.slice(0, 10) : null;
   const confirmed = c.status === "verified";
   if (!a) return { state: "none", where, confirmed: false, on, says: "Nothing proves it yet" };

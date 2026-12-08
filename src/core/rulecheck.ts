@@ -9,17 +9,11 @@ export const rulesFor = (rules: StrategyRule[], channel: ChannelId, audience: st
   return rules.filter((r) => r.scope === "global" || r.scope === `channel:${channel}` || groups.has(r.scope));
 };
 
-// The audience a piece of copy is for, by subject id: its card's own audience, the card's subject when
-// it's an audience card, else the subject of the one audience card linked straight to it. A card from
-// before subjects counts as its own id. "default" only when none is.
-export const audienceOf = (board: Pick<Architecture, "nodes" | "edges">, card: string | null | undefined): string => {
+// The audience a piece of copy is for, by subject id: the subject its card shows when that card is a
+// value card of one (subject:<id>). "default" otherwise.
+export const audienceOf = (board: Pick<Architecture, "nodes">, card: string | null | undefined): string => {
   const node = card ? board.nodes.find((n) => n.id === card) : undefined;
-  if (!node) return "default";
-  if (node.audience?.trim()) return node.audience.trim();
-  if (node.kind === "audience") return node.subject ?? node.id;
-  const linked = board.edges.flatMap((e) => (e.from === node.id ? [e.to] : e.to === node.id ? [e.from] : []));
-  const group = board.nodes.find((n) => n.kind === "audience" && linked.includes(n.id));
-  return group ? (group.subject ?? group.id) : "default";
+  return node?.value?.startsWith("subject:") ? node.value.slice(8) : "default";
 };
 
 const words = (t: string): number => (t.match(/\S+/g) ?? []).length;

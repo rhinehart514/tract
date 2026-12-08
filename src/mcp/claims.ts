@@ -16,6 +16,7 @@ const AnchorSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("url"), raw: z.string(), url: z.string() }),
   z.object({ kind: z.literal("route"), raw: z.string(), route: z.string(), file: z.string().describe("The page's file in the repo, where the route resolved; empty when no page serves it.") }),
   z.object({ kind: z.literal("stripe"), raw: z.string(), price: z.string() }),
+  z.object({ kind: z.literal("event"), raw: z.string(), event: z.string(), file: z.string().describe("Where the product's code sends the event; empty until the event check finds it.") }),
 ]);
 
 export const ClaimSchema = z.object({

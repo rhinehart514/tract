@@ -606,8 +606,6 @@ export interface Workspace {
   // Claude's last changes to the board, newest first; each can be undone.
   history: BoardChange[];
   evidence: Record<string, number[]>;
-  // Each card's list: its count, what's new this week, and its job (core/lists.ts).
-  lists: Record<string, import("./lists.ts").ListInfo>;
   previews: SurfacePreview[];
   requests: AgentRequest[];
   // The latest numbers per node, one per label, from connected tools.
@@ -651,6 +649,8 @@ export interface Workspace {
   // Every card on the open board as the read model resolves it (core/cards.ts): lens cards with their
   // object's words, copy with its frame's fit, numbers with their values.
   cards: import("./cards.ts").BoardCard[];
+  // The lines the board draws, derived from what the cards point at (wiresOf in core/cards.ts).
+  wires: import("./cards.ts").Wire[];
   // Races on the open board (core/race.ts): each arm's cards and numbers, and the verdict in plain words.
   races?: import("./race.ts").RaceView[];
   // Results recorded in the last 30 days, newest last (no people in them): what came back since you last looked.

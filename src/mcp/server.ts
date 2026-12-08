@@ -38,7 +38,7 @@ const ARCH_LATEST = 8;
 import { CHANNELS, SUBJECT_KINDS } from "../core/types.ts";
 
 // What every harness (Claude Code, Codex, Cursor, T3 Code) is told when it connects.
-const INSTRUCTIONS = `Tract holds a product's go-to-market in its .tract file: the bet, the board of cards, copy, facts tied to the code. The person watches every change live in the Tract app.
+const INSTRUCTIONS = `Tract holds a product's go-to-market in its .tract file: the bet, the board, copy, facts tied to the code. The board holds five things: value cards (the promise, the price, the offer, a fact or a subject used as a value), fact cards (a claim and its proof in the code), copy cards (copy drawn in its real frame), number cards (results by ref, a tool's reading, the bet's count), and frames (named regions). A card only points; its words come from what it points at. Comments sit on a card or a frame. The lines between cards are drawn from what they point at. The person watches every change live in the Tract app.
 Working fast:
 - When the person gives you a go-to-market task, call begin_run first with what they asked, in a few words. Every change you make until the next begin_run is grouped under it, so they keep or undo your work as one run.
 - Before a big or risky pass, save_checkpoint; restore_checkpoint takes your cards back to it (the person's cards are never touched). To try something wild without touching the main GTM, fork_gtm first.
@@ -48,8 +48,8 @@ Working fast:
 - Results come back by ref: every link in copy carries ?ref=<copy id>. With a read-only tool (Stripe, Vercel, PostHog, Gmail), record what came back with record_outcome; get_outcomes shows the totals and the bet's count.
 Thinking on the board with the person:
 - Call get_openings and bring what you find in this order: openings first (something people asked for that is already true and nobody has said), then conflicts (two things that disagree), then drift (recent work that serves nothing on the board or the bet).
-- Place an opening with draw_line kind opening and comment_on_board with an act; flag a conflict with draw_line kind conflicts, its says naming the disagreement; ask about drift with comment_on_board ("new intent, or a detour?").
-- When several of the person's notes are one idea, group_notes. Answer a note with comment_on_board on it.
+- Place an opening as a comment: comment_on_board on the card or frame where it should be said, with an act; flag a conflict with draw_line kind conflicts, its says naming the disagreement (it lands as a flag on the card); ask about drift with comment_on_board on the nearest card or frame ("new work for the bet, or a detour?").
+- When several comments on one card say one thing, group_notes merges them. Answer a comment with comment_on_board on it.
 - While you work, show_working says on the board what you're doing and where.
 - get_view shows what the person is looking at (picture: true for a PNG of it); place_cards puts new cards there without landing on anything; bind_card points one of your cards at a value, copy, fact or number.
 You never approve copy, confirm facts, keep your own changes or send anything; the person does that in the app.`;
@@ -372,7 +372,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     {
       title: "Get the board",
       description:
-        "How the product reaches people, as a graph: audiences, intents, surfaces (owned, programmatic, external, machine, embedded, generated, human, emergent), value, conversions, loops, partners and competitors, with edges between them. Audience, competitor and partner cards reference a subject (subject: its id, from get_subjects): their label, line and url are the subject's, so renaming one renames the subject everywhere, and deleting the card leaves the subject. A surface's audience is a subject id; subjects lists them all. Each card says who wrote it (by: you or claude), and may set its shape (entity, quote, page, metric, bet, statement, stage, channel, container, note) and area (portfolio, intelligence, strategy, distribution, creative, revenue, customer, experiments, operations); unset, both follow from its words and kind. Frames are named regions the person drew; a card is in the frame that holds its top-left corner. The product's file holds several GTMs as pages: this is the open one (page, pages). Also returns evidence (signal ids per card), numbers, briefs and your last changes. cards is every card as it reads: value, copy, fact and number cards with the words, frame fit and numbers of what they point at, so you don't resolve them yourself.",
+        "The product's board, in five kinds (docs/adr/0023). architecture.nodes holds each card as stored: named (value: promise, price, offer, fact:<id>, or subject:<id> for the buyer, a rival or a partner from get_subjects), fact (claim: an id from get_offer), copy (copy: an asset id, frame: the real place it's drawn in), number (source: results for a piece of copy, a tool's reading on a card, or the bet's count), and note (a comment: its words in label, on: the card or frame it's about, act: the one thing offered about it). A card stores only its pointer. architecture.frames are named regions; a card is in the frame that holds its top-left corner, and a frame's values set promise, price or offer for the copy inside it. cards is every card as it reads, resolved from what it points at (words, frame fit, numbers, flags), so you don't resolve them yourself. wires are the lines the board draws, derived from the pointers: uses (a value to copy that names it), proves (a fact to copy that cites it, or to the value showing it), counts (copy to the number reading its results). Each card says who wrote it (by: you or claude). The product's file holds several GTMs as pages: this is the open one (page, pages). Also returns subjects, evidence (signal ids per card), readings, briefs and your last changes.",
       inputSchema: z.object({
         product: z.string(),
         detail: z.array(z.enum(ARCH_DETAIL)).optional().describe("Also return these in full: results (every result by ref of the last 30 days, up to 500), requests (every request), history (every change). By default each comes as its latest few and a count, so the board reads the same size however busy the product is."),
@@ -411,7 +411,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     {
       title: "Change the board",
       description:
-        "Change the product's board: send the whole board as you want it (start from get_architecture and change it: add surfaces, loops, partners; mark ideas). It applies right away and the person can undo it. Cards a person wrote or edited (by: you) are never changed or removed: if you'd change one, say how in your answer instead. Node ids are lowercase-with-dashes; every surface needs a surface type; edges must join existing cards. To show a group of buyers, rival or partner that's already a subject, give the card subject: <id> (no label needed) instead of writing it again; set a surface's audience to a subject id. A new audience, competitor or partner card with no subject becomes a new subject. To add a channel or market subject, pass it in subjects. It changes the GTM that's open (the page the person is looking at). Keep the frames you got unless the person asked you to change them; to group new cards, place them inside a frame or add one. Say in description what you changed and why, in one plain sentence.",
+        "Change the product's board: send the whole board as you want it (start from get_architecture's architecture and change it). It applies right away and the person can undo it. Cards a person wrote or edited (by: you) are never changed or removed: if you'd change one, say how in your answer instead. Card ids are lowercase-with-dashes. Every card is one of five kinds and stores only its pointer: named (value: promise, price, offer, fact:<id> or subject:<id>), fact (claim), copy (copy and frame), number (source), or note, a comment, whose label is its words and whose on is the card or frame it's about (required). To show a group of buyers, rival or partner, use a named card with value subject:<id>; to add a subject first, pass it in subjects. There are no lines to send: the board draws them from the pointers. It changes the GTM that's open (the page the person is looking at). Keep the frames you got unless the person asked you to change them; to group new cards, place them inside a frame or add one. Say in description what you changed and why, in one plain sentence. Returns what changed, and cards and wires as the board now reads.",
       inputSchema: z.object({
         product: z.string(),
         description: z.string().max(300),
@@ -447,7 +447,8 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       const left = change.kept.length ? ` Left ${change.kept.length} of the person's cards as they are: ${change.kept.join(", ")}.` : "";
       if (request_id) await gtm.requests.attach(request_id, `${description} (${did}.)${left}`, named);
       await run(product, named, [], [`board:${change.at || "unchanged"}`]);
-      return text({ ...change, ...(subjects?.length ? { addedSubjects } : {}), summary: `${did}.${left}`, rev: await gtm.truth.rev(product), checks: await checkLine(product) });
+      const now = await gtm.workspace(product);
+      return text({ ...change, ...(subjects?.length ? { addedSubjects } : {}), summary: `${did}.${left}`, cards: now.cards, wires: now.wires, rev: now.rev, checks: await checkLine(product) });
     },
   );
 
@@ -468,9 +469,9 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
   server.registerTool(
     "record_reading",
     {
-      title: "Record a number on the map",
+      title: "Record a number on the board",
       description:
-        "Store a number from a connected tool (Vercel, PostHog, Stripe, Search Console…) that measures one node in production: visits to a page, signups from a listing, revenue from a loop. The map shows the latest per label next to the one before. Never invent numbers.",
+        "Store a number from a connected tool (Vercel, PostHog, Stripe, Search Console…) that measures one card in production: visits to a page, sign-ups from a listing, revenue. A number card with source { from: reading, card } shows the latest per label next to the one before. Never invent numbers.",
       inputSchema: z.object({
         product: z.string(),
         node_id: z.string(),
@@ -656,7 +657,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     {
       title: "Check the GTM",
       description:
-        "The product's go-to-market checks, like CI for code: the bet has a stop rule and a date; copy passes its checks and nothing out says what the code no longer backs; facts have proof; every card's link loads (checked now); live cards have a number; no frame is empty. status is pass, warn or fail. Fix the reds you can (fail first), and say which you can't and why.",
+        "The product's go-to-market checks, like CI for code: the bet has a stop rule and a date; copy passes its checks and nothing out says what the code no longer backs; facts have proof; every page a fact rests on loads (checked now); a number card reading a tool has a reading; numbers in comments and copy have a trail; no frame is empty. status is pass, warn or fail. Fix the reds you can (fail first), and say which you can't and why.",
       inputSchema: z.object({ product: z.string() }),
     },
     async ({ product }) => text(await gtm.checksNow(product)),
