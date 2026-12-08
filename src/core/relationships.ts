@@ -249,12 +249,16 @@ export const peopleLine = (c: StageCounts): string | null => {
 // ---- You asked, we shipped ----
 
 export interface Shipped {
-  // A commit (its short sha) or a piece of copy that went out (its id).
-  kind: "commit" | "copy";
+  // A merged change (its id), a commit (its short sha) or a piece of copy that went out (its id).
+  kind: "change" | "commit" | "copy";
   id: string;
-  // What it says: a commit's subject, or the copy's words.
+  // What it says: a change's or commit's title, or the copy's words.
   text: string;
   on: string;
+  // The link that makes it an answer, when it has one: the theme a change was built for, and the
+  // asks (signals) it or a piece of copy answers. Without either, only its words can suggest it.
+  theme?: string;
+  answers?: number[];
 }
 
 export interface AnsweredAsks {
@@ -262,6 +266,9 @@ export interface AnsweredAsks {
   theme: string;
   // The latest thing that shipped it.
   shipped: Shipped;
+  // True when the shipped thing is linked to the ask (built for its theme, or answering those asks).
+  // False when only its words name the theme: a suggestion the person confirms, never "it shipped".
+  sure: boolean;
   // Everyone still at "asked" whose ask on this theme came before it.
   people: { entity: number; name: string; email: string | null; signals: number[] }[];
 }
@@ -275,9 +282,11 @@ const stem = (w: string): string => {
   return w;
 };
 const words = (s: string): string[] => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 2 && !STOP.has(w)).map(stem);
+const themeOf = (t: string): string => t.replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
 
 // Whether a shipped thing's words name the theme: every word the theme carries, in any form
 // ("CSV export" matches "Export to CSV", "Exports CSVs"). A theme of only filler words names nothing.
+// Words alone only ever suggest that something shipped (answeredAsks' `sure: false`).
 export const answersTheme = (theme: string, text: string): boolean => {
   const want = words(theme);
   if (!want.length) return false;
@@ -285,32 +294,50 @@ export const answersTheme = (theme: string, text: string): boolean => {
   return want.every((w) => have.has(w));
 };
 
+// Whether a shipped thing is linked to one ask: it answers that signal, or it is a change built for
+// that theme and merged on or after the ask.
+const linked = (s: Shipped, theme: string, ask: { signal: number; on: string }): boolean =>
+  (s.answers ?? []).includes(ask.signal) || (!!s.theme && themeOf(s.theme) === theme && day(s.on) >= day(ask.on));
+const isLinked = (s: Shipped): boolean => !!s.theme || !!s.answers?.length;
+
 // Groups of asks a shipped change answers: per theme, the people still at "asked" whose ask came on
-// or before the latest thing that shipped it. Most people first.
+// or before the latest thing that shipped it. A group is sure when what shipped is linked to the ask;
+// one found only by words is a suggestion, and a person in a sure group is never in a suggestion.
+// Sure groups first, then most people first.
 export const answeredAsks = (rs: Relationship[], shipped: Shipped[]): AnsweredAsks[] => {
   const groups = new Map<string, AnsweredAsks>();
+  // The newest; on a tie (two commits in one second), the first given: git lists the newest first.
+  const latest = (xs: Shipped[]) => [...xs].sort((x, y) => y.on.localeCompare(x.on))[0];
   for (const r of rs) {
     if (r.stage !== "asked") continue;
     for (const a of r.asks) {
       for (const theme of a.themes) {
-        const t = theme.trim().toLowerCase();
-        const answer = shipped.filter((s) => day(s.on) >= day(a.on) && answersTheme(t, s.text)).sort((x, y) => (x.on < y.on ? 1 : -1))[0];
+        const t = themeOf(theme);
+        const strong = latest(shipped.filter((s) => linked(s, t, a)));
+        // Words never stand in for a link: a linked thing that answers other asks doesn't suggest this one.
+        const answer = strong ?? latest(shipped.filter((s) => !isLinked(s) && day(s.on) >= day(a.on) && answersTheme(t, s.text)));
         if (!answer) continue;
-        const g = groups.get(t) ?? { theme: t, shipped: answer, people: [] };
+        const sure = !!strong;
+        const key = `${sure ? "sure" : "maybe"}:${t}`;
+        const g = groups.get(key) ?? { theme: t, shipped: answer, sure, people: [] };
         if (answer.on > g.shipped.on) g.shipped = answer;
         const me = g.people.find((p) => p.entity === r.entity.id);
         if (me) {
           if (!me.signals.includes(a.signal)) me.signals.push(a.signal);
         } else g.people.push({ entity: r.entity.id, name: r.entity.name, email: addressOf(r.entity.email), signals: [a.signal] });
-        groups.set(t, g);
+        groups.set(key, g);
       }
     }
   }
   // In each group, whoever asked first comes first.
   const firstAsk = new Map(rs.map((r) => [r.entity.id, r.asks.map((a) => a.on).sort()[0] ?? ""]));
   for (const g of groups.values()) g.people.sort((a, b) => (firstAsk.get(a.entity) ?? "").localeCompare(firstAsk.get(b.entity) ?? "") || a.entity - b.entity);
+  // Someone a linked change answers is never also in a suggestion for that theme.
+  const sureOf = new Map<string, Set<number>>();
+  for (const g of groups.values()) if (g.sure) sureOf.set(g.theme, new Set(g.people.map((p) => p.entity)));
+  for (const g of groups.values()) if (!g.sure) g.people = g.people.filter((p) => !sureOf.get(g.theme)?.has(p.entity));
   // One person in two themes answered by the same change shows once, under the theme with more people.
-  const sorted = [...groups.values()].sort((a, b) => b.people.length - a.people.length || a.theme.localeCompare(b.theme));
+  const sorted = [...groups.values()].sort((a, b) => Number(b.sure) - Number(a.sure) || b.people.length - a.people.length || a.theme.localeCompare(b.theme));
   const seen = new Map<number, string>();
   return sorted
     .map((g) => ({
@@ -324,6 +351,11 @@ export const answeredAsks = (rs: Relationship[], shipped: Shipped[]): AnsweredAs
     }))
     .filter((g) => g.people.length);
 };
+
+// What the person reads for a suggestion: words only, so a question, never "it shipped".
+export const maybeShippedTitle = (theme: string): string => `Looks like ${theme} may have shipped: say so?`;
+// The Inbox id of a suggestion for one theme.
+export const maybeShippedId = (theme: string): string => `maybe-shipped-${slugify(theme, 50) || "theme"}`;
 
 // The copy id the replies to one group are drafted under: asked-csv-export.
 export const askedAssetId = (theme: string): string => `asked-${slugify(theme, 50) || "theme"}`;

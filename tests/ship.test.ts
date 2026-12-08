@@ -11,6 +11,7 @@ import { createGtm, type Gtm } from "../src/app.ts";
 import { createAgentRunner, type AgentRunner, type QueryFn } from "../src/canvas/runner.ts";
 import { localDay } from "../src/core/dates.ts";
 import { refsIn } from "../src/core/ref.ts";
+import { firstTouchFaults } from "../src/core/firsttouch.ts";
 import { askThemes, buildOf, shippedDrafts, shippedId } from "../src/core/ship.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { memoryStore } from "../src/shared/store.ts";
@@ -83,6 +84,26 @@ describe("what people asked for", () => {
     expect(post).toMatchObject({ replies: [3], items: [], noEmail: 1 });
     expect(shippedId("CSV export!", 12, "Landlords at $295")).toBe("asked-csv-export-12-landlords-at-295");
   });
+
+  it("drafts a reply to post where they asked for each asker with no email, beside the email template: a link with its own ref to someone told, a first touch to someone never told", () => {
+    const [t] = askThemes([sig(1, 1, "csv export", "a"), sig(3, 2, "csv export", "I export by hand every Monday, a CSV would save me"), sig(4, 3, "csv export", "CSV?")], [...people, { id: 3, kind: "person" as const, name: "Cy Vale", email: null }]);
+    if (!t) throw new Error("no theme");
+    const askers = t.askers.map((a) => ({ ...a, branch: "main", told: a.entity !== 2 }));
+    const drafts = shippedDrafts({ theme: "csv export", change: 9, what: "Export reports to CSV.", site: "https://kitshop.example/", main: "main", askers });
+    expect(drafts.map((d) => [d.id, d.kind, d.replies, d.people])).toEqual([
+      ["asked-csv-export-9", "email", [1], 1],
+      ["asked-csv-export-9-reply-1", "post", [3], 1],
+      ["asked-csv-export-9-reply-2", "post", [4], 1],
+    ]);
+    const [, never, told] = drafts;
+    // Ben was never told: a pointer to what he asked and one question; no link, no ref, no pitch, and
+    // none of his words in the copy (it lives in the .tract file).
+    expect(never?.body).toBe("You asked for csv export. That's in now. Does it do what you needed?");
+    expect(firstTouchFaults(never?.body ?? "", ["I export by hand every Monday, a CSV would save me"], ["Kitshop"])).toEqual([]);
+    // Cy was told before: the link, carrying this reply's own ref.
+    expect(refsIn(told?.body ?? "")).toEqual(["asked-csv-export-9-reply-2"]);
+    expect(`${never?.body} ${told?.body}`).not.toMatch(/Ben|Cy|@/);
+  });
 });
 
 // ---- the whole chain ----
@@ -141,9 +162,10 @@ describe("an ask to a pull request to 'it shipped', end to end", () => {
     // Someone who asked about something else, with overlapping words, is not an asker of this.
     const eve = await ask("Eve Lin", "eve@other.test", "Export to PDF?", "PDF export");
 
-    // The ask, where asks show: one decision in the Inbox (Dee's find is on her branch's card), with Build it on it.
+    // The ask, where asks show: one decision in the Inbox, with Build it on it. Dee's find is pinned to
+    // her branch's card and still counts, as People counts it: the Inbox and People agree.
     let items = await gtm.waiting(P);
-    expect(items.find((t) => t.kind === "find" && t.ref?.theme === "csv export")).toMatchObject({ title: "2 people asked about csv export" });
+    expect(items.find((t) => t.kind === "find" && t.ref?.theme === "csv export")).toMatchObject({ title: "3 people asked about csv export" });
     expect((await gtm.asks(P)).map((t) => [t.theme, t.askers.length])).toEqual([
       ["csv export", 3],
       ["pdf export", 1],
@@ -161,7 +183,7 @@ describe("an ask to a pull request to 'it shipped', end to end", () => {
     expect(prompts[0]).toContain("“Can I export the sensor logs to CSV?”");
     expect(gh.bodies()).toContain('When it merges, Tract drafts "it shipped" to each of them');
     items = await gtm.waiting(P);
-    expect(items.find((t) => t.kind === "find" && t.ref?.theme === "csv export")).toMatchObject({ title: "2 people asked about csv export. Built: the pull request waits on your merge", ref: { change: started.id } });
+    expect(items.find((t) => t.kind === "find" && t.ref?.theme === "csv export")).toMatchObject({ title: "3 people asked about csv export. Built: the pull request waits on your merge", ref: { change: started.id } });
 
     // The person merges on GitHub; the watch sees it and the replies are drafted at once.
     gh.state("MERGED");
@@ -222,6 +244,78 @@ describe("an ask to a pull request to 'it shipped', end to end", () => {
     const b = (await gtm.branches(P)).find((x) => x.id === branch);
     expect(b).toMatchObject({ results: { payment: 1 }, mergeable: true });
     expect(git(dir, "rev-parse", "--abbrev-ref", "HEAD")).toBe("my-work");
+  });
+
+  it("never calls an ask shipped on a commit's words: it asks, the person says so or not, and everyone who asked hears back", async () => {
+    const ask = async (name: string, email: string | null, said: string, url: string) =>
+      (await gtm.signal.addSignal({ product: P, kind: "person", title: said, evidence: said, sourceName: "X", sourceUrl: url, themes: ["Slack alerts"], observedAt: localDay(), entity: { kind: "person", name, ...(email ? { email } : {}) } })).signal.id;
+    const ana = await ask("Ana Ruiz", "ana@agency.test", "Could it ping our Slack when a sensor trips?", "https://x.com/ana/status/1");
+    const ben = await ask("Ben Ode", null, "Slack alerts would be perfect for my rentals", "https://x.com/ben/status/2");
+    const commit = (subject: string) => {
+      writeFileSync(join(dir, "src/alerts.php"), `<?php // ${subject}\n`);
+      git(dir, "add", "-A");
+      git(dir, "commit", "-q", "-m", subject);
+    };
+    // A commit that merely says "Slack alerts", before anything was built: a question, not "it shipped".
+    commit("Slack alerts");
+    let items = await gtm.waiting(P);
+    expect(items.filter((t) => t.kind === "asked").map((t) => t.title)).toEqual(["Looks like slack alerts may have shipped: say so?"]);
+    expect(items.some((t) => /It shipped/.test(t.title))).toBe(false);
+    expect((await gtm.assets.list(P)).some((a) => a.id.startsWith("asked-"))).toBe(false);
+    expect((await gtm.changes.list(P)).length).toBe(0);
+    // The home has read it (and cached its row) before the person answers.
+    const homeAsks = async () => JSON.stringify((await gtm.home()).decisions).includes("maybe-shipped-slack-alerts");
+    expect(await homeAsks()).toBe(true);
+    // Not yet: the suggestion goes, until something newer names the theme, from the home too.
+    expect(await gtm.settleShipped(P, "slack alerts", false)).toBeNull();
+    expect((await gtm.waiting(P)).some((t) => t.kind === "asked")).toBe(false);
+    expect(await homeAsks()).toBe(false);
+    await expect(gtm.settleShipped(P, "slack alerts", true)).rejects.toThrow(/Nothing suggests/);
+    commit("Send Slack alerts when a sensor trips");
+    expect((await gtm.waiting(P)).find((t) => t.kind === "asked")?.id).toBe("maybe-shipped-slack-alerts");
+
+    // The person says so: a merged change answering exactly those asks, and "it shipped" to both of them.
+    const c = await gtm.settleShipped(P, "Slack alerts", true);
+    if (!c) throw new Error("no change");
+    expect(c).toMatchObject({ status: "merged", theme: "slack alerts", title: "Send Slack alerts when a sensor trips", answers: [ana, ben] });
+    const mail = `asked-slack-alerts-${c.id}`;
+    const post = `${mail}-reply-1`;
+    expect(c.replies).toEqual([mail, post]);
+    const copy = await gtm.assets.list(P);
+    expect(copy.find((a) => a.id === mail)).toMatchObject({ kind: "email", replies: [ana] });
+    // Ben has no email and nobody told him anything: a first touch to post where he asked, checked as one.
+    const reply = copy.find((a) => a.id === post);
+    expect(reply).toMatchObject({ kind: "post", replies: [ben], items: [] });
+    expect(reply?.body).not.toMatch(/https?:|ref=/);
+    const checks = (await gtm.assets.verdict(P, reply as NonNullable<typeof reply>)).checks;
+    expect(checks.find((x) => x.id === "first_touch")).toMatchObject({ ok: true });
+    // Both wait in the Inbox, each its own decision; the post isn't also a piece of copy beside it.
+    items = await gtm.waiting(P);
+    expect(items.filter((t) => t.kind === "asked").map((t) => [t.title, t.ref?.asset])).toEqual([
+      ["1 person asked for slack alerts. It shipped; the replies are drafted", mail],
+      ["1 person asked for slack alerts. It shipped; the replies are drafted", post],
+    ]);
+    expect(items.some((t) => t.kind === "copy" && t.ref?.asset === post)).toBe(false);
+    expect(items.some((t) => t.id.startsWith("maybe-shipped-"))).toBe(false);
+    // Nobody is left at "asked" without a reply drafted.
+    expect((await gtm.asks(P)).find((t) => t.theme === "slack alerts")?.replies.map((r) => [r.kind, r.people])).toEqual([
+      ["email", 1],
+      ["post", 1],
+    ]);
+  });
+
+  it("counts an ask pinned to a branch's card in the Inbox, the same as People does", async () => {
+    await gtm.truth.addPage(P, "Landlords", false);
+    const arch = await gtm.truth.architecture(P);
+    await gtm.truth.saveProduction(P, { ...arch, nodes: [...arch.nodes, { id: "landlords", kind: "audience", label: "Landlords", status: "idea" }] });
+    const ask = async (name: string) => (await gtm.signal.addSignal({ product: P, kind: "person", title: `${name} wants dark mode`, evidence: `Dark mode, please (${name})`, sourceName: "Reddit", sourceUrl: `https://reddit.example/${name}`, themes: ["dark mode"], observedAt: localDay(), entity: { kind: "person", name } })).signal.id;
+    await ask("Ana");
+    await gtm.truth.linkEvidence(P, "landlords", await ask("Ben"));
+    await gtm.truth.linkEvidence(P, "landlords", await ask("Cy"));
+    const inbox = (await gtm.waiting(P)).find((t) => t.ref?.theme === "dark mode");
+    const people = (await gtm.asks(P)).find((t) => t.theme === "dark mode");
+    expect(inbox?.title).toBe("3 people asked about dark mode");
+    expect(inbox?.ref?.signals?.length).toBe(people?.askers.length);
   });
 
   it("lets an agent propose the build with its theme, but never start, merge or send it", async () => {

@@ -56,6 +56,9 @@ export interface CodeChanges {
   refresh(product: string): Promise<CodeChange[]>;
   // What waits on the person: a proposal to start, a pull request to merge, a run that failed.
   items(product: string): Promise<GateItem[]>;
+  // The person said something that already went out shipped what people asked for: a change that is
+  // merged from the start, for that theme and exactly those asks, with no pull request of its own.
+  shipped(product: string, c: { title: string; theme: string; answers: number[]; by: string }): Promise<CodeChange>;
   // The "it shipped" copy drafted for a merged change's askers.
   drafted(id: number, replies: string[]): Promise<CodeChange>;
   // After a restart: a change still marked running lost its run.
@@ -322,6 +325,25 @@ export const createCodeChanges = (db: Sql, requests: AgentRequests, ports: Chang
             return { id: `change-${c.id}`, kind: "change", title: `Change the product: ${c.title}`, sub: `${c.why ? `${firstSentence(c.why)} ` : ""}Claude prepares a pull request (up to ${money(BUDGETS_USD.change)}); merging it is your yes.`, ref };
         }
       });
+    },
+    async shipped(product, p) {
+      const title = line(p.title).slice(0, 120) || `Shipped ${p.theme}`;
+      const theme = line(p.theme).toLowerCase().slice(0, 80);
+      if (!theme) throw new GtmError("Say what people asked for.", 400, "invalid");
+      const answers = [...new Set(p.answers.filter((x) => Number.isInteger(x)))];
+      const now = new Date().toISOString();
+      const made = await db.one(
+        "insert into code_changes (product, card, title, change, why, proposed_by, theme, answers, status, done_at) values (?, '', ?, ?, ?, ?, ?, ?, 'merged', ?) returning id",
+        product,
+        title,
+        `Already shipped: ${title}`,
+        "The person said it shipped what people asked for.",
+        p.by,
+        theme,
+        JSON.stringify(answers),
+        now,
+      );
+      return get(num(made?.id));
     },
     drafted: async (id, replies) => set(id, { replies: JSON.stringify([...new Set(replies)]) }),
     recover: async () => (await db.run("update code_changes set status = 'failed', error = 'Tract stopped while Claude was preparing this. Try again.' where status = 'running'")).changes,

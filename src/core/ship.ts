@@ -128,45 +128,61 @@ const slug = (s: string, n: number): string => slugify(s, n).replace(/-+$/, "");
 // The id "it shipped" copy is drafted under. Never names a person; unique per change and branch.
 export const shippedId = (theme: string, change: number, branch: string | null): string => ["asked", slug(theme, 40) || "theme", String(change), ...(branch ? [slug(branch, 30) || "branch"] : [])].join("-");
 
-// The "it shipped" replies for a merged change: one per branch its askers are on (main when a find is
-// pinned nowhere else). The words name what shipped and link to the product with this copy's ref.
-export const shippedDrafts = (o: { theme: string; change: number; what: string; site: string | null; main: string; askers: (Asker & { branch: string })[] }): ShippedDraft[] => {
+// What "it shipped" says to someone who was never told anything: a first touch (./firsttouch.ts), so
+// it points to what they asked and asks one question, with no link, no ref and no pitch. The link waits
+// until they answer. It points rather than quotes: the copy lives in the .tract file, and their words
+// stay on this machine (docs/adr/0002, 0011).
+export const shippedFirstTouch = (theme: string): string => `You asked for ${theme}. That's in now. Does it do what you needed?`;
+
+// The "it shipped" replies for a merged change, per branch its askers are on (main when a find is
+// pinned nowhere else): an email template filled in for each asker with an address, and a reply to
+// post where they asked for each asker without one. A reply to someone already told links to the
+// product with its own ref; one to someone never told is a first touch, their words and a question.
+export const shippedDrafts = (o: { theme: string; change: number; what: string; site: string | null; main: string; askers: (Asker & { branch: string; told?: boolean })[] }): ShippedDraft[] => {
   const what = o.what.trim().replace(/[.!]+$/, "");
-  const byBranch = new Map<string, (Asker & { branch: string })[]>();
+  const byBranch = new Map<string, (Asker & { branch: string; told?: boolean })[]>();
   for (const a of o.askers) byBranch.set(a.branch || o.main, [...(byBranch.get(a.branch || o.main) ?? []), a]);
   // Main first, then branches in the order their askers came.
   const order = [...byBranch.keys()].sort((a, b) => (a === o.main ? -1 : b === o.main ? 1 : 0));
-  return order.map((branch): ShippedDraft => {
+  return order.flatMap((branch): ShippedDraft[] => {
     const askers = byBranch.get(branch) ?? [];
     const id = shippedId(o.theme, o.change, branch === o.main ? null : branch);
-    const link = o.site ? tagUrl(o.site, id) : "";
     const emailed = askers.filter((a) => a.email);
-    const replies = [...new Set(askers.flatMap((a) => a.signals))];
-    const noEmail = askers.length - emailed.length;
-    if (emailed.length)
-      return {
+    const posted = askers.filter((a) => !a.email);
+    const out: ShippedDraft[] = [];
+    if (emailed.length) {
+      const link = o.site ? tagUrl(o.site, id) : "";
+      out.push({
         id,
         gtm: branch,
         kind: "email",
         // An email subject fits a phone (35 characters, src/core/distribution.ts).
         title: `It shipped: ${o.theme}`.length <= 35 ? `It shipped: ${o.theme}` : "What you asked for shipped",
         body: [`Hi {item.name},`, `You asked for ${o.theme}. It shipped: ${what}.`, link, "Does it do what you needed?"].filter(Boolean).join("\n\n"),
-        replies,
+        replies: [...new Set(emailed.flatMap((a) => a.signals))],
         items: emailed.map((a) => ({ to: a.email as string, with: { name: firstName(a.name) || "there" } })),
-        people: askers.length,
-        noEmail,
-      };
-    return {
-      id,
-      gtm: branch,
-      kind: "post",
-      title: "",
-      body: [`You asked for ${o.theme}, and it shipped: ${what}.`, link, "Does it do what you needed?"].filter(Boolean).join(" "),
-      replies,
-      items: [],
-      people: askers.length,
-      noEmail,
-    };
+        people: emailed.length,
+        noEmail: 0,
+      });
+    }
+    // One reply per asker without an address, posted where they asked. The only one on a branch with
+    // no template keeps the branch's id; the rest are numbered after it.
+    posted.forEach((a, i) => {
+      const pid = !emailed.length && posted.length === 1 ? id : `${id}-reply-${i + 1}`;
+      const link = o.site ? tagUrl(o.site, pid) : "";
+      out.push({
+        id: pid,
+        gtm: branch,
+        kind: "post",
+        title: "",
+        body: a.told === false ? shippedFirstTouch(o.theme) : [`You asked for ${o.theme}, and it shipped: ${what}.`, link, "Does it do what you needed?"].filter(Boolean).join(" "),
+        replies: [...new Set(a.signals)],
+        items: [],
+        people: 1,
+        noEmail: 1,
+      });
+    });
+    return out;
   });
 };
 

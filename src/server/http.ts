@@ -640,6 +640,11 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     // Build what people asked for: the person's yes starts a change that remembers who asked, and its
     // merge drafts "it shipped" to them (docs/done.md step 10).
     .post("/api/products/:product/asks/build", valid("json", z.object({ theme: z.string().min(1).max(80) })), async (c) => c.json(await gtm.buildAsk(c.req.param("product"), c.req.valid("json").theme, runner)))
+    // The person's word on a suggestion that something already out shipped an ask (words only suggest it).
+    .post("/api/products/:product/asks/shipped", valid("json", z.object({ theme: z.string().min(1).max(80), shipped: z.boolean() })), async (c) => {
+      const b = c.req.valid("json");
+      return c.json({ change: await gtm.settleShipped(c.req.param("product"), b.theme, b.shipped) });
+    })
     .post("/api/changes/:id/start", async (c) => c.json(await gtm.changes.start(id(c.req.param("id")), runner)))
     .delete("/api/changes/:id", async (c) => c.json(await gtm.changes.dismiss(id(c.req.param("id")))))
     .delete("/api/requests/:id", async (c) => {

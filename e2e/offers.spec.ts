@@ -72,6 +72,27 @@ test("Compare shows each GTM's offer, and changes one in place", async ({ page }
   await shot(compare, "compare");
 });
 
+test("a promise branch that pins main's buyers says only its promise is its own", async ({ page }) => {
+  const gtm = await createGtm(await storeOf());
+  try {
+    const id = await gtm.truth.addPage("strelva", "Know by morning", false);
+    // Pinned to main's buyers, so main stays one variable (as a branch from main does), and a promise of its own.
+    const main = (await gtm.truth.pages("strelva")).pages.find((p) => p.id === "main")?.offer;
+    const subjects = (await gtm.truth.subjects("strelva")).filter((x) => main?.audiences.some((a) => a.who === x.name)).map((x) => x.id);
+    await gtm.truth.setGtmOffer("strelva", id, { message: "Know by morning which client site broke.", ...(subjects.length ? { audiences: subjects } : {}) });
+    expect((await gtm.truth.pages("strelva")).pages.find((p) => p.id === id)?.offer.own).toEqual(["promise", "audiences"]);
+    await page.reload();
+    await command(page, "Compare branches");
+    const compare = page.getByRole("dialog", { name: /^Compare main and 1 branch/ });
+    const branch = compare.getByRole("region", { name: "Know by morning" });
+    await expect(branch.getByText("Its own promise", { exact: true })).toBeVisible();
+    await expect(compare.getByText(/Its own promise and buyers|buyers and/)).toHaveCount(0);
+    await compare.screenshot({ path: "e2e/.run/compare-own-promise.png" });
+  } finally {
+    await gtm.close();
+  }
+});
+
 test("copy names {price}, reads filled in, and asks for a fresh look when the price changes", async ({ page }) => {
   const gtm = await createGtm(await storeOf());
   try {

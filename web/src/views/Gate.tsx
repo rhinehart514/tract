@@ -99,6 +99,11 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null, noAgent = 
     case "ship":
       return { label: "Write it up", open: (a) => a.ship() };
     case "asked": {
+      // Only words suggest it shipped: the person says so, and "it shipped" is drafted to those who asked.
+      if (t.id.startsWith("maybe-shipped-")) {
+        const theme = t.ref?.theme ?? "";
+        return { label: "Yes, it shipped", run: () => api.settleShipped(product, theme, true), hold: true };
+      }
       if (t.ref?.asset) {
         const asset = t.ref.asset;
         return { label: t.sub.startsWith("Approved") ? "Send them" : "Read the replies", open: (a) => a.openAsset(asset) };
@@ -313,6 +318,11 @@ export function Gate({ product, items, bet, actions, onChanged, flat = false }: 
                 {t.kind === "fact" && t.ref?.claim && (
                   <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.dropClaim(product, t.ref?.claim ?? ""), saidOf("Drop it"))}>
                     Drop it
+                  </Button>
+                )}
+                {t.kind === "asked" && t.id.startsWith("maybe-shipped-") && (
+                  <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.settleShipped(product, t.ref?.theme ?? "", false), saidOf("Not yet"))}>
+                    Not yet
                   </Button>
                 )}
                 {t.kind === "find" && t.ref?.theme && t.ref.change === undefined && (

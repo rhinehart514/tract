@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { localDay } from "../src/core/dates.ts";
 import { scoreOf } from "../src/core/decide.ts";
-import { answeredAsks, answersTheme, askedAssetId, countsOf, peopleLine, QUIET_DAYS, relationshipsOf, stageOf, type RelationshipInput, type Shipped } from "../src/core/relationships.ts";
+import { answeredAsks, answersTheme, askedAssetId, countsOf, maybeShippedId, maybeShippedTitle, peopleLine, QUIET_DAYS, relationshipsOf, stageOf, type RelationshipInput, type Shipped } from "../src/core/relationships.ts";
 import type { GateItem } from "../src/core/types.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { memoryStore } from "../src/shared/store.ts";
@@ -141,6 +141,26 @@ describe("you asked, we shipped", () => {
     expect(answeredAsks(rels({ signals: [sig(10, 1)] }), [commit("Fix login")])).toEqual([]);
   });
 
+  it("calls it shipped only through a link: a change built for the theme or copy answering those asks; words alone are a suggestion", () => {
+    const all = rels({ signals: [sig(10, 1, { themes: ["slack alerts"], evidence: "Slack alerts?" }), sig(11, 2, { themes: ["slack alerts"], evidence: "Ping me in Slack" })] });
+    // A commit that merely says "Slack alerts", before anything was built: a suggestion, never sure.
+    const [words] = answeredAsks(all, [commit("Slack alerts")]);
+    expect(words).toMatchObject({ theme: "slack alerts", sure: false, people: [{ entity: 1 }, { entity: 2 }] });
+    // A change merged for the theme is sure, and carries everyone who asked before it merged.
+    const built: Shipped = { kind: "change", id: "7", text: "Post alerts to a Slack channel", on: "2026-12-05", theme: "Slack alerts", answers: [10] };
+    expect(answeredAsks(all, [built, commit("Slack alerts")])).toEqual([expect.objectContaining({ theme: "slack alerts", sure: true, shipped: built, people: [expect.objectContaining({ entity: 1 }), expect.objectContaining({ entity: 2 })] })]);
+    // Copy that went out answering one ask is sure for that ask only; the other asker stays a suggestion
+    // only if words name it, and a linked piece of copy never suggests anything by its words.
+    const post: Shipped = { kind: "copy", id: "launch", text: "Slack alerts are here", on: "2026-12-05", answers: [11] };
+    expect(answeredAsks(all, [post]).map((g) => [g.sure, g.people.map((p) => p.entity)])).toEqual([[true, [2]]]);
+    expect(answeredAsks(all, [post, commit("Slack alerts")]).map((g) => [g.sure, g.people.map((p) => p.entity)])).toEqual([
+      [true, [2]],
+      [false, [1]],
+    ]);
+    expect(maybeShippedTitle("slack alerts")).toBe("Looks like slack alerts may have shipped: say so?");
+    expect(maybeShippedId("Slack alerts")).toBe("maybe-shipped-slack-alerts");
+  });
+
   it("ranks above a single find or telling everyone what shipped, and drafted replies above one piece of copy", () => {
     const it = (kind: GateItem["kind"], ref: GateItem["ref"] = null, sub = ""): GateItem => ({ id: kind, kind, title: "", sub, ref });
     expect(scoreOf(it("asked"), null)).toBeGreaterThan(scoreOf(it("find"), null));
@@ -202,62 +222,62 @@ describe("relationships, end to end", () => {
     const finds = (await gtm.waiting(P)).filter((t) => t.kind === "find");
     expect(finds).toEqual([expect.objectContaining({ id: "finds-csv-export", title: "3 people asked about csv export", ref: { signals: [...asked].reverse(), theme: "csv export" } })]);
 
-    // It ships.
+    // A commit whose words name it: only a suggestion, never "it shipped". Nothing is drafted.
     writeFileSync(join(dir, "export.ts"), "export const toCsv = () => '';\n");
     git("add", ".");
     git("commit", "-q", "-m", "Export reports to CSV");
     let items = await gtm.waiting(P);
     const decision = items.find((t) => t.kind === "asked");
-    expect(decision).toMatchObject({ id: "asked-csv-export", title: "3 people asked for csv export. It shipped", ref: { signals: asked, theme: "csv export" } });
-    expect(decision?.sub).toBe("“Export reports to CSV” went out " + new Date(`${daysAgo(0)}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" }) + ".");
+    expect(decision).toMatchObject({ id: "maybe-shipped-csv-export", title: "Looks like csv export may have shipped: say so?", ref: { signals: asked, theme: "csv export" } });
+    expect(decision?.sub).toBe("“Export reports to CSV” went out " + new Date(`${daysAgo(0)}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" }) + ' and names it; 3 people asked for it. Say so and Tract drafts "it shipped" to each of them.');
+    expect(items.some((t) => t.title.includes("It shipped"))).toBe(false);
+    expect((await gtm.assets.list(P)).some((a) => a.id.startsWith("asked-"))).toBe(false);
     // One decision in place of three finds.
     expect(items.filter((t) => t.kind === "find")).toHaveLength(0);
     // It's on the portfolio's ranked list too, and the row counts people without naming them.
     const home = await gtm.home();
     expect(home.decisions.some((d) => d.product === P && d.kind === "asked")).toBe(true);
     expect(home.products.find((r) => r.product === P)?.people).toBe("3 asked");
-
-    // Claude drafts one email filled in for each, through the ordinary suggest path. It sends nothing.
-    const rel = (await tool("get_relationships").handler({ product: P, stage: "asked" })).structuredContent as { relationships: { entity: { email: string; name: string } }[]; line: string };
+    const rel = (await tool("get_relationships").handler({ product: P, stage: "asked" })).structuredContent as { line: string };
     expect(rel.line).toBe("3 asked");
-    await gtm.assets.suggest(P, "asked-csv-export", {
-      kind: "email",
-      replies: asked,
-      items: rel.relationships.map((r) => ({ to: r.entity.email, with: { name: r.entity.name.split(" ")[0] ?? "" } })),
-      title: "CSV export is here",
-      body: "Hi {item.name}, you asked for a way to export reports to CSV. It's in now: open any report and pick Export.",
-      why: "Three people asked for this; it shipped today.",
-      by: "claude",
-    });
-    items = await gtm.waiting(P);
-    expect(items.find((t) => t.kind === "asked")).toMatchObject({ title: "3 people asked for csv export. It shipped; the replies are drafted", sub: "Read one, then say yes to all of them.", ref: { asset: "asked-csv-export" } });
-    // The drafted copy is that decision, not a second one.
-    expect(items.filter((t) => t.ref?.asset === "asked-csv-export")).toHaveLength(1);
 
-    // The person takes the words, reads a sample, approves the template once, and sends each.
-    await gtm.assets.decide(P, "asked-csv-export", true);
-    const a = (await gtm.assets.list(P)).find((x) => x.id === "asked-csv-export");
+    // The person says so: a merged change for the theme answering exactly those asks, and "it shipped"
+    // drafted to each of them, the way a merged pull request drafts it. It sends nothing.
+    const change = await gtm.settleShipped(P, "CSV export", true);
+    expect(change).toMatchObject({ status: "merged", theme: "csv export", title: "Export reports to CSV", pr: null });
+    expect([...(change?.answers ?? [])].sort()).toEqual([...asked].sort());
+    const id = `asked-csv-export-${change?.id}`;
+    expect(change?.replies).toEqual([id]);
+    items = await gtm.waiting(P);
+    expect(items.find((t) => t.kind === "asked")).toMatchObject({ title: "3 people asked for csv export. It shipped; the replies are drafted", sub: "“Export reports to CSV” merged. Read one, then say yes to all of them.", ref: { asset: id } });
+    expect(items.some((t) => t.id.startsWith("maybe-shipped-"))).toBe(false);
+    // The drafted copy is that decision, not a second one.
+    expect(items.filter((t) => t.ref?.asset === id)).toHaveLength(1);
+
+    // The person reads a sample, approves the template once, and sends each. They wrote first, so
+    // none of them is a first touch.
+    const a = (await gtm.assets.list(P)).find((x) => x.id === id);
     if (!a?.template) throw new Error("not a template");
-    const ok = await gtm.assets.approveTemplate(P, "asked-csv-export", { hash: a.hash, sample: a.template.sample, touches: a.template.touches });
+    const ok = await gtm.assets.approveTemplate(P, id, { hash: a.hash, sample: a.template.sample, touches: a.template.touches });
     expect(ok.held).toEqual([]);
     expect((await gtm.waiting(P)).find((t) => t.kind === "asked")?.sub).toBe("Approved. Send each from your own account.");
     const [first, ...rest] = ok.asset.items;
-    await gtm.assets.deliver(P, "asked-csv-export", "copied", first?.key as string);
+    await gtm.assets.deliver(P, id, "copied", first?.key as string);
     // Two still waiting to hear; the one who got it is told.
     expect((await gtm.waiting(P)).find((t) => t.kind === "asked")?.title).toBe("2 people asked for csv export. It shipped; the replies are approved");
-    for (const i of rest) await gtm.assets.deliver(P, "asked-csv-export", "copied", i.key);
+    for (const i of rest) await gtm.assets.deliver(P, id, "copied", i.key);
     expect((await gtm.waiting(P)).some((t) => t.kind === "asked")).toBe(false);
     expect((await gtm.relationships(P)).map((r) => r.stage)).toEqual(["told", "told", "told"]);
 
     // Stripe says Ana paid, by her email: tied to her here, never on the result itself.
-    const rec = await tool("record_outcome").handler({ product: P, ref: "asked-csv-export", kind: "payment", value: 29, currency: "USD", observed_at: daysAgo(0), source: "Stripe", source_ref: "cs_test_ana", who: { email: "ANA@agency.test" }, agent: "claude" });
+    const rec = await tool("record_outcome").handler({ product: P, ref: id, kind: "payment", value: 29, currency: "USD", observed_at: daysAgo(0), source: "Stripe", source_ref: "cs_test_ana", who: { email: "ANA@agency.test" }, agent: "claude" });
     expect(rec.structuredContent).toMatchObject({ person: true, duplicate: false, outcome: { source: "Stripe", sourceRef: "cs_test_ana" } });
     expect(JSON.stringify(rec.structuredContent.outcome)).not.toMatch(/@/);
     // Someone nobody heard from pays too: a new person, paid.
-    await gtm.recordOutcome({ product: P, ref: "asked-csv-export", kind: "payment", value: 29, currency: "USD", observedAt: daysAgo(0), source: "Stripe", sourceRef: "cs_test_dee", createdBy: "claude" }, { name: "Dee Park", email: "dee@shop.test" });
+    await gtm.recordOutcome({ product: P, ref: id, kind: "payment", value: 29, currency: "USD", observedAt: daysAgo(0), source: "Stripe", sourceRef: "cs_test_dee", createdBy: "claude" }, { name: "Dee Park", email: "dee@shop.test" });
     // Ben signs up, then cancels.
-    await gtm.recordOutcome({ product: P, ref: "asked-csv-export", kind: "signup", observedAt: daysAgo(0), source: "PostHog", sourceRef: "ph_ben", createdBy: "claude" }, { name: "", email: "ben@agency.test" });
-    await gtm.recordOutcome({ product: P, ref: "asked-csv-export", kind: "cancel", observedAt: daysAgo(0), source: "Stripe", sourceRef: "sub_ben", createdBy: "claude" }, { name: "", email: "ben@agency.test" });
+    await gtm.recordOutcome({ product: P, ref: id, kind: "signup", observedAt: daysAgo(0), source: "PostHog", sourceRef: "ph_ben", createdBy: "claude" }, { name: "", email: "ben@agency.test" });
+    await gtm.recordOutcome({ product: P, ref: id, kind: "cancel", observedAt: daysAgo(0), source: "Stripe", sourceRef: "sub_ben", createdBy: "claude" }, { name: "", email: "ben@agency.test" });
 
     const got = (await tool("get_relationships").handler({ product: P })).structuredContent as { line: string; relationships: { entity: { name: string }; stage: string; steps: { stage: string }[] }[] };
     expect(tool("get_relationships").outputSchema).toBeDefined();

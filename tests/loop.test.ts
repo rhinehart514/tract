@@ -9,7 +9,9 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { dropLease, noteJob, takeLease } from "../src/canvas/schedule.ts";
+import { localDay } from "../src/core/dates.ts";
 import type { Decision } from "../src/core/decide.ts";
+import { morningCheck, seenOf, type BranchTally } from "../src/core/morning.ts";
 import { digestAtStart, digestPlist, digestPlistXml, digestSummary, installDigest, jobsLine, lastDigest, logDigest, uninstallDigest } from "../src/digest.ts";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -108,6 +110,17 @@ describe("what you shipped counts only since Tract started following", () => {
     expect(unannounced(repo, null).commits.map((c) => c.subject)).toEqual(["Receipts for every change", "Owners can undo a change"]);
   });
 
+  it("since a bare day counts from that day's start, not from this time of day", () => {
+    const repo = temp("shipped");
+    execFileSync("git", ["init", "-q", repo]);
+    commit(repo, "init", daysAgo(3), "product.tract");
+    // Yesterday, a second after local midnight: still news when asked about "since yesterday" any time of day.
+    const y = new Date(Date.now() - 86_400_000);
+    const day = localDay(y.getTime());
+    commit(repo, "Slack alerts", new Date(`${day}T00:00:01`).toISOString());
+    expect(unannounced(repo, day).commits.map((c) => c.subject)).toEqual(["Slack alerts"]);
+  });
+
   it("with the .tract file not committed yet, the work before it was written is history", () => {
     const repo = temp("shipped");
     execFileSync("git", ["init", "-q", repo]);
@@ -130,6 +143,36 @@ describe("the morning digest", () => {
     expect(s?.url).toMatch(/\/#\/p\/buffalo-projects$/);
     expect(digestSummary([d("tract", "Tract", "AI Overviews dropped you")])?.text).toBe("Tract: 1 thing waits on you · Tract: AI Overviews dropped you");
     expect(digestSummary([])).toBeNull();
+  });
+
+  it("leads with what came back overnight on each branch against its prediction, then what waits", () => {
+    const branch = (id: string, name: string, over: Partial<BranchTally["branch"]> = {}): BranchTally["branch"] => ({ id, name, main: id === "main", status: "live", results: {}, n: 0, prediction: null, recommend: null, ...over });
+    const yesterday: BranchTally[] = [
+      { product: "kitshop", productName: "Kitshop", branch: branch("main", "Main", { results: { reply: 1 } }) },
+      { product: "kitshop", productName: "Kitshop", branch: branch("landlords", "Landlords", { results: { reply: 2, visit: 40 }, prediction: { says: "", pass: "3 payments", of: 3, counts: "payment", by: "2026-12-20" } }) },
+      { product: "kitshop", productName: "Kitshop", branch: branch("at-19", "At $19", { status: "draft" }) },
+    ];
+    const seen = seenOf(yesterday);
+    const today: BranchTally[] = [
+      yesterday[0] as BranchTally,
+      { ...(yesterday[1] as BranchTally), branch: branch("landlords", "Landlords", { results: { reply: 4, visit: 90, payment: 1 }, n: 1, prediction: { says: "", pass: "3 payments", of: 3, counts: "payment", by: "2026-12-20" }, recommend: { act: "merge", why: "1 paid through it." } }) },
+      { product: "kitshop", productName: "Kitshop", branch: branch("pta", "PTA-first", { results: { reply: 1 }, recommend: { act: "kill", why: "A big gap." } }) },
+    ];
+    const check = morningCheck(today, seen);
+    // Only what grew since the last digest; visits stay out unless the prediction counts them; counts, no names.
+    expect(check).toEqual({ line: "Overnight: Landlords got 1 payment, 2 replies (1 of 3 predicted); PTA-first got 1 reply (no prediction yet). Tract would merge Landlords. Tract would kill PTA-first.", product: "kitshop" });
+    // Nothing new and no call to make: it says so, plainly. Nothing is out yet: no line at all.
+    expect(morningCheck(yesterday, seen)?.line).toBe("Nothing came back overnight.");
+    expect(morningCheck([{ product: "kitshop", productName: "Kitshop", branch: branch("main", "Main", { status: "draft" }) }], null)).toBeNull();
+    // Two products: each branch says which.
+    expect(morningCheck([...today, { product: "rodentradar", productName: "RodentRadar", branch: branch("main", "Main", { results: { signup: 2 } }) }], seen)?.line).toContain("RodentRadar main got 2 sign-ups");
+
+    // One notification: the checks first, then what waits. It opens the board where the news is.
+    const s = digestSummary([d("tract", "Tract", "Check 2 facts")], check);
+    expect(s?.message.split("\n")).toEqual([check?.line, "1 thing waits on you · Tract: check 2 facts"]);
+    expect(s?.text.startsWith("Tract: Overnight: Landlords got 1 payment")).toBe(true);
+    expect(s?.url).toMatch(/\/#\/p\/kitshop$/);
+    expect(digestSummary([], check)?.message).toBe(`${check?.line}\nNothing waits on you.`);
   });
 
   it("says what the jobs did in one clause, and nothing when they did nothing", () => {

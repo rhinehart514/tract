@@ -55,6 +55,7 @@ select product, string_agg(s, ';' order by s) sig from (
   union all select product, 'c' || md5(string_agg(claim_id || fingerprint, ',' order by claim_id)) from truth_claims_seen group by product
   union all select product, 'k' || md5(string_agg(id || status || pr_url, ',' order by id)) from code_changes group by product
   union all select o.product, 'w' || md5(string_agg(p.outcome || '/' || p.entity, ',' order by p.outcome)) from signal_outcome_people p join signal_outcomes o on o.id = p.outcome group by o.product
+  union all select product, 'g' || md5(string_agg(key || '=' || value, ',' order by key)) from product_settings group by product
   union all select owner_product, 'n' || md5(string_agg(id || kind || coalesce(email, ''), ',' order by id)) from entities group by owner_product
 ) x group by product`;
 const WIDE_SIG = "select count(*) || '.' || coalesce(max(id), 0) s from signal_outcomes";
