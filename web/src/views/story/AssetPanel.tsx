@@ -509,7 +509,10 @@ export function AssetPanel({
 
       <section aria-label="Checks" className="space-y-2">
         <h3 className="text-sm font-medium">Before it goes out</h3>
-        {!verdict ? (
+        {!body.trim() ? (
+          // Empty words aren't too short for X: nothing is wrong yet, there's just nothing to check.
+          <p className="text-sm text-muted-foreground">Nothing written yet, so nothing to check.</p>
+        ) : !verdict ? (
           <p className="text-sm text-muted-foreground">Checking…</p>
         ) : failing.length === 0 ? (
           <p className="text-sm text-muted-foreground">Passes the word checks.</p>

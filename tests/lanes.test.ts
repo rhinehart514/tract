@@ -2,7 +2,15 @@
 import { describe, expect, it } from "vitest";
 import type { ArchNode, BoardFrame } from "../src/core/types.ts";
 import { ALSO_HERE, DISTRIBUTION, HEAD_GROUP, ownHostOf, placeOf } from "../web/src/views/board/lanes.ts";
-import { COLUMNS } from "../web/src/views/story/plain.tsx";
+import { COLUMNS, kindWord } from "../web/src/views/story/plain.tsx";
+
+describe("what an open card is called", () => {
+  it("uses the words Add uses, not the shape it's drawn as", () => {
+    expect(kindWord("audience")).toBe("Group of people");
+    expect(kindWord("competitor")).toBe("Alternative");
+    expect(kindWord("note")).toBe("Note");
+  });
+});
 
 const col = (title: string) => COLUMNS.findIndex((c) => c.title === title);
 const page = (id: string, url: string, at: [number, number] = [0, 0]): ArchNode => ({ id, label: id, kind: "surface", url, at }) as ArchNode;

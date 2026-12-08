@@ -33,7 +33,7 @@ import { ResultsPull } from "@/components/patterns/ResultsPull";
 import { atMs, cameBackWords, shortLine, totalsOf } from "@core/outcomes.ts";
 import { AREA_BG } from "./story/StoryCard";
 import { BoardList } from "./board/BoardList";
-import { areaOf, SHAPE_LABEL, shapeOf } from "@core/shapes.ts";
+import { areaOf } from "@core/shapes.ts";
 import { sinceLine, suggestBet } from "@core/dates.ts";
 import { slugify } from "@core/text.ts";
 import { realDrop } from "@core/noise.ts";
@@ -65,7 +65,7 @@ import { Gate, mainOf } from "./Gate";
 import { ADD_KINDS, AssetChip, AssetPanel, KIND_LABEL, newAssetId } from "./story/AssetPanel";
 import { BetSentence } from "./story/BetSentence";
 import { CardPanel, type CardEdits } from "./story/CardPanel";
-import { CAPABILITIES, COLUMNS, NEW_LABEL, nextFor, placeClaims, powersFor, shipAsk, writtenOnly } from "./story/plain";
+import { CAPABILITIES, COLUMNS, kindWord, NEW_LABEL, nextFor, placeClaims, powersFor, shipAsk, writtenOnly } from "./story/plain";
 import { StoryCard, type Card } from "./story/StoryCard";
 import { ListSection, ListSheet, listWords } from "./board/List";
 import { SectionSheet } from "./board/SectionSheet";
@@ -819,7 +819,7 @@ export function ProductView({
       content: (
         <>
           {/* The name is edited at the top of the card itself, so the header says what kind of thing it is. */}
-          {head(current.node.kind === "note" ? "Note" : SHAPE_LABEL[shapeOf(current.node)], () => select([]))}
+          {head(kindWord(current.node.kind), () => select([]))}
           {/* What the card proves and what to do next lead; how it looks waits, folded, above Delete. */}
           {/* The inspector's sections run edge to edge, each with its own gutter. */}
           <div className="pb-4">
@@ -2570,8 +2570,16 @@ export function ProductView({
           </div>
         )}
         {empty ? <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} onAdd={(st) => (st ? addNamed(st.kind, st.label, st.at) : add("audience", [0, 0]))} /> : lists}
+        {/* Copy lives at the foot of its section, and a board with no cards has no sections: the
+            copy you accepted (and still have to fix or approve) stays reachable here. */}
+        {empty && ws.assets.length > 0 && (
+          <section aria-label="Copy" className="space-y-2 px-4 pt-2 pb-20">
+            <h2 className="px-1 text-sm font-medium text-foreground">Copy</h2>
+            {chips(ws.assets, false)}
+          </section>
+        )}
       </main>
-      <Sheet open={Boolean(current)} onOpenChange={(o) => !o && select([])} title={current ? (current.node.kind === "note" ? "Note" : SHAPE_LABEL[shapeOf(current.node)]) : ""} className="max-w-md">
+      <Sheet open={Boolean(current)} onOpenChange={(o) => !o && select([])} title={current ? kindWord(current.node.kind) : ""} className="max-w-md">
         {current && sheetThread(current)}
       </Sheet>
       <Sheet open={Boolean(asset) && !current} onOpenChange={(o) => !o && showAsset(null)} title={asset ? asset.title || KIND_LABEL[asset.kind] : ""} className="max-w-md">

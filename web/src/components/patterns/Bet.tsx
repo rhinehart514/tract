@@ -225,7 +225,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
   // A bet that counts itself (Tract's own results, a granted tool) stands at 0 instead.
   const self = countsItself(proposal, typed.binding);
   const sourceWords = auto ? `Counting ${auto.label.toLowerCase()} from ${auto.source}, live` : byRef ? byRef.says : bet.count?.on ? `You counted it ${monthDay(bet.count.on)}` : self ? "Counting itself. Nothing has come back yet" : proposal && !bet.binding ? "Or by hand:" : "Nothing counts it yet";
-  const stop = bet.test?.pass ? `Stop if fewer than ${bet.test.pass}${bet.test.by ? ` by ${monthDay(bet.test.by)}` : ""}.` : "No stop rule yet. Click to write one.";
+  const stop = bet.test?.pass ? `Stop if fewer than ${bet.test.pass}${bet.test.by ? ` by ${monthDay(bet.test.by)}` : ""}.` : "No stop rule yet. Write one.";
   // Nothing has ever counted it: no number to lead with, no line to draw, no chance to give.
   const never = !dead && !auto && !byRef && !bet.count && !bet.tally?.length && !self;
   const lineShown = Boolean(of && bet.test?.by && !dead && !never);
@@ -431,7 +431,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
                   <span className="block text-sm font-medium">{o.label}</span>
                   <span className={cn("block text-xs", i === 0 && due ? "text-background/65" : "text-muted-foreground")}>{o.sub}</span>
                 </span>
-                <kbd className={cn("grid size-5 place-items-center rounded-[5px] font-mono text-xs ring-1", i === 0 && due ? "text-background/70 ring-background/30" : "text-muted-foreground ring-border")}>{o.key}</kbd>
+                <kbd className={cn("grid size-5 place-items-center rounded-[5px] font-mono text-xs ring-1 max-lg:hidden", i === 0 && due ? "text-background/70 ring-background/30" : "text-muted-foreground ring-border")}>{o.key}</kbd>
               </button>
             ))}
           </div>
@@ -440,7 +440,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
             {options.map((o) => (
               <button key={o.id} type="button" disabled={busy} onClick={o.run} aria-keyshortcuts={o.key} className="flex h-7 items-center gap-1.5 rounded-full px-2 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">
                 {o.label}
-                <kbd className="font-mono text-muted-foreground">{o.key}</kbd>
+                <kbd className="font-mono text-muted-foreground max-lg:hidden">{o.key}</kbd>
               </button>
             ))}
           </div>
