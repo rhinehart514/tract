@@ -7,6 +7,11 @@ import { RUN_DIR } from "../playwright.config.ts";
 const FILE = `${RUN_DIR}strelva/strelva.tract`;
 // A card's face, by its name (its sentence follows in the same button).
 const cardNamed = (page: Page, label: string) => page.getByRole("button", { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( |$)`) });
+// A click docks the card above the box; Details opens its inspector.
+const openCard = async (page: Page, label: string) => {
+  await cardNamed(page, label).first().click();
+  await page.getByRole("region", { name: `Picked: ${label}` }).getByRole("button", { name: "Details" }).click();
+};
 
 let original = "";
 test.beforeAll(async ({ request }) => {
@@ -33,9 +38,14 @@ test.beforeEach(async ({ page }) => {
   await expect(cardNamed(page, "Agency owners")).toBeVisible();
 });
 
-test("a card opens its editor beside it, and looking writes nothing", async ({ page }) => {
+test("a card docks above the box, opens its editor beside it, and looking writes nothing", async ({ page }) => {
   const sent = writes(page);
   await cardNamed(page, "Agency owners").click();
+  // Picked, it docks above the box with Claude's four moves; the thread stays.
+  const dock = page.getByRole("region", { name: "Picked: Agency owners" });
+  await expect(dock.getByRole("button")).toHaveCount(5);
+  await expect(page.getByRole("complementary", { name: "Claude" })).toBeVisible();
+  await dock.getByRole("button", { name: "Details" }).click();
   const editor = page.getByRole("complementary", { name: /Agency owners/ });
   await expect(editor).toBeVisible();
   const card = await page.locator("[data-card]", { has: cardNamed(page, "Agency owners") }).boundingBox();
@@ -67,15 +77,13 @@ test("/ runs a command: the facts lens lists the facts", async ({ page }) => {
   await expect(page.getByRole("heading", { name: /^Facts · \d+/ })).toBeHidden();
 });
 
-test("what waits on you is in the inbox, and opens in the right panel", async ({ page }) => {
-  // The Inbox opens from the one pill in the top bar.
-  await page.getByRole("button", { name: /^To look at:/ }).click();
-  const inbox = page.getByRole("region", { name: "Inbox" });
+test("what waits on you leads the rail, and opens in it", async ({ page }) => {
+  // One rail, no tabs: what waits on you sits above Claude's thread.
+  const inbox = page.getByRole("complementary", { name: "Claude" }).getByRole("region", { name: "Waiting on you" });
   const first = inbox.getByRole("button").first();
   await expect(first).toBeVisible();
   // The row is a few words; the panel has the full wording and the actions.
   await first.click();
-  await expect(first).toHaveAttribute("aria-pressed", "true");
   const panel = page.getByRole("complementary", { name: "Waiting on you" });
   await expect(panel).toBeVisible();
   await expect(panel.getByRole("button").first()).toBeVisible();
@@ -83,17 +91,14 @@ test("what waits on you is in the inbox, and opens in the right panel", async ({
   await expect(panel).toBeHidden();
 });
 
-test("the product menu, the Inbox and the checks pill count one thing each, and the first two agree", async ({ page }) => {
-  // The pill counts what waits and the checks; a screen reader hears its own words, then how many are red.
-  await expect(page.getByRole("button", { name: /^To look at: (\d+ waiting( on you| · \d+ checks?)|\d+ checks? to look at|All clear)(, \d+ failing)?$/ })).toBeVisible();
-  await page.getByRole("button", { name: /^To look at:/ }).click();
-  const heading = await page.getByRole("region", { name: "Inbox" }).getByRole("heading").textContent();
+test("the product menu and the rail's waiting list count one thing, and the pill only the checks", async ({ page }) => {
+  // The pill counts the checks; what waits on you is in the rail, so it isn't counted twice.
+  await expect(page.getByRole("button", { name: /^To look at: (\d+ checks? to look at|All clear)(, \d+ failing)?$/ })).toBeVisible();
+  const waiting = page.getByRole("region", { name: "Waiting on you" });
+  const heading = await waiting.getByRole("heading").textContent();
   const inbox = Number(/· (\d+)/.exec(heading ?? "")?.[1] ?? 0);
   expect(inbox).toBeGreaterThan(0);
-  await expect(page.getByRole("region", { name: "Inbox" }).getByRole("listitem")).toHaveCount(inbox);
-  await page.keyboard.press("Escape");
-  // The pill's own number is the Inbox's: the checks are counted beside it, never added in.
-  await expect(page.getByRole("button", { name: /^To look at:/ })).toHaveText(new RegExp(`^${inbox} waiting`));
+  await expect(waiting.getByRole("listitem")).toHaveCount(inbox);
   await page.getByRole("button", { name: /^Strelva/ }).first().click();
   await expect(page.getByRole("menuitem", { name: /Strelva/ }).getByLabel(`${inbox} waiting on you`)).toBeVisible();
   await page.keyboard.press("Escape");
@@ -142,7 +147,7 @@ test("sixty cards stay quick to open and move between", async ({ page, request }
     await expect(page.locator('[data-card]:not([data-card^="w:"])')).toHaveCount(original.nodes.length + 60, { timeout: 5000 });
     const t0 = Date.now();
     await page.keyboard.press("Shift+1");
-    await cardNamed(page, "Bulk page 59").click();
+    await openCard(page, "Bulk page 59");
     await expect(page.getByRole("complementary", { name: /Bulk page 59/ })).toBeVisible();
     expect(Date.now() - t0).toBeLessThan(1500);
     await page.keyboard.press("Escape");
@@ -171,7 +176,7 @@ const fileHas = (text: string) => readFileSync(FILE, "utf8").includes(text);
 test("undo takes back your edit and keeps Claude's change made after it", async ({ page }) => {
   const before = readFileSync(FILE, "utf8");
   try {
-    await cardNamed(page, "Agency owners").click();
+    await openCard(page, "Agency owners");
     const name = page.getByRole("complementary", { name: /Agency owners/ }).getByLabel("Name");
     await name.fill("Agency owners U1");
     await name.press("Enter");
@@ -205,7 +210,7 @@ test("a save from a board that missed a change writes only its own edit", async 
 test("fast edits land in order: the last one wins", async ({ page }) => {
   const before = readFileSync(FILE, "utf8");
   try {
-    await cardNamed(page, "Agency owners").click();
+    await openCard(page, "Agency owners");
     const name = page.getByRole("complementary", { name: /Agency owners/ }).getByLabel("Name");
     for (let i = 1; i <= 6; i++) {
       await name.fill(`Agency owners R${i}`);
@@ -362,13 +367,13 @@ test("⌘K finds a card by what it is, not only its name: price finds the paid s
 });
 
 test("the right panel's tab and the open waiting item are in the address: a reload lands in the same place, and old addresses still open", async ({ page }) => {
-  await page.getByRole("tab", { name: /^Activity/ }).click();
+  await page.getByRole("button", { name: /^Activity/ }).click();
   await expect(page).toHaveURL(/#\/p\/strelva\?tab=activity$/);
   await page.reload();
-  await expect(page.getByRole("tab", { name: /^Activity/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("button", { name: /^Activity/, pressed: true })).toBeVisible();
 
-  await page.getByRole("button", { name: /^To look at:/ }).click();
-  await page.getByRole("region", { name: "Inbox" }).getByRole("button").first().click();
+  await page.getByRole("button", { name: /^Activity/ }).click();
+  await page.getByRole("region", { name: "Waiting on you" }).getByRole("button").first().click();
   await expect(page).toHaveURL(/inbox=/);
   await page.reload();
   await expect(page.getByRole("complementary", { name: "Waiting on you" })).toBeVisible();
@@ -389,10 +394,10 @@ test("Settings opens from the portfolio home, with a product's tools to pick", a
 
 test("the GTM's name and the replay and checkpoint controls stay out of the way with one GTM", async ({ page }) => {
   await expect(page.getByRole("button", { name: /^GTM:/ })).toHaveCount(0);
-  await page.getByRole("tab", { name: /^Activity/ }).click();
+  await page.getByRole("button", { name: /^Activity/ }).click();
   await expect(page.getByRole("button", { name: "Replay today" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Checkpoints" })).toHaveCount(0);
-  await page.getByRole("tab", { name: /^Claude/ }).click();
+  await page.getByRole("button", { name: /^Activity/ }).click();
 });
 
 test("a board never sorted into sections lays itself out once when it opens, and Undo puts it back", async ({ page }) => {

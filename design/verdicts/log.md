@@ -2,6 +2,16 @@
 
 Jacob's own verdicts on rendered screens, newest first. See the design-verdicts skill.
 
+## 2026-12-08 · the card's full inspector (Tract) · reject
+![](../../docs/explorations/ux/shots/2026-12-08-rail/inspector.png)
+> "teh full inspector is slop"
+What he reacted to: the card's inspector as Details opens it in rail A: a stack of sparse sections each under its own label and divided by full-width hairlines (Claude, List with "Empty" and Sketch, On the board, Their words +, Copy +, Changes, Properties · look), with the four Claude moves repeated from the dock. Not yet redesigned.
+
+## 2026-12-08 · one rail, no tabs (Tract) · direction
+![](../../docs/explorations/ux/shots/2026-12-08-rail/rail-a.png)
+> "the right rail needs to be easier to understand while making more /use out of it" · then "allow me to choose" · picked "A, one rail"
+What he reacted to: two rail directions rendered in Tract's own look beside Linear's agent sessions and pen.dev's panel: A, one column with no tabs (what waits on you on top, Claude's runs as card rows with Undo and Keep, the picked card docked above the box with its four moves, Details for the full inspector, Activity behind a history icon), and B, the open card on top with Claude docked under it, both always on screen. Built as A.
+
 ## 2026-12-08 · the board at rest and card verbs, as built (Tract) · accept
 ![](../../docs/explorations/ux/shots/2026-12-08-board-at-rest/after-board-rest.png)
 > "yes"

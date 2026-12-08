@@ -162,8 +162,8 @@ export const GATE_ICON: Record<GateKind, typeof CircleDot> = { call: CircleDot, 
 // What waits on you, each in a few words, pointing at what it's about. Opening one shows it in the right panel.
 export function InboxList({ items, bet, open, onOpen }: { items: GateItem[]; bet: Bet | null; open: string | null; onOpen: (item: GateItem) => void }) {
   return (
-    <section aria-label="Inbox" className="px-2 pt-2 pb-3">
-      <Heading>{`Inbox${items.length ? ` · ${items.length}` : ""}`}</Heading>
+    <section aria-label="Waiting on you" className="px-2 pt-2 pb-1">
+      <Heading>{`Waiting on you${items.length ? ` · ${items.length}` : ""}`}</Heading>
       {items.length === 0 ? (
         <p className="px-2 text-xs text-muted-foreground">Nothing waits on you.</p>
       ) : (

@@ -60,6 +60,11 @@ test.afterAll(async () => {
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const cardNamed = (page: Page, label: string) => page.getByRole("button", { name: new RegExp(`^${esc(label)}( |$)`) });
+// A click docks the card above the box; Details opens its inspector.
+const openCard = async (page: Page, label: string) => {
+  await cardNamed(page, label).first().click();
+  await page.getByRole("region", { name: `Picked: ${label}` }).getByRole("button", { name: "Details" }).click();
+};
 // What Tract read from a card's real page, in its panel.
 const live = (page: Page) => page.getByRole("region", { name: "What Tract read from it" });
 // The board has its pictures and has stopped fitting itself: cards sit still under the mouse.
@@ -77,7 +82,7 @@ test("one board: a page's card says its facts at a glance, and its panel shows t
   await expect(cardNamed(page, "strelva.com").first()).toContainText(/\d+ facts? · \d+ (to check|proven)/);
   await shot(page, "1-strelva-board");
 
-  await cardNamed(page, "strelva.com").first().click();
+  await openCard(page, "strelva.com");
   const said = live(page).getByRole("button", { name: /^Strelva gets the owner's yes/ });
   await expect(said).toContainText("DECISIONS.md");
   await expect(said).toContainText("only your docs say it");
@@ -86,7 +91,7 @@ test("one board: a page's card says its facts at a glance, and its panel shows t
 test("a rival's panel shows what changed on its page", async ({ page }) => {
   await page.goto("/#/p/strelva");
   await settled(page);
-  await cardNamed(page, "Agency site builders").first().click();
+  await openCard(page, "Agency site builders");
   await expect(live(page)).toContainText(/Changed since/);
   await expect(live(page)).toContainText("Plans from $199 a month, with a free trial for every agency.");
 });
@@ -107,7 +112,8 @@ test("every card has Claude's four capabilities in its own verbs, and each asks 
   await page.goto("/#/p/strelva");
   await settled(page);
   await cardNamed(page, "Agency owners").first().click();
-  const caps = page.getByRole("group", { name: "Capabilities" });
+  // Picked, the card docks above the box with them.
+  const caps = page.getByRole("region", { name: "Picked: Agency owners" });
   // Observe, Explore, Execute and Measure, said as what they'd do for these people.
   for (const c of ["What they're saying", "Who else feels it", "Find 5 to talk to", "Count them"]) await expect(caps.getByRole("button", { name: c })).toBeVisible();
   const sent = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/products/strelva/requests"));
@@ -122,7 +128,7 @@ test("picking a sentence in the panel shows its proof; Claude's new words show a
   await g.truth.propose("strelva", "claim", { claim: "check", text: "A change counts as done only once Strelva has seen it live on the client's site" }, "Say where Strelva looks, in the words the home page uses.", "claude");
   await page.goto("/#/p/strelva");
   await settled(page);
-  await cardNamed(page, "strelva.com").first().click();
+  await openCard(page, "strelva.com");
   await live(page).getByRole("button", { name: /^Only work Strelva saw live counts/ }).click();
   await expect(live(page)).toContainText("DECISIONS.md");
   await expect(live(page)).toContainText("Claude suggests new words");
@@ -135,7 +141,7 @@ test("picking a sentence in the panel shows its proof; Claude's new words show a
   await g.close();
 });
 
-test("the top bar and the Inbox take a mouse: nothing invisible sits over what waits", async ({ page }) => {
+test("the top bar and the rail take a mouse: nothing invisible sits over what waits", async ({ page }) => {
   for (const width of [1024, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/#/p/strelva");
@@ -147,9 +153,8 @@ test("the top bar and the Inbox take a mouse: nothing invisible sits over what w
       return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
     });
     expect(hit, `${width}px`).toBe(true);
-    // The pill opens the Inbox, whose first item opens beside the canvas.
-    await pill.click();
-    const first = page.getByRole("region", { name: "Inbox" }).getByRole("button").first();
+    // What waits leads the rail; its first item opens there.
+    const first = page.getByRole("region", { name: "Waiting on you" }).getByRole("button").first();
     await expect(first).toBeVisible();
     await first.click();
     await expect(page.getByRole("complementary", { name: "Waiting on you" }), `${width}px`).toBeVisible();
