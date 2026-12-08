@@ -110,7 +110,8 @@ const priceLine = (product: string, prices: string[]): string =>
     ? `Prices (Stripe): facts rest on ${prices.join(", ")}. For each, read the price with Stripe's own read tool (stripe_api_read with GET /v1/prices/<id>, or list_prices), then call record_price with product "${product}", the price id, and the Price object exactly as Stripe returned it as "returned" (tiered, customer-chosen and fractional-cent prices have no unit_amount; Tract reads them from the object). Read nothing else about prices.`
     : "";
 
-export const resultsPrompt = async (gtm: Gtm, product: string, since: string, open: Discovered[], today: string): Promise<string> => {
+// `fast`: in the first 48 hours after something went live, read every hour, today's counts so far included.
+export const resultsPrompt = async (gtm: Gtm, product: string, since: string, open: Discovered[], today: string, fast = false): Promise<string> => {
   const out = (await gtm.assets.list(product)).filter((a) => a.published || a.delivered);
   const lines = out.map((a) => {
     const went = (a.delivered?.on ?? a.published?.on ?? "").slice(0, 10);
@@ -126,7 +127,9 @@ export const resultsPrompt = async (gtm: Gtm, product: string, since: string, op
     "event" in b.what ? `Count the tool's "${b.what.event}" events: kind "other", event "${b.what.event}", value the count per ref and day.` : "",
   ].filter(Boolean) : [];
   return [
-    `You are collecting results for product "${product}" from the person's connected tools, read-only. Today is ${today}. Look only at results from ${since} up to yesterday.`,
+    fast
+      ? `You are collecting results for product "${product}" from the person's connected tools, read-only. Today is ${today}. Something went live in the last two days, so this read runs every hour: look at results from ${since} up to now, today's so far included. For today, record the count so far with the same source_ref as a whole day would have; a later read replaces it with the bigger count.`
+      : `You are collecting results for product "${product}" from the person's connected tools, read-only. Today is ${today}. Look only at results from ${since} up to yesterday.`,
     ...counting,
     "Each piece of copy that went out carries its ref on every link as ?ref=<ref>; a Stripe Payment Link also carries it as client_reference_id=<ref>.",
     lines.length ? `The refs:\n${lines.join("\n")}` : "No copy has gone out yet: say so in your note and record nothing.",
@@ -141,7 +144,7 @@ export const resultsPrompt = async (gtm: Gtm, product: string, since: string, op
   ].join("\n");
 };
 
-export const pullResults = async (gtm: Gtm, runner: AgentRunner | null, product: string, today = localDay(), o: { budgetUsd?: number } = {}): Promise<PullResult> => {
+export const pullResults = async (gtm: Gtm, runner: AgentRunner | null, product: string, today = localDay(), o: { budgetUsd?: number; fast?: boolean } = {}): Promise<PullResult> => {
   const repo = await gtm.truth.repoOf(product);
   const last = await gtm.outcomes.lastPull(product);
   // From the day before the last pull (a result pulled twice is kept once), else the last 30 days.
@@ -155,7 +158,7 @@ export const pullResults = async (gtm: Gtm, runner: AgentRunner | null, product:
   if (!open.length)
     return done({ ok: false, recorded: 0, note: `No tools are granted for ${product}, so there's nothing to read results from. ${missing[0] ?? "Grant a tool like Stripe, Vercel or PostHog"} in Tract's settings, then pull again.`, missing: missing.length ? missing : [`Grant Stripe, Vercel or PostHog for ${product}`], costUsd: null, calls: [] }, false);
   const before = (await gtm.outcomes.list(product)).length;
-  const run = await runner.collect(await resultsPrompt(gtm, product, since, open, today), repo, open, o.budgetUsd, product);
+  const run = await runner.collect(await resultsPrompt(gtm, product, since, open, today, o.fast), repo, open, o.budgetUsd, product);
   const recorded = (await gtm.outcomes.list(product)).length - before;
   const said = [...missing, ...(run.output?.missing ?? []).filter((m) => !missing.some((x) => x.toLowerCase().includes(m.toLowerCase()))).map((m) => `Grant ${m} for ${product}`)];
   if (run.error) return done({ ok: false, recorded, note: run.error, missing: said, costUsd: run.costUsd, calls: run.calls });

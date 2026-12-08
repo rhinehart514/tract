@@ -118,7 +118,9 @@ export const forkCards = async (p: RacePlace, o: ForkInput): Promise<ForkResult>
 
 // The person keeps one arm. Refused when another arm's copy is already out: words that went out
 // can't be taken off the board quietly.
-export const keepArm = async (p: RacePlace, race: string, arm: Arm): Promise<{ step: string; said: string }> => {
+// `out`: the person keeps an arm from the race's call even though another arm's copy is already out (it
+// went live to be raced). That copy stays in the file and wherever it went; Tract takes nothing down.
+export const keepArm = async (p: RacePlace, race: string, arm: Arm, o: { out?: boolean } = {}): Promise<{ step: string; said: string }> => {
   const before = readProduction(p.file);
   const doc = readDoc(p.file);
   let plan;
@@ -131,7 +133,7 @@ export const keepArm = async (p: RacePlace, race: string, arm: Arm): Promise<{ s
   for (const n of before.nodes) {
     if (n.race?.race !== race || n.race.arm === arm || !n.copy) continue;
     const a = doc.assets[n.copy];
-    if (isOut(a)) {
+    if (isOut(a) && !o.out) {
       const what = a?.title.trim() ? `“${a.title.trim()}”` : "its copy";
       const how = a?.delivered ? "was sent" : a?.published ? "is published" : "has a pull request open";
       throw new GtmError(`Arm ${n.race.arm} can't be dropped: ${what} ${how}, so it's already out. Keep racing, or keep ${n.race.arm}.`, 409, "arm_out");
@@ -143,7 +145,8 @@ export const keepArm = async (p: RacePlace, race: string, arm: Arm): Promise<{ s
   updateDoc(p.file, (d) => {
     d.assets = Object.fromEntries(Object.entries(d.assets).filter(([id]) => !gone.includes(id)));
   });
-  const said = `Kept ${arm} in ${name}`;
+  const stillOut = before.nodes.some((n) => n.race?.race === race && n.race.arm !== arm && n.copy && isOut(doc.assets[n.copy]));
+  const said = `Kept ${arm} in ${name}${stillOut ? ". The other version is still out where you put it" : ""}`;
   await record(p, { at: step, by: "you", race, said, before: plain(before), after: plain(readProduction(p.file)), assets: Object.fromEntries(gone.map((id) => [id, doc.assets[id] ?? null])) });
   return { step, said };
 };

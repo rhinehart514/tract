@@ -28,7 +28,8 @@ describe("compareArms", () => {
       { minSample: 100 },
     );
     expect(c.verdict).toEqual({ says: "too early", short: 40 });
-    expect(verdictWords(c)).toBe("Too early: 40 of 100 visits");
+    // The two read the same so far: there's no gap to size, so it says how far from the least it takes.
+    expect(verdictWords(c)).toBe("Too few visits to call: 40 of 100 visits");
     expect(c.arms.map((a) => a.rate)).toEqual([3 / 40, 9 / 120]);
   });
 
@@ -38,7 +39,8 @@ describe("compareArms", () => {
       { arm: "B", n: 12, of: 200 },
     ]);
     expect(c.verdict.says).toBe("close");
-    expect(verdictWords(c)).toMatch(/^Close: B \d+%$/);
+    // Honest about small traffic: 5% against 6% takes about 8,100 visits a version to call.
+    expect(verdictWords(c)).toBe("Too few visits to call: about 16,000 more needed");
   });
 
   it("names a leader only past 95%", () => {
@@ -184,7 +186,7 @@ describe("forkCards", () => {
     await rec("hero", "visit", 40);
     await rec("hero-b", "visit", 120);
     let race = (await gtm.workspace("alpha")).races?.[0];
-    expect(race?.says).toBe("Too early: 40 of 100 visits");
+    expect(race?.says).toBe("Too few visits to call: 40 of 100 visits");
     await rec("hero", "visit", 360);
     await rec("hero-b", "visit", 280);
     await rec("hero", success, 8);

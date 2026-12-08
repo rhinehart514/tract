@@ -138,19 +138,20 @@ export const shipFrame = async (p: ShipPlace, i: ShipInput, o: { base: Rev; how:
   if (!diff.ready) return { ok: false, reason: "held", diff };
   if (!shipChanges(diff)) throw new GtmError("Nothing to ship: this frame reads the same as the GTM.", 409, "nothing_to_ship");
   const label = plan.frame.label;
+  const live = [...new Set(plan.copy.filter((c) => !c.elsewhere).map((c) => c.target))];
   if (o.how === "pr") {
     const file = diff.files[0];
     if (!file) throw new GtmError("Nothing to write.", 409, "nothing_to_ship");
     const what = [...plan.values.map((v) => `- {${v.id}}: ${v.was || "(empty)"} → ${v.now}`), ...plan.copy.filter((c) => c.was.title !== c.now.title || c.was.body !== c.now.body).map((c) => `- ${c.now.title.trim() || c.asset}: ${c.approval === "lapses" ? "its approval lapses until you read it again" : c.approval}`)];
     const pr = openPullRequest(p.repo, { file: file.path, text: file.after, before: file.before, branch: `tract/ship-${plan.frame.id}-${Date.now().toString(36)}`, title: `Ship ${label}`, body: `Shipped from the frame “${label}” in Tract. Merging this is your yes; Tract never merges.\n\n${what.join("\n")}\n` }, o.run ?? runCommand);
-    return { ok: true, rev: i.rev, how: "pr", pr: pr.url, step: null };
+    return { ok: true, rev: i.rev, how: "pr", pr: pr.url, step: null, live };
   }
   const before = readFileSync(p.file, "utf8");
   await writeShip(p.file, p.history, plan);
   const step = new Date().toISOString();
   const after = revOf(p.file);
   undos.set(undoKey(p.product, step), { before, after, said: `Shipped ${label}` });
-  return { ok: true, rev: after, how: "apply", pr: null, step };
+  return { ok: true, rev: after, how: "apply", pr: null, step, live };
 };
 
 // Take an applied ship back: the file as it was before, values and copy included. Refused once anything

@@ -618,10 +618,12 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
         return c.json({ race: r.race, step: r.step, said: `Forked ${r.name} into ${r.arms.map((a) => a.arm).join(", ")}`, workspace: await ws(P) });
       },
     )
-    .post("/api/products/:product/races/:race/keep", valid("json", z.object({ arm: z.enum(ARMS) })), async (c) => {
+    // `called`: kept from the race's call on home or in the Inbox, where every version is live by design.
+    .post("/api/products/:product/races/:race/keep", valid("json", z.object({ arm: z.enum(ARMS), called: z.boolean().optional() })), async (c) => {
       const P = c.req.param("product");
       await gtm.baseline(P);
-      const r = await gtm.races.keep(P, c.req.param("race"), c.req.valid("json").arm);
+      const b = c.req.valid("json");
+      const r = await gtm.races.keep(P, c.req.param("race"), b.arm, { out: b.called === true });
       await gtm.observe(P, "you", { lead: r.said });
       return c.json({ step: r.step, said: r.said, workspace: await ws(P) });
     })
@@ -630,6 +632,29 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       const r = await gtm.races.undo(P, c.req.valid("json").step);
       await gtm.observe(P, "you", { lead: r.said });
       return c.json({ said: r.said, workspace: await ws(P) });
+    })
+    // "Not yet" on a race's call: put away for a week. The person's alone, like Keep.
+    .post("/api/products/:product/races/:race/later", async (c) => c.json({ until: await gtm.live.putOff(c.req.param("product"), c.req.param("race")) }))
+    // Going live (core/live.ts): the person says a piece of copy is out, so its results count from now and
+    // the first two days are read every hour. Only here: no agent tool says copy went out (docs/adr/0001).
+    // `ask`: the first time anything goes live, the app asks once where results show up.
+    .post("/api/products/:product/copy/:asset/live", async (c) => {
+      const P = c.req.param("product");
+      const asset = c.req.param("asset");
+      const a = (await gtm.assets.list(P)).find((x) => x.id === asset);
+      if (!a) throw new GtmError(`No copy "${asset}" in ${P}.`, 404, "no_asset");
+      const stamp = await gtm.live.mark(P, asset);
+      await gtm.activity.record(P, { who: "you", kind: "number", said: `${a.title.trim() ? `“${a.title.trim()}”` : "The copy"} went live: its results count from now` }).catch(() => undefined);
+      return c.json({ since: stamp.since, ask: !(await gtm.live.asked(P)) });
+    })
+    .delete("/api/products/:product/copy/:asset/live", async (c) => {
+      await gtm.live.unmark(c.req.param("product"), c.req.param("asset"));
+      return c.json({ ok: true });
+    })
+    // The one-time "where do sign-ups and payments show up?" was answered (or skipped).
+    .post("/api/products/:product/results/asked", async (c) => {
+      await gtm.live.setAsked(c.req.param("product"));
+      return c.json({ ok: true });
     })
     // A frame forked with one value changed, and shipped through the diff the person read (src/truth/ship.ts).
     // Only here: no agent tool ships, forks-and-ships or opens the pull request (docs/adr/0001).

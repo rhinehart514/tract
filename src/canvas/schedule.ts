@@ -1,7 +1,7 @@
-// Results come back on their own while Tract runs: once a day, for each product with a granted
-// tool, the local server pulls what came back by ref (src/canvas/results.ts). On startup it
-// pulls any product whose last pull is more than a day old, a few products at a time, then checks
-// every hour. Nothing runs when no tool is granted, once the portfolio's daily budget for agent work
+// Results come back on their own while Tract runs: for each product with a granted tool, the local
+// server pulls what came back by ref (src/canvas/results.ts): every hour for the first 48 hours after
+// any of its copy went live, then once a day (core/live.ts readDue). On startup it pulls any product
+// that's due, a few products at a time, then checks every hour. Nothing runs when no tool is granted, once the portfolio's daily budget for agent work
 // is spent (src/canvas/budget.ts). While Tract is closed, `tract digest` (a LaunchAgent, each
 // morning) runs the same passes once (runJobsOnce).
 //
@@ -16,7 +16,8 @@
 
 import { localDay } from "../core/dates.ts";
 import type { Gtm } from "../app.ts";
-import { atMs, PULL_CEILING_USD, spentInDay } from "../core/outcomes.ts";
+import { cadenceOf, readDue } from "../core/live.ts";
+import { PULL_CEILING_USD, spentInDay } from "../core/outcomes.ts";
 import { SMALLEST_RUN_USD } from "./budget.ts";
 import { pullResults, type PullResult } from "./results.ts";
 import { BUDGETS_USD, type AgentRunner } from "./runner.ts";
@@ -68,8 +69,9 @@ export const noteJob = async (gtm: Gtm, product: string, key: string, line: stri
 };
 export const TICK_MS = 60 * 60 * 1000;
 
-// Due when nothing was ever tried, or the last try (worked or not) is a day old.
-export const pullDue = (lastAt: string | null, now: number): boolean => !lastAt || now - atMs(lastAt) >= DAY_MS;
+// Due when nothing was ever tried, or the last try (worked or not) is a day old; an hour old in the
+// first 48 hours after something went live (`lastLive`, ms).
+export const pullDue = (lastAt: string | null, now: number, lastLive: number | null = null): boolean => readDue(lastAt, now, lastLive);
 
 // What's left of the day's ceiling for one product, after the pulls of the last 24 hours.
 export const budgetLeft = async (gtm: Gtm, product: string, now: number, ceiling = PULL_CEILING_USD): Promise<number> => Math.max(0, Math.round((ceiling - spentInDay(await gtm.outcomes.pulls(product), now)) * 10_000) / 10_000);
@@ -77,7 +79,7 @@ export const budgetLeft = async (gtm: Gtm, product: string, now: number, ceiling
 // One pull at a time per product: a click while the schedule is pulling waits for the same pull.
 const inFlight = new Map<string, Promise<PullResult>>();
 
-export const pullNow = (gtm: Gtm, runner: AgentRunner | null, product: string, now = Date.now(), ceiling = PULL_CEILING_USD): Promise<PullResult> => {
+export const pullNow = (gtm: Gtm, runner: AgentRunner | null, product: string, now = Date.now(), ceiling = PULL_CEILING_USD, o: { fast?: boolean } = {}): Promise<PullResult> => {
   const running = inFlight.get(product);
   if (running) return running;
   const p = (async (): Promise<PullResult> => {
@@ -87,7 +89,9 @@ export const pullNow = (gtm: Gtm, runner: AgentRunner | null, product: string, n
       const r = { ok: false, recorded: 0, note: `Today's $${ceiling.toFixed(2)} for pulling ${product}'s results is spent. It pulls again once a day has passed.`, missing: [], costUsd: null, calls: [] };
       return { ...r, since: today, pull: await gtm.outcomes.pulled(product, { recorded: 0, note: r.note, missing: [], costUsd: null, ok: false }) };
     }
-    return pullResults(gtm, runner, product, today, { budgetUsd: Math.min(left, BUDGETS_USD.results) });
+    // In the first two days after something went live, today's counts so far are read too.
+    const fast = o.fast ?? cadenceOf(await gtm.live.newest(product).catch(() => null), now) === "hour";
+    return pullResults(gtm, runner, product, today, { budgetUsd: Math.min(left, BUDGETS_USD.results), fast });
   })();
   inFlight.set(product, p);
   return p.finally(() => inFlight.delete(product));
@@ -112,7 +116,8 @@ export const tickOnce = async (gtm: Gtm, runner: AgentRunner, now = Date.now(), 
   let next = 0;
   const one = async (id: string): Promise<Tick | null> => {
     try {
-      if (!pullDue((await gtm.outcomes.pulls(id, 1))[0]?.at ?? null, now)) return { product: id, did: "not_due" };
+      const lastLive = await gtm.live.newest(id).catch(() => null);
+      if (!pullDue((await gtm.outcomes.pulls(id, 1))[0]?.at ?? null, now, lastLive)) return { product: id, did: "not_due" };
       // Asked only once due, so an hourly check never wakes the connector list for nothing.
       const open = await gtm.connectors.granted(id, await gtm.truth.repoOf(id));
       if (!open.length) return { product: id, did: "nothing_granted" };
@@ -121,7 +126,7 @@ export const tickOnce = async (gtm: Gtm, runner: AgentRunner, now = Date.now(), 
         return { product: id, did: "over_budget" };
       }
       // Another process (the server, or the morning digest) is pulling it now.
-      const result = await leased(gtm, id, "results", now, () => pullNow(gtm, runner, id, now));
+      const result = await leased(gtm, id, "results", now, () => pullNow(gtm, runner, id, now, PULL_CEILING_USD, { fast: cadenceOf(lastLive, now) === "hour" }));
       if (!result) return { product: id, did: "not_due" };
       if (!result.ok) await noteJob(gtm, id, "results", `Pulling results didn't work: ${result.note}`, now);
       return { product: id, did: "pulled", result };
