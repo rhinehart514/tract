@@ -216,7 +216,9 @@ export const readRepo = (dir: string): RepoSays => {
   if (description.split(" ").length >= 3) [says.promise, says.from.promise] = [promiseOf(description), "package.json"];
   else if (readme.paragraph) [says.promise, says.from.promise] = [promiseOf(readme.paragraph), readmeFile ?? "README"];
   const priced = readmeFile ? readmePrice(readText(join(dir, readmeFile)) ?? "") : null;
-  if (priced) Object.assign(says, { price: priced.price, offer: priced.sentence, from: { ...says.from, offer: readmeFile ?? "README" } });
+  // The sentence is the offer only when it says more than the price ("$4/month per family." is just the price).
+  const more = priced ? priced.sentence.replace(priced.price, " ").replace(/[^\p{L}\p{N}+]+/gu, " ").trim().split(" ").filter(Boolean).length >= 3 : false;
+  if (priced) Object.assign(says, { price: priced.price, ...(more ? { offer: priced.sentence } : {}), from: { ...says.from, offer: readmeFile ?? "README" } });
   return says;
 };
 

@@ -64,6 +64,10 @@ describe("tract init reads the repo", () => {
     const r = startRepo(dir);
     expect(r.says).toMatchObject({ price: "$4/month per family", offer: "It costs $4/month per family, across 40+ districts.", from: { offer: "README.md" } });
     expect(readDoc(join(dir, r.file))).toMatchObject({ buyer: "", offer: "It costs $4/month per family, across 40+ districts.", price: "$4/month per family" });
+    // A line that is only the price sets the price and leaves the offer for the person.
+    const bare = temp("bare-price");
+    writeFileSync(join(bare, "README.md"), "# Snowday\n\n## Pricing\n\n$4/month per family. Covers 40+ districts.\n");
+    expect(readDoc(join(bare, startRepo(bare).file))).toMatchObject({ offer: "", price: "$4/month per family" });
   });
 
   it("reads the hint text older inits wrote as empty", () => {
