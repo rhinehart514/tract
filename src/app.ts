@@ -593,7 +593,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       merged,
       relationships: rels,
       copy: assets.map((a) => ({ id: a.id, gtm: a.gtm, delivered: a.delivered, items: a.items.map((i) => ({ delivered: i.delivered })) })),
-      outcomes: results.map((o) => ({ id: o.id, kind: o.kind, asset: o.asset, observedAt: o.observedAt })),
+      outcomes: results.map((o) => ({ id: o.id, kind: o.kind, asset: o.asset, observedAt: o.observedAt, value: o.value, currency: o.currency })),
       today,
     });
   };

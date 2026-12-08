@@ -105,7 +105,17 @@ export const mergePage = (file: string, id: string, on: string, why: string): vo
     const first = o.audiences?.[0];
     const group = first ? d.subjects.find((s) => s.id === first) : undefined;
     if (group) d.buyer = group.name;
-    d.pages = pages.map((x) => (x.id === id ? { ...x, merged: { on, why: why.trim() } } : x));
+    // Main's own overrides of what the branch sets would still win over the product's (resolveGtm),
+    // so they give way: main reads the merged offer.
+    const mainId = pages.some((x) => x.id === MAIN_PAGE) ? MAIN_PAGE : pages[0]?.id;
+    const set = { promise: !!o.promise?.trim(), price: o.price !== undefined, offer: !!o.offer?.trim(), audiences: !!o.audiences?.length };
+    d.pages = pages.map((x) => {
+      if (x.id === id) return { ...x, merged: { on, why: why.trim() } };
+      if (x.id !== mainId || !x.offer) return x;
+      const kept = { ...x.offer, ...(set.promise ? { promise: undefined } : {}), ...(set.price ? { price: undefined } : {}), ...(set.offer ? { offer: undefined } : {}), ...(set.audiences ? { audiences: o.audiences } : {}) };
+      const left = Object.values(kept).some((v) => v !== undefined);
+      return { ...x, offer: left ? kept : undefined };
+    });
   });
 
 export const renamePage = (file: string, id: string, name: string): void =>

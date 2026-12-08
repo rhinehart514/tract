@@ -59,9 +59,30 @@ describe("branches, derived", () => {
       ]),
     ];
     const copy = [{ id: "launch", gtm: null, delivered: { on: "2026-12-01" }, items: [] }];
-    const [main, land] = branchesOf(base({ boards, evidence: new Map([["who", [20]]]), relationships, copy, outcomes: [{ id: 9, kind: "payment", asset: "launch", observedAt: "2026-12-02" }] }));
+    const [main, land] = branchesOf(base({ boards, evidence: new Map([["who", [20]]]), relationships, copy, outcomes: [{ id: 9, kind: "payment", asset: "launch", observedAt: "2026-12-02", value: 49, currency: "USD" }] }));
     expect(main).toMatchObject({ people: 1, stages: { paid: 1 } });
     expect(land).toMatchObject({ people: 0, mergeable: false, status: "draft" });
+  });
+
+  it("counts what a result says, not rows: one row of 20 sign-ups is 20", () => {
+    const pages = [pg("main"), pg("landlords", { pass: "15 signups", by: "2027-01-10" })];
+    const b = branchesOf(base({ pages, today: "2026-12-12", outcomes: [{ id: 3, kind: "signup", asset: "ask-ana", observedAt: "2026-12-05", value: 20, currency: null }] }))[1];
+    expect(b).toMatchObject({ n: 20, results: { signup: 20 }, verdict: { tone: "ahead" } });
+  });
+
+  it("takes a person's stage on a branch from that branch's evidence only", () => {
+    // Asked on the branch, paid through main's copy: on the branch they only asked.
+    const relationships = [
+      person(1, "paid", [
+        { stage: "asked", on: "2026-11-30", what: "", ref: { signal: 10 } },
+        { stage: "told", on: "2026-12-01", what: "", ref: { asset: "launch" } },
+        { stage: "paid", on: "2026-12-02", what: "", ref: { outcome: 9 } },
+      ]),
+    ];
+    const copy = [{ id: "launch", gtm: null, delivered: { on: "2026-12-01" }, items: [] }];
+    const [main, land] = branchesOf(base({ relationships, copy, outcomes: [{ id: 9, kind: "payment", asset: "launch", observedAt: "2026-12-02", value: 49, currency: "USD" }] }));
+    expect(land).toMatchObject({ people: 1, stages: { asked: 1, told: 0, tried: 0, paid: 0 }, mergeable: false });
+    expect(main).toMatchObject({ people: 1, stages: { asked: 1, told: 1, paid: 1 } });
   });
 
   it("is draft with no prediction until one is written, and says so", () => {
@@ -70,19 +91,19 @@ describe("branches, derived", () => {
   });
 
   it("is mergeable once someone on it paid, by ref or by stage, and recommends merge", () => {
-    const paid = branchesOf(base({ outcomes: [{ id: 5, kind: "payment", asset: "ask-ana", observedAt: "2026-12-02" }] }))[1];
+    const paid = branchesOf(base({ outcomes: [{ id: 5, kind: "payment", asset: "ask-ana", observedAt: "2026-12-02", value: 49, currency: "USD" }] }))[1];
     expect(paid).toMatchObject({ mergeable: true, n: 1, results: { payment: 1 }, recommend: { act: "merge" } });
     // Main is never mergeable, even with payments.
-    const main = branchesOf(base({ copy: [{ id: "launch", gtm: null, delivered: { on: "2026-12-01" }, items: [] }], outcomes: [{ id: 6, kind: "payment", asset: "launch", observedAt: "2026-12-02" }] }))[0];
+    const main = branchesOf(base({ copy: [{ id: "launch", gtm: null, delivered: { on: "2026-12-01" }, items: [] }], outcomes: [{ id: 6, kind: "payment", asset: "launch", observedAt: "2026-12-02", value: 49, currency: "USD" }] }))[0];
     expect(main).toMatchObject({ main: true, mergeable: false, results: { payment: 1 } });
   });
 
   it("recommends kill only on a big gap after the judging window, and keep on a small one; never acts itself", () => {
     const late = base({ today: "2026-12-12" });
     expect(branchesOf(late)[1]).toMatchObject({ verdict: { tone: "behind" }, recommend: { act: "kill" } });
-    const close = base({ today: "2026-12-12", outcomes: [{ id: 7, kind: "payment", asset: "ask-ana", observedAt: "2026-12-05" }], pages: [pg("main"), pg("landlords", { pass: "2 replies", by: "2027-01-10" })] });
+    const close = base({ today: "2026-12-12", outcomes: [{ id: 7, kind: "payment", asset: "ask-ana", observedAt: "2026-12-05", value: 49, currency: "USD" }], pages: [pg("main"), pg("landlords", { pass: "2 replies", by: "2027-01-10" })] });
     // One reply's worth short of two, after a week: close enough to keep.
-    const b = branchesOf({ ...close, outcomes: [{ id: 8, kind: "reply", asset: "ask-ana", observedAt: "2026-12-05" }] })[1];
+    const b = branchesOf({ ...close, outcomes: [{ id: 8, kind: "reply", asset: "ask-ana", observedAt: "2026-12-05", value: 1, currency: null }] })[1];
     expect(b).toMatchObject({ n: 1, verdict: { tone: "behind" }, recommend: { act: "keep" } });
   });
 
@@ -119,7 +140,10 @@ afterEach(async () => {
 
 describe("a branch, end to end", () => {
   it("forks, reaches someone, merges only after they pay, and folds its offer into main", async () => {
-    const id = await gtm.truth.addPage(P, "Landlords", true);
+    // Main sets its own price first: a merge must still reach it.
+    const mainId = (await gtm.truth.pages(P)).page;
+    await gtm.truth.setGtmOffer(P, mainId, { price: "$10" });
+    const id = await gtm.truth.addPage(P, "Landlords", false);
     await gtm.truth.setGtmOffer(P, id, { message: "Landlords keep every lease in one place", price: "$295" });
     // Dee said she has the problem: a find, pinned to a card on the branch.
     // A card the branch made (a fork's copied cards still belong to main).
@@ -150,6 +174,8 @@ describe("a branch, end to end", () => {
     const offer = await gtm.truth.offer(P);
     expect(offer.primaryPromise).toBe("Landlords keep every lease in one place");
     expect(offer.price).toBe("$295");
+    // Main reads the merged offer, even if it had set its own before.
+    expect((await gtm.truth.pages(P)).pages.find((x) => x.id === mainId)?.offer).toMatchObject({ promise: "Landlords keep every lease in one place", price: "$295" });
     // The file keeps that it merged, across opening another page.
     await gtm.truth.openPage(P, (await gtm.truth.pages(P)).pages[0]?.id as string);
     expect(Object.keys(await gtm.truth.merged(P))).toEqual([id]);

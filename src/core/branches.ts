@@ -7,8 +7,8 @@
 // Pure: no Node imports (docs/adr/0017).
 
 import { targetOf } from "./bet.ts";
-import { measureOf, type OutcomeKind } from "./outcomes.ts";
-import type { Relationship, RelationshipStage } from "./relationships.ts";
+import { countOf, measureOf, type OutcomeKind } from "./outcomes.ts";
+import { stageOf, type Relationship, type RelationshipStage } from "./relationships.ts";
 import type { PageInfo } from "./types.ts";
 
 export const MAIN_BRANCH = "main";
@@ -32,12 +32,15 @@ export interface BranchInput {
   // Copy and the page it was written for. Null: written before pages had their own offers, so main.
   copy: { id: string; gtm: string | null; delivered: { on: string } | null; items: { delivered: { on: string } | null }[] }[];
   // What came back, with the copy its ref names (null: a ref that names no copy).
-  outcomes: { id: number; kind: OutcomeKind; asset: string | null; observedAt: string }[];
+  // `value` and `currency` as stored: one row can be 20 sign-ups, or one payment of $49 (countOf).
+  outcomes: { id: number; kind: OutcomeKind; asset: string | null; observedAt: string; value: number; currency: string | null }[];
   // Pages folded into main, by page id.
   merged: Record<string, { on: string; why: string }>;
   // YYYY-MM-DD.
   today: string;
 }
+
+type Rel = BranchInput["relationships"][number];
 
 export interface Branch {
   id: string;
@@ -99,18 +102,25 @@ export const branchesOf = (input: BranchInput): Branch[] => {
 
   return input.pages.map((p): Branch => {
     // A person is on the branch when a find of theirs is pinned to its cards, or its copy reached them.
-    const people = input.relationships.filter((r) =>
-      r.steps.some((s) => (s.ref.signal !== undefined && signalPage.get(s.ref.signal) === p.id) || (s.ref.asset !== undefined && copyPage.get(s.ref.asset) === p.id) || (s.ref.outcome !== undefined && outcomePage.get(s.ref.outcome) === p.id)),
-    );
+    // Their stage here comes only from what happened on this branch: paying through main's copy
+    // doesn't make them a payer on a branch that only found them.
+    const here = (st: Rel["steps"][number]) => (st.ref.signal !== undefined && signalPage.get(st.ref.signal) === p.id) || (st.ref.asset !== undefined && copyPage.get(st.ref.asset) === p.id) || (st.ref.outcome !== undefined && outcomePage.get(st.ref.outcome) === p.id);
+    const local = input.relationships.flatMap((r) => {
+      const steps = r.steps.filter(here);
+      const stage = stageOf(steps);
+      return stage ? [{ steps, stage }] : [];
+    });
+    const people = local;
     // People who paid through this branch's own copy: the payment that makes it mergeable.
-    const paidHere = people.filter((r) => r.steps.some((s) => s.stage === "paid" && s.ref.outcome !== undefined && outcomePage.get(s.ref.outcome) === p.id)).length;
+    const paidHere = local.filter((r) => r.steps.some((s) => s.stage === "paid")).length;
     const stages = { asked: 0, told: 0, tried: 0, paid: 0, left: 0 } as Record<RelationshipStage, number>;
     // Reaching a stage means reaching every stage before it: someone who paid was also told.
-    for (const r of people) for (const s of Object.keys(RANK) as RelationshipStage[]) if (RANK[s] <= RANK[r.stage] && s !== "left") stages[s]++;
-    for (const r of people) if (r.stage === "left") stages.left++;
+    for (const r of local) for (const s of Object.keys(RANK) as RelationshipStage[]) if (RANK[s] <= RANK[r.stage] && s !== "left") stages[s]++;
+    for (const r of local) if (r.stage === "left") stages.left++;
 
+    // What came back through its copy, counted as the results say (one row can be 20 sign-ups).
     const results: Partial<Record<OutcomeKind, number>> = {};
-    for (const o of input.outcomes) if (o.asset !== null && copyPage.get(o.asset) === p.id) results[o.kind] = (results[o.kind] ?? 0) + 1;
+    for (const o of input.outcomes) if (o.asset !== null && copyPage.get(o.asset) === p.id) results[o.kind] = (results[o.kind] ?? 0) + countOf(o);
 
     const bet = p.bet;
     const counts = bet ? (measureOf(bet.pass || bet.says)?.kind ?? null) : null;
