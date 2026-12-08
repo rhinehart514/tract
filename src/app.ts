@@ -52,7 +52,7 @@ import { createReadings, type Readings } from "./signal/readings.ts";
 import { createOutcomes, type OutcomeInput, type Outcomes } from "./signal/outcomes.ts";
 import type { EntityInput } from "./signal/entities.ts";
 import { answeredAsks, askedAssetId, countsOf, peopleLine, relationshipsOf, type Relationship, type Shipped } from "./core/relationships.ts";
-import { atMs, countWords, PULL_CEILING_USD, shortLine, spentInDay, totalsByAsset, totalsLine, totalsOf, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
+import { atMs, countWords, fromAgents, ORIGIN_WORDS, originOf, PULL_CEILING_USD, shortLine, spentInDay, totalsByAsset, totalsLine, totalsOf, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
 import { SAVED_IN_GMAIL, type AgentRunner } from "./canvas/runner.ts";
 import { createCodeChanges, type CodeChanges } from "./canvas/changes.ts";
 import { proveFacts, type ProveResult } from "./canvas/proving.ts";
@@ -111,6 +111,10 @@ export interface Gtm {
   // Where each person or company stands with a product, derived from signals, copy that went to them
   // and results tied to them (core/relationships.ts). People data: for this machine only.
   relationships(product: string, today?: string): Promise<Relationship[]>;
+  // A person says a result isn't real (forged or a mistake): it stops counting toward copy, the bet and
+  // races, and `real` takes that back. The person's alone: no MCP tool reaches it.
+  notReal(product: string, id: number, by?: PersonBy): Promise<Outcome>;
+  real(product: string, id: number, by?: PersonBy): Promise<Outcome>;
   // What came back for a product: every outcome, totals per copy, and the bet's count from them.
   results(product: string, o?: { ref?: string }): Promise<{ outcomes: Outcome[]; byAsset: Record<string, Totals>; bet: (BetCount & { says: string }) | null }>;
 
@@ -891,13 +895,17 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
 
   // The bet's count from what came back by ref, by its binding (or its words), with where it came
   // from in words. A rate is judged per week; people count once; MRR is subscriptions still active.
-  const betCount = async (product: string, given?: Offer["bet"], today = localDay()): Promise<(BoundCount & { says: string }) | null> => {
+  const betCount = async (product: string, given?: Offer["bet"], today = localDay()): Promise<(BoundCount & { says: string; agents?: number }) | null> => {
     const bet = given === undefined ? (await truth.offer(product)).bet : given;
     if (!bet) return null;
     // "Products with results" counts across the portfolio: every product's results by ref.
     const products = countsProducts(bindingOf(bet)) ? await Promise.all((await truth.list()).map(async (p) => ({ product: p.id, outcomes: await outcomes.list(p.id) }))) : [];
-    const c = countBet(bet, await outcomes.list(product), today, { whose: await outcomes.whose(product), products });
-    return c ? { ...c, says: boundWords(c) || countWords(c) } : null;
+    const mine = await outcomes.list(product);
+    const c = countBet(bet, mine, today, { whose: await outcomes.whose(product), products });
+    if (!c) return null;
+    // How much of the count an agent recorded on its own word, said with it.
+    const agents = fromAgents(mine, c.outcomes);
+    return { ...c, agents, says: boundWords(c) || countWords(c) };
   };
   // Tract's proposal for what counts the bet and from where, and the one smallest step that makes it
   // countable. `wait`: read the product's code now (the bet card); otherwise use what's cached (home).
@@ -1134,6 +1142,18 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       return { ...r, entity };
     },
     relationships: (product, today) => relationshipsFor(product, today),
+    async notReal(product, id, by = "app") {
+      const o = await outcomes.remove(product, id, by);
+      await truth.yeses.record(product, "outcome", String(id), "not_real", by);
+      await activity.record(product, { page: await pageOf(product), who: "you", kind: "number", said: `Said a result isn't real: ${o.value} ${o.kind} on ${o.ref}, ${ORIGIN_WORDS[originOf(o)]}` });
+      return o;
+    },
+    async real(product, id, by = "app") {
+      const o = await outcomes.restore(product, id);
+      await truth.yeses.record(product, "outcome", String(id), "real", by);
+      await activity.record(product, { page: await pageOf(product), who: "you", kind: "number", said: `Took back "not real" on a result: ${o.value} ${o.kind} on ${o.ref}` });
+      return o;
+    },
     async results(product, o = {}) {
       const all = await outcomes.list(product, o);
       return { outcomes: all, byAsset: totalsByAsset(all), bet: o.ref ? null : await betCount(product) };

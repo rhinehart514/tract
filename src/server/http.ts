@@ -543,6 +543,11 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       return c.json({ ok: r.ok, recorded: r.recorded, note: r.note, missing: r.missing, costUsd: r.costUsd, since: r.since });
     })
 
+    // A person says a result isn't real (forged by an agent, or a mistake), or takes that back. It stops
+    // counting toward the copy, the bet and races. Only here: no MCP tool removes a result.
+    .post("/api/products/:product/results/:id/not-real", async (c) => c.json(await gtm.notReal(c.req.param("product"), id(c.req.param("id")), "app")))
+    .post("/api/products/:product/results/:id/real", async (c) => c.json(await gtm.real(c.req.param("product"), id(c.req.param("id")), "app")))
+
     .post(
       "/api/start",
       valid(

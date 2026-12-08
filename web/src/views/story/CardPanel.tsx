@@ -16,7 +16,7 @@ import { FactActions, factStatusWord, isProse, plainText, proofShort } from "./l
 import { NamedFace } from "./lens/Named";
 import { useRipple } from "./lens/ripple";
 import { agentColor } from "@/lib/faces";
-import { ago } from "@/lib/api";
+
 import { unquote } from "@core/claimtext.ts";
 import { sinceLine } from "@core/dates.ts";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,9 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { amount, Sparkline, Trend } from "@/lib/arch";
 import { leadOf } from "@core/noise.ts";
-import { shortLine } from "@core/outcomes.ts";
+import { kindWords, moneyWords, ORIGIN_WORDS, originOf, shortLine, type Outcome } from "@core/outcomes.ts";
+import { ago, api } from "@/lib/api";
+import { toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import { CAPABILITIES, cardResults, excerpt, isActivity, powersFor, proofWord, sourceOf, writtenOnly, type NextStep } from "./plain";
 import type { Card } from "./StoryCard";
@@ -189,9 +191,12 @@ export function CardPanel({
               ))}
             </>
           ) : results ? (
-            <Row name="By ref">
-              <span className="text-xs text-muted-foreground">{shortLine(results)}</span>
-            </Row>
+            <>
+              <Row name="By ref">
+                <span className="text-xs text-muted-foreground">{shortLine(results)}</span>
+              </Row>
+              <ResultList ws={ws} cardId={n.id} onChanged={onChanged} />
+            </>
           ) : null}
         </Section>
       )}
@@ -268,6 +273,39 @@ function Row({ name, children }: { name: string; children: React.ReactNode }) {
       <span className="pt-1.5 text-xs text-muted-foreground">{name}</span>
       <div className="flex min-h-7 min-w-0 flex-col justify-center">{children}</div>
     </div>
+  );
+}
+
+// Each result that came back on the card's copy, newest first, with where it came from (a tool Tract
+// pulled, an agent's own word, a person), and Not real to stop one counting. Undo is in the toast.
+function ResultList({ ws, cardId, onChanged }: { ws: Workspace; cardId: string; onChanged: () => void }) {
+  const mine = new Set(ws.assets.filter((a) => a.card === cardId).map((a) => a.id));
+  const list = ws.recentResults.filter((o) => o.asset && mine.has(o.asset)).slice(-5).reverse();
+  if (!list.length) return null;
+  const notReal = async (o: Outcome) => {
+    await api.notReal(ws.product, o.id);
+    onChanged();
+    toast.show("Marked not real: it no longer counts", {
+      label: "Undo",
+      run: () => void api.real(ws.product, o.id).then(onChanged),
+    });
+  };
+  return (
+    <Row name="Came back">
+      <ul className="-my-0.5" aria-label="Results on this copy">
+        {list.map((o) => (
+          <li key={o.id} className="group flex items-baseline gap-2 py-0.5 text-xs">
+            <span className="shrink-0 font-medium text-foreground tabular-nums">{o.currency ? moneyWords(o.currency, o.value) : kindWords(o.kind, o.value)}</span>
+            <span className="min-w-0 flex-1 truncate text-muted-foreground">
+              {o.source} · {ORIGIN_WORDS[originOf(o)]}
+            </span>
+            <button type="button" onClick={() => void notReal(o)} className="shrink-0 text-muted-foreground opacity-0 outline-none group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:underline" aria-label={`Not real: ${o.value} ${o.kind} from ${o.source}`}>
+              Not real
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Row>
   );
 }
 

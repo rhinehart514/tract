@@ -43,7 +43,7 @@ type Product = { id: string; name: string; dir: string };
 // One row per product: its store rows, summed so any change to them changes the line.
 const STORE_SIG = `
 select product, string_agg(s, ';' order by s) sig from (
-  select product, 'o' || count(*) || '.' || max(id) s from signal_outcomes group by product
+  select product, 'o' || count(*) || '.' || max(id) || '.' || count(removed_at) s from signal_outcomes group by product
   union all select product, 's' || md5(string_agg(id || status, ',' order by id)) from signals group by product
   union all select product, 'r' || count(*) || '.' || max(id) from signal_readings group by product
   union all select product, 'p' || count(*) || '.' || max(id) from signal_pulls group by product
@@ -57,7 +57,7 @@ select product, string_agg(s, ';' order by s) sig from (
   union all select o.product, 'w' || md5(string_agg(p.outcome || '/' || p.entity, ',' order by p.outcome)) from signal_outcome_people p join signal_outcomes o on o.id = p.outcome group by o.product
   union all select owner_product, 'n' || md5(string_agg(id || kind || coalesce(email, ''), ',' order by id)) from entities group by owner_product
 ) x group by product`;
-const WIDE_SIG = "select count(*) || '.' || coalesce(max(id), 0) s from signal_outcomes";
+const WIDE_SIG = "select count(*) || '.' || coalesce(max(id), 0) || '.' || count(removed_at) s from signal_outcomes";
 const WEB_SIG = "select coalesce((select max(checked_at) from page_checks), '') || '.' || coalesce((select max(id) from evidence), 0) s";
 
 const stamp = (path: string): string => {

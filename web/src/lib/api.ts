@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { Verdict } from "@core/checks.ts";
 import type { Decision, DecisionSource } from "@core/decide.ts";
 import type { Relationship } from "@core/relationships.ts";
+import type { Outcome } from "@core/outcomes.ts";
 import type { Things } from "@core/things.ts";
 import type { BoardOp, OpResult, Rev } from "@core/boardops.ts";
 import type { Flag, FlagCheck } from "@core/cards.ts";
@@ -182,6 +183,9 @@ export const api = {
     call(r.products[":product"].said.$post({ param: { product }, json: { card, quote, source, ...(url ? { url } : {}) } })),
   removeSaid: (product: string, id: number, card: string): Promise<{ ok: true }> => call(r.products[":product"].said[":id"].$delete({ param: { product, id: String(id) }, query: { card } })),
   // Pull what came back by ref from the granted tools now (read-only, within the daily ceiling).
+  // A person says a result isn't real, or takes that back.
+  notReal: (product: string, id: number): Promise<Outcome> => call(r.products[":product"].results[":id"]["not-real"].$post({ param: { product, id: String(id) } })),
+  real: (product: string, id: number): Promise<Outcome> => call(r.products[":product"].results[":id"].real.$post({ param: { product, id: String(id) } })),
   pullResults: (product: string): Promise<{ ok: boolean; recorded: number; note: string; missing: string[]; costUsd: number | null; since: string }> => call(r.products[":product"].results.pull.$post({ param: { product } })),
   setBet: (product: string, bet: Bet): Promise<Offer> => call(r.products[":product"].bet.$put({ param: { product }, json: bet })),
   repos: (): Promise<Repo[]> => call(r.repos.$get()),
