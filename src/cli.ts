@@ -25,7 +25,10 @@
 //   tract channels [id|query] [--json]   how each channel works: limits, delivery links, rules, APIs, with sources
 //   tract outcomes [product] [--json]     what came back by ref: totals per piece of copy, and the bet's count
 //   tract outcomes add <ref> <kind> [value] [--currency USD] [--on YYYY-MM-DD] [--source you] [--source-ref id] [--key id] [--event name] [--product p]
-//                                 log one result by hand (visit, signup, payment, reply, install, booking, call, donation, listing, subscriber, other)
+//                                 log one result by hand (visit, signup, payment, reply, install, booking, call, donation, listing, subscriber, other;
+//                                 removed, flagged or bot_question on a reply pauses the community it went into)
+//   tract communities [product]   communities first touches go into: their rules as read, and which are paused
+//   tract communities resume <community> [--product p]   let first touches go into a paused community again
 //   tract results pull [product]  read the tools you granted for results by ref since the last pull (Haiku, $0.10 cap)
 //   tract people [product] [--json]     where each person or company stands: asked, told, tried, paid, left, quiet
 //   tract share <product> <product>...  these products are one business: their agents may read each other's people
@@ -65,7 +68,8 @@ import { BADGE_FILE, PAGE_FILE, proofBadge, proofLine, proofPage } from "./core/
 import { checkStartable, expandHome, hookInstalled, installHook, MARKETING_NOTES, marketingNotes, startRepo } from "./truth/start.ts";
 import { movedTo, phraseLine, type WebProof } from "./truth/anchors.ts";
 import { pageExcerpt, readPageNow } from "./signal/previews.ts";
-import { channelRecord, INDEX_VERSION, resolveChannels, type ChannelRecord } from "./core/distribution.ts";
+import { channelRecord, COMMUNITY_RULES, INDEX_VERSION, resolveChannels, type ChannelRecord } from "./core/distribution.ts";
+import { FIRST_TOUCH_CAP, PAUSE_WORDS } from "./core/firsttouch.ts";
 import { OUTCOME_KINDS, kindWords, moneyWords, totalsLine, type OutcomeKind } from "./core/outcomes.ts";
 import { pullNow, runJobsOnce, startCodeSchedule, startListSchedule, startResultsSchedule } from "./canvas/schedule.ts";
 import { proveLine } from "./canvas/proving.ts";
@@ -853,6 +857,32 @@ switch (cmd) {
     for (const r of c.rules) out(`  ${r.text} (${r.source}, checked ${r.checkedAt})`);
     if (c.bindings.length) out("\nAPIs and tools");
     for (const b of c.bindings) out(`  ${b.name} [${b.kind}, ${b.does}]: ${b.rateLimit}; ${b.unitCost}. Scopes: ${b.scopes.join(", ")} (${b.source}, checked ${b.checkedAt})`);
+    break;
+  }
+  case "communities": {
+    const g = await gtm();
+    if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
+    const known = await g.truth.list();
+    const here = known.find((p) => p.dir === cwd)?.id;
+    const at = args.indexOf("--product");
+    const named = at >= 0 ? args[at + 1] : undefined;
+    const plain = args.filter((a, i) => !a.startsWith("--") && i !== at + 1);
+    if (plain[0] === "resume") {
+      const community = plain.slice(1).join(" ");
+      const P = named ?? here;
+      if (!community || !P) fail("Say which community, in a product's repo: tract communities resume r/selfhosted");
+      await attempt(() => g.resumeCommunity(P as string, community));
+      out(`Resumed ${community}: first touches can go there again.`);
+      break;
+    }
+    const P = plain[0] ?? named ?? here;
+    if (!P) fail(`Run this in a product's repo, or name one: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
+    const paused = await attempt(() => g.pausedCommunities(P as string));
+    const read = await g.communities.rules();
+    out(paused.length ? "Paused" : `Nothing paused. At most ${FIRST_TOUCH_CAP} first touches a day into one community.`);
+    for (const p of paused) out(`  ${p.label}: ${PAUSE_WORDS[p.kind]} on ${p.on}. tract communities resume ${p.label}`);
+    out("\nRules on self-promotion");
+    for (const r of [...read, ...COMMUNITY_RULES.filter((x) => !read.some((y) => y.community === x.community))]) out(`  ${r.label || r.community}, read ${r.checkedAt}: “${r.quote}” (${r.source})`);
     break;
   }
   case "outcomes":

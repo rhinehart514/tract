@@ -146,6 +146,8 @@ export const api = {
   // Files the request that puts an approved email in Gmail drafts; watch it in the workspace's requests.
   gmailAsset: (product: string, id: string): Promise<AgentRequest> => call(r.products[":product"].assets[":asset"].gmail.$post(asset(product, id))),
   deliverAsset: (product: string, id: string, via: "gmail" | "copied", item?: string): Promise<Asset> => call(r.products[":product"].assets[":asset"].delivered.$post({ ...asset(product, id), json: { via, ...(item ? { item } : {}) } })),
+  // A person lets first touches go into a community a removal, flag or "is this a bot?" paused.
+  resumeCommunity: (product: string, community: string): Promise<{ ok: boolean }> => call(r.products[":product"].communities.resume.$post({ param: { product }, json: { community } })),
   publishAsset: (product: string, id: string, replace = false): Promise<Asset> => call(r.products[":product"].assets[":asset"].publish.$post({ ...asset(product, id), json: { replace } })),
   addSaid: (product: string, card: string, quote: string, source: string, url?: string): Promise<{ id: number }> =>
     call(r.products[":product"].said.$post({ param: { product }, json: { card, quote, source, ...(url ? { url } : {}) } })),

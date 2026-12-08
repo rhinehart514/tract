@@ -14,11 +14,14 @@ import { bindingOf, boundWords, countBet, countsItself, countsProducts, proposeB
 import { codeTools, codeToolsNow } from "./truth/codetools.ts";
 import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
 import { localDay } from "./core/dates.ts";
+import { communityOfCopy, firstTouchChecks, firstTouchesOn, isFirstTouch, isPauseKind, pausesInForce, remoteCommunity, type Pause } from "./core/firsttouch.ts";
+import { createCommunities, type Communities } from "./signal/communities.ts";
 import { daysLeftOf, findDecisions, groupDecisions, rankDecisions, rankItems, reconfirmDue, reconfirmItem, type Decision, type DecisionSource } from "./core/decide.ts";
 import { createAgentRequests, type AgentRequests } from "./canvas/requests.ts";
 import { createBoard, type Board } from "./canvas/board.ts";
 import { channelInfo, outgoing, TOO_LONG_FOR } from "./core/channels.ts";
-import { checkCopy, knownOf, type Verdict } from "./core/checks.ts";
+import { checkCopy, fixFirst, knownOf, type Verdict } from "./core/checks.ts";
+import type { CommunityRule } from "./core/distribution.ts";
 import { audienceOf } from "./core/rulecheck.ts";
 import { ASSET_CHANNEL, ASSET_KIND_LABEL, CLAIM_KIND_WORD, isDraftNote, type AgentRequest, type Asset, type AssetItem, type AssetKind, type Claim, type GateItem, type Quote, type CLAIM_STATUSES, type PortfolioRow, type Workspace, type ProductSummary, type Proposal, type Run, type State, type SubjectView, type SurfacePreview } from "./core/types.ts";
 import { domainOf } from "./core/subjects.ts";
@@ -45,7 +48,7 @@ import { checkOffer } from "./truth/check.ts";
 import { parseAnchor, proofLines, readAnchor } from "./truth/anchors.ts";
 import { agentWord } from "./core/text.ts";
 import { approveAsset, approveTemplate, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, itemsMissing, itemValues, listAssets, publishAsPullRequest, publishAsset, saveAsset, settlePullRequests, suggestAsset, type ItemInput } from "./truth/assets.ts";
-import { freshWorktree, lookWithGh, pullRequestReady, pushAndOpen, runCommand, watchPullRequests, type GhRun, type PullRequestLook } from "./truth/pullrequest.ts";
+import { freshWorktree, lookWithGh, originOf, pullRequestReady, pushAndOpen, runCommand, watchPullRequests, type GhRun, type PullRequestLook } from "./truth/pullrequest.ts";
 import { namedValues, offerLines, offerOn, offerTitle, ownAudiences } from "./core/offers.ts";
 import { createProductTruth, type ProductTruth } from "./truth/index.ts";
 import { recentWork, unannounced, unannouncedDetail, type ShippedDetail } from "./truth/shipped.ts";
@@ -62,7 +65,7 @@ import { ClaimChange } from "./truth/index.ts";
 import { createActivity, type Activity } from "./canvas/activity.ts";
 import { createBudget, type Budget } from "./canvas/budget.ts";
 import { createLinkCheck, runChecks } from "./canvas/gtmchecks.ts";
-import type { ArchNode, Architecture, GtmChecks, Offer } from "./core/types.ts";
+import type { ArchNode, Architecture, Check, GtmChecks, Offer, Signal } from "./core/types.ts";
 
 export interface Gtm {
   truth: ProductTruth;
@@ -75,6 +78,12 @@ export interface Gtm {
   requests: AgentRequests;
   readings: Readings;
   outcomes: Outcomes;
+  // Communities a first touch goes into: their rules as read, and resuming one a person paused.
+  communities: Communities;
+  // Communities paused for this product's first touches, with what paused each.
+  pausedCommunities(product: string): Promise<(Pause & { label: string })[]>;
+  // A person's action only (the app and the CLI, never MCP): first touches may go there again.
+  resumeCommunity(product: string, community: string): Promise<void>;
   connectors: Connectors;
   // One daily budget for agent work across every product (src/canvas/budget.ts).
   budget: Budget;
@@ -221,6 +230,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   const requests = createAgentRequests(db);
   const readings = createReadings(db);
   const outcomes = createOutcomes(db);
+  const communities = createCommunities(db);
   const connectors = createConnectors(db, discover);
   const board = createBoard((p) => truth.fileOf(p));
   const activity = createActivity(db);
@@ -367,8 +377,65 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   };
   const quotesOf = async (product: string): Promise<Quote[]> => Object.values(await saidOf(product)).flat();
 
+  // Communities paused for a product: each removal, flag or "is this a bot?" on a reply, at the community
+  // that reply went into, until the person resumed it.
+  const pausesOf = async (product: string, copy: Asset[], sigs: Signal[]): Promise<Map<string, Pause>> => {
+    const hit = (await outcomes.list(product)).filter((o) => isPauseKind(o.kind));
+    if (!hit.length) return new Map();
+    const pauses = hit.flatMap((o): Pause[] => {
+      const a = copy.find((x) => x.id === o.asset);
+      const c = a ? communityOfCopy(a, sigs) : null;
+      return c && isPauseKind(o.kind) ? [{ community: c.id, kind: o.kind, on: o.observedAt.slice(0, 10), at: o.createdAt }] : [];
+    });
+    return pausesInForce(pauses, await communities.resumes(product));
+  };
+  // What a first touch is checked against: who was told what, the communities' rules and pauses, and
+  // the product's own repo. Read once when many pieces are checked.
+  type TouchInput = { copy: Asset[]; signals: Signal[]; people: { id: number; email: string | null }[]; rules: CommunityRule[]; pauses: Map<string, Pause>; own: string | null; today: string };
+  const touchInput = async (product: string): Promise<TouchInput> => {
+    const copy = await assetsOf(product);
+    const sigs = await signal.signals({ product });
+    return {
+      copy,
+      signals: sigs,
+      people: (await signal.entities()).map((e) => ({ id: e.id, email: e.email })),
+      rules: await communities.rules(),
+      pauses: await pausesOf(product, copy, sigs),
+      own: remoteCommunity(originOf(await truth.repoOf(product))),
+      today: localDay(),
+    };
+  };
+  // A delivery's time as a local day, like relationships read it.
+  const localOf = (iso: string) => {
+    const t = iso.length > 10 ? Date.parse(iso) : Number.NaN;
+    return Number.isNaN(t) ? iso.slice(0, 10) : localDay(t);
+  };
+  // The first-touch checks for a reply nobody it answers has been told anything yet; none for other copy.
+  const touchChecks = (t: TouchInput, a: Parameters<Assets["verdict"]>[1], body: string, productNames: string[]): Check[] => {
+    // Copy filled in for many (the "it shipped" replies) is approved as a batch: a first touch has its own yes.
+    if (a.items?.length) return [];
+    const me = { id: a.id ?? "", to: a.to ?? null, replies: a.replies ?? [], delivered: t.copy.find((x) => x.id === a.id)?.delivered ?? null, items: [] };
+    if (!me.replies.length) return [];
+    if (!isFirstTouch(me, [...t.copy.filter((x) => x.id !== me.id), me], t.signals, t.people)) return [];
+    const community = communityOfCopy(me, t.signals);
+    // Copy already out isn't held to today's count: it went.
+    const today = me.delivered ? {} : firstTouchesOn(t.today, localOf, t.copy, t.signals, t.people, me.id);
+    const theirWords = me.replies.flatMap((id) => t.signals.find((s) => s.id === id)?.evidence ?? []);
+    return firstTouchChecks({ body, theirWords, productNames, community, rules: t.rules, today, own: t.own, pauses: t.pauses });
+  };
+
+  const pausedCommunities: Gtm["pausedCommunities"] = async (product) => {
+    const copy = await assetsOf(product);
+    const sigs = await signal.signals({ product });
+    const labels = new Map(copy.flatMap((a) => {
+      const c = communityOfCopy(a, sigs);
+      return c ? [[c.id, c.label] as const] : [];
+    }));
+    return [...(await pausesOf(product, copy, sigs)).values()].map((p) => ({ ...p, label: labels.get(p.community) ?? p.community }));
+  };
+
   // A verdict on copy, given what it's checked against (read once when many pieces are checked).
-  type VerdictInput = { offer: Offer; buyerWords: string[]; board: Architecture; boards: Record<string, Pick<Architecture, "nodes" | "edges">> };
+  type VerdictInput = { offer: Offer; buyerWords: string[]; board: Architecture; boards: Record<string, Pick<Architecture, "nodes" | "edges">>; touch: TouchInput };
   const verdictWith = async (i: VerdictInput, a: Parameters<Assets["verdict"]>[1], item?: string): Promise<Verdict> => {
     // Copy is checked against the offer of the GTM it's for, and finds its card on that GTM's board.
     // With no group of its own, it's for the groups that GTM chose, so their rules apply only there.
@@ -397,14 +464,16 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     // A changelog or post may have no title, and a changelog isn't an article: its length and
     // a page title's length don't apply.
     const skip = new Set([...(a.title.trim() || a.kind === "page" || a.kind === "hero" ? [] : ["title_len"]), ...(a.kind === "changelog" ? ["depth"] : [])]);
-    if (!skip.size) return v;
-    const checks = v.checks.filter((c) => !skip.has(c.id));
+    const touch = touchChecks(i.touch, a, own(a.body), [offer.name]);
+    if (!skip.size && !touch.length) return v;
+    const checks = [...v.checks.filter((c) => !skip.has(c.id)), ...touch];
     return { ...v, checks, blocking: checks.filter((c) => c.hard && !c.ok) };
   };
   // What people said, pinned to a card: what copy should sound like, and the only outside
   // backing a number gets. A quote taken off its card stops counting.
-  const verdictInput = async (product: string): Promise<VerdictInput> => ({ offer: await truth.offer(product), buyerWords: (await quotesOf(product)).map((q) => q.quote), board: await truth.architecture(product), boards: await truth.boards(product) });
-  const factsOf = (blocking: Verdict["blocking"]) => blocking.filter((c) => c.id.startsWith("claims_")).map((c) => `${c.label} (${c.value})`);
+  const verdictInput = async (product: string): Promise<VerdictInput> => ({ offer: await truth.offer(product), buyerWords: (await quotesOf(product)).map((q) => q.quote), board: await truth.architecture(product), boards: await truth.boards(product), touch: await touchInput(product) });
+  // What no reason gets past: a fact the code doesn't back, and a first touch's guardrails.
+  const factsOf = (blocking: Verdict["blocking"]) => blocking.filter((c) => fixFirst(c.id)).map((c) => `${c.label} (${c.value})`);
 
   // Why each name copy left in braces isn't filled, so an agent knows whether to rename it, wait
   // for the person, or write the words out. `value` is the check's list: "{fast-texts}, {price}".
@@ -455,9 +524,17 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
             "fix_first",
           );
         const v = await assets.verdict(product, { id, kind, card: s.card ?? was?.card ?? null, gtm: was ? was.gtm : await pageOf(product), items, to: s.to ?? was?.to ?? null, replies: s.replies ?? was?.replies ?? [], title: s.title, body: s.body });
-        const fix = v.blocking.filter((c) => c.id === "claims_filled" || (LIMIT_IDS.has(c.id) && c.value.includes(TOO_LONG_FOR)));
+        // A first touch that isn't one yet, or into a community whose rules nobody read, is the agent's to fix too.
+        const fix = v.blocking.filter((c) => c.id === "claims_filled" || c.id === "first_touch" || c.id === "community_rules" || (LIMIT_IDS.has(c.id) && c.value.includes(TOO_LONG_FOR)));
         const said: string[] = [];
-        for (const c of fix) said.push(c.id === "claims_filled" ? `${c.label}: ${(await unfilledWhy(product, c.value)).join("; ")}` : `${c.label} (${c.value})`);
+        for (const c of fix)
+          said.push(
+            c.id === "claims_filled"
+              ? `${c.label}: ${(await unfilledWhy(product, c.value)).join("; ")}`
+              : c.id === "community_rules"
+                ? `${c.value}: read its rule on self-promotion and call record_community_rule with community ${c.community ?? ""}`
+                : `${c.label} (${c.value})`,
+          );
         if (fix.length) throw new GtmError(`Not offered yet: ${said.join("; ")}. Fix it and call suggest_asset again; the person only sees words that pass.`, 422, "fix_first");
       }
       return suggestAsset(await copyOf(product), await truth.repoOf(product), id, s);
@@ -468,7 +545,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const blocking = (await assets.verdict(product, a)).blocking;
       const said = (c: { label: string; value: string }) => `${c.label} (${c.value})`;
       // A fact the code doesn't back is never approved past; a limit can be, with a reason.
-      return approveAsset(await copyOf(product), id, expect, { facts: factsOf(blocking), limits: blocking.filter((c) => !c.id.startsWith("claims_")).map(said) }, override, reads);
+      return approveAsset(await copyOf(product), id, expect, { facts: factsOf(blocking), limits: blocking.filter((c) => !fixFirst(c.id)).map(said) }, override, reads);
     },
     async approveTemplate(product, id, seen) {
       const a = await one(product, id);
@@ -1144,12 +1221,27 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     requests,
     readings,
     outcomes,
+    communities,
+    pausedCommunities,
+    async resumeCommunity(product, community) {
+      const paused = (await pausedCommunities(product)).find((p) => p.community === community || p.label === community);
+      if (!paused) throw new GtmError(`${community} isn't paused.`, 404, "not_paused");
+      await communities.resume(product, paused.community, "you");
+      await activity.record(product, { page: await pageOf(product), who: "you", kind: "copy", said: `Resumed first touches in ${paused.label}` });
+    },
     connectors,
     budget: createBudget(db),
     async recordOutcome(o, who) {
       // The ref is the copy's id: the result lands on that copy when there is one.
-      const ids = (await assetsOf(o.product)).map((a) => a.id);
+      const copy = await assetsOf(o.product);
+      const ids = copy.map((a) => a.id);
       const asset = ids.includes(o.ref.trim()) ? o.ref.trim() : null;
+      // A removal, a flag or "is this a bot?" pauses the community the copy went into: it has to name one.
+      if (isPauseKind(o.kind)) {
+        const a = copy.find((x) => x.id === asset);
+        if (!a) throw new GtmError(`No copy is called "${o.ref.trim()}". Record ${o.kind} on the reply it happened to.`, 422, "unknown_ref");
+        if (!communityOfCopy(a, await signal.signals({ product: o.product }))) throw new GtmError(`"${a.id}" didn't go into a community Tract knows (a subreddit, a GitHub repo, a Discord server, a forum), so there's nothing to pause.`, 422, "no_community");
+      }
       // A ref a letter or a word off a copy's id is a typo, not new copy: it would count nowhere.
       const near = asset ? null : nearRef(o.ref.trim(), ids);
       if (near) throw new GtmError(`No copy is called "${o.ref.trim()}". Did you mean "${near}"? Record it on that ref. If it's copy you haven't written yet, suggest it first, then record.`, 422, "unknown_ref");

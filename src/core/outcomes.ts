@@ -8,7 +8,9 @@ import type { Bet } from "./types.ts";
 // "cancel": a subscription someone ended (it moves their relationship to "left", src/core/relationships.ts).
 // booking, call, donation, listing and subscriber: what bets that aren't sales count. A donation
 // can carry an amount, like a payment.
-export const OUTCOME_KINDS = ["visit", "signup", "payment", "reply", "install", "cancel", "booking", "call", "donation", "listing", "subscriber", "other"] as const;
+// removed, flagged and bot_question: a community took a post down, flagged it, or asked "is this a
+// bot?". Each pauses that community for first touches until the person resumes it (src/core/firsttouch.ts).
+export const OUTCOME_KINDS = ["visit", "signup", "payment", "reply", "install", "cancel", "booking", "call", "donation", "listing", "subscriber", "other", "removed", "flagged", "bot_question"] as const;
 export type OutcomeKind = (typeof OUTCOME_KINDS)[number];
 
 export interface Outcome {
@@ -120,6 +122,9 @@ const WORD: Record<OutcomeKind, [string, string]> = {
   listing: ["listing", "listings"],
   subscriber: ["subscriber", "subscribers"],
   other: ["other result", "other results"],
+  removed: ["post removed", "posts removed"],
+  flagged: ["post flagged", "posts flagged"],
+  bot_question: ["“is this a bot?”", "“is this a bot?”"],
 };
 const SYMBOL: Record<string, string> = { USD: "$", EUR: "€", GBP: "£", CAD: "CA$", AUD: "A$", JPY: "¥" };
 const round = (v: number) => (Number.isInteger(v) ? v.toLocaleString("en-US") : v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
