@@ -38,7 +38,8 @@ describe("a post leaves in one click", () => {
   });
   it("goes to the thread first when it's a reply", () => {
     const d = CHANNEL_DEFS.post.deliveries({ to: "", subject: "", title: "", body }, "https://bsky.app/profile/x/post/1");
-    expect(d[0]).toEqual({ label: "Open the thread to reply", url: "https://bsky.app/profile/x/post/1" });
+    // Its words go on the clipboard in the same click, to paste into the reply.
+    expect(d[0]).toEqual({ label: "Open the thread to reply", url: "https://bsky.app/profile/x/post/1", paste: true });
   });
 });
 

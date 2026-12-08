@@ -5,6 +5,7 @@
 
 import { CHANNEL_DEFS, type CopyText } from "./channels.ts";
 import { claimsUsed, mayContradict, renderCitations, sharesWords, writtenOnly, unbackedFigures, unfilled, unknownNames } from "./claimtext.ts";
+import { channelNames } from "./distribution.ts";
 import { ruleChecks } from "./rulecheck.ts";
 import type { NamedValue } from "./offers.ts";
 import type { Check, Claim, ChannelId, ClaimUse, Offer, StrategyRule } from "./types.ts";
@@ -52,7 +53,9 @@ export const checkCopy = (t: CopyText, ctx: CheckContext): Verdict => {
   const said = (id: string) => `“${ctx.claims.find((c) => c.id === id)?.text ?? id}”`;
   const unverified = uses.filter((u) => u.status !== "verified");
   const reworded = uses.filter((u) => u.how === "paraphrased" && u.status === "verified");
-  const against = mayContradict(rendered, ctx.claims, ctx.known?.slice(0, 1) ?? []);
+  // The product's own promise and offer (knownOf's second and third), said again, are what you sell:
+  // never a contradiction of a fact.
+  const against = mayContradict(rendered, ctx.claims, ctx.known?.slice(0, 1) ?? [], ctx.known?.slice(1, 3) ?? []);
   // A fact only your README or docs state is a promise, not something the code shows.
   const onPaper = uses.filter((u) => {
     const c = ctx.claims.find((x) => x.id === u.claimId);
@@ -63,7 +66,8 @@ export const checkCopy = (t: CopyText, ctx: CheckContext): Verdict => {
   // Any {name} still in the words once every value is filled in: a fact id that doesn't exist, a value with
   // nothing in it, an {item.*} no item fills. Never overridable: it would go out with braces in it.
   const left = unfilled(rendered);
-  const names = unknownNames(rendered, [...ctx.claims.map((c) => c.text), ...ctx.evidence, ...(ctx.known ?? []), t.to ?? ""]);
+  // Where it's posted (HN, Bluesky, a Facebook group) is a place, not a name you're vouching for.
+  const names = unknownNames(rendered, [...ctx.claims.map((c) => c.text), ...ctx.evidence, ...(ctx.known ?? []), t.to ?? "", ...channelNames()]);
 
   const theirs = (ctx.buyerWords ?? []).filter((q) => q.trim());
   const usesTheirs = theirs.length === 0 || sharesWords(rendered, theirs);

@@ -79,10 +79,13 @@ const plainWords = (s: string): string => s.toLowerCase().replace(/[^a-z0-9$%]+/
 // doesn't. Words can't prove a contradiction; this only asks a person to look.
 const NEGATION = /\b(never|no|not|without|none|nobody|nothing|cannot|can't|don't|doesn't|won't|isn't|aren't)\b/i;
 // `ignore`: words every sentence shares, like the product's name; they don't make two sentences about the same thing.
-export const mayContradict = (text: string, claims: Claim[], ignore: string[] = []): { claim: Claim; sentence: string }[] => {
+// `own`: what the product already says it is (its promise, its offer); a sentence of it said again is yours, not a contradiction.
+export const mayContradict = (text: string, claims: Claim[], ignore: string[] = [], own: string[] = []): { claim: Claim; sentence: string }[] => {
   const skip = new Set(ignore.flatMap((x) => [...words(x)]));
-  // A sentence that states one of your facts word for word is that fact, not a contradiction.
-  const stated = (s: string) => claims.some((c) => plainWords(c.text).length > 0 && plainWords(s).includes(plainWords(c.text)));
+  const mine = own.map(plainWords).filter(Boolean);
+  // A sentence that states one of your facts word for word is that fact, not a contradiction; one that's
+  // part of your own promise or offer is what you already stand behind.
+  const stated = (s: string) => claims.some((c) => plainWords(c.text).length > 0 && plainWords(s).includes(plainWords(c.text))) || (plainWords(s).length > 0 && mine.some((m) => ` ${m} `.includes(` ${plainWords(s)} `)));
   const sentences = text.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter((s) => s && !stated(s));
   return claims.flatMap((c) => {
     const want = new Set([...words(c.text)].filter((w) => !skip.has(w)));

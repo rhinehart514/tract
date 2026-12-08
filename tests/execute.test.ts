@@ -122,7 +122,9 @@ describe("A post meant for X", () => {
   it("knows it's for X from what it's called", () => {
     expect(placesNamed("post", ["launch-portfolio-x", "", ""])).toEqual(["X"]);
     expect(placesNamed("post", ["", "", "Twitter"])).toEqual(["X"]);
-    expect(placesNamed("post", ["launch-portfolio", "", "Hacker News"])).toEqual([]);
+    // Hacker News is a place of its own: its limit is the title's, not X's.
+    expect(placesNamed("post", ["launch-portfolio", "", "Hacker News"])).toEqual(["Hacker News"]);
+    expect(placesNamed("post", ["launch-portfolio", "", "Product news"])).toEqual([]);
   });
 
   it("fails plainly and blocks when it's over X's limit; any other post only shows it", () => {

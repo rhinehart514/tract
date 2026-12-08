@@ -195,6 +195,15 @@ describe("Approving words that go out", () => {
     expect(quoted.checks.find((c) => c.id === "claims_reworded")?.ok).toBe(true);
   });
 
+  it("never calls the product's own promise a contradiction of its facts", () => {
+    const claims = [{ id: "no-creds", text: "The agent never handles a client's credentials.", status: "verified" }] as never;
+    const promise = "Your agent can build each client exactly what they need. Strelva lets you sell it to the next fifty, safely.";
+    const ctx = { channel: "post" as const, audience: "default", claims, rules: [], evidence: [], firstTouch: false, known: ["Strelva", promise, "An agent that builds for each client"] };
+    expect(checkCopy({ to: "", subject: "", title: "", body: promise }, ctx).checks.find((c) => c.id === "claims_contradict")?.ok).toBe(true);
+    // Other words still get a look.
+    expect(checkCopy({ to: "", subject: "", title: "", body: "Your agent can log in with each client's password." }, ctx).checks.find((c) => c.id === "claims_contradict")?.ok).toBe(false);
+  });
+
   it("prints a cited fact once, and asks a person to check a reworded one", async () => {
     const claims = [{ id: "by-email", text: "Owners approve every change by email before it ships.", status: "verified" }] as never;
     expect(renderCitations("Owners approve every change by email before it ships {by-email}. That's it.", claims)).toBe("Owners approve every change by email before it ships. That's it.");
