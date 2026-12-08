@@ -69,7 +69,7 @@ export const diffBoards = (before: Architecture | null, after: Architecture): Bo
   return d;
 };
 
-export const emptyDiff = (d: BoardDiff): boolean => Object.values(d).every((v) => v.length === 0);
+export const emptyDiff = (d: BoardDiff): boolean => (Object.values(d) as unknown[][]).every((v) => v.length === 0);
 
 // The frame a card sits in, by its corner: the smallest that holds it.
 const frameName = (board: Architecture, id: string): string | null => {

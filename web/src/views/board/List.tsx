@@ -64,7 +64,7 @@ export function ListSection({ product, node, list, measured, onRule, onOpen, onC
         <SegmentedControl
           label="How often"
           value={job?.every ?? "day"}
-          onValueChange={(v) => setJob(job?.on ?? false, v as Every)}
+          onValueChange={(v) => setJob(job?.on ?? false, v)}
           options={[
             { value: "day", label: "Daily" },
             { value: "week", label: "Weekly" },

@@ -5,9 +5,9 @@
 // shipped" emails): an item to someone not in a conversation with you is held back for its own yes.
 // Pure: the app, the server and the CLI read the same answer.
 //
-// "First touch" is defined as in src/core/firsttouch.ts (PR #70): a reply that answers someone, when no
-// other copy reached any of them before it. Who a piece of copy reached is the people behind the finds it
-// answers (or the find itself, when no person is known) and whoever its address names.
+// "First touch" is src/core/firsttouch.ts's: a reply that answers someone, when no other copy reached any
+// of them before it. Who a piece of copy reached is the people behind the finds it answers (or the find
+// itself, when no person is known) and whoever its address names.
 //
 // For the batch, someone who wrote to you first (an inbound find: an email, a support message) is in a
 // conversation too, though nothing went to them yet: answering them isn't cold. Someone Tract found in a
@@ -62,17 +62,9 @@ const indexes = (signals: TouchSignal[], people: TouchPerson[]) => ({
   wrote: new Set(signals.filter((s) => s.kind === "inbound").map((s) => keyOf(s, s.id))),
 });
 
-// Whether a reply is a first touch: it answers someone, and no other copy reached any of them before it
-// (before it went, once it has). Copy that isn't a reply is never a first touch here.
-export const isFirstTouch = (a: TouchCopy, copy: TouchCopy[], signals: TouchSignal[], people: TouchPerson[] = []): boolean => {
-  if (!a.replies.length) return false;
-  const { sig, byEmail } = indexes(signals, people);
-  const told = toldBefore(copy, sig, byEmail, a.delivered?.on ?? null, a.id);
-  return ![...reachedBy(a, sig, byEmail)].some((w) => told.has(w));
-};
-
 // Whether a reply goes to people already in a conversation with you: every one it answers has been
-// reached by delivered copy, or wrote to you first. Anything else waits for its own yes.
+// reached by delivered copy (so it isn't a first touch, as isFirstTouch in ./firsttouch.ts reads it), or
+// wrote to you first. Anything else waits for its own yes.
 export const inConversation = (a: TouchCopy, copy: TouchCopy[], signals: TouchSignal[], people: TouchPerson[] = []): boolean => {
   const { sig, byEmail, wrote } = indexes(signals, people);
   const told = toldBefore(copy, sig, byEmail, a.delivered?.on ?? null, a.id);

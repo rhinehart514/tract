@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { Verdict } from "@core/checks.ts";
 import type { Decision, DecisionSource } from "@core/decide.ts";
 import type { Relationship } from "@core/relationships.ts";
+import type { Branch } from "@core/branches.ts";
 import type { ReplyBatch } from "@core/replies.ts";
 import type { Things } from "@core/things.ts";
 import type { Job, ListInfo, ListRow } from "@core/lists.ts";
@@ -39,10 +40,30 @@ let leaving = false;
 export const markLeaving = () => {
   leaving = true;
 };
-const client = hc<AppType>("/", { fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, leaving ? { ...init, keepalive: true } : init) });
+// The launch key the server wrote into this page (src/server/guard.ts): every /api request carries it,
+// so another website can't drive the app. A restarted server has a new key; the page reloads for it.
+const KEY = typeof document === "undefined" ? "" : (document.querySelector<HTMLMetaElement>('meta[name="tract-key"]')?.content ?? "");
+const keyed = (init?: RequestInit): RequestInit => {
+  const headers = new Headers(init?.headers);
+  if (KEY) headers.set("x-tract-key", KEY);
+  return { ...init, headers, ...(leaving ? { keepalive: true } : {}) };
+};
+const client = hc<AppType>("/", { fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, keyed(init)) });
 const r = client.api;
 
 const Failure = z.object({ error: z.string().optional(), code: z.string().optional(), detail: z.string().optional() });
+
+// The server restarted, so this page's key is old: reload once to get the new one (not in a loop).
+const reloadForKey = () => {
+  try {
+    const last = Number(sessionStorage.getItem("tract:key-reload") ?? "0");
+    if (Date.now() - last < 30_000) return;
+    sessionStorage.setItem("tract:key-reload", String(Date.now()));
+    location.reload();
+  } catch {
+    // No session storage: the error shows, and a reload by hand fixes it.
+  }
+};
 
 // The answer's body, or an ApiError with the server's message and code.
 const call = async <T,>(req: Promise<{ ok: boolean; status: number; json(): Promise<T> }>): Promise<T> => {
@@ -51,6 +72,7 @@ const call = async <T,>(req: Promise<{ ok: boolean; status: number; json(): Prom
   const raw: unknown = await res.json().catch(() => ({}));
   const d = Failure.safeParse(raw);
   const detail = (d.success ? d.data.detail : undefined) ?? "";
+  if (res.status === 403 && d.success && d.data.code === "no_key") reloadForKey();
   // Kept for whoever opens the console; the screen shows the plain line.
   if (detail) console.error(`Tract: ${detail}`);
   throw new ApiError((d.success ? d.data.error : undefined) ?? `The server answered ${res.status}.`, (d.success ? d.data.code : undefined) ?? "unknown", detail);
@@ -90,6 +112,9 @@ export const api = {
   addPage: (product: string, name: string, copy: boolean): Promise<Workspace> => call(r.products[":product"].pages.$post({ param: { product }, json: { name, copy } })),
   openPage: (product: string, page: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].open.$post({ param: { product, page } })),
   // A GTM's own offer. An empty value takes that field back to the product's.
+  // Main and its branches (adr 0023); merging one someone paid on is a person's call.
+  branches: (product: string): Promise<{ branches: Branch[] }> => call(r.products[":product"].branches.$get({ param: { product } })),
+  mergeBranch: (product: string, page: string, why = ""): Promise<{ branches: Branch[] }> => call(r.products[":product"].branches[":page"].merge.$post({ param: { product, page }, json: { why } })),
   setGtmOffer: (product: string, page: string, fields: { message?: string; offer?: string; price?: string; audiences?: string[] }): Promise<Workspace> => call(r.products[":product"].pages[":page"].offer.$put({ param: { product, page }, json: fields })),
   renamePage: (product: string, page: string, name: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].$patch({ param: { product, page }, json: { name } })),
   removePage: (product: string, page: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].$delete({ param: { product, page } })),
@@ -153,6 +178,8 @@ export const api = {
   // Files the request that puts an approved email in Gmail drafts; watch it in the workspace's requests.
   gmailAsset: (product: string, id: string): Promise<AgentRequest> => call(r.products[":product"].assets[":asset"].gmail.$post(asset(product, id))),
   deliverAsset: (product: string, id: string, via: "gmail" | "copied", item?: string): Promise<Asset> => call(r.products[":product"].assets[":asset"].delivered.$post({ ...asset(product, id), json: { via, ...(item ? { item } : {}) } })),
+  // A person lets first touches go into a community a removal, flag or "is this a bot?" paused.
+  resumeCommunity: (product: string, community: string): Promise<{ ok: boolean }> => call(r.products[":product"].communities.resume.$post({ param: { product }, json: { community } })),
   publishAsset: (product: string, id: string, replace = false): Promise<Asset> => call(r.products[":product"].assets[":asset"].publish.$post({ ...asset(product, id), json: { replace } })),
   addSaid: (product: string, card: string, quote: string, source: string, url?: string): Promise<{ id: number }> =>
     call(r.products[":product"].said.$post({ param: { product }, json: { card, quote, source, ...(url ? { url } : {}) } })),

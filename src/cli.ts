@@ -25,9 +25,14 @@
 //   tract channels [id|query] [--json]   how each channel works: limits, delivery links, rules, APIs, with sources
 //   tract outcomes [product] [--json]     what came back by ref: totals per piece of copy, and the bet's count
 //   tract outcomes add <ref> <kind> [value] [--currency USD] [--on YYYY-MM-DD] [--source you] [--source-ref id] [--key id] [--event name] [--product p]
-//                                 log one result by hand (visit, signup, payment, reply, install, booking, call, donation, listing, subscriber, other)
+//                                 log one result by hand (visit, signup, payment, reply, install, booking, call, donation, listing, subscriber, other;
+//                                 removed, flagged or bot_question on a reply pauses the community it went into)
+//   tract communities [product]   communities first touches go into: their rules as read, and which are paused
+//   tract communities resume <community> [--product p]   let first touches go into a paused community again
 //   tract results pull [product]  read the tools you granted for results by ref since the last pull (Haiku, $0.10 cap)
 //   tract people [product] [--json]     where each person or company stands: asked, told, tried, paid, left, quiet
+//   tract branches [product] [--json]   main and its branches: people, the prediction against what came back, keep, kill or merge
+//   tract merge [product] <branch> [--why "..."]   fold a branch someone paid on into main (your call, never an agent's)
 //   tract share <product> <product>...  these products are one business: their agents may read each other's people
 //   tract share --off <product>   take a product out of its group again (`tract share` lists the groups)
 //   tract budget [dollars]        the daily budget for agent work across every product, and what's spent today
@@ -42,6 +47,7 @@
 import { execFile, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
 import { homedir } from "node:os";
+import { branchLine } from "./core/branches.ts";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
@@ -65,7 +71,8 @@ import { BADGE_FILE, PAGE_FILE, proofBadge, proofLine, proofPage } from "./core/
 import { checkStartable, expandHome, hookInstalled, installHook, MARKETING_NOTES, marketingNotes, startRepo } from "./truth/start.ts";
 import { movedTo, phraseLine, type WebProof } from "./truth/anchors.ts";
 import { pageExcerpt, readPageNow } from "./signal/previews.ts";
-import { channelRecord, INDEX_VERSION, resolveChannels, type ChannelRecord } from "./core/distribution.ts";
+import { channelRecord, COMMUNITY_RULES, INDEX_VERSION, resolveChannels, type ChannelRecord } from "./core/distribution.ts";
+import { FIRST_TOUCH_CAP, PAUSE_WORDS } from "./core/firsttouch.ts";
 import { OUTCOME_KINDS, kindWords, moneyWords, totalsLine, type OutcomeKind } from "./core/outcomes.ts";
 import { pullNow, runJobsOnce, startCodeSchedule, startListSchedule, startResultsSchedule } from "./canvas/schedule.ts";
 import { proveLine } from "./canvas/proving.ts";
@@ -617,7 +624,7 @@ switch (cmd) {
           await g.confirmClaim(product, id);
           out(`confirmed ${id}`);
         } catch (e) {
-          out(`  ${id}: ${e instanceof Error ? e.message : e}`);
+          out(`  ${id}: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
       break;
@@ -867,6 +874,32 @@ switch (cmd) {
     for (const b of c.bindings) out(`  ${b.name} [${b.kind}, ${b.does}]: ${b.rateLimit}; ${b.unitCost}. Scopes: ${b.scopes.join(", ")} (${b.source}, checked ${b.checkedAt})`);
     break;
   }
+  case "communities": {
+    const g = await gtm();
+    if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
+    const known = await g.truth.list();
+    const here = known.find((p) => p.dir === cwd)?.id;
+    const at = args.indexOf("--product");
+    const named = at >= 0 ? args[at + 1] : undefined;
+    const plain = args.filter((a, i) => !a.startsWith("--") && (at < 0 || i !== at + 1));
+    if (plain[0] === "resume") {
+      const community = plain.slice(1).join(" ");
+      const P = named ?? here;
+      if (!community || !P) fail("Say which community, in a product's repo: tract communities resume r/selfhosted");
+      await attempt(() => g.resumeCommunity(P as string, community));
+      out(`Resumed ${community}: first touches can go there again.`);
+      break;
+    }
+    const P = plain[0] ?? named ?? here;
+    if (!P) fail(`Run this in a product's repo, or name one: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
+    const paused = await attempt(() => g.pausedCommunities(P as string));
+    const read = await g.communities.rules();
+    out(paused.length ? "Paused" : `Nothing paused. At most ${FIRST_TOUCH_CAP} first touches a day into one community.`);
+    for (const p of paused) out(`  ${p.label}: ${PAUSE_WORDS[p.kind]} on ${p.on}. tract communities resume ${p.label}`);
+    out("\nRules on self-promotion");
+    for (const r of [...read, ...COMMUNITY_RULES.filter((x) => !read.some((y) => y.community === x.community))]) out(`  ${r.label || r.community}, read ${r.checkedAt}: “${r.quote}” (${r.source})`);
+    break;
+  }
   case "outcomes":
   case "results": {
     const g = await gtm();
@@ -925,6 +958,45 @@ switch (cmd) {
     if (res.bet && bet) out(`\nThe bet: ${bet.primary} ${res.bet.n}${bet.test?.pass ? ` (pass: ${bet.test.pass})` : ""}. ${res.bet.says}.`);
     const last = await g.outcomes.lastPull(P);
     out(last ? `Last pulled ${last.at.slice(0, 16)}.` : "Never pulled: tract results pull.");
+    break;
+  }
+  // Git for your market (adr 0023): main and its branches, each with its people and its prediction
+  // against what came back. `tract merge <branch>` is a person's call, after someone paid.
+  case "branches":
+  case "merge": {
+    const g = await gtm();
+    if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
+    const known = await g.truth.list();
+    const here = known.find((p) => p.dir === cwd)?.id;
+    const words = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--why");
+    const P = (cmd === "merge" ? (words.length > 1 ? words[0] : here) : (words[0] ?? here)) as string | undefined;
+    if (!P) fail(`Run this in a product's repo, or name one: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
+    const product = P as string;
+    await attempt(() => g.truth.repoOf(product));
+    if (cmd === "merge") {
+      const id = words.at(-1);
+      if (!id || (words.length === 1 && !here)) fail("Say which branch: tract merge <branch>. tract branches lists them.");
+      const why = (() => {
+        const i = args.indexOf("--why");
+        return i >= 0 ? (args[i + 1] ?? "") : "";
+      })();
+      const after = await attempt(() => g.mergeBranch(product, id as string, why));
+      const b = after.find((x) => x.id === id);
+      await g.activity.record(product, { page: id as string, who: "you", kind: "page", said: `Merged “${b?.name ?? id}” into main` });
+      out(`✓ Merged “${b?.name ?? id}” into main. Its promise, price and buyer are the product's now; new branches start from them.`);
+      break;
+    }
+    const bs = await g.branches(product);
+    if (args.includes("--json")) {
+      out(JSON.stringify(bs, null, 2));
+      break;
+    }
+    for (const b of bs) {
+      out(`${b.open ? "*" : " "} ${branchLine(b)}`);
+      out(`    ${b.verdict.says}`);
+      if (b.recommend) out(`    Tract would ${b.recommend.act}: ${b.recommend.why}`);
+    }
+    if (bs.length < 2) out("\nOnly main so far. Try a buyer, promise or price without touching it: in the app, Branch; or ask your agent to fork_gtm.");
     break;
   }
   case "people": {
@@ -1037,7 +1109,7 @@ switch (cmd) {
         const bad = o.claims.filter((c) => c.status !== "verified").length;
         out(`  ${p.id}  ${!o.claims.length ? "no facts yet" : bad ? (bad === 1 ? "1 fact needs a look" : `${bad} facts need a look`) : o.claims.length === 1 ? "the fact holds" : `all ${o.claims.length} facts hold`}  ${p.dir}`);
       } catch (e) {
-        out(`  ${p.id}  ${e instanceof Error ? e.message : e}`);
+        out(`  ${p.id}  ${e instanceof Error ? e.message : String(e)}`);
       }
     }
     out(appStale() ? "App: needs building (run tract setup)" : "App: built");
@@ -1093,5 +1165,5 @@ switch (cmd) {
     break;
   }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, start, init, open, status, digest, check, ci, watch, hooks, proof, facts, change, changes, context, mcp, connect, register, channels, outcomes, results, people, share, budget, subjects, store, doctor.`);
+    fail(`Unknown command "${cmd}". Try: setup, start, init, open, status, digest, check, ci, watch, hooks, proof, facts, change, changes, context, mcp, connect, register, channels, outcomes, results, people, branches, merge, share, budget, subjects, store, doctor.`);
 }

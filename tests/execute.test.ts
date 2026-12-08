@@ -212,7 +212,7 @@ describe("Finds, grouped by what they ask about", () => {
   it("the Inbox shows one decision for them, with the drafts inside instead of a row each", async () => {
     const ids: number[] = [];
     for (let i = 0; i < 4; i++) ids.push((await gtm.signal.addSignal({ product: P, kind: "community", title: `Asks about approvals ${i}`, evidence: `How do clients approve changes? (${i})`, sourceName: "Reddit", sourceUrl: `https://reddit.example/r/${i}`, themes: ["client-approval"] })).signal.id);
-    await gtm.assets.suggest(P, `reply-${ids[0]}`, { kind: "post", title: "", body: "Owners approve by email and never need an account.", why: "Answers them", by: "claude", replies: [ids[0] ?? 0] });
+    await gtm.assets.suggest(P, `reply-${ids[0]}`, { kind: "post", title: "", body: "“How do clients approve changes?” Do they approve on a phone, or at a desk?", why: "Answers them", by: "claude", replies: [ids[0] ?? 0] });
     const waiting = await gtm.waiting(P);
     const finds = waiting.filter((t) => t.kind === "find");
     expect(finds).toHaveLength(1);

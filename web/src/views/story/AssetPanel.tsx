@@ -6,7 +6,7 @@
 
 import { Check, Copy, ExternalLink, FileText, GitPullRequest, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { factsToConfirm, type Verdict } from "@core/checks.ts";
+import { factsToConfirm, fixFirst, type Verdict } from "@core/checks.ts";
 import type { ReplyBatch } from "@core/replies.ts";
 import { proofOf } from "@core/things.ts";
 import { removedPhrases, swappedPhrases } from "@core/edits.ts";
@@ -15,6 +15,7 @@ import { gmailComposeUrl } from "@core/compose.ts";
 import { isWebUrl, tagLinks } from "@core/ref.ts";
 import { CHANNEL_DEFS, copyOut, type Delivery } from "@core/channels.ts";
 import { placesNamed } from "@core/distribution.ts";
+import { GUARDRAILS } from "@core/firsttouch.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -49,7 +50,7 @@ export const assetState = (a: Asset, untrue = false): { text: string; tone: "qui
     : a.items.length
     ? { text: templateState(a.items), tone: a.items.some((i) => i.state === "held") ? "warn" : a.items.every((i) => i.state === "sent") ? "ok" : "quiet" }
     : a.delivered
-    ? { text: a.delivered.via === "gmail" ? "Sent through Gmail drafts" : a.kind === "post" ? "Posted" : "Sent", tone: "ok" }
+    ? { text: a.delivered.via === "gmail" ? "Sent through Gmail drafts" : a.delivered.via === "seen" ? "Out: a result came back on its link" : a.kind === "post" ? "Posted" : "Sent", tone: "ok" }
     : a.suggested
     ? { text: `${agentWord(a.suggested.by)} suggests new words`, tone: "warn" }
     : a.published && (a.published.hash !== a.hash || (a.published.reads && a.published.reads !== a.reads))
@@ -271,8 +272,19 @@ export function AssetPanel({
   const sends = SENT.has(asset.kind);
   const failing = verdict?.checks.filter((c) => !c.ok) ?? [];
   const hard = failing.filter((c) => c.hard);
-  // A fact the code doesn't back can't be approved past; a word or length limit can, with a reason.
-  const factsBlock = hard.some((c) => c.id.startsWith("claims_"));
+  // A fact the code doesn't back, or a first touch's guardrail, can't be approved past; a word or length
+  // limit can, with a reason.
+  const factsBlock = hard.some((c) => fixFirst(c.id));
+  // A first touch into a community shows that community's rule, as read, even when it passes.
+  const communityRule = verdict?.checks.find((c) => c.id === "community_rules" && c.ok);
+  const resume = (community: string) =>
+    api.resumeCommunity(product, community).then(
+      () => {
+        onChanged();
+        void loadVerdict();
+      },
+      (e: Error) => setError(e.message),
+    );
   const needsReason = hard.length > 0 && !factsBlock && body.trim() !== "";
   // Facts these words use that wait only on your yes: confirmed right here, the check goes green.
   const toConfirm = !dirty && verdict ? factsToConfirm(verdict.claims, facts) : [];
@@ -398,6 +410,9 @@ export function AssetPanel({
   const canApprove = !dirty && Boolean(body.trim()) && !factsBlock && !(needsReason && !reason.trim()) && Boolean(verdict);
   const openTo = (d: Delivery) => {
     if (!d.url || !isWebUrl(d.url)) return setError("That link isn't a web address, so Tract won't open it.");
+    // An approval doesn't outlast the guardrails: a pause or today's cap since it was approved stops it here too.
+    const held = verdict?.checks.find((c) => GUARDRAILS.has(c.id) && !c.ok);
+    if (held) return setError(held.value);
     if (!approved && vouch.length && !backedNow && confirm !== "approve") return setConfirm("approve");
     setConfirm(null);
     const text = tagLinks(reads.body, asset.id);
@@ -599,6 +614,14 @@ export function AssetPanel({
                 )}
                 {/* The way out is in the words: take the person to each one, selected, so a tap and a
                     keystroke change or cut it (on a phone the field may be far above). */}
+                {/* Resuming is the person's call, here or with tract communities resume: never an agent's. */}
+                {!sent && c.id === "community_paused" && c.community && (
+                  <span className="mt-1 flex">
+                    <Button size="sm" variant="outline" className="h-7" onClick={() => void resume(c.community ?? "")}>
+                      Resume first touches there
+                    </Button>
+                  </span>
+                )}
                 {!sent && NAMES_WORDS.has(c.id) && (
                   <span className="mt-1 flex flex-wrap gap-1">
                     {c.value
@@ -614,6 +637,14 @@ export function AssetPanel({
               </li>
             ))}
           </ul>
+        )}
+        {communityRule && (
+          <p className="text-xs text-muted-foreground">
+            {communityRule.label}, {communityRule.value}{" "}
+            <a href={communityRule.hint} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+              Source
+            </a>
+          </p>
         )}
         {!sent && body.trim() && <ClaudeCheck id={asset.id} text={body} requests={requests} onAsk={onAsk} onVerdict={setMeaning} />}
       </section>
@@ -729,17 +760,16 @@ export function AssetPanel({
             value={file}
             placeholder={defaultFile({ ...asset, file: null })}
             onChange={(e) => setFile(e.target.value)}
-            onBlur={() =>
-              target &&
-              target !== (saved.file ?? "") &&
-              api.saveAsset(product, asset.id, { file: target }).then(
+            onBlur={() => {
+              if (!target || target === (saved.file ?? "")) return;
+              void api.saveAsset(product, asset.id, { file: target }).then(
                 (a) => {
                   setSaved(a);
                   setError(null);
                 },
                 (e: Error) => setError(e.message),
-              )
-            }
+              );
+            }}
           />
         </label>
         <div className="flex flex-wrap gap-2">

@@ -4,7 +4,7 @@
 import { spawn, execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { PORT } from "../playwright.config.ts";
+import { KEY, PORT } from "../playwright.config.ts";
 import { stopHost } from "../src/shared/storehost.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -20,7 +20,7 @@ writeFileSync(`${run}you.tract`, "");
 const server = spawn(process.execPath, ["bin/tract.mjs", "open", "--no-open"], {
   cwd: root,
   stdio: "inherit",
-  env: { ...process.env, TRACT_DB: `${run}tract.db`, TRACT_STORE: `${run}tract.pg`, TRACT_STORE_IDLE_MS: "5000", TRACT_PORT: String(PORT), TRACT_YOU: `${run}you.tract`, TRACT_CLAUDE: "tract-test-no-agent" },
+  env: { ...process.env, TRACT_DB: `${run}tract.db`, TRACT_STORE: `${run}tract.pg`, TRACT_STORE_IDLE_MS: "5000", TRACT_PORT: String(PORT), TRACT_YOU: `${run}you.tract`, TRACT_CLAUDE: "tract-test-no-agent", TRACT_LAUNCH_KEY: KEY },
 });
 const stop = () => server.kill();
 process.on("SIGTERM", stop);

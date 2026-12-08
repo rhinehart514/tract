@@ -203,7 +203,8 @@ const steps = (b: BetBinding, list: Countable[], start: string, whose?: Map<numb
       }
       return out;
     }
-    default:
+    case "total":
+    case "mrr":
       return sorted.map((o) => ({ id: o.id, day: day(o), add: countOf(o) }));
   }
 };
@@ -233,7 +234,8 @@ const weekValue = (b: BetBinding, inWeek: Countable[], earlier: Set<string>, who
       }
       return Math.max(back.size, told);
     }
-    default:
+    case "total":
+    case "mrr":
       return inWeek.reduce((s, o) => s + countOf(o), 0);
   }
 };
@@ -381,6 +383,10 @@ export const READERS: Record<Need, { tools: RegExp; say: string; site?: boolean 
   listing: { tools: /supabase|postgres|neon|firebase|airtable|planetscale|mongo/i, say: "Supabase" },
   subscriber: { tools: /beehiiv|substack|convertkit|\bkit\b|mailchimp|buttondown|resend|loops|ghost/i, say: "Beehiiv" },
   other: { tools: /posthog|amplitude|mixpanel/i, say: "PostHog" },
+  // A community taking a post down is seen by the person, not a tool: they record it by hand.
+  removed: { tools: /^$/, say: "you" },
+  flagged: { tools: /^$/, say: "you" },
+  bot_question: { tools: /^$/, say: "you" },
 };
 
 // Tools the product's code already uses ("Stripe", "PostHog", "Google Analytics"), and its site.

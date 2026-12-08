@@ -104,11 +104,19 @@ a throwaway copy of the Strelva fixture (`tests/fixtures/strelva`):
 
 ```bash
 pnpm build
+export E2E_LAUNCH_KEY=$(openssl rand -hex 16)   # the server's launch key, so curl can reach the API
 E2E_PORT=4791 node e2e/serve.ts &          # own DB, own repo copy, no agent; nothing touches real data
 curl -s -XPOST localhost:4791/api/register -H 'content-type: application/json' \
-  -d "{\"dir\":\"$PWD/e2e/.run/strelva\"}"
+  -H "x-tract-key: $E2E_LAUNCH_KEY" -d "{\"dir\":\"$PWD/e2e/.run/strelva\"}"
 open http://127.0.0.1:4791/#/p/strelva      # or drive it with Playwright and screenshot
 ```
+
+- **The API wants a launch key** (`src/server/guard.ts`). The server makes one each time it starts and
+  writes it into the page as `<meta name="tract-key">`; the app sends it as `x-tract-key`. A call without
+  it, from another Host or Origin, or with a body that isn't JSON, is refused. Tests pass it with
+  `TRACT_LAUNCH_KEY` (the e2e config's `KEY`, `E2E_LAUNCH_KEY` to set it); `createApp(gtm)` with no
+  `door` leaves it open for unit tests. The CLI and `tract mcp` don't use the API: they reach the store
+  through the store host.
 
 - **Seeding numbers or an agent's run:** call the backend directly, as `e2e/journeys.spec.ts` does. Connect
   to `e2e/.run/tract.pg` with `connectStore`, build it with `createGtm`, then call

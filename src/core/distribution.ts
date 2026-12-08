@@ -6,7 +6,7 @@
 import type { ChannelId } from "./types.ts";
 
 // Bumped whenever any record changes. A record's own version counts its edits.
-export const INDEX_VERSION = "2026-12-07";
+export const INDEX_VERSION = "2026-12-08";
 
 export interface Sourced {
   // Where the fact can be checked, and the day it was.
@@ -507,6 +507,34 @@ export const LISTENING: ListeningSource[] = [
     seen: "Answered with posts from the last day; its title search times out under load, so Tract retries and falls back to PullPush.",
     source: "https://github.com/ArthurHeitmann/arctic_shift/blob/master/api/README.md",
     checkedAt: HEARD,
+  },
+];
+
+// A community's own rule about self-promotion, read and quoted with the day (docs/done.md step 5). A
+// first touch into a community needs one: here, or recorded by the find agent as it read it
+// (src/signal/communities.ts). `community` is the id communityOf gives (src/core/firsttouch.ts).
+export interface CommunityRule extends Sourced {
+  community: string;
+  label: string;
+  // The rule in the community's own words.
+  quote: string;
+}
+
+const RULES_READ = "2026-12-08";
+export const COMMUNITY_RULES: CommunityRule[] = [
+  {
+    community: "news.ycombinator.com",
+    label: "Hacker News",
+    quote: "Please don't use HN primarily for promotion. It's ok to post your own stuff part of the time, but the primary use of the site should be for curiosity.",
+    source: HN_GUIDELINES,
+    checkedAt: RULES_READ,
+  },
+  {
+    community: "lobste.rs",
+    label: "Lobsters",
+    quote: "It's great to have authors participate in the community, but not to exploit it as a write-only tool for product announcements or driving traffic to their work. As a rule of thumb, self-promo should be less than a quarter of one's stories and comments in the last year. New users (first 70 days) are not allowed to submit self-promo.",
+    source: "https://lobste.rs/about",
+    checkedAt: RULES_READ,
   },
 ];
 

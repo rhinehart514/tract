@@ -127,7 +127,7 @@ export const exportSqlite = async (store: WorkspaceStore, path: string): Promise
         const keys = Object.keys(row).filter((k) => cols.has(k));
         db.prepare(`insert into ${t} (${keys.map((k) => `"${k}"`).join(", ")}) values (${keys.map(() => "?").join(", ")})`).run(...keys.map((k) => row[k] ?? null));
       }
-      const n = Number((db.prepare(`select count(*) n from ${t}`).get() as { n: number }).n);
+      const n = Number((db.prepare(`select count(*) n from ${t}`).get() as { n: number | bigint }).n);
       if (n !== rows.length) throw new Error(`${t}: wrote ${n} rows of ${rows.length}.`);
       counts[t] = n;
     }

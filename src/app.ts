@@ -14,12 +14,15 @@ import { bindingOf, boundWords, countBet, countsItself, countsProducts, proposeB
 import { codeTools, codeToolsNow } from "./truth/codetools.ts";
 import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
 import { localDay } from "./core/dates.ts";
+import { communityOfCopy, firstTouchChecks, GUARDRAILS, firstTouchesOn, isFirstTouch, isPauseKind, pausesInForce, remoteCommunity, type Pause } from "./core/firsttouch.ts";
+import { createCommunities, type Communities } from "./signal/communities.ts";
 import { daysLeftOf, findDecisions, groupDecisions, rankDecisions, rankItems, reconfirmDue, reconfirmItem, type Decision, type DecisionSource } from "./core/decide.ts";
 import { createAgentRequests, type AgentRequests } from "./canvas/requests.ts";
 import { createBoard, type Board } from "./canvas/board.ts";
 import { channelInfo, outgoing, TOO_LONG_FOR } from "./core/channels.ts";
-import { checkCopy, knownOf, onlyUnconfirmed, type Verdict } from "./core/checks.ts";
+import { checkCopy, fixFirst, knownOf, onlyUnconfirmed, type Verdict } from "./core/checks.ts";
 import { firstTouchItems, OWN_YES, replyBatch, type ReplyBatch } from "./core/replies.ts";
+import type { CommunityRule } from "./core/distribution.ts";
 import { audienceOf } from "./core/rulecheck.ts";
 import { ASSET_CHANNEL, ASSET_KIND_LABEL, CLAIM_KIND_WORD, isDraftNote, type AgentRequest, type Asset, type AssetItem, type AssetKind, type Claim, type GateItem, type Quote, type CLAIM_STATUSES, type PortfolioRow, type Workspace, type ProductSummary, type Proposal, type Run, type State, type SubjectView, type SurfacePreview } from "./core/types.ts";
 import { domainOf } from "./core/subjects.ts";
@@ -46,7 +49,7 @@ import { checkOffer } from "./truth/check.ts";
 import { parseAnchor, proofLines, readAnchor } from "./truth/anchors.ts";
 import { agentWord } from "./core/text.ts";
 import { approveAsset, approveItem, approveTemplate, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, itemsMissing, itemValues, listAssets, publishAsPullRequest, publishAsset, saveAsset, settlePullRequests, suggestAsset, type ItemInput } from "./truth/assets.ts";
-import { freshWorktree, lookWithGh, pullRequestReady, pushAndOpen, runCommand, watchPullRequests, type GhRun, type PullRequestLook } from "./truth/pullrequest.ts";
+import { freshWorktree, lookWithGh, originOf, pullRequestReady, pushAndOpen, runCommand, watchPullRequests, type GhRun, type PullRequestLook } from "./truth/pullrequest.ts";
 import { namedValues, offerLines, offerOn, offerTitle, ownAudiences } from "./core/offers.ts";
 import { createProductTruth, type ProductTruth } from "./truth/index.ts";
 import { recentWork, unannounced, unannouncedDetail, type ShippedDetail } from "./truth/shipped.ts";
@@ -57,13 +60,14 @@ import { claimsUsed, quoted, renderCitations, writtenOnly } from "./core/claimte
 import { INDEX, placesNamed } from "./core/distribution.ts";
 import { fillInstruction, fillPrefix, jobKey, listCounts, parseJob, type Job, type JobRun, type ListInfo, type ListRow } from "./core/lists.ts";
 import { isWebUrl } from "./core/ref.ts";
+import { branchesOf, type Branch } from "./core/branches.ts";
 // Every channel's length and count limits, by check id.
 const LIMIT_IDS = new Set(Object.values(INDEX).flatMap((r) => r.limits.map((l) => l.id)));
 import { ClaimChange } from "./truth/index.ts";
 import { createActivity, type Activity } from "./canvas/activity.ts";
 import { createBudget, type Budget } from "./canvas/budget.ts";
 import { createLinkCheck, runChecks } from "./canvas/gtmchecks.ts";
-import type { ArchNode, Architecture, GtmChecks, Offer } from "./core/types.ts";
+import type { ArchNode, Architecture, Check, GtmChecks, Offer, Signal } from "./core/types.ts";
 
 export interface Gtm {
   truth: ProductTruth;
@@ -76,6 +80,12 @@ export interface Gtm {
   requests: AgentRequests;
   readings: Readings;
   outcomes: Outcomes;
+  // Communities a first touch goes into: their rules as read, and resuming one a person paused.
+  communities: Communities;
+  // Communities paused for this product's first touches, with what paused each.
+  pausedCommunities(product: string): Promise<(Pause & { label: string })[]>;
+  // A person's action only (the app and the CLI, never MCP): first touches may go there again.
+  resumeCommunity(product: string, community: string): Promise<void>;
   connectors: Connectors;
   // One daily budget for agent work across every product (src/canvas/budget.ts).
   budget: Budget;
@@ -96,6 +106,11 @@ export interface Gtm {
   // Where each person or company stands with a product, derived from signals, copy that went to them
   // and results tied to them (core/relationships.ts). People data: for this machine only.
   relationships(product: string, today?: string): Promise<Relationship[]>;
+  // Main and its branches (every GTM page), each with its people, its prediction against what came
+  // back, and what Tract would do: keep, kill or merge (core/branches.ts, adr 0023).
+  branches(product: string, today?: string): Promise<Branch[]>;
+  // A person's call: fold a branch someone paid on into main. Refused when nobody has paid.
+  mergeBranch(product: string, id: string, why: string): Promise<Branch[]>;
   // What came back for a product: every outcome, totals per copy, and the bet's count from them.
   results(product: string, o?: { ref?: string }): Promise<{ outcomes: Outcome[]; byAsset: Record<string, Totals>; bet: (BetCount & { says: string }) | null }>;
 
@@ -231,6 +246,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   const requests = createAgentRequests(db);
   const readings = createReadings(db);
   const outcomes = createOutcomes(db);
+  const communities = createCommunities(db);
   const connectors = createConnectors(db, discover);
   const board = createBoard((p) => truth.fileOf(p));
   const activity = createActivity(db);
@@ -283,7 +299,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   // you confirmed or dropped, and when the code moved under a fact.
   // `was`: what the fact said before (once accepted, the file already says the new words).
   const proposalWords = async (p: Proposal, before?: string): Promise<string> => {
-    if (p.kind === "rule") return `a rule: ${String((p.payload as { value?: string }).value ?? "")}`;
+    if (p.kind === "rule") return `a rule: ${(p.payload as { value?: string }).value ?? ""}`;
     if (p.kind === "subject") {
       const named = new Map((await truth.subjects(p.product)).map((x) => [x.id, x.name]));
       const { from = "", into = "" } = p.payload as { from?: string; into?: string };
@@ -377,8 +393,65 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   };
   const quotesOf = async (product: string): Promise<Quote[]> => Object.values(await saidOf(product)).flat();
 
+  // Communities paused for a product: each removal, flag or "is this a bot?" on a reply, at the community
+  // that reply went into, until the person resumed it.
+  const pausesOf = async (product: string, copy: Asset[], sigs: Signal[]): Promise<Map<string, Pause>> => {
+    const hit = (await outcomes.list(product)).filter((o) => isPauseKind(o.kind));
+    if (!hit.length) return new Map();
+    const pauses = hit.flatMap((o): Pause[] => {
+      const a = copy.find((x) => x.id === o.asset);
+      const c = a ? communityOfCopy(a, sigs) : null;
+      return c && isPauseKind(o.kind) ? [{ community: c.id, kind: o.kind, on: o.observedAt.slice(0, 10), at: o.createdAt }] : [];
+    });
+    return pausesInForce(pauses, await communities.resumes(product));
+  };
+  // What a first touch is checked against: who was told what, the communities' rules and pauses, and
+  // the product's own repo. Read once when many pieces are checked.
+  type TouchInput = { copy: Asset[]; signals: Signal[]; people: { id: number; email: string | null }[]; rules: CommunityRule[]; pauses: Map<string, Pause>; own: string | null; today: string };
+  const touchInput = async (product: string): Promise<TouchInput> => {
+    const copy = await assetsOf(product);
+    const sigs = await signal.signals({ product });
+    return {
+      copy,
+      signals: sigs,
+      people: (await signal.entities()).map((e) => ({ id: e.id, email: e.email })),
+      rules: await communities.rules(),
+      pauses: await pausesOf(product, copy, sigs),
+      own: remoteCommunity(originOf(await truth.repoOf(product))),
+      today: localDay(),
+    };
+  };
+  // A delivery's time as a local day, like relationships read it.
+  const localOf = (iso: string) => {
+    const t = iso.length > 10 ? Date.parse(iso) : Number.NaN;
+    return Number.isNaN(t) ? iso.slice(0, 10) : localDay(t);
+  };
+  // The first-touch checks for a reply nobody it answers has been told anything yet; none for other copy.
+  const touchChecks = (t: TouchInput, a: Parameters<Assets["verdict"]>[1], body: string, productNames: string[]): Check[] => {
+    // Copy filled in for many (the "it shipped" replies) is approved as a batch: a first touch has its own yes.
+    if (a.items?.length) return [];
+    const me = { id: a.id ?? "", to: a.to ?? null, replies: a.replies ?? [], delivered: t.copy.find((x) => x.id === a.id)?.delivered ?? null, items: [] };
+    if (!me.replies.length) return [];
+    if (!isFirstTouch(me, [...t.copy.filter((x) => x.id !== me.id), me], t.signals, t.people)) return [];
+    const community = communityOfCopy(me, t.signals);
+    // Copy already out isn't held to today's count: it went.
+    const today = me.delivered ? {} : firstTouchesOn(t.today, localOf, t.copy, t.signals, t.people, me.id);
+    const theirWords = me.replies.flatMap((id) => t.signals.find((s) => s.id === id)?.evidence ?? []);
+    return firstTouchChecks({ body, theirWords, productNames, community, rules: t.rules, today, own: t.own, pauses: t.pauses });
+  };
+
+  const pausedCommunities: Gtm["pausedCommunities"] = async (product) => {
+    const copy = await assetsOf(product);
+    const sigs = await signal.signals({ product });
+    const labels = new Map(copy.flatMap((a) => {
+      const c = communityOfCopy(a, sigs);
+      return c ? [[c.id, c.label] as const] : [];
+    }));
+    return [...(await pausesOf(product, copy, sigs)).values()].map((p) => ({ ...p, label: labels.get(p.community) ?? p.community }));
+  };
+
   // A verdict on copy, given what it's checked against (read once when many pieces are checked).
-  type VerdictInput = { offer: Offer; buyerWords: string[]; board: Architecture; boards: Record<string, Pick<Architecture, "nodes" | "edges">> };
+  type VerdictInput = { offer: Offer; buyerWords: string[]; board: Architecture; boards: Record<string, Pick<Architecture, "nodes" | "edges">>; touch: TouchInput };
   const verdictWith = async (i: VerdictInput, a: Parameters<Assets["verdict"]>[1], item?: string): Promise<Verdict> => {
     // Copy is checked against the offer of the GTM it's for, and finds its card on that GTM's board.
     // With no group of its own, it's for the groups that GTM chose, so their rules apply only there.
@@ -407,14 +480,18 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     // A changelog or post may have no title, and a changelog isn't an article: its length and
     // a page title's length don't apply.
     const skip = new Set([...(a.title.trim() || a.kind === "page" || a.kind === "hero" ? [] : ["title_len"]), ...(a.kind === "changelog" ? ["depth"] : [])]);
-    if (!skip.size) return v;
-    const checks = v.checks.filter((c) => !skip.has(c.id));
+    // Checked as it will read: named values ({offer}, {price}) and facts filled in, so a link or a pitch
+    // inside one can't slip past.
+    const touch = touchChecks(i.touch, a, renderCitations(own(a.body), [...values, ...offer.claims.map((c) => ({ id: c.id, text: c.text }))]), [offer.name]);
+    if (!skip.size && !touch.length) return v;
+    const checks = [...v.checks.filter((c) => !skip.has(c.id)), ...touch];
     return { ...v, checks, blocking: checks.filter((c) => c.hard && !c.ok) };
   };
   // What people said, pinned to a card: what copy should sound like, and the only outside
   // backing a number gets. A quote taken off its card stops counting.
-  const verdictInput = async (product: string): Promise<VerdictInput> => ({ offer: await truth.offer(product), buyerWords: (await quotesOf(product)).map((q) => q.quote), board: await truth.architecture(product), boards: await truth.boards(product) });
-  const factsOf = (blocking: Verdict["blocking"]) => blocking.filter((c) => c.id.startsWith("claims_")).map((c) => `${c.label} (${c.value})`);
+  const verdictInput = async (product: string): Promise<VerdictInput> => ({ offer: await truth.offer(product), buyerWords: (await quotesOf(product)).map((q) => q.quote), board: await truth.architecture(product), boards: await truth.boards(product), touch: await touchInput(product) });
+  // What no reason gets past: a fact the code doesn't back, and a first touch's guardrails.
+  const factsOf = (blocking: Verdict["blocking"]) => blocking.filter((c) => fixFirst(c.id)).map((c) => `${c.label} (${c.value})`);
 
   // Why each name copy left in braces isn't filled, so an agent knows whether to rename it, wait
   // for the person, or write the words out. `value` is the check's list: "{fast-texts}, {price}".
@@ -436,7 +513,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       }
       const held = offer.held.find((c) => c.id === id);
       if (held) return `{${name}} is a ${held.kind ?? "belief"}, not a fact, and copy names facts only`;
-      const proposed = open.find((p) => (p.kind === "fact" || p.kind === "claim") && String(p.payload.claim ?? "").toLowerCase() === id);
+      const proposed = open.find((p) => (p.kind === "fact" || p.kind === "claim") && (typeof p.payload.claim === "string" ? p.payload.claim : "").toLowerCase() === id);
       if (proposed) return `{${name}} is a fact waiting on the person (#${proposed.id}): name it once they accept it, or write the words out`;
       return `{${name}} isn't a fact id (get_offer lists them)`;
     });
@@ -478,9 +555,17 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
             "fix_first",
           );
         const v = await assets.verdict(product, { id, kind, card: s.card ?? was?.card ?? null, gtm: was ? was.gtm : await pageOf(product), items, to: s.to ?? was?.to ?? null, replies: s.replies ?? was?.replies ?? [], title: s.title, body: s.body });
-        const fix = v.blocking.filter((c) => c.id === "claims_filled" || (LIMIT_IDS.has(c.id) && c.value.includes(TOO_LONG_FOR)));
+        // A first touch that isn't one yet, or into a community whose rules nobody read, is the agent's to fix too.
+        const fix = v.blocking.filter((c) => c.id === "claims_filled" || c.id === "first_touch" || c.id === "community_rules" || (LIMIT_IDS.has(c.id) && c.value.includes(TOO_LONG_FOR)));
         const said: string[] = [];
-        for (const c of fix) said.push(c.id === "claims_filled" ? `${c.label}: ${(await unfilledWhy(product, c.value)).join("; ")}` : `${c.label} (${c.value})`);
+        for (const c of fix)
+          said.push(
+            c.id === "claims_filled"
+              ? `${c.label}: ${(await unfilledWhy(product, c.value)).join("; ")}`
+              : c.id === "community_rules"
+                ? `${c.value}: read its rule on self-promotion and call record_community_rule with community ${c.community ?? ""}`
+                : `${c.label} (${c.value})`,
+          );
         if (fix.length) throw new GtmError(`Not offered yet: ${said.join("; ")}. Fix it and call suggest_asset again; the person only sees words that pass.`, 422, "fix_first");
       }
       return suggestAsset(await copyOf(product), await truth.repoOf(product), id, s);
@@ -491,7 +576,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const blocking = (await assets.verdict(product, a)).blocking;
       const said = (c: { label: string; value: string }) => `${c.label} (${c.value})`;
       // A fact the code doesn't back is never approved past; a limit can be, with a reason.
-      return approveAsset(await copyOf(product), id, expect, { facts: factsOf(blocking), limits: blocking.filter((c) => !c.id.startsWith("claims_")).map(said) }, override, reads);
+      return approveAsset(await copyOf(product), id, expect, { facts: factsOf(blocking), limits: blocking.filter((c) => !fixFirst(c.id)).map(said) }, override, reads);
     },
     async approveTemplate(product, id, seen) {
       const a = await one(product, id);
@@ -583,6 +668,10 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const a = await one(product, id);
     if (a.delivered) throw new GtmError("Already sent.", 409, "delivered");
     if (!a.approved) throw new GtmError("Approve it first. Editing takes the approval back.", 409, "not_approved");
+    // An approval doesn't outlast the guardrails: today's cap, a pause recorded since, the community's
+    // rules. They're read again at the moment it goes.
+    const guard = (await verdictWith(await verdictInput(product), a)).checks.filter((c) => GUARDRAILS.has(c.id) && !c.ok);
+    if (guard.length) throw new GtmError(guard.map((c) => c.value).join("; "), 409, "guardrail");
     return a;
   };
   // The one thing the Gmail run is told: make this single draft, never send.
@@ -636,6 +725,23 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       signals: await signal.signals({ product }),
       copy: (given ?? (await assetsOf(product))).map((a) => ({ id: a.id, title: a.title, to: a.to, replies: a.replies, delivered: a.delivered, items: a.items.map((i) => ({ key: i.key, to: i.to, delivered: i.delivered })) })),
       outcomes: (await outcomes.list(product)).flatMap((o) => (whose.has(o.id) ? [{ ...o, entityId: whose.get(o.id) ?? null }] : [])),
+    });
+  };
+  // Main and its branches, read fresh: pages, the finds pinned to each page's cards, copy per page, and
+  // what came back by ref.
+  const branchesFor = async (product: string, today = localDay()): Promise<Branch[]> => {
+    const assets = await assetsOf(product);
+    const [{ pages, page }, boards, evidence, merged, results, rels] = await Promise.all([truth.pages(product), truth.boards(product), truth.evidence(product), truth.merged(product), outcomes.list(product), relationshipsFor(product, today, assets)]);
+    return branchesOf({
+      pages,
+      open: page,
+      boards,
+      evidence,
+      merged,
+      relationships: rels,
+      copy: assets.map((a) => ({ id: a.id, gtm: a.gtm, delivered: a.delivered, items: a.items.map((i) => ({ delivered: i.delivered })) })),
+      outcomes: results.map((o) => ({ id: o.id, kind: o.kind, asset: o.asset, observedAt: o.observedAt, value: o.value, currency: o.currency })),
+      today,
     });
   };
   // You asked, we shipped: people still at "asked" whose theme a commit or copy that went out since
@@ -822,7 +928,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     items.push(...grouped.items);
     const named = new Map((await truth.subjects(product)).map((x) => [x.id, x.name]));
     const title = (pr: Proposal): string => {
-      if (pr.kind === "rule") return `New rule: ${String((pr.payload as { value?: string }).value ?? "")}`;
+      if (pr.kind === "rule") return `New rule: ${(pr.payload as { value?: string }).value ?? ""}`;
       if (pr.kind === "subject") {
         const { from = "", into = "" } = pr.payload as { from?: string; into?: string };
         return `“${named.get(from) ?? from}” and “${named.get(into) ?? into}” are the same: keep “${named.get(into) ?? into}”`;
@@ -1015,7 +1121,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   // (src/home.ts keeps it until something it reads changes). A product whose file can't be read
   // has no row: the app shows it its own way.
   const entryOf = async (p: { id: string; name: string; dir: string }, today: string): Promise<RowEntry> => {
-    const claimCounts = { verified: 0, stale: 0, removed: 0, unverified: 0 } as Record<(typeof CLAIM_STATUSES)[number], number>;
+    const claimCounts: Record<(typeof CLAIM_STATUSES)[number], number> = { verified: 0, stale: 0, removed: 0, unverified: 0 };
     let o: Offer;
     try {
       o = await truth.offer(p.id);
@@ -1211,12 +1317,27 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     requests,
     readings,
     outcomes,
+    communities,
+    pausedCommunities,
+    async resumeCommunity(product, community) {
+      const paused = (await pausedCommunities(product)).find((p) => p.community === community || p.label === community);
+      if (!paused) throw new GtmError(`${community} isn't paused.`, 404, "not_paused");
+      await communities.resume(product, paused.community, "you");
+      await activity.record(product, { page: await pageOf(product), who: "you", kind: "copy", said: `Resumed first touches in ${paused.label}` });
+    },
     connectors,
     budget: createBudget(db),
     async recordOutcome(o, who) {
       // The ref is the copy's id: the result lands on that copy when there is one.
-      const ids = (await assetsOf(o.product)).map((a) => a.id);
+      const copy = await assetsOf(o.product);
+      const ids = copy.map((a) => a.id);
       const asset = ids.includes(o.ref.trim()) ? o.ref.trim() : null;
+      // A removal, a flag or "is this a bot?" pauses the community the copy went into: it has to name one.
+      if (isPauseKind(o.kind)) {
+        const a = copy.find((x) => x.id === asset);
+        if (!a) throw new GtmError(`No copy is called "${o.ref.trim()}". Record ${o.kind} on the reply it happened to.`, 422, "unknown_ref");
+        if (!communityOfCopy(a, await signal.signals({ product: o.product }))) throw new GtmError(`"${a.id}" didn't go into a community Tract knows (a subreddit, a GitHub repo, a Discord server, a forum), so there's nothing to pause.`, 422, "no_community");
+      }
       // A ref a letter or a word off a copy's id is a typo, not new copy: it would count nowhere.
       const near = asset ? null : nearRef(o.ref.trim(), ids);
       if (near) throw new GtmError(`No copy is called "${o.ref.trim()}". Did you mean "${near}"? Record it on that ref. If it's copy you haven't written yet, suggest it first, then record.`, 422, "unknown_ref");
@@ -1232,6 +1353,20 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         if (!currency) throw new GtmError(`Is that ${value} ${o.kind}s or an amount of ${value}? For an amount, give its currency (USD). For a count, record each ${o.kind} on its own with value 1.`, 400, "no_currency");
       }
       const r = await outcomes.record({ ...o, currency, asset });
+      // A result on a post or email that was approved and never marked out is the proof it went out:
+      // its ref only rides on the words the person approved. Marked "seen", so nobody has to come back
+      // and say "it's out". A template's items are each their own send, so they're left to the person.
+      if (asset && !r.duplicate) {
+        const a = (await assetsOf(o.product)).find((x) => x.id === asset);
+        if (a && DELIVERED.has(a.kind) && a.approved && !a.delivered && !a.items.length) {
+          const done = await deliverAsset(await copyOf(o.product), asset, "seen").catch(() => null);
+          if (done) {
+            if (done.replies.length) await signal.setStatus(done.replies, "answered");
+            const name = done.title.trim() ? `“${done.title.trim()}”` : `The ${ASSET_KIND_LABEL[done.kind].toLowerCase()}`;
+            await activity.record(o.product, { page: await pageOf(o.product), who: "Tract", kind: "copy", said: `${name} is out: a result came back on its link`, cards: done.card ? [done.card] : [] });
+          }
+        }
+      }
       // Who it was, matched to an entity by email or profile URL (a new one when nobody matches).
       let entity: number | null = null;
       if (who && (who.email?.trim() || who.url?.trim())) {
@@ -1241,6 +1376,14 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       return { ...r, entity };
     },
     relationships: (product, today) => relationshipsFor(product, today),
+    branches: (product, today) => branchesFor(product, today),
+    mergeBranch: async (product, id, why) => {
+      const b = (await branchesFor(product)).find((x) => x.id === id);
+      if (!b) throw new GtmError(`No branch "${id}".`, 404, "no_page");
+      if (!b.mergeable) throw new GtmError(b.main ? "Main can't be merged into itself." : b.merged ? `“${b.name}” is already merged.` : `Nobody has paid on “${b.name}” yet. A branch merges on a payment.`, 422, "not_mergeable");
+      await truth.mergePage(product, id, localDay(), why);
+      return branchesFor(product);
+    },
     async results(product, o = {}) {
       const all = await outcomes.list(product, o);
       return { outcomes: all, byAsset: totalsByAsset(all), bet: o.ref ? null : await betCount(product) };

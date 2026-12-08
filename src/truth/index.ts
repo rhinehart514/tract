@@ -13,7 +13,7 @@ import { json, num, str, type Sql } from "../shared/sql.ts";
 import { writtenOnly } from "../core/claimtext.ts";
 import { addressFingerprint, parseAnchor, readAnchor, type WebProof, type WebRead } from "./anchors.ts";
 import { applyByAgent, arrangeByAgent, keepChange, type Arrangement, listAllHistory, listHistory, readProduction, undoAgent, writeProduction } from "./architecture.ts";
-import { addPage, listPages, openPage, removePage, renamePage, undoOnPage } from "./pages.ts";
+import { addPage, listPages, mergedPages, mergePage, openPage, removePage, renamePage, undoOnPage } from "./pages.ts";
 import { addSubjects, claimHistory, dropClaimVersion, findTract, mergeSubjectsIn, readDoc, readSubjects, readTruth, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, applyOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
 import { findSubject } from "../core/subjects.ts";
 import { slugify } from "../core/text.ts";
@@ -150,6 +150,9 @@ export interface ProductTruth {
   addPage(product: string, name: string, copy: boolean): Promise<string>;
   renamePage(product: string, id: string, name: string): Promise<void>;
   removePage(product: string, id: string): Promise<void>;
+  // Branches merged into main, by page id. Merging is a person's call, after someone paid (adr 0023).
+  merged(product: string): Promise<Record<string, { on: string; why: string }>>;
+  mergePage(product: string, id: string, on: string, why: string): Promise<void>;
   // Human-only: a GTM's own promise, price, offer line or groups of buyers. Empty takes one back.
   setGtmOffer(product: string, gtm: string, fields: z.output<typeof GtmOfferEdit>): Promise<void>;
   // Every GTM's board by page id: copy on a GTM finds its card there.
@@ -338,7 +341,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
   const adoptVersions = (file: string): void => {
     const d = readDoc(file);
     if (!Object.keys(d.versions).length) return;
-    for (const [name, v] of Object.entries(d.versions)) if (v.by !== "you") applyByAgent(file, v.board as Architecture, v.by, v.description || name);
+    for (const [name, v] of Object.entries(d.versions)) if (v.by !== "you") applyByAgent(file, v.board, v.by, v.description || name);
     updateDoc(file, (x) => {
       const mine = Object.entries(x.versions).filter(([, v]) => v.by === "you");
       if (mine.length) {
@@ -659,13 +662,15 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     pages: async (product) => listPages(await fileOf(product)),
     openPage: async (product, id) => openPage(await fileOf(product), id),
     addPage: async (product, name, copy) => addPage(await fileOf(product), name, copy),
+    merged: async (product) => mergedPages(await fileOf(product)),
+    mergePage: async (product, id, on, why) => mergePage(await fileOf(product), id, on, why),
     renamePage: async (product, id, name) => renamePage(await fileOf(product), id, name),
     removePage: async (product, id) => removePage(await fileOf(product), id),
     setGtmOffer: async (product, gtm, fields) => writeOfferFields(readTruth(await repoOf(product)), { ...fields, gtm }),
     async boards(product) {
       const d = readDoc(await fileOf(product));
-      const out: Record<string, Pick<Architecture, "nodes" | "edges">> = { [d.page]: d.board as Architecture };
-      for (const p of d.pages) if (p.id !== d.page) out[p.id] = (p.board ?? { nodes: [], edges: [] }) as Architecture;
+      const out: Record<string, Pick<Architecture, "nodes" | "edges">> = { [d.page]: d.board };
+      for (const p of d.pages) if (p.id !== d.page) out[p.id] = p.board ?? { nodes: [], edges: [] };
       return out;
     },
     subjects: async (product) => readSubjects(await fileOf(product)),
@@ -685,7 +690,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       const p = toProposal(r);
       if (p.status !== "open") throw new GtmError("Already decided.", 409, "decided");
       // What the fact said before this decision, so Activity can say what changed.
-      const claimId = p.kind === "fact" || p.kind === "claim" ? String((p.payload as { claim?: string }).claim ?? "") : "";
+      const claimId = p.kind === "fact" || p.kind === "claim" ? ((p.payload as { claim?: string }).claim ?? "") : "";
       const was = claimId ? readTruth(await repoOf(p.product)).claims.find((c) => c.id === claimId)?.text : undefined;
       if (decision === "accepted") {
         if (p.kind === "rule") {

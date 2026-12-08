@@ -13,7 +13,8 @@ import { createGtm, type Gtm } from "../src/app.ts";
 import { runChecks } from "../src/canvas/gtmchecks.ts";
 import { confirmCommand, factsToConfirm, onlyUnconfirmed } from "../src/core/checks.ts";
 import { localDay } from "../src/core/dates.ts";
-import { batchSample, firstTouchItems, inConversation, isFirstTouch, OWN_YES, replyBatch, type BatchCopy, type TouchCopy } from "../src/core/replies.ts";
+import { isFirstTouch } from "../src/core/firsttouch.ts";
+import { batchSample, firstTouchItems, inConversation, OWN_YES, replyBatch, type BatchCopy, type TouchCopy } from "../src/core/replies.ts";
 import type { Asset, Claim } from "../src/core/types.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { memoryStore } from "../src/shared/store.ts";
@@ -66,18 +67,19 @@ describe("first touches and the batch", () => {
   ];
   const earlier = copy("hello-cy", { replies: [30], delivered: { on: "2026-12-01T10:00:00Z" }, approved: true });
 
-  it("a first touch is a reply to someone no delivered copy reached before, as in PR #70", () => {
+  it("the batch agrees with firsttouch.ts on who has been told", () => {
+    const told = signals.map((x) => ({ ...x, evidence: "", sourceUrl: null }));
     const toAna = copy("re-ana", { replies: [10] });
     const toCy = copy("re-cy", { replies: [31] });
-    expect(isFirstTouch(toAna, [earlier, toAna], signals, people)).toBe(true);
-    expect(isFirstTouch(toCy, [earlier, toCy], signals, people)).toBe(false);
+    expect(isFirstTouch(toAna, [earlier, toAna], told, people)).toBe(true);
+    expect(isFirstTouch(toCy, [earlier, toCy], told, people)).toBe(false);
     // The earlier reply itself was a first touch when it went.
-    expect(isFirstTouch(earlier, [earlier], signals, people)).toBe(true);
+    expect(isFirstTouch(earlier, [earlier], told, people)).toBe(true);
     // Copy that isn't a reply is never one.
-    expect(isFirstTouch(copy("hero"), [], signals, people)).toBe(false);
+    expect(isFirstTouch(copy("hero"), [], told, people)).toBe(false);
     // An email to Ana's address counts as reaching her.
     const mailed = copy("mail-ana", { to: "Ana <ANA@x.test>", delivered: { on: "2026-12-02T00:00:00Z" } });
-    expect(isFirstTouch(toAna, [mailed, toAna], signals, people)).toBe(false);
+    expect(isFirstTouch(toAna, [mailed, toAna], told, people)).toBe(false);
   });
 
   it("someone who wrote to you first is in a conversation; someone only found is not", () => {
@@ -179,7 +181,7 @@ const daysAgo = (n: number) => localDay(Date.now() - n * 86_400_000);
 
 describe("replies approved as a batch", () => {
   const say = async (kind: "community" | "inbound", name: string, email: string, n: number) =>
-    (await gtm.signal.addSignal({ product: P, kind, title: `Asks about CSV (${n})`, evidence: `Can I get my reports out as a CSV file? (${n})`, sourceName: kind === "inbound" ? "Gmail" : "Reddit", sourceUrl: kind === "inbound" ? undefined : `https://www.reddit.com/r/agency/comments/${n}/csv/`, themes: ["CSV"], observedAt: daysAgo(3), entity: { kind: "person", name, email } })).signal.id;
+    (await gtm.signal.addSignal({ product: P, kind, title: `Asks about CSV (${n})`, evidence: `Can I get my reports out as a CSV file? (${n})`, sourceName: kind === "inbound" ? "Gmail" : "Reddit", themes: ["CSV"], observedAt: daysAgo(3), entity: { kind: "person", name, email } })).signal.id;
 
   it("people in a conversation go together after a sample; a first touch waits for its own yes; a failing one comes back on its own", async () => {
     const ana = await say("community", "Ana Ruiz", "ana@agency.test", 1);
@@ -187,7 +189,7 @@ describe("replies approved as a batch", () => {
     const cy = await say("inbound", "Cy Vale", "cy@studio.test", 3);
     const dee = await say("community", "Dee Park", "dee@shop.test", 4);
     // Dee got a first reply already, and answered.
-    await gtm.assets.suggest(P, "hello-dee", { kind: "post", replies: [dee], title: "", body: "Thanks for asking. What do you export today?", why: "", by: "claude" });
+    await gtm.assets.suggest(P, "hello-dee", { kind: "post", replies: [dee], title: "", body: "You said you want your reports out as a CSV file. What do you export today?", why: "", by: "claude" });
     await gtm.assets.decide(P, "hello-dee", true);
     let hello = (await gtm.assets.list(P)).find((x) => x.id === "hello-dee") as Asset;
     await gtm.assets.approve(P, "hello-dee", hello.hash, undefined, hello.reads);
@@ -197,10 +199,10 @@ describe("replies approved as a batch", () => {
     const dee2 = await say("community", "Dee Park", "dee@shop.test", 5);
 
     const reply = async (id: string, signal: number, body: string) => gtm.assets.suggest(P, id, { kind: "post", replies: [signal], title: "", body, why: "", by: "claude" }).then(() => gtm.assets.decide(P, id, true));
-    await reply("re-ana", ana, "Thanks for asking. Reports export as CSV from any report page.");
-    await reply("re-ben", ben, "Thanks for asking. Reports export as CSV from any report page.");
-    await reply("re-cy", cy, "Thanks for asking. It costs $7 a month and exports CSV.");
-    await reply("re-dee", dee2, "Thanks. Reports export as CSV from any report page now.");
+    await reply("re-ana", ana, "You said you want your reports out as a CSV file. What do you export today?");
+    await reply("re-ben", ben, "You said you want your reports out as a CSV file. Which report do you need first?");
+    await reply("re-cy", cy, "You said you want your reports out as a CSV file. It costs $7 a month, is that fine?");
+    await reply("re-dee", dee2, "You said you want your reports out as a CSV file. Which report do you need first?");
 
     const b = await gtm.assets.replies(P);
     expect(b.ids.sort()).toEqual(["re-ben", "re-cy", "re-dee"]);

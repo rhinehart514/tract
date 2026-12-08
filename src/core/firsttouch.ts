@@ -1,0 +1,248 @@
+// The first touch (docs/done.md steps 5 and 7): a reply to someone nobody has told anything yet. It is a
+// short quote of what they said, or a pointer to it, and one question: no link, no pitch, no ref. Into a
+// community it also needs that community's self-promotion rule, read and quoted with the day; at most
+// five go into one community a day, counted from what was delivered; none goes cold into the product's
+// own repo; and a community that removed a post, flagged one or asked "is this a bot?" is paused until
+// the person resumes it. Pure: the app, the server and the CLI read the same verdict.
+
+import { sharesWords } from "./claimtext.ts";
+import { COMMUNITY_RULES, type CommunityRule } from "./distribution.ts";
+import { dayWords } from "./outcomes.ts";
+import type { Check } from "./types.ts";
+
+// At most this many first touches into one community a day.
+export const FIRST_TOUCH_CAP = 5;
+// Over this many words it isn't a short quote and a question any more.
+export const FIRST_TOUCH_WORDS = 60;
+
+// The checks no reason gets past: a person fixes the words or waits (the cap, a pause), never overrides.
+export const GUARDRAILS: ReadonlySet<string> = new Set(["community_rules", "first_touch_cap", "own_community", "community_paused"]);
+
+export interface Community {
+  // Stable id: "reddit.com/r/selfhosted", "github.com/acme/widget", "news.ycombinator.com".
+  id: string;
+  // What a person calls it: "r/selfhosted", "acme/widget's issues", "Hacker News".
+  label: string;
+  kind: "subreddit" | "github" | "forum" | "discord";
+}
+
+// Places where a reply goes to one person's own feed, not into a community with rules of its own.
+const FEEDS = /(^|\.)(x\.com|twitter\.com|bsky\.app|linkedin\.com|threads\.net|facebook\.com|instagram\.com|mastodon\.social|mail\.google\.com|youtube\.com|medium\.com|substack\.com)$/;
+const FORUMS: Record<string, string> = { "news.ycombinator.com": "Hacker News", "lobste.rs": "Lobsters", "www.indiehackers.com": "Indie Hackers", "indiehackers.com": "Indie Hackers", "dev.to": "DEV" };
+
+// The community a find came from, by its link: a subreddit, a GitHub repo's issues or discussions, a
+// Discord server, a forum. Null for a person's own feed (X, Bluesky), an email, or no link.
+export const communityOf = (url: string | null | undefined): Community | null => {
+  let u: URL;
+  try {
+    u = new URL(url ?? "");
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(u.protocol)) return null;
+  const host = u.hostname.toLowerCase();
+  const parts = u.pathname.split("/").filter(Boolean);
+  if (/(^|\.)reddit\.com$/.test(host) || host === "redd.it") {
+    const sub = parts[0]?.toLowerCase() === "r" ? parts[1] : undefined;
+    return sub ? { id: `reddit.com/r/${sub.toLowerCase()}`, label: `r/${sub}`, kind: "subreddit" } : null;
+  }
+  if (host === "github.com") {
+    const [owner, repo] = parts;
+    return owner && repo ? { id: `github.com/${owner.toLowerCase()}/${repo.toLowerCase().replace(/\.git$/, "")}`, label: `${owner}/${repo}'s issues`, kind: "github" } : null;
+  }
+  if (host === "discord.com" || host === "discordapp.com") {
+    const guild = parts[0] === "channels" ? parts[1] : undefined;
+    return guild && guild !== "@me" ? { id: `discord.com/${guild}`, label: `the Discord server ${guild}`, kind: "discord" } : null;
+  }
+  if (FEEDS.test(host)) return null;
+  const forum = FORUMS[host];
+  if (forum) return { id: host.replace(/^www\./, ""), label: forum, kind: "forum" };
+  // A Discourse or other forum: its own host, or a /t/ or /forum/ path.
+  if (/^(forum|forums|community|discuss|discourse)\./.test(host) || parts[0] === "t" || parts[0] === "forum" || parts[0] === "forums") return { id: host.replace(/^www\./, ""), label: host.replace(/^www\./, ""), kind: "forum" };
+  return null;
+};
+
+// The repo a git remote points at, as a community id: "git@github.com:acme/widget.git" and
+// "https://github.com/acme/widget" are both "github.com/acme/widget". Null for anything else.
+export const remoteCommunity = (remote: string | null | undefined): string | null => {
+  const r = (remote ?? "").trim();
+  const m = /^(?:git@github\.com:|ssh:\/\/git@github\.com\/|https?:\/\/(?:[^@/]+@)?github\.com\/)([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i.exec(r);
+  return m?.[1] && m[2] ? `github.com/${m[1].toLowerCase()}/${m[2].toLowerCase()}` : null;
+};
+
+// ---- Who has been told ----
+
+export interface TouchCopy {
+  id: string;
+  to: string | null;
+  replies: number[];
+  delivered: { on: string } | null;
+  items: { to: string | null; delivered: { on: string } | null }[];
+}
+export interface TouchSignal {
+  id: number;
+  entityId: number | null;
+  evidence: string;
+  sourceUrl: string | null;
+}
+
+const address = (s: string | null | undefined): string | null => /[^\s<>@"]+@[^\s<>@"]+\.[^\s<>@"]+/.exec(s ?? "")?.[0].toLowerCase() ?? null;
+
+// Who a piece of copy reaches: the people (or, with no person behind a find, the find itself) it answers,
+// and whoever its address or its items' addresses name.
+const reached = (c: Pick<TouchCopy, "to" | "replies">, signals: Map<number, TouchSignal>, byEmail: Map<string, number>, items: (string | null)[] = []): Set<string> => {
+  const who = new Set<string>();
+  for (const id of c.replies) {
+    const s = signals.get(id);
+    who.add(s?.entityId != null ? `e:${s.entityId}` : `s:${id}`);
+  }
+  for (const a of [c.to, ...items]) {
+    const e = byEmail.get(address(a) ?? "");
+    if (e !== undefined) who.add(`e:${e}`);
+  }
+  return who;
+};
+
+// Whether a reply is a first touch: it answers someone, and no other copy reached any of them before it
+// (before it went, once it has). Copy that isn't a reply is never a first touch here.
+export const isFirstTouch = (a: TouchCopy, copy: TouchCopy[], signals: TouchSignal[], people: { id: number; email: string | null }[] = []): boolean => {
+  if (!a.replies.length) return false;
+  const sig = new Map(signals.map((s) => [s.id, s]));
+  const byEmail = new Map(people.flatMap((p) => (address(p.email) ? [[address(p.email) as string, p.id] as const] : [])));
+  const mine = reached(a, sig, byEmail);
+  const before = (on: string) => !a.delivered || on < a.delivered.on;
+  for (const c of copy) {
+    if (c.id === a.id) continue;
+    const told = [...(c.delivered && before(c.delivered.on) ? reached(c, sig, byEmail) : []), ...c.items.flatMap((i) => (i.delivered && before(i.delivered.on) ? [...reached({ to: i.to, replies: [] }, sig, byEmail)] : []))];
+    if (told.some((w) => mine.has(w))) return false;
+  }
+  return true;
+};
+
+// The community a reply goes into: where the first find it answers came from.
+export const communityOfCopy = (a: Pick<TouchCopy, "replies">, signals: TouchSignal[]): Community | null => {
+  for (const id of a.replies) {
+    const c = communityOf(signals.find((s) => s.id === id)?.sourceUrl);
+    if (c) return c;
+  }
+  return null;
+};
+
+// First touches delivered on one day, per community: replies that were first touches when they went.
+// `day` reads a delivery's time as a local day (localDay). `except`: the copy being checked.
+export const firstTouchesOn = (on: string, day: (iso: string) => string, copy: TouchCopy[], signals: TouchSignal[], people: { id: number; email: string | null }[] = [], except?: string): Record<string, number> => {
+  const out: Record<string, number> = {};
+  for (const c of copy) {
+    if (c.id === except || !c.delivered || day(c.delivered.on) !== on || !isFirstTouch(c, copy, signals, people)) continue;
+    const at = communityOfCopy(c, signals);
+    if (at) out[at.id] = (out[at.id] ?? 0) + 1;
+  }
+  return out;
+};
+
+// ---- Pauses ----
+
+// Results a person records by hand that pause a community (src/core/outcomes.ts).
+export const PAUSE_KINDS = ["removed", "flagged", "bot_question"] as const;
+export type PauseKind = (typeof PAUSE_KINDS)[number];
+export const PAUSE_WORDS: Record<PauseKind, string> = { removed: "a post was removed", flagged: "a post was flagged", bot_question: "someone asked “is this a bot?”" };
+export const isPauseKind = (k: string): k is PauseKind => (PAUSE_KINDS as readonly string[]).includes(k);
+
+export interface Pause {
+  community: string;
+  kind: PauseKind;
+  // The day it happened, and when it was recorded (a resume after that lifts it).
+  on: string;
+  at: string;
+}
+
+// Each community's pause still in force: its latest pause recorded after its latest resume.
+export const pausesInForce = (pauses: Pause[], resumes: { community: string; at: string }[]): Map<string, Pause> => {
+  const resumed = new Map<string, string>();
+  for (const r of resumes) if ((resumed.get(r.community) ?? "") < r.at) resumed.set(r.community, r.at);
+  const out = new Map<string, Pause>();
+  for (const p of pauses) {
+    if (p.at <= (resumed.get(p.community) ?? "")) continue;
+    const was = out.get(p.community);
+    if (!was || was.at < p.at) out.set(p.community, p);
+  }
+  return out;
+};
+
+// ---- The checks ----
+
+const count = (s: string, re: RegExp): number => (s.match(re) ?? []).length;
+const LINK = /https?:\/\/|\bwww\.|\b[a-z0-9-]+\.(com|io|dev|app|ai|co|net|org|so|sh)\b/i;
+// Pointing at what they said without quoting it.
+const POINTS = /\b(you (said|mentioned|wrote|asked|posted|described|noted)|your (post|comment|question|issue|thread|point)|you're (asking|saying)|when you say)\b/i;
+// What a pitch sounds like: what you made, and asking them to try or buy it.
+const PITCH = /\b((i|we)('ve| have)? (built|made|launched|created|shipped|wrote|written)|(i'm|i am|we're|we are) (building|making|launching)|check (it |this )?out|sign up|try (it|my|our|this)|free trial|(my|our) (tool|app|product|startup|platform|saas|service)|discount|promo code|pricing)\b/i;
+
+// Why the words aren't a first touch yet, in plain words; empty when they are.
+// The words outside quotes: what they said, quoted, may ask its own question or name a tool.
+const unquoted = (s: string): string => s.replace(/“[^”]*”|"[^"\n]*"|^>.*$/gm, " ");
+
+export const firstTouchFaults = (body: string, theirWords: string[], productNames: string[] = []): string[] => {
+  const faults: string[] = [];
+  const mine = unquoted(body);
+  if (/[?&]ref=/i.test(body)) faults.push("it carries a ref");
+  else if (LINK.test(mine)) faults.push("it has a link");
+  const pitch = PITCH.exec(mine)?.[0] ?? productNames.map((n) => n.trim()).find((n) => n.length > 2 && new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(mine));
+  if (pitch) faults.push(`it pitches (“${pitch}”)`);
+  const asks = count(mine, /\?/g);
+  if (asks === 0) faults.push("it asks nothing: end on one question");
+  else if (asks > 1) faults.push(`it asks ${asks} questions: keep one`);
+  const said = theirWords.filter((w) => w.trim());
+  if (said.length && !sharesWords(body, said) && !POINTS.test(body)) faults.push("it doesn't quote or point to what they said");
+  const words = count(body, /\S+/g);
+  if (words > FIRST_TOUCH_WORDS) faults.push(`${words} words: a quote and a question fit in ${FIRST_TOUCH_WORDS}`);
+  return faults;
+};
+
+export interface FirstTouchContext {
+  body: string;
+  // What the people it answers said.
+  theirWords: string[];
+  // The product's own names: saying them in a first touch is a pitch.
+  productNames: string[];
+  community: Community | null;
+  // Rules recorded on this machine, newest first; the index's come after.
+  rules: CommunityRule[];
+  // First touches delivered today, by community id, not counting this one.
+  today: Record<string, number>;
+  // The product's own repo as a community id (from its git remote), when it has one.
+  own: string | null;
+  pauses: Map<string, Pause>;
+}
+
+export const ruleFor = (community: string, recorded: CommunityRule[]): CommunityRule | null => recorded.find((r) => r.community === community) ?? COMMUNITY_RULES.find((r) => r.community === community) ?? null;
+
+export const firstTouchChecks = (c: FirstTouchContext): Check[] => {
+  const faults = firstTouchFaults(c.body, c.theirWords, c.productNames);
+  const checks: Check[] = [
+    {
+      id: "first_touch",
+      label: "First touch: their words and one question",
+      value: faults.length ? faults.join("; ") : "yes",
+      ok: faults.length === 0,
+      hint: "Nobody has told them anything yet. Quote what they said, or point to it, and ask one question. The link and the pitch wait until they answer.",
+      hard: true,
+    },
+  ];
+  const at = c.community;
+  if (!at) return checks;
+  const paused = c.pauses.get(at.id);
+  if (paused)
+    checks.push({ id: "community_paused", label: at.label, value: `Paused: ${PAUSE_WORDS[paused.kind]} on ${dayWords(paused.on)}`, ok: false, hint: "No first touch goes there until you resume it.", hard: true, community: at.id });
+  if (c.own && c.own === at.id)
+    checks.push({ id: "own_community", label: "Not in your own repo", value: `${at.label} are your own product's`, ok: false, hint: "People there came to your project already: answer them as its maintainer, not with a cold first touch.", hard: true, community: at.id });
+  const rule = ruleFor(at.id, c.rules);
+  checks.push(
+    rule
+      ? { id: "community_rules", label: `${at.label}'s rules`, value: `read ${dayWords(rule.checkedAt)}: “${rule.quote}”`, ok: true, hint: rule.source, hard: true, community: at.id }
+      : { id: "community_rules", label: `${at.label}'s rules`, value: `Tract hasn't read ${at.label}'s rules yet`, ok: false, hint: "Ask Claude to read its rules on self-promotion and record them, then check again.", hard: true, community: at.id },
+  );
+  const n = c.today[at.id] ?? 0;
+  if (n >= FIRST_TOUCH_CAP) checks.push({ id: "first_touch_cap", label: "First touches today", value: `${n} first touches in ${at.label} today; the next can go tomorrow`, ok: false, hint: `At most ${FIRST_TOUCH_CAP} a day into one community, so it doesn't read as a campaign.`, hard: true, community: at.id });
+  return checks;
+};

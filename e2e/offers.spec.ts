@@ -53,8 +53,8 @@ test("Compare shows each GTM's offer, and changes one in place", async ({ page }
   await expect.poll(() => fileHas("name: Solo developers"), { timeout: 5000 }).toBe(true);
 
   if (await page.getByRole("region", { name: "GTMs" }).isVisible()) await page.keyboard.press("Escape");
-  await command(page, "Compare GTMs");
-  const compare = page.getByRole("dialog", { name: /^Compare 2 GTMs/ });
+  await command(page, "Compare branches");
+  const compare = page.getByRole("dialog", { name: /^Compare main and 1 branch/ });
   const solo = compare.getByRole("region", { name: "Solo developers" });
   await expect(solo.getByText("The product's offer")).toBeVisible();
   await solo.getByRole("button", { name: "Change" }).click();
