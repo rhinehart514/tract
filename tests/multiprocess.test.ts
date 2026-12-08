@@ -183,6 +183,9 @@ describe("several processes on one store", () => {
     expect(Number(readFileSync(`${STORE}.lock`, "utf8"))).not.toBe(owner);
   }, 120_000);
   it("a host whose socket was swept from the temp folder gives way: the next process reaches a new one", async () => {
+    // The last test's command left a host that idles out in 3 seconds; on a slow machine it could go on
+    // its own before the next process looks, and nothing would have to give way. Start from none.
+    await stopHost(STORE);
     // A host started by older code never notices its socket going; stand in for it with a host that doesn't watch.
     process.env.TRACT_STORE_WATCH_MS = "600000";
     const store = await connectStore(STORE, { sqlite: env.TRACT_DB });
