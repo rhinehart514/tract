@@ -1,485 +1,620 @@
 {
-  "meta": {
-    "product": "tract",
-    "liveUrl": null,
-    "commit": "49e100c",
-    "dirty": true,
-    "snapshotAt": "2026-12-07T20:30:00.000Z"
-  },
-  "truth": {
-    "appDir": "web/src",
-    "objects": [
-      {
-        "name": ".tract file (offer, claims, bet, board, copy)",
-        "source": "src/truth/files.ts"
-      },
-      {
-        "name": "Postgres tables (signals, evidence, outcomes, requests, activity)",
-        "source": "src/shared/schema.ts"
-      }
-    ],
-    "routes": [
-      {
-        "path": "#/",
-        "file": "web/src/views/PortfolioHome.tsx",
-        "kind": "page",
-        "dynamic": false,
-        "auth": "public",
-        "urlReflectsState": false,
-        "hasUndo": false,
-        "hasEmptyState": true,
-        "hasErrorBoundary": false
-      },
-      {
-        "path": "#/p/<product>[/b/<card>]",
-        "file": "web/src/views/ProductView.tsx",
-        "kind": "page",
-        "dynamic": true,
-        "auth": "public",
-        "urlReflectsState": false,
-        "hasUndo": true,
-        "hasEmptyState": true,
-        "hasErrorBoundary": false
-      },
-      {
-        "path": "#/s/start",
-        "file": "web/src/views/StartView.tsx",
-        "kind": "page",
-        "dynamic": false,
-        "auth": "public",
-        "urlReflectsState": true,
-        "hasUndo": false,
-        "hasEmptyState": true,
-        "hasErrorBoundary": false
-      },
-      {
-        "path": "/api/*",
-        "file": "src/server/http.ts",
-        "kind": "api",
-        "dynamic": true,
-        "auth": "public",
-        "urlReflectsState": false,
-        "hasUndo": false,
-        "hasEmptyState": false,
-        "hasErrorBoundary": false
-      }
-    ],
-    "scratch": [],
-    "warnings": [
-      "Not a Next.js app: the snapshot script doesn't apply. Routes are hash routes from web/src/lib/route.ts, written by hand.",
-      "Stranger walk ran on main (d3d58c8), what GitHub serves. ui/start-here is 13 commits ahead in open PRs #42 and #43; some layout findings may be fixed there.",
-      "Local app: auth is the loopback bind, not a login."
-    ]
-  },
-  "signals": {
-    "metrics": [
-      {
-        "name": "products_registered",
-        "surface": null,
-        "value": 3,
-        "unit": "count",
-        "period": "as_of_2026-12-07",
-        "source": "tract-mcp",
-        "capturedAt": "2026-12-07T12:00:00.000Z"
-      },
-      {
-        "name": "bets_ever_counted",
-        "surface": null,
-        "value": 0,
-        "unit": "count",
-        "period": "as_of_2026-12-07",
-        "source": "tract-mcp",
-        "capturedAt": "2026-12-07T12:00:00.000Z"
-      },
-      {
-        "name": "results_by_ref_tract",
-        "surface": null,
-        "value": 0,
-        "unit": "count",
-        "period": "as_of_2026-12-07",
-        "source": "tract-mcp",
-        "capturedAt": "2026-12-07T12:00:00.000Z"
-      },
-      {
-        "name": "writes_to_tract_product_last_3d",
-        "surface": null,
-        "value": 4,
-        "unit": "count",
-        "period": "as_of_2026-12-07",
-        "source": "tract-mcp",
-        "capturedAt": "2026-12-07T12:00:00.000Z"
-      },
-      {
-        "name": "github_stars",
-        "surface": null,
-        "value": 0,
-        "unit": "count",
-        "period": "as_of_2026-12-07",
-        "source": "github",
-        "capturedAt": "2026-12-07T12:00:00.000Z"
-      },
-      {
-        "name": "mcp_tools",
-        "surface": null,
-        "value": 38,
-        "unit": "count",
-        "period": "as_of_2026-12-07",
-        "source": "code",
-        "capturedAt": "2026-12-07T12:00:00.000Z"
-      },
-      {
-        "name": "concepts_to_learn",
-        "surface": null,
-        "value": 25,
-        "unit": "count",
-        "period": "as_of_2026-12-07",
-        "source": "code",
-        "capturedAt": "2026-12-07T12:00:00.000Z"
-      },
-      {
-        "name": "product_view_lines",
-        "surface": null,
-        "value": 2334,
-        "unit": "count",
-        "period": "as_of_2026-12-07",
-        "source": "code",
-        "capturedAt": "2026-12-07T12:00:00.000Z"
-      },
-      {
-        "name": "unmerged_commits_on_branch",
-        "surface": null,
-        "value": 13,
-        "unit": "count",
-        "period": "as_of_2026-12-07",
-        "source": "git",
-        "capturedAt": "2026-12-07T12:00:00.000Z"
-      }
-    ],
-    "external": [
-      {
-        "kind": "market",
-        "surface": null,
-        "summary": "Free Claude Code and Codex marketing skills (64.9k stars) already draft positioning from the codebase into a file in the repo.",
-        "quote": null,
-        "source": "https://github.com/coreyhaines31/marketingskills",
-        "date": "2026-12-07"
-      },
-      {
-        "kind": "market",
-        "surface": null,
-        "summary": "URL-to-plan tools reach first value in under 60 seconds; users complain of hallucinated competitors.",
-        "quote": "the whole pitch hinges on it correctly identifying who your real competitors are",
-        "source": "https://www.producthunt.com/products/korvi",
-        "date": "2026-12-07"
-      },
-      {
-        "kind": "voice",
-        "surface": null,
-        "summary": "The exact Tract user names selling, not drift, as the pain.",
-        "quote": "I can code with Claude Code at 10x or maybe 100x, but have very little in the way of design, sales or marketing skills",
-        "source": "https://news.ycombinator.com/item?id=50254200",
-        "date": "2026-12-07"
-      },
-      {
-        "kind": "demand",
-        "surface": null,
-        "summary": "Distribution is the named wall.",
-        "quote": "I can build anything \u2014 distribution is the wall I keep hitting",
-        "source": "https://www.indiehackers.com/post/i-can-build-anything-distribution-is-the-wall-i-keep-hitting-694cd7f9bc",
-        "date": "2026-12-07"
-      },
-      {
-        "kind": "voice",
-        "surface": null,
-        "summary": "Founders are numb to AI marketing pitches.",
-        "quote": "all the startup pitches i see here is just AI marketing tool. Literally the snake that eats itself",
-        "source": "https://news.ycombinator.com/item?id=49964709",
-        "date": "2026-12-07"
-      },
-      {
-        "kind": "failure",
-        "surface": null,
-        "summary": "Find runs mostly fail: Reddit blocked, Indie Hackers 403.",
-        "quote": null,
-        "source": "docs/evaluation/round-2.md",
-        "date": "2026-12-06"
-      }
-    ],
-    "runtime": {
-      "capturedAt": null,
-      "baseUrl": null,
-      "error": "Snapshot script targets Next.js; walk done by hand on main at 127.0.0.1:4797.",
-      "captures": [],
-      "skipped": []
-    }
-  },
-  "issues": [
-    {
-      "id": "iss-front-door",
-      "severity": "horrific",
-      "surface": "GitHub repo -> README -> install",
-      "summary": "Public repo has no description, license, screenshot or demo; README leads with internals; install needs unstated Node 24.15, pnpm, and a setup that writes to ~/Applications and agent configs; no npm package.",
-      "evidence": null,
-      "status": "fixed",
-      "found": "2026-12-07"
-    },
-    {
-      "id": "iss-draft-strands",
-      "severity": "horrific",
-      "surface": "#/p/<new product> empty board -> Draft from the code",
-      "summary": "With no agent, Draft from the code replaces the board with a waiting line; starters and Add the first card vanish, no cancel, survives reload (web/src/views/board/parts.tsx:132).",
-      "evidence": ".product/snapshots/d3d58c8/d-12-after-draft-wait.png",
-      "status": "fixed",
-      "found": "2026-12-07"
-    },
-    {
-      "id": "iss-ask-waits",
-      "severity": "high",
-      "surface": "#/p/<product> Claude tab -> ask",
-      "summary": "Ask Claude with no agent shows 'Waiting for an agent connected with tract mcp' forever, with no way to connect one (web/src/views/AgentThread.tsx:122).",
-      "evidence": ".product/snapshots/d3d58c8/d-43-ask-15s.png",
-      "status": "fixed",
-      "found": "2026-12-07"
-    },
-    {
-      "id": "iss-no-return",
-      "severity": "high",
-      "surface": "background jobs -> daily return",
-      "summary": "Jobs run only while the server process lives, nothing notifies, and tick output and errors go to an ignored stdout (src/launch.ts:25, src/cli.ts:265, src/canvas/schedule.ts).",
-      "evidence": null,
-      "status": "fixed",
-      "found": "2026-12-07"
-    },
-    {
-      "id": "iss-find-fails",
-      "severity": "high",
-      "surface": "find people runs",
-      "summary": "Finding first users, the job buyers name, mostly fails: Reddit blocked, Indie Hackers 403.",
-      "evidence": null,
-      "status": "fixed",
-      "found": "2026-12-07"
-    },
-    {
-      "id": "iss-unshipped",
-      "severity": "high",
-      "surface": "github main",
-      "summary": "A day of board work sits in open PRs #42 and #43; strangers get the old Things/Map UI.",
-      "evidence": ".product/snapshots/d3d58c8/d-04-strelva.png",
-      "status": "fixed",
-      "found": "2026-12-07"
-    },
-    {
-      "id": "iss-init-ignores-repo",
-      "severity": "medium",
-      "surface": "tract init -> #/",
-      "summary": "tract init writes placeholders and calls the initial commit 'shipped changes nobody has heard about'.",
-      "evidence": ".product/snapshots/d3d58c8/d-01-home.png",
-      "status": "fixed",
-      "found": "2026-12-07"
-    },
-    {
-      "id": "iss-no-undo-gate",
-      "severity": "medium",
-      "surface": "Inbox decisions",
-      "summary": "Accept all, It's true and Not for us have no undo (web/src/views/Gate.tsx:80).",
-      "evidence": null,
-      "status": "fixed",
-      "found": "2026-12-07"
-    },
-    {
-      "id": "iss-no-error-boundary",
-      "severity": "medium",
-      "surface": "every route",
-      "summary": "No React error boundary, so a render throw is a white screen; raw server errors reach the screen (src/server/http.ts:135).",
-      "evidence": null,
-      "status": "fixed",
-      "found": "2026-12-07"
-    },
-    {
-      "id": "iss-settings-unreachable",
-      "severity": "medium",
-      "surface": "#/ -> settings",
-      "summary": "Connectors and budget can't be reached from the home (web/src/App.tsx:202, 243).",
-      "evidence": null,
-      "status": "fixed",
-      "found": "2026-12-07"
-    },
-    {
-      "id": "iss-waiting-differs",
-      "severity": "medium",
-      "surface": "#/p/strelva pill vs Map inbox",
-      "summary": "The waiting pill, the Decide banner and the Map inbox list different things.",
-      "evidence": ".product/snapshots/d3d58c8/d-21-wait-pill.png",
-      "status": "fixed",
-      "found": "2026-12-07"
-    },
-    {
-      "id": "iss-url-state",
-      "severity": "medium",
-      "surface": "#/p/<product>",
-      "summary": "Panel tab, Inbox, Compare, list sheet and zoom are lost on reload or share (web/src/lib/route.ts:22).",
-      "evidence": null,
-      "status": "fixed",
-      "found": "2026-12-07"
-    },
-    {
-      "id": "iss-legacy-sections",
-      "severity": "high",
-      "surface": "#/p/rodentradar board",
-      "summary": "Boards with older section names (Who/Where/Proof) get the new questions by position, so 'Where' reads 'Why choose us?' and 'Proof' reads 'How the world meets us'; RodentRadar has no Distribution section, so its outreach cards sit in an unnamed 'Notes' region (web/src/views/ProductView.tsx:2171, RodentRadar/rodentradar.tract:151).",
-      "evidence": ".product/snapshots/49e100c/c-02-rodentradar.png",
-      "status": "fixed",
-      "found": "2026-12-07",
-      "fix": "Take a frame's question from its label matching COLUMNS, not its index; an unknown label shows no question. Tidy offers to add a missing section (Distribution) instead of dumping its cards in Notes. Add a fixture board with legacy labels to board.spec.ts. Batch 2."
-    },
-    {
-      "id": "iss-zero-outcomes",
-      "severity": "horrific",
-      "surface": "#/ products table",
-      "summary": "Across 4 products: 0 bets ever counted, 0 results by ref, 0 runs on Tract itself. Every row reads Not counted / Too early / Not pulled yet. The home is a chore list about the tool, not a picture of any business.",
-      "evidence": ".product/snapshots/49e100c/c-01-home.png",
-      "status": "open",
-      "found": "2026-12-07"
-    },
-    {
-      "id": "iss-self-count",
-      "severity": "high",
-      "surface": "#/p/tract bet",
-      "summary": "Tract's own bet (3 products with results tied to links) is a number Tract already holds in its outcomes table, yet it asks the person to Count it.",
-      "evidence": ".product/snapshots/49e100c/c-04-tract-loaded.png",
-      "status": "fixed",
-      "found": "2026-12-07",
-      "fix": "Folded into bet-auto-count."
-    },
-    {
-      "id": "iss-dogfood-board",
-      "severity": "medium",
-      "surface": "#/p/tract",
-      "summary": "Tract's own board is one card (Show HN post) and the bet; 50+ shipped changes announced to nobody.",
-      "evidence": ".product/snapshots/49e100c/c-04-tract-loaded.png",
-      "status": "open",
-      "found": "2026-12-07",
-      "fix": "Acceptance test of batch 1: Tract announces its own 50+ changes through the new deliver flow and counts the first result by ref."
-    },
-    {
-      "id": "iss-loading-chrome",
-      "severity": "medium",
-      "surface": "#/p/<product> loading",
-      "summary": "The loading skeleton shows a product tab strip that the loaded view replaces with a product menu; the chrome jumps.",
-      "evidence": ".product/snapshots/49e100c/c-03-tract.png",
-      "status": "fixed",
-      "found": "2026-12-07",
-      "fix": "Skeleton renders the product bar, not the tab strip. Batch 2."
-    },
-    {
-      "id": "iss-deliveries-dead",
-      "severity": "horrific",
-      "surface": "copy panel -> post",
-      "summary": "The one-tap deliver links (Open X, Open Bluesky, Open the thread, Open the directory) are written in src/core/channels.ts:32-98 but nothing calls deliveries(). Posting takes Approve, Yes approve, Copy text, leave the app, I posted it, Yes I posted it (web/src/views/story/AssetPanel.tsx:513-546).",
-      "evidence": null,
-      "status": "fixed",
-      "found": "2026-12-07"
-    }
+ "meta": {
+  "product": "tract",
+  "liveUrl": null,
+  "commit": "e29c7c9",
+  "dirty": false,
+  "snapshotAt": "2026-12-08T12:00:00.000Z"
+ },
+ "truth": {
+  "appDir": "web/src",
+  "objects": [
+   {
+    "name": ".tract file (offer, claims, bet, board, copy)",
+    "source": "src/truth/files.ts"
+   },
+   {
+    "name": "Postgres tables (signals, evidence, outcomes, requests, activity)",
+    "source": "src/shared/schema.ts"
+   }
   ],
-  "bets": [
-    {
-      "id": "bet-door-and-loop",
-      "hypothesis": "If the repo pitches with a GIF of a fact going red, installs from npm, MCP Registry and the Claude plugin directory, the start reads the repo in one command, and a morning digest runs without the app open, then installs and results_by_ref move because strangers can get in and the founder comes back.",
-      "problem": "Nobody can find or install Tract, and nothing brings its one user back.",
-      "removes": "The internals section of the README (moves to docs), the placeholder tract init path, the two no-agent dead ends, and the open-the-app requirement for jobs.",
-      "metric": "results_by_ref_tract",
-      "status": "shipped",
-      "previewRoute": null,
-      "references": {
-        "mobbin": [],
-        "twentyFirst": [],
-        "web": [
-          "https://github.com/coreyhaines31/marketingskills",
-          "https://registry.modelcontextprotocol.io"
-        ]
-      }
-    },
-    {
-      "id": "bet-find-first-users",
-      "hypothesis": "If find runs reliably return real, fresh threads with people to answer, and a morning queue holds the drafted replies, results_by_ref moves because this is the job buyers name.",
-      "problem": "Founders say distribution is the wall; Tract's find runs mostly come back empty.",
-      "removes": "The paste-a-link fallback and the starter 'Find five to talk to' prose card, replaced by one queue.",
-      "metric": "results_by_ref_tract",
-      "status": "shipped",
-      "previewRoute": null,
-      "references": {
-        "mobbin": [],
-        "twentyFirst": [],
-        "web": [
-          "https://www.indiehackers.com/product/launchpilot-2"
-        ]
-      }
-    },
-    {
-      "id": "bet-freeze-surface",
-      "hypothesis": "If no new UI ships until three products have results by ref, focus moves to the loop and concepts_to_learn falls.",
-      "problem": "Five design rounds in a day while the loop produced zero results.",
-      "removes": "Compare, Replay, checkpoints and forks from the default UI (kept behind \u2318K).",
-      "metric": "concepts_to_learn",
-      "status": "shipped",
-      "previewRoute": null,
-      "references": {
-        "mobbin": [],
-        "twentyFirst": [],
-        "web": []
-      }
-    },
-    {
-      "id": "bet-auto-count",
-      "hypothesis": "If every bet counts itself from a source Tract already reads (its own outcomes, Stripe, PostHog, GA4, Plausible) the moment one is connected, and Tract-owned metrics need no source at all, then bets_ever_counted goes from 0 to 4 this week and the home shows movement instead of chores.",
-      "problem": "0 of 4 bets counted; the #1 home item is the tool nagging about itself.",
-      "removes": "The 'never been counted' decision group, the Count it button, By hand counting as the default.",
-      "metric": "bets_ever_counted",
-      "demand": "none yet outside; internal: 0/4 counted",
-      "status": "shipped",
-      "spec": "Apply the binding from bindingFromWords (src/core/binding.ts:53) on its own when its source needs no grant (products-with-results, Tract's own outcomes) or the grant already exists; toast with Undo. Start here leads with the grant only when one is missing. Delete the 'never been counted' group from decide.ts and the Count it / Use this buttons.",
-      "done_when": "Tract's own bet shows 0/3 counted, not 'Not counted', with no click; home has no 'never been counted' row.",
-      "batch": 1
-    },
-    {
-      "id": "bet-send-loop",
-      "hypothesis": "If Tract hands each approved draft to the person as a one-tap deliver link (Gmail draft, X/Bluesky intent, Reddit reply URL) with ?ref= baked in, and then checks the link for clicks the next morning, results_by_ref moves above 0.",
-      "problem": "Drafts pile up waiting to be read; nothing leaves, so nothing can be measured.",
-      "removes": "Read-then-copy-paste step; the separate Inbox read state for copy.",
-      "metric": "results_by_ref",
-      "demand": "'distribution is the wall I keep hitting' (Indie Hackers)",
-      "status": "shipped",
-      "spec": "Wire CHANNEL_DEFS[*].deliveries into AssetPanel and the home row: one 'Approve and open X' button per delivery (approve + open the intent with ?ref= + mark delivered via that channel, Undo in toast). Drop the two-step confirms; the click on the deliver link is the person's yes (adr 0001 holds: the person still presses Post). Add 'x' | 'bluesky' | 'thread' to delivered.via (extends a data shape: additive only). The morning pull reads clicks by ref.",
-      "done_when": "Announce 50+ changes on Tract goes from the home to a posted Bluesky/X post in 2 clicks, and tomorrow's pull shows its ref.",
-      "batch": 1
-    },
-    {
-      "id": "bet-public-proof",
-      "hypothesis": "If each product gets a public page that shows its facts proven by code (green, with the commit) and its bet's live number, founders share it and it becomes Tract's front door.",
-      "problem": "Facts-checked-against-code is Tract's only unique asset and it is invisible outside the app.",
-      "removes": "README screenshot as the only pitch.",
-      "metric": "installs",
-      "demand": "none yet",
-      "status": "shipped",
-      "spec": "No hosting. 'Publish the proof' writes proof.md and an SVG badge (N facts proven by code, bet number) into the product's own repo through the existing PR path; README embeds the badge. Hosted page only after a badge gets clicks by ref.",
-      "done_when": "Tract's README shows a live badge from its own .tract, merged by PR.",
-      "batch": 2
-    }
+  "routes": [
+   {
+    "path": "#/",
+    "file": "web/src/views/PortfolioHome.tsx",
+    "kind": "page",
+    "dynamic": false,
+    "auth": "public",
+    "urlReflectsState": false,
+    "hasUndo": false,
+    "hasEmptyState": true,
+    "hasErrorBoundary": false
+   },
+   {
+    "path": "#/p/<product>[/b/<card>]",
+    "file": "web/src/views/ProductView.tsx",
+    "kind": "page",
+    "dynamic": true,
+    "auth": "public",
+    "urlReflectsState": false,
+    "hasUndo": true,
+    "hasEmptyState": true,
+    "hasErrorBoundary": false
+   },
+   {
+    "path": "#/s/start",
+    "file": "web/src/views/StartView.tsx",
+    "kind": "page",
+    "dynamic": false,
+    "auth": "public",
+    "urlReflectsState": true,
+    "hasUndo": false,
+    "hasEmptyState": true,
+    "hasErrorBoundary": false
+   },
+   {
+    "path": "/api/*",
+    "file": "src/server/http.ts",
+    "kind": "api",
+    "dynamic": true,
+    "auth": "public",
+    "urlReflectsState": false,
+    "hasUndo": false,
+    "hasEmptyState": false,
+    "hasErrorBoundary": false
+   }
   ],
-  "decisions": [
-    {
-      "id": "dec-do-all",
-      "call": "Fix the front door, first use, daily return and finding people, and fold Compare/Replay/checkpoints/forks into \u2318K",
-      "verdict": "approved",
-      "date": "2026-12-07",
-      "reason": "please do all of this fully"
-    },
-    {
-      "id": "dec-close-loop",
-      "call": "Next push: auto-count bets, wire the dead deliver links into one-tap send, fix legacy section labels, dogfood on Tract, proof badge, loading bar",
-      "verdict": "approved",
-      "date": "2026-12-07",
-      "reason": "yes these are good ... doing all of these but sharpen further"
-    }
+  "scratch": [],
+  "warnings": [
+   "Not a Next.js app: the snapshot script doesn't apply. Routes are hash routes from web/src/lib/route.ts, written by hand.",
+   "Stranger walk ran on main (d3d58c8), what GitHub serves. ui/start-here is 13 commits ahead in open PRs #42 and #43; some layout findings may be fixed there.",
+   "Local app: auth is the loopback bind, not a login."
   ]
+ },
+ "signals": {
+  "metrics": [
+   {
+    "name": "products_registered",
+    "surface": null,
+    "value": 3,
+    "unit": "count",
+    "period": "as_of_2026-12-07",
+    "source": "tract-mcp",
+    "capturedAt": "2026-12-07T12:00:00.000Z"
+   },
+   {
+    "name": "bets_ever_counted",
+    "surface": null,
+    "value": 0,
+    "unit": "count",
+    "period": "as_of_2026-12-07",
+    "source": "tract-mcp",
+    "capturedAt": "2026-12-07T12:00:00.000Z"
+   },
+   {
+    "name": "results_by_ref_tract",
+    "surface": null,
+    "value": 0,
+    "unit": "count",
+    "period": "as_of_2026-12-07",
+    "source": "tract-mcp",
+    "capturedAt": "2026-12-07T12:00:00.000Z"
+   },
+   {
+    "name": "writes_to_tract_product_last_3d",
+    "surface": null,
+    "value": 4,
+    "unit": "count",
+    "period": "as_of_2026-12-07",
+    "source": "tract-mcp",
+    "capturedAt": "2026-12-07T12:00:00.000Z"
+   },
+   {
+    "name": "github_stars",
+    "surface": null,
+    "value": 0,
+    "unit": "count",
+    "period": "as_of_2026-12-07",
+    "source": "github",
+    "capturedAt": "2026-12-07T12:00:00.000Z"
+   },
+   {
+    "name": "mcp_tools",
+    "surface": null,
+    "value": 38,
+    "unit": "count",
+    "period": "as_of_2026-12-07",
+    "source": "code",
+    "capturedAt": "2026-12-07T12:00:00.000Z"
+   },
+   {
+    "name": "concepts_to_learn",
+    "surface": null,
+    "value": 25,
+    "unit": "count",
+    "period": "as_of_2026-12-07",
+    "source": "code",
+    "capturedAt": "2026-12-07T12:00:00.000Z"
+   },
+   {
+    "name": "product_view_lines",
+    "surface": null,
+    "value": 2334,
+    "unit": "count",
+    "period": "as_of_2026-12-07",
+    "source": "code",
+    "capturedAt": "2026-12-07T12:00:00.000Z"
+   },
+   {
+    "name": "unmerged_commits_on_branch",
+    "surface": null,
+    "value": 13,
+    "unit": "count",
+    "period": "as_of_2026-12-07",
+    "source": "git",
+    "capturedAt": "2026-12-07T12:00:00.000Z"
+   },
+   {
+    "name": "decisions_waiting",
+    "surface": null,
+    "value": 9,
+    "unit": "count",
+    "period": "as_of_2026-12-08",
+    "source": "tract-mcp",
+    "capturedAt": "2026-12-08T12:00:00.000Z"
+   },
+   {
+    "name": "results_by_ref_all_products",
+    "surface": null,
+    "value": 0,
+    "unit": "count",
+    "period": "as_of_2026-12-08",
+    "source": "tract-mcp",
+    "capturedAt": "2026-12-08T12:00:00.000Z"
+   }
+  ],
+  "external": [
+   {
+    "kind": "market",
+    "surface": null,
+    "summary": "Free Claude Code and Codex marketing skills (64.9k stars) already draft positioning from the codebase into a file in the repo.",
+    "quote": null,
+    "source": "https://github.com/coreyhaines31/marketingskills",
+    "date": "2026-12-07"
+   },
+   {
+    "kind": "market",
+    "surface": null,
+    "summary": "URL-to-plan tools reach first value in under 60 seconds; users complain of hallucinated competitors.",
+    "quote": "the whole pitch hinges on it correctly identifying who your real competitors are",
+    "source": "https://www.producthunt.com/products/korvi",
+    "date": "2026-12-07"
+   },
+   {
+    "kind": "voice",
+    "surface": null,
+    "summary": "The exact Tract user names selling, not drift, as the pain.",
+    "quote": "I can code with Claude Code at 10x or maybe 100x, but have very little in the way of design, sales or marketing skills",
+    "source": "https://news.ycombinator.com/item?id=50254200",
+    "date": "2026-12-07"
+   },
+   {
+    "kind": "demand",
+    "surface": null,
+    "summary": "Distribution is the named wall.",
+    "quote": "I can build anything — distribution is the wall I keep hitting",
+    "source": "https://www.indiehackers.com/post/i-can-build-anything-distribution-is-the-wall-i-keep-hitting-694cd7f9bc",
+    "date": "2026-12-07"
+   },
+   {
+    "kind": "voice",
+    "surface": null,
+    "summary": "Founders are numb to AI marketing pitches.",
+    "quote": "all the startup pitches i see here is just AI marketing tool. Literally the snake that eats itself",
+    "source": "https://news.ycombinator.com/item?id=49964709",
+    "date": "2026-12-07"
+   },
+   {
+    "kind": "failure",
+    "surface": null,
+    "summary": "Find runs mostly fail: Reddit blocked, Indie Hackers 403.",
+    "quote": null,
+    "source": "docs/evaluation/round-2.md",
+    "date": "2026-12-06"
+   },
+   {
+    "source": "web",
+    "surface": null,
+    "note": "Lovable Grow (2026-10-14) ships goal, plan, approve-every-card and channel analytics for Lovable apps; no code-proven claims, no experiments, no multi-product",
+    "url": "https://lovable.dev/grow",
+    "capturedAt": "2026-12-08"
+   },
+   {
+    "source": "web",
+    "surface": null,
+    "note": "coreyhaines31/marketingskills: 65.1k stars, 53 skills, one-command plugin install; advice with no memory or results",
+    "url": "https://github.com/coreyhaines31/marketingskills",
+    "capturedAt": "2026-12-08"
+   },
+   {
+    "source": "web",
+    "surface": null,
+    "note": "DataFast: about 5 minutes from install to revenue per tweet via Stripe; the bar for a first number",
+    "url": "https://datafa.st",
+    "capturedAt": "2026-12-08"
+   }
+  ],
+  "runtime": {
+   "capturedAt": null,
+   "baseUrl": null,
+   "error": "Snapshot script targets Next.js; walk done by hand on main at 127.0.0.1:4797.",
+   "captures": [],
+   "skipped": []
+  }
+ },
+ "issues": [
+  {
+   "id": "iss-front-door",
+   "severity": "horrific",
+   "surface": "GitHub repo -> README -> install",
+   "summary": "Public repo has no description, license, screenshot or demo; README leads with internals; install needs unstated Node 24.15, pnpm, and a setup that writes to ~/Applications and agent configs; no npm package.",
+   "evidence": null,
+   "status": "fixed",
+   "found": "2026-12-07"
+  },
+  {
+   "id": "iss-draft-strands",
+   "severity": "horrific",
+   "surface": "#/p/<new product> empty board -> Draft from the code",
+   "summary": "With no agent, Draft from the code replaces the board with a waiting line; starters and Add the first card vanish, no cancel, survives reload (web/src/views/board/parts.tsx:132).",
+   "evidence": ".product/snapshots/d3d58c8/d-12-after-draft-wait.png",
+   "status": "fixed",
+   "found": "2026-12-07"
+  },
+  {
+   "id": "iss-ask-waits",
+   "severity": "high",
+   "surface": "#/p/<product> Claude tab -> ask",
+   "summary": "Ask Claude with no agent shows 'Waiting for an agent connected with tract mcp' forever, with no way to connect one (web/src/views/AgentThread.tsx:122).",
+   "evidence": ".product/snapshots/d3d58c8/d-43-ask-15s.png",
+   "status": "fixed",
+   "found": "2026-12-07"
+  },
+  {
+   "id": "iss-no-return",
+   "severity": "high",
+   "surface": "background jobs -> daily return",
+   "summary": "Jobs run only while the server process lives, nothing notifies, and tick output and errors go to an ignored stdout (src/launch.ts:25, src/cli.ts:265, src/canvas/schedule.ts).",
+   "evidence": null,
+   "status": "fixed",
+   "found": "2026-12-07"
+  },
+  {
+   "id": "iss-find-fails",
+   "severity": "high",
+   "surface": "find people runs",
+   "summary": "Finding first users, the job buyers name, mostly fails: Reddit blocked, Indie Hackers 403.",
+   "evidence": null,
+   "status": "fixed",
+   "found": "2026-12-07"
+  },
+  {
+   "id": "iss-unshipped",
+   "severity": "high",
+   "surface": "github main",
+   "summary": "A day of board work sits in open PRs #42 and #43; strangers get the old Things/Map UI.",
+   "evidence": ".product/snapshots/d3d58c8/d-04-strelva.png",
+   "status": "fixed",
+   "found": "2026-12-07"
+  },
+  {
+   "id": "iss-init-ignores-repo",
+   "severity": "medium",
+   "surface": "tract init -> #/",
+   "summary": "tract init writes placeholders and calls the initial commit 'shipped changes nobody has heard about'.",
+   "evidence": ".product/snapshots/d3d58c8/d-01-home.png",
+   "status": "fixed",
+   "found": "2026-12-07"
+  },
+  {
+   "id": "iss-no-undo-gate",
+   "severity": "medium",
+   "surface": "Inbox decisions",
+   "summary": "Accept all, It's true and Not for us have no undo (web/src/views/Gate.tsx:80).",
+   "evidence": null,
+   "status": "fixed",
+   "found": "2026-12-07"
+  },
+  {
+   "id": "iss-no-error-boundary",
+   "severity": "medium",
+   "surface": "every route",
+   "summary": "No React error boundary, so a render throw is a white screen; raw server errors reach the screen (src/server/http.ts:135).",
+   "evidence": null,
+   "status": "fixed",
+   "found": "2026-12-07"
+  },
+  {
+   "id": "iss-settings-unreachable",
+   "severity": "medium",
+   "surface": "#/ -> settings",
+   "summary": "Connectors and budget can't be reached from the home (web/src/App.tsx:202, 243).",
+   "evidence": null,
+   "status": "fixed",
+   "found": "2026-12-07"
+  },
+  {
+   "id": "iss-waiting-differs",
+   "severity": "medium",
+   "surface": "#/p/strelva pill vs Map inbox",
+   "summary": "The waiting pill, the Decide banner and the Map inbox list different things.",
+   "evidence": ".product/snapshots/d3d58c8/d-21-wait-pill.png",
+   "status": "fixed",
+   "found": "2026-12-07"
+  },
+  {
+   "id": "iss-url-state",
+   "severity": "medium",
+   "surface": "#/p/<product>",
+   "summary": "Panel tab, Inbox, Compare, list sheet and zoom are lost on reload or share (web/src/lib/route.ts:22).",
+   "evidence": null,
+   "status": "fixed",
+   "found": "2026-12-07"
+  },
+  {
+   "id": "iss-legacy-sections",
+   "severity": "high",
+   "surface": "#/p/rodentradar board",
+   "summary": "Boards with older section names (Who/Where/Proof) get the new questions by position, so 'Where' reads 'Why choose us?' and 'Proof' reads 'How the world meets us'; RodentRadar has no Distribution section, so its outreach cards sit in an unnamed 'Notes' region (web/src/views/ProductView.tsx:2171, RodentRadar/rodentradar.tract:151).",
+   "evidence": ".product/snapshots/49e100c/c-02-rodentradar.png",
+   "status": "fixed",
+   "found": "2026-12-07",
+   "fix": "Take a frame's question from its label matching COLUMNS, not its index; an unknown label shows no question. Tidy offers to add a missing section (Distribution) instead of dumping its cards in Notes. Add a fixture board with legacy labels to board.spec.ts. Batch 2."
+  },
+  {
+   "id": "iss-zero-outcomes",
+   "severity": "horrific",
+   "surface": "#/ products table",
+   "summary": "Across 4 products: 0 bets ever counted, 0 results by ref, 0 runs on Tract itself. Every row reads Not counted / Too early / Not pulled yet. The home is a chore list about the tool, not a picture of any business.",
+   "evidence": ".product/snapshots/49e100c/c-01-home.png",
+   "status": "open",
+   "found": "2026-12-07"
+  },
+  {
+   "id": "iss-self-count",
+   "severity": "high",
+   "surface": "#/p/tract bet",
+   "summary": "Tract's own bet (3 products with results tied to links) is a number Tract already holds in its outcomes table, yet it asks the person to Count it.",
+   "evidence": ".product/snapshots/49e100c/c-04-tract-loaded.png",
+   "status": "fixed",
+   "found": "2026-12-07",
+   "fix": "Folded into bet-auto-count."
+  },
+  {
+   "id": "iss-dogfood-board",
+   "severity": "medium",
+   "surface": "#/p/tract",
+   "summary": "Tract's own board is one card (Show HN post) and the bet; 50+ shipped changes announced to nobody.",
+   "evidence": ".product/snapshots/49e100c/c-04-tract-loaded.png",
+   "status": "open",
+   "found": "2026-12-07",
+   "fix": "Acceptance test of batch 1: Tract announces its own 50+ changes through the new deliver flow and counts the first result by ref."
+  },
+  {
+   "id": "iss-loading-chrome",
+   "severity": "medium",
+   "surface": "#/p/<product> loading",
+   "summary": "The loading skeleton shows a product tab strip that the loaded view replaces with a product menu; the chrome jumps.",
+   "evidence": ".product/snapshots/49e100c/c-03-tract.png",
+   "status": "fixed",
+   "found": "2026-12-07",
+   "fix": "Skeleton renders the product bar, not the tab strip. Batch 2."
+  },
+  {
+   "id": "iss-deliveries-dead",
+   "severity": "horrific",
+   "surface": "copy panel -> post",
+   "summary": "The one-tap deliver links (Open X, Open Bluesky, Open the thread, Open the directory) are written in src/core/channels.ts:32-98 but nothing calls deliveries(). Posting takes Approve, Yes approve, Copy text, leave the app, I posted it, Yes I posted it (web/src/views/story/AssetPanel.tsx:513-546).",
+   "evidence": null,
+   "status": "fixed",
+   "found": "2026-12-07"
+  },
+  {
+   "id": "iss-local-api-open",
+   "severity": "horrific",
+   "status": "open",
+   "title": "Any website can drive the local API: no secret, no Origin or Host check, text/plain bodies read as JSON. A page can start paid code-editing runs that open PRs, approve copy, confirm facts",
+   "evidence": "src/server/http.ts:89-98; proved with a cross-site POST on a throwaway server",
+   "found": "2026-12-08"
+  },
+  {
+   "id": "iss-human-only-by-name",
+   "severity": "horrific",
+   "status": "open",
+   "title": "Agents cannot approve through MCP, but can through curl to the API or one CLI call (tract facts confirm --all); approvals record no person",
+   "evidence": "src/truth/assets.ts:339-346; src/cli.ts:530-543",
+   "found": "2026-12-08"
+  },
+  {
+   "id": "iss-undo-too-wide",
+   "severity": "high",
+   "status": "open",
+   "title": "Undoing one agent change reverts every later Claude card and the person later frame edits, and deletes later history",
+   "evidence": "src/truth/architecture.ts:97-121; src/truth/history.ts:80-83",
+   "found": "2026-12-08"
+  },
+  {
+   "id": "iss-results-forgeable",
+   "severity": "high",
+   "status": "open",
+   "title": "Any agent can record results and none can be removed; the bet count and test verdicts read them",
+   "evidence": "record_outcome; no delete route",
+   "found": "2026-12-08"
+  },
+  {
+   "id": "iss-installed-build-stale",
+   "severity": "high",
+   "status": "open",
+   "title": "The installed tract CLI and MCP run an old branch that cannot read new-shape boards; in-app Claude lacks the new board tools",
+   "evidence": "~/.local/bin/tract; src/canvas/runner.ts:52",
+   "found": "2026-12-08"
+  },
+  {
+   "id": "iss-setup-lies",
+   "severity": "high",
+   "status": "open",
+   "title": "Turn it on and Set it up for all report success when the server refused (worktrees are not seen as git repos)",
+   "evidence": "src/truth/start.ts:72-74; src/server/http.ts:374; audit/stranger/d6-01-turn-it-on.png",
+   "found": "2026-12-08"
+  },
+  {
+   "id": "iss-bet-form-breaks",
+   "severity": "high",
+   "status": "open",
+   "title": "The bet sentence saves after the first blank and swaps to a jargon card, losing the date and the stop number: the first thing every board asks for",
+   "evidence": "/#/p/strelva; audit/stranger/d5-07-bet-typed.png",
+   "found": "2026-12-08"
+  },
+  {
+   "id": "iss-board-unreadable",
+   "severity": "high",
+   "status": "open",
+   "title": "The demo board shows no pitch and no structure; a Tidied toast for an action nobody took covers the mode switch",
+   "evidence": "/#/p/strelva; audit/stranger/d-board.png",
+   "found": "2026-12-08"
+  },
+  {
+   "id": "iss-ship-hidden",
+   "severity": "medium",
+   "status": "open",
+   "title": "Ship and Fork only on right-click of a group label; Fork lands off-screen; Ship sheet reads +0 -0 when empty",
+   "evidence": "audit/stranger/d4-03-ship.png, d4-05-fork.png",
+   "found": "2026-12-08"
+  },
+  {
+   "id": "iss-delete-gtm-no-undo",
+   "severity": "high",
+   "status": "open",
+   "title": "Delete GTM is one click with no confirm or undo and drops its history",
+   "evidence": "web/src/views/board/Panels.tsx:119",
+   "found": "2026-12-08"
+  },
+  {
+   "id": "iss-surface-sprawl",
+   "severity": "high",
+   "status": "open",
+   "title": "51 MCP tools, 82 routes, 31 CLI commands; six ways to branch, eight undos, about 11 places that list what waits on the person",
+   "evidence": "audit/code/notes.md",
+   "found": "2026-12-08"
+  },
+  {
+   "id": "iss-tests-cant-conclude",
+   "severity": "high",
+   "status": "open",
+   "title": "Testing two versions cannot reach 95% at indie traffic (about 7,600 visitors for 2% to 3%); the feature implies answers it cannot give",
+   "evidence": "audit/market/notes.md",
+   "found": "2026-12-08"
+  }
+ ],
+ "bets": [
+  {
+   "id": "bet-door-and-loop",
+   "hypothesis": "If the repo pitches with a GIF of a fact going red, installs from npm, MCP Registry and the Claude plugin directory, the start reads the repo in one command, and a morning digest runs without the app open, then installs and results_by_ref move because strangers can get in and the founder comes back.",
+   "problem": "Nobody can find or install Tract, and nothing brings its one user back.",
+   "removes": "The internals section of the README (moves to docs), the placeholder tract init path, the two no-agent dead ends, and the open-the-app requirement for jobs.",
+   "metric": "results_by_ref_tract",
+   "status": "shipped",
+   "previewRoute": null,
+   "references": {
+    "mobbin": [],
+    "twentyFirst": [],
+    "web": [
+     "https://github.com/coreyhaines31/marketingskills",
+     "https://registry.modelcontextprotocol.io"
+    ]
+   }
+  },
+  {
+   "id": "bet-find-first-users",
+   "hypothesis": "If find runs reliably return real, fresh threads with people to answer, and a morning queue holds the drafted replies, results_by_ref moves because this is the job buyers name.",
+   "problem": "Founders say distribution is the wall; Tract's find runs mostly come back empty.",
+   "removes": "The paste-a-link fallback and the starter 'Find five to talk to' prose card, replaced by one queue.",
+   "metric": "results_by_ref_tract",
+   "status": "shipped",
+   "previewRoute": null,
+   "references": {
+    "mobbin": [],
+    "twentyFirst": [],
+    "web": [
+     "https://www.indiehackers.com/product/launchpilot-2"
+    ]
+   }
+  },
+  {
+   "id": "bet-freeze-surface",
+   "hypothesis": "If no new UI ships until three products have results by ref, focus moves to the loop and concepts_to_learn falls.",
+   "problem": "Five design rounds in a day while the loop produced zero results.",
+   "removes": "Compare, Replay, checkpoints and forks from the default UI (kept behind ⌘K).",
+   "metric": "concepts_to_learn",
+   "status": "shipped",
+   "previewRoute": null,
+   "references": {
+    "mobbin": [],
+    "twentyFirst": [],
+    "web": []
+   }
+  },
+  {
+   "id": "bet-auto-count",
+   "hypothesis": "If every bet counts itself from a source Tract already reads (its own outcomes, Stripe, PostHog, GA4, Plausible) the moment one is connected, and Tract-owned metrics need no source at all, then bets_ever_counted goes from 0 to 4 this week and the home shows movement instead of chores.",
+   "problem": "0 of 4 bets counted; the #1 home item is the tool nagging about itself.",
+   "removes": "The 'never been counted' decision group, the Count it button, By hand counting as the default.",
+   "metric": "bets_ever_counted",
+   "demand": "none yet outside; internal: 0/4 counted",
+   "status": "shipped",
+   "spec": "Apply the binding from bindingFromWords (src/core/binding.ts:53) on its own when its source needs no grant (products-with-results, Tract's own outcomes) or the grant already exists; toast with Undo. Start here leads with the grant only when one is missing. Delete the 'never been counted' group from decide.ts and the Count it / Use this buttons.",
+   "done_when": "Tract's own bet shows 0/3 counted, not 'Not counted', with no click; home has no 'never been counted' row.",
+   "batch": 1
+  },
+  {
+   "id": "bet-send-loop",
+   "hypothesis": "If Tract hands each approved draft to the person as a one-tap deliver link (Gmail draft, X/Bluesky intent, Reddit reply URL) with ?ref= baked in, and then checks the link for clicks the next morning, results_by_ref moves above 0.",
+   "problem": "Drafts pile up waiting to be read; nothing leaves, so nothing can be measured.",
+   "removes": "Read-then-copy-paste step; the separate Inbox read state for copy.",
+   "metric": "results_by_ref",
+   "demand": "'distribution is the wall I keep hitting' (Indie Hackers)",
+   "status": "shipped",
+   "spec": "Wire CHANNEL_DEFS[*].deliveries into AssetPanel and the home row: one 'Approve and open X' button per delivery (approve + open the intent with ?ref= + mark delivered via that channel, Undo in toast). Drop the two-step confirms; the click on the deliver link is the person's yes (adr 0001 holds: the person still presses Post). Add 'x' | 'bluesky' | 'thread' to delivered.via (extends a data shape: additive only). The morning pull reads clicks by ref.",
+   "done_when": "Announce 50+ changes on Tract goes from the home to a posted Bluesky/X post in 2 clicks, and tomorrow's pull shows its ref.",
+   "batch": 1
+  },
+  {
+   "id": "bet-public-proof",
+   "hypothesis": "If each product gets a public page that shows its facts proven by code (green, with the commit) and its bet's live number, founders share it and it becomes Tract's front door.",
+   "problem": "Facts-checked-against-code is Tract's only unique asset and it is invisible outside the app.",
+   "removes": "README screenshot as the only pitch.",
+   "metric": "installs",
+   "demand": "none yet",
+   "status": "shipped",
+   "spec": "No hosting. 'Publish the proof' writes proof.md and an SVG badge (N facts proven by code, bet number) into the product's own repo through the existing PR path; README embeds the badge. Hosted page only after a badge gets clicks by ref.",
+   "done_when": "Tract's README shows a live badge from its own .tract, merged by PR.",
+   "batch": 2
+  }
+ ],
+ "decisions": [
+  {
+   "id": "dec-do-all",
+   "call": "Fix the front door, first use, daily return and finding people, and fold Compare/Replay/checkpoints/forks into ⌘K",
+   "verdict": "approved",
+   "date": "2026-12-07",
+   "reason": "please do all of this fully"
+  },
+  {
+   "id": "dec-close-loop",
+   "call": "Next push: auto-count bets, wire the dead deliver links into one-tap send, fix legacy section labels, dogfood on Tract, proof badge, loading bar",
+   "verdict": "approved",
+   "date": "2026-12-07",
+   "reason": "yes these are good ... doing all of these but sharpen further"
+  }
+ ]
 }
