@@ -248,14 +248,23 @@ export function ProductView({
     if (betWhole) setBetOpen(true);
   }
 
-  // What's selected on the canvas: one card (its id is in the address) or several.
-  const [selection, setSelection] = useState<string[]>(() => (selected ? [selected] : []));
+  // What's selected on the canvas: one card (its id is in the address) or several. A link to a card
+  // that isn't on the board (deleted, or a typo) selects nothing and says so, once.
+  const onBoard = (id: string) => isWidget(id) || ws.architecture.nodes.some((n) => n.id === id) || (ws.architecture.frames ?? []).some((f) => f.id === id);
+  const [selection, setSelection] = useState<string[]>(() => (selected && onBoard(selected) ? [selected] : []));
   const [seen, setSeen] = useState(selected);
   if (selected !== seen) {
     setSeen(selected);
-    if (selected && !(selection.length === 1 && selection[0] === selected)) setSelection([selected]);
+    if (selected && onBoard(selected) && !(selection.length === 1 && selection[0] === selected)) setSelection([selected]);
     if (!selected && selection.length === 1) setSelection([]);
   }
+  const lostCard = selected && !onBoard(selected) ? selected : null;
+  const productName = offer?.name || ws.product;
+  useEffect(() => {
+    if (!lostCard) return;
+    toast.show(`No card “${lostCard}” on ${productName}'s board`);
+    onSelect(null);
+  }, [lostCard, productName, onSelect]);
   const current = selection.length === 1 ? (cards.find((c) => c.node.id === selection[0]) ?? null) : null;
   const many = selection.length > 1 ? cards.filter((c) => selection.includes(c.node.id)) : [];
 

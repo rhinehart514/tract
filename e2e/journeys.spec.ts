@@ -308,10 +308,13 @@ test("the app opens on the portfolio home: one count, ranked decisions, rows tha
   const total = state.products.reduce((n, p) => n + p.waiting, 0);
   await page.goto("/");
   await expect(page).toHaveURL(/#\/$/);
-  // One count: the home's heading says what the product menu's numbers add up to.
-  await expect(page.getByRole("heading", { level: 2, name: total ? new RegExp(`^${total} things? to decide$`) : "Nothing to decide" })).toBeVisible();
+  // The heading counts the rows under it: a row that covers several products ("2 products: check facts on
+  // every commit") is one decision. The product menu's numbers add up per product.
   const decisions = page.getByRole("list", { name: "Decisions, first things first" });
-  await expect(decisions.getByRole("listitem").first()).toBeVisible();
+  await expect(decisions.locator("li[data-decision]").first()).toBeVisible();
+  const rows = await decisions.locator("li[data-decision]").count();
+  expect(rows).toBeLessThanOrEqual(total);
+  if (rows < 5) await expect(page.getByRole("heading", { level: 2, name: new RegExp(`^${rows} things? to decide$`) })).toBeVisible();
   // A product's row opens its board; Back comes home.
   await page.getByRole("table").getByRole("button", { name: "Strelva" }).click();
   await expect(page).toHaveURL(/#\/p\/strelva$/);
@@ -322,7 +325,7 @@ test("the app opens on the portfolio home: one count, ranked decisions, rows tha
   await page.goto("/#/p/strelva");
   await page.getByRole("button", { name: "Strelva" }).first().click();
   const home = page.getByRole("menuitem", { name: /Portfolio/ });
-  if (total) await expect(home).toContainText(String(total));
+  await expect(home).toContainText(String(total));
   await home.click();
   await expect(page).toHaveURL(/#\/$/);
   // J moves to the next decision; Enter acts on it, on its product's board when it needs one.

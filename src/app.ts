@@ -7,7 +7,7 @@
 //   Live Signal ───SignalsDismissed───────────▶ Product Truth (rule proposal)
 //   Copy delivered (a reply sent) ─────────────▶ Live Signal (the finds it answers, answered)
 
-import { priceTrouble, resolveCards, wiresOf, type Arm } from "./core/cards.ts";
+import { frameOf, priceTrouble, resolveCards, wiresOf, type Arm } from "./core/cards.ts";
 import type { StripePrice } from "./core/stripe.ts";
 import { pinnedOf } from "./core/boardops.ts";
 import { proposalChanges, ripples, type NamedValueChange, type Ripple } from "./core/ripple.ts";
@@ -62,7 +62,7 @@ import { createProductTruth, type ProductTruth } from "./truth/index.ts";
 import { recentWork, unannounced, unannouncedDetail, type ShippedDetail } from "./truth/shipped.ts";
 import { FROM_PEOPLE, looseNotes, unsaidFacts, type Openings } from "./core/think.ts";
 import { findLost } from "./truth/lost.ts";
-import { hookInstalled } from "./truth/start.ts";
+import { hookInstalled, hooksDir } from "./truth/start.ts";
 import { citedIds, claimsUsed, quoted, renderCitations, writtenOnly } from "./core/claimtext.ts";
 import { INDEX, placesNamed } from "./core/distribution.ts";
 import { isWebUrl } from "./core/ref.ts";
@@ -735,8 +735,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       return lines.length ? `A new ${lines.join(", ")}` : "A new promise or offer line";
     };
     for (const pr of open.filter((x) => x.kind !== "fact" && x.kind !== "claim")) items.push({ id: `proposal-${pr.id}`, kind: "proposal", title: title(pr), sub: pr.rationale, ref: { proposal: pr.id } });
-    // Setup is a to-do like any other, not a status light: once it's done it's gone.
-    if (!hookInstalled(repo)) items.push({ id: "setup-commit-check", kind: "setup", title: "Check facts on every commit", sub: "A commit that makes a fact untrue will stop.", ref: null });
+    // Setup is a to-do like any other, not a status light: once it's done it's gone. A folder that isn't the
+    // top of a git repo has no commits to check, so it's never asked.
+    if (hooksDir(repo) && !hookInstalled(repo)) items.push({ id: "setup-commit-check", kind: "setup", title: "Check facts on every commit", sub: "A commit that makes a fact untrue will stop.", ref: null });
     const brief = (await board.briefs(product))[""];
     if (brief?.next) items.push({ id: brief.adopted ? "advice-taken" : "advice", kind: "advice", title: brief.next, sub: brief.adopted ? "You took this advice" : "Claude's advice", ref: null });
     // A proposal that changes a named value carries its ripple: every frame it reaches, before and after.
@@ -954,10 +955,15 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const people = peopleLine(countsOf(await relationshipsFor(p.id, today)));
     const anchors = [...o.claims, ...o.held].flatMap((c) => (c.anchor ? [c.anchor] : []));
     // How much of the board something measures: a tool's number on it, or finds on its list.
-    const steps = (await truth.architecture(p.id).catch(() => ({ nodes: [] as ArchNode[] }))).nodes.filter((x) => x.kind !== "note");
+    // A fork's copies (cards in a frame forked from another, or racing arms) are the same steps again, not new ones.
+    const board = await truth.architecture(p.id).catch((): Pick<Architecture, "nodes" | "frames"> => ({ nodes: [] }));
+    const forks = (board.frames ?? []).filter((f) => f.of);
+    const copy = (x: ArchNode) => Boolean(x.race) || Boolean(x.at && forks.length && frameOf({ frames: forks }, x.at));
+    const steps = board.nodes.filter((x) => x.kind !== "note" && !copy(x));
     const numbered = await readings.latest(p.id);
     const pinnedTo = await truth.evidence(p.id);
-    const measured = { n: steps.filter((x) => (numbered[x.id]?.length ?? 0) > 0 || (pinnedTo.get(x.id)?.length ?? 0) > 0).length, of: steps.length };
+    // `cards`: every card on the board, comments too, so a board of only comments isn't "no board".
+    const measured = { n: steps.filter((x) => (numbered[x.id]?.length ?? 0) > 0 || (pinnedTo.get(x.id)?.length ?? 0) > 0).length, of: steps.length, cards: board.nodes.length };
     return {
       row: { people, measured, uncounted, results: shortLine(totalsOf(all)), pulled: pulled?.at ?? null, waiting: items.length, next: items[0]?.title ?? null, product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : self ? { n: 0, says: "Counting itself" } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due },
       source: { product: p.id, name: p.name, daysLeft: b?.stage === "testing" ? daysLeft : null, items },

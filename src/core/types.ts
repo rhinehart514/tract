@@ -212,8 +212,9 @@ export interface PortfolioRow {
   // Where people stand with it, counts only ("3 asked · 1 paid"), or null with nobody yet.
   people: string | null;
   // How much of its go-to-market something measures: steps on the board with a tool's number or a
-  // list, of all its steps. Rows kept from before it existed have none.
-  measured?: { n: number; of: number };
+  // list, of all its steps (a fork's copies not counted again). `cards`: every card, comments too.
+  // Rows kept from before it existed have none.
+  measured?: { n: number; of: number; cards?: number };
 }
 
 export interface Offer {

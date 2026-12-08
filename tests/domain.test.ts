@@ -1199,9 +1199,11 @@ describe("What waits on you", () => {
     expect((await gtm.waiting("alpha")).find((i) => i.ref?.claim === "owners")).toMatchObject({ id: "fact-lost-owners", title: expect.stringMatching(/has no proof/) });
     await gtm.truth.setBet("alpha", { stage: "testing", says: "Agencies pay", test: { by: "2026-12-01", pass: "3 paying" }, primary: "", log: [] });
     expect((await kinds())[0]).toBe("call");
-    // A repo without the commit check asks for it once; with it, the ask is gone.
-    expect(await kinds()).toContain("setup");
+    // A folder that isn't a git repo has no commits to check, so it's never asked. A repo without the
+    // commit check asks for it once; with it, the ask is gone.
+    expect(await kinds()).not.toContain("setup");
     execFileSync("git", ["init", "-q", dirA]);
+    expect(await kinds()).toContain("setup");
     installHook(dirA);
     expect(await kinds()).not.toContain("setup");
     expect((await gtm.state()).products.find((p) => p.id === "alpha")?.waiting).toBe((await gtm.waiting("alpha")).length);

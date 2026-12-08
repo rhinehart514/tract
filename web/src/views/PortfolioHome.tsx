@@ -92,7 +92,7 @@ function TowardTarget({ r }: { r: PortfolioRow }) {
 // How much of a product's go-to-market something measures: a bar and the steps, so a quiet product
 // never reads as a fine one.
 function Measured({ m }: { m: PortfolioRow["measured"] }) {
-  if (!m?.of) return <p className="text-muted-foreground">No board yet</p>;
+  if (!m?.of) return <p className="text-muted-foreground">{m?.cards ? "Nothing on it to measure yet" : "No board yet"}</p>;
   return (
     <div className="space-y-1.5">
       <span className="block h-1 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
@@ -206,7 +206,8 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
 
   if (query.error && !query.data) return <ErrorState message={`Can't read the portfolio: ${query.error.message}`} onRetry={() => void query.refetch()} />;
 
-  const count = flat.length;
+  // One per row: a group ("2 products: check facts on every commit") is one decision, made in one step.
+  const count = decisions.length;
   const productCount = rows.length + broken.length;
 
   const header = (
@@ -223,7 +224,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
         (budgetDraft === null ? (
           <Tooltip label="One daily budget for every agent run across every product. Click to change it.">
             <button type="button" onClick={() => setBudgetDraft(String(query.data.budget.daily))} className="text-sm text-muted-foreground tabular-nums outline-none hover:text-foreground focus-visible:underline">
-              ${query.data.budget.spent.toFixed(2)} of ${query.data.budget.daily.toFixed(2)} today
+              Claude: ${query.data.budget.spent.toFixed(2)} of ${query.data.budget.daily.toFixed(2)} today
             </button>
           </Tooltip>
         ) : (

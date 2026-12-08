@@ -189,7 +189,7 @@ export function BetSentence({ product, bet, onSaved }: { product: string; bet: B
         ) : status.s === "saved" ? (
           <p className="text-muted-foreground">Saved</p>
         ) : (
-          <p className="text-muted-foreground">Tab moves to the next blank. It saves once every blank is filled, or when you click away.</p>
+          <p className="text-muted-foreground">It saves once every blank is filled (Tab moves to the next), or when you leave the sentence.</p>
         )}
       </div>
     </div>
