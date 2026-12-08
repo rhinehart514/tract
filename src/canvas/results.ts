@@ -102,6 +102,14 @@ export const posthogLines = (open: Discovered[], since: string, today: string, b
   ];
 };
 
+// Stripe prices the product's facts rest on (stripe:price_…): a pull reads them too, so a price that
+// changed in Stripe makes its fact stale (src/signal/prices.ts).
+export const factPrices = async (gtm: Gtm, product: string): Promise<string[]> => [...new Set((await gtm.truth.offer(product)).claims.flatMap((c) => (c.anchor?.kind === "stripe" ? [c.anchor.price] : [])))];
+const priceLine = (product: string, prices: string[]): string =>
+  prices.length
+    ? `Prices (Stripe): facts rest on ${prices.join(", ")}. For each, read the price with Stripe's own read tool (stripe_api_read with GET /v1/prices/<id>, or list_prices), then call record_price with product "${product}", the price id, unit_amount, currency, interval (recurring.interval, or null for a one-time price), interval_count and active, exactly as Stripe returned them. Read nothing else about prices.`
+    : "";
+
 export const resultsPrompt = async (gtm: Gtm, product: string, since: string, open: Discovered[], today: string): Promise<string> => {
   const out = (await gtm.assets.list(product)).filter((a) => a.published || a.delivered);
   const lines = out.map((a) => {
@@ -124,6 +132,7 @@ export const resultsPrompt = async (gtm: Gtm, product: string, since: string, op
     lines.length ? `The refs:\n${lines.join("\n")}` : "No copy has gone out yet: say so in your note and record nothing.",
     `You can read: ${open.map((c) => c.label).join(", ")}. Only their read tools work; anything else is refused.`,
     `Payments (Stripe): completed Checkout Sessions created since ${since} whose client_reference_id is one of the refs. For each, call record_outcome with kind "payment", value the amount paid in major units (amount_total / 100), currency, observed_at the day it completed, source "Stripe", source_ref the Checkout Session id, and who: { email: the session's customer_details.email } so Tract ties the payment to that person on this machine (it stays in Tract's local store, never in a file). Cancellations (Stripe): subscriptions from those sessions canceled since ${since}: kind "cancel", value 1, the ref its Checkout Session carried, source_ref the subscription id, and who the same way.`,
+    ...[priceLine(product, await factPrices(gtm, product))].filter(Boolean),
     ...posthogLines(open, since, today, b),
     `Visits and sign-ups (Vercel, PostHog or another analytics tool): count pageviews (kind "visit") or sign-up events (kind "signup") whose URL had ref=<ref>, per ref and per whole day up to yesterday. Call record_outcome once per ref and day with value the count, observed_at that day, source the tool's name, source_ref "<tool>:<kind>:<ref>:<day>".`,
     "Replies (Gmail): replies received in the thread of an email that went out. Call record_outcome with kind \"reply\", value 1, source \"Gmail\", source_ref the reply's message id. Never record a name, an address or the message's words.",
@@ -141,7 +150,8 @@ export const pullResults = async (gtm: Gtm, runner: AgentRunner | null, product:
   const done = async (r: Omit<PullResult, "pull" | "since">, store = true): Promise<PullResult> => ({ ...r, since, pull: store ? await gtm.outcomes.pulled(product, { recorded: r.recorded, note: r.note, missing: r.missing, costUsd: r.costUsd, ok: r.ok }) : null });
   if (!runner) return done({ ok: false, recorded: 0, note: "Pulling results needs Claude Code on this computer. Or record one by hand: tract outcomes add.", missing: [], costUsd: null, calls: [] }, false);
   const open = await gtm.connectors.granted(product, repo);
-  const missing = missingFor(product, want, open);
+  const prices = await factPrices(gtm, product);
+  const missing = [...missingFor(product, want, open), ...(prices.length && !open.some((c) => /stripe/i.test(c.label) || /stripe/i.test(c.name)) ? [`Grant Stripe for ${product} to check its prices`] : [])];
   if (!open.length)
     return done({ ok: false, recorded: 0, note: `No tools are granted for ${product}, so there's nothing to read results from. ${missing[0] ?? "Grant a tool like Stripe, Vercel or PostHog"} in Tract's settings, then pull again.`, missing: missing.length ? missing : [`Grant Stripe, Vercel or PostHog for ${product}`], costUsd: null, calls: [] }, false);
   const before = (await gtm.outcomes.list(product)).length;

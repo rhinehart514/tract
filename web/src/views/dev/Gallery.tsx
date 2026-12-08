@@ -37,6 +37,12 @@ import { StoryCard, type Card } from "../story/StoryCard";
 import { BetCard } from "@/components/patterns/Bet";
 import { ChangeReview } from "../board/ChangeReview";
 import { ProofLine, Tracked } from "../things/Live";
+import type { BoardCard, FactCard, NumberCard } from "@core/cards.ts";
+import { priceWords } from "@core/stripe.ts";
+import type { Anchor } from "@core/types.ts";
+import { FactActions } from "../story/lens/Fact";
+import { NumberMeasure } from "../story/lens/Number";
+import { COPY, PRICE, PRICING_PAGE, READINGS, type FixtureReading } from "../../../../tests/fixtures/numbers/strelva.ts";
 import { assets, bet, claims, drafting, draftWaiting, empty, outUntrue, LONG_LABEL, nodes, requests, unanswered, waiting, ws } from "./fixtures";
 
 const noop = () => undefined;
@@ -48,6 +54,28 @@ const node = (id: string): ArchNode => nodes.find((n) => n.id === id) ?? { id, k
 const item = (id: string): GateItem[] => waiting.filter((w) => w.id === id);
 const RADII = { item: "rounded-item", tile: "rounded-tile", panel: "rounded-panel", frame: "rounded-frame", full: "rounded-full" } as const;
 const card = (id: string, fresh: Card["fresh"] = null): Card => ({ node: node(id), fresh });
+
+// Number and fact cards, built from the numbers fixture (tests/fixtures/numbers): never a real product's.
+const lensBase = { pinned: false, by: "you" as const, flags: [] };
+const numberOf = (id: string, r: FixtureReading): NumberCard => ({ ...lensBase, id, at: [0, 0], kind: "number", source: { from: "reading", card: r.nodeId, label: r.label }, label: r.label, value: r.values.at(-1) ?? null, before: r.values.at(-2) ?? null, history: r.values.slice(-12), period: r.period });
+const [rising, falling, flat] = READINGS;
+const route: Anchor = { kind: "route", raw: "route:/pricing", route: "/pricing", file: PRICING_PAGE.file };
+const stripe: Anchor = { kind: "stripe", raw: `stripe:${PRICE.price}`, price: PRICE.price };
+const fact = (id: string, over: Partial<FactCard>): FactCard => ({ ...lensBase, id, at: [0, 0], kind: "fact", claim: id, text: "Pilot pricing, set with you", status: "verified", proof: route, excerpt: "return <h1>Pilot pricing, set with you</h1>;", was: "return <h1>Pilot pricing, set with you</h1>;", unchecked: null, ...over });
+const LENS: [string, BoardCard][] = [
+  ["Number, nothing measures it", { ...lensBase, id: "n-empty", at: [0, 0], kind: "number", source: { from: "results", asset: COPY.id, kind: "payment" }, label: "payments", value: null, before: null, history: [], period: "since it went out" }],
+  ...(rising ? [["Number, rising", numberOf("n-up", rising)] as [string, BoardCard]] : []),
+  ...(falling ? [["Number, falling", numberOf("n-down", falling)] as [string, BoardCard]] : []),
+  ...(flat ? [["Number, flat", numberOf("n-flat", flat)] as [string, BoardCard]] : []),
+  ["Fact, backed", fact("pricing-page", {})],
+  ["Fact, price changed: before and after", fact("price.pilot", { text: "Pilot is $49 a month", proof: stripe, status: "stale", was: priceWords(PRICE), excerpt: priceWords({ ...PRICE, amount: 5900 }) })],
+  ["Fact, proof gone", fact("pricing-gone", { status: "removed", excerpt: null })],
+  ["Fact, Stripe not connected", fact("price.team", { text: "Team is $49 a month", proof: stripe, status: "unverified", excerpt: null, was: null, unchecked: "Stripe hasn't been read for this price yet: grant Stripe to this product in Tract's settings, then pull results" })],
+];
+const lensWs = { ...ws, cards: LENS.map(([, c]) => c) };
+const lensNode = (c: BoardCard): ArchNode => ({ id: c.id, kind: c.kind === "missing" ? "note" : (c.kind as ArchNode["kind"]), label: "", status: "live" });
+const lensFoot = (c: BoardCard) =>
+  c.kind === "fact" ? <FactActions card={c} product="strelva" onFix={noop} onChanged={noop} /> : c.kind === "number" ? <NumberMeasure card={c} node={lensNode(c)} onAsk={noop} /> : null;
 
 function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
@@ -308,6 +336,16 @@ export function Gallery() {
             ))}
             <AssetChip asset={outUntrue} open={false} untrue onOpen={noop} />
           </State>
+        </Section>
+
+        <Section title="Numbers and facts" note="A number beside what produced it: the value, which way it moved, its last twelve as a line; with none, what would measure it and Measure. A fact with its proof as it reads now; changed, what it said then against now, with It's true, Fix the wording and Drop it.">
+          <div className="grid gap-6 rounded-frame bg-canvas p-6 sm:grid-cols-2 lg:grid-cols-4">
+            {LENS.map(([label, c]) => (
+              <State key={label} label={label} className="w-[260px] space-y-2">
+                <StoryCard card={{ node: lensNode(c), fresh: null }} ws={lensWs} proofs={[]} lane="" selected={false} onOpen={noop} foot={lensFoot} />
+              </State>
+            ))}
+          </div>
         </Section>
 
         <Section title="Nine shapes" note="What the thing is decides its shape; which part of the go-to-market it's in is the dot. Set either in the card's panel, or leave both on auto.">

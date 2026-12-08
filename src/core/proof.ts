@@ -19,8 +19,8 @@ export const PAGE_FILE = "PROOF.md";
 
 const proven = (f: Pick<Claim, "status" | "anchor">) => f.status === "verified" && f.anchor !== null;
 
-const where = (a: Anchor): string => (a.kind === "url" ? a.url : a.kind === "lines" ? `${a.path}#L${a.from}-L${a.to}` : a.path);
-const link = (a: Anchor): string => (a.kind === "url" ? a.url : a.kind === "lines" ? `${a.path}#L${a.from}-L${a.to}` : a.path);
+const where = (a: Anchor): string => (a.kind === "url" ? a.url : a.kind === "lines" ? `${a.path}#L${a.from}-L${a.to}` : a.kind === "route" ? a.file || a.route : a.kind === "stripe" ? `Stripe ${a.price}` : a.path);
+const link = (a: Anchor): string => (a.kind === "url" ? a.url : a.kind === "lines" ? `${a.path}#L${a.from}-L${a.to}` : a.kind === "route" ? a.file : a.kind === "stripe" ? "" : a.path);
 
 // "5 of 6 facts proven by code", the badge's words and the page's first line.
 export const proofLine = (p: Pick<ProofInput, "facts">): string => {
@@ -64,7 +64,7 @@ export const proofPage = (p: ProofInput): string => {
   }
   lines.push("| Fact | Proof | |", "|---|---|---|");
   for (const f of p.facts) {
-    const cell = f.anchor ? `[${where(f.anchor).replace(/\|/g, "\\|")}](${link(f.anchor)})` : "none yet";
+    const cell = f.anchor ? (link(f.anchor) ? `[${where(f.anchor).replace(/\|/g, "\\|")}](${link(f.anchor)})` : where(f.anchor).replace(/\|/g, "\\|")) : "none yet";
     lines.push(`| ${f.text.replace(/\|/g, "\\|").replace(/\n/g, " ")} | ${cell} | ${proven(f) ? "✓" : STATUS_WORD[f.status]} |`);
   }
   lines.push("", `Checked ${p.today}${p.commit ? ` at ${p.commit}` : ""} by [Tract](https://github.com/rhinehart514/tract). \`tract check\` stops a commit that makes one of these untrue; \`tract proof\` writes this page again.`, "");

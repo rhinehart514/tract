@@ -5,6 +5,7 @@
 
 import { FRAME_SPECS, graphemes, INDEX, xLength, type FrameField, type FrameId } from "./distribution.ts";
 import type { GtmOffer } from "./offers.ts";
+import { saidPrices } from "./stripe.ts";
 import { OUTCOME_KINDS, type OutcomeKind, type Totals } from "./outcomes.ts";
 import type { Anchor, ArchNode, Architecture, Area, Asset, Claim, ClaimStatus, NodeKind, Reading, RefKind } from "./types.ts";
 
@@ -110,6 +111,11 @@ export interface FactCard extends CardBase {
   status: ClaimStatus;
   proof: Anchor | null;
   excerpt: string | null;
+  // What the proof said when a person last confirmed it: the "before" of a stale fact.
+  was: string | null;
+  // Why the proof couldn't be read just now (Stripe not connected, a page that didn't answer): the
+  // status is the last one known.
+  unchecked: string | null;
 }
 export interface NumberCard extends CardBase {
   kind: "number";
@@ -185,6 +191,14 @@ export const tokenOf = (v: NamedValueId): string => (v.startsWith("fact:") ? v.s
 // Copy that names it, as {price} or {price.<gtm>}.
 export const names = (text: string, v: NamedValueId): boolean => new RegExp(`\\{${tokenOf(v).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\.[a-z0-9-]+)?\\}`, "i").test(text);
 
+// The fact a price value rests on in Stripe: a pricing tier (price.*) proven by a stripe:price_… whose
+// words name the same amount as the price, else the only such tier. Its status is the price card's proof.
+export const priceProofOf = (words: string, claims: Claim[]): Claim | null => {
+  const tiers = claims.filter((c) => c.anchor?.kind === "stripe" && c.id.startsWith("price."));
+  const amounts = new Set(saidPrices(words).map((p) => p.amount));
+  return tiers.find((c) => saidPrices(c.text).some((p) => amounts.has(p.amount))) ?? (tiers.length === 1 ? (tiers[0] ?? null) : null);
+};
+
 // ------------------------------------------------------------------ resolve
 export interface CardsInput {
   board: Architecture;
@@ -220,7 +234,7 @@ export const resolveCard = (n: ArchNode, i: CardsInput): BoardCard => {
         return { ...base, kind: "named", value: v, label: c.id, reads: c.text, own: false, usedBy, proof: c.status };
       }
       const k = v as "promise" | "price" | "offer";
-      return { ...base, kind: "named", value: v, label: NAMED_LABEL[k], reads: i.offer[k], own: i.offer.own.includes(k), usedBy, proof: null };
+      return { ...base, kind: "named", value: v, label: NAMED_LABEL[k], reads: i.offer[k], own: i.offer.own.includes(k), usedBy, proof: k === "price" ? (priceProofOf(i.offer.price, i.claims)?.status ?? null) : null };
     }
     case "copy": {
       const a = i.assets.find((x) => x.id === n.copy);
@@ -231,7 +245,7 @@ export const resolveCard = (n: ArchNode, i: CardsInput): BoardCard => {
     case "fact": {
       const c = i.claims.find((x) => x.id === n.claim);
       if (!c || !n.claim) return missing("fact", "The fact this showed was dropped.");
-      return { ...base, kind: "fact", claim: c.id, text: c.text, status: c.status, proof: c.anchor, excerpt: c.currentExcerpt };
+      return { ...base, kind: "fact", claim: c.id, text: c.text, status: c.status, proof: c.anchor, excerpt: c.currentExcerpt, was: c.confirmedExcerpt, unchecked: c.unchecked ?? null };
     }
     case "number": {
       const s = n.source;

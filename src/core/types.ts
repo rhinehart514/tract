@@ -13,7 +13,11 @@ export type Anchor =
   | { kind: "file"; raw: string; path: string }
   | { kind: "lines"; raw: string; path: string; from: number; to: number }
   | { kind: "phrase"; raw: string; path: string; phrase: string }
-  | { kind: "url"; raw: string; url: string };
+  | { kind: "url"; raw: string; url: string }
+  // route:/pricing, a page of the product's own Next.js app; `file` is where it resolved on read ("" when it didn't).
+  | { kind: "route"; raw: string; route: string; file: string }
+  // stripe:price_…, a price in the person's own Stripe: its amount, currency and interval.
+  | { kind: "stripe"; raw: string; price: string };
 
 // What a claim is (docs/adr/0012). A fact is proven by code or a page; a belief is about the market,
 // backed by evidence ids; an assumption is a number used in math; a decision is a call a person locked.

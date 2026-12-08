@@ -129,7 +129,7 @@ const short = (iso: string): string => new Date(`${iso.slice(0, 10)}T12:00:00Z`)
 
 export const proofOf = (c: Claim): Proof => {
   const a = c.anchor;
-  const where = !a ? null : a.kind === "url" ? a.url : a.kind === "lines" ? `${a.path}:${a.from}` : a.path;
+  const where = !a ? null : a.kind === "url" ? a.url : a.kind === "lines" ? `${a.path}:${a.from}` : a.kind === "route" ? a.route : a.kind === "stripe" ? `Stripe ${a.price}` : a.path;
   const on = c.confirmedOn ? c.confirmedOn.slice(0, 10) : null;
   const confirmed = c.status === "verified";
   if (!a) return { state: "none", where, confirmed: false, on, says: "Nothing proves it yet" };

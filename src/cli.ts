@@ -53,6 +53,7 @@ import { connectStore, hostInfo, importReportOf, sqliteChangedAfter } from "./sh
 import { exportSqlite } from "./shared/import.ts";
 import { eventBus } from "./shared/events.ts";
 import { createProductTruth } from "./truth/index.ts";
+import { createPrices } from "./signal/prices.ts";
 import { quoted } from "./core/claimtext.ts";
 import { checkOffer, factState, FIX_IN_APP } from "./truth/check.ts";
 import { localDay, shortDay, sinceLine } from "./core/dates.ts";
@@ -450,7 +451,9 @@ switch (cmd) {
     // Read-only: a check never registers the repo or touches the store, so the commit hook is
     // fast and works with no store running. Its truth reads the file and nothing else.
     const store = await connectStore();
-    const truth = createProductTruth(store, eventBus(store));
+    // A fact on a Stripe price is checked against what the person's Stripe last returned, from the store.
+    const prices = createPrices(store);
+    const truth = createProductTruth(store, eventBus(store), { stripe: (p, price) => prices.read(p, price) });
     const repo = resolve(expandHome(args.find((a) => !a.startsWith("--")) ?? cwd));
     // Pages are only read when asked: the commit hook stays fast and works offline.
     let web: WebProof | undefined;
@@ -468,6 +471,8 @@ switch (cmd) {
     const unchecked = o.claims.filter((c) => c.unchecked && c.anchor?.kind === "url");
     if (unchecked.length)
       out(web ? `! ${unchecked.length} fact${unchecked.length === 1 ? "" : "s"} on a page couldn't be checked, so ${unchecked.length === 1 ? "it keeps its" : "they keep their"} last status: ${unchecked.map((c) => `${quoted(c.text)} (${c.unchecked})`).join("; ")}.` : `Skipped ${unchecked.length} fact${unchecked.length === 1 ? "" : "s"} proven by a web page. Run tract check --web to read ${unchecked.length === 1 ? "it" : "them"}.`);
+    const priced = o.claims.filter((c) => c.unchecked && c.anchor?.kind === "stripe");
+    if (priced.length) out(`! ${priced.length} fact${priced.length === 1 ? "" : "s"} on a Stripe price couldn't be checked, so ${priced.length === 1 ? "it keeps its" : "they keep their"} last status: ${priced.map((c) => `${quoted(c.text)} (${c.unchecked})`).join("; ")}.`);
     const strict = args.includes("--strict");
     const gh = Boolean(process.env.GITHUB_ACTIONS);
     for (const f of found) out(gh ? `::${f.level === "fail" ? "error" : "warning"} title=tract::${f.what}` : `${f.level === "fail" ? "✗" : "!"} ${f.what}`);

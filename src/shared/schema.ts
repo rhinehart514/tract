@@ -281,6 +281,18 @@ create table agent_presence (product text not null, who text not null, cards tex
 create trigger agent_presence_changed after insert or update or delete on agent_presence for each statement execute function tract_changed();
 `;
 
+// Stripe prices a fact rests on (`stripe:price_…`): what the person's own Stripe connector last returned
+// for each, read-only under its read policy (adr 0018). Only amount, currency and interval: never a
+// customer. Not in TABLES: it's read again from Stripe on the next pull.
+const STRIPE_PRICES = `
+create table stripe_prices (
+  product text not null, price text not null, amount bigint, currency text not null, interval text,
+  interval_count integer not null default 1, active integer not null default 1, read_by text not null default '',
+  read_at text not null default ${NOW}, primary key (product, price)
+);
+create trigger stripe_prices_changed after insert or update or delete on stripe_prices for each statement execute function tract_changed();
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -292,4 +304,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 8, name: "portfolio rows", sql: PORTFOLIO_ROWS },
   { version: 9, name: "agent spend", sql: AGENT_SPEND },
   { version: 10, name: "agent presence", sql: PRESENCE },
+  { version: 11, name: "stripe prices", sql: STRIPE_PRICES },
 ];

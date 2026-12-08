@@ -8,6 +8,7 @@
 //   Copy delivered (a reply sent) ─────────────▶ Live Signal (the finds it answers, answered)
 
 import { resolveCards } from "./core/cards.ts";
+import { createPrices, type Prices } from "./signal/prices.ts";
 import { basename } from "node:path";
 import { checkpointsOf, checkpointWords, chanceShort, nextCheckpoint, paceInput, paceOf, paceWords, perWeek, primaryOf } from "./core/bet.ts";
 import { bindingOf, boundWords, countBet, countsItself, countsProducts, proposeBinding, type BoundCount, type CountProposal } from "./core/binding.ts";
@@ -73,6 +74,8 @@ export interface Gtm {
   shots: Shots;
   requests: AgentRequests;
   readings: Readings;
+  // What the person's Stripe last said about each price a fact rests on.
+  prices: Prices;
   outcomes: Outcomes;
   connectors: Connectors;
   // One daily budget for agent work across every product (src/canvas/budget.ts).
@@ -204,8 +207,11 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   const previews = createPreviews(db, evidence, pages.fetchHtml, { ...pages, shots });
   // Proof on a page is checked against its latest snapshot. Reading a fact asks for a fresh one in
   // the background; a page that didn't answer keeps its last snapshot and says so.
+  const prices = createPrices(db);
   const truth = createProductTruth(db, events, {
     evidence: async (id) => (await evidence.find(id)) !== null,
+    // A Stripe price is checked against what the person's own Stripe last returned (src/signal/prices.ts).
+    stripe: (product, price) => prices.read(product, price),
     web: async (url) => {
       await previews.watch(url);
       const s = await previews.state(url);
@@ -884,7 +890,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       row: { people, measured, uncounted, results: shortLine(totalsOf(all)), pulled: pulled?.at ?? null, waiting: items.length, next: items[0]?.title ?? null, product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : self ? { n: 0, says: "Counting itself" } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due },
       source: { product: p.id, name: p.name, daysLeft: b?.stage === "testing" ? daysLeft : null, items },
       summary: { truthVersion: o.version, open: (await signal.signals({ product: p.id, status: "open" })).length, claims: claimCounts, waiting: items.length },
-      watch: [...new Set(anchors.flatMap((a) => (a.kind === "url" ? [] : [a.path])))],
+      watch: [...new Set(anchors.flatMap((a) => (a.kind === "url" || a.kind === "stripe" ? [] : a.kind === "route" ? (a.file ? [a.file] : []) : [a.path])))],
       wide: countsProducts(bindingOf(b)),
       web: anchors.some((a) => a.kind === "url"),
     };
@@ -1013,6 +1019,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     shots,
     requests,
     readings,
+    prices,
     outcomes,
     connectors,
     budget: createBudget(db),

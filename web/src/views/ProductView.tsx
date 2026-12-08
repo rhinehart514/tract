@@ -63,6 +63,9 @@ import { BetSentence } from "./story/BetSentence";
 import { CardPanel, type CardEdits } from "./story/CardPanel";
 import { CAPABILITIES, COLUMNS, NEW_LABEL, nextFor, placeClaims, powersFor, shipAsk, writtenOnly } from "./story/plain";
 import { StoryCard, type Card } from "./story/StoryCard";
+import { FactActions, factStatusWord } from "./story/lens/Fact";
+import { NumberMeasure, numberSourceOf } from "./story/lens/Number";
+import { sizeOf as cardSize, type BoardCard } from "@core/cards.ts";
 import { ListSection, ListSheet, listWords } from "./board/List";
 import { SectionSheet } from "./board/SectionSheet";
 import { sectionStats, statsWords } from "@core/sections.ts";
@@ -508,6 +511,32 @@ export function ProductView({
       .then(onReload, (e: Error) => setError(e.message))
       .finally(() => setAsking(false));
   };
+  // Under a lens card's face: a changed fact's own actions (It's true, Fix the wording, Drop it), an empty number's Measure.
+  const lensFoot = (lens: BoardCard) => {
+    if (lens.kind === "fact") return <FactActions card={lens} product={ws.product} onFix={(instruction, asked) => void askAbout([lens.id], instruction, asked)} onChanged={onReload} />;
+    const node = prod.nodes.find((x) => x.id === lens.id);
+    if (lens.kind === "number" && node) return <NumberMeasure card={lens} node={node} onAsk={(instruction, asked) => void askAbout([lens.id], instruction, asked)} />;
+    return null;
+  };
+  // What a fact or number card is called where only its name shows (zoomed out): it stores no words of its own.
+  const lensName = (id: string): string | null => {
+    const l = ws.cards.find((c) => c.id === id);
+    // A number is named by its value, so a board zoomed out still reads as numbers.
+    return l?.kind === "fact" ? l.text : l?.kind === "number" ? (l.value === null ? l.label : `${amount(l.value)} ${l.label}`) : null;
+  };
+  // A card's number on the board, just right of it: the card already showing it, or a new one.
+  const showNumber = (n: ArchNode) => {
+    const source = numberSourceOf(n, ws);
+    if (!source) return;
+    const same = prod.nodes.find((x) => x.kind === "number" && JSON.stringify(x.source) === JSON.stringify(source));
+    if (same) return select([same.id]);
+    let id = `${n.id}-number`;
+    const taken = new Set(prod.nodes.map((x) => x.id));
+    for (let i = 2; taken.has(id); i++) id = `${n.id}-number-${i}`;
+    const at: [number, number] = [(n.at?.[0] ?? 0) + cardSize(n)[0] + 24, n.at?.[1] ?? 0];
+    commit({ ...prod, nodes: [...prod.nodes, { id, kind: "number", label: "", status: "live", source, at, ...(n.area ? { area: n.area } : {}) }] }, `Showed the number of “${unquote(n.label || n.id)}”`, true);
+    select([id]);
+  };
 
   // ---------------------------------------------------------------- copy
 
@@ -650,7 +679,7 @@ export function ProductView({
       />
     ) : (
       <>
-        <StoryCard card={c} ws={ws} proofs={proofs.byNode.get(c.node.id) ?? []} lane={inList ? "" : cardTag(c.node.kind)} selected={selection.includes(c.node.id)} onOpen={() => select([c.node.id])} picture={pictureOf(c.node)} logo={logoFor(c.node.label, c.node.url)} quote={(c.node.kind === "audience" || c.node.kind === "competitor") && !ws.lists[c.node.id]?.total ? quoteOf(c.node.id) : null} stats={think ? null : statsOf(c.node.id)} think={think} onAct={c.node.act ? () => { const n = c.node; void askAbout(n.on ? [n.on] : [], actAsk(n.label, n.act ?? ""), n.act ?? "").then(() => remove(n)); } : undefined} onDismiss={c.node.kind === "note" && c.node.by === "claude" ? () => remove(c.node) : undefined} />
+        <StoryCard card={c} ws={ws} proofs={proofs.byNode.get(c.node.id) ?? []} lane={inList ? "" : cardTag(c.node.kind)} selected={selection.includes(c.node.id)} onOpen={() => select([c.node.id])} picture={pictureOf(c.node)} logo={logoFor(c.node.label, c.node.url)} quote={(c.node.kind === "audience" || c.node.kind === "competitor") && !ws.lists[c.node.id]?.total ? quoteOf(c.node.id) : null} stats={think ? null : statsOf(c.node.id)} think={think} onAct={c.node.act ? () => { const n = c.node; void askAbout(n.on ? [n.on] : [], actAsk(n.label, n.act ?? ""), n.act ?? "").then(() => remove(n)); } : undefined} onDismiss={c.node.kind === "note" && c.node.by === "claude" ? () => remove(c.node) : undefined} foot={lensFoot} />
         {chips(ws.assets.filter((a) => a.card === c.node.id))}
         {replay && (ws.heat[c.node.id] ?? 0) >= 2 && (
           // How often this card changed today: the warmer, the more it was rewritten.
@@ -697,7 +726,8 @@ export function ProductView({
   const cardBody = (c: Card) => (ask: (instruction: string, asked?: string) => void, working: boolean) => {
     const n = c.node;
     if (n.kind === "note") return noteBody(n)(ask, working);
-    const mine = proofs.byNode.get(n.id) ?? [];
+    // A fact card's proof is its own claim.
+    const mine = n.kind === "fact" ? facts.filter((x) => x.id === n.claim) : (proofs.byNode.get(n.id) ?? []);
     const edits: CardEdits = {
       rename: (label) => patch(n.id, { label }, `Renamed “${unquote(n.label)}”`),
       setLink: (url) => {
@@ -750,6 +780,7 @@ export function ProductView({
         })()}
         onOpenCard={(id) => select([id])}
         onFollow={n.kind === "audience" ? () => setPathFrom(pathFrom === n.id ? null : n.id) : undefined}
+        onShowNumber={n.kind !== "number" && numberSourceOf(n, ws) ? () => showNumber(n) : undefined}
       />
     );
   };
@@ -1432,7 +1463,7 @@ export function ProductView({
         return {
           id: `card-${c.node.id}`,
           group: "Cards",
-          label: c.node.label,
+          label: lensName(c.node.id) ?? c.node.label,
           meta: cardTag(c.node.kind) || undefined,
           terms: searchTerms(c.node),
           dot: a ? AREA_BG[a] : "bg-border",
@@ -1717,6 +1748,10 @@ export function ProductView({
   const faceOf = (id: string): CardFace | null => {
     const n = prod.nodes.find((x) => x.id === id);
     if (!n) return null;
+    // A fact or number card zoomed out: its status, or its value and its line.
+    const lens = ws.cards.find((c) => c.id === id);
+    if (lens?.kind === "fact") return { shape: null, logo: null, image: null, line: factStatusWord(lens), quote: null };
+    if (lens?.kind === "number") return { shape: null, logo: null, image: null, line: lens.value === null ? "Nothing measures it yet" : lens.period || null, spark: lens.history.length > 1 ? lens.history : null, down: lens.before !== null && lens.value !== null ? realDrop(lens.before, lens.value) !== null : false, quote: null };
     // A note is its words, never a logo a word in it happens to match; Claude's reads as speech.
     if (n.kind === "note") return { shape: n.by === "claude" ? "bubble" : null, logo: null, image: null, line: null, quote: null };
     const r = latest(id);
@@ -2211,7 +2246,7 @@ export function ProductView({
                   fitKey={`${ws.product}/${ws.page}/${layout}`}
                   fitTop={104}
                   focus={selected ? { id: selected } : null}
-                  items={[...(arranged ? [] : widgetItems), ...cards.map((c) => ({ id: c.node.id, label: c.node.label, kind: sectionKind(c.node), at: arranged?.at[c.node.id] ?? c.node.at ?? [0, 0] }))]}
+                  items={[...(arranged ? [] : widgetItems), ...cards.map((c) => ({ id: c.node.id, label: lensName(c.node.id) ?? c.node.label, kind: sectionKind(c.node), at: arranged?.at[c.node.id] ?? c.node.at ?? [0, 0] }))]}
                   edges={[...prod.edges, ...aboutEdges]}
                   selected={selection}
                   kinds={PLACEABLE}
