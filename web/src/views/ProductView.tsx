@@ -580,7 +580,8 @@ export function ProductView({
   };
   // What a fact or number card is called where only its name shows (zoomed out): it stores no words of its own.
   const lensName = (id: string): string | null => {
-    const l = ws.cards.find((c) => c.id === id);
+    // Only a lens card (value, copy, fact, number) is named by what it shows; every other card keeps its own name.
+    const l = ws.cards.find((c) => c.id === id && isRefKind(c.kind as ArchNode["kind"]));
     // A number is named by its value, so a board zoomed out still reads as numbers.
     return l?.kind === "fact" ? l.text : l?.kind === "number" ? (l.value === null ? l.label : `${amount(l.value)} ${l.label}`) : l ? lensLabel(l) : null;
   };

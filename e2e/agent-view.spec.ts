@@ -5,6 +5,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { RUN_DIR } from "../playwright.config.ts";
+import { history } from "./history.ts";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { sizeOf } from "../src/core/cards.ts";
 import { rectOf, touches } from "../src/core/placement.ts";
@@ -13,6 +14,8 @@ import { connectStore } from "../src/shared/storehost.ts";
 
 const FILE = `${RUN_DIR}strelva/strelva.tract`;
 let before = "";
+// The undo history is in Postgres: put it back with the file, so the agent's kept run doesn't outlive this spec.
+let kept: Awaited<ReturnType<typeof history.snapshot>> = [];
 let gtm: Gtm;
 type Tool = { handler: (a: unknown) => Promise<{ content: { text: string }[]; isError?: boolean }> };
 let tools: Record<string, Tool>;
@@ -25,10 +28,14 @@ const call = async (name: string, args: Record<string, unknown>) => {
 test.beforeAll(async ({ request }) => {
   expect((await request.post("/api/register", { data: { dir: `${RUN_DIR}strelva` } })).ok()).toBe(true);
   before = readFileSync(FILE, "utf8");
+  kept = await history.snapshot();
   gtm = await createGtm(await connectStore(`${RUN_DIR}tract.pg`, { sqlite: `${RUN_DIR}tract.db` }));
   tools = (buildServer(gtm) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools;
 });
-test.afterAll(() => writeFileSync(FILE, before));
+test.afterAll(async () => {
+  writeFileSync(FILE, before);
+  await history.restore(kept);
+});
 
 test("an agent places three cards inside the person's view, clear of everything, and the run's review lists them", async ({ page }) => {
   await page.goto("/#/p/strelva");
