@@ -47,7 +47,7 @@ export const assetState = (a: Asset, untrue = false): { text: string; tone: "qui
     : a.items.length
     ? { text: templateState(a.items), tone: a.items.some((i) => i.state === "held") ? "warn" : a.items.every((i) => i.state === "sent") ? "ok" : "quiet" }
     : a.delivered
-    ? { text: a.delivered.via === "gmail" ? "Sent through Gmail drafts" : a.kind === "post" ? "Posted" : "Sent", tone: "ok" }
+    ? { text: a.delivered.via === "gmail" ? "Sent through Gmail drafts" : a.delivered.via === "seen" ? "Out: a result came back on its link" : a.kind === "post" ? "Posted" : "Sent", tone: "ok" }
     : a.suggested
     ? { text: `${agentWord(a.suggested.by)} suggests new words`, tone: "warn" }
     : a.published && (a.published.hash !== a.hash || (a.published.reads && a.published.reads !== a.reads))
@@ -675,17 +675,16 @@ export function AssetPanel({
             value={file}
             placeholder={defaultFile({ ...asset, file: null })}
             onChange={(e) => setFile(e.target.value)}
-            onBlur={() =>
-              target &&
-              target !== (saved.file ?? "") &&
-              api.saveAsset(product, asset.id, { file: target }).then(
+            onBlur={() => {
+              if (!target || target === (saved.file ?? "")) return;
+              void api.saveAsset(product, asset.id, { file: target }).then(
                 (a) => {
                   setSaved(a);
                   setError(null);
                 },
                 (e: Error) => setError(e.message),
-              )
-            }
+              );
+            }}
           />
         </label>
         <div className="flex flex-wrap gap-2">

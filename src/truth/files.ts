@@ -181,7 +181,7 @@ const ItemSchema = z.object({
   key: Slug,
   to: z.string().optional(),
   with: z.record(z.string().regex(/^[a-z0-9_-]+$/i), z.string()).default({}),
-  delivered: z.object({ via: z.enum(["gmail", "copied"]), on: z.string(), hash: z.string() }).optional(),
+  delivered: z.object({ via: z.enum(["gmail", "copied", "seen"]), on: z.string(), hash: z.string() }).optional(),
 });
 
 // The hint text older `tract init` runs wrote as the promise, buyer and offer. It reads as empty, so
@@ -264,7 +264,7 @@ const DocSchema = z.object({
         // The finds (by id) this answers.
         replies: z.array(z.number().int()).optional(),
         // A post or email the person sent themselves, and the words they sent.
-        delivered: z.object({ via: z.enum(["gmail", "copied"]), on: z.string(), hash: z.string() }).optional(),
+        delivered: z.object({ via: z.enum(["gmail", "copied", "seen"]), on: z.string(), hash: z.string() }).optional(),
         // The GTM it's for, by page id.
         gtm: Slug.optional(),
         // Read only to bring old files forward: a template's items, in Postgres now.
@@ -456,9 +456,9 @@ export const mergeSubjectsIn = (path: string, from: string, into: string, on = t
   updateDoc(path, (d) => {
     const histories = [d.history, ...d.pages.map((p) => p.history ?? [])].flat().map((h) => h.board);
     const boards = [...boardsOf(d), ...histories];
-    const w = mergeSubjects({ subjects: d.subjects as Subject[], boards, rules: d.rules, claims: d.facts }, from, into, on);
+    const w = mergeSubjects({ subjects: d.subjects, boards, rules: d.rules, claims: d.facts }, from, into, on);
     d.subjects = w.subjects;
-    boards.forEach((b, i) => (b.nodes = (w.boards[i]?.nodes ?? b.nodes) as Node[]));
+    boards.forEach((b, i) => (b.nodes = w.boards[i]?.nodes ?? b.nodes));
     d.rules = w.rules;
     d.facts = w.claims;
     // A GTM's own groups of buyers name the one that's left.
@@ -476,7 +476,7 @@ export const addSubjects = (path: string, add: Subject[]): string[] => {
   const added: string[] = [];
   updateDoc(path, (d) => {
     for (const s of add) {
-      if (findSubject(d.subjects as Subject[], s.id)) continue;
+      if (findSubject(d.subjects, s.id)) continue;
       const domain = s.domain ?? domainOf(s.url) ?? undefined;
       d.subjects.push({ ...s, ...(domain ? { domain } : {}) });
       added.push(s.id);
@@ -485,7 +485,7 @@ export const addSubjects = (path: string, add: Subject[]): string[] => {
   return added;
 };
 
-export const readSubjects = (path: string): Subject[] => readDoc(path).subjects as Subject[];
+export const readSubjects = (path: string): Subject[] => readDoc(path).subjects;
 
 const HEADER = "# Go-to-market for this product, kept by Tract. Change it in the Tract app or through the tract MCP.\n";
 
