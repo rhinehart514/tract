@@ -3,6 +3,23 @@
 What "done" means for Tract until v1 ships, against [docs/intent.md](intent.md). Anything an agent builds
 traces to a step here, or it waits.
 
+## Complete
+
+Tract is complete when both of these hold:
+
+1. No pull request sits open without a decision. Each one is merged, or closed with its salvage ported.
+2. A founder can experiment and explore freely, across product, GTM and campaigns, without a rigid flow.
+   Branching anything is free: a product idea, a buyer, a promise, a campaign, a price. They can poke at a
+   branch, compare it, drop it or keep it, from the app, the CLI or their agent over MCP. The only gates
+   are the ones that touch a real person: a first touch, a send, a kill, a merge. The steps below are
+   capabilities to reach in any order, not a sequence to march through.
+
+The global bar applies too (`~/.agents/PRODUCT.md`):
+
+- A new user reaches a real outcome in under a minute, from real data, with no empty state.
+- An agent can do the same job over MCP.
+- Each step names its distribution surface and the next manual step it removes.
+
 ## v1 is done when a stranger's branch gets its first merge
 
 One person who isn't Jacob installs Tract from npm and runs it on their own repo. Without help, they:
