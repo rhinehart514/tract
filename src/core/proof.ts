@@ -19,8 +19,13 @@ export const PAGE_FILE = "PROOF.md";
 
 const proven = (f: Pick<Claim, "status" | "anchor">) => f.status === "verified" && f.anchor !== null;
 
-const where = (a: Anchor): string => (a.kind === "url" ? a.url : a.kind === "lines" ? `${a.path}#L${a.from}-L${a.to}` : a.kind === "route" ? a.file || a.route : a.kind === "stripe" ? `Stripe ${a.price}` : a.kind === "event" ? a.file || `event ${a.event}` : a.path);
-const link = (a: Anchor): string => (a.kind === "url" ? a.url : a.kind === "lines" ? `${a.path}#L${a.from}-L${a.to}` : a.kind === "route" ? a.file : a.kind === "stripe" ? "" : a.kind === "event" ? a.file : a.path);
+// An event's proof, plainly: "signup_completed, sent in src/app/onboarding.tsx:42", or that nothing sends it.
+export const eventWords = (a: Extract<Anchor, { kind: "event" }>): string => (a.file ? `${a.event}, sent in ${a.file}` : `${a.event}, which no code sends`);
+// "src/app/onboarding.tsx:42" as a link to that line.
+const lineLink = (file: string): string => file.replace(/:(\d+)$/, "#L$1");
+
+const where = (a: Anchor): string => (a.kind === "url" ? a.url : a.kind === "lines" ? `${a.path}#L${a.from}-L${a.to}` : a.kind === "route" ? a.file || a.route : a.kind === "stripe" ? `Stripe ${a.price}` : a.kind === "event" ? eventWords(a) : a.path);
+const link = (a: Anchor): string => (a.kind === "url" ? a.url : a.kind === "lines" ? `${a.path}#L${a.from}-L${a.to}` : a.kind === "route" ? a.file : a.kind === "stripe" ? "" : a.kind === "event" ? lineLink(a.file) : a.path);
 
 // "5 of 6 facts proven by code", the badge's words and the page's first line.
 export const proofLine = (p: Pick<ProofInput, "facts">): string => {

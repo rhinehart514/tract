@@ -165,7 +165,7 @@ export const FRAME_SIZE: Record<FrameId, Point> = {
   "search-result": [360, 120],
   "link-card": [320, 240],
   onboarding: [480, 300],
-  "ai-answer": [360, 260],
+  "ai-answer": [360, 320],
 };
 // How tall a copy card draws on the board: its frame plus the card's own label and foot (measured in the
 // running app, 2026-12-07, with a long post). FRAME_SIZE stays the frame's own size; placement, forks and
@@ -180,8 +180,8 @@ const ON_BOARD_H: Record<FrameId, number> = {
   listing: 180,
   "search-result": 120,
   "link-card": 280,
-  onboarding: 400,
-  "ai-answer": 300,
+  onboarding: 430,
+  "ai-answer": 340,
 };
 export const sizeOf = (n: Pick<ArchNode, "kind" | "frame">): Point => (n.kind === "copy" && n.frame ? [FRAME_SIZE[n.frame][0], ON_BOARD_H[n.frame]] : CARD_SIZE[n.kind]);
 

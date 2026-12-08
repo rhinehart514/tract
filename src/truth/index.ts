@@ -41,7 +41,7 @@ export const ClaimChange = z
       .string()
       .trim()
       .max(300)
-      .regex(/^(?:route:\/\S*|stripe:price_[A-Za-z0-9]+|(?!https?:)[^#\s][^#]*#.*\S)$/i, "Give the proof as path#phrase (a file in the repo and words that appear in it), route:/path (a page of the app), or stripe:price_… (a Stripe price).")
+      .regex(/^(?:route:\/\S*|stripe:price_[A-Za-z0-9]+|event:[A-Za-z0-9_.:$-]+|(?!https?:)[^#\s][^#]*#.*\S)$/i, "Give the proof as path#phrase (a file in the repo and words that appear in it), route:/path (a page of the app), stripe:price_… (a Stripe price), or event:name (an event the product's code sends).")
       .optional(),
     evidence: z.array(z.number().int().positive()).min(1).max(20).optional(),
     value: z.number().finite().optional(),
@@ -433,8 +433,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     const anchor = parseAnchor(proof);
     const now = anchor ? readAnchor(t.repo, anchor) : { found: false as const, why: "no proof" };
     // A Stripe price can't be read from here: it's checked the next time the person's Stripe is read.
-    // An event's check isn't built yet: it stays unverified until it is.
-    if (!now.found && !((anchor?.kind === "stripe" || anchor?.kind === "event") && now.unchecked)) throw new GtmError(`The new proof isn't in the code (${proof}: ${now.why}). Ask Claude to look again.`, 422, "anchor_missing");
+    if (!now.found && !(anchor?.kind === "stripe" && now.unchecked)) throw new GtmError(`The new proof isn't in the code (${proof}: ${now.why}). Ask Claude to look again.`, 422, "anchor_missing");
   };
 
   // A change is checked when it's proposed and again when it's accepted (the file may have moved
