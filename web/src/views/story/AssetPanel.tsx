@@ -1078,7 +1078,7 @@ function RepliesBatch({ product, batch, all, threads, result, onResult, onDone, 
     setBusy(true);
     const hashes = Object.fromEntries(batch.ids.flatMap((id) => (byId.get(id) ? [[id, byId.get(id)?.hash ?? ""]] : [])));
     api
-      .approveReplies(product, { ids: batch.ids, sample: batch.sample, touches: batch.touches, hashes })
+      .approveReplies(product, { ids: batch.ids, sample: batch.sample, touches: batch.touches, hashes, reads: Object.fromEntries(batch.ids.flatMap((id) => (byId.get(id) ? [[id, byId.get(id)?.reads ?? ""]] : []))) })
       .then(
         (r) => {
           onResult(r);
@@ -1089,6 +1089,7 @@ function RepliesBatch({ product, batch, all, threads, result, onResult, onDone, 
       .finally(() => setBusy(false));
   };
   const open = (a: Asset) => {
+    if (!a.approved && !a.delivered) return onError("Its words changed since you approved it: approve it again first.");
     const d = replyDelivery(a, threads[a.id] ?? null);
     if (!d?.url) return onError("That reply has no thread or address to open.");
     if (d.paste) void navigator.clipboard?.writeText(tagLinks(a.shown.body, a.id)).catch(() => undefined);
@@ -1109,9 +1110,14 @@ function RepliesBatch({ product, batch, all, threads, result, onResult, onDone, 
           {done.map((a) => (
             <li key={a.id} className="flex items-center gap-2 px-3 py-2 text-sm">
               <span className="min-w-0 flex-1 truncate text-foreground">{whoOf(a, threads[a.id] ?? null)}</span>
-              <Button size="sm" variant="ghost" onClick={() => open(a)}>
-                <ExternalLink /> {opened.has(a.id) ? "Open again" : "Open"}
-              </Button>
+              {/* Changed since the batch's yes: it isn't approved any more, so it can't open from here. */}
+              {a.approved || a.delivered ? (
+                <Button size="sm" variant="ghost" onClick={() => open(a)}>
+                  <ExternalLink /> {opened.has(a.id) ? "Open again" : "Open"}
+                </Button>
+              ) : (
+                <span className="text-xs text-warning">Changed: approve it again</span>
+              )}
               {a.delivered ? (
                 <span className="text-xs text-success">Sent</span>
               ) : opened.has(a.id) && (

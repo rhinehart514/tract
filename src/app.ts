@@ -203,7 +203,7 @@ export interface Assets {
   replies(product: string): Promise<ReplyBatch & { items: Record<string, string[]> }>;
   // Human-only: the batch approved once, after its sample and what it touches were shown (docs/adr/0010).
   // Every reply is still checked; any that fails, or turned into a first touch, comes back on its own.
-  approveReplies(product: string, seen: { ids: string[]; sample: string[]; touches: string; hashes: Record<string, string> }): Promise<{ approved: string[]; held: { id: string; why: string[] }[] }>;
+  approveReplies(product: string, seen: { ids: string[]; sample: string[]; touches: string; hashes: Record<string, string>; reads: Record<string, string> }): Promise<{ approved: string[]; held: { id: string; why: string[] }[] }>;
   // Files the request that puts an approved email in Gmail drafts. Tract never sends.
   mail(product: string, id: string): Promise<AgentRequest>;
   // The person sent an approved post or email (or one item of a template): Gmail confirmed the draft, or they copied it.
@@ -610,7 +610,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       for (const rid of now.ids) {
         const a = copy.find((x) => x.id === rid);
         if (!a) continue;
-        if (seen.hashes[rid] !== a.hash) {
+        // Bound to the words as they read when the person looked: a named value that changed since
+        // ({promise}, {price}) changes what they'd approve, even with the source words the same.
+        if (seen.hashes[rid] !== a.hash || seen.reads[rid] !== a.reads) {
           held.push({ id: rid, why: ["The words changed since you read them"] });
           continue;
         }
@@ -621,7 +623,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
           continue;
         }
         try {
-          await approveAsset(await copyOf(product), rid, a.hash, { facts: [], limits: [] }, undefined, a.reads);
+          await approveAsset(await copyOf(product), rid, a.hash, { facts: [], limits: [] }, undefined, seen.reads[rid]);
           approved.push(rid);
         } catch (e) {
           held.push({ id: rid, why: [e instanceof Error ? e.message : String(e)] });

@@ -90,6 +90,8 @@ describe("first touches and the batch", () => {
     expect(inConversation(copy("re-40", { replies: [40] }), [], signals, people)).toBe(false);
     // One reply to two people is in a conversation only if both are.
     expect(inConversation(copy("re-both", { replies: [20, 10] }), [], signals, people)).toBe(false);
+    // Ben wrote first, but an email to an address nobody knows goes to a stranger: its own yes.
+    expect(inConversation(copy("re-ben-stranger", { replies: [20], to: "stranger@example.test" }), [], signals, people)).toBe(false);
   });
 
   it("splits the replies waiting into the batch and the first touches, with a sample and what the yes touches", () => {
@@ -209,12 +211,17 @@ describe("replies approved as a batch", () => {
     expect(b.own).toEqual(["re-ana"]);
     const all = await gtm.assets.list(P);
     const hashes = Object.fromEntries(all.map((a) => [a.id, a.hash]));
+    const reads = Object.fromEntries(all.map((a) => [a.id, a.reads]));
 
     // Skipping the sample, or a stale touches line, is refused.
-    await expect(gtm.assets.approveReplies(P, { ids: b.ids, sample: [], touches: b.touches, hashes })).rejects.toMatchObject({ code: "sample_unread" });
-    await expect(gtm.assets.approveReplies(P, { ids: b.ids, sample: b.sample, touches: "This approves 1 reply", hashes })).rejects.toMatchObject({ code: "changed" });
+    await expect(gtm.assets.approveReplies(P, { ids: b.ids, sample: [], touches: b.touches, hashes, reads })).rejects.toMatchObject({ code: "sample_unread" });
+    await expect(gtm.assets.approveReplies(P, { ids: b.ids, sample: b.sample, touches: "This approves 1 reply", hashes, reads })).rejects.toMatchObject({ code: "changed" });
 
-    const r = await gtm.assets.approveReplies(P, { ids: b.ids, sample: b.sample, touches: b.touches, hashes });
+    // Words that read differently from what the person saw (a named value changed since) come back on their own.
+    const stale = await gtm.assets.approveReplies(P, { ids: b.ids, sample: b.sample, touches: b.touches, hashes, reads: Object.fromEntries(b.ids.map((id) => [id, "0000000000000000"])) });
+    expect(stale.approved).toEqual([]);
+    expect(stale.held.find((h) => h.id === "re-ben")?.why).toEqual(["The words changed since you read them"]);
+    const r = await gtm.assets.approveReplies(P, { ids: b.ids, sample: b.sample, touches: b.touches, hashes, reads });
     expect(r.approved.sort()).toEqual(["re-ben", "re-dee"]);
     expect(r.held).toEqual([{ id: "re-cy", why: [expect.stringContaining("Numbers backed")] }]);
     const now = await gtm.assets.list(P);

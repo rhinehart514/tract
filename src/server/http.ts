@@ -445,7 +445,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     // Person-only: no MCP tool reaches this. Every reply is still checked; a failing one comes back on its own.
     .post(
       "/api/products/:product/replies/approve",
-      valid("json", z.object({ ids: z.array(z.string().max(80)).max(200), sample: z.array(z.string().max(80)).max(3), touches: z.string().max(400), hashes: z.record(z.string().max(80), z.string().regex(/^[0-9a-f]{16}$/)) })),
+      valid("json", z.object({ ids: z.array(z.string().max(80)).max(200), sample: z.array(z.string().max(80)).max(3), touches: z.string().max(400), hashes: z.record(z.string().max(80), z.string().regex(/^[0-9a-f]{16}$/)), reads: z.record(z.string().max(80), z.string().regex(/^[0-9a-f]{16}$/)) })),
       async (c) => c.json(await gtm.assets.approveReplies(c.req.param("product"), c.req.valid("json"))),
     )
     // Write the file on a new branch and open a pull request through the person's own gh. Merging is their yes.

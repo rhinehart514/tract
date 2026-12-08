@@ -38,8 +38,11 @@ const keyOf = (s: TouchSignal | undefined, id: number): string => (s?.entityId !
 const reachedBy = (c: Pick<TouchCopy, "to" | "replies">, signals: Map<number, TouchSignal>, byEmail: Map<string, number>): Set<string> => {
   const who = new Set<string>();
   for (const id of c.replies) who.add(keyOf(signals.get(id), id));
-  const e = byEmail.get(address(c.to) ?? "");
+  // An address Tract can't tie to a known person is still someone: a stranger, until copy reached them.
+  const to = address(c.to);
+  const e = byEmail.get(to ?? "");
   if (e !== undefined) who.add(`e:${e}`);
+  else if (to) who.add(`a:${to}`);
   return who;
 };
 

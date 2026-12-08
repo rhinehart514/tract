@@ -171,7 +171,7 @@ export const api = {
   approveItem: (product: string, id: string, item: string, hash: string): Promise<Asset> => call(r.products[":product"].assets[":asset"].items[":item"].approve.$post({ param: { product, asset: id, item }, json: { hash } })),
   // The replies waiting for a yes: the batch (people already in a conversation) and the first touches.
   replies: (product: string): Promise<ReplyBatch & { items: Record<string, string[]> }> => call(r.products[":product"].replies.$get({ param: { product } })),
-  approveReplies: (product: string, seen: { ids: string[]; sample: string[]; touches: string; hashes: Record<string, string> }): Promise<{ approved: string[]; held: { id: string; why: string[] }[] }> =>
+  approveReplies: (product: string, seen: { ids: string[]; sample: string[]; touches: string; hashes: Record<string, string>; reads: Record<string, string> }): Promise<{ approved: string[]; held: { id: string; why: string[] }[] }> =>
     call(r.products[":product"].replies.approve.$post({ param: { product }, json: seen })),
   // Write the file on a new branch and open a pull request through the person's own gh.
   pullRequestAsset: (product: string, id: string): Promise<Asset> => call(r.products[":product"].assets[":asset"]["pull-request"].$post(asset(product, id))),
