@@ -9,6 +9,7 @@
 
 import { basename } from "node:path";
 import { checkpointsOf, checkpointWords, chanceShort, nextCheckpoint, paceInput, paceOf, paceWords, perWeek, primaryOf } from "./core/bet.ts";
+import { betMissing, betWritten } from "./core/betsentence.ts";
 import { bindingOf, boundWords, countBet, countsItself, countsProducts, proposeBinding, type BoundCount, type CountProposal } from "./core/binding.ts";
 import { codeTools, codeToolsNow } from "./truth/codetools.ts";
 import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
@@ -525,6 +526,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     if (bet?.stage === "testing" && bet.test?.by && bet.test.by < today)
       items.push({ id: "call", kind: "call", title: `The test ended ${day(bet.test.by)}. Keep it or kill it?`, sub: bet.count || (await betCount(product, bet)) ? `${await countNow(product, bet)} so far${bet.test.pass ? `, against ${bet.test.pass}` : ""}.` : `Nothing counted${bet.test.pass ? ` against ${bet.test.pass}` : ""}.`, ref: null });
     if (!bet?.says) items.push({ id: "bet", kind: "bet", title: "Write the bet", sub: "", ref: null });
+    // Words with no stop rule or no date are a draft: the test that decides it isn't set yet.
+    else if (!betWritten(bet)) items.push({ id: "bet", kind: "bet", title: "Finish the bet", sub: `Add ${betMissing(bet) ?? "the stop rule"}.`, ref: null });
     // A bet under test that nothing has ever counted shows no line and no chance: count it once.
     else if (bet.stage === "testing" && bet.test?.by && bet.test.by >= today && !(await everCounted(product, bet))) {
       // Never a silent "not measured": the one smallest step that makes it countable, when there is one.
@@ -785,6 +788,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       count: await countNow(product, offer.bet),
       tally: (await betCount(product, offer.bet))?.tally ?? offer.bet?.tally ?? [],
       trail: await trailOf(product),
+      // The bet's widget is on the board once there's a bet, wherever Tidy or a drag put it.
+      widgets: offer.bet?.says ? [(await layoutOf(product))["w:bet"]].filter((at): at is [number, number] => Boolean(at)) : [],
     };
   };
   // What gives a number a trail besides facts and readings: the offer and bet, what buyers said,
@@ -846,7 +851,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const n = hit?.value ?? byRef?.n ?? b?.count?.n ?? 0;
     // A tool's reading has no day-by-day history here: today's count stands in for a checkpoint's day.
     const tally = hit ? [] : (byRef?.tally ?? b?.tally ?? []);
-    const pace = b && b.stage === "testing" ? paceOf(paceInput(b, n, byRef?.weeks?.map((w) => w.n)), today) : null;
+    // Results by ref carry the day-by-day count, as on the bet card: the test's start reads from them too.
+    const pace = b && b.stage === "testing" ? paceOf(paceInput(byRef ? { ...b, tally: byRef.tally.map(({ on, n: c }) => ({ on, n: c })) } : b, n, byRef?.weeks?.map((w) => w.n)), today) : null;
     const cp = b?.stage === "testing" ? nextCheckpoint(checkpointsOf(b, n, today, tally)) : null;
     const factsToCheck = o.claims.filter((c) => c.status !== "verified").length;
     const due =
@@ -864,7 +870,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
             ? `Check ${factsToCheck} fact${factsToCheck === 1 ? "" : "s"}`
             : !b?.says
               ? "Write the bet"
-              : null;
+              : !betWritten(b)
+                ? "Finish the bet"
+                : null;
     const items = await waiting(p.id, today);
     const all = await outcomes.list(p.id);
     const pulled = await outcomes.lastPull(p.id);
