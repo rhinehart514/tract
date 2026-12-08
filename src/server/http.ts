@@ -103,7 +103,25 @@ const emptyJson: MiddlewareHandler = async (c, next) => {
 export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: WorkspaceStore | null = null, door: Guard = { key: null, port: null }) => {
   const writes = serial();
   const live = createLive({ products: () => gtm.truth.list(), store, starting: (dir) => runner?.starting(dir) ?? null });
-  const ws = async (product: string) => ({ ...(await gtm.workspace(product)), runner: runner?.name ?? null });
+  // The first open of a new board (go-wide 1 and 2): five first posts drafted, once, and the count check run
+  // in the background (its verdict lands in Activity, which refreshes the board). Not while Claude is
+  // still starting the product: its first board comes first.
+  const counting = new Set<string>();
+  const firstOpen = async (product: string) => {
+    const dir = await gtm.truth.repoOf(product).catch(() => null);
+    if (!dir || runner?.starting(dir)?.status === "running") return;
+    await gtm.firstRuns.ensure(product).catch(() => false);
+    if (counting.has(product) || (await gtm.count.get(product))) return;
+    counting.add(product);
+    void gtm.count
+      .run(product)
+      .catch(() => undefined)
+      .finally(() => counting.delete(product));
+  };
+  const ws = async (product: string) => {
+    await firstOpen(product);
+    return { ...(await gtm.workspace(product)), runner: runner?.name ?? null };
+  };
   // A .tract file that changed and nobody here wrote it (a git checkout, a hand edit, an agent
   // editing the YAML): once writes settle, the feed says what changed. Writers that record their
   // own line (this server, tract mcp) leave nothing new to say.
@@ -527,7 +545,9 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     .post("/api/start/blank", valid("json", z.object({ dir: Dir })), async (c) => {
       const { dir } = c.req.valid("json");
       startRepo(dir);
-      return c.json({ product: (await gtm.truth.register(dir)).product });
+      const { product } = await gtm.truth.register(dir);
+      await gtm.firstRuns.due(product);
+      return c.json({ product });
     })
     // Your repos, most recently used first, with the product each one already is.
     .get("/api/repos", async (c) => {
@@ -612,6 +632,8 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       await gtm.activity.record(P, { who: "you", kind: "number", said: `${a.title.trim() ? `“${a.title.trim()}”` : "The copy"} went live: its results count from now` }).catch(() => undefined);
       return c.json({ since: stamp.since, ask: !(await gtm.live.asked(P)) });
     })
+    // Can this product count? Its code read and its live site opened once with a test ref, now (read-only).
+    .post("/api/products/:product/count-check", async (c) => c.json(await gtm.count.run(c.req.param("product"))))
     .delete("/api/products/:product/copy/:asset/live", async (c) => {
       await gtm.live.unmark(c.req.param("product"), c.req.param("asset"));
       return c.json({ ok: true });

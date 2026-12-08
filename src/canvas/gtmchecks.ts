@@ -9,6 +9,7 @@
 
 import { checkpointsOf, checkpointWords, type Tally } from "../core/bet.ts";
 import { untracedFigures } from "../core/claimtext.ts";
+import { countWhere, type CountCheck } from "../core/count.ts";
 import type { Architecture, Asset, Bet, Claim, GtmCheck, GtmChecks, Reading } from "../core/types.ts";
 
 export interface ChecksInput {
@@ -28,6 +29,10 @@ export interface ChecksInput {
   // What else gives a number its trail besides facts and readings: the offer and bet, what buyers
   // said, totals of what came back by ref.
   trail?: string[];
+  // Can this product count (src/core/count.ts): the last check, or null before it ran.
+  countCheck?: CountCheck | null;
+  // A first run whose first result hasn't come: the bet comes after it, so its absence isn't flagged.
+  firstRun?: boolean;
 }
 
 export type LinkState = { ok: boolean; status: number | null; at: number };
@@ -40,9 +45,19 @@ export const runChecks = (i: ChecksInput): GtmChecks => {
   const kinds = new Set<string>();
   const failedKind = (k: string) => kinds.add(k);
 
+  // Can this product count? Before anything goes out, a link's ref has to survive to a sign-up.
+  const cc = i.countCheck;
+  // Only a failure is a check: a site Tract couldn't open yet is said on the board, not flagged.
+  if (cc?.level === "fail") {
+    add({ id: "count", level: "fail", title: cc.line, detail: [countWhere(cc.code), cc.fix ? "Tract offers the fix as a pull request in the product's own code: start it, read it, merge it." : ""].filter(Boolean).join(". ") });
+    failedKind("Counting");
+  }
+
   // The bet.
   const b = i.bet;
-  if (!b?.says) {
+  if (!b?.says && i.firstRun) {
+    // The first post comes first; the bet is written from its first result.
+  } else if (!b?.says) {
     add({ id: "bet-none", level: "warn", title: "No bet written", detail: "Say what has to be true, the number that decides it and by when." });
     failedKind("Bet");
   } else if (b.stage !== "killed") {
@@ -147,7 +162,7 @@ export const runChecks = (i: ChecksInput): GtmChecks => {
   const status = out.some((c) => c.level === "fail") ? "fail" : out.length ? "warn" : "pass";
   // Reds first.
   out.sort((a, b) => (a.level === b.level ? 0 : a.level === "fail" ? -1 : 1));
-  return { status, checks: out, passed: ["Bet", "Copy", "Facts", "Links", "Numbers", "Frames"].filter((k) => !kinds.has(k)) };
+  return { status, checks: out, passed: ["Bet", "Copy", "Facts", "Links", "Numbers", "Frames", ...(cc?.level === "pass" ? ["Counting"] : [])].filter((k) => !kinds.has(k)) };
 };
 
 // Whether each card's link loads, checked in the background and remembered for ten minutes.

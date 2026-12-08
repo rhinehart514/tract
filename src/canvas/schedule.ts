@@ -1,7 +1,7 @@
 // Results come back on their own while Tract runs: for each product with a granted tool, the local
-// server pulls what came back by ref (src/canvas/results.ts): every hour for the first 48 hours after
-// any of its copy went live, then once a day (core/live.ts readDue). On startup it pulls any product
-// that's due, a few products at a time, then checks every hour. Nothing runs when no tool is granted, once the portfolio's daily budget for agent work
+// server pulls what came back by ref (src/canvas/results.ts): every five minutes for the first hour after
+// any of its copy went live, every hour for the first 48 hours, then once a day (core/live.ts readDue). On
+// startup it pulls any product that's due, a few products at a time, then checks every five minutes. Nothing runs when no tool is granted, once the portfolio's daily budget for agent work
 // is spent (src/canvas/budget.ts). While Tract is closed, `tract digest` (a LaunchAgent, each
 // morning) runs the same passes once (runJobsOnce).
 //
@@ -16,7 +16,7 @@
 
 import { localDay } from "../core/dates.ts";
 import type { Gtm } from "../app.ts";
-import { cadenceOf, readDue } from "../core/live.ts";
+import { cadenceOf, FIRST_HOUR_EVERY_MS, readDue } from "../core/live.ts";
 import { PULL_CEILING_USD, spentInDay } from "../core/outcomes.ts";
 import { SMALLEST_RUN_USD } from "./budget.ts";
 import { pullResults, type PullResult } from "./results.ts";
@@ -67,11 +67,15 @@ export const noteJob = async (gtm: Gtm, product: string, key: string, line: stri
   await gtm.activity.record(product, { who: "Tract", kind: key.startsWith("results") ? "number" : "advice", said: line });
   return true;
 };
-export const TICK_MS = 60 * 60 * 1000;
+// The schedule wakes every five minutes; most passes find nothing due and cost nothing.
+export const TICK_MS = FIRST_HOUR_EVERY_MS;
+// One read in the first hour spends at most this, so a dozen of them stay well inside the day's ceiling.
+export const FIRST_HOUR_RUN_USD = 0.02;
 
 // Due when nothing was ever tried, or the last try (worked or not) is a day old; an hour old in the
-// first 48 hours after something went live (`lastLive`, ms).
-export const pullDue = (lastAt: string | null, now: number, lastLive: number | null = null): boolean => readDue(lastAt, now, lastLive);
+// first 48 hours after something went live (`lastLive`, ms); five minutes old in its first hour, until
+// those reads have spent half the day's ceiling (`slow`).
+export const pullDue = (lastAt: string | null, now: number, lastLive: number | null = null, slow = false): boolean => readDue(lastAt, now, lastLive, slow);
 
 // What's left of the day's ceiling for one product, after the pulls of the last 24 hours.
 export const budgetLeft = async (gtm: Gtm, product: string, now: number, ceiling = PULL_CEILING_USD): Promise<number> => Math.max(0, Math.round((ceiling - spentInDay(await gtm.outcomes.pulls(product), now)) * 10_000) / 10_000);
@@ -89,9 +93,11 @@ export const pullNow = (gtm: Gtm, runner: AgentRunner | null, product: string, n
       const r = { ok: false, recorded: 0, note: `Today's $${ceiling.toFixed(2)} for pulling ${product}'s results is spent. It pulls again once a day has passed.`, missing: [], costUsd: null, calls: [] };
       return { ...r, since: today, pull: await gtm.outcomes.pulled(product, { recorded: 0, note: r.note, missing: [], costUsd: null, ok: false }) };
     }
-    // In the first two days after something went live, today's counts so far are read too.
-    const fast = o.fast ?? cadenceOf(await gtm.live.newest(product).catch(() => null), now) === "hour";
-    return pullResults(gtm, runner, product, today, { budgetUsd: Math.min(left, BUDGETS_USD.results), fast });
+    // In the first two days after something went live, today's counts so far are read too; in the first
+    // hour each read is kept small, since a dozen of them run.
+    const cadence = cadenceOf(await gtm.live.newest(product).catch(() => null), now);
+    const fast = o.fast ?? cadence !== "day";
+    return pullResults(gtm, runner, product, today, { budgetUsd: Math.min(left, BUDGETS_USD.results, cadence === "minutes" ? FIRST_HOUR_RUN_USD : Infinity), fast });
   })();
   inFlight.set(product, p);
   return p.finally(() => inFlight.delete(product));
@@ -117,7 +123,9 @@ export const tickOnce = async (gtm: Gtm, runner: AgentRunner, now = Date.now(), 
   const one = async (id: string): Promise<Tick | null> => {
     try {
       const lastLive = await gtm.live.newest(id).catch(() => null);
-      if (!pullDue((await gtm.outcomes.pulls(id, 1))[0]?.at ?? null, now, lastLive)) return { product: id, did: "not_due" };
+      // The first hour's reads slow to hourly once they've spent half the product's day.
+      const slow = cadenceOf(lastLive, now) === "minutes" && (await budgetLeft(gtm, id, now)) < PULL_CEILING_USD / 2;
+      if (!pullDue((await gtm.outcomes.pulls(id, 1))[0]?.at ?? null, now, lastLive, slow)) return { product: id, did: "not_due" };
       // Asked only once due, so an hourly check never wakes the connector list for nothing.
       const open = await gtm.connectors.granted(id, await gtm.truth.repoOf(id));
       if (!open.length) return { product: id, did: "nothing_granted" };
@@ -126,7 +134,7 @@ export const tickOnce = async (gtm: Gtm, runner: AgentRunner, now = Date.now(), 
         return { product: id, did: "over_budget" };
       }
       // Another process (the server, or the morning digest) is pulling it now.
-      const result = await leased(gtm, id, "results", now, () => pullNow(gtm, runner, id, now, PULL_CEILING_USD, { fast: cadenceOf(lastLive, now) === "hour" }));
+      const result = await leased(gtm, id, "results", now, () => pullNow(gtm, runner, id, now, PULL_CEILING_USD, { fast: cadenceOf(lastLive, now) !== "day" }));
       if (!result) return { product: id, did: "not_due" };
       if (!result.ok) await noteJob(gtm, id, "results", `Pulling results didn't work: ${result.note}`, now);
       return { product: id, did: "pulled", result };
@@ -153,7 +161,7 @@ export interface ResultsSchedule {
   stop(): void;
 }
 
-// Starts the daily pulls: a pass now (catching up on anything a day old), then one every hour.
+// Starts the pulls: a pass now (catching up on anything a day old), then one every five minutes.
 export const startResultsSchedule = (gtm: Gtm, runner: AgentRunner, o: { every?: number; now?: () => number; onTick?: (t: Tick[]) => void } = {}): ResultsSchedule => {
   const now = o.now ?? Date.now;
   let busy: Promise<Tick[]> = Promise.resolve([]);
@@ -186,7 +194,8 @@ export const startResultsSchedule = (gtm: Gtm, runner: AgentRunner, o: { every?:
 // ---- The code, while Tract runs ----
 
 // Every ten minutes (and once at startup): pull requests Claude prepared are read back from gh, so a
-// merge marks its change done; and facts only docs back are re-proved against the code when it moved
+// merge marks its change done; whether the product can count is checked again when its code moved or a
+// day passed; and facts only docs back are re-proved against the code when it moved
 // (src/canvas/proving.ts decides whether a look is due, so most passes cost nothing).
 export const CODE_TICK_MS = 10 * 60 * 1000;
 
@@ -204,6 +213,8 @@ export const codeTickOnce = async (gtm: Gtm, runner: AgentRunner | null, now = D
       const done = await leased(gtm, id, "code", now, async () => {
         tick.merged = (await gtm.changes.refresh(id)).filter((c) => c.status === "merged").map((c) => c.title);
         tick.proved = await gtm.proveFacts(id, runner, { now });
+        // Can it count? Again when the code moved or a day passed (src/canvas/count.ts); never fails the pass.
+        await gtm.count.run(id, { due: true, now }).catch(() => null);
         return true;
       });
       // Another process has this product's code in hand: its pass covers it.

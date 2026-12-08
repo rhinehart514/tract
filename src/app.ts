@@ -13,7 +13,8 @@ import { pinnedOf } from "./core/boardops.ts";
 import { proposalChanges, ripples, type NamedValueChange, type Ripple } from "./core/ripple.ts";
 import { createPrices, type Prices } from "./signal/prices.ts";
 import { countingFor, racesOf } from "./core/race.ts";
-import { compareChannels, keepCallOf, keepItem, liveSince, newestLive, weekLine, type ChannelComparison } from "./core/live.ts";
+import { cadenceOf, compareChannels, keepCallOf, keepItem, linksIn, liveSince, newestLive, weekLine, type ChannelComparison } from "./core/live.ts";
+import type { PageLoad } from "./core/count.ts";
 import { createLive, type LiveStore } from "./canvas/live.ts";
 import { forkCards, keepArm, undoRaceStep, type ForkInput, type ForkResult } from "./truth/races.ts";
 import { dryRun, forkFrame, shipFrame, undoShip } from "./truth/ship.ts";
@@ -77,6 +78,9 @@ import { createActivity, type Activity } from "./canvas/activity.ts";
 import { createBudget, type Budget } from "./canvas/budget.ts";
 import { createLinkCheck, runChecks } from "./canvas/gtmchecks.ts";
 import { createFlags, type Flags } from "./canvas/flags.ts";
+import { createCountChecks, siteFromRepo, type CountChecks } from "./canvas/count.ts";
+import { createFirstRuns, type FirstRuns } from "./canvas/firstpost.ts";
+import { betFromFirst, firstVisitOf, FIRST_IDS, nounOfFrame, type FirstRunView } from "./core/firstpost.ts";
 import type { ArchNode, Architecture, Check, GtmChecks, Offer } from "./core/types.ts";
 
 export interface Gtm {
@@ -98,6 +102,10 @@ export interface Gtm {
   assets: Assets;
   // Changes to the product's own code, prepared as pull requests (src/canvas/changes.ts).
   changes: CodeChanges;
+  // Can this product count? Its code and live page, checked with a test ref (src/canvas/count.ts).
+  count: CountChecks;
+  // The first run: five drafts for one channel, seeded once on a new board (src/canvas/firstpost.ts).
+  firstRuns: FirstRuns;
   // Re-proves facts only docs back against the code (src/canvas/proving.ts).
   proveFacts(product: string, runner: AgentRunner | null, o?: { force?: boolean; now?: number }): Promise<ProveResult>;
 
@@ -240,7 +248,7 @@ export const GMAIL_ASKED = "Put it in Gmail drafts";
 // their link preview).
 // `gh`: how git and gh run for pull requests (tests pass one that records what it was asked).
 // `pullRequests`: how a pull request's state is read (gh pr view).
-export const createGtm = async (db: WorkspaceStore, discover: Discover = discoverWithClaude(), pages: { fetchHtml?: FetchHtml; freshMs?: number; timeoutMs?: number; shoot?: Shoot | null; pullRequests?: PullRequestLook; gh?: GhRun } = {}): Promise<Gtm> => {
+export const createGtm = async (db: WorkspaceStore, discover: Discover = discoverWithClaude(), pages: { fetchHtml?: FetchHtml; freshMs?: number; timeoutMs?: number; shoot?: Shoot | null; pullRequests?: PullRequestLook; gh?: GhRun; loadPage?: (url: string) => Promise<PageLoad> } = {}): Promise<Gtm> => {
   const events = eventBus(db);
   // The board's undo history (Postgres): a race step an agent takes lands in it like any agent change.
   const boardHistory = createBoardHistory(db);
@@ -287,6 +295,51 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     git: (args, cwd) => gh("git", args, cwd),
     factProblems: async (dir) => checkOffer(await truth.inspect(dir)).flatMap((f) => (f.level === "fail" ? [f.what] : [])),
   });
+  // The product's live address: a fact proved by its URL, else a link its copy carries, else what the repo
+  // names (package.json's homepage, the README's first site link).
+  const siteOf = async (product: string): Promise<string | null> => {
+    const offer = await truth.offer(product);
+    const proved = offer.claims.flatMap((c) => (c.anchor?.kind === "url" ? [c.anchor.url] : []))[0];
+    if (proved) return proved;
+    const linked = (await assetsOf(product)).flatMap((a) => linksIn(`${a.title}\n${a.body}`)).find((u) => !/stripe\.com|github\.com|x\.com|twitter\.com|bsky\.app/.test(u));
+    return linked ?? siteFromRepo(await truth.repoOf(product));
+  };
+  const countChecks = createCountChecks(db, changes, { repoOf: (p) => truth.repoOf(p), siteOf: (p) => siteOf(p), ...(pages.loadPage ? { load: pages.loadPage } : {}), said: (p, line) => activity.record(p, { who: "Tract", kind: "advice", said: line }).then(() => undefined) });
+  const firstRuns = createFirstRuns(db, {
+    repoOf: (p) => truth.repoOf(p),
+    offer: async (p) => {
+      const o = await truth.offer(p);
+      return { name: o.name, promise: o.primaryPromise, bet: o.bet };
+    },
+    siteOf: (p) => siteOf(p),
+    assets: (p) => assetsOf(p),
+    save: (p, id, patch) => assets.save(p, id, patch),
+    architecture: (p) => truth.architecture(p),
+    rev: (p) => truth.rev(p),
+    applyOps: (p, b) => truth.applyOps(p, b),
+  });
+  // The first run is on until the first result comes back: no bet is asked for before it (go-wide 7).
+  const firstPending = async (product: string): Promise<boolean> => (await firstRuns.get(product)) !== null && !(await outcomes.list(product)).some((o) => o.asset && !o.removedAt && o.value > 0);
+  // What the board shows of the first run, or null once the bet is written or there never was one.
+  const firstRunOf = async (product: string, copy: Asset[], live: Record<string, string>, board: Architecture, bet: Offer["bet"]): Promise<FirstRunView | null> => {
+    const seed = await firstRuns.get(product);
+    if (!seed || bet?.says) return null;
+    const frameOf = new Map(board.nodes.flatMap((n) => (n.kind === "copy" && n.copy && n.frame ? [[n.copy, n.frame] as const] : [])));
+    const firstVisit = firstVisitOf(live, await outcomes.list(product), (id) => nounOfFrame(frameOf.get(id)));
+    // Said once in Activity when it comes, where the person sees what came back.
+    if (firstVisit && (await activity.setting(product, "first-visit")) === null) {
+      await activity.setSetting(product, "first-visit", new Date(firstVisit.at).toISOString());
+      await activity.record(product, { who: "Tract", kind: "number", said: firstVisit.line }).catch(() => undefined);
+    }
+    return {
+      channel: seed.channel,
+      site: seed.site,
+      drafts: FIRST_IDS.filter((id) => copy.some((a) => a.id === id)),
+      cadence: Object.keys(live).length ? cadenceOf(newestLive(Object.values(live)), Date.now()) : null,
+      firstVisit,
+      bet: firstVisit ? betFromFirst(seed.channel) : null,
+    };
+  };
   // Where a product's copy lives: its words in the .tract file, who it goes to in the store.
   const copyOf = async (product: string) => ({ db, product, file: await truth.fileOf(product) });
   // A person's approval, with where they said it (src/truth/yeses.ts).
@@ -651,7 +704,10 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       items.push({ id: "call", kind: "call", title: `The test ended ${day(bet.test.by)}. Keep it or kill it?`, sub: bet.count || (await betCount(product, bet)) ? `${await countNow(product, bet)} so far${bet.test.pass ? `, against ${bet.test.pass}` : ""}.` : `Nothing counted${bet.test.pass ? ` against ${bet.test.pass}` : ""}.`, ref: null });
     // A race that's been called (one version clearly ahead, or two weeks live): keep one?
     items.push(...(await raceCalls(product).catch(() => [])));
-    if (!bet?.says) items.push({ id: "bet", kind: "bet", title: "Write the bet", sub: "", ref: null });
+    // On a first run the bet waits for the first result, and is written from it (go-wide 7).
+    if (!bet?.says) {
+      if (!(await firstPending(product))) items.push({ id: "bet", kind: "bet", title: "Write the bet", sub: "", ref: null });
+    }
     // A bet under test that nothing has ever counted shows no line and no chance: count it once.
     else if (bet.stage === "testing" && bet.test?.by && bet.test.by >= today && !(await everCounted(product, bet))) {
       // Never a silent "not measured": the one smallest step that makes it countable, when there is one.
@@ -912,6 +968,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       count: await countNow(product, offer.bet),
       tally: (await betCount(product, offer.bet))?.tally ?? offer.bet?.tally ?? [],
       trail: await trailOf(product),
+      countCheck: await countChecks.get(product),
+      firstRun: await firstPending(product),
     };
   };
   // What gives a number a trail besides facts and readings: the offer and bet, what buyers said,
@@ -1068,6 +1126,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     activity,
     flags,
     changes,
+    count: countChecks,
+    firstRuns,
     proveFacts: (product, runner, o) => proveFacts(proving, runner, product, o),
     async observe(product, who, o = {}) {
       await activity.observe(product, MAIN_PAGE, who, await truth.architecture(product), o);
@@ -1265,6 +1325,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         activity: await activity.list(product, { limit: 80 }),
         runs: await activity.runs(product, history),
         checks: await checks(product),
+        count: await countChecks.get(product),
         trusted: (await activity.setting(product, "trust")) === "on",
         // How often each card changed today (since local midnight; Tract runs on the person's machine):
         // the cards that keep changing are the ones under-specified.
@@ -1276,7 +1337,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         ...(await (async () => {
           const live = await liveSinceOf(product, copy);
           const merging = (await liveStore.stamps(product)).filter((x) => !x.since && x.pr).map((x) => x.asset);
-          return { live, merging, channels: await channelsOf(product), askWhere: Object.keys(live).length > 0 && !(await liveStore.asked(product)) };
+          return { live, merging, channels: await channelsOf(product), askWhere: Object.keys(live).length > 0 && !(await liveStore.asked(product)), firstRun: await firstRunOf(product, copy, live, architecture, offer.bet) };
         })()),
         // Races on the open board: each arm's visits and sign-ups (or the bet's own kind) by ref, and who leads.
         races: racesOf(architecture, totals, countingFor(kindsOf(bindingOf(offer.bet))), (id) => Boolean(copy.find((a) => a.id === id && (a.published || a.delivered)))),

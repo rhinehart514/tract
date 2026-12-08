@@ -95,7 +95,7 @@ export function GoingLive({ ws, assets, onReload, solid = false, className }: { 
           );
         })}
       </ul>
-      {!copy.every((a) => ws.live?.[a.id]) && <p className="text-xs text-muted-foreground">Put it out yourself, then press It's live. Results are read every hour for two days, then daily.</p>}
+      {!copy.every((a) => ws.live?.[a.id]) && <p className="text-xs text-muted-foreground">Put it out yourself, then press It's live. Results are read every 5 minutes for the first hour, hourly for two days, then daily.</p>}
       {ws.channels?.says && (
         <p aria-label="Which channel brought sign-ups" className="text-sm text-foreground">
           {ws.channels.says}

@@ -1,6 +1,6 @@
 // Dates a person types, read the way they meant them. Pure; the web app and the server both use it.
 
-const iso = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+export const iso = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 // The day it is where the person is (YYYY-MM-DD, local time), now or at a given moment. The one
 // "today" every surface uses: the server, the CLI, MCP and the app. Never the UTC day: in the

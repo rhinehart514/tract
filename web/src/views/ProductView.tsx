@@ -21,6 +21,7 @@ import { ChangeReview } from "./board/ChangeReview";
 import { RunReviewSheet } from "./board/RunReview";
 import { pictureView, useReportView } from "@/lib/seenview";
 import { GoingLive } from "./board/GoLive";
+import { CountLine, FirstBet, FirstPost } from "./board/FirstPost";
 import { History, type HistoryRow } from "./board/History";
 import { awayLongEnough, CatchUp, lastSeen, LOOKED_MS, markSeen, sinceWords, type CatchUpStep } from "./board/CatchUp";
 import { CommandPalette, type PaletteItem } from "./board/CommandPalette";
@@ -1887,7 +1888,11 @@ export function ProductView({
   // The Claude tab: about the selection, or the whole GTM when nothing is selected.
   const claudeScope = selection;
   const claudeTalk = scopeOf(ws.requests, claudeScope);
-  const suggested = offer ? suggestBet(offer, new Date(now)) : null;
+  // The first run (go-wide 2 and 7): the five first posts come before the bet, and once the first result
+  // is in, the bet opens pre-filled from it.
+  const firstRun = ws.firstRun && !bet?.says ? ws.firstRun : null;
+  const firstPending = Boolean(firstRun && !firstRun.firstVisit);
+  const suggested = firstRun?.bet ?? (offer ? suggestBet(offer, new Date(now)) : null);
   // The box to ask Claude: at the foot of the Claude tab, and of an open card, which is where you ask about it.
   const composer = (
     <form
@@ -1959,7 +1964,9 @@ export function ProductView({
             <Decisions density="narrow" lead limit={4} label="Start here" product={ws.product} items={ws.waiting} bet={bet} proposal={ws.countProposal} actions={gateActions} onChanged={onReload} onOpen={(t) => openInbox(t.id)} onMore={() => setChecksOpen(true)} moreLabel={(n) => `+${n} in the Inbox`} />
           </section>
         )}
+        {claudeScope.length === 0 && firstRun && <FirstPost ws={ws} onReload={onReload} solid={!start} />}
         {claudeScope.length === 0 &&
+          !firstPending &&
           (bet && !editingBet && betWhole ? (
             // The bet's glance is its widget on the board; its detail opens here on demand, once.
             betOpen ? (
@@ -1977,15 +1984,16 @@ export function ProductView({
           ) : (
             <section aria-label="Write the bet" className="space-y-2 rounded-[18px] bg-background p-4 shadow-card ring-1 ring-border/60">
               <h3 className="text-sm font-semibold">{bet?.says ? "Change the bet" : `What is ${gtmName} betting on?`}</h3>
+              {!bet?.says && !firstRun && <CountLine ws={ws} />}
               {!bet?.says && suggested && (
                 <div className="space-y-2.5 rounded-tile bg-surface p-3 ring-1 ring-border">
-                  <p className="text-xs text-muted-foreground">From your file</p>
+                  <p className="text-xs text-muted-foreground">{firstRun?.bet ? "From your first result" : "From your file"}</p>
                   <p className="text-sm text-foreground">
                     {suggested.says}. Stop if fewer than {suggested.test.pass} by {new Date(`${suggested.test.by}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}.
                   </p>
                   <Button
                     size="sm"
-                    onClick={() => void api.setBet(ws.product, { stage: "testing", says: suggested.says, test: suggested.test, primary: "", log: [] }).then(onReload, (e: Error) => setError(e.message))}
+                    onClick={() => void api.setBet(ws.product, { stage: "testing", says: suggested.says, test: suggested.test, primary: firstRun?.bet?.primary ?? "", log: [] }).then(onReload, (e: Error) => setError(e.message))}
                   >
                     Use this bet
                   </Button>
@@ -2368,8 +2376,14 @@ export function ProductView({
           <h2 className="px-1 text-sm font-medium text-muted-foreground">Needs you · {queue.length}</h2>
           <Decisions density="narrow" lead full={phoneOpen !== null} label="Waiting on you, most pressing first" product={ws.product} items={phoneQueue} bet={bet} proposal={ws.countProposal} actions={gateActions} onChanged={onReload} onOpen={(t) => setPhoneOpen(phoneOpen === t.id ? null : t.id)} empty="All clear. Nothing waits on you." />
         </section>
-        {(!betWhole || editingBet) && (
+        {firstRun && (
+          <div className="border-b border-border px-4 py-4">
+            <FirstPost ws={ws} onReload={onReload} solid={false} />
+          </div>
+        )}
+        {(!betWhole || editingBet) && !firstPending && (
           <div className="border-b border-border px-4 py-3">
+            {firstRun?.bet && !bet?.says && <FirstBet product={ws.product} bet={firstRun.bet} onSaved={onReload} />}
             <BetSentence
               key={ws.product}
               product={ws.product}

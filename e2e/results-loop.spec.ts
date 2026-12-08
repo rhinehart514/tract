@@ -144,8 +144,8 @@ test("ship a new promise, put it live, race B against it, read hourly, and keep 
   const now = Date.now();
   const strelva = async (at: number) => (await tickOnce(gtm, runner, at)).find((t) => t.product === P);
   for (let h = 0; h < 3; h++) expect(await strelva(now + h * HOUR + 1000)).toMatchObject({ did: "pulled", result: { ok: true } });
-  // Half an hour after the last read, the next isn't due yet.
-  expect(await strelva(Date.now() + HOUR / 2)).toMatchObject({ did: "not_due" });
+  // Three minutes after the last read, the next isn't due yet (the first hour reads every five).
+  expect(await strelva(Date.now() + 3 * 60_000)).toMatchObject({ did: "not_due" });
 
   // The race shows each version's visits and sign-ups by its own ref.
   await page.goto(`/#/p/${P}/b/${bCard?.id}`);

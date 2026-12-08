@@ -155,6 +155,8 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       if (taken) throw new Error(`A product called "${taken.id}" already lives at ${taken.dir}. Give this one a different name.`);
       const { dir: repo, hook } = startRepo(at, { draft });
       const o = await gtm.truth.register(repo);
+      // Its first open drafts five first posts (src/canvas/firstpost.ts): the board's first step, not the bet.
+      await gtm.firstRuns.due(o.product);
       return text({
         product: o.product,
         promise: o.primaryPromise,

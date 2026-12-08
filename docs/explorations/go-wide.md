@@ -28,12 +28,12 @@ This build makes that one step.
 
 ## What to build
 
-1. **Can this product count?** Before anything goes out, Tract opens the product's site with a test ref and
+1. [x] **Can this product count?** Before anything goes out, Tract opens the product's site with a test ref and
    follows it to the sign-up: does the ref survive the page's analytics, and does a sign-up say which link
    brought it? If not, it says so in one line and offers a small pull request in the product's own code
    that fixes it (keep a short ref on the pageview, add it to the sign-up record). The person merges it;
    Tract never does. Strelva needed exactly this (PR 680).
-2. **First run is a first post.** `tract start` (and the empty board) ends on five drafts for the channel
+2. [x] **First run is a first post.** `tract start` (and the empty board) ends on five drafts for the channel
    the product is most likely to get its first visit from, each with its link, not on the bet form. Post
    one, press It's live, and the first hour is read every few minutes, so the first visit shows the same
    day: "First visit from your X post, 12 minutes after it went out."
@@ -49,11 +49,14 @@ This build makes that one step.
    worked. Person-only, never an MCP tool.
 6. **More places to draw copy.** Frames for a LinkedIn post, a Reddit post and a short video script (hook,
    three beats, the ask), each with limits from a cited source and date, like the others.
-7. **The bet comes after.** Once the first result is in, the bet form opens pre-filled from it: "One of
+7. [x] **The bet comes after.** Once the first result is in, the bet form opens pre-filled from it: "One of
    these kinds of customer brings 3 or more sign-ups by <date>."
 8. **The scoreboard.** Top of home: new revenue traced to links this month, and per hour of the person's
    time spent approving (from the yes log the lockdown added). It's the number that says whether this is
    working, and a page someone would share.
+
+Built on `wide/count` (2026-12-08): 1, 2 and 7, as `docs/canvas.md` describes them ("First run is a first
+post" and "Can this product count").
 
 ## Done means
 
