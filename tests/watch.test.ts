@@ -1,5 +1,5 @@
 // Watching a GTM change fast: the feed in words, agents' writes grouped into runs (kept or undone
-// as one), the trust switch, checkpoints, and the checks that run on every write.
+// as one), the trust switch, and the checks that run on every write.
 
 import { cpSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -130,28 +130,8 @@ describe("the trust switch", () => {
 
   it("can't be set, and runs can't be kept, by any agent tool", async () => {
     const names = Object.keys((buildServer(gtm) as unknown as { _registeredTools: Record<string, unknown> })._registeredTools);
-    expect(names).toEqual(expect.arrayContaining(["begin_run", "get_activity", "get_runs", "get_checks", "save_checkpoint", "list_checkpoints", "restore_checkpoint", "fork_gtm"]));
+    expect(names).toEqual(expect.arrayContaining(["begin_run", "get_activity", "get_runs", "get_checks"]));
     expect(names.some((n) => /trust|keep|settle|approve|undo_run/.test(n))).toBe(false);
-  });
-});
-
-describe("checkpoints", () => {
-  it("an agent going back to one takes back agents' cards and never a person's", async () => {
-    const mcp = session();
-    await mcp("save_checkpoint", { product: P, name: "before the blitz", agent: "Codex" });
-    await mcp("propose_architecture", { product: P, description: "blitz", architecture: await withCards(card("b1", "Blitz")), agent: "Codex" });
-    // The person adds a card of their own during the run.
-    await gtm.truth.saveProduction(P, await withCards(card("mine", "Mine")));
-    await mcp("restore_checkpoint", { product: P, checkpoint: "before the blitz", agent: "Codex" });
-    const ids = (await gtm.truth.architecture(P)).nodes.map((n) => n.id);
-    expect(ids).toContain("mine");
-    expect(ids).not.toContain("b1");
-  });
-
-  it("a fork copies the GTM and opens it, and the feed says so", async () => {
-    const r = await call("fork_gtm", { product: P, name: "Pricing blitz", agent: "Codex" });
-    expect((await gtm.truth.pages(P)).page).toBe(r.page);
-    expect((await gtm.activity.list(P)).some((l) => l.said === "Forked “Main” into “Pricing blitz”")).toBe(true);
   });
 });
 

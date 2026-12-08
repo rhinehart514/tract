@@ -56,7 +56,7 @@ afterEach(async () => {
 describe("tool names", () => {
   it("are all there, and none approves, confirms, commits or sends", () => {
     const names = Object.keys(t);
-    expect(names).toEqual(expect.arrayContaining(["comment_on_board", "group_notes", "draw_line", "get_openings", "show_working"]));
+    expect(names).toEqual(expect.arrayContaining(["comment_on_board", "group_notes", "get_openings", "show_working", "flag_cards"]));
     expect(names.some((x) => /approve|override|commit|confirm|send|execute|deliver|merge|mail|gmail/.test(x))).toBe(false);
   });
 });
@@ -115,24 +115,6 @@ describe("group_notes", () => {
     await expect(call("group_notes", { notes: ["n1", "agency-owners"], idea: "X", why: "Y" })).rejects.toThrow(/not a comment/);
     await expect(call("group_notes", { notes: ["n1", "gone"], idea: "X", why: "Y" })).rejects.toThrow(/No comment "gone"/);
     await expect(call("group_notes", { notes: ["n1", "n2"], idea: "X", why: "Y" })).rejects.toThrow(/different cards/);
-  });
-});
-
-describe("draw_line", () => {
-  it("leaves a comment on from for an opening, undoable; a conflict files a flag citing both", async () => {
-    const r = await call("draw_line", { from: "agency-owners", to: "website-check", kind: "opening", says: "They asked; it already does this." });
-    const c = await card(r.comment);
-    expect(c).toMatchObject({ kind: "note", by: "claude", on: "agency-owners", label: expect.stringMatching(/^An opening for “Free website check.*”: They asked; it already does this\.$/) });
-    const f = await call("draw_line", { from: "agency-owners", to: "website-check", kind: "conflicts", says: "The page says otherwise." });
-    expect(f.flag).toMatchObject({ card: "agency-owners", check: "coherence", says: "The page says otherwise.", cites: ["agency-owners", "website-check"], by: "Claude Code" });
-    expect((await gtm.flags.open("alpha")).map((x) => x.id)).toContain(f.flag.id);
-    const changes = await gtm.truth.history("alpha");
-    await gtm.truth.undo("alpha", changes.at(-1)?.at ?? "");
-    expect(await card(r.comment)).toBeUndefined();
-  });
-
-  it("refuses a card that isn't there", async () => {
-    await expect(call("draw_line", { from: "home", to: "nope", kind: "backs" })).rejects.toThrow(/No card "nope"/);
   });
 });
 

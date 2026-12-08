@@ -3,7 +3,7 @@
 //   - its .tract file (a person's save, Claude's MCP edits, copy, the offer): the repo
 //     folder is watched (writes land by rename, which a watch on the file itself misses),
 //     with a cheap mtime check each second as a safety net;
-//   - the store (requests and their steps, finds, proposals, alerts), written by this
+//   - the store (requests and their steps, finds, proposals), written by this
 //     server and by `tract mcp` in another process: Postgres says which table each commit
 //     changed (a trigger's NOTIFY, src/shared/schema.ts), and only then the small per-product
 //     signatures over those tables are compared to say which product and what kind changed.
@@ -51,16 +51,16 @@ const SIGNATURES: { kind: LiveKind; table: string; sql: string }[] = [
   { kind: "signals", table: "signal_outcomes", sql: "select product, count(*) n, max(id) m from signal_outcomes group by product" },
   { kind: "signals", table: "signal_pulls", sql: "select product, count(*) n, max(id) m from signal_pulls group by product" },
   { kind: "offer", table: "truth_proposals", sql: "select product, count(*) n, count(*) filter (where status = 'open') o from truth_proposals group by product" },
-  { kind: "offer", table: "canvas_alerts", sql: "select product, count(*) n, count(*) filter (where resolved_at is null) o from canvas_alerts group by product" },
+  // Flags Tract pinned from an event (copy out that still says a fact's old words) show in the Inbox.
+  { kind: "offer", table: "canvas_flags", sql: "select product, count(*) n, count(*) filter (where cleared_at is null) o from canvas_flags where by = 'tract' group by product" },
   // Who copy goes to lives here, its words in the file: a change to either is a change to the copy.
   { kind: "file", table: "truth_recipients", sql: "select product, count(*) n, md5(string_agg(asset || '|' || item || '|' || coalesce(recipient, '') || '|' || fill || '|' || coalesce(approved, '') || '|' || held || '|' || coalesce(delivered, ''), ';' order by asset, item)) h from truth_recipients group by product" },
   // A change to the product's code: proposed, prepared, waiting on the merge, merged.
   { kind: "offer", table: "code_changes", sql: "select product, count(*) n, md5(string_agg(id || ':' || status || ':' || pr_url, ';' order by id)) h from code_changes group by product" },
   { kind: "products", table: "products", sql: "select id product, name, dir, truth_version from products" },
-  // The feed: lines any process wrote (an agent on tract mcp, the CLI), runs, checkpoints, switches.
+  // The feed: lines any process wrote (an agent on tract mcp, the CLI), runs, switches.
   { kind: "activity", table: "activity", sql: "select product, max(id) m from activity group by product" },
   { kind: "activity", table: "agent_runs", sql: "select product, count(*) n, max(last_at) l from agent_runs group by product" },
-  { kind: "activity", table: "checkpoints", sql: "select product, count(*) n from checkpoints group by product" },
   { kind: "activity", table: "product_settings", sql: "select product, string_agg(key || '=' || value, ',' order by key) v from product_settings group by product" },
   // Claude's changes to the board, kept or waiting (src/truth/history.ts): keeping one writes no file.
   { kind: "file", table: "board_history", sql: "select product, count(*) n, max(id) m, sum(settled) s from board_history group by product" },

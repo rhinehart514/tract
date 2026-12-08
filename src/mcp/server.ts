@@ -12,7 +12,7 @@ import { ArchitectureSchema } from "../truth/architecture.ts";
 import { slugOf, startRepo } from "../truth/start.ts";
 import { SHIP_STEPS, STATUS_STEPS, THINK_STEPS, startSteps } from "./prompts.ts";
 import { ASSET_KIND_LABEL, ASSET_KINDS, CONFIDENCES, ENTITY_KINDS, RULE_KINDS, SIGNAL_KINDS } from "../core/types.ts";
-import { briefClaimId, FactChange } from "../truth/index.ts";
+import { briefClaimId } from "../truth/index.ts";
 import { proposalChanges } from "../core/ripple.ts";
 import { agentName } from "../canvas/activity.ts";
 import { registerChannelTools } from "./channels.ts";
@@ -38,20 +38,21 @@ const ARCH_LATEST = 8;
 import { CHANNELS, SUBJECT_KINDS } from "../core/types.ts";
 
 // What every harness (Claude Code, Codex, Cursor, T3 Code) is told when it connects.
-const INSTRUCTIONS = `Tract holds a product's go-to-market in its .tract file: the bet, the board, copy, facts tied to the code. The board holds five things: value cards (the promise, the price, the offer, a fact or a subject used as a value), fact cards (a claim and its proof in the code), copy cards (copy drawn in its real frame), number cards (results by ref, a tool's reading, the bet's count), and frames (named regions). A card only points; its words come from what it points at. Comments sit on a card or a frame. The lines between cards are drawn from what they point at. The person watches every change live in the Tract app.
+const INSTRUCTIONS = `Tract holds a product's go-to-market in its .tract file: the bet, one board, copy, facts tied to the code. The board holds five things: value cards (the promise, the price, the offer, a fact or a subject used as a value), fact cards (a claim and its proof in the code), copy cards (copy drawn in its real frame), number cards (results by ref, a tool's reading, the bet's count), and frames (named regions; a frame can set its own promise, price or offer for the copy inside it). A card only points; its words come from what it points at. Comments sit on a card or a frame. The lines between cards are drawn from what they point at. The person watches every change live in the Tract app.
 Working fast:
-- When the person gives you a go-to-market task, call begin_run first with what they asked, in a few words. Every change you make until the next begin_run is grouped under it, so they keep or undo your work as one run.
-- Before a big or risky pass, save_checkpoint; restore_checkpoint takes your cards back to it (the person's cards are never touched). To try something wild without touching the main GTM, fork_gtm first.
-- After a batch of changes, call get_checks and fix the reds (a bet with no stop rule, copy that fails its checks, a link that doesn't load).
+- When the person gives you a go-to-market task, call begin_run first with what they asked, in a few words. Every change you make until the next begin_run is grouped under it, so they keep or undo your work as one run. That run is how they go back.
+- get_view shows what the person is looking at (picture: true for a PNG of it); place_cards puts new cards there without landing on anything; bind_card points one of your cards at a value, copy, fact or number.
+- To try another angle without touching what's there, fork_cards races the cards (or a frame) side by side; the person keeps one arm.
+- After a batch of changes, call get_checks and fix the reds (a bet with no stop rule, copy that fails its checks, a link that doesn't load). check_board pins what fails to the card it's on.
 - Before writing copy for a channel, get_channels gives its current limits and rules, each with a source and date.
 - get_activity shows what changed since you last looked, from anyone: the person, other agents, the file edited by hand.
 - Results come back by ref: every link in copy carries ?ref=<copy id>. With a read-only tool (Stripe, Vercel, PostHog, Gmail), record what came back with record_outcome; get_outcomes shows the totals and the bet's count.
 Thinking on the board with the person:
 - Call get_openings and bring what you find in this order: openings first (something people asked for that is already true and nobody has said), then conflicts (two things that disagree), then drift (recent work that serves nothing on the board or the bet).
-- Place an opening as a comment: comment_on_board on the card or frame where it should be said, with an act; flag a conflict with draw_line kind conflicts, its says naming the disagreement (it lands as a flag on the card); ask about drift with comment_on_board on the nearest card or frame ("new work for the bet, or a detour?").
+- Place an opening with comment_on_board on the card or frame where it should be said, with an act; flag a conflict with flag_cards on the card that's wrong, citing both sides; ask about drift with comment_on_board on the nearest card or frame ("new work for the bet, or a detour?").
 - When several comments on one card say one thing, group_notes merges them. Answer a comment with comment_on_board on it.
 - While you work, show_working says on the board what you're doing and where.
-- get_view shows what the person is looking at (picture: true for a PNG of it); place_cards puts new cards there without landing on anything; bind_card points one of your cards at a value, copy, fact or number.
+- A fact's new words or proof, or a new fact: propose_claim_change. The person accepts it.
 You never approve copy, confirm facts, keep your own changes or send anything; the person does that in the app.`;
 
 const text = (v: unknown) => ({ content: [{ type: "text" as const, text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });
@@ -69,7 +70,6 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
   const register = server.registerTool.bind(server);
   server.registerTool = ((name: string, config: unknown, handler: (...a: unknown[]) => Promise<unknown>) =>
     register(name, config as never, (OUTSIDE.has(name) ? handler : (...a: unknown[]) => calls(() => handler(...a))) as never)) as typeof server.registerTool;
-  const run = (product: string, agent: string, inputs: string[], outputs: string[]) => gtm.logRun(product, agent, inputs, outputs);
   // Who's on the other end: an agent that names itself is that name; otherwise its client's ("Codex").
   const who = (agent: string): string => (agent && agent !== "agent" ? (agent.toLowerCase() === "claude" ? "Claude Code" : agent) : agentName(server.server.getClientVersion()?.name));
   // This connection's run per product: begin_run starts one; writes without one join the agent's recent run.
@@ -99,13 +99,13 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
   registerEvidenceTools(server, gtm, people);
   registerOutcomeTools(server, gtm, (agent) => who(agent));
   registerRelationshipTools(server, gtm, people);
-  registerClaimTools(server, gtm, { who, logRun: run, runOf });
-  registerSubjectTools(server, gtm, { who, logRun: run, runOf });
-  registerThinkTools(server, gtm, people, { who, runOf, logRun: run });
+  registerClaimTools(server, gtm, { who, runOf });
+  registerSubjectTools(server, gtm, { who, runOf });
+  registerThinkTools(server, gtm, people, { who, runOf });
   registerPriceTools(server, gtm, (agent) => who(agent));
   registerFlagTools(server, gtm, { who, runOf });
-  registerRaceTools(server, gtm, { who, runOf, logRun: run });
-  registerViewTools(server, gtm, { who, runOf, logRun: run });
+  registerRaceTools(server, gtm, { who, runOf });
+  registerViewTools(server, gtm, { who, runOf });
 
   // ------------------------------------------------------------------ start
 
@@ -148,16 +148,14 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
           .array(z.object({ id: z.string().min(1).max(40), text: z.string().min(3).max(200), source: z.string().min(1).max(200) }))
           .min(1)
           .max(8),
-        agent: z.string().default("agent"),
       }),
     },
-    async ({ dir, agent, ...draft }) => {
+    async ({ dir, ...draft }) => {
       const at = dir ?? process.cwd();
       const taken = (await gtm.truth.list()).find((p) => p.id === slugOf(draft.name) && p.dir !== at);
       if (taken) throw new Error(`A product called "${taken.id}" already lives at ${taken.dir}. Give this one a different name.`);
       const { dir: repo, hook } = startRepo(at, { draft });
       const o = await gtm.truth.register(repo);
-      await run(o.product, agent, [`repo:${repo}`], [`${o.product}.tract`]);
       return text({
         product: o.product,
         promise: o.primaryPromise,
@@ -247,16 +245,6 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
   );
 
   server.registerTool(
-    "get_coherence_alerts",
-    {
-      title: "Get coherence alerts",
-      description: "Open alerts: a fact whose proof changed in the code, and copy that states a fact the code no longer backs.",
-      inputSchema: z.object({ product: z.string() }),
-    },
-    async ({ product }) => text(await gtm.canvas.alerts(product)),
-  );
-
-  server.registerTool(
     "add_signal",
     {
       title: "Add a signal",
@@ -292,7 +280,6 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
         entity: a.entity,
       });
       if (a.card) await gtm.truth.linkEvidence(a.product, a.card, r.signal.id);
-      await run(a.product, a.agent, [`source:${a.source_name}`], [...(r.created ? [`signal:${r.signal.id}`] : []), ...(a.card ? [`card:${a.card}`] : [])]);
       return text({ ...(r.created ? { added: r.signal } : { duplicate: r.signal }), ...(a.card ? { pinned: a.card } : {}), untrusted: UNTRUSTED_NOTE });
     },
   );
@@ -360,7 +347,6 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       const runId = await runOf(a.product, agent, a.request_id);
       const asset = await gtm.assets.suggest(a.product, a.asset_id, { kind: a.kind, card: a.card ?? null, file: a.file ?? null, to: a.to ?? null, replies: a.replies, items: a.items, title: a.title, body: a.body, why: a.why, by: a.agent, run: runId });
       if (a.request_id) await gtm.requests.attach(a.request_id, `Suggested new words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}: ${a.why}`, a.agent);
-      await run(a.product, a.agent, [], [`asset:${a.asset_id}`]);
       const page = await pageOf(a.product);
       await gtm.activity.record(a.product, { page, who: agent, kind: "copy", said: `Suggested words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}`, cards: asset.card ? [asset.card] : [], run: runId });
       return text({ suggested: asset, failing: (await gtm.assets.verdict(a.product, { id: asset.id, kind: asset.kind, card: asset.card, gtm: asset.gtm, items: asset.items, to: asset.to, title: asset.suggested?.title ?? "", body: asset.suggested?.body ?? "" })).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
@@ -384,7 +370,6 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       delete ws.activity;
       delete ws.runs;
       delete ws.heat;
-      delete ws.checkpoints;
       const full = new Set(detail);
       const results = ws.recentResults ?? [];
       const requests = ws.requests ?? [];
@@ -446,7 +431,6 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       const did = [change.added.length && `added ${change.added.length}`, change.changed.length && `changed ${change.changed.length}`, change.removed.length && `removed ${change.removed.length}`].filter(Boolean).join(", ") || "changed nothing";
       const left = change.kept.length ? ` Left ${change.kept.length} of the person's cards as they are: ${change.kept.join(", ")}.` : "";
       if (request_id) await gtm.requests.attach(request_id, `${description} (${did}.)${left}`, named);
-      await run(product, named, [], [`board:${change.at || "unchanged"}`]);
       const now = await gtm.workspace(product);
       return text({ ...change, ...(subjects?.length ? { addedSubjects } : {}), summary: `${did}.${left}`, cards: now.cards, wires: now.wires, rev: now.rev, checks: await checkLine(product) });
     },
@@ -479,13 +463,11 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
         value: z.number().finite(),
         period: z.string().max(40).default(""),
         source: z.string().min(1).max(60),
-        agent: z.string().default("agent"),
       }),
     },
-    async ({ product, node_id, label, value, period, source, agent }) => {
+    async ({ product, node_id, label, value, period, source }) => {
       if (!(await gtm.truth.architecture(product)).nodes.some((n) => n.id === node_id)) throw new Error(`No node "${node_id}" in production. Use an id from get_architecture.`);
       const r = await gtm.readings.record({ product, nodeId: node_id, label, value, period, source });
-      await run(product, agent, [`source:${source}`], [`reading:${node_id}:${label}`]);
       const moved = r.before === null ? "" : r.value > r.before ? `, up from ${r.before}` : r.value < r.before ? `, down from ${r.before}` : ", no change";
       await gtm.activity.record(product, { page: await pageOf(product), who: source, kind: "number", said: `${label}: ${r.value}${period ? ` ${period}` : ""}${moved}`, cards: [node_id] });
       return text(r);
@@ -515,7 +497,6 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       const b = await gtm.board.brief(product, node_id, t, agent, next);
       // The read itself is a belief by this agent: its history stays when the next brief replaces it.
       if (t.trim()) await gtm.truth.recordBelief(product, briefClaimId(node_id), b.text, who(agent), confidence);
-      await run(product, agent, [], [`brief:${node_id || "product"}`]);
       if (next) {
         const page = await pageOf(product);
         const runId = await runOf(product, who(agent));
@@ -557,36 +538,6 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
   );
 
   server.registerTool(
-    "propose_fact_change",
-    {
-      title: "Propose a fix to a fact",
-      description:
-        "When code changed what a fact says or where it's proven, propose new wording, a new proof (path#phrase from the code), or dropping it. A person accepts it. The fact is the claim id from get_offer. A proof is a file in the repo and words that appear in it exactly, like src/billing.ts#PRO_PRICE. Pick words that survive small edits (a function, constant or route name, a string the user sees, a comment), never a slice of a regular expression. It's checked now, so a phrase that isn't in the file is refused. Say in rationale, in one plain sentence first, what changed in the code.",
-      inputSchema: z
-        .object({
-          product: z.string(),
-          claim: z.string().min(1).max(80),
-          text: z.string().max(300).optional(),
-          proof: z.string().max(300).optional(),
-          drop: z.literal(true).optional(),
-          rationale: z.string().min(1).max(1000),
-          agent: z.string().default("agent"),
-          request_id: z.number().int().optional(),
-        })
-        .refine((a) => a.text !== undefined || a.proof !== undefined || a.drop, "Give text, proof, or drop: true."),
-    },
-    async ({ product, claim, text: words, proof, drop, rationale, agent, request_id }) => {
-      // The same check the proposal itself gets, so a bad one is refused here, in plain words. A fact
-      // change is a claim change (propose_claim_change): accepting it supersedes the fact.
-      const change = FactChange.parse({ claim, text: words, proof, drop });
-      const p = await gtm.truth.propose(product, "fact", change, rationale, agent, { run: await runOf(product, who(agent), request_id) });
-      if (request_id) await gtm.requests.attach(request_id, drop ? `Suggested dropping the fact: ${rationale}` : `Suggested a fix to the fact: ${rationale}`, agent);
-      await run(product, agent, [`claim:${change.claim}`], [`proposal:${p.id}`]);
-      return text({ proposed: p, next: "A person accepts or rejects it in the app." });
-    },
-  );
-
-  server.registerTool(
     "propose_code_change",
     {
       title: "Propose a change to the product's code",
@@ -605,7 +556,6 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     async ({ product, title, change, why, card, agent, request_id }) => {
       if (card && !(await gtm.truth.architecture(product)).nodes.some((n) => n.id === card)) throw new GtmError(`No card "${card}" on the board. Use an id from get_architecture, or leave card out.`, 422, "unknown_card");
       const made = await gtm.changes.propose(product, { title, change, why, card, by: who(agent), run: await runOf(product, who(agent), request_id) });
-      await run(product, agent, [...(card ? [card] : []), ...(request_id ? [`request:${request_id}`] : [])], [`change:${made.id}`]);
       return text({ proposed: { id: made.id, title: made.title, status: made.status }, next: "The person decides whether Claude prepares it as a pull request; their merge is the yes." });
     },
   );
@@ -661,56 +611,6 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       inputSchema: z.object({ product: z.string() }),
     },
     async ({ product }) => text(await gtm.checksNow(product)),
-  );
-
-  server.registerTool(
-    "save_checkpoint",
-    {
-      title: "Save a checkpoint",
-      description: "Save the open GTM's board under a name before a big or risky pass, so you (or the person) can go back to it.",
-      inputSchema: z.object({ product: z.string(), name: z.string().min(1).max(80), agent: z.string().default("agent") }),
-    },
-    async ({ product, name, agent }) => text(await gtm.activity.saveCheckpoint(product, await pageOf(product), name, who(agent), await gtm.truth.architecture(product))),
-  );
-
-  server.registerTool(
-    "list_checkpoints",
-    { title: "List checkpoints", description: "Saved boards for this product, newest first, with the GTM each belongs to.", inputSchema: z.object({ product: z.string() }) },
-    async ({ product }) => text(await gtm.activity.checkpoints(product)),
-  );
-
-  server.registerTool(
-    "restore_checkpoint",
-    {
-      title: "Go back to a checkpoint",
-      description:
-        "Take the open GTM's board back to a checkpoint, by id or name. Like any change of yours: cards a person wrote stay exactly as they are, and the person can undo it. Use it when a pass went wrong and get_checks went red.",
-      inputSchema: z.object({ product: z.string(), checkpoint: z.union([z.number().int(), z.string().min(1).max(80)]), agent: z.string().default("agent") }),
-    },
-    async ({ product, checkpoint, agent }) => {
-      const as = who(agent);
-      await gtm.restoreCheckpoint(product, checkpoint, as, { run: await runOf(product, as) });
-      return text({ ok: true, checks: await checkLine(product) });
-    },
-  );
-
-  server.registerTool(
-    "fork_gtm",
-    {
-      title: "Fork the GTM",
-      description:
-        "Copy the open GTM into a new one and open it, to try something bold without touching the original. The fork takes the GTM's own offer with it (promise, price, offer line, groups of buyers); change it there with propose_offer_change and gtm. The person sees it open, and can put the two side by side in Compare. Your next changes land on the fork.",
-      inputSchema: z.object({ product: z.string(), name: z.string().min(1).max(80), agent: z.string().default("agent") }),
-    },
-    async ({ product, name, agent }) => {
-      const pages = await gtm.truth.pages(product);
-      const from = pages.pages.find((p) => p.id === pages.page)?.name ?? "";
-      const id = await gtm.truth.addPage(product, name, true);
-      const runId = await runOf(product, who(agent));
-      await gtm.activity.record(product, { page: id, who: who(agent), kind: "page", said: `Forked “${from}” into “${name.trim()}”`, run: runId });
-      await gtm.observe(product, who(agent));
-      return text({ page: id, from, next: "Your changes now land on the fork." });
-    },
   );
 
   return server;

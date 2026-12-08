@@ -236,7 +236,6 @@ describe("proof on a web page", () => {
     page.body = html("Strelva pricing", "Pro is $59 a month.");
     const c = await claim("price.pro");
     expect(c?.status).toBe("stale");
-    expect((await gtm.canvas.alerts("ev")).some((a) => a.kind === "claim_changed")).toBe(true);
   });
 
   it("a network failure says it couldn't check and keeps the last status", async () => {

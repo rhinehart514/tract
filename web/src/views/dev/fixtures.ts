@@ -174,7 +174,6 @@ export const ws: Workspace = {
     checks: [{ id: "numbers", level: "warn", title: "1 number has nothing measuring it", detail: "“Sign-ups”. Connect a tool that counts it.", card: "visits", asset: null }],
     passed: ["Bet", "Copy", "Facts", "Links", "Frames"],
   },
-  checkpoints: [{ id: 1, page: "main", name: "Before the pricing blitz", by: "you", at: AT, cards: 22 }],
   trusted: false,
   heat: { "hero-card": 5, promise: 2 },
   results: {},
@@ -186,7 +185,7 @@ export const ws: Workspace = {
   pinned: [],
 };
 
-export const empty: Workspace = { ...ws, cards: [], wires: [], architecture: { nodes: [] }, history: [], requests: [], assets: [], waiting: [], said: {}, readings: {}, briefs: {}, bet: null, activity: [], runs: [], checks: { status: "pass", checks: [], passed: ["Bet", "Copy", "Facts", "Links", "Numbers", "Frames"] }, checkpoints: [], heat: {} };
+export const empty: Workspace = { ...ws, cards: [], wires: [], architecture: { nodes: [] }, history: [], requests: [], assets: [], waiting: [], said: {}, readings: {}, briefs: {}, bet: null, activity: [], runs: [], checks: { status: "pass", checks: [], passed: ["Bet", "Copy", "Facts", "Links", "Numbers", "Frames"] }, heat: {} };
 
 // Every card resolved and wired the way the server does it (core/cards.ts).
 const OFFER = ws.pages[0]?.offer;

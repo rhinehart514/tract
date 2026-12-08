@@ -54,7 +54,8 @@ export const ClaimChange = z
   .refine((c) => c.drop || [c.text, c.proof, c.evidence, c.value, c.unit, c.confidence, c.subject].some((v) => v !== undefined), "Give new words, a new proof, evidence, a value, a confidence, a subject, or drop: true.")
   .refine((c) => !(c.drop && [c.text, c.proof, c.evidence, c.value, c.unit, c.confidence, c.kind, c.subject].some((v) => v !== undefined)), "Dropping a claim takes nothing else.");
 export type ClaimChange = z.output<typeof ClaimChange>;
-// The older, narrower form (propose_fact_change): a fact's new words, new proof, or dropping it.
+// The older, narrower form (kind fact, from before propose_claim_change): a fact's new words, new
+// proof, or dropping it. Proposals of this kind may still be open, so they still validate.
 // Every fact change is also a claim change.
 export const FactChange = z
   .object({ claim: z.string().trim().min(1).max(80).transform((s) => s.toLowerCase()), text: z.string().trim().min(3).max(300).optional(), proof: z.string().trim().max(300).optional(), drop: z.literal(true).optional() })

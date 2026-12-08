@@ -30,7 +30,6 @@ const takenAt = (file: string): number => Number(/-(\d+)\.png$/.exec(file)?.[1] 
 export interface ViewDeps {
   who: (agent: string) => string;
   runOf: (product: string, agent: string, request?: number) => Promise<string>;
-  logRun: (product: string, agent: string, inputs: string[], outputs: string[]) => Promise<void>;
   // Takes the picture of a view; tests pass their own. Without one, Playwright's Chromium is used.
   picture?: TakePicture;
 }
@@ -371,11 +370,9 @@ export const registerViewTools = (server: McpServer, gtm: Gtm, d: ViewDeps): voi
       const ops: BoardOp[] = nodes.map((n): BoardOp => ({ op: "add", card: card(n), place: { at: n.at } }));
       const res = await gtm.truth.applyOps(product, { base: await gtm.truth.rev(product), ops, by: named, why: why.trim(), run: runId }, { settled });
       if (!res.ok) throw new GtmError(`${res.cards.join(", ")} left the board while placing, so nothing was placed. Read the board again and retry.`, 409, "card_gone");
-      const change = res.change;
       for (const r of landing) if (r.draft && r.node.copy) await gtm.assets.save(product, r.node.copy, { card: r.node.id });
       await gtm.observe(product, agent, { run: runId });
       if (request_id) await gtm.requests.attach(request_id, `${why.trim()} (placed ${nodes.length} card${nodes.length === 1 ? "" : "s"}.)`, named);
-      await d.logRun(product, named, [], [`board:${change.at || "unchanged"}`, ...landing.flatMap((r) => (r.draft && r.node.copy ? [`asset:${r.node.copy}`] : []))]);
       return out({
         placed: landing.map((r) => {
           const p = at.get(r.node.id) as { at: Point; size: Point; note?: string };
@@ -431,7 +428,6 @@ export const registerViewTools = (server: McpServer, gtm: Gtm, d: ViewDeps): voi
       if (!r.ok) throw noCard(card);
       await gtm.observe(product, agent, { run: runId });
       if (request_id) await gtm.requests.attach(request_id, why.trim(), named);
-      await d.logRun(product, named, [`card:${card}`], [`card:${card}`]);
       const resolved = (await gtm.workspace(product)).cards.find((c) => c.id === card);
       return out({ card: resolved ?? null, ...(wasNote ? { was: "note" } : {}), rev: r.rev });
     },

@@ -182,7 +182,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       await gtm.confirmClaim(c.req.param("product"), c.req.param("claim"));
       return c.json(await gtm.truth.offer(c.req.param("product")));
     })
-    // A person takes a fact out of the .tract file. Agents can only suggest it (propose_fact_change).
+    // A person takes a fact out of the .tract file. Agents can only suggest it (propose_claim_change).
     .delete("/api/products/:product/claims/:claim", async (c) => {
       await gtm.dropClaim(c.req.param("product"), c.req.param("claim").toLowerCase());
       return c.json(await gtm.truth.offer(c.req.param("product")));
@@ -295,7 +295,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       return c.json(await ws(c.req.param("product")));
     })
     // Watching the GTM: its checks (links checked now, up to a few seconds), a run kept or undone
-    // as one, the trust switch, checkpoints, and the day's boards to replay.
+    // as one, the trust switch, and the day's boards to replay.
     .get("/api/products/:product/checks", async (c) => c.json(await gtm.checksNow(c.req.param("product"))))
     // The opt-in reality check: the person runs the board's checks over a selection, a frame or the
     // board, and says a flag isn't a problem. Flags are findings; nothing here approves anything.
@@ -319,15 +319,6 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     // Only a person sets this, here. No agent tool can.
     .put("/api/products/:product/trust", valid("json", z.object({ on: z.boolean() })), async (c) => {
       await gtm.setTrusted(c.req.param("product"), c.req.valid("json").on);
-      return c.json(await ws(c.req.param("product")));
-    })
-    .post("/api/products/:product/checkpoints", valid("json", z.object({ name: z.string().max(80).default("") })), async (c) => {
-      const P = c.req.param("product");
-      await gtm.activity.saveCheckpoint(P, await pageOf(P), c.req.valid("json").name, "you", await gtm.truth.architecture(P));
-      return c.json(await ws(P));
-    })
-    .post("/api/products/:product/checkpoints/:id/restore", async (c) => {
-      await gtm.restoreCheckpoint(c.req.param("product"), id(c.req.param("id")), "you");
       return c.json(await ws(c.req.param("product")));
     })
     // From `since` (the start of the person's own day, which only their browser knows), else the last `hours`.
@@ -601,7 +592,6 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       const b = c.req.valid("json");
       return c.json(await gtm.signal.dismiss(b.signalIds, b.reason));
     })
-    .post("/api/signals/:id/reopen", async (c) => c.json(await gtm.signal.reopen(id(c.req.param("id")))))
 
     // Races on the board (src/truth/races.ts). The person forks a card or a group into arms beside it,
     // keeps one arm (only here: no agent tool keeps an arm), and undoes either from the toast.

@@ -85,7 +85,6 @@ export const api = {
   decide: (id: number, decision: "accepted" | "rejected"): Promise<Proposal> => call(r.proposals[":id"].$post({ param: { id: String(id) }, json: { decision } })),
 
   dismiss: (signalIds: number[], reason: string): Promise<Signal[]> => call(r.signals.dismiss.$post({ json: { signalIds, reason } })),
-  reopen: (id: number): Promise<Signal> => call(r.signals[":id"].reopen.$post({ param: { id: String(id) } })),
 
   // Where each person or company stands with a product: people data, read from this machine only.
   people: (product: string): Promise<{ product: string; relationships: Relationship[] }> => call(r.products[":product"].people.$get({ param: { product } })),
@@ -108,13 +107,11 @@ export const api = {
   undo: (product: string, at: string): Promise<Workspace> => call(r.products[":product"].history.undo.$post({ param: { product }, json: { at } })),
   // Keep one of Claude's changes: its cards stop being marked, in every window.
   keepChange: (product: string, at: string): Promise<Workspace> => call(r.products[":product"].history.keep.$post({ param: { product }, json: { at } })),
-  // Watching it change: the checks (links checked now), runs kept or undone as one, the trust switch, checkpoints, replay.
+  // Watching it change: the checks (links checked now), runs kept or undone as one, the trust switch, replay.
   checks: (product: string): Promise<GtmChecks> => call(r.products[":product"].checks.$get({ param: { product } })),
   keepRun: (product: string, run: string): Promise<Workspace> => call(r.products[":product"].runs[":run"].keep.$post({ param: { product, run } })),
   undoRun: (product: string, run: string): Promise<Workspace> => call(r.products[":product"].runs[":run"].undo.$post({ param: { product, run } })),
   setTrust: (product: string, on: boolean): Promise<Workspace> => call(r.products[":product"].trust.$put({ param: { product }, json: { on } })),
-  saveCheckpoint: (product: string, name: string): Promise<Workspace> => call(r.products[":product"].checkpoints.$post({ param: { product }, json: { name } })),
-  restoreCheckpoint: (product: string, id: number): Promise<Workspace> => call(r.products[":product"].checkpoints[":id"].restore.$post({ param: { product, id: String(id) } })),
   // The opt-in reality check: run the board's checks over a selection, a frame or the board; say a flag isn't a problem.
   checkBoard: (product: string, scope: { cards: string[] } | { frame: string } | { board: true }): Promise<{ check: CheckResult; workspace: Workspace }> => call(r.products[":product"].check.$post({ param: { product }, json: { scope } })),
   clearFlag: (product: string, id: number): Promise<Workspace> => call(r.products[":product"].flags[":id"].clear.$post({ param: { product, id: String(id) } })),

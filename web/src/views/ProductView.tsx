@@ -933,8 +933,6 @@ export function ProductView({
   const checks = checked && checked.for === ws ? checked.checks : ws.checks;
   const [checksOpen, setChecksOpen] = useState(() => view.look);
   const [gtmOpen, setGtmOpen] = useState(false);
-  // The checkpoints show in Activity only when asked for from ⌘K.
-  const [checkpointsShown, setCheckpointsShown] = useState(false);
   // A link or Back changed what the panels show: follow it. Then the address follows the panels.
   const [viewSeen, setViewSeen] = useState(view);
   if (view !== viewSeen) {
@@ -1003,12 +1001,9 @@ export function ProductView({
       onCard={showCards}
       onKeepRun={(run) => void api.keepRun(ws.product, run).then(onReload, (e: Error) => setError(e.message))}
       onUndoRun={(run) => void api.undoRun(ws.product, run).then(onReload, (e: Error) => setError(e.message))}
-      checkpoints={checkpointsShown}
       onHistory={() => setHistoryOpen(true)}
       onReviewRun={setReviewing}
       onTrust={(on) => void api.setTrust(ws.product, on).then(onReload, (e: Error) => setError(e.message))}
-      onSaveCheckpoint={(name) => void api.saveCheckpoint(ws.product, name).then(() => (onReload(), toast.show("Checkpoint saved")), (e: Error) => setError(e.message))}
-      onRestoreCheckpoint={(id, name) => void api.restoreCheckpoint(ws.product, id).then(() => (onReload(), toast.show(`Back to “${name}”. ⌘Z or History takes it back.`)), (e: Error) => setError(e.message))}
       onAsk={(cards, instruction, asked) => {
         askToNotify();
         setTab("claude");
@@ -1052,17 +1047,8 @@ export function ProductView({
     ...(selection.length ? [{ id: "fork", label: selection.length === 1 ? "Fork: race this card side by side" : `Fork: race these ${selection.length} cards side by side`, run: () => races.fork(selection, raceNameFor(selection, prod.nodes, ws.cards)) }] : []),
     ...(last ? [{ id: "undo-claude", label: "Undo Claude's last change", run: undoClaude }] : []),
     { id: "checks", label: `Checks: ${checks.status === "pass" ? "all pass" : `${checks.checks.length} to look at`}`, run: () => setChecksOpen(true) },
-    { id: "activity", label: "Activity: every write, runs, checkpoints", run: () => setTab("activity") },
+    { id: "activity", label: "Activity: every write and run", run: () => setTab("activity") },
     { id: "replay", label: "Replay today", run: startReplay },
-    { id: "checkpoint", label: "Save a checkpoint", run: () => void api.saveCheckpoint(ws.product, "").then(() => (onReload(), toast.show("Checkpoint saved")), (e: Error) => setError(e.message)) },
-    {
-      id: "checkpoints",
-      label: `Checkpoints: go back to one${ws.checkpoints.length ? ` (${ws.checkpoints.length})` : ""}`,
-      run: () => {
-        setCheckpointsShown(true);
-        setTab("activity");
-      },
-    },
     { id: "gtms", label: `GTMs: ${ws.pages.length > 1 ? "open, add, rename" : "add one to try something"}`, run: () => setGtmOpen(true) },
     { id: "fork", label: "Fork this GTM to try something", run: () => void api.addPage(ws.product, `${ws.pages.find((x) => x.id === ws.page)?.name ?? "Main"} (fork)`, true).then(onReload, (e: Error) => setError(e.message)) },
     { id: "settings", label: "Settings", run: onTools },
@@ -1822,7 +1808,6 @@ export function ProductView({
         { label: "Fit everything", keys: "⇧1", run: () => canvas.current?.fit() },
         { label: "Overview: each frame's totals", keys: "⌘−", disabled: !(prod.frames ?? []).length, run: () => canvas.current?.overview() },
         "-",
-        { label: "Save a checkpoint", run: () => void api.saveCheckpoint(ws.product, "").then(() => (onReload(), toast.show("Checkpoint saved")), (e: Error) => setError(e.message)) },
         { label: "Replay today", run: startReplay },
         "-",
         { label: "Find anything", keys: "⌘K", run: () => setPalette(true) },

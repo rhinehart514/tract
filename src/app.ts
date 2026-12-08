@@ -24,7 +24,7 @@ import { basename } from "node:path";
 import { checkpointsOf, checkpointWords, chanceShort, nextCheckpoint, paceInput, paceOf, paceWords, perWeek, primaryOf } from "./core/bet.ts";
 import { bindingOf, kindsOf, boundWords, countBet, countsItself, countsProducts, proposeBinding, type BoundCount, type CountProposal } from "./core/binding.ts";
 import { codeTools, codeToolsNow } from "./truth/codetools.ts";
-import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
+import { coherence } from "./canvas/coherence.ts";
 import { localDay } from "./core/dates.ts";
 import { daysLeftOf, findDecisions, groupDecisions, rankDecisions, rankItems, reconfirmDue, reconfirmItem, type Decision, type DecisionSource } from "./core/decide.ts";
 import { createAgentRequests, type AgentRequests } from "./canvas/requests.ts";
@@ -32,11 +32,10 @@ import { createBoard, type Board } from "./canvas/board.ts";
 import { channelInfo, outgoing, TOO_LONG_FOR } from "./core/channels.ts";
 import { checkCopy, knownOf, type Verdict } from "./core/checks.ts";
 import { audienceOf } from "./core/rulecheck.ts";
-import { ASSET_CHANNEL, ASSET_KIND_LABEL, CLAIM_KIND_WORD, isDraftNote, type AgentRequest, type Asset, type AssetItem, type AssetKind, type Claim, type GateItem, type Quote, type CLAIM_STATUSES, type PortfolioRow, type Workspace, type ProductSummary, type Proposal, type Run, type State, type SubjectView, type SurfacePreview } from "./core/types.ts";
+import { ASSET_CHANNEL, ASSET_KIND_LABEL, CLAIM_KIND_WORD, isDraftNote, type AgentRequest, type Asset, type AssetItem, type AssetKind, type Claim, type GateItem, type Quote, type CLAIM_STATUSES, type PortfolioRow, type Workspace, type ProductSummary, type Proposal, type State, type SubjectView, type SurfacePreview } from "./core/types.ts";
 import { domainOf } from "./core/subjects.ts";
 import { GtmError } from "./shared/errors.ts";
 import { eventBus, type EventBus } from "./shared/events.ts";
-import { json, num, str } from "./shared/sql.ts";
 import type { WorkspaceStore } from "./core/store.ts";
 import { createRows, type RowEntry } from "./home.ts";
 import { backfillSignalEvidence, createLiveSignal, type LiveSignal } from "./signal/index.ts";
@@ -78,7 +77,6 @@ import type { ArchNode, Architecture, Check, GtmChecks, Offer } from "./core/typ
 export interface Gtm {
   truth: ProductTruth;
   signal: LiveSignal;
-  canvas: StrategyCanvas;
   events: EventBus;
   previews: Previews;
   // Pictures of pages, taken when a snapshot is (when this machine has a browser for it).
@@ -115,7 +113,6 @@ export interface Gtm {
   // Flags a check someone ran, or an agent's judgment, pinned to cards (src/canvas/flags.ts).
   flags: Flags;
 
-  logRun(product: string, agent: string, inputs: string[], outputs: string[]): Promise<void>;
   // The board as it is now, compared with the last one seen: what changed goes in the feed.
   observe(product: string, who: string, o?: { run?: string | null; lead?: string }): Promise<void>;
   // Remember the board as it is before a write, the first time Tract sees this GTM.
@@ -137,10 +134,6 @@ export interface Gtm {
   // The person's switch: Claude's board changes are kept as they land. Off unless they turn it on.
   trusted(product: string): Promise<boolean>;
   setTrusted(product: string, on: boolean): Promise<void>;
-  // Put a checkpoint's board back. A person's restore takes the whole board back; an agent's
-  // only takes back agents' cards, like any agent change.
-  restoreCheckpoint(product: string, checkpoint: number | string, by: string, o?: { run?: string | null }): Promise<Architecture>;
-  runs(): Promise<Run[]>;
 
   // Human use cases that cross contexts.
   confirmClaim(product: string, claimId: string): Promise<void>;
@@ -287,19 +280,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     return listAssets(copy);
   };
 
-  const logRun: Gtm["logRun"] = async (product, agent, inputs, outputs) => {
-    const version = (await truth.offer(product)).version;
-    await db.run("insert into runs (product, agent, inputs, outputs, truth_version) values (?, ?, ?, ?, ?)", product, agent, JSON.stringify(inputs), JSON.stringify(outputs), version);
-  };
-
   await backfillSignalEvidence(db, evidence);
   const signal = createLiveSignal(db, events, { offer: (p) => truth.offer(p) }, evidence);
 
-  const canvas = createCanvas(db, {
-    offer: (p) => truth.offer(p),
-    assets: assetsOf,
-    products: async () => (await truth.list()).map((p) => p.id),
-  });
 
   // What the board's checks read (src/core/flagchecks.ts): the open GTM's board resolved, its copy and
   // facts, and what backs a number besides them (readings, what buyers said).
@@ -333,17 +316,25 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     },
   });
 
+  // Copy that says what the product no longer backs: copy stating a fact whose proof moved or went
+  // (worked out now, src/canvas/coherence.ts), and copy already out that still says a fact's old words
+  // (a flag Tract pinned when the fact changed; it ends once that copy goes out again with new words).
+  const outdatedOf = async (product: string, offer: Offer, copy: Asset[]): Promise<{ key: string; message: string; asset: string }[]> => {
+    const outNow = new Map(copy.map((a) => [a.id, a.published?.hash ?? a.delivered?.hash ?? ""]));
+    const pinned = (await flags.pinned(product, "drift")).filter((f) => {
+      const out = f.cites.find((c) => c.startsWith("out:"))?.slice(4);
+      return out === undefined || outNow.get(f.card) === out;
+    });
+    return [
+      ...coherence(offer, copy).map((f) => ({ key: f.key, message: f.message, asset: f.refs.find((r) => r.startsWith("asset:"))?.slice(6) ?? "" })),
+      ...pinned.map((f) => ({ key: `flag-${f.id}`, message: f.says, asset: f.card })),
+    ];
+  };
+
+
   // ------------------------------------------------------------- event wiring
 
-  events.on("CodeClaimChanged", async (e) => {
-    const fact = e.text ? quoted(e.text) : "A fact";
-    await canvas.raise(e.product, "claim_changed", `claim:${e.product}:${e.claimId}`, "block", `${fact}: ${e.status === "removed" ? "its proof is gone from the code" : "its proof changed in the code"}. Check it still holds and confirm it, or fix its proof.`, [
-      `claim:${e.claimId}`,
-    ]);
-  });
-
   events.on("ClaimRevised", async (e) => {
-    await canvas.resolve(`claim:${e.product}:${e.claimId}`);
     // Copy already out that still says the old words now says something the product doesn't
     // back. It stays flagged until that copy goes out again (its published or sent words change).
     const now = (await truth.offer(e.product)).claims.find((c) => c.id === e.claimId);
@@ -353,7 +344,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const out = a.published?.hash ?? a.delivered?.hash;
       if (!out || claimsUsed(`${a.title}\n${a.body}`, [old]).length === 0) continue;
       const name = a.title.trim() ? `“${a.title.trim()}”` : `The ${ASSET_KIND_LABEL[a.kind].toLowerCase()}`;
-      await canvas.raise(e.product, "promise_vs_product", `outdated:${e.product}:${a.id}:${e.claimId}:${out}`, "block", `${name} is out and still says ${quoted(e.was)}, which is no longer true. Update it and put it out again.`, [`asset:${a.id}`, `claim:${e.claimId}`, `out:${out}`]);
+      await flags.pin(e.product, { card: a.id, level: "fail", check: "drift", says: `${name} is out and still says ${quoted(e.was)}, which is no longer true. Update it and put it out again.`, cites: [a.id, e.claimId, `out:${out}`] });
     }
   });
 
@@ -683,14 +674,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     }
     // Fixes to a fact that's already gone from the file: still yours to accept or reject.
     for (const left of factFixes.values()) items.push(...left);
-    // An "out and outdated" flag ends once that copy has gone out again with new words.
-    const outNow = new Map(assets.map((a) => [a.id, a.published?.hash ?? a.delivered?.hash ?? ""]));
-    const current = (al: { refs: string[] }) => {
-      const out = al.refs.find((r) => r.startsWith("out:"))?.slice(4);
-      const asset = al.refs.find((r) => r.startsWith("asset:"))?.slice(6) ?? "";
-      return out === undefined || outNow.get(asset) === out;
-    };
-    for (const al of (await canvas.alerts(product)).filter((x) => x.kind === "promise_vs_product" && current(x))) items.push({ id: `alert-${al.id}`, kind: "alert", title: al.message, sub: "", ref: { asset: al.refs.find((r) => r.startsWith("asset:"))?.slice(6) } });
+    for (const o of await outdatedOf(product, offer, assets)) items.push({ id: `outdated-${o.key}`, kind: "alert", title: o.message, sub: "", ref: { asset: o.asset } });
     // Changes to the product's code: one to start, a pull request to merge, a run that failed.
     // A proposed change that names what the bet counts ("Count weekly visitors without cookies") is
     // the step that makes the bet countable: one decision, in the count's place, never two.
@@ -856,7 +840,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       bet: offer.bet,
       board: await truth.architecture(product),
       assets: withFailing,
-      outdated: (await canvas.alerts(product)).filter((al) => al.kind === "promise_vs_product").map((al) => ({ message: al.message, asset: al.refs.find((r) => r.startsWith("asset:"))?.slice(6) ?? null })),
+      outdated: (await outdatedOf(product, offer, all)).map(({ message, asset }) => ({ message, asset })),
       claims: offer.claims,
       readings: latest,
       links: (url: string) => links.get(url),
@@ -980,16 +964,6 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   const everCounted = async (product: string, bet: NonNullable<Offer["bet"]>): Promise<boolean> =>
     Boolean(bet.count || bet.tally?.length || primaryOf(bet.primary, Object.values(await readings.latest(product)).flat()) || (await betCount(product, bet)));
   const runChanges = async (product: string, run: string) => (await truth.history(product)).filter((h) => h.run === run);
-  const runsNow = async (): Promise<Run[]> =>
-    (await db.all("select * from runs order by id desc limit 300")).map((r) => ({
-      id: num(r.id),
-      product: str(r.product),
-      agent: str(r.agent),
-      inputs: json<string[]>(r.inputs, []),
-      outputs: json<string[]>(r.outputs, []),
-      truthVersion: str(r.truth_version),
-      createdAt: str(r.created_at),
-    }));
 
   const proving = {
     repoOf: (p: string) => truth.repoOf(p),
@@ -1079,14 +1053,6 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       await activity.setSetting(product, "trust", on ? "on" : null);
       await activity.record(product, { page: await pageOf(product), who: "you", kind: "keep", said: on ? "Turned on: keep agents' board changes as they land" : "Turned off: agents' board changes wait for you again" });
     },
-    async restoreCheckpoint(product, which, by, o = {}) {
-      const c = await activity.checkpoint(product, which);
-      if (c.page !== (await pageOf(product))) throw new GtmError(`“${c.name}” is a checkpoint of another GTM. Open that one first.`, 409, "other_page");
-      if (by === "you") await truth.saveProduction(product, c.board);
-      else await truth.applyByAgent(product, c.board, by, `Went back to the checkpoint “${c.name}”`, { run: o.run ?? undefined });
-      await activity.observe(product, c.page, by, await truth.architecture(product), { lead: `Went back to “${c.name}”`, run: o.run ?? null });
-      return truth.architecture(product);
-    },
     truth,
     previews,
     shots,
@@ -1116,10 +1082,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     board,
     assets,
     signal,
-    canvas,
     events,
-    logRun,
-    runs: runsNow,
 
     waiting,
 
@@ -1129,7 +1092,6 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
 
     async confirmClaim(product, claimId) {
       await truth.confirmClaim(product, claimId);
-      await canvas.resolve(`claim:${product}:${claimId}`);
     },
 
     dropClaim: (product, claimId) => truth.dropClaim(product, claimId),
@@ -1207,7 +1169,6 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         activity: await activity.list(product, { limit: 80 }),
         runs: await activity.runs(product, history),
         checks: await checks(product),
-        checkpoints: (await activity.checkpoints(product)).filter((c) => c.page === page),
         trusted: (await activity.setting(product, "trust")) === "on",
         // How often each card changed today (since local midnight; Tract runs on the person's machine):
         // the cards that keep changing are the ones under-specified.
@@ -1234,14 +1195,12 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const entries = await rows.all(list, localDay());
       const products: ProductSummary[] = list.map((p) => ({ id: p.id, name: p.name, dir: p.dir, ...(entries.get(p.id)?.summary ?? { truthVersion: "", open: 0, claims: { verified: 0, stale: 0, removed: 0, unverified: 0 }, waiting: 0 }) }));
       // Lean: the menu only. Every find and person across every product stays on the server.
-      if (o.lean) return { products, signals: [], entities: [], alerts: [], proposals: [], runs: [], channels: channelInfo() };
+      if (o.lean) return { products, signals: [], entities: [], proposals: [], channels: channelInfo() };
       return {
         products,
         signals: await signal.signals(),
         entities: await signal.entities(),
-        alerts: await canvas.alerts(),
         proposals: (await truth.proposals()).filter((p) => p.status === "open"),
-        runs: await runsNow(),
         channels: channelInfo(),
       };
     },

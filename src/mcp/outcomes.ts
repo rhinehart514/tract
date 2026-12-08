@@ -86,7 +86,6 @@ export const registerOutcomeTools = (server: McpServer, gtm: Gtm, who: (agent: s
       const r = await gtm.recordOutcome({ product: a.product, ref: a.ref, kind: a.kind, value: a.value, currency: a.currency ?? null, observedAt: a.observed_at, source: a.source, sourceRef: a.source_ref ?? null, key: a.key ?? null, event: a.event ?? null, createdBy: by }, a.who ? { kind: a.who.kind, name: a.who.name ?? "", ...(a.who.email ? { email: a.who.email } : {}), ...(a.who.url ? { url: a.who.url } : {}) } : undefined);
       const mine = r.outcome.asset ? (await gtm.results(a.product, { ref: a.ref })).outcomes : [];
       const line = r.outcome.asset ? totalsLine((await gtm.results(a.product)).byAsset[r.outcome.asset] as Totals) : null;
-      if (!r.duplicate) await gtm.logRun(a.product, a.agent, [`source:${a.source}`], [`outcome:${r.outcome.id}`]);
       if (!r.duplicate && r.outcome.asset) {
         const asset = (await gtm.assets.list(a.product)).find((x) => x.id === r.outcome.asset);
         await gtm.activity.record(a.product, { page: (await gtm.truth.pages(a.product)).page, who: a.source, kind: "number", said: `${asset?.title.trim() ? `“${asset.title.trim()}”` : a.ref}: ${line ?? `${mine.length} results`}`, cards: asset?.card ? [asset.card] : [] });

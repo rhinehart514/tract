@@ -85,11 +85,15 @@ describe("moving SQLite into Postgres", () => {
     expect(h.info.imported?.tables.clicks).toBe(2);
     expect(h.info.imported?.dangling).toEqual([]);
     // Unused tables aren't copied in, but their rows are kept beside the store, not only in the old file.
+    // Tables Tract dropped later (migration 18: checkpoints, stored alerts, the old runs log) are leftovers too.
     expect(h.info.imported?.skipped).toEqual([
       { table: "board_areas", rows: 0 },
       { table: "board_notes", rows: 1 },
+      { table: "canvas_alerts", rows: 1 },
+      { table: "checkpoints", rows: 1 },
+      { table: "runs", rows: 1 },
     ]);
-    expect(JSON.parse(readFileSync(`${dir}.leftovers.json`, "utf8"))).toEqual({ board_areas: [], board_notes: [{ id: 1, product: "alpha", text: "an old note" }] });
+    expect(JSON.parse(readFileSync(`${dir}.leftovers.json`, "utf8"))).toMatchObject({ board_areas: [], board_notes: [{ id: 1, product: "alpha", text: "an old note" }], checkpoints: [{ name: "Before" }] });
     // The next id follows the largest one copied in.
     expect((await store.one("insert into clicks (product, target, action) values ('alpha', 'z', 'z') returning id"))?.id).toBe(41);
     // And the report is kept beside the store.

@@ -159,5 +159,5 @@ export const sessionBrief = (b: BriefInput, max = 40): string => {
     lines.push("", `Last 14 days: ${o.work.length} commit${o.work.length === 1 ? "" : "s"}. Latest:`);
     for (const w of o.work.slice(0, 4)) lines.push(`- ${w.on} ${clip(w.subject, 100)}`);
   }
-  return [...lines.slice(0, max - 2), "", "The tract MCP has the rest: get_openings, comment_on_board, draw_line, group_notes, show_working."].join("\n");
+  return [...lines.slice(0, max - 2), "", "The tract MCP has the rest: get_openings, comment_on_board, flag_cards, group_notes, show_working."].join("\n");
 };

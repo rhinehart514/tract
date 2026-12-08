@@ -246,7 +246,6 @@ describe("facts on routes and Stripe prices, end to end", () => {
     expect(moved.structuredContent.facts[0]).toMatchObject({ status: "stale", mismatch: "The words say $19 a month; Stripe charges $24 a month." });
     const stale = await claim("price.pro");
     expect(stale).toMatchObject({ status: "stale", confirmedExcerpt: "$19 a month", currentExcerpt: "$24 a month" });
-    expect((await gtm.canvas.alerts("pf")).some((a) => a.kind === "claim_changed")).toBe(true);
     // tract check reads the same store and says the same.
     expect((await gtm.truth.inspect(dir)).claims.find((c) => c.id === "price.pro")?.status).toBe("stale");
 

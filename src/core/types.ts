@@ -319,19 +319,9 @@ export interface ClaimUse {
   how: "cited" | "matched" | "paraphrased";
 }
 
-export const ALERT_KINDS = ["claim_changed", "promise_vs_product"] as const;
-export type AlertKind = (typeof ALERT_KINDS)[number];
-
-export interface CoherenceAlert {
-  id: number;
-  product: string;
-  kind: AlertKind;
-  severity: "info" | "warn" | "block";
-  message: string;
-  refs: string[];
-  at: string;
-  resolvedAt: string | null;
-}
+// The one board a product's file holds. Rows in Postgres that once named a GTM page (activity, flags,
+// undo history) name this one now (docs/adr/0024).
+export const MAIN_PAGE = "main";
 
 // ------------------------------------------------------- Distribution architecture
 // How the product reaches people, as a graph committed in gtm/architecture.yaml.
@@ -381,10 +371,6 @@ export interface ArchNode {
   pinned?: true;
 }
 
-// What draw_line still takes (docs/adr/0023): `conflicts` files a flag on the first card, the others
-// leave a comment on it. Lines on the board are derived from pointers (`Wire` in core/cards.ts).
-export const LINE_KINDS = ["backs", "because", "conflicts", "opening"] as const;
-export type LineKind = (typeof LINE_KINDS)[number];
 
 // How a card looks: nine shapes cover every kind of thing a go-to-market touches, plus the sticky note.
 export const SHAPES = ["entity", "quote", "page", "metric", "bet", "statement", "stage", "channel", "container", "note"] as const;
@@ -631,7 +617,6 @@ export interface Workspace {
   activity: ActivityEntry[];
   runs: AgentRun[];
   checks: GtmChecks;
-  checkpoints: Checkpoint[];
   // The person's switch: agents' board changes are kept as they land.
   trusted: boolean;
   // How many writes touched each card in the last day.
@@ -783,21 +768,10 @@ export interface State {
   products: ProductSummary[];
   signals: Signal[];
   entities: Entity[];
-  alerts: CoherenceAlert[];
   proposals: Proposal[];
-  runs: Run[];
   channels: ChannelInfo[];
 }
 
-export interface Run {
-  id: number;
-  product: string;
-  agent: string;
-  inputs: string[];
-  outputs: string[];
-  truthVersion: string;
-  createdAt: string;
-}
 
 // ------------------------------------------------------------------ watching it happen
 
@@ -830,15 +804,6 @@ export interface AgentRun {
   settled: boolean;
   // Every line it wrote, newest first.
   lines: ActivityEntry[];
-}
-
-export interface Checkpoint {
-  id: number;
-  page: string;
-  name: string;
-  by: string;
-  at: string;
-  cards: number;
 }
 
 export interface Snapshot {

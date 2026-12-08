@@ -134,7 +134,7 @@ describe("several processes on one store", () => {
       writes.push(a.call("tools/call", { name: "record_outcome", arguments: { product: "strelva", ref: "launch", kind: "payment", value: 29, currency: "USD", observed_at: today, source: "Stripe", source_ref: `cs_${i}` } }));
       writes.push(b.call("tools/call", { name: "record_outcome", arguments: { product: "strelva", ref: "launch", kind: "payment", value: 29, currency: "USD", observed_at: today, source: "Stripe", source_ref: `cs_${i}` } }));
       writes.push(cli("outcomes", "add", "launch", "visit", "1", "--source", "cli", "--source-ref", `cli:${i}`, "--product", "strelva"));
-      writes.push(fetch(`${base}/api/products/strelva/checkpoints`, { method: "POST", body: JSON.stringify({ name: `cp ${i}` }) }));
+      writes.push(fetch(`${base}/api/products/strelva/check`, { method: "POST", body: JSON.stringify({ scope: { board: true } }) }));
       writes.push(fetch(`${base}/api/products/strelva/trust`, { method: "PUT", body: JSON.stringify({ on: i % 2 === 0 }) }));
       writes.push(fetch(`${base}/api/state`));
     }
@@ -154,8 +154,7 @@ describe("several processes on one store", () => {
     expect(await count("select count(*) n from signal_outcomes where kind = 'signup'")).toBe(2 * N);
     expect(await count("select count(*) n from signal_outcomes where kind = 'payment'")).toBe(N);
     expect(await count("select count(*) n from signal_outcomes where source = 'cli'")).toBe(N + 1);
-    expect(await count("select count(*) n from checkpoints")).toBe(N);
-    expect(await count("select count(*) n from activity where kind = 'checkpoint'")).toBe(N);
+    expect(await count("select count(*) n from activity where kind = 'flag' and said like 'Checked the board%'")).toBe(N);
     // Still the one host that started first.
     expect(Number(readFileSync(`${STORE}.lock`, "utf8"))).toBe(owner);
 
