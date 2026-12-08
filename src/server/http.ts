@@ -446,6 +446,11 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     .post("/api/products/:product/assets/:asset/delivered", valid("json", z.object({ via: z.enum(["gmail", "copied"]), item: z.string().max(60).optional() })), async (c) =>
       c.json(await gtm.assets.deliver(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.valid("json").via, c.req.valid("json").item)),
     )
+    // A person resumes a community a removal, flag or "is this a bot?" paused. Never over MCP.
+    .post("/api/products/:product/communities/resume", valid("json", z.object({ community: z.string().min(3).max(300) })), async (c) => {
+      await gtm.resumeCommunity(c.req.param("product"), c.req.valid("json").community);
+      return c.json({ ok: true });
+    })
     .post("/api/products/:product/assets/:asset/publish", valid("json", z.object({ replace: z.boolean().default(false) })), async (c) =>
       c.json(await gtm.assets.publish(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.valid("json").replace)),
     )

@@ -6,6 +6,7 @@
 import { CHANNEL_DEFS, type CopyText } from "./channels.ts";
 import { claimsUsed, mayContradict, renderCitations, sharesWords, writtenOnly, unbackedFigures, unfilled, unknownNames } from "./claimtext.ts";
 import { channelNames } from "./distribution.ts";
+import { GUARDRAILS } from "./firsttouch.ts";
 import { ruleChecks } from "./rulecheck.ts";
 import type { NamedValue } from "./offers.ts";
 import type { Check, Claim, ChannelId, ClaimUse, Offer, StrategyRule } from "./types.ts";
@@ -33,6 +34,10 @@ export interface CheckContext {
 
 // What the product already says about itself, so its names and numbers count as known.
 export const knownOf = (o: Pick<Offer, "name" | "primaryPromise" | "offer" | "pillars" | "audiences" | "bet"> & { price?: string }): string[] => [o.name, o.primaryPromise, o.offer, o.price ?? "", ...o.pillars, ...o.audiences.map((a) => a.who), o.bet?.says ?? "", o.bet?.test?.pass ?? ""];
+
+// Checks no reason gets past: a fact the code doesn't back, and a first touch's guardrails (a paused
+// community, the day's cap, unread rules, your own repo). Every other hard check can be approved past with one.
+export const fixFirst = (id: string): boolean => id.startsWith("claims_") || GUARDRAILS.has(id);
 
 export interface Verdict {
   checks: Check[];

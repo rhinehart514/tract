@@ -304,6 +304,8 @@ export interface Check {
   hint: string;
   // A hard check blocks approval unless a person overrides it with a reason.
   hard: boolean;
+  // A first touch's community check names the community it's about (src/core/firsttouch.ts).
+  community?: string;
 }
 
 export interface ClaimUse {

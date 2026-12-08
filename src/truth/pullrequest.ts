@@ -32,6 +32,15 @@ const defaultBranch = (run: GhRun, repo: string): string => {
   return m[1];
 };
 
+// The repo's origin remote as written ("git@github.com:acme/widget.git"), or null when it has none.
+export const originOf = (repo: string, run: GhRun = runCommand): string | null => {
+  try {
+    return run("git", ["remote", "get-url", "origin"], repo) || null;
+  } catch {
+    return null;
+  }
+};
+
 // What's missing before Tract can open a pull request, in plain words, or null when nothing is.
 export const pullRequestReady = (repo: string, run: GhRun = runCommand): string | null => {
   try {
