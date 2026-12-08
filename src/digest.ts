@@ -9,6 +9,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeF
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import type { Decision } from "./core/decide.ts";
+import type { MorningCheck, Seen } from "./core/morning.ts";
 import type { JobsReport } from "./canvas/schedule.ts";
 import { appUrl, boardLink, nodeLauncher, stateDir, trimLog } from "./server/launch.ts";
 
@@ -30,15 +31,33 @@ export interface DigestSummary {
 // "Count weekly visitors" reads as "count weekly visitors" mid-sentence; "Stripe…" or "AI…" stays.
 const midSentence = (s: string): string => (/^[A-Z][a-z]/.test(s) ? `${s[0]?.toLowerCase()}${s.slice(1)}` : s);
 
-// The notification: how many things wait, then the first one, by product. Null when nothing waits.
-export const digestSummary = (decisions: Decision[]): DigestSummary | null => {
+// The notification: first what came back overnight on each branch against its prediction (and a
+// branch Tract would merge or kill), then how many things wait and the first of them, by product. One
+// notification; null when nothing came back, no branch is out, and nothing waits.
+export const digestSummary = (decisions: Decision[], check: MorningCheck | null = null): DigestSummary | null => {
   const first = decisions[0];
-  if (!first) return null;
+  if (!first && !check) return null;
   const n = decisions.length;
-  const count = `${n} ${n === 1 ? "thing waits" : "things wait"} on you`;
-  const what = first.product ? `${first.name}: ${midSentence(first.title)}` : first.title;
-  const message = `${count} · ${what}`;
-  return { title: "Tract", message, text: `Tract: ${message}`, url: first.product ? boardLink(first.product) : appUrl() };
+  const waits = first ? `${n} ${n === 1 ? "thing waits" : "things wait"} on you · ${first.product ? `${first.name}: ${midSentence(first.title)}` : first.title}` : "Nothing waits on you.";
+  const lines = [check?.line, waits].filter((x): x is string => !!x);
+  // It opens where the news is: the branch that heard back, else the first thing that waits.
+  const product = check?.product ?? first?.product ?? null;
+  return { title: "Tract", message: lines.join("\n"), text: `Tract: ${lines.join(" ")}`, url: product ? boardLink(product) : appUrl() };
+};
+
+// The digest's memory of each branch's counts at its last run, so "overnight" means since then.
+const seenFile = (): string => join(stateDir(), "digest-seen.json");
+export const readSeen = (): Seen | null => {
+  try {
+    const raw = JSON.parse(readFileSync(seenFile(), "utf8")) as unknown;
+    return raw && typeof raw === "object" ? (raw as Seen) : null;
+  } catch {
+    return null;
+  }
+};
+export const writeSeen = (seen: Seen): void => {
+  mkdirSync(stateDir(), { recursive: true });
+  writeFileSync(seenFile(), `${JSON.stringify(seen)}\n`);
 };
 
 // What the jobs did, in one short clause for the log ("" when they did nothing).

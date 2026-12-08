@@ -104,6 +104,7 @@ export const api = {
   people: (product: string): Promise<{ product: string; relationships: Relationship[]; asks: AskChain[] }> => call(r.products[":product"].people.$get({ param: { product } })),
   // The person's yes to build what people asked for (docs/done.md step 10).
   buildAsk: (product: string, theme: string): Promise<CodeChange> => call(r.products[":product"].asks.build.$post({ param: { product }, json: { theme } })),
+  settleShipped: (product: string, theme: string, shipped: boolean): Promise<{ change: CodeChange | null }> => call(r.products[":product"].asks.shipped.$post({ param: { product }, json: { theme, shipped } })),
   workspace: (product: string): Promise<Workspace> => call(r.products[":product"].workspace.$get({ param: { product } })),
   // `base` is the board the edit was made on: the server writes only what changed, onto the board as it is now.
   // `by: "tract"`: a change the app made on its own, credited to Tract in Activity.

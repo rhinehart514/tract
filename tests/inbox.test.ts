@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
-import { offerLines, offerTitle } from "../src/core/offers.ts";
+import { offerLines, offerTitle, ownVsMain } from "../src/core/offers.ts";
 import { agentWord } from "../src/core/text.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { memoryStore } from "../src/shared/store.ts";
@@ -57,6 +57,20 @@ describe("offer proposals in a few words", () => {
     expect(agentWord("agent")).toBe("Claude");
     expect(agentWord("Claude Code")).toBe("Claude");
     expect(agentWord("gtm")).toBe("Tract");
+  });
+});
+
+describe("a branch's own offer, against main's", () => {
+  it("calls a field its own only when it differs from main's: a pinned copy of main's buyers is main's", () => {
+    const main = { promise: "Find where mice get in", offer: "A kit", price: "$295", audiences: [{ id: "homeowners", who: "Homeowners with mice" }], own: [] as ("promise" | "price" | "offer" | "audiences")[] };
+    // A promise branch pins main's buyers so main stays one variable: only the promise is its own.
+    const promise = { ...main, promise: "Know by morning", audiences: [{ id: "homeowners", who: "Homeowners  with mice" }], own: ["promise", "audiences"] as ("promise" | "price" | "offer" | "audiences")[] };
+    expect(ownVsMain(promise, main)).toEqual(["promise"]);
+    // A price set to main's own price isn't its own either; a buyer branch's buyers are.
+    expect(ownVsMain({ ...main, price: "$295 ", own: ["price"] }, main)).toEqual([]);
+    expect(ownVsMain({ ...main, audiences: [{ id: "landlords", who: "Landlords" }], own: ["audiences"] }, main)).toEqual(["audiences"]);
+    // Main itself, or no main to read against: every field it sets.
+    expect(ownVsMain(promise, null)).toEqual(["promise", "audiences"]);
   });
 });
 

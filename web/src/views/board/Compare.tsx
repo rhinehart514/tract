@@ -2,7 +2,8 @@
 // and groups of buyers, or the product's), who is on it and how far they got, its prediction against
 // what came back, and what Tract would do. Open one to work on it; merge one someone paid on into main.
 
-import { suggestPrediction, type Branch } from "@core/branches.ts";
+import { mainOf, suggestPrediction, type Branch } from "@core/branches.ts";
+import { ownVsMain } from "@core/offers.ts";
 import { localDay } from "@core/dates.ts";
 import { useEffect, useState } from "react";
 import { Input } from "@/components/ui/input";
@@ -90,6 +91,8 @@ export function Compare({
   };
   // Main first, then the branches by their chance.
   const isMain = (p: PageInfo) => branches.find((x) => x.id === p.id)?.main ?? false;
+  // Main's page, whose offer a branch's own fields are read against.
+  const mainPage = pages.find((p) => p.id === mainOf(pages)) ?? null;
   const ranked = [...pages].sort((a, b) => Number(isMain(b)) - Number(isMain(a)) || rank(b) - rank(a));
   // Two GTMs' chances only compare head to head when their tests ran over the same dates: a week
   // in December and a week in January see different buyers. Otherwise no winner is named.
@@ -131,7 +134,7 @@ export function Compare({
               <p className="text-sm leading-snug font-medium">{b?.says || "Nothing written yet."}</p>
               {b?.pass && <p className="text-xs text-muted-foreground">Stop if fewer than {b.pass}</p>}
             </header>
-            <OfferBlock page={p} product={product} groups={groups} onChanged={onChanged} />
+            <OfferBlock page={p} main={mainPage} product={product} groups={groups} onChanged={onChanged} />
             {(() => {
               const br = branches.find((x) => x.id === p.id);
               return br ? <BranchBlock branch={br} onMerge={() => merge(p.id)} onPredict={(x) => predict(p.id, x)} /> : null;
@@ -176,8 +179,10 @@ const groupsLine = (groups: { who: string }[]): string => {
 
 // What a GTM offers: its own promise, price and groups of buyers where it sets them, the product's
 // where it doesn't. Changing it here changes only this GTM.
-function OfferBlock({ page, product, groups, onChanged }: { page: PageInfo; product?: string; groups: { id: string; name: string }[]; onChanged?: () => void }) {
+function OfferBlock({ page, main, product, groups, onChanged }: { page: PageInfo; main: PageInfo | null; product?: string; groups: { id: string; name: string }[]; onChanged?: () => void }) {
   const o = page.offer;
+  // Its own fields, as the label and the highlight read them: only those that differ from main's.
+  const differs = ownVsMain(o, main && main.id !== page.id ? main.offer : null);
   const [editing, setEditing] = useState(false);
   // Each field holds only what this GTM sets; left empty, the product's shows through.
   const [promise, setPromise] = useState(o.own.includes("promise") ? o.promise : "");
@@ -185,8 +190,8 @@ function OfferBlock({ page, product, groups, onChanged }: { page: PageInfo; prod
   const [line, setLine] = useState(o.own.includes("offer") ? o.offer : "");
   const [chosen, setChosen] = useState<string[]>(o.own.includes("audiences") ? o.audiences.map((a) => a.id) : []);
   const [error, setError] = useState<string | null>(null);
-  const own = (f: (typeof o.own)[number]) => o.own.includes(f);
-  const theirs = o.own.length ? `Its own ${o.own.map((f) => ({ promise: "promise", price: "price", offer: "offer line", audiences: "buyers" })[f]).join(", ").replace(/, ([^,]*)$/, " and $1")}` : "The product's offer";
+  const own = (f: (typeof o.own)[number]) => differs.includes(f);
+  const theirs = differs.length ? `Its own ${differs.map((f) => ({ promise: "promise", price: "price", offer: "offer line", audiences: "buyers" })[f]).join(", ").replace(/, ([^,]*)$/, " and $1")}` : "The product's offer";
   const save = () => {
     if (!product) return;
     // A field left as the product's says stays the product's; clearing one takes it back.

@@ -1,6 +1,6 @@
 // Where people stand, from the portfolio home: the product row's quiet line ("3 asked · 1 paid")
-// opens the list, grouped by stage, each person with the evidence behind it; and three asks a commit
-// answered are one decision on the ranked list. Seeded the way an agent and a tool would, through
+// opens the list, grouped by stage, each person with the evidence behind it; and three asks a commit's
+// words name are one question on the ranked list, which the person answers before anything is drafted. Seeded the way an agent and a tool would, through
 // the same store the server uses.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
@@ -44,8 +44,10 @@ test("the portfolio row says where people stand, and opens the list with each on
     git("commit", "-q", "-m", "Export reports to CSV");
 
     await page.goto("/");
-    // Three asks a commit answered: one decision, not three finds.
-    await expect(page.getByRole("list", { name: "Decisions, first things first" }).getByText("3 people asked for csv export. It shipped")).toBeVisible();
+    // Three asks a commit's words name: one question, not three finds, and never "it shipped" on words alone.
+    const decisions = page.getByRole("list", { name: "Decisions, first things first" });
+    await expect(decisions.getByText("Looks like csv export may have shipped: say so?")).toBeVisible();
+    await expect(decisions.getByText("3 people asked for csv export. It shipped")).toHaveCount(0);
     const line = page.getByRole("table").getByRole("button", { name: "3 asked · 1 tried · 1 paid" });
     await expect(line).toBeVisible();
     await line.click();
@@ -63,7 +65,23 @@ test("the portfolio row says where people stand, and opens the list with each on
     // The row opens the product as before.
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
+
+    // The person says so, where the question is: "it shipped" is drafted to the three of them.
+    await page.goto("/#/p/strelva");
+    await page.getByRole("button", { name: /^To look at:/ }).click();
+    const inbox = page.getByRole("region", { name: "Inbox" });
+    await inbox.getByRole("button", { name: "Looks like csv export may have shipped: say so?" }).click();
+    const item = page.getByRole("complementary", { name: "Waiting on you" });
+    await expect(item.getByRole("button", { name: "Not yet" })).toBeVisible();
+    await page.screenshot({ path: "e2e/.run/maybe-shipped.png" });
+    // Held a few seconds with Undo, then sent: one merged change, its replies drafted.
+    await item.getByRole("button", { name: "Yes, it shipped" }).click();
+    await expect.poll(async () => (await gtm.changes.list("strelva")).find((c) => c.theme === "csv export")?.replies.length ?? 0, { timeout: 15_000 }).toBe(1);
+    await expect.poll(async () => (await gtm.waiting("strelva")).some((t) => t.title === "3 people asked for csv export. It shipped; the replies are drafted")).toBe(true);
+    await page.screenshot({ path: "e2e/.run/maybe-shipped-yes.png" });
   } finally {
+    for (const x of (await gtm.changes.list("strelva")).filter((c) => c.theme === "csv export")) for (const id of x.replies) await gtm.assets.remove("strelva", id).catch(() => undefined);
+    await gtm.store.run("delete from code_changes where product = 'strelva' and theme = 'csv export'");
     await gtm.store.run("delete from signal_outcome_people where outcome in (select id from signal_outcomes where product = 'strelva' and source_ref like '%_e2e_%')");
     await gtm.store.run("delete from signal_outcomes where product = 'strelva' and source_ref like '%_e2e_%'");
     await gtm.store.run("update signals set status = 'dismissed' where product = 'strelva' and title = 'Asks for CSV export'");

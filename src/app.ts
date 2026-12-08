@@ -40,7 +40,7 @@ import { claimSentences, pageChanges, type ThingRival, type Things, type ThingSh
 import { createReadings, type Readings } from "./signal/readings.ts";
 import { createOutcomes, type OutcomeInput, type Outcomes } from "./signal/outcomes.ts";
 import type { EntityInput } from "./signal/entities.ts";
-import { answeredAsks, askedAssetId, countsOf, peopleLine, relationshipsOf, type Relationship, type Shipped } from "./core/relationships.ts";
+import { answeredAsks, askedAssetId, countsOf, maybeShippedId, maybeShippedTitle, peopleLine, relationshipsOf, type Relationship, type Shipped } from "./core/relationships.ts";
 import { atMs, countWords, currencyOf, MONEY_KINDS, nearRef, PULL_CEILING_USD, shortLine, spentInDay, totalsByAsset, totalsLine, totalsOf, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
 import { SAVED_IN_GMAIL, type AgentRunner } from "./canvas/runner.ts";
 import { createCodeChanges, type CodeChanges } from "./canvas/changes.ts";
@@ -118,6 +118,9 @@ export interface Gtm {
   buildAsk(product: string, theme: string, runner: AgentRunner | null): Promise<CodeChange>;
   // The "it shipped" replies for a merged change that built an ask, drafted once, for exactly its askers.
   draftShipped(product: string, change: number): Promise<string[]>;
+  // A person's word on "Looks like X may have shipped: say so?": yes records a merged change for X that
+  // answers exactly those asks and drafts "it shipped" to them; no sets the suggestion aside. Never over MCP.
+  settleShipped(product: string, theme: string, yes: boolean): Promise<CodeChange | null>;
   // A person's call: fold a branch someone paid on into main. Refused when nobody has paid.
   mergeBranch(product: string, id: string, why: string): Promise<Branch[]>;
   // What came back for a product: every outcome, totals per copy, and the bet's count from them.
@@ -439,8 +442,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   };
   // The first-touch checks for a reply nobody it answers has been told anything yet; none for other copy.
   const touchChecks = (t: TouchInput, a: Parameters<Assets["verdict"]>[1], body: string, productNames: string[]): Check[] => {
-    // Copy filled in for many, and every "it shipped" reply, is approved as a batch: a first touch has its own yes.
-    if (a.items?.length || a.id?.startsWith("asked-")) return [];
+    // Copy filled in for many is approved as a batch: a first touch among its items has its own yes.
+    // An "it shipped" reply posted where someone asked is a first touch when nothing reached them yet.
+    if (a.items?.length) return [];
     const me = { id: a.id ?? "", to: a.to ?? null, replies: a.replies ?? [], delivered: t.copy.find((x) => x.id === a.id)?.delivered ?? null, items: [] };
     if (!me.replies.length) return [];
     if (!isFirstTouch(me, [...t.copy.filter((x) => x.id !== me.id), me], t.signals, t.people)) return [];
@@ -778,36 +782,76 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       today,
     });
   };
-  // You asked, we shipped: people still at "asked" whose theme a commit or copy that went out since
-  // names. One decision per theme, in place of a find per person; once Claude drafts the replies (one
-  // email filled in for each), the decision opens them, and the person still says yes.
-  const askedOf = async (product: string, assets: Asset[], repo: string, today: string): Promise<GateItem[]> => {
+  // You asked, we shipped: people still at "asked" whose ask something that shipped answers. Shipped
+  // means linked: a merged change built for the theme, or copy that went out answering those asks.
+  // One decision per theme; once Claude drafts the replies (one email filled in for each), the
+  // decision opens them, and the person still says yes. A commit or copy whose words only name the
+  // theme is a suggestion ("Looks like X may have shipped: say so?") the person confirms or sets aside.
+  const NOT_SHIPPED = "asks-not-shipped";
+  const notShipped = async (product: string): Promise<Record<string, string>> => {
+    try {
+      const raw = JSON.parse((await activity.setting(product, NOT_SHIPPED)) ?? "{}") as unknown;
+      return raw && typeof raw === "object" ? Object.fromEntries(Object.entries(raw).filter((e): e is [string, string] => typeof e[1] === "string")) : {};
+    } catch {
+      return {};
+    }
+  };
+  const shippedKey = (s: Shipped) => `${s.kind}:${s.id}`;
+  const answeredOf = async (product: string, assets: Asset[], repo: string, today: string) => {
+    const all = await changes.list(product);
     // Built from the ask: a merged change's own replies, for exactly the people it answered.
-    const built = await builtOf(product, assets);
-    const covered = new Set(built.flatMap((t) => t.ref?.signals ?? []));
-    for (const c of (await changes.list(product)).filter((x) => x.status === "merged" && x.replies.length)) for (const s of c.answers) covered.add(s);
+    const covered = new Set<number>();
+    for (const c of all.filter((x) => x.status === "merged" && x.replies.length)) for (const s of c.answers) covered.add(s);
     const rels = (await relationshipsFor(product, today, assets)).map((r) => ({ ...r, asks: r.asks.filter((a) => !covered.has(a.signal)) })).filter((r) => r.stage === "asked" && r.asks.some((a) => a.themes.length));
-    if (!rels.length) return built;
+    if (!rels.length) return [];
     const oldest = rels.flatMap((r) => r.asks.map((a) => a.on)).sort()[0] ?? null;
     const shipped: Shipped[] = [
+      // A merged change built for a theme, its replies not drafted (merged before it knew its askers).
+      ...all.filter((c) => c.status === "merged" && c.theme && !c.replies.length).map((c): Shipped => ({ kind: "change", id: String(c.id), text: c.pr?.title ?? c.title, on: c.doneAt ?? c.createdAt, theme: c.theme, answers: c.answers })),
       ...unannounced(repo, oldest).commits.map((c): Shipped => ({ kind: "commit", id: c.sha, text: c.subject, on: c.at })),
       ...assets.flatMap((a): Shipped[] => {
         const on = a.published?.on ?? (a.kind !== "email" ? a.delivered?.on : undefined);
-        return on && !a.id.startsWith("asked-") ? [{ kind: "copy", id: a.id, text: `${a.title}\n${a.body}`, on }] : [];
+        return on && !a.id.startsWith("asked-") ? [{ kind: "copy", id: a.id, text: `${a.title}\n${a.body}`, on, ...(a.replies.length ? { answers: a.replies } : {}) }] : [];
       }),
     ];
-    return [...built, ...answeredAsks(rels, shipped).map((g) => {
-      const id = askedAssetId(g.theme);
-      const draft = assets.find((a) => a.id === id && !a.delivered && (a.suggested || a.body.trim()));
+    const set = await notShipped(product);
+    return answeredAsks(rels, shipped).filter((g) => g.sure || set[g.theme] !== shippedKey(g.shipped));
+  };
+  const askedOf = async (product: string, assets: Asset[], repo: string, today: string): Promise<GateItem[]> => {
+    const built = await builtOf(product, assets);
+    const covered = new Set(built.flatMap((t) => t.ref?.signals ?? []));
+    const groups = (await answeredOf(product, assets, repo, today)).map((g) => ({ ...g, people: g.people.map((p) => ({ ...p, signals: p.signals.filter((x) => !covered.has(x)) })).filter((p) => p.signals.length) })).filter((g) => g.people.length);
+    return [...built, ...groups.map((g): GateItem => {
       const n = g.people.length;
       const who = n === 1 ? "1 person" : `${n} people`;
+      const what = g.shipped.kind === "copy" ? quoted(assets.find((a) => a.id === g.shipped.id)?.title.trim() || g.shipped.id) : quoted(g.shipped.text);
+      const signals = g.people.flatMap((p) => p.signals);
+      if (!g.sure)
+        return { id: maybeShippedId(g.theme), kind: "asked", title: maybeShippedTitle(g.theme), sub: `${what} went out ${day(g.shipped.on)} and names it; ${who} asked for it. Say so and Tract drafts "it shipped" to ${n === 1 ? "them" : "each of them"}.`, ref: { signals, theme: g.theme } };
+      const id = askedAssetId(g.theme);
+      const draft = assets.find((a) => a.id === id && !a.delivered && (a.suggested || a.body.trim()));
       const noEmail = g.people.filter((p) => !p.email).length;
-      const what = g.shipped.kind === "commit" ? quoted(g.shipped.text) : quoted(assets.find((a) => a.id === g.shipped.id)?.title.trim() || g.shipped.id);
       const lead = !draft ? `${what} went out ${day(g.shipped.on)}.` : draft.approved ? "Approved. Send each from your own account." : `Read one, then say yes to ${n === 1 ? "it" : "all of them"}.`;
       const sub = [lead, noEmail ? `${noEmail === 1 ? "1 has" : `${noEmail} have`} no email: reply where they asked.` : ""].filter(Boolean).join(" ");
       const state = !draft ? "" : draft.approved ? "; the replies are approved" : "; the replies are drafted";
-      return { id, kind: "asked" as const, title: `${who} asked for ${g.theme}. It shipped${state}`, sub, ref: { ...(draft ? { asset: id } : {}), signals: g.people.flatMap((p) => p.signals), theme: g.theme } };
+      return { id, kind: "asked", title: `${who} asked for ${g.theme}. It shipped${state}`, sub, ref: { ...(draft ? { asset: id } : {}), signals, theme: g.theme } };
     })];
+  };
+  // The person's word on a suggestion: it shipped (a merged change for the theme, answering exactly
+  // those asks, and "it shipped" drafted to them), or not this (the suggestion goes until something
+  // newer names the theme). Only a person says so: the app and the CLI, never an agent.
+  const settleShipped = async (product: string, theme: string, yes: boolean): Promise<CodeChange | null> => {
+    const t = themeKey(theme);
+    const assets = await assetsOf(product);
+    const g = (await answeredOf(product, assets, await truth.repoOf(product), localDay())).find((x) => !x.sure && x.theme === t);
+    if (!g) throw new GtmError(`Nothing suggests ${theme} shipped.`, 404, "no_suggestion");
+    if (!yes) {
+      await activity.setSetting(product, NOT_SHIPPED, JSON.stringify({ ...(await notShipped(product)), [t]: shippedKey(g.shipped) }));
+      return null;
+    }
+    const c = await changes.shipped(product, { title: g.shipped.text.split("\n")[0] ?? t, theme: t, answers: g.people.flatMap((p) => p.signals), by: "you" });
+    await draftShipped(product, c.id);
+    return changes.get(c.id);
   };
 
   // ---- You asked, it shipped (core/ship.ts, docs/done.md step 10) ----
@@ -836,20 +880,35 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const sigs = new Map((await signal.signals({ product })).map((x) => [x.id, x]));
     const { pages } = await truth.pages(product);
     const main = mainOf(pages);
-    return merged.flatMap((c) =>
-      c.replies.flatMap((id): GateItem[] => {
-        const a = assets.find((x) => x.id === id);
-        if (!a || replyState(a) === "sent") return [];
+    return merged.flatMap((c): GateItem[] => {
+      const mine = c.replies.flatMap((id) => assets.filter((x) => x.id === id && replyState(x) !== "sent"));
+      const on = (gtm: string | null) => (gtm && gtm !== main ? ` (${pages.find((p) => p.id === gtm)?.name ?? gtm})` : "");
+      const ref = (a: Asset, signals: number[]) => ({ asset: a.id, signals, theme: c.theme, change: c.id, ...(c.pr ? { url: c.pr.url } : {}) });
+      const what = quoted(c.pr?.title ?? c.title);
+      // An email filled in for each asker with an address: read one, say yes to all, send each.
+      const templates = mine.filter((a) => a.items.length || a.kind === "email").map((a): GateItem => {
         const people = peopleIn(a.replies, sigs);
         const waiting = a.items.length ? a.items.filter((i) => !i.delivered).length : people;
         const noEmail = a.kind === "email" ? Math.max(0, people - a.items.length) : 0;
-        const on = a.gtm && a.gtm !== main ? ` (${pages.find((p) => p.id === a.gtm)?.name ?? a.gtm})` : "";
         const approved = !!a.approved;
-        const lead = approved ? (a.items.length ? "Approved. Send each from your own account." : "Approved. Send it where they asked.") : `${quoted(c.pr?.title ?? c.title)} merged. Read ${a.items.length > 1 ? "one, then say yes to all of them" : "it, then say yes"}.`;
+        const lead = approved ? (a.items.length ? "Approved. Send each from your own account." : "Approved. Send it where they asked.") : `${what} merged. Read ${a.items.length > 1 ? "one, then say yes to all of them" : "it, then say yes"}.`;
         const sub = [lead, noEmail ? `${noEmail === 1 ? "1 has" : `${noEmail} have`} no email: reply where they asked.` : ""].filter(Boolean).join(" ");
-        return [{ id, kind: "asked", title: `${peopleCount(waiting)} asked for ${c.theme}${on}. It shipped; the replies are ${approved ? "approved" : "drafted"}`, sub, ref: { asset: id, signals: a.replies, theme: c.theme, change: c.id, ...(c.pr ? { url: c.pr.url } : {}) } }];
-      }),
-    );
+        return { id: a.id, kind: "asked", title: `${peopleCount(waiting)} asked for ${c.theme}${on(a.gtm)}. It shipped; the replies are ${approved ? "approved" : "drafted"}`, sub, ref: ref(a, a.replies) };
+      });
+      // Replies to post where they asked, for askers with no address: one decision per branch, opening
+      // the first still waiting. Someone never told gets their own yes there (src/core/replies.ts).
+      const posts = new Map<string, Asset[]>();
+      for (const a of mine.filter((x) => !x.items.length && x.kind !== "email")) posts.set(a.gtm ?? main, [...(posts.get(a.gtm ?? main) ?? []), a]);
+      const replies = [...posts].flatMap(([gtm, ps]): GateItem[] => {
+        const first = ps.find((a) => !a.approved) ?? ps[0];
+        if (!first) return [];
+        const approved = ps.every((a) => a.approved);
+        const people = new Set(ps.flatMap((a) => a.replies.map((id) => sigs.get(id)?.entityId ?? `s${id}`))).size;
+        const sub = approved ? `Approved. Post ${ps.length === 1 ? "it" : "each"} where they asked.` : `${what} merged. ${ps.length === 1 ? "Read it, say yes, and post it where they asked." : "Read each and say yes; anyone never told gets their own yes. Post each where they asked."}`;
+        return [{ id: ps.length === 1 ? first.id : `${c.id}-${gtm}-replies`, kind: "asked", title: `${peopleCount(people)} asked for ${c.theme}${on(gtm)}. It shipped; the replies are ${approved ? "approved" : "drafted"}`, sub, ref: ref(first, ps.flatMap((a) => a.replies)) }];
+      });
+      return [...templates, ...replies];
+    });
   };
 
   const draftShipped = async (product: string, id: number): Promise<string[]> => {
@@ -864,7 +923,10 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const main = mainOf(pages);
     const where = signalPages({ pages, boards, evidence });
     // An asker on a branch hears it from that branch: what follows by its ref counts there.
-    const askers = theme.askers.map((a) => ({ ...a, branch: a.signals.map((s) => where.get(s)).find((p) => p && p !== main) ?? main }));
+    // Whether anything reached them before: someone never told gets a first touch, not a link.
+    const t = await touchInput(product);
+    const told = (signals: number[]) => !isFirstTouch({ id: "", to: null, replies: signals, delivered: null, items: [] }, t.copy, t.signals, t.people);
+    const askers = theme.askers.map((a) => ({ ...a, told: told(a.signals), branch: a.signals.map((s) => where.get(s)).find((p) => p && p !== main) ?? main }));
     const drafts = shippedDrafts({ theme: c.theme, change: c.id, what: c.pr?.title ?? c.title, site, main, askers });
     const copy = await copyOf(product);
     const have = new Set((await listAssets(copy)).map((a) => a.id));
@@ -1041,13 +1103,16 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     // People who asked for what shipped: one decision per theme, and their drafted replies inside it.
     const asked = await askedOf(product, assets, repo, today);
     const answering = new Set(asked.flatMap((t) => t.ref?.signals ?? []));
-    const inAsked = new Set(asked.flatMap((t) => (t.ref?.asset ? [t.ref.asset] : [])));
+    // Every reply a merged change drafted sits inside its decision, not beside it as copy of its own.
+    const inAsked = new Set([...asked.flatMap((t) => (t.ref?.asset ? [t.ref.asset] : [])), ...(await changes.list(product)).flatMap((c) => (c.status === "merged" ? c.replies : []))]);
     for (let i = items.length - 1; i >= 0; i -= 1) if (items[i]?.kind === "copy" && inAsked.has(items[i]?.ref?.asset ?? "")) items.splice(i, 1);
     items.push(...asked);
     // What someone said that isn't pinned to a card or answered yet.
     const pinned = new Set([...(await truth.evidence(product)).values()].flat());
     // People asking about the same thing are one decision, with the replies drafted for them inside it.
-    const finds = (await signal.signals({ product, status: "open" })).filter((x) => PEOPLE_KINDS.has(x.kind) && !isDraftNote(x) && !pinned.has(x.id) && !answering.has(x.id));
+    // An ask (a find with a theme) counts wherever it's pinned, on main's cards or a branch's, as People counts it.
+    const asks = (x: Signal) => x.themes.some((t) => t.trim());
+    const finds = (await signal.signals({ product, status: "open" })).filter((x) => PEOPLE_KINDS.has(x.kind) && !isDraftNote(x) && (!pinned.has(x.id) || asks(x)) && !answering.has(x.id));
     const replies = assets.filter((a) => a.replies.length && !a.delivered && (a.suggested || a.body.trim())).map((a) => ({ asset: a.id, replies: a.replies, approved: Boolean(a.approved) }));
     const grouped = findDecisions(finds, replies);
     // An ask being built says so, and carries its change: one build per theme, never a second.
@@ -1522,6 +1587,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       return changes.start(made.id, runner);
     },
     draftShipped: (product, change) => draftShipped(product, change),
+    settleShipped: (product, theme, yes) => settleShipped(product, theme, yes),
     branches: (product, today) => branchesFor(product, today),
     mergeBranch: async (product, id, why) => {
       const b = (await branchesFor(product)).find((x) => x.id === id);

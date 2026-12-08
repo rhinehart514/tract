@@ -25,7 +25,9 @@ const MAX = 50;
 // The git log arguments for "since the changelog, and only since Tract started following".
 const sinceArgs = (repo: string, since: string | null): string[] => {
   const f = followedSince(repo);
-  const window = `--since=${since ?? "14 days ago"}`;
+  // A bare day means from its start: git reads "2026-12-08" alone as that day at the current time of
+  // day, so a commit from this morning would drop out by the afternoon.
+  const window = `--since=${since ? (/^\d{4}-\d{2}-\d{2}$/.test(since) ? `${since} 00:00:00` : since) : "14 days ago"}`;
   if (!f) return [window];
   // After the commit that added the .tract file (never it, never before it); uncommitted, after it was written.
   if (f.sha) return [window, `${f.sha}..HEAD`];

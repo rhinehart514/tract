@@ -58,6 +58,25 @@ export const resolveGtm = (base: BaseOffer, page: { id: string; name: string; of
   };
 };
 
+// The fields a GTM sets that really differ from main's: what it changes. A branch pins main's buyers
+// (and may pin more), so main stays one variable; a field it sets to main's own value isn't its own.
+// `main`: main's offer as resolved; null or the same GTM, and every field it sets counts.
+type OfferView = { promise: string; offer: string; price: string; audiences: { id: string; who: string }[]; own: OfferField[] };
+const same = (a: string, b: string) => a.replace(/\s+/g, " ").trim().toLowerCase() === b.replace(/\s+/g, " ").trim().toLowerCase();
+export const ownVsMain = (g: OfferView, main: OfferView | null): OfferField[] => {
+  if (!main || main === g) return g.own;
+  return g.own.filter((f) => {
+    if (f === "audiences") {
+      // By who they are, as Compare shows them: the same groups under the same names are main's.
+      const key = (a: { who: string }) => a.who.replace(/\s+/g, " ").trim().toLowerCase();
+      const mine = [...new Set(g.audiences.map(key))].sort();
+      const theirs = [...new Set(main.audiences.map(key))].sort();
+      return mine.length !== theirs.length || mine.some((id, i) => id !== theirs[i]);
+    }
+    return !same(g[f], main[f]);
+  });
+};
+
 // The offer as one GTM sees it: its promise, offer line, price and groups of buyers in place of the
 // base's. A GTM that sets nothing (or none named) sees the base.
 export const offerOn = (o: Offer, gtm: string | null | undefined): Offer => {

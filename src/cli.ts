@@ -32,6 +32,7 @@
 //   tract results pull [product]  read the tools you granted for results by ref since the last pull (Haiku, $0.10 cap)
 //   tract people [product] [--json]     where each person or company stands: asked, told, tried, paid, left, quiet; and what they asked for
 //   tract build "<theme>"         build what people asked for: Claude prepares the pull request, and merging it drafts "it shipped" to each of them
+//   tract shipped ["<theme>"] [--not]  say that something already out shipped what people asked for (or that it didn't), when only its words suggest it
 //   tract branches [product] [--json]   main and its branches: people, the prediction against what came back, keep, kill or merge
 //   tract merge [product] <branch> [--why "..."]   fold a branch someone paid on into main (your call, never an agent's)
 //   tract share <product> <product>...  these products are one business: their agents may read each other's people
@@ -59,7 +60,8 @@ import { createAgentRunner } from "./canvas/runner.ts";
 import { startMcp } from "./mcp/server.ts";
 import { startServer } from "./server/http.ts";
 import { appUrl, boardLink, ensureApp, nodeLauncher, serverLog, tractAt } from "./server/launch.ts";
-import { digestAtStart, digestInstalled, digestLog, digestSummary, installDigest, jobsLine, lastDigest, logDigest, notify, uninstallDigest } from "./digest.ts";
+import { digestAtStart, digestInstalled, digestLog, digestSummary, installDigest, jobsLine, lastDigest, logDigest, notify, readSeen, uninstallDigest, writeSeen } from "./digest.ts";
+import { morningCheck, seenOf, type BranchTally } from "./core/morning.ts";
 import { defaultSqlitePath, defaultStorePath } from "./shared/store.ts";
 import { connectStore, hostInfo, importReportOf, sqliteChangedAfter } from "./shared/storehost.ts";
 import { exportSqlite } from "./shared/import.ts";
@@ -429,7 +431,15 @@ switch (cmd) {
       });
       if (r) jobs = jobsLine(r);
     }
-    const s = digestSummary((await g.home()).decisions);
+    // What came back on each branch since the last digest leads; a broken product never stops it.
+    const tallies: BranchTally[] = [];
+    for (const p of await g.truth.list()) {
+      const bs = await g.branches(p.id).catch(() => []);
+      for (const b of bs) tallies.push({ product: p.id, productName: p.name, branch: b });
+    }
+    const seen = readSeen();
+    const s = digestSummary((await g.home()).decisions, morningCheck(tallies, seen));
+    writeSeen(seenOf(tallies));
     const how = s && !args.includes("--quiet") ? notify(s) : null;
     out(s ? s.text : "Nothing waits on you.");
     if (jobs) out(`Jobs: ${jobs}.`);
@@ -852,6 +862,23 @@ switch (cmd) {
     const done = await g.changes.get(c.id);
     if (done.status === "waiting") out(`✓ Waiting on your merge: ${done.pr?.url ?? ""}. When it merges, "it shipped" is drafted to everyone who asked, for your yes.`);
     else fail(done.error || "It didn't finish.");
+    break;
+  }
+  case "shipped": {
+    // Words only suggest something shipped; the person says so, and "it shipped" is drafted to the askers.
+    const g = await gtm();
+    const product = hasTract(cwd) ? (await attempt(() => g.truth.register(cwd))).product : fail("Run this in a repo with a .tract file.");
+    const theme = args.filter((a) => !a.startsWith("--")).join(" ").trim();
+    if (!theme) {
+      const maybe = (await g.waiting(product)).filter((t) => t.id.startsWith("maybe-shipped-"));
+      if (!maybe.length) out("Nothing waits on your word about what shipped.");
+      for (const t of maybe) out(`${t.title}\n  ${t.sub}\n  tract shipped "${t.ref?.theme ?? ""}" (or --not)`);
+      break;
+    }
+    const not = args.includes("--not");
+    const c = await attempt(() => g.settleShipped(product, theme, !not));
+    if (!c) out(`✓ Noted: that wasn't ${theme}. Tract asks again when something newer names it.`);
+    else out(`✓ Shipped: ${c.title}. "It shipped" is drafted to ${c.answers.length === 1 ? "the person" : "everyone"} who asked; nothing goes out without your yes (tract open).`);
     break;
   }
   case "change":

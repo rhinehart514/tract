@@ -102,7 +102,8 @@ const unblocks = (t: GateItem): number => {
       return t.title.startsWith("Waiting on your merge") ? 68 : t.title.startsWith("Change the product") ? 62 : 48;
     case "asked":
       // People who asked for what shipped: replies drafted for all of them weigh more than one piece of copy.
-      return t.ref?.asset ? 66 : 58;
+      // A suggestion from words alone weighs less than a find: nothing is drafted until you say so.
+      return t.ref?.asset ? 66 : t.id.startsWith("maybe-shipped-") ? 44 : 58;
     case "ship":
       return 40;
     case "setup":
@@ -229,8 +230,9 @@ export const shapeOf = (d: GateItem): string => {
       return d.id;
     case "change":
       return d.title.startsWith("Waiting on your merge") ? "change-merge" : d.title.startsWith("Couldn't prepare") ? "change-failed" : d.title.startsWith("Closed without merging") ? "change-closed" : "change";
-    case "alert":
     case "asked":
+      return d.id.startsWith("maybe-shipped-") ? "asked-maybe" : "asked";
+    case "alert":
     case "call":
     case "count":
     case "ship":
@@ -253,6 +255,7 @@ const GROUP_TITLE: Record<string, (n: number) => string> = {
   alert: (n) => `${n} pieces of copy say something no longer true`,
   ship: (n) => `${n} products shipped changes nobody has heard about`,
   asked: (n) => `${n} groups of people asked for what shipped`,
+  "asked-maybe": (n) => `${n} things may have shipped what people asked for`,
   finds: (n) => `${n} topics people asked about`,
   find: (n) => `${n} things people said`,
   "proposal-fact": (n) => `${n} suggested fixes to facts`,
@@ -297,7 +300,7 @@ export const groupDecisions = (ranked: Decision[]): Decision[] => {
     if (done.has(k)) continue;
     done.add(k);
     const products = [...new Map(members.map((m) => [m.product, m.name])).values()];
-    const title = GROUP_TITLE[k]?.(k.startsWith("fact") || k.startsWith("copy") || k.startsWith("proposal") || k === "find" || k === "finds" || k === "asked" || k === "alert" || k === "advice-taken" || k.startsWith("change") ? members.length : products.length) ?? `${members.length} alike: ${d.title}`;
+    const title = GROUP_TITLE[k]?.(k.startsWith("fact") || k.startsWith("copy") || k.startsWith("proposal") || k === "find" || k === "finds" || k.startsWith("asked") || k === "alert" || k === "advice-taken" || k.startsWith("change") ? members.length : products.length) ?? `${members.length} alike: ${d.title}`;
     out.push({
       id: `group-${k}`,
       kind: d.kind,
