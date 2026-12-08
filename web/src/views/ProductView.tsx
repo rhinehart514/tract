@@ -1346,7 +1346,7 @@ export function ProductView({
   }
   if (claimsNow.length && shownWidgets.includes(WIDGET.facts)) {
     const open = claimsNow.some((c) => c.status !== "verified");
-    const verbs: Verb[] = open ? [claudeDoes("Prove all", "For every fact only my docs back or nothing proves, find the code that proves it and propose the proof with propose_fact_change. List the ones only I can vouch for, one short line each.")] : [];
+    const verbs: Verb[] = open ? [claudeDoes("Prove all", "For every fact only my docs back or nothing proves, find the code that proves it and propose the proof with propose_claim_change. List the ones only I can vouch for, one short line each.")] : [];
     boardWidgets.push({ id: WIDGET.facts, label: "Facts", open: () => (firstFact ? openInbox(firstFact.id) : setChecksOpen(true)), render: (on) => <FactsWidget claims={claimsNow} selected={on} verbs={verbs} /> });
   }
   if (ws.unshipped.commits.length && shownWidgets.includes(WIDGET.shipped)) boardWidgets.push({ id: WIDGET.shipped, label: "Shipped", open: gateActions.ship, render: (on) => <ShippedWidget ws={ws} selected={on} verbs={[{ label: "Write it up", run: gateActions.ship }]} /> });
@@ -1354,15 +1354,15 @@ export function ProductView({
     const first = draftsNow[0].id;
     boardWidgets.push({ id: WIDGET.drafts, label: "Drafts", open: () => showAsset(first), render: (on) => <DraftsWidget ws={ws} selected={on} verbs={[{ label: "Read", run: () => showAsset(first) }]} /> });
   }
-  // Where each sits: where you put it, else right of the board, top down.
+  // Where each sits: right of the board, top down. A drag moves it for this visit only: the board's
+  // own cards are what the file keeps (docs/adr/0024).
   const cardYs = prod.nodes.map((n) => n.at?.[1] ?? 0);
   const widgetX = Math.max(0, ...prod.nodes.map((n) => (n.at?.[0] ?? 0) + cardSize(n)[0]), ...(prod.frames ?? []).map((f) => f.at[0] + f.size[0])) + 80;
   const widgetY0 = cardYs.length ? Math.min(...cardYs) : 0;
   const WIDGET_Y = [0, 210, 400, 560, 700];
-  const widgetItems = boardWidgets.map((w, i) => ({ id: w.id, label: w.label, kind: "widget" as NodeKind, at: widgetAt[w.id] ?? things?.layout[w.id] ?? ([widgetX, widgetY0 + (WIDGET_Y[i] ?? i * 180)] as [number, number]), w: 240 }));
+  const widgetItems = boardWidgets.map((w, i) => ({ id: w.id, label: w.label, kind: "widget" as NodeKind, at: widgetAt[w.id] ?? ([widgetX, widgetY0 + (WIDGET_Y[i] ?? i * 180)] as [number, number]), w: 240 }));
   const moveWidgets = (to: Record<string, [number, number]>) => {
     setWidgetAt((m) => ({ ...m, ...to }));
-    void api.setThingsLayout(ws.product, to).catch((e: Error) => setError(`Couldn't keep where you put it: ${e.message}`));
   };
 
   // ⌘K: cards, facts and commands, each with a preview.

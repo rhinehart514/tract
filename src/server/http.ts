@@ -196,11 +196,8 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     })
     .post("/api/proposals/:id", valid("json", z.object({ decision: z.enum(["accepted", "rejected"]) })), async (c) => c.json(await gtm.truth.decide(id(c.req.param("id")), c.req.valid("json").decision)))
 
-    // The canvas of real things: pages with proof under each sentence, rivals, and where you put them.
+    // The canvas of real things: pages with proof under each sentence, and rivals.
     .get("/api/products/:product/things", async (c) => c.json(await gtm.things(c.req.param("product"))))
-    .put("/api/products/:product/things/layout", valid("json", z.object({ moves: z.record(z.string().max(120), z.tuple([z.number().finite(), z.number().finite()])) })), async (c) =>
-      c.json({ layout: await gtm.setThingsLayout(c.req.param("product"), c.req.valid("json").moves) }),
-    )
     // A page's picture. Never changes once taken, so it's cached for good.
     .get("/api/shots/:id", async (c) => {
       const img = await gtm.shots.image(id(c.req.param("id")));

@@ -154,7 +154,6 @@ export interface Gtm {
   // The product's real things: its pages with proof under each sentence that states a fact, its
   // rivals' pages and what changed on them, and where you put each on the canvas.
   things(product: string): Promise<Things>;
-  setThingsLayout(product: string, moves: Record<string, [number, number]>): Promise<Things["layout"]>;
   // The product's subjects, each with what references it and the company record it matches by domain.
   subjects(product: string): Promise<SubjectView[]>;
   // Every product as the weekly review sees it: its bet, its test, its number, what's due.
@@ -734,15 +733,6 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
 
   // ------------------------------------------------------------- the canvas of real things
 
-  const THINGS_LAYOUT = "things-layout";
-  const layoutOf = async (product: string): Promise<Things["layout"]> => {
-    try {
-      const raw = JSON.parse((await activity.setting(product, THINGS_LAYOUT)) ?? "{}") as Record<string, unknown>;
-      return Object.fromEntries(Object.entries(raw).filter((e): e is [string, [number, number]] => Array.isArray(e[1]) && e[1].length === 2 && e[1].every((n) => typeof n === "number" && Number.isFinite(n))));
-    } catch {
-      return {};
-    }
-  };
   const shotOf = async (url: string): Promise<ThingShot | null> => {
     const s = await shots.latest(url);
     return s ? { id: s.id, at: s.takenAt, width: s.width, height: s.height } : null;
@@ -800,7 +790,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const fix = ClaimChange.safeParse(pr.payload);
       if (fix.success && fix.data.text && !fix.data.drop) edits.push({ proposal: pr.id, claim: fix.data.claim, text: fix.data.text, why: pr.rationale });
     }
-    return { pages: pagesOut, rivals, edits, layout: await layoutOf(product) };
+    return { pages: pagesOut, rivals, edits };
   };
 
   // Each subject with the cards that show it on the board, the rules scoped to it, the claims about
@@ -1172,11 +1162,6 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     },
 
     things: (product) => thingsOf(product),
-    async setThingsLayout(product, moves) {
-      const now = { ...(await layoutOf(product)), ...moves };
-      await activity.setSetting(product, THINGS_LAYOUT, JSON.stringify(now));
-      return now;
-    },
 
     portfolio: async (today = localDay()) => (await homeOf(today)).products,
     home: (today = localDay()) => homeOf(today),

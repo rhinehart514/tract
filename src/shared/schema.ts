@@ -385,12 +385,14 @@ alter table stripe_prices add column if not exists metered integer not null defa
 
 // The cuts of docs/adr/0024: board checkpoints (runs and undo go back), stored alerts (flags hold what
 // a check found; copy out that says a fact's old words is a flag Tract pins), the old log of agent runs
-// (agent_runs and board_history are what get_runs reads), and embeddings, which nothing ever used.
+// (agent_runs and board_history are what get_runs reads), embeddings, which nothing ever used, and
+// where board widgets were dragged to (they lay out beside the board now).
 const CUTS = `
 drop table if exists checkpoints;
 drop table if exists canvas_alerts;
 drop table if exists runs;
 drop table if exists embeddings;
+delete from product_settings where key = 'things-layout';
 `;
 
 export const MIGRATIONS: Migration[] = [

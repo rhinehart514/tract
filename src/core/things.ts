@@ -64,8 +64,6 @@ export interface Things {
   rivals: ThingRival[];
   // Claude's new words for a fact, waiting on you: shown as a tracked change on the sentence.
   edits: { proposal: number; claim: string; text: string; why: string }[];
-  // Where you put each thing on this canvas, by its id. Things you never moved lay themselves out.
-  layout: Record<string, [number, number]>;
 }
 
 // A page's words as sentences a reader meets: one per line of the snapshot, split at full stops,

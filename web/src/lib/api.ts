@@ -113,7 +113,6 @@ export const api = {
   // Today's boards: from the start of the person's own day, not the last 24 hours.
   replay: (product: string, since: Date = startOfDay()): Promise<Snapshot[]> => call(r.products[":product"].replay.$get({ param: { product }, query: { since: since.toISOString() } })),
   things: (product: string): Promise<Things> => call(r.products[":product"].things.$get({ param: { product } })),
-  setThingsLayout: (product: string, moves: Record<string, [number, number]>): Promise<{ layout: Things["layout"] }> => call(r.products[":product"].things.layout.$put({ param: { product }, json: { moves } })),
   // A page's picture, as an image address.
   shotUrl: (id: number): string => `/api/shots/${id}`,
   preview: (url: string): Promise<SurfacePreview> => call(r.previews.$post({ json: { url } })),

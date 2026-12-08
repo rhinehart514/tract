@@ -154,8 +154,5 @@ describe("a product's real things", () => {
     expect(rival?.changed?.added).toEqual(["Now with a free trial for every agency."]);
     // A rival with no address says so instead of a page.
     expect(t.rivals.find((r) => r.id === "webflow-agencies")).toMatchObject({ url: null, snapshot: null });
-
-    expect(await gtm.setThingsLayout("th", { home: [400, 20] })).toEqual({ home: [400, 20] });
-    expect((await gtm.things("th")).layout).toEqual({ home: [400, 20] });
   });
 });
