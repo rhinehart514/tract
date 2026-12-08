@@ -456,7 +456,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     "link_evidence",
     {
       title: "Link evidence to a node",
-      description: "Attach a signal (by id) as evidence that a node in the architecture matters: a quote, a search, a competitor move.",
+      description: "Attach a signal (by id) as evidence that a card on the board matters: a quote, a search, a competitor move.",
       inputSchema: z.object({ product: z.string(), node_id: z.string(), signal_id: z.number().int() }),
     },
     async ({ product, node_id, signal_id }) => {

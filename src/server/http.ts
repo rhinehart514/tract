@@ -607,7 +607,6 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       const b = c.req.valid("json");
       return c.json(await gtm.signal.dismiss(b.signalIds, b.reason));
     })
-    .post("/api/signals/:id/reopen", async (c) => c.json(await gtm.signal.reopen(id(c.req.param("id")))))
 
     // Races on the board (src/truth/races.ts). The person forks a card or a group into arms beside it,
     // keeps one arm (only here: no agent tool keeps an arm), and undoes either from the toast.
@@ -661,6 +660,8 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
         await gtm.baseline(P);
         const result = await gtm.frames.ship(P, frame, { base: b.base, how: b.how, holds: b.holds });
         if (result.ok && result.how === "apply") await gtm.observe(P, "you", { lead: "Shipped a frame to the GTM" });
+        // A ship as a pull request changes nothing here yet; the feed still says it went out for review.
+        if (result.ok && result.how === "pr") await gtm.activity.record(P, { page: await pageOf(P), who: "you", kind: "page", said: `Opened a pull request to ship a frame: ${result.pr ?? ""}`.trim(), cards: [frame] });
         return c.json<Answer>({ diff: null, result, workspace: result.ok ? await ws(P) : null });
       },
     )
