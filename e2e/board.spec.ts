@@ -256,7 +256,7 @@ test("while Claude drafts an empty board, it says so, offers no second draft, ke
     await request.put("/api/products/strelva/architecture", { data: { architecture: { nodes: [], edges: [] } } });
     await draft.click();
     // Running (Claude Code installed here) or open (waiting for an agent on tract mcp): either way it says so.
-    const drafting = page.getByRole("status").filter({ hasText: /Claude (is reading your code|is starting to read your code|will draft your board)/ });
+    const drafting = page.getByRole("status").filter({ hasText: /Claude (is reading your code|is starting to read your code)|No agent is connected/ });
     await expect(drafting).toBeVisible({ timeout: 5000 });
     await expect(draft).toHaveCount(0);
     await page.reload();
@@ -264,7 +264,7 @@ test("while Claude drafts an empty board, it says so, offers no second draft, ke
     await expect(draft).toHaveCount(0);
     // No agent here: the starters stay, the one thing to type is there to copy, and Cancel withdraws the ask.
     const waiting = page.getByRole("region", { name: "Waiting for an agent" });
-    await expect(waiting.getByText("/mcp__tract__start")).toBeVisible();
+    await expect(waiting.getByText("Answer my open Tract requests")).toBeVisible();
     await expect(page.getByRole("button", { name: "Add the first card" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Who you sell to" })).toBeVisible();
     await waiting.getByRole("button", { name: "Cancel" }).click();

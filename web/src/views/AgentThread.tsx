@@ -6,15 +6,12 @@
 import { ArrowUp, Check, ChevronDown, FileCode2, GitBranch, Hash, Loader2, Map as MapIcon, Plug, Quote, RotateCw, ShieldCheck, CircleStop, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AgentRequest, Architecture } from "@core/types.ts";
-import { CopyLine } from "@/components/patterns/CopyLine";
+import { ConnectAgent } from "@/components/patterns/ConnectAgent";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { ago, api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { DRAFT_BOARD } from "./story/plain";
-
-// What to say to an agent that has the tract MCP, so it picks up what waits for one.
-export const ANSWER_ASKS = "Answer my open Tract requests";
 
 // Asked in the last few seconds: the turn you just sent.
 const fresh = (r: AgentRequest) => {
@@ -104,6 +101,7 @@ function Turn({
   r,
   labels,
   runner,
+  boardEmpty,
   onRun,
   onRetry,
   onStop,
@@ -111,6 +109,8 @@ function Turn({
   r: AgentRequest;
   labels: (ids: string[]) => string[];
   runner: string | null;
+  // The empty board says how to connect an agent for its draft; a board with cards doesn't.
+  boardEmpty: boolean;
   onRun: () => void;
   onRetry: () => void;
   onStop: () => void;
@@ -131,7 +131,7 @@ function Turn({
       <div className="flex">
         <div className="min-w-0 flex-1 text-sm">
           <p className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span className="font-medium text-foreground">{r.agent || "Agent"}</span>
+            <span className="font-medium text-foreground">{r.agent || (r.status === "open" && !runner ? "Tract" : "Agent")}</span>
             <span className="tabular-nums">{ago(r.createdAt)}</span>
           </p>
           {r.status === "open" &&
@@ -147,29 +147,17 @@ function Turn({
                   </Button>
                 </div>
               </>
-            ) : r.instruction.trim() === DRAFT_BOARD.trim() ? (
+            ) : r.instruction.trim() === DRAFT_BOARD.trim() && boardEmpty ? (
               // The empty board already says how to connect an agent for its draft.
               <div className="flex items-center gap-1">
-                <p className="mt-1 flex-1 text-muted-foreground">No agent is connected yet. The board says how to connect one.</p>
+                <p className="mt-1 flex-1 text-muted-foreground">Waiting for an agent. The board says how to connect one.</p>
                 <Button size="sm" variant="ghost" className="h-7" onClick={onStop}>
                   Cancel
                 </Button>
               </div>
             ) : (
               // No agent can pick it up yet: say so, and the one thing that connects one.
-              <div role="status" className="mt-1.5 space-y-2 rounded-tile p-3 ring-1 ring-border">
-                <p className="text-foreground">No agent is connected, so this waits here.</p>
-                <p className="text-xs text-muted-foreground">In Claude Code (or any agent with the tract MCP), inside this repo, say:</p>
-                <CopyLine text={ANSWER_ASKS} label="What to say to your agent" />
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs text-muted-foreground">
-                    Not set up? <code className="font-mono">tract connect</code> says what to paste.
-                  </p>
-                  <Button size="sm" variant="ghost" className="-mr-2 h-7" onClick={onStop}>
-                    Cancel
-                  </Button>
-                </div>
-              </div>
+              <ConnectAgent className="mt-1.5" onCancel={onStop} />
             ))}
           {r.status === "running" && <Steps steps={r.steps.length ? r.steps : ["Starting"]} live />}
           {r.status === "done" && (
@@ -228,6 +216,7 @@ export function Conversation({ requests, arch, runner, onChanged, onError }: { r
           r={r}
           labels={labels}
           runner={runner}
+          boardEmpty={arch.nodes.length === 0}
           onRun={() => void api.runRequest(r.id).then(onChanged, (e: Error) => onError(e.message))}
           onRetry={() => void api.request(r.product, r.selection, r.instruction, r.asked).then(onChanged, (e: Error) => onError(e.message))}
           onStop={() => void api.cancelRequest(r.id).then(onChanged)}
@@ -314,6 +303,7 @@ export function AgentThread({
                   r={r}
                   labels={labels}
                   runner={runner}
+                  boardEmpty={arch.nodes.length === 0}
                   onRun={() => void api.runRequest(r.id).then(onChanged, (e: Error) => setError(e.message))}
                   onRetry={() => ask(r.instruction, r.selection, r.asked)}
                   onStop={() => void api.cancelRequest(r.id).then(onChanged)}

@@ -4,7 +4,7 @@
 import { Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AgentRequest, AssetKind } from "@core/types.ts";
-import { CopyLine } from "@/components/patterns/CopyLine";
+import { ConnectAgent } from "@/components/patterns/ConnectAgent";
 import { EmptyState } from "@/components/patterns/EmptyState";
 import { Skeleton } from "@/components/patterns/Skeleton";
 import { Button } from "@/components/ui/button";
@@ -116,9 +116,6 @@ const STARTERS: { kind: "audience" | "surface" | "conversion"; label: string; at
   { kind: "conversion", label: "What they pay", at: [660, 0] },
 ];
 
-// No agent can pick up an ask yet: the one thing to type to connect one, to copy.
-export const DRAFT_COMMAND = "/mcp__tract__start";
-
 export function EmptyBoard({ product, runner, requests, onReload, onAdd }: { product: string; runner: string | null; requests: AgentRequest[]; onReload: () => void; onAdd?: (starter?: { kind: "audience" | "surface" | "conversion"; label: string; at: [number, number] }) => void }) {
   const [state, setState] = useState<{ s: "idle" } | { s: "asking" } | { s: "cancelling" } | { s: "error"; message: string }>({ s: "idle" });
   const drafting = draftingRequest(requests);
@@ -166,25 +163,14 @@ export function EmptyBoard({ product, runner, requests, onReload, onAdd }: { pro
     <div className="flex flex-col items-center">
       {waiting ? (
         <div className="w-full px-4">
-          <section aria-label="Waiting for an agent" className="mx-auto mb-2 max-w-md space-y-2.5 rounded-panel bg-background p-4 text-left shadow-card ring-1 ring-border/60">
-            <p role="status" aria-live="polite" className="text-sm text-foreground">
-              Claude will draft your board once an agent picks this up. No agent is connected yet.
-            </p>
-            <p className="text-xs text-muted-foreground">In Claude Code, inside this repo, type:</p>
-            <CopyLine text={DRAFT_COMMAND} label="The command that drafts the board" />
-            <div className="flex items-center justify-between gap-2 pt-0.5">
-              <p className="text-xs text-muted-foreground">
-                Another agent? <code className="font-mono">tract connect</code> says what to paste.
-              </p>
-              <Button size="sm" variant="ghost" className="-mr-2" disabled={state.s === "cancelling"} onClick={() => cancel(waiting.id)}>
-                {state.s === "cancelling" ? "Cancelling…" : "Cancel"}
-              </Button>
-            </div>
+          <section aria-label="Waiting for an agent" className="mx-auto mb-2 max-w-md space-y-2 rounded-panel bg-background p-4 text-left shadow-card ring-1 ring-border/60">
+            <p className="text-sm text-foreground">Draft from the code waits for an agent.</p>
+            <ConnectAgent cancelling={state.s === "cancelling"} onCancel={() => cancel(waiting.id)} />
           </section>
         </div>
       ) : (
         <EmptyState
-          title={runner ? "Claude reads the repo and lays out who buys, where they find you, and what you charge. Or start with one card." : "Claude drafts it from your code once an agent picks it up (in Claude Code, /mcp__tract__start). Or start with one card."}
+          title={runner ? "Claude reads the repo and lays out who buys, where they find you, and what you charge. Or start with one card." : "Claude drafts it from your code once an agent is connected. Or start with one card."}
           action={
             <div className="flex flex-wrap justify-center gap-2">
               <Button disabled={state.s === "asking"} onClick={draft}>

@@ -11,10 +11,11 @@ import { Check, ChevronDown, ChevronRight, FileCode2, GitBranch, Globe, Hash, In
 import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AgentRequest, AgentRun, Architecture, BoardChange } from "@core/types.ts";
-import { CopyLine } from "@/components/patterns/CopyLine";
+import { ConnectAgent } from "@/components/patterns/ConnectAgent";
 import { ago, api } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { ANSWER_ASKS, costOf } from "../AgentThread";
+import { costOf } from "../AgentThread";
+import { DRAFT_BOARD } from "../story/plain";
 
 // Something worth asking right now, in a few words. Picking it sends it to Claude or does it in the app.
 export interface Suggestion {
@@ -123,12 +124,13 @@ function You({ text, on }: { text: string; on: string[] }) {
 }
 
 // Claude's side of a turn: a dot on a thin rail, who and when, then its work.
-function Agent({ who, at, live, meta, children }: { who: string; at: string; live?: boolean; meta?: string | null; children: React.ReactNode }) {
+// `tract`: Tract itself speaking (an ask nothing has picked up yet), not an agent: a quiet dot, never live.
+function Agent({ who, at, live, meta, tract, children }: { who: string; at: string; live?: boolean; meta?: string | null; tract?: boolean; children: React.ReactNode }) {
   const when = at ? ago(at) : "";
   return (
     <div className="relative pl-4">
       <span className="absolute top-[17px] bottom-0 left-[3px] w-px bg-border" aria-hidden="true" />
-      <span className={cn("absolute top-[5px] left-0 size-[7px] rounded-full bg-claude", live && "animate-pulse")} aria-hidden="true" />
+      <span className={cn("absolute top-[5px] left-0 size-[7px] rounded-full", tract ? "bg-muted-foreground/50" : "bg-claude", live && !tract && "animate-pulse")} aria-hidden="true" />
       <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
         <span className="font-medium text-foreground">{who}</span>
         {when && <span className="tabular-nums">{when === "now" ? "just now" : when}</span>}
@@ -339,10 +341,12 @@ export function Thread({
 
   const ask = (r: AgentRequest, run: AgentRun | null) => {
     const live = r.status === "running";
+    // Nothing has picked it up and nothing can: Tract says so, not Claude.
+    const unheard = r.status === "open" && !runner && !r.agent;
     return (
       <>
         <You text={r.asked || r.instruction} on={labels(r.selection)} />
-        <Agent who={whoOf(r.agent || (runner ?? ""))} at={r.createdAt} live={live || r.status === "open"} meta={r.status === "done" || r.status === "failed" ? costOf(r)?.replace(/^Cost /, "") : null}>
+        <Agent who={unheard ? "Tract" : whoOf(r.agent || (runner ?? ""))} tract={unheard} at={r.createdAt} live={live || r.status === "open"} meta={r.status === "done" || r.status === "failed" ? costOf(r)?.replace(/^Cost /, "") : null}>
           {r.status === "open" &&
             (r.id !== newestOpen ? (
               <p className="flex items-center gap-2.5 text-xs text-muted-foreground">
@@ -357,17 +361,14 @@ export function Thread({
                 </Act>
                 {cancel(r)}
               </p>
+            ) : r.instruction.trim() === DRAFT_BOARD.trim() && arch.nodes.length === 0 ? (
+              // The empty board already says how to connect an agent for its draft: one place, not two.
+              <p className="flex items-center gap-2.5 text-xs text-muted-foreground">
+                Waiting for an agent. The board says how to connect one.
+                {cancel(r)}
+              </p>
             ) : (
-              <div className="space-y-2">
-                <p className="text-xs text-muted-foreground">No agent is connected yet. In Claude Code, inside this repo, say:</p>
-                <CopyLine text={ANSWER_ASKS} label="What to say to your agent" />
-                <p className="flex items-center gap-2.5 text-[11px] text-muted-foreground">
-                  <span>
-                    Not set up? <code className="font-mono">tract connect</code>
-                  </span>
-                  <span className="ml-auto">{cancel(r)}</span>
-                </p>
-              </div>
+              <ConnectAgent onCancel={() => void api.cancelRequest(r.id).then(onChanged)} />
             ))}
           {live && (
             <>
