@@ -60,10 +60,6 @@ const mergeById = <T extends Obj>(base: T[], ours: T[], theirs: T[], item: (b: T
   return out;
 };
 
-const edgeKey = (e: Obj): string => `${String(e.from)}->${String(e.to)}`;
-const keyed = (list: unknown): Obj[] => (Array.isArray(list) ? list.filter(isObj).map((e) => ({ ...e, id: edgeKey(e) })) : []);
-const unkeyed = (list: Obj[]): Obj[] => list.map((e) => Object.fromEntries(Object.entries(e).filter(([k]) => k !== "id")));
-
 // A board's cards with their `at` moved into its layout block, as an older file may still have them.
 type Side = { board: Obj; layout: Obj };
 const sideOf = (board: unknown, layout: unknown): Side => {
@@ -94,13 +90,13 @@ const mergeBoard = (base: Side, ours: Side, theirs: Side, other: string): Side =
     let id = `${String(card.id)}-on-other`.slice(0, 60);
     for (let i = 2; taken.has(id); i++) id = `${String(card.id)}-on-other-${i}`;
     taken.add(id);
-    return { id, kind: "note", label: `On ${other} this said “${said}”`, status: "idea", on: card.id };
+    return { id, kind: "note", label: `On ${other} this said “${said}”`, on: card.id };
   });
-  const edges = unkeyed(mergeById(keyed(base.board.edges), keyed(ours.board.edges), keyed(theirs.board.edges), (b, o, t) => merge3(b, o, t)));
   const ids = new Set([...nodes, ...notes].map((n) => n.id as string));
   const board: Obj = mergeObj(base.board, ours.board, theirs.board, (k, bv, ov, tv) => {
     if (k === "nodes") return [...nodes, ...notes];
-    if (k === "edges") return edges.filter((e) => ids.has(String(e.from)) && ids.has(String(e.to)));
+    // Anything else, older files' hand-drawn lines included (they fold into comments when the merged
+    // file is written, core/fold.ts), merges as a value.
     return merge3(bv, ov, tv);
   });
   // Where each card sits: theirs, unless only ours moved it.
