@@ -1041,7 +1041,7 @@ export function ProductView({
     { id: "talk", label: "Conversation", run: () => setPop("talk") },
     { id: "note", label: "New note", keys: "N", run: () => canvas.current?.place("note") },
     { id: "tidy", label: "Tidy into frames", run: () => canvas.current?.tidy() },
-    ...(ws.pages.length > 1 ? [{ id: "compare", label: "Compare GTMs", run: () => setComparing(true) }] : []),
+    ...(ws.pages.length > 1 ? [{ id: "compare", label: "Compare branches", run: () => setComparing(true) }] : []),
     { id: "history", label: "History: undo to any point", run: () => setHistoryOpen(true) },
     { id: "overview", label: "Overview: zoom out to each frame's totals", keys: "⌘−", run: () => canvas.current?.overview() },
     { id: "ask", label: "Ask Claude about what's selected", keys: "A", run: () => askAboutSelection() },
@@ -2504,7 +2504,7 @@ export function ProductView({
             )}
           </aside>
         </div>
-        <Sheet open={comparing} onOpenChange={setComparing} title={`Compare ${plural(ws.pages.length, "GTM")}`} className="max-w-3xl">
+        <Sheet open={comparing} onOpenChange={setComparing} title={`Compare main and ${plural(ws.pages.length - 1, "branch", "branches")}`} className="max-w-3xl">
           <Compare
             pages={ws.pages}
             open={ws.page}

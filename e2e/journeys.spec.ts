@@ -148,8 +148,8 @@ test("GTMs: a blank one named as it's made, compared, opened, and removed", asyn
   await expect(cardNamed(page, "Agency owners")).toHaveCount(0);
   await expect.poll(() => fileHas("name: Pest pros, packs of 40"), { timeout: 5000 }).toBe(true);
 
-  await command(page, "Compare GTMs");
-  const compare = page.getByRole("dialog", { name: /^Compare 2 GTMs/ });
+  await command(page, "Compare branches");
+  const compare = page.getByRole("dialog", { name: /^Compare main and 1 branch/ });
   await expect(compare.getByRole("region")).toHaveCount(2);
   await compare.getByRole("region", { name: "Main" }).getByRole("button", { name: "Open" }).click();
   await expect(cardNamed(page, "Agency owners")).toBeVisible();

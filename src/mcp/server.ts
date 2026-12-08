@@ -36,7 +36,7 @@ import { CHANNELS, SUBJECT_KINDS } from "../core/types.ts";
 const INSTRUCTIONS = `Tract holds a product's go-to-market in its .tract file: the bet, the board of cards, copy, facts tied to the code. The person watches every change live in the Tract app.
 Working fast:
 - When the person gives you a go-to-market task, call begin_run first with what they asked, in a few words. Every change you make until the next begin_run is grouped under it, so they keep or undo your work as one run.
-- Before a big or risky pass, save_checkpoint; restore_checkpoint takes your cards back to it (the person's cards are never touched). To try something wild without touching the main GTM, fork_gtm first.
+- Before a big or risky pass, save_checkpoint; restore_checkpoint takes your cards back to it (the person's cards are never touched). To try something wild without touching main, fork_gtm first: every GTM other than main is a branch (get_branches), a bet with its own buyer, promise, path and the person's prediction. Real people's replies, asks and payments are its checks; a payment makes it mergeable, and only the person merges.
 - After a batch of changes, call get_checks and fix the reds (a bet with no stop rule, copy that fails its checks, a link that doesn't load).
 - Before writing copy for a channel, get_channels gives its current limits and rules, each with a source and date.
 - get_activity shows what changed since you last looked, from anyone: the person, other agents, the file edited by hand.
@@ -322,6 +322,22 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     async ({ product }) => {
       const s = await gtm.shipped(product);
       return text({ count: s.commits.length, commits: s.commits.map((c) => ({ sha: c.sha, title: c.subject, on: c.at.slice(0, 10), body: c.body, files: c.more ? [...c.files, `…and ${c.more} more`] : c.files })), ...(s.problem ? { problem: s.problem } : {}) });
+    },
+  );
+
+  server.registerTool(
+    "get_branches",
+    {
+      title: "Read main and its branches",
+      description:
+        "Tract is git for your market: main is what's proven (the product's offer), and each other GTM is a branch, a bet on a buyer, a promise and a path with a prediction the person writes. Read-only. Each branch has its people (how many reached asked, told, tried, paid), what came back by its refs, its prediction against that, and what Tract would recommend: keep, kill or merge. Only the person kills or merges. To start a branch, fork_gtm, then propose_offer_change with gtm for its buyer, promise and price, and a card whose find says who to look for.",
+      inputSchema: z.object({ product: z.string() }),
+    },
+    async ({ product }) => {
+      const bs = await gtm.branches(product);
+      return text({
+        branches: bs.map((b) => ({ id: b.id, name: b.name, main: b.main, open: b.open, status: b.status, promise: b.offer.promise, price: b.offer.price, buyers: b.offer.audiences.map((a) => a.who), prediction: b.prediction, people: b.people, stages: b.stages, results: b.results, n: b.n, since: b.since, verdict: b.verdict.says, directional: b.verdict.directional, mergeable: b.mergeable, recommend: b.recommend })),
+      });
     },
   );
 
