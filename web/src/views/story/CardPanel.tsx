@@ -58,6 +58,7 @@ export function CardPanel({
   onFollow,
   live = null,
   list = null,
+  onShowNumber,
 }: {
   card: Card;
   ws: Workspace;
@@ -87,6 +88,8 @@ export function CardPanel({
   live?: React.ReactNode;
   // Its list: how many, what belongs on it, and whether Claude fills it (views/board/List.tsx).
   list?: React.ReactNode;
+  // Put its number on the board beside it (a number card), when something on it is countable.
+  onShowNumber?: () => void;
 }) {
   const { node: n } = card;
   const brief = ws.briefs[n.id];
@@ -208,11 +211,16 @@ export function CardPanel({
         {flow.into.length > 0 && <Row name="Comes from"><FlowList cards={flow.into} onOpen={onOpenCard} /></Row>}
         {flow.out.length > 0 && <Row name="Leads to"><FlowList cards={flow.out} onOpen={onOpenCard} /></Row>}
         {!flow.into.length && !flow.out.length && <p className="text-xs text-muted-foreground">Not linked yet: drag from its edge dot to another card.</p>}
+        {onShowNumber && (
+          <div className="pt-1.5">
+            <Action onClick={onShowNumber}>Show its number</Action>
+          </div>
+        )}
       </Section>
 
       {saidKinds && <Said quotes={ws.said[n.id] ?? []} edits={edits} />}
 
-      {n.kind === "value" && proofs.length > 0 && (
+      {(n.kind === "value" || n.kind === "fact") && proofs.length > 0 && (
         <Section title="Proof" label="What proves it">
           <div className="space-y-3">
             {proofs.map((c) => (

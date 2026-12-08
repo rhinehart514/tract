@@ -7,6 +7,7 @@
 import { Building2, Handshake, Radio, Shield, User, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { AREA_LABEL, areaOf, faceName, shapeOf } from "@core/shapes.ts";
+import type { BoardCard } from "@core/cards.ts";
 import { isRefKind, type Area, type ArchNode, type Claim, type NodeKind, type Workspace } from "@core/types.ts";
 import { LensFace, lensLabel } from "./lens";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -124,6 +125,7 @@ export function StoryCard({
   onAct,
   onDismiss,
   think = false,
+  foot,
 }: {
   card: Card;
   ws: Workspace;
@@ -143,6 +145,8 @@ export function StoryCard({
   onDismiss?: () => void;
   // Thinking, not running: a card that's still an idea shows as a dashed outline.
   think?: boolean;
+  // Under a lens card's face, outside its button: the person's actions on it (a stale fact's, an empty number's Measure).
+  foot?: (lens: BoardCard) => ReactNode;
 }) {
   const { node: n, fresh } = card;
   const shape = shapeOf(n);
@@ -154,11 +158,12 @@ export function StoryCard({
   const signal = <SignalLine node={n} ws={ws} proofs={proofs} />;
   const sketch = think && n.kind !== "note" && n.status === "idea";
   const ring = cn(selected && "ring-2 ring-selection", fresh === "added" && !selected && "outline-1 -outline-offset-1 outline-dashed outline-muted-foreground/60", sketch && !selected && "bg-background/70! shadow-none! outline-[1.5px] -outline-offset-1 outline-dashed outline-muted-foreground/50");
-  const wrap = (body: ReactNode, cls: string, label?: string) => (
+  const wrap = (body: ReactNode, cls: string, label?: string, below?: ReactNode) => (
     <div id={`card-${n.id}`} className={cn("transition-shadow duration-150 ease-out", cls, ring)}>
       <button type="button" onClick={onOpen} aria-pressed={selected} aria-label={label} className={cn(FACE, "rounded-[inherit]")}>
         {body}
       </button>
+      {below}
     </div>
   );
 
@@ -195,9 +200,10 @@ export function StoryCard({
       return (
         <div id={`card-${n.id}`} role="group" aria-label={lensLabel(lens)} className={cn("rounded-xl bg-background shadow-card transition-shadow duration-150 ease-out", ring)}>
           <LensFace card={lens} onOpen={onOpen} />
+          {foot?.(lens)}
         </div>
       );
-    if (lens) return wrap(<LensFace card={lens} />, "rounded-xl bg-background shadow-card", lensLabel(lens));
+    if (lens) return wrap(<LensFace card={lens} />, "rounded-xl bg-background shadow-card", lensLabel(lens), foot?.(lens));
     // Just placed: the board has the pointer, and the words arrive with the next read.
     return wrap(<span className="block px-3.5 py-3 text-[13px] text-muted-foreground">Reading it…</span>, "rounded-xl bg-background shadow-card", "A card being placed");
   }

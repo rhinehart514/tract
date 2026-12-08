@@ -11,7 +11,7 @@ import { GtmError } from "../shared/errors.ts";
 import type { EventBus } from "../shared/events.ts";
 import { json, num, str, type Sql } from "../shared/sql.ts";
 import { writtenOnly } from "../core/claimtext.ts";
-import { addressFingerprint, parseAnchor, readAnchor, type WebProof, type WebRead } from "./anchors.ts";
+import { addressFingerprint, parseAnchor, readAnchor, type StripeProof, type StripeRead, type WebProof, type WebRead } from "./anchors.ts";
 import { adoptHistory, applyByAgent, applyOpsBy, keepChange, listHistory, readProduction, undoAgent, writeProduction } from "./architecture.ts";
 import { createBoardHistory } from "./history.ts";
 import type { OpBatch, OpResult, Rev } from "../core/boardops.ts";
@@ -23,7 +23,7 @@ import { aSubjectKind, type Subject } from "../core/types.ts";
 // One change to a claim, of any kind: new words, new proof, new evidence, a new number, a new
 // confidence, dropping it, or a new claim (an id not in the file, with its kind). An agent proposes
 // it; a person accepts it, and only then the file changes, superseding the old version.
-// A fact's proof is path#phrase, as the .tract file writes it; a belief's is evidence ids from the
+// A fact's proof is path#phrase, route:/path or stripe:price_…, as the .tract file writes it; a belief's is evidence ids from the
 // evidence store (get_evidence); an assumption is a number and its unit; a decision is its words.
 export const ClaimChange = z
   .object({
@@ -40,7 +40,7 @@ export const ClaimChange = z
       .string()
       .trim()
       .max(300)
-      .regex(/^(?!https?:)[^#\s][^#]*#.*\S/i, "Give the proof as path#phrase: a file in the repo and words that appear in it.")
+      .regex(/^(?:route:\/\S*|stripe:price_[A-Za-z0-9]+|(?!https?:)[^#\s][^#]*#.*\S)$/i, "Give the proof as path#phrase (a file in the repo and words that appear in it), route:/path (a page of the app), or stripe:price_… (a Stripe price).")
       .optional(),
     evidence: z.array(z.number().int().positive()).min(1).max(20).optional(),
     value: z.number().finite().optional(),
@@ -99,8 +99,9 @@ const wordsPrint = (text: string): string => createHash("sha256").update(text.tr
 export interface ProductTruth {
   register(repo: string): Promise<Offer>;
   // Read-only: the offer as the repo's .tract file says, with nothing written anywhere. Facts proven
-  // by a page are only checked when `web` is given (`tract check --web`).
-  inspect(repo: string, web?: WebProof): Promise<Offer>;
+  // by a page are only checked when `web` is given (`tract check --web`), and facts proven by a Stripe
+  // price when `stripe` is (what the person's Stripe last returned, from the store).
+  inspect(repo: string, web?: WebProof, stripe?: StripeProof): Promise<Offer>;
   offer(product: string): Promise<Offer>;
   list(): Promise<{ id: string; name: string; dir: string }[]>;
   // Stop tracking a product: its row goes; its repo and its .tract file are left alone.
@@ -176,6 +177,8 @@ const toProposal = (r: Record<string, unknown>): Proposal => ({
 // What Product Truth reads from outside the repo: the latest snapshot of a page proof points at.
 export interface TruthPorts {
   web?: (url: string) => Promise<WebRead>;
+  // What the person's own Stripe last returned for a price (src/signal/prices.ts), by product.
+  stripe?: (product: string, price: string) => Promise<StripeRead>;
   // Whether an evidence id is in the evidence store (a belief's proof).
   evidence?: (id: number) => Promise<boolean>;
 }
@@ -195,6 +198,16 @@ const readPages = async (urls: string[], web?: (url: string) => Promise<WebRead>
   const read = new Map(await Promise.all(urls.map(async (u) => [u, await web(u)] as const)));
   return (url) => read.get(url) ?? { found: false, why: "the page hasn't been read yet" };
 };
+
+// Every Stripe price the file's facts rest on, read from the store up front, the same way.
+const pricesOf = (t: TruthFiles): string[] => [...new Set(t.claims.flatMap((c) => (c.kind === "fact" ? [parseAnchor(c.source)] : [])).flatMap((a) => (a?.kind === "stripe" ? [a.price] : [])))];
+const readPrices = async (product: string, prices: string[], stripe?: (product: string, price: string) => Promise<StripeRead>): Promise<StripeProof | undefined> => {
+  if (!stripe) return undefined;
+  const read = new Map(await Promise.all(prices.map(async (p) => [p, await stripe(product, p)] as const)));
+  return (price) => read.get(price) ?? { found: false, why: "Stripe hasn't been read for it yet" };
+};
+// What lies outside the repo, as Tract knows it now: pages and Stripe prices.
+type Outside = { web?: WebProof; stripe?: StripeProof };
 
 // A lock on a page from before pages were read: it holds the address, not what the page said.
 const addressLock = (anchor: ReturnType<typeof parseAnchor>, fingerprint: string): boolean => anchor?.kind === "url" && fingerprint === addressFingerprint(anchor.url);
@@ -247,15 +260,15 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
         return { id: c.id, text: c.text, anchor: null, status, confirmedExcerpt: lock?.excerpt ?? null, currentExcerpt: null, ...(lock?.confirmedAt ? { confirmedOn: lock.confirmedAt } : {}), ...timeOf(c) };
       });
 
-  const verify = async (t: TruthFiles, record: boolean, web: WebProof | undefined): Promise<Claim[]> => {
+  const verify = async (t: TruthFiles, record: boolean, web: Outside): Promise<Claim[]> => {
     const out: Claim[] = [];
     for (const c of t.claims.filter((x) => x.kind === "fact")) out.push(await verifyOne(t, c, record, web));
     return out;
   };
-  const verifyOne = async (t: TruthFiles, c: RawClaim, record: boolean, web: WebProof | undefined): Promise<Claim> => {
-      const anchor = parseAnchor(c.source);
+  const verifyOne = async (t: TruthFiles, c: RawClaim, record: boolean, web: Outside): Promise<Claim> => {
+      const anchor = parseAnchor(c.source, t.repo);
       const locked = t.lock[c.id] ?? null;
-      const now = anchor ? readAnchor(t.repo, anchor, web) : null;
+      const now = anchor ? readAnchor(t.repo, anchor, web.web, web.stripe) : null;
       const seen = record ? await db.one("select fingerprint from truth_claims_seen where product = ? and claim_id = ?", t.product, c.id) : undefined;
       let status: ClaimStatus;
       const unchecked = now && (now.found ? now.unchecked : now.unchecked ? now.why : undefined);
@@ -285,13 +298,15 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
   // docs back (README, llms.txt) still wait for a person, because docs can say anything.
   // A page's proof is locked to the first snapshot Tract reads of it, and so is a lock from before
   // pages were read (it held only the address).
-  const lockCodeFacts = (t: TruthFiles, web: WebProof | undefined): TruthFiles => {
+  const lockCodeFacts = (t: TruthFiles, web: Outside): TruthFiles => {
     const fresh = t.claims.flatMap((c) => {
       if (c.kind !== "fact") return [];
       const anchor = parseAnchor(c.source);
       const lock = t.lock[c.id];
       if ((lock && !addressLock(anchor, lock.fingerprint)) || !anchor || writtenOnly({ anchor })) return [];
-      const now = readAnchor(t.repo, anchor, web);
+      const now = readAnchor(t.repo, anchor, web.web, web.stripe);
+      // A price whose read is old or failed isn't locked to: the first lock is a price Stripe just said.
+      if (anchor.kind === "stripe" && now.found && now.unchecked) return [];
       return now.found ? [[c.id, { fingerprint: now.fingerprint, excerpt: now.excerpt, confirmedAt: new Date().toISOString() }] as const] : [];
     });
     if (!fresh.length) return t;
@@ -299,7 +314,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     return readTruth(t.repo);
   };
 
-  const toOffer = async (t: TruthFiles, record: boolean, web: WebProof | undefined): Promise<Offer> => {
+  const toOffer = async (t: TruthFiles, record: boolean, web: Outside): Promise<Offer> => {
     const claims = await verify(t, record, web);
     return {
       product: t.product,
@@ -322,18 +337,23 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
   };
 
   // What a repo's .tract file says right now, without registering it or recording anything.
-  const inspect = (repo: string, web?: WebProof): Promise<Offer> => toOffer(readTruth(repo), false, web);
-  // The pages a repo's facts rest on, as the store knows them now.
-  const pagesNow = (repo: string): Promise<WebProof | undefined> => readPages(pagesOf(readTruth(repo)), ports.web);
+  // Stripe prices come from the store (only read, never written) unless given.
+  const inspect = async (repo: string, web?: WebProof, stripe?: StripeProof): Promise<Offer> => {
+    const t = readTruth(repo);
+    return toOffer(t, false, { web, stripe: stripe ?? (await readPrices(t.product, pricesOf(t), ports.stripe)) });
+  };
+  // The pages and prices a repo's facts rest on, as the store knows them now.
+  const outsideOf = async (t: TruthFiles): Promise<Outside> => ({ web: await readPages(pagesOf(t), ports.web), stripe: await readPrices(t.product, pricesOf(t), ports.stripe) });
+  const pagesNow = (repo: string): Promise<Outside> => outsideOf(readTruth(repo));
 
   // The file read once with the pages its facts rest on, then brought forward (old suggestion sets,
   // code facts locked) with nothing awaited in between. The first read is used again when the file
   // is just as it was (the same file, size and time), so a read parses it as few times as before.
-  const current = async (repo: string): Promise<{ t: TruthFiles; web: WebProof | undefined }> => {
+  const current = async (repo: string): Promise<{ t: TruthFiles; web: Outside }> => {
     await boardFile(findTract(repo));
     const before = fileSig(findTract(repo));
     const first = readTruth(repo);
-    const web = await readPages(pagesOf(first), ports.web);
+    const web = await outsideOf(first);
     await adoptVersions(first.dir);
     const t = fileSig(first.dir) === before ? first : readTruth(repo);
     return { t: lockCodeFacts(t, web), web };
@@ -409,7 +429,8 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
   const proofFound = (t: TruthFiles, proof: string): void => {
     const anchor = parseAnchor(proof);
     const now = anchor ? readAnchor(t.repo, anchor) : { found: false as const, why: "no proof" };
-    if (!now.found) throw new GtmError(`The new proof isn't in the code (${proof}: ${now.why}). Ask Claude to look again.`, 422, "anchor_missing");
+    // A Stripe price can't be read from here: it's checked the next time the person's Stripe is read.
+    if (!now.found && !(anchor?.kind === "stripe" && now.unchecked)) throw new GtmError(`The new proof isn't in the code (${proof}: ${now.why}). Ask Claude to look again.`, 422, "anchor_missing");
   };
 
   // A change is checked when it's proposed and again when it's accepted (the file may have moved
@@ -530,7 +551,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     async setBet(product, bet) {
       const repo = await repoOf(product);
       const t = readTruth(repo);
-      writeBet(t, bet ? withHistory((await toOffer(t, false, undefined)).bet, bet) : null);
+      writeBet(t, bet ? withHistory((await toOffer(t, false, {})).bet, bet) : null);
       return register(repo);
     },
     offer,
@@ -554,9 +575,9 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
         return d;
       }
       if (raw.kind !== "fact") throw new GtmError(`"${claimId}" is a ${raw.kind}: only facts are confirmed and decisions locked.`, 422, "not_a_fact");
-      const anchor = parseAnchor(raw.source);
+      const anchor = parseAnchor(raw.source, t.repo);
       if (!anchor) throw new GtmError(`Fact "${claimId}" has no proof. Add proof: path#phrase to it first.`, 422, "no_anchor");
-      const now = readAnchor(t.repo, anchor, web);
+      const now = readAnchor(t.repo, anchor, web.web, web.stripe);
       if (!now.found) throw new GtmError(now.unchecked ? `Can't confirm "${claimId}" yet: ${now.why}. Try again in a moment.` : `Can't confirm "${claimId}": ${now.why}. Fix its proof in the .tract file.`, 422, "anchor_missing");
       writeLock(t, { ...t.lock, [claimId]: { fingerprint: now.fingerprint, excerpt: now.excerpt, confirmedAt: new Date().toISOString() } });
       await db.run("insert into truth_claims_seen (product, claim_id, fingerprint) values (?, ?, ?) on conflict (product, claim_id) do update set fingerprint = excluded.fingerprint", product, claimId, now.fingerprint);

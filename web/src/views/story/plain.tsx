@@ -120,6 +120,8 @@ export const sourceOf = (c: Claim): string => {
       return c.anchor.url;
     }
   }
+  if (c.anchor.kind === "stripe") return "Stripe";
+  if (c.anchor.kind === "route") return c.anchor.route;
   return c.anchor.path.split("/").pop() ?? c.anchor.path;
 };
 

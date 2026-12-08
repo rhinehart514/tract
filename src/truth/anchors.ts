@@ -6,17 +6,30 @@
 //   src/lib/plans.ts#PRO_PRICE       the first line containing that phrase (survives lines moving)
 //   https://…                        a page outside the repo: checked against the text of its latest
 //                                    snapshot, so the fact goes stale when the page changes
+//   route:/pricing                   a page of the product's own Next.js app, resolved on read to its file
+//                                    (app router or pages router) and fingerprinted like a file
+//   stripe:price_…                   a price in the person's own Stripe: amount, currency and interval, as
+//                                    last read through their Stripe connector (never read from here)
 
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import { priceWords, stripePrint, type StripeRead } from "../core/stripe.ts";
 import type { Anchor } from "../core/types.ts";
 
-export const parseAnchor = (raw: string | null): Anchor | null => {
+// With `repo`, a route's file is found now, so the claim says where its page lives.
+export const parseAnchor = (raw: string | null, repo?: string): Anchor | null => {
   if (!raw) return null;
   const s = raw.trim();
   if (/^https?:\/\//i.test(s)) return { kind: "url", raw: s, url: s };
+  const route = /^route:\s*(\/\S*)$/i.exec(s);
+  if (route) {
+    const path = normalRoute(route[1] ?? "/");
+    return { kind: "route", raw: s, route: path, file: repo ? (routeFile(pageFiles(repo), path) ?? "") : "" };
+  }
+  const stripe = /^stripe:\s*(price_[A-Za-z0-9]+)$/i.exec(s);
+  if (stripe) return { kind: "stripe", raw: s, price: stripe[1] ?? "" };
   const hash = s.indexOf("#");
   if (hash > 0) return { kind: "phrase", raw: s, path: s.slice(0, hash).trim(), phrase: s.slice(hash + 1).trim() };
   const lines = /^(.+?):(\d+)(?:-(\d+))?$/.exec(s);
@@ -50,14 +63,30 @@ const textAt = (repo: string, rel: string, full: string): string | null => {
   return existsSync(full) && statSync(full).isFile() ? readFileSync(full, "utf8") : null;
 };
 
+export type { StripeRead };
+export type StripeProof = (price: string) => StripeRead;
+
 // Read what an anchor points at, inside the repo only. A page is read through `web` (its snapshots);
-// without it, or before its first snapshot, url proof is unchecked.
-export const readAnchor = (repo: string, a: Anchor, web?: WebProof): Read => {
+// without it, or before its first snapshot, url proof is unchecked. A Stripe price is read through
+// `stripe` the same way: nothing that can read it leaves the fact's last status, never "removed".
+export const readAnchor = (repo: string, a: Anchor, web?: WebProof, stripe?: StripeProof): Read => {
   if (a.kind === "url") {
     if (!web) return { found: false, why: "pages aren't read here", unchecked: true };
     const w = web(a.url);
     if (!w.found) return { found: false, why: w.why, unchecked: true };
     return { found: true, fingerprint: w.fingerprint, excerpt: w.excerpt, ...(w.note ? { unchecked: w.note } : {}) };
+  }
+  if (a.kind === "stripe") {
+    if (!stripe) return { found: false, why: "Stripe isn't read here", unchecked: true };
+    const r = stripe(a.price);
+    if (!r.found) return { found: false, why: r.why, unchecked: true };
+    return { found: true, fingerprint: sha(stripePrint(r.price)), excerpt: priceWords(r.price), ...(r.note ? { unchecked: r.note } : {}) };
+  }
+  if (a.kind === "route") {
+    const file = routeFile(pageFiles(repo), a.route);
+    if (!file) return { found: false, why: `no page for ${a.route}` };
+    const r = pageRead(repo, file);
+    return r.found ? r : { found: false, why: `no page for ${a.route}` };
   }
   const full = resolve(repo, a.path);
   const rel = relative(repo, full);
@@ -83,4 +112,118 @@ export const readAnchor = (repo: string, a: Anchor, web?: WebProof): Read => {
   const line = lines.find((l) => l.includes(a.phrase));
   if (!line) return { found: false, why: "phrase not found" };
   return { found: true, fingerprint: sha(line.trim()), excerpt: line.trim().slice(0, 200) };
+};
+
+// ------------------------------------------------------------------ routes
+
+// "/Pricing/" and "/pricing?x=1#top" are "/pricing".
+export const normalRoute = (r: string): string => `/${r.split(/[?#]/)[0]?.split("/").filter(Boolean).join("/") ?? ""}`;
+
+const PAGE_EXT = /\.(tsx|ts|jsx|js|mdx)$/;
+const ROOTS = ["app", "src/app", "pages", "src/pages"];
+const SKIP = new Set(["node_modules", ".next", ".git", "dist", "build", "out"]);
+
+// Every file under the app and pages folders, relative to the repo with forward slashes. Before a commit
+// (`tract check --staged`) it's the files being committed, so a page deleted in the commit is gone.
+export const pageFiles = (repo: string): string[] => {
+  if (process.env.TRACT_STAGED === "1") {
+    const r = spawnSync("git", ["-C", repo, "ls-files", "--cached", "--", ...ROOTS], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    return r.status === 0 ? r.stdout.split("\n").filter(Boolean) : [];
+  }
+  const out: string[] = [];
+  const walk = (rel: string, depth: number) => {
+    if (depth > 12) return;
+    let entries: import("node:fs").Dirent[];
+    try {
+      entries = readdirSync(resolve(repo, rel), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (SKIP.has(e.name)) continue;
+      const p = `${rel}/${e.name}`;
+      if (e.isDirectory()) walk(p, depth + 1);
+      else if (e.isFile() && PAGE_EXT.test(e.name)) out.push(p);
+    }
+  };
+  for (const r of ROOTS) walk(r, 0);
+  return out;
+};
+
+type Seg = { kind: "static"; name: string } | { kind: "group" } | { kind: "dynamic" } | { kind: "catchall"; optional: boolean } | { kind: "hidden" };
+const segOf = (name: string): Seg => {
+  if (/^\(.+\)$/.test(name)) return { kind: "group" };
+  if (/^\[\[\.\.\..+\]\]$/.test(name)) return { kind: "catchall", optional: true };
+  if (/^\[\.\.\..+\]$/.test(name)) return { kind: "catchall", optional: false };
+  if (/^\[.+\]$/.test(name)) return { kind: "dynamic" };
+  // Private folders (_components) and parallel slots (@modal) aren't part of the address.
+  if (/^[_@]/.test(name)) return { kind: "hidden" };
+  return { kind: "static", name };
+};
+// How well a match fits, so /blog/hello prefers blog/hello/page.tsx over blog/[slug]/page.tsx: static
+// beats dynamic beats catch-all, segment by segment.
+const RANK: Record<Seg["kind"], number> = { static: 0, group: 0, hidden: 9, dynamic: 1, catchall: 2 };
+
+// Does a page's folder path (its segments, without the page file) serve this route? Returns its rank, lower better.
+const serves = (dirs: string[], route: string[]): number[] | null => {
+  const go = (i: number, j: number): number[] | null => {
+    if (i === dirs.length) return j === route.length ? [] : null;
+    const s = segOf(dirs[i] ?? "");
+    if (s.kind === "hidden") return null;
+    if (s.kind === "group") return go(i + 1, j);
+    if (s.kind === "catchall") {
+      if (i !== dirs.length - 1) return null;
+      return route.length - j >= (s.optional ? 0 : 1) ? [RANK.catchall] : null;
+    }
+    if (j >= route.length) return null;
+    if (s.kind === "static" && s.name.toLowerCase() !== (route[j] ?? "").toLowerCase()) return null;
+    const rest = go(i + 1, j + 1);
+    return rest ? [RANK[s.kind], ...rest] : null;
+  };
+  return go(0, 0);
+};
+
+const better = (a: number[], b: number[]): boolean => {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) if ((a[i] ?? -1) !== (b[i] ?? -1)) return (a[i] ?? -1) < (b[i] ?? -1);
+  return false;
+};
+
+// The file a route is served from, among the repo's files: the app router's page.* first (route groups
+// in parentheses don't count, [slug] and [...rest] match), then the pages router (pricing.tsx,
+// pricing/index.tsx, [slug].tsx). Null when no page serves it. Pure, so tests give it a list.
+export const routeFile = (files: string[], route: string): string | null => {
+  const want = normalRoute(route).split("/").filter(Boolean);
+  let best: { file: string; rank: number[]; app: boolean } | null = null;
+  for (const f of files) {
+    const parts = f.split("/");
+    const at = parts[0] === "src" ? 1 : 0;
+    const root = parts[at];
+    const name = parts.at(-1) ?? "";
+    if (!PAGE_EXT.test(name)) continue;
+    let dirs: string[];
+    if (root === "app") {
+      if (!/^page\.(tsx|ts|jsx|js|mdx)$/.test(name)) continue;
+      dirs = parts.slice(at + 1, -1);
+    } else if (root === "pages") {
+      const base = name.replace(PAGE_EXT, "");
+      if (/^_(app|document|error)$/.test(base) || parts[at + 1] === "api") continue;
+      dirs = [...parts.slice(at + 1, -1), ...(base === "index" ? [] : [base])];
+    } else continue;
+    const rank = serves(dirs, want);
+    if (!rank) continue;
+    const app = root === "app";
+    if (!best || (app && !best.app) || (app === best.app && better(rank, best.rank))) best = { file: f, rank, app };
+  }
+  return best?.file ?? null;
+};
+
+// A page file as proof: fingerprinted whole, like a file, with the first line a visitor would read as
+// its excerpt (text between tags, a title or a heading), else its first line.
+const pageRead = (repo: string, file: string): Read => {
+  const full = resolve(repo, file);
+  const text = textAt(repo, relative(repo, full), full);
+  if (text === null) return { found: false, why: "file not found" };
+  const lines = text.split("\n").map((l) => l.trim());
+  const shown = lines.find((l) => />[^<>{}]*[A-Za-z]{3,}[^<>{}]*</.test(l) || /^#\s+\S/.test(l) || /\btitle:\s*["'`]/.test(l)) ?? lines.find((l) => l && !/^(import|"use |'use )/.test(l)) ?? lines.find(Boolean) ?? "";
+  return { found: true, fingerprint: sha(text), excerpt: shown.replace(/\s+/g, " ").slice(0, 200) };
 };

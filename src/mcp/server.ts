@@ -22,6 +22,7 @@ import { UNTRUSTED_NOTE } from "../core/evidence.ts";
 import { GtmError } from "../shared/errors.ts";
 import { serial } from "../shared/serial.ts";
 import { registerOutcomeTools } from "./outcomes.ts";
+import { registerPriceTools } from "./prices.ts";
 import { registerRelationshipTools } from "./relationships.ts";
 import { registerClaimTools } from "./claims.ts";
 import { registerSubjectTools } from "./subjects.ts";
@@ -97,6 +98,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
   registerClaimTools(server, gtm, { who, logRun: run });
   registerSubjectTools(server, gtm, { who, logRun: run });
   registerThinkTools(server, gtm, people, { who, runOf, logRun: run });
+  registerPriceTools(server, gtm, (agent) => who(agent));
 
   // ------------------------------------------------------------------ start
 

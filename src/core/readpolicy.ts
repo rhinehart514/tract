@@ -134,9 +134,87 @@ export const commandRefusal = (p: ReadPolicy, command: string): string | null =>
   return null;
 };
 
+// ------------------------------------------------------------------ structured catch-alls
+
+// A catch-all read tool that takes structured input rather than a command: Stripe's `stripe_api_read`
+// runs any GET of Stripe's API, so its name says it reads but not what. Its policy names the objects it
+// may read; any other object in the input (customers, balances, payouts, files…) is refused.
+export interface InputPolicy {
+  server: RegExp;
+  tool: string;
+  // Objects it may read, as words: "price", "checkout session".
+  reads: string[];
+  // Objects it never reads, as words. Anything here in the input refuses the call.
+  never: string[];
+  says: string;
+}
+
+export const INPUT_POLICIES: InputPolicy[] = [
+  {
+    server: /^(claude\.ai )?stripe$/i,
+    tool: "stripe_api_read",
+    // Prices and products prove a price fact (stripe:price_…); checkout sessions, subscriptions and
+    // invoices are what a results pull counts by ref (src/canvas/results.ts).
+    reads: ["price", "product", "plan", "checkout session", "subscription", "invoice", "payment link"],
+    never: [
+      "customer", "charge", "payment intent", "payment method", "balance", "payout", "transfer", "account", "refund", "dispute", "file", "event",
+      "setup intent", "source", "token", "issuing", "treasury", "tax", "terminal", "coupon", "promotion code", "quote", "credit note", "invoiceitem",
+      "invoice item", "subscription item", "subscription schedule", "mandate", "reporting", "report", "radar", "identity", "financial connection", "application fee", "topup",
+      "webhook", "secret", "key", "person", "climate", "apps", "billing portal", "test helper",
+    ],
+    says: "Reads prices, products, checkout sessions, subscriptions and invoices. Can't create, change, refund or cancel anything, and never lists your customers.",
+  },
+];
+
+// The structured policy for a full tool name (mcp__claude_ai_Stripe__stripe_api_read).
+export const inputPolicyOfTool = (full: string): InputPolicy | null => {
+  const m = /^mcp__(.+)__([^_].*)$/.exec(full);
+  if (!m) return null;
+  const [, server = "", tool = ""] = m;
+  return INPUT_POLICIES.find((p) => p.tool === tool && (p.server.test(server) || p.server.test(server.replace(/^claude_ai_/, "claude.ai ")))) ?? null;
+};
+
+// Every string in an input, keys too, as one line of lowercase words. Stripe's own ids (price_1Mo…,
+// cs_test_…) are dropped first, so random letters in an id never read as an object's name.
+const wordsOf = (input: unknown): string => {
+  const out: string[] = [];
+  const walk = (v: unknown) => {
+    if (typeof v === "string") out.push(v);
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object")
+      for (const [k, x] of Object.entries(v)) {
+        out.push(k);
+        walk(x);
+      }
+  };
+  walk(input);
+  return ` ${out
+    .join(" ")
+    .replace(/\b[a-z]{2,6}_(?:test_|live_)?[A-Za-z0-9]{8,}\b/g, " ")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .replace(/[^a-z]+/g, " ")} `;
+};
+// "checkout session" in "get v checkout sessions"; a word alone or in its plural.
+const mentions = (line: string, word: string): boolean => line.includes(` ${word} `) || line.includes(` ${word}s `);
+
+// Why a structured call is refused under its policy, or null when it reads only what the policy allows.
+export const inputRefusal = (p: InputPolicy, input: Record<string, unknown>): string | null => {
+  const line = wordsOf(input);
+  const bad = p.never.find((w) => mentions(line, w));
+  if (bad) return `${bad}s aren't something Tract reads here. Only: ${p.reads.map((w) => `${w}s`).join(", ")}.`;
+  if (!p.reads.some((w) => mentions(line, w))) return `Name what to read: one of ${p.reads.map((w) => `${w}s`).join(", ")} (GET /v1/prices/price_…).`;
+  return null;
+};
+
 // The runner's check on one call: why it's refused, or null. Tools with no policy pass through
 // (their names were already judged read-only when they were granted).
 export const readRefusal = (tool: string, input: Record<string, unknown>): string | null => {
+  const structured = inputPolicyOfTool(tool);
+  if (structured) {
+    const why = inputRefusal(structured, input);
+    return why ? `Tract only reads here. ${why}` : null;
+  }
   const p = policyOfTool(tool);
   if (!p) return null;
   const command = input[p.field];
