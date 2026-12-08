@@ -80,8 +80,6 @@ const slug = (s: string) => slugify(s) || "card";
 
 const WIDE = "(min-width: 1024px)";
 const UNDO_EVENT = "tract:undo";
-// The agents Tract names by the client they connect with (src/canvas/activity.ts agentName).
-const AGENTS = new Set(["Claude Code", "Codex", "Cursor", "T3 Code", "Windsurf", "Zed", "Gemini"]);
 
 // Claude's change, counted in the words given ("#" is the number), skipping what's zero:
 // "added 2, removed 1", or "2 new cards, 1 removals".
@@ -249,8 +247,6 @@ export function ProductView({
     () => (newest && lastRun ? { ...newest, by: lastRun.agent, why: lastRun.prompt || newest.why, added: lastRun.added, changed: lastRun.changed, removed: lastRun.removed, ...(lastRun.settled ? { settled: true as const } : {}) } : newest),
     [newest, lastRun],
   );
-  // Who made it, by the harness it ran in (Codex, Cursor…); older changes and unnamed agents were Claude.
-  const agentLabel = last && AGENTS.has(last.by) ? last.by : "Claude";
   // Kept is saved in the .tract file, so every window stops marking it.
   const [keeping, setKeeping] = useState<string | null>(null);
   const settled = !last || last.settled === true || keeping === last.at;
@@ -532,6 +528,9 @@ export function ProductView({
       )
       .finally(() => setAsking(false));
   };
+  // What the toast says once an ask is filed: asked, when an agent here picks it up; waiting, when
+  // none is connected, with Show to open the Claude tab that says how to connect one.
+  const saidAsked = (asked: string) => (ws.runner ? toast.show(`Asked Claude: ${asked}`) : toast.show(`Waiting for an agent: ${asked}`, { label: "Show", run: () => setTab("claude") }));
 
   // ---------------------------------------------------------------- copy
 
@@ -1011,7 +1010,7 @@ export function ProductView({
 
   const commands: Command[] = [
     ...COLUMNS.map((c, col) => ({ id: `section-${col}`, label: `Section: ${c.title}, ${c.question.toLowerCase()}`, run: () => setSectionOpen(col) })),
-    { id: "think", label: `${THINK_ASKED}: Claude brings openings, conflicts and drift onto the board`, run: () => void askAbout([], thinkAsk(), THINK_ASKED).then(() => toast.show("Claude is thinking on the board")) },
+    { id: "think", label: `${THINK_ASKED}: Claude brings openings, conflicts and drift onto the board`, run: () => void askAbout([], thinkAsk(), THINK_ASKED).then(() => saidAsked(THINK_ASKED)) },
     ...BOARD_LAYOUTS.map((l) => ({ id: `layout-${l}`, label: `Layout: ${LAYOUT_LABEL[l]}`, run: () => setLayout(l) })),
     { id: "mode", label: think ? "Run the board: numbers and status back" : "Think: quiet the numbers, bring notes and ideas forward", run: () => setMode(think ? "run" : "think") },
     { id: "catch-up", label: `${CATCH_UP_ASKED}: Claude reads the site, the web and your tools onto the board`, run: () => void askAbout([], catchUpAsk(), CATCH_UP_ASKED) },
@@ -1567,8 +1566,9 @@ export function ProductView({
   const setLinkKind = (e: { from: string; to: string }, kind: string | null) =>
     commit({ ...prod, edges: prod.edges.map((x) => (x.from === e.from && x.to === e.to ? { from: x.from, to: x.to, ...(kind ? { label: kind } : {}) } : x)) }, kind ? `Marked the link “${kind}”` : "Cleared the link's kind", true);
 
-  // Claude's unkept change: its new cards are ghosts until you keep them (Tab or K), and its cursor
-  // sits on them. While Claude works, the cursor sits on what it's working on.
+  // Claude's unkept change: its new cards are ghosts until you keep them (Tab or K). A cursor means
+  // an agent is here now: it shows only while one works (a running ask, show_working, presence),
+  // on what it's working on, and never after it has gone.
   const ghosts = last && !settled ? new Set(last.added) : null;
   const working = running[0] ?? null;
   // An agent answering over MCP says where it is (show_working): on an open request, or with none.
@@ -1578,8 +1578,6 @@ export function ProductView({
     ? { on: saying.on?.length ? saying.on : saying.selection, label: `Claude · ${saying.progress || saying.steps.at(-1) || "reading"}`.slice(0, 48), color: agentColor("Claude") }
     : present
       ? { on: present.on, label: `${present.who === "Claude Code" ? "Claude" : present.who} · ${present.doing}`.slice(0, 48), color: agentColor(present.who) }
-      : ghosts?.size
-      ? { on: last?.added ?? [], label: agentLabel === "Claude Code" ? "Claude" : agentLabel, color: agentColor(agentLabel) }
       : null;
   // A link between two cards that each have a number carries the share that got through.
   const latest = (id: string) => leadOf(ws.readings[id]);
@@ -2499,13 +2497,13 @@ export function ProductView({
                 busy={busy}
                 onAsk={(sel, instruction, asked) => {
                   void askAbout(sel, instruction, asked);
-                  toast.show(`Asked Claude: ${asked}`);
+                  saidAsked(asked);
                 }}
                 onOpenCard={openFromSection}
                 onTools={onTools}
                 onCatchUp={() => {
                   void askAbout([], catchUpAsk(), CATCH_UP_ASKED);
-                  toast.show(`Asked Claude: ${CATCH_UP_ASKED}`);
+                  saidAsked(CATCH_UP_ASKED);
                 }}
               />
             );
