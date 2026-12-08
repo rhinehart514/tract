@@ -17,7 +17,7 @@ A tool the person already connected to Claude (Vercel, Gmail, Stripe…). Put on
 _Avoid_: integration, source
 
 **Reading**:
-A number from a connector that measures one node on the map, over a period: visits to a page last week.
+A number from a connector that measures one card on the board, over a period: visits to a page last week. A number card shows it.
 _Avoid_: metric, stat
 
 **Market snapshot**:

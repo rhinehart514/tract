@@ -76,16 +76,12 @@ A saved view over signals, the sources that feed it, and the channel it usually 
 _Avoid_: campaign, sequence
 
 **Distribution architecture**:
-How a product reaches people: who, what they need, the surfaces they meet it on, the promise, the sign-up and the loops that bring the next person, joined by links.
+The board (`board` in the file, `Architecture` in code): the product and its go-to-market as five primitives, value, fact, copy and number cards and frames, with comments on them (docs/adr/0023). Older files' map cards (audiences, intents, surfaces, conversions, loops) fold into these on read.
 _Avoid_: funnel, sitemap, GTM plan
-
-**Surface**:
-A place someone meets the product: the product's own site, pages made at scale, someone else's site, something agents read, something inside the product, something made per person, people talking, or word of mouth.
-_Avoid_: channel (a channel is how copy is delivered)
 
 **Change (by Claude)**:
 One edit Claude made to the board, with what it added, changed and removed, and the board as it was before, so it can be undone. Claude never changes a card a person wrote or edited.
-_Avoid_: branch, version, suggestion set, proposal (on the map)
+_Avoid_: branch, version, suggestion set, proposal (on the board)
 
 **Gap**:
 A part of the architecture that isn't built, isn't connected, leads nowhere, or has no proof behind it.

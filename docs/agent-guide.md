@@ -28,7 +28,7 @@ it's going), [product-map.md](product-map.md) (the sections and their status), t
 
 | Where | What |
 |---|---|
-| `src/core/` | Pure shared kernel: types, bet math, checks, shapes, channels, dates. No Node imports, because the web app imports it too. |
+| `src/core/` | Pure shared kernel: types, bet math, checks, channels, dates. No Node imports, because the web app imports it too. |
 | `src/truth/` | Product Truth: the `.tract` file (`files.ts` is its only reader and writer), claims anchored to code, assets, pages (GTMs). |
 | `src/signal/` | Live Signal: readings (numbers from tools), finds, evidence, page snapshots and pictures, connectors. |
 | `src/canvas/` | Strategy Canvas: the gate (what waits on you), board changes, agent requests and runs, checks, results by ref. |
@@ -38,21 +38,20 @@ it's going), [product-map.md](product-map.md) (the sections and their status), t
 | `src/app.ts` | Wires the three contexts together through ports. `createGtm(store)` is the whole backend in one object. |
 | `web/src/App.tsx` | Shell and routing: `#/` home, `#/p/<product>[/b/<card>]`, an optional `/s/settings` or `/s/start` sheet (`lib/route.ts`). |
 | `web/src/views/ProductView.tsx` | A product's one view, about 2,100 lines. Search for its `// ----` section markers: edits and undo, Claude, copy, what a card shows when open, the bar, watching it change, keys, narrow screens, the wide layout (pen.dev), discoverability, how a card reads at a glance. |
-| `web/src/components/signature/FreeCanvas.tsx` | The canvas: pan and zoom, frames, links, ghost cards, flashes, hover bar, overview. |
-| `web/src/views/story/` | `StoryCard` (a card in one of nine shapes), `CardPanel` (the inspector), `BetSentence`, `plain.tsx` (the plain words and the lanes). |
+| `web/src/components/signature/FreeCanvas.tsx` | The canvas: pan and zoom, frames, wires, ghost cards, flashes, hover bar, overview. |
+| `web/src/views/story/` | `StoryCard` (a card on the board), `CardPanel` (the inspector), `BetSentence`, `plain.tsx` (the plain words). |
 | `web/src/views/board/` | Parts around the canvas: `Panels` (GTMs, Inbox, Layers, CardLook), `Watch` (look pill, checks, numbers, Activity, replay), `ChangeReview`, `CommandPalette`, `Compare`. |
 | `web/src/views/things/Live.tsx` | What Tract reads from a card's real page: the page's picture, facts and proof, a rival's changes. Its glance is on the card; `PageDetail` and `RivalDetail` are its detail in the card's panel. |
-| `web/src/views/board/Widgets.tsx`, `StartHere.tsx` | The board's own widgets (the bet in Growth; sources, facts, shipped, drafts from ⌘K) and the Claude tab's Start here. |
-| `src/core/boardops.ts`, `src/truth/history.ts`, `src/truth/merge.ts` | Every board write as ops against the file's revision (`applyOps`; the app diffs its edits with `diffOps`, `propose_architecture` diffs the wanted board on the server); the undo history in Postgres; the `tract merge` git driver. |
-| `src/core/cards.ts`, `web/src/views/story/lens/` | The visual canvas's lens cards ([spec](explorations/visual-canvas.md)): value, copy (drawn in its real frame, `lens/frames/`), fact and number cards, resolved from what they point at. `sizeOf` is how big each draws on the board; placement, forks and `get_view` all measure by it. `priceTrouble` is the {price}-against-Stripe check. |
+| `web/src/views/board/Widgets.tsx`, `StartHere.tsx` | The board's own widgets (the bet; sources, facts, shipped, drafts from ⌘K) and the Claude tab's Start here. |
+| `src/core/boardops.ts`, `src/truth/history.ts`, `src/truth/merge.ts` | Every board write as ops against the file's revision (`applyOps`; the app diffs its edits with `diffOps`, `propose_architecture` diffs the wanted board on the server); the undo history in Postgres; the `tract merge` git driver. Removing a card or frame removes the comments on it. |
+| `src/core/cards.ts`, `web/src/views/story/lens/` | The five primitives ([adr 0023](adr/0023-five-primitives.md), [spec](canvas.md)): value, copy (drawn in its real frame, `lens/frames/`), fact and number cards, resolved from what they point at, and comments on them. `sizeOf` is how big each draws on the board; placement, forks and `get_view` all measure by it. `wiresOf` derives the lines the board draws (uses, proves, counts; `Workspace.wires`). `priceTrouble` is the {price}-against-Stripe check. |
+| `src/core/fold.ts` | How an older board (map cards, loose notes, hand-drawn lines) folds into the five on read (`foldBoard`). `src/truth/files.ts` runs it on every board it reads, and Postgres readers of stored boards (activity, history, races) run it too. |
 | `src/core/ripple.ts` | Every piece of copy a value change reaches, before and after, in its frame (`ripple`), and a value typed out where its {token} would follow it (`hardcodedValues`). |
 | `src/core/flagchecks.ts`, `src/canvas/flags.ts`, `src/mcp/flags.ts`, `web/src/views/board/Flags.tsx` | The opt-in reality check: `check_board`, `flag_cards`, `clear_flag`, flags pinned to cards in `canvas_flags`. |
 | `src/core/stripe.ts`, `src/signal/prices.ts`, `src/mcp/prices.ts` | `stripe:price_…` proof: what the person's Stripe last returned (`stripe_prices`, `record_price`), and `priceMismatch`. `route:/path` proof is in `src/truth/anchors.ts`. |
 | `src/core/race.ts`, `src/truth/races.ts`, `src/mcp/races.ts`, `web/src/views/board/Race.tsx` | Fork and race: `fork_cards`, arms side by side, the verdict, Keep (person only), undo (`race_steps`). |
 | `src/core/placement.ts`, `src/canvas/view.ts`, `src/mcp/view.ts`, `web/src/views/board/RunReview.tsx` | What the person is looking at (`board_views`, `get_view`), `place_cards` and `bind_card`, and one run reviewed as one. |
-| `src/core/layout.ts` | Tidy: the board as a bento of section regions, each a loose cluster of its groups ([adr 0022](adr/0022-sections-are-regions.md)). |
-| `src/core/sections.ts`, `web/src/views/board/SectionSheet.tsx` | How each section is doing (its band on the board) and the section's sheet: numbers, steps, blind spots, Explore / Observe / Measure ([adr 0021](adr/0021-sections-say-how-they-are-doing.md)). |
-| `src/core/lists.ts`, `web/src/views/board/List.tsx` | A card's list: the finds pinned to it as a count and a table, its `find` rule, and the job that has Claude fill it (`startListSchedule` in `src/canvas/schedule.ts`) ([adr 0020](adr/0020-the-board-is-the-workflow.md)). |
+| `src/core/layout.ts` | Tidy (`tidy`): each frame's cards packed inside it by their real size, pinned cards left alone, cards outside every frame packed to the right. |
 | `web/src/components/ui/` | Primitives on Base UI (button, menu, popover, sheet, tooltip...). `patterns/` holds shared patterns. |
 | `web/src/views/dev/Gallery.tsx` | Every component in its states at `#/dev`, screenshotted by `e2e/gallery.spec.ts`. |
 | `COMPONENTS.md`, `DESIGN.md` | What each component is for, and the repo's design rules. Update them when you change a surface. |
@@ -60,40 +59,21 @@ it's going), [product-map.md](product-map.md) (the sections and their status), t
 
 ## The product view today (wide screens)
 
-As of PR #43, December 2026 ([adr 0019](adr/0019-one-board-five-sections.md)):
+The board holds five things ([adr 0023](adr/0023-five-primitives.md); the living spec is [canvas.md](canvas.md)):
+value cards (`named`: `{promise}`, `{price}`, `{offer}`, a fact, or a subject such as the buyer), fact cards (a
+claim and its proof), copy cards (copy drawn in its real frame), number cards, and frames. A card stores only its
+pointer. A note is a comment, always on a card or a frame. The lines are derived (`wires`), never drawn by hand:
+`draw_line` files a flag (`conflicts`) or leaves a comment. Older files fold on read and are written in the new
+shape on their first save.
 
-- **One top bar:**
-  - the product menu;
-  - the open GTM's name, which opens the GTMs list, Compare and the file;
-  - the numbers;
-  - "Claude is working";
-  - one pill that counts what needs a look and opens the Inbox and the checks;
-  - ⌘K.
-- **One board, no left panel.** The canvas takes the full width, in five sections left to right: Market,
-  Product, Presence, Distribution, Growth (`COLUMNS` in `views/story/plain.tsx`). Tidy (⌘K, and once on its own when a board
-  with no sections first opens, or one whose cards belong to a section it has no region for) lays it out as a bento
-  of regions (`src/core/layout.ts`). A section still named for the old Map (Who, Where, Proof, Pay) shows its
-  section's name; a `lane-N` frame past the fifth (an older board's Notes) is not a section. Cards show a glance,
-  not a sentence: their name, and what Tract read from their page ("2 facts · 2 to check"). The bet is a
-  widget in Growth (id `w:bet`); ⌘K puts Sources, Facts, Shipped and Drafts on the board. Layers float over
-  the board from the toolbar (remembered in `localStorage` under `tract:layers`).
-- **Four capabilities on every card:** Observe, Explore, Execute, Measure, in its hover bar and its panel
-  (`powersFor` in `plain.tsx`); each is an ask about that card.
-- **Right panel:**
-  - with a card open: the Card tab (the inspector, with the ask box at its foot);
-  - with none open: the Claude tab (Start here: what waits on you, in order; the bet's detail when you
-    open it from its widget or By hand; Claude's last change; the conversation);
-  - Activity, either way.
-- **Inspector** (`CardPanel`): the same sections in the same order on every card. Claude (the four
-  capabilities, and Claude's advice when it gave some), Live (the page with its facts and proof, or a
-  rival's changes), Result, On the board, Their words, Proof, Copy, Changes, then Properties folded at the foot. A section with nothing
-  in it is hidden.
-- **Layouts and modes** (docs/intent.md): Map, Flow, Tree and List in the top bar, and Think or Run
-  (`web/src/lib/boardview.ts`, `views/board/BoardList.tsx`). Flow and Tree place cards for the view only.
-  Claude's comments are notes with `by: "claude"`, `on` and `act`; lines carry a `LINE_KINDS` label and
-  `says`. One edge per pair of cards: a meaning line between two cards already linked goes the other way.
-- **Narrow screens, below 1024px:** GTM chips, the Inbox deck, the bet sentence, the lanes as lists, and cards
-  open as sheets.
+- **One top bar:** the product menu; the open GTM's name (GTMs list, Compare, the file); the numbers; "Claude is
+  working"; one pill that counts what needs a look and opens the Inbox and the checks; ⌘K.
+- **One board, no left panel.** The canvas takes the full width. Tidy (⌘K) packs each frame's cards inside it
+  (`src/core/layout.ts`). Layers float over the board from the toolbar (remembered in `localStorage` under
+  `tract:layers`).
+- **Right panel:** with a card open, the Card tab (the inspector, with the ask box at its foot); with none open,
+  the Claude tab (Start here, Claude's last change, the conversation); Activity, either way.
+- **Narrow screens, below 1024px:** GTM chips, the Inbox deck, the bet sentence, and cards open as sheets.
 
 ## Seeing a change running
 
@@ -142,9 +122,13 @@ screenshot. The `design-verdicts` skill does this.
 
 - **Home rows are kept in the store** (`portfolio_rows`, `src/home.ts`). Change what a row holds or how it's
   worked out and bump `VERSION` there, or every product shows its old row until something else changes.
-- **The fixture board has no sections**, so opening it would lay it out (and write the file) once.
-  `playwright.config.ts` marks it laid out already through `storageState`; a test that wants the
+- **The fixture board is an older file**: map cards and no positions. It folds on read (audiences become value
+  cards, the rest comments), so its first save rewrites it in the new shape. Opening it would also lay it out
+  once; `playwright.config.ts` marks it laid out already through `storageState`, and a test that wants the
   first-open layout clears `tract:laid-out:strelva` itself (see `board.spec.ts`).
+- **Every write is validated** (`src/truth/files.ts`): a comment on nothing, or on a card or frame that isn't
+  there, and a value, copy, fact or number card without its pointer, are refused. Reading repairs an older file's
+  loose comments; writing never does.
 - **Date tests fail after 7pm US Eastern**, because UTC has rolled over to the next day. They fail on main too.
   Run the gate as `TZ=UTC pnpm check`.
 - **Never `pkill` by pattern.** Other sessions run preview servers on this machine. Run your preview on a port
