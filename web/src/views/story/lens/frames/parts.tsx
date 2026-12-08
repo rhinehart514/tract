@@ -6,7 +6,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { FrameFit } from "@core/cards.ts";
 import { FRAME_SIZE } from "@core/cards.ts";
-import { FRAME_SPECS, INDEX, type FrameId } from "@core/distribution.ts";
+import { FRAME_SPECS, INDEX, limitSays, type FrameId } from "@core/distribution.ts";
 import { Tracked } from "../../../things/Live";
 import { cn } from "@/lib/utils";
 
@@ -139,7 +139,7 @@ const FIELD_WORD: Record<FrameFit["cut"][number]["field"], string> = { title: "T
 export function FitNote({ fit, frame, here }: { fit: FrameFit; frame: FrameId; here: string }) {
   const limits = INDEX[FRAME_SPECS[frame].channel].limits;
   const said = [
-    ...fit.cut.filter((c) => c.over).map((c) => (c.limit === SCREEN ? `${FIELD_WORD[c.field]} cut after ${c.max} characters ${here}` : `${limits.find((x) => x.id === c.limit)?.label ?? c.limit}: ${c.n}/${c.max}${c.unit === "items" ? "" : ` ${c.unit}`}`)),
+    ...fit.cut.filter((c) => c.over).map((c) => (c.limit === SCREEN ? `${FIELD_WORD[c.field]} cut after ${c.max} characters ${here}` : limitSays({ label: limits.find((x) => x.id === c.limit)?.label ?? c.limit, unit: c.unit, max: c.max }, c.n))),
     ...(fit.belowFold.length ? [`${fit.belowFold.map((f) => FIELD_WORD[f]).join(", ")} under the fold`] : []),
   ];
   if (!said.length) return null;

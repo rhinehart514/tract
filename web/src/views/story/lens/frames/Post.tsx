@@ -19,6 +19,35 @@ const fitsUpTo = (text: string, max: number, count: (s: string) => number): numb
   return lo;
 };
 
+// The first link in a post, as X draws its card: the host and path it names, without the ref.
+const linkIn = (body: string): { host: string; url: string } | null => {
+  const m = body.match(/https?:\/\/[^\s<>()]+[^\s<>().,!?;:'"]/);
+  if (!m) return null;
+  try {
+    const u = new URL(m[0]);
+    return { host: u.hostname.replace(/^www\./, ""), url: m[0] };
+  } catch {
+    return null;
+  }
+};
+
+// X's large-image card under a post that links somewhere: the page's picture at X's own 2:1, the host
+// over its corner, and "From host" under it. A neutral picture, since Tract hasn't read the page's own.
+function XLinkCard({ host, brand }: { host: string; brand: string }) {
+  const ratio = FRAME_SPECS["x-post"].image?.ratio ?? 2;
+  return (
+    <span data-link-card className="mt-3 block">
+      <span aria-label={`Link card for ${host}`} className="relative block overflow-hidden rounded-2xl ring-1 ring-border">
+        <span aria-hidden="true" className="grid place-items-center bg-muted text-[40px] font-semibold text-muted-foreground/50" style={{ aspectRatio: String(ratio) }}>
+          {brand.slice(0, 1).toUpperCase()}
+        </span>
+        <span className="absolute bottom-2 left-2 max-w-[80%] truncate rounded-[4px] bg-foreground/60 px-1.5 py-0.5 text-[13px] text-background">{host}</span>
+      </span>
+      <span className="mt-1 block truncate text-[13px] text-muted-foreground">From {host}</span>
+    </span>
+  );
+}
+
 function Count({ n, max }: { n: number; max: number }) {
   const r = 11;
   const c = 2 * Math.PI * r;
@@ -45,6 +74,7 @@ function PostFrame({ frame, shown, was, brand, handle, fit }: FrameProps & { fra
   const n = count(body);
   const at = fitsUpTo(body, max, count);
   const m = useMeasured(fit, () => ({}), [body]);
+  const link = linkIn(body);
   return (
     <>
       <Screen frame={frame} auto className="rounded-xl bg-background ring-1 ring-border">
@@ -69,6 +99,7 @@ function PostFrame({ frame, shown, was, brand, handle, fit }: FrameProps & { fra
                 </>
               )}
             </span>
+            {frame === "x-post" && link && <XLinkCard host={link.host} brand={brand} />}
             <span className="mt-3 flex items-center justify-between">
               <span aria-hidden="true" className="flex gap-10">
                 <span className="h-2.5 w-6 rounded-full bg-muted" />

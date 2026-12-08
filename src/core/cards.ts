@@ -175,7 +175,8 @@ const ON_BOARD_H: Record<FrameId, number> = {
   "hero-mobile": 545,
   "email-inbox": 300,
   "email-open": 320,
-  "x-post": 300,
+  // A long post with the link card X draws under it (measured 2026-12-08).
+  "x-post": 480,
   "bluesky-post": 300,
   listing: 180,
   "search-result": 120,

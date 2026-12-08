@@ -9,7 +9,7 @@ import { powersFor } from "../plain";
 // What would measure a number that has none yet, in a few plain words.
 export const measuredBy = (s: NumberSource): string => {
   if (s.from === "bet") return "The bet's results, once they come back by ref";
-  if (s.from === "reading") return `A tool's reading of “${s.label}”`;
+  if (s.from === "reading") return s.label ? `A tool's reading of “${s.label}”` : "A tool's reading on this card";
   if (!s.kind || s.kind === "other") return "Results by ref, once this copy goes out";
   return `${READERS[s.kind].say} counts ${kindWords(s.kind, 2).replace(/^2 /, "")} by ref`;
 };

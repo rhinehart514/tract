@@ -17,7 +17,7 @@ export const proofShort = (a: Anchor): string => {
     case "stripe":
       return `Stripe · ${a.price}`;
     case "url":
-      return a.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+      return a.url.replace(/^https?:\/\/(www\.)?/, "").replace(/[?#].*$/, "").replace(/\/$/, "");
     case "lines":
       return `${tail(a.path)}:${a.from}${a.to !== a.from ? `-${a.to}` : ""}`;
     case "event":
@@ -36,28 +36,62 @@ const uncheckedWords = (c: FactCard): string | null => {
 
 const DOT: Record<FactCard["status"], string> = { verified: "bg-success", stale: "bg-warning", removed: "bg-destructive", unverified: "bg-muted-foreground/40" };
 
-// A fact and the proof behind it, as it reads now. Stale, it shows what the proof said when you last
-// checked it against what it says now.
+// An excerpt as plain words: markdown, tags and code marks stripped, whitespace collapsed. The panel shows
+// all of it this way.
+export const plainText = (text: string): string =>
+  text
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}(#{1,6}|>|[-*+•]|\d+[.)])\s+/gm, "")
+    .replace(/(\*\*|__|\*|_|`|~~)(?=\S)([^]*?\S)\1/g, "$2")
+    .replace(/[`*]/g, "")
+    .replace(/\|/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+// Whether a proof reads as prose (a doc, a page, a price) or as code: prose is shown as plain words, code
+// as the line itself.
+export const isProse = (a: FactCard["proof"]): boolean => !a || a.kind === "url" || a.kind === "stripe" || ("path" in a && /\.(md|mdx|markdown|txt|rst)$/i.test(a.path)) || ("path" in a && !/\.[a-z0-9]+$/i.test(a.path));
+// An excerpt as the card shows it: prose as one plain sentence, code as its first line, collapsed.
+export const excerptLine = (text: string, a: FactCard["proof"], max = 110): string => {
+  if (isProse(a)) return plainLine(text, max);
+  const line = text.trim().split("\n")[0]?.replace(/\s+/g, " ").trim() ?? "";
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+};
+
+// One plain sentence of an excerpt, the first, cut at `max` characters: what the card shows.
+export const plainLine = (text: string, max = 110): string => {
+  const plain = plainText(text);
+  const sentence = plain.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? plain;
+  return sentence.length > max ? `${sentence.slice(0, max - 1).trimEnd()}…` : sentence;
+};
+
+// A fact and the proof behind it, as it reads now: the status and where the proof is, the claim, and one
+// plain line of what the proof says. Stale, that line is what it said when you last checked it against
+// what it says now. The panel holds the whole excerpt.
 export function FactFace({ card }: { card: FactCard }) {
   const changed = card.status === "stale" && card.was && card.excerpt && card.was !== card.excerpt;
   const note = uncheckedWords(card);
+  const line = "mt-1.5 block truncate text-[11px] leading-snug";
+  const prose = isProse(card.proof);
   return (
     <span className="block px-3.5 py-3">
       <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
         <span className={cn("size-1.5 shrink-0 rounded-full", DOT[card.status])} aria-hidden="true" />
         <span className="shrink-0">{factStatusWord(card)}</span>
-        {card.proof && <span className="min-w-0 truncate font-mono">· {proofShort(card.proof)}</span>}
+        {card.proof && <span className="min-w-0 truncate font-mono text-[10.5px]">· {proofShort(card.proof)}</span>}
       </span>
-      <span className="mt-1 block text-[13px] leading-snug text-foreground">{card.text}</span>
-      {changed ? (
-        <span className="mt-2 block space-y-0.5 border-l-2 border-warning/60 pl-2 font-mono text-[11px] leading-snug" aria-label="Before and after">
-          <span className="line-clamp-2 block text-muted-foreground line-through decoration-muted-foreground/50">{card.was}</span>
-          <span className="line-clamp-2 block text-foreground">{card.excerpt}</span>
+      <span className="mt-1 line-clamp-3 block text-[13px] leading-snug text-foreground">{card.text}</span>
+      {changed && card.was && card.excerpt ? (
+        <span className="mt-2 block space-y-0.5 border-l-2 border-warning/60 pl-2 text-[11px] leading-snug" aria-label="Before and after">
+          <span className={cn("block truncate text-muted-foreground line-through decoration-muted-foreground/50", !prose && "font-mono")}>{excerptLine(card.was, card.proof, 80)}</span>
+          <span className={cn("block truncate text-foreground", !prose && "font-mono")}>{excerptLine(card.excerpt, card.proof, 80)}</span>
         </span>
       ) : card.status === "removed" ? (
-        card.was && <span className="mt-1.5 line-clamp-2 block font-mono text-[11px] text-muted-foreground line-through decoration-muted-foreground/50">{card.was}</span>
+        card.was && <span className={cn(line, "text-muted-foreground line-through decoration-muted-foreground/50", !prose && "font-mono")}>{excerptLine(card.was, card.proof)}</span>
       ) : (
-        card.excerpt && <span className="mt-1.5 line-clamp-2 block font-mono text-[11px] text-muted-foreground">{card.excerpt}</span>
+        card.excerpt && <span className={cn(line, "text-muted-foreground", !prose && "font-mono")}>{prose ? `“${excerptLine(card.excerpt, card.proof)}”` : excerptLine(card.excerpt, card.proof)}</span>
       )}
       {note && <span className="mt-1.5 block text-[11px] text-muted-foreground">{note}</span>}
     </span>

@@ -8,6 +8,13 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, ChevronRight, CornerDownLeft, X } from "lucide-react";
 import type { ActivityEntry, Claim, Quote, Workspace } from "@core/types.ts";
+import { names, priceProofOf, type BoardCard, type FactCard, type NamedCard } from "@core/cards.ts";
+import { FRAME_SPECS } from "@core/distribution.ts";
+import { SUBJECT_KIND_WORD } from "@core/types.ts";
+import { Tracked } from "../things/Live";
+import { FactActions, factStatusWord, isProse, plainText, proofShort } from "./lens/Fact";
+import { NamedFace } from "./lens/Named";
+import { useRipple } from "./lens/ripple";
 import { agentColor } from "@/lib/faces";
 import { ago } from "@/lib/api";
 import { unquote } from "@core/claimtext.ts";
@@ -53,6 +60,9 @@ export function CardPanel({
   onOpenCard,
   live = null,
   onShowNumber,
+  claims = [],
+  dir = "",
+  onChanged = () => {},
 }: {
   card: Card;
   // The card's name as the board shows it.
@@ -80,8 +90,20 @@ export function CardPanel({
   live?: React.ReactNode;
   // Put its number on the board beside it (a number card), when something on it is countable.
   onShowNumber?: () => void;
+  // Every fact, for a price value's Stripe proof.
+  claims?: Claim[];
+  // The product's repo folder, for a proof's open-in-editor link.
+  dir?: string;
+  // Something changed through the panel's own actions (a fact confirmed or dropped).
+  onChanged?: () => void;
 }) {
   const { node: n } = card;
+  // A fact and a value each have their own panel: what they are, not the generic sections.
+  const lens = ws.cards.find((c) => c.id === n.id);
+  const common = { ws, ask, comments, history, edits, onOpenCard, live, busy };
+  if (lens?.kind === "fact") return <FactPanel card={lens} {...common} proofs={proofs} dir={dir} onChanged={onChanged} onConfirm={onConfirm} />;
+  // A subject (the buyer, a rival) is still something Claude works on and copy is written for.
+  if (lens?.kind === "named") return <ValuePanel card={lens} {...common} claims={claims} named={{ ...n, label: name }} copy={copy} />;
   const brief = ws.briefs[n.id];
   // Every number on the card, the one it leads with first.
   const r0 = leadOf(ws.readings[n.id]);
@@ -482,5 +504,311 @@ export function ConfirmFact({ claim, busy, onConfirm, variant = "outline" }: { c
         {busy ? "Saving…" : asking ? "Yes, the product really does this" : "Still true"}
       </Button>
     </span>
+  );
+}
+
+// ------------------------------------------------------------------ fact and value panels
+
+type PanelCommon = { ws: Workspace; ask: (instruction: string, asked?: string) => void; comments: FlowCard[]; history: ActivityEntry[]; edits: CardEdits; onOpenCard?: (id: string) => void; live: React.ReactNode; busy: boolean };
+
+// Where a proof opens: the file in the person's editor at its line, the page, or the price in Stripe.
+const openProof = (a: NonNullable<FactCard["proof"]>, dir: string): { href: string; says: string } | null => {
+  const file = (path: string, line?: number) => (dir && path ? { href: `vscode://file/${dir.replace(/\/$/, "")}/${path.replace(/^\//, "")}${line ? `:${line}` : ""}`, says: "Open in editor" } : null);
+  switch (a.kind) {
+    case "url":
+      return { href: a.url, says: "Open the page" };
+    case "stripe":
+      return { href: `https://dashboard.stripe.com/prices/${a.price}`, says: "Open in Stripe" };
+    case "lines":
+      return file(a.path, a.from);
+    case "route":
+    case "event":
+      return a.file ? file(a.file) : null;
+    default:
+      return file(a.path);
+  }
+};
+
+// Copy whose words name a value, each a row that opens its card on the board (or says it's off the board).
+function CopyList({ ws, ids, onOpenCard, none }: { ws: Workspace; ids: string[]; onOpenCard?: (id: string) => void; none: string }) {
+  if (!ids.length) return <p className="text-xs text-muted-foreground">{none}</p>;
+  const cards = ws.cards.filter((c): c is Extract<BoardCard, { kind: "copy" }> => c.kind === "copy");
+  return (
+    <FlowList
+      cards={ids.map((id) => {
+        const a = ws.assets.find((x) => x.id === id);
+        const on = cards.find((c) => c.asset === id);
+        return { id: on?.id ?? "", label: a?.title || a?.body.slice(0, 60) || id, kind: on ? `${FRAME_SPECS[on.frame].label}${on.race ? ` · ${on.race.arm}` : ""}` : "not on the board" };
+      })}
+      onOpen={(id) => id && onOpenCard?.(id)}
+    />
+  );
+}
+
+// The foot every card keeps: the comments on it, what changed, and Delete.
+function PanelFoot({ comments, history, edits, onOpenCard }: Pick<PanelCommon, "comments" | "history" | "edits" | "onOpenCard">) {
+  return (
+    <>
+      {comments.length > 0 && (
+        <Section title="Comments" label="Comments on it">
+          <FlowList cards={comments} onOpen={onOpenCard} />
+        </Section>
+      )}
+      {history.length > 0 && (
+        <Section title="Changes" label="What changed">
+          <ol className="space-y-px">
+            {history.slice(0, 5).map((h) => (
+              <li key={h.id} className="flex items-baseline gap-2 py-0.5 text-xs">
+                <span className="size-1.5 shrink-0 translate-y-[-1px] rounded-full" style={{ background: agentColor(h.who) }} aria-hidden="true" />
+                <span className="min-w-0 flex-1 text-muted-foreground">
+                  <span className="font-medium text-foreground">{h.who === "you" ? "You" : h.who === "file" ? "The file" : h.who}</span> {h.said.charAt(0).toLowerCase() + h.said.slice(1)}
+                </span>
+                <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{ago(h.at) || ""}</span>
+              </li>
+            ))}
+          </ol>
+        </Section>
+      )}
+      <Fields edits={edits} />
+    </>
+  );
+}
+
+const FACT_DOT: Record<FactCard["status"], string> = { verified: "bg-success", stale: "bg-warning", removed: "bg-destructive", unverified: "bg-muted-foreground/40" };
+
+// A fact: the claim, its status, where its proof is (and a way to open it), the whole excerpt, what
+// changed when it's stale, the person's actions on a changed fact, and the copy that cites it.
+function FactPanel({ card, ws, ask, comments, history, edits, onOpenCard, live, proofs, dir, onChanged, onConfirm }: PanelCommon & { card: FactCard; proofs: Claim[]; dir: string; onChanged: () => void; onConfirm: (claim: string) => Promise<void> }) {
+  const claim = proofs.find((c) => c.id === card.claim) ?? null;
+  const open = card.proof ? openProof(card.proof, dir) : null;
+  const changed = card.status === "stale" && card.was && card.excerpt && card.was !== card.excerpt;
+  const cites = ws.assets.filter((a) => names(`${a.title}\n${a.body}`, `fact:${card.claim}`)).map((a) => a.id);
+  const [confirming, setConfirming] = useState(false);
+  // Prose proofs read as plain words; code reads as itself.
+  const shown = (t: string) => (isProse(card.proof) ? plainText(t) : t.trim());
+  const code = isProse(card.proof) ? "" : "font-mono text-[12px]";
+  return (
+    <div className="pb-2" aria-label={`Fact: ${card.text}`}>
+      <div className="space-y-2 px-4 pb-3">
+        <h2 className="text-base leading-snug font-medium text-foreground">{card.text}</h2>
+        <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+          <span aria-hidden="true" className={cn("size-1.5 rounded-full", FACT_DOT[card.status])} />
+          <span className="text-foreground">{factStatusWord(card)}</span>
+          {claim && sinceLine(claim) && <span>· {sinceLine(claim)}</span>}
+          <span className="font-mono">· {`{${card.claim}}`}</span>
+        </p>
+        {(card.status === "stale" || card.status === "removed") && (
+          <div className="-mx-3">
+            <FactActions card={card} product={ws.product} onFix={(instruction, asked) => ask(instruction, asked)} onChanged={onChanged} />
+          </div>
+        )}
+        {card.status === "unverified" && claim && (
+          <ConfirmFact
+            claim={claim}
+            busy={confirming}
+            onConfirm={() => {
+              setConfirming(true);
+              void onConfirm(claim.id).finally(() => setConfirming(false));
+            }}
+          />
+        )}
+      </div>
+
+      <Section title="Proof" label="What proves it">
+        {card.proof ? (
+          <Row name="Where">
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="min-w-0 truncate font-mono text-xs text-foreground">{proofShort(card.proof)}</span>
+              {open && (
+                <a href={open.href} target={open.href.startsWith("http") ? "_blank" : undefined} rel="noreferrer" className="flex shrink-0 items-center gap-0.5 text-xs text-selection outline-none hover:underline focus-visible:underline">
+                  {open.says}
+                  <ArrowUpRight className="size-3" aria-hidden="true" />
+                </a>
+              )}
+            </span>
+          </Row>
+        ) : (
+          <p className="text-xs text-muted-foreground">Nothing proves it yet: only your words say it.</p>
+        )}
+        {changed && card.was && card.excerpt ? (
+          <div className="pt-2">
+            <p className="pb-1 text-xs text-muted-foreground">What changed since you last checked it</p>
+            <p className={cn("max-h-56 overflow-y-auto rounded-item bg-muted/50 px-2.5 py-2 text-[13px] leading-relaxed whitespace-pre-wrap", code, "text-foreground")}>
+              <Tracked from={shown(card.was)} to={shown(card.excerpt)} />
+            </p>
+          </div>
+        ) : card.status === "removed" && card.was ? (
+          <div className="pt-2">
+            <p className="pb-1 text-xs text-muted-foreground">It said, before it went</p>
+            <p className={cn("max-h-56 overflow-y-auto rounded-item bg-muted/50 px-2.5 py-2 text-[13px] leading-relaxed whitespace-pre-wrap", code, "text-muted-foreground line-through decoration-muted-foreground/40")}>{shown(card.was)}</p>
+          </div>
+        ) : (
+          card.excerpt && (
+            <div className="pt-2">
+              <p className="pb-1 text-xs text-muted-foreground">It says</p>
+              <p className={cn("max-h-56 overflow-y-auto rounded-item bg-muted/50 px-2.5 py-2 text-[13px] leading-relaxed whitespace-pre-wrap", code, "text-foreground")}>{shown(card.excerpt)}</p>
+            </div>
+          )
+        )}
+        {card.unchecked && <p className="pt-2 text-xs text-muted-foreground">{card.unchecked.charAt(0).toUpperCase() + card.unchecked.slice(1)}.</p>}
+      </Section>
+
+      {/* A page that proves it: every sentence on it, with its proof under it. */}
+      {live && (
+        <Section title="Live" label="What Tract read from it">
+          {live}
+        </Section>
+      )}
+
+      <Section title={cites.length ? `Copy that cites it · ${cites.length}` : "Copy that cites it"} label="Copy that cites it">
+        <CopyList ws={ws} ids={cites} onOpenCard={onOpenCard} none={`No copy names {${card.claim}} yet.`} />
+      </Section>
+
+      <PanelFoot comments={comments} history={history} edits={edits} onOpenCard={onOpenCard} />
+    </div>
+  );
+}
+
+// A value: what it says, changed in place with the ripple live under it, the copy that uses it, and
+// what backs it: a price against Stripe, a fact's proof, or a subject's details and their words.
+function ValuePanel({ card, ws, ask, busy, comments, history, edits, onOpenCard, live, claims, named, copy }: PanelCommon & { card: NamedCard; claims: Claim[]; named: Parameters<typeof powersFor>[0]; copy: React.ReactNode }) {
+  const r = useRipple();
+  const subject = card.value.startsWith("subject:") ? (ws.subjects.find((x) => x.id === card.value.slice(8) || x.mergedFrom?.some((m) => m.id === card.value.slice(8))) ?? null) : null;
+  const typing = r.draft?.card === card.id ? r.live : null;
+  const stripe = card.value === "price" ? priceProofOf(card.reads, claims) : null;
+  const fact = card.value.startsWith("fact:") ? (claims.find((c) => c.id.toLowerCase() === card.value.slice(5).toLowerCase()) ?? null) : null;
+  const priceFlags = card.flags.filter((f) => f.check === "price");
+  const factCard = (id: string) => ws.cards.find((c) => c.kind === "fact" && c.claim === id)?.id;
+  return (
+    <div className="pb-2" aria-label={`Value: ${card.label}`}>
+      <div className="px-4 pb-3">
+        {subject ? (
+          <>
+            <h2 className="text-xs text-muted-foreground">
+              {SUBJECT_KIND_WORD[subject.kind].charAt(0).toUpperCase() + SUBJECT_KIND_WORD[subject.kind].slice(1)}
+              <span className="font-mono"> · {`{${card.value.slice(8)}}`}</span>
+            </h2>
+            <p className="pt-1 text-base leading-snug font-medium text-foreground">{subject.name}</p>
+            {subject.about && <p className="pt-0.5 text-sm text-muted-foreground">{subject.about}</p>}
+          </>
+        ) : (
+          // The value itself, changed in place: the copy below re-reads as you type.
+          <div className="-mx-3.5 -mt-3">
+            <h2 className="sr-only">{card.label}</h2>
+            <NamedFace card={card} onOpen={() => {}} />
+          </div>
+        )}
+      </div>
+
+      {subject && (subject.url || subject.domain || subject.claims.length > 0) && (
+        <Section title="Details" label="About them">
+          {(subject.url || subject.domain) && (
+            <Row name="Site">
+              <a href={subject.url ?? `https://${subject.domain}`} target="_blank" rel="noreferrer" className="truncate text-xs text-selection outline-none hover:underline focus-visible:underline">
+                {subject.domain ?? subject.url}
+              </a>
+            </Row>
+          )}
+          {subject.claims.length > 0 && (
+            <Row name="Facts">
+              <span className="text-xs text-foreground">{subject.claims.join(", ")}</span>
+            </Row>
+          )}
+        </Section>
+      )}
+      {subject && live && (
+        <Section title="Live" label="What Tract read from it">
+          {live}
+        </Section>
+      )}
+      {subject && <Said quotes={ws.said[card.id] ?? []} edits={edits} />}
+      {subject && (
+        <Section title="Claude" label="What Claude can do">
+          <div role="group" aria-label="Capabilities" className="grid grid-cols-4 gap-1">
+            {CAPABILITIES.map((c) => {
+              const p = powersFor(named)[c.id];
+              return (
+                <Button key={c.id} size="sm" variant="secondary" disabled={busy} onClick={() => ask(p.ask, p.label)} className="px-0">
+                  {c.label}
+                </Button>
+              );
+            })}
+          </div>
+        </Section>
+      )}
+      {subject && copy && (
+        <Section title="Copy" label="Copy for this card">
+          {copy}
+        </Section>
+      )}
+
+      {card.value === "price" && (
+        <Section title="Stripe" label="The price against Stripe">
+          {stripe ? (
+            <>
+              <Row name="Charges">
+                <span className="flex min-w-0 items-center gap-1.5 text-xs">
+                  <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", FACT_DOT[stripe.status])} />
+                  <span className="truncate text-foreground">{stripe.currentExcerpt ?? stripe.confirmedExcerpt ?? "Not read yet"}</span>
+                </span>
+              </Row>
+              <Row name="Proven by">
+                <button type="button" disabled={!factCard(stripe.id)} onClick={() => factCard(stripe.id) && onOpenCard?.(factCard(stripe.id) ?? "")} className="truncate text-left font-mono text-xs text-foreground outline-none enabled:hover:underline focus-visible:underline">
+                  {stripe.anchor ? proofShort(stripe.anchor) : stripe.id}
+                </button>
+              </Row>
+              {priceFlags.map((f) => (
+                <p key={f.id} className="pt-1 text-xs text-warning">
+                  {f.says}
+                </p>
+              ))}
+              {stripe.unchecked && <p className="pt-1 text-xs text-muted-foreground">{stripe.unchecked.charAt(0).toUpperCase() + stripe.unchecked.slice(1)}.</p>}
+            </>
+          ) : (
+            <p className="text-xs text-muted-foreground">No Stripe price backs it yet. A fact proven by stripe:price_… whose words name this amount does.</p>
+          )}
+        </Section>
+      )}
+
+      {fact && (
+        <Section title="Proof" label="What proves it">
+          <Row name="Where">
+            <button type="button" disabled={!factCard(fact.id)} onClick={() => factCard(fact.id) && onOpenCard?.(factCard(fact.id) ?? "")} className="flex min-w-0 items-center gap-1.5 text-left text-xs outline-none enabled:hover:underline focus-visible:underline">
+              <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", FACT_DOT[fact.status])} />
+              <span className="truncate font-mono text-foreground">{fact.anchor ? proofShort(fact.anchor) : "your words only"}</span>
+            </button>
+          </Row>
+        </Section>
+      )}
+
+      {!subject && (
+        <Section title={typing ? `As you type · ${typing.copy.length}` : card.usedBy.length ? `Copy that uses it · ${card.usedBy.length}` : "Copy that uses it"} label="Copy that uses it">
+          {typing ? (
+            typing.copy.length ? (
+              <ul className="space-y-2.5" aria-live="polite">
+                {typing.copy.map((c) => (
+                  <li key={`${c.asset}-${c.card ?? "off"}`} className="space-y-0.5">
+                    <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <span className="truncate">{FRAME_SPECS[c.frame].label}</span>
+                      {c.fit.cut.some((x) => x.over) && <span className="shrink-0 text-warning">· over its limit</span>}
+                      {c.lapses && <span className="shrink-0 text-warning">· approval lapses</span>}
+                    </p>
+                    <p className="line-clamp-3 text-[13px] leading-snug text-foreground">
+                      <Tracked from={`${c.was.title} ${c.was.body}`.trim()} to={`${c.now.title} ${c.now.body}`.trim()} />
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-muted-foreground">No copy names it yet.</p>
+            )
+          ) : (
+            <CopyList ws={ws} ids={card.usedBy} onOpenCard={onOpenCard} none={`No copy names {${card.value.startsWith("fact:") ? card.value.slice(5) : card.value}} yet.`} />
+          )}
+        </Section>
+      )}
+
+      <PanelFoot comments={comments} history={history} edits={edits} onOpenCard={onOpenCard} />
+    </div>
   );
 }
