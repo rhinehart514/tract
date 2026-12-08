@@ -41,7 +41,7 @@ import { countsItself } from "@core/binding.ts";
 import { Above, AboveLine, BAR_INPUT, type Command } from "./board/Bar";
 import { cardTag, LANE_COPY, laneSlot, PLACEABLE } from "./board/lanes";
 import { rebase } from "@core/architecture.ts";
-import type { AgentRequest, ArchEdge, ArchNode, Architecture, BoardFrame, Asset, AssetKind, BoardChange, GtmChecks, NodeKind, NodeStatus, Offer, Snapshot, Workspace } from "@core/types.ts";
+import type { AgentRequest, ArchEdge, ArchNode, Architecture, BoardFrame, Asset, AssetKind, BoardChange, GtmCheck, GtmChecks, NodeKind, NodeStatus, Offer, Snapshot, Workspace } from "@core/types.ts";
 import { modalOpen, typing } from "@/components/patterns/FloatPanel";
 import { ConfirmDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -58,6 +58,7 @@ import { agentColor, logoFor } from "@/lib/faces";
 import { api } from "@/lib/api";
 import { amount } from "@/lib/arch";
 import { leadOf } from "@core/noise.ts";
+import { usePanelFocus } from "@/lib/focus";
 import { cn, monthDay, plural } from "@/lib/utils";
 import { AgentThread, Conversation } from "./AgentThread";
 import { Gate, mainOf } from "./Gate";
@@ -273,6 +274,7 @@ export function ProductView({
   const bet = ws.bet ?? offer?.bet ?? null;
   const empty = prod.nodes.length === 0;
   const canvas = useRef<CanvasHandle>(null);
+  const panelRef = useRef<HTMLElement>(null);
   // One board: the cards and the board's own widgets (bet, sources, facts, shipped, drafts).
   // The bet's detail (its card in the Claude tab), opened from the bet's widget or "By hand", and
   // open once you've just written one.
@@ -1774,7 +1776,10 @@ export function ProductView({
   };
   // What's wrong with a card, on its corner: the worst of its checks.
   const flags: Record<string, { level: "fail" | "warn"; text: string }> = {};
-  for (const c of checks.checks) if (c.card && flags[c.card]?.level !== "fail") flags[c.card] = { level: c.level, text: c.title };
+  // A check about several cards ("7 live cards have no number") points at its first only so Show has
+  // somewhere to go; on that card's corner it would read as that card's own problem.
+  const aboutMany = (c: GtmCheck) => c.id === "numbers" && !c.title.startsWith("1 ");
+  for (const c of checks.checks) if (c.card && !aboutMany(c) && flags[c.card]?.level !== "fail") flags[c.card] = { level: c.level, text: c.title };
   // Cards an agent touched in the last minute and a half glow in that agent's colour.
   const GLOW_MS = 90_000;
   const touched: Record<string, { who: string; color: string }> = {};
@@ -2163,8 +2168,10 @@ export function ProductView({
   })();
   // An open card is its own Claude tab: you ask about it at its foot. With none open, the Claude tab.
   const shownTab = tab === "activity" ? "activity" : editor && claudeOver !== (openAsset ?? selection[0] ?? null) ? "card" : "claude";
+  // Opened from the keyboard, what the right panel shows takes focus; closed, focus goes back.
+  usePanelFocus(inboxItem ? `inbox:${inboxItem.id}` : shownTab === "card" && editor ? `open:${openAsset ?? selection[0] ?? ""}` : null, panelRef);
   const tabBtn = (id: "card" | "claude" | "activity", label: string) => (
-    <button type="button" role="tab" aria-selected={shownTab === id} onClick={() => setTab(id)} className={cn("relative h-11 text-[13px] outline-none focus-visible:text-foreground", shownTab === id ? "font-medium text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-foreground" : "text-muted-foreground hover:text-foreground")}>
+    <button type="button" role="tab" aria-selected={shownTab === id} onClick={() => setTab(id)} className={cn("relative -mx-1 h-11 rounded-item px-1 text-[13px] outline-none focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-selection focus-visible:ring-inset", shownTab === id ? "font-medium text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-foreground" : "text-muted-foreground hover:text-foreground")}>
       {label}
     </button>
   );
@@ -2420,7 +2427,8 @@ export function ProductView({
               </div>
             )}
           </main>
-          <aside aria-label={inboxItem ? "Waiting on you" : shownTab === "card" && editor ? editor.label : "Claude"} role="dialog" data-canvas-panel className={cn("flex shrink-0 flex-col border-l border-border bg-background transition-[width] duration-200", "w-[380px] 2xl:w-[420px]")}>
+          {/* Always on screen, so a region beside the board (complementary), not a dialog that never closes. */}
+          <aside ref={panelRef} tabIndex={-1} aria-label={inboxItem ? "Waiting on you" : shownTab === "card" && editor ? editor.label : "Claude"} data-canvas-panel className={cn("flex shrink-0 flex-col border-l border-border bg-background outline-none transition-[width] duration-200", "w-[380px] 2xl:w-[420px]")}>
             {inboxItem ? (
               <div className="min-h-0 flex-1 overflow-y-auto">
                 {head("Waiting on you", () => openInbox(null))}

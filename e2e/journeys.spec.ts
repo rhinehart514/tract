@@ -112,11 +112,11 @@ test("copy: written on a card, approved, published into the repo", async ({ page
   const target = join(REPO, "content", "hero.md");
   rmSync(target, { force: true });
   await cardNamed(page, "Free website check").first().click();
-  const panel = page.getByRole("dialog", { name: /Free website check/ });
+  const panel = page.getByRole("complementary", { name: /Free website check/ });
   await panel.getByRole("button", { name: "Add copy" }).click();
   await page.getByRole("menuitem", { name: "Homepage hero" }).click();
   // The right panel: named after the copy's headline once it has one.
-  const copy = page.locator('aside[role="dialog"]');
+  const copy = page.locator("aside[data-canvas-panel]");
   await expect(copy.getByRole("tab", { name: "Copy" })).toHaveAttribute("aria-selected", "true");
   await copy.getByLabel("Headline").fill("Know when a client site breaks");
   await copy.getByPlaceholder(/Write it here/).fill("Know the moment a client site breaks. One check, one link.");
@@ -187,7 +187,7 @@ test("⌘K finds a card and opens it", async ({ page }) => {
   await expect(palette.getByRole("option", { name: /Guides/ }).first()).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Enter");
   await expect(palette).toBeHidden();
-  await expect(page.getByRole("dialog", { name: /^Guides/ })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: /^Guides/ })).toBeVisible();
 });
 
 test("a number from a connected tool counts the bet by itself", async ({ page, request }) => {
@@ -548,7 +548,7 @@ test("a change to the product's code an agent proposes waits on the person, who 
     await look(page);
     const inbox = page.getByRole("region", { name: "Inbox" });
     await inbox.getByRole("button", { name: /^Carry \?ref= through signup/ }).click({ timeout: 8000 });
-    const panel = page.getByRole("dialog", { name: "Waiting on you" });
+    const panel = page.getByRole("complementary", { name: "Waiting on you" });
     await expect(panel.getByText(/merging it is your yes/)).toBeVisible();
     // Without Claude Code it says so plainly, and nothing changes.
     await panel.getByRole("button", { name: "Prepare the PR" }).click();
@@ -592,7 +592,7 @@ test("a post goes out in one click: approved, opened on X with its ref, then mar
     await context.route(/^https:\/\/(x\.com|bsky\.app)\//, (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<title>compose</title>" }));
     await page.reload();
     await page.getByRole("button", { name: /^Launch note/ }).first().click();
-    const copy = page.locator('aside[role="dialog"]');
+    const copy = page.locator("aside[data-canvas-panel]");
     const open = copy.getByRole("button", { name: /^(Yes, )?[Aa]pprove and open X$/ });
     await expect(open).toBeEnabled({ timeout: 5000 });
     // A check the person vouches for asks once more, in the same button.

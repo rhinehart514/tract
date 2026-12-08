@@ -36,7 +36,7 @@ test.beforeEach(async ({ page }) => {
 test("a card opens its editor beside it, and looking writes nothing", async ({ page }) => {
   const sent = writes(page);
   await cardNamed(page, "Agency owners").click();
-  const editor = page.getByRole("dialog", { name: /Agency owners/ });
+  const editor = page.getByRole("complementary", { name: /Agency owners/ });
   await expect(editor).toBeVisible();
   const card = await page.locator("[data-card]", { has: cardNamed(page, "Agency owners") }).boundingBox();
   const box = await editor.boundingBox();
@@ -76,7 +76,7 @@ test("what waits on you is in the inbox, and opens in the right panel", async ({
   // The row is a few words; the panel has the full wording and the actions.
   await first.click();
   await expect(first).toHaveAttribute("aria-pressed", "true");
-  const panel = page.getByRole("dialog", { name: "Waiting on you" });
+  const panel = page.getByRole("complementary", { name: "Waiting on you" });
   await expect(panel).toBeVisible();
   await expect(panel.getByRole("button").first()).toBeVisible();
   await panel.getByRole("button", { name: "Close" }).click();
@@ -84,8 +84,8 @@ test("what waits on you is in the inbox, and opens in the right panel", async ({
 });
 
 test("the product menu, the Inbox and the checks pill count one thing each, and the first two agree", async ({ page }) => {
-  // The pill counts what waits and the checks, and says both to a screen reader.
-  await expect(page.getByRole("button", { name: /^To look at: \d+ things? waiting, (Checks pass|\d+ checks? (to look at|failing))$/ })).toBeVisible();
+  // The pill counts what waits and the checks; a screen reader hears its own words, then how many are red.
+  await expect(page.getByRole("button", { name: /^To look at: (\d+ waiting( on you| · \d+ checks?)|\d+ checks? to look at|All clear)(, \d+ failing)?$/ })).toBeVisible();
   await page.getByRole("button", { name: /^To look at:/ }).click();
   const heading = await page.getByRole("region", { name: "Inbox" }).getByRole("heading").textContent();
   const inbox = Number(/· (\d+)/.exec(heading ?? "")?.[1] ?? 0);
@@ -143,7 +143,7 @@ test("sixty cards stay quick to open and move between", async ({ page, request }
     const t0 = Date.now();
     await page.keyboard.press("Shift+1");
     await cardNamed(page, "Bulk page 59").click();
-    await expect(page.getByRole("dialog", { name: /Bulk page 59/ })).toBeVisible();
+    await expect(page.getByRole("complementary", { name: /Bulk page 59/ })).toBeVisible();
     expect(Date.now() - t0).toBeLessThan(1500);
     await page.keyboard.press("Escape");
   } finally {
@@ -172,7 +172,7 @@ test("undo takes back your edit and keeps Claude's change made after it", async 
   const before = readFileSync(FILE, "utf8");
   try {
     await cardNamed(page, "Agency owners").click();
-    const name = page.getByRole("dialog", { name: /Agency owners/ }).getByLabel("Name");
+    const name = page.getByRole("complementary", { name: /Agency owners/ }).getByLabel("Name");
     await name.fill("Agency owners U1");
     await name.press("Enter");
     // A group of buyers lives once, as a subject: the card's new name is the subject's.
@@ -206,7 +206,7 @@ test("fast edits land in order: the last one wins", async ({ page }) => {
   const before = readFileSync(FILE, "utf8");
   try {
     await cardNamed(page, "Agency owners").click();
-    const name = page.getByRole("dialog", { name: /Agency owners/ }).getByLabel("Name");
+    const name = page.getByRole("complementary", { name: /Agency owners/ }).getByLabel("Name");
     for (let i = 1; i <= 6; i++) {
       await name.fill(`Agency owners R${i}`);
       await name.press("Enter");
@@ -371,10 +371,10 @@ test("the right panel's tab and the open waiting item are in the address: a relo
   await page.getByRole("region", { name: "Inbox" }).getByRole("button").first().click();
   await expect(page).toHaveURL(/inbox=/);
   await page.reload();
-  await expect(page.getByRole("dialog", { name: "Waiting on you" })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Waiting on you" })).toBeVisible();
 
   await page.goto("/#/p/strelva");
-  await expect(page.getByRole("dialog", { name: "Waiting on you" })).toBeHidden();
+  await expect(page.getByRole("complementary", { name: "Waiting on you" })).toBeHidden();
   await expect(cardNamed(page, "Agency owners")).toBeVisible();
 });
 

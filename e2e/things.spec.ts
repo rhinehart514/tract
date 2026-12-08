@@ -139,6 +139,6 @@ test("the top bar and the Inbox take a mouse: nothing invisible sits over what w
     const first = page.getByRole("region", { name: "Inbox" }).getByRole("button").first();
     await expect(first).toBeVisible();
     await first.click();
-    await expect(page.getByRole("dialog", { name: "Waiting on you" }), `${width}px`).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "Waiting on you" }), `${width}px`).toBeVisible();
   }
 });

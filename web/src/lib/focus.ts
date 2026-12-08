@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef } from "react";
+import type * as React from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 // Where Tab can land inside a box (a sheet, the palette), and the opener focus goes back to.
 // Pure apart from the DOM it's handed; the predicate takes a narrow shape so it's testable in node.
@@ -54,4 +55,36 @@ export function useOpener(open: boolean) {
     if (open) opener.current = document.activeElement;
   }, [open]);
   return opener;
+}
+
+// Whether the last thing the person did was a key, not a pointer: what they open with the
+// keyboard takes focus, what they open with a click leaves it where they were working.
+let keyed = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("keydown", () => (keyed = true), true);
+  window.addEventListener("pointerdown", () => (keyed = false), true);
+}
+
+// A panel that always stays on screen but shows different things (the right panel): when what it
+// shows changes because of a key (Enter on a card, an item picked from the pill), focus moves into
+// it; when it goes back to nothing, focus returns to what opened it.
+export function usePanelFocus(showing: string | null, panel: React.RefObject<HTMLElement | null>) {
+  const opener = useRef<Element | null>(null);
+  const was = useRef(showing);
+  useEffect(() => {
+    if (was.current === showing) return;
+    was.current = showing;
+    const box = panel.current;
+    const active = document.activeElement;
+    if (!box) return;
+    if (showing) {
+      const typingElsewhere = active instanceof HTMLElement && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.isContentEditable);
+      if (!keyed || box.contains(active) || typingElsewhere) return;
+      opener.current = active;
+      box.focus({ preventScroll: true });
+    } else if (!active || active === document.body || box.contains(active)) {
+      stillThere(opener.current)?.focus({ preventScroll: true });
+      opener.current = null;
+    }
+  }, [showing, panel]);
 }
