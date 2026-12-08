@@ -611,7 +611,9 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
 
 export type AppType = ReturnType<typeof createApp>;
 
+// Rejects when the port can't be had (EADDRINUSE: another program, or Tract already running there).
 export const startServer = (gtm: Gtm, port: number, runner: AgentRunner | null = null): Promise<string> =>
-  new Promise((resolve) => {
-    serve({ fetch: createApp(gtm, runner, gtm.store).fetch, hostname: "127.0.0.1", port }, (info) => resolve(`http://127.0.0.1:${info.port}`));
+  new Promise((resolve, reject) => {
+    const server = serve({ fetch: createApp(gtm, runner, gtm.store).fetch, hostname: "127.0.0.1", port }, (info) => resolve(`http://127.0.0.1:${info.port}`));
+    server.once("error", reject);
   });
