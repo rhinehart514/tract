@@ -199,8 +199,12 @@ const wordsOf = (input: unknown): string => {
 const mentions = (line: string, word: string): boolean => line.includes(` ${word} `) || line.includes(` ${word}s `);
 
 // Why a structured call is refused under its policy, or null when it reads only what the policy allows.
+// Words that name a field of an object the policy reads, not an object of their own: a price's
+// `lookup_key` (GET /v1/prices?lookup_keys[]=pro_monthly) is how prices are found, not an API key.
+const FIELD_WORDS: [RegExp, string][] = [[/ lookup keys? /g, " lookup "]];
+
 export const inputRefusal = (p: InputPolicy, input: Record<string, unknown>): string | null => {
-  const line = wordsOf(input);
+  const line = FIELD_WORDS.reduce((l, [re, to]) => l.replace(re, to), wordsOf(input));
   const bad = p.never.find((w) => mentions(line, w));
   if (bad) return `${bad}s aren't something Tract reads here. Only: ${p.reads.map((w) => `${w}s`).join(", ")}.`;
   if (!p.reads.some((w) => mentions(line, w))) return `Name what to read: one of ${p.reads.map((w) => `${w}s`).join(", ")} (GET /v1/prices/price_…).`;

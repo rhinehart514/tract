@@ -353,6 +353,14 @@ alter table truth_proposals add column if not exists run text;
 alter table code_changes add column if not exists run text;
 `;
 
+// How a Stripe price works its amount out when it has no single one (core/stripe.ts fromStripe): tiered
+// or chosen by the customer, a fraction of a cent, or charged per unit of use. Older rows are per unit.
+const STRIPE_PRICE_SCHEME = `
+alter table stripe_prices add column if not exists scheme text;
+alter table stripe_prices add column if not exists amount_decimal text;
+alter table stripe_prices add column if not exists metered integer not null default 0;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -370,4 +378,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 14, name: "race steps", sql: RACE_STEPS },
   { version: 15, name: "board views", sql: BOARD_VIEWS },
   { version: 16, name: "run ids", sql: RUN_IDS },
+  { version: 17, name: "stripe price scheme", sql: STRIPE_PRICE_SCHEME },
 ];

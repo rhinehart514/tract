@@ -107,7 +107,7 @@ export const posthogLines = (open: Discovered[], since: string, today: string, b
 export const factPrices = async (gtm: Gtm, product: string): Promise<string[]> => [...new Set((await gtm.truth.offer(product)).claims.flatMap((c) => (c.anchor?.kind === "stripe" ? [c.anchor.price] : [])))];
 const priceLine = (product: string, prices: string[]): string =>
   prices.length
-    ? `Prices (Stripe): facts rest on ${prices.join(", ")}. For each, read the price with Stripe's own read tool (stripe_api_read with GET /v1/prices/<id>, or list_prices), then call record_price with product "${product}", the price id, unit_amount, currency, interval (recurring.interval, or null for a one-time price), interval_count and active, exactly as Stripe returned them. Read nothing else about prices.`
+    ? `Prices (Stripe): facts rest on ${prices.join(", ")}. For each, read the price with Stripe's own read tool (stripe_api_read with GET /v1/prices/<id>, or list_prices), then call record_price with product "${product}", the price id, and the Price object exactly as Stripe returned it as "returned" (tiered, customer-chosen and fractional-cent prices have no unit_amount; Tract reads them from the object). Read nothing else about prices.`
     : "";
 
 export const resultsPrompt = async (gtm: Gtm, product: string, since: string, open: Discovered[], today: string): Promise<string> => {

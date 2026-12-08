@@ -33,14 +33,17 @@ const rowOf = (r: Row): StripePrice & { at: string } => ({
   interval: (STRIPE_INTERVALS as readonly string[]).includes(str(r.interval)) ? (str(r.interval) as StripeInterval) : null,
   count: num(r.interval_count) || 1,
   active: Boolean(num(r.active)),
+  ...(str(r.scheme) === "tiered" || str(r.scheme) === "custom" ? { scheme: str(r.scheme) as "tiered" | "custom" } : {}),
+  ...(str(r.amount_decimal) ? { decimal: str(r.amount_decimal) } : {}),
+  ...(num(r.metered) ? { metered: true as const } : {}),
   at: str(r.read_at),
 });
 
 export const createPrices = (db: Sql): Prices => ({
   async record(p) {
     await db.run(
-      `insert into stripe_prices (product, price, amount, currency, interval, interval_count, active, read_by, read_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?)
-       on conflict (product, price) do update set amount = excluded.amount, currency = excluded.currency, interval = excluded.interval, interval_count = excluded.interval_count, active = excluded.active, read_by = excluded.read_by, read_at = excluded.read_at`,
+      `insert into stripe_prices (product, price, amount, currency, interval, interval_count, active, scheme, amount_decimal, metered, read_by, read_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       on conflict (product, price) do update set amount = excluded.amount, currency = excluded.currency, interval = excluded.interval, interval_count = excluded.interval_count, active = excluded.active, scheme = excluded.scheme, amount_decimal = excluded.amount_decimal, metered = excluded.metered, read_by = excluded.read_by, read_at = excluded.read_at`,
       p.product,
       p.price,
       p.amount,
@@ -48,10 +51,13 @@ export const createPrices = (db: Sql): Prices => ({
       p.interval,
       p.count,
       p.active ? 1 : 0,
+      p.scheme ?? null,
+      p.decimal ?? null,
+      p.metered ? 1 : 0,
       p.by,
       new Date().toISOString(),
     );
-    return { price: p.price, amount: p.amount, currency: p.currency.toLowerCase(), interval: p.interval, count: p.count, active: p.active };
+    return { price: p.price, amount: p.amount, currency: p.currency.toLowerCase(), interval: p.interval, count: p.count, active: p.active, ...(p.scheme ? { scheme: p.scheme } : {}), ...(p.decimal ? { decimal: p.decimal } : {}), ...(p.metered ? { metered: true as const } : {}) };
   },
   async read(product, price, now = Date.now()) {
     const r = await db.one("select * from stripe_prices where product = ? and price = ?", product, price);

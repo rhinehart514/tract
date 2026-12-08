@@ -7,7 +7,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import { CLAIM_STATUSES } from "../core/types.ts";
-import { priceMismatch, priceWords, STRIPE_INTERVALS, STRIPE_PRICE_ID } from "../core/stripe.ts";
+import { fromStripe, priceMismatch, priceWords, STRIPE_INTERVALS, STRIPE_PRICE_ID, type StripePriceObject } from "../core/stripe.ts";
 
 const structured = <T extends object>(v: T) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }], structuredContent: v });
 
@@ -24,14 +24,33 @@ export const registerPriceTools = (server: McpServer, gtm: Gtm, who: (agent: str
     {
       title: "Store a Stripe price a fact rests on",
       description:
-        "Store what the person's Stripe returned for one price that a fact's proof names (stripe:price_…; get_offer lists them). Read it only with Stripe's own read tool (stripe_api_read with GET /v1/prices/<id>, or list_prices), then pass unit_amount as Stripe gave it in the smallest unit (1900 for $19.00; null for a price the customer chooses), currency, recurring.interval and recurring.interval_count (interval null for a one-time price), and active. Only record what Stripe returned; never estimate. Storing it changes no fact and no copy: a fact whose price moved goes stale and waits on the person.",
+        "Store what the person's Stripe returned for one price that a fact's proof names (stripe:price_…; get_offer lists them). Read it only with Stripe's own read tool (stripe_api_read with GET /v1/prices/<id>, or list_prices). Best: pass the Price object exactly as Stripe returned it as `returned`. Otherwise pass its fields as Stripe gave them: unit_amount in the smallest unit (1900 for $19.00; null when Stripe gives none), unit_amount_decimal, billing_scheme (tiered prices have no unit_amount), custom_unit_amount (a price the customer chooses), currency, recurring.interval and recurring.interval_count (interval null for a one-time price), recurring.usage_type, and active. Only record what Stripe returned; never estimate. Storing it changes no fact and no copy: a fact whose price moved goes stale and waits on the person.",
       inputSchema: z.object({
         product: z.string(),
         price: z.string().regex(STRIPE_PRICE_ID, "A Stripe price id: price_…"),
-        unit_amount: z.number().int().nonnegative().nullable(),
-        currency: z.string().regex(/^[A-Za-z]{3}$/),
-        interval: z.enum(STRIPE_INTERVALS).nullable(),
+        returned: z
+          .looseObject({
+            id: z.string(),
+            object: z.string().optional(),
+            active: z.boolean().optional(),
+            billing_scheme: z.enum(["per_unit", "tiered"]).optional(),
+            currency: z.string(),
+            custom_unit_amount: z.looseObject({ maximum: z.number().nullable().optional(), minimum: z.number().nullable().optional(), preset: z.number().nullable().optional() }).nullable().optional(),
+            recurring: z.looseObject({ interval: z.string(), interval_count: z.number().optional(), usage_type: z.enum(["licensed", "metered"]).optional() }).nullable().optional(),
+            type: z.enum(["one_time", "recurring"]).optional(),
+            unit_amount: z.number().nullable().optional(),
+            unit_amount_decimal: z.string().nullable().optional(),
+          })
+          .optional()
+          .describe("The Price object exactly as Stripe returned it. When given, the fields below are ignored."),
+        unit_amount: z.number().int().nonnegative().nullable().optional(),
+        unit_amount_decimal: z.string().nullable().optional(),
+        billing_scheme: z.enum(["per_unit", "tiered"]).optional(),
+        custom_unit_amount: z.looseObject({}).nullable().optional(),
+        currency: z.string().regex(/^[A-Za-z]{3}$/).optional(),
+        interval: z.enum(STRIPE_INTERVALS).nullable().optional(),
         interval_count: z.number().int().positive().default(1),
+        usage_type: z.enum(["licensed", "metered"]).optional(),
         active: z.boolean().default(true),
         agent: z.string().default("agent"),
       }),
@@ -40,7 +59,21 @@ export const registerPriceTools = (server: McpServer, gtm: Gtm, who: (agent: str
     },
     async (a) => {
       await gtm.truth.repoOf(a.product);
-      const p = await gtm.prices.record({ product: a.product, price: a.price, amount: a.unit_amount, currency: a.currency, interval: a.interval, count: a.interval_count, active: a.active, by: who(a.agent) });
+      if (a.returned && a.returned.id !== a.price) throw new Error(`The price Stripe returned is ${a.returned.id}, not ${a.price}.`);
+      if (!a.returned && !a.currency) throw new Error("Pass the Price Stripe returned as `returned`, or its currency and amount.");
+      const asStripe: StripePriceObject = a.returned ?? {
+        id: a.price,
+        currency: a.currency ?? "",
+        unit_amount: a.unit_amount ?? null,
+        unit_amount_decimal: a.unit_amount_decimal ?? null,
+        ...(a.billing_scheme ? { billing_scheme: a.billing_scheme } : {}),
+        custom_unit_amount: a.custom_unit_amount ?? null,
+        recurring: a.interval ? { interval: a.interval, interval_count: a.interval_count, ...(a.usage_type ? { usage_type: a.usage_type } : {}) } : null,
+        active: a.active,
+      };
+      const read = fromStripe(asStripe);
+      if ("error" in read) throw new Error(read.error);
+      const p = await gtm.prices.record({ ...read.ok, product: a.product, by: who(a.agent) });
       // Reading the offer checks every fact against it now, so a moved price is noticed once, here.
       const offer = await gtm.truth.offer(a.product);
       const facts = offer.claims.filter((c) => c.anchor?.kind === "stripe" && c.anchor.price === a.price).map((c) => ({ claim: c.id, text: c.text, status: c.status, mismatch: priceMismatch(c.text, p) }));

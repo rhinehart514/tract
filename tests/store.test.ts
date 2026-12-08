@@ -39,7 +39,7 @@ describe("the store", () => {
     // main before the canvas: 1–10.
     const old = await createPGlite();
     await upTo(old, 10);
-    expect(await migrate(old)).toEqual([11, 12, 13, 14, 15, 16]);
+    expect(await migrate(old)).toEqual(MIGRATIONS.filter((m) => m.version > 10).map((m) => m.version));
     expect(await tables(old)).toEqual(expect.arrayContaining(canvas));
     await old.close();
     // A store that ran the facts branch, whose stripe prices were 11.
