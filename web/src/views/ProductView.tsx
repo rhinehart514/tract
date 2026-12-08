@@ -70,7 +70,7 @@ import { CAPABILITIES, COLUMNS, kindWord, NEW_LABEL, nextFor, placeClaims, power
 import { StoryCard, type Card } from "./story/StoryCard";
 import { ListSection, ListSheet, listWords } from "./board/List";
 import { SectionSheet } from "./board/SectionSheet";
-import { sectionStats, statsWords } from "@core/sections.ts";
+import { hasNews, sectionStats, statsWords } from "@core/sections.ts";
 import { actAsk, CATCH_UP_ASKED, catchUpAsk, groupAsk, NEXT_ASKED, nextAsk, sectionAsk, THINK_ASKED, thinkAsk } from "@core/asks.ts";
 import { boardCommand, boardCommandDone, canThink, type BoardCommand } from "@core/boardcommand.ts";
 import { countShort } from "@core/lists.ts";
@@ -754,6 +754,7 @@ export function ProductView({
         onTools={onTools}
         onConfirm={(claim) => api.confirmClaim(ws.product, claim).then(onReload)}
         live={liveOf(n.id)}
+        powers={powersFor(n, sectionKindAt(n, ownHostOf(prod.nodes)) === ("channel" as NodeKind))}
         list={
           <ListSection
             product={ws.product}
@@ -1857,13 +1858,13 @@ export function ProductView({
   const hoverBar = (id: string) => {
     const n = prod.nodes.find((x) => x.id === id);
     if (!n || n.kind === "note") return null;
-    const powers = powersFor(n);
+    const powers = powersFor(n, sectionKind(n) === ("channel" as NodeKind));
     return (
       <div role="toolbar" aria-label={`Quick actions: ${n.label}`} className="flex items-center gap-0.5 rounded-[10px] bg-background p-0.5 shadow-float ring-1 ring-border">
         {CAPABILITIES.map((c) =>
-          barButton(c.label, null, () => {
+          barButton(powers[c.id].label, null, () => {
             setTab("claude");
-            void askAbout([id], powers[c.id].ask, c.label).then(() => toast.show(`Claude: ${c.label.toLowerCase()} ${unquote(n.label)}`));
+            void askAbout([id], powers[c.id].ask, powers[c.id].label).then(() => toast.show(`Claude: ${lowerFirst(powers[c.id].label)} · ${unquote(n.label)}`));
           }),
         )}
         {n.kind === "audience" &&
@@ -2111,7 +2112,7 @@ export function ProductView({
     ) : editingBet ? (
       <section aria-label="Write the bet" className="space-y-2 rounded-[18px] bg-background p-4 shadow-card ring-1 ring-border/60">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">{betWritten(bet) ? "Change the bet" : bet?.says ? "Finish the bet" : `What is ${gtmName} betting on?`}</h3>
+          <h3 className="text-sm font-semibold">{betWritten(bet) ? "Change the bet" : bet?.says ? "Finish the bet" : "What are you betting on?"}</h3>
           <Button size="sm" variant="ghost" className="-mr-2 h-7" onClick={() => setEditingBet(false)}>
             Done
           </Button>
@@ -2379,6 +2380,8 @@ export function ProductView({
                     // Thinking quiets the numbers: the section keeps its question, not how it's measured.
                     if (think) return { question: c.question, dot: AREA_BG[c.area], onOpen: () => setSectionOpen(col) };
                     const s = sectionStats(ws, sectionNodes(col));
+                    // At rest a section says how it's doing only once something is: no "Nothing measured yet".
+                    if (!hasNews(s)) return { question: c.question, dot: AREA_BG[c.area], onOpen: () => setSectionOpen(col) };
                     return { question: c.question, dot: AREA_BG[c.area], stats: statsWords(s), measured: [s.measured, s.cards], onOpen: () => setSectionOpen(col) };
                   }}
                   groupTitle={groupTitle}

@@ -22,7 +22,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { amount, Sparkline, Trend } from "@/lib/arch";
 import { leadOf } from "@core/noise.ts";
 import { cn } from "@/lib/utils";
-import { CAPABILITIES, cardResults, excerpt, hasStatus, isActivity, isWorking, powersFor, proofWord, sourceOf, STATUS_IN_WORDS, writtenOnly, type NextStep } from "./plain";
+import { CAPABILITIES, cardResults, excerpt, hasStatus, isActivity, isWorking, powersFor, proofWord, sourceOf, STATUS_IN_WORDS, writtenOnly, type NextStep, type Ask, type Capability } from "./plain";
 import type { Card } from "./StoryCard";
 
 export type CardEdits = {
@@ -58,6 +58,7 @@ export function CardPanel({
   onFollow,
   live = null,
   list = null,
+  powers,
 }: {
   card: Card;
   ws: Workspace;
@@ -87,6 +88,8 @@ export function CardPanel({
   live?: React.ReactNode;
   // Its list: how many, what belongs on it, and whether Claude fills it (views/board/List.tsx).
   list?: React.ReactNode;
+  // What Claude can do with it, in this card's own verbs (a channel's differ from a page's).
+  powers?: Record<Capability, Ask>;
 }) {
   const { node: n } = card;
   const brief = ws.briefs[n.id];
@@ -125,12 +128,13 @@ export function CardPanel({
             </Button>
           </div>
         )}
-        <div role="group" aria-label="Capabilities" className="grid grid-cols-4 gap-1">
+        {/* The four capabilities, each named for what it does on this card ("Find 5 to talk to"). */}
+        <div role="group" aria-label="Capabilities" className="grid grid-cols-2 gap-1">
           {CAPABILITIES.map((c) => {
-            const p = powersFor(n)[c.id];
+            const p = (powers ?? powersFor(n))[c.id];
             return (
-              <Button key={c.id} size="sm" variant="secondary" disabled={busy} onClick={() => ask(p.ask, p.label)} className="px-0">
-                {c.label}
+              <Button key={c.id} size="sm" variant="secondary" disabled={busy} onClick={() => ask(p.ask, p.label)} className="justify-start truncate px-2.5">
+                {p.label}
               </Button>
             );
           })}

@@ -954,6 +954,8 @@ export function FreeCanvas({
 
   const far = view.k < FAR && frames.length > 0;
   const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  // At rest the board draws no links (pen.dev draws objects, not connectors): a selected card draws
+  // its own links, the pointer previews them, and Follow path (P) lights a buyer's whole route.
   const litOf = (e: ArchEdge) => sel.has(e.from) || sel.has(e.to) || (pointerOn !== null && !g && (e.from === pointerOn || e.to === pointerOn)) || Boolean(litPath?.has(edgeKey(e)));
   const anyLit = sel.size > 0 || (pointerOn !== null && !g) || Boolean(litPath?.size);
   const compact = faces && view.k < READABLE;
@@ -963,7 +965,9 @@ export function FreeCanvas({
     const it = claude.on.map((id) => byId.get(id)).find(Boolean);
     if (it) {
       const r = rect(it);
-      return { x: r.x + r.w - 18, y: r.y + 22 };
+      // At the card's lower left, as pen.dev parks a collaborator on the object's corner: the left
+      // edge holds at any zoom, where a zoomed-out face is wider than the card's own width.
+      return { x: r.x + 8, y: r.y + r.h - 10 };
     }
     return { x: (size.w / 2 - view.x) / view.k, y: (size.h / 2.5 - view.y) / view.k };
   })();
@@ -1057,7 +1061,8 @@ export function FreeCanvas({
                   style={lane !== null ? { background: `color-mix(in oklab, var(--area-${f.area ?? laneArea?.(lane) ?? "portfolio"}) 16%, var(--canvas, transparent))` } : undefined}
                 />
                 {head?.stats && (
-                  // How the section is doing, and how much of it is measured: opens the section.
+                  // How the section is doing, and how much of it is measured: opens the section. Only once
+                  // something is measured; an empty bar on every section says nothing.
                   <button
                     type="button"
                     onPointerDown={(e) => e.stopPropagation()}
@@ -1071,7 +1076,7 @@ export function FreeCanvas({
                     style={{ top: 16 + 50 * ls, transform: `scale(${ls})`, width: `${(fw - 40) / ls}px` }}
                   >
                     <span className="block truncate text-[13px] font-medium text-foreground tabular-nums">{head.stats}</span>
-                    {head.measured && head.measured[1] > 0 && (
+                    {head.measured && head.measured[0] > 0 && (
                       <span className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground tabular-nums">
                         <span className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
                           <span className="block h-full rounded-full bg-foreground/70" style={{ width: `${(head.measured[0] / head.measured[1]) * 100}%` }} />
@@ -1161,9 +1166,12 @@ export function FreeCanvas({
               if (!p) return null;
               const on = picked && edgeKey(picked) === edgeKey(e);
               const lit = litOf(e);
-              // Every link is a hairline until a card it touches is selected or under the pointer.
+              const ghost = ghostLines?.has(`${e.from}->${e.to}`);
+              // No link is drawn until it's in play: a selected card's own links, under the pointer, or
+              // picked. A conflict or an opening Claude flagged stays: that's the point of drawing it.
+              if (!on && !lit && e.label !== "conflicts" && e.label !== "opening") return null;
               return (
-                <g key={edgeKey(e)} className={cn(far && "hidden", ghostLines?.has(`${e.from}->${e.to}`) && "opacity-45")}>
+                <g key={edgeKey(e)} className={cn(far && "hidden", ghost && "opacity-45")}>
                   <path d={p.d} fill="none" strokeWidth={(on ? 2.5 : lit ? 2 : MEANING[e.label ?? ""] ? 1.6 : 1) / Math.max(view.k, 0.5)} strokeDasharray={e.label === "tries" || e.label === "opening" ? "5 4" : e.label === "backs" || e.label === "about" ? "2 4" : undefined} className={cn("transition-[stroke,opacity] duration-150", on || lit ? "stroke-selection" : MEANING[e.label ?? ""] ?? (anyLit ? "stroke-muted-foreground/10" : "stroke-muted-foreground/25"))} />
                   <path
                     d={p.d}
@@ -1321,7 +1329,7 @@ export function FreeCanvas({
                     <>
                       {/* The card stays (its size, its button, its name for assistive tech); its face shows at screen size on top. */}
                       <div className="peer opacity-0">{renderCard(it.id)}</div>
-                      <CompactFace label={it.label} figure={figureOf?.(it.id) ?? null} face={faceOf?.(it.id) ?? null} k={view.k} h={r.h} room={room.get(it.id) ?? null} on={on} />
+                      <CompactFace label={it.label} figure={figureOf?.(it.id) ?? null} face={faceOf?.(it.id) ?? null} k={view.k} h={r.h} room={room.get(it.id) ?? null} on={on} working={claude?.on.includes(it.id) ? (claude.color ?? "var(--claude)") : null} />
                     </>
                   ) : (
                     renderCard(it.id)
@@ -1333,6 +1341,11 @@ export function FreeCanvas({
                         {touched[it.id]?.who}
                       </span>
                     </span>
+                  )}
+                  {!compact && claude?.on.includes(it.id) && (
+                    // What an agent is working on, outlined in its colour with a dashed line, as pen.dev
+                    // marks the object a collaborator is editing. Inside the card, so it fits any face.
+                    <span aria-hidden="true" className="pointer-events-none absolute -inset-1.5 rounded-[22px] border-[1.5px] border-dashed" style={{ borderColor: claude.color ?? "var(--claude)" }} />
                   )}
                   {flags[it.id] && !pins[it.id] && (
                     <Tooltip label={flags[it.id]?.text ?? ""}>
@@ -1410,7 +1423,8 @@ export function FreeCanvas({
                   <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" className="drop-shadow-sm">
                     <path d="M2 1.5 L15 8 L9 9.5 L6.5 16 Z" className="stroke-background" style={{ fill: claude.color ?? "var(--claude)" }} strokeWidth="1.5" strokeLinejoin="round" />
                   </svg>
-                  <span className="mt-3 -ml-1 rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-background shadow-card" style={{ background: claude.color ?? "var(--claude)" }}>{claude.label}</span>
+                  {/* pen.dev's collaborator tag: a small square-cornered label at the arrow's tail, saying what it's doing. */}
+                  <span className="mt-3.5 -ml-1.5 rounded-[3px] px-1.5 py-px text-[11px] font-medium whitespace-nowrap text-background shadow-card" style={{ background: claude.color ?? "var(--claude)" }}>{claude.label}</span>
                 </span>
               </motion.div>
             )}
@@ -1544,7 +1558,7 @@ function CardShell({ id, x, y, w, held, className, face, onPointerDown, onPointe
 // set at screen size so the text stays legible however far out. The face may grow past the card's
 // own box into the empty board beside and under it (never onto the next card), so a short name
 // reads whole and a longer one wraps to two lines.
-function CompactFace({ label, figure, face, k, h, room, on }: { label: string; figure: string | null; face: CardFace | null; k: number; h: number; room: { w: number; h: number } | null; on: boolean }) {
+function CompactFace({ label, figure, face, k, h, room, on, working = null }: { label: string; figure: string | null; face: CardFace | null; k: number; h: number; room: { w: number; h: number } | null; on: boolean; working?: string | null }) {
   // On screen: at least the card's own box; at most a readable width and three 16px lines, within
   // the room it has. In between, as big as the name needs. A picture or logo sits to the left.
   const pic = face?.image ?? face?.logo ?? null;
@@ -1566,6 +1580,8 @@ function CompactFace({ label, figure, face, k, h, room, on }: { label: string; f
         shape === "pill" ? "rounded-[999px]" : shape === "bubble" ? "rounded-[14px_14px_14px_4px]" : shape === "statement" ? "rounded-[6px] border-l-[3px] border-foreground" : "rounded-panel",
         on && "ring-2 ring-selection",
       )}
+      // An agent working on it: a dashed outline in its colour (an outline, so overflow never clips it).
+      style={working ? { outline: `2px dashed ${working}`, outlineOffset: 3 } : undefined}
     >
       {/* zoom, not a transform, so the face's box follows the name at screen size. */}
       <div className={cn("flex w-max items-center gap-2 py-0.5", shape === "pill" ? "pr-3 pl-1" : "px-2")} style={{ zoom: 1 / k, minWidth: min, maxWidth: maxW, minHeight: h * k, maxHeight: maxH }}>

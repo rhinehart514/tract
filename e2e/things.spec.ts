@@ -91,16 +91,29 @@ test("a rival's panel shows what changed on its page", async ({ page }) => {
   await expect(live(page)).toContainText("Plans from $199 a month, with a free trial for every agency.");
 });
 
-test("every card has Claude's four capabilities, and each asks about that card", async ({ page }) => {
+test("the board at rest draws no links; a selected card draws its own", async ({ page }) => {
+  await page.goto("/#/p/strelva");
+  await settled(page);
+  // Each drawn link has one wide transparent path to click it by.
+  const links = page.locator("svg path.stroke-transparent");
+  await page.mouse.move(2, 400);
+  await expect(links).toHaveCount(0);
+  await cardNamed(page, "Agency owners").first().click();
+  await page.mouse.move(2, 400);
+  await expect.poll(() => links.count()).toBeGreaterThan(0);
+});
+
+test("every card has Claude's four capabilities in its own verbs, and each asks about that card", async ({ page }) => {
   await page.goto("/#/p/strelva");
   await settled(page);
   await cardNamed(page, "Agency owners").first().click();
   const caps = page.getByRole("group", { name: "Capabilities" });
-  for (const c of ["Observe", "Explore", "Execute", "Measure"]) await expect(caps.getByRole("button", { name: c })).toBeVisible();
+  // Observe, Explore, Execute and Measure, said as what they'd do for these people.
+  for (const c of ["What they're saying", "Who else feels it", "Find 5 to talk to", "Count them"]) await expect(caps.getByRole("button", { name: c })).toBeVisible();
   const sent = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/products/strelva/requests"));
-  await caps.getByRole("button", { name: "Observe" }).click();
+  await caps.getByRole("button", { name: "What they're saying" }).click();
   const body = (await sent).postDataJSON() as { selection: string[]; asked: string };
-  expect(body.asked).toBe("Observe");
+  expect(body.asked).toBe("What they're saying");
   expect(body.selection).toEqual(["agency-owners"]);
 });
 
