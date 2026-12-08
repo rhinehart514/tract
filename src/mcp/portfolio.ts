@@ -46,7 +46,7 @@ const RowSchema = z.object({
 }) satisfies z.ZodType<PortfolioRow>;
 
 const RefSchema = z
-  .object({ asset: z.string().optional(), claim: z.string().optional(), signal: z.number().optional(), signals: z.array(z.number()).optional(), theme: z.string().optional(), proposal: z.number().optional(), proposals: z.array(z.number()).optional(), card: z.string().optional(), change: z.number().optional(), url: z.string().optional() })
+  .object({ asset: z.string().optional(), claim: z.string().optional(), signal: z.number().optional(), entity: z.number().optional(), signals: z.array(z.number()).optional(), theme: z.string().optional(), proposal: z.number().optional(), proposals: z.array(z.number()).optional(), card: z.string().optional(), change: z.number().optional(), url: z.string().optional() })
   .nullable() satisfies z.ZodType<GateItem["ref"]>;
 
 // One decision inside a group: which product, and what.
@@ -90,7 +90,8 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 const rowKeysMatch: Same<keyof PortfolioRow, keyof z.infer<typeof RowSchema>> = true;
 const refKeysMatch: Same<keyof NonNullable<GateItem["ref"]>, keyof NonNullable<z.infer<typeof RefSchema>>> = true;
 const decisionKeysMatch: Same<Exclude<keyof Decision, "group">, Exclude<keyof z.infer<typeof DecisionSchema>, "rank" | "link" | "size" | "members">> = true;
-void [rowKeysMatch, refKeysMatch, decisionKeysMatch];
+// Kept so the checks above count as used.
+export const shapesMatch: readonly true[] = [rowKeysMatch, refKeysMatch, decisionKeysMatch];
 
 export const PortfolioOut = z.object({
   you: YouSchema,
@@ -106,8 +107,8 @@ const MEMBERS = 3;
 export const decisionsOut = (decisions: Decision[], o: { detail?: boolean; offset?: number; hide?: (product: string) => boolean } = {}) =>
   decisions.map((d, i) => {
     const { group, ...rest } = d;
-    const clean = (x: Decision) => (o.hide?.(x.product) && (x.kind === "find" || x.kind === "asked") ? { ...x, title: x.kind === "find" ? "Someone said something that waits for an answer" : "People asked for what shipped", sub: "" } : x);
-    const { score, ...one } = clean(rest as Decision);
+    const clean = (x: Decision) => (o.hide?.(x.product) && (x.kind === "find" || x.kind === "asked" || x.kind === "person") ? { ...x, title: x.kind === "find" ? "Someone said something that waits for an answer" : x.kind === "person" ? "Someone is waiting on your answer" : "People asked for what shipped", sub: "" } : x);
+    const { score, ...one } = clean(rest);
     return {
       rank: (o.offset ?? 0) + i + 1,
       ...one,

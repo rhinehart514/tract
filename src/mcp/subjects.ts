@@ -29,7 +29,7 @@ const SubjectsOut = z.object({
   maybeSame: z.array(z.object({ a: z.string(), b: z.string() })).describe("Pairs that look like one thing written twice. If they are, propose_same_subject."),
 });
 
-const structured = <T extends object>(v: T) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }], structuredContent: v as unknown as Record<string, unknown> });
+const structured = (v: object) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }], structuredContent: v as unknown as Record<string, unknown> });
 
 export const registerSubjectTools = (server: McpServer, gtm: Gtm, o: { who: (agent: string) => string; logRun: (product: string, agent: string, inputs: string[], outputs: string[]) => Promise<void> }): void => {
   server.registerTool(

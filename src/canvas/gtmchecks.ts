@@ -9,12 +9,14 @@
 
 import { checkpointsOf, checkpointWords, type Tally } from "../core/bet.ts";
 import { untracedFigures } from "../core/claimtext.ts";
+import { confirmCommand } from "../core/checks.ts";
 import type { Architecture, Asset, Bet, Claim, GtmCheck, GtmChecks, Reading } from "../core/types.ts";
 
 export interface ChecksInput {
   bet: Bet | null;
   board: Architecture;
-  assets: (Asset & { failing: string[] })[];
+  // `confirm`: the facts whose yes is all the copy waits on, when that's its only red.
+  assets: (Asset & { failing: string[]; confirm?: string[] })[];
   // Open alerts about copy that's out and no longer true.
   outdated: { message: string; asset: string | null }[];
   claims: Claim[];
@@ -74,7 +76,9 @@ export const runChecks = (i: ChecksInput): GtmChecks => {
   for (const a of i.assets) {
     if (a.delivered || !a.failing.length) continue;
     const name = a.title.trim() ? quote(a.title.trim()) : `The ${a.kind}`;
-    add({ id: `copy-${a.id}`, level: "fail", title: `${name} fails ${a.failing.length === 1 ? "a check" : `${a.failing.length} checks`}`, detail: a.failing.join("; "), card: a.card, asset: a.id });
+    // Only a person can confirm a fact: say how, in the app or in one command.
+    const confirm = a.confirm?.length ? `. Only your yes is missing: "It's true" in the copy, or ${confirmCommand(a.confirm)}` : "";
+    add({ id: `copy-${a.id}`, level: "fail", title: `${name} fails ${a.failing.length === 1 ? "a check" : `${a.failing.length} checks`}`, detail: a.failing.join("; ") + confirm, card: a.card, asset: a.id });
     failedKind("Copy");
   }
   for (const [n, o] of i.outdated.entries()) {

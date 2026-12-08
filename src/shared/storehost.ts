@@ -489,7 +489,7 @@ export const connectStore = async (dir = defaultStorePath(), o: { sqlite?: strin
     const t = current.getStore();
     return t && !t.done ? t.t : undefined;
   };
-  const q = async (m: "all" | "run", sql: string, p: Value[]) => send({ op: "q", sql, p: p.map((v) => (v === undefined ? null : v)), m, ...(txOf() ? { t: txOf() } : {}) } as Sent);
+  const q = async (m: "all" | "run", sql: string, p: Value[]) => send({ op: "q", sql, p: p.map((v) => (v === undefined ? null : v)), m, ...(txOf() ? { t: txOf() } : {}) });
 
   return {
     where: resolve(dir),

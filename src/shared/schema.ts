@@ -281,6 +281,29 @@ create table agent_presence (product text not null, who text not null, cards tex
 create trigger agent_presence_changed after insert or update or delete on agent_presence for each statement execute function tract_changed();
 `;
 
+// Communities a first touch goes into (src/core/firsttouch.ts). A community's self-promotion rule, as
+// an agent or the person read and quoted it, with the day: the same for every product, newest wins.
+// And when the person resumed a community a removal, flag or "is this a bot?" paused, per product; the
+// pauses themselves are results (signal_outcomes). Not in TABLES: the old SQLite schema had neither.
+const COMMUNITIES = `
+create table community_rules (id ${ID}, community text not null, label text not null default '', quote text not null, source text not null, read_on text not null, read_by text not null, created_at text not null default ${NOW});
+create index community_rules_by on community_rules (community, id);
+create trigger community_rules_changed after insert or update or delete on community_rules for each statement execute function tract_changed();
+create table community_resumes (id ${ID}, product text not null, community text not null, by text not null, at text not null default ${NOW});
+create index community_resumes_by on community_resumes (product, community);
+create trigger community_resumes_changed after insert or update or delete on community_resumes for each statement execute function tract_changed();
+`;
+
+// An ask built (docs/done.md step 10): the change remembers the theme people asked for, the signals it
+// answers, and the "it shipped" copy drafted for them when its pull request merged. Not in TABLES: the
+// old SQLite schema had no changes at all.
+const CHANGE_ASKS = `
+alter table code_changes add column theme text not null default '';
+alter table code_changes add column answers text not null default '[]';
+alter table code_changes add column replies text not null default '[]';
+alter table code_changes add column pr_title text not null default '';
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -292,4 +315,6 @@ export const MIGRATIONS: Migration[] = [
   { version: 8, name: "portfolio rows", sql: PORTFOLIO_ROWS },
   { version: 9, name: "agent spend", sql: AGENT_SPEND },
   { version: 10, name: "agent presence", sql: PRESENCE },
+  { version: 11, name: "communities", sql: COMMUNITIES },
+  { version: 12, name: "change asks", sql: CHANGE_ASKS },
 ];

@@ -18,9 +18,11 @@ import { registerChannelTools } from "./channels.ts";
 import { registerPortfolioTools } from "./portfolio.ts";
 import { registerEvidenceTools } from "./evidence.ts";
 import { UNTRUSTED_NOTE } from "../core/evidence.ts";
+import { themeKey } from "../core/ship.ts";
 import { GtmError } from "../shared/errors.ts";
 import { serial } from "../shared/serial.ts";
 import { registerOutcomeTools } from "./outcomes.ts";
+import { registerCommunityTools } from "./communities.ts";
 import { registerRelationshipTools } from "./relationships.ts";
 import { registerClaimTools } from "./claims.ts";
 import { registerSubjectTools } from "./subjects.ts";
@@ -40,6 +42,7 @@ Working fast:
 - After a batch of changes, call get_checks and fix the reds (a bet with no stop rule, copy that fails its checks, a link that doesn't load).
 - Before writing copy for a channel, get_channels gives its current limits and rules, each with a source and date.
 - get_activity shows what changed since you last looked, from anyone: the person, other agents, the file edited by hand.
+- A reply to someone nobody has told anything yet is a first touch: their words or a pointer to them, and one question, with no link, pitch or ref. Into a community (a subreddit, a GitHub repo, a Discord, a forum), read its self-promotion rule first and record_community_rule; get_communities shows the rules, the daily cap and paused communities.
 - Results come back by ref: every link in copy carries ?ref=<copy id>. With a read-only tool (Stripe, Vercel, PostHog, Gmail), record what came back with record_outcome; get_outcomes shows the totals and the bet's count.
 Thinking on the board with the person:
 - Call get_openings and bring what you find in this order: openings first (something people asked for that is already true and nobody has said), then conflicts (two things that disagree), then drift (recent work that serves nothing on the board or the bet).
@@ -93,6 +96,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
   registerChannelTools(server);
   registerEvidenceTools(server, gtm, people);
   registerOutcomeTools(server, gtm, (agent) => who(agent));
+  registerCommunityTools(server, gtm, (agent) => who(agent));
   registerRelationshipTools(server, gtm, people);
   registerClaimTools(server, gtm, { who, logRun: run });
   registerSubjectTools(server, gtm, { who, logRun: run });
@@ -609,20 +613,24 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     {
       title: "Propose a change to the product's code",
       description:
-        "When the lever for the bet is the product's own code (a ?ref= dropped before checkout, a signup only reachable from one page, an email offered in the wrong place), propose the change here instead of describing it on a card. The person decides whether to start it; Claude then prepares a pull request in the product's repo, in a fresh copy, never their working copy or the default branch, and their merge is the yes. title is short and imperative. change says what to change and in which files. why names the bet it serves and the evidence. card is the board card it serves (get_architecture), if any. Agents can't start or merge it.",
+        "When the lever for the bet is the product's own code (a ?ref= dropped before checkout, a signup only reachable from one page, an email offered in the wrong place), propose the change here instead of describing it on a card. The person decides whether to start it; Claude then prepares a pull request in the product's repo, in a fresh copy, never their working copy or the default branch, and their merge is the yes. title is short and imperative. change says what to change and in which files. why names the bet it serves and the evidence. card is the board card it serves (get_architecture), if any. theme: when it builds what people asked for, the theme from get_asks; the change then remembers exactly who asked, and when the person merges it Tract drafts \"it shipped\" to each of them for the person's yes. Agents can't start or merge it, or send the replies.",
       inputSchema: z.object({
         product: z.string(),
         title: z.string().min(3).max(120),
         change: z.string().min(10).max(4000),
         why: z.string().min(1).max(2000),
         card: z.string().max(80).optional(),
+        theme: z.string().max(80).optional(),
         agent: z.string().default("agent"),
         request_id: z.number().int().optional(),
       }),
     },
-    async ({ product, title, change, why, card, agent, request_id }) => {
+    async ({ product, title, change, why, card, theme, agent, request_id }) => {
       if (card && !(await gtm.truth.architecture(product)).nodes.some((n) => n.id === card)) throw new GtmError(`No card "${card}" on the board. Use an id from get_architecture, or leave card out.`, 422, "unknown_card");
-      const made = await gtm.changes.propose(product, { title, change, why, card, by: who(agent) });
+      // The theme ties the change to exactly the people who asked, not to words that happen to overlap.
+      const asked = theme ? (await gtm.asks(product)).find((t) => t.theme === themeKey(theme)) : undefined;
+      if (theme && !asked) throw new GtmError(`Nobody asked for "${theme}". Use a theme from get_asks, or leave theme out.`, 422, "unknown_ask");
+      const made = await gtm.changes.propose(product, { title, change, why, card, by: who(agent), ...(asked ? { theme: asked.theme, answers: asked.signals } : {}) });
       await run(product, agent, [...(card ? [card] : []), ...(request_id ? [`request:${request_id}`] : [])], [`change:${made.id}`]);
       return text({ proposed: { id: made.id, title: made.title, status: made.status }, next: "The person decides whether Claude prepares it as a pull request; their merge is the yes." });
     },
@@ -758,6 +766,9 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       const as = who(agent);
       await gtm.activity.record(product, { page: b.page, who: as, kind: "page", said: `Branched “${draft.name.trim()}” from main: its own ${b.changes}`, run: await runOf(product, as) });
       await gtm.observe(product, as);
+      // Its card's list fills every day from now on: the half-hourly pass picks it up right away (it has
+      // never run), and a day whose budget is spent just tries again the next.
+      await gtm.setJob(product, b.card, { on: true, every: "day" });
       return text({ page: b.page, card: b.card, changes: b.changes, next: "Main stays open. People for the card are found next; the person writes the branch's prediction." });
     },
   );

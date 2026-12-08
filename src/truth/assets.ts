@@ -318,6 +318,21 @@ export const suggestAsset = async (c: CopyPlace, repo: string, id: string, s: { 
   return one(d, people, id);
 };
 
+// Tract's own draft of new copy, words in place (not a suggestion): the "it shipped" replies drafted
+// the moment a change merges (src/core/ship.ts). For a GTM page other than the open one, so what comes
+// back by its ref counts on that branch. Never over copy that exists: a draft never replaces words.
+export const draftAsset = async (c: CopyPlace, id: string, s: { kind: AssetKind; gtm: string; title: string; body: string; replies: number[]; items: ItemInput[] }): Promise<Asset> => {
+  const { people } = await state(c);
+  const fresh: People = { items: s.items.length ? toItems(s.kind, s.items) : [] };
+  const d = updateDoc(c.file, (doc) => {
+    if (doc.assets[id]) throw new GtmError(`"${id}" is already drafted.`, 409, "exists");
+    doc.assets[id] = { kind: s.kind, title: s.title, body: s.body, ...(s.replies.length ? { replies: s.replies } : {}), gtm: s.gtm };
+  });
+  await setPeople(c.db, c.product, id, fresh);
+  people.set(id, fresh);
+  return one(d, people, id);
+};
+
 export const decideSuggestion = async (c: CopyPlace, id: string, accept: boolean): Promise<Asset> => {
   const { people } = await state(c);
   const d = updateDoc(c.file, (doc) => {
@@ -394,9 +409,39 @@ export const approveTemplate = async (c: CopyPlace, id: string, seen: { hash: st
   return { asset: one(d, people, id), approved, held };
 };
 
+// One item of a template approved on its own: a first touch, which a template's yes leaves out
+// (docs/done.md step 6). `expect` is the hash of the item's words as the person read them; `failing`
+// its failing checks, which nothing approves past. With no template yes yet, this one is it, for this
+// one item: the others still wait for the template's yes.
+export const approveItem = async (c: CopyPlace, id: string, key: string, expect: string, failing: string[]): Promise<Asset> => {
+  const { people } = await state(c);
+  let next: People = people.get(id) ?? NOBODY;
+  const d = updateDoc(c.file, (doc) => {
+    const a = get(doc, id);
+    const now = one(doc, people, id);
+    const it = now.items.find((i) => i.key === key);
+    if (!it) throw new GtmError(`No item "${key}" in this copy.`, 404, "no_item");
+    if (it.delivered) throw new GtmError("Already sent.", 409, "delivered");
+    if (it.hash !== expect) throw new GtmError("The words changed since you read them. Read them again, then approve.", 409, "changed");
+    if (a.kind === "email" && !EMAIL.test(it.to ?? "")) throw new GtmError("Add the recipient's email.", 422, "no_recipient");
+    if (failing.length) throw new GtmError(`Fix these first: ${failing.join("; ")}.`, 422, "claims_blocked");
+    const was = next.items.find((i) => i.key === key);
+    next = { ...next, items: next.items.map((i) => (i.key === key ? { ...i, approved: it.hash, held: [] } : i)) };
+    const t = now.approved ? a.approved?.template : undefined;
+    const count = { approved: (t?.count?.approved ?? 0) + (it.state === "approved" ? 0 : 1), held: Math.max(0, (t?.count?.held ?? 0) - (was?.held.length ? 1 : 0)) };
+    doc.assets[id] = {
+      ...a,
+      approved: t && a.approved ? { ...a.approved, template: { ...t, count } } : { hash: now.hash, on: new Date().toISOString(), ...snapshot(now), template: { sample: [key], touches: touchesOf(a.kind, [{ to: it.to }]), count: { approved: 1, held: 0 } } },
+    };
+  });
+  await setPeople(c.db, c.product, id, next);
+  people.set(id, next);
+  return one(d, people, id);
+};
+
 // The person sent a post or email themselves. Only the approved words count as sent. With `item`, one
 // item of a template, approved with it.
-export const deliverAsset = async (c: CopyPlace, id: string, via: "gmail" | "copied", item?: string): Promise<Asset> => {
+export const deliverAsset = async (c: CopyPlace, id: string, via: "gmail" | "copied" | "seen", item?: string): Promise<Asset> => {
   const { doc, people } = await state(c);
   const a = one(doc, people, id);
   if (!DELIVERED.has(a.kind)) throw new GtmError("Publish this one into the repo instead.", 409, "publishes");

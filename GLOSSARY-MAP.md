@@ -14,7 +14,7 @@ Tract is go-to-market as code: each product's strategy in a `.tract` file next t
 - **Product Truth → Strategy Canvas**: `ClaimRevised` (a person changed a fact's words or proof, or dropped it) resolves that fact's alert, and flags copy already out that still says the old words until it goes out again
 - **Live Signal → Product Truth**: `SignalsDismissed` (the same reason three times) becomes a rule proposal
 - **Copy → Live Signal**: sending a reply marks the signals it answers
-- **Live Signal + Product Truth → relationships**: a person's stage (asked, told, tried, paid, left, quiet) is derived in `src/core/relationships.ts` from their signals, the copy that went to them and the results tied to them, joined in `src/app.ts` when read; nothing about it is stored or typed
+- **Live Signal + Product Truth → relationships**: a person's stage (asked, told, tried, paid, left, quiet) is derived in `src/core/relationships.ts` from their signals, the copy that went to them and the results tied to them, joined in `src/app.ts` when read; nothing about it is stored or typed. Their **thread** (what they said, what went to them, what came back), the **promises** dated in copy that went to them, and who it waits on (**waiting on you**, **no answer yet** after 24 hours) are derived the same way in `src/core/thread.ts`. A result typed as one sentence ("Dee replied") is read in `src/core/said.ts`
 - **Shared**: contexts reference each other by id only (signal, entity, copy); queries go through narrow ports
 - **Product Truth ↔ Live Signal**: a rival or partner subject (in the `.tract` file) matches a company entity (in the database) by domain, joined in `src/app.ts` when read
 

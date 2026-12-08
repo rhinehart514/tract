@@ -18,6 +18,7 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createSdkMcpServer, query as sdkQuery, tool as sdkTool, type CanUseTool, type HookCallbackMatcher, type HookInput, type Options, type SDKMessage, type SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
@@ -422,7 +423,43 @@ export const changePolicy =
       case "Grep":
         return inside(input.path, false);
       case "Bash":
-        return bashAllowed(String(input.command ?? ""), test) ? null : `Only git (status, diff, log, show, ls-files, grep, add, rm, mv)${test ? ` and \`${test}\`` : ""} can run here, one command at a time. Tract commits and pushes itself.`;
+        return bashAllowed(typeof input.command === "string" ? input.command : "", test) ? null : `Only git (status, diff, log, show, ls-files, grep, add, rm, mv)${test ? ` and \`${test}\`` : ""} can run here, one command at a time. Tract commits and pushes itself.`;
+      default:
+        return null;
+    }
+  };
+
+// What a run that reads the repo may read (a board run, starting a product): Read, Grep and Glob inside
+// the product's repo only, and never a secret in it. Board runs also read the web and outside posts, so a
+// file that reaches them can leave in a URL; this keeps what they can read to the code and docs.
+// Secrets: .env files, keys and certificates, credentials, ssh and cloud folders, by name. Grep's own
+// search over the repo skips what git ignores (ripgrep's default), where .env files usually are.
+const SECRET = /(^|[/])(\.env(\..*)?|\.envrc|\.netrc|\.npmrc|\.pypirc|\.git-credentials|credentials(\.[a-z]+)?|secrets?(\.[a-z]+)?|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|[^/]*\.(pem|key|p12|pfx|keystore|jks|asc|gpg|kdbx)|\.ssh|\.aws|\.gnupg|\.docker|\.kube|\.config[/]gcloud)([/]|$)/i;
+
+// A Grep glob or Glob pattern that reaches for a secret by name ("**/.env*", "*.pem").
+const SECRET_GLOB = /(^|[/*{,])(\.env|\.envrc|\.netrc|\.npmrc|\.git-credentials|credentials|secrets?|id_(rsa|dsa|ecdsa|ed25519)|\.ssh|\.aws|\.gnupg|\.kube)|\.(pem|key|p12|pfx|keystore|jks|kdbx)\b/i;
+
+export const readPolicy =
+  (repo: string, home: string = homedir()): Policy =>
+  (tool, input) => {
+    const root = landsAt(repo);
+    if (root === landsAt(home) || relative(root, landsAt(home)).split(sep)[0] !== "..") return "This run can't read: the repo is your home folder, or holds it.";
+    const inside = (p: unknown): string | null => {
+      if (p === undefined || p === null || p === "") return null;
+      if (typeof p !== "string") return "Name the path.";
+      const full = landsAt(resolve(repo, p));
+      const rel = relative(root, full);
+      if (rel.startsWith("..") || isAbsolute(rel)) return `${p} is outside the product's repo. Only files in it can be read.`;
+      if (SECRET.test(rel)) return `${p} looks like a secret (keys, credentials, .env). Runs never read those.`;
+      return null;
+    };
+    switch (tool) {
+      case "Read":
+        return inside(input.file_path);
+      case "Grep":
+        return inside(input.path) ?? (typeof input.glob === "string" && SECRET_GLOB.test(input.glob) ? "That search names secrets (keys, credentials, .env). Runs never read those." : null);
+      case "Glob":
+        return inside(input.path) ?? (typeof input.pattern === "string" && SECRET_GLOB.test(input.pattern) ? "That pattern names secrets (keys, credentials, .env). Runs never read those." : null);
       default:
         return null;
     }
@@ -572,7 +609,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
   const stopped = new Set<number>();
   // Each run's MCP server is told the product it's for: people data of any other product is refused.
   const mcpServers = (product: string): Options["mcpServers"] => ({ tract: { type: "stdio", command: process.execPath, args: [CLI, "mcp"], env: { TRACT_STORE: store.dir, TRACT_DB: store.sqlite, TRACT_PRODUCT: product } } });
-  const web = opts.fetch ?? (fetch as unknown as Fetch);
+  const web = opts.fetch ?? (fetch);
   const redditApp = opts.reddit === undefined ? redditAppFromEnv() : opts.reddit;
   const reddit = redditServer(web, redditApp);
   // A board run's people readers, for its product: what's already saved is read on each search.
@@ -738,7 +775,10 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       connectors
         .granted(request.product, repo)
         .then(async (open) => {
-          if (stopped.has(request.id)) return void (await grant?.done(null));
+          if (stopped.has(request.id)) {
+            await grant?.done(null);
+            return;
+          }
           if (open.length) await requests.progress(request.id, `Opening ${open.map((c) => c.label).join(", ")}`);
           const earlier = (await requests.list(request.product))
             .filter((e) => e.id < request.id && (e.status === "done" || e.status === "failed"))
@@ -747,7 +787,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
           const reads = open.flatMap((c) => c.reads);
           runRequest(
             request,
-            { kind: "board", product: request.product, prompt: promptFor(request, earlier, open), cwd: repo, builtins: [...READERS, ...WEB], allowed: [...tract(TOOLS), ...reads, ...READERS, ...WEB, ...REDDIT, ...FIND], reads, strict: open.length === 0, servers: open.map((c) => c.name), schema: ANSWER_SCHEMA, ...(grant ? { grant } : {}) },
+            { kind: "board", product: request.product, prompt: promptFor(request, earlier, open), cwd: repo, builtins: [...READERS, ...WEB], allowed: [...tract(TOOLS), ...reads, ...READERS, ...WEB, ...REDDIT, ...FIND], reads, strict: open.length === 0, servers: open.map((c) => c.name), schema: ANSWER_SCHEMA, policy: readPolicy(repo), ...(grant ? { grant } : {}) },
             open,
             answerOf,
           );
@@ -855,7 +895,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       const output = Array.isArray(out?.facts)
         ? out.facts.flatMap((f): ProvedFact[] => {
             const x = f as Record<string, unknown>;
-            const s = (k: string) => (typeof x[k] === "string" ? (x[k] as string).trim() : "");
+            const s = (k: string) => (typeof x[k] === "string" ? (x[k]).trim() : "");
             const verdict = s("verdict");
             if (!s("claim") || (verdict !== "proven" && verdict !== "contradicted" && verdict !== "unproven")) return [];
             return [{ claim: s("claim"), verdict, proof: s("proof"), codeSays: s("code_says").slice(0, 240), wording: s("wording") }];
@@ -878,6 +918,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
         prompt: `${startSteps(dir)}\nWhen the branches are started (or the board is proposed, if there's nothing to branch), stop: the person is already looking at the app, so skip open_board. Give your structured answer: \`answer\` in one line, \`changed\` listing what you wrote.${notesFor(dir)}`,
         cwd: dir,
         builtins: READERS,
+        policy: readPolicy(dir),
         allowed: [...tract(START_TOOLS), ...READERS],
         reads: [],
         strict: true,

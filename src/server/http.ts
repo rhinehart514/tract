@@ -5,8 +5,9 @@
 // Routes are chained so `AppType` carries every path, input and answer to the web
 // app's typed client (web/src/lib/api.ts): change a route here and the app stops compiling.
 
+import { SAID_KINDS } from "../core/said.ts";
 import { primaryOf } from "../core/bet.ts";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
@@ -27,6 +28,7 @@ import { readYou, writeYou } from "../truth/portfolio.ts";
 import { checkStartable, expandHome, hookInstalled, installHook, startRepo } from "../truth/start.ts";
 import { findRepos } from "./repos.ts";
 import { createLive } from "./live.ts";
+import { guard, launchKey, withKey, type Guard } from "./guard.ts";
 import { ASSET_KINDS, STAGES, RULE_KINDS } from "../core/types.ts";
 import { EVERY } from "../core/lists.ts";
 import { GtmError } from "../shared/errors.ts";
@@ -64,32 +66,31 @@ const issues = (e: z.core.$ZodError): string => e.issues.map((i) => `${i.path.jo
 // bad input (400, code "invalid") and the typed client sees only the success shape.
 const valid = <T extends z.ZodType, Target extends keyof ValidationTargets>(target: Target, schema: T) =>
   zValidator(target, schema, (result) => {
-    if (!result.success) throw result.error;
+    if (!result.success) throw new GtmError(issues(result.error), 400, "invalid");
   });
 
-const jsonOr = (text: string, fallback: unknown): unknown => {
-  if (!text.trim()) return fallback;
-  try {
-    return JSON.parse(text);
-  } catch {
-    return fallback;
-  }
-};
-
-// A body is read as JSON whatever its content type, and a missing or unreadable one
-// counts as {} (the schema's defaults then apply), as this API always has.
-const anyJson: MiddlewareHandler = async (c, next) => {
+// A write's body is JSON (the guard refuses any other type); a missing one counts as {} so the
+// schema's defaults apply, as this API always has. Unreadable JSON is a 400.
+const emptyJson: MiddlewareHandler = async (c, next) => {
   if (c.req.method === "GET" || c.req.method === "HEAD") return next();
-  const body = jsonOr(await c.req.text(), {});
+  const text = await c.req.text();
+  if (text.trim()) {
+    try {
+      JSON.parse(text);
+    } catch {
+      return c.json({ error: "The body isn't valid JSON.", code: "invalid" }, 400);
+    }
+  }
   const headers = new Headers(c.req.raw.headers);
   headers.set("content-type", "application/json");
-  c.req.raw = new Request(c.req.raw.url, { method: c.req.method, headers, body: JSON.stringify(body), signal: c.req.raw.signal });
+  c.req.raw = new Request(c.req.raw.url, { method: c.req.method, headers, body: text.trim() ? text : "{}", signal: c.req.raw.signal });
   c.req.bodyCache = {};
   return next();
 };
 
 // `store`: the store /api/events listens to; null (tests) watches the products' .tract files only.
-export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: WorkspaceStore | null = null) => {
+// `door`: the launch key and port the guard checks (src/server/guard.ts). Tests leave it open.
+export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: WorkspaceStore | null = null, door: Guard = { key: null, port: null }) => {
   const writes = serial();
   const live = createLive({ products: () => gtm.truth.list(), store, starting: (dir) => runner?.starting(dir) ?? null });
   const ws = async (product: string) => ({ ...(await gtm.workspace(product)), runner: runner?.name ?? null });
@@ -136,7 +137,8 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       // and the raw text in `detail`, which the app folds away.
       return c.json({ error: "Something went wrong in Tract. Try again; if it keeps happening, the details say why.", code: "internal", detail: (err.message || String(err)).slice(0, 2000) }, 500);
     })
-    .use("/api/*", anyJson)
+    .use("/api/*", guard(door))
+    .use("/api/*", emptyJson)
     // Writes run one at a time, in order (src/shared/serial.ts), except the few that wait on the
     // outside world (an agent's pull, a page, the connector list): those never held the others up.
     .use("/api/*", async (c, next) => {
@@ -213,7 +215,15 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     .get("/api/products/:product/people", async (c) => {
       const product = c.req.param("product");
       await gtm.truth.repoOf(product);
-      return c.json({ product, relationships: await gtm.relationships(product) });
+      return c.json({ product, relationships: await gtm.relationships(product), asks: await gtm.asks(product) });
+    })
+    // A result in one sentence, typed by the person ("Dee replied", "Sam paid $49"). A question back
+    // with its choices when the sentence is unclear; the app sends it again with the choice.
+    .post("/api/products/:product/results/said", valid("json", z.object({ sentence: z.string().trim().min(1).max(500), who: z.number().int().optional(), kind: z.enum(SAID_KINDS).optional(), ref: z.string().max(200).optional() })), async (c) => {
+      const product = c.req.param("product");
+      await gtm.truth.repoOf(product);
+      const { sentence, ...choice } = c.req.valid("json");
+      return c.json(await gtm.said(product, sentence, choice));
     })
     // A person's edit: cards they change become theirs, and Claude leaves those alone.
     // With `base`, the board the edit was made on, only what the edit changed is written.
@@ -433,6 +443,20 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       valid("json", z.object({ hash: z.string().regex(/^[0-9a-f]{16}$/), sample: z.array(z.string().max(60)).max(3), touches: z.string().max(400) })),
       async (c) => c.json(await gtm.assets.approveTemplate(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.valid("json"))),
     )
+    // One item of a template approved on its own: a first touch, which the template's yes leaves out.
+    // Person-only: no MCP tool reaches this.
+    .post("/api/products/:product/assets/:asset/items/:item/approve", valid("json", z.object({ hash: z.string().regex(/^[0-9a-f]{16}$/) })), async (c) =>
+      c.json(await gtm.assets.approveItem(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.param("item").slice(0, 60), c.req.valid("json").hash)),
+    )
+    // The replies waiting for a yes: the batch of people already in a conversation, and the first touches.
+    .get("/api/products/:product/replies", async (c) => c.json(await gtm.assets.replies(c.req.param("product"))))
+    // The batch approved once, after the person read its sample and what the yes touches (docs/adr/0010).
+    // Person-only: no MCP tool reaches this. Every reply is still checked; a failing one comes back on its own.
+    .post(
+      "/api/products/:product/replies/approve",
+      valid("json", z.object({ ids: z.array(z.string().max(80)).max(200), sample: z.array(z.string().max(80)).max(3), touches: z.string().max(400), hashes: z.record(z.string().max(80), z.string().regex(/^[0-9a-f]{16}$/)), reads: z.record(z.string().max(80), z.string().regex(/^[0-9a-f]{16}$/)) })),
+      async (c) => c.json(await gtm.assets.approveReplies(c.req.param("product"), c.req.valid("json"))),
+    )
     // Write the file on a new branch and open a pull request through the person's own gh. Merging is their yes.
     .post("/api/products/:product/assets/:asset/pull-request", async (c) => c.json(await gtm.assets.publishPullRequest(c.req.param("product"), AssetId.parse(c.req.param("asset")))))
     // An approved email goes into the person's Gmail drafts through Claude's Gmail connector. Never sent.
@@ -445,6 +469,11 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     .post("/api/products/:product/assets/:asset/delivered", valid("json", z.object({ via: z.enum(["gmail", "copied"]), item: z.string().max(60).optional() })), async (c) =>
       c.json(await gtm.assets.deliver(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.valid("json").via, c.req.valid("json").item)),
     )
+    // A person resumes a community a removal, flag or "is this a bot?" paused. Never over MCP.
+    .post("/api/products/:product/communities/resume", valid("json", z.object({ community: z.string().min(3).max(300) })), async (c) => {
+      await gtm.resumeCommunity(c.req.param("product"), c.req.valid("json").community);
+      return c.json({ ok: true });
+    })
     .post("/api/products/:product/assets/:asset/publish", valid("json", z.object({ replace: z.boolean().default(false) })), async (c) =>
       c.json(await gtm.assets.publish(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.valid("json").replace)),
     )
@@ -608,6 +637,9 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
         return c.json(await gtm.changes.start(made.id, runner));
       },
     )
+    // Build what people asked for: the person's yes starts a change that remembers who asked, and its
+    // merge drafts "it shipped" to them (docs/done.md step 10).
+    .post("/api/products/:product/asks/build", valid("json", z.object({ theme: z.string().min(1).max(80) })), async (c) => c.json(await gtm.buildAsk(c.req.param("product"), c.req.valid("json").theme, runner)))
     .post("/api/changes/:id/start", async (c) => c.json(await gtm.changes.start(id(c.req.param("id")), runner)))
     .delete("/api/changes/:id", async (c) => c.json(await gtm.changes.dismiss(id(c.req.param("id")))))
     .delete("/api/requests/:id", async (c) => {
@@ -626,22 +658,25 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
   // The built web app. Hashed files under /assets never change, so they cache for a year;
   // index.html always revalidates so a new build shows on the next load. Any other path
   // that isn't /api falls back to index.html (the app routes by hash).
-  let statics: { files: MiddlewareHandler; index: MiddlewareHandler } | null = null;
+  // index.html is read once and served with the launch key in it, never cached; every other built file as it is.
+  let statics: { files: MiddlewareHandler; index: string } | null = null;
   const built = () => {
-    if (!statics && existsSync(WEB_DIR)) {
-      const onFound = (path: string, c: { header: (k: string, v: string) => void }) =>
-        c.header("cache-control", path.includes("/assets/") && !path.endsWith(".html") ? "public, max-age=31536000, immutable" : "no-cache");
-      statics = { files: serveStatic({ root: WEB_DIR, onFound }), index: serveStatic({ path: join(WEB_DIR, "index.html"), onFound }) };
+    if (!statics && existsSync(join(WEB_DIR, "index.html"))) {
+      const onFound = (path: string, c: { header: (k: string, v: string) => void }) => c.header("cache-control", path.includes("/assets/") ? "public, max-age=31536000, immutable" : "no-cache");
+      statics = { files: serveStatic({ root: WEB_DIR, onFound }), index: withKey(readFileSync(join(WEB_DIR, "index.html"), "utf8"), door.key) };
     }
     return statics;
   };
+  // Not built (the Vite dev server serves the app): a plain page that still carries the key, which
+  // web/vite.config.ts reads and puts in the page it serves.
+  const unbuilt = withKey("<!doctype html><html><head><title>Tract</title></head><body>The app isn't built. Run `pnpm build` in the gtm repo.</body></html>", door.key);
   app.get("*", async (c, next) => {
     if (c.req.path.startsWith("/api/")) return next();
     const s = built();
-    if (!s) return c.text("The app isn't built. Run `pnpm build` in the gtm repo.", 500);
-    const file = await s.files(c, async () => undefined);
-    if (file) return file;
-    return (await s.index(c, async () => undefined)) ?? c.text("The app isn't built. Run `pnpm build` in the gtm repo.", 500);
+    if (!s) return c.html(unbuilt, 500, { "cache-control": "no-store" });
+    const page = () => c.html(s.index, 200, { "cache-control": "no-store" });
+    if (c.req.path === "/" || c.req.path.endsWith(".html")) return page();
+    return (await s.files(c, async () => undefined)) ?? page();
   });
   return app;
 };
@@ -651,6 +686,6 @@ export type AppType = ReturnType<typeof createApp>;
 // Rejects when the port can't be had (EADDRINUSE: another program, or Tract already running there).
 export const startServer = (gtm: Gtm, port: number, runner: AgentRunner | null = null): Promise<string> =>
   new Promise((resolve, reject) => {
-    const server = serve({ fetch: createApp(gtm, runner, gtm.store).fetch, hostname: "127.0.0.1", port }, (info) => resolve(`http://127.0.0.1:${info.port}`));
+    const server = serve({ fetch: createApp(gtm, runner, gtm.store, { key: launchKey(), port }).fetch, hostname: "127.0.0.1", port }, (info) => resolve(`http://127.0.0.1:${info.port}`));
     server.once("error", reject);
   });

@@ -248,7 +248,7 @@ describe("alike decisions across products", () => {
 
   it("sets up the commit check for the products the person chose, in one step", async () => {
     const { createApp } = await import("../src/server/http.ts");
-    const res = await createApp(gtm).request("/api/portfolio/commit-check", { method: "POST", body: JSON.stringify({ products: ["bakery", "clinic"] }) });
+    const res = await createApp(gtm).request("/api/portfolio/commit-check", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ products: ["bakery", "clinic"] }) });
     expect(await res.json()).toMatchObject({ done: [], skipped: [{ product: "bakery", why: "not a git repo" }, { product: "clinic", why: "not a git repo" }] });
   });
 });

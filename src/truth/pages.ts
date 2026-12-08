@@ -121,6 +121,10 @@ export const startBranch = (file: string, draft: BranchDraft): { page: string; c
     // Who the card shows: the branch's own buyer, as a new group of buyers, or main's first group.
     let who = "";
     if (draft.buyer?.trim()) {
+      // Groups of buyers are the product's, and a GTM without its own list sells to all of them. Pin
+      // every other GTM to the list it has now, so a new branch's buyer doesn't join main's.
+      const prior = ["default", ...subjects.filter((s) => s.kind === "audience" && s.id !== "default").map((s) => s.id)];
+      d.pages = withPages(d).map((p) => (p.offer?.audiences ? p : { ...p, offer: { ...p.offer, audiences: prior } }));
       who = freeSubjectId(subjects, slug(draft.buyer).slice(0, 40));
       subjects.push({ id: who, kind: "audience", name: draft.buyer.trim().slice(0, 120) });
       offer.audiences = [who];
@@ -129,7 +133,7 @@ export const startBranch = (file: string, draft: BranchDraft): { page: string; c
     if (draft.price?.trim()) offer.price = draft.price.trim();
     const board = structuredClone(d.board);
     board.nodes.push({ id: card, kind: "audience", label: subjects.find((s) => s.id === who)?.name ?? "Who to find", status: "idea", by: "claude", find: draft.find.trim().slice(0, 300), ...(who ? { subject: who } : {}) });
-    d.pages = [...all, { id: page, name: draft.name.trim() || "Branch", board, offer }];
+    d.pages = [...withPages(d), { id: page, name: draft.name.trim() || "Branch", board, offer }];
     if (back !== main) swap(d, back);
   });
   return { page, card, changes: (BRANCH_FIELDS.find((f) => draft[f]?.trim()) ?? "buyer") };

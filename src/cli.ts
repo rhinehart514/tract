@@ -25,9 +25,16 @@
 //   tract channels [id|query] [--json]   how each channel works: limits, delivery links, rules, APIs, with sources
 //   tract outcomes [product] [--json]     what came back by ref: totals per piece of copy, and the bet's count
 //   tract outcomes add <ref> <kind> [value] [--currency USD] [--on YYYY-MM-DD] [--source you] [--source-ref id] [--key id] [--event name] [--product p]
-//                                 log one result by hand (visit, signup, payment, reply, install, booking, call, donation, listing, subscriber, other)
+//                                 log one result by hand (visit, signup, payment, reply, install, booking, call, donation, listing, subscriber, other;
+//                                 removed, flagged or bot_question on a reply pauses the community it went into)
+//   tract communities [product]   communities first touches go into: their rules as read, and which are paused
+//   tract communities resume <community> [--product p]   let first touches go into a paused community again
 //   tract results pull [product]  read the tools you granted for results by ref since the last pull (Haiku, $0.10 cap)
-//   tract people [product] [--json]     where each person or company stands: asked, told, tried, paid, left, quiet
+//   tract people [product] [--json]     where each person or company stands: asked, told, tried, paid, left, quiet,
+//                                 who waits on you, who hasn't answered in 24 hours, and what you promised them
+//   tract said "<sentence>" [--product p] [--who id] [--kind reply|call|booking|payment|signup|no] [--ref copy]
+//                                 a result in one sentence: "Dee replied, wants a call Thursday", "Sam paid $49"
+//   tract build "<theme>"         build what people asked for: Claude prepares the pull request, and merging it drafts "it shipped" to each of them
 //   tract branches [product] [--json]   main and its branches: people, the prediction against what came back, keep, kill or merge
 //   tract merge [product] <branch> [--why "..."]   fold a branch someone paid on into main (your call, never an agent's)
 //   tract share <product> <product>...  these products are one business: their agents may read each other's people
@@ -68,12 +75,15 @@ import { BADGE_FILE, PAGE_FILE, proofBadge, proofLine, proofPage } from "./core/
 import { checkStartable, expandHome, hookInstalled, installHook, MARKETING_NOTES, marketingNotes, startRepo } from "./truth/start.ts";
 import { movedTo, phraseLine, type WebProof } from "./truth/anchors.ts";
 import { pageExcerpt, readPageNow } from "./signal/previews.ts";
-import { channelRecord, INDEX_VERSION, resolveChannels, type ChannelRecord } from "./core/distribution.ts";
+import { channelRecord, COMMUNITY_RULES, INDEX_VERSION, resolveChannels, type ChannelRecord } from "./core/distribution.ts";
+import { FIRST_TOUCH_CAP, PAUSE_WORDS } from "./core/firsttouch.ts";
 import { OUTCOME_KINDS, kindWords, moneyWords, totalsLine, type OutcomeKind } from "./core/outcomes.ts";
 import { pullNow, runJobsOnce, startCodeSchedule, startListSchedule, startResultsSchedule } from "./canvas/schedule.ts";
 import { proveLine } from "./canvas/proving.ts";
 import { likelySame } from "./core/subjects.ts";
 import { countsOf, peopleLine, RELATIONSHIP_STAGES } from "./core/relationships.ts";
+import { SAID_KINDS, type SaidChoice, type SaidKind } from "./core/said.ts";
+import { peopleCount } from "./core/ship.ts";
 import { SUBJECT_KIND_WORDS, SUBJECT_KINDS } from "./core/types.ts";
 import { sessionBrief } from "./core/think.ts";
 import { DRAFT_ASKED, DRAFT_BOARD } from "./core/asks.ts";
@@ -392,13 +402,16 @@ switch (cmd) {
     const branches = (await g.branches(product).catch(() => [])).filter((b) => !b.main);
     out(`✓ Main drafted in ${secs < 90 ? `${secs}s` : `${Math.round(secs / 60)} min`}${branches.length ? ` · ${branches.length} ${branches.length === 1 ? "branch" : "branches"}: ${branches.map((b) => b.name).join(", ")}` : ""}`);
     if (end?.step) out(`  ${end.step}`);
-    // People for each branch, found by the app's server so they keep arriving after this exits.
-    if (branches.length) out(await fillOnServer(product, branches.length));
+    // Proof first, in this process, then the fills in the app's server. Each process keeps its own
+    // reservations of the day's budget, so the one that runs second sees what the first spent instead
+    // of both granting the same money at once.
     if (process.env.TRACT_PROVE !== "off") {
       out("… Looking in the code for proof of each fact");
       const r = await g.proveFacts(product, runner).catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }) as const);
       out("checked" in r ? `${r.error ? "!" : "✓"} ${proveLine(r)}` : `! Couldn't prove the facts: ${r.error}`);
     }
+    // People for each branch, found by the app's server so they keep arriving after this exits.
+    if (branches.length) out(await fillOnServer(product, branches.length));
     out("Every fact waits on your check; nothing goes out without your yes.");
     await show(product);
     break;
@@ -642,7 +655,7 @@ switch (cmd) {
           await g.confirmClaim(product, id);
           out(`confirmed ${id}`);
         } catch (e) {
-          out(`  ${id}: ${e instanceof Error ? e.message : e}`);
+          out(`  ${id}: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
       break;
@@ -826,6 +839,28 @@ switch (cmd) {
     }
     break;
   }
+  case "build": {
+    // Build what people asked for: the change remembers who, and its merge drafts "it shipped" to them.
+    const g = await gtm();
+    const product = hasTract(cwd) ? (await attempt(() => g.truth.register(cwd))).product : fail("Run this in a repo with a .tract file.");
+    const theme = args.filter((a) => !a.startsWith("--")).join(" ").trim();
+    if (!theme) {
+      const asks = await g.asks(product);
+      fail(asks.length ? `Say which: ${asks.slice(0, 5).map((t) => `tract build "${t.theme}"`).join(", ")}.` : "Nobody has asked for anything yet. tract people shows what they asked.");
+    }
+    const runner = localRunner(g);
+    const c = await attempt(() => g.buildAsk(product, theme, runner));
+    if (c.status === "waiting") {
+      out(`✓ Already built. Waiting on your merge: ${c.pr?.url ?? ""}`);
+      break;
+    }
+    out(`… Claude is building “${c.title}” in a fresh copy of the repo (cap $2)`);
+    await g.changes.settled(c.id);
+    const done = await g.changes.get(c.id);
+    if (done.status === "waiting") out(`✓ Waiting on your merge: ${done.pr?.url ?? ""}. When it merges, "it shipped" is drafted to everyone who asked, for your yes.`);
+    else fail(done.error || "It didn't finish.");
+    break;
+  }
   case "change":
   case "changes": {
     const g = await gtm();
@@ -890,6 +925,32 @@ switch (cmd) {
     for (const r of c.rules) out(`  ${r.text} (${r.source}, checked ${r.checkedAt})`);
     if (c.bindings.length) out("\nAPIs and tools");
     for (const b of c.bindings) out(`  ${b.name} [${b.kind}, ${b.does}]: ${b.rateLimit}; ${b.unitCost}. Scopes: ${b.scopes.join(", ")} (${b.source}, checked ${b.checkedAt})`);
+    break;
+  }
+  case "communities": {
+    const g = await gtm();
+    if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
+    const known = await g.truth.list();
+    const here = known.find((p) => p.dir === cwd)?.id;
+    const at = args.indexOf("--product");
+    const named = at >= 0 ? args[at + 1] : undefined;
+    const plain = args.filter((a, i) => !a.startsWith("--") && (at < 0 || i !== at + 1));
+    if (plain[0] === "resume") {
+      const community = plain.slice(1).join(" ");
+      const P = named ?? here;
+      if (!community || !P) fail("Say which community, in a product's repo: tract communities resume r/selfhosted");
+      await attempt(() => g.resumeCommunity(P as string, community));
+      out(`Resumed ${community}: first touches can go there again.`);
+      break;
+    }
+    const P = plain[0] ?? named ?? here;
+    if (!P) fail(`Run this in a product's repo, or name one: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
+    const paused = await attempt(() => g.pausedCommunities(P as string));
+    const read = await g.communities.rules();
+    out(paused.length ? "Paused" : `Nothing paused. At most ${FIRST_TOUCH_CAP} first touches a day into one community.`);
+    for (const p of paused) out(`  ${p.label}: ${PAUSE_WORDS[p.kind]} on ${p.on}. tract communities resume ${p.label}`);
+    out("\nRules on self-promotion");
+    for (const r of [...read, ...COMMUNITY_RULES.filter((x) => !read.some((y) => y.community === x.community))]) out(`  ${r.label || r.community}, read ${r.checkedAt}: “${r.quote}” (${r.source})`);
     break;
   }
   case "outcomes":
@@ -961,7 +1022,7 @@ switch (cmd) {
     const known = await g.truth.list();
     const here = known.find((p) => p.dir === cwd)?.id;
     const words = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--why");
-    const P = (cmd === "merge" ? (words.length > 1 ? words[0] : here) : (words[0] ?? here)) as string | undefined;
+    const P = cmd === "merge" ? (words.length > 1 ? words[0] : here) : (words[0] ?? here);
     if (!P) fail(`Run this in a product's repo, or name one: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
     const product = P as string;
     await attempt(() => g.truth.repoOf(product));
@@ -974,7 +1035,7 @@ switch (cmd) {
       })();
       const after = await attempt(() => g.mergeBranch(product, id as string, why));
       const b = after.find((x) => x.id === id);
-      await g.activity.record(product, { page: id as string, who: "you", kind: "page", said: `Merged “${b?.name ?? id}” into main` });
+      await g.activity.record(product, { page: id, who: "you", kind: "page", said: `Merged “${b?.name ?? id}” into main` });
       out(`✓ Merged “${b?.name ?? id}” into main. Its promise, price and buyer are the product's now; new branches start from them.`);
       break;
     }
@@ -1010,6 +1071,29 @@ switch (cmd) {
       break;
     }
     out(`${P}: ${peopleLine(countsOf(rels)) ?? ""}`);
+    // What they asked for, and where each ask has got: build it, merge it, then "it shipped" to them.
+    const asks = await g.asks(P);
+    if (asks.length) {
+      out(`\nAsked for (${asks.length})`);
+      for (const t of asks) {
+        const c = t.change;
+        const waiting = t.replies.reduce((n, r) => n + (r.state === "sent" ? 0 : r.waiting), 0);
+        const state = !c
+          ? `tract build "${t.theme}"`
+          : c.status === "merged"
+            ? t.replies.length
+              ? waiting
+                ? `shipped · ${waiting} "it shipped" ${waiting === 1 ? "reply waits" : "replies wait"} for your yes in the app`
+                : "shipped · everyone's told"
+              : "shipped"
+            : c.status === "waiting"
+              ? `waiting on your merge: ${c.url ?? ""}`
+              : c.status === "running"
+                ? "Claude is building it"
+                : `${c.status === "proposed" ? "proposed" : c.status === "failed" ? "couldn't build it" : "closed unmerged"} · tract build "${t.theme}"`;
+        out(`  ${`${t.theme} · ${peopleCount(t.askers.length)}`.slice(0, 44).padEnd(46)} ${state}`);
+      }
+    }
     for (const stage of RELATIONSHIP_STAGES) {
       const here = rels.filter((r) => r.stage === stage);
       if (!here.length) continue;
@@ -1018,7 +1102,59 @@ switch (cmd) {
         const who = `${r.entity.name}${r.entity.email ? ` <${r.entity.email}>` : ""}`;
         const latest = r.steps.at(-1);
         out(`  ${who.slice(0, 44).padEnd(46)} ${shortDay(r.last)}${r.quiet ? " · quiet" : ""}  ${latest?.what ?? ""}`);
+        const flag = r.waiting?.on === "you" ? `waiting on you since ${shortDay(r.waiting.since)}` : r.waiting?.on === "them" ? `no answer yet, sent ${shortDay(r.waiting.since)}` : null;
+        if (flag) out(`  ${"".padEnd(46)} ! ${flag}`);
+        for (const p of r.promises) out(`  ${"".padEnd(46)} ${p.late ? "! late" : "· due"} ${shortDay(p.due)}: “${p.says}”`);
       }
+    }
+    break;
+  }
+  case "said": {
+    // A result in one plain sentence, matched to a person (core/said.ts). Unclear: one question with
+    // its choices, asked here when there's a terminal, else named in the error with the flag that answers it.
+    const g = await gtm();
+    if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
+    const known = await g.truth.list();
+    const flag = (name: string): string | undefined => {
+      const i = args.indexOf(`--${name}`);
+      return i >= 0 ? args[i + 1] : undefined;
+    };
+    const flagged = new Set(["--product", "--who", "--kind", "--ref"]);
+    const sentence = args.filter((a, i) => !a.startsWith("--") && !flagged.has(args[i - 1] ?? "")).join(" ").trim();
+    if (!sentence) fail(`Say what came back in a sentence: tract said "Dee replied, wants a call Thursday", or tract said "Sam paid $49".`);
+    const product = flag("product") ?? known.find((p) => p.dir === cwd)?.id;
+    if (!product) fail(`Run this in a product's repo, or name one with --product: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
+    const P = product as string;
+    await attempt(() => g.truth.repoOf(P));
+    const kind = flag("kind");
+    if (kind && !(SAID_KINDS as readonly string[]).includes(kind)) fail(`--kind is one of ${SAID_KINDS.join(", ")}.`);
+    const choice: SaidChoice = { ...(flag("who") ? { who: Number(flag("who")) } : {}), ...(kind ? { kind: kind as SaidKind } : {}), ...(flag("ref") ? { ref: flag("ref") } : {}) };
+    for (;;) {
+      const r = await attempt(() => g.said(P, sentence, choice));
+      if ("recorded" in r) {
+        const o = r.recorded.outcome;
+        const what = r.recorded.kind === "no" ? "a no" : o.currency ? moneyWords(o.currency, o.value) : kindWords(o.kind, o.value);
+        out(`Recorded ${what} from ${r.recorded.who.name}, on ${o.ref}${o.asset ? "" : ` (no copy is called "${o.ref}" yet)`}.`);
+        break;
+      }
+      const { field, question, options } = r.ask;
+      const hint = field === "who" ? "--who <id>" : field === "kind" ? "--kind <kind>" : "--ref <copy>";
+      if (!options.length) fail(question);
+      if (!process.stdin.isTTY) fail(`${question}\n${options.map((o) => `  ${o.value.padEnd(10)} ${o.label}`).join("\n")}\nRun it again with ${hint}.`);
+      out(question);
+      options.forEach((o, i) => out(`  ${i + 1}. ${o.label}`));
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      // Ctrl-C or Ctrl-D records nothing.
+      const said = await rl.question("Number: ").catch(() => "");
+      rl.close();
+      const pick = options[Number(said.trim()) - 1];
+      if (!pick) {
+        out("Nothing recorded.");
+        break;
+      }
+      if (field === "who") choice.who = Number(pick.value);
+      else if (field === "kind") choice.kind = pick.value as SaidKind;
+      else choice.ref = pick.value;
     }
     break;
   }
@@ -1101,7 +1237,7 @@ switch (cmd) {
         const bad = o.claims.filter((c) => c.status !== "verified").length;
         out(`  ${p.id}  ${!o.claims.length ? "no facts yet" : bad ? (bad === 1 ? "1 fact needs a look" : `${bad} facts need a look`) : o.claims.length === 1 ? "the fact holds" : `all ${o.claims.length} facts hold`}  ${p.dir}`);
       } catch (e) {
-        out(`  ${p.id}  ${e instanceof Error ? e.message : e}`);
+        out(`  ${p.id}  ${e instanceof Error ? e.message : String(e)}`);
       }
     }
     out(appStale() ? "App: needs building (run tract setup)" : "App: built");
@@ -1157,5 +1293,5 @@ switch (cmd) {
     break;
   }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, start, init, open, status, digest, check, ci, watch, hooks, proof, facts, change, changes, context, mcp, connect, register, channels, outcomes, results, people, branches, merge, share, budget, subjects, store, doctor.`);
+    fail(`Unknown command "${cmd}". Try: setup, start, init, open, status, digest, check, ci, watch, hooks, proof, facts, build, change, changes, context, mcp, connect, register, channels, outcomes, results, people, said, branches, merge, share, budget, subjects, store, doctor.`);
 }

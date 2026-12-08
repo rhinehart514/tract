@@ -103,6 +103,9 @@ const unblocks = (t: GateItem): number => {
     case "asked":
       // People who asked for what shipped: replies drafted for all of them weigh more than one piece of copy.
       return t.ref?.asset ? 66 : 58;
+    case "person":
+      // Someone answered you and waits for your word back: as pressing as copy waiting to be read.
+      return 60;
     case "ship":
       return 40;
     case "setup":
@@ -199,7 +202,11 @@ export const findDecisions = (finds: OpenFind[], drafts: DraftedReply[], alone =
         ref: { signals: ids, theme, ...(open ? { asset: open.asset } : {}) },
       };
     });
-  for (const f of single.slice(0, alone)) items.push({ id: `find-${f.id}`, kind: "find", title: f.kind === "product" ? f.title : `“${(f.evidence || f.title).slice(0, 160)}”`, sub: f.sourceName, ref: { signal: f.id } });
+  // A find with a theme can be built on its own too: its theme rides along.
+  for (const f of single.slice(0, alone)) {
+    const theme = f.themes.map((x) => x.trim()).find(Boolean);
+    items.push({ id: `find-${f.id}`, kind: "find", title: f.kind === "product" ? f.title : `“${(f.evidence || f.title).slice(0, 160)}”`, sub: f.sourceName, ref: { signal: f.id, ...(theme ? { theme } : {}) } });
+  }
   return { items, inside };
 };
 
@@ -221,11 +228,17 @@ export const shapeOf = (d: GateItem): string => {
       return d.ref?.signals ? "finds" : "find";
     case "advice":
       return d.id === "advice-taken" ? "advice-taken" : "advice";
+    case "person":
+      return "person";
     case "setup":
       return d.id;
     case "change":
       return d.title.startsWith("Waiting on your merge") ? "change-merge" : d.title.startsWith("Couldn't prepare") ? "change-failed" : d.title.startsWith("Closed without merging") ? "change-closed" : "change";
-    default:
+    case "alert":
+    case "asked":
+    case "call":
+    case "count":
+    case "ship":
       return d.kind;
   }
 };

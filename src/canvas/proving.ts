@@ -14,7 +14,7 @@
 import { createHash } from "node:crypto";
 import { writtenOnly } from "../core/claimtext.ts";
 import type { Claim, Offer } from "../core/types.ts";
-import { BUDGETS_USD, type AgentRunner, type ProvedFact } from "./runner.ts";
+import { BUDGETS_USD, type AgentRunner } from "./runner.ts";
 
 export const RECHECK_MS = 12 * 60 * 60 * 1000;
 const SETTING = "facts-proved";
@@ -123,7 +123,7 @@ export const proveFacts = async (ports: ProvePorts, runner: AgentRunner | null, 
   }
   const byId = new Map(facts.map((c) => [c.id, c]));
   const answered = new Set<string>();
-  for (const f of run.output as ProvedFact[]) {
+  for (const f of run.output) {
     const c = byId.get(f.claim.toLowerCase());
     if (!c || answered.has(c.id)) {
       if (!c) out.refused.push(`${f.claim}: not one of the facts asked about`);

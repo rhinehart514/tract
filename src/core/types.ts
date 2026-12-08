@@ -304,6 +304,8 @@ export interface Check {
   hint: string;
   // A hard check blocks approval unless a person overrides it with a reason.
   hard: boolean;
+  // A first touch's community check names the community it's about (src/core/firsttouch.ts).
+  community?: string;
 }
 
 export interface ClaimUse {
@@ -513,7 +515,8 @@ export interface CodeChange {
   proposedBy: string;
   // The agent request that ran it, once started.
   request: number | null;
-  pr: { url: string; branch: string; base: string } | null;
+  // `title`: the pull request's own title, what "it shipped" names.
+  pr: { url: string; branch: string; base: string; title: string } | null;
   // What the run says it changed, and how it checked it.
   summary: string;
   tested: string;
@@ -521,6 +524,11 @@ export interface CodeChange {
   costUsd: number | null;
   createdAt: string;
   doneAt: string | null;
+  // What people asked for that it builds ("csv export"; "" for any other change), the signals it
+  // answers (their asks), and the "it shipped" copy drafted for them once it merged.
+  theme: string;
+  answers: number[];
+  replies: string[];
 }
 
 // Copy that speaks for the product in public, kept in its .tract file so every change is a
@@ -554,7 +562,7 @@ export interface Asset {
   // The finds this answers (a reply to someone); delivering it marks them answered.
   replies: number[];
   // A post or email the person sent themselves: through Gmail drafts, or copied and posted.
-  delivered: { via: "gmail" | "copied"; on: string; hash: string } | null;
+  delivered: { via: "gmail" | "copied" | "seen"; on: string; hash: string } | null;
   // The GTM it's for (a page id): it's checked against that GTM's offer. Null: copy from before GTMs had
   // their own offers, checked against the product's.
   gtm: string | null;
@@ -587,7 +595,7 @@ export interface AssetItem {
   hash: string;
   state: "approved" | "held" | "waiting" | "sent";
   why: string[];
-  delivered: { via: "gmail" | "copied"; on: string; hash: string } | null;
+  delivered: { via: "gmail" | "copied" | "seen"; on: string; hash: string } | null;
 }
 
 export interface Workspace {
@@ -722,7 +730,9 @@ export type DomainEvent =
   | { type: "SignalsDismissed"; product: string; reason: string; count: number }
   // An agent (or Tract) proposed a change to the truth; a person accepted or rejected one.
   | { type: "ProposalMade"; product: string; proposal: number }
-  | { type: "ProposalDecided"; product: string; proposal: number; decision: "accepted" | "rejected"; was?: string };
+  | { type: "ProposalDecided"; product: string; proposal: number; decision: "accepted" | "rejected"; was?: string }
+  // A pull request Claude prepared was merged by the person: what it built for whom is drafted as "it shipped".
+  | { type: "ChangeMerged"; product: string; change: number };
 
 // ----------------------------------------------------------------- Read models
 
@@ -746,17 +756,18 @@ export interface ProductSummary {
 // One thing waiting on the person, most pressing first: a call to make, words to send or
 // publish, a fact to vouch for, something someone said. `ref` names what it's about.
 // "asked": people asked for something, it shipped, and they haven't heard (src/core/relationships.ts).
-export const GATE_KINDS = ["call", "bet", "count", "copy", "fact", "alert", "ship", "asked", "find", "proposal", "change", "advice", "setup"] as const;
+export const GATE_KINDS = ["call", "bet", "count", "copy", "fact", "alert", "ship", "asked", "find", "proposal", "change", "advice", "setup", "person"] as const;
 export type GateKind = (typeof GATE_KINDS)[number];
 export interface GateItem {
   id: string;
   kind: GateKind;
   title: string;
   sub: string;
+  // A "person" item's: who waits on you (`entity`), and what they said when it was a find (`signal`).
   // An "asked" item's: the signals it answers and their theme (and `asset`, once the replies are drafted).
   // A change to the product's code: its id, and its pull request once there is one. Several proofs
   // accepted with one yes: their proposals.
-  ref: { asset?: string; claim?: string; signal?: number; signals?: number[]; theme?: string; proposal?: number; proposals?: number[]; card?: string; change?: number; url?: string } | null;
+  ref: { asset?: string; claim?: string; signal?: number; entity?: number; signals?: number[]; theme?: string; proposal?: number; proposals?: number[]; card?: string; change?: number; url?: string } | null;
   // A fact's: how many pieces of copy state it, so one said in many places ranks higher.
   places?: number;
   // A proposal's: what accepting it changes, each line as it reads now and as it would read.
