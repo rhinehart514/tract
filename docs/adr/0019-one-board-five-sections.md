@@ -1,5 +1,7 @@
 # One board, in five sections, with four capabilities on every card
 
+Superseded in direction by 0023 (git for your market). The code stays until docs/done.md replaces it.
+
 Replaces the experience's "a product opens on a canvas of the real things" (architecture.md, step 9).
 The Things view and the Map were two drawings of the same cards: a page widget on Things was keyed by
 its Map card, a rival was its card, an audience its subject's card. They disagreed, and each had half of

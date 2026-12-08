@@ -1,5 +1,7 @@
 # Each section says how it's doing, and a product starts where it is
 
+Superseded in direction by 0023 (git for your market). The code stays until docs/done.md replaces it.
+
 A board that only shows cards is a drawing. Dogfooding Buffalo Projects, the question was why
 visualising the go-to-market is worth anything. It's worth something when the picture shows what
 works, what doesn't and what nothing measures, section by section, and when it starts from what the
