@@ -66,7 +66,10 @@ const fromRoots = (home: string): { dir: string; at: number }[] =>
 export const findRepos = (home = homedir(), limit = 40): Repo[] => {
   const seen = new Map<string, Repo>();
   for (const { dir, at } of [...fromClaude(home), ...fromRoots(home)]) {
-    if (!existsSync(dir) || SKIP.test(`${dir}/`) || dir === home) continue;
+    // Scratch and worktree folders are judged by the path below home, so a home that itself sits in
+    // a temp folder (a test's, or CI's) doesn't hide every repo in it.
+    const below = dir.startsWith(`${home}/`) ? dir.slice(home.length) : dir;
+    if (!existsSync(dir) || SKIP.test(`${below}/`) || dir === home) continue;
     // A real repo, not a worktree (whose .git is a file) or a plain folder.
     if (!existsSync(join(dir, ".git")) || !statSync(join(dir, ".git")).isDirectory()) continue;
     const real = realpathSync(dir);
