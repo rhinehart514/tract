@@ -19,7 +19,7 @@ export type Portfolio = { you: You; products: PortfolioRow[]; decisions: Decisio
 
 export type Repo = { dir: string; name: string; active: number; tract: boolean; product: string | null };
 
-type StartState = { run: { dir: string; status: "running" | "done" | "failed"; step: string; error: string } | null; product: string | null; hook: boolean };
+type StartState = { run: { dir: string; status: "running" | "done" | "failed"; step: string; error: string; branches?: number } | null; product: string | null; hook: boolean };
 
 export class ApiError extends Error {
   code: string;
@@ -115,6 +115,8 @@ export const api = {
   // Main and its branches (adr 0023); merging one someone paid on is a person's call.
   branches: (product: string): Promise<{ branches: Branch[] }> => call(r.products[":product"].branches.$get({ param: { product } })),
   mergeBranch: (product: string, page: string, why = ""): Promise<{ branches: Branch[] }> => call(r.products[":product"].branches[":page"].merge.$post({ param: { product, page }, json: { why } })),
+  // The person writes a branch's prediction (its bet); agents never do.
+  writePrediction: (product: string, page: string, p: { says: string; test: { by: string; pass: string } }): Promise<{ branches: Branch[] }> => call(r.products[":product"].branches[":page"].prediction.$put({ param: { product, page }, json: p })),
   setGtmOffer: (product: string, page: string, fields: { message?: string; offer?: string; price?: string; audiences?: string[] }): Promise<Workspace> => call(r.products[":product"].pages[":page"].offer.$put({ param: { product, page }, json: fields })),
   renamePage: (product: string, page: string, name: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].$patch({ param: { product, page }, json: { name } })),
   removePage: (product: string, page: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].$delete({ param: { product, page } })),
