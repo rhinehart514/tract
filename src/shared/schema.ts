@@ -281,6 +281,22 @@ create table agent_presence (product text not null, who text not null, cards tex
 create trigger agent_presence_changed after insert or update or delete on agent_presence for each statement execute function tract_changed();
 `;
 
+// Flags (docs/explorations/visual-canvas.md, opt-in reality check): what a check someone ran, or an
+// agent's judgment, pinned to one card. A pass's findings, not strategy, so they live here and not in the
+// file. `by` is "check" for the deterministic pass, else the agent's name; `cleared_by` says who cleared
+// it ("you", the agent, "check" when it stopped firing, "pass:<run>" when its agent checked the same cards
+// again in a later run; filing the same flag in that run opens it again). Not in TABLES: the old SQLite
+// schema had none.
+const FLAGS = `
+create table canvas_flags (
+  id ${ID}, product text not null, page text not null default '', card text not null, level text not null,
+  "check" text not null, says text not null, cites text not null default '[]', by text not null,
+  run text, at text not null, cleared_at text, cleared_by text
+);
+create index canvas_flags_open on canvas_flags (product, page, cleared_at);
+create trigger canvas_flags_changed after insert or update or delete on canvas_flags for each statement execute function tract_changed();
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -292,4 +308,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 8, name: "portfolio rows", sql: PORTFOLIO_ROWS },
   { version: 9, name: "agent spend", sql: AGENT_SPEND },
   { version: 10, name: "agent presence", sql: PRESENCE },
+  { version: 11, name: "canvas flags", sql: FLAGS },
 ];

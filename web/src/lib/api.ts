@@ -8,9 +8,13 @@ import type { Verdict } from "@core/checks.ts";
 import type { Decision, DecisionSource } from "@core/decide.ts";
 import type { Relationship } from "@core/relationships.ts";
 import type { Things } from "@core/things.ts";
+import type { Flag, FlagCheck } from "@core/cards.ts";
 import type { Job, ListInfo, ListRow } from "@core/lists.ts";
 import type { Asset, AssetKind, AgentRequest, CodeChange, Bet, Connector, GtmChecks, PortfolioRow, Snapshot, You, Architecture, SurfacePreview, Workspace, Offer, ProductSummary, Proposal, Signal, State, StrategyRule } from "@core/types.ts";
 import type { AppType } from "../../../src/server/http.ts";
+
+// What a check found (src/canvas/flags.ts).
+export type CheckResult = { flags: Flag[]; passed: FlagCheck[]; cleared: number; cards: string[] };
 
 export type Spend = { daily: number; spent: number; held: number; left: number };
 export type Portfolio = { you: You; products: PortfolioRow[]; decisions: Decision[]; budget: Spend };
@@ -103,6 +107,9 @@ export const api = {
   setTrust: (product: string, on: boolean): Promise<Workspace> => call(r.products[":product"].trust.$put({ param: { product }, json: { on } })),
   saveCheckpoint: (product: string, name: string): Promise<Workspace> => call(r.products[":product"].checkpoints.$post({ param: { product }, json: { name } })),
   restoreCheckpoint: (product: string, id: number): Promise<Workspace> => call(r.products[":product"].checkpoints[":id"].restore.$post({ param: { product, id: String(id) } })),
+  // The opt-in reality check: run the board's checks over a selection, a frame or the board; say a flag isn't a problem.
+  checkBoard: (product: string, scope: { cards: string[] } | { frame: string } | { board: true }): Promise<{ check: CheckResult; workspace: Workspace }> => call(r.products[":product"].check.$post({ param: { product }, json: { scope } })),
+  clearFlag: (product: string, id: number): Promise<Workspace> => call(r.products[":product"].flags[":id"].clear.$post({ param: { product, id: String(id) } })),
   // Today's boards: from the start of the person's own day, not the last 24 hours.
   replay: (product: string, since: Date = startOfDay()): Promise<Snapshot[]> => call(r.products[":product"].replay.$get({ param: { product }, query: { since: since.toISOString() } })),
   // A card's list: its rows, its job's switch, and a run now.

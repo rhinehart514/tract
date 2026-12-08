@@ -34,6 +34,8 @@ import { AssetChip } from "../story/AssetPanel";
 import { CardPanel, type CardEdits } from "../story/CardPanel";
 import { nextFor, placeClaims } from "../story/plain";
 import { StoryCard, type Card } from "../story/StoryCard";
+import { FlagList, FlagsProvider } from "../board/Flags";
+import type { BoardCard, Flag } from "@core/cards.ts";
 import { BetCard } from "@/components/patterns/Bet";
 import { ChangeReview } from "../board/ChangeReview";
 import { ProofLine, Tracked } from "../things/Live";
@@ -48,6 +50,12 @@ const node = (id: string): ArchNode => nodes.find((n) => n.id === id) ?? { id, k
 const item = (id: string): GateItem[] => waiting.filter((w) => w.id === id);
 const RADII = { item: "rounded-item", tile: "rounded-tile", panel: "rounded-panel", frame: "rounded-frame", full: "rounded-full" } as const;
 const card = (id: string, fresh: Card["fresh"] = null): Card => ({ node: node(id), fresh });
+
+// Two flags as a check pins them: a frame that cuts the copy, a number with nothing behind it.
+const GALLERY_FLAGS: [Flag, Flag] = [
+  { id: 1, card: "", level: "fail", check: "limit", says: "312 chars where this frame fits 280: 32 chars over.", cites: ["launch-post"], by: "check", run: null, at: "2026-12-07T10:00:00.000Z", clearedAt: null },
+  { id: 2, card: "", level: "warn", check: "trail", says: "40%: no fact, number or quote backs it.", cites: ["website-check"], by: "Claude Code", run: null, at: "2026-12-07T10:00:00.000Z", clearedAt: null },
+];
 
 function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
@@ -307,6 +315,30 @@ export function Gallery() {
               <AssetChip key={a.id} asset={a} open={a.id === "hero"} onOpen={noop} />
             ))}
             <AssetChip asset={outUntrue} open={false} untrue onOpen={noop} />
+          </State>
+        </Section>
+
+        <Section title="What a check found" note="Flags pinned to a card when someone runs a check: a dot (red, amber, gray) and a count in its corner; hover for what each says, what it rests on, and Not a problem. In Think nothing shows until a check runs.">
+          <div className="grid gap-6 rounded-frame bg-canvas p-6 sm:grid-cols-2 lg:grid-cols-4">
+            {(
+              [
+                ["Think, before a check", "website-check", []],
+                ["One flag", "website-check", [GALLERY_FLAGS[1]]],
+                ["Two, worst first", "agency-owners", GALLERY_FLAGS],
+                ["Long words", "via-referral", [{ ...GALLERY_FLAGS[0], says: `${GALLERY_FLAGS[0].says} ${GALLERY_FLAGS[0].says}` }]],
+              ] as [string, string, Flag[]][]
+            ).map(([label, id, flags]) => (
+              <State key={label} label={label} className="w-[260px] space-y-2 pb-3">
+                <FlagsProvider value={{ visible: () => true, onClear: noop }}>
+                  <StoryCard card={card(id)} ws={{ ...ws, cards: [{ id, kind: "value", node: node(id), at: [0, 0], pinned: false, by: "you", flags } as BoardCard] }} proofs={proofs.byNode.get(id) ?? []} lane={cardTag(node(id).kind)} selected={false} onOpen={noop} />
+                </FlagsProvider>
+              </State>
+            ))}
+          </div>
+          <State label="Open on hover" className="w-80">
+            <div className="rounded-panel bg-background shadow-float ring-1 ring-border">
+              <FlagList flags={GALLERY_FLAGS} onClear={noop} />
+            </div>
           </State>
         </Section>
 

@@ -61,6 +61,7 @@ import { ClaimChange } from "./truth/index.ts";
 import { createActivity, type Activity } from "./canvas/activity.ts";
 import { createBudget, type Budget } from "./canvas/budget.ts";
 import { createLinkCheck, runChecks } from "./canvas/gtmchecks.ts";
+import { createFlags, type Flags } from "./canvas/flags.ts";
 import type { ArchNode, Architecture, GtmChecks, Offer } from "./core/types.ts";
 
 export interface Gtm {
@@ -98,6 +99,8 @@ export interface Gtm {
   results(product: string, o?: { ref?: string }): Promise<{ outcomes: Outcome[]; byAsset: Record<string, Totals>; bet: (BetCount & { says: string }) | null }>;
 
   activity: Activity;
+  // Flags a check someone ran, or an agent's judgment, pinned to cards (src/canvas/flags.ts).
+  flags: Flags;
 
   logRun(product: string, agent: string, inputs: string[], outputs: string[]): Promise<void>;
   // The board as it is now, compared with the last one seen: what changed goes in the feed.
@@ -262,6 +265,30 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     offer: (p) => truth.offer(p),
     assets: assetsOf,
     products: async () => (await truth.list()).map((p) => p.id),
+  });
+
+  // What the board's checks read (src/core/flagchecks.ts): the open GTM's board resolved, its copy and
+  // facts, and what backs a number besides them (readings, what buyers said).
+  const flags = createFlags(db, activity, {
+    async input(product) {
+      const board = await truth.architecture(product);
+      const offer = await truth.offer(product);
+      const { page } = await truth.pages(product);
+      const assets = await assetsOf(product);
+      const gtm = offer.gtms.find((g) => g.id === page) ?? { id: page, name: page, promise: offer.primaryPromise, offer: offer.offer, price: offer.price, audiences: offer.audiences, own: [] };
+      const claims = [...new Map([...offer.claims, ...offer.pricingTiers, ...offer.held].map((c) => [c.id, c])).values()];
+      const latest = await readings.latest(product);
+      const trail = [...Object.values(latest).flat().map((r) => `${r.label} ${r.value}`), ...(await quotesOf(product)).map((q) => q.quote)];
+      return { page, input: { board, cards: resolveCards({ board, offer: gtm, claims, assets, readings: latest, results: {}, bet: null }), assets, claims, offer, gtm, trail } };
+    },
+    async resolves(product, id) {
+      if ((await truth.architecture(product)).nodes.some((n) => n.id === id)) return true;
+      const o = await truth.offer(product);
+      if ([...o.claims, ...o.pricingTiers, ...o.held].some((c) => c.id === id)) return true;
+      if ((await assetsOf(product)).some((a) => a.id === id)) return true;
+      const ev = /^(?:evidence:)?(\d+)$/.exec(id);
+      return ev ? (await evidence.find(Number(ev[1]))) !== null : false;
+    },
   });
 
   // ------------------------------------------------------------- event wiring
@@ -939,6 +966,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   return {
     store: db,
     activity,
+    flags,
     changes,
     proveFacts: (product, runner, o) => proveFacts(proving, runner, product, o),
     async observe(product, who, o = {}) {
@@ -1078,7 +1106,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const history = await truth.history(product);
       const gtmOffer = offer.gtms.find((g) => g.id === page) ?? { id: page, name: page, promise: offer.primaryPromise, offer: offer.offer, price: offer.price, audiences: offer.audiences, own: [] };
       const claims = [...new Map([...offer.claims, ...offer.pricingTiers, ...offer.held].map((c) => [c.id, c])).values()];
-      const cards = resolveCards({ board: architecture, offer: gtmOffer, claims, assets: copy, readings: latest, results: totals, bet: byRef ? { n: byRef.n, tally: byRef.tally.map(({ on, n }) => ({ on, n })) } : null });
+      const cards = resolveCards({ board: architecture, offer: gtmOffer, claims, assets: copy, readings: latest, results: totals, bet: byRef ? { n: byRef.n, tally: byRef.tally.map(({ on, n }) => ({ on, n })) } : null, flags: await flags.open(product, page) });
       return {
         product,
         pages,
