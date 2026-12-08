@@ -20,7 +20,7 @@ import type { PortfolioRow, ProductSummary } from "./core/types.ts";
 import { str } from "./shared/sql.ts";
 
 // Bump when what a row holds changes shape: every kept row is worked out again.
-const VERSION = "5";
+const VERSION = "6";
 // Products worked out at once when several changed (a new day, the first read after an upgrade).
 const WORKERS = 6;
 
@@ -45,7 +45,7 @@ const STORE_SIG = `
 select product, string_agg(s, ';' order by s) sig from (
   select product, 'o' || count(*) || '.' || max(id) || '.' || sum(value) || '.' || count(removed_at) s from signal_outcomes group by product
   union all select product, 'l' || md5(string_agg(asset || '/' || coalesce(since, '') || '/' || coalesce(pr, ''), ',' order by asset)) from canvas_live group by product
-  union all select product, 'z' || md5(string_agg(key || '/' || value, ',' order by key)) from product_settings where key like 'keep-later:%' group by product
+  union all select product, 'z' || md5(string_agg(key || '/' || value, ',' order by key)) from product_settings where key like 'keep-later:%' or key like 'wide:%' group by product
   union all select product, 's' || md5(string_agg(id || status, ',' order by id)) from signals group by product
   union all select product, 'r' || count(*) || '.' || max(id) from signal_readings group by product
   union all select product, 'p' || count(*) || '.' || max(id) from signal_pulls group by product

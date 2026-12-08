@@ -64,7 +64,17 @@ const post: Channel = {
   placeholder: "Say the pattern you saw. One idea.",
   // X stops at 280 and Bluesky at 300; Hacker News, LinkedIn and Reddit take longer posts. A post meant
   // for X or Bluesky has to fit there: that limit blocks approval. Any other post only shows it.
-  limits: (t, meant = []) => [limit("post", "post_len", xLength(t.body), meant), ...(meant.includes("Bluesky") ? [limit("post", "bluesky_len", graphemes(t.body), meant)] : [])],
+  // A post meant only for LinkedIn, Reddit or a short video is counted there instead of against X.
+  limits: (t, meant = []) => {
+    const elsewhere = ["LinkedIn", "Reddit", "Short video"].some((w) => meant.includes(w)) && !meant.includes("X") && !meant.includes("Bluesky");
+    return [
+      ...(elsewhere ? [] : [limit("post", "post_len", xLength(t.body), meant)]),
+      ...(meant.includes("Bluesky") ? [limit("post", "bluesky_len", graphemes(t.body), meant)] : []),
+      ...(meant.includes("LinkedIn") ? [limit("post", "linkedin_len", t.body.length, meant)] : []),
+      ...(meant.includes("Reddit") ? [limit("post", "reddit_title", t.title.length, meant), limit("post", "reddit_len", t.body.length, meant)] : []),
+      ...(meant.includes("Short video") ? [limit("post", "script_words", words(`${t.title} ${t.body}`), meant)] : []),
+    ];
+  },
   craft: (t) => [{ id: "links", label: "Links", value: String((t.body.match(/https?:\/\//g) ?? []).length), ok: (t.body.match(/https?:\/\//g) ?? []).length <= 1, hint: "At most one link.", hard: false }],
   // A reply goes where they said it; a post that fits opens X or Bluesky ready to go.
   deliveries: (t, sourceUrl) => [

@@ -100,6 +100,11 @@ MissingCard{ was, says }   // the object it pointed at is gone; it says so inste
 ```
 
 Copy inside a frame that sets its own values reads those values instead of the product's (`offerIn`).
+A kind of customer's frame (going wide) also names its `subject` and sets `buyer` and `asks`, who it's for
+and what they ask for every day; its copy was written from them. A cut frame carries `cut: <day>`.
+
+A number card can count a whole frame: `{ from: "frame", frame, kind? }` adds up what came back by ref to
+every piece of copy in it (`frameTotalsOf`); a kind of customer's frame shows the same totals after its name.
 
 ## Frames for copy
 
@@ -113,6 +118,9 @@ counted, not measured in a browser. Over its limit, copy reads "Doesn't fit X: 3
 | `email-inbox`, `email-open` | Gmail on a phone | Subject length, body length, 39-char preheader |
 | `x-post` | A post on X, with X's 2:1 large-image card when the body has a link | Post length (weighted) |
 | `bluesky-post` | A post on Bluesky | Graphemes |
+| `linkedin-post` | A post in LinkedIn's feed, folded behind "see more" where the feed folds it (about 210 chars, a convention, drawn not cut) | 3,000 chars (LinkedIn Help), checked 2026-12-08 |
+| `reddit-post` | A text post in a subreddit's list: title, a few lines | Title 300, body 40,000 chars (Reddit's composer, via a third-party count; Reddit publishes no page), checked 2026-12-08 |
+| `video-script` | A short video as a phone screen: the hook, three beats, the ask, and its spoken length | 150 words, about a minute spoken (Shorts take up to three, YouTube Help), checked 2026-12-08 |
 | `listing`, `search-result`, `link-card` | A directory row, a search result, a shared link | Listing length, title width |
 | `onboarding` | The app's first screen after sign-up: headline, line, first step as the button, checklist | Checklist at 5 items (Chameleon). No headline cut: no source gives one |
 | `ai-answer` | An assistant's answer citing the product, with a source chip | Snippet at 160 chars (Portent's search snippet). No assistant publishes a number |
@@ -152,6 +160,17 @@ best. Until then it's honest about small traffic: "Too few visits to call: about
 proportions at 95% and 80% power, from the rates so far, to two figures), or "Too few visits to call: 40 of
 100 visits" before the arms differ. It shortens to "Too few visits" or "B leads" when the frame is narrow, so
 Keep always shows. Keep drops the other arms; ⌘Z or the toast undoes it.
+
+Go wide (`src/core/wide.ts`, `src/truth/wide.ts`). One angle, every kind of customer: the person (⌘K Go wide)
+or an agent (`draft_for_customers`) picks kinds of customer and channels; Tract makes one frame per kind of
+customer, its value card first, then the angle drafted per channel, each its own copy (`x-home`, `li-dental`)
+with its own ref. The person's step lands as their drafts, an agent's as suggestions in its run; either undoes
+as one, copy included. Home shows kinds of customer beside channels (`compareChannels` grouped by frame).
+On the day the person sets (default a week after the first of it went live) home asks once: "Home services
+brought 9 sign-ups, real estate 0. Cut real estate and write the next ten for home services?" Cut marks the
+frame cut (dimmed, out of the totals and the call; Bring it back on the board). Write ten drafts the next ten
+in the leader's frame: channels in proportion to what each brought, opening with what the best piece opened
+with, then each everyday ask. Both are the person's alone and recorded as yeses (`cut`, `double_down`).
 
 Fork a frame. A frame's hover head or right-click offers Fork and Fork with a different price, promise or
 offer. The frame is copied beside itself with its own copy, and the new value is focused to type in place.
@@ -241,7 +260,8 @@ pretend to. What it does:
   only into the page the server serves, never to disk or an env var an agent inherits
   (`src/server/guard.ts`). The live stream and page pictures are the only keyless reads.
 - **Every yes says where it was said.** Approving copy, confirming or locking a fact, accepting a proposal,
-  keeping a run, a race or a change, shipping, and saying a result isn't real are recorded in the store
+  keeping a run, a race or a change, shipping, editing the promise, offer line or price, cutting a kind of
+  customer or bringing it back, doubling down, and saying a result isn't real are recorded in the store
   (`yeses`) as said in the app or at a terminal. What Tract locks itself (a fact the code proves) is
   "tract"; what a file already held the first time this machine saw it is "before".
 - **The CLI's yeses need a person at the keyboard.** `tract facts confirm` (`--all` lists what it covers
@@ -265,7 +285,7 @@ pretend to. What it does:
 ## MCP
 
 Seven names went in adr 0024 (`draw_line`, `fork_gtm`, `get_coherence_alerts`, `propose_fact_change`,
-`save_checkpoint`, `list_checkpoints`, `restore_checkpoint`); 44 remain. For the canvas:
+`save_checkpoint`, `list_checkpoints`, `restore_checkpoint`); 44 remain, and going wide added one. For the canvas:
 
 | Tool | Does |
 |---|---|
@@ -273,6 +293,7 @@ Seven names went in adr 0024 (`draw_line`, `fork_gtm`, `get_coherence_alerts`, `
 | `place_cards` | Up to 12 cards near a card, into a frame, at a point, or in the largest clear spot in view; real sizes, no overlap, nothing existing moves. A note needs `on`. Draft copy is filed as a suggestion |
 | `bind_card` | Points one of the agent's cards at a value, copy, fact or number |
 | `fork_cards` | Races a group of cards or a frame's cards |
+| `draft_for_customers` | One angle for up to six kinds of customer on up to six channels: a frame per kind (its buyer and everyday asks as values), a suggestion per channel inside it, one change in the run. Never cuts or doubles down |
 | `check_board` | Runs the checks over a scope and pins what fails |
 | `flag_cards` / `clear_flag` | Pins or takes back the agent's own judgment, with citations |
 | `record_price` | Records the Price object a read-only Stripe tool returned, and says which facts disagree |
@@ -292,11 +313,17 @@ All under `/api/products/:product`:
 - `POST frames/:frame/fork { base, value? }`
 - `POST frames/:frame/ship { base, dry: true }` or `{ base, how: apply|pr, holds }`
 - `POST frames/:frame/ship/undo { step }`
+- `POST wide { angle, customers: [{ subject?, name, asks }], frames, site? }`, `POST wide/undo { step }`
+- `POST wide/answer { cut?, winner? }`: the call answered, person-only; `POST frames/:frame/back` brings a cut frame back
+- `PUT wide/day { day | null }`, `POST wide/later`
 - `POST results/:id/not-real`, `POST results/:id/real`
 - `PUT view`
 - `GET runs/:run/review`
 - `PUT claims/:claim`
-- `PUT offer { message?, offer?, price? }`: the person's own edit of a value card
+- `PUT offer { message?, offer?, price? }`: the person's own edit of a value card, recorded as a yes (`offer`) and a line in Activity
+
+`GET /api/portfolio` also carries the scoreboard (revenue traced to links this month, and per hour of the
+person's approving, timed from the yeses) and, per product that went wide, its kinds of customer and channels.
 
 The whole-board `PUT architecture` is deleted, and so are the GTM pages routes, `PUT pages/:page/offer`,
 the checkpoint routes, `PUT things/layout` and `POST /api/signals/:id/reopen` (adr 0024).
@@ -308,6 +335,10 @@ views, run ids, the Stripe price scheme (tiered, metered, archived), copy live (
 ship undos, results said not real, the frames each change touched). Migration 20 drops `checkpoints`,
 `canvas_alerts`, `runs` and `embeddings`, and the widgets' dragged spots (adr 0024): copy that's out and
 says a fact's old words is a flag Tract pins in `canvas_flags` (by `tract`). All through the storehost.
+
+Going wide adds no table: its steps (the step, a cut, a double down) are kept in `race_steps` for undo, the day
+the call comes and the day it was answered in `product_settings` (`wide:day`, `wide:asked`), and frames,
+their values and the cut day in the `.tract` file.
 
 ## In the app
 

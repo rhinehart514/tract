@@ -81,6 +81,9 @@ const unblocks = (t: GateItem): number => {
     case "keep":
       // A race that's been called: one yes ends it and keeps what works.
       return 97;
+    case "cut":
+      // Kinds of customer called after their week: one yes cuts the weakest and backs the leader.
+      return 96;
     case "bet":
       return 95;
     case "count":

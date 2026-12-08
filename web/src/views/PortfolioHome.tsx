@@ -35,6 +35,7 @@ import { keys } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { Decisions, fullOf, mainOf, shortOf, vouches } from "./Decisions";
 import { PeopleSheet } from "./People";
+import { ScoreLine, SideBySide } from "./HomeWide";
 
 // How many decisions show before "more": five on a wide screen, three on a phone.
 const SHOWN_WIDE = 5;
@@ -799,7 +800,9 @@ export function PortfolioHome({
             wide ? "space-y-12 py-12" : "space-y-6 py-4",
           )}
         >
+          {query.data.scoreboard && <ScoreLine s={query.data.scoreboard} />}
           {decisionList}
+          <SideBySide items={query.data.wide ?? []} onOpen={(product) => onOpen(product)} onChanged={refresh} />
           <section
             aria-labelledby="products-title"
             className={wide ? "space-y-4" : "space-y-2"}

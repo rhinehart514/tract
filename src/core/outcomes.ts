@@ -69,6 +69,17 @@ export interface Totals {
 
 const empty = (): Totals => ({ n: Object.fromEntries(OUTCOME_KINDS.map((k) => [k, 0])) as Record<OutcomeKind, number>, money: {}, first: null, last: null, outcomes: 0 });
 
+// Two totals as one (a frame's copy added up).
+export const addTotals = (a: Totals | undefined, b: Totals): Totals => {
+  const out = a ? { ...a, n: { ...a.n }, money: { ...a.money } } : empty();
+  for (const k of OUTCOME_KINDS) out.n[k] += b.n[k];
+  for (const [cur, v] of Object.entries(b.money)) out.money[cur] = (out.money[cur] ?? 0) + v;
+  out.first = [out.first, b.first].filter((x): x is string => Boolean(x)).sort()[0] ?? null;
+  out.last = [out.last, b.last].filter((x): x is string => Boolean(x)).sort().at(-1) ?? null;
+  out.outcomes += b.outcomes;
+  return out;
+};
+
 export const totalsOf = (outcomes: Pick<Outcome, "kind" | "value" | "currency" | "observedAt">[]): Totals => {
   const t = empty();
   for (const o of outcomes) {

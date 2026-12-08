@@ -33,6 +33,7 @@ import { VIEW_LAYOUTS, VIEW_MODES } from "../canvas/view.ts";
 import { ASSET_KINDS, FRAME_VALUES, MAIN_PAGE, STAGES, RULE_KINDS } from "../core/types.ts";
 import { ARMS } from "../core/cards.ts";
 import { SHIP_HOWS, type ShipDiff, type ShipResult } from "../core/ship.ts";
+import { MAX_CUSTOMERS, WIDE_FRAMES } from "../core/wide.ts";
 import { GtmError } from "../shared/errors.ts";
 import { serial } from "../shared/serial.ts";
 import type { WorkspaceStore } from "../core/store.ts";
@@ -240,9 +241,14 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     })
     // A person sets the product's promise, offer line or price straight from a value card. Agents propose
     // it instead (propose_offer_change).
+    // It's a yes like an approval: recorded with where it was said, and a line in Activity.
     .put("/api/products/:product/offer", valid("json", OfferEdit), async (c) => {
       const P = c.req.param("product");
-      await gtm.truth.setOffer(P, c.req.valid("json"));
+      const b = c.req.valid("json");
+      await gtm.truth.setOffer(P, b);
+      const changed = ([["message", "promise"], ["offer", "offer line"], ["price", "price"]] as const).flatMap(([k, word]) => (b[k] !== undefined ? [{ k, word, to: b[k] ?? "" }] : []));
+      for (const x of changed) await gtm.truth.yeses.record(P, "offer", x.k === "message" ? "promise" : x.k, x.to, "app");
+      await gtm.activity.record(P, { page: MAIN_PAGE, who: "you", kind: "copy", said: changed.map((x) => (x.to.trim() ? `Changed the ${x.word} to “${x.to.trim().slice(0, 120)}”` : `Cleared the ${x.word}`)).join("; ") });
       await gtm.observe(P, "you");
       return c.json(await ws(P));
     })
@@ -598,6 +604,54 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       await gtm.observe(P, "you", { lead: r.said });
       return c.json({ said: r.said, workspace: await ws(P) });
     })
+    // Going wide (core/wide.ts): the person's one step makes a frame per kind of customer and drafts the
+    // angle per channel inside each, as their own drafts to read and approve. Undo takes it back, copy too.
+    .post(
+      "/api/products/:product/wide",
+      valid(
+        "json",
+        z.object({
+          angle: z.string().trim().min(1).max(200),
+          customers: z.array(z.object({ subject: z.string().max(60).optional(), name: z.string().trim().min(1).max(80), asks: z.string().max(400).default("") })).min(1).max(MAX_CUSTOMERS),
+          frames: z.array(z.enum(WIDE_FRAMES)).min(1).max(WIDE_FRAMES.length),
+          site: z.string().max(300).nullable().optional(),
+        }),
+      ),
+      async (c) => {
+        const P = c.req.param("product");
+        await gtm.baseline(P);
+        const r = await gtm.wide.draft(P, c.req.valid("json"), { by: "you", why: "" });
+        await gtm.observe(P, "you", { lead: r.said });
+        return c.json({ step: r.step, said: r.said, frames: r.plan.frames.map((f) => f.id), workspace: await ws(P) });
+      },
+    )
+    .post("/api/products/:product/wide/undo", valid("json", z.object({ step: z.string().max(40) })), async (c) => {
+      const P = c.req.param("product");
+      const r = await gtm.wide.undo(P, c.req.valid("json").step);
+      await gtm.observe(P, "you", { lead: r.said });
+      return c.json({ said: r.said, workspace: await ws(P) });
+    })
+    // The call on the kinds of customer, answered by the person only: cut the weakest, draft the next ten
+    // for the leader, or both. No agent tool cuts or doubles down (docs/adr/0001).
+    .post("/api/products/:product/wide/answer", valid("json", z.object({ cut: z.string().max(80).optional(), winner: z.string().max(80).optional() }).refine((b) => b.cut || b.winner, "Cut one, double down on one, or both.")), async (c) => {
+      const P = c.req.param("product");
+      await gtm.baseline(P);
+      const r = await gtm.wide.answer(P, c.req.valid("json"));
+      await gtm.observe(P, "you", { lead: r.said });
+      return c.json({ said: r.said, steps: r.steps, workspace: await ws(P) });
+    })
+    .post("/api/products/:product/frames/:frame/back", async (c) => {
+      const P = c.req.param("product");
+      const r = await gtm.wide.bringBack(P, c.req.param("frame"));
+      await gtm.observe(P, "you", { lead: r.said });
+      return c.json({ said: r.said, workspace: await ws(P) });
+    })
+    // The day the call comes (null: a week after the frames went live), and "Not yet" (a week from today).
+    .put("/api/products/:product/wide/day", valid("json", z.object({ day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable() })), async (c) => {
+      await gtm.wide.setDay(c.req.param("product"), c.req.valid("json").day);
+      return c.json({ ok: true });
+    })
+    .post("/api/products/:product/wide/later", async (c) => c.json({ day: await gtm.wide.later(c.req.param("product")) }))
     // "Not yet" on a race's call: put away for a week. The person's alone, like Keep.
     .post("/api/products/:product/races/:race/later", async (c) => c.json({ until: await gtm.live.putOff(c.req.param("product"), c.req.param("race")) }))
     // Going live (core/live.ts): the person says a piece of copy is out, so its results count from now and

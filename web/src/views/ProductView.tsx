@@ -27,7 +27,7 @@ import { CommandPalette, type PaletteItem } from "./board/CommandPalette";
 import { ActivityPanel, ChecksPanel, ChecksPill, NumbersStrip, ReplayBar, useNotify } from "./board/Watch";
 import { BetCard } from "@/components/patterns/Bet";
 import { ResultsPull } from "@/components/patterns/ResultsPull";
-import { atMs, cameBackWords, shortLine, totalsOf } from "@core/outcomes.ts";
+import { atMs, cameBackWords, dayWords, shortLine, totalsOf } from "@core/outcomes.ts";
 import { BoardList } from "./board/BoardList";
 import { sinceLine, suggestBet } from "@core/dates.ts";
 import { realDrop } from "@core/noise.ts";
@@ -68,7 +68,9 @@ import { CAPABILITIES, cardName, NEW_LABEL, nextFor, placeClaims, powersFor, shi
 import { StoryCard, type Card } from "./story/StoryCard";
 import { FactActions, factStatusWord } from "./story/lens/Fact";
 import { NumberMeasure, numberSourceOf } from "./story/lens/Number";
-import { frameOf, sizeOf as cardSize, type BoardCard, type WireKind } from "@core/cards.ts";
+import { frameOf, frameTotalsOf, sizeOf as cardSize, type BoardCard, type WireKind } from "@core/cards.ts";
+import { frameLine } from "@core/wide.ts";
+import { GoWide } from "./board/GoWide";
 import { actAsk, CATCH_UP_ASKED, catchUpAsk, groupAsk, THINK_ASKED, thinkAsk } from "@core/asks.ts";
 import { unquote } from "@core/claimtext.ts";
 import { PageDetail, RivalDetail, useThings } from "./things/Live";
@@ -281,6 +283,8 @@ export function ProductView({
   const [palette, setPalette] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // Going wide: one angle drafted for every kind of customer (views/board/GoWide.tsx).
+  const [wideOpen, setWideOpen] = useState(false);
   // What the person is looking at, told to the server for agents (get_view); a picture opens at ?view=.
   // And the run whose review sheet is open.
   const [picturing] = useState(() => pictureView());
@@ -1091,6 +1095,7 @@ export function ProductView({
       { id: `ship-frame-${f.id}`, label: `Ship the frame “${f.label}”: save it to the file or open a pull request`, run: () => frameShip.setOpen(f.id) },
     ]),
     { id: "history", label: "History: undo to any point", run: () => setHistoryOpen(true) },
+    { id: "wide", label: "Go wide: one angle for every kind of customer, on several channels", run: () => setWideOpen(true) },
     { id: "overview", label: "Overview: zoom out to each frame's totals", keys: "⌘−", run: () => canvas.current?.overview() },
     { id: "ask", label: "Ask Claude about what's selected", keys: "A", run: () => askAboutSelection() },
     { id: "bet", label: "The bet: keep, test longer, or kill it", keys: "B", run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true })) },
@@ -1528,6 +1533,8 @@ export function ProductView({
   // Every number a connected tool reports, once per label: what a bet can count itself from.
   const counters = [...new Map(Object.values(ws.readings).flat().map((r) => [r.label.toLowerCase(), { label: r.label, value: r.value, source: r.source }])).values()];
   // A frame's totals when zoomed out: each number its cards carry, added up by label.
+  // Each frame's copy added up, for a kind of customer's label ("41 visits · 9 sign-ups").
+  const frameTotals = frameTotalsOf(prod, Object.fromEntries(Object.entries(ws.results).map(([id, r]) => [id, r.totals])));
   const frameSummary = (ids: string[]) => {
     const sums = new Map<string, number>();
     for (const id of ids) {
@@ -2205,7 +2212,16 @@ export function ProductView({
                   compactCorner={(id) => <FlagsProvider value={flagsView}><FlagBadge card={id} ws={ws} top /></FlagsProvider>}
                   touched={touched}
                   hoverBar={hoverBar}
+                  frameNote={(f) => (f.cut ? `Cut ${dayWords(f.cut)}` : f.subject ? frameLine(frameTotals[f.id], ws.channels?.success ?? "signup") : null)}
                   frameExtra={(f, ls) => {
+                    if (f.cut)
+                      return (
+                        <div className="absolute right-0 bottom-full z-raised mb-1 origin-bottom-right" style={{ transform: `scale(${ls})` }} onPointerDown={(e) => e.stopPropagation()}>
+                          <Button size="sm" variant="outline" className="h-6 px-2.5 text-xs" onClick={() => void api.bringBack(ws.product, f.id).then((r) => (onReload(), toast.show(r.said)), (e: Error) => setError(e.message))}>
+                            Bring it back
+                          </Button>
+                        </div>
+                      );
                     const r = ws.races?.find((x) => x.race === f.id);
                     return r ? <RaceHead race={r} frame={f} scale={ls} busy={races.busy} onKeep={(arm) => races.keep(r.race, arm)} /> : <FrameHead frame={f} scale={ls} ship={frameShip} onValue={(k, to) => setFrames((prod.frames ?? []).map((x) => (x.id === f.id ? { ...x, values: { ...x.values, [k]: to } } : x)), {})} />;
                   }}
@@ -2301,6 +2317,7 @@ export function ProductView({
           const m = menuActions(menu.target);
           return <ContextMenu x={menu.x} y={menu.y} title={m.title} actions={m.actions} onClose={() => setMenu(null)} />;
         })()}
+        {wideOpen && <GoWide ws={ws} open={wideOpen} onOpenChange={setWideOpen} onDone={(frames) => (onReload(), frames.length && setFramesToShow(frames))} onError={setError} />}
         <Sheet open={historyOpen} onOpenChange={setHistoryOpen} title="History" className="max-w-md">
           <History
             now={now}

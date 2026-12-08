@@ -91,6 +91,8 @@ const NumberSourceIn = z.union([
   z.object({ from: z.literal("results"), asset: Slug, kind: z.enum(OUTCOME_KINDS).optional() }),
   z.object({ from: z.literal("reading"), card: Slug, label: z.string().min(1).max(120) }),
   z.object({ from: z.literal("bet") }),
+  // Every piece of copy in a frame, added up.
+  z.object({ from: z.literal("frame"), frame: Slug, kind: z.enum(OUTCOME_KINDS).optional() }),
 ]);
 const NamedValueIn = z
   .string()
@@ -326,6 +328,10 @@ export const registerViewTools = (server: McpServer, gtm: Gtm, d: ViewDeps): voi
             fail(`No card "${s.card}" whose reading it would show.`);
             continue;
           }
+          if (s.from === "frame" && !(naming.frames ?? []).some((f) => f.id === s.frame)) {
+            fail(`No frame "${s.frame}" to add up.`);
+            continue;
+          }
           node.source = s;
           if (c.label?.trim()) node.label = c.label.trim();
         }
@@ -406,6 +412,7 @@ export const registerViewTools = (server: McpServer, gtm: Gtm, d: ViewDeps): voi
         const s = ref.source;
         if (s.from === "results" && !(await gtm.assets.list(product)).some((a) => a.id === s.asset)) throw new GtmError(`No copy "${s.asset}" to count results for.`, 400, "no_copy");
         if (s.from === "reading" && !board.nodes.some((x) => x.id === s.card)) throw noCard(s.card);
+        if (s.from === "frame" && !(board.frames ?? []).some((f) => f.id === s.frame)) throw new GtmError(`No frame "${s.frame}" to add up.`, 400, "no_frame");
       }
       const wasNote = n.kind === "note";
       const bound: ArchNode = { ...n, kind: ref.to, value: undefined, copy: undefined, frame: undefined, claim: undefined, source: undefined, ...(wasNote ? { label: "", on: undefined, act: undefined } : {}) };

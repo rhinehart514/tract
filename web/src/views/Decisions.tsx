@@ -21,6 +21,7 @@ import {
   MessageSquareQuote,
   PenLine,
   Rocket,
+  Scissors,
   Settings2,
   Split,
   TriangleAlert,
@@ -81,6 +82,9 @@ interface Kind {
   // The one obvious answer, and the others.
   main: (t: GateItem, c: Ctx) => MainAction | null;
   more?: (t: GateItem, c: Ctx) => MainAction[];
+  // Its other answers show inline in a short list too, not only once it's opened: a call whose
+  // "Not yet" is as likely as its yes.
+  inline?: true;
 }
 
 const todayIso = () => localDay();
@@ -202,6 +206,39 @@ export const KINDS: Record<GateKind, Kind> = {
             },
           ]
         : [],
+    inline: true,
+  },
+  // The kinds of customer called on their day (core/wide.ts cutCallOf): cut the weakest frame (it stays,
+  // dimmed, and comes back from the board) and draft the next ten for the leader. Person-only.
+  cut: {
+    icon: Scissors,
+    tone: () => "warning",
+    main: (t, c) => {
+      const { frame, winner } = t.ref ?? {};
+      if (!frame || !winner) return null;
+      return {
+        label: "Cut and write ten",
+        run: () => api.answerWide(c.product, { cut: frame, winner }),
+        hold: true,
+      };
+    },
+    more: (t, c) => [
+      ...(t.ref?.frame
+        ? [
+            {
+              label: "Only cut",
+              run: () => api.answerWide(c.product, { cut: t.ref?.frame ?? "" }),
+              hold: true,
+            },
+          ]
+        : []),
+      {
+        label: "Not yet",
+        run: () => api.wideLater(c.product),
+        hold: true,
+      },
+    ],
+    inline: true,
   },
   bet: {
     icon: PenLine,
@@ -487,10 +524,11 @@ export const mainOf = (
 export const vouches = (t: GateItem): boolean =>
   (t.kind === "fact" && !t.id.startsWith("fact-lost-")) ||
   t.kind === "proposal" ||
-  t.kind === "keep";
+  t.kind === "keep" ||
+  t.kind === "cut";
 // A race's call: the title says it, the detail is its numbers.
 export const fullOf = (t: GateItem): string =>
-  t.kind === "keep"
+  t.kind === "keep" || t.kind === "cut"
     ? t.sub
     : [t.title, t.sub].filter((x) => x?.trim()).join(" · ");
 // The item in a few words, the same everywhere it's listed.
@@ -771,6 +809,11 @@ export function Decisions(p: DecisionsProps) {
                   ? null
                   : KINDS[t.kind].main(t, ctx(t));
               const on = p.open === t.id;
+              // A call's "Not yet" sits beside its yes even down the list (a phone's lower "Keep B?").
+              const extra =
+                !s && p.open === undefined && KINDS[t.kind].inline
+                  ? (KINDS[t.kind].more?.(t, ctx(t)) ?? [])
+                  : [];
               return (
                 <li
                   key={`${productOf(t)}/${t.id}`}
@@ -815,6 +858,17 @@ export function Decisions(p: DecisionsProps) {
                         {busy === t.id ? "…" : a.label}
                       </button>
                     )}
+                    {extra.map((x) => (
+                      <button
+                        key={x.label}
+                        type="button"
+                        disabled={busy !== null}
+                        onClick={() => answer(t, x)}
+                        className="mr-1 h-6 shrink-0 rounded-full px-2 text-xs text-muted-foreground outline-none hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45"
+                      >
+                        {x.label}
+                      </button>
+                    ))}
                   </div>
                   {s?.inside}
                 </li>

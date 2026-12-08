@@ -28,6 +28,7 @@ export const NumberSourceSchema = z.union([
   z.object({ from: z.literal("results"), asset: Slug, kind: z.enum(OUTCOME_KINDS).optional() }),
   z.object({ from: z.literal("reading"), card: Slug, label: z.string().min(1).max(120).optional() }),
   z.object({ from: z.literal("bet") }),
+  z.object({ from: z.literal("frame"), frame: Slug, kind: z.enum(OUTCOME_KINDS).optional() }),
 ]);
 
 // A card as the file holds it (docs/adr/0023): one of the five kinds and its pointer, or a comment's words
@@ -69,8 +70,9 @@ const NodeSchema = CardShape.extend({
 }).refine(hasPointer, POINTER);
 
 // Named regions on the board. A card is in the frame that holds its corner. A frame can set its own
-// values for the copy inside it (a fork's one change), and say which frame it was forked from.
-export const FrameSchema = z.object({ id: Slug, label: z.string(), at: Point, size: Point, area: z.enum(AREAS).optional(), values: z.object({ promise: z.string().optional(), price: z.string().optional(), offer: z.string().optional() }).optional(), of: Slug.optional() });
+// values for the copy inside it (a fork's one change), and say which frame it was forked from. A kind of
+// customer's frame (going wide) says which subject it's for, who they are and what they ask, and when it was cut.
+export const FrameSchema = z.object({ id: Slug, label: z.string(), at: Point, size: Point, area: z.enum(AREAS).optional(), values: z.object({ promise: z.string().optional(), price: z.string().optional(), offer: z.string().optional(), buyer: z.string().optional(), asks: z.string().optional() }).optional(), of: Slug.optional(), subject: Slug.optional(), cut: z.string().optional() });
 
 // A board in today's shape, as a write sends it.
 export const ArchitectureSchema = z.object({ nodes: z.array(CardSchema).default([]), frames: z.array(FrameSchema).optional() });

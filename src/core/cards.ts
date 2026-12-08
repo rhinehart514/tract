@@ -7,8 +7,8 @@ import { FRAME_SPECS, graphemes, INDEX, xLength, type FrameField, type FrameId }
 import type { OfferLines } from "./offers.ts";
 import { priceMismatch, priceWords, saidPrices, type StripePrice } from "./stripe.ts";
 import { renderCitations } from "./claimtext.ts";
-import { OUTCOME_KINDS, type OutcomeKind, type Totals } from "./outcomes.ts";
-import type { Anchor, ArchNode, Architecture, Asset, BoardFrame, Claim, ClaimStatus, FrameValue, NodeKind, Reading, RefKind, Subject } from "./types.ts";
+import { addTotals, OUTCOME_KINDS, type OutcomeKind, type Totals } from "./outcomes.ts";
+import { FRAME_VALUES, type Anchor, type ArchNode, type Architecture, type Asset, type BoardFrame, type Claim, type ClaimStatus, type NodeKind, type Reading, type RefKind, type Subject } from "./types.ts";
 
 export type { FrameId } from "./distribution.ts";
 export type Point = [number, number];
@@ -23,6 +23,8 @@ export type NumberSource =
   | { from: "results"; asset: string; kind?: OutcomeKind } // came back by ref (adr 0005)
   // A tool's number on a card; no label reads the card's first reading (a folded conversion step).
   | { from: "reading"; card: string; label?: string }
+  // Every piece of copy in a frame, added up (a kind of customer's frame, docs/explorations/go-wide.md).
+  | { from: "frame"; frame: string; kind?: OutcomeKind }
   | { from: "bet" }; // the bet's count
 
 export type CardRef =
@@ -159,6 +161,9 @@ export const FRAME_SIZE: Record<FrameId, Point> = {
   "email-open": [360, 320],
   "x-post": [340, 200],
   "bluesky-post": [340, 200],
+  "linkedin-post": [340, 240],
+  "reddit-post": [340, 240],
+  "video-script": [240, 420],
   listing: [320, 180],
   "search-result": [360, 120],
   "link-card": [320, 240],
@@ -176,6 +181,11 @@ const ON_BOARD_H: Record<FrameId, number> = {
   // A long post with the link card X draws under it (measured 2026-12-08).
   "x-post": 480,
   "bluesky-post": 300,
+  // Drawn 2026-12-08 with a drafted post of each: the opening before "see more", a title and its words,
+  // and a phone screen with the hook, three beats and the ask.
+  "linkedin-post": 380,
+  "reddit-post": 380,
+  "video-script": 520,
   listing: 180,
   "search-result": 120,
   "link-card": 280,
@@ -263,7 +273,7 @@ export const frameOf = (board: Pick<Architecture, "frames">, at: Point): BoardFr
 export const offerIn = (offer: OfferLines, frame: BoardFrame | null): OfferLines => {
   const own = frame?.values;
   if (!own) return offer;
-  const keys = Object.keys(own) as FrameValue[];
+  const keys = FRAME_VALUES.filter((k) => own[k] !== undefined);
   return keys.reduce<OfferLines>((o, k) => (own[k] === undefined ? o : { ...o, [k]: own[k] }), offer);
 };
 
@@ -324,6 +334,13 @@ export const resolveCard = (n: ArchNode, i: CardsInput): BoardCard => {
         const value = !t || !t.outcomes ? null : s.kind ? t.n[s.kind] : OUTCOME_KINDS.reduce((sum, k) => sum + t.n[k], 0);
         return { ...base, kind: "number", source: s, label: n.label || (s.kind ? `${s.kind}s` : "results"), value, before: null, history: [], period: "since it went out" };
       }
+      if (s.from === "frame") {
+        const t = frameTotalsOf(i.board, i.results)[s.frame];
+        const f = i.board.frames?.find((x) => x.id === s.frame);
+        if (!f) return missing("number", "The frame this added up is gone.");
+        const value = !t || !t.outcomes ? null : s.kind ? t.n[s.kind] : OUTCOME_KINDS.reduce((sum, k) => sum + t.n[k], 0);
+        return { ...base, kind: "number", source: s, label: n.label || `${s.kind ? `${s.kind}s` : "results"} in ${f.label}`, value, before: null, history: [], period: "since it went out" };
+      }
       if (s.from === "reading") {
         const all = i.readings[s.card] ?? [];
         const r = s.label === undefined ? all[0] : all.find((x) => x.label === s.label);
@@ -332,6 +349,23 @@ export const resolveCard = (n: ArchNode, i: CardsInput): BoardCard => {
       return { ...base, kind: "number", source: s, label: n.label || "the bet's count", value: i.bet?.n ?? null, before: null, history: i.bet?.tally.map((t) => t.n).slice(-12) ?? [], period: "since the test began" };
     }
   }
+};
+
+// Every piece of copy in each frame, added up: what came back by ref to the copy cards sitting in it.
+// A frame that holds no copy with results has no entry.
+export const frameTotalsOf = (board: Pick<Architecture, "nodes" | "frames">, results: Readonly<Record<string, Totals>>): Record<string, Totals> => {
+  const out: Record<string, Totals> = {};
+  const seen = new Set<string>();
+  for (const n of board.nodes) {
+    if (n.kind !== "copy" || !n.copy || !n.at) continue;
+    const f = frameOf(board, n.at);
+    const t = results[n.copy];
+    const key = `${f?.id}\u0000${n.copy}`;
+    if (!f || !t || seen.has(key)) continue;
+    seen.add(key);
+    out[f.id] = addTotals(out[f.id], t);
+  }
+  return out;
 };
 
 export const resolveCards = (i: CardsInput): BoardCard[] => i.board.nodes.map((n) => resolveCard(n, i));

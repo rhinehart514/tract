@@ -13,6 +13,8 @@ import type { BoardOp, OpResult, Rev } from "@core/boardops.ts";
 import type { Flag, FlagCheck } from "@core/cards.ts";
 import type { FrameFork, ShipDiff, ShipHow, ShipResult } from "@core/ship.ts";
 import type { FrameValue } from "@core/types.ts";
+import type { Scoreboard } from "@core/live.ts";
+import type { WideFrame, WideView } from "@core/wide.ts";
 import type { Asset, AssetKind, AgentRequest, CodeChange, Bet, Connector, GtmChecks, PortfolioRow, Snapshot, You, SurfacePreview, Workspace, Offer, ProductSummary, Proposal, Signal, State, StrategyRule } from "@core/types.ts";
 import type { AppType } from "../../../src/server/http.ts";
 import type { BoardView, RunReview } from "../../../src/canvas/view.ts";
@@ -23,7 +25,7 @@ export type { BoardView, RunReview };
 export type CheckResult = { flags: Flag[]; passed: FlagCheck[]; cleared: number; cards: string[] };
 
 export type Spend = { daily: number; spent: number; held: number; left: number };
-export type Portfolio = { you: You; products: PortfolioRow[]; decisions: Decision[]; budget: Spend; progress?: { n: number; of: number; says: string } };
+export type Portfolio = { you: You; products: PortfolioRow[]; decisions: Decision[]; budget: Spend; progress?: { n: number; of: number; says: string }; scoreboard?: Scoreboard; wide?: { product: string; name: string; view: WideView }[] };
 
 export type Repo = { dir: string; name: string; active: number; tract: boolean; product: string | null };
 
@@ -195,6 +197,14 @@ export const api = {
   undoLive: (product: string, id: string): Promise<{ ok: boolean }> => call(r.products[":product"].copy[":asset"].live.$delete(asset(product, id))),
   askedWhere: (product: string): Promise<{ ok: boolean }> => call(r.products[":product"].results.asked.$post({ param: { product } })),
   undoRace: (product: string, step: string): Promise<{ said: string }> => call(r.products[":product"].races.undo.$post({ param: { product }, json: { step } })),
+  // Going wide (core/wide.ts): one angle for every kind of customer; the call's answers are the person's alone.
+  goWide: (product: string, b: { angle: string; customers: { subject?: string; name: string; asks: string }[]; frames: WideFrame[]; site?: string | null }): Promise<{ step: string; said: string; frames: string[]; workspace: Workspace }> =>
+    call(r.products[":product"].wide.$post({ param: { product }, json: b })),
+  undoWide: (product: string, step: string): Promise<{ said: string; workspace: Workspace }> => call(r.products[":product"].wide.undo.$post({ param: { product }, json: { step } })),
+  answerWide: (product: string, b: { cut?: string; winner?: string }): Promise<{ said: string; steps: string[]; workspace: Workspace }> => call(r.products[":product"].wide.answer.$post({ param: { product }, json: b })),
+  bringBack: (product: string, frame: string): Promise<{ said: string; workspace: Workspace }> => call(r.products[":product"].frames[":frame"].back.$post({ param: { product, frame } })),
+  setWideDay: (product: string, day: string | null): Promise<{ ok: boolean }> => call(r.products[":product"].wide.day.$put({ param: { product }, json: { day } })),
+  wideLater: (product: string): Promise<{ day: string }> => call(r.products[":product"].wide.later.$post({ param: { product } })),
   // A frame forked with one value changed, and shipped through the diff the person read (core/ship.ts).
   forkFrame: (product: string, frame: string, base: Rev, value: { id: FrameValue; to: string } | null): Promise<{ fork: FrameFork; said: string; workspace: Workspace }> =>
     call(r.products[":product"].frames[":frame"].fork.$post({ param: { product, frame }, json: { base, value } })),
