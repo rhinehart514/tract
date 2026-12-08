@@ -28,6 +28,8 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       # The gate: typecheck, lint, unit tests, build, browser tests.
       - run: pnpm check
+      # Step 1 of the v1 test (docs/done.md): the packed npm tarball, installed, reaches main and a branch.
+      - run: pnpm test:stranger-install
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

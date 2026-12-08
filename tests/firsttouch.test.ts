@@ -229,6 +229,22 @@ describe("first touches, end to end", () => {
     expect((await checksOf("re-hn")).filter((c) => !c.ok).map((c) => c.id)).not.toContain("first_touch_cap");
   });
 
+  it("holds a branch's first touch until the branch has its prediction, and no reason gets past it (step 3)", async () => {
+    await tool("record_community_rule").handler({ community: "r/selfhosted", quote: "No spam or excessive self-promotion.", source: "https://www.reddit.com/r/selfhosted/about/rules", read_on: localDay(), agent: "claude" });
+    // On main, a first touch needs no prediction of its own.
+    await draft("re-main", [await find(1)]);
+    expect((await checksOf("re-main")).some((c) => c.id === "branch_prediction")).toBe(false);
+    // A branch, opened: the agent's draft lands on it and reaches the person, but can't be approved yet.
+    await gtm.truth.addPage(P, "Agencies", true);
+    await draft("re-branch", [await find(2)]);
+    expect((await checksOf("re-branch")).find((c) => c.id === "branch_prediction")).toMatchObject({ ok: false, hard: true, value: "Agencies has no prediction yet: write the prediction first" });
+    const a = (await gtm.assets.list(P)).find((x) => x.id === "re-branch");
+    await expect(gtm.assets.approve(P, "re-branch", a?.hash as string, "it's fine", a?.reads)).rejects.toThrow(/write the prediction first/);
+    await gtm.truth.setBet(P, { stage: "testing", says: "Agencies reply to a question about Friday exports", primary: "", log: [], test: { by: "2027-01-15", pass: "3 replies" } });
+    expect((await checksOf("re-branch")).some((c) => c.id === "branch_prediction")).toBe(false);
+    await send("re-branch");
+  });
+
   it("checks a first touch as it will read: a link inside a named value doesn't slip past", async () => {
     await tool("record_community_rule").handler({ community: "r/selfhosted", quote: "No spam or excessive self-promotion.", source: "https://www.reddit.com/r/selfhosted/about/rules", read_on: localDay(), agent: "claude" });
     await gtm.truth.setGtmOffer(P, (await gtm.truth.pages(P)).page, { offer: "Try it free at https://strelva.app" });
