@@ -584,8 +584,8 @@ export function Gallery() {
         <Section title="A race" note="Arms side by side in one frame: each arm's letter and number over its column, the verdict beside the frame's name. Keep stays quiet until an arm leads past 95%, then it's the one solid button.">
           <div className="grid gap-6">
             {RACES.map(([label, view]) => (
-              <State key={label} label={label} className="max-w-full overflow-x-auto pt-7">
-                <div className="relative h-[140px] w-[700px] shrink-0 rounded-[14px] border border-dashed border-(--frame-line) bg-background/35">
+              <State key={label} label={label} className="max-w-full overflow-x-auto">
+                <div className="relative mt-10 h-[140px] w-[700px] shrink-0 rounded-[14px] border border-dashed border-(--frame-line) bg-background/35">
                   <span className="absolute bottom-full left-0 mb-1.5 text-xs font-medium text-muted-foreground">{view.name}: A / B</span>
                   <RaceHead race={view} frame={RACE_FRAME} onKeep={noop} />
                 </div>
