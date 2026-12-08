@@ -4,7 +4,7 @@
 // that's out of date, writes the GTM, lapses approvals it should, and undoes; a pull request writes
 // nothing locally. No MCP tool ships.
 
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -282,6 +282,30 @@ describe("forking and shipping a frame", () => {
     expect(wrote).toEqual([{ file: "strelva.tract", text: d.files[0]?.after }]);
     expect(calls.some((c) => /^git push .*refs\/heads\/tract\/ship-pricing-fork-/.test(c))).toBe(true);
     expect(calls.some((c) => /^gh pr merge/.test(c))).toBe(false);
+  });
+  it("merges the ship into origin's copy by card, so what changed on origin since stays", async () => {
+    const f = await gtm.frames.fork(P, "pricing", { base: await rev(), value: { id: "promise", to: "Sell what your agent builds" } });
+    const page = await copyOf("pro-page-fork");
+    await gtm.assets.approve(P, "pro-page-fork", page?.hash ?? "");
+    const d = await gtm.frames.diff(P, f.frame, await rev());
+    // Origin moved on since this copy was pulled: its product name changed there.
+    const origin = readFileSync(file, "utf8").replace(/^name: .*$/m, "name: Renamed On Origin");
+    let pushed = "";
+    const run: GhRun = (cmd, args, cwd) => {
+      if (cmd === "git" && args[0] === "ls-remote") return "ref: refs/heads/main\tHEAD";
+      if (cmd === "git" && args[0] === "worktree" && args[1] === "add") {
+        const work = args[4] ?? "";
+        mkdirSync(work, { recursive: true });
+        writeFileSync(join(work, "strelva.tract"), origin);
+      }
+      if (cmd === "git" && args[0] === "add") pushed = readFileSync(join(cwd, args[2] ?? ""), "utf8");
+      if (cmd === "gh" && args[0] === "pr") return "https://github.com/acme/alpha/pull/8";
+      return "";
+    };
+    const r = await gtm.frames.ship(P, f.frame, { base: d.base, how: "pr", holds: [], run });
+    expect(r).toMatchObject({ ok: true, how: "pr" });
+    expect(pushed).toContain("name: Renamed On Origin");
+    expect(pushed).toContain("Sell what your agent builds");
   });
 });
 

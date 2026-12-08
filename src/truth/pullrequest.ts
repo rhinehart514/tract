@@ -6,10 +6,11 @@
 // made in a throwaway worktree off the remote's default branch, which is removed after.
 
 import { execFile, execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { GtmError } from "../shared/errors.ts";
+import { mergeFiles } from "./merge.ts";
 
 // How a command runs: git and gh, in a folder. Tests pass a fake gh through TRACT_GH.
 export type GhRun = (cmd: "git" | "gh", args: string[], cwd: string) => string;
@@ -61,6 +62,9 @@ export interface PullRequestDraft {
   // Relative to the repo root; already checked to stay inside it.
   file: string;
   text: string;
+  // The file as it was before this change, locally. Given, the change is merged by card into origin's
+  // copy (src/truth/merge.ts) instead of replacing it, so what changed on origin since stays.
+  before?: string;
   branch: string;
   title: string;
   body: string;
@@ -179,7 +183,13 @@ export const openPullRequest = (repo: string, draft: PullRequestDraft, run: GhRu
     branchName(draft.branch, wt.base);
     const target = join(wt.work, draft.file);
     mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, draft.text);
+    if (draft.before !== undefined && existsSync(target)) {
+      const base = join(dirname(wt.work), "base.tract");
+      const theirs = join(dirname(wt.work), "change.tract");
+      writeFileSync(base, draft.before);
+      writeFileSync(theirs, draft.text);
+      if (!mergeFiles(base, target, theirs, "this change")) writeFileSync(target, draft.text);
+    } else writeFileSync(target, draft.text);
     run("git", ["add", "--", draft.file], wt.work);
     try {
       return pushAndOpen(repo, wt, draft, run);
