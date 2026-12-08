@@ -164,7 +164,7 @@ export function EmptyBoard({ product, runner, requests, onReload, onAdd }: { pro
       {waiting ? (
         <div className="w-full px-4">
           <section aria-label="Waiting for an agent" className="mx-auto mb-2 max-w-md space-y-2 rounded-panel bg-background p-4 text-left shadow-card ring-1 ring-border/60">
-            <p className="text-sm text-foreground">Draft from the code waits for an agent.</p>
+            <p className="text-sm font-medium text-foreground">Draft from the code</p>
             <ConnectAgent cancelling={state.s === "cancelling"} onCancel={() => cancel(waiting.id)} />
           </section>
         </div>
