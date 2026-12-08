@@ -149,3 +149,24 @@ export const checkCopy = (t: CopyText, ctx: CheckContext): Verdict => {
   const checks = [...ch.limits(shown, ctx.meant), ...claimChecks, ...ruleChecks(ctx.rules, ctx.channel, ctx.audience, rendered), ...ch.craft(shown, ctx.firstTouch)];
   return { checks, claims: uses, blocking: checks.filter((c) => c.hard && !c.ok) };
 };
+
+// Facts a piece of copy uses that wait only on a person's yes (docs/done.md step 2): not confirmed yet,
+// or confirmed before the proof moved, with proof still there to read. Code-backed facts lock
+// themselves; one only the docs back can be confirmed right from the copy that uses it. A fact whose
+// proof is gone, or that has none, needs new proof first, so it isn't one of these.
+export const factsToConfirm = (uses: ClaimUse[], claims: Claim[]): Claim[] => {
+  const ids = new Set(uses.filter((u) => u.status !== "verified").map((u) => u.claimId));
+  return claims.filter((c) => ids.has(c.id) && c.anchor && (c.status === "unverified" || c.status === "stale") && !c.unchecked);
+};
+
+// Whether a person confirming those facts is all that stands between this copy and a green check:
+// the only hard check it fails is "Facts confirmed", and every fact behind it can be confirmed.
+export const onlyUnconfirmed = (v: Pick<Verdict, "blocking" | "claims">, claims: Claim[]): Claim[] | null => {
+  if (!v.blocking.length || v.blocking.some((c) => c.id !== "claims_verified")) return null;
+  const facts = factsToConfirm(v.claims, claims);
+  const waiting = new Set(v.claims.filter((u) => u.status !== "verified").map((u) => u.claimId));
+  return facts.length === waiting.size ? facts : null;
+};
+
+// The command a person runs to confirm them from a terminal. Agents can't: it asks the person (y/N).
+export const confirmCommand = (ids: string[]): string => `tract facts confirm ${ids.join(" ")}`;
