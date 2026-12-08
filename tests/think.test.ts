@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
-import { besideCard, CARD_W, intoFrame, isSaid, looseNotes, sessionBrief, type Openings } from "../src/core/think.ts";
+import { besideCard, CARD_W, intoFrame, isSaid, looseNotes, SECTION_HEAD, sessionBrief, type Openings } from "../src/core/think.ts";
 import type { ArchNode, Architecture } from "../src/core/types.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { memoryStore } from "../src/shared/store.ts";
@@ -88,6 +88,22 @@ describe("arrange_board", () => {
     const back = await board();
     for (const id of ["n1", "n2", "home"]) expect(back.nodes.find((n) => n.id === id)?.at).toEqual(was(id));
     expect(back.frames?.some((f) => f.id === "partners") ?? false).toBe(false);
+  });
+
+  it("moves a card into a section before the app ever tidied the board, below the section's heading", async () => {
+    const before = await board();
+    expect((before.frames ?? []).some((f) => f.label === "Market")).toBe(false);
+    await call("arrange_board", { moves: [{ card: "home", into: "Market" }], why: "Put the site with the market" });
+    const after = await board();
+    const market = after.frames?.find((f) => f.label === "Market");
+    expect(market).toMatchObject({ id: "lane-0", area: "intelligence" });
+    const at = after.nodes.find((n) => n.id === "home")?.at ?? [0, 0];
+    const [fx, fy] = market?.at ?? [0, 0];
+    expect(at[0]).toBeGreaterThanOrEqual(fx);
+    expect(at[1]).toBeGreaterThanOrEqual(fy + SECTION_HEAD);
+    // The same section again is the frame just made, not a second one.
+    await call("arrange_board", { moves: [{ card: "guides", into: "market" }], why: "And the guides" });
+    expect((await board()).frames?.filter((f) => f.label === "Market")).toHaveLength(1);
   });
 
   it("says where a card can't go", async () => {

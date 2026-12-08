@@ -3,7 +3,7 @@
 // the store and git, and hands the pieces in.
 
 import { clip, slugify } from "./text.ts";
-import type { ArchNode, Architecture } from "./types.ts";
+import type { Area, ArchNode, Architecture, BoardFrame } from "./types.ts";
 
 // A card's footprint on the board, as the app draws it (FreeCanvas: 260 wide). Notes run shorter,
 // but every card gets the same box here so nothing lands on top of anything.
@@ -45,13 +45,46 @@ export const belowNotes = (a: Architecture, ids: string[]): [number, number] => 
   return clearFrom(x, y, a.nodes);
 };
 
+// The board's five sections, in Tidy's order (lane-0 … lane-4), each with the colour (area) that makes
+// a frame that section. The app's columns (web/src/views/story/plain.ts) use the same titles and areas.
+export const SECTIONS = [
+  { title: "Market", area: "intelligence" },
+  { title: "Product", area: "strategy" },
+  { title: "Presence", area: "creative" },
+  { title: "Distribution", area: "distribution" },
+  { title: "Growth", area: "revenue" },
+] as const satisfies readonly { title: string; area: Area }[];
+// Room a section's frame keeps at its top for its heading and its band.
+export const SECTION_HEAD = 190;
+
+// Which section a frame is, the way the app reads it: one Tidy made (lane-0 … lane-4), one given a
+// section's colour, or one named for it. Null for any other frame.
+export const sectionOfFrame = (f: BoardFrame): number | null => {
+  const lane = f.id.startsWith("lane-") ? Number(f.id.slice(5)) : -1;
+  if (Number.isInteger(lane) && lane >= 0 && lane < SECTIONS.length) return lane;
+  const byArea = f.area ? SECTIONS.findIndex((s) => s.area === f.area) : -1;
+  if (byArea >= 0) return byArea;
+  const byName = SECTIONS.findIndex((s) => s.title.toLowerCase() === f.label.trim().toLowerCase());
+  return byName >= 0 ? byName : null;
+};
+
+// A section's frame on a board that has none for it yet: in open space to the right of everything,
+// named and coloured the way Tidy names it, so the app's first Tidy keeps what's put in it there.
+export const newSectionFrame = (a: Architecture, col: number): BoardFrame => {
+  const s = SECTIONS[col] ?? SECTIONS[0];
+  const [x, y] = openSpace(a);
+  return { id: `lane-${col}`, label: s.title, at: [Math.round(x), Math.round(y)], size: [CARD_W * 2 + GAP * 5, SECTION_HEAD + (CARD_H + GAP) * 3 + GAP * 2], area: s.area };
+};
+
 // The first clear spot inside a frame, row by row from its top left; below it when it's full.
-// `others` are the cards to keep clear of (the ones not moving).
-export const intoFrame = (frame: { at: [number, number]; size: [number, number] }, others: ArchNode[]): [number, number] => {
+// `others` are the cards to keep clear of (the ones not moving). A section's frame keeps its top
+// for its heading and band, so cards go below that.
+export const intoFrame = (frame: BoardFrame | { at: [number, number]; size: [number, number] }, others: ArchNode[]): [number, number] => {
   const [fx, fy] = frame.at;
   const [fw, fh] = frame.size;
   const pad = GAP * 2;
-  for (let y = fy + pad + GAP; y + CARD_H <= fy + fh; y += CARD_H + GAP)
+  const head = "id" in frame && sectionOfFrame(frame) !== null ? SECTION_HEAD : 0;
+  for (let y = fy + pad + GAP + head; y + CARD_H <= fy + fh; y += CARD_H + GAP)
     for (let x = fx + pad; x + CARD_W <= fx + fw; x += CARD_W + GAP) if (!overlaps(x, y, others)) return [Math.round(x), Math.round(y)];
   return clearFrom(fx + pad, fy + fh + GAP, others);
 };

@@ -7,7 +7,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
-import { belowNotes, besideCard, freeId, intoFrame, openSpace } from "../core/think.ts";
+import { belowNotes, besideCard, freeId, intoFrame, newSectionFrame, openSpace, sectionOfFrame, SECTIONS } from "../core/think.ts";
 import { AREAS, LINE_KINDS, NODE_KINDS, SURFACE_TYPES, type ArchEdge, type ArchNode, type Architecture, type BoardFrame } from "../core/types.ts";
 import { UNTRUSTED_NOTE } from "../core/evidence.ts";
 import { GtmError } from "../shared/errors.ts";
@@ -199,9 +199,23 @@ export const registerThinkTools = (server: McpServer, gtm: Gtm, people: PeopleSc
         const next: BoardFrame = { id: f.id, label: f.label ?? was?.label ?? f.id, at: f.at ?? was?.at ?? [0, 0], size: f.size ?? was?.size ?? [600, 400], ...((f.area ?? was?.area) ? { area: f.area ?? was?.area } : {}) };
         frames = was ? frames.map((x) => (x.id === f.id ? next : x)) : [...frames, next];
       }
+      // A section is found the way the app finds it (Tidy's frame, its colour, its name). A section with
+      // no frame yet gets one now, so moving into Market works before the app has ever tidied the board.
+      let madeFrames = false;
       const frameOf = (name: string) => {
         const t = name.trim().toLowerCase();
-        return frames.find((f) => f.id === t || f.label.toLowerCase() === t) ?? frames.find((f) => f.label.toLowerCase().startsWith(t));
+        const named = frames.find((f) => f.id === t || f.label.toLowerCase() === t);
+        if (named) return named;
+        const col = SECTIONS.findIndex((s) => s.title.toLowerCase() === t);
+        if (col >= 0) {
+          const held = frames.find((f) => sectionOfFrame(f) === col);
+          if (held) return held;
+          const made = newSectionFrame({ ...board, frames }, col);
+          frames = [...frames, made];
+          madeFrames = true;
+          return made;
+        }
+        return frames.find((f) => f.label.toLowerCase().startsWith(t));
       };
       const moving = new Set(moves.map((m) => m.card));
       // Placed one by one, each clear of the cards staying put and the ones already placed.
@@ -217,7 +231,7 @@ export const registerThinkTools = (server: McpServer, gtm: Gtm, people: PeopleSc
           at = besideCard({ ...board, nodes: placed }, m.beside);
         } else if (m.into) {
           const f = frameOf(m.into);
-          if (!f) throw new GtmError(`No frame or section "${m.into}". Frames: ${frames.map((x) => x.label).join(", ") || "none yet"}.`, 400, "no_frame");
+          if (!f) throw new GtmError(`No frame or section "${m.into}". Frames: ${frames.map((x) => x.label).join(", ") || "none yet"}. Sections: ${SECTIONS.map((x) => x.title).join(", ")}.`, 400, "no_frame");
           at = intoFrame(f, placed);
         } else throw new GtmError(`Say where "${m.card}" goes: at, beside or into.`, 400, "no_place");
         placed.push({ ...card, at });
@@ -226,7 +240,7 @@ export const registerThinkTools = (server: McpServer, gtm: Gtm, people: PeopleSc
       const agent = d.who(named);
       const runId = await d.runOf(product, agent, request_id);
       await gtm.baseline(product);
-      const change = await gtm.truth.arrangeByAgent(product, { moves: out, ...(frameOps?.length ? { frames } : {}) }, named, why.trim(), { run: runId });
+      const change = await gtm.truth.arrangeByAgent(product, { moves: out, ...(frameOps?.length || madeFrames ? { frames } : {}) }, named, why.trim(), { run: runId });
       await gtm.observe(product, agent, { run: runId });
       if (request_id) await gtm.requests.attach(request_id, why.trim(), named);
       await d.logRun(product, named, [], [`board:${change.at || "unchanged"}`]);

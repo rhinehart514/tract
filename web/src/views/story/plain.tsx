@@ -8,6 +8,7 @@ import type { Area, ArchNode, Bet, Claim, NodeKind, NodeStatus, Reading, Workspa
 import { cameBackWords, dayWords, OUTCOME_KINDS, shortLine, type Totals } from "@core/outcomes.ts";
 import { leadOf } from "@core/noise.ts";
 import { countShort } from "@core/lists.ts";
+import { SECTIONS } from "@core/think.ts";
 
 // A group: the kind of card it holds, its tag on a card ("Demand"), and its heading in the section.
 export type Group = { kind: NodeKind; label: string | null; title: string };
@@ -20,12 +21,13 @@ export type Column = { title: string; question: string; area: Area; groups: Grou
 // The stored kinds don't change; this is only how they're laid out. Tidy frames each section, so
 // a person can rename, merge or split them like any frame. Two groups aren't stored kinds: places
 // off the product's own site are Distribution's Channels, and the bet heads Growth (ProductView).
+// Titles and colours come from the board's sections in core, so arrange_board finds the same ones.
 export const COLUMNS: Column[] = [
-  { title: "Market", question: "Where can we win?", area: "intelligence", groups: [{ kind: "audience", label: null, title: "People" }, { kind: "intent", label: "Demand", title: "Demand" }, { kind: "competitor", label: "Rival", title: "Rivals" }] },
-  { title: "Product", question: "Why choose us?", area: "strategy", groups: [{ kind: "value", label: null, title: "Promises" }] },
-  { title: "Presence", question: "How the world meets us", area: "creative", groups: [{ kind: "surface", label: null, title: "Pages" }] },
-  { title: "Distribution", question: "How we reach people", area: "distribution", groups: [{ kind: "partner", label: null, title: "Partners" }, { kind: "loop", label: "Loop", title: "Loops" }] },
-  { title: "Growth", question: "Is it growing?", area: "revenue", groups: [{ kind: "conversion", label: null, title: "Steps" }] },
+  { ...SECTIONS[0], question: "Where can we win?", groups: [{ kind: "audience", label: null, title: "People" }, { kind: "intent", label: "Demand", title: "Demand" }, { kind: "competitor", label: "Rival", title: "Rivals" }] },
+  { ...SECTIONS[1], question: "Why choose us?", groups: [{ kind: "value", label: null, title: "Promises" }] },
+  { ...SECTIONS[2], question: "How the world meets us", groups: [{ kind: "surface", label: null, title: "Pages" }] },
+  { ...SECTIONS[3], question: "How we reach people", groups: [{ kind: "partner", label: null, title: "Partners" }, { kind: "loop", label: "Loop", title: "Loops" }] },
+  { ...SECTIONS[4], question: "Is it growing?", groups: [{ kind: "conversion", label: null, title: "Steps" }] },
 ];
 
 // Only things you build have a build status. People, needs and promises don't.
