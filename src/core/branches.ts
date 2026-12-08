@@ -113,7 +113,7 @@ export const branchesOf = (input: BranchInput): Branch[] => {
     const people = local;
     // People who paid through this branch's own copy: the payment that makes it mergeable.
     const paidHere = local.filter((r) => r.steps.some((s) => s.stage === "paid")).length;
-    const stages = { asked: 0, told: 0, tried: 0, paid: 0, left: 0 } as Record<RelationshipStage, number>;
+    const stages: Record<RelationshipStage, number> = { asked: 0, told: 0, tried: 0, paid: 0, left: 0 };
     // Reaching a stage means reaching every stage before it: someone who paid was also told.
     for (const r of local) for (const s of Object.keys(RANK) as RelationshipStage[]) if (RANK[s] <= RANK[r.stage] && s !== "left") stages[s]++;
     for (const r of local) if (r.stage === "left") stages.left++;
@@ -124,7 +124,7 @@ export const branchesOf = (input: BranchInput): Branch[] => {
 
     const bet = p.bet;
     const counts = bet ? (measureOf(bet.pass || bet.says)?.kind ?? null) : null;
-    const prediction = bet && (bet.says || bet.pass) ? { says: bet.says, pass: bet.pass, of: targetOf(bet.pass), counts: counts === "product" ? null : (counts as OutcomeKind | null), by: bet.by } : null;
+    const prediction = bet && (bet.says || bet.pass) ? { says: bet.says, pass: bet.pass, of: targetOf(bet.pass), counts: counts === "product" ? null : counts, by: bet.by } : null;
     // The count: what came back by ref, or for payments and sign-ups the people who reached that stage
     // (a payment typed in by hand against a person counts even without a ref), whichever is more.
     const byStage = prediction?.counts === "payment" ? paidHere : prediction?.counts === "signup" || prediction?.counts === "install" ? stages.tried : 0;

@@ -969,7 +969,7 @@ switch (cmd) {
     const known = await g.truth.list();
     const here = known.find((p) => p.dir === cwd)?.id;
     const words = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--why");
-    const P = (cmd === "merge" ? (words.length > 1 ? words[0] : here) : (words[0] ?? here)) as string | undefined;
+    const P = cmd === "merge" ? (words.length > 1 ? words[0] : here) : (words[0] ?? here);
     if (!P) fail(`Run this in a product's repo, or name one: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
     const product = P as string;
     await attempt(() => g.truth.repoOf(product));
@@ -982,7 +982,7 @@ switch (cmd) {
       })();
       const after = await attempt(() => g.mergeBranch(product, id as string, why));
       const b = after.find((x) => x.id === id);
-      await g.activity.record(product, { page: id as string, who: "you", kind: "page", said: `Merged “${b?.name ?? id}” into main` });
+      await g.activity.record(product, { page: id, who: "you", kind: "page", said: `Merged “${b?.name ?? id}” into main` });
       out(`✓ Merged “${b?.name ?? id}” into main. Its promise, price and buyer are the product's now; new branches start from them.`);
       break;
     }
