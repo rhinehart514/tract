@@ -14,6 +14,10 @@ import { proposalChanges, ripples, type NamedValueChange, type Ripple } from "./
 import { createPrices, type Prices } from "./signal/prices.ts";
 import { countingFor, racesOf } from "./core/race.ts";
 import { forkCards, keepArm, undoRaceStep, type ForkInput, type ForkResult } from "./truth/races.ts";
+import { dryRun, forkFrame, shipFrame, undoShip } from "./truth/ship.ts";
+import type { FrameFork, ShipDiff, ShipHow, ShipInput, ShipResult } from "./core/ship.ts";
+import type { FlagInput } from "./core/flagchecks.ts";
+import type { FrameValue } from "./core/types.ts";
 import { createBoardHistory } from "./truth/history.ts";
 import { createRunReviews, createViews, type BoardViews, type RunReview } from "./canvas/view.ts";
 import { basename } from "node:path";
@@ -173,6 +177,15 @@ export interface Gtm {
     keep(product: string, race: string, arm: Arm): Promise<{ step: string; said: string }>;
     undo(product: string, step: string): Promise<{ said: string }>;
   };
+  // A frame forked with one value changed, and shipped through a diff (src/truth/ship.ts). The person's
+  // alone: no MCP tool reaches these (docs/adr/0001).
+  frames: {
+    fork(product: string, frame: string, o: { base: string; value?: { id: FrameValue; to: string } | null }): Promise<FrameFork>;
+    diff(product: string, frame: string, seen: string | null): Promise<ShipDiff>;
+    // `run`: how git and gh run (tests pass a fake; the app never does).
+    ship(product: string, frame: string, o: { base: string; how: ShipHow; holds: string[]; run?: GhRun }): Promise<ShipResult>;
+    undo(product: string, step: string): Promise<{ said: string }>;
+  };
   // What the person is looking at in the app, and one run's review (src/canvas/view.ts).
   views: BoardViews;
   reviewRun(product: string, run: string): Promise<RunReview | null>;
@@ -290,18 +303,26 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
 
   // What the board's checks read (src/core/flagchecks.ts): the open GTM's board resolved, its copy and
   // facts, and what backs a number besides them (readings, what buyers said).
+  const flagInput = async (product: string): Promise<{ page: string; input: FlagInput }> => {
+    const board = await truth.architecture(product);
+    const offer = await truth.offer(product);
+    const { page } = await truth.pages(product);
+    const assets = await assetsOf(product);
+    const gtm = offer.gtms.find((g) => g.id === page) ?? { id: page, name: page, promise: offer.primaryPromise, offer: offer.offer, price: offer.price, audiences: offer.audiences, own: [] };
+    const claims = [...new Map([...offer.claims, ...offer.pricingTiers, ...offer.held].map((c) => [c.id, c])).values()];
+    const latest = await readings.latest(product);
+    const trail = [...Object.values(latest).flat().map((r) => `${r.label} ${r.value}`), ...(await quotesOf(product)).map((q) => q.quote)];
+    return { page, input: { board, cards: resolveCards({ board, offer: gtm, claims, assets, readings: latest, results: {}, bet: null, subjects: await truth.subjects(product) }), assets, claims, offer, gtm, trail, stripe: await stripeOf(product, claims) } };
+  };
+  // Shipping a frame (src/truth/ship.ts) reads what the checks read, against the file's revision now.
+  const shipPlace = async (product: string) => ({ db, product, file: await truth.fileOf(product), repo: await truth.repoOf(product), history: boardHistory });
+  const shipInput = async (product: string, frame: string, seen: string | null): Promise<ShipInput> => {
+    const rev = await truth.rev(product);
+    const { input } = await flagInput(product);
+    return { board: input.board, frame, rev, seen, gtm: input.gtm, claims: input.claims, assets: input.assets, stripe: input.stripe ?? {}, checks: input };
+  };
   const flags = createFlags(db, activity, {
-    async input(product) {
-      const board = await truth.architecture(product);
-      const offer = await truth.offer(product);
-      const { page } = await truth.pages(product);
-      const assets = await assetsOf(product);
-      const gtm = offer.gtms.find((g) => g.id === page) ?? { id: page, name: page, promise: offer.primaryPromise, offer: offer.offer, price: offer.price, audiences: offer.audiences, own: [] };
-      const claims = [...new Map([...offer.claims, ...offer.pricingTiers, ...offer.held].map((c) => [c.id, c])).values()];
-      const latest = await readings.latest(product);
-      const trail = [...Object.values(latest).flat().map((r) => `${r.label} ${r.value}`), ...(await quotesOf(product)).map((q) => q.quote)];
-      return { page, input: { board, cards: resolveCards({ board, offer: gtm, claims, assets, readings: latest, results: {}, bet: null, subjects: await truth.subjects(product) }), assets, claims, offer, gtm, trail, stripe: await stripeOf(product, claims) } };
-    },
+    input: flagInput,
     async resolves(product, id) {
       if ((await truth.architecture(product)).nodes.some((n) => n.id === id)) return true;
       const o = await truth.offer(product);
@@ -1236,6 +1257,12 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       fork: async (product, o) => (await truth.architecture(product), forkCards({ db, product, file: await truth.fileOf(product), history: boardHistory }, o)),
       keep: async (product, race, arm) => keepArm({ db, product, file: await truth.fileOf(product), history: boardHistory }, race, arm),
       undo: async (product, step) => undoRaceStep({ db, product, file: await truth.fileOf(product), history: boardHistory }, step),
+    },
+    frames: {
+      fork: async (product, frame, o) => (await truth.architecture(product), forkFrame(await shipPlace(product), frame, o)),
+      diff: async (product, frame, seen) => dryRun(await shipPlace(product), await shipInput(product, frame, seen)),
+      ship: async (product, frame, o) => shipFrame(await shipPlace(product), await shipInput(product, frame, o.base), o),
+      undo: async (product, step) => undoShip({ product, file: await truth.fileOf(product) }, step),
     },
     views: createViews(db),
     reviewRun: (product, run) =>

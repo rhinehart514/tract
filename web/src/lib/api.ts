@@ -10,6 +10,8 @@ import type { Relationship } from "@core/relationships.ts";
 import type { Things } from "@core/things.ts";
 import type { BoardOp, OpResult, Rev } from "@core/boardops.ts";
 import type { Flag, FlagCheck } from "@core/cards.ts";
+import type { FrameFork, ShipDiff, ShipHow, ShipResult } from "@core/ship.ts";
+import type { FrameValue } from "@core/types.ts";
 import type { Asset, AssetKind, AgentRequest, CodeChange, Bet, Connector, GtmChecks, PortfolioRow, Snapshot, You, SurfacePreview, Workspace, Offer, ProductSummary, Proposal, Signal, State, StrategyRule } from "@core/types.ts";
 import type { AppType } from "../../../src/server/http.ts";
 import type { BoardView, RunReview } from "../../../src/canvas/view.ts";
@@ -170,6 +172,21 @@ export const api = {
   forkCards: (product: string, cards: string[], name: string): Promise<{ race: string; step: string; said: string }> => call(r.products[":product"].races.fork.$post({ param: { product }, json: { cards, arms: 1, name } })),
   keepArm: (product: string, race: string, arm: "A" | "B" | "C" | "D"): Promise<{ step: string; said: string }> => call(r.products[":product"].races[":race"].keep.$post({ param: { product, race }, json: { arm } })),
   undoRace: (product: string, step: string): Promise<{ said: string }> => call(r.products[":product"].races.undo.$post({ param: { product }, json: { step } })),
+  // A frame forked with one value changed, and shipped through the diff the person read (core/ship.ts).
+  forkFrame: (product: string, frame: string, base: Rev, value: { id: FrameValue; to: string } | null): Promise<{ fork: FrameFork; said: string; workspace: Workspace }> =>
+    call(r.products[":product"].frames[":frame"].fork.$post({ param: { product, frame }, json: { base, value } })),
+  shipDiff: async (product: string, frame: string, base: Rev): Promise<ShipDiff> => {
+    const a = await call(r.products[":product"].frames[":frame"].ship.$post({ param: { product, frame }, json: { base, dry: true } }));
+    if (!a.diff) throw new ApiError("The server didn't send the diff.", "no_diff");
+    return a.diff;
+  },
+  // `holds`: the hold ids the person saw. A ship on an older picture comes back with the new diff instead.
+  ship: async (product: string, frame: string, base: Rev, how: ShipHow, holds: string[]): Promise<{ result: ShipResult; workspace: Workspace | null }> => {
+    const a = await call(r.products[":product"].frames[":frame"].ship.$post({ param: { product, frame }, json: { base, how, holds } }));
+    if (!a.result) throw new ApiError("The server didn't say how the ship went.", "no_result");
+    return { result: a.result, workspace: a.workspace };
+  },
+  undoShip: (product: string, frame: string, step: string): Promise<{ said: string; workspace: Workspace }> => call(r.products[":product"].frames[":frame"].ship.undo.$post({ param: { product, frame }, json: { step } })),
   // What the person is looking at, for get_view; and one run's review sheet (src/canvas/view.ts).
   setView: (product: string, view: BoardView): Promise<{ ok: true }> => call(r.products[":product"].view.$put({ param: { product }, json: view })),
   runReview: (product: string, run: string): Promise<RunReview> => call(r.products[":product"].runs[":run"].review.$get({ param: { product, run } })),

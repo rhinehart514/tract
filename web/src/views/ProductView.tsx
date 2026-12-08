@@ -37,7 +37,7 @@ import { countsItself } from "@core/binding.ts";
 import { Above, AboveLine, BAR_INPUT, type Command } from "./board/Bar";
 import { rebase } from "@core/architecture.ts";
 import type { AgentRequest, ArchNode, Architecture, BoardFrame, Asset, AssetKind, BoardChange, GtmChecks, NodeKind, Offer, Snapshot, Workspace } from "@core/types.ts";
-import { isRefKind } from "@core/types.ts";
+import { FRAME_VALUES, isRefKind } from "@core/types.ts";
 import { PlacePanel, type Placed } from "./story/lens/Place";
 import { RippleReview } from "./story/lens/RippleReview";
 import { lensLabel } from "./story/lens";
@@ -50,6 +50,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { toast } from "@/components/ui/toast";
 import { FlagBadge, FlagsProvider, type FlagsView } from "./board/Flags";
 import { RaceHead, raceNameFor, useRaces } from "./board/Race";
+import { FrameHead, ShipDrawer, useFrameShip } from "./board/ShipDrawer";
 import { NO_VIEW, type PanelView } from "@/lib/route";
 import { Tooltip } from "@/components/ui/tooltip";
 import { FreeCanvas, type CanvasHandle, type CardFace } from "@/components/signature/FreeCanvas";
@@ -337,10 +338,13 @@ export function ProductView({
   const [history, setHistory] = useState<{ undos: Snap[]; redos: Snap[] }>({ undos: [], redos: [] });
   // Races: fork cards into arms side by side, keep one arm (board/Race.tsx). Each fork or keep goes on
   // this undo stack as a server step, so ⌘Z and the toast's Undo take it back, copy included.
-  const races = useRaces(ws.product, onReload, setError, (race, said) => {
+  const serverStep = (race: string, said: string) => {
     setHistory((h) => ({ undos: [...h.undos.slice(-49), { id: nextEntry(), before: prod, after: prod, said, at: clock(), race }], redos: [] }));
     return () => window.dispatchEvent(new Event(UNDO_EVENT));
-  });
+  };
+  const races = useRaces(ws.product, onReload, setError, serverStep);
+  // A frame forked with one value changed (its step undoes like a race's), and shipped through its drawer.
+  const frameShip = useFrameShip({ ws, onReload, onError: setError, onStep: serverStep, onFocus: (id) => canvas.current?.focus(id) });
   // A toast says what changed, with Undo; a quiet edit (a move, a rename) takes any toast
   // away, so an Undo button only ever undoes the latest edit.
   // `from`: the board this edit replaces, when it isn't the one on screen (going back from a replay).
@@ -1797,6 +1801,10 @@ export function ProductView({
           } },
           { label: "Check this frame", disabled: !inside.length, run: () => runCheck({ frame: t.id }, `Checked ${f?.label ?? "the frame"}`) },
           "-",
+          { label: "Fork", disabled: !inside.length, run: () => frameShip.fork(t.id) },
+          ...FRAME_VALUES.map((k) => ({ label: `Fork with a different ${k}`, disabled: !inside.length, run: () => frameShip.fork(t.id, k) })),
+          { label: "Ship…", disabled: !inside.length, run: () => frameShip.setOpen(t.id) },
+          "-",
           { label: "Remove the frame (cards stay, its comments go)", danger: true, run: () => setFrames((prod.frames ?? []).filter((x) => x.id !== t.id), {}) },
         ],
       };
@@ -2162,7 +2170,7 @@ export function ProductView({
                   hoverBar={hoverBar}
                   frameExtra={(f, ls) => {
                     const r = ws.races?.find((x) => x.race === f.id);
-                    return r ? <RaceHead race={r} frame={f} scale={ls} busy={races.busy} onKeep={(arm) => races.keep(r.race, arm)} /> : null;
+                    return r ? <RaceHead race={r} frame={f} scale={ls} busy={races.busy} onKeep={(arm) => races.keep(r.race, arm)} /> : <FrameHead frame={f} scale={ls} ship={frameShip} onValue={(k, to) => setFrames((prod.frames ?? []).map((x) => (x.id === f.id ? { ...x, values: { ...x.values, [k]: to } } : x)), {})} />;
                   }}
                   bar={(tools) => (
                     <div className="flex flex-col items-center gap-2">
@@ -2285,6 +2293,15 @@ export function ProductView({
             ].sort((a, b) => b.at - a.at)}
           />
         </Sheet>
+        <ShipDrawer
+          ws={ws}
+          ship={frameShip}
+          onReload={onReload}
+          onError={setError}
+          onCard={(id) => showCards([id])}
+          onCheck={(frame) => runCheck({ frame }, "Checked the frame")}
+          onCopy={(id) => showAsset(id)}
+        />
         <RunReviewSheet
           product={ws.product}
           run={reviewing}

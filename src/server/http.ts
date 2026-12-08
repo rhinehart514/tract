@@ -29,8 +29,9 @@ import { checkStartable, expandHome, hookInstalled, installHook, startRepo } fro
 import { findRepos } from "./repos.ts";
 import { createLive } from "./live.ts";
 import { VIEW_LAYOUTS, VIEW_MODES } from "../canvas/view.ts";
-import { ASSET_KINDS, STAGES, RULE_KINDS } from "../core/types.ts";
+import { ASSET_KINDS, FRAME_VALUES, STAGES, RULE_KINDS } from "../core/types.ts";
 import { ARMS } from "../core/cards.ts";
+import { SHIP_HOWS, type ShipDiff, type ShipResult } from "../core/ship.ts";
 import { GtmError } from "../shared/errors.ts";
 import { serial } from "../shared/serial.ts";
 import type { WorkspaceStore } from "../core/store.ts";
@@ -627,6 +628,39 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     .post("/api/products/:product/races/undo", valid("json", z.object({ step: z.string().max(40) })), async (c) => {
       const P = c.req.param("product");
       const r = await gtm.races.undo(P, c.req.valid("json").step);
+      await gtm.observe(P, "you", { lead: r.said });
+      return c.json({ said: r.said, workspace: await ws(P) });
+    })
+    // A frame forked with one value changed, and shipped through the diff the person read (src/truth/ship.ts).
+    // Only here: no agent tool ships, forks-and-ships or opens the pull request (docs/adr/0001).
+    .post("/api/products/:product/frames/:frame/fork", valid("json", z.object({ base: z.string().max(64), value: z.object({ id: z.enum(FRAME_VALUES), to: z.string().max(300) }).nullable().optional() })), async (c) => {
+      const P = c.req.param("product");
+      const b = c.req.valid("json");
+      await gtm.baseline(P);
+      const fork = await gtm.frames.fork(P, c.req.param("frame"), { base: b.base, value: b.value ?? null });
+      const said = b.value ? `Forked the frame with a different ${b.value.id}` : "Forked the frame";
+      await gtm.observe(P, "you", { lead: said });
+      return c.json({ fork, said, workspace: await ws(P) });
+    })
+    .post(
+      "/api/products/:product/frames/:frame/ship",
+      valid("json", z.union([z.object({ base: z.string().max(64), dry: z.literal(true) }), z.object({ base: z.string().max(64), dry: z.literal(false).optional(), how: z.enum(SHIP_HOWS), holds: z.array(z.string().max(200)).max(200) })])),
+      async (c) => {
+        const P = c.req.param("product");
+        const frame = c.req.param("frame");
+        const b = c.req.valid("json");
+        // One shape either way: a dry run answers with the diff, a ship with how it went.
+        type Answer = { diff: ShipDiff | null; result: ShipResult | null; workspace: Awaited<ReturnType<typeof ws>> | null };
+        if (b.dry) return c.json<Answer>({ diff: await gtm.frames.diff(P, frame, b.base), result: null, workspace: null });
+        await gtm.baseline(P);
+        const result = await gtm.frames.ship(P, frame, { base: b.base, how: b.how, holds: b.holds });
+        if (result.ok && result.how === "apply") await gtm.observe(P, "you", { lead: "Shipped a frame to the GTM" });
+        return c.json<Answer>({ diff: null, result, workspace: result.ok ? await ws(P) : null });
+      },
+    )
+    .post("/api/products/:product/frames/:frame/ship/undo", valid("json", z.object({ step: z.string().max(40) })), async (c) => {
+      const P = c.req.param("product");
+      const r = await gtm.frames.undo(P, c.req.valid("json").step);
       await gtm.observe(P, "you", { lead: r.said });
       return c.json({ said: r.said, workspace: await ws(P) });
     })
