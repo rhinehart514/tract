@@ -767,12 +767,10 @@ export function ProductView({
           />
         }
         look={<CardLook node={n} onChange={(change, said) => patch(n.id, change, said)} />}
-        copy={
-          <div className="space-y-2">
-            {chips(ws.assets.filter((a) => a.card === n.id), false)}
-            <AddCopy kinds={ADD_KINDS} onAdd={(k) => startCopy(k, n.id)} />
-          </div>
-        }
+        copy={{
+          items: ws.assets.some((a) => a.card === n.id) ? chips(ws.assets.filter((a) => a.card === n.id), false) : null,
+          add: <AddCopy kinds={ADD_KINDS} onAdd={(k) => startCopy(k, n.id)} compact />,
+        }}
         flow={flowOf(n.id)}
         history={ws.activity.filter((a) => a.cards.includes(n.id))}
         working={(() => {
@@ -812,16 +810,7 @@ export function ProductView({
   );
 
   // The editor beside the open card (or the open copy), with the card's conversation under it.
-  const head = (title: string, close: () => void) => (
-    <header className="sticky top-0 z-raised flex h-11 shrink-0 items-center gap-2 bg-background pr-1.5 pl-4">
-      <h2 className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{title}</h2>
-      <Tooltip label="Close" keys="Esc">
-        <Button variant="ghost" size="icon" className="size-8" aria-label="Close" onClick={close}>
-          <X />
-        </Button>
-      </Tooltip>
-    </header>
-  );
+  const head = (title: string, close: () => void, name?: string) => <PanelHead title={title} name={name} onClose={close} />;
   const editor = (() => {
     if (asset) {
       const onBoard = asset.card && prod.nodes.some((n) => n.id === asset.card) ? asset.card : null;
@@ -844,7 +833,7 @@ export function ProductView({
       content: (
         <>
           {/* The name is edited at the top of the card itself, so the header says what kind of thing it is. */}
-          {head(kindWord(current.node.kind), () => select([]))}
+          {head(kindWord(current.node.kind), () => select([]), current.node.kind === "note" ? undefined : current.node.label)}
           {/* What the card proves and what to do next lead; how it looks waits, folded, above Delete. */}
           {/* The inspector's sections run edge to edge, each with its own gutter. */}
           <div className="pb-4">
@@ -2649,3 +2638,44 @@ export function ProductView({
   );
 }
 
+// The inspector's header: what kind of thing is open, and once its name has scrolled away under the
+// header, the name too (Linear's issue view), so a long panel never loses which card you're in.
+function PanelHead({ title, name, onClose }: { title: string; name?: string; onClose: () => void }) {
+  const mark = useRef<HTMLDivElement>(null);
+  const [past, setPast] = useState(false);
+  useEffect(() => {
+    const el = mark.current;
+    if (!el || !name) return;
+    // Measured against the panel that scrolls, less the header's own height.
+    let root: HTMLElement | null = el.parentElement;
+    while (root && !/(auto|scroll)/.test(getComputedStyle(root).overflowY)) root = root.parentElement;
+    const io = new IntersectionObserver(([e]) => setPast(Boolean(e && !e.isIntersecting && e.boundingClientRect.top < (e.rootBounds?.top ?? 0) + 44)), { root, rootMargin: "-44px 0px 0px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [name]);
+  return (
+    <>
+      <header className="sticky top-0 z-raised flex h-11 shrink-0 items-center gap-2 bg-background pr-1.5 pl-4">
+        <h2 className="flex min-w-0 flex-1 items-baseline gap-1.5 text-xs text-muted-foreground">
+          <span className="shrink-0">{title}</span>
+          {name && (
+            <span aria-hidden={!past} className={cn("min-w-0 truncate text-[13px] font-medium text-foreground transition-[opacity,translate] duration-150 ease-out", past ? "translate-y-0 opacity-100" : "translate-y-1 opacity-0")}>
+              {name}
+            </span>
+          )}
+        </h2>
+        <Tooltip label="Close" keys="Esc">
+          <Button variant="ghost" size="icon" className="size-8" aria-label="Close" onClick={onClose}>
+            <X />
+          </Button>
+        </Tooltip>
+      </header>
+      {/* Where the card's own name ends: once this passes under the header, the header says the name. */}
+      {name && (
+        <div aria-hidden="true" className="relative">
+          <div ref={mark} className="absolute top-7 h-px w-px" />
+        </div>
+      )}
+    </>
+  );
+}

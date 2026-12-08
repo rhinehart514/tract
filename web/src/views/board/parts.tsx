@@ -79,12 +79,19 @@ export function CardEditor({ label, line, onSave, onDone }: { label: string; lin
   );
 }
 
-export function AddCopy({ kinds, onAdd }: { kinds: AssetKind[]; onAdd: (k: AssetKind) => void }) {
+// Add copy to a card. Compact is the inspector's + at the right of its Copy row.
+export function AddCopy({ kinds, onAdd, compact = false }: { kinds: AssetKind[]; onAdd: (k: AssetKind) => void; compact?: boolean }) {
   return (
     <Menu>
-      <MenuTrigger render={<Button variant="ghost" size="sm" className="-ml-1" />}>
-        <Plus aria-hidden="true" /> Add copy
-      </MenuTrigger>
+      {compact ? (
+        <MenuTrigger render={<Button variant="ghost" size="icon" className="-mr-1.5 size-6" aria-label="Add copy" />}>
+          <Plus className="size-3.5" aria-hidden="true" />
+        </MenuTrigger>
+      ) : (
+        <MenuTrigger render={<Button variant="ghost" size="sm" className="-ml-1" />}>
+          <Plus aria-hidden="true" /> Add copy
+        </MenuTrigger>
+      )}
       <MenuContent>
         {kinds.map((k) => (
           <MenuItem key={k} onClick={() => onAdd(k)}>

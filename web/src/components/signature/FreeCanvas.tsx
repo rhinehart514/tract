@@ -1441,9 +1441,26 @@ export function FreeCanvas({
             const x = Math.max(-view.x / view.k + half, Math.min((size.w - view.x) / view.k - half, (left + right) / 2));
             // Above the selection; when a frame's name sits just above it, above the name instead.
             const under = frames.filter((f) => f.at[0] < right && f.at[0] + f.size[0] > left && f.at[1] <= y && y - f.at[1] < 56 / view.k);
-            const top = under.length ? Math.min(y, ...under.map((f) => f.at[1] - 26)) : y;
+            // The same for a group's heading ("People 3"): it sits just above its top card, so a bar over
+            // that card would cover it.
+            const ls = 1 / Math.min(1, Math.max(view.k, 0.45));
+            const heads = items
+              .filter((i) => sel.has(i.id))
+              .flatMap((i) => {
+                const f = frameOf(i.at, frames);
+                const lane = f ? sectionOf(f) : null;
+                if (!f || lane === null) return [];
+                const [c, gi] = laneOf(i.kind);
+                if (c !== lane) return [];
+                const above = items.some((o) => o.id !== i.id && o.at[1] < i.at[1] && frameOf(o.at, [f])?.id === f.id && laneOf(o.kind)[0] === c && laneOf(o.kind)[1] === gi);
+                return above ? [] : [i.at[1] - 6 - 18 * ls];
+              });
+            const top = Math.min(y, ...under.map((f) => f.at[1] - 26), ...heads);
+            // Over a heading the bar sits close to it, inside the room Tidy leaves between the section's
+            // question and the group, rather than reaching up onto the question.
+            const gap = heads.length && top === Math.min(...heads) ? 2 : 12;
             return (
-              <div ref={measureBar} data-bar className="absolute z-card-drag" style={{ left: x, top, transform: `translate(-50%, calc(-100% - ${12 / view.k}px)) scale(${1 / view.k})`, transformOrigin: "50% 100%" }} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+              <div ref={measureBar} data-bar className="absolute z-card-drag" style={{ left: x, top, transform: `translate(-50%, calc(-100% - ${gap / view.k}px)) scale(${1 / view.k})`, transformOrigin: "50% 100%" }} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
                 {selectionBar(selected)}
               </div>
             );
