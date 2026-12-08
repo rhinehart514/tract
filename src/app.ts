@@ -56,6 +56,7 @@ import { claimsUsed, quoted, renderCitations, writtenOnly } from "./core/claimte
 import { INDEX, placesNamed } from "./core/distribution.ts";
 import { fillInstruction, fillPrefix, jobKey, listCounts, parseJob, type Job, type JobRun, type ListInfo, type ListRow } from "./core/lists.ts";
 import { isWebUrl } from "./core/ref.ts";
+import { branchesOf, type Branch } from "./core/branches.ts";
 // Every channel's length and count limits, by check id.
 const LIMIT_IDS = new Set(Object.values(INDEX).flatMap((r) => r.limits.map((l) => l.id)));
 import { ClaimChange } from "./truth/index.ts";
@@ -95,6 +96,11 @@ export interface Gtm {
   // Where each person or company stands with a product, derived from signals, copy that went to them
   // and results tied to them (core/relationships.ts). People data: for this machine only.
   relationships(product: string, today?: string): Promise<Relationship[]>;
+  // Main and its branches (every GTM page), each with its people, its prediction against what came
+  // back, and what Tract would do: keep, kill or merge (core/branches.ts, adr 0023).
+  branches(product: string, today?: string): Promise<Branch[]>;
+  // A person's call: fold a branch someone paid on into main. Refused when nobody has paid.
+  mergeBranch(product: string, id: string, why: string): Promise<Branch[]>;
   // What came back for a product: every outcome, totals per copy, and the bet's count from them.
   results(product: string, o?: { ref?: string }): Promise<{ outcomes: Outcome[]; byAsset: Record<string, Totals>; bet: (BetCount & { says: string }) | null }>;
 
@@ -572,6 +578,23 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       signals: await signal.signals({ product }),
       copy: (given ?? (await assetsOf(product))).map((a) => ({ id: a.id, title: a.title, to: a.to, replies: a.replies, delivered: a.delivered, items: a.items.map((i) => ({ key: i.key, to: i.to, delivered: i.delivered })) })),
       outcomes: (await outcomes.list(product)).flatMap((o) => (whose.has(o.id) ? [{ ...o, entityId: whose.get(o.id) ?? null }] : [])),
+    });
+  };
+  // Main and its branches, read fresh: pages, the finds pinned to each page's cards, copy per page, and
+  // what came back by ref.
+  const branchesFor = async (product: string, today = localDay()): Promise<Branch[]> => {
+    const assets = await assetsOf(product);
+    const [{ pages, page }, boards, evidence, merged, results, rels] = await Promise.all([truth.pages(product), truth.boards(product), truth.evidence(product), truth.merged(product), outcomes.list(product), relationshipsFor(product, today, assets)]);
+    return branchesOf({
+      pages,
+      open: page,
+      boards,
+      evidence,
+      merged,
+      relationships: rels,
+      copy: assets.map((a) => ({ id: a.id, gtm: a.gtm, delivered: a.delivered, items: a.items.map((i) => ({ delivered: i.delivered })) })),
+      outcomes: results.map((o) => ({ id: o.id, kind: o.kind, asset: o.asset, observedAt: o.observedAt })),
+      today,
     });
   };
   // You asked, we shipped: people still at "asked" whose theme a commit or copy that went out since
@@ -1174,6 +1197,14 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       return { ...r, entity };
     },
     relationships: (product, today) => relationshipsFor(product, today),
+    branches: (product, today) => branchesFor(product, today),
+    mergeBranch: async (product, id, why) => {
+      const b = (await branchesFor(product)).find((x) => x.id === id);
+      if (!b) throw new GtmError(`No branch "${id}".`, 404, "no_page");
+      if (!b.mergeable) throw new GtmError(b.main ? "Main can't be merged into itself." : b.merged ? `“${b.name}” is already merged.` : `Nobody has paid on “${b.name}” yet. A branch merges on a payment.`, 422, "not_mergeable");
+      await truth.mergePage(product, id, localDay(), why);
+      return branchesFor(product);
+    },
     async results(product, o = {}) {
       const all = await outcomes.list(product, o);
       return { outcomes: all, byAsset: totalsByAsset(all), bet: o.ref ? null : await betCount(product) };

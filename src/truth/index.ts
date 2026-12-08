@@ -13,7 +13,7 @@ import { json, num, str, type Sql } from "../shared/sql.ts";
 import { writtenOnly } from "../core/claimtext.ts";
 import { addressFingerprint, parseAnchor, readAnchor, type WebProof, type WebRead } from "./anchors.ts";
 import { applyByAgent, arrangeByAgent, keepChange, type Arrangement, listAllHistory, listHistory, readProduction, undoAgent, writeProduction } from "./architecture.ts";
-import { addPage, listPages, openPage, removePage, renamePage, undoOnPage } from "./pages.ts";
+import { addPage, listPages, mergedPages, mergePage, openPage, removePage, renamePage, undoOnPage } from "./pages.ts";
 import { addSubjects, claimHistory, dropClaimVersion, findTract, mergeSubjectsIn, readDoc, readSubjects, readTruth, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, applyOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
 import { findSubject } from "../core/subjects.ts";
 import { slugify } from "../core/text.ts";
@@ -150,6 +150,9 @@ export interface ProductTruth {
   addPage(product: string, name: string, copy: boolean): Promise<string>;
   renamePage(product: string, id: string, name: string): Promise<void>;
   removePage(product: string, id: string): Promise<void>;
+  // Branches merged into main, by page id. Merging is a person's call, after someone paid (adr 0023).
+  merged(product: string): Promise<Record<string, { on: string; why: string }>>;
+  mergePage(product: string, id: string, on: string, why: string): Promise<void>;
   // Human-only: a GTM's own promise, price, offer line or groups of buyers. Empty takes one back.
   setGtmOffer(product: string, gtm: string, fields: z.output<typeof GtmOfferEdit>): Promise<void>;
   // Every GTM's board by page id: copy on a GTM finds its card there.
@@ -659,6 +662,8 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     pages: async (product) => listPages(await fileOf(product)),
     openPage: async (product, id) => openPage(await fileOf(product), id),
     addPage: async (product, name, copy) => addPage(await fileOf(product), name, copy),
+    merged: async (product) => mergedPages(await fileOf(product)),
+    mergePage: async (product, id, on, why) => mergePage(await fileOf(product), id, on, why),
     renamePage: async (product, id, name) => renamePage(await fileOf(product), id, name),
     removePage: async (product, id) => removePage(await fileOf(product), id),
     setGtmOffer: async (product, gtm, fields) => writeOfferFields(readTruth(await repoOf(product)), { ...fields, gtm }),

@@ -28,6 +28,8 @@
 //                                 log one result by hand (visit, signup, payment, reply, install, booking, call, donation, listing, subscriber, other)
 //   tract results pull [product]  read the tools you granted for results by ref since the last pull (Haiku, $0.10 cap)
 //   tract people [product] [--json]     where each person or company stands: asked, told, tried, paid, left, quiet
+//   tract branches [product] [--json]   main and its branches: people, the prediction against what came back, keep, kill or merge
+//   tract merge [product] <branch> [--why "..."]   fold a branch someone paid on into main (your call, never an agent's)
 //   tract share <product> <product>...  these products are one business: their agents may read each other's people
 //   tract share --off <product>   take a product out of its group again (`tract share` lists the groups)
 //   tract budget [dollars]        the daily budget for agent work across every product, and what's spent today
@@ -42,6 +44,7 @@
 import { execFile, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
 import { homedir } from "node:os";
+import { branchLine } from "./core/branches.ts";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
@@ -915,6 +918,45 @@ switch (cmd) {
     out(last ? `Last pulled ${last.at.slice(0, 16)}.` : "Never pulled: tract results pull.");
     break;
   }
+  // Git for your market (adr 0023): main and its branches, each with its people and its prediction
+  // against what came back. `tract merge <branch>` is a person's call, after someone paid.
+  case "branches":
+  case "merge": {
+    const g = await gtm();
+    if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
+    const known = await g.truth.list();
+    const here = known.find((p) => p.dir === cwd)?.id;
+    const words = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--why");
+    const P = (cmd === "merge" ? (words.length > 1 ? words[0] : here) : (words[0] ?? here)) as string | undefined;
+    if (!P) fail(`Run this in a product's repo, or name one: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
+    const product = P as string;
+    await attempt(() => g.truth.repoOf(product));
+    if (cmd === "merge") {
+      const id = words.at(-1);
+      if (!id || (words.length === 1 && !here)) fail("Say which branch: tract merge <branch>. tract branches lists them.");
+      const why = (() => {
+        const i = args.indexOf("--why");
+        return i >= 0 ? (args[i + 1] ?? "") : "";
+      })();
+      const after = await attempt(() => g.mergeBranch(product, id as string, why));
+      const b = after.find((x) => x.id === id);
+      await g.activity.record(product, { page: id as string, who: "you", kind: "page", said: `Merged “${b?.name ?? id}” into main` });
+      out(`✓ Merged “${b?.name ?? id}” into main. Its promise, price and buyer are the product's now; new branches start from them.`);
+      break;
+    }
+    const bs = await g.branches(product);
+    if (args.includes("--json")) {
+      out(JSON.stringify(bs, null, 2));
+      break;
+    }
+    for (const b of bs) {
+      out(`${b.open ? "*" : " "} ${branchLine(b)}`);
+      out(`    ${b.verdict.says}`);
+      if (b.recommend) out(`    Tract would ${b.recommend.act}: ${b.recommend.why}`);
+    }
+    if (bs.length < 2) out("\nOnly main so far. Try a buyer, promise or price without touching it: in the app, Branch; or ask your agent to fork_gtm.");
+    break;
+  }
   case "people": {
     const g = await gtm();
     if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
@@ -1081,5 +1123,5 @@ switch (cmd) {
     break;
   }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, start, init, open, status, digest, check, ci, watch, hooks, proof, facts, change, changes, context, mcp, connect, register, channels, outcomes, results, people, share, budget, subjects, store, doctor.`);
+    fail(`Unknown command "${cmd}". Try: setup, start, init, open, status, digest, check, ci, watch, hooks, proof, facts, change, changes, context, mcp, connect, register, channels, outcomes, results, people, branches, merge, share, budget, subjects, store, doctor.`);
 }

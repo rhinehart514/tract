@@ -1,0 +1,161 @@
+// Branches: git for your market (docs/adr/0023). Main is what's proven; each other GTM page is a
+// branch, a bet on a buyer, a promise and a path with a written prediction (its bet). Real people's
+// responses are its checks, and a payment makes it mergeable. Derived on read from the pages, the
+// finds pinned to each page's cards, the copy written for each page and what came back by its refs.
+// Nothing here is stored.
+//
+// Pure: no Node imports (docs/adr/0017).
+
+import { targetOf } from "./bet.ts";
+import { measureOf, type OutcomeKind } from "./outcomes.ts";
+import type { Relationship, RelationshipStage } from "./relationships.ts";
+import type { PageInfo } from "./types.ts";
+
+export const MAIN_BRANCH = "main";
+
+// Judge a branch against its prediction once it's had this long since its first touch went out.
+export const JUDGE_DAYS = 7;
+// Fewer people reached than this and any verdict is directional: too few to call either way.
+export const SMALL_SAMPLE = 20;
+
+export type BranchStatus = "draft" | "live" | "killed" | "merged";
+
+export interface BranchInput {
+  pages: PageInfo[];
+  // Which page is open in the app.
+  open: string;
+  // Each page's cards, by page id.
+  boards: Record<string, { nodes: { id: string }[] }>;
+  // Finds pinned to cards, by card id (arch_evidence).
+  evidence: Map<string, number[]>;
+  relationships: Pick<Relationship, "entity" | "stage" | "steps">[];
+  // Copy and the page it was written for. Null: written before pages had their own offers, so main.
+  copy: { id: string; gtm: string | null; delivered: { on: string } | null; items: { delivered: { on: string } | null }[] }[];
+  // What came back, with the copy its ref names (null: a ref that names no copy).
+  outcomes: { id: number; kind: OutcomeKind; asset: string | null; observedAt: string }[];
+  // Pages folded into main, by page id.
+  merged: Record<string, { on: string; why: string }>;
+  // YYYY-MM-DD.
+  today: string;
+}
+
+export interface Branch {
+  id: string;
+  name: string;
+  main: boolean;
+  open: boolean;
+  status: BranchStatus;
+  // Its offer, as PageInfo has it.
+  offer: PageInfo["offer"];
+  // What it predicts: the bet's words, its pass line, the number in it, what it counts and by when.
+  prediction: { says: string; pass: string; of: number | null; counts: OutcomeKind | null; by: string } | null;
+  // How many people are on it, and how many reached each stage (a person counts once, at their furthest).
+  people: number;
+  stages: Record<RelationshipStage, number>;
+  // What came back by its refs, by kind.
+  results: Partial<Record<OutcomeKind, number>>;
+  // The number its prediction counts, so far.
+  n: number;
+  // The first day a touch from it went out, and how many days ago.
+  since: string | null;
+  days: number | null;
+  // Someone paid: it can be merged into main.
+  mergeable: boolean;
+  // Prediction against what happened, in one plain line, and how it reads.
+  verdict: { says: string; tone: "early" | "ahead" | "behind" | "none" | "done"; directional: boolean };
+  // What Tract would do, never done for the person: keep going, kill it, or merge it.
+  recommend: { act: "keep" | "kill" | "merge"; why: string } | null;
+  merged: { on: string; why: string } | null;
+}
+
+const RANK: Record<RelationshipStage, number> = { asked: 0, told: 1, tried: 2, paid: 3, left: 4 };
+const day = (s: string): string => s.slice(0, 10);
+const daysBetween = (from: string, to: string): number => Math.round((Date.parse(day(to)) - Date.parse(day(from))) / 86_400_000);
+
+// The page a piece of copy belongs to: its own, or main for copy from before pages.
+const pageOfCopy = (gtm: string | null, ids: Set<string>, main: string): string => (gtm && ids.has(gtm) ? gtm : main);
+
+export const branchesOf = (input: BranchInput): Branch[] => {
+  const ids = new Set(input.pages.map((p) => p.id));
+  const main = ids.has(MAIN_BRANCH) ? MAIN_BRANCH : (input.pages[0]?.id ?? MAIN_BRANCH);
+  // The page each copy id is for, and the first day anything it carried went out.
+  const copyPage = new Map(input.copy.map((c) => [c.id, pageOfCopy(c.gtm, ids, main)]));
+  const firstOut = new Map<string, string>();
+  for (const c of input.copy) {
+    const page = copyPage.get(c.id) ?? main;
+    for (const on of [c.delivered?.on, ...c.items.map((i) => i.delivered?.on)].filter((x): x is string => !!x)) {
+      const was = firstOut.get(page);
+      if (!was || day(on) < day(was)) firstOut.set(page, day(on));
+    }
+  }
+  // The page each find is pinned to, through the cards on that page's board. A fork copies its cards
+  // with their ids, so a card on several pages belongs to the first one in the file that has it (where
+  // it started): a branch's own people are on cards it made, not ones it inherited.
+  const cardPage = new Map<string, string>();
+  for (const p of input.pages) for (const n of input.boards[p.id]?.nodes ?? []) if (!cardPage.has(n.id)) cardPage.set(n.id, p.id);
+  const signalPage = new Map<number, string>();
+  for (const [card, page] of cardPage) for (const s of input.evidence.get(card) ?? []) if (!signalPage.has(s)) signalPage.set(s, page);
+  const outcomePage = new Map(input.outcomes.flatMap((o) => (o.asset !== null && copyPage.has(o.asset) ? [[o.id, copyPage.get(o.asset) as string] as const] : [])));
+
+  return input.pages.map((p): Branch => {
+    // A person is on the branch when a find of theirs is pinned to its cards, or its copy reached them.
+    const people = input.relationships.filter((r) =>
+      r.steps.some((s) => (s.ref.signal !== undefined && signalPage.get(s.ref.signal) === p.id) || (s.ref.asset !== undefined && copyPage.get(s.ref.asset) === p.id) || (s.ref.outcome !== undefined && outcomePage.get(s.ref.outcome) === p.id)),
+    );
+    // People who paid through this branch's own copy: the payment that makes it mergeable.
+    const paidHere = people.filter((r) => r.steps.some((s) => s.stage === "paid" && s.ref.outcome !== undefined && outcomePage.get(s.ref.outcome) === p.id)).length;
+    const stages = { asked: 0, told: 0, tried: 0, paid: 0, left: 0 } as Record<RelationshipStage, number>;
+    // Reaching a stage means reaching every stage before it: someone who paid was also told.
+    for (const r of people) for (const s of Object.keys(RANK) as RelationshipStage[]) if (RANK[s] <= RANK[r.stage] && s !== "left") stages[s]++;
+    for (const r of people) if (r.stage === "left") stages.left++;
+
+    const results: Partial<Record<OutcomeKind, number>> = {};
+    for (const o of input.outcomes) if (o.asset !== null && copyPage.get(o.asset) === p.id) results[o.kind] = (results[o.kind] ?? 0) + 1;
+
+    const bet = p.bet;
+    const counts = bet ? (measureOf(bet.pass || bet.says)?.kind ?? null) : null;
+    const prediction = bet && (bet.says || bet.pass) ? { says: bet.says, pass: bet.pass, of: targetOf(bet.pass), counts: counts === "product" ? null : (counts as OutcomeKind | null), by: bet.by } : null;
+    // The count: what came back by ref, or for payments and sign-ups the people who reached that stage
+    // (a payment typed in by hand against a person counts even without a ref), whichever is more.
+    const byStage = prediction?.counts === "payment" ? paidHere : prediction?.counts === "signup" || prediction?.counts === "install" ? stages.tried : 0;
+    const n = prediction?.counts ? Math.max(results[prediction.counts] ?? 0, byStage) : (bet?.n ?? 0);
+
+    const since = firstOut.get(p.id) ?? null;
+    const days = since ? daysBetween(since, input.today) : null;
+    const after = days === null ? "" : days === 0 ? "on day one" : `after ${days} day${days === 1 ? "" : "s"}`;
+    const mergedInfo = input.merged[p.id] ?? null;
+    const isMain = p.id === main;
+    const status: BranchStatus = mergedInfo ? "merged" : bet?.stage === "killed" ? "killed" : since ? "live" : "draft";
+    const mergeable = !isMain && !mergedInfo && (paidHere > 0 || (results.payment ?? 0) > 0);
+    const directional = stages.told < SMALL_SAMPLE;
+
+    const verdict = ((): Branch["verdict"] => {
+      if (status === "merged") return { says: `Merged into main ${mergedInfo?.on ?? ""}`.trim(), tone: "done", directional: false };
+      if (status === "killed") return { says: "Killed", tone: "done", directional: false };
+      if (!prediction) return { says: "No prediction yet: write what you expect before anything goes out.", tone: "none", directional };
+      if (!since) return { says: `Predicts ${prediction.pass || prediction.says}. Nothing has gone out yet.`, tone: "early", directional };
+      const of = prediction.of;
+      const late = prediction.by && input.today > prediction.by;
+      if (of !== null && n >= of) return { says: `${n} of ${of}: the prediction held${directional ? " (directional: fewer than 20 people reached)" : ""}.`, tone: "ahead", directional };
+      if ((days ?? 0) < JUDGE_DAYS && !late) return { says: `${n}${of !== null ? ` of ${of}` : ""} ${after}. Too early to call: judge at day ${JUDGE_DAYS}.`, tone: "early", directional };
+      return { says: `${n}${of !== null ? ` of ${of}` : ""} ${after}${late ? `, past its date (${prediction.by})` : ""}: behind the prediction${directional ? " (directional: fewer than 20 people reached)" : ""}.`, tone: "behind", directional };
+    })();
+
+    const recommend = ((): Branch["recommend"] => {
+      if (isMain || status === "merged" || status === "killed") return null;
+      if (mergeable) return { act: "merge", why: `${Math.max(paidHere, results.payment ?? 0)} paid through it. Merge folds its buyer, promise and price into main.` };
+      if (verdict.tone === "behind") {
+        // A big gap is a kill; a small one on a small sample is keep and reach more people.
+        const gap = prediction?.of ? n / prediction.of : 0;
+        return gap < 0.34 ? { act: "kill", why: "A big gap. Killing it frees its sends for another branch." } : { act: "keep", why: "Close enough to keep going: reach more people." };
+      }
+      return null;
+    })();
+
+    return { id: p.id, name: p.name, main: isMain, open: p.id === input.open, status, offer: p.offer, prediction, people: people.length, stages, results, n, since, days, mergeable, verdict, recommend, merged: mergedInfo };
+  });
+};
+
+// A branch's line in a list: "Landlords at $295 · 12 people · 2 of 3 paid · live 9 days".
+export const branchLine = (b: Branch): string =>
+  [b.main ? `${b.name} (main)` : b.name, `${b.people} ${b.people === 1 ? "person" : "people"}`, b.prediction?.of !== null && b.prediction ? `${b.n} of ${b.prediction.of}` : "", b.status === "live" && b.days !== null ? `live ${b.days} day${b.days === 1 ? "" : "s"}` : b.status].filter(Boolean).join(" · ");
