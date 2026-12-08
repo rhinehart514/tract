@@ -1,5 +1,7 @@
 # The visual GTM canvas: architecture spec
 
+What's built now, kept current: [../canvas.md](../canvas.md). This file is the design and its reasoning.
+
 A spec, not a decision. It answers a brief for "a local-first, Git-backed visual GTM canvas inside the repo,
 with an MCP server for coding agents", and maps it onto what Tract already is. The parts that need Jacob's
 yes are listed at the end. Written 2026-12-07 against `main` at `23c7ebb`.
