@@ -338,7 +338,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
   const adoptVersions = (file: string): void => {
     const d = readDoc(file);
     if (!Object.keys(d.versions).length) return;
-    for (const [name, v] of Object.entries(d.versions)) if (v.by !== "you") applyByAgent(file, v.board as Architecture, v.by, v.description || name);
+    for (const [name, v] of Object.entries(d.versions)) if (v.by !== "you") applyByAgent(file, v.board, v.by, v.description || name);
     updateDoc(file, (x) => {
       const mine = Object.entries(x.versions).filter(([, v]) => v.by === "you");
       if (mine.length) {
@@ -664,8 +664,8 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     setGtmOffer: async (product, gtm, fields) => writeOfferFields(readTruth(await repoOf(product)), { ...fields, gtm }),
     async boards(product) {
       const d = readDoc(await fileOf(product));
-      const out: Record<string, Pick<Architecture, "nodes" | "edges">> = { [d.page]: d.board as Architecture };
-      for (const p of d.pages) if (p.id !== d.page) out[p.id] = (p.board ?? { nodes: [], edges: [] }) as Architecture;
+      const out: Record<string, Pick<Architecture, "nodes" | "edges">> = { [d.page]: d.board };
+      for (const p of d.pages) if (p.id !== d.page) out[p.id] = p.board ?? { nodes: [], edges: [] };
       return out;
     },
     subjects: async (product) => readSubjects(await fileOf(product)),
@@ -685,7 +685,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       const p = toProposal(r);
       if (p.status !== "open") throw new GtmError("Already decided.", 409, "decided");
       // What the fact said before this decision, so Activity can say what changed.
-      const claimId = p.kind === "fact" || p.kind === "claim" ? String((p.payload as { claim?: string }).claim ?? "") : "";
+      const claimId = p.kind === "fact" || p.kind === "claim" ? ((p.payload as { claim?: string }).claim ?? "") : "";
       const was = claimId ? readTruth(await repoOf(p.product)).claims.find((c) => c.id === claimId)?.text : undefined;
       if (decision === "accepted") {
         if (p.kind === "rule") {

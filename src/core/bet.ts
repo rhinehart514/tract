@@ -169,7 +169,9 @@ export const paceWords = (p: Pace): string => {
       return `Too early to tell: ${p.daysIn}d in, ${p.n} so far.`;
     case "unknown":
       return !p.of ? "Write a number in the stop rule to see the chance of passing." : p.daysLeft === null ? "Give the test a date to see the chance of passing." : "Count once to see the chance of passing.";
-    default:
+    case "ahead":
+    case "behind":
+    case "on-pace":
       if (p.daysLeft === 0) return `Ends today at ${p.n} of ${p.of}.`;
       if (p.amount || p.chance === null) return `${p.n} so far in ${p.daysIn}d. At that rate, about ${p.projected} of ${p.of} by ${dayWords(p.by)}; amounts vary too much to give odds.`;
       return `${upper(oddsWords(p.chance))} chance of reaching ${p.of} by ${dayWords(p.by)}. ${p.n} so far, in ${p.daysIn}d.`;
@@ -188,7 +190,9 @@ const rateWords = (p: Pace): string => {
       return p.daysIn !== null && p.daysIn >= 7 ? "Count a full week to see the chance of passing." : `Too early to tell: no full week yet, ${p.n} so far this week.`;
     case "unknown":
       return !p.of ? "Write a number in the stop rule to see the chance of passing." : "Give the test a date to see the chance of passing.";
-    default:
+    case "ahead":
+    case "behind":
+    case "on-pace":
       if (p.amount || p.chance === null) return `${p.n} in the latest full week, against ${p.of} a week.`;
       return `${upper(oddsWords(p.chance))} chance a week reaches ${p.of} by ${dayWords(p.by)}. ${p.n} in the latest full week.`;
   }

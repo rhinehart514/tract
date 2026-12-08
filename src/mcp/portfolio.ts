@@ -94,7 +94,7 @@ export const decisionsOut = (decisions: Decision[], o: { detail?: boolean; offse
   decisions.map((d, i) => {
     const { group, ...rest } = d;
     const clean = (x: Decision) => (o.hide?.(x.product) && (x.kind === "find" || x.kind === "asked") ? { ...x, title: x.kind === "find" ? "Someone said something that waits for an answer" : "People asked for what shipped", sub: "" } : x);
-    const { score, ...one } = clean(rest as Decision);
+    const { score, ...one } = clean(rest);
     return {
       rank: (o.offset ?? 0) + i + 1,
       ...one,

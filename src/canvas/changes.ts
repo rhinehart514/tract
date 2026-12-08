@@ -273,7 +273,10 @@ export const createCodeChanges = (db: Sql, requests: AgentRequests, ports: Chang
             return { id: `change-${c.id}`, kind: "change", title: `Couldn't prepare: ${c.title}`, sub: c.error, ref };
           case "closed":
             return { id: `change-${c.id}`, kind: "change", title: `Closed without merging: ${c.title}`, sub: "Try again, or let it go.", ref };
-          default:
+          case "proposed":
+          case "running":
+          case "merged":
+          case "dismissed":
             return { id: `change-${c.id}`, kind: "change", title: `Change the product: ${c.title}`, sub: `${c.why ? `${firstSentence(c.why)} ` : ""}Claude prepares a pull request (up to ${money(BUDGETS_USD.change)}); merging it is your yes.`, ref };
         }
       });

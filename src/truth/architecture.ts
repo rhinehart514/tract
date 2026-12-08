@@ -20,12 +20,11 @@ const placed = (arch: Architecture, where: string, base?: Architecture): Archite
   return base ? anchorTo(base, arch) : layout(arch);
 };
 
-const clean = (a: Architecture): Tract["board"] =>
-  ({
-    ...(a.frames?.length ? { frames: a.frames } : {}),
-    nodes: a.nodes.map((n) => Object.fromEntries(Object.entries(n).filter(([, v]) => v !== undefined && v !== ""))),
-    edges: a.edges,
-  }) as Tract["board"];
+const clean = (a: Architecture): Tract["board"] => {
+  // Each card without its empty fields: the same card, so the file's own type still fits it.
+  const nodes = a.nodes.map((n) => Object.fromEntries(Object.entries(n).filter(([, v]) => v !== undefined && v !== ""))) as Tract["board"]["nodes"];
+  return { ...(a.frames?.length ? { frames: a.frames } : {}), nodes, edges: a.edges };
+};
 
 const check = (a: Architecture): void => {
   const issues = problems(a);
@@ -50,7 +49,7 @@ const yoursShow = (nodes: ArchNode[]): Set<string> => new Set(nodes.flatMap((n) 
 const edgeKey = (e: { from: string; to: string }) => `${e.from}->${e.to}`;
 
 // `file` is the product's .tract path.
-export const readProduction = (file: string): Architecture => placed(readDoc(file).board as Architecture, "board");
+export const readProduction = (file: string): Architecture => placed(readDoc(file).board, "board");
 
 // A person's edit. A card whose words they changed, or that they added, becomes theirs.
 // With `base` (the board the edit was made on), only what the edit changed is written, onto
@@ -58,7 +57,7 @@ export const readProduction = (file: string): Architecture => placed(readDoc(fil
 export const writeProduction = (file: string, edit: Architecture, base?: Architecture): void => {
   check(edit);
   updateDoc(file, (d) => {
-    const a = base ? rebase(placed(d.board as Architecture, "board"), base, edit) : edit;
+    const a = base ? rebase(placed(d.board, "board"), base, edit) : edit;
     check(a);
     const before = new Map((d.board.nodes as ArchNode[]).map((n) => [n.id, n]));
     const nodes = a.nodes.map((n): ArchNode => {
@@ -78,7 +77,7 @@ export const applyByAgent = (file: string, next: Architecture, by: string, why: 
     const subjects = d.subjects as Subject[];
     const bad = subjectProblems(next.nodes, subjects);
     if (bad.length) throw new GtmError(bad[0] ?? "A card references a subject that isn't there.", 422, "unknown_subject");
-    const now = d.board as Architecture;
+    const now = d.board;
     const current = new Map(now.nodes.map((n) => [n.id, n]));
     const mine = yoursShow(now.nodes);
     const wanted = new Map(
@@ -163,7 +162,7 @@ export interface Arrangement {
 export const arrangeByAgent = (file: string, a: Arrangement, by: string, why: string, o: { run?: string } = {}): BoardChange => {
   let change: BoardChange = { at: "", by, why, added: [], changed: [], removed: [], kept: [] };
   updateDoc(file, (d) => {
-    const now = d.board as Architecture;
+    const now = d.board;
     const to = new Map(a.moves.map((m) => [m.card, m.at]));
     for (const id of to.keys()) if (!now.nodes.some((n) => n.id === id)) throw new GtmError(`No card "${id}" on the board.`, 400, "no_card");
     const moved: string[] = [];
@@ -216,7 +215,7 @@ export const undoIn = (d: Tract, at: string): void => {
   const h = d.history[i];
   if (!h) throw new GtmError("That change can't be undone any more.", 404, "no_change");
   const yours = (d.board.nodes as ArchNode[]).filter((n) => !theirs(n));
-  const mine = yoursShow(d.board.nodes as ArchNode[]);
+  const mine = yoursShow(d.board.nodes);
   const subjects = d.subjects as Subject[];
   // A card coming back shows its subject as it is now when a person's card shows it too: undoing
   // Claude never takes back a person's words.
@@ -239,7 +238,7 @@ export const undoIn = (d: Tract, at: string): void => {
   const now = d.board.edges.flatMap((e) => (drawn.has(edgeKey(e)) ? (before.has(edgeKey(e)) ? [before.get(edgeKey(e)) as (typeof h.board.edges)[number]] : []) : [e]));
   const edges = [...new Map([...h.board.edges, ...now].filter((e) => ids.has(e.from) && ids.has(e.to)).map((e) => [edgeKey(e), e])).values()];
   // An arrangement takes its frames back exactly, even to none.
-  const frames = (h.moved ? (h.board.frames ?? []) : (h.board.frames ?? d.board.frames)) as Architecture["frames"];
+  const frames = h.moved ? (h.board.frames ?? []) : (h.board.frames ?? d.board.frames);
   d.board = clean({ nodes, edges, ...(frames ? { frames } : {}) });
   // This change and every later one of Claude's are undone together.
   d.history = d.history.slice(0, i);

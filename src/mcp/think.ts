@@ -184,7 +184,7 @@ export const registerThinkTools = (server: McpServer, gtm: Gtm, people: PeopleSc
         request_id: z.number().int().optional(),
       }),
     },
-    async ({ product, moves = [], frames: frameOps, why, agent: named, request_id }) => {
+    async ({ product, moves, frames: frameOps, why, agent: named, request_id }) => {
       const board = structuredClone(await gtm.truth.architecture(product));
       // Frames first, so a card can move into a frame made in the same call.
       let frames = board.frames ?? [];
