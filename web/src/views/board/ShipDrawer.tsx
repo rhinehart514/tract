@@ -85,6 +85,37 @@ export function FrameHead({ frame, scale, ship, onValue }: { frame: BoardFrame; 
   );
 }
 
+// On a phone, where there's no canvas: a frame as a row, its card count, and the same Fork and Ship.
+export function FrameRow({ frame, cards, ship, onValue }: { frame: BoardFrame; cards: number; ship: FrameShip; onValue: (id: FrameValue, to: string) => void }) {
+  const own = FRAME_VALUES.filter((k) => frame.values?.[k] !== undefined);
+  const forked = own.length > 0 || Boolean(frame.of);
+  const [menu, setMenu] = useState(false);
+  return (
+    <div role="group" aria-label={`Frame ${frame.label}: fork or ship`} className="space-y-2 rounded-panel bg-background px-4 py-3 shadow-card ring-1 ring-border/60">
+      <div className="flex items-center gap-2">
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium text-foreground">{frame.label}</span>
+          <span className="block text-xs text-muted-foreground tabular-nums">{plural(cards, "card")}</span>
+        </span>
+        <ForkMenu frame={frame} ship={ship} open={menu} setOpen={setMenu} />
+        {forked && (
+          <Button size="sm" variant="outline" className="h-8 px-3 text-xs" onClick={() => ship.setOpen(frame.id)}>
+            Ship
+          </Button>
+        )}
+      </div>
+      {/* A fork's own value, typed here as it is over the frame on the board. */}
+      {own.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {own.map((k) => (
+            <ValueField key={k} id={k} value={frame.values?.[k] ?? ""} focus={ship.typing?.frame === frame.id && ship.typing.id === k} onFocused={() => ship.setTyping(null)} onSave={(to) => onValue(k, to)} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ValueField({ id, value, focus, onFocused, onSave }: { id: FrameValue; value: string; focus: boolean; onFocused: () => void; onSave: (to: string) => void }) {
   const ref = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(value);
@@ -399,7 +430,8 @@ const heldWords = (d: ShipDiff): string | null => {
 
 // The drawer's body, given the diff: the gallery shows it with a fixture.
 // `onFork`: fork this frame with one value changed, from the empty drawer's explanation.
-export function ShipBody({ diff, label, deal, onLook, onShip, onFork, busy, note }: { diff: ShipDiff; label: string; deal: Deal; onLook: () => void; onShip: (how: ShipHow) => void; onFork?: (value: FrameValue) => void; busy: boolean; note: string | null }) {
+// `forkOf`: the frame is a fork already, so what it needs is its new value, not another fork.
+export function ShipBody({ diff, label, deal, onLook, onShip, onFork, forkOf = false, busy, note }: { diff: ShipDiff; label: string; deal: Deal; onLook: () => void; onShip: (how: ShipHow) => void; onFork?: (value: FrameValue) => void; forkOf?: boolean; busy: boolean; note: string | null }) {
   const why = heldWords(diff);
   // Nothing differs from the GTM: say what shipping is for and how to get something to ship, instead of
   // a +0 −0 file and two buttons that can't be pressed.
@@ -407,9 +439,10 @@ export function ShipBody({ diff, label, deal, onLook, onShip, onFork, busy, note
     return (
       <div className="space-y-4 px-5 pt-4 pb-6 text-sm">
         <p className="text-foreground">“{label}” reads the same as the GTM, so there's nothing to ship yet.</p>
+        {forkOf && <p className="text-foreground">It's a fork: type its new value over the frame (on a phone, in its row under Frames), then ship it here.</p>}
         <p className="text-muted-foreground">Shipping a frame makes what it says the GTM's own: its promise, price or offer, and the copy in it. You save it to the .tract file, or open a pull request to merge it. Nothing reaches a buyer.</p>
-        <p className="text-muted-foreground">To have something to ship, fork this frame with one value changed, then edit the fork:</p>
-        {onFork && (
+        {!forkOf && <p className="text-muted-foreground">To have something to ship, fork this frame with one value changed, then edit the fork:</p>}
+        {onFork && !forkOf && (
           <div className="flex flex-wrap gap-2">
             {FRAME_VALUES.map((k) => (
               <Button key={k} size="sm" variant="outline" disabled={busy} onClick={() => onFork(k)}>
@@ -438,7 +471,7 @@ export function ShipBody({ diff, label, deal, onLook, onShip, onFork, busy, note
         <Files diff={diff} />
       </div>
       <footer className="flex flex-wrap items-center gap-2 border-t border-border px-5 py-3">
-        <p className="min-w-0 flex-1 text-xs text-muted-foreground">{why ?? "Ready. Save to the file writes the .tract file now; a pull request writes it on a branch for you to merge. Nothing reaches a buyer."}</p>
+        <p className="min-w-0 basis-full text-xs text-muted-foreground sm:flex-1 sm:basis-auto">{why ?? "Ready. Save to the file writes the .tract file now; a pull request writes it on a branch for you to merge. Nothing reaches a buyer."}</p>
         <Tooltip label={why ?? "A branch with this file, through your own gh. Merging it is your yes."} disabled={busy}>
           <span>
             <Button size="sm" variant="outline" disabled={busy || why !== null} onClick={() => onShip("pr")}>
@@ -515,7 +548,7 @@ export function ShipDrawer({ ws, ship, onReload, onError, ...deal }: { ws: Works
   return (
     <Sheet open={frame !== null} onOpenChange={(o) => !o && close()} title={frame ? `Ship “${frame.label}”` : "Ship"} className="max-w-2xl">
       {q.data && frame ? (
-        <ShipBody diff={q.data} label={frame.label} onFork={(k) => {
+        <ShipBody diff={q.data} label={frame.label} forkOf={Boolean(frame.of) || FRAME_VALUES.some((k) => frame.values?.[k] !== undefined)} onFork={(k) => {
             const id = frame.id;
             close();
             ship.fork(id, k);

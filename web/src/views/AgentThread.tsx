@@ -274,15 +274,20 @@ export function AgentThread({
   const labels = (ids: string[]) => ids.flatMap((id) => arch.nodes.find((n) => n.id === id)?.label ?? []);
   const last = turns.at(-1);
 
-  // Follow new turns and steps, but open at the top so the rundown shows first.
+  // Follow new turns, steps and answers, but open at the top so the rundown shows first. The newest turn
+  // comes to the top of the view, so what you asked and its answer are both in sight (on a phone too,
+  // where the card's rundown above is long).
+  const list = useRef<HTMLOListElement>(null);
   const seen = useRef(false);
   useEffect(() => {
     if (!seen.current) {
       seen.current = true;
       return;
     }
-    end.current?.scrollIntoView({ block: "end", behavior: "smooth" });
-  }, [turns.length, last?.status, last?.steps.length]);
+    const turn = list.current?.lastElementChild;
+    if (turn) turn.scrollIntoView({ block: "start", behavior: "smooth" });
+    else end.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+  }, [turns.length, last?.status, last?.steps.length, last?.response.length]);
 
   // `asked` is what the person sees in the thread; the instruction is what Claude is told.
   const ask = (instruction: string, sel = selection, asked = "") => {
@@ -307,7 +312,7 @@ export function AgentThread({
         {turns.length > 0 && (
           <>
             <SectionHead>Conversation</SectionHead>
-            <ol className="space-y-5">
+            <ol ref={list} className="space-y-5">
               {turns.map((r) => (
                 <Turn
                   key={r.id}

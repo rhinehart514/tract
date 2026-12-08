@@ -52,7 +52,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { toast } from "@/components/ui/toast";
 import { FlagBadge, FlagsProvider, type FlagsView } from "./board/Flags";
 import { RaceHead, raceNameFor, useRaces } from "./board/Race";
-import { FrameHead, ShipDrawer, useFrameShip } from "./board/ShipDrawer";
+import { FrameHead, FrameRow, ShipDrawer, useFrameShip } from "./board/ShipDrawer";
 import { NO_VIEW, type PanelView } from "@/lib/route";
 import { Tooltip } from "@/components/ui/tooltip";
 import { FreeCanvas, type CanvasHandle, type CardFace } from "@/components/signature/FreeCanvas";
@@ -1318,6 +1318,21 @@ export function ProductView({
           </li>
         );
       })}
+      {(prod.frames ?? []).length > 0 && (
+        // Frames, with the same Fork and Ship as over a frame's name on the board.
+        <li className="min-w-0 space-y-3">
+          <h2 className="flex items-baseline gap-2 px-1 text-sm font-medium text-foreground">
+            Frames <span className="text-xs font-normal text-muted-foreground tabular-nums">{(prod.frames ?? []).length}</span>
+          </h2>
+          <ul className="space-y-2">
+            {(prod.frames ?? []).map((f) => (
+              <li key={f.id}>
+                <FrameRow frame={f} cards={prod.nodes.filter((n) => n.at && frameOf({ frames: prod.frames ?? [] }, n.at)?.id === f.id).length} ship={frameShip} onValue={(k, to) => setFrames((prod.frames ?? []).map((x) => (x.id === f.id ? { ...x, values: { ...x.values, [k]: to } } : x)), {})} />
+              </li>
+            ))}
+          </ul>
+        </li>
+      )}
       <li className="min-w-0 space-y-3">
         <h2 className="px-1 text-sm font-medium text-foreground">Copy on no card</h2>
         {chips(looseCopy, false)}
@@ -2405,14 +2420,31 @@ export function ProductView({
             ))}
           </nav>
         )}
+        {/* ⌘K on a phone: every card, GTM, fact and command, Fork and Ship included. */}
+        <div className="flex shrink-0 items-center border-b border-border px-4 py-2">
+          <button type="button" aria-label="Find" onClick={() => setPalette(true)} className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-full bg-muted px-3.5 text-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-selection">
+            <Search className="size-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">Find a card, a frame or a command</span>
+          </button>
+        </div>
         {/* Every item that waits, the bet too (its Write it goes to the sentence just below), so the
             deck's count is the one on the product's tab. */}
         <section aria-label="Waiting on you" className="shrink-0 space-y-2 border-b border-border px-4 py-4">
           <InboxDeck product={ws.product} items={queue} bet={bet} onChanged={onReload} actions={gateActions} />
         </section>
-        <div className="border-b border-border px-4 py-3">
-          <BetSentence key={ws.product} product={ws.product} bet={bet} onSaved={() => onReload()} />
-        </div>
+        {(!betWhole || editingBet) && (
+          <div className="border-b border-border px-4 py-3">
+            <BetSentence
+              key={ws.product}
+              product={ws.product}
+              bet={bet}
+              onSaved={(done) => {
+                onReload();
+                if (done) setEditingBet(false);
+              }}
+            />
+          </div>
+        )}
         {/* A bet under test is counted on its card, on a phone too: "Count it" in the deck brings you here. */}
         {bet?.stage === "testing" && bet.says && (
           <div className="border-b border-border px-4 py-4">
@@ -2435,6 +2467,8 @@ export function ProductView({
       <Sheet open={Boolean(asset) && !current} onOpenChange={(o) => !o && showAsset(null)} title={asset ? asset.title || KIND_LABEL[asset.kind] : ""} className="max-w-md">
         {asset && <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-3">{assetBody(asset)}</div>}
       </Sheet>
+      <ShipDrawer ws={ws} ship={frameShip} onReload={onReload} onError={setError} onCard={(id) => showCards([id])} onCheck={(frame) => runCheck({ frame }, "Checked the frame")} onCopy={(id) => showAsset(id)} />
+      <CommandPalette open={palette} onOpenChange={setPalette} items={paletteItems} commands={commands} hide={["waiting", "talk"]} />
       {undoDialog}
     </div>
   );
