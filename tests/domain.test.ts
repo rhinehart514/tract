@@ -22,7 +22,7 @@ import { GtmError } from "../src/shared/errors.ts";
 import { readPreview } from "../src/signal/previews.ts";
 import { discoverWithSdk, fromInit, isReadOnly, type StatusQueryFn } from "../src/signal/connectors.ts";
 import { findTract, readDoc, updateDoc } from "../src/truth/files.ts";
-import { expandHome, hookInstalled, installHook } from "../src/truth/start.ts";
+import { expandHome, hookInstalled, hookLine, installHook } from "../src/truth/start.ts";
 import { parseAnchor, readAnchor } from "../src/truth/anchors.ts";
 import { unannounced } from "../src/truth/shipped.ts";
 import { execFileSync } from "node:child_process";
@@ -1049,6 +1049,24 @@ describe("The commit gate", () => {
       delete process.env.TRACT_STAGED;
     }
   });
+
+  it("reads the .tract file as it's being committed too: a confirmation left unstaged isn't in the commit", async () => {
+    const repo = copyProduct("gate");
+    const git = (...a: string[]) => execFileSync("git", ["-C", repo, ...a], { stdio: "ignore", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" } });
+    git("init", "-q");
+    git("add", ".");
+    git("commit", "-q", "-m", "first");
+    const p = findTract(repo);
+    const staged = readFileSync(p, "utf8");
+    writeFileSync(p, staged.replace(/^name: .*/m, "name: Changed on disk"));
+    expect(readDoc(p).name).toBe("Changed on disk");
+    process.env.TRACT_STAGED = "1";
+    try {
+      expect(readDoc(p).name).toBe("Strelva");
+    } finally {
+      delete process.env.TRACT_STAGED;
+    }
+  });
 });
 
 describe("What you shipped", () => {
@@ -1153,6 +1171,23 @@ describe("the inspector's proof and the top bar's commit check", () => {
     expect(hookInstalled(dir)).toBe(false);
     installHook(dir);
     expect(hookInstalled(dir)).toBe(true);
+  });
+
+  it("runs the install that wrote the hook, falls back to tract on PATH, and brings an older hook up to date", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "tract-gate-"));
+    mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
+    const hook = join(dir, ".git", "hooks", "pre-commit");
+    writeFileSync(hook, `#!/bin/sh\necho mine\n\n# Tract: block commits that make a fact untrue.\nif command -v tract >/dev/null 2>&1; then tract check --staged || exit 1; else echo "tract isn't installed, so this commit's facts weren't checked." >&2; fi\n`);
+    expect(installHook(dir)).toBe("added");
+    const text = readFileSync(hook, "utf8");
+    expect(text).toContain("echo mine");
+    expect(text).toContain(hookLine());
+    const bin = fileURLToPath(new URL("../bin/tract.mjs", import.meta.url));
+    expect(text).toContain(`'${process.execPath}' '${bin}' check --staged || exit 1; elif [ -f '${bin}' ] && command -v node >/dev/null 2>&1; then node '${bin}' check --staged || exit 1; elif command -v tract`);
+    expect(text.match(/check --staged/g)).toHaveLength(3);
+    expect(installHook(dir)).toBe("already");
+    // A path with a quote in it stays one word to the shell.
+    expect(hookLine("/x/no'de", "/b/tract.mjs")).toContain(`'/x/no'\\''de'`);
   });
 });
 

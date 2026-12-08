@@ -7,6 +7,7 @@
 import { appendFileSync, chmodSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { oneLine as line } from "../core/text.ts";
 import { GtmError } from "../shared/errors.ts";
 import { parseAnchor, readAnchor } from "./anchors.ts";
@@ -65,21 +66,32 @@ const settle = (dir: string, file: string): void => {
 
 // Run tract check before every commit, so a change that makes a fact untrue can't slip in.
 // Local to this clone (git doesn't commit hooks); an existing hook keeps its own steps.
-// Checks what's being committed. Without tract on PATH it says so instead of passing quietly.
-const HOOK = `if command -v tract >/dev/null 2>&1; then tract check --staged || exit 1; else echo "tract isn't installed, so this commit's facts weren't checked." >&2; fi`;
-const OLD_HOOK = "if command -v tract >/dev/null 2>&1; then tract check || exit 1; fi";
+// Checks what's being committed, with the install that wrote the hook (another `tract` on PATH may
+// be a different build with different data); after a Node upgrade, that install with the node on
+// PATH; when the install is gone, whatever `tract` is on PATH; with none it says so instead of
+// passing quietly.
+const BIN = fileURLToPath(new URL("../../bin/tract.mjs", import.meta.url));
+const sh = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
+export const hookLine = (node = process.execPath, bin = BIN): string =>
+  `if [ -x ${sh(node)} ] && [ -f ${sh(bin)} ]; then ${sh(node)} ${sh(bin)} check --staged || exit 1; elif [ -f ${sh(bin)} ] && command -v node >/dev/null 2>&1; then node ${sh(bin)} check --staged || exit 1; elif command -v tract >/dev/null 2>&1; then tract check --staged || exit 1; else echo "tract isn't installed, so this commit's facts weren't checked." >&2; fi`;
+// Lines earlier versions (or another install) wrote: brought up to date in place.
+const OLD_HOOKS = ["if command -v tract >/dev/null 2>&1; then tract check || exit 1; fi", `if command -v tract >/dev/null 2>&1; then tract check --staged || exit 1; else echo "tract isn't installed, so this commit's facts weren't checked." >&2; fi`];
+const ours = (l: string): boolean => OLD_HOOKS.includes(l) || (l.startsWith("if [ -x ") && l.includes(" check --staged || exit 1; elif command -v tract "));
 export const installHook = (dir: string): "added" | "already" | "no-git" => {
   const hooks = join(dir, ".git", "hooks");
   if (!existsSync(hooks) || !statSync(hooks).isDirectory()) return "no-git";
   const hook = join(hooks, "pre-commit");
   const current = existsSync(hook) ? readFileSync(hook, "utf8") : "";
-  // A hook from before --staged is brought up to date in place.
-  if (current.includes(OLD_HOOK)) {
-    writeFileSync(hook, current.replace(OLD_HOOK, HOOK));
+  const line = hookLine();
+  const lines = current.split("\n");
+  if (lines.includes(line)) return "already";
+  if (lines.some(ours)) {
+    writeFileSync(hook, lines.map((l) => (ours(l) ? line : l)).join("\n"));
     return "added";
   }
+  // A hook of the person's own that already runs tract check is left alone.
   if (current.includes("tract check")) return "already";
-  writeFileSync(hook, `${current ? current.trimEnd() : "#!/bin/sh"}\n\n# Tract: block commits that make a fact untrue.\n${HOOK}\n`);
+  writeFileSync(hook, `${current ? current.trimEnd() : "#!/bin/sh"}\n\n# Tract: block commits that make a fact untrue.\n${line}\n`);
   chmodSync(hook, 0o755);
   return "added";
 };
