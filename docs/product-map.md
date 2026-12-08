@@ -147,6 +147,7 @@ Each section is explored on its own, then all of them are reconciled into one pr
 | 8 | Unified experience | How it all feels like one product | Explored in depth: [experience.md](./explorations/experience.md), [ux/](./explorations/ux/README.md) |
 | | Across all of them | Primitives, horizontal capabilities, business, synthesis | [primitives-and-capabilities.md](./explorations/primitives-and-capabilities.md), [business.md](./explorations/business.md), [synthesis.md](./explorations/synthesis.md) |
 | | Round two: domain model and external capabilities | The fourteen-object kernel, code versus agents, what's already built elsewhere | [explorations/domain](./explorations/domain/README.md) |
+| | The visual canvas | Values, copy in real frames, facts and numbers as cards; sync, ripple, races, checks on request, the MCP for it | Spec, needs a yes: [visual-canvas.md](./explorations/visual-canvas.md) |
 
 Each exploration writes its result to `docs/explorations/<section>.md` and updates its status here. The
 synthesis suggests redrawing some boundaries: Revenue and Customers as one lifecycle, Experiments and
