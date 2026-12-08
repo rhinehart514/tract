@@ -13,7 +13,7 @@ import { json, num, str, type Sql } from "../shared/sql.ts";
 import { writtenOnly } from "../core/claimtext.ts";
 import { addressFingerprint, parseAnchor, readAnchor, type WebProof, type WebRead } from "./anchors.ts";
 import { applyByAgent, arrangeByAgent, keepChange, type Arrangement, listAllHistory, listHistory, readProduction, undoAgent, writeProduction } from "./architecture.ts";
-import { addPage, listPages, mergedPages, mergePage, openPage, removePage, renamePage, undoOnPage } from "./pages.ts";
+import { addPage, listPages, mergedPages, mergePage, openPage, removePage, renamePage, startBranch, undoOnPage, writePrediction, type BranchDraft } from "./pages.ts";
 import { addSubjects, claimHistory, dropClaimVersion, findTract, mergeSubjectsIn, readDoc, readSubjects, readTruth, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, applyOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
 import { findSubject } from "../core/subjects.ts";
 import { slugify } from "../core/text.ts";
@@ -148,6 +148,10 @@ export interface ProductTruth {
   pages(product: string): Promise<{ pages: PageInfo[]; page: string }>;
   openPage(product: string, id: string): Promise<void>;
   addPage(product: string, name: string, copy: boolean): Promise<string>;
+  // A branch drafted from main with one change and one card of its own to find people for; main stays open.
+  startBranch(product: string, draft: BranchDraft): Promise<{ page: string; card: string; changes: "buyer" | "promise" | "price" }>;
+  // The person writes a branch's prediction, open or not.
+  writePrediction(product: string, page: string, p: { says: string; test: { by: string; pass: string } }): Promise<void>;
   renamePage(product: string, id: string, name: string): Promise<void>;
   removePage(product: string, id: string): Promise<void>;
   // Branches merged into main, by page id. Merging is a person's call, after someone paid (adr 0023).
@@ -662,6 +666,8 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     pages: async (product) => listPages(await fileOf(product)),
     openPage: async (product, id) => openPage(await fileOf(product), id),
     addPage: async (product, name, copy) => addPage(await fileOf(product), name, copy),
+    startBranch: async (product, draft) => startBranch(await fileOf(product), draft),
+    writePrediction: async (product, page, p) => writePrediction(await fileOf(product), page, p),
     merged: async (product) => mergedPages(await fileOf(product)),
     mergePage: async (product, id, on, why) => mergePage(await fileOf(product), id, on, why),
     renamePage: async (product, id, name) => renamePage(await fileOf(product), id, name),

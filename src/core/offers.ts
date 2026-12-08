@@ -53,7 +53,7 @@ export const resolveGtm = (base: BaseOffer, page: { id: string; name: string; of
     promise: has("promise") ? (o.promise ?? "").trim() : base.promise,
     offer: has("offer") ? (o.offer ?? "").trim() : base.offer,
     price: has("price") ? (o.price ?? "").trim() : base.price,
-    audiences: has("audiences") ? (o.audiences ?? []).map((id): Audience => ({ id, who: groups.find((g) => g.id === id)?.name ?? id })) : base.audiences,
+    audiences: has("audiences") ? (o.audiences ?? []).map((id): Audience => ({ id, who: groups.find((g) => g.id === id)?.name ?? base.audiences.find((a) => a.id === id)?.who ?? id })) : base.audiences,
     own,
   };
 };

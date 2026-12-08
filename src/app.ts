@@ -24,7 +24,7 @@ import { checkCopy, fixFirst, knownOf, onlyUnconfirmed, type Verdict } from "./c
 import { firstTouchItems, OWN_YES, replyBatch, type ReplyBatch } from "./core/replies.ts";
 import type { CommunityRule } from "./core/distribution.ts";
 import { audienceOf } from "./core/rulecheck.ts";
-import { ASSET_CHANNEL, ASSET_KIND_LABEL, CLAIM_KIND_WORD, isDraftNote, type AgentRequest, type Asset, type AssetItem, type AssetKind, type Claim, type GateItem, type Quote, type CLAIM_STATUSES, type PortfolioRow, type Workspace, type ProductSummary, type Proposal, type Run, type State, type SubjectView, type SurfacePreview } from "./core/types.ts";
+import { ASSET_CHANNEL, ASSET_KIND_LABEL, CLAIM_KIND_WORD, isDraftNote, type AgentRequest, type Asset, type CodeChange, type AssetItem, type AssetKind, type Claim, type GateItem, type Quote, type CLAIM_STATUSES, type PortfolioRow, type Workspace, type ProductSummary, type Proposal, type Run, type State, type SubjectView, type SurfacePreview } from "./core/types.ts";
 import { domainOf } from "./core/subjects.ts";
 import { GtmError } from "./shared/errors.ts";
 import { eventBus, type EventBus } from "./shared/events.ts";
@@ -49,7 +49,7 @@ import { proveFacts, type ProveResult } from "./canvas/proving.ts";
 import { checkOffer } from "./truth/check.ts";
 import { parseAnchor, proofLines, readAnchor } from "./truth/anchors.ts";
 import { agentWord } from "./core/text.ts";
-import { approveAsset, approveItem, approveTemplate, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, itemsMissing, itemValues, listAssets, publishAsPullRequest, publishAsset, saveAsset, settlePullRequests, suggestAsset, type ItemInput } from "./truth/assets.ts";
+import { approveAsset, approveItem, approveTemplate, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, draftAsset, itemsMissing, itemValues, listAssets, publishAsPullRequest, publishAsset, saveAsset, settlePullRequests, suggestAsset, type ItemInput } from "./truth/assets.ts";
 import { freshWorktree, lookWithGh, originOf, pullRequestReady, pushAndOpen, runCommand, watchPullRequests, type GhRun, type PullRequestLook } from "./truth/pullrequest.ts";
 import { namedValues, offerLines, offerOn, offerTitle, ownAudiences } from "./core/offers.ts";
 import { createProductTruth, type ProductTruth } from "./truth/index.ts";
@@ -61,7 +61,8 @@ import { claimsUsed, quoted, renderCitations, writtenOnly } from "./core/claimte
 import { INDEX, placesNamed } from "./core/distribution.ts";
 import { fillInstruction, fillPrefix, jobKey, listCounts, parseJob, type Job, type JobRun, type ListInfo, type ListRow } from "./core/lists.ts";
 import { isWebUrl } from "./core/ref.ts";
-import { branchesOf, type Branch } from "./core/branches.ts";
+import { branchesOf, mainOf, signalPages, type Branch } from "./core/branches.ts";
+import { askThemes, buildOf, peopleCount, shippedDrafts, themeKey, type AskChain } from "./core/ship.ts";
 // Every channel's length and count limits, by check id.
 const LIMIT_IDS = new Set(Object.values(INDEX).flatMap((r) => r.limits.map((l) => l.id)));
 import { ClaimChange } from "./truth/index.ts";
@@ -110,6 +111,14 @@ export interface Gtm {
   // Main and its branches (every GTM page), each with its people, its prediction against what came
   // back, and what Tract would do: keep, kill or merge (core/branches.ts, adr 0023).
   branches(product: string, today?: string): Promise<Branch[]>;
+  // What people asked for, by theme, each with the change building it and the "it shipped" replies
+  // drafted when it merged (core/ship.ts, docs/done.md step 10). People data: for this machine only.
+  asks(product: string): Promise<AskChain[]>;
+  // A person's yes to build what people asked for: a change whose instruction carries the theme and the
+  // askers' words, started at once. Agents propose (propose_code_change with a theme); they never start.
+  buildAsk(product: string, theme: string, runner: AgentRunner | null): Promise<CodeChange>;
+  // The "it shipped" replies for a merged change that built an ask, drafted once, for exactly its askers.
+  draftShipped(product: string, change: number): Promise<string[]>;
   // A person's call: fold a branch someone paid on into main. Refused when nobody has paid.
   mergeBranch(product: string, id: string, why: string): Promise<Branch[]>;
   // A result in one plain sentence ("Dee replied", "Sam paid $49"): read in core/said.ts, recorded by
@@ -270,6 +279,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     state: async (repo, url) => (await (pages.pullRequests ?? lookWithGh)(url, repo))?.state ?? null,
     git: (args, cwd) => gh("git", args, cwd),
     factProblems: async (dir) => checkOffer(await truth.inspect(dir)).flatMap((f) => (f.level === "fail" ? [f.what] : [])),
+    // A merge seen by the watch is a domain event: "it shipped" is drafted from Product Truth's side.
+    merged: (c) => events.emit({ type: "ChangeMerged", product: c.product, change: c.id }),
   });
   // Where a product's copy lives: its words in the .tract file, who it goes to in the store.
   const copyOf = async (product: string) => ({ db, product, file: await truth.fileOf(product) });
@@ -432,8 +443,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   };
   // The first-touch checks for a reply nobody it answers has been told anything yet; none for other copy.
   const touchChecks = (t: TouchInput, a: Parameters<Assets["verdict"]>[1], body: string, productNames: string[]): Check[] => {
-    // Copy filled in for many (the "it shipped" replies) is approved as a batch: a first touch has its own yes.
-    if (a.items?.length) return [];
+    // Copy filled in for many, and every "it shipped" reply, is approved as a batch: a first touch has its own yes.
+    if (a.items?.length || a.id?.startsWith("asked-")) return [];
     const me = { id: a.id ?? "", to: a.to ?? null, replies: a.replies ?? [], delivered: t.copy.find((x) => x.id === a.id)?.delivered ?? null, items: [] };
     if (!me.replies.length) return [];
     if (!isFirstTouch(me, [...t.copy.filter((x) => x.id !== me.id), me], t.signals, t.people)) return [];
@@ -653,7 +664,12 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     },
     async deliver(product, id, via, item) {
       // One item of a template: approved with it, sent on its own.
-      if (item !== undefined) return deliverAsset(await copyOf(product), id, via, item);
+      if (item !== undefined) {
+        const done = await deliverAsset(await copyOf(product), id, via, item);
+        // The last item out answers the finds the template was written for.
+        if (done.replies.length && done.items.every((i) => i.delivered)) await signal.setStatus(done.replies, "answered");
+        return done;
+      }
       const a = await sendable(product, id);
       // Only Gmail's own answer counts: Claude saying it's done isn't proof the draft exists.
       if (via === "gmail" && !(await gmailRequests(product, a, await gmailInstruction(product, a))).some((r) => r.status === "done" && r.steps.includes(SAVED_IN_GMAIL))) throw new GtmError("Gmail hasn't confirmed the draft yet.", 409, "not_confirmed");
@@ -699,9 +715,15 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     return end ? t.slice(0, end.index + 1) : t;
   };
 
+  // The open board's cards, then any other GTM's not already there, once each by id.
+  const allCards = (open: ArchNode[], boards: Record<string, Pick<Architecture, "nodes">>): ArchNode[] => {
+    const seen = new Set(open.map((n) => n.id));
+    return [...open, ...Object.values(boards).flatMap((b) => b.nodes.filter((n) => !seen.has(n.id) && (seen.add(n.id), true)))];
+  };
   // Each card's list: the finds pinned to it, its job's switch, and the last run its job filed.
   const listsOf = async (product: string, now = Date.now()): Promise<Record<string, ListInfo>> => {
-    const arch = await truth.architecture(product);
+    // Every GTM's cards, the open one's first: a branch's own card keeps its list while main is open.
+    const arch = { nodes: allCards((await truth.architecture(product)).nodes, await truth.boards(product)) };
     const pinned = new Map(await truth.evidence(product));
     const jobs = await activity.settings(product, jobKey(""));
     // Most boards have no lists yet: nothing more to read.
@@ -738,12 +760,22 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   // what came back by ref.
   const branchesFor = async (product: string, today = localDay()): Promise<Branch[]> => {
     const assets = await assetsOf(product);
-    const [{ pages, page }, boards, evidence, merged, results, rels] = await Promise.all([truth.pages(product), truth.boards(product), truth.evidence(product), truth.merged(product), outcomes.list(product), relationshipsFor(product, today, assets)]);
+    const [{ pages, page }, boards, evidence, merged, results, rels, found, asked] = await Promise.all([truth.pages(product), truth.boards(product), truth.evidence(product), truth.merged(product), outcomes.list(product), relationshipsFor(product, today, assets), signal.signals({ product }), requests.list(product)]);
+    // The last run that filled each card with a rule, newest first in the list.
+    const fills: Record<string, JobRun> = {};
+    for (const b of Object.values(boards))
+      for (const n of b.nodes) {
+        if (!n.find || fills[n.id]) continue;
+        const run = asked.filter((r) => r.instruction.startsWith(fillPrefix(n.id))).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+        if (run) fills[n.id] = { at: run.createdAt, status: run.status, said: run.response.slice(0, 200) };
+      }
     return branchesOf({
       pages,
       open: page,
       boards,
       evidence,
+      finds: new Map(found.map((x) => [x.id, { title: x.title, quote: x.evidence, url: x.sourceUrl, source: x.sourceName, at: x.createdAt, dropped: x.status === "dismissed" }])),
+      fills,
       merged,
       relationships: rels,
       copy: assets.map((a) => ({ id: a.id, gtm: a.gtm, delivered: a.delivered, items: a.items.map((i) => ({ delivered: i.delivered })) })),
@@ -755,8 +787,12 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   // names. One decision per theme, in place of a find per person; once Claude drafts the replies (one
   // email filled in for each), the decision opens them, and the person still says yes.
   const askedOf = async (product: string, assets: Asset[], repo: string, today: string): Promise<GateItem[]> => {
-    const rels = (await relationshipsFor(product, today, assets)).filter((r) => r.stage === "asked" && r.asks.some((a) => a.themes.length));
-    if (!rels.length) return [];
+    // Built from the ask: a merged change's own replies, for exactly the people it answered.
+    const built = await builtOf(product, assets);
+    const covered = new Set(built.flatMap((t) => t.ref?.signals ?? []));
+    for (const c of (await changes.list(product)).filter((x) => x.status === "merged" && x.replies.length)) for (const s of c.answers) covered.add(s);
+    const rels = (await relationshipsFor(product, today, assets)).map((r) => ({ ...r, asks: r.asks.filter((a) => !covered.has(a.signal)) })).filter((r) => r.stage === "asked" && r.asks.some((a) => a.themes.length));
+    if (!rels.length) return built;
     const oldest = rels.flatMap((r) => r.asks.map((a) => a.on)).sort()[0] ?? null;
     const shipped: Shipped[] = [
       ...unannounced(repo, oldest).commits.map((c): Shipped => ({ kind: "commit", id: c.sha, text: c.subject, on: c.at })),
@@ -765,7 +801,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         return on && !a.id.startsWith("asked-") ? [{ kind: "copy", id: a.id, text: `${a.title}\n${a.body}`, on }] : [];
       }),
     ];
-    return answeredAsks(rels, shipped).map((g) => {
+    return [...built, ...answeredAsks(rels, shipped).map((g) => {
       const id = askedAssetId(g.theme);
       const draft = assets.find((a) => a.id === id && !a.delivered && (a.suggested || a.body.trim()));
       const n = g.people.length;
@@ -776,6 +812,94 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const sub = [lead, noEmail ? `${noEmail === 1 ? "1 has" : `${noEmail} have`} no email: reply where they asked.` : ""].filter(Boolean).join(" ");
       const state = !draft ? "" : draft.approved ? "; the replies are approved" : "; the replies are drafted";
       return { id, kind: "asked" as const, title: `${who} asked for ${g.theme}. It shipped${state}`, sub, ref: { ...(draft ? { asset: id } : {}), signals: g.people.flatMap((p) => p.signals), theme: g.theme } };
+    })];
+  };
+
+  // ---- You asked, it shipped (core/ship.ts, docs/done.md step 10) ----
+
+  // The product's own address, for the link an "it shipped" reply carries: a page card's, else any
+  // card's, on the open GTM first, then main and the rest.
+  const siteOf = async (product: string): Promise<string | null> => {
+    const [open, boards, { pages }] = await Promise.all([truth.architecture(product), truth.boards(product), truth.pages(product)]);
+    const main = mainOf(pages);
+    const nodes = [...open.nodes, ...(boards[main]?.nodes ?? []), ...Object.values(boards).flatMap((b) => b.nodes)];
+    const ok = (u: string | undefined): u is string => !!u && isWebUrl(u) && !/localhost|127\.0\.0\.1|github\.com|stripe\.com/i.test(u);
+    return nodes.find((n) => n.kind === "surface" && ok(n.url))?.url ?? nodes.find((n) => ok(n.url))?.url ?? null;
+  };
+  // Where each "it shipped" reply stands: drafted, approved, or every item sent.
+  const replyState = (a: Asset): "drafted" | "approved" | "sent" => {
+    const sent = a.items.length ? a.items.every((i) => i.delivered) : !!a.delivered;
+    return sent ? "sent" : a.approved ? "approved" : "drafted";
+  };
+  // People a reply covers: the distinct askers behind the asks it answers.
+  const peopleIn = (signals: number[], sigs: Map<number, Signal>): number => new Set(signals.map((id) => sigs.get(id)?.entityId ?? `s${id}`)).size;
+
+  // One decision per "it shipped" reply still waiting to go: read one, say yes to all, send each.
+  const builtOf = async (product: string, assets: Asset[]): Promise<GateItem[]> => {
+    const merged = (await changes.list(product)).filter((c) => c.status === "merged" && c.theme && c.replies.length);
+    if (!merged.length) return [];
+    const sigs = new Map((await signal.signals({ product })).map((x) => [x.id, x]));
+    const { pages } = await truth.pages(product);
+    const main = mainOf(pages);
+    return merged.flatMap((c) =>
+      c.replies.flatMap((id): GateItem[] => {
+        const a = assets.find((x) => x.id === id);
+        if (!a || replyState(a) === "sent") return [];
+        const people = peopleIn(a.replies, sigs);
+        const waiting = a.items.length ? a.items.filter((i) => !i.delivered).length : people;
+        const noEmail = a.kind === "email" ? Math.max(0, people - a.items.length) : 0;
+        const on = a.gtm && a.gtm !== main ? ` (${pages.find((p) => p.id === a.gtm)?.name ?? a.gtm})` : "";
+        const approved = !!a.approved;
+        const lead = approved ? (a.items.length ? "Approved. Send each from your own account." : "Approved. Send it where they asked.") : `${quoted(c.pr?.title ?? c.title)} merged. Read ${a.items.length > 1 ? "one, then say yes to all of them" : "it, then say yes"}.`;
+        const sub = [lead, noEmail ? `${noEmail === 1 ? "1 has" : `${noEmail} have`} no email: reply where they asked.` : ""].filter(Boolean).join(" ");
+        return [{ id, kind: "asked", title: `${peopleCount(waiting)} asked for ${c.theme}${on}. It shipped; the replies are ${approved ? "approved" : "drafted"}`, sub, ref: { asset: id, signals: a.replies, theme: c.theme, change: c.id, ...(c.pr ? { url: c.pr.url } : {}) } }];
+      }),
+    );
+  };
+
+  const draftShipped = async (product: string, id: number): Promise<string[]> => {
+    const c = await changes.get(id);
+    if (c.product !== product || c.status !== "merged" || !c.theme || !c.answers.length || c.replies.length) return c.replies;
+    const answers = new Set(c.answers);
+    // Exactly the asks the change answers, whatever else they were tagged: one theme, the change's own.
+    const asked = (await signal.signals({ product })).filter((x) => answers.has(x.id)).map((x) => ({ ...x, themes: [c.theme] }));
+    const theme = askThemes(asked, await signal.entities())[0];
+    if (!theme) return [];
+    const [{ pages }, boards, evidence, site] = await Promise.all([truth.pages(product), truth.boards(product), truth.evidence(product), siteOf(product)]);
+    const main = mainOf(pages);
+    const where = signalPages({ pages, boards, evidence });
+    // An asker on a branch hears it from that branch: what follows by its ref counts there.
+    const askers = theme.askers.map((a) => ({ ...a, branch: a.signals.map((s) => where.get(s)).find((p) => p && p !== main) ?? main }));
+    const drafts = shippedDrafts({ theme: c.theme, change: c.id, what: c.pr?.title ?? c.title, site, main, askers });
+    const copy = await copyOf(product);
+    const have = new Set((await listAssets(copy)).map((a) => a.id));
+    for (const d of drafts) if (!have.has(d.id)) await draftAsset(copy, d.id, { kind: d.kind, gtm: d.gtm, title: d.title, body: d.body, replies: d.replies, items: d.items });
+    const ids = drafts.map((d) => d.id);
+    await changes.drafted(c.id, ids);
+    const n = drafts.reduce((t, d) => t + d.people, 0);
+    await activity.record(product, { page: await pageOf(product), who: "Tract", kind: "copy", said: `${quoted(c.pr?.title ?? c.title)} merged: drafted "it shipped" for ${peopleCount(n)} who asked for ${c.theme}. Nothing goes out without your yes.` });
+    return ids;
+  };
+  events.on("ChangeMerged", async (e) => {
+    await draftShipped(e.product, e.change);
+  });
+
+  const asksOf = async (product: string): Promise<AskChain[]> => {
+    const sigs = await signal.signals({ product });
+    const themes = askThemes(sigs, await signal.entities());
+    const all = (await changes.list(product)).filter((c) => c.theme && c.status !== "dismissed");
+    const assets = all.some((c) => c.replies.length) ? await assetsOf(product) : [];
+    const bySig = new Map(sigs.map((x) => [x.id, x]));
+    return themes.map((t): AskChain => {
+      // The latest change for the theme; a newer one replaces an older that closed.
+      const c = all.find((x) => x.theme === t.theme) ?? null;
+      const replies = (c?.replies ?? []).flatMap((id) => {
+        const a = assets.find((x) => x.id === id);
+        if (!a) return [];
+        const people = peopleIn(a.replies, bySig);
+        return [{ id, branch: a.gtm ?? "", kind: a.kind, state: replyState(a), waiting: a.items.length ? a.items.filter((i) => !i.delivered).length : a.delivered ? 0 : people, people }];
+      });
+      return { ...t, change: c ? { id: c.id, status: c.status, title: c.pr?.title ?? c.title, url: c.pr?.url ?? null, error: c.error } : null, replies };
     });
   };
 
@@ -931,6 +1055,14 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const finds = (await signal.signals({ product, status: "open" })).filter((x) => PEOPLE_KINDS.has(x.kind) && !isDraftNote(x) && !pinned.has(x.id) && !answering.has(x.id));
     const replies = assets.filter((a) => a.replies.length && !a.delivered && (a.suggested || a.body.trim())).map((a) => ({ asset: a.id, replies: a.replies, approved: Boolean(a.approved) }));
     const grouped = findDecisions(finds, replies);
+    // An ask being built says so, and carries its change: one build per theme, never a second.
+    const building = new Map((await changes.list(product)).filter((c) => c.theme && (c.status === "running" || c.status === "waiting")).map((c) => [c.theme, c] as const));
+    for (const t of grouped.items) {
+      const c = building.get(themeKey(t.ref?.theme ?? ""));
+      if (!c || !t.ref) continue;
+      t.ref.change = c.id;
+      t.title += c.status === "waiting" ? ". Built: the pull request waits on your merge" : ". Claude is building it";
+    }
     for (let i = items.length - 1; i >= 0; i -= 1) if (items[i]?.kind === "copy" && grouped.inside.has(items[i]?.ref?.asset ?? "") && !items[i]?.sub.startsWith("Approved")) items.splice(i, 1);
     items.push(...grouped.items);
     // People whose thread waits on you: they replied, or said something, after your last word to them.
@@ -1406,6 +1538,18 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       return { recorded: { outcome: r.outcome, kind: read.kind, who: { id: read.who.id, name: read.who.name } } };
     },
     relationships: (product, today) => relationshipsFor(product, today),
+    asks: (product) => asksOf(product),
+    async buildAsk(product, theme, runner) {
+      const key = themeKey(theme);
+      const t = (await asksOf(product)).find((x) => x.theme === key);
+      if (!t) throw new GtmError(`Nobody asked for "${theme}" yet.`, 404, "unknown_ask");
+      if (t.change && (t.change.status === "running" || t.change.status === "waiting")) return changes.get(t.change.id);
+      // Said before anything is filed: no stray proposal when nothing could build it.
+      if (!runner) throw new GtmError("Changing the product needs Claude Code on this computer.", 409, "no_runner");
+      const made = await changes.propose(product, { ...buildOf(t), by: "you" });
+      return changes.start(made.id, runner);
+    },
+    draftShipped: (product, change) => draftShipped(product, change),
     branches: (product, today) => branchesFor(product, today),
     mergeBranch: async (product, id, why) => {
       const b = (await branchesFor(product)).find((x) => x.id === id);
@@ -1526,15 +1670,16 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         .map((s): ListRow => ({ id: s.id, title: s.title, source: s.sourceName, url: s.sourceUrl, strength: s.strength, at: s.createdAt, dropped: s.status === "dismissed" }));
     },
     async setJob(product, card, job) {
-      const n = (await truth.architecture(product)).nodes.find((x) => x.id === card);
+      const n = allCards((await truth.architecture(product)).nodes, await truth.boards(product)).find((x) => x.id === card);
       if (!n) throw new GtmError(`No card "${card}" on the board.`, 404, "no_card");
       if (job?.on && !n.find?.trim()) throw new GtmError("Say what belongs on the list first, so Claude knows what to look for.", 400, "no_rule");
       await activity.setSetting(product, jobKey(card), job ? JSON.stringify(job) : null);
     },
     async fillRequest(product, card) {
-      const n = (await truth.architecture(product)).nodes.find((x) => x.id === card);
+      // The open board's card, else a card on another GTM (a branch's own card fills while main is open).
+      const n = (await truth.architecture(product)).nodes.find((x) => x.id === card) ?? Object.values(await truth.boards(product)).flatMap((b) => b.nodes).find((x) => x.id === card);
       if (!n) throw new GtmError(`No card "${card}" on the board.`, 404, "no_card");
-      const have = (await listsOf(product))[card]?.total ?? 0;
+      const have = (await listsOf(product))[card]?.total ?? (await truth.evidence(product)).get(card)?.length ?? 0;
       const going = (await requests.list(product)).find((r) => (r.status === "open" || r.status === "running") && r.instruction.startsWith(fillPrefix(card)));
       return going ?? requests.file(product, [card], fillInstruction(n, have), `Fill “${n.label}”`);
     },

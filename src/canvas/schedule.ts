@@ -15,6 +15,7 @@
 // the run at what's left of it. A pull refused at the ceiling is recorded too, so it shows.
 
 import { localDay } from "../core/dates.ts";
+import { unfilled } from "../core/branches.ts";
 import { jobDue } from "../core/lists.ts";
 import type { Gtm } from "../app.ts";
 import { atMs, PULL_CEILING_USD, spentInDay } from "../core/outcomes.ts";
@@ -322,6 +323,32 @@ export const startListSchedule = (gtm: Gtm, runner: AgentRunner, o: { every?: nu
       clearInterval(timer);
     },
   };
+};
+
+// ---- A new branch's people, right away ----
+
+// Once per new branch card: the fill its "Fill it now" would ask for, filed and started at once
+// instead of waiting for a schedule the person never turned on. Each one waits on the day's budget
+// for agent work; one already filled, or filling, is left alone. Claude only finds and saves.
+export interface BranchFill {
+  page: string;
+  card: string;
+  did: "filling" | "over_budget";
+}
+export const fillBranches = async (gtm: Gtm, runner: AgentRunner, product: string, now = Date.now()): Promise<BranchFill[]> => {
+  const out: BranchFill[] = [];
+  const repo = await gtm.truth.repoOf(product);
+  for (const { page, card } of unfilled(await gtm.branches(product))) {
+    if ((await gtm.budget.today(now)).left < SMALLEST_RUN_USD) {
+      out.push({ page, card, did: "over_budget" });
+      await noteJob(gtm, product, `list:${card}`, `Today's budget for agent work is spent, so finding people for ${card} waits until tomorrow.`, now);
+      continue;
+    }
+    const r = await gtm.fillRequest(product, card);
+    if (r.status === "open") await runner.run(r, repo);
+    out.push({ page, card, did: "filling" });
+  }
+  return out;
 };
 
 // ---- Once, while Tract is closed ----

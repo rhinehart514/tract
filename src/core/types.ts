@@ -515,7 +515,8 @@ export interface CodeChange {
   proposedBy: string;
   // The agent request that ran it, once started.
   request: number | null;
-  pr: { url: string; branch: string; base: string } | null;
+  // `title`: the pull request's own title, what "it shipped" names.
+  pr: { url: string; branch: string; base: string; title: string } | null;
   // What the run says it changed, and how it checked it.
   summary: string;
   tested: string;
@@ -523,6 +524,11 @@ export interface CodeChange {
   costUsd: number | null;
   createdAt: string;
   doneAt: string | null;
+  // What people asked for that it builds ("csv export"; "" for any other change), the signals it
+  // answers (their asks), and the "it shipped" copy drafted for them once it merged.
+  theme: string;
+  answers: number[];
+  replies: string[];
 }
 
 // Copy that speaks for the product in public, kept in its .tract file so every change is a
@@ -724,7 +730,9 @@ export type DomainEvent =
   | { type: "SignalsDismissed"; product: string; reason: string; count: number }
   // An agent (or Tract) proposed a change to the truth; a person accepted or rejected one.
   | { type: "ProposalMade"; product: string; proposal: number }
-  | { type: "ProposalDecided"; product: string; proposal: number; decision: "accepted" | "rejected"; was?: string };
+  | { type: "ProposalDecided"; product: string; proposal: number; decision: "accepted" | "rejected"; was?: string }
+  // A pull request Claude prepared was merged by the person: what it built for whom is drafted as "it shipped".
+  | { type: "ChangeMerged"; product: string; change: number };
 
 // ----------------------------------------------------------------- Read models
 

@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { Verdict } from "@core/checks.ts";
 import type { Decision, DecisionSource } from "@core/decide.ts";
 import type { Relationship } from "@core/relationships.ts";
+import type { AskChain } from "@core/ship.ts";
 import type { Branch } from "@core/branches.ts";
 import type { SaidChoice } from "@core/said.ts";
 import type { ReplyBatch } from "@core/replies.ts";
@@ -20,7 +21,7 @@ export type Portfolio = { you: You; products: PortfolioRow[]; decisions: Decisio
 
 export type Repo = { dir: string; name: string; active: number; tract: boolean; product: string | null };
 
-type StartState = { run: { dir: string; status: "running" | "done" | "failed"; step: string; error: string } | null; product: string | null; hook: boolean };
+type StartState = { run: { dir: string; status: "running" | "done" | "failed"; step: string; error: string; branches?: number } | null; product: string | null; hook: boolean };
 
 export class ApiError extends Error {
   code: string;
@@ -101,9 +102,11 @@ export const api = {
   reopen: (id: number): Promise<Signal> => call(r.signals[":id"].reopen.$post({ param: { id: String(id) } })),
 
   // Where each person or company stands with a product: people data, read from this machine only.
-  people: (product: string): Promise<{ product: string; relationships: Relationship[] }> => call(r.products[":product"].people.$get({ param: { product } })),
+  people: (product: string): Promise<{ product: string; relationships: Relationship[]; asks: AskChain[] }> => call(r.products[":product"].people.$get({ param: { product } })),
   // A result in one sentence: recorded and tied to the person, or a question back with its choices.
   said: (product: string, sentence: string, choice: SaidChoice = {}) => call(r.products[":product"].results.said.$post({ param: { product }, json: { sentence, ...choice } })),
+  // The person's yes to build what people asked for (docs/done.md step 10).
+  buildAsk: (product: string, theme: string): Promise<CodeChange> => call(r.products[":product"].asks.build.$post({ param: { product }, json: { theme } })),
   workspace: (product: string): Promise<Workspace> => call(r.products[":product"].workspace.$get({ param: { product } })),
   // `base` is the board the edit was made on: the server writes only what changed, onto the board as it is now.
   // `by: "tract"`: a change the app made on its own, credited to Tract in Activity.
@@ -118,6 +121,8 @@ export const api = {
   // Main and its branches (adr 0023); merging one someone paid on is a person's call.
   branches: (product: string): Promise<{ branches: Branch[] }> => call(r.products[":product"].branches.$get({ param: { product } })),
   mergeBranch: (product: string, page: string, why = ""): Promise<{ branches: Branch[] }> => call(r.products[":product"].branches[":page"].merge.$post({ param: { product, page }, json: { why } })),
+  // The person writes a branch's prediction (its bet); agents never do.
+  writePrediction: (product: string, page: string, p: { says: string; test: { by: string; pass: string } }): Promise<{ branches: Branch[] }> => call(r.products[":product"].branches[":page"].prediction.$put({ param: { product, page }, json: p })),
   setGtmOffer: (product: string, page: string, fields: { message?: string; offer?: string; price?: string; audiences?: string[] }): Promise<Workspace> => call(r.products[":product"].pages[":page"].offer.$put({ param: { product, page }, json: fields })),
   renamePage: (product: string, page: string, name: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].$patch({ param: { product, page }, json: { name } })),
   removePage: (product: string, page: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].$delete({ param: { product, page } })),

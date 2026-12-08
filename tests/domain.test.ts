@@ -1527,7 +1527,7 @@ describe("Paths as people type them", () => {
         prove: () => Promise.resolve({ output: null, error: "", costUsd: null, model: "", calls: [] }),
         start: (dir) => {
           started.push(dir);
-          return { dir, status: "running", step: "Reading the repo", error: "" };
+          return { dir, status: "running", step: "Reading the repo", error: "", branches: 0 };
         },
         starting: () => null,
       };

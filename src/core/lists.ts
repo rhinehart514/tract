@@ -83,7 +83,7 @@ export const FRESH_DAYS = 60;
 export const fillInstruction = (n: Pick<ArchNode, "id" | "label" | "find">, have: number): string =>
   `${fillPrefix(n.id)} "${n.label}". What belongs on it: ${n.find ?? n.label}. It has ${have} already. ` +
   `When they are people or what people wrote, search with ${FIND_PEOPLE} first: phrases the way they would say it, from the card and the board's audience, promise and rivals. It returns fresh posts from Hacker News, GitHub, Bluesky and Reddit with links, and leaves out the ones already saved. Read a post with ${FIND_READ} before you save it, and prefer the last ${FRESH_DAYS} days. For anything else, search the web and read the pages. ` +
-  `Save each new one with add_signal, card "${n.id}", with its source_url, so one already saved comes back as a duplicate instead of twice. ` +
+  `Save each new one with add_signal, card "${n.id}", with its source_url, so one already saved comes back as a duplicate instead of twice. For a person, use kind person, quote their own words in evidence (a line or two), and pass entity with their name or handle and their profile url, so they count as someone on the list. ` +
   `Add at most ${FILL_MAX}, only ones that match, and skip anything you can't link to. Never contact anyone. Answer with how many you added and where you looked; if a source said it couldn't be reached, say which and how to turn it on.`;
 
 // A list's size from the finds pinned to it: dropped ones don't count; "this week" is the last seven days.

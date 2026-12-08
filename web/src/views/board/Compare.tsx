@@ -2,7 +2,7 @@
 // and groups of buyers, or the product's), who is on it and how far they got, its prediction against
 // what came back, and what Tract would do. Open one to work on it; merge one someone paid on into main.
 
-import type { Branch } from "@core/branches.ts";
+import { suggestPrediction, type Branch } from "@core/branches.ts";
 import { localDay } from "@core/dates.ts";
 import { useEffect, useState } from "react";
 import { Input } from "@/components/ui/input";
@@ -46,6 +46,22 @@ export function Compare({
       live = false;
     };
   }, [product, pages]);
+  // While a branch is still finding its people, read again every few seconds so they arrive here.
+  const finding = branches.some((b) => b.finding && (!b.finding.last || b.finding.last.status === "open" || b.finding.last.status === "running"));
+  useEffect(() => {
+    if (!product || !finding) return;
+    const t = setInterval(() => {
+      api.branches(product).then((r) => setBranches(r.branches), () => undefined);
+    }, 5000);
+    return () => clearInterval(t);
+  }, [product, finding]);
+  const predict = (id: string, p: { says: string; test: { by: string; pass: string } }) =>
+    product
+      ? api.writePrediction(product, id, p).then((r) => {
+          setBranches(r.branches);
+          onChanged?.();
+        })
+      : Promise.resolve();
   // The count: what came back through the branch's own copy and people when its prediction names a
   // kind (payments, sign-ups, replies), else the bet's own count.
   const shown = (p: PageInfo): number => {
@@ -118,7 +134,7 @@ export function Compare({
             <OfferBlock page={p} product={product} groups={groups} onChanged={onChanged} />
             {(() => {
               const br = branches.find((x) => x.id === p.id);
-              return br ? <BranchBlock branch={br} onMerge={() => merge(p.id)} /> : null;
+              return br ? <BranchBlock branch={br} onMerge={() => merge(p.id)} onPredict={(x) => predict(p.id, x)} /> : null;
             })()}
             <div className="flex items-end gap-3">
               <p className="min-w-0 flex-1 leading-none">
@@ -270,19 +286,26 @@ const STEPS: [keyof Branch["stages"], string][] = [
 
 // Who is on a branch and how far they got, its prediction against what came back, and what Tract
 // would do. Merging is the person's call, offered only once someone paid.
-function BranchBlock({ branch: b, onMerge }: { branch: Branch; onMerge: () => void }) {
+function BranchBlock({ branch: b, onMerge, onPredict }: { branch: Branch; onMerge: () => void; onPredict: (p: { says: string; test: { by: string; pass: string } }) => Promise<void> }) {
   const tone = b.verdict.tone === "behind" ? "text-warning" : b.verdict.tone === "ahead" ? "text-success" : "text-muted-foreground";
+  // A new branch with no one on it yet: what finding them is doing, not a row of zeros.
+  const empty = !b.main && b.people === 0 && b.found === 0;
   return (
     <div className="space-y-2 border-t border-border pt-3" aria-label={`People on ${b.name}`}>
-      <div className="grid grid-cols-4 gap-1.5">
-        {STEPS.map(([k, label]) => (
-          <p key={k} className="rounded-item bg-surface px-2 py-1.5 leading-tight">
-            <span className="block text-sm font-medium tabular-nums">{b.stages[k]}</span>
-            <span className="text-xs text-muted-foreground">{label}</span>
-          </p>
-        ))}
-      </div>
-      {!b.main && <p className={cn("text-xs leading-relaxed", tone)}>{b.verdict.says}</p>}
+      {empty ? (
+        <FindingLine branch={b} />
+      ) : (
+        <div className="grid grid-cols-4 gap-1.5">
+          {STEPS.map(([k, label]) => (
+            <p key={k} className="rounded-item bg-surface px-2 py-1.5 leading-tight">
+              <span className="block text-sm font-medium tabular-nums">{b.stages[k]}</span>
+              <span className="text-xs text-muted-foreground">{label}</span>
+            </p>
+          ))}
+        </div>
+      )}
+      {b.quotes.length > 0 && <Quotes branch={b} />}
+      {!b.main && !b.prediction && b.status !== "merged" && b.status !== "killed" ? <Prediction branch={b} onSave={onPredict} /> : !b.main && <p className={cn("text-xs leading-relaxed", tone)}>{b.verdict.says}</p>}
       {b.recommend && (
         <div className="flex items-center gap-2">
           <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
@@ -296,5 +319,103 @@ function BranchBlock({ branch: b, onMerge }: { branch: Branch; onMerge: () => vo
         </div>
       )}
     </div>
+  );
+}
+
+// Where finding a new branch's people has got, from its last run: honest words, never zeros.
+function FindingLine({ branch: b }: { branch: Branch }) {
+  const last = b.finding?.last ?? null;
+  const going = !!b.finding && (!last || last.status === "open" || last.status === "running");
+  const says = !b.finding ? "No one on it yet. Give a card a rule for who to find." : going ? (last?.status === "running" ? "Claude is reading posts" : "About to start") : last?.status === "failed" ? `Didn't finish: ${last.said || "no reason given"}` : `No one yet${last?.said ? `: ${last.said}` : "."}`;
+  return (
+    <p className="flex items-center gap-2 text-xs text-muted-foreground" aria-live="polite">
+      {going && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-selection" aria-hidden="true" />}
+      <span className="shrink-0 text-foreground">{going ? "Finding people…" : last?.status === "failed" ? "Finding stopped" : "Nobody found"}</span>
+      <span className="min-w-0 truncate">{says}</span>
+    </p>
+  );
+}
+
+// The people on a branch in their own words, each linked to where they said it.
+function Quotes({ branch: b }: { branch: Branch }) {
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs text-muted-foreground">
+        {plural(b.found, "person", "people")} found{b.finding?.last?.status === "running" ? " · more arriving" : ""}
+      </p>
+      <ul className="space-y-1.5">
+        {b.quotes.map((q) => (
+          <li key={q.id} className="text-xs leading-snug">
+            <span className="line-clamp-2 text-foreground">“{(q.quote || q.title).replace(/\s+/g, " ").trim().replace(/^["“'‘]+|["”'’]+$/g, "")}”</span>
+            {q.url ? (
+              <a href={q.url} target="_blank" rel="noreferrer" className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+                {q.source}
+              </a>
+            ) : (
+              <span className="text-muted-foreground">{q.source}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// A branch with no prediction gets one to start from: a number, of whom, by a date. It's the
+// person's to keep or change; nothing is written until they press Use it.
+function Prediction({ branch: b, onSave }: { branch: Branch; onSave: (p: { says: string; test: { by: string; pass: string } }) => Promise<void> }) {
+  const [now] = useState(() => new Date());
+  const start = suggestPrediction(b.offer, now);
+  const [says, setSays] = useState(start?.says ?? "");
+  const [pass, setPass] = useState(start?.test.pass ?? "");
+  const [by, setBy] = useState(start?.test.by ?? "");
+  const [editing, setEditing] = useState(!start);
+  const [error, setError] = useState<string | null>(null);
+  const save = () => {
+    setError(null);
+    onSave({ says: says.trim(), test: { by, pass: pass.trim() } }).catch((e: Error) => setError(e.message));
+  };
+  return (
+    <form
+      aria-label={`Prediction for ${b.name}`}
+      className="space-y-2 rounded-tile bg-surface p-2.5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+    >
+      <p className="text-xs text-muted-foreground">No prediction yet. Write what you expect before anything goes out.</p>
+      {editing ? (
+        <div className="space-y-1.5">
+          <Input aria-label="What you expect" value={says} maxLength={200} placeholder="6 of 20 reply, 2 pay" onChange={(e) => setSays(e.target.value)} />
+          <div className="flex gap-1.5">
+            <Input aria-label="Pass line" value={pass} maxLength={200} placeholder="2 paying landlords" onChange={(e) => setPass(e.target.value)} />
+            <Input aria-label="By" type="date" value={by} className="w-36 shrink-0" onChange={(e) => setBy(e.target.value)} />
+          </div>
+        </div>
+      ) : (
+        <p className="text-sm leading-snug">
+          {says}
+          <span className="block text-xs text-muted-foreground">
+            {pass} by {by}
+          </span>
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+      <div className="flex gap-1.5">
+        <Button size="sm" variant="outline" type="submit" disabled={!says.trim() || !pass.trim() || !by}>
+          Use it
+        </Button>
+        {!editing && (
+          <Button size="sm" variant="ghost" type="button" onClick={() => setEditing(true)}>
+            Edit
+          </Button>
+        )}
+      </div>
+    </form>
   );
 }

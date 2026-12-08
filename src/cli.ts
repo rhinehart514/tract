@@ -34,6 +34,7 @@
 //                                 who waits on you, who hasn't answered in 24 hours, and what you promised them
 //   tract said "<sentence>" [--product p] [--who id] [--kind reply|call|booking|payment|signup|no] [--ref copy]
 //                                 a result in one sentence: "Dee replied, wants a call Thursday", "Sam paid $49"
+//   tract build "<theme>"         build what people asked for: Claude prepares the pull request, and merging it drafts "it shipped" to each of them
 //   tract branches [product] [--json]   main and its branches: people, the prediction against what came back, keep, kill or merge
 //   tract merge [product] <branch> [--why "..."]   fold a branch someone paid on into main (your call, never an agent's)
 //   tract share <product> <product>...  these products are one business: their agents may read each other's people
@@ -82,6 +83,7 @@ import { proveLine } from "./canvas/proving.ts";
 import { likelySame } from "./core/subjects.ts";
 import { countsOf, peopleLine, RELATIONSHIP_STAGES } from "./core/relationships.ts";
 import { SAID_KINDS, type SaidChoice, type SaidKind } from "./core/said.ts";
+import { peopleCount } from "./core/ship.ts";
 import { SUBJECT_KIND_WORDS, SUBJECT_KINDS } from "./core/types.ts";
 import { sessionBrief } from "./core/think.ts";
 import { DRAFT_ASKED, DRAFT_BOARD } from "./core/asks.ts";
@@ -196,6 +198,24 @@ const writeApp = (): void => {
 // The local agent with the portfolio's daily budget, as the app's server runs it (null without Claude Code).
 const budgetedRunner = (g: Gtm) => createAgentRunner(g.requests, g.connectors, { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, { bin: process.env.TRACT_CLAUDE ?? "claude", budget: g.budget, ...(process.env.TRACT_BUDGET ? { budgetUsd: Number(process.env.TRACT_BUDGET) } : {}) });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// A start's branches find their people on the app's server, which outlives this command. One line
+// for what happened: people arriving, or why not yet.
+const fillOnServer = async (product: string, n: number): Promise<string> => {
+  const many = `${n} ${n === 1 ? "branch" : "branches"}`;
+  try {
+    const url = await ensureApp();
+    const r = await fetch(`${url}/api/products/${encodeURIComponent(product)}/branches/fill`, { method: "POST" });
+    const body = (await r.json().catch(() => null)) as { fills?: { did: string }[]; error?: string } | null;
+    if (!r.ok) return `! Couldn't start finding people: ${body?.error ?? r.statusText}`;
+    const going = (body?.fills ?? []).filter((f) => f.did === "filling").length;
+    const waiting = (body?.fills ?? []).length - going;
+    if (!going && waiting) return "! Today's budget for agent work is spent, so finding people waits until tomorrow.";
+    return `… People arriving on ${going === n ? many : `${going} of ${many}`}: real posts, quoted and linked, in about 10 minutes. Nobody is contacted.`;
+  } catch (e) {
+    return `! Couldn't start finding people: ${e instanceof Error ? e.message : String(e)}`;
+  }
+};
 
 // A .tract file from what the repo says about itself, registered: `tract init`, and `tract start` without an agent.
 const initHere = async (g: Gtm, o: { slug?: string; name?: string } = {}): Promise<string> => {
@@ -379,7 +399,11 @@ switch (cmd) {
       process.exitCode = 1;
       break;
     }
-    out(`✓ Drafted in ${secs < 90 ? `${secs}s` : `${Math.round(secs / 60)} min`}: ${end?.step ?? "Ready"}`);
+    const branches = (await g.branches(product).catch(() => [])).filter((b) => !b.main);
+    out(`✓ Main drafted in ${secs < 90 ? `${secs}s` : `${Math.round(secs / 60)} min`}${branches.length ? ` · ${branches.length} ${branches.length === 1 ? "branch" : "branches"}: ${branches.map((b) => b.name).join(", ")}` : ""}`);
+    if (end?.step) out(`  ${end.step}`);
+    // People for each branch, found by the app's server so they keep arriving after this exits.
+    if (branches.length) out(await fillOnServer(product, branches.length));
     if (process.env.TRACT_PROVE !== "off") {
       out("… Looking in the code for proof of each fact");
       const r = await g.proveFacts(product, runner).catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }) as const);
@@ -812,6 +836,28 @@ switch (cmd) {
     }
     break;
   }
+  case "build": {
+    // Build what people asked for: the change remembers who, and its merge drafts "it shipped" to them.
+    const g = await gtm();
+    const product = hasTract(cwd) ? (await attempt(() => g.truth.register(cwd))).product : fail("Run this in a repo with a .tract file.");
+    const theme = args.filter((a) => !a.startsWith("--")).join(" ").trim();
+    if (!theme) {
+      const asks = await g.asks(product);
+      fail(asks.length ? `Say which: ${asks.slice(0, 5).map((t) => `tract build "${t.theme}"`).join(", ")}.` : "Nobody has asked for anything yet. tract people shows what they asked.");
+    }
+    const runner = localRunner(g);
+    const c = await attempt(() => g.buildAsk(product, theme, runner));
+    if (c.status === "waiting") {
+      out(`✓ Already built. Waiting on your merge: ${c.pr?.url ?? ""}`);
+      break;
+    }
+    out(`… Claude is building “${c.title}” in a fresh copy of the repo (cap $2)`);
+    await g.changes.settled(c.id);
+    const done = await g.changes.get(c.id);
+    if (done.status === "waiting") out(`✓ Waiting on your merge: ${done.pr?.url ?? ""}. When it merges, "it shipped" is drafted to everyone who asked, for your yes.`);
+    else fail(done.error || "It didn't finish.");
+    break;
+  }
   case "change":
   case "changes": {
     const g = await gtm();
@@ -1022,6 +1068,29 @@ switch (cmd) {
       break;
     }
     out(`${P}: ${peopleLine(countsOf(rels)) ?? ""}`);
+    // What they asked for, and where each ask has got: build it, merge it, then "it shipped" to them.
+    const asks = await g.asks(P);
+    if (asks.length) {
+      out(`\nAsked for (${asks.length})`);
+      for (const t of asks) {
+        const c = t.change;
+        const waiting = t.replies.reduce((n, r) => n + (r.state === "sent" ? 0 : r.waiting), 0);
+        const state = !c
+          ? `tract build "${t.theme}"`
+          : c.status === "merged"
+            ? t.replies.length
+              ? waiting
+                ? `shipped · ${waiting} "it shipped" ${waiting === 1 ? "reply waits" : "replies wait"} for your yes in the app`
+                : "shipped · everyone's told"
+              : "shipped"
+            : c.status === "waiting"
+              ? `waiting on your merge: ${c.url ?? ""}`
+              : c.status === "running"
+                ? "Claude is building it"
+                : `${c.status === "proposed" ? "proposed" : c.status === "failed" ? "couldn't build it" : "closed unmerged"} · tract build "${t.theme}"`;
+        out(`  ${`${t.theme} · ${peopleCount(t.askers.length)}`.slice(0, 44).padEnd(46)} ${state}`);
+      }
+    }
     for (const stage of RELATIONSHIP_STAGES) {
       const here = rels.filter((r) => r.stage === stage);
       if (!here.length) continue;
@@ -1221,5 +1290,5 @@ switch (cmd) {
     break;
   }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, start, init, open, status, digest, check, ci, watch, hooks, proof, facts, change, changes, context, mcp, connect, register, channels, outcomes, results, people, said, branches, merge, share, budget, subjects, store, doctor.`);
+    fail(`Unknown command "${cmd}". Try: setup, start, init, open, status, digest, check, ci, watch, hooks, proof, facts, build, change, changes, context, mcp, connect, register, channels, outcomes, results, people, said, branches, merge, share, budget, subjects, store, doctor.`);
 }

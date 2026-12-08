@@ -294,6 +294,16 @@ create index community_resumes_by on community_resumes (product, community);
 create trigger community_resumes_changed after insert or update or delete on community_resumes for each statement execute function tract_changed();
 `;
 
+// An ask built (docs/done.md step 10): the change remembers the theme people asked for, the signals it
+// answers, and the "it shipped" copy drafted for them when its pull request merged. Not in TABLES: the
+// old SQLite schema had no changes at all.
+const CHANGE_ASKS = `
+alter table code_changes add column theme text not null default '';
+alter table code_changes add column answers text not null default '[]';
+alter table code_changes add column replies text not null default '[]';
+alter table code_changes add column pr_title text not null default '';
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -306,4 +316,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 9, name: "agent spend", sql: AGENT_SPEND },
   { version: 10, name: "agent presence", sql: PRESENCE },
   { version: 11, name: "communities", sql: COMMUNITIES },
+  { version: 12, name: "change asks", sql: CHANGE_ASKS },
 ];

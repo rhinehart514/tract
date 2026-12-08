@@ -133,6 +133,8 @@ export const unknownNames = (text: string, known: string[]): string[] => {
 // that only order things: a list's "1." or "2)", "step 3", "3rd", a time like "9am" or "3:12", digits
 // inside a name (B2B, Web3, v2) or "24/7". A how-to reply always has numbered steps.
 const NOT_CLAIMS = [
+  // A link is an address, not a claim: its digits (a ref, an id, a port) say nothing about the product.
+  /https?:\/\/[^\s)>\]<"']+/gi,
   /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?\b/gi,
   /\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?(?:\s+\d{4})?\b/gi,
   /\b\d{4}-\d{2}-\d{2}\b/g,

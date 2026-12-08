@@ -202,7 +202,11 @@ export const findDecisions = (finds: OpenFind[], drafts: DraftedReply[], alone =
         ref: { signals: ids, theme, ...(open ? { asset: open.asset } : {}) },
       };
     });
-  for (const f of single.slice(0, alone)) items.push({ id: `find-${f.id}`, kind: "find", title: f.kind === "product" ? f.title : `“${(f.evidence || f.title).slice(0, 160)}”`, sub: f.sourceName, ref: { signal: f.id } });
+  // A find with a theme can be built on its own too: its theme rides along.
+  for (const f of single.slice(0, alone)) {
+    const theme = f.themes.map((x) => x.trim()).find(Boolean);
+    items.push({ id: `find-${f.id}`, kind: "find", title: f.kind === "product" ? f.title : `“${(f.evidence || f.title).slice(0, 160)}”`, sub: f.sourceName, ref: { signal: f.id, ...(theme ? { theme } : {}) } });
+  }
   return { items, inside };
 };
 

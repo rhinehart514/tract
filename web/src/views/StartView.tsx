@@ -152,9 +152,9 @@ export function StartView({ first, onStarted: opened }: { first: boolean; onStar
         <p className="flex items-center gap-2 rounded-panel bg-surface px-4 py-3 text-sm text-foreground ring-1 ring-border" aria-live="polite">
           <Loader2 className="size-4 shrink-0 animate-spin" />
           <span className="min-w-0 flex-1 truncate">
-            {run.run.step} in {tildeDir(run.run.dir)}…
+            {run.run.step}… <span className="text-muted-foreground">{tildeDir(run.run.dir)}</span>
           </span>
-          <span className="shrink-0 text-muted-foreground">a minute or two</span>
+          <span className="shrink-0 text-muted-foreground">{run.run.branches ? "then people arrive" : "a minute or two"}</span>
         </p>
       )}
       {run?.hook && <p className="text-sm text-muted-foreground">Commits are now checked against your facts.</p>}
