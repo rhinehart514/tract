@@ -10,17 +10,19 @@ import { markLeaving } from "@/lib/api";
 
 export const HOLD_MS = 6000;
 
-type Held = { work: () => Promise<unknown>; timer: number; done: () => void; failed: (e: Error) => void };
+type Held = { work: () => Promise<unknown>; timer: number; said: string; done: () => void; failed: (e: Error) => void };
 
 const held = new Map<string, Held>();
-// Keys stay hidden a moment after the server answers, until the list read again has caught up.
-const settling = new Set<string>();
+// Keys stay hidden after the server answers, until a list read since no longer has them (`settled`),
+// or a while at most: a list that still has one after that shows it again, as it really is.
+const settling = new Map<string, number>();
+const SETTLE_MS = 15000;
 const listeners = new Set<() => void>();
 let shown: ReadonlySet<string> = new Set();
 
 const keyOf = (product: string, id: string) => `${product}/${id}`;
 const changed = () => {
-  shown = new Set([...held.keys(), ...settling]);
+  shown = new Set([...held.keys(), ...settling.keys()]);
   for (const l of listeners) l();
 };
 
@@ -29,15 +31,19 @@ const send = (key: string) => {
   if (!h) return;
   window.clearTimeout(h.timer);
   held.delete(key);
-  settling.add(key);
+  const sent = Date.now();
+  settling.set(key, sent);
   changed();
   h.work().then(
     () => {
+      // Only now is it true: the toast that said "Accepting…" says "Accepted".
+      toast.show(h.said);
       h.done();
       window.setTimeout(() => {
+        if (settling.get(key) !== sent) return;
         settling.delete(key);
         changed();
-      }, 2000);
+      }, SETTLE_MS);
     },
     (e: Error) => {
       settling.delete(key);
@@ -49,13 +55,15 @@ const send = (key: string) => {
   );
 };
 
-// Hold a decision: `said` is what the toast says ("Accepted"), `work` the call that makes it real.
+// Hold a decision: `said` is what the toast says once it lands ("Accepted"); until then it says what's
+// under way ("Accepting…") with Undo. `work` is the call that makes it real.
 export function holdDecision(product: string, id: string, said: string, work: () => Promise<unknown>, done: () => void, failed: (e: Error) => void) {
   for (const k of [...held.keys()]) send(k);
   const key = keyOf(product, id);
-  held.set(key, { work, done, failed, timer: window.setTimeout(() => send(key), HOLD_MS) });
+  settling.delete(key);
+  held.set(key, { work, said, done, failed, timer: window.setTimeout(() => send(key), HOLD_MS) });
   changed();
-  toast.show(said, {
+  toast.show(goingOf(said), {
     label: "Undo",
     run: () => {
       const h = held.get(key);
@@ -67,11 +75,30 @@ export function holdDecision(product: string, id: string, said: string, work: ()
   });
 }
 
-// Leaving the page sends whatever is still held: closing the tab is not an Undo.
-if (typeof window !== "undefined") window.addEventListener("pagehide", () => {
+// A list read from the server: what's settling and no longer on it has landed, so it stops being
+// hidden; what's still on it stays hidden until the list catches up (or SETTLE_MS passes).
+export function settled(product: string, ids: readonly string[]) {
+  const on = new Set(ids.map((id) => keyOf(product, id)));
+  let any = false;
+  for (const k of [...settling.keys()])
+    if (k.startsWith(`${product}/`) && !on.has(k)) {
+      settling.delete(k);
+      any = true;
+    }
+  if (any) changed();
+}
+
+// Leaving the page, or hiding it (a closed laptop, a quit browser may never send pagehide), sends
+// whatever is still held: closing the tab is not an Undo.
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => {
     markLeaving();
     [...held.keys()].forEach(send);
   });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") [...held.keys()].forEach(send);
+  });
+}
 
 const subscribe = (l: () => void) => {
   listeners.add(l);
@@ -82,6 +109,28 @@ const subscribe = (l: () => void) => {
 export const useHeld = (): ReadonlySet<string> => useSyncExternalStore(subscribe, () => shown);
 export const isHeld = (set: ReadonlySet<string>, product: string, id: string) => set.has(keyOf(product, id));
 export const heldIn = (set: ReadonlySet<string>, product: string) => [...set].filter((k) => k.startsWith(`${product}/`)).length;
+
+// What the toast says while a decision is held: "Accepted" is "Accepting…" until the server has it.
+const GOING: Record<string, string> = {
+  Accepted: "Accepting…",
+  "Accepted all": "Accepting all…",
+  Rejected: "Rejecting…",
+  "Rejected all": "Rejecting all…",
+  "Marked true": "Marking true…",
+  "Marked not for us": "Marking not for us…",
+  Dropped: "Dropping…",
+  "Using the code's words": "Using the code's words…",
+  "Kept yours": "Keeping yours…",
+  "Let go": "Letting go…",
+  Dismissed: "Dismissing…",
+  Done: "Finishing…",
+  Taken: "Taking it…",
+  "Turned on": "Turning on…",
+  "Kept and scaling": "Keeping and scaling…",
+  "Killed the bet": "Killing the bet…",
+  "Brought back": "Bringing it back…",
+};
+export const goingOf = (said: string): string => GOING[said] ?? `${said}…`;
 
 // The words the toast says for an action's label.
 export const saidOf = (label: string): string =>

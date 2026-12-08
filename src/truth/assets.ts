@@ -114,7 +114,7 @@ const toAsset = (id: string, a: Stored, values: NamedValue[], p: People = NOBODY
     file: a.file ?? null,
     approved: approved ? { hash: approved.hash, on: approved.on, ...(approved.override ? { override: approved.override } : {}) } : null,
     published: a.published ?? null,
-    suggested: a.suggested ? { title: a.suggested.title, body: a.suggested.body, why: a.suggested.why, by: a.suggested.by, at: a.suggested.at, stale: a.suggested.base !== hash } : null,
+    suggested: a.suggested ? { title: a.suggested.title, body: a.suggested.body, why: a.suggested.why, by: a.suggested.by, at: a.suggested.at, stale: a.suggested.base !== hash, shown: { title: fillIn(a.suggested.title, values), body: fillIn(a.suggested.body, values) } } : null,
     hash,
     to: p.to ?? null,
     replies: a.replies ?? [],

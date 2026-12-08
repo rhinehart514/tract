@@ -630,8 +630,16 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       // A GTM or group of buyers that isn't there is refused now, not when a person accepts it.
       if (offerChange?.gtm) applyOfferFields(structuredClone(readDoc(findTract(repo))), offerChange);
       const body = claimChange ?? merge ?? offerChange ?? RuleChange.parse(payload);
-      const made = await db.one("insert into truth_proposals (product, kind, payload, rationale, proposed_by) values (?, ?, ?, ?, ?) returning *", product, kind, JSON.stringify(body), rationale, by);
-      return toProposal(made as Record<string, unknown>);
+      // The same proposal again (an agent's retry, a second pass) replaces the one still open: one
+      // decision, with the newest reason, never two of the same.
+      const same = await db.one("select id from truth_proposals where product = ? and kind = ? and status = 'open' and payload::jsonb = ?::jsonb order by id limit 1", product, kind, JSON.stringify(body));
+      if (same) {
+        const again = await db.one("update truth_proposals set rationale = ?, proposed_by = ? where id = ? returning *", rationale, by, Number(same.id));
+        return toProposal(again as Record<string, unknown>);
+      }
+      const made = toProposal((await db.one("insert into truth_proposals (product, kind, payload, rationale, proposed_by) values (?, ?, ?, ?, ?) returning *", product, kind, JSON.stringify(body), rationale, by)) as Record<string, unknown>);
+      await events.emit({ type: "ProposalMade", product, proposal: made.id });
+      return made;
     },
 
     proposals: async (product) => (product ? await db.all("select * from truth_proposals where product = ? order by id desc", product) : await db.all("select * from truth_proposals order by id desc")).map((r) => toProposal(r)),
@@ -676,6 +684,9 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       if (!r) throw new GtmError(`No proposal ${id}.`, 404);
       const p = toProposal(r);
       if (p.status !== "open") throw new GtmError("Already decided.", 409, "decided");
+      // What the fact said before this decision, so Activity can say what changed.
+      const claimId = p.kind === "fact" || p.kind === "claim" ? String((p.payload as { claim?: string }).claim ?? "") : "";
+      const was = claimId ? readTruth(await repoOf(p.product)).claims.find((c) => c.id === claimId)?.text : undefined;
       if (decision === "accepted") {
         if (p.kind === "rule") {
           const { scope, kind, value } = p.payload as { scope?: RuleScope; kind?: RuleKind; value?: string };
@@ -691,6 +702,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
         }
       }
       await db.run("update truth_proposals set status = ?, decided_at = tract_now() where id = ?", decision, id);
+      await events.emit({ type: "ProposalDecided", product: p.product, proposal: p.id, decision, ...(was !== undefined ? { was } : {}) });
       return { ...p, status: decision };
     },
   };

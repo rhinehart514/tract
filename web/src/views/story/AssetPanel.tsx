@@ -18,7 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { agoWords, api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { unquote } from "@core/claimtext.ts";
-import { slugify as slug } from "@core/text.ts";
+import { agentWord, slugify as slug } from "@core/text.ts";
 import { Cost } from "@/views/AgentThread";
 
 export const KIND_LABEL: Record<AssetKind, string> = { hero: "Homepage hero", pricing: "Pricing", page: "Page", post: "Post", email: "Email", changelog: "Changelog" };
@@ -45,7 +45,7 @@ export const assetState = (a: Asset, untrue = false): { text: string; tone: "qui
     : a.delivered
     ? { text: a.delivered.via === "gmail" ? "Sent through Gmail drafts" : "Sent", tone: "ok" }
     : a.suggested
-    ? { text: "Claude suggests new words", tone: "warn" }
+    ? { text: `${agentWord(a.suggested.by)} suggests new words`, tone: "warn" }
     : a.published && (a.published.hash !== a.hash || (a.published.reads && a.published.reads !== a.reads))
       ? { text: "Changed since you published", tone: "warn" }
       : a.published
@@ -388,13 +388,13 @@ export function AssetPanel({
       {results && <p className="-mt-4 text-sm text-foreground tabular-nums">{results}</p>}
 
       {saved.suggested && (
-        <section aria-label="Claude's suggestion" className="space-y-3 rounded-panel bg-surface p-4 ring-1 ring-border">
+        <section aria-label={`${agentWord(saved.suggested.by)}'s suggestion`} className="space-y-3 rounded-panel bg-surface p-4 ring-1 ring-border">
           <p className="text-sm font-medium text-foreground">Suggested edit</p>
           {saved.suggested.why && <p className="max-w-[65ch] text-sm text-muted-foreground">{saved.suggested.why}</p>}
           {saved.suggested.stale && <p className="text-sm text-warning">Written before your last edit. Accepting replaces your newer words.</p>}
           <div className="space-y-1 border-l-2 border-border pl-3 text-sm whitespace-pre-wrap text-foreground">
-            {saved.suggested.title && <p className="font-medium">{saved.suggested.title}</p>}
-            <p>{saved.suggested.body}</p>
+            {(saved.suggested.shown?.title ?? saved.suggested.title) && <p className="font-medium">{saved.suggested.shown?.title ?? saved.suggested.title}</p>}
+            <p>{saved.suggested.shown?.body ?? saved.suggested.body}</p>
           </div>
           <div className="flex gap-1.5">
             <Button size="sm" variant="outline" onClick={() => void decide(true)}>

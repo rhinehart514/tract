@@ -19,7 +19,7 @@ import { Toaster } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { api, detailOf } from "@/lib/api";
-import { heldIn, isHeld, useHeld } from "@/lib/held";
+import { heldIn, isHeld, settled, useHeld } from "@/lib/held";
 import { keys } from "@/lib/queries";
 import { addressOf, historyStep, linkOf, NO_VIEW, sameView, SHEET_TITLE, sheetOf, viewOf, type PanelView, type SheetId } from "@/lib/route";
 import { cn } from "@/lib/utils";
@@ -57,6 +57,10 @@ export function App() {
   // the Inbox, Start here, the pins, the menu's counts. One list, so they all say the same.
   const held = useHeld();
   const ws = useMemo(() => (loaded && heldIn(held, loaded.product) ? { ...loaded, waiting: loaded.waiting.filter((t) => !isHeld(held, loaded.product, t.id)) } : loaded), [loaded, held]);
+  // Each fresh read of the list lets go of the decisions it shows have landed.
+  useEffect(() => {
+    if (loaded) settled(loaded.product, loaded.waiting.map((t) => t.id));
+  }, [loaded]);
 
   // The product's facts, for the board's offer and the settings' rules.
   const offerQuery = useQuery({ queryKey: keys.offer(product ?? ""), queryFn: () => api.offer(product ?? ""), enabled: product !== null });
