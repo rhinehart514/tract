@@ -11,8 +11,6 @@ import { Blur } from "@/components/patterns/BlurField";
 import { EmptyState } from "@/components/patterns/EmptyState";
 import { ErrorState } from "@/components/patterns/ErrorState";
 import { FloatPanel } from "@/components/patterns/FloatPanel";
-import { Frame } from "@/components/patterns/Frame";
-import { IconTile, ListRow } from "@/components/patterns/ListRow";
 import { SectionLabel } from "@/components/patterns/SectionLabel";
 import { Skeleton } from "@/components/patterns/Skeleton";
 import { ConfirmDialog } from "@/components/ui/alert-dialog";
@@ -102,7 +100,7 @@ export function Gallery() {
           <p className="max-w-[65ch] text-sm text-muted-foreground">Every primitive and pattern in its states, on Strelva's board. Switch the system to light to check the other theme.</p>
         </header>
 
-        <Section title="Tokens" note="Radius by role, five type steps, and the stacking order (canvas → card-selected → editor → chrome → bar → overlay → sheet → popover → toast).">
+        <Section title="Tokens" note="Radius by role, five type steps, and the stacking order (canvas → card-selected → editor → bar → overlay → sheet → popover → toast).">
           <div className="flex flex-wrap gap-4">
             {Object.entries(RADII).map(([name, cls]) => (
               <State key={name} label={cls}>
@@ -264,18 +262,8 @@ export function Gallery() {
           </div>
         </Section>
 
-        <Section title="Frame, rows and labels">
+        <Section title="Labels">
           <div className="grid gap-6 md:grid-cols-2">
-            <Frame label="Your repos" aside={<Button size="sm" variant="ghost">Somewhere else?</Button>}>
-              <ul className="divide-y divide-border">
-                <li>
-                  <ListRow tile={<IconTile strong>S</IconTile>} title="strelva" sub="~/Projects/strelva · started" meta={<span>2h ago</span>} action={<Button size="sm" variant="outline">Open</Button>} />
-                </li>
-                <li>
-                  <ListRow tile={<IconTile>N</IconTile>} title="northwind-studio-client-sites-monorepo-with-a-very-long-name" sub={`~/Code/clients/northwind/${"care-plan-".repeat(5)}`} meta={<span>3 days ago</span>} active />
-                </li>
-              </ul>
-            </Frame>
             <div className="min-w-0 rounded-panel ring-1 ring-border">
               <SectionLabel count={3}>Ready</SectionLabel>
               <p className="px-4 pb-4 text-sm text-muted-foreground">A quiet group heading, sentence case, with a count.</p>

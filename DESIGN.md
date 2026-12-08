@@ -35,8 +35,7 @@ Buttons and status chips are pills. Cards on the canvas sit on the card shadow (
 design canvas; menus, tooltips, the command list, sheets, dialogs, toasts and the floating bar get the float shadow.
 Nothing in the panels has a shadow.
 
-Stacking by name, bottom to top: canvas, card-selected, card-drag, editor, chrome (the product menu),
-bar, overlay, sheet, popover, toast. Inside a component, `z-raised`. Never a raw z number.
+Stacking by name, bottom to top: canvas, card-selected, card-drag, editor, bar, overlay, sheet, popover, toast. Inside a component, `z-raised`. Never a raw z number.
 
 Motion means something or it doesn't happen: cards glide when they move without your hand (Tidy,
 Claude's board), panels grow from where they open, the inbox deck slides between cards, a count pops, deleted cards fade.
@@ -53,8 +52,6 @@ sentence over the canvas), `text-base` (panel titles), `text-2xl` (one page titl
 
 | Pattern | Slots and caps |
 |---|---|
-| `Frame` | Optional label and one aside link; one panel. Never nest frames. |
-| `ListRow` + `IconTile` | 40px tile, title, one quiet line, up to 2 meta, 1 action. |
 | `EmptyState`, `ErrorState`, `Skeleton`, `SectionLabel` | Required states. |
 
 ## Interaction rules
