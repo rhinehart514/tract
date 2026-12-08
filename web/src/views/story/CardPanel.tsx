@@ -24,9 +24,9 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { amount, Sparkline, Trend } from "@/lib/arch";
 import { leadOf } from "@core/noise.ts";
-import { kindWords, moneyWords, ORIGIN_WORDS, originOf, shortLine, type Outcome } from "@core/outcomes.ts";
-import { ago, api } from "@/lib/api";
-import { toast } from "@/components/ui/toast";
+import { shortLine } from "@core/outcomes.ts";
+import { ago } from "@/lib/api";
+import { CameBack } from "@/components/patterns/CameBack";
 import { cn } from "@/lib/utils";
 import { CAPABILITIES, cardResults, excerpt, isActivity, powersFor, proofWord, sourceOf, writtenOnly, type NextStep } from "./plain";
 import type { Card } from "./StoryCard";
@@ -276,35 +276,14 @@ function Row({ name, children }: { name: string; children: React.ReactNode }) {
   );
 }
 
-// Each result that came back on the card's copy, newest first, with where it came from (a tool Tract
-// pulled, an agent's own word, a person), and Not real to stop one counting. Undo is in the toast.
+// Each result that came back on the card's copy, with where it came from and Not real.
 function ResultList({ ws, cardId, onChanged }: { ws: Workspace; cardId: string; onChanged: () => void }) {
   const mine = new Set(ws.assets.filter((a) => a.card === cardId).map((a) => a.id));
-  const list = ws.recentResults.filter((o) => o.asset && mine.has(o.asset)).slice(-5).reverse();
+  const list = ws.recentResults.filter((o) => o.asset && mine.has(o.asset));
   if (!list.length) return null;
-  const notReal = async (o: Outcome) => {
-    await api.notReal(ws.product, o.id);
-    onChanged();
-    toast.show("Marked not real: it no longer counts", {
-      label: "Undo",
-      run: () => void api.real(ws.product, o.id).then(onChanged),
-    });
-  };
   return (
     <Row name="Came back">
-      <ul className="-my-0.5" aria-label="Results on this copy">
-        {list.map((o) => (
-          <li key={o.id} className="group flex items-baseline gap-2 py-0.5 text-xs">
-            <span className="shrink-0 font-medium text-foreground tabular-nums">{o.currency ? moneyWords(o.currency, o.value) : kindWords(o.kind, o.value)}</span>
-            <span className="min-w-0 flex-1 truncate text-muted-foreground">
-              {o.source} · {ORIGIN_WORDS[originOf(o)]}
-            </span>
-            <button type="button" onClick={() => void notReal(o)} className="shrink-0 text-muted-foreground opacity-0 outline-none group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:underline" aria-label={`Not real: ${o.value} ${o.kind} from ${o.source}`}>
-              Not real
-            </button>
-          </li>
-        ))}
-      </ul>
+      <CameBack product={ws.product} results={list} onChanged={onChanged} />
     </Row>
   );
 }
