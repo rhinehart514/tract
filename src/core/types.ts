@@ -442,6 +442,8 @@ export interface BoardChange {
   lines?: string[];
   // Cards it moved (an op batch's moves); undo puts them back.
   moved?: string[];
+  // Frames it added, changed or removed; undo puts them back as they were.
+  frames?: string[];
 }
 
 export interface Architecture {

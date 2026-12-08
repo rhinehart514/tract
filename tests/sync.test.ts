@@ -181,11 +181,15 @@ describe("undo history in Postgres", () => {
     expect(history.at(-1)).toMatchObject({ why: "Drew the first board", run: "run-1" });
     expect(history.at(-1)?.settled).toBeUndefined();
     await gtm.undoRun("strelva", "run-1");
-    // Undoing the oldest run takes every later change with it (the pod); the person's own cards stay.
+    // Undoing the oldest run takes back only that run: the later run's pod and its kept change stay,
+    // and so do the person's own cards.
     const after = (await gtm.truth.architecture("strelva")).nodes.map((n) => n.id);
-    expect(after).not.toContain("pod");
+    expect(after).toContain("pod");
     expect(after).toEqual(expect.arrayContaining(before.nodes.map((n) => n.id)));
-    expect(await gtm.truth.history("strelva")).toEqual([]);
+    const left = (await gtm.truth.history("strelva")).map((h) => h.run);
+    expect(left).toContain("run-2");
+    expect(left).not.toContain("run-1");
+    expect(left).toHaveLength(history.length - 1);
     await gtm.close();
   });
 });

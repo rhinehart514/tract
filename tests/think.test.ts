@@ -127,7 +127,8 @@ describe("draw_line", () => {
     expect(f.flag).toMatchObject({ card: "agency-owners", check: "coherence", says: "The page says otherwise.", cites: ["agency-owners", "website-check"], by: "Claude Code" });
     expect((await gtm.flags.open("alpha")).map((x) => x.id)).toContain(f.flag.id);
     const changes = await gtm.truth.history("alpha");
-    await gtm.truth.undo("alpha", changes.at(-1)?.at ?? "");
+    // Undo takes back that one change (the newest): the comment goes, the earlier setup stays.
+    await gtm.truth.undo("alpha", changes[0]?.at ?? "");
     expect(await card(r.comment)).toBeUndefined();
   });
 

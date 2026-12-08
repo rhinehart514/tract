@@ -16,6 +16,7 @@ import { countingFor, racesOf } from "./core/race.ts";
 import { forkCards, keepArm, undoRaceStep, type ForkInput, type ForkResult } from "./truth/races.ts";
 import { dryRun, forkFrame, shipFrame, undoShip } from "./truth/ship.ts";
 import { readDoc } from "./truth/files.ts";
+import { undoRefusal } from "./truth/architecture.ts";
 import type { PersonBy } from "./truth/yeses.ts";
 import type { FrameFork, ShipDiff, ShipHow, ShipInput, ShipResult } from "./core/ship.ts";
 import type { FlagInput } from "./core/flagchecks.ts";
@@ -1081,10 +1082,21 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       await activity.record(product, { page: await pageOf(product), who: "you", kind: "keep", said: `Kept ${mine.length === 1 ? "a change" : `${mine.length} changes`} from ${agent}`, run });
     },
     async undoRun(product, run) {
-      // History is newest first: the run's oldest change is the last of its entries. Undoing it takes every later change with it.
-      const oldest = (await runChanges(product, run)).at(-1);
-      if (!oldest) throw new GtmError("That run's changes can't be undone any more.", 404, "no_change");
-      await truth.undo(product, oldest.at);
+      // History is newest first, so the run's changes undo newest first, each by itself: a later change
+      // from another run that touched the same card refuses it with that change named, and nothing
+      // else on the board or in the history goes with it.
+      const mine = await runChanges(product, run);
+      if (!mine.length) throw new GtmError("That run's changes can't be undone any more.", 404, "no_change");
+      // Checked for the whole run first, so a refusal leaves all of it as it was.
+      const list = [...(await truth.history(product))].reverse();
+      const board = await truth.architecture(product);
+      const also = new Set(mine.map((h) => h.at));
+      const name = (id: string) => `“${board.nodes.find((n) => n.id === id)?.label.trim() || board.frames?.find((f) => `frame:${f.id}` === id)?.label || id.replace(/^frame:/, "")}”`;
+      for (const h of mine) {
+        const refused = undoRefusal(list, h.at, also, name);
+        if (refused) throw new GtmError(refused, 409, "changed_since");
+      }
+      for (const h of mine) await truth.undo(product, h.at);
       await activity.observe(product, await pageOf(product), "you", await truth.architecture(product), { lead: "Undid a run", run });
     },
     trusted: async (product) => (await activity.setting(product, "trust")) === "on",

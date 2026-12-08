@@ -205,3 +205,55 @@ describe("one writer at a time on the .tract file", () => {
     expect(() => readDoc(file)).toThrow(/This file was written by a newer Tract.*Update with/);
   });
 });
+
+describe("undoing one agent change", () => {
+  const board = () => gtm.truth.architecture("strelva");
+  const on = async () => (await board()).nodes[0]?.id ?? "";
+  const add = async (id: string, why: string, run?: string) => {
+    const b = await board();
+    return gtm.truth.applyByAgent("strelva", { ...b, nodes: [...b.nodes, { id, kind: "note", label: id, on: await on() }] }, "claude", why, run ? { run } : {});
+  };
+
+  it("takes back only that change; later changes and their history stay", async () => {
+    const first = await add("pod-a", "Add a");
+    await add("pod-b", "Add b");
+    await gtm.truth.keep("strelva", (await gtm.truth.history("strelva"))[0]?.at ?? "");
+    await gtm.truth.undo("strelva", first.at);
+    const ids = (await board()).nodes.map((n) => n.id);
+    expect(ids).not.toContain("pod-a");
+    expect(ids).toContain("pod-b");
+    const left = await gtm.truth.history("strelva");
+    expect(left.map((h) => h.why)).toContain("Add b");
+    expect(left.find((h) => h.why === "Add b")?.settled).toBe(true);
+    expect(left.map((h) => h.why)).not.toContain("Add a");
+  });
+
+  it("refuses, naming the card, when a later change touched the same card", async () => {
+    const first = await add("pod-c", "Add c");
+    const b = await board();
+    await gtm.truth.applyByAgent("strelva", { ...b, nodes: b.nodes.map((n) => (n.id === "pod-c" ? { ...n, label: "Pod c, sharper" } : n)) }, "claude", "Sharpen c");
+    await expect(gtm.truth.undo("strelva", first.at)).rejects.toThrow(/Claude changed “Pod c, sharper” again after this \(“Sharpen c”\)\. Undo that change first\./);
+    expect((await board()).nodes.some((n) => n.id === "pod-c")).toBe(true);
+    // Newest first works.
+    await gtm.truth.undo("strelva", (await gtm.truth.history("strelva"))[0]?.at ?? "");
+    await gtm.truth.undo("strelva", first.at);
+    expect((await board()).nodes.some((n) => n.id === "pod-c")).toBe(false);
+  });
+
+  it("puts a frame it added or changed back as it was", async () => {
+    const r = await gtm.truth.applyOps("strelva", { base: await gtm.truth.rev("strelva"), by: "claude", why: "Frame it", ops: [{ op: "frame", frame: { id: "market", label: "Market", at: [0, 0], size: [800, 600] } }] });
+    expect(r.ok && r.change.frames).toEqual(["market"]);
+    await gtm.truth.undo("strelva", r.ok ? r.change.at : "");
+    expect((await board()).frames?.some((f) => f.id === "market") ?? false).toBe(false);
+  });
+
+  it("undoes a run as one, refusing all of it when another run touched its cards since", async () => {
+    await add("pod-d", "Add d", "run-d");
+    const b = await board();
+    await gtm.truth.applyByAgent("strelva", { ...b, nodes: b.nodes.map((n) => (n.id === "pod-d" ? { ...n, label: "Pod d, by another run" } : n)) }, "claude", "Change d", { run: "run-e" });
+    await expect(gtm.undoRun("strelva", "run-d")).rejects.toThrow(/Pod d, by another run/);
+    await gtm.undoRun("strelva", "run-e");
+    await gtm.undoRun("strelva", "run-d");
+    expect((await board()).nodes.some((n) => n.id === "pod-d")).toBe(false);
+  });
+});

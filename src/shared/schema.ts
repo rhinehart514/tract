@@ -371,6 +371,7 @@ create index if not exists yeses_product on yeses (product, kind, subject);
 create table if not exists ship_undos (product text not null, step text not null, before text not null, after text not null, said text not null, primary key (product, step));
 alter table signal_outcomes add column if not exists removed_at text;
 alter table signal_outcomes add column if not exists removed_by text;
+alter table board_history add column if not exists frames text not null default '[]';
 `;
 
 export const MIGRATIONS: Migration[] = [

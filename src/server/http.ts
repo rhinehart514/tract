@@ -283,7 +283,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       if (r === "no-git") throw new GtmError("This folder isn't a git repo, so there's no commit to check.", 409, "no_git");
       return c.json(await ws(c.req.param("product")));
     })
-    // Undo one of Claude's changes to the board (and any it made after).
+    // Undo one of Claude's changes to the board, only that one (refused, naming it, when a later change touched the same card).
     .post("/api/products/:product/history/undo", valid("json", z.object({ at: z.string().max(40) })), async (c) => {
       await gtm.truth.undo(c.req.param("product"), c.req.valid("json").at);
       await gtm.observe(c.req.param("product"), "you", { lead: "Undid an agent's change" });
