@@ -137,7 +137,7 @@ export const wordsOf = (n: ArchNode): string => {
     case "fact":
       return `Shows the fact ${n.claim ?? "?"}`;
     case "number":
-      return `Counts ${!n.source ? "nothing yet" : n.source.from === "bet" ? "the bet" : n.source.from === "results" ? `results for ${n.source.asset}` : `${n.source.label ?? "a reading"} on ${n.source.card}`}`;
+      return `Counts ${!n.source ? "nothing yet" : n.source.from === "bet" ? "the bet" : n.source.from === "results" ? `results for ${n.source.asset}` : n.source.from === "frame" ? `every piece of copy in the frame ${n.source.frame}` : `${n.source.label ?? "a reading"} on ${n.source.card}`}`;
     case "note":
       return n.label;
   }

@@ -13,7 +13,10 @@ import { pinnedOf } from "./core/boardops.ts";
 import { proposalChanges, ripples, type NamedValueChange, type Ripple } from "./core/ripple.ts";
 import { createPrices, type Prices } from "./signal/prices.ts";
 import { countingFor, racesOf } from "./core/race.ts";
-import { compareChannels, keepCallOf, keepItem, liveSince, newestLive, weekLine, type ChannelComparison } from "./core/live.ts";
+import { compareChannels, keepCallOf, keepItem, LATER_DAYS, DAY_MS, liveSince, newestLive, scoreboardOf, weekLine, type ChannelComparison, type Scoreboard } from "./core/live.ts";
+import { callDay, compareCustomers, compareWideChannels, copyIn, customerFrames, cutCallOf, cutItem, freeId, siteOf, slug, type Customer, type WideFrame, type WideView } from "./core/wide.ts";
+import { bringBack, cutFrame, doubleDown, goWide, type WideBy, type WideResult } from "./truth/wide.ts";
+import type { Subject } from "./core/types.ts";
 import { createLive, type LiveStore } from "./canvas/live.ts";
 import { forkCards, keepArm, undoRaceStep, type ForkInput, type ForkResult } from "./truth/races.ts";
 import { dryRun, forkFrame, shipFrame, undoShip } from "./truth/ship.ts";
@@ -170,7 +173,7 @@ export interface Gtm {
   portfolio(today?: string): Promise<PortfolioRow[]>;
   // What to decide first across every product, ranked (core/decide.ts): each product's waiting
   // items in one list, with the portfolio rows, read once.
-  home(today?: string): Promise<{ products: PortfolioRow[]; decisions: Decision[]; progress: { n: number; of: number; says: string } }>;
+  home(today?: string): Promise<Home>;
   close(): Promise<void>;
   // Races on the board (src/truth/races.ts): fork a group into arms; keeping an arm, and undoing a
   // person's fork or keep, are the person's alone.
@@ -197,9 +200,45 @@ export interface Gtm {
     ship(product: string, frame: string, o: { base: string; how: ShipHow; holds: string[]; run?: GhRun; by?: PersonBy }): Promise<ShipResult>;
     undo(product: string, step: string): Promise<{ said: string }>;
   };
+  // Going wide (core/wide.ts, src/truth/wide.ts): one angle for every kind of customer, on several channels at
+  // once. An agent only drafts (draft_for_customers: suggestions in its run); cutting a kind of customer,
+  // doubling down on the leader, and the day the call comes are the person's alone (docs/adr/0001).
+  wide: {
+    draft(product: string, ask: WideAsk, o: WideBy): Promise<WideResult>;
+    // Each kind of customer and each channel side by side, and the day the call comes; null with none.
+    view(product: string): Promise<WideView | null>;
+    // The call on home, answered: cut the weakest, draft the next ten for the leader, or both. Each is a yes.
+    answer(product: string, o: { cut?: string; winner?: string; by?: PersonBy }): Promise<{ said: string; steps: string[] }>;
+    bringBack(product: string, frame: string, o?: { by?: PersonBy }): Promise<{ said: string }>;
+    undo(product: string, step: string): Promise<{ said: string }>;
+    // The day the call comes (null: a week after the frames went live), and "Not yet" (a week from today).
+    setDay(product: string, day: string | null): Promise<void>;
+    later(product: string): Promise<string>;
+  };
   // What the person is looking at in the app, and one run's review (src/canvas/view.ts).
   views: BoardViews;
   reviewRun(product: string, run: string): Promise<RunReview | null>;
+}
+
+// The home: what to decide first, every product's row, progress on the bet, the scoreboard (revenue traced to
+// links this month, per hour of approving), and each product that went wide, its kinds of customer and
+// channels side by side.
+export interface Home {
+  products: PortfolioRow[];
+  decisions: Decision[];
+  progress: { n: number; of: number; says: string };
+  scoreboard: Scoreboard;
+  wide: { product: string; name: string; view: WideView }[];
+}
+
+// One angle for several kinds of customer: each is a subject already there (by id) or a new one by name.
+export interface WideAsk {
+  angle: string;
+  customers: { subject?: string; name: string; asks: string }[];
+  frames: WideFrame[];
+  // The link the copy carries; the one most of the product's copy already links to when left out.
+  site?: string | null;
+  drafts?: Record<string, { title: string; body: string }>;
 }
 
 // Every word that goes out, in the .tract file. Agents only suggest; a person approves,
@@ -350,6 +389,40 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     );
   };
 
+  // Going wide: each kind of customer and channel side by side, and the day the call comes.
+  const DAY_KEY = "wide:day";
+  const ASKED_KEY = "wide:asked";
+  const wideView = async (product: string): Promise<WideView | null> => {
+    const board = await truth.architecture(product);
+    const frames = customerFrames(board);
+    if (!frames.length) return null;
+    const copy = await assetsOf(product);
+    const since = await liveSinceOf(product, copy);
+    const frameOfCopy = new Map(board.nodes.flatMap((n) => (n.kind === "copy" && n.copy && n.frame ? [[n.copy, n.frame] as const] : [])));
+    const success = (await countingOf(product)).success[0] ?? "signup";
+    const results = totalsByAsset(await outcomes.list(product));
+    const list = copy.map((a) => ({ asset: a.id, title: a.title.trim() || ASSET_KIND_LABEL[a.kind], kind: a.kind, frame: frameOfCopy.get(a.id) ?? null, live: Boolean(since[a.id]) }));
+    const inWide = new Set(frames.filter((f) => !f.cut).flatMap((f) => copyIn(board, f).flatMap((n) => (n.copy ? [n.copy] : []))));
+    const liveFrom = [...inWide].map((id) => since[id]).filter((x): x is string => Boolean(x)).sort()[0] ?? null;
+    const set = await activity.setting(product, DAY_KEY);
+    return {
+      customers: compareCustomers(board, list, results, success),
+      channels: compareWideChannels(board, list, results, success),
+      frames: frames.map((f) => ({ id: f.id, label: f.label, cut: f.cut ?? null, pieces: copyIn(board, f).length })),
+      liveFrom,
+      day: callDay(liveFrom, set),
+      set: Boolean(set),
+    };
+  };
+  // The call on the kinds of customer, once for its day: asked again only when the person sets a new day.
+  const wideCalls = async (product: string, today: string): Promise<GateItem[]> => {
+    const v = await wideView(product);
+    if (!v?.day || (await activity.setting(product, ASKED_KEY)) === v.day) return [];
+    const call = cutCallOf(v.customers, { day: v.day, today });
+    return call ? [cutItem(call)] : [];
+  };
+  const widePlace = async (product: string) => ({ db, product, file: await truth.fileOf(product), history: boardHistory });
+
   await backfillSignalEvidence(db, evidence);
   const signal = createLiveSignal(db, events, { offer: (p) => truth.offer(p) }, evidence);
 
@@ -471,7 +544,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     }
     const v = checkCopy(
       { to, subject: a.kind === "email" ? own(a.title) : "", title: a.kind === "email" ? "" : own(a.title), body: own(a.body) },
-      { channel: ASSET_CHANNEL[a.kind], meant: placesNamed(ASSET_CHANNEL[a.kind], [a.id ?? "", a.title, i.board.nodes.find((n) => n.id === a.card)?.label ?? ""]), audience, claims: offer.claims, values, rules: offer.rules, evidence: [...i.buyerWords, ...answered], firstTouch: a.kind === "email", known: [...knownOf(offer), ...(it ? Object.values(it.with).map((v) => v.replace(/\d/g, " ")) : [])], buyerWords: i.buyerWords },
+      { channel: ASSET_CHANNEL[a.kind], meant: placesNamed(ASSET_CHANNEL[a.kind], [a.id ?? "", a.title, i.board.nodes.find((n) => n.id === a.card)?.label ?? "", ...i.board.nodes.flatMap((n) => (n.kind === "copy" && n.copy === a.id && n.frame ? [n.frame] : []))]), audience, claims: offer.claims, values, rules: offer.rules, evidence: [...i.buyerWords, ...answered], firstTouch: a.kind === "email", known: [...knownOf(offer), ...(it ? Object.values(it.with).map((v) => v.replace(/\d/g, " ")) : [])], buyerWords: i.buyerWords },
     );
     // A changelog or post may have no title, and a changelog isn't an article: its length and
     // a page title's length don't apply.
@@ -651,6 +724,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       items.push({ id: "call", kind: "call", title: `The test ended ${day(bet.test.by)}. Keep it or kill it?`, sub: bet.count || (await betCount(product, bet)) ? `${await countNow(product, bet)} so far${bet.test.pass ? `, against ${bet.test.pass}` : ""}.` : `Nothing counted${bet.test.pass ? ` against ${bet.test.pass}` : ""}.`, ref: null });
     // A race that's been called (one version clearly ahead, or two weeks live): keep one?
     items.push(...(await raceCalls(product).catch(() => [])));
+    // Kinds of customer called a week after going live: cut the weakest, double down on the leader?
+    items.push(...(await wideCalls(product, today).catch(() => [])));
     if (!bet?.says) items.push({ id: "bet", kind: "bet", title: "Write the bet", sub: "", ref: null });
     // A bet under test that nothing has ever counted shows no line and no chance: count it once.
     else if (bet.stage === "testing" && bet.test?.by && bet.test.by >= today && !(await everCounted(product, bet))) {
@@ -1027,12 +1102,23 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   const rows = createRows(db, entryOf);
   // Every product as the weekly review sees it, and what waits on you across all of them, ranked,
   // with alike decisions across products folded into one.
-  const homeOf = async (today: string): Promise<{ products: PortfolioRow[]; decisions: Decision[]; progress: { n: number; of: number; says: string } }> => {
-    const entries = await rows.all(await truth.list(), today);
+  const homeOf = async (today: string): Promise<Home> => {
+    const list = await truth.list();
+    const entries = await rows.all(list, today);
     const kept = [...entries.values()];
     const products = kept.flatMap((e) => (e.row ? [e.row] : []));
+    // The scoreboard reads every product's results and the person's yeses, this month.
+    const allOutcomes: Outcome[] = [];
+    const yeses: { at: string; by: string }[] = [];
+    const wide: Home["wide"] = [];
+    for (const p of list) {
+      allOutcomes.push(...(await outcomes.list(p.id).catch(() => [])));
+      yeses.push(...(await truth.yeses.list(p.id).catch(() => [])));
+      const view = await wideView(p.id).catch(() => null);
+      if (view) wide.push({ product: p.id, name: p.name, view });
+    }
     // Progress on Tract's own bet, in plain words: how many products have results tied to their links.
-    return { products, decisions: groupDecisions(rankDecisions(kept.flatMap((e) => (e.source ? [e.source] : [])))), progress: progressOf(products) };
+    return { products, decisions: groupDecisions(rankDecisions(kept.flatMap((e) => (e.source ? [e.source] : [])))), progress: progressOf(products), scoreboard: scoreboardOf(allOutcomes, yeses, Date.parse(`${today}T12:00:00Z`)), wide };
   };
 
   // Whether anything has ever counted the bet: a tool's reading it names, a result by ref, or a count by hand.
@@ -1342,6 +1428,66 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       since: (product) => liveSinceOf(product),
       newest: async (product) => newestLive(Object.values(await liveSinceOf(product))),
       channels: (product) => channelsOf(product),
+    },
+    wide: {
+      draft: async (product, ask, o) => {
+        await truth.architecture(product);
+        const offer = await truth.offer(product);
+        const have = await truth.subjects(product);
+        const taken = new Set(have.map((x) => x.id));
+        const added: Subject[] = [];
+        const customers: Customer[] = ask.customers.map((c) => {
+          const known = (c.subject ? have.find((x) => x.id === c.subject) : null) ?? have.find((x) => x.name.trim().toLowerCase() === c.name.trim().toLowerCase());
+          if (c.subject && !known) throw new GtmError(`No subject "${c.subject}". get_subjects lists them; give a name instead to add a new kind of customer.`, 400, "no_subject");
+          if (known) return { subject: known.id, name: c.name.trim() || known.name, asks: c.asks.trim() || known.about || "" };
+          const id = freeId(slug(c.name, "customer"), taken);
+          taken.add(id);
+          added.push({ id, kind: "audience", name: c.name.trim(), ...(c.asks.trim() ? { about: c.asks.trim() } : {}) });
+          return { subject: id, name: c.name.trim(), asks: c.asks.trim() };
+        });
+        const site = ask.site?.trim() || siteOf((await assetsOf(product)).map((a) => `${a.body}\n${a.suggested?.body ?? ""}`));
+        return goWide(await widePlace(product), { angle: ask.angle, customers, frames: ask.frames, product: offer.name, promise: offer.primaryPromise, site, ...(ask.drafts ? { drafts: ask.drafts } : {}) }, { ...o, subjects: added });
+      },
+      view: (product) => wideView(product),
+      answer: async (product, o) => {
+        const by = o.by ?? "app";
+        const steps: string[] = [];
+        const said: string[] = [];
+        const view = await wideView(product);
+        if (o.cut) {
+          const r = await cutFrame(await widePlace(product), o.cut, localDay());
+          await truth.yeses.record(product, "cut", o.cut, r.step, by);
+          steps.push(r.step);
+          said.push(r.said);
+        }
+        if (o.winner) {
+          const offer = await truth.offer(product);
+          const copy = await assetsOf(product);
+          const success = (await countingOf(product)).success[0] ?? "signup";
+          const r = await doubleDown(await widePlace(product), o.winner, { results: totalsByAsset(await outcomes.list(product)), success, product: offer.name, promise: offer.primaryPromise, site: siteOf(copy.map((a) => `${a.body}\n${a.suggested?.body ?? ""}`)) });
+          await truth.yeses.record(product, "double_down", o.winner, r.step, by);
+          steps.push(r.step);
+          said.push(r.said);
+        }
+        // The call is answered for its day: home doesn't ask again until the person sets a new one.
+        if (view?.day) await activity.setSetting(product, ASKED_KEY, view.day);
+        return { said: said.join(". "), steps };
+      },
+      bringBack: async (product, frame, o = {}) => {
+        const r = await bringBack(await widePlace(product), frame);
+        await truth.yeses.record(product, "cut", frame, "back", o.by ?? "app");
+        return r;
+      },
+      undo: async (product, step) => undoRaceStep(await widePlace(product), step),
+      setDay: async (product, day) => {
+        await activity.setSetting(product, DAY_KEY, day);
+        await activity.setSetting(product, ASKED_KEY, null);
+      },
+      later: async (product) => {
+        const until = new Date(Date.now() + LATER_DAYS * DAY_MS).toISOString().slice(0, 10);
+        await activity.setSetting(product, DAY_KEY, until);
+        return until;
+      },
     },
     views: createViews(db),
     reviewRun: (product, run) =>

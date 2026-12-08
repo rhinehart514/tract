@@ -76,6 +76,13 @@ const CHECKED = "2026-12-06";
 const BSKY_LEXICON = "https://github.com/bluesky-social/atproto/blob/main/lexicons/app/bsky/feed/post.json";
 const X_COUNTING = "https://docs.x.com/fundamentals/counting-characters";
 const NNG_READING = "https://www.nngroup.com/articles/how-users-read-on-the-web/";
+// LinkedIn, Reddit and short video, checked 2026-12-08 (docs/explorations/go-wide.md, item 6).
+const WIDE_CHECKED = "2026-12-08";
+const LINKEDIN_HELP = "https://www.linkedin.com/help/linkedin/answer/86780";
+// Reddit publishes no help page with its post limits; these are the limits its composer enforces, as
+// counted by a third party and matched by every other count found that day.
+const REDDIT_LIMITS = "https://typecount.com/blog/reddit-post-character-limit";
+const SHORTS_HELP = "https://support.google.com/youtube/answer/15424877";
 
 export const INDEX: Record<ChannelId, ChannelRecord> = {
   email: {
@@ -146,8 +153,8 @@ export const INDEX: Record<ChannelId, ChannelRecord> = {
     id: "post",
     version: 3,
     label: "Post",
-    summary: "A public post or reply: X, Bluesky, Hacker News, LinkedIn or Reddit. Short ones open ready to post.",
-    aka: ["x", "twitter", "tweet", "bluesky", "bsky", "skeet", "hacker news", "hn", "linkedin", "reddit", "reply", "thread", "social"],
+    summary: "A public post or reply: X, Bluesky, Hacker News, LinkedIn or Reddit, or a short video's script. Short ones open ready to post.",
+    aka: ["x", "twitter", "tweet", "bluesky", "bsky", "skeet", "hacker news", "hn", "linkedin", "reddit", "reply", "thread", "social", "video", "shorts", "reel", "tiktok", "script"],
     formats: ["plain text", "one link at most"],
     limits: [
       {
@@ -177,6 +184,74 @@ export const INDEX: Record<ChannelId, ChannelRecord> = {
         hint: "Bluesky stops at 300 characters as you see them, and 3,000 bytes.",
         source: BSKY_LEXICON,
         checkedAt: CHECKED,
+      },
+      {
+        id: "linkedin_len",
+        label: "Fits LinkedIn",
+        measures: "body",
+        max: 3000,
+        unit: "chars",
+        basis: "platform",
+        hard: false,
+        where: "LinkedIn",
+        names: ["linkedin", "li"],
+        hint: "LinkedIn takes up to 3,000 characters in a post.",
+        source: LINKEDIN_HELP,
+        checkedAt: WIDE_CHECKED,
+      },
+      {
+        id: "linkedin_more",
+        label: "Before “see more”",
+        measures: "body",
+        max: 210,
+        unit: "chars",
+        basis: "convention",
+        hard: false,
+        where: "LinkedIn, before see more",
+        hint: "The feed folds a post behind “see more” after about 210 characters (about 140 on a phone): the opening carries it.",
+        source: "https://medium.com/@artyom.shimanski/the-linkedin-see-more-cutoff-why-210-characters-decide-your-posts-fate-bc05bf211e0f",
+        checkedAt: WIDE_CHECKED,
+      },
+      {
+        id: "reddit_title",
+        label: "Reddit title",
+        measures: "title",
+        max: 300,
+        unit: "chars",
+        basis: "platform",
+        hard: false,
+        where: "Reddit",
+        names: ["reddit", "subreddit"],
+        hint: "Reddit stops a title at 300 characters, and it can't be edited after posting. A subreddit can ask for less.",
+        source: REDDIT_LIMITS,
+        checkedAt: WIDE_CHECKED,
+      },
+      {
+        id: "reddit_len",
+        label: "Fits Reddit",
+        measures: "body",
+        max: 40000,
+        unit: "chars",
+        basis: "platform",
+        hard: false,
+        where: "Reddit",
+        hint: "A text post takes up to 40,000 characters, markdown included.",
+        source: REDDIT_LIMITS,
+        checkedAt: WIDE_CHECKED,
+      },
+      {
+        id: "script_words",
+        label: "A minute spoken",
+        measures: "title+body",
+        max: 150,
+        unit: "words",
+        basis: "convention",
+        hard: false,
+        where: "Short video",
+        names: ["video", "short", "shorts", "reel", "tiktok", "script"],
+        hint: "Spoken at about 150 words a minute, this fits a minute. Shorts take up to three; the first seconds decide whether anyone stays.",
+        source: SHORTS_HELP,
+        checkedAt: WIDE_CHECKED,
       },
     ],
     delivery: [
@@ -503,7 +578,7 @@ export const placesNamed = (channel: ChannelId, said: string[]): string[] => {
 // cut where the place cuts it. Each cut names a limit above, so every number keeps its source and date.
 // `onboarding` (the product's own first screen) and `ai-answer` (what an assistant says when asked about the
 // product) are the product seam (docs/adr/0023): copy read inside the product, and copy read about it.
-export const FRAMES = ["hero-desktop", "hero-mobile", "email-inbox", "email-open", "x-post", "bluesky-post", "listing", "search-result", "link-card", "onboarding", "ai-answer"] as const;
+export const FRAMES = ["hero-desktop", "hero-mobile", "email-inbox", "email-open", "x-post", "bluesky-post", "linkedin-post", "reddit-post", "video-script", "listing", "search-result", "link-card", "onboarding", "ai-answer"] as const;
 export type FrameId = (typeof FRAMES)[number];
 export type FrameField = "title" | "subject" | "body" | "bullets" | "title+body";
 
@@ -551,6 +626,14 @@ export const FRAME_SPECS: Record<FrameId, FrameSpec> = {
   // answered 402 to an automated read on 2026-12-08; the ratio is from its published text).
   "x-post": { id: "x-post", channel: "post", label: "Post on X", fields: ["body"], cuts: [{ field: "body", limit: "post_len" }], fold: false, ...PHONE, image: { ratio: 2, source: "https://developer.x.com/en/docs/x-for-websites/cards/overview/summary-card-with-large-image", checkedAt: "2026-12-08" } },
   "bluesky-post": { id: "bluesky-post", channel: "post", label: "Post on Bluesky", fields: ["body"], cuts: [{ field: "body", limit: "bluesky_len" }], fold: false, ...PHONE },
+  // LinkedIn's feed folds a post behind "see more" (linkedin_more): drawn where it falls, never a cut, since
+  // a good post runs past it. The whole post is cut at 3,000.
+  "linkedin-post": { id: "linkedin-post", channel: "post", label: "Post on LinkedIn", fields: ["body"], cuts: [{ field: "body", limit: "linkedin_len" }], fold: false, ...PHONE },
+  // A text post in a subreddit: its title (the only part most people read in the list) and its words.
+  "reddit-post": { id: "reddit-post", channel: "post", label: "Post on Reddit", fields: ["title", "body"], cuts: [{ field: "title", limit: "reddit_title" }, { field: "body", limit: "reddit_len" }], fold: false, ...PHONE },
+  // A short video's script, drawn as a phone screen: the hook (the title), three beats (the bullets) and the
+  // ask (the last line). Cut at about a minute spoken.
+  "video-script": { id: "video-script", channel: "post", label: "Short video script", fields: ["title", "bullets", "body"], cuts: [{ field: "title+body", limit: "script_words" }], fold: false, ...PHONE },
   listing: { id: "listing", channel: "listing", label: "Directory listing", fields: ["title", "body"], cuts: [{ field: "body", limit: "listing_len" }], fold: false },
   "search-result": { id: "search-result", channel: "page", label: "Search result", fields: ["title", "body"], cuts: [{ field: "title", limit: "title_len" }], fold: false, cutWidth: { title: 600, body: 920, source: "https://martech.zone/serp-snippet-preview/", checkedAt: FRAMES_CHECKED } },
   "link-card": { id: "link-card", channel: "page", label: "Shared link", fields: ["title", "body"], cuts: [{ field: "title", limit: "title_len" }], fold: false, image: { ratio: 1.91, source: "https://developers.facebook.com/docs/sharing/webmasters/images/", checkedAt: FRAMES_CHECKED } },

@@ -390,13 +390,22 @@ export interface BoardFrame {
   area?: Area;
   // Values this frame sets for the copy inside it, instead of the product's ({price} reads "$29" here only):
   // how a fork changes one value (docs/adr/0023). Keyed by value: promise, price, offer.
-  values?: Partial<Record<FrameValue, string>>;
+  // A frame for one kind of customer (go wide, src/core/wide.ts) also sets who it's for: `buyer` (who they
+  // are) and `asks` (what they ask for every day), which its copy was written from.
+  values?: Partial<Record<FrameValue | CustomerValue, string>>;
   // The frame it was forked from.
   of?: string;
+  // The kind of customer this frame speaks to (a subject's id): one frame per kind, made by going wide.
+  subject?: string;
+  // The day the person cut it: it stays on the board, dimmed, out of the totals and the call. Undo brings it back.
+  cut?: string;
 }
 // The values a frame can set for itself.
 export const FRAME_VALUES = ["promise", "price", "offer"] as const;
 export type FrameValue = (typeof FRAME_VALUES)[number];
+// Who a kind of customer's frame is for: never forked or shipped, only written from.
+export const CUSTOMER_VALUES = ["buyer", "asks"] as const;
+export type CustomerValue = (typeof CUSTOMER_VALUES)[number];
 
 // One change Claude made to the board, by card id: what it added, changed and removed, and the
 // cards of yours it would have changed but left alone.
@@ -732,7 +741,7 @@ export interface ProductSummary {
 // One thing waiting on the person, most pressing first: a call to make, words to send or
 // publish, a fact to vouch for, something someone said. `ref` names what it's about.
 // "asked": people asked for something, it shipped, and they haven't heard (src/core/relationships.ts).
-export const GATE_KINDS = ["call", "keep", "bet", "count", "copy", "fact", "alert", "ship", "asked", "find", "proposal", "change", "advice", "setup"] as const;
+export const GATE_KINDS = ["call", "keep", "cut", "bet", "count", "copy", "fact", "alert", "ship", "asked", "find", "proposal", "change", "advice", "setup"] as const;
 export type GateKind = (typeof GATE_KINDS)[number];
 export interface GateItem {
   id: string;
@@ -742,7 +751,7 @@ export interface GateItem {
   // An "asked" item's: the signals it answers and their theme (and `asset`, once the replies are drafted).
   // A change to the product's code: its id, and its pull request once there is one. Several proofs
   // accepted with one yes: their proposals.
-  ref: { asset?: string; claim?: string; signal?: number; signals?: number[]; theme?: string; proposal?: number; proposals?: number[]; card?: string; change?: number; url?: string; race?: string; arm?: string } | null;
+  ref: { asset?: string; claim?: string; signal?: number; signals?: number[]; theme?: string; proposal?: number; proposals?: number[]; card?: string; change?: number; url?: string; race?: string; arm?: string; frame?: string; winner?: string } | null;
   // A fact's: how many pieces of copy state it, so one said in many places ranks higher.
   places?: number;
   // A proposal that changes a named value: every piece of copy it reaches, before and after (core/ripple.ts).

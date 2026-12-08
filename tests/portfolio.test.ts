@@ -119,7 +119,8 @@ describe("the portfolio home", () => {
     const was = await gtm.home(TODAY);
     await gtm.recordOutcome({ product: "beta", ref: "launch-post", kind: "signup", value: 1, observedAt: TODAY, source: "you", createdBy: "you" });
     const b = await gtm.portfolioRow("beta", TODAY);
-    expect(withProduct(was, "beta", b.row, b.source)).toEqual(await gtm.home(TODAY));
+    // The scoreboard and the side by side are read whole with the home; a sign-up leaves them as they were.
+    expect({ ...was, ...withProduct(was, "beta", b.row, b.source) }).toEqual(await gtm.home(TODAY));
   });
 
   it("works a row out again when a code change or who a result is about changes", async () => {

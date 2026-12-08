@@ -40,20 +40,29 @@ This build makes that one step.
 3. **One angle, every kind of customer.** Pick the kinds of customer (subjects) and the channels; Tract makes
    one frame per kind of customer, each with its own buyer and everyday asks as values, and drafts the
    angle for each channel inside it, every fact still checked. One step, one run to keep or undo.
+   - [x] Built (`wide/frames`): ⌘K Go wide in the app, `draft_for_customers` for agents (suggestions only),
+     `src/core/wide.ts`, `src/truth/wide.ts`. Tract's own drafts are plain templates to rewrite; an agent
+     can pass its own words per piece.
 4. **Totals per frame.** A number card can count a whole frame (every piece of copy in it) as well as one
    piece. Each frame's label shows visits and sign-ups; home shows the kinds of customer and channels side
    by side.
+   - [x] Built: number cards `{ from: "frame" }`, "140 visits · 9 sign-ups" after a kind of customer's name,
+     and kinds of customer beside channels on home.
 5. **Cut and double down.** On a date the person sets (default a week), home asks once: "Home services
    brought 9 sign-ups, real estate 0. Cut real estate and write the next ten for home services?" Cut
    archives the frame (kept, undoable). Double down drafts the next ten pieces for the winner from what
    worked. Person-only, never an MCP tool.
+   - [x] Built: a `cut` decision ("Cut and write ten", "Only cut", "Not yet"), the day changeable on home,
+     Bring it back on the board, yeses `cut` and `double_down`.
 6. **More places to draw copy.** Frames for a LinkedIn post, a Reddit post and a short video script (hook,
    three beats, the ask), each with limits from a cited source and date, like the others.
+   - [x] Built: `linkedin-post`, `reddit-post`, `video-script`, checked 2026-12-08.
 7. **The bet comes after.** Once the first result is in, the bet form opens pre-filled from it: "One of
    these kinds of customer brings 3 or more sign-ups by <date>."
 8. **The scoreboard.** Top of home: new revenue traced to links this month, and per hour of the person's
    time spent approving (from the yes log the lockdown added). It's the number that says whether this is
    working, and a page someone would share.
+   - [x] Built: the line at the top of home. Not yet a page to share.
 
 ## Done means
 

@@ -192,6 +192,7 @@ export function FreeCanvas({
   editable = true,
   fitTop = 96,
   frameExtra,
+  frameNote,
   onView,
   start = null,
 }: {
@@ -268,6 +269,8 @@ export function FreeCanvas({
   // What a frame shows inside itself beyond its name (a race's arms and verdict), in board units.
   // `ls`: how much to scale a label so it reads at screen size at this zoom.
   frameExtra?: (f: BoardFrame, ls: number) => ReactNode;
+  // A line after a frame's name: a kind of customer's visits and sign-ups, or the day it was cut.
+  frameNote?: (f: BoardFrame) => string | null;
   // The part of the board in view, in board units, as it changes (get_view reads it).
   onView?: (v: { x: number; y: number; w: number; h: number; zoom: number }) => void;
   // Open at this view (board units and zoom) instead of fitting: a picture of someone's view.
@@ -1081,7 +1084,7 @@ export function FreeCanvas({
             return (
               <div key={f.id} className="absolute" style={{ left: x, top: y, width: fw, height: fh }}>
                 {/* A frame is a dashed outline with its name above it. */}
-                <div aria-hidden="true" className={cn("absolute inset-0 rounded-[14px] border bg-background/35", on ? "border-selection" : "border-dashed border-(--frame-line)")} />
+                <div aria-hidden="true" className={cn("absolute inset-0 rounded-[14px] border bg-background/35", on ? "border-selection" : "border-dashed border-(--frame-line)", f.cut && "opacity-50")} />
                 {frameExtra?.(f, ls)}
                 {!items.some((i) => frameOf(i.at, [f])) && (
                   <span className="pointer-events-none absolute inset-0 grid place-items-center text-xs text-muted-foreground">Drag cards in, or press C here</span>
@@ -1133,6 +1136,7 @@ export function FreeCanvas({
                     style={{ transform: `scale(${ls})`, maxWidth: `${f.size[0] / ls}px` }}
                   >
                     <span className="font-medium">{f.label}</span>
+                    {frameNote?.(f) && <span data-frame-note className="font-normal tabular-nums opacity-80">· {frameNote(f)}</span>}
                   </button>
                 )}
               </div>
@@ -1266,7 +1270,7 @@ export function FreeCanvas({
                   w={r.w}
                   held={held}
                   className={cn(held ? "z-card-drag" : on && "z-card-selected")}
-                  face={cn(held && "opacity-90", dim && !dim.has(it.id) && "opacity-25", ghosts?.has(it.id) && !on && "opacity-55 saturate-50")}
+                  face={cn(held && "opacity-90", dim && !dim.has(it.id) && "opacity-25", ghosts?.has(it.id) && !on && "opacity-55 saturate-50", frameOf(it.at, frames)?.cut && !on && "opacity-45")}
                   onPointerDown={(e) => onCardDown(e, it.id)}
                   onPointerEnter={() => enterCard(it.id)}
                   onPointerLeave={leaveCard}

@@ -17,7 +17,7 @@ export type YesBy = (typeof YES_BY)[number];
 // A person's yes comes from one of these two.
 export type PersonBy = Extract<YesBy, "app" | "terminal">;
 
-export const YES_KINDS = ["approve", "lock", "keep_run", "keep_race", "keep_change", "accept", "ship", "outcome", "budget", "adopt", "baseline"] as const;
+export const YES_KINDS = ["approve", "lock", "keep_run", "keep_race", "keep_change", "accept", "ship", "outcome", "budget", "adopt", "baseline", "offer", "cut", "double_down"] as const;
 export type YesKind = (typeof YES_KINDS)[number];
 
 export interface Yes {

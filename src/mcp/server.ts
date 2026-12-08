@@ -30,6 +30,7 @@ import { peopleScope } from "./scope.ts";
 import { registerThinkTools } from "./think.ts";
 import { registerFlagTools } from "./flags.ts";
 import { registerRaceTools } from "./races.ts";
+import { registerWideTools } from "./wide.ts";
 import { registerViewTools } from "./view.ts";
 
 // What get_architecture can return in full; by default the latest few of each.
@@ -104,6 +105,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
   registerPriceTools(server, gtm, (agent) => who(agent));
   registerFlagTools(server, gtm, { who, runOf });
   registerRaceTools(server, gtm, { who, runOf });
+  registerWideTools(server, gtm, { who, runOf });
   registerViewTools(server, gtm, { who, runOf });
 
   // ------------------------------------------------------------------ start

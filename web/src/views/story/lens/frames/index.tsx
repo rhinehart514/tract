@@ -7,6 +7,7 @@ import { HeroDesktop, HeroMobile } from "./Hero";
 import { Onboarding } from "./Onboarding";
 import type { FrameProps } from "./parts";
 import { BlueskyPost, XPost } from "./Post";
+import { LinkedInPost, RedditPost, VideoScript } from "./Social";
 import { LinkCard, Listing, SearchResult } from "./Web";
 
 export const FRAME_VIEW: Record<FrameId, ComponentType<FrameProps>> = {
@@ -16,6 +17,9 @@ export const FRAME_VIEW: Record<FrameId, ComponentType<FrameProps>> = {
   "email-open": EmailOpen,
   "x-post": XPost,
   "bluesky-post": BlueskyPost,
+  "linkedin-post": LinkedInPost,
+  "reddit-post": RedditPost,
+  "video-script": VideoScript,
   listing: Listing,
   "search-result": SearchResult,
   "link-card": LinkCard,

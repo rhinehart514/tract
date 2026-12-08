@@ -53,6 +53,9 @@ const FRAME_PLACE: Partial<Record<FrameId, string>> = {
   "email-open": "An email",
   "x-post": "A post on X",
   "bluesky-post": "A post on Bluesky",
+  "linkedin-post": "A post on LinkedIn",
+  "reddit-post": "A post on Reddit",
+  "video-script": "A short video",
   listing: "A directory listing",
   "search-result": "A page in search results",
   "link-card": "A shared link",
@@ -186,6 +189,9 @@ const FRAME_CHANNEL: Record<FrameId, string> = {
   "email-open": "Email",
   "x-post": "Posts on X",
   "bluesky-post": "Posts on Bluesky",
+  "linkedin-post": "Posts on LinkedIn",
+  "reddit-post": "Posts on Reddit",
+  "video-script": "Short videos",
   listing: "Listings",
   "search-result": "Pages",
   "link-card": "Shared links",
@@ -198,12 +204,14 @@ export const channelOf = (c: Pick<ChannelIn, "kind" | "frame">): { channel: stri
   return { channel: label.toLowerCase(), label };
 };
 
-export const compareChannels = (copy: ChannelIn[], results: Record<string, Totals>, success: OutcomeKind = "signup"): ChannelComparison => {
+// `group`: what a piece of copy counts toward, its channel by default; the kinds of customer group by the
+// frame each piece sits in (core/wide.ts compareCustomers).
+export const compareChannels = (copy: ChannelIn[], results: Record<string, Totals>, success: OutcomeKind = "signup", group: (c: ChannelIn) => { channel: string; label: string } = channelOf): ChannelComparison => {
   const by = new Map<string, ChannelRow>();
   for (const c of copy) {
     const t = results[c.asset];
     if (!c.live && !t) continue;
-    const { channel, label } = channelOf(c);
+    const { channel, label } = group(c);
     const row = by.get(channel) ?? { channel, label, copy: [], n: 0, of: 0, rate: null, best: 0 };
     const n = t?.n[success] ?? 0;
     const of = t?.n.visit ?? 0;
@@ -246,4 +254,69 @@ export const weekLine = (outcomes: Pick<Outcome, "kind" | "value" | "currency" |
   }
   for (const [cur, v] of Object.entries(t.money)) parts.push(`${cur === "USD" ? "$" : ""}${v.toLocaleString("en-US")}${cur === "USD" ? "" : ` ${cur}`}`);
   return `${parts.join(" · ")} this week`;
+};
+
+// ------------------------------------------------------------------ the scoreboard
+
+// Whether this is working, in one line (docs/explorations/go-wide.md, item 8): new revenue traced to links
+// this month, and how much of it each hour of the person's approving earned. The hours come from the yes
+// log (src/truth/yeses.ts): a yes takes about a minute, and yeses closer than ten minutes apart are one
+// sitting, timed from its first to its last.
+export const YES_MINUTES = 1;
+export const SITTING_GAP_MINUTES = 10;
+
+export const approvingMinutes = (ats: string[]): number => {
+  const ts = ats.map((a) => Date.parse(a)).filter((t) => !Number.isNaN(t)).sort((a, b) => a - b);
+  let minutes = 0;
+  let start: number | null = null;
+  let last: number | null = null;
+  for (const t of ts) {
+    if (last !== null && t - last <= SITTING_GAP_MINUTES * 60_000) {
+      last = t;
+      continue;
+    }
+    if (start !== null && last !== null) minutes += (last - start) / 60_000 + YES_MINUTES;
+    start = t;
+    last = t;
+  }
+  if (start !== null && last !== null) minutes += (last - start) / 60_000 + YES_MINUTES;
+  return minutes;
+};
+
+export interface Scoreboard {
+  month: string;
+  // Money by currency, from payments that came back by ref this month.
+  revenue: Record<string, number>;
+  minutes: number;
+  // Revenue in its main currency per hour of approving, or null with no revenue or no time.
+  perHour: number | null;
+  says: string;
+  sub: string;
+}
+
+const money = (cur: string, v: number): string => (cur === "USD" ? `$${Math.round(v).toLocaleString("en-US")}` : `${Math.round(v).toLocaleString("en-US")} ${cur}`);
+const timeWords = (m: number): string => {
+  if (m < 60) return `${Math.max(1, Math.round(m))} ${Math.round(m) <= 1 ? "minute" : "minutes"}`;
+  const h = Math.round(m / 6) / 10;
+  return `${h.toLocaleString("en-US")} ${h === 1 ? "hour" : "hours"}`;
+};
+
+// Every product's results and yeses, this month: revenue is payments with an amount that came back by
+// ref; the time is the person's own yeses (said in the app or at a terminal), not Tract's.
+export const scoreboardOf = (outcomes: Pick<Outcome, "kind" | "value" | "currency" | "observedAt" | "asset">[], yeses: { at: string; by: string }[], now: number): Scoreboard => {
+  const month = new Date(now).toISOString().slice(0, 7);
+  const traced = outcomes.filter((o) => o.asset && o.observedAt.slice(0, 7) === month);
+  const revenue = totalsOf(traced.filter((o) => o.kind === "payment")).money;
+  const minutes = approvingMinutes(yeses.filter((y) => (y.by === "app" || y.by === "terminal") && y.at.slice(0, 7) === month).map((y) => y.at));
+  const [cur, v] = Object.entries(revenue).sort((a, b) => (a[0] === "USD" ? -1 : b[0] === "USD" ? 1 : b[1] - a[1]))[0] ?? ["USD", 0];
+  const perHour = v > 0 && minutes > 0 ? v / (minutes / 60) : null;
+  const monthName = new Date(now).toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
+  const says = v > 0 ? `${money(cur, v)} traced to your links in ${monthName}` : `No revenue traced to your links yet in ${monthName}`;
+  const sub =
+    perHour !== null
+      ? `${money(cur, perHour)} for every hour you spent approving (${timeWords(minutes)})`
+      : minutes > 0
+        ? `You spent ${timeWords(minutes)} approving this month`
+        : "Nothing approved yet this month";
+  return { month, revenue, minutes, perHour, says, sub };
 };
