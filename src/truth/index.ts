@@ -106,6 +106,11 @@ export interface ProductTruth {
   forget(product: string): Promise<void>;
   // Human-only commands.
   confirmClaim(product: string, claimId: string): Promise<Claim>;
+  // A person writes a fact themselves (`tract facts add`): its words and the place in the code that
+  // proves it, which must be there now. Their writing it is their yes. Returns the new fact's id.
+  addFact(product: string, text: string, proof: string): Promise<Claim>;
+  // A person points a fact at a new place (`tract facts move`): a path alone keeps its words.
+  moveProof(product: string, claimId: string, to: string): Promise<Claim>;
   // Take a fact out of the .tract file: its current version ends; its history stays.
   dropClaim(product: string, claimId: string, by?: string): Promise<void>;
   // Every version a claim has had, oldest first (the current one last, with until null).
@@ -399,6 +404,16 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     if (!now.found) throw new GtmError(`The new proof isn't in the code (${proof}: ${now.why}). ${proposing ? "Give path#phrase with words that are in that file, read from the code." : "Ask Claude to look again."}`, 422, "anchor_missing");
   };
 
+  // A person's own proof, said to them: what isn't where they pointed.
+  const yoursFound = (t: TruthFiles, proof: string): void => {
+    const a = parseAnchor(proof);
+    if (!a || a.kind === "url") return;
+    const now = readAnchor(t.repo, a);
+    if (now.found) return;
+    const why = a.kind === "phrase" && now.why === "phrase not found" ? `"${a.phrase}" isn't in ${a.path}. Use words that appear in that file, as they're written there.` : `${a.raw}: ${now.why}.`;
+    throw new GtmError(why, 422, "anchor_missing");
+  };
+
   // A change is checked when it's proposed and again when it's accepted (the file may have moved
   // on): the claim is there (or it's new, with what its kind needs), and its proof is real.
   // `missing`: evidence ids the store doesn't have (missingEvidence, looked up before the file is read).
@@ -504,6 +519,12 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     return left;
   };
 
+  const factNow = async (product: string, id: string): Promise<Claim> => {
+    const c = (await offer(product)).claims.find((x) => x.id === id);
+    if (!c) throw new GtmError("The fact vanished while it was written.", 500);
+    return c;
+  };
+
   // Re-read every time: edits in the repo show up at once.
   // A read: no registering. Bringing old suggestion sets forward and checking facts the code
   // proves happen once, the first time a file has them; after that a read writes nothing.
@@ -553,6 +574,31 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       return claim;
     },
 
+    async addFact(product, text, proof) {
+      const t = readTruth(await repoOf(product));
+      const base = slugify(text.split(/\s+/).slice(0, 5).join(" "), 40).replace(/-$/, "") || "fact";
+      const taken = new Set(t.claims.map((c) => c.id));
+      let id = base;
+      for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+      const c = ClaimChange.safeParse({ claim: id, kind: "fact", text, proof });
+      if (!c.success) throw new GtmError(c.error.issues.map((i) => i.message).join(" "), 422, "invalid");
+      yoursFound(t, proof);
+      await applyClaim(product, c.data, 0, "you");
+      return factNow(product, id);
+    },
+    async moveProof(product, claimId, to) {
+      const t = readTruth(await repoOf(product));
+      const was = rawClaim(t, claimId.toLowerCase());
+      if (was.kind !== "fact") throw new GtmError(`"${was.id}" is a ${was.kind}: only a fact has proof in the code.`, 422, "not_a_fact");
+      const old = parseAnchor(was.source);
+      const target = to.trim();
+      // A path alone keeps what the proof pointed at in the old file.
+      const proof = target.includes("#") || target.includes(":") || !old || old.kind === "url" || old.kind === "file" ? target : old.kind === "phrase" ? `${target}#${old.phrase}` : `${target}:${old.from}${old.to !== old.from ? `-${old.to}` : ""}`;
+      if (/^https?:/i.test(proof)) throw new GtmError("Give the proof as a file in the repo: path#words.", 422, "invalid");
+      yoursFound(t, proof);
+      await applyClaim(product, { claim: was.id, proof }, 0, "you");
+      return factNow(product, was.id);
+    },
     dropClaim: (product, claimId, by) => dropClaim(product, claimId, 0, by),
     claimHistory: async (product, claimId) => claimHistory(await fileOf(product), claimId),
     async recordBelief(product, claimId, text, by, confidence) {

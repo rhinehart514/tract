@@ -39,13 +39,18 @@ export const openLog = (path: string): number => {
   return openSync(path, "a");
 };
 
-const answers = async (): Promise<boolean> => {
+// Whether Tract answers at `url`: its own state, not just any server on the port.
+export const tractAt = async (url = appUrl()): Promise<boolean> => {
   try {
-    return (await fetch(`${appUrl()}/api/state`, { signal: AbortSignal.timeout(800) })).ok;
+    const r = await fetch(`${url}/api/state?lean=1`, { signal: AbortSignal.timeout(800) });
+    if (!r.ok) return false;
+    const s = (await r.json()) as { products?: unknown; channels?: unknown };
+    return Array.isArray(s.products) && Array.isArray(s.channels);
   } catch {
-    return false; // nothing listening yet: the caller starts it
+    return false; // nothing listening, or not Tract: the caller decides
   }
 };
+const answers = (): Promise<boolean> => tractAt();
 
 export const ensureApp = async (): Promise<string> => {
   if (await answers()) return appUrl();

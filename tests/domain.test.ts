@@ -22,8 +22,8 @@ import { GtmError } from "../src/shared/errors.ts";
 import { readPreview } from "../src/signal/previews.ts";
 import { discoverWithSdk, fromInit, isReadOnly, type StatusQueryFn } from "../src/signal/connectors.ts";
 import { findTract, readDoc, updateDoc } from "../src/truth/files.ts";
-import { expandHome, hookInstalled, hookLine, installHook } from "../src/truth/start.ts";
-import { parseAnchor, readAnchor } from "../src/truth/anchors.ts";
+import { expandHome, hookInstalled, hookLine, installHook, startRepo } from "../src/truth/start.ts";
+import { movedTo, parseAnchor, readAnchor } from "../src/truth/anchors.ts";
 import { unannounced } from "../src/truth/shipped.ts";
 import { execFileSync } from "node:child_process";
 import { findRepos } from "../src/server/repos.ts";
@@ -773,6 +773,44 @@ describe("The .tract file", () => {
     expect(found.some((f) => f.level === "fail" && /proof gone|changed since you checked/.test(f.what))).toBe(true);
     await gtm.truth.setBet("alpha", { stage: "testing", says: "Agencies pay to let agents edit client sites", test: { by: "2026-01-05", pass: "3 paying" }, primary: "Sign-ups", log: [] });
     expect(checkOffer((await gtm.truth.offer("alpha")), "2026-02-01").some((f) => /test ended on 2026-01-05/.test(f.what))).toBe(true);
+  });
+
+  it("a person adds a fact from the terminal, and a renamed file says where its proof went", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "gtm-facts-"));
+    const git = (...a: string[]) => execFileSync("git", ["-C", repo, ...a], { stdio: "ignore", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" } });
+    git("init", "-q");
+    mkdirSync(join(repo, "src"));
+    writeFileSync(join(repo, "src", "deploy.js"), "// swap\nexec('mv -T /srv/next /srv/current');\n");
+    startRepo(repo, { name: "Canal" });
+    git("add", "-A");
+    git("commit", "-q", "-m", "first");
+    const { product } = await gtm.truth.register(repo);
+    expect((await gtm.truth.offer(product)).claims).toEqual([]);
+    // The proof must be in the code now.
+    await expect(gtm.truth.addFact(product, "Swaps releases atomically", "src/deploy.js#ln -s")).rejects.toThrow(`"ln -s" isn't in src/deploy.js. Use words that appear in that file`);
+    await expect(gtm.truth.addFact(product, "Swaps releases atomically", "src/deploy.js")).rejects.toThrow(/path#phrase/);
+    const added = await gtm.truth.addFact(product, "Swaps releases atomically", "src/deploy.js#mv -T /srv/next");
+    expect(added).toMatchObject({ id: "swaps-releases-atomically", status: "verified", currentExcerpt: "exec('mv -T /srv/next /srv/current');" });
+    expect((await gtm.truth.addFact(product, "Swaps releases atomically, again", "src/deploy.js#swap")).id).toBe("swaps-releases-atomically-again");
+    await gtm.truth.dropClaim(product, "swaps-releases-atomically-again");
+
+    // A pure rename: the words are still there, so the check says where they went and the fix.
+    git("mv", "src/deploy.js", "src/release.js");
+    const gone = await gtm.truth.inspect(repo);
+    expect(gone.claims[0]?.status).toBe("removed");
+    expect(movedTo(repo, gone.claims[0]?.anchor ?? { kind: "url", raw: "", url: "" })).toBe("src/release.js");
+    const found = checkOffer(gone, undefined, (c) => (c.anchor ? movedTo(repo, c.anchor) : null));
+    expect(found.filter((f) => f.level === "fail").map((f) => f.what)).toEqual([`“Swaps releases atomically”: src/deploy.js was renamed to src/release.js, and the proof is still there. Point the fact at it: tract facts move swaps-releases-atomically src/release.js`]);
+    // Without a rename the fail still says what to run.
+    expect(checkOffer(gone)[0]?.what).toMatch(/tract facts move swaps-releases-atomically <file>#<words>.*tract facts drop swaps-releases-atomically/);
+    const moved = await gtm.moveProof(product, "swaps-releases-atomically", "src/release.js");
+    expect(moved).toMatchObject({ status: "verified", anchor: { raw: "src/release.js#mv -T /srv/next" } });
+    expect(checkOffer(await gtm.truth.offer(product)).filter((f) => f.level === "fail")).toEqual([]);
+  });
+
+  it("an empty promise is a warning, not a placeholder", async () => {
+    const o = await gtm.truth.offer("alpha");
+    expect(checkOffer({ ...o, primaryPromise: "" }).map((f) => f.what)).toContain("No promise written yet: the one thing every buyer should remember.");
   });
 
   it("the portfolio shows each product's bet, days left, its number and the one thing due", async () => {

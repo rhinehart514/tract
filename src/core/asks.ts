@@ -2,6 +2,12 @@
 // The work's inputs never ride in the ask: the request's text is capped (2,000 characters), so the
 // agent reads them through its own read-only tools instead (get_shipped for what shipped).
 
+// What Claude is told when an empty board asks it to draft one: the app's "Draft from the code",
+// and `tract start` in a repo that already has a .tract file.
+export const DRAFT_BOARD =
+  "Draft our go-to-market board: read the code, the offer and the connected tools, then propose who we're for, what they need, where they'd find us, our promise and how they sign up. Keep it small and plain.";
+export const DRAFT_ASKED = "Draft from the code";
+
 // Announce what shipped: a changelog entry and, if one change is worth it, a post meant for X. Any
 // number of commits fits, because the agent reads them with get_shipped.
 export const shipAsk = (commits: { sha: string }[]): string =>

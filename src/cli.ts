@@ -10,6 +10,9 @@
 //   tract proof [product]         write PROOF.md and tract-proof.svg here: each fact beside its proof, and the bet's number
 //   tract facts                   each fact and whether its code still proves it
 //   tract facts confirm <id|--all> [--yes]   show each fact beside its proof's line, then confirm it's true of the code (y/N, or --yes)
+//   tract facts add "<what's true>" <file>#<words>   add a fact, proven by those words in that file
+//   tract facts move <id> <file>[#<words>]   point a fact at where it's true now (a renamed file keeps its words)
+//   tract facts drop <id>         take a fact out: it isn't true any more
 //   tract facts --history <id>    every version a fact (or belief, number, decision) has had, and who made each
 //   tract facts prove [--force]   look in the code for proof of facts only your docs back (Haiku, $0.10 cap)
 //   tract change "<what>" [--card id] [--why "..."]   Claude prepares a pull request that changes the product ($2 cap)
@@ -48,7 +51,7 @@ import { shootWithPlaywright, type Shoot } from "./signal/shots.ts";
 import { createAgentRunner } from "./canvas/runner.ts";
 import { startMcp } from "./mcp/server.ts";
 import { startServer } from "./server/http.ts";
-import { appUrl, boardLink, ensureApp, nodeLauncher, serverLog } from "./server/launch.ts";
+import { appUrl, boardLink, ensureApp, nodeLauncher, serverLog, tractAt } from "./server/launch.ts";
 import { digestInstalled, digestLog, digestSummary, installDigest, jobsLine, lastDigest, logDigest, notify, uninstallDigest } from "./digest.ts";
 import { defaultSqlitePath, defaultStorePath } from "./shared/store.ts";
 import { connectStore, hostInfo, importReportOf, sqliteChangedAfter } from "./shared/storehost.ts";
@@ -56,11 +59,11 @@ import { exportSqlite } from "./shared/import.ts";
 import { eventBus } from "./shared/events.ts";
 import { createProductTruth } from "./truth/index.ts";
 import { quoted } from "./core/claimtext.ts";
-import { checkOffer, factState, FIX_IN_APP } from "./truth/check.ts";
+import { ADD_FACT, checkOffer, factState, NO_FACTS } from "./truth/check.ts";
 import { localDay, shortDay, sinceLine } from "./core/dates.ts";
 import { BADGE_FILE, PAGE_FILE, proofBadge, proofLine, proofPage } from "./core/proof.ts";
-import { checkStartable, expandHome, installHook, MARKETING_NOTES, marketingNotes, startRepo } from "./truth/start.ts";
-import { phraseLine, type WebProof } from "./truth/anchors.ts";
+import { checkStartable, expandHome, hookInstalled, installHook, MARKETING_NOTES, marketingNotes, startRepo } from "./truth/start.ts";
+import { movedTo, phraseLine, type WebProof } from "./truth/anchors.ts";
 import { pageExcerpt, readPageNow } from "./signal/previews.ts";
 import { channelRecord, INDEX_VERSION, resolveChannels, type ChannelRecord } from "./core/distribution.ts";
 import { OUTCOME_KINDS, kindWords, moneyWords, totalsLine, type OutcomeKind } from "./core/outcomes.ts";
@@ -70,6 +73,7 @@ import { likelySame } from "./core/subjects.ts";
 import { countsOf, peopleLine, RELATIONSHIP_STAGES } from "./core/relationships.ts";
 import { SUBJECT_KIND_WORDS, SUBJECT_KINDS } from "./core/types.ts";
 import { sessionBrief } from "./core/think.ts";
+import { DRAFT_ASKED, DRAFT_BOARD } from "./core/asks.ts";
 
 const [cmd = "open", ...args] = process.argv.slice(2);
 const cwd = process.cwd();
@@ -188,8 +192,10 @@ const initHere = async (g: Gtm, o: { slug?: string; name?: string } = {}): Promi
   await attempt(() => g.truth.register(cwd));
   out(`✓ Wrote ${file} for ${name}${says?.from.name && !o.name ? ` (the name as ${says.from.name} writes it)` : ""}.`);
   if (says?.promise) out(`  Draft promise, from ${says.from.promise}: “${says.promise}” Yours to change on the board.`);
-  else out("  Write its promise, who pays and the bet on the board.");
-  if (hook) out("  Commits are now checked against the facts.");
+  if (says?.offer) out(`  Draft offer, from ${says.from.offer}: “${says.offer}”${says.price && !says.offer.includes(says.price) ? ` (${says.price})` : ""}`);
+  else if (says?.price) out(`  Price, from ${says.from.offer}: ${says.price}`);
+  out(`  On the board: write the bet${says?.promise ? "" : ", the promise"} and who pays.`);
+  out(`  ${NO_FACTS}${hook ? "\n  From then on, a commit that makes a fact untrue is stopped." : ""}`);
   return slug;
 };
 
@@ -272,7 +278,7 @@ switch (cmd) {
   }
   case "init": {
     const slug = await initHere(await gtm(), { ...(args[0] ? { slug: args[0] } : {}), ...(args[1] ? { name: args[1] } : {}) });
-    out(`Open the board: tract (or ${boardLink(slug)} while Tract runs). For Claude's draft of the facts and the first board, use tract start in a repo without a .tract file.`);
+    out(`Open the board: tract (or ${boardLink(slug)} while Tract runs). For Claude's draft of the board: tract start.`);
     break;
   }
   case "start": {
@@ -287,9 +293,37 @@ switch (cmd) {
       await attempt(() => ensureApp());
       openWindow(link);
     };
+    // Already started (tract init, or an earlier start): Claude drafts the board from the code, as the
+    // app's "Draft from the code" does. What it drafts comes as suggestions; nothing written is lost.
     if (hasTract(cwd)) {
       const o = await attempt(() => g.truth.register(cwd));
-      out(`${o.name} already has a .tract file.`);
+      if ((await g.truth.architecture(o.product)).nodes.length) {
+        out(`${o.name} already has a board. Ask Claude about it there.`);
+        await show(o.product);
+        break;
+      }
+      const asked = (await g.requests.list(o.product)).find((r) => (r.status === "open" || r.status === "running") && r.instruction.trim() === DRAFT_BOARD.trim());
+      const r = asked ?? (await g.requests.file(o.product, [], DRAFT_BOARD, DRAFT_ASKED));
+      const runner = budgetedRunner(g);
+      if (!runner || r.status === "running") {
+        out(r.status === "running" ? `Claude is already drafting ${o.name}'s board.` : `${asked ? "Already asked" : "Asked"} for Claude's draft of ${o.name}'s board. No agent is connected yet: in Claude Code, inside this repo, type /mcp__tract__start (another agent: tract connect says what to paste).`);
+        out("Until then the board is yours: write the bet and add the first card.");
+        await show(o.product);
+        break;
+      }
+      out(`… Claude is reading ${cwd} to draft ${o.name}'s board. This takes a few minutes.`);
+      await attempt(() => runner.run(r, cwd));
+      let said = "";
+      for (;;) {
+        const now = await g.requests.get(r.id);
+        if (now.status !== "open" && now.status !== "running") {
+          out(now.status === "done" ? "✓ Claude's draft is on the board: keep what fits, undo the rest." : `! Claude didn't finish the draft${now.response ? `: ${now.response}` : "."}`);
+          if (now.status !== "done") process.exitCode = 1;
+          break;
+        }
+        if (now.progress && now.progress !== said) out(`… ${(said = now.progress)}`);
+        await sleep(500);
+      }
       await show(o.product);
       break;
     }
@@ -361,14 +395,23 @@ switch (cmd) {
   }
   case "open":
   case "app": {
+    const port = Number(process.env.TRACT_PORT ?? process.env.GTM_PORT ?? 4317);
     const g = await gtm({ shoot: process.env.TRACT_PAGE_PICTURES === "off" ? null : shootWithPlaywright() });
     if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
+    // Tract already runs on that port: use it, and leave its agents alone.
+    if (await tractAt(appUrl(port))) {
+      out(`Tract is already running at ${appUrl(port)}.`);
+      if (!args.includes("--no-open")) openWindow(appUrl(port));
+      process.exit(0);
+    }
     // Only this server runs agents, so anything still marked running lost its agent when it last stopped.
     await g.requests.recover();
     await g.changes.recover();
     // TRACT_CLAUDE names the Claude Code binary (a path, or a name that does not exist to run without an agent).
     const runner = createAgentRunner(g.requests, g.connectors, { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, { bin: process.env.TRACT_CLAUDE ?? "claude", budget: g.budget });
-    const url = await startServer(g, Number(process.env.TRACT_PORT ?? process.env.GTM_PORT ?? 4317), runner);
+    const url = await startServer(g, port, runner).catch((e: unknown) =>
+      fail((e as NodeJS.ErrnoException).code === "EADDRINUSE" ? `Port ${port} is taken by another program. Run Tract on a free one: TRACT_PORT=${port === 4317 ? 4318 : port + 1} tract` : `The board couldn't start on port ${port}: ${e instanceof Error ? e.message : String(e)}`),
+    );
     out(`Tract is running at ${url}  (data: ${g.store.where})`);
     // Keep the portfolio's rows worked out (src/home.ts): now, and again through the day, so the home
     // opens at once, even on the first look of a new day.
@@ -466,17 +509,20 @@ switch (cmd) {
       web = (u) => read.get(u) ?? { found: false, why: "not read" };
     }
     const o = await attempt(() => truth.inspect(repo, web));
-    const found = checkOffer(o);
+    // A proof whose file git renamed, with its words still there, says where it went.
+    const found = checkOffer(o, undefined, (c) => (c.anchor ? movedTo(repo, c.anchor) : null));
     const unchecked = o.claims.filter((c) => c.unchecked && c.anchor?.kind === "url");
     if (unchecked.length)
       out(web ? `! ${unchecked.length} fact${unchecked.length === 1 ? "" : "s"} on a page couldn't be checked, so ${unchecked.length === 1 ? "it keeps its" : "they keep their"} last status: ${unchecked.map((c) => `${quoted(c.text)} (${c.unchecked})`).join("; ")}.` : `Skipped ${unchecked.length} fact${unchecked.length === 1 ? "" : "s"} proven by a web page. Run tract check --web to read ${unchecked.length === 1 ? "it" : "them"}.`);
     const strict = args.includes("--strict");
     const gh = Boolean(process.env.GITHUB_ACTIONS);
+    // With no facts nothing is checked: say how to add one, never that every fact holds.
+    if (!o.claims.length) found.push({ level: "warn", what: NO_FACTS });
     for (const f of found) out(gh ? `::${f.level === "fail" ? "error" : "warning"} title=tract::${f.what}` : `${f.level === "fail" ? "✗" : "!"} ${f.what}`);
-    const failed = found.filter((f) => f.level === "fail" || strict).length;
+    const failed = found.filter((f) => f.level === "fail" || (strict && f.what !== NO_FACTS)).length;
     if (!found.length) out(`✓ ${o.name}: every fact still holds.`);
-    const factFailed = found.some((f) => f.level === "fail");
-    if (failed) fail(`${failed} problem${failed === 1 ? "" : "s"} in ${o.name}'s .tract file. ${factFailed ? FIX_IN_APP : "Open Tract to settle them."}`);
+    else if (o.claims.length && !found.some((f) => f.level === "fail")) out(`✓ ${o.name}: ${o.claims.length === 1 ? "its one fact holds" : `all ${o.claims.length} facts hold`}.`);
+    if (failed) fail(`${failed} problem${failed === 1 ? "" : "s"} in ${o.name}'s .tract file. Run the command after each one, or open Tract to settle ${failed === 1 ? "it" : "them"}.`);
     break;
   }
   case "proof": {
@@ -494,6 +540,12 @@ switch (cmd) {
     const row = known ? (await g.portfolioRow(known.id)).row : null;
     // Unregistered, the file's own count still stands.
     const n = row ? (row.primary?.value ?? row.counted?.n ?? row.bet?.count?.n ?? null) : (offer.bet?.count?.n ?? null);
+    // Nothing to prove yet: a badge saying "0 facts proven" would tell readers nothing true.
+    if (!offer.claims.some((c) => c.kind === undefined || c.kind === "fact")) {
+      out(`${offer.name}: ${NO_FACTS}`);
+      out(`Then run tract proof again for ${PAGE_FILE} and its badge.`);
+      break;
+    }
     const head = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd, encoding: "utf8" });
     const input = {
       name: offer.name,
@@ -558,6 +610,30 @@ switch (cmd) {
       }
       break;
     }
+    if (args[0] === "add") {
+      const [text, proof] = [args[1] ?? "", args.slice(2).join(" ")];
+      if (!text.trim() || !proof.includes("#")) fail(`Say the fact and where the code proves it: ${ADD_FACT}`);
+      const c = await attempt(() => g.truth.addFact(product, text, proof));
+      out(`✓ Added ${c.id}: ${quoted(c.text)}, ${factState(c)} (${c.anchor?.raw}).`);
+      if (c.currentExcerpt) out(`  ${c.currentExcerpt}`);
+      out(hookInstalled(cwd) ? "  A commit that changes that line or removes it now stops until you look." : "  tract check now looks at it; tract hooks runs that before every commit.");
+      break;
+    }
+    if (args[0] === "move") {
+      const [id, to] = [args[1] ?? "", args[2] ?? ""];
+      if (!id || !to) fail("Name the fact and where it's true now: tract facts move <id> <file>[#<words>]");
+      const c = await attempt(() => g.moveProof(product, id.toLowerCase(), to));
+      out(`✓ ${quoted(c.text)} is now proven by ${c.anchor?.raw}: ${factState(c)}.`);
+      if (c.status !== "verified") out(`  The code there differs from what you confirmed. If it's still true: tract facts confirm ${c.id}`);
+      break;
+    }
+    if (args[0] === "drop") {
+      const id = (args[1] ?? "").toLowerCase();
+      if (!id) fail("Name the fact to take out: tract facts drop <id>");
+      await attempt(() => g.dropClaim(product, id));
+      out(`✓ Dropped ${id}. Its history stays: tract facts --history ${id}`);
+      break;
+    }
     if (args[0] === "prove") {
       const runner = localRunner(g);
       if (!runner) fail("Proving facts needs Claude Code on this computer.");
@@ -584,7 +660,9 @@ switch (cmd) {
       break;
     }
     // Each fact in the app's words, then its id (for `tract facts confirm <id>`), its proof, and since when.
-    for (const c of (await g.truth.offer(product)).claims) {
+    const listed = (await g.truth.offer(product)).claims;
+    if (!listed.length) out(NO_FACTS);
+    for (const c of listed) {
       out(`${factState(c).padEnd(26)} ${quoted(c.text)}`);
       out(`${"".padEnd(27)}${c.id} · ${c.anchor?.raw ?? "no proof"} · ${sinceLine(c)}${c.versions ? ` · ${c.versions + 1} versions` : ""}`);
       if (c.status === "stale") out(`${"".padEnd(27)}was: ${c.confirmedExcerpt}\n${"".padEnd(27)}now: ${c.currentExcerpt}`);
@@ -945,7 +1023,7 @@ switch (cmd) {
       try {
         const o = await g.truth.offer(p.id);
         const bad = o.claims.filter((c) => c.status !== "verified").length;
-        out(`  ${p.id}  ${bad ? bad === 1 ? "1 fact needs a look" : `${bad} facts need a look` : "facts ok"}  ${p.dir}`);
+        out(`  ${p.id}  ${!o.claims.length ? "no facts yet" : bad ? (bad === 1 ? "1 fact needs a look" : `${bad} facts need a look`) : o.claims.length === 1 ? "the fact holds" : `all ${o.claims.length} facts hold`}  ${p.dir}`);
       } catch (e) {
         out(`  ${p.id}  ${e instanceof Error ? e.message : e}`);
       }

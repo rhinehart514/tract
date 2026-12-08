@@ -188,7 +188,7 @@ export interface BriefInput {
 // What `tract context` prints at the start of a coding session: what the product is going for, the
 // board's notes, and the top of get_openings. Plain text, at most `max` lines.
 export const sessionBrief = (b: BriefInput, max = 40): string => {
-  const lines: string[] = [`Tract: ${b.name}. ${clip(b.promise, 160)}`];
+  const lines: string[] = [`Tract: ${b.name}.${b.promise.trim() ? ` ${clip(b.promise, 160)}` : ""}`];
   if (b.buyer.trim()) lines.push(`Buyer: ${clip(b.buyer, 160)}`);
   if (b.bet?.says.trim()) {
     const test = [b.bet.pass && `pass: ${b.bet.pass}`, b.bet.by && `by ${b.bet.by}`, b.bet.n !== null && `${b.bet.n} so far`].filter(Boolean).join(", ");
