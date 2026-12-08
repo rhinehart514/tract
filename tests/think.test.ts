@@ -167,7 +167,9 @@ describe("draw_line", () => {
     const line = () => board().then((b) => b.edges.filter((e) => (e.from === "agency-owners" && e.to === "website-check") || (e.from === "website-check" && e.to === "agency-owners")));
     const before = await line();
     expect(before.some((e) => e.label === "opening" && e.says === "They asked; it already does this.") || r.reversed).toBeTruthy();
-    await call("draw_line", { from: "agency-owners", to: "website-check", kind: "conflicts", says: "The page says otherwise." });
+    const r2 = await call("draw_line", { from: "agency-owners", to: "website-check", kind: "conflicts", says: "The page says otherwise." });
+    // The line it took the place of is named, so nothing is overwritten silently.
+    expect(r2.replaced).toEqual({ kind: "opening", says: "They asked; it already does this." });
     expect((await line()).filter((e) => e.label === "conflicts")).toHaveLength(1);
     expect((await line()).some((e) => e.label === "opening")).toBe(false);
     const changes = await gtm.truth.history("alpha");
@@ -183,12 +185,14 @@ describe("draw_line", () => {
     next.edges.push({ from: "home", to: "guides", label: "finds" });
     await gtm.truth.saveProduction("alpha", next, base);
     const r = await call("draw_line", { from: "home", to: "guides", kind: "conflicts", says: "Two promises." });
-    expect(r.reversed).toBeTruthy();
+    // Named by what the link says, not by who drew it: edges don't record that.
+    expect(r.reversed).toMatch(/“finds” link already runs from home to guides/);
+    expect(r.reversed).not.toMatch(/person/);
     const b = await board();
     expect(b.edges.find((e) => e.from === "home" && e.to === "guides")).toEqual({ from: "home", to: "guides", label: "finds" });
     expect(b.edges.find((e) => e.from === "guides" && e.to === "home")).toEqual({ from: "guides", to: "home", label: "conflicts", says: "Two promises." });
     // Claude's own line is rewritten where it is.
-    await call("draw_line", { from: "home", to: "guides", kind: "opening" });
+    expect((await call("draw_line", { from: "home", to: "guides", kind: "opening" })).replaced).toEqual({ kind: "conflicts", says: "Two promises." });
     expect((await board()).edges.find((e) => e.from === "guides" && e.to === "home")?.label).toBe("opening");
 
     const base2 = await board();

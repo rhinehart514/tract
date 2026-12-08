@@ -111,7 +111,7 @@ export const registerThinkTools = (server: McpServer, gtm: Gtm, people: PeopleSc
     {
       title: "Draw a line that means something",
       description:
-        "Draw a line between two cards that says how they relate, or rewrite one you drew. kind: backs (a note, quote or fact backs an idea), because (a piece of work serves an intent), conflicts (two things disagree: copy against code, the promise against what buyers say, the bet against the numbers; drawn red), opening (people asked for it, it's already true, nobody has said so; drawn green). says is the words on the line: what disagrees, or why it's an opening, in one short plain sentence. Two cards hold one link each way round: a link the person drew (finds, tries, pays) stays as it is, and your line runs the other way round instead. It lands as your change: the person keeps or undoes it.",
+        "Draw a line between two cards that says how they relate, or rewrite one you drew. kind: backs (a note, quote or fact backs an idea), because (a piece of work serves an intent), conflicts (two things disagree: copy against code, the promise against what buyers say, the bet against the numbers; drawn red), opening (people asked for it, it's already true, nobody has said so; drawn green). says is the words on the line: what disagrees, or why it's an opening, in one short plain sentence. Two cards hold one link each way round: any other link (finds, tries, pays) stays as it is, and your line runs the other way round instead (reversed says so); a line of one of these kinds already there is replaced, and replaced says what it was. It lands as your change: the person keeps or undoes it.",
       inputSchema: z.object({
         product: z.string(),
         from: z.string().max(80),
@@ -136,7 +136,14 @@ export const registerThinkTools = (server: McpServer, gtm: Gtm, people: PeopleSc
       const was = board.edges.find((e) => e.from === a && e.to === b);
       const line: ArchEdge = { from: a, to: b, label: kind, ...(says?.trim() ? { says: says.trim() } : {}) };
       const change = await write(product, agent, request_id, `${was ? "Redrew" : "Drew"} a ${kind} line between ${from} and ${to}`, (x) => ({ ...x, edges: [...x.edges.filter((e) => !(e.from === a && e.to === b)), line] }));
-      return text({ line, ...(a !== from ? { reversed: "A link of the person's already runs that way, so the line runs the other way round." } : {}), drawn: Boolean(change.lines?.length) });
+      // Edges don't say who drew them, so the link is named by what it says, never by whose it is.
+      const replaced = was && isLine(was) && (was.label !== line.label || (was.says ?? "") !== (line.says ?? "")) ? { kind: was.label, says: was.says ?? null } : null;
+      return text({
+        line,
+        ...(a !== from ? { reversed: `A “${ahead?.label || "link"}” link already runs from ${from} to ${to}, so the line runs the other way round.` } : {}),
+        ...(replaced ? { replaced, note: `It took the place of the ${replaced.kind} line between these cards: two cards hold one line each way round.` } : {}),
+        drawn: Boolean(change.lines?.length),
+      });
     },
   );
 
