@@ -142,10 +142,21 @@ describe("checkpoints", () => {
     await mcp("propose_architecture", { product: P, description: "blitz", architecture: await withCards(card("b1", "Blitz")), agent: "Codex" });
     // The person adds a card of their own during the run.
     await gtm.truth.saveProduction(P, await withCards(card("mine", "Mine")));
-    await mcp("restore_checkpoint", { product: P, checkpoint: "before the blitz", agent: "Codex" });
+    const r = await mcp("restore_checkpoint", { product: P, checkpoint: "before the blitz", agent: "Codex" });
+    // It says what going back changed.
+    expect(r).toMatchObject({ ok: true, removed: ["b1"] });
+    expect(r.restored).toMatch(/Blitz/);
     const ids = (await gtm.truth.architecture(P)).nodes.map((n) => n.id);
     expect(ids).toContain("mine");
     expect(ids).not.toContain("b1");
+  });
+
+  it("gives a second checkpoint of the same name its own name, so going back by name is never a guess", async () => {
+    const mcp = session();
+    const a = await mcp("save_checkpoint", { product: P, name: "First draft", agent: "Codex" });
+    const b = await mcp("save_checkpoint", { product: P, name: "first draft", agent: "Codex" });
+    expect(a.name).toBe("First draft");
+    expect(b).toMatchObject({ name: "first draft (2)", note: expect.stringMatching(/already called/) });
   });
 
   it("a fork copies the GTM and opens it, and the feed says so", async () => {
