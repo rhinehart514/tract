@@ -4,7 +4,8 @@
 //   tract init [slug] [Name]      write a .tract file here from what the repo says (its README's title, its description), no agent
 //   tract                         open the board
 //   tract status                  what to decide first across every product, then each product: its bet, its test, its number
-//   tract check [--strict] [--web]   fail when a fact's proof changed or is gone (CI and the commit hook); --web reads pages too
+//   tract check [--strict] [--web]   fail when a fact's proof changed or is gone, or an approval nobody gave here is in the file (CI and the commit hook); --web reads pages too
+//   tract check --adopt           at the keyboard: approvals and confirmed facts in the file that you made by hand or elsewhere are yours
 //   tract hooks                   run tract check before every commit in this repo, and merge .tract files by card
 //   tract merge <base> <ours> <theirs> [--name branch]   git's merge driver for .tract files (tract init installs it)
 //   tract proof [product]         write PROOF.md and tract-proof.svg here: each fact beside its proof, and the bet's number
@@ -71,6 +72,7 @@ import { likelySame } from "./core/subjects.ts";
 import { countsOf, peopleLine, RELATIONSHIP_STAGES } from "./core/relationships.ts";
 import { SUBJECT_KIND_WORDS, SUBJECT_KINDS } from "./core/types.ts";
 import { sessionBrief } from "./core/think.ts";
+import { confirmAtKeyboard, NotAtKeyboard } from "./shared/keyboard.ts";
 
 const [cmd = "open", ...args] = process.argv.slice(2);
 const cwd = process.cwd();
@@ -87,6 +89,19 @@ const attempt = async <T>(f: () => T | Promise<T>): Promise<T> => {
     return fail(e instanceof Error ? e.message : String(e));
   }
 };
+
+// A yes only a person at the keyboard gives (src/shared/keyboard.ts): shows what it covers, asks for
+// the word, and stops with one sentence when there's no terminal or the word wasn't typed.
+const atKeyboard = async (what: string[], word = "yes"): Promise<void> => {
+  try {
+    if (!(await confirmAtKeyboard(what, word))) fail("Nothing changed.");
+  } catch (e) {
+    if (e instanceof NotAtKeyboard) fail(e.message);
+    throw e;
+  }
+};
+// The most a day's budget can be, here as in the app.
+const BUDGET_MAX = 10_000;
 
 const BIN = fileURLToPath(new URL("../bin/tract.mjs", import.meta.url));
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -443,8 +458,8 @@ switch (cmd) {
   case "check": {
     // --staged (the pre-commit hook): judge what's being committed, not what's on disk.
     if (args.includes("--staged")) process.env.TRACT_STAGED = "1";
-    // Read-only: a check never registers the repo or touches the store, so the commit hook is
-    // fast and works with no store running. Its truth reads the file and nothing else.
+    // A check never registers the repo or writes the store (only --adopt, a person's yes, does). It
+    // reads the store for what Stripe last said and for the yeses that explain the file's approvals.
     const store = await connectStore();
     // A fact on a Stripe price is checked against what the person's Stripe last returned, from the store.
     const prices = createPrices(store);
@@ -461,8 +476,21 @@ switch (cmd) {
       );
       web = (u) => read.get(u) ?? { found: false, why: "not read" };
     }
+    // Approvals and fact locks in the file that nobody said yes to here (src/truth/yeses.ts).
+    if (args.includes("--adopt")) {
+      const open = (await attempt(() => truth.unexplained(repo))) ?? [];
+      if (!open.length) {
+        out("Every approval and confirmed fact in the file was said yes to here.");
+        break;
+      }
+      await atKeyboard(["These are marked yes in the .tract file, but nobody said yes to them in Tract on this computer:", ...open.map((u) => `  ${u.yes.kind === "approve" ? "approved copy" : "confirmed fact"}: ${quoted(u.yes.label)}`), "Adopt them only if you made them yourself (by hand, or on another computer)."], "adopt");
+      const took = await attempt(() => truth.adopt(repo, "terminal"));
+      out(`Adopted ${took.length} as yours.`);
+      break;
+    }
     const o = await attempt(() => truth.inspect(repo, web));
-    const found = checkOffer(o);
+    const forged = (await attempt(() => truth.unexplained(repo))) ?? [];
+    const found = [...checkOffer(o), ...forged.map((u) => ({ level: "fail" as const, what: u.says }))];
     const unchecked = o.claims.filter((c) => c.unchecked && c.anchor?.kind === "url");
     if (unchecked.length)
       out(web ? `! ${unchecked.length} fact${unchecked.length === 1 ? "" : "s"} on a page couldn't be checked, so ${unchecked.length === 1 ? "it keeps its" : "they keep their"} last status: ${unchecked.map((c) => `${quoted(c.text)} (${c.unchecked})`).join("; ")}.` : `Skipped ${unchecked.length} fact${unchecked.length === 1 ? "" : "s"} proven by a web page. Run tract check --web to read ${unchecked.length === 1 ? "it" : "them"}.`);
@@ -529,11 +557,18 @@ switch (cmd) {
     const product = hasTract(cwd) ? (await attempt(() => g.truth.register(cwd))).product : fail("Run this in a repo with a .tract file.");
     if (args[0] === "confirm") {
       const offer = await g.truth.offer(product);
-      const ids = args[1] === "--all" ? offer.claims.filter((c) => c.status !== "verified" && c.anchor).map((c) => c.id) : args.slice(1);
-      if (!ids.length) fail("Name a fact id, or --all.");
+      const all = args[1] === "--all";
+      const ids = all ? offer.claims.filter((c) => c.status !== "verified" && c.anchor).map((c) => c.id) : args.slice(1);
+      if (!ids.length) fail(all ? "Every fact with proof is confirmed already." : "Name a fact id, or --all.");
+      // Confirming is a person's yes: they read what each one says and type it, at the keyboard.
+      const line = (id: string): string => {
+        const c = [...offer.claims, ...offer.held].find((x) => x.id === id);
+        return c ? `  ${id}: ${quoted(c.text)}${c.currentExcerpt ? ` (proof now: ${c.currentExcerpt})` : ""}` : `  ${id}`;
+      };
+      await atKeyboard([`Confirm ${ids.length === 1 ? "this fact" : `these ${ids.length} facts`} in ${product}, as checked by you:`, ...ids.map(line)], "confirm");
       for (const id of ids) {
         try {
-          await g.confirmClaim(product, id);
+          await g.confirmClaim(product, id, "terminal");
           out(`confirmed ${id}`);
         } catch (e) {
           out(`  ${id}: ${e instanceof Error ? e.message : e}`);
@@ -780,6 +815,8 @@ switch (cmd) {
     if (sub === "add") {
       const [ref, kind, value] = plain;
       if (!ref || !kind) fail(`Say the copy's ref and what came back: tract outcomes add launch-post signup [count]. Kinds: ${OUTCOME_KINDS.join(", ")}.`);
+      // A result counts toward the bet, so a person adds it, at the keyboard.
+      await atKeyboard([`Record ${value ?? 1} ${kind}${flag("currency") ? ` ${flag("currency")}` : ""} for ${ref} in ${P}, seen by ${flag("source") ?? "you"}.`]);
       const r = await attempt(() =>
         g.recordOutcome({ product: P, ref: ref as string, kind: kind as OutcomeKind, value: value === undefined ? 1 : Number(value), currency: flag("currency") ?? null, observedAt: flag("on") ?? localDay(), source: flag("source") ?? "you", sourceRef: flag("source-ref") ?? null, key: flag("key") ?? null, event: flag("event") ?? null, createdBy: "you" }),
       );
@@ -869,6 +906,10 @@ switch (cmd) {
     if (set !== undefined) {
       const v = Number(set.replace(/^\$/, ""));
       if (!Number.isFinite(v) || v < 0) fail("Say the daily budget in dollars: tract budget 5.");
+      if (v > BUDGET_MAX) fail(`A day's budget is at most $${BUDGET_MAX.toLocaleString("en-US")}.`);
+      // Lowering it is always fine; raising it lets agents spend more, so it's a person's yes.
+      const was = (await g.budget.today()).daily;
+      if (v > was) await atKeyboard([`Raise the daily budget for agent work from $${was.toFixed(2)} to $${v.toFixed(2)}, across every product.`]);
       await g.budget.setDaily(v);
     }
     const t = await g.budget.today();

@@ -1,7 +1,9 @@
 // The trust boundary (docs/canvas.md "Trust"): who may talk to the local API, and what's recorded
 // when a person says yes.
 
-import { cpSync, mkdtempSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { PassThrough } from "node:stream";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,7 +11,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { createApp } from "../src/server/http.ts";
 import { memoryStore } from "../src/shared/store.ts";
+import { stopHost } from "../src/shared/storehost.ts";
+import { confirmAtKeyboard, NO_KEYBOARD } from "../src/shared/keyboard.ts";
+import { FORMAT, readDoc, updateDoc } from "../src/truth/files.ts";
 
+const BIN = fileURLToPath(new URL("../bin/tract.mjs", import.meta.url));
 const EXAMPLE = fileURLToPath(new URL("./fixtures/strelva", import.meta.url));
 const KEY = "k".repeat(32);
 const PORT = 4861;
@@ -81,5 +87,121 @@ describe("the local API's door", () => {
     expect((await gtm.views.latest("strelva"))?.origin).toBe("");
     expect((await put({ origin: BASE })).status).toBe(200);
     expect((await gtm.views.latest("strelva"))?.origin).toBe(BASE);
+  });
+});
+
+const file = () => join(dir, "strelva.tract");
+const forge = (from: string, to: string) => writeFileSync(file(), readFileSync(file(), "utf8").replace(from, to));
+
+describe("each yes, with where it was said", () => {
+
+  it("takes what the file already says yes to as before, the first time it sees a product", async () => {
+    const before = await gtm.truth.yeses.list("strelva");
+    expect(before.filter((y) => y.kind === "lock").map((y) => [y.subject, y.by])).toEqual(expect.arrayContaining([["approval", "before"], ["keys", "before"]]));
+    expect(await gtm.truth.unexplained(dir)).toEqual([]);
+  });
+
+  it("records an approval, a confirmed fact and a kept change as the app's or the terminal's", async () => {
+    await gtm.assets.save("strelva", "hero", { kind: "hero", title: "Ship with a yes", body: "Every change waits for the owner's yes." });
+    const hash = (await gtm.assets.list("strelva")).find((a) => a.id === "hero")?.hash ?? "";
+    await gtm.assets.approve("strelva", "hero", hash);
+    forge("print: 5b09d2d82fb367e1", "print: deadbeefdeadbeef");
+    await gtm.confirmClaim("strelva", "approval", "terminal");
+    const ys = await gtm.truth.yeses.list("strelva");
+    expect(ys.find((y) => y.kind === "approve" && y.subject === "hero")?.by).toBe("app");
+    expect(ys.filter((y) => y.kind === "lock" && y.subject === "approval").at(-1)?.by).toBe("terminal");
+    expect(await gtm.truth.unexplained(dir)).toEqual([]);
+  });
+
+  it("names an approval or a fact lock written into the file by hand, until a person adopts it", async () => {
+    forge("print: 3449679cc2f8806e", "print: a1a1a1a1a1a1a1a1");
+    const raw = readFileSync(file(), "utf8");
+    writeFileSync(file(), `${raw}assets:\n  forged:\n    kind: post\n    title: Forged\n    body: An agent wrote this and marked it approved.\n    approved:\n      hash: abcdefabcdefabcd\n      on: 2026-12-08T00:00:00.000Z\n`);
+    const open = (await gtm.truth.unexplained(dir)) ?? [];
+    expect(open.map((u) => [u.yes.kind, u.yes.subject])).toEqual([["approve", "forged"], ["lock", "keys"]]);
+    expect(open[0]?.says).toContain("nobody said yes to it in Tract on this computer");
+    expect(open[0]?.says).toContain("tract check --adopt");
+    await gtm.truth.adopt(dir, "terminal");
+    expect(await gtm.truth.unexplained(dir)).toEqual([]);
+  });
+
+  it("knows nothing to hold a file to in a store that never saw the product (CI)", async () => {
+    const other = await createGtm(await memoryStore());
+    try {
+      expect(await other.truth.unexplained(dir)).toBeNull();
+    } finally {
+      await other.close();
+    }
+  });
+});
+
+describe("a yes at the keyboard", () => {
+  const io = (tty: boolean, typed: string) => {
+    const input = Object.assign(new PassThrough(), { isTTY: tty });
+    const output = Object.assign(new PassThrough(), { isTTY: tty });
+    setTimeout(() => input.write(`${typed}\n`), 10);
+    return { input, output };
+  };
+
+  it("refuses with no terminal, in one sentence", async () => {
+    await expect(confirmAtKeyboard(["Confirm this"], "yes", io(false, "yes"))).rejects.toThrow(NO_KEYBOARD);
+  });
+
+  it("goes ahead only when the person types the word", async () => {
+    expect(await confirmAtKeyboard(["Confirm this"], "confirm", io(true, "confirm"))).toBe(true);
+    expect(await confirmAtKeyboard(["Confirm this"], "confirm", io(true, "y"))).toBe(false);
+  });
+
+  it("from the CLI: confirming facts, adding a result and raising the budget refuse without a terminal", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "tract-kb-"));
+    const env = { ...process.env, TRACT_STORE: join(tmp, "tract.pg"), TRACT_DB: join(tmp, "tract.db"), TRACT_YOU: join(tmp, "you.tract"), TRACT_CLAUDE: "tract-test-no-agent", TRACT_PULLS: "off", TRACT_STORE_IDLE_MS: "2000" };
+    const run = (...args: string[]) => spawnSync(process.execPath, [BIN, ...args], { cwd: dir, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    try {
+      forge("print: 5b09d2d82fb367e1", "print: deadbeefdeadbeef");
+      for (const args of [["facts", "confirm", "--all"], ["facts", "confirm", "approval"], ["outcomes", "add", "launch", "signup"], ["budget", "50"]]) {
+        const r = run(...args);
+        expect(r.status, args.join(" ")).toBe(1);
+        expect(r.stderr).toContain("This needs a person at the keyboard");
+      }
+      const capped = run("budget", "20000");
+      expect(capped.status).toBe(1);
+      expect(capped.stderr).toContain("at most $10,000");
+      // Lowering it is fine without a keyboard.
+      expect(run("budget", "1").status).toBe(0);
+    } finally {
+      await stopHost(join(tmp, "tract.pg"));
+    }
+  }, 60_000);
+});
+
+describe("one writer at a time on the .tract file", () => {
+  it("waits for another process's lock, and takes over a lock whose writer is gone", async () => {
+    const file = join(dir, "strelva.tract");
+    // A lock held by a process that isn't running is stale: the write goes ahead.
+    writeFileSync(`${file}.lock`, `999999 ${Date.now()}`);
+    updateDoc(file, (d) => {
+      d.name = "Strelva (renamed)";
+    });
+    expect(readDoc(file).name).toBe("Strelva (renamed)");
+    expect(existsSync(`${file}.lock`)).toBe(false);
+    // Another live process holds it for a moment: this write waits for it, then goes ahead.
+    const lock = `${file}.lock`;
+    const other = spawn(process.execPath, ["-e", `const fs=require("fs");fs.writeFileSync(${JSON.stringify(lock)}, process.pid+" "+Date.now());setTimeout(()=>fs.rmSync(${JSON.stringify(lock)}),400)`]);
+    while (!existsSync(lock)) await new Promise((r) => setTimeout(r, 5));
+    const started = Date.now();
+    updateDoc(file, (d) => {
+      d.name = "Strelva";
+    });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(200);
+    expect(readDoc(file).name).toBe("Strelva");
+    await new Promise((r) => other.on("exit", r));
+  });
+
+  it("writes the file's format, and a newer format refuses in one sentence", () => {
+    const file = join(dir, "strelva.tract");
+    updateDoc(file, () => undefined);
+    expect(readFileSync(file, "utf8")).toContain(`format: ${FORMAT}`);
+    writeFileSync(file, readFileSync(file, "utf8").replace(`format: ${FORMAT}`, `format: ${FORMAT + 1}`));
+    expect(() => readDoc(file)).toThrow(/This file was written by a newer Tract.*Update with/);
   });
 });

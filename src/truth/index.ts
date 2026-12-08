@@ -19,6 +19,8 @@ import { addPage, listPages, openPage, removePage, renamePage } from "./pages.ts
 import { sweepRaces } from "./races.ts";
 import { addSubjects, claimHistory, dropClaimVersion, findTract, mergeSubjectsIn, readDoc, readSubjects, readTruth, revOf, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, applyOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
 import { findSubject, moveSubject } from "../core/subjects.ts";
+import { createYeses, fileYeses, unexplained, type FileYes, type PersonBy, type Yeses, type YesBy } from "./yeses.ts";
+import type { LockEntry } from "./files.ts";
 import { aSubjectKind, type Subject } from "../core/types.ts";
 
 // One change to a claim, of any kind: new words, new proof, new evidence, a new number, a new
@@ -107,20 +109,20 @@ export interface ProductTruth {
   list(): Promise<{ id: string; name: string; dir: string }[]>;
   // Stop tracking a product: its row goes; its repo and its .tract file are left alone.
   forget(product: string): Promise<void>;
-  // Human-only commands.
-  confirmClaim(product: string, claimId: string): Promise<Claim>;
+  // Human-only commands. `by`: where the person said yes (the app, or a terminal at the keyboard).
+  confirmClaim(product: string, claimId: string, by?: PersonBy): Promise<Claim>;
   // Take a fact out of the .tract file: its current version ends; its history stays.
   dropClaim(product: string, claimId: string, by?: string): Promise<void>;
   // A person's new words for a fact, typed on its value card: the same supersede an accepted claim
   // change makes, by "you", checked again from scratch. Human-only, like confirmClaim.
-  rewordClaim(product: string, claimId: string, text: string): Promise<void>;
+  rewordClaim(product: string, claimId: string, text: string, by?: PersonBy): Promise<void>;
   // Every version a claim has had, oldest first (the current one last, with until null).
   claimHistory(product: string, claimId: string): Promise<ClaimVersion[]>;
   // An agent's own read, kept as a belief by that agent (Claude's brief on a card). A new one
   // supersedes the last; the same words again change nothing.
   recordBelief(product: string, claimId: string, text: string, by: string, confidence?: Confidence): Promise<void>;
   commitRule(product: string, rule: { scope: RuleScope; kind: RuleKind; value: string }, source?: StrategyRule["source"]): Promise<StrategyRule>;
-  decide(proposalId: number, decision: "accepted" | "rejected"): Promise<Proposal>;
+  decide(proposalId: number, decision: "accepted" | "rejected", by?: PersonBy): Promise<Proposal>;
   // Agents and people can propose.
   // `run`: the agent run it came from.
   propose(product: string, kind: Proposal["kind"], payload: Record<string, unknown>, rationale: string, by: string, o?: { run?: string }): Promise<Proposal>;
@@ -139,7 +141,14 @@ export interface ProductTruth {
   history(product: string): Promise<BoardChange[]>;
   undo(product: string, at: string): Promise<Architecture>;
   // Keep one of Claude's changes: it stops being marked, in every window.
-  keep(product: string, at: string): Promise<void>;
+  keep(product: string, at: string, by?: PersonBy): Promise<void>;
+  // Every yes and where it was said (./yeses.ts).
+  yeses: Yeses;
+  // Each approval or fact lock in a repo's file that no recorded yes explains; null when this store
+  // hasn't seen the product (CI, another computer), so there's nothing to hold it against.
+  unexplained(repo: string): Promise<{ yes: FileYes; says: string }[] | null>;
+  // A person at the keyboard says those were theirs (tract check --adopt).
+  adopt(repo: string, by: PersonBy): Promise<FileYes[]>;
   // The GTMs in the product's file (its pages) and the one that's open. The board is the open one's.
   pages(product: string): Promise<{ pages: PageInfo[]; page: string }>;
   openPage(product: string, id: string): Promise<void>;
@@ -217,6 +226,21 @@ const addressLock = (anchor: ReturnType<typeof parseAnchor>, fingerprint: string
 
 export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts = {}): ProductTruth => {
   const boardHistory = createBoardHistory(db);
+  const yeses = createYeses(db);
+  // The first time a product is seen, what its file already says yes to is kept as "before".
+  const baselined = new Set<string>();
+  const baseline = async (t: TruthFiles): Promise<void> => {
+    if (baselined.has(t.product)) return;
+    if (!(await yeses.seen(t.product))) {
+      for (const y of fileYeses(readDoc(t.dir))) await yeses.record(t.product, y.kind, y.subject, y.print, "before");
+      await yeses.record(t.product, "baseline", "", "", "before");
+    }
+    baselined.add(t.product);
+  };
+  // Each lock that's new or moved between two reads of the file, recorded as said by `by`.
+  const noteLocks = async (product: string, before: Record<string, LockEntry>, after: Record<string, LockEntry>, by: YesBy): Promise<void> => {
+    for (const [id, l] of Object.entries(after)) if (before[id]?.fingerprint !== l.fingerprint) await yeses.record(product, "lock", id, l.fingerprint, by);
+  };
   // A file whose undo history has been moved to Postgres, as it was then (the same file, size and
   // time): it isn't read again for history until it changes.
   const adopted = new Map<string, string>();
@@ -359,7 +383,10 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     const web = await outsideOf(first);
     await adoptVersions(first.dir);
     const t = fileSig(first.dir) === before ? first : readTruth(repo);
-    return { t: lockCodeFacts(t, web), web };
+    await baseline(t);
+    const locked = lockCodeFacts(t, web);
+    if (locked !== t) await noteLocks(t.product, t.lock, locked.lock, "tract");
+    return { t: locked, web };
   };
 
   // Files from before pages hold other plans as versions. Claude's suggestions are applied now,
@@ -565,9 +592,14 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       await db.run("delete from products where id = ?", product);
     },
 
-    rewordClaim: (product, claimId, text) => applyClaim(product, ClaimChange.parse({ claim: claimId, text }), 0, "you"),
+    rewordClaim: async (product, claimId, text, by = "app") => {
+      const repo = await repoOf(product);
+      const before = readTruth(repo).lock;
+      await applyClaim(product, ClaimChange.parse({ claim: claimId, text }), 0, "you");
+      await noteLocks(product, before, readTruth(repo).lock, by);
+    },
 
-    async confirmClaim(product, claimId) {
+    async confirmClaim(product, claimId, by = "app") {
       const repo = await repoOf(product);
       const web = await pagesNow(repo);
       const t = readTruth(repo);
@@ -575,6 +607,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       if (!raw) throw new GtmError(`No fact "${claimId}" in the .tract file.`, 404, "unknown_claim");
       if (raw.kind === "decision") {
         lockDecision(t, claimId);
+        await noteLocks(product, t.lock, readTruth(t.repo).lock, by);
         const d = (await toOffer(readTruth(t.repo), true, web)).held.find((c) => c.id === claimId);
         if (!d) throw new GtmError("Claim vanished while locking.", 500);
         return d;
@@ -585,6 +618,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       const now = readAnchor(t.repo, anchor, web.web, web.stripe);
       if (!now.found) throw new GtmError(now.unchecked ? `Can't confirm "${claimId}" yet: ${now.why}. Try again in a moment.` : `Can't confirm "${claimId}": ${now.why}. Fix its proof in the .tract file.`, 422, "anchor_missing");
       writeLock(t, { ...t.lock, [claimId]: { fingerprint: now.fingerprint, excerpt: now.excerpt, confirmedAt: new Date().toISOString() } });
+      await yeses.record(product, "lock", claimId, now.fingerprint, by);
       await db.run("insert into truth_claims_seen (product, claim_id, fingerprint) values (?, ?, ?) on conflict (product, claim_id) do update set fingerprint = excluded.fingerprint", product, claimId, now.fingerprint);
       const claim = (await toOffer(readTruth(t.repo), true, web)).claims.find((c) => c.id === claimId);
       if (!claim) throw new GtmError("Claim vanished while confirming.", 500);
@@ -639,7 +673,23 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       await sweepRaces({ db, product, file, history: boardHistory });
       return readProduction(file);
     },
-    keep: async (product, at) => keepChange(await boardOf(product), boardHistory, at),
+    keep: async (product, at, by = "app") => {
+      await keepChange(await boardOf(product), boardHistory, at);
+      await yeses.record(product, "keep_change", at, "", by);
+    },
+    yeses,
+    async unexplained(repo) {
+      const d = readDoc(findTract(repo));
+      // Any checkout of a product this store knows (a worktree too) is held to the same records.
+      if (!(await yeses.seen(d.product))) return null;
+      return unexplained(d, await yeses.list(d.product));
+    },
+    async adopt(repo, by) {
+      const d = readDoc(findTract(repo));
+      const open = unexplained(d, await yeses.list(d.product)).map((u) => u.yes);
+      for (const y of open) await yeses.record(d.product, y.kind, y.subject, y.print, by);
+      return open;
+    },
     rev: async (product) => revOf(await fileOf(product)),
     applyOps: async (product, batch, o) => applyOpsBy(await boardOf(product), boardHistory, batch, o),
     pages: async (product) => listPages(await boardOf(product)),
@@ -670,11 +720,13 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     },
     evidence,
 
-    async decide(id, decision) {
+    async decide(id, decision, by = "app") {
       const r = await db.one("select * from truth_proposals where id = ?", id);
       if (!r) throw new GtmError(`No proposal ${id}.`, 404);
       const p = toProposal(r);
       if (p.status !== "open") throw new GtmError("Already decided.", 409, "decided");
+      const repo = await repoOf(p.product);
+      const locks = readTruth(repo).lock;
       if (decision === "accepted") {
         if (p.kind === "rule") {
           const { scope, kind, value } = p.payload as { scope?: RuleScope; kind?: RuleKind; value?: string };
@@ -690,6 +742,10 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
         }
       }
       await db.run("update truth_proposals set status = ?, decided_at = tract_now() where id = ?", decision, id);
+      if (decision === "accepted") {
+        await noteLocks(p.product, locks, readTruth(repo).lock, by);
+        await yeses.record(p.product, "accept", String(id), p.kind, by);
+      }
       return { ...p, status: decision };
     },
   };

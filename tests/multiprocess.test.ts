@@ -22,7 +22,9 @@ cpSync(FIXTURE, repo, { recursive: true });
 execFileSync("git", ["init", "-q"], { cwd: repo });
 writeFileSync(join(tmp, "you.tract"), "");
 const STORE = join(tmp, "tract.pg");
-const env = { ...process.env, TRACT_STORE: STORE, TRACT_DB: join(tmp, "tract.db"), TRACT_YOU: join(tmp, "you.tract"), TRACT_CLAUDE: "tract-test-no-agent", TRACT_PULLS: "off", TRACT_STORE_IDLE_MS: "3000" };
+// The server's launch key (src/server/guard.ts): this test's requests are the app's.
+const KEY = "multiprocess-test-launch-key";
+const env = { ...process.env, TRACT_LAUNCH_KEY: KEY, TRACT_STORE: STORE, TRACT_DB: join(tmp, "tract.db"), TRACT_YOU: join(tmp, "you.tract"), TRACT_CLAUDE: "tract-test-no-agent", TRACT_PULLS: "off", TRACT_STORE_IDLE_MS: "3000" };
 
 const children: ChildProcess[] = [];
 afterAll(async () => {
@@ -91,8 +93,9 @@ const until = async (check: () => boolean | Promise<boolean>, ms = 20_000) => {
 
 describe("several processes on one store", () => {
   it("the server, two MCP servers and the CLI write at once; one host, nothing lost, the feed hears it all", async () => {
-    // The app isn't open: the CLI starts the host on its own.
-    const first = await cli("outcomes", "add", "launch", "visit", "1", "--source", "cli", "--source-ref", "cli:first", "--product", "strelva");
+    // The app isn't open: the CLI starts the host on its own. (Adding a result by hand needs a person at
+    // the keyboard now, so the CLI here registers the repo and reads, as an agent's shell would.)
+    const first = await cli("register", "--no-prove");
     expect(first.err).toBe("");
     expect(first.code).toBe(0);
     const owner = Number(readFileSync(`${STORE}.lock`, "utf8"));
@@ -103,7 +106,8 @@ describe("several processes on one store", () => {
     const server = spawn(process.execPath, [BIN, "open", "--no-open"], { cwd: repo, env: { ...env, TRACT_PORT: String(port) } });
     children.push(server);
     const base = `http://127.0.0.1:${port}`;
-    await until(async () => (await fetch(`${base}/api/state`).catch(() => null))?.ok === true);
+    const app = { "x-tract-key": KEY, "content-type": "application/json" };
+    await until(async () => (await fetch(`${base}/api/state`, { headers: app }).catch(() => null))?.ok === true);
 
     // The board's live feed, listening.
     const events: { product: string | null; kind: string }[] = [];
@@ -133,10 +137,10 @@ describe("several processes on one store", () => {
       // The same result from two agents at once is kept once.
       writes.push(a.call("tools/call", { name: "record_outcome", arguments: { product: "strelva", ref: "launch", kind: "payment", value: 29, currency: "USD", observed_at: today, source: "Stripe", source_ref: `cs_${i}` } }));
       writes.push(b.call("tools/call", { name: "record_outcome", arguments: { product: "strelva", ref: "launch", kind: "payment", value: 29, currency: "USD", observed_at: today, source: "Stripe", source_ref: `cs_${i}` } }));
-      writes.push(cli("outcomes", "add", "launch", "visit", "1", "--source", "cli", "--source-ref", `cli:${i}`, "--product", "strelva"));
-      writes.push(fetch(`${base}/api/products/strelva/checkpoints`, { method: "POST", body: JSON.stringify({ name: `cp ${i}` }) }));
-      writes.push(fetch(`${base}/api/products/strelva/trust`, { method: "PUT", body: JSON.stringify({ on: i % 2 === 0 }) }));
-      writes.push(fetch(`${base}/api/state`));
+      writes.push(i % 2 ? cli("register", "--no-prove") : cli("outcomes", "--json", "strelva"));
+      writes.push(fetch(`${base}/api/products/strelva/checkpoints`, { method: "POST", headers: app, body: JSON.stringify({ name: `cp ${i}` }) }));
+      writes.push(fetch(`${base}/api/products/strelva/trust`, { method: "PUT", headers: app, body: JSON.stringify({ on: i % 2 === 0 }) }));
+      writes.push(fetch(`${base}/api/state`, { headers: app }));
     }
     const done = await Promise.all(writes);
     for (const r of done) {
@@ -153,7 +157,7 @@ describe("several processes on one store", () => {
     const count = async (sql: string, ...p: string[]) => Number((await store.one(sql, ...p))?.n);
     expect(await count("select count(*) n from signal_outcomes where kind = 'signup'")).toBe(2 * N);
     expect(await count("select count(*) n from signal_outcomes where kind = 'payment'")).toBe(N);
-    expect(await count("select count(*) n from signal_outcomes where source = 'cli'")).toBe(N + 1);
+    expect(await count("select count(*) n from signal_outcomes where source = 'cli'")).toBe(0);
     expect(await count("select count(*) n from checkpoints")).toBe(N);
     expect(await count("select count(*) n from activity where kind = 'checkpoint'")).toBe(N);
     // Still the one host that started first.
@@ -171,14 +175,14 @@ describe("several processes on one store", () => {
     b.close();
     const after = await cli("outcomes", "--json", "strelva");
     expect(after.code).toBe(0);
-    expect((JSON.parse(after.out) as { outcomes: unknown[] }).outcomes).toHaveLength(2 * N + N + N + 1);
+    expect((JSON.parse(after.out) as { outcomes: unknown[] }).outcomes).toHaveLength(2 * N + N);
 
     // When everyone has let go, the host stops on its own and frees the folder; the next command starts it again.
     await store.close();
     await until(() => !existsSync(`${STORE}.lock`), 15_000);
     const again = await cli("outcomes", "--json", "strelva");
     expect(again.code).toBe(0);
-    expect((JSON.parse(again.out) as { outcomes: unknown[] }).outcomes).toHaveLength(4 * N + 1);
+    expect((JSON.parse(again.out) as { outcomes: unknown[] }).outcomes).toHaveLength(3 * N);
     expect(Number(readFileSync(`${STORE}.lock`, "utf8"))).not.toBe(owner);
   }, 120_000);
   it("a host whose socket was swept from the temp folder gives way: the next process reaches a new one", async () => {

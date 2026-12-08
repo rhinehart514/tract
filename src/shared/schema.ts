@@ -361,6 +361,18 @@ alter table stripe_prices add column if not exists amount_decimal text;
 alter table stripe_prices add column if not exists metered integer not null default 0;
 `;
 
+// The trust boundary (docs/canvas.md "Trust"). `yeses`: each person's yes, with where it was said (the
+// app, or a terminal at the keyboard), and what Tract locked by itself; `tract check` flags an approval or
+// a fact lock in the file that none of these explain. `ship_undos`: an applied ship's way back, kept across
+// a restart. A result a person says isn't real is removed softly (`removed_at`), so it can come back.
+const TRUST = `
+create table if not exists yeses (id ${ID}, product text not null, kind text not null, subject text not null default '', print text not null default '', by text not null, at text not null);
+create index if not exists yeses_product on yeses (product, kind, subject);
+create table if not exists ship_undos (product text not null, step text not null, before text not null, after text not null, said text not null, primary key (product, step));
+alter table signal_outcomes add column if not exists removed_at text;
+alter table signal_outcomes add column if not exists removed_by text;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -379,4 +391,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 15, name: "board views", sql: BOARD_VIEWS },
   { version: 16, name: "run ids", sql: RUN_IDS },
   { version: 17, name: "stripe price scheme", sql: STRIPE_PRICE_SCHEME },
+  { version: 18, name: "trust", sql: TRUST },
 ];
