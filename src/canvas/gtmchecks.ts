@@ -28,6 +28,8 @@ export interface ChecksInput {
   // What else gives a number its trail besides facts and readings: the offer and bet, what buyers
   // said, totals of what came back by ref.
   trail?: string[];
+  // Where the board's widgets that are on it sit (the bet's, once there is one): a frame holding one isn't empty.
+  widgets?: [number, number][];
 }
 
 export type LinkState = { ok: boolean; status: number | null; at: number };
@@ -136,7 +138,8 @@ export const runChecks = (i: ChecksInput): GtmChecks => {
 
   // Frames.
   for (const f of i.board.frames ?? []) {
-    const inside = i.board.nodes.some((n) => n.at && n.at[0] >= f.at[0] && n.at[1] >= f.at[1] && n.at[0] <= f.at[0] + f.size[0] && n.at[1] <= f.at[1] + f.size[1]);
+    const within = (at: [number, number] | undefined) => Boolean(at && at[0] >= f.at[0] && at[1] >= f.at[1] && at[0] <= f.at[0] + f.size[0] && at[1] <= f.at[1] + f.size[1]);
+    const inside = i.board.nodes.some((n) => within(n.at)) || (i.widgets ?? []).some(within);
     if (!inside) {
       add({ id: `frame-${f.id}`, level: "warn", title: `The frame ${quote(f.label)} is empty`, detail: "Drag cards into it, or remove it." });
       failedKind("Frames");

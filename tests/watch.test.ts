@@ -228,6 +228,21 @@ describe("checks", () => {
     expect(c.checks.find((x) => x.id === "link-site")).toMatchObject({ card: "site", detail: "https://strelva.example answered 404." });
   });
 
+  it("a frame holding the bet's widget isn't empty", async () => {
+    const i = base();
+    i.board = { nodes: [], edges: [], frames: [{ id: "lane-4", label: "Growth", at: [0, 0], size: [500, 500] }] };
+    expect(runChecks(i).checks.map((x) => x.id)).toEqual(["frame-lane-4"]);
+    i.widgets = [[40, 60]];
+    expect(runChecks(i)).toMatchObject({ status: "pass", checks: [] });
+  });
+
+  it("the app counts the bet's widget where Tidy put it", async () => {
+    await gtm.setThingsLayout(P, { "w:bet": [40, 60] });
+    const a = await gtm.truth.architecture(P);
+    await gtm.truth.saveProduction(P, { ...a, frames: [{ id: "lane-4", label: "Growth", at: [0, 0], size: [500, 500] }] });
+    expect((await gtm.checks(P)).checks.map((x) => x.id)).not.toContain("frame-lane-4");
+  });
+
   it("warns when the bet missed a checkpoint it set, until a call answers it", async () => {
     const i = base();
     i.bet = { stage: "testing", says: "Agencies pay", test: { by: "2027-01-31", pass: "10 paid" }, primary: "", log: [{ on: "2026-11-20", stage: "testing", why: "" }], checkpoints: [{ by: "2026-12-01", atLeast: 3 }] };

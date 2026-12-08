@@ -38,6 +38,7 @@ import { sinceLine, suggestBet } from "@core/dates.ts";
 import { slugify } from "@core/text.ts";
 import { realDrop } from "@core/noise.ts";
 import { countsItself } from "@core/binding.ts";
+import { betWritten } from "@core/betsentence.ts";
 import { Above, AboveLine, BAR_INPUT, type Command } from "./board/Bar";
 import { cardTag, LANE_COPY, laneSlot, PLACEABLE } from "./board/lanes";
 import { rebase } from "@core/architecture.ts";
@@ -258,6 +259,9 @@ export function ProductView({
   // Kept is saved in the .tract file, so every window stops marking it.
   const [keeping, setKeeping] = useState<string | null>(null);
   const settled = !last || last.settled === true || keeping === last.at;
+  // Claude's unkept change: its new cards are ghosts until you keep them (Tab or K), and its cursor
+  // sits on them.
+  const ghosts = last && !settled ? new Set(last.added) : null;
   // Claude's last change marks the cards it touched until you keep it, when that's a few
   // cards; a whole new board needs no marks, the line above the bar says it.
   const marked = last && !settled && last.added.length + last.changed.length <= 6 ? last : null;
@@ -866,7 +870,11 @@ export function ProductView({
       setTab("claude");
       setEditingBet(true);
       select([]);
-      requestAnimationFrame(() => document.querySelector<HTMLElement>('[aria-label="Who will pay"]')?.focus());
+      // The first blank still empty, so finishing a draft starts where it stopped.
+      requestAnimationFrame(() => {
+        const blanks = [...document.querySelectorAll<HTMLElement>(".blank")];
+        (blanks.find((b) => !b.textContent?.trim()) ?? blanks[0])?.focus();
+      });
     },
     openAsset: (id: string) => {
       setPop(null);
@@ -901,6 +909,9 @@ export function ProductView({
       });
     },
   };
+  // The bet from anywhere (B, ⌘K, a check about it): a draft opens its sentence where it stopped,
+  // a written bet opens its card with its keys live.
+  const openTheBet = () => (betWritten(bet) ? gateActions.count() : gateActions.bet());
   // A decision picked on the portfolio home: run its one action here, once.
   // It runs on the next frame, once the board has drawn, and a frame cancelled before it runs never acts.
   useEffect(() => {
@@ -1036,11 +1047,11 @@ export function ProductView({
     { id: "history", label: "History: undo to any point", run: () => setHistoryOpen(true) },
     { id: "overview", label: "Overview: zoom out to each frame's totals", keys: "⌘−", run: () => canvas.current?.overview() },
     { id: "ask", label: "Ask Claude about what's selected", keys: "A", run: () => askAboutSelection() },
-    { id: "bet", label: "The bet: keep, test longer, or kill it", keys: "B", run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true })) },
+    { id: "bet", label: betWritten(bet) ? "The bet: keep, test longer, or kill it" : bet?.says ? "Finish the bet" : "Write the bet", keys: "B", run: openTheBet },
     ...(selection.length === 1 ? [{ id: "edit", label: "Edit the selected card here", keys: "2×click", run: () => editCard(selection[0] ?? "") }] : []),
     ...(last && !settled && last.added.length ? [{ id: "keep", label: "Keep Claude's change", keys: "Tab", run: keep }, { id: "undo-ghost", label: "Undo Claude's change", keys: "U", run: undoClaude }] : []),
     { id: "link", label: "Link two cards: drag from a card's edge dot", run: () => toast.show("Select a card, then drag from the dot on its right edge to another card.") },
-    { id: "count", label: "Count the bet from a connected tool", run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true })) },
+    ...(betWritten(bet) ? [{ id: "count", label: "Count the bet from a connected tool", run: gateActions.count }] : []),
     { id: "add-card", label: "Add a card", keys: "C", run: () => canvas.current?.place("audience") },
     { id: "keys", label: "Keys", keys: "?", run: () => setKeysOpen(true) },
     ...(selection.length ? [{ id: "frame", label: "Frame the selection", keys: "F", run: () => canvas.current?.frame() }] : []),
@@ -1240,12 +1251,9 @@ export function ProductView({
         setTab("claude");
         requestAnimationFrame(() => document.getElementById(BAR_INPUT)?.focus());
       } else if (wide && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "b") {
-        // B: the bet, with its keys live (K keep and scale, T test longer, X kill it).
+        // B: the bet, with its keys live (K keep and scale, T test longer, X kill it), or its sentence while it's a draft.
         e.preventDefault();
-        select([]);
-        setInboxOpen(null);
-        setTab("claude");
-        requestAnimationFrame(() => document.getElementById("bet-card")?.focus());
+        openTheBet();
       } else if (wide && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "g") {
         // G: only what blocks the bet stays bright.
         e.preventDefault();
@@ -1440,11 +1448,12 @@ export function ProductView({
   // The bet is on the board once there is one; until then the Claude tab asks for it.
   if (bet?.says) {
     const uncounted = ws.waiting.some((t) => t.id === "count");
-    const verbs: Verb[] = uncounted ? [{ label: "Count it", run: gateActions.count }] : bet?.says ? [claudeDoes("Check pace", `Is the bet "${bet.says}" on pace for ${bet.test?.pass ?? "its target"}? Read the latest count and say yes or no in one line, then the one thing that would move it most.`)] : [{ label: "Write it", run: gateActions.bet }];
+    const written = betWritten(bet);
+    const verbs: Verb[] = !written ? [{ label: "Finish it", run: gateActions.bet }] : uncounted ? [{ label: "Count it", run: gateActions.count }] : bet?.says ? [claudeDoes("Check pace", `Is the bet "${bet.says}" on pace for ${bet.test?.pass ?? "its target"}? Read the latest count and say yes or no in one line, then the one thing that would move it most.`)] : [{ label: "Write it", run: gateActions.bet }];
     // Its name on the board when zoomed out: the count against the target.
     const n = ws.betCount?.n ?? bet?.count?.n ?? (countsItself(ws.countProposal, bet.binding) ? 0 : null);
     const label = !bet?.says ? "No bet yet" : uncounted || n === null ? `Bet · not counted · ${bet.test?.pass ?? ""}`.trim() : `Bet · ${n} of ${bet.test?.pass ?? "?"}`;
-    boardWidgets.push({ id: WIDGET.bet, label, open: bet?.says ? openBet : gateActions.bet, render: (on) => <BetWidget ws={ws} selected={on} verbs={verbs} /> });
+    boardWidgets.push({ id: WIDGET.bet, label, open: written ? openBet : gateActions.bet, render: (on) => <BetWidget ws={ws} selected={on} verbs={verbs} /> });
   }
   {
     const pages = { read: (things?.pages ?? []).filter((p) => p.snapshot).length, failed: (things?.pages ?? []).filter((p) => p.error).length };
@@ -1593,9 +1602,7 @@ export function ProductView({
   const setLinkKind = (e: { from: string; to: string }, kind: string | null) =>
     commit({ ...prod, edges: prod.edges.map((x) => (x.from === e.from && x.to === e.to ? { from: x.from, to: x.to, ...(kind ? { label: kind } : {}) } : x)) }, kind ? `Marked the link “${kind}”` : "Cleared the link's kind", true);
 
-  // Claude's unkept change: its new cards are ghosts until you keep them (Tab or K), and its cursor
-  // sits on them. While Claude works, the cursor sits on what it's working on.
-  const ghosts = last && !settled ? new Set(last.added) : null;
+  // While Claude works, the cursor sits on what it's working on.
   const working = running[0] ?? null;
   // An agent answering over MCP says where it is (show_working): on an open request, or with none.
   const saying = working ?? ws.requests.find((r) => r.status === "open" && r.on?.length && r.progress) ?? null;
@@ -2101,7 +2108,7 @@ export function ProductView({
     ) : editingBet ? (
       <section aria-label="Write the bet" className="space-y-2 rounded-[18px] bg-background p-4 shadow-card ring-1 ring-border/60">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">{bet?.says ? "Change the bet" : `What is ${gtmName} betting on?`}</h3>
+          <h3 className="text-sm font-semibold">{betWritten(bet) ? "Change the bet" : bet?.says ? "Finish the bet" : `What is ${gtmName} betting on?`}</h3>
           <Button size="sm" variant="ghost" className="-mr-2 h-7" onClick={() => setEditingBet(false)}>
             Done
           </Button>
@@ -2130,7 +2137,7 @@ export function ProductView({
     if (busy || editingBet) return [];
     const out: Suggestion[] = [];
     // An empty board offers its draft on the canvas itself, so it isn't offered twice.
-    if (!bet?.says) out.push({ id: "bet", label: "Write the bet" });
+    if (!betWritten(bet)) out.push({ id: "bet", label: bet?.says ? "Finish the bet" : "Write the bet" });
     if (!empty) {
       out.push({ id: "next", label: NEXT_ASKED });
       out.push({ id: "think", label: THINK_ASKED });
@@ -2181,10 +2188,11 @@ export function ProductView({
     </div>
   );
 
-  // The pill counts each thing once: "Write the bet" waiting on you is the missing-bet check.
+  // The pill counts each thing once: "Write the bet" or "Finish the bet" waiting on you is the
+  // missing bet, stop rule and date checks.
   const lookChecks: GtmChecks = (() => {
     if (!ws.waiting.some((t) => t.id === "bet")) return checks;
-    const rest = checks.checks.filter((c) => c.id !== "bet-none");
+    const rest = checks.checks.filter((c) => c.id !== "bet-none" && c.id !== "bet-stop" && c.id !== "bet-date");
     return { ...checks, checks: rest, status: rest.some((c) => c.level === "fail") ? "fail" : rest.length ? "warn" : "pass" };
   })();
   // An open card is its own Claude tab: you ask about it at its foot. With none open, the Claude tab.
@@ -2271,6 +2279,7 @@ export function ProductView({
                   const a = c.asset ? ws.assets.find((x) => x.id === c.asset) : null;
                   if (a) showAsset(a.id);
                   else if (c.card) showCards([c.card]);
+                  else if (c.id.startsWith("bet")) openTheBet();
                 }}
                 onFix={
                   ws.runner

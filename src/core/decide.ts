@@ -209,6 +209,8 @@ export const findDecisions = (finds: OpenFind[], drafts: DraftedReply[], alone =
 // same shape are decided the same way.
 export const shapeOf = (d: GateItem): string => {
   switch (d.kind) {
+    case "bet":
+      return d.title.startsWith("Finish") ? "bet-finish" : "bet";
     case "copy":
       return d.title.startsWith("Read") ? "copy-read" : d.title.startsWith("Send") ? "copy-send" : "copy-publish";
     case "fact":
@@ -232,6 +234,7 @@ export const shapeOf = (d: GateItem): string => {
 const GROUP_TITLE: Record<string, (n: number) => string> = {
   call: (n) => `${n} tests have ended. Keep or kill each one?`,
   bet: (n) => `${n} products have no bet yet`,
+  "bet-finish": (n) => `${n} bets have no stop rule or date yet`,
   count: (n) => `${n} bets have never been counted`,
   "copy-read": (n) => `${n} drafts to read`,
   "copy-send": (n) => `${n} approved pieces to send`,

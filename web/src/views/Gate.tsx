@@ -69,7 +69,7 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null): MainActio
     case "call":
       return bet?.stage === "killed" ? { label: "Bring it back", open: (a) => a.count() } : { label: "Keep or kill", open: (a) => a.count() };
     case "bet":
-      return { label: "Write it", open: (a) => a.bet() };
+      return { label: t.title.startsWith("Finish") ? "Finish it" : "Write it", open: (a) => a.bet() };
     case "count": {
       // The change to the product's code that makes the bet countable stands in for the count.
       const change = t.ref?.change;

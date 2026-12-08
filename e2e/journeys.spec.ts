@@ -65,13 +65,13 @@ test("the bet: written in place, counted by hand, tested longer, killed with a r
   await page.mouse.click(700, 120);
   // The bet opens when you ask for it: its suggestion in the thread.
   await page.getByRole("button", { name: "Write the bet" }).first().click();
-  await page.getByLabel("Who will pay").click();
+  await page.getByLabel("Who", { exact: true }).click();
   await page.keyboard.type("agency owners");
-  await page.getByLabel("What they pay for").click();
+  await page.getByLabel("What", { exact: true }).click();
   await page.keyboard.type("$49/mo for owner approval");
   await page.getByLabel("Decision date").click();
   await page.keyboard.type("Jan 15");
-  await page.getByLabel("How many must pay").click();
+  await page.getByLabel("How many", { exact: true }).click();
   await page.keyboard.type("10 agencies");
   await page.keyboard.press("Tab");
   await expect.poll(() => fileHas("says: Agency owners pay $49/mo for owner approval"), { timeout: 8000 }).toBe(true);

@@ -1,48 +1,59 @@
 // The bet as one sentence with blanks you fill in place. Each blank saves as you
 // type; every save starts from the latest bet and waits for the one before, so a
 // quick run of edits lands in order and none is lost. A date Tract can't read shows
-// an inline error and leaves the other blanks alone.
+// an inline error and leaves the other blanks alone. Half a sentence is a draft: it's
+// kept in this browser and becomes the bet once who, the verb and what are all there.
 
 import { useEffect, useRef, useState } from "react";
 import type { Bet } from "@core/types.ts";
 import { daysLeft, readDate } from "@core/dates.ts";
-import { moneyBet } from "@core/binding.ts";
+import { betSays, passStored, readBet } from "@core/betsentence.ts";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { dateOf, lowerFirst, upperFirst } from "./plain";
+import { dateOf, upperFirst } from "./plain";
 
 const EMPTY: Bet = { stage: "testing", says: "", test: null, primary: "", log: [] };
 
-// "Agencies pay $39/mo to …" reads as who = "agencies", what = "$39/mo to …".
-const split = (says: string): { who: string; what: string } => {
-  const m = /^(.+?)\s+(?:will\s+)?pay\s+(.+)$/i.exec(says.trim());
-  return m ? { who: lowerFirst(m[1] ?? ""), what: m[2] ?? "" } : { who: lowerFirst(says.trim()), what: "" };
+// Half a sentence, kept per product in this browser until it's the bet.
+type Draft = { who: string; verb: string; what: string };
+const draftKey = (product: string) => `tract:bet-draft:${product}`;
+const readDraft = (product: string): Draft | null => {
+  try {
+    const d = JSON.parse(localStorage.getItem(draftKey(product)) ?? "null") as Partial<Draft> | null;
+    return d && typeof d.who === "string" && typeof d.verb === "string" && typeof d.what === "string" ? { who: d.who, verb: d.verb, what: d.what } : null;
+  } catch {
+    return null;
+  }
 };
-const join = (who: string, what: string): string => (who && what ? `${upperFirst(who)} pay ${what}` : upperFirst(who || what));
-
-// "3 paying agencies" reads as "3 agencies" in "if fewer than 3 agencies pay"; it's stored back with "paying".
-const passShown = (pass: string): string => pass.replace(/\s*\bpaying\b\s*/i, " ").trim();
-const passStored = (text: string): string => {
-  const m = /^(\d+)\s*(.*)$/.exec(text.trim());
-  if (!m) return text.trim();
-  return m[2] ? `${m[1]} paying ${m[2].replace(/^paying\s+/i, "")}` : `${m[1]} paying`;
+const writeDraft = (product: string, d: Draft | null) => {
+  try {
+    if (d && (d.who.trim() || d.what.trim())) localStorage.setItem(draftKey(product), JSON.stringify(d));
+    else localStorage.removeItem(draftKey(product));
+  } catch {
+    // A browser that keeps nothing: the draft lives as long as the page.
+  }
 };
 
-type Status = { s: "idle" } | { s: "saving" } | { s: "saved" } | { s: "error"; message: string };
+type Status = { s: "idle" } | { s: "saving" } | { s: "saved" } | { s: "draft"; missing: string } | { s: "error"; message: string };
 
 export function BetSentence({ product, bet, onSaved }: { product: string; bet: Bet | null; onSaved: () => void }) {
   const [now] = useState(() => Date.now());
-  // A bet whose number isn't money (weekly visitors, bookings, donors) never reads "pay": it's one
-  // blank for what has to be true, and the stop rule in its own words.
-  const [money] = useState(() => moneyBet(bet));
-  // The blanks are uncontrolled: they start from the saved bet and keep what you type.
-  const [initial] = useState(() => ({ ...split(bet?.says ?? ""), pass: money ? passShown(bet?.test?.pass ?? "") : (bet?.test?.pass ?? ""), says: bet?.says ?? "" }));
+  // The bet read into its blanks: who, the verb (pay, install, star…), what, the stop rule. A bet
+  // written as one line that doesn't read that way keeps one blank for what has to be true.
+  const [read] = useState(() => readBet(bet));
+  // The blanks are uncontrolled: they start from the saved bet (or the draft) and keep what you type.
+  const [initial] = useState(() => {
+    const draft = bet?.says.trim() ? null : readDraft(product);
+    return { who: draft?.who ?? read?.who ?? "", verb: draft?.verb || read?.verb || "pay", what: draft?.what ?? read?.what ?? "", pass: read ? read.pass : (bet?.test?.pass ?? ""), says: bet?.says ?? "" };
+  });
+  const [verb, setVerb] = useState(initial.verb);
   const [by, setBy] = useState(bet?.test?.by ?? "");
   const [dateError, setDateError] = useState(false);
-  const [status, setStatus] = useState<Status>({ s: "idle" });
+  const [status, setStatus] = useState<Status>(() => (initial.who || initial.what) && !bet?.says.trim() ? { s: "draft", missing: !initial.who ? "who" : "what" } : { s: "idle" });
 
   const latest = useRef<Bet>(bet ?? EMPTY);
-  const parts = useRef(split(bet?.says ?? ""));
+  const parts = useRef<Draft>({ who: initial.who, verb: initial.verb, what: initial.what });
+  const passText = useRef(initial.pass);
   const queue = useRef<Promise<void>>(Promise.resolve());
   const waiting = useRef(0);
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
@@ -75,12 +86,26 @@ export function BetSentence({ product, bet, onSaved }: { product: string; bet: B
     );
   };
 
-  const saveSays = (part: "who" | "what", text: string) => {
-    parts.current = { ...parts.current, [part]: text };
-    const says = join(parts.current.who, parts.current.what);
-    save((b) => ({ ...b, says }));
+  const savePass = (text: string) => {
+    passText.current = text;
+    save((b) => ({ ...b, test: { by: b.test?.by ?? "", pass: read ? passStored(text, parts.current.verb) : text.trim() } }));
   };
-  const savePass = (text: string) => save((b) => ({ ...b, test: { by: b.test?.by ?? "", pass: money ? passStored(text) : text.trim() } }));
+  const saveSays = (part: keyof Draft, text: string) => {
+    parts.current = { ...parts.current, [part]: text };
+    const { who, verb: v, what } = parts.current;
+    const says = betSays(who, v, what);
+    if (says === null) {
+      // Half a sentence stays a draft here; the bet keeps what it said.
+      writeDraft(product, parts.current);
+      const missing = [!who.trim() && "who", !v.trim() && "what they'd do", !what.trim() && "what"].filter(Boolean).join(" and ");
+      setStatus({ s: "draft", missing });
+      return;
+    }
+    writeDraft(product, null);
+    save((b) => ({ ...b, says }));
+    // The stop rule counts in the verb's own words: "3 paying", "50 installs".
+    if (part === "verb" && passText.current.trim()) savePass(passText.current);
+  };
   const saveWhole = (text: string) => save((b) => ({ ...b, says: upperFirst(text.trim()) }));
   const saveDate = (text: string) => {
     const iso = readDate(text);
@@ -124,10 +149,12 @@ export function BetSentence({ product, bet, onSaved }: { product: string; bet: B
   };
 
   const days = daysLeft(by, now);
+  // The stop rule ends on the verb you chose: "if fewer than 50 install, I stop".
+  const verbShown = verb.trim().replace(/^will\s+/i, "") || "pay";
 
   return (
     <div className="space-y-2">
-      {!money && (
+      {!read && (
         <p className="text-lede font-medium tracking-tight text-muted-foreground">
           I'm betting <Blank initial={initial.says} label="What has to be true" hint="what has to be true" onType={(v) => typed("says", () => saveWhole(v))} onDone={(v) => left("says", () => saveWhole(v))} />. I'll decide by{" "}
           <Blank key={by} initial={by ? dateOf(by, true) : ""} label="Decision date" invalid={dateError} onType={() => setDateError(false)} onDone={saveDate} />
@@ -135,14 +162,24 @@ export function BetSentence({ product, bet, onSaved }: { product: string; bet: B
           <Blank initial={initial.pass} label="The number that decides it" hint="how many of what" onType={(v) => typed("pass", () => savePass(v))} onDone={(v) => left("pass", () => savePass(v))} />, I stop.
         </p>
       )}
-      {money && (
-      <p className="text-lede font-medium tracking-tight text-muted-foreground">
-        I'm betting <Blank initial={initial.who} label="Who will pay" hint="who" onType={(v) => typed("who", () => saveSays("who", v))} onDone={(v) => left("who", () => saveSays("who", v))} /> will pay{" "}
-        <Blank initial={initial.what} label="What they pay for" hint="what" onType={(v) => typed("what", () => saveSays("what", v))} onDone={(v) => left("what", () => saveSays("what", v))} />. I'll decide by{" "}
-        <Blank key={by} initial={by ? dateOf(by, true) : ""} label="Decision date" invalid={dateError} onType={() => setDateError(false)} onDone={saveDate} />
-        {days !== null && <span className="tabular-nums"> ({days >= 0 ? `${days} ${days === 1 ? "day" : "days"} left` : `${-days} days ago`})</span>}: if fewer than{" "}
-        <Blank initial={initial.pass} label="How many must pay" hint="how many" onType={(v) => typed("pass", () => savePass(v))} onDone={(v) => left("pass", () => savePass(v))} /> pay, I stop.
-      </p>
+      {read && (
+        <p className="text-lede font-medium tracking-tight text-muted-foreground">
+          I'm betting <Blank initial={initial.who} label="Who" hint="who" onType={(v) => typed("who", () => saveSays("who", v))} onDone={(v) => left("who", () => saveSays("who", v))} /> will{" "}
+          <Blank
+            initial={initial.verb}
+            label="What they'll do"
+            hint="pay"
+            onType={(v) => {
+              setVerb(v);
+              typed("verb", () => saveSays("verb", v));
+            }}
+            onDone={(v) => left("verb", () => saveSays("verb", v))}
+          />{" "}
+          <Blank initial={initial.what} label="What" hint="what" onType={(v) => typed("what", () => saveSays("what", v))} onDone={(v) => left("what", () => saveSays("what", v))} />. I'll decide by{" "}
+          <Blank key={by} initial={by ? dateOf(by, true) : ""} label="Decision date" invalid={dateError} onType={() => setDateError(false)} onDone={saveDate} />
+          {days !== null && <span className="tabular-nums"> ({days >= 0 ? `${days} ${days === 1 ? "day" : "days"} left` : `${-days} days ago`})</span>}: if fewer than{" "}
+          <Blank initial={initial.pass} label="How many" hint="how many" onType={(v) => typed("pass", () => savePass(v))} onDone={(v) => left("pass", () => savePass(v))} /> {verbShown}, I stop.
+        </p>
       )}
       <p className="text-sm text-muted-foreground">
         On the way, if fewer than <Blank initial={checkN} label="Checkpoint count" hint="how many" invalid={Boolean(checkError) && !/date/.test(checkError ?? "")} onType={(v) => typed("check-n", () => saveCheck("n", v), 800)} onDone={(v) => left("check-n", () => saveCheck("n", v))} /> by{" "}
@@ -161,6 +198,8 @@ export function BetSentence({ product, bet, onSaved }: { product: string; bet: B
           <p role="alert" className="text-destructive">
             Couldn't save the bet: {status.message}
           </p>
+        ) : status.s === "draft" ? (
+          <p className="text-muted-foreground">Draft kept here. Fill in {status.missing} to save the bet.</p>
         ) : status.s === "saving" ? (
           <p className="text-muted-foreground">Saving…</p>
         ) : status.s === "saved" ? (

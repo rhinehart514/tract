@@ -66,13 +66,16 @@ export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix }: { chec
         </p>
       ) : (
         <ul className="space-y-1" aria-label="What to fix">
-          {checks.checks.map((c) => (
+          {checks.checks.map((c) => {
+            // A check on the bet opens the bet, where it's fixed.
+            const opens = Boolean(c.card || c.asset || c.id.startsWith("bet"));
+            return (
             <li key={c.id}>
               <div className="flex items-start gap-1 rounded-tile hover:bg-muted">
-                <button type="button" onClick={() => onOpen(c)} disabled={!c.card && !c.asset} className="flex min-w-0 flex-1 items-start gap-2.5 rounded-tile px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection">
+                <button type="button" onClick={() => onOpen(c)} disabled={!opens} className="flex min-w-0 flex-1 items-start gap-2.5 rounded-tile px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection">
                   <CheckIcon c={c} />
                   <span className="min-w-0 flex-1 text-sm text-foreground">{c.title}</span>
-                  {(c.card || c.asset) && <span className="shrink-0 text-xs text-muted-foreground">Show</span>}
+                  {opens && <span className="shrink-0 text-xs text-muted-foreground">Show</span>}
                 </button>
                 {c.detail?.trim() && (
                   <button type="button" aria-expanded={open === c.id} onClick={() => setOpen(open === c.id ? null : c.id)} className="shrink-0 rounded-tile px-2 py-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
@@ -82,7 +85,8 @@ export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix }: { chec
               </div>
               {open === c.id && c.detail?.trim() && <p className="px-9 pb-2 text-xs whitespace-pre-wrap text-muted-foreground">{c.detail}</p>}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
       {checks.passed.length > 0 && (
