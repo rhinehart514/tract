@@ -73,16 +73,14 @@ describe("the feed", () => {
 });
 
 describe("runs", () => {
-  it("groups an agent's writes under the prompt it began with, and keeps them as one", async () => {
+  it("groups an agent's writes under the prompt it began with, landed kept", async () => {
     const mcp = session();
     await mcp("begin_run", { product: P, prompt: "find two new audiences", agent: "Codex" });
     await mcp("propose_architecture", { product: P, description: "Added pest pros", architecture: await withCards(card("pros", "Pest pros")), agent: "Codex" });
     await mcp("propose_architecture", { product: P, description: "Renamed and added vets", architecture: await withCards(card("pros", "Pest control pros"), card("vets", "Vets")), agent: "Codex" });
     const [run] = await gtm.activity.runs(P, (await gtm.truth.history(P)));
-    expect(run).toMatchObject({ agent: "Codex", prompt: "find two new audiences", added: ["pros", "vets"], changed: [], settled: false });
+    expect(run).toMatchObject({ agent: "Codex", prompt: "find two new audiences", added: ["pros", "vets"], changed: [], settled: true });
     expect(run?.changes).toHaveLength(2);
-    await gtm.keepRun(P, run?.id ?? "");
-    expect((await gtm.activity.runs(P, (await gtm.truth.history(P))))[0]?.settled).toBe(true);
   });
 
   it("undoes a run as one, back to the board before it", async () => {
@@ -119,13 +117,15 @@ describe("runs", () => {
 });
 
 describe("the trust switch", () => {
-  it("is off until a person turns it on; then agents' board changes land kept", async () => {
-    expect(await gtm.trusted(P)).toBe(false);
+  it("is gone: agents' board changes land kept, and still undo (docs/adr/0023)", async () => {
+    expect(await gtm.trusted(P)).toBe(true);
+    // An old "off" setting is read no more.
+    await gtm.setTrusted(P, false);
     await call("propose_architecture", { product: P, description: "a", architecture: await withCards(card("t1", "T1")), agent: "Codex" });
-    expect((await gtm.truth.history(P))[0]?.settled).toBeUndefined();
-    await gtm.setTrusted(P, true);
-    await call("propose_architecture", { product: P, description: "b", architecture: await withCards(card("t1", "T1"), card("t2", "T2")), agent: "Codex" });
-    expect((await gtm.truth.history(P))[0]?.settled).toBe(true);
+    const [last] = await gtm.truth.history(P);
+    expect(last?.settled).toBe(true);
+    await gtm.truth.undo(P, last?.at ?? "");
+    expect((await gtm.truth.architecture(P)).nodes.some((n) => n.id === "t1")).toBe(false);
   });
 
   it("can't be set, and runs can't be kept, by any agent tool", async () => {

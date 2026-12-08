@@ -23,7 +23,7 @@ drafting everything. If you can't run the prompt, do the same by hand:
 
 ## When it has one
 
-- Call `begin_run` first with what the person asked, in a few words, so they can keep or undo your work
+- Call `begin_run` first with what the person asked, in a few words, so they can undo your work
   as one run.
 - Read before writing: `get_offer`, `get_architecture`, `get_checks`, `get_activity`.
 - After a batch of changes, call `get_checks` and fix the reds.

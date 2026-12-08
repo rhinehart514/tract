@@ -345,7 +345,6 @@ export function Gallery() {
                   history={[{ at: "2026-12-04T10:01:00Z", by: "claude", why: "Make agents the front door.", added: ["mcp-registry"], changed: ["agents"], removed: [], kept: [] }]}
                   arch={ws.architecture}
                   runner={null}
-                  trusted={false}
                   local={[{ id: "1", at: Date.parse("2026-12-04T10:02:00Z"), text: "Showing the board as a Flow" }]}
                   suggestions={[{ id: "next", label: "What should I do next?" }, { id: "think", label: "Think with me" }]}
                   onSuggest={noop}
@@ -356,7 +355,6 @@ export function Gallery() {
                   onUndoRun={noop}
                   onKeepChange={noop}
                   onUndoChange={noop}
-                  onTrust={noop}
                   onChanged={noop}
                   onError={noop}
                 />

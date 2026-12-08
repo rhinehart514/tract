@@ -1,6 +1,8 @@
-// The board as one list, to get through it: what Claude raised first (openings, then conflicts,
+// The board as one list, to get through it: what waits on you and the checks first (the Inbox lives
+// here, not in a popover), then what Claude raised (openings, then conflicts,
 // then the rest), then your notes, then ideas, then what's being built and what's live. The same
 // cards as the Map; a row opens its card.
+import type { ReactNode } from "react";
 import type { ArchEdge, ArchNode } from "@core/types.ts";
 import { cn } from "@/lib/utils";
 
@@ -14,6 +16,7 @@ export function BoardList({
   sectionOf,
   selected,
   think,
+  top,
   onOpen,
   onAct,
   onDismiss,
@@ -23,6 +26,8 @@ export function BoardList({
   sectionOf: (n: ArchNode) => string;
   selected: string[];
   think: boolean;
+  // What waits on you and the checks: the List is the Inbox, so they lead it.
+  top?: ReactNode;
   onOpen: (id: string) => void;
   onAct: (n: ArchNode) => void;
   onDismiss: (n: ArchNode) => void;
@@ -60,6 +65,11 @@ export function BoardList({
   return (
     <div className="canvas-fill h-full overflow-y-auto">
       <div className="mx-auto max-w-[720px] space-y-6 px-4 pt-6 pb-24">
+        {top && (
+          <section aria-label="To look at" className="overflow-hidden rounded-panel bg-background shadow-card ring-1 ring-border">
+            {top}
+          </section>
+        )}
         {(comments.length > 0 || conflicts.length > 0) && (
           <section aria-label="Claude raised" className="space-y-2">
             <h3 className="px-3 text-xs font-medium text-muted-foreground">Claude raised</h3>

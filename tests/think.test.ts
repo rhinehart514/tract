@@ -106,7 +106,7 @@ describe("arrange_board", () => {
 });
 
 describe("comment_on_board", () => {
-  it("puts a note by Claude just right of the card, as a change the person can keep or undo", async () => {
+  it("puts a note by Claude just right of the card, landed kept and undoable", async () => {
     const home = await card("home");
     const r = await call("comment_on_board", { text: "People keep asking whether this works with Webflow.", on: "home", act: "Say it on the homepage" });
     const c = await card(r.comment);
@@ -114,7 +114,7 @@ describe("comment_on_board", () => {
     expect(c?.at?.[0]).toBe((home?.at?.[0] ?? 0) + CARD_W + 24);
     const last = (await gtm.truth.history("alpha"))[0];
     expect(last?.added).toEqual([r.comment]);
-    expect(last?.settled).toBeUndefined();
+    expect(last?.settled).toBe(true);
     await gtm.truth.undo("alpha", last?.at ?? "");
     expect(await card(r.comment)).toBeUndefined();
   });

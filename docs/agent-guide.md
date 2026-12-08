@@ -60,7 +60,7 @@ As of PR #43, December 2026 ([adr 0019](adr/0019-one-board-five-sections.md)):
   - the open GTM's name, which opens the GTMs list, Compare and the file;
   - the numbers;
   - "Claude is working";
-  - one pill that counts what needs a look and opens the Inbox and the checks;
+  - one pill that counts what needs a look; it opens the List, where the Inbox and the checks lead, and again goes back;
   - ⌘K.
 - **One board, no left panel.** The canvas takes the full width, in five sections left to right: Market,
   Product, Presence, Distribution, Growth (`COLUMNS` in `views/story/plain.tsx`). Tidy (⌘K, and once on its own when a board
@@ -72,23 +72,29 @@ As of PR #43, December 2026 ([adr 0019](adr/0019-one-board-five-sections.md)):
   the board from the toolbar (remembered in `localStorage` under `tract:layers`).
 - **Four capabilities on every card:** Observe, Explore, Execute, Measure, in its hover bar and its panel
   (`powersFor` in `plain.tsx`); each is an ask about that card.
-- **Right panel:** three tabs, Claude, Card (while one is open) and Activity.
+- **Right panel:** Claude's thread, nothing else. Activity sits one step behind it (the Activity button in
+  its header, or ⌘K), and a waiting item opens there with its one yes.
   - Claude is the product's one thread (`views/board/Thread.tsx`), in time order like an agent chat:
     what you asked, Claude's steps on a rail and its answer, and what each run did to the board with
-    Undo and Keep. Runs from a terminal agent and changes in no run show there too. Your message shows
+    Undo. Agents' board changes land kept (`gtm.trusted` is always true); an older file's unkept change
+    still offers Keep. Runs from a terminal agent and changes in no run show there too. Your message shows
     the moment you press Enter. With nothing in it, suggestions for where the product is.
-  - The ask box sits at the foot of both Claude and Card, its scope chip saying what it's about.
+  - An open card grows where it sits: its inspector floats beside it on the canvas (FreeCanvas's `open`,
+    `Editor`) and follows it as you pan and zoom. Only the List, with no board, opens it in the panel.
+  - The ask box sits at the foot of the thread, its scope chip saying what it's about (the open card).
     Short layout commands ("flow", "tidy", "zoom to market", `src/core/boardcommand.ts`) run in the
     app and leave a line in the thread; anything else goes to Claude, which moves cards and sections
     with `arrange_board` (undo puts every card back, the person's too).
-  - The bet's sentence opens only when asked (its suggestion, the Inbox's Write it); a written bet's
-    detail opens from its widget.
+  - The bet's sentence opens only when asked (its suggestion, the Inbox's Write it). On the Map it's
+    written beside the bet's widget, on the board; elsewhere in the thread. A written bet's detail opens from its widget.
 - **Inspector** (`CardPanel`): the same sections in the same order on every card. Claude (the four
   capabilities, and Claude's advice when it gave some), Live (the page with its facts and proof, or a
   rival's changes), Result, On the board, Their words, Proof, Copy, Changes, then Properties folded at the foot. A section with nothing
   in it is hidden.
-- **Layouts and modes** (docs/intent.md): Map, Flow, Tree and List in the top bar, and Think or Run
-  (`web/src/lib/boardview.ts`, `views/board/BoardList.tsx`). Flow and Tree place cards for the view only.
+- **Layouts** (docs/intent.md): Map, Flow, Tree and List in the top bar (`web/src/lib/boardview.ts`,
+  `views/board/BoardList.tsx`). Flow and Tree place cards for the view only. The List is the Inbox too:
+  what waits on you and the checks lead it. There's no Think or Run switch: the board goes quiet (numbers
+  back, notes forward) while you write a note or have notes selected.
   Claude's comments are notes with `by: "claude"`, `on` and `act`; lines carry a `LINE_KINDS` label and
   `says`. One edge per pair of cards: a meaning line between two cards already linked goes the other way.
 - **Narrow screens, below 1024px:** GTM chips, the Inbox deck, the bet sentence, the lanes as lists, and cards
@@ -108,6 +114,9 @@ curl -s -XPOST localhost:4791/api/register -H 'content-type: application/json' \
 open http://127.0.0.1:4791/#/p/strelva      # or drive it with Playwright and screenshot
 ```
 
+- **Writes over HTTP are a person's:** the API turns away any write without `Sec-Fetch-Site: same-origin`
+  (what the app's page sends), except `/api/register` and `/api/previews`. Tests stand in for the person
+  with `PERSON` from `playwright.config.ts`; never give an agent a way round it (docs/adr/0023).
 - **Seeding numbers or an agent's run:** call the backend directly, as `e2e/journeys.spec.ts` does. Connect
   to `e2e/.run/tract.pg` with `connectStore`, build it with `createGtm`, then call
   `gtm.readings.record({...})`. For MCP tools, call `buildServer(gtm)._registeredTools[name].handler(args)`:
@@ -162,7 +171,7 @@ screenshot. The `design-verdicts` skill does this.
   `.tract` shapes, URLs, env vars (`TRACT_*`).
 - **e2e selectors follow accessible names.** If you move a control, keep its `aria-label` or update the
   spec. The current names are:
-  - `To look at:` (the look pill; its text is "N waiting · N checks", the first number the Inbox's);
+  - `To look at:` (the look pill, a toggle; its text is "N waiting · N checks", the first number the Inbox's; it opens the List, whose top is the `To look at` region);
   - `Capabilities` (the four buttons in a card's panel) and `What Tract read from it` (its Live section);
   - `[data-card="w:bet"]` opens the bet's detail (the `The bet` region); board widget ids start with `w:`;
   - `GTM:` (the GTM menu, in the top bar only with two or more GTMs; with one, the ⌘K command `GTMs:` opens it);

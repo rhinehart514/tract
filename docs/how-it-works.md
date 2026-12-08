@@ -108,24 +108,30 @@ Any agent on `tract mcp` (Claude Code, Codex, Cursor, T3 Code, which runs Codex 
 settings) works the same board, and Tract shows who did what:
 
 - Runs. An agent calls `begin_run` with what you asked; everything it changes until the next one is one run, named
-  after your ask. Asks you make from the app name their run themselves. The Activity tab shows each run waiting on
-  you with what it did in the end (a card added then changed is just added), and Keep the run / Undo the run take
-  it as one. Tab and U on the board do the same for the latest run.
+  after your ask. Asks you make from the app name their run themselves. Board changes land kept, because the board never
+  leaves the machine and every change undoes: Activity shows each run with what it did in the end (a card added
+  then changed is just added), and Undo the run takes it back as one. U on the board does the same for the latest run.
 - Every write, live. Your edits, each agent's, numbers from tools, the bet, and the `.tract` file changed outside
-  Tract (a git checkout, a hand edit) as one feed in the Activity tab, in `tract watch`, and over MCP (`get_activity`).
+  Tract (a git checkout, a hand edit) as one feed in Activity (behind the thread), in `tract watch`, and over MCP (`get_activity`).
 - Checks, like CI. The pill in the top bar runs on every write: a bet without a stop rule or a date, copy that fails
   its checks or is out saying something no longer true, facts without proof, links that don't load, live cards with
   no number, empty frames. Agents get the reds back after every board change and from `get_checks`; Ask Claude to
   fix the reds files one ask.
 - Checkpoints and forks. Save the board before a big pass (you, or an agent with `save_checkpoint`) and go back in
   one click; an agent going back only takes back agents' cards. Fork the GTM to try something wild, then Compare.
-- Replay today. Scrub through the day's boards; cards that changed most glow. "Keeps changing" in the Activity tab
+- Replay today. Scrub through the day's boards; cards that changed most glow. "Keeps changing" in Activity
   lists cards rewritten four or more times, with Ask why.
 - Numbers under the top bar. Every connected number with its line; a drop of a fifth or more turns red and names
   the agent change before it ("down 46% since Codex's change at 3:12").
 - Ask while Claude works: asks queue, and a system notification says when one finishes or something new waits.
-- Keep agents' board changes as they land: a switch in the Activity tab, off until you turn it on. Copy, publishing
-  and sending always wait for you. No agent tool can turn it on.
+- What waits on your yes comes to you. Every suggestion and proposal an agent makes returns a link that opens it
+  in Tract with its one yes, posts one notification that opens it, and the brief at the start of each coding
+  session lists what's waiting with those links. Copy, facts, the bet, publishing and sending always wait for you.
+- Only a person says yes. The app's API turns away any write that isn't from its own page (curl, a script,
+  another website), and the terminal's yeses (`tract facts confirm`, `tract changes --start`) need a person at a
+  terminal who types yes (docs/adr/0023).
+- A post is out when a result comes back on its link: the first visit or sign-up by its ref marks an approved
+  post or email out. "Yes, it's out" stays for when you know first.
 
 Agents (added by `tract setup`): `{ "tract": { "command": "node", "args": ["<tract>/bin/tract.mjs", "mcp"] } }`. Start: `list_products`, `get_portfolio`, `start_product`, `open_board`, and the prompts `start`, `ship` and `status`. Read: `get_offer`, `get_signals`, `get_coherence_alerts`,
 `get_architecture`, `get_assets`, `get_channels`, `get_channel` (the distribution index, typed output), `get_subjects` (audiences, rivals, partners, channels and markets, each once, with the cards, rules and claims on it; typed). Safe writes: `add_signal` (something seen that matters), `suggest_asset` (copy, including replies, waiting for a yes),
@@ -138,7 +144,7 @@ file holds pages: Landlords at $295, Pest pros in packs of 40, each with its own
 
 - Top bar, one row: the product, the open GTM (its name opens the GTMs, each with a ring for how far its bet's test
   has got, Compare, and the file it's saved in) and its numbers; what Claude is
-  doing, one pill for everything that needs a look (the Inbox of what waits on you, the checks, Getting started),
+  doing, one pill for everything that needs a look (it opens the List, led by the Inbox of what waits on you and the checks),
   and ⌘K. There is no left panel: the canvas takes the width.
 - Layers: the open GTM's cards grouped by the frames you drew, floating over the Map's corner from the layers
   button in the tool bar, remembered open or closed.
@@ -146,12 +152,13 @@ file holds pages: Landlords at $295, Pest pros in packs of 40, each with its own
   stages, a channel, a group, a note), one pastel dot for the part of the go-to-market they're in. Draw frames
   (F frames the selection, Tidy draws one per lane). Things waiting on you pin onto the card they're about.
   The floating bar holds only the tools: select (V), card (C), note (N) and the zoom.
-- Right: the Card tab, an inspector like pen.dev's for the open card (its name and line, then fixed sections: next,
-  result, where it sits on the board, their words, proof, the live page, copy, what changed, and its properties
-  folded at the foot; a section with nothing in it stays out of the way), with the ask box at its foot: an open
-  card is where you ask about it. With no card open, the Claude tab: the bet card (ring, stop rule, + 1
-  when a sale lands, Keep and scale / Test longer / Kill it), Claude's last change edit by edit, and the
-  conversation, with the ask box under it. Activity is the other tab.
+- An open card grows where it sits: an inspector like pen.dev's floats beside it on the board and follows it as you
+  pan and zoom (its name and line, then fixed sections: next, result, where it sits on the board, their words,
+  proof, the live page, copy, what changed, and its properties folded at the foot; a section with nothing in it
+  stays out of the way). Copy opens the same way, beside its card.
+- Right: Claude's thread, the one conversation: the bet card when you open it (ring, stop rule, + 1 when a sale
+  lands, Keep and scale / Test longer / Kill it), what Claude did to the board with Undo, and the ask box under it,
+  scoped to the open card. Activity sits one step behind it.
 - ⌘K (or /) finds any card, GTM, fact or command, with a preview.
 
 How it feels to use:
@@ -171,7 +178,7 @@ How it feels to use:
 - Zoom out past about half and each frame becomes its totals ("592 visits"), with thick arrows for the links
   between frames.
 - A number a connected tool reports can be the bet's count: it counts itself, and a rise floats up off its card.
-- History (the Activity tab or ⌘K) lists your edits and Claude's together; undo to any point. "?" lists every key.
+- History (Activity or ⌘K) lists your edits and Claude's together; undo to any point. "?" lists every key.
 
 Finding what you can do, without knowing the keys:
 

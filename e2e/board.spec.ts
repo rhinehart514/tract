@@ -362,10 +362,13 @@ test("⌘K finds a card by what it is, not only its name: price finds the paid s
 });
 
 test("the right panel's tab and the open waiting item are in the address: a reload lands in the same place, and old addresses still open", async ({ page }) => {
-  await page.getByRole("tab", { name: /^Activity/ }).click();
+  // Activity sits one step behind the thread, not in a tab bar.
+  await expect(page.getByRole("tab", { name: /^Activity/ })).toHaveCount(0);
+  await page.getByRole("button", { name: /^Activity/ }).click();
   await expect(page).toHaveURL(/#\/p\/strelva\?tab=activity$/);
   await page.reload();
-  await expect(page.getByRole("tab", { name: /^Activity/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("heading", { name: "Activity", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Back to Claude" }).click();
 
   await page.getByRole("button", { name: /^To look at:/ }).click();
   await page.getByRole("region", { name: "Inbox" }).getByRole("button").first().click();
@@ -389,10 +392,10 @@ test("Settings opens from the portfolio home, with a product's tools to pick", a
 
 test("the GTM's name and the replay and checkpoint controls stay out of the way with one GTM", async ({ page }) => {
   await expect(page.getByRole("button", { name: /^GTM:/ })).toHaveCount(0);
-  await page.getByRole("tab", { name: /^Activity/ }).click();
+  await page.getByRole("button", { name: /^Activity/ }).click();
   await expect(page.getByRole("button", { name: "Replay today" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Checkpoints" })).toHaveCount(0);
-  await page.getByRole("tab", { name: /^Claude/ }).click();
+  await page.getByRole("button", { name: "Back to Claude" }).click();
 });
 
 test("a board never sorted into sections lays itself out once when it opens, and Undo puts it back", async ({ page }) => {

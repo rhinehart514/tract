@@ -1,7 +1,7 @@
 // Claude thinking on the board with the person (docs/intent.md): margin comments, grouping notes into
 // an idea, lines that mean something, the raw material for openings, conflicts and drift, and its
 // cursor saying what it's doing. Every board write is an agent change like propose_architecture's:
-// grouped in the run, a ghost until the person keeps it, and undoable. Nothing here approves,
+// grouped in the run, kept as it lands, and undoable. Nothing here approves,
 // confirms, commits or sends (docs/adr/0001).
 
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -25,7 +25,7 @@ export interface ThinkDeps {
 export const registerThinkTools = (server: McpServer, gtm: Gtm, people: PeopleScope, d: ThinkDeps): void => {
   const noCard = (id: string) => new GtmError(`No card "${id}" on the board. get_architecture lists the cards.`, 400, "no_card");
 
-  // One board write, the way propose_architecture makes it: in the agent's run, a ghost until kept.
+  // One board write, the way propose_architecture makes it: in the agent's run, kept as it lands, undoable.
   const write = async (product: string, named: string, request: number | undefined, why: string, make: (a: Architecture) => Architecture) => {
     const agent = d.who(named);
     const runId = await d.runOf(product, agent, request);

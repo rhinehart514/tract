@@ -994,7 +994,10 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       await truth.undo(product, oldest.at);
       await activity.observe(product, await pageOf(product), "you", await truth.architecture(product), { lead: "Undid a run", run });
     },
-    trusted: async (product) => (await activity.setting(product, "trust")) === "on",
+    // Agents' board changes land kept: the board never leaves the machine and every change undoes, so a
+    // Keep step protected nothing. Copy, facts, the bet and anything that goes out still wait for a
+    // person (docs/adr/0001). The old switch's setting is read no more.
+    trusted: async () => true,
     async setTrusted(product, on) {
       await activity.setSetting(product, "trust", on ? "on" : null);
       await activity.record(product, { page: await pageOf(product), who: "you", kind: "keep", said: on ? "Turned on: keep agents' board changes as they land" : "Turned off: agents' board changes wait for you again" });
@@ -1127,7 +1130,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         runs: await activity.runs(product, history),
         checks: await checks(product),
         checkpoints: (await activity.checkpoints(product)).filter((c) => c.page === page),
-        trusted: (await activity.setting(product, "trust")) === "on",
+        trusted: true,
         // How often each card changed today (since local midnight; Tract runs on the person's machine):
         // the cards that keep changing are the ones under-specified.
         heat: await activity.heat(product, new Date(new Date().setHours(0, 0, 0, 0)).toISOString()),

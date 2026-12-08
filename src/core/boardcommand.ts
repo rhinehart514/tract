@@ -1,11 +1,10 @@
 // What you type to Claude that the app can do on its own, at once and for free: change how the board
-// is shown (Map, Flow, Tree, List; Think or Run), tidy it, fit it, or go to a section. Anything else,
+// is shown (Map, Flow, Tree, List), tidy it, fit it, or go to a section. Anything else,
 // moving cards and sections included, goes to Claude, which arranges them with arrange_board.
 // Only short commands match: a sentence that mentions "flow" in passing is a question for Claude.
 
 export type BoardCommand =
   | { kind: "layout"; layout: "map" | "flow" | "tree" | "list" }
-  | { kind: "mode"; mode: "think" | "run" }
   | { kind: "tidy" }
   | { kind: "fit" }
   | { kind: "section"; section: string };
@@ -30,8 +29,6 @@ export const boardCommand = (said: string, sections: readonly string[] = []): Bo
   const t = clean(raw);
   if ((LAYOUTS as readonly string[]).includes(t)) return { kind: "layout", layout: t as (typeof LAYOUTS)[number] };
   if (t === "flowchart" || t === "columns") return { kind: "layout", layout: "flow" };
-  if (t === "think" || t === "thinking") return { kind: "mode", mode: "think" };
-  if (t === "run" || t === "running" || t === "numbers") return { kind: "mode", mode: "run" };
   if (/^(?:tidy|tidy up|clean up|clean it up|lay it out|lay out|arrange|sort into sections|tidy into (?:frames|sections))$/.test(t)) return { kind: "tidy" };
   if (/^(?:fit|zoom to fit|fit to screen|show everything|show all|everything|zoom out|whole board)$/.test(t)) return { kind: "fit" };
   const section = sections.find((s) => s.toLowerCase() === t);
@@ -41,7 +38,6 @@ export const boardCommand = (said: string, sections: readonly string[] = []): Bo
 // What the thread says once it's done, in a few words.
 export const boardCommandDone = (c: BoardCommand): string => {
   if (c.kind === "layout") return `Showing the board as ${c.layout === "map" ? "the Map" : `a ${c.layout.charAt(0).toUpperCase()}${c.layout.slice(1)}`}`;
-  if (c.kind === "mode") return c.mode === "think" ? "Thinking: numbers quiet, notes and ideas forward" : "Running: numbers and status back";
   if (c.kind === "tidy") return "Tidied the board into its sections";
   if (c.kind === "fit") return "Fitted the whole board";
   return `Went to ${c.section}`;

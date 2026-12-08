@@ -11,8 +11,6 @@ import { Bot, Eye, CircleCheck, CircleX, FileWarning, Pause, Play, TriangleAlert
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ActivityEntry, AgentRequest, AgentRun, ArchNode, Bet, GtmCheck, GtmChecks, Reading, Snapshot, Workspace } from "@core/types.ts";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Switch } from "@/components/ui/switch";
 import { amount, Sparkline } from "@/lib/arch";
 import { unquote } from "@core/claimtext.ts";
 import { realDrop } from "@core/noise.ts";
@@ -37,23 +35,23 @@ const STATUS: Record<GtmChecks["status"], { dot: string; words: (c: GtmChecks) =
 export const lookWords = (waiting: number, checks: number): string =>
   waiting && checks ? `${waiting} waiting · ${plural(checks, "check")}` : waiting ? `${waiting} waiting on you` : checks ? `${plural(checks, "check")} to look at` : "All clear";
 
-export function ChecksPill({ checks, waiting = 0, open, onOpenChange, children }: { checks: GtmChecks; waiting?: number; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
+// The pill counts what needs a look; pressing it opens the List, where the Inbox and the checks
+// lead, and pressing it again goes back to the layout you came from.
+export function ChecksPill({ checks, waiting = 0, open, onOpenChange }: { checks: GtmChecks; waiting?: number; open: boolean; onOpenChange: (open: boolean) => void }) {
   const s = STATUS[checks.status];
   const total = waiting + checks.checks.length;
   const fail = checks.status === "fail";
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger
-        aria-label={`To look at: ${plural(waiting, "thing")} waiting, ${s.words(checks)}`}
-        className={cn("flex h-7 items-center gap-2 rounded-full px-2.5 text-xs ring-1 outline-none focus-visible:ring-selection data-popup-open:bg-muted", fail ? "text-destructive ring-destructive/40 hover:bg-destructive/5" : "text-muted-foreground ring-border hover:text-foreground")}
-      >
-        <span className={cn("size-1.5 rounded-full", fail ? "bg-destructive" : total ? "bg-warning" : "bg-success")} aria-hidden="true" />
-        {lookWords(waiting, checks.checks.length)}
-      </PopoverTrigger>
-      <PopoverContent title="To look at" hideTitle>
-        {children}
-      </PopoverContent>
-    </Popover>
+    <button
+      type="button"
+      aria-pressed={open}
+      onClick={() => onOpenChange(!open)}
+      aria-label={`To look at: ${plural(waiting, "thing")} waiting, ${s.words(checks)}`}
+      className={cn("flex h-7 items-center gap-2 rounded-full px-2.5 text-xs ring-1 outline-none focus-visible:ring-selection aria-pressed:bg-muted", fail ? "text-destructive ring-destructive/40 hover:bg-destructive/5" : "text-muted-foreground ring-border hover:text-foreground")}
+    >
+      <span className={cn("size-1.5 rounded-full", fail ? "bg-destructive" : total ? "bg-warning" : "bg-success")} aria-hidden="true" />
+      {lookWords(waiting, checks.checks.length)}
+    </button>
   );
 }
 
@@ -287,7 +285,6 @@ export function ActivityPanel({
   onKeepRun,
   onUndoRun,
   checkpoints = false,
-  onTrust,
   onSaveCheckpoint,
   onRestoreCheckpoint,
   onAsk,
@@ -300,7 +297,6 @@ export function ActivityPanel({
   onUndoRun: (run: string) => void;
   // Checkpoints show only when asked for (⌘K: Checkpoints), with the name box ready; replay is ⌘K's too.
   checkpoints?: boolean;
-  onTrust: (on: boolean) => void;
   onSaveCheckpoint: (name: string) => void;
   onRestoreCheckpoint: (id: number, name: string) => void;
   onAsk: (cards: string[], instruction: string, asked: string) => void;
@@ -308,8 +304,10 @@ export function ActivityPanel({
   busy: boolean;
 }) {
   const nodes = ws.architecture.nodes;
-  const waiting = ws.runs.filter((r) => !r.settled && r.changes.length);
-  const done = ws.runs.filter((r) => r.settled || !r.changes.length).slice(0, 4);
+  // Agents' board changes land kept, so the latest run leads with its Undo; an older file's unkept run still waits.
+  const unkept = ws.runs.filter((r) => !r.settled && r.changes.length);
+  const waiting = unkept.length ? unkept : ws.runs.filter((r) => r.changes.length).slice(0, 1);
+  const done = ws.runs.filter((r) => !waiting.includes(r) && (r.settled || !r.changes.length)).slice(0, 4);
   // Cards that changed four or more times today: usually a sign the ask behind them is under-specified.
   const hot = Object.entries(ws.heat)
     .filter(([id, n]) => n >= 4 && nodes.some((x) => x.id === id))
@@ -331,7 +329,7 @@ export function ActivityPanel({
       </div>
 
       {waiting.length > 0 && (
-        <Section title={`Waiting on you · ${waiting.length} run${waiting.length === 1 ? "" : "s"}`}>
+        <Section title={unkept.length ? `Waiting on you · ${unkept.length} run${unkept.length === 1 ? "" : "s"}` : "Latest run"}>
           <div className="space-y-2.5">
             {waiting.map((r) => (
               <RunCard key={r.id} run={r} nodes={nodes} onCard={onCard} onKeep={() => onKeepRun(r.id)} onUndo={() => onUndoRun(r.id)} busy={busy} />
@@ -479,13 +477,6 @@ export function ActivityPanel({
         </Section>
       )}
 
-      <label className="flex items-start gap-3 border-t border-border pt-4">
-        <Switch checked={ws.trusted} onCheckedChange={(on) => onTrust(on)} aria-label="Keep agents' board changes as they land" className="mt-0.5" />
-        <span className="min-w-0">
-          <span className="block text-sm text-foreground">Keep agents' board changes as they land</span>
-          <span className="block text-xs text-muted-foreground">Copy and sending still wait for you.</span>
-        </span>
-      </label>
     </div>
   );
 }

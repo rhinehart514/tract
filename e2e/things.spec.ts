@@ -134,8 +134,9 @@ test("the top bar and the Inbox take a mouse: nothing invisible sits over what w
       return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
     });
     expect(hit, `${width}px`).toBe(true);
-    // The pill opens the Inbox, whose first item opens beside the canvas.
-    await pill.click();
+    // The pill opens the List, led by the Inbox, whose first item opens in the panel. The List is remembered,
+    // so a second width may already be there.
+    if ((await pill.getAttribute("aria-pressed")) !== "true") await pill.click();
     const first = page.getByRole("region", { name: "Inbox" }).getByRole("button").first();
     await expect(first).toBeVisible();
     await first.click();

@@ -13,7 +13,7 @@ import { useMedia } from "@/hooks/useMedia";
 import { useKeys } from "@/hooks/useKeys";
 import { ContextMenu, type MenuAction } from "@/components/patterns/ContextMenu";
 import { hintLearned, hintUsed } from "@/lib/hints";
-import { BOARD_LAYOUTS, BOARD_MODES, flowLayout, LAYOUT_LABEL, readPref, treeLayout, writePref, type BoardLayout, type BoardMode } from "@/lib/boardview";
+import { BOARD_LAYOUTS, flowLayout, LAYOUT_LABEL, readPref, treeLayout, writePref, type BoardLayout } from "@/lib/boardview";
 import { frameOf } from "@core/shapes.ts";
 import type { ContextTarget } from "@/components/signature/FreeCanvas";
 import { AddButton, AddCopy, CardEditor, EmptyBoard, NoteEditor } from "./board/parts";
@@ -235,13 +235,9 @@ export function ProductView({
   onActed?: () => void;
 }) {
   const wide = useMedia(WIDE);
-  // How the board is laid out (the same cards every way) and whether you're thinking or running it.
-  // Remembered per browser; the board itself doesn't change.
+  // How the board is laid out (the same cards every way). Remembered per browser; the board itself doesn't change.
   const [layout, setLayoutState] = useState<BoardLayout>(() => readPref("tract:layout", BOARD_LAYOUTS, "map"));
-  const [mode, setModeState] = useState<BoardMode>(() => readPref("tract:mode", BOARD_MODES, "run"));
   const setLayout = (l: BoardLayout) => (setLayoutState(l), writePref("tract:layout", l));
-  const setMode = (m: BoardMode) => (setModeState(m), writePref("tract:mode", m));
-  const think = mode === "think";
   // Replaying the day: the board as it was after one write, read-only, until Esc.
   const [replay, setReplay] = useState<{ snaps: Snapshot[]; i: number } | null>(null);
   const shown = replay ? (replay.snaps[replay.i]?.board ?? ws.architecture) : ws.architecture;
@@ -344,6 +340,10 @@ export function ProductView({
   }, [flashes]);
   const [ask, setAsk] = useState("");
   const [editingBet, setEditingBet] = useState(false);
+  // On the Map the bet's sentence opens beside its widget: bring the widget into view.
+  useEffect(() => {
+    if (editingBet && layout === "map") canvas.current?.focus(WIDGET.bet);
+  }, [editingBet, layout]);
   // A bet just written shows as its card, open, in place of the sentence you wrote it in.
   const [hadBet, setHadBet] = useState(Boolean(ws.bet?.says));
   if (Boolean(ws.bet?.says) !== hadBet) {
@@ -370,6 +370,10 @@ export function ProductView({
     setInboxOpen(ws.waiting[0]?.id ?? null);
   }
   const [editing, setEditing] = useState<string | null>(null);
+  // Thinking is something you do, not a mode you pick: while you write a note, or have notes
+  // selected, the board quiets its numbers and brings notes, ideas and Claude's comments forward.
+  const noteIds = new Set(ws.architecture.nodes.filter((n) => n.kind === "note").map((n) => n.id));
+  const think = (editing !== null && noteIds.has(editing)) || (selection.length > 0 && selection.every((id) => noteIds.has(id)));
   const [prodSeen, setProdSeen] = useState(ws.product);
   if (ws.product !== prodSeen) {
     setProdSeen(ws.product);
@@ -861,7 +865,7 @@ export function ProductView({
   const gateActions = {
     bet: () => {
       setPop(null);
-      // The bet is written in the Claude tab: open it there, on the GTM, with nothing selected.
+      // The bet is written on its widget on the Map (in the thread on other layouts), with nothing selected.
       setInboxOpen(null);
       setTab("claude");
       setEditingBet(true);
@@ -928,7 +932,16 @@ export function ProductView({
   // The checks come with every workspace; "Check links now" waits for the links and shows that answer until the next write.
   const [checked, setChecked] = useState<{ for: Workspace; checks: GtmChecks } | null>(null);
   const checks = checked && checked.for === ws ? checked.checks : ws.checks;
-  const [checksOpen, setChecksOpen] = useState(() => view.look);
+  // What waits on you isn't a popover: it's the List, with the Inbox and the checks at its top. The
+  // pill opens it and takes you back to the layout you came from.
+  const [lookFrom, setLookFrom] = useState<BoardLayout>(() => (layout === "list" ? "map" : layout));
+  const checksOpen = layout === "list";
+  const setChecksOpen = (open: boolean) => {
+    if (open && layout !== "list") {
+      setLookFrom(layout);
+      setLayout("list");
+    } else if (!open && layout === "list") setLayout(lookFrom);
+  };
   const [gtmOpen, setGtmOpen] = useState(false);
   // The checkpoints show in Activity only when asked for from ⌘K.
   const [checkpointsShown, setCheckpointsShown] = useState(false);
@@ -938,7 +951,7 @@ export function ProductView({
     setViewSeen(view);
     if (view.tab === "activity" || tab === "activity") setTab(view.tab ?? "claude");
     if (view.inbox !== inboxOpen) setInboxOpen(view.inbox);
-    if (view.look !== checksOpen) setChecksOpen(view.look);
+    if (view.look && !checksOpen) setChecksOpen(true);
   }
   useEffect(() => {
     onView?.({ tab: tab === "activity" ? "activity" : null, inbox: inboxOpen, look: checksOpen });
@@ -1002,7 +1015,6 @@ export function ProductView({
       onUndoRun={(run) => void api.undoRun(ws.product, run).then(onReload, (e: Error) => setError(e.message))}
       checkpoints={checkpointsShown}
       onHistory={() => setHistoryOpen(true)}
-      onTrust={(on) => void api.setTrust(ws.product, on).then(onReload, (e: Error) => setError(e.message))}
       onSaveCheckpoint={(name) => void api.saveCheckpoint(ws.product, name).then(() => (onReload(), toast.show("Checkpoint saved")), (e: Error) => setError(e.message))}
       onRestoreCheckpoint={(id, name) => void api.restoreCheckpoint(ws.product, id).then(() => (onReload(), toast.show(`Back to “${name}”. ⌘Z or History takes it back.`)), (e: Error) => setError(e.message))}
       onAsk={(cards, instruction, asked) => {
@@ -1017,7 +1029,6 @@ export function ProductView({
     ...COLUMNS.map((c, col) => ({ id: `section-${col}`, label: `Section: ${c.title}, ${c.question.toLowerCase()}`, run: () => setSectionOpen(col) })),
     { id: "think", label: `${THINK_ASKED}: Claude brings openings, conflicts and drift onto the board`, run: () => void askAbout([], thinkAsk(), THINK_ASKED).then(() => toast.show("Claude is thinking on the board")) },
     ...BOARD_LAYOUTS.map((l) => ({ id: `layout-${l}`, label: `Layout: ${LAYOUT_LABEL[l]}`, run: () => setLayout(l) })),
-    { id: "mode", label: think ? "Run the board: numbers and status back" : "Think: quiet the numbers, bring notes and ideas forward", run: () => setMode(think ? "run" : "think") },
     { id: "catch-up", label: `${CATCH_UP_ASKED}: Claude reads the site, the web and your tools onto the board`, run: () => void askAbout([], catchUpAsk(), CATCH_UP_ASKED) },
     ...([
       [WIDGET.sources, "Sources"],
@@ -1077,7 +1088,6 @@ export function ProductView({
       } else f();
     };
     if (c.kind === "layout") setLayout(c.layout);
-    else if (c.kind === "mode") setMode(c.mode);
     else if (c.kind === "tidy") onCanvas(() => canvas.current?.tidy());
     else if (c.kind === "fit") onCanvas(() => canvas.current?.fit());
     else {
@@ -2061,6 +2071,35 @@ export function ProductView({
         {ws.pulls.last || ws.betCount || ws.assets.some((x) => x.published || x.delivered) ? <ResultsPull product={ws.product} pulls={ws.pulls} onPulled={onReload} /> : null}
       </BetCard>
     ) : null;
+  // Writing the bet. On the Map it's written on the bet's own widget, beside it on the board, like any
+  // open card; elsewhere (the List, Flow, Tree) in the thread.
+  const betOnBoard = layout === "map" && !empty;
+  const betWriter = (
+    <section aria-label="Write the bet" className={cn("space-y-2 p-4", !betOnBoard && "rounded-[18px] bg-background shadow-card ring-1 ring-border/60")}>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">{bet?.says ? "Change the bet" : `What is ${gtmName} betting on?`}</h3>
+        <Button size="sm" variant="ghost" className="-mr-2 h-7" onClick={() => setEditingBet(false)}>
+          Done
+        </Button>
+      </div>
+      {!bet?.says && suggested && (
+        <div className="space-y-2.5 rounded-tile bg-surface p-3 ring-1 ring-border">
+          <p className="text-xs text-muted-foreground">From your file</p>
+          <p className="text-sm text-foreground">
+            {suggested.says}. Stop if fewer than {suggested.test.pass} by {new Date(`${suggested.test.by}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}.
+          </p>
+          <Button
+            size="sm"
+            onClick={() => void api.setBet(ws.product, { stage: "testing", says: suggested.says, test: suggested.test, primary: "", log: [] }).then(onReload, (e: Error) => setError(e.message))}
+          >
+            Use this bet
+          </Button>
+          <p className="text-xs text-muted-foreground">Or write your own below.</p>
+        </div>
+      )}
+      <BetSentence key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} onSaved={onReload} />
+    </section>
+  );
   // The bet, when you open it on purpose: its detail from its widget, or the sentence while you write it.
   const pinnedBet =
     bet && !editingBet && (bet.says || bet.test?.pass) ? (
@@ -2076,31 +2115,8 @@ export function ProductView({
           {betCard(start?.id === "count" ? null : ws.countProposal)}
         </section>
       ) : null
-    ) : editingBet ? (
-      <section aria-label="Write the bet" className="space-y-2 rounded-[18px] bg-background p-4 shadow-card ring-1 ring-border/60">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">{bet?.says ? "Change the bet" : `What is ${gtmName} betting on?`}</h3>
-          <Button size="sm" variant="ghost" className="-mr-2 h-7" onClick={() => setEditingBet(false)}>
-            Done
-          </Button>
-        </div>
-        {!bet?.says && suggested && (
-          <div className="space-y-2.5 rounded-tile bg-surface p-3 ring-1 ring-border">
-            <p className="text-xs text-muted-foreground">From your file</p>
-            <p className="text-sm text-foreground">
-              {suggested.says}. Stop if fewer than {suggested.test.pass} by {new Date(`${suggested.test.by}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}.
-            </p>
-            <Button
-              size="sm"
-              onClick={() => void api.setBet(ws.product, { stage: "testing", says: suggested.says, test: suggested.test, primary: "", log: [] }).then(onReload, (e: Error) => setError(e.message))}
-            >
-              Use this bet
-            </Button>
-            <p className="text-xs text-muted-foreground">Or write your own below.</p>
-          </div>
-        )}
-        <BetSentence key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} onSaved={onReload} />
-      </section>
+    ) : editingBet && !betOnBoard ? (
+      betWriter
     ) : null;
   // What to ask now, for where this product is: an empty board drafts, a board with no bet gets one,
   // a board in progress gets thought through. Each one sends a prompt (or does it in the app).
@@ -2135,7 +2151,6 @@ export function ProductView({
         history={ws.history}
         arch={prod}
         runner={ws.runner}
-        trusted={ws.trusted}
         local={localLines}
         sending={sending.filter((x) => !ws.requests.some((r) => r.id > x.after && (r.asked || r.instruction) === x.text))}
         suggestions={suggestions}
@@ -2151,7 +2166,6 @@ export function ProductView({
         onUndoRun={(run) => void api.undoRun(ws.product, run).then(onReload, (e: Error) => setError(e.message))}
         onKeepChange={(at) => void api.keepChange(ws.product, at).then(onReload, (e: Error) => setError(e.message))}
         onUndoChange={(at) => void api.undo(ws.product, at).then(onReload, (e: Error) => setError(e.message))}
-        onTrust={() => void api.setTrust(ws.product, true).then(() => (onReload(), toast.show("Agents' board changes are kept as they land. Undo still works.")), (e: Error) => setError(e.message))}
         onChanged={onReload}
         onError={setError}
       />
@@ -2167,11 +2181,33 @@ export function ProductView({
   })();
   // An open card is its own Claude tab: you ask about it at its foot. With none open, the Claude tab.
   const shownTab = tab === "activity" ? "activity" : editor && claudeOver !== (openAsset ?? selection[0] ?? null) ? "card" : "claude";
-  const tabBtn = (id: "card" | "claude" | "activity", label: string) => (
-    <button type="button" role="tab" aria-selected={shownTab === id} onClick={() => setTab(id)} className={cn("relative h-11 text-[13px] outline-none focus-visible:text-foreground", shownTab === id ? "font-medium text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-foreground" : "text-muted-foreground hover:text-foreground")}>
-      {label}
-    </button>
+  // The top of the List: what waits on you, then the checks.
+  const lookTop = (
+    <>
+      <InboxList items={ws.waiting} bet={bet} open={inboxOpen} onOpen={(t) => openInbox(inboxOpen === t.id ? null : t.id)} />
+      <ChecksPanel
+        checks={lookChecks}
+        checking={checking}
+        onCheck={checkNow}
+        onOpen={(c) => {
+          const a = c.asset ? ws.assets.find((x) => x.id === c.asset) : null;
+          if (a) showAsset(a.id);
+          else if (c.card) showCards([c.card]);
+        }}
+        onFix={
+          ws.runner
+            ? () => {
+                const reds = checks.checks.filter((c) => c.level === "fail");
+                void askAbout([...new Set(reds.flatMap((c) => (c.card ? [c.card] : [])))], `Fix these red checks on the GTM, then call get_checks to confirm they pass. Say which you couldn't fix and why.\n${reds.map((c) => `- ${c.title}. ${c.detail}`).join("\n")}`, `Fix the ${reds.length === 1 ? "red check" : `${reds.length} red checks`}`);
+                setTab("claude");
+              }
+            : null
+        }
+      />
+    </>
   );
+  // Only the List has no board for a card to open beside: there, the open card takes the panel.
+  const cardInPanel = layout === "list" && shownTab === "card" && editor !== null;
 
   if (wide)
     return (
@@ -2218,10 +2254,9 @@ export function ProductView({
               </>
             )}
           </div>
-          {/* The same board four ways, and whether you're thinking on it or running it. */}
+          {/* The same board four ways. */}
           <div className="flex items-center gap-2">
             <SegmentedControl label="Layout" value={layout} options={BOARD_LAYOUTS.map((l) => ({ value: l, label: LAYOUT_LABEL[l] }))} onValueChange={setLayout} />
-            <SegmentedControl<BoardMode> label="Mode" value={mode} options={[{ value: "think", label: "Think" }, { value: "run", label: "Run" }]} onValueChange={setMode} />
           </div>
           <div className="flex min-w-0 items-center justify-end gap-1.5">
             {running.length > 0 && (
@@ -2230,38 +2265,7 @@ export function ProductView({
                 <span className="truncate">Claude is working{running[0]?.selection.length ? ` on ${running[0].selection.length} card${running[0].selection.length === 1 ? "" : "s"}` : ""}</span>
               </button>
             )}
-            <ChecksPill checks={lookChecks} waiting={ws.waiting.length} open={checksOpen} onOpenChange={setChecksOpen}>
-              <InboxList
-                items={ws.waiting}
-                bet={bet}
-                open={inboxOpen}
-                onOpen={(t) => {
-                  setChecksOpen(false);
-                  openInbox(inboxOpen === t.id ? null : t.id);
-                }}
-              />
-              <ChecksPanel
-                checks={lookChecks}
-                checking={checking}
-                onCheck={checkNow}
-                onOpen={(c) => {
-                  setChecksOpen(false);
-                  const a = c.asset ? ws.assets.find((x) => x.id === c.asset) : null;
-                  if (a) showAsset(a.id);
-                  else if (c.card) showCards([c.card]);
-                }}
-                onFix={
-                  ws.runner
-                    ? () => {
-                        setChecksOpen(false);
-                        const reds = checks.checks.filter((c) => c.level === "fail");
-                        void askAbout([...new Set(reds.flatMap((c) => (c.card ? [c.card] : [])))], `Fix these red checks on the GTM, then call get_checks to confirm they pass. Say which you couldn't fix and why.\n${reds.map((c) => `- ${c.title}. ${c.detail}`).join("\n")}`, `Fix the ${reds.length === 1 ? "red check" : `${reds.length} red checks`}`);
-                        setTab("claude");
-                      }
-                    : null
-                }
-              />
-            </ChecksPill>
+            <ChecksPill checks={lookChecks} waiting={ws.waiting.length} open={checksOpen} onOpenChange={setChecksOpen} />
             <Tooltip label="Find cards, GTMs and commands" keys="⌘K">
               <button type="button" aria-label="Find" onClick={() => setPalette(true)} className="flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs text-muted-foreground ring-1 ring-border outline-none hover:text-foreground focus-visible:ring-selection">
                 <Search className="size-3.5" aria-hidden="true" />
@@ -2284,6 +2288,7 @@ export function ProductView({
                   sectionOf={(n) => COLUMNS[sectionAt(n)]?.title ?? "Loose"}
                   selected={selection}
                   think={think}
+                  top={lookTop}
                   onOpen={(id) => {
                     select([id]);
                     setTab("card");
@@ -2297,6 +2302,10 @@ export function ProductView({
                   fitKey={`${ws.product}/${ws.page}/${layout}`}
                   fitTop={104}
                   focus={selected ? { id: selected } : null}
+                  // An open card grows where it sits: its inspector floats beside it and follows it as
+                  // you pan and zoom, so working on a card never takes you off the board. The ask box
+                  // stays with the thread on the right, scoped to the card.
+                  open={editor ? { card: editor.card, label: editor.label, content: editor.content } : editingBet && betOnBoard ? { card: WIDGET.bet, label: "Write the bet", content: betWriter } : null}
                   items={[...(arranged ? [] : widgetItems), ...cards.map((c) => ({ id: c.node.id, label: c.node.label, kind: sectionKind(c.node), at: arranged?.at[c.node.id] ?? c.node.at ?? [0, 0] }))]}
                   edges={[...prod.edges, ...aboutEdges]}
                   selected={selection}
@@ -2367,7 +2376,6 @@ export function ProductView({
                   onFrames={arranged ? undefined : setFrames}
                   pins={pins}
                   onPin={(id) => openInbox(ws.waiting.find((t) => t.ref?.card === id)?.id ?? null)}
-                  open={null}
                   dim={canvasDim}
                   faceOf={faceOf}
                   flags={flags}
@@ -2424,7 +2432,7 @@ export function ProductView({
               </div>
             )}
           </main>
-          <aside aria-label={inboxItem ? "Waiting on you" : shownTab === "card" && editor ? editor.label : "Claude"} role="dialog" data-canvas-panel className={cn("flex shrink-0 flex-col border-l border-border bg-background transition-[width] duration-200", "w-[380px] 2xl:w-[420px]")}>
+          <aside aria-label={inboxItem ? "Waiting on you" : cardInPanel && editor ? editor.label : "Claude"} role="dialog" data-canvas-panel className={cn("flex shrink-0 flex-col border-l border-border bg-background transition-[width] duration-200", "w-[380px] 2xl:w-[420px]")}>
             {inboxItem ? (
               <div className="min-h-0 flex-1 overflow-y-auto">
                 {head("Waiting on you", () => openInbox(null))}
@@ -2448,12 +2456,15 @@ export function ProductView({
               </div>
             ) : (
               <>
-                <div role="tablist" aria-label="Right panel" className="flex shrink-0 items-center gap-5 border-b border-border px-4">
-                  {tabBtn("claude", "Claude")}
-                  {editor && tabBtn("card", asset ? "Copy" : current?.node.kind === "note" ? "Note" : "Card")}
-                  {tabBtn("activity", waitingRuns ? `Activity · ${waitingRuns}` : "Activity")}
+                {/* One conversation: the right panel is Claude's thread. An open card works beside itself
+                    on the board; every write and the runs sit one step behind the thread. */}
+                <div className="flex h-11 shrink-0 items-center justify-between border-b border-border pr-2 pl-4">
+                  <h2 className="text-[13px] font-medium text-foreground">{shownTab === "activity" ? "Activity" : cardInPanel && editor ? editor.label : "Claude"}</h2>
+                  <Button size="sm" variant="ghost" className="text-xs text-muted-foreground" onClick={() => setTab(shownTab === "activity" ? "claude" : "activity")}>
+                    {shownTab === "activity" ? "Back to Claude" : waitingRuns ? `Activity · ${waitingRuns}` : "Activity"}
+                  </Button>
                 </div>
-                {shownTab === "card" && editor ? (
+                {cardInPanel && editor ? (
                   <div className="flex min-h-0 flex-1 flex-col">
                     <div className="min-h-0 flex-1 overflow-y-auto">{editor.content}</div>
                     {composer}

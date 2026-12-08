@@ -259,7 +259,6 @@ export function Thread({
   history,
   arch,
   runner,
-  trusted,
   local,
   sending = [],
   suggestions,
@@ -272,7 +271,6 @@ export function Thread({
   onUndoRun,
   onKeepChange,
   onUndoChange,
-  onTrust,
   onChanged,
   onError,
 }: {
@@ -281,7 +279,6 @@ export function Thread({
   history: BoardChange[];
   arch: Architecture;
   runner: string | null;
-  trusted: boolean;
   local: LocalLine[];
   sending?: Sending[];
   suggestions: Suggestion[];
@@ -295,7 +292,6 @@ export function Thread({
   onUndoRun: (run: string) => void;
   onKeepChange: (at: string) => void;
   onUndoChange: (at: string) => void;
-  onTrust: () => void;
   onChanged: () => void;
   onError: (m: string) => void;
 }) {
@@ -314,7 +310,6 @@ export function Thread({
   const labels = (ids: string[]) => ids.flatMap((id) => arch.nodes.find((n) => n.id === id)?.label ?? []);
   const calm = useReducedMotion();
   const newestOpen = [...requests].filter((r) => r.status === "open").sort((a, b) => sqlMs(b.createdAt) - sqlMs(a.createdAt))[0]?.id;
-  const pending = entries.some((e) => (e.kind === "ask" && e.run && !e.run.settled && e.run.changes.length > 0) || (e.kind === "run" && !e.run.settled && e.run.changes.length > 0) || (e.kind === "change" && !e.h.settled));
 
   // A thread reads from the bottom: open there, and follow what's new while you're near it.
   const box = useRef<HTMLDivElement>(null);
@@ -430,11 +425,6 @@ export function Thread({
               </motion.li>
             ))}
           </ol>
-        )}
-        {pending && !trusted && (
-          <button type="button" onClick={onTrust} className="self-start pl-4 text-[11px] text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
-            Keep agents' board changes as they land from now on
-          </button>
         )}
         {entries.length + sending.length === 0 && !pinned && (
           <div className="space-y-1 px-1 pb-1">

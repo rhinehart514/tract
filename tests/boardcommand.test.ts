@@ -13,8 +13,8 @@ describe("boardCommand", () => {
     expect(boardCommand("show it as a list")).toEqual({ kind: "layout", layout: "list" });
     expect(boardCommand("go back to the map.")).toEqual({ kind: "layout", layout: "map" });
     expect(boardCommand("back to the map")).toEqual({ kind: "layout", layout: "map" });
-    expect(boardCommand("think mode")).toEqual({ kind: "mode", mode: "think" });
-    expect(boardCommand("switch to run")).toEqual({ kind: "mode", mode: "run" });
+    // Thinking isn't a mode any more: "think" is an ask for Claude.
+    expect(boardCommand("think mode")).toBeNull();
   });
 
   it("reads tidy, fit and a section", () => {

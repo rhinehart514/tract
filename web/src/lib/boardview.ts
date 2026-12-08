@@ -1,13 +1,10 @@
-// How a board is looked at: the same cards in four layouts, and two modes. Only the view changes;
+// How a board is looked at: the same cards in four layouts. Only the view changes;
 // the board in the .tract file stays as you placed it (docs/intent.md).
 import type { ArchEdge, ArchNode, BoardFrame } from "@core/types.ts";
 
 export const BOARD_LAYOUTS = ["map", "flow", "tree", "list"] as const;
 export type BoardLayout = (typeof BOARD_LAYOUTS)[number];
 export const LAYOUT_LABEL: Record<BoardLayout, string> = { map: "Map", flow: "Flow", tree: "Tree", list: "List" };
-// Think quiets numbers and brings notes, ideas and Claude's comments forward; Run is the board at work.
-export const BOARD_MODES = ["think", "run"] as const;
-export type BoardMode = (typeof BOARD_MODES)[number];
 
 export const readPref = <T extends string>(key: string, allowed: readonly T[], fallback: T): T => {
   try {

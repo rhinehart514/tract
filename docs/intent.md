@@ -59,11 +59,8 @@ look at them. A layout is a view, never a copy.
 | Tree | Seeing why | Intent at the top, work at the bottom; orphans off to the side |
 | List | Getting through it | Every open item in one ranked list, with its one action |
 
-Two modes sit across every layout:
-
-- **Think** quiets numbers and status, brings notes, ideas and Claude's comments forward, and puts the note
-  tool first.
-- **Run** shows numbers, pace, what's live and what waits on you.
+Thinking and running aren't modes you pick. The board shows numbers, pace and what's live; while you write a
+note or have notes selected, it quiets them and brings notes, ideas and Claude's comments forward.
 
 ## What Claude brings, in this order
 
@@ -119,7 +116,7 @@ Landed in #50 (stacked on #48):
 - The raw material for openings, conflicts and drift (`get_openings`: unsaid facts, recent asks, loose notes,
   the last 14 days of commits). Claude judges; Think with me (⌘K) runs the pass in that order.
 - Claude's cursor (`show_working`), its unkept cards and lines faded until kept.
-- Map, Flow, Tree and List; Think and Run.
+- Map, Flow, Tree and List. Think and Run became one board that goes quiet while you write notes (no switch).
 - Context at session start: `tract context`, run by the plugin's SessionStart hook.
 - The Claude tab as one thread with Claude's work and its board changes (Undo inline), and layout by prompt: commands in the ask box, `arrange_board` for Claude.
 

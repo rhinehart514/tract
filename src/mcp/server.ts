@@ -36,7 +36,7 @@ import { CHANNELS, SUBJECT_KINDS } from "../core/types.ts";
 // What every harness (Claude Code, Codex, Cursor, T3 Code) is told when it connects.
 const INSTRUCTIONS = `Tract holds a product's go-to-market in its .tract file: the bet, the board of cards, copy, facts tied to the code. The person watches every change live in the Tract app.
 Working fast:
-- When the person gives you a go-to-market task, call begin_run first with what they asked, in a few words. Every change you make until the next begin_run is grouped under it, so they keep or undo your work as one run.
+- When the person gives you a go-to-market task, call begin_run first with what they asked, in a few words. Every change you make until the next begin_run is grouped under it, so they see it, and undo it if they want, as one run. Board changes land kept; nothing that goes out does.
 - Before a big or risky pass, save_checkpoint; restore_checkpoint takes your cards back to it (the person's cards are never touched). To try something wild without touching the main GTM, fork_gtm first.
 - After a batch of changes, call get_checks and fix the reds (a bet with no stop rule, copy that fails its checks, a link that doesn't load).
 - Before writing copy for a channel, get_channels gives its current limits and rules, each with a source and date.
@@ -212,7 +212,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
 
   server.registerPrompt(
     "think",
-    { title: "Think on the board", description: "Openings first, then conflicts, then drift: Claude reads what people asked, what's true and what you've been building, and puts what it finds on the board for you to keep or undo." },
+    { title: "Think on the board", description: "Openings first, then conflicts, then drift: Claude reads what people asked, what's true and what you've been building, and puts what it finds on the board, undoable in one step." },
     () => ({
       messages: [{ role: "user" as const, content: { type: "text" as const, text: THINK_STEPS } }],
     }),

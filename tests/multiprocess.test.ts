@@ -134,8 +134,9 @@ describe("several processes on one store", () => {
       writes.push(a.call("tools/call", { name: "record_outcome", arguments: { product: "strelva", ref: "launch", kind: "payment", value: 29, currency: "USD", observed_at: today, source: "Stripe", source_ref: `cs_${i}` } }));
       writes.push(b.call("tools/call", { name: "record_outcome", arguments: { product: "strelva", ref: "launch", kind: "payment", value: 29, currency: "USD", observed_at: today, source: "Stripe", source_ref: `cs_${i}` } }));
       writes.push(cli("outcomes", "add", "launch", "visit", "1", "--source", "cli", "--source-ref", `cli:${i}`, "--product", "strelva"));
-      writes.push(fetch(`${base}/api/products/strelva/checkpoints`, { method: "POST", body: JSON.stringify({ name: `cp ${i}` }) }));
-      writes.push(fetch(`${base}/api/products/strelva/trust`, { method: "PUT", body: JSON.stringify({ on: i % 2 === 0 }) }));
+      // As the app's page sends them: writes over HTTP are a person's (src/server/http.ts personOnly).
+      writes.push(fetch(`${base}/api/products/strelva/checkpoints`, { method: "POST", headers: { "sec-fetch-site": "same-origin" }, body: JSON.stringify({ name: `cp ${i}` }) }));
+      writes.push(fetch(`${base}/api/products/strelva/trust`, { method: "PUT", headers: { "sec-fetch-site": "same-origin" }, body: JSON.stringify({ on: i % 2 === 0 }) }));
       writes.push(fetch(`${base}/api/state`));
     }
     const done = await Promise.all(writes);

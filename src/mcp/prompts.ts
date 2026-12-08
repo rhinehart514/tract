@@ -39,5 +39,5 @@ export const THINK_STEPS = [
   "4. Then drift: commits in work that serve nothing on the board or the bet. comment_on_board on the nearest card (or in open space) asking whether it's a new intent or a detour, with act \"Make it an intent\" or \"Park it\". At most two.",
   "5. My notes in loose: when several are one idea, group_notes; otherwise answer one with comment_on_board on it.",
   "Call show_working as you move between steps so I see where you are. Never invent asks, facts or numbers.",
-  "6. Reply in at most four short lines: what you put on the board, most valuable first, and that each waits on the board for me to keep or undo.",
+  "6. Reply in at most four short lines: what you put on the board, most valuable first, and that any of it undoes in one step.",
 ].join("\n");
