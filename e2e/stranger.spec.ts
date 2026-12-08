@@ -3,7 +3,6 @@
 // the outside world stubbed: a person who said they have the problem, and a payment typed in by hand.
 // Steps not built yet are marked `fixme` with the step they wait on, so this file is the to-do list.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { RUN_DIR } from "../playwright.config.ts";
 import { createGtm, type Gtm } from "../src/app.ts";
@@ -11,7 +10,6 @@ import { buildServer } from "../src/mcp/server.ts";
 import { connectStore } from "../src/shared/storehost.ts";
 
 const REPO = `${RUN_DIR}strelva`;
-const FILE = `${REPO}/strelva.tract`;
 const P = "strelva";
 const BRANCH = "Solo devs at $19";
 // The CLI a stranger runs, on the same store the app serves.
@@ -82,9 +80,13 @@ test("a stranger's branch: fork, find a person, first touch, a payment, merge in
     await card.getByRole("button", { name: "Merge into main" }).click();
     await expect(card.getByText(/^Merged into main/)).toBeVisible();
 
-    // Main now says what the branch proved, in the file, where the code lives.
-    await expect.poll(() => readFileSync(FILE, "utf8").includes("price: $19 a month"), { timeout: 5000 }).toBe(true);
-    expect(readFileSync(FILE, "utf8")).toContain("promise: Ship a client site your agent built, approved from one link");
+    // Main now says what the branch proved: the product's own offer, and main's page reads it too
+    // (the branch's entry in the file keeps its words either way, so the file text alone proves nothing).
+    await expect.poll(async () => (await gtm.truth.offer(P)).price, { timeout: 5000 }).toBe("$19 a month");
+    expect((await gtm.truth.offer(P)).primaryPromise).toBe("Ship a client site your agent built, approved from one link");
+    const { pages } = await gtm.truth.pages(P);
+    const main = pages.find((x) => x.id === "main") ?? pages[0];
+    expect(main?.offer).toMatchObject({ price: "$19 a month", promise: "Ship a client site your agent built, approved from one link" });
     expect(tract("branches", P)).toContain("merged");
   } finally {
     await gtm.close();
