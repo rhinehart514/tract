@@ -359,6 +359,15 @@ export function ProductView({
   // A frame forked with one value changed (its step undoes like a race's), and shipped through its drawer.
   // A fork's new frame, waiting to be on the board so it can be brought into view and selected.
   const [frameToShow, setFrameToShow] = useState<string | null>(null);
+  // Frames just laid out, to bring into view together once they're on the board.
+  const [framesToShow, setFramesToShow] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!framesToShow) return;
+    const t = window.setTimeout(() => {
+      if (canvas.current?.showFrames(framesToShow)) setFramesToShow(null);
+    }, 120);
+    return () => window.clearTimeout(t);
+  }, [framesToShow, ws.architecture.frames]);
   const frameShip = useFrameShip({ ws, onReload, onError: setError, onStep: serverStep, onFocusFrame: setFrameToShow });
   useEffect(() => {
     if (!frameToShow) return;
@@ -543,7 +552,8 @@ export function ProductView({
     setHistory((h) => ({ undos: [...h.undos.slice(-49), { id: nextEntry(), before: prod, after: next, said: "Laid out the board", at: clock() }], redos: [] }));
     // Board widgets nobody has placed sit right of the board, so they follow the new frames on their own.
     void onChange(next, prod, FIRST_LAYOUT);
-    requestAnimationFrame(() => requestAnimationFrame(() => canvas.current?.fit()));
+    // The first look reads, not the whole board shrunk: the promise and who buys, at a size to read.
+    setFramesToShow(r.frames.slice(0, 2).map((f) => f.id));
   };
 
   // Claude's last change: keep it (the marks go solid), or undo it in one click; your own

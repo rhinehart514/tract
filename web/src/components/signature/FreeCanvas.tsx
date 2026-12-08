@@ -53,7 +53,7 @@ type Gesture =
 
 const CARD_W = 260;
 // What the page can ask the canvas to do from its bar or its commands.
-export type CanvasHandle = { tidy: () => void; fit: () => void; place: (kind: NodeKind) => void; frame: () => void; focus: (id: string) => void; focusFrame: (id: string) => boolean; overview: () => void; zoom: () => number; renameFrame: (id: string) => void };
+export type CanvasHandle = { tidy: () => void; fit: () => void; place: (kind: NodeKind) => void; frame: () => void; focus: (id: string) => void; focusFrame: (id: string) => boolean; showFrames: (ids: string[]) => boolean; overview: () => void; zoom: () => number; renameFrame: (id: string) => void };
 // What was right-clicked: a card, a frame, or the empty board at a point.
 export type ContextTarget = { kind: "card"; id: string } | { kind: "frame"; id: string } | { kind: "board"; at: [number, number] };
 // One plain, calm line per kind of wire: a value to the copy that uses it (solid), a fact to what it
@@ -510,6 +510,22 @@ export function FreeCanvas({
     setPickedFrame(id);
     return true;
   };
+  // Bring a few frames into view together, as big as fits (never past 100%), selecting none. False when
+  // none of them is on the board yet.
+  const showFrames = (ids: string[]): boolean => {
+    const el = box.current;
+    const fs = frames.filter((x) => ids.includes(x.id));
+    if (!el || !fs.length) return false;
+    const x0 = Math.min(...fs.map((f) => f.at[0]));
+    const y0 = Math.min(...fs.map((f) => f.at[1]));
+    const x1 = Math.max(...fs.map((f) => f.at[0] + f.size[0]));
+    const y1 = Math.max(...fs.map((f) => f.at[1] + f.size[1]));
+    const room = el.clientHeight - fitTop - barRoom;
+    // Never so far out that the cards switch to their compact faces: reading them is the point.
+    const k = clampK(Math.max(READABLE, Math.min(1, (el.clientWidth - 120) / (x1 - x0), (room - 60) / (y1 - y0 + 40))));
+    goTo({ k, x: Math.max(60, (el.clientWidth - (x1 - x0) * k) / 2) - x0 * k, y: fitTop + Math.max(30, (room - (y1 - y0) * k) / 2) - y0 * k });
+    return true;
+  };
   // The overview: zoomed out far enough that each frame reads as its totals.
   const overview = () => {
     const el = box.current;
@@ -521,7 +537,7 @@ export function FreeCanvas({
     const k = clampK(Math.min(FAR - 0.05, (el.clientWidth - 96) / (x1 - x0), (el.clientHeight - 200) / (y1 - y0)));
     goTo({ k, x: (el.clientWidth - (x1 - x0) * k) / 2 - x0 * k, y: Math.max(80, (el.clientHeight - (y1 - y0) * k) / 2) - y0 * k });
   };
-  useImperativeHandle(handle, () => ({ tidy, fit: () => fitTo(items), place: (kind) => setTool({ t: "place", kind }), frame: frameSelection, focus: focusCard, focusFrame, overview, zoom: () => viewNow.current.k, renameFrame: (id) => setRenaming(id) }));
+  useImperativeHandle(handle, () => ({ tidy, fit: () => fitTo(items), place: (kind) => setTool({ t: "place", kind }), frame: frameSelection, focus: focusCard, focusFrame, showFrames, overview, zoom: () => viewNow.current.k, renameFrame: (id) => setRenaming(id) }));
   const lastK = useRef(view.k);
   useEffect(() => {
     if ((lastK.current < FAR) !== (view.k < FAR)) onZoomChange?.(view.k);
