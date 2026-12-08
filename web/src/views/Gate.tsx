@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { holdDecision, saidOf } from "@/lib/held";
+import { toast } from "@/components/ui/toast";
 
 export type GateActions = {
   // Put the cursor in the bet's first blank.
@@ -121,7 +122,15 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null): MainActio
       return { label: t.title.startsWith("Change the product") ? "Prepare the PR" : "Try again", run: () => api.startChange(change) };
     }
     case "setup":
-      return { label: "Turn it on", run: () => api.commitCheck(product), hold: true };
+      // Not held: turning on a hook is safe and the server may refuse (not a git repo), so the answer shows at once.
+      return {
+        label: "Turn it on",
+        run: async () => {
+          const w = await api.commitCheck(product);
+          toast.show("Commits here are checked against the facts now");
+          return w;
+        },
+      };
     case "advice":
       return t.id === "advice-taken" ? { label: "Done", run: () => api.doneAdvice(product), hold: true } : { label: "Take it", run: () => api.adoptAdvice(product), hold: true };
   }

@@ -5,7 +5,7 @@
 // strategy doesn't crowd the code.
 
 import { spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 import { GtmError } from "../shared/errors.ts";
@@ -69,9 +69,28 @@ const settle = (dir: string, file: string): void => {
 // Checks what's being committed. Without tract on PATH it says so instead of passing quietly.
 const HOOK = `if command -v tract >/dev/null 2>&1; then tract check --staged || exit 1; else echo "tract isn't installed, so this commit's facts weren't checked." >&2; fi`;
 const OLD_HOOK = "if command -v tract >/dev/null 2>&1; then tract check || exit 1; fi";
+// Where git looks for this clone's hooks. A worktree or submodule has a .git file, not a folder, so the real
+// place comes from git itself (which also honours core.hooksPath). Null unless dir is the root of a git work tree:
+// a plain folder inside someone else's repo doesn't get that repo's hook.
+export const hooksDir = (dir: string): string | null => {
+  const r = spawnSync("git", ["-C", dir, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-path", "hooks"], { encoding: "utf8" });
+  if (r.status !== 0) return null;
+  const [top, hooks] = r.stdout.trim().split("\n");
+  if (!top || !hooks) return null;
+  const real = (p: string): string => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return p;
+    }
+  };
+  return real(top) === real(dir) ? hooks : null;
+};
+
 export const installHook = (dir: string): "added" | "already" | "no-git" => {
-  const hooks = join(dir, ".git", "hooks");
-  if (!existsSync(hooks) || !statSync(hooks).isDirectory()) return "no-git";
+  const hooks = hooksDir(dir);
+  if (!hooks) return "no-git";
+  if (!existsSync(hooks)) mkdirSync(hooks, { recursive: true });
   const hook = join(hooks, "pre-commit");
   const current = existsSync(hook) ? readFileSync(hook, "utf8") : "";
   // A hook from before --staged is brought up to date in place.
@@ -103,7 +122,9 @@ export const installMergeDriver = (dir: string): "added" | "already" | "no-git" 
 
 // Whether this clone's commits are checked: the pre-commit hook runs tract check.
 export const hookInstalled = (dir: string): boolean => {
-  const hook = join(dir, ".git", "hooks", "pre-commit");
+  const hooks = hooksDir(dir);
+  if (!hooks) return false;
+  const hook = join(hooks, "pre-commit");
   return existsSync(hook) && readFileSync(hook, "utf8").includes("tract check");
 };
 

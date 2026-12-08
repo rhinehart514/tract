@@ -12,8 +12,8 @@
 // product's results; one whose facts rest on a web page keys on the pages read.
 
 import { createHash } from "node:crypto";
-import { readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 import type { DecisionSource } from "./core/decide.ts";
 import type { WorkspaceStore } from "./core/store.ts";
 import type { PortfolioRow, ProductSummary } from "./core/types.ts";
@@ -79,7 +79,30 @@ const tractStamp = (dir: string): string => {
   }
 };
 // What a commit, a checkout or the commit check changes in the repo.
-const repoStamp = (dir: string): string => ["HEAD", "logs/HEAD", "packed-refs", "hooks/pre-commit"].map((f) => stamp(join(dir, ".git", f))).join(",");
+// A worktree's .git is a file naming its own git folder; its hooks and packed refs live in the shared one.
+const gitDirs = (dir: string): { own: string; common: string } => {
+  const dot = join(dir, ".git");
+  try {
+    if (statSync(dot).isDirectory()) return { own: dot, common: dot };
+    const m = /^gitdir:\s*(.+)$/m.exec(readFileSync(dot, "utf8"));
+    if (!m?.[1]) return { own: dot, common: dot };
+    const own = isAbsolute(m[1].trim()) ? m[1].trim() : join(dir, m[1].trim());
+    let common = own;
+    try {
+      const c = readFileSync(join(own, "commondir"), "utf8").trim();
+      common = isAbsolute(c) ? c : join(own, c);
+    } catch {
+      // no commondir: a submodule, whose git folder is its own
+    }
+    return { own, common };
+  } catch {
+    return { own: dot, common: dot };
+  }
+};
+const repoStamp = (dir: string): string => {
+  const { own, common } = gitDirs(dir);
+  return [join(own, "HEAD"), join(own, "logs/HEAD"), join(common, "packed-refs"), join(common, "hooks/pre-commit")].map(stamp).join(",");
+};
 
 export interface Rows {
   // Every product's entry, recomputing only those whose key changed.

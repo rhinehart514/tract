@@ -23,6 +23,7 @@ import { useMedia } from "@/hooks/useMedia";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { holdDecision, isHeld, saidOf, useHeld } from "@/lib/held";
+import { toast } from "@/components/ui/toast";
 import { keys } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { fullOf, mainOf, shortOf, vouches } from "./Gate";
@@ -164,7 +165,14 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
   const act = (d: Decision) => {
     if (d.group) {
       // One safe step for every product chosen (setup only); anything else opens to be decided one by one.
-      if (d.batch === "commit-check" && chosen(d).length) return run(d.id, () => api.commitCheckMany(chosen(d)));
+      if (d.batch === "commit-check" && chosen(d).length)
+        return run(d.id, async () => {
+          const r = await api.commitCheckMany(chosen(d));
+          const name = (id: string) => summaries.find((p) => p.id === id)?.name ?? id;
+          if (r.done.length) toast.show(`Commits are checked in ${r.done.map(name).join(", ")} now`);
+          // What didn't take says so, by product, instead of a success that isn't one.
+          if (r.skipped.length) setError(`Couldn't turn it on for ${r.skipped.map((s) => `${name(s.product)} (${s.why})`).join(", ")}.`);
+        });
       return toggle(d.id);
     }
     const main = mainOf(d, d.product, betOf(d.product));

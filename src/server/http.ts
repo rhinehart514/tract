@@ -20,7 +20,7 @@ import type { Gtm } from "../app.ts";
 import type { AgentRunner } from "../canvas/runner.ts";
 import { pullNow } from "../canvas/schedule.ts";
 import { OpBatchSchema } from "../truth/architecture.ts";
-import type { BoardOp } from "../core/boardops.ts";
+import { FIRST_LAYOUT, type BoardOp } from "../core/boardops.ts";
 import { BindingSchema } from "../truth/files.ts";
 import { GtmOfferEdit } from "../truth/index.ts";
 import { restoreLost } from "../truth/lost.ts";
@@ -227,7 +227,8 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       const b = c.req.valid("json");
       await gtm.baseline(P);
       const result = await gtm.truth.applyOps(P, { base: b.base, ops: b.ops as BoardOp[], by: "you", why: b.why });
-      if (result.ok) await gtm.observe(P, "you");
+      // The board laying itself out the first time it opens isn't something the person did.
+      if (result.ok) await gtm.observe(P, b.why === FIRST_LAYOUT ? "Tract" : "you", b.why === FIRST_LAYOUT ? { lead: "Laid out the board" } : undefined);
       return c.json({ result, workspace: await ws(P) });
     })
     // A product whose .tract file was deleted: put it back from git (working tree only), or stop tracking it.
@@ -279,7 +280,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     // The person turns on the commit check for a product's repo (a pre-commit hook; nothing else changes).
     .post("/api/products/:product/commit-check", async (c) => {
       const r = installHook(await gtm.truth.repoOf(c.req.param("product")));
-      if (r === "no-git") throw new GtmError("This folder isn't a git repo, so there's no commit to check.", 409, "no_git");
+      if (r === "no-git") throw new GtmError("This product's folder isn't the top of a git repo, so there's no commit to check.", 409, "no_git");
       return c.json(await ws(c.req.param("product")));
     })
     // Undo one of Claude's changes to the board (and any it made after).
@@ -376,7 +377,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       const skipped: { product: string; why: string }[] = [];
       for (const p of c.req.valid("json").products) {
         try {
-          if (installHook(await gtm.truth.repoOf(p)) === "no-git") skipped.push({ product: p, why: "not a git repo" });
+          if (installHook(await gtm.truth.repoOf(p)) === "no-git") skipped.push({ product: p, why: "its folder isn't the top of a git repo" });
           else done.push(p);
         } catch (e) {
           skipped.push({ product: p, why: e instanceof Error ? e.message : String(e) });

@@ -1,6 +1,6 @@
 // The invariants of Tract's three contexts, tested through the public interfaces.
 
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -22,7 +22,7 @@ import { GtmError } from "../src/shared/errors.ts";
 import { readPreview } from "../src/signal/previews.ts";
 import { discoverWithSdk, fromInit, isReadOnly, type StatusQueryFn } from "../src/signal/connectors.ts";
 import { findTract, readDoc, updateDoc } from "../src/truth/files.ts";
-import { expandHome, hookInstalled, installHook } from "../src/truth/start.ts";
+import { expandHome, hookInstalled, hooksDir, installHook } from "../src/truth/start.ts";
 import { parseAnchor, readAnchor } from "../src/truth/anchors.ts";
 import { unannounced } from "../src/truth/shipped.ts";
 import { execFileSync } from "node:child_process";
@@ -798,7 +798,8 @@ describe("Finding your repos", () => {
   it("lists real repos from Claude Code's history and your code folders, newest first, skipping worktrees and scratch", async () => {
     const home = mkdtempSync(join(tmpdir(), "gtm-home-"));
     const repo = (p: string) => {
-      mkdirSync(join(home, p, ".git", "hooks"), { recursive: true });
+      mkdirSync(join(home, p), { recursive: true });
+      execFileSync("git", ["init", "-q", join(home, p)]);
       return join(home, p);
     };
     const app = repo("Projects/app");
@@ -1150,10 +1151,32 @@ describe("the inspector's proof and the top bar's commit check", () => {
   it("knows whether a repo's commits run tract check", async () => {
     const dir = mkdtempSync(join(tmpdir(), "tract-gate-"));
     expect(hookInstalled(dir)).toBe(false);
-    mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
+    execFileSync("git", ["init", "-q", dir]);
     expect(hookInstalled(dir)).toBe(false);
     installHook(dir);
     expect(hookInstalled(dir)).toBe(true);
+  });
+
+  // A worktree's .git is a file pointing at the main repo; its hooks live in the main repo's .git/hooks.
+  it("turns the commit check on in a git worktree, and not in a folder inside someone else's repo", () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "tract-wt-")));
+    const main = join(root, "main");
+    const wt = join(root, "wt");
+    const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+    execFileSync("git", ["init", "-q", main]);
+    execFileSync("git", ["-C", main, "commit", "-q", "--allow-empty", "-m", "first"], { env });
+    execFileSync("git", ["-C", main, "worktree", "add", "-q", "-b", "side", wt], { env });
+    expect(statSync(join(wt, ".git")).isFile()).toBe(true);
+    expect(hooksDir(wt)).toBe(join(main, ".git", "hooks"));
+    expect(hookInstalled(wt)).toBe(false);
+    expect(installHook(wt)).toBe("added");
+    expect(hookInstalled(wt)).toBe(true);
+    expect(installHook(wt)).toBe("already");
+    expect(readFileSync(join(main, ".git", "hooks", "pre-commit"), "utf8")).toContain("tract check --staged");
+    // A plain folder inside a repo isn't that repo's root, so it gets nothing.
+    mkdirSync(join(main, "sub"));
+    expect(installHook(join(main, "sub"))).toBe("no-git");
+    expect(hookInstalled(join(main, "sub"))).toBe(false);
   });
 });
 
@@ -1178,7 +1201,7 @@ describe("What waits on you", () => {
     expect((await kinds())[0]).toBe("call");
     // A repo without the commit check asks for it once; with it, the ask is gone.
     expect(await kinds()).toContain("setup");
-    mkdirSync(join(dirA, ".git", "hooks"), { recursive: true });
+    execFileSync("git", ["init", "-q", dirA]);
     installHook(dirA);
     expect(await kinds()).not.toContain("setup");
     expect((await gtm.state()).products.find((p) => p.id === "alpha")?.waiting).toBe((await gtm.waiting("alpha")).length);
@@ -1389,7 +1412,7 @@ describe("Paths as people type them", () => {
       expect(await reg.json()).toEqual({ product: "gamma" });
       expect((await gtm.truth.list()).find((x) => x.id === "gamma")?.dir).toBe(repo);
       expect(await (await call(app, "GET", "/api/start?dir=~/gamma")).json()).toEqual({ run: null, product: "gamma", hook: false });
-      mkdirSync(join(repo, ".git", "hooks"), { recursive: true });
+      execFileSync("git", ["init", "-q", repo]);
       installHook(repo);
       expect(await (await call(app, "GET", "/api/start?dir=~/gamma")).json()).toMatchObject({ hook: true });
       expect(await (await call(app, "GET", "/api/start")).json()).toEqual({ run: null, product: null, hook: false });
