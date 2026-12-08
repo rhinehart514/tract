@@ -60,7 +60,6 @@ const asset = (a: Partial<Asset> & Pick<Asset, "id" | "kind" | "title" | "body">
   to: null,
   replies: [],
   delivered: null,
-  gtm: "main",
   shown: { title: a.title, body: a.body },
   reads: `r-${a.id}`,
   values: [],
@@ -125,11 +124,6 @@ export const waiting: GateItem[] = [
 export const ws: Workspace = {
   product: "strelva",
   cards: [],
-  pages: [
-    { id: "main", name: "Agencies first", cards: 19, bet: { says: "Agency owners pay for owner approval", stage: "testing", n: 1, of: 3, by: "2027-01-05", pass: "3 paying agencies", tally: [{ on: "2026-11-24", n: 1 }], start: "2026-11-20" }, offer: { promise: "Your agent builds it. Your client says yes.", price: "Pilot pricing, set with you", offer: "The owner's yes, the live check and undo on every change.", audiences: [{ id: "agency-owner", who: "Agency owners" }], own: [] } },
-    { id: "agents-first", name: "Agents as the front door", cards: 14, bet: null, offer: { promise: "The safe way for an agent to change a client's site.", price: "$49 a month per agency", offer: "The owner's yes, the live check and undo on every change.", audiences: [{ id: "freelancer", who: "Solo developers" }], own: ["promise", "price", "audiences"] } },
-  ],
-  page: "main",
   file: "strelva.tract",
   subjects: [],
   architecture: { nodes },
@@ -188,6 +182,5 @@ export const ws: Workspace = {
 export const empty: Workspace = { ...ws, cards: [], wires: [], architecture: { nodes: [] }, history: [], requests: [], assets: [], waiting: [], said: {}, readings: {}, briefs: {}, bet: null, activity: [], runs: [], checks: { status: "pass", checks: [], passed: ["Bet", "Copy", "Facts", "Links", "Numbers", "Frames"] }, heat: {} };
 
 // Every card resolved and wired the way the server does it (core/cards.ts).
-const OFFER = ws.pages[0]?.offer;
-ws.cards = resolveCards({ board: ws.architecture, offer: { id: "main", name: "Agencies first", promise: OFFER?.promise ?? "", price: OFFER?.price ?? "", offer: OFFER?.offer ?? "", audiences: [], own: [] }, claims, assets, readings: ws.readings, results: {}, bet: null });
+ws.cards = resolveCards({ board: ws.architecture, offer: { promise: "Your agent builds it. Your client says yes.", price: "Pilot pricing, set with you", offer: "The owner's yes, the live check and undo on every change.", audiences: [] }, claims, assets, readings: ws.readings, results: {}, bet: null });
 ws.wires = wiresOf(ws.cards, { hero: ["approval"] });

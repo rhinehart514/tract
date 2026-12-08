@@ -122,8 +122,7 @@ export interface BriefInput {
   promise: string;
   buyer: string;
   bet: { says: string; pass: string | null; by: string | null; n: number | null } | null;
-  gtm: string;
-  // The open GTM's notes: the person's, and Claude's comments with the card each is on.
+  // The board's notes: the person's, and Claude's comments with the card each is on.
   notes: { label: string; by: "you" | "claude"; on: string | null; act: string | null }[];
   openings: Openings;
 }
@@ -144,7 +143,7 @@ export const sessionBrief = (b: BriefInput, max = 40): string => {
   }
   const notes = b.notes.slice(0, 8);
   if (notes.length) {
-    lines.push("", `On the board (${b.gtm}):`);
+    lines.push("", "On the board:");
     for (const n of notes) lines.push(n.by === "claude" ? `- Claude${n.on ? ` on ${n.on}` : ""}: ${clip(n.label, 140)}${n.act ? ` [${n.act}]` : ""}` : `- Note: ${clip(n.label, 140)}`);
     if (b.notes.length > notes.length) lines.push(`- …and ${b.notes.length - notes.length} more`);
   }

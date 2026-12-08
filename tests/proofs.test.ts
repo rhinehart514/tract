@@ -183,7 +183,7 @@ describe("a price value with Stripe proof", () => {
   it("carries the fact's status on the price card", () => {
     const input: CardsInput = {
       board: { nodes: [{ id: "price", kind: "named", label: "", value: "price" }] },
-      offer: { id: "main", name: "Main", promise: "p", offer: "o", price: "$19 a month", audiences: [], own: [] },
+      offer: { promise: "p", offer: "o", price: "$19 a month", audiences: [] },
       claims: [claim({})],
       assets: [],
       readings: {},

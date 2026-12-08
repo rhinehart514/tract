@@ -16,7 +16,7 @@ import { DEFAULT_FRAME, FRAMES } from "../core/distribution.ts";
 import { OUTCOME_KINDS } from "../core/outcomes.ts";
 import { placeAll, freeSpots, rectOf, touches, type Placement, type ToPlace, type ViewBox } from "../core/placement.ts";
 import { freeId } from "../core/think.ts";
-import { ASSET_CHANNEL, ASSET_KIND_LABEL, isRefKind, NODE_KINDS, type ArchNode, type Architecture, type Asset } from "../core/types.ts";
+import { ASSET_CHANNEL, ASSET_KIND_LABEL, isRefKind, MAIN_PAGE, NODE_KINDS, type ArchNode, type Architecture, type Asset } from "../core/types.ts";
 import { stateDir } from "../server/launch.ts";
 import { GtmError } from "../shared/errors.ts";
 
@@ -168,14 +168,14 @@ export const registerViewTools = (server: McpServer, gtm: Gtm, d: ViewDeps): voi
     {
       title: "See what the person is looking at",
       description:
-        "Read-only. What the person has in view in the Tract app right now, so you work where they are: the GTM (page), Think or Run (mode), the layout, the part of the board in view in board units (viewport, with its zoom), what they've selected, the card open in their panel, the cards in view with their real sizes and how many flags each has (inView), and the clear spots in view, largest first (free), where place_cards with view puts new cards. open is false when the app hasn't been open for two minutes: viewport and selection are then null and place_cards places right of the board. picture: true also takes a PNG of their view and returns its path on this machine, to judge a layout by eye. Positions are the Map's: Flow, Tree and List place cards for viewing only.",
+        "Read-only. What the person has in view in the Tract app right now, so you work where they are: Think or Run (mode), the layout, the part of the board in view in board units (viewport, with its zoom), what they've selected, the card open in their panel, the cards in view with their real sizes and how many flags each has (inView), and the clear spots in view, largest first (free), where place_cards with view puts new cards. open is false when the app hasn't been open for two minutes: viewport and selection are then null and place_cards places right of the board. picture: true also takes a PNG of their view and returns its path on this machine, to judge a layout by eye. Positions are the Map's: Flow, Tree and List place cards for viewing only.",
       inputSchema: z.object({ product: z.string(), picture: z.boolean().optional() }),
     },
     async ({ product, picture }) => {
       const seen = await gtm.views.latest(product);
       const ws = await gtm.workspace(product);
       const board = ws.architecture;
-      if (!seen) return out({ page: ws.page, open: false, mode: "run", layout: "map", viewport: null, selection: null, card: null, inView: [], free: [], ...(picture ? { problem: "The app isn't open, so there's no view to picture. open_board opens it." } : {}) });
+      if (!seen) return out({ open: false, mode: "run", layout: "map", viewport: null, selection: null, card: null, inView: [], free: [], ...(picture ? { problem: "The app isn't open, so there's no view to picture. open_board opens it." } : {}) });
       const v = seen.viewport;
       const box: ViewBox | null = v ? { x: v.x, y: v.y, w: v.w, h: v.h } : null;
       const viewRect = box ? { at: [box.x, box.y] as Point, size: [box.w, box.h] as Point } : null;
@@ -209,7 +209,6 @@ export const registerViewTools = (server: McpServer, gtm: Gtm, d: ViewDeps): voi
         }
       }
       return out({
-        page: seen.page || ws.page,
         open: true,
         mode: seen.mode,
         layout: seen.layout,
@@ -219,7 +218,6 @@ export const registerViewTools = (server: McpServer, gtm: Gtm, d: ViewDeps): voi
         inView,
         free,
         ...(seen.layout !== "map" ? { note: `The person is on ${seen.layout[0]?.toUpperCase()}${seen.layout.slice(1)}: its positions are for viewing only, so free and place_cards use the Map's.` } : {}),
-        ...(seen.page && seen.page !== ws.page ? { note: `The app shows the GTM "${seen.page}"; your writes land on the open one, "${ws.page}".` } : {}),
         ...shot,
       });
     },
@@ -229,7 +227,7 @@ export const registerViewTools = (server: McpServer, gtm: Gtm, d: ViewDeps): voi
     "place_cards",
     {
       title: "Place cards on the board",
-      description: `Add up to ${PLACE_MAX} cards where the person can see them, without landing on anything: each is measured at its real size, never overlaps a card already there or another you place, and no card already on the board moves. Kinds: note (a comment: text, and on: the card or frame it's about), named (value: promise, price, offer, fact:<id> or subject:<id>, shown as the open GTM says it), copy (asset: an existing piece of copy, or draft: new words filed as your suggestion for the person to approve; frame: the real place it's drawn in, like hero-desktop, email-inbox or x-post), fact (claim: an id from get_offer), number (source: results for a piece of copy, a tool's reading on a card, or the bet). place: near a card, into a frame, at a point, or view (the default: the largest clear spot in the person's view, from get_view). The lines between cards are drawn from what they point at; there's nothing to draw by hand. It lands as your change in the current run: the person keeps or undoes it. Returns each card's id, position and size, and anything skipped with why. Say in why what you're laying out, in one plain sentence.`,
+      description: `Add up to ${PLACE_MAX} cards where the person can see them, without landing on anything: each is measured at its real size, never overlaps a card already there or another you place, and no card already on the board moves. Kinds: note (a comment: text, and on: the card or frame it's about), named (value: promise, price, offer, fact:<id> or subject:<id>, shown as the product says it), copy (asset: an existing piece of copy, or draft: new words filed as your suggestion for the person to approve; frame: the real place it's drawn in, like hero-desktop, email-inbox or x-post), fact (claim: an id from get_offer), number (source: results for a piece of copy, a tool's reading on a card, or the bet). place: near a card, into a frame, at a point, or view (the default: the largest clear spot in the person's view, from get_view). The lines between cards are drawn from what they point at; there's nothing to draw by hand. It lands as your change in the current run: the person keeps or undoes it. Returns each card's id, position and size, and anything skipped with why. Say in why what you're laying out, in one plain sentence.`,
       inputSchema: z.object({
         product: z.string(),
         cards: z.array(CardIn).min(1).max(PLACE_MAX),
@@ -346,7 +344,7 @@ export const registerViewTools = (server: McpServer, gtm: Gtm, d: ViewDeps): voi
 
       // New words are filed as suggestions first: words over a hard limit come back here, and that card is skipped.
       const runId = await d.runOf(product, agent, request_id);
-      const page = (await gtm.truth.pages(product)).page;
+      const page = MAIN_PAGE;
       for (const r of landing) {
         if (!r.draft || !r.node.copy || !r.node.frame) continue;
         try {

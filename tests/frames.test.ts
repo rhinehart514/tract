@@ -1,4 +1,4 @@
-// GTMs as pages of one file, and frames on the board.
+// Frames on the board, cards, a lost file and Claude's first draft.
 
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,7 +10,6 @@ import { rebase } from "../src/core/architecture.ts";
 import { frameOf } from "../src/core/cards.ts";
 import type { Architecture } from "../src/core/types.ts";
 import { memoryStore } from "../src/shared/store.ts";
-import { readDoc, updateDoc } from "../src/truth/files.ts";
 import { findLost, restoreLost } from "../src/truth/lost.ts";
 import { execFileSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
@@ -29,73 +28,6 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await gtm.close();
-});
-
-describe("GTMs as pages", () => {
-  it("starts with one page, the board that was already there", async () => {
-    const { pages, page } = await gtm.truth.pages("strelva");
-    expect(page).toBe("main");
-    expect(pages).toMatchObject([{ id: "main", name: "Main", cards: (await gtm.truth.architecture("strelva")).nodes.length, bet: null, offer: { own: [], price: "" } }]);
-  });
-
-  it("opens a new blank GTM, and switching back brings the old board back untouched", async () => {
-    const before = await gtm.truth.architecture("strelva");
-    const id = await gtm.truth.addPage("strelva", "Pest pros, packs of 40", false);
-    expect(id).toBe("pest-pros-packs-of-40");
-    expect((await gtm.truth.pages("strelva")).page).toBe(id);
-    expect((await gtm.truth.architecture("strelva")).nodes).toEqual([]);
-    // Edits land on the open page only.
-    await gtm.truth.saveProduction("strelva", { nodes: [{ id: "pros", kind: "named", label: "", value: "promise", at: [0, 0] }] });
-    await gtm.truth.openPage("strelva", "main");
-    expect((await gtm.truth.architecture("strelva")).nodes.map((n) => n.id)).toEqual(before.nodes.map((n) => n.id));
-    await gtm.truth.openPage("strelva", id);
-    expect((await gtm.truth.architecture("strelva")).nodes.map((n) => n.id)).toEqual(["pros"]);
-    expect((await gtm.truth.pages("strelva")).pages.map((p) => [p.id, p.cards])).toEqual([
-      ["main", before.nodes.length],
-      [id, 1],
-    ]);
-  });
-
-  it("copies the open GTM without Claude's changes to undo, and keeps each page's own undo", async () => {
-    const had = (await gtm.truth.history("strelva")).length;
-    await gtm.truth.applyByAgent("strelva", { ...(await gtm.truth.architecture("strelva")), nodes: [...(await gtm.truth.architecture("strelva")).nodes, { id: "c1", kind: "note", label: "From Claude", on: "agency-owners" }] }, "claude", "a note");
-    expect(await gtm.truth.history("strelva")).toHaveLength(had + 1);
-    await gtm.truth.addPage("strelva", "Copy", true);
-    expect(await gtm.truth.history("strelva")).toHaveLength(0);
-    expect((await gtm.truth.architecture("strelva")).nodes.some((n) => n.id === "c1")).toBe(true);
-    await gtm.truth.openPage("strelva", "main");
-    expect(await gtm.truth.history("strelva")).toHaveLength(had + 1);
-  });
-
-  it("renames and removes pages, but never the last one", async () => {
-    const id = await gtm.truth.addPage("strelva", "Second", false);
-    await gtm.truth.renamePage("strelva", id, "Agents first");
-    expect((await gtm.truth.pages("strelva")).pages.find((p) => p.id === id)?.name).toBe("Agents first");
-    await gtm.truth.removePage("strelva", id);
-    expect(await gtm.truth.pages("strelva")).toMatchObject({ page: "main", pages: [{ id: "main" }] });
-    await expect(gtm.truth.removePage("strelva", "main")).rejects.toThrow(/at least one/);
-  });
-
-  it("writes the open page's board as the file's board, and the closed ones under pages", async () => {
-    await gtm.truth.addPage("strelva", "Second", false);
-    const text = readFileSync(file(), "utf8");
-    expect(text).toMatch(/^page: second$/m);
-    expect(text).toMatch(/- id: main\n\s+name: Main\n\s+board:/);
-    expect(text).not.toMatch(/- id: second\n\s+name: Second\n\s+board:/);
-  });
-
-  it("turns a version a person made into a GTM of its own when the file is brought forward", async () => {
-    const board = await gtm.truth.architecture("strelva");
-    updateDoc(file(), (d) => {
-      d.versions = { "agents-first": { description: "Agents first. Make agents the front door.", by: "you", board: { ...board, nodes: board.nodes.slice(0, 2) } } };
-    });
-    await gtm.truth.register(dir);
-    expect(readDoc(file()).versions).toEqual({});
-    expect((await gtm.truth.pages("strelva")).pages.map((p) => [p.id, p.name, p.cards])).toEqual([
-      ["main", "Main", board.nodes.length],
-      ["agents-first", "Agents first", 2],
-    ]);
-  });
 });
 
 describe("Frames", () => {
@@ -136,21 +68,6 @@ describe("Cards", () => {
   });
 });
 
-describe("Each GTM has its own bet", () => {
-  const bet = { stage: "testing" as const, says: "Agencies pay $49/mo", test: { by: "2027-01-05", pass: "10 paying agencies" }, primary: "", count: { n: 3, on: "2026-12-01" }, log: [] };
-  it("travels with its page, and a copy starts from the same bet with the count cleared", async () => {
-    await gtm.truth.setBet("strelva", bet);
-    expect((await gtm.truth.pages("strelva")).pages[0]?.bet).toMatchObject({ says: "Agencies pay $49/mo", n: 3, of: 10, by: "2027-01-05", pass: "10 paying agencies" });
-    await gtm.truth.addPage("strelva", "Blank", false);
-    expect((await gtm.truth.offer("strelva")).bet).toBeNull();
-    await gtm.truth.openPage("strelva", "main");
-    expect((await gtm.truth.offer("strelva")).bet?.count?.n).toBe(3);
-    await gtm.truth.addPage("strelva", "Copy", true);
-    expect((await gtm.truth.offer("strelva")).bet).toMatchObject({ says: "Agencies pay $49/mo", count: null });
-    expect((await gtm.truth.pages("strelva")).pages.map((p) => p.bet?.n ?? null)).toEqual([3, null, null]);
-  });
-});
-
 describe("A product that lost its file", () => {
   it("finds the commit that deleted it and brings it back as it was", async () => {
     const g = (...a: string[]) => execFileSync("git", ["-C", dir, ...a], { stdio: "pipe" });
@@ -178,7 +95,7 @@ describe("A product that lost its file", () => {
 
 describe("Claude's first draft", () => {
   it("is kept as it lands on an empty board, and still undoes", async () => {
-    await gtm.truth.addPage("strelva", "Blank", false);
+    await gtm.truth.saveProduction("strelva", { nodes: [] });
     const change = await gtm.truth.applyByAgent("strelva", { nodes: [{ id: "who", kind: "named", label: "", value: "promise" }] }, "claude", "first board");
     expect(change.settled).toBe(true);
     expect((await gtm.truth.history("strelva"))[0]?.settled).toBe(true);

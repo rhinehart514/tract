@@ -22,14 +22,14 @@ import { pullNow } from "../canvas/schedule.ts";
 import { OpBatchSchema } from "../truth/architecture.ts";
 import type { BoardOp } from "../core/boardops.ts";
 import { BindingSchema } from "../truth/files.ts";
-import { GtmOfferEdit } from "../truth/index.ts";
+import { OfferEdit } from "../truth/index.ts";
 import { restoreLost } from "../truth/lost.ts";
 import { readYou, writeYou } from "../truth/portfolio.ts";
 import { checkStartable, expandHome, hookInstalled, installHook, startRepo } from "../truth/start.ts";
 import { findRepos } from "./repos.ts";
 import { createLive } from "./live.ts";
 import { VIEW_LAYOUTS, VIEW_MODES } from "../canvas/view.ts";
-import { ASSET_KINDS, FRAME_VALUES, STAGES, RULE_KINDS } from "../core/types.ts";
+import { ASSET_KINDS, FRAME_VALUES, MAIN_PAGE, STAGES, RULE_KINDS } from "../core/types.ts";
 import { ARMS } from "../core/cards.ts";
 import { SHIP_HOWS, type ShipDiff, type ShipResult } from "../core/ship.ts";
 import { GtmError } from "../shared/errors.ts";
@@ -40,7 +40,6 @@ import type { WorkspaceStore } from "../core/store.ts";
 const OUTSIDE = /^\/api\/(previews$|portfolio\/connectors$|products\/[^/]+\/(results\/pull|connectors)$)/;
 
 const BoardViewBody = z.object({
-  page: z.string().max(80),
   mode: z.enum(VIEW_MODES),
   layout: z.enum(VIEW_LAYOUTS),
   viewport: z.object({ x: z.number().finite(), y: z.number().finite(), w: z.number().finite().positive(), h: z.number().finite().positive(), zoom: z.number().finite().positive() }).nullable(),
@@ -105,7 +104,6 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
   const writes = serial();
   const live = createLive({ products: () => gtm.truth.list(), store, starting: (dir) => runner?.starting(dir) ?? null });
   const ws = async (product: string) => ({ ...(await gtm.workspace(product)), runner: runner?.name ?? null });
-  const pageOf = async (product: string) => (await gtm.truth.pages(product)).page;
   // A .tract file that changed and nobody here wrote it (a git checkout, a hand edit, an agent
   // editing the YAML): once writes settle, the feed says what changed. Writers that record their
   // own line (this server, tract mcp) leave nothing new to say.
@@ -241,40 +239,13 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       await gtm.truth.forget(c.req.param("product"));
       return c.json({ ok: true });
     })
-    // The GTMs in the product's file, like pages in a design file. Opening one makes it the board
-    // everything works on (this app, and Claude over MCP).
-    .post("/api/products/:product/pages", valid("json", z.object({ name: z.string().min(1).max(80), copy: z.boolean().default(false) })), async (c) => {
-      const b = c.req.valid("json");
+    // A person sets the product's promise, offer line or price straight from a value card. Agents propose
+    // it instead (propose_offer_change).
+    .put("/api/products/:product/offer", valid("json", OfferEdit), async (c) => {
       const P = c.req.param("product");
-      const was = await gtm.truth.pages(P);
-      const from = was.pages.find((x) => x.id === was.page)?.name ?? "";
-      await gtm.truth.addPage(P, b.name, b.copy);
-      await gtm.activity.record(P, { page: await pageOf(P), who: "you", kind: "page", said: b.copy ? `Forked “${from}” into “${b.name.trim()}”` : `Made a new GTM, “${b.name.trim()}”` });
+      await gtm.truth.setOffer(P, c.req.valid("json"));
       await gtm.observe(P, "you");
       return c.json(await ws(P));
-    })
-    .post("/api/products/:product/pages/:page/open", async (c) => {
-      await gtm.truth.openPage(c.req.param("product"), c.req.param("page"));
-      await gtm.observe(c.req.param("product"), "you");
-      return c.json(await ws(c.req.param("product")));
-    })
-    .patch("/api/products/:product/pages/:page", valid("json", z.object({ name: z.string().min(1).max(80) })), async (c) => {
-      await gtm.truth.renamePage(c.req.param("product"), c.req.param("page"), c.req.valid("json").name);
-      return c.json(await ws(c.req.param("product")));
-    })
-    // A GTM's own offer: its promise, price, offer line and groups of buyers. An empty value takes one back.
-    .put("/api/products/:product/pages/:page/offer", valid("json", GtmOfferEdit), async (c) => {
-      const P = c.req.param("product");
-      const page = c.req.param("page");
-      await gtm.truth.setGtmOffer(P, page, c.req.valid("json"));
-      const name = (await gtm.truth.pages(P)).pages.find((x) => x.id === page)?.name ?? page;
-      await gtm.activity.record(P, { page, who: "you", kind: "page", said: `Changed the offer for “${name}”` });
-      await gtm.observe(P, "you");
-      return c.json(await ws(P));
-    })
-    .delete("/api/products/:product/pages/:page", async (c) => {
-      await gtm.truth.removePage(c.req.param("product"), c.req.param("page"));
-      return c.json(await ws(c.req.param("product")));
     })
     // The person turns on the commit check for a product's repo (a pre-commit hook; nothing else changes).
     .post("/api/products/:product/commit-check", async (c) => {
@@ -291,7 +262,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     // Keep one of Claude's changes: its cards stop being marked, in every window.
     .post("/api/products/:product/history/keep", valid("json", z.object({ at: z.string().max(40) })), async (c) => {
       await gtm.truth.keep(c.req.param("product"), c.req.valid("json").at);
-      await gtm.activity.record(c.req.param("product"), { page: await pageOf(c.req.param("product")), who: "you", kind: "keep", said: "Kept an agent's change" });
+      await gtm.activity.record(c.req.param("product"), { page: MAIN_PAGE, who: "you", kind: "keep", said: "Kept an agent's change" });
       return c.json(await ws(c.req.param("product")));
     })
     // Watching the GTM: its checks (links checked now, up to a few seconds), a run kept or undone
@@ -325,7 +296,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     .get("/api/products/:product/replay", valid("query", z.object({ hours: z.coerce.number().min(1).max(24 * 14).default(24), since: z.iso.datetime({ offset: true }).optional() })), async (c) => {
       const P = c.req.param("product");
       const q = c.req.valid("query");
-      return c.json(await gtm.activity.snapshots(P, await pageOf(P), q.since ? new Date(q.since).toISOString() : new Date(Date.now() - q.hours * 3600_000).toISOString()));
+      return c.json(await gtm.activity.snapshots(P, MAIN_PAGE, q.since ? new Date(q.since).toISOString() : new Date(Date.now() - q.hours * 3600_000).toISOString()));
     })
     .post("/api/previews", valid("json", z.object({ url: z.url() })), async (c) => c.json(await gtm.previews.refresh(c.req.valid("json").url)))
     .post(
@@ -518,7 +489,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
         const saved = await gtm.truth.setBet(P, { ...b, log, count: b.count === undefined ? (was?.count ?? null) : b.count, checkpoints: checkpoints?.length ? checkpoints : undefined, binding });
         const said =
           b.stage !== (was?.stage ?? "testing") ? `Called the bet: ${b.stage === "killed" ? "killed it" : b.stage === "scaling" ? "keep and scale" : b.stage}` : b.count && b.count.n !== was?.count?.n ? `Counted ${b.count.n} for the bet` : b.binding !== undefined && JSON.stringify(b.binding) !== JSON.stringify(was?.binding ?? null) ? (b.binding ? `Chose what counts the bet: ${b.binding.unit || "its number"}${b.binding.from ? `, from ${b.binding.from === "you" ? "your own count" : b.binding.from}` : ""}` : "Cleared what counts the bet") : b.says !== (was?.says ?? "") ? "Rewrote the bet" : (b.test?.pass ?? "") !== (was?.test?.pass ?? "") || (b.test?.by ?? "") !== (was?.test?.by ?? "") ? "Changed the bet's test" : "";
-        if (said) await gtm.activity.record(P, { page: await pageOf(P), who: "you", kind: "bet", said });
+        if (said) await gtm.activity.record(P, { page: MAIN_PAGE, who: "you", kind: "bet", said });
         return c.json(saved);
       },
     )

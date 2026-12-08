@@ -4,7 +4,7 @@
 // the old thing. Pure: the server, the MCP and the web app resolve the same way.
 
 import { FRAME_SPECS, graphemes, INDEX, xLength, type FrameField, type FrameId } from "./distribution.ts";
-import type { GtmOffer } from "./offers.ts";
+import type { OfferLines } from "./offers.ts";
 import { priceMismatch, priceWords, saidPrices, type StripePrice } from "./stripe.ts";
 import { renderCitations } from "./claimtext.ts";
 import { OUTCOME_KINDS, type OutcomeKind, type Totals } from "./outcomes.ts";
@@ -14,7 +14,7 @@ export type { FrameId } from "./distribution.ts";
 export type Point = [number, number];
 export type Author = "you" | "claude";
 
-// A named value (Truth, docs/adr/0023): the open GTM's promise, price or offer line, a fact used as a value
+// A named value (Truth, docs/adr/0023): the product's promise, price or offer line, a fact used as a value
 // ({fact-id}), or a subject (the buyer, a rival, a partner) shown by its name and line.
 export type NamedValueId = "promise" | "price" | "offer" | `fact:${string}` | `subject:${string}`;
 export const NAMED_VALUE = /^(promise|price|offer|fact:[a-z0-9_.-]+|subject:[a-z0-9][a-z0-9-]*)$/i;
@@ -87,8 +87,6 @@ export interface NamedCard extends CardBase {
   value: NamedValueId;
   label: string;
   reads: string;
-  // The open GTM sets it itself, instead of taking the product's.
-  own: boolean;
   // Copy ids whose words name it: drawn as faint "uses" lines, never stored.
   usedBy: string[];
   proof: ClaimStatus | null;
@@ -239,8 +237,8 @@ export const priceTrouble = (words: string, claims: Claim[], stripe: Readonly<Re
 // ------------------------------------------------------------------ resolve
 export interface CardsInput {
   board: Architecture;
-  // The open GTM's offer.
-  offer: GtmOffer;
+  // The product's offer lines.
+  offer: OfferLines;
   // Every claim: facts and the held ones.
   claims: Claim[];
   assets: Asset[];
@@ -261,12 +259,12 @@ export const frameOf = (board: Pick<Architecture, "frames">, at: Point): BoardFr
   return inside.sort((a, b) => a.size[0] * a.size[1] - b.size[0] * b.size[1])[0] ?? null;
 };
 
-// The offer as the copy inside a frame reads it: the frame's own values over the GTM's (a fork's change).
-export const offerIn = (offer: GtmOffer, frame: BoardFrame | null): GtmOffer => {
+// The offer as the copy inside a frame reads it: the frame's own values over the product's (a fork's change).
+export const offerIn = (offer: OfferLines, frame: BoardFrame | null): OfferLines => {
   const own = frame?.values;
   if (!own) return offer;
   const keys = Object.keys(own) as FrameValue[];
-  return keys.reduce<GtmOffer>((o, k) => (own[k] === undefined ? o : { ...o, [k]: own[k] }), offer);
+  return keys.reduce<OfferLines>((o, k) => (own[k] === undefined ? o : { ...o, [k]: own[k] }), offer);
 };
 
 // A lapsed approval comes back with `approved` null (src/truth/assets.ts), so `lapsed` is read first.
@@ -284,16 +282,16 @@ export const resolveCard = (n: ArchNode, i: CardsInput): BoardCard => {
       if (v.startsWith("subject:")) {
         const sub = (i.subjects ?? []).find((x) => x.id === v.slice(8) || x.mergedFrom?.some((m) => m.id === v.slice(8)));
         if (!sub) return missing("named", `“${v.slice(8)}” isn't one of the product's people or companies any more.`);
-        return { ...base, kind: "named", value: v, label: sub.name, reads: sub.about ?? "", own: false, usedBy: [], proof: null };
+        return { ...base, kind: "named", value: v, label: sub.name, reads: sub.about ?? "", usedBy: [], proof: null };
       }
       const usedBy = i.assets.filter((a) => names(`${a.title}\n${a.body}`, v)).map((a) => a.id);
       if (v.startsWith("fact:")) {
         const c = i.claims.find((x) => x.id === v.slice(5));
         if (!c) return missing("named", `The fact “${v.slice(5)}” is gone.`);
-        return { ...base, kind: "named", value: v, label: c.id, reads: c.text, own: false, usedBy, proof: c.status };
+        return { ...base, kind: "named", value: v, label: c.id, reads: c.text, usedBy, proof: c.status };
       }
       const k = v as "promise" | "price" | "offer";
-      return { ...base, kind: "named", value: v, label: NAMED_LABEL[k], reads: i.offer[k], own: i.offer.own.includes(k), usedBy, proof: k === "price" ? (priceProofOf(i.offer.price, i.claims)?.status ?? null) : null };
+      return { ...base, kind: "named", value: v, label: NAMED_LABEL[k], reads: i.offer[k], usedBy, proof: k === "price" ? (priceProofOf(i.offer.price, i.claims)?.status ?? null) : null };
     }
     case "copy": {
       const a = i.assets.find((x) => x.id === n.copy);

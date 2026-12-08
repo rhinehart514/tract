@@ -124,7 +124,7 @@ const call = async (name: string, args: Record<string, unknown>) => {
 };
 const board = () => gtm.truth.architecture("alpha");
 const look = (viewport: { x: number; y: number; w: number; h: number; zoom: number } | null, extra: Record<string, unknown> = {}) =>
-  gtm.views.set("alpha", { page: "production", mode: "think", layout: "map", viewport, screen: [1440, 900], selection: [], card: null, ...extra }, "http://127.0.0.1:4317");
+  gtm.views.set("alpha", { mode: "think", layout: "map", viewport, screen: [1440, 900], selection: [], card: null, ...extra }, "http://127.0.0.1:4317");
 
 beforeEach(async () => {
   gtm = await createGtm(await memoryStore());
@@ -168,7 +168,7 @@ describe("get_view", () => {
 
   it("says plainly why there's no picture instead of failing (e2e/agent-view.spec.ts takes a real one)", async () => {
     // Nothing is served at this view's origin here: the reason comes back, and the rest of the view with it.
-    await gtm.views.set("alpha", { page: "production", mode: "run", layout: "map", viewport: { x: 0, y: 0, w: 800, h: 500, zoom: 1 }, screen: [1440, 900], selection: [], card: null }, "");
+    await gtm.views.set("alpha", { mode: "run", layout: "map", viewport: { x: 0, y: 0, w: 800, h: 500, zoom: 1 }, screen: [1440, 900], selection: [], card: null }, "");
     const v = await call("get_view", { picture: true });
     expect(v.picture).toBeUndefined();
     expect(v.problem).toMatch(/loopback/);

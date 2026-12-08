@@ -7,7 +7,7 @@
 // product, and what it's betting. Below 1024px it stacks into lists.
 
 import { AnimatePresence } from "motion/react";
-import { ArrowUp, ChevronDown, Layers, Search, Undo2, X } from "lucide-react";
+import { ArrowUp, Layers, Search, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMedia } from "@/hooks/useMedia";
 import { useKeys } from "@/hooks/useKeys";
@@ -16,12 +16,11 @@ import { hintLearned, hintUsed } from "@/lib/hints";
 import { BOARD_LAYOUTS, BOARD_MODES, LAYOUT_LABEL, readPref, writePref, type BoardLayout, type BoardMode } from "@/lib/boardview";
 import type { ContextTarget } from "@/components/signature/FreeCanvas";
 import { AddButton, AddCopy, EmptyBoard, NoteEditor } from "./board/parts";
-import { InboxList, LayersList, PagesList } from "./board/Panels";
+import { InboxList, LayersList } from "./board/Panels";
 import { ChangeReview } from "./board/ChangeReview";
 import { RunReviewSheet } from "./board/RunReview";
 import { pictureView, useReportView } from "@/lib/seenview";
 import { InboxDeck } from "./board/InboxDeck";
-import { Compare } from "./board/Compare";
 import { History, type HistoryRow } from "./board/History";
 import { awayLongEnough, CatchUp, lastSeen, LOOKED_MS, markSeen, sinceWords, type CatchUpStep } from "./board/CatchUp";
 import { CommandPalette, type PaletteItem } from "./board/CommandPalette";
@@ -44,7 +43,6 @@ import { lensLabel } from "./story/lens";
 import { modalOpen, typing } from "@/components/patterns/FloatPanel";
 import { ConfirmDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet } from "@/components/ui/sheet";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { toast } from "@/components/ui/toast";
@@ -114,7 +112,7 @@ type Pop = "queue" | "talk" | "copy" | "facts" | "blocking" | null;
 
 // Every key the board answers to, grouped the way you'd reach for them. "?" opens it.
 const KEYS: [string, [string, string][]][] = [
-  ["Find and ask", [["Right-click", "Every action for what's under the pointer, with its key"], ["⌘K or /", "Find a card, GTM, fact or command (History, Compare, Keys too)"], ["A", "Ask Claude about what's selected"], ["B", "The bet (then K, T or X to make the call)"], ["G", "Only what blocks the bet stays bright"], ["?", "These keys"]]],
+  ["Find and ask", [["Right-click", "Every action for what's under the pointer, with its key"], ["⌘K or /", "Find a card, fact or command (History and Keys too)"], ["A", "Ask Claude about what's selected"], ["B", "The bet (then K, T or X to make the call)"], ["G", "Only what blocks the bet stays bright"], ["?", "These keys"]]],
   ["Claude's change", [["Tab or K", "Keep it"], ["U", "Undo it"], ["⌘Z", "Undo your last edit, then Claude's change"]]],
   ["Cards", [["Click, Shift-click", "Select, add to the selection"], ["Double-click", "Edit it where it sits"], ["Enter", "Open it in the Card tab"], ["Alt + arrows", "Jump to the next card that way"], ["Arrows", "Nudge (Shift for 10)"], ["⌫", "Delete"]]],
   ["Board", [["V, H, C, N", "Select, pan, card, comment"], ["F", "Frame the selection"], ["⇧1, ⇧2", "Fit everything, fit the selection"], ["⌘ + / ⌘ −", "Zoom; zoomed out, frames show their totals (or Overview in the zoom menu)"]]],
@@ -261,13 +259,12 @@ export function ProductView({
   const [tab, setTab] = useState<"card" | "claude" | "activity">(() => view.tab ?? "claude");
   const [inboxOpen, setInboxOpen] = useState<string | null>(() => view.inbox);
   const [palette, setPalette] = useState(false);
-  const [comparing, setComparing] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   // What the person is looking at, told to the server for agents (get_view); a picture opens at ?view=.
   // And the run whose review sheet is open.
   const [picturing] = useState(() => pictureView());
-  const reportView = useReportView(ws.product, { page: ws.page, mode, layout, selection, card: tab === "card" && selection.length === 1 ? (selection[0] ?? null) : null }, picturing !== null);
+  const reportView = useReportView(ws.product, { mode, layout, selection, card: tab === "card" && selection.length === 1 ? (selection[0] ?? null) : null }, picturing !== null);
   const [reviewing, setReviewing] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ target: ContextTarget; x: number; y: number } | null>(null);
   const [zoomedOut, setZoomedOut] = useState(false);
@@ -344,7 +341,7 @@ export function ProductView({
   };
   const races = useRaces(ws.product, onReload, setError, serverStep);
   // A frame forked with one value changed (its step undoes like a race's), and shipped through its drawer.
-  const frameShip = useFrameShip({ ws, onReload, onError: setError, onStep: serverStep, onFocus: (id) => canvas.current?.focus(id) });
+  const frameShip = useFrameShip({ ws, offer, onReload, onError: setError, onStep: serverStep, onFocus: (id) => canvas.current?.focus(id) });
   // A toast says what changed, with Undo; a quiet edit (a move, a rename) takes any toast
   // away, so an Undo button only ever undoes the latest edit.
   // `from`: the board this edit replaces, when it isn't the one on screen (going back from a replay).
@@ -932,7 +929,6 @@ export function ProductView({
   const [checked, setChecked] = useState<{ for: Workspace; checks: GtmChecks } | null>(null);
   const checks = checked && checked.for === ws ? checked.checks : ws.checks;
   const [checksOpen, setChecksOpen] = useState(() => view.look);
-  const [gtmOpen, setGtmOpen] = useState(false);
   // A link or Back changed what the panels show: follow it. Then the address follows the panels.
   const [viewSeen, setViewSeen] = useState(view);
   if (view !== viewSeen) {
@@ -1031,7 +1027,6 @@ export function ProductView({
     { id: "talk", label: "Conversation", run: () => setPop("talk") },
     { id: "note", label: "New comment", keys: "N", run: () => canvas.current?.place("note") },
     { id: "tidy", label: "Tidy into frames", run: () => canvas.current?.tidy() },
-    ...(ws.pages.length > 1 ? [{ id: "compare", label: "Compare GTMs", run: () => setComparing(true) }] : []),
     { id: "history", label: "History: undo to any point", run: () => setHistoryOpen(true) },
     { id: "overview", label: "Overview: zoom out to each frame's totals", keys: "⌘−", run: () => canvas.current?.overview() },
     { id: "ask", label: "Ask Claude about what's selected", keys: "A", run: () => askAboutSelection() },
@@ -1049,8 +1044,6 @@ export function ProductView({
     { id: "checks", label: `Checks: ${checks.status === "pass" ? "all pass" : `${checks.checks.length} to look at`}`, run: () => setChecksOpen(true) },
     { id: "activity", label: "Activity: every write and run", run: () => setTab("activity") },
     { id: "replay", label: "Replay today", run: startReplay },
-    { id: "gtms", label: `GTMs: ${ws.pages.length > 1 ? "open, add, rename" : "add one to try something"}`, run: () => setGtmOpen(true) },
-    { id: "fork", label: "Fork this GTM to try something", run: () => void api.addPage(ws.product, `${ws.pages.find((x) => x.id === ws.page)?.name ?? "Main"} (fork)`, true).then(onReload, (e: Error) => setError(e.message)) },
     { id: "settings", label: "Settings", run: onTools },
     { id: "start", label: "Start another product", run: onStart },
   ];
@@ -1294,8 +1287,7 @@ export function ProductView({
 
   // ---------------------------------------------------------------- wide: the pen.dev layout
 
-  const page = ws.pages.find((p) => p.id === ws.page) ?? null;
-  const gtmName = page?.name ?? "Main";
+  const gtmName = offer?.name || ws.product;
   const running = ws.requests.filter((r) => r.status === "running");
   // The waiting item open in the right panel (from the Inbox or a pin on a card).
   const inboxItem = ws.waiting.find((t) => t.id === inboxOpen) ?? null;
@@ -1373,7 +1365,7 @@ export function ProductView({
     void api.setThingsLayout(ws.product, to).catch((e: Error) => setError(`Couldn't keep where you put it: ${e.message}`));
   };
 
-  // ⌘K: cards, GTMs, facts and commands, each with a preview.
+  // ⌘K: cards, facts and commands, each with a preview.
   const paletteItems: PaletteItem[] = [
     ...cards
       .filter((c) => c.node.kind !== "note")
@@ -1397,25 +1389,6 @@ export function ProductView({
           },
         };
       }),
-    ...ws.pages.map(
-      (p): PaletteItem => ({
-        id: `gtm-${p.id}`,
-        group: "GTMs",
-        label: p.id === ws.page ? `${p.name} (open)` : `Open GTM: ${p.name}`,
-        meta: p.bet?.says || plural(p.cards, "card"),
-        icon: "gtm",
-        preview: (
-          <div className="w-full max-w-[280px] space-y-1 text-center">
-            <p className="text-sm font-medium">{p.name}</p>
-            <p className="text-xs text-muted-foreground">{p.bet?.says || "No bet yet"}</p>
-            <p className="text-xs text-muted-foreground">{plural(p.cards, "card")}</p>
-          </div>
-        ),
-        run: () => {
-          if (p.id !== ws.page) void api.openPage(ws.product, p.id).then(onReload, (e: Error) => setError(e.message));
-        },
-      }),
-    ),
     // The offer: what it promises and what it costs, so "price" or "offer" finds it.
     ...(offer && (offer.offer || offer.price)
       ? [
@@ -1872,7 +1845,7 @@ export function ProductView({
   const start = ws.waiting[0] && ws.waiting[0].id !== "bet" ? ws.waiting[0] : null;
   const betCard = (proposal: typeof ws.countProposal) =>
     bet ? (
-      <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} byRef={ws.betCount} proposal={proposal}>
+      <BetCard key={ws.product} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} byRef={ws.betCount} proposal={proposal}>
         {ws.pulls.last || ws.betCount || ws.assets.some((x) => x.published || x.delivered) ? <ResultsPull product={ws.product} pulls={ws.pulls} onPulled={onReload} /> : null}
       </BetCard>
     ) : null;
@@ -1930,7 +1903,7 @@ export function ProductView({
                   <p className="text-xs text-muted-foreground">Or write your own below.</p>
                 </div>
               )}
-              <BetSentence key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} onSaved={onReload} />
+              <BetSentence key={ws.product} product={ws.product} bet={bet} onSaved={onReload} />
               {editingBet && (
                 <Button size="sm" variant="ghost" onClick={() => setEditingBet(false)}>
                   Done
@@ -1973,41 +1946,11 @@ export function ProductView({
   if (wide)
     return (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {/* The top bar, after pen.dev: which product and GTM with its numbers beside it, the view, and
-            one pill for everything that needs a look. The GTMs and the file open from the GTM's name. */}
+        {/* The top bar, after pen.dev: which product with its numbers beside it, the view, and one pill
+            for everything that needs a look. */}
         <header className="grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-border bg-background pr-3 pl-2">
           <div className="flex min-w-0 items-center gap-1">
             {switcher}
-            {/* The GTM's name and its list show once there's more than one, or when ⌘K asks for them. */}
-            {(ws.pages.length > 1 || gtmOpen) && (
-              <>
-            <span className="text-sm text-border" aria-hidden="true">
-              /
-            </span>
-            <Popover open={gtmOpen} onOpenChange={setGtmOpen}>
-              <PopoverTrigger aria-label={`GTM: ${gtmName}`} className="flex h-7 shrink-0 items-center gap-1 rounded-item px-1.5 text-sm font-medium text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection data-popup-open:bg-muted">
-                <span className="max-w-[18ch] truncate">{gtmName}</span>
-                <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
-              </PopoverTrigger>
-              <PopoverContent title="GTMs" hideTitle align="start" className="w-72">
-                <PagesList
-                  ws={ws}
-                  onOpened={() => setGtmOpen(false)}
-                  onChanged={() => {
-                    select([]);
-                    openInbox(null);
-                    onReload();
-                  }}
-                  onError={setError}
-                />
-                <p className="flex items-center gap-1.5 border-t border-border px-4 py-2.5 text-[11px] text-muted-foreground">
-                  <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
-                  Saved to <span className="font-mono">{ws.file}</span>, read by your coding agent
-                </p>
-              </PopoverContent>
-            </Popover>
-              </>
-            )}
             {!think && (
               <>
                 <span className="mx-1 h-4 w-px shrink-0 bg-border" aria-hidden="true" />
@@ -2091,7 +2034,7 @@ export function ProductView({
               ) : (
                 <FreeCanvas
                   handle={canvas}
-                  fitKey={`${ws.product}/${ws.page}/${layout}`}
+                  fitKey={`${ws.product}/${layout}`}
                   fitTop={104}
                   onView={reportView}
                   start={picturing}
@@ -2248,19 +2191,6 @@ export function ProductView({
             )}
           </aside>
         </div>
-        <Sheet open={comparing} onOpenChange={setComparing} title={`Compare ${plural(ws.pages.length, "GTM")}`} className="max-w-3xl">
-          <Compare
-            pages={ws.pages}
-            open={ws.page}
-            product={ws.product}
-            groups={ws.subjects.filter((x) => x.kind === "audience").map((x) => ({ id: x.id, name: x.name }))}
-            onChanged={onReload}
-            onOpen={(id) => {
-              setComparing(false);
-              if (id !== ws.page) void api.openPage(ws.product, id).then(onReload, (e: Error) => setError(e.message));
-            }}
-          />
-        </Sheet>
         {menu && (() => {
           const m = menuActions(menu.target);
           return <ContextMenu x={menu.x} y={menu.y} title={m.title} actions={m.actions} onClose={() => setMenu(null)} />;
@@ -2319,22 +2249,6 @@ export function ProductView({
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
-        {ws.pages.length > 1 && (
-          <nav aria-label="GTMs" className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-border px-4 py-2.5">
-            {ws.pages.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                aria-current={p.id === ws.page ? "page" : undefined}
-                onClick={() => p.id !== ws.page && void api.openPage(ws.product, p.id).then(onReload, (e: Error) => setError(e.message))}
-                className={cn("flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-selection", p.id === ws.page ? "bg-foreground font-medium text-background" : "bg-muted text-foreground")}
-              >
-                {p.name}
-                {p.bet?.of && (p.bet.n !== null || p.bet.tally.length > 0) ? <span className={cn("text-[11px] tabular-nums", p.id === ws.page ? "text-background/70" : "text-muted-foreground")}>{p.bet.n ?? 0}/{p.bet.of}</span> : null}
-              </button>
-            ))}
-          </nav>
-        )}
         {/* Every item that waits, the bet too (its Write it goes to the sentence just below), so the
             deck's count is the one on the product's tab. */}
         <section aria-label="Waiting on you" className="shrink-0 space-y-2 border-b border-border px-4 py-4">
@@ -2346,7 +2260,7 @@ export function ProductView({
         {/* A bet under test is counted on its card, on a phone too: "Count it" in the deck brings you here. */}
         {bet?.stage === "testing" && bet.says && (
           <div className="border-b border-border px-4 py-4">
-            <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} byRef={ws.betCount} proposal={ws.countProposal} />
+            <BetCard key={ws.product} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} byRef={ws.betCount} proposal={ws.countProposal} />
           </div>
         )}
         {(errorLine || trail) && (

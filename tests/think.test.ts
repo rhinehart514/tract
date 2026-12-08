@@ -183,7 +183,6 @@ describe("tract context", () => {
       promise: "Your agent builds each client what they need.",
       buyer: "Agency owners",
       bet: { says: "Agencies pay", pass: "3 paying", by: "2027-02-01", n: 1 },
-      gtm: "Main",
       notes: Array.from({ length: 30 }, (_, i) => ({ label: `Note ${i}`, by: i % 2 ? "claude" : "you", on: i % 2 ? "Homepage" : null, act: i % 2 ? "Park it" : null })),
       openings,
     });

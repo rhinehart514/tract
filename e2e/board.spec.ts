@@ -408,11 +408,18 @@ test("Settings opens from the portfolio home, with a product's tools to pick", a
   await expect(sheet.getByRole("region", { name: "You" })).toBeVisible();
 });
 
-test("the GTM's name and the replay and checkpoint controls stay out of the way with one GTM", async ({ page }) => {
+test("there's one board: no GTM switcher, no checkpoints, and replay stays in ⌘K", async ({ page }) => {
   await expect(page.getByRole("button", { name: /^GTM:/ })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "GTMs" })).toHaveCount(0);
   await page.getByRole("tab", { name: /^Activity/ }).click();
   await expect(page.getByRole("button", { name: "Replay today" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Checkpoints" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Find", exact: true }).click();
+  for (const gone of ["Compare GTMs", "Checkpoints", "Save a checkpoint", "Fork this GTM"]) {
+    await page.getByRole("combobox").fill(gone);
+    await expect(page.getByRole("option", { name: new RegExp(`^${gone}`) })).toHaveCount(0);
+  }
+  await page.keyboard.press("Escape");
   await page.getByRole("tab", { name: /^Claude/ }).click();
 });
 

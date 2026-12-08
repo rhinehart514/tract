@@ -11,7 +11,7 @@ import { createGtm, type Gtm } from "../src/app.ts";
 import { resolveCards } from "../src/core/cards.ts";
 import { boardChecks, scopeCards, type FlagInput } from "../src/core/flagchecks.ts";
 import { hardcodedValues } from "../src/core/ripple.ts";
-import type { GtmOffer } from "../src/core/offers.ts";
+import type { OfferLines } from "../src/core/offers.ts";
 import type { ArchNode, Architecture, Asset, Claim, Offer } from "../src/core/types.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { memoryStore } from "../src/shared/store.ts";
@@ -19,14 +19,13 @@ import { memoryStore } from "../src/shared/store.ts";
 // ------------------------------------------------------------------ pure checks
 
 const asset = (over: Partial<Asset> & { id: string }): Asset => ({
-  kind: "post", card: null, title: "", body: "", file: null, approved: null, published: null, suggested: null, hash: "h", to: null, replies: [], delivered: null, gtm: null,
+  kind: "post", card: null, title: "", body: "", file: null, approved: null, published: null, suggested: null, hash: "h", to: null, replies: [], delivered: null,
   shown: { title: over.title ?? "", body: over.body ?? "" }, reads: "r", values: [], lapsed: [], items: [], template: null, pr: null, ...over,
 });
 const claim = (id: string, text: string, status: Claim["status"] = "verified"): Claim => ({ id, text, anchor: { kind: "file", raw: "src/a.ts", path: "src/a.ts" }, status, confirmedExcerpt: "x", currentExcerpt: "x" });
-const gtm0: GtmOffer = { id: "production", name: "Main", promise: "Undo any change your agent makes in one click", offer: "One plan for every product you run", price: "$19 a month", audiences: [], own: [] };
+const gtm0: OfferLines = { promise: "Undo any change your agent makes in one click", offer: "One plan for every product you run", price: "$19 a month", audiences: [] };
 const offer = (over: Partial<Offer> = {}): Offer => ({
   product: "alpha", name: "Alpha", primaryPromise: gtm0.promise, pillars: [], audiences: [], offer: gtm0.offer, price: gtm0.price, disqualifiers: [],
-  gtms: [gtm0, { id: "teams", name: "Teams", promise: gtm0.promise, offer: gtm0.offer, price: "$49 a month", audiences: [], own: ["price"] }],
   claims: [], pricingTiers: [], held: [], rules: [], bet: null, version: "v", dir: "/x", ...over,
 });
 const node = (id: string, over: Partial<ArchNode>): ArchNode => ({ id, kind: "note", label: id, on: "f1", at: [0, 0], ...over });
@@ -63,21 +62,19 @@ describe("the board's checks", () => {
     expect(flags[0]?.says).toMatch(/349 chars where this frame fits 280: 69 chars over/);
   });
 
-  it("coherence: one value read two ways, a contradiction, another GTM's value, a lapsed approval", () => {
+  it("coherence: one value read two ways, a contradiction, a lapsed approval", () => {
     const claims = [claim("approval", "The owner approves every change before it goes live")];
     const here = asset({ id: "here", body: "Only {price}.", shown: { title: "", body: "Only $19 a month." }, values: [{ id: "price", text: "$19 a month" }] });
-    const there = asset({ id: "there", gtm: "teams", body: "Only {price}.", shown: { title: "", body: "Only $49 a month." }, values: [{ id: "price", text: "$49 a month" }] });
+    const there = asset({ id: "there", body: "Only {price}.", shown: { title: "", body: "Only $49 a month." }, values: [{ id: "price", text: "$49 a month" }] });
     const against = asset({ id: "against", body: "Changes go live without the owner approving them.", lapsed: [{ id: "price", was: "$9", now: "$19 a month" }] });
-    const named = asset({ id: "named", body: "Teams pay {price.teams}." });
-    const nodes = [node("a", { kind: "copy", copy: "here", frame: "x-post" }), node("b", { kind: "copy", copy: "there", frame: "x-post" }), node("c", { kind: "copy", copy: "against", frame: "x-post" }), node("d", { kind: "copy", copy: "named", frame: "x-post" })];
-    const flags = boardChecks(inputOf(nodes, [here, there, against, named], claims), all, ["coherence"]);
+    const nodes = [node("a", { kind: "copy", copy: "here", frame: "x-post" }), node("b", { kind: "copy", copy: "there", frame: "x-post" }), node("c", { kind: "copy", copy: "against", frame: "x-post" })];
+    const flags = boardChecks(inputOf(nodes, [here, there, against], claims), all, ["coherence"]);
     const on = (card: string) => flags.filter((f) => f.card === card).map((f) => f.says);
-    // The card reading another GTM's price is the one flagged, citing the one that reads it right.
+    // The card reading a price other than the product's is the one flagged, citing the one that reads it right.
     expect(on("a")).toEqual([]);
     expect(on("b")).toEqual([expect.stringMatching(/Reads \{price\} as “\$49 a month”; .* reads it as “\$19 a month”/)]);
     expect(flags.find((f) => f.card === "b")?.cites).toEqual(["b", "a", "there"]);
     expect(on("c")).toEqual(expect.arrayContaining([expect.stringMatching(/may say the opposite of the fact/), expect.stringMatching(/Approved when \{price\} read “\$9”/)]));
-    expect(on("d")).toEqual([expect.stringMatching(/Names \{price\.teams\}, the price of the Teams GTM/)]);
   });
 
   it("hygiene: the product's rules, craft advice, and a value typed out where {price} would follow it", () => {

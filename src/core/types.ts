@@ -2,8 +2,6 @@
 // so the server, the MCP and the web app all speak exactly the same shapes.
 // See GLOSSARY.md for what each term means.
 
-import type { GtmOffer, OfferField } from "./offers.ts";
-
 // ---------------------------------------------------------------- Product Truth
 
 export const CLAIM_STATUSES = ["verified", "stale", "removed", "unverified"] as const;
@@ -226,8 +224,6 @@ export interface Offer {
   // What it costs, in words ("$295 a year"). Blank when the product hasn't said.
   price: string;
   disqualifiers: string[];
-  // Each GTM's offer (docs/adr/0013), with the base filled in where it sets nothing.
-  gtms: GtmOffer[];
   // Facts only: what copy may say. Beliefs, assumptions and decisions are in `held`.
   claims: Claim[];
   pricingTiers: Claim[];
@@ -387,7 +383,7 @@ export interface BoardFrame {
   at: [number, number];
   size: [number, number];
   area?: Area;
-  // Values this frame sets for the copy inside it, instead of the GTM's ({price} reads "$29" here only):
+  // Values this frame sets for the copy inside it, instead of the product's ({price} reads "$29" here only):
   // how a fork changes one value (docs/adr/0023). Keyed by value: promise, price, offer.
   values?: Partial<Record<FrameValue, string>>;
   // The frame it was forked from.
@@ -396,19 +392,6 @@ export interface BoardFrame {
 // The values a frame can set for itself.
 export const FRAME_VALUES = ["promise", "price", "offer"] as const;
 export type FrameValue = (typeof FRAME_VALUES)[number];
-
-// One page of a product's file: a GTM of its own, with its own board.
-export interface PageInfo {
-  id: string;
-  name: string;
-  cards: number;
-  // Its bet, short: what it says, its stage, how far the test has got (n of `of`), and the date that decides it.
-  // `tally` and `start` let the list and Compare show its pace and its line.
-  bet: { says: string; stage: Stage; n: number | null; of: number | null; by: string; pass: string; tally: { on: string; n: number }[]; start: string | null; per?: "week" | null } | null;
-  // Its offer: its own promise, price, offer line and groups of buyers, the product's where it sets none.
-  // `own`: the fields it sets itself.
-  offer: { promise: string; price: string; offer: string; audiences: { id: string; who: string }[]; own: OfferField[] };
-}
 
 // One change Claude made to the board, by card id: what it added, changed and removed, and the
 // cards of yours it would have changed but left alone.
@@ -544,9 +527,6 @@ export interface Asset {
   replies: number[];
   // A post or email the person sent themselves: through Gmail drafts, or copied and posted.
   delivered: { via: "gmail" | "copied"; on: string; hash: string } | null;
-  // The GTM it's for (a page id): it's checked against that GTM's offer. Null: copy from before GTMs had
-  // their own offers, checked against the product's.
-  gtm: string | null;
   // The words as they read, with every named value ({price}, {fact-id}) filled in, and their hash.
   shown: { title: string; body: string };
   reads: string;
@@ -581,9 +561,6 @@ export interface AssetItem {
 
 export interface Workspace {
   product: string;
-  // The GTMs in this product's file, and the one that's open: its board is `architecture`.
-  pages: PageInfo[];
-  page: string;
   // The .tract file's name, as it sits in the repo.
   file: string;
   architecture: Architecture;
@@ -650,7 +627,7 @@ export interface Workspace {
 
 // A subject as readers see it: where it's referenced, and the local company record it matches by domain.
 export interface SubjectView extends Subject {
-  // Card ids that show it, on the open GTM.
+  // Card ids that show it, on the board.
   cards: string[];
   // Rule ids scoped to it.
   rules: string[];

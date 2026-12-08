@@ -1,5 +1,4 @@
-// An offer per GTM, seen in the app: Compare shows and changes each GTM's own offer, and copy that
-// names {price} reads filled in, asks for a fresh look when the price changes, approves a template
+// The offer seen in the app: copy that names {price} reads filled in, asks for a fresh look when the price changes, approves a template
 // once after its sample, and offers a pull request beside the direct write.
 // TRACT_SHOTS=1 also saves the screens under docs/explorations/ux/shots/offer-per-gtm/.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -13,10 +12,6 @@ const REPO = `${RUN_DIR}strelva`;
 const FILE = `${REPO}/strelva.tract`;
 const SHOTS = fileURLToPath(new URL("../docs/explorations/ux/shots/offer-per-gtm/", import.meta.url));
 const storeOf = () => connectStore(`${RUN_DIR}tract.pg`, { sqlite: `${RUN_DIR}tract.db` });
-const fileHas = (text: string | RegExp) => {
-  const f = readFileSync(FILE, "utf8");
-  return typeof text === "string" ? f.includes(text) : text.test(f);
-};
 const shot = async (target: Page | Locator, name: string) => {
   if (process.env.TRACT_SHOTS) await target.screenshot({ path: `${SHOTS}${name}.png`, animations: "disabled" });
 };
@@ -37,49 +32,14 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterAll(() => writeFileSync(FILE, original));
 
-// A ⌘K command, run by name: the GTMs list and Compare live there while a product has one GTM.
-const command = async (page: Page, name: string) => {
-  await page.getByRole("button", { name: "Find", exact: true }).click();
-  await page.getByRole("combobox").fill(name);
-  await page.getByRole("option", { name: new RegExp(`^${name}`) }).first().click();
-};
-
-test("Compare shows each GTM's offer, and changes one in place", async ({ page }) => {
-  await command(page, "GTMs:");
-  await page.getByRole("button", { name: "New GTM" }).click();
-  await page.getByRole("menuitem", { name: /Blank GTM/ }).click();
-  await page.getByLabel("GTM name").fill("Solo developers");
-  await page.getByLabel("GTM name").press("Enter");
-  await expect.poll(() => fileHas("name: Solo developers"), { timeout: 5000 }).toBe(true);
-
-  if (await page.getByRole("region", { name: "GTMs" }).isVisible()) await page.keyboard.press("Escape");
-  await command(page, "Compare GTMs");
-  const compare = page.getByRole("dialog", { name: /^Compare 2 GTMs/ });
-  const solo = compare.getByRole("region", { name: "Solo developers" });
-  await expect(solo.getByText("The product's offer")).toBeVisible();
-  await solo.getByRole("button", { name: "Change" }).click();
-  const form = solo.getByRole("form", { name: "Offer for Solo developers" });
-  await form.getByLabel("Promise").fill("Ship client changes safely, on your own.");
-  await form.getByLabel("Price").fill("$49 a month");
-  await form.getByRole("button", { name: "Freelance developers" }).click();
-  await shot(compare, "compare-editing");
-  await form.getByRole("button", { name: "Save for this GTM" }).click();
-
-  await expect(solo.getByText("Its own promise, buyers and price")).toBeVisible();
-  await expect(solo.getByText("$49 a month")).toBeVisible();
-  await expect(compare.getByRole("region", { name: "Main" }).getByText("The product's offer")).toBeVisible();
-  await expect.poll(() => fileHas(/offer:\n\s+promise: Ship client changes safely, on your own\.\n\s+audiences:\n\s+- freelancers\n\s+price: \$49 a month/), { timeout: 5000 }).toBe(true);
-  await shot(compare, "compare");
-});
-
 test("copy names {price}, reads filled in, and asks for a fresh look when the price changes", async ({ page }) => {
   const gtm = await createGtm(await storeOf());
   try {
-    await gtm.truth.setGtmOffer("strelva", "main", { price: "$49 a month" });
+    await gtm.truth.setOffer("strelva", { price: "$49 a month" });
     await gtm.assets.save("strelva", "pricing", { kind: "pricing", card: "home", title: "One plan", body: "{price} per agency. Nothing goes live without the owner's yes on the exact version they saw.", file: "content/pricing.md" });
     const a = (await gtm.assets.list("strelva")).find((x) => x.id === "pricing");
     await gtm.assets.approve("strelva", "pricing", a?.hash ?? "", "Short on purpose", a?.reads);
-    await gtm.truth.setGtmOffer("strelva", "main", { price: "$59 a month" });
+    await gtm.truth.setOffer("strelva", { price: "$59 a month" });
     await page.reload();
     await page.getByRole("button", { name: /^One plan/ }).first().click();
     const copy = page.locator('aside[role="dialog"]');

@@ -11,7 +11,7 @@ import { boardLink, ensureApp } from "../server/launch.ts";
 import { ArchitectureSchema } from "../truth/architecture.ts";
 import { slugOf, startRepo } from "../truth/start.ts";
 import { SHIP_STEPS, STATUS_STEPS, THINK_STEPS, startSteps } from "./prompts.ts";
-import { ASSET_KIND_LABEL, ASSET_KINDS, CONFIDENCES, ENTITY_KINDS, RULE_KINDS, SIGNAL_KINDS } from "../core/types.ts";
+import { ASSET_KIND_LABEL, ASSET_KINDS, CONFIDENCES, ENTITY_KINDS, MAIN_PAGE, RULE_KINDS, SIGNAL_KINDS } from "../core/types.ts";
 import { briefClaimId } from "../truth/index.ts";
 import { proposalChanges } from "../core/ripple.ts";
 import { agentName } from "../canvas/activity.ts";
@@ -86,7 +86,6 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     current.set(product, id);
     return id;
   };
-  const pageOf = async (product: string) => (await gtm.truth.pages(product)).page;
   // The reds and ambers after a write, so an agent sees what it broke without asking.
   const checkLine = async (product: string) => {
     const c = await gtm.checks(product);
@@ -320,7 +319,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     {
       title: "Suggest public copy",
       description:
-        "Suggest words that go out for the product: the hero, pricing, a page, the changelog, a post, or an email (including a reply to someone who said something: pass their signal ids as replies, and for an email their address as to). It waits beside the current words until a person accepts or rejects it; you never change the copy itself, and nothing publishes or sends without their approval; the person sends posts and emails themselves. To start new copy, give a new asset_id (lowercase-with-dashes) with its kind and, if it belongs to a card, the card's id. Write the finished words in plain language, using the facts as they're worded (get_offer) and the buyers' own words where you have them (get_signals). Name facts and prices instead of copying them: {fact-id} for a fact, {price}, {promise} and {offer} for the open GTM's offer lines, {price.<gtm id>} for another GTM's. They stay references and are filled in when the words are read, published or sent, so a price change reaches every line that names it. For one email or post filled in for many people, give items (each with to and its words in with) and write {item.name} where each one's words go; the person approves the template once after reading a sample, and every item is still checked. For a hero, page or email the title is the headline or subject; don't repeat it in the body. Words over a hard limit (a post meant for X past 280, named so by its id, title or card) or with a name left in braces aren't offered: the call fails with what to fix, so fix it and suggest again. The result lists the other checks the words fail: if any are there (a fact said differently), fix them and suggest again once. Say in `why` what changed and what it's grounded in.",
+        "Suggest words that go out for the product: the hero, pricing, a page, the changelog, a post, or an email (including a reply to someone who said something: pass their signal ids as replies, and for an email their address as to). It waits beside the current words until a person accepts or rejects it; you never change the copy itself, and nothing publishes or sends without their approval; the person sends posts and emails themselves. To start new copy, give a new asset_id (lowercase-with-dashes) with its kind and, if it belongs to a card, the card's id. Write the finished words in plain language, using the facts as they're worded (get_offer) and the buyers' own words where you have them (get_signals). Name facts and prices instead of copying them: {fact-id} for a fact, {price}, {promise} and {offer} for the offer lines (a frame's own, for copy inside it). They stay references and are filled in when the words are read, published or sent, so a price change reaches every line that names it. For one email or post filled in for many people, give items (each with to and its words in with) and write {item.name} where each one's words go; the person approves the template once after reading a sample, and every item is still checked. For a hero, page or email the title is the headline or subject; don't repeat it in the body. Words over a hard limit (a post meant for X past 280, named so by its id, title or card) or with a name left in braces aren't offered: the call fails with what to fix, so fix it and suggest again. The result lists the other checks the words fail: if any are there (a fact said differently), fix them and suggest again once. Say in `why` what changed and what it's grounded in.",
       inputSchema: z.object({
         product: z.string(),
         asset_id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,60}$/),
@@ -347,9 +346,9 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       const runId = await runOf(a.product, agent, a.request_id);
       const asset = await gtm.assets.suggest(a.product, a.asset_id, { kind: a.kind, card: a.card ?? null, file: a.file ?? null, to: a.to ?? null, replies: a.replies, items: a.items, title: a.title, body: a.body, why: a.why, by: a.agent, run: runId });
       if (a.request_id) await gtm.requests.attach(a.request_id, `Suggested new words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}: ${a.why}`, a.agent);
-      const page = await pageOf(a.product);
+      const page = MAIN_PAGE;
       await gtm.activity.record(a.product, { page, who: agent, kind: "copy", said: `Suggested words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}`, cards: asset.card ? [asset.card] : [], run: runId });
-      return text({ suggested: asset, failing: (await gtm.assets.verdict(a.product, { id: asset.id, kind: asset.kind, card: asset.card, gtm: asset.gtm, items: asset.items, to: asset.to, title: asset.suggested?.title ?? "", body: asset.suggested?.body ?? "" })).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
+      return text({ suggested: asset, failing: (await gtm.assets.verdict(a.product, { id: asset.id, kind: asset.kind, card: asset.card, items: asset.items, to: asset.to, title: asset.suggested?.title ?? "", body: asset.suggested?.body ?? "" })).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
     },
   );
 
@@ -358,7 +357,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     {
       title: "Get the board",
       description:
-        "The product's board, in five kinds (docs/adr/0023). architecture.nodes holds each card as stored: named (value: promise, price, offer, fact:<id>, or subject:<id> for the buyer, a rival or a partner from get_subjects), fact (claim: an id from get_offer), copy (copy: an asset id, frame: the real place it's drawn in), number (source: results for a piece of copy, a tool's reading on a card, or the bet's count), and note (a comment: its words in label, on: the card or frame it's about, act: the one thing offered about it). A card stores only its pointer. architecture.frames are named regions; a card is in the frame that holds its top-left corner, and a frame's values set promise, price or offer for the copy inside it. cards is every card as it reads, resolved from what it points at (words, frame fit, numbers, flags), so you don't resolve them yourself. wires are the lines the board draws, derived from the pointers: uses (a value to copy that names it), proves (a fact to copy that cites it, or to the value showing it), counts (copy to the number reading its results). Each card says who wrote it (by: you or claude). The product's file holds several GTMs as pages: this is the open one (page, pages). Also returns subjects, evidence (signal ids per card), readings, briefs and your last changes.",
+        "The product's board, in five kinds (docs/adr/0023). architecture.nodes holds each card as stored: named (value: promise, price, offer, fact:<id>, or subject:<id> for the buyer, a rival or a partner from get_subjects), fact (claim: an id from get_offer), copy (copy: an asset id, frame: the real place it's drawn in), number (source: results for a piece of copy, a tool's reading on a card, or the bet's count), and note (a comment: its words in label, on: the card or frame it's about, act: the one thing offered about it). A card stores only its pointer. architecture.frames are named regions; a card is in the frame that holds its top-left corner, and a frame's values set promise, price or offer for the copy inside it. cards is every card as it reads, resolved from what it points at (words, frame fit, numbers, flags), so you don't resolve them yourself. wires are the lines the board draws, derived from the pointers: uses (a value to copy that names it), proves (a fact to copy that cites it, or to the value showing it), counts (copy to the number reading its results). Each card says who wrote it (by: you or claude). Also returns subjects, evidence (signal ids per card), readings, briefs and your last changes.",
       inputSchema: z.object({
         product: z.string(),
         detail: z.array(z.enum(ARCH_DETAIL)).optional().describe("Also return these in full: results (every result by ref of the last 30 days, up to 500), requests (every request), history (every change). By default each comes as its latest few and a count, so the board reads the same size however busy the product is."),
@@ -396,7 +395,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     {
       title: "Change the board",
       description:
-        "Change the product's board: send the whole board as you want it (start from get_architecture's architecture and change it). It applies right away and the person can undo it. Cards a person wrote or edited (by: you) are never changed or removed: if you'd change one, say how in your answer instead. Card ids are lowercase-with-dashes. Every card is one of five kinds and stores only its pointer: named (value: promise, price, offer, fact:<id> or subject:<id>), fact (claim), copy (copy and frame), number (source), or note, a comment, whose label is its words and whose on is the card or frame it's about (required). To show a group of buyers, rival or partner, use a named card with value subject:<id>; to add a subject first, pass it in subjects. There are no lines to send: the board draws them from the pointers. It changes the GTM that's open (the page the person is looking at). Keep the frames you got unless the person asked you to change them; to group new cards, place them inside a frame or add one. Say in description what you changed and why, in one plain sentence. Returns what changed, and cards and wires as the board now reads.",
+        "Change the product's board: send the whole board as you want it (start from get_architecture's architecture and change it). It applies right away and the person can undo it. Cards a person wrote or edited (by: you) are never changed or removed: if you'd change one, say how in your answer instead. Card ids are lowercase-with-dashes. Every card is one of five kinds and stores only its pointer: named (value: promise, price, offer, fact:<id> or subject:<id>), fact (claim), copy (copy and frame), number (source), or note, a comment, whose label is its words and whose on is the card or frame it's about (required). To show a group of buyers, rival or partner, use a named card with value subject:<id>; to add a subject first, pass it in subjects. There are no lines to send: the board draws them from the pointers. Keep the frames you got unless the person asked you to change them; to group new cards, place them inside a frame or add one. Say in description what you changed and why, in one plain sentence. Returns what changed, and cards and wires as the board now reads.",
       inputSchema: z.object({
         product: z.string(),
         description: z.string().max(300),
@@ -469,7 +468,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       if (!(await gtm.truth.architecture(product)).nodes.some((n) => n.id === node_id)) throw new Error(`No node "${node_id}" in production. Use an id from get_architecture.`);
       const r = await gtm.readings.record({ product, nodeId: node_id, label, value, period, source });
       const moved = r.before === null ? "" : r.value > r.before ? `, up from ${r.before}` : r.value < r.before ? `, down from ${r.before}` : ", no change";
-      await gtm.activity.record(product, { page: await pageOf(product), who: source, kind: "number", said: `${label}: ${r.value}${period ? ` ${period}` : ""}${moved}`, cards: [node_id] });
+      await gtm.activity.record(product, { page: MAIN_PAGE, who: source, kind: "number", said: `${label}: ${r.value}${period ? ` ${period}` : ""}${moved}`, cards: [node_id] });
       return text(r);
     },
   );
@@ -498,7 +497,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       // The read itself is a belief by this agent: its history stays when the next brief replaces it.
       if (t.trim()) await gtm.truth.recordBelief(product, briefClaimId(node_id), b.text, who(agent), confidence);
       if (next) {
-        const page = await pageOf(product);
+        const page = MAIN_PAGE;
         const runId = await runOf(product, who(agent));
         await gtm.activity.record(product, { page, who: who(agent), kind: "advice", said: `Advises: ${next}`, cards: node_id ? [node_id] : [], run: runId });
       }
@@ -517,11 +516,11 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     {
       title: "Propose an offer change",
       description:
-        "Propose a new primary promise, buyer, offer line or price, with the evidence behind it. Each GTM can have its own offer: pass gtm (a page id from get_offer's gtms) to propose that GTM's own promise, price, offer line or groups of buyers (audiences, as subject ids from get_subjects) without touching the product's. A person accepts or rejects it; accepting rewrites those lines in the product's .tract file.",
-      inputSchema: z.object({ product: z.string(), gtm: z.string().optional(), message: z.string().optional(), buyer: z.string().optional(), offer: z.string().optional(), price: z.string().optional(), audiences: z.array(z.string()).optional(), rationale: z.string().max(2000), agent: z.string().default("agent") }),
+        "Propose a new primary promise, buyer, offer line or price, with the evidence behind it. To try a different price or promise on part of the board without touching the product's, fork_cards that part instead: a frame sets its own values for the copy inside it. A person accepts or rejects it; accepting rewrites those lines in the product's .tract file.",
+      inputSchema: z.object({ product: z.string(), message: z.string().optional(), buyer: z.string().optional(), offer: z.string().optional(), price: z.string().optional(), rationale: z.string().max(2000), agent: z.string().default("agent") }),
     },
-    async ({ product, gtm: page, message, buyer, offer, price, audiences, rationale, agent }) => {
-      const p = await gtm.truth.propose(product, "offer", Object.fromEntries(Object.entries({ gtm: page, message, buyer, offer, price, audiences }).filter(([, v]) => (Array.isArray(v) ? v.length : v))), rationale, agent, { run: await runOf(product, who(agent)) });
+    async ({ product, message, buyer, offer, price, rationale, agent }) => {
+      const p = await gtm.truth.propose(product, "offer", Object.fromEntries(Object.entries({ message, buyer, offer, price }).filter(([, v]) => v)), rationale, agent, { run: await runOf(product, who(agent)) });
       // Every piece of copy the change reaches, in its frame, before and after (core/ripple.ts).
       return text({ ...p, ripple: await gtm.ripples(product, proposalChanges("offer", p.payload)) });
     },

@@ -86,8 +86,8 @@ export const forkCards = async (p: RacePlace, o: ForkInput): Promise<ForkResult>
     for (const [from, to] of Object.entries(arm.copy)) {
       const was = doc.assets[from];
       if (!was) throw new GtmError(`The copy "${from}" is gone, so there's nothing to fork from it.`, 404, "no_asset");
-      // The original's words, for the GTM it's for; never its approval, its file or who it went to.
-      const words = { kind: was.kind, title: was.title, body: was.body, ...(was.card ? { card: was.card } : {}), gtm: was.gtm ?? doc.page };
+      // The original's words; never its approval, its file or who it went to.
+      const words = { kind: was.kind, title: was.title, body: was.body, ...(was.card ? { card: was.card } : {}) };
       copies[to] = person
         ? words
         : // An agent only ever leaves a suggestion: the same words, waiting for its rewrite (suggest_asset).
@@ -173,12 +173,12 @@ export const undoRaceStep = async (p: RacePlace, at: string): Promise<{ said: st
 };
 
 // After an agent's change is undone: race marks whose frame went with it are cleared, and copy a fork
-// made that no card on any GTM shows any more (and that isn't out) goes too.
+// made that no card on the board shows any more (and that isn't out) goes too.
 export const sweepRaces = async (p: RacePlace): Promise<void> => {
   const steps = await p.db.all("select at, assets from race_steps where product = ? and undone is null", p.product);
   const d = readDoc(p.file);
   const stray = new Set(strayRaces(d.board as Architecture));
-  const shown = new Set([d.board, ...d.pages.map((x) => x.board)].flatMap((b) => ((b?.nodes ?? []) as ArchNode[]).flatMap((n) => (n.copy ? [n.copy] : []))));
+  const shown = new Set((d.board.nodes as ArchNode[]).flatMap((n) => (n.copy ? [n.copy] : [])));
   const made = steps.map((s) => ({ at: str(s.at), ids: Object.entries(json<Record<string, Stored | null>>(s.assets, {})).flatMap(([id, was]) => (was === null ? [id] : [])) }));
   const orphans = made.flatMap((s) => s.ids).filter((id) => d.assets[id] && !shown.has(id) && !isOut(d.assets[id]));
   if (stray.size || orphans.length)

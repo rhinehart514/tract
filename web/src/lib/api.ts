@@ -92,16 +92,11 @@ export const api = {
   // A person's edit as ops against the revision it was made on (core/boardops.ts): the server replays
   // them onto the file as it is now. `result.ok` is false only when a card an op names is gone.
   ops: (product: string, batch: { base: Rev; ops: BoardOp[]; why?: string }): Promise<{ result: OpResult; workspace: Workspace }> => call(r.products[":product"].ops.$post({ param: { product }, json: batch })),
-  // The GTMs in the product's file. Each answers with the workspace, now showing the open one.
   // A product that lost its .tract file: bring it back from git, or stop tracking it.
   restore: (product: string): Promise<unknown> => call(r.products[":product"].restore.$post({ param: { product } })),
   forget: (product: string): Promise<unknown> => call(r.products[":product"].$delete({ param: { product } })),
-  addPage: (product: string, name: string, copy: boolean): Promise<Workspace> => call(r.products[":product"].pages.$post({ param: { product }, json: { name, copy } })),
-  openPage: (product: string, page: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].open.$post({ param: { product, page } })),
-  // A GTM's own offer. An empty value takes that field back to the product's.
-  setGtmOffer: (product: string, page: string, fields: { message?: string; offer?: string; price?: string; audiences?: string[] }): Promise<Workspace> => call(r.products[":product"].pages[":page"].offer.$put({ param: { product, page }, json: fields })),
-  renamePage: (product: string, page: string, name: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].$patch({ param: { product, page }, json: { name } })),
-  removePage: (product: string, page: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].$delete({ param: { product, page } })),
+  // The product's promise, offer line or price, set by the person from a value card.
+  setOffer: (product: string, fields: { message?: string; offer?: string; price?: string }): Promise<Workspace> => call(r.products[":product"].offer.$put({ param: { product }, json: fields })),
   commitCheck: (product: string): Promise<Workspace> => call(r.products[":product"]["commit-check"].$post({ param: { product } })),
   // Undo one of Claude's changes to the board, and any it made after.
   undo: (product: string, at: string): Promise<Workspace> => call(r.products[":product"].history.undo.$post({ param: { product }, json: { at } })),

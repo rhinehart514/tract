@@ -22,7 +22,7 @@ import type { FlagCheck } from "./cards.ts";
 import { FLAG_CHECKS, names, priceProofOf, priceTrouble, sizeOf, type Point } from "./cards.ts";
 import { boardChecks, type FlagInput } from "./flagchecks.ts";
 import { renderCitations } from "./claimtext.ts";
-import type { GtmOffer } from "./offers.ts";
+import type { OfferLines } from "./offers.ts";
 import { priceWords, type StripePrice } from "./stripe.ts";
 import { FRAME_VALUES, type FrameValue, type ArchNode, type Architecture, type Asset, type BoardFrame, type Claim } from "./types.ts";
 import type { FrameId } from "./distribution.ts";
@@ -50,7 +50,7 @@ export interface ShipCopyDiff {
   // lapses: approved now, and the ship takes its approval back until a person reads it again.
   approval: "approved" | "needs-approval" | "lapses";
   // Copy outside the frame that names a value the ship changes: it isn't shipped, but its words change
-  // with the GTM's value (and an approval lapses). Never a hold.
+  // with the product's value (and an approval lapses). Never a hold.
   elsewhere?: true;
 }
 
@@ -216,8 +216,8 @@ export const forkFramePlan = (board: Architecture, frame: string, o: { assets: I
 // ------------------------------------------------------------------ the diff
 
 type Words = { title: string; body: string };
-type Lines = Pick<GtmOffer, "promise" | "price" | "offer">;
-// The offer as copy inside a frame reads it: the frame's own values over the GTM's.
+type Lines = Pick<OfferLines, "promise" | "price" | "offer">;
+// The offer as copy inside a frame reads it: the frame's own values over the product's.
 export const linesIn = (gtm: Lines, f: Pick<BoardFrame, "values"> | null): Lines => ({ promise: f?.values?.promise ?? gtm.promise, price: f?.values?.price ?? gtm.price, offer: f?.values?.offer ?? gtm.offer });
 // Words as they read with these lines: every value filled in, as a copy card fills them (core/cards.ts).
 export const readsWith = (w: Words, lines: Lines, claims: Pick<Claim, "id" | "text">[]): Words => {
@@ -244,8 +244,8 @@ export interface ShipInput {
   // The file's revision now, and the one the person's diff was made on (null on a first look).
   rev: Rev;
   seen: Rev | null;
-  // The open GTM's offer, every claim, the copy as the main GTM reads it, and what Stripe last returned.
-  gtm: GtmOffer;
+  // The product's offer lines, every claim, its copy, and what Stripe last returned.
+  gtm: OfferLines;
   claims: Claim[];
   assets: Asset[];
   stripe: Readonly<Record<string, StripePrice>>;

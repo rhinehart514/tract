@@ -8,7 +8,7 @@ import { anchorTo, layout, problems } from "../core/architecture.ts";
 import { applyOps, diffOps, type Applied, type OpBatch, type OpResult } from "../core/boardops.ts";
 import { subjectProblems } from "../core/subjects.ts";
 import { NAMED_VALUE } from "../core/cards.ts";
-import { type ArchNode, type Architecture, type BoardChange, type Subject } from "../core/types.ts";
+import { MAIN_PAGE, type ArchNode, type Architecture, type BoardChange, type Subject } from "../core/types.ts";
 import { GtmError, TruthError } from "../shared/errors.ts";
 import { z } from "zod";
 import { FRAMES } from "../core/distribution.ts";
@@ -83,20 +83,20 @@ export const applyByAgent = async (file: string, history: BoardHistory, next: Ar
 
 export const listHistory = async (file: string, history: BoardHistory): Promise<BoardChange[]> => {
   const d = readDoc(file);
-  return (await history.list(d.product, d.page)).map((h) => Object.fromEntries(Object.entries(h).filter(([k]) => k !== "board")) as unknown as BoardChange).reverse();
+  return (await history.list(d.product, MAIN_PAGE)).map((h) => Object.fromEntries(Object.entries(h).filter(([k]) => k !== "board")) as unknown as BoardChange).reverse();
 };
 
 // Keep one of Claude's changes: it stays undoable, but no window marks its cards any more.
 export const keepChange = async (file: string, history: BoardHistory, at: string): Promise<void> => {
   const d = readDoc(file);
-  if (!(await history.settle(d.product, d.page, at))) throw new GtmError("That change is gone, so there's nothing to keep.", 404, "no_change");
+  if (!(await history.settle(d.product, MAIN_PAGE, at))) throw new GtmError("That change is gone, so there's nothing to keep.", 404, "no_change");
 };
 
 // Undo one of Claude's changes: the board goes back to how it was before it, except cards you
 // wrote or edited since, which stay as you left them, and cards you placed by hand, which stay where you put them.
 export const undoAgent = async (file: string, history: BoardHistory, at: string): Promise<Architecture> => {
   const d0 = readDoc(file);
-  const list = await history.list(d0.product, d0.page);
+  const list = await history.list(d0.product, MAIN_PAGE);
   const h = list.find((x) => x.at === at);
   if (!h) throw new GtmError("That change can't be undone any more.", 404, "no_change");
   updateDoc(file, (d) => {
@@ -113,7 +113,7 @@ export const undoAgent = async (file: string, history: BoardHistory, at: string)
     d.board = folded({ nodes: [...back, ...yours], ...(frames ? { frames } : {}) });
   });
   // This change and every later one of Claude's are undone together.
-  await history.cut(d0.product, d0.page, at);
+  await history.cut(d0.product, MAIN_PAGE, at);
   return readProduction(file);
 };
 
@@ -128,7 +128,7 @@ const applyNow = (file: string, batch: OpBatch, o: { settled?: boolean; kept?: s
   const agent = batch.by !== "you";
   const applied = applyOps(before, undefined, batch);
   const base: BoardChange = { at: "", by: batch.by, why: batch.why, added: [], changed: [], removed: [], kept: o.kept ?? [] };
-  const out = { before, product: d.product, page: d.page };
+  const out = { before, product: d.product, page: MAIN_PAGE };
   if (!applied.ok) return { ...out, applied, change: base, rev: revOf(file) };
   const kept = [...new Set([...applied.kept, ...(o.kept ?? [])])];
   if (!applied.added.length && !applied.changed.length && !applied.removed.length && !applied.moved.length && !applied.frames) return { ...out, applied, change: { ...base, kept }, rev: revOf(file) };
@@ -167,7 +167,7 @@ const record = async (history: BoardHistory, r: Applying): Promise<void> => {
   await history.push(r.product, r.page, entry, KEEP);
 };
 
-// Apply a batch of ops to the open GTM's board. A person's batch makes the cards it changes theirs; an
+// Apply a batch of ops to the board. A person's batch makes the cards it changes theirs; an
 // agent's can't change a person's cards or move a pinned one (reported as kept) and is one undoable
 // change in its run, like applyByAgent's. A batch made on an older revision is replayed: the only
 // refusal is a card that's gone.
@@ -178,11 +178,12 @@ export const applyOpsBy = async (file: string, history: BoardHistory, batch: OpB
   return { ok: true, rev: r.rev, change: r.change, placed: r.applied.placed };
 };
 
-// A file from before the history moved to Postgres keeps it in `history` (and each closed GTM's in its
-// page). On first read it moves to Postgres, oldest first, and leaves the file.
+// A file from before the history moved to Postgres keeps it in `history`. On first read it moves to
+// Postgres, oldest first, and leaves the file. (A closed GTM page's history went with the page: pages
+// fold into frames, docs/adr/0024.)
 export const adoptHistory = async (file: string, history: BoardHistory): Promise<void> => {
   const d = readDoc(file);
-  const old: [string, Tract["history"]][] = [...(d.history.length ? [[d.page, d.history] as [string, Tract["history"]]] : []), ...d.pages.flatMap((p) => (p.id !== d.page && p.history?.length ? [[p.id, p.history] as [string, Tract["history"]]] : []))];
+  const old: [string, Tract["history"]][] = d.history.length ? [[MAIN_PAGE, d.history]] : [];
   if (!old.length) return;
   for (const [page, entries] of old) {
     const there = await history.list(d.product, page);
@@ -193,7 +194,6 @@ export const adoptHistory = async (file: string, history: BoardHistory): Promise
   }
   updateDoc(file, (x) => {
     x.history = [];
-    for (const p of x.pages) delete p.history;
   });
 };
 

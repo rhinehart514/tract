@@ -17,7 +17,7 @@ import { approvalAfter, diffHunks, forkFramePlan, forkedFrom, holdId, sameHolds,
 import type { Architecture } from "../src/core/types.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { memoryStore } from "../src/shared/store.ts";
-import { readDoc, updateDoc } from "../src/truth/files.ts";
+import { updateDoc } from "../src/truth/files.ts";
 import type { GhRun } from "../src/truth/pullrequest.ts";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/strelva", import.meta.url));
@@ -244,8 +244,8 @@ describe("forking and shipping a frame", () => {
     const r = await gtm.frames.ship(P, f.frame, { base: d.base, how: "apply", holds: [] });
     expect(r).toMatchObject({ ok: true, how: "apply", pr: null });
     const o = await gtm.truth.offer(P);
-    expect(o.gtms.find((g) => g.id === readDoc(file).page)?.price).toBe("$24 a month");
-    // The frame's values are the GTM's now; its copy replaced the copy it forked from.
+    expect(o.price).toBe("$24 a month");
+    // The frame's values are the product's now; its copy replaced the copy it forked from.
     expect((await board()).frames?.find((x) => x.id === f.frame)?.values).toBeUndefined();
     const hero = await copyOf("pro-hero");
     expect(hero).toMatchObject({ approved: null, shown: { body: "Every agency gets the full plan for $24 a month." } });
@@ -310,11 +310,11 @@ describe("forking and shipping a frame", () => {
 });
 
 describe("ripple reads a frame's own values", () => {
-  const main = { id: "main", name: "Main", promise: "Ship it with a yes", offer: "Undo on every change", price: "$19 a month", audiences: [], own: [] };
-  const offer: RippleInput["offer"] = { name: "Alpha", primaryPromise: main.promise, offer: main.offer, price: main.price, pillars: [], audiences: [], gtms: [main], claims: [], rules: [], bet: null };
+  const main = { promise: "Ship it with a yes", offer: "Undo on every change", price: "$19 a month", audiences: [] };
+  const offer: RippleInput["offer"] = { name: "Alpha", primaryPromise: main.promise, offer: main.offer, price: main.price, pillars: [], audiences: [], claims: [], rules: [], bet: null };
   const assets: RippleInput["assets"] = [
-    { id: "hero", kind: "hero", title: "Pro", body: "All of it for {price}.", gtm: "main", approved: null },
-    { id: "hero-fork", kind: "hero", title: "Pro", body: "All of it for {price}.", gtm: "main", approved: null },
+    { id: "hero", kind: "hero", title: "Pro", body: "All of it for {price}.", approved: null },
+    { id: "hero-fork", kind: "hero", title: "Pro", body: "All of it for {price}.", approved: null },
   ];
   const board: RippleInput["board"] = {
     frames: [
@@ -328,7 +328,7 @@ describe("ripple reads a frame's own values", () => {
   };
 
   it("leaves copy in a fork that sets its own price alone when the GTM's price changes", () => {
-    const r = ripple({ offer, assets, board }, { value: "price", to: "$29 a month", gtm: "main" });
+    const r = ripple({ offer, assets, board }, { value: "price", to: "$29 a month" });
     expect(r.copy.map((c) => c.card)).toEqual(["c"]);
     expect(r.copy[0]?.now.body).toBe("All of it for $29 a month.");
   });
@@ -338,7 +338,7 @@ describe("ripple reads a frame's own values", () => {
     expect(r.copy.map((c) => [c.card, c.was.body, c.now.body])).toEqual([["c-fork", "All of it for $24 a month.", "All of it for $27 a month."]]);
     expect([r.was, r.now]).toEqual(["$24 a month", "$27 a month"]);
     // The next change in the same batch still reads the GTM's price as it was.
-    const [, next] = ripples({ offer, assets, board }, [{ value: "price", to: "$27 a month", frame: "pricing-fork" }, { value: "price", to: "$21 a month", gtm: "main" }]);
+    const [, next] = ripples({ offer, assets, board }, [{ value: "price", to: "$27 a month", frame: "pricing-fork" }, { value: "price", to: "$21 a month" }]);
     expect(next?.was).toBe("$19 a month");
   });
 });

@@ -89,7 +89,6 @@ function ValueFace({ card, onOpen }: { card: NamedCard; onOpen: () => void }) {
       <button type="button" onClick={onOpen} className="flex w-full items-center gap-1.5 text-left text-[11px] text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-selection">
         <span className="min-w-0 truncate">
           {card.label}
-          {card.own && " · this GTM's own"}
           {reach > 0 && ` · in ${plural(reach, "piece")} of copy`}
         </span>
         {saving && <span className="ml-auto shrink-0">Saving</span>}

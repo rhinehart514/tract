@@ -33,7 +33,7 @@ export const useReportView = (product: string, meta: Meta, off: boolean): ((v: V
       api.setView(product, { ...m, viewport: m.layout === "list" ? null : viewport.current, screen: [window.innerWidth, window.innerHeight] }).catch(() => undefined);
     }, DEBOUNCE_MS);
   }, [product, off]);
-  const key = `${meta.page}|${meta.mode}|${meta.layout}|${meta.selection.join(",")}|${meta.card ?? ""}`;
+  const key = `${meta.mode}|${meta.layout}|${meta.selection.join(",")}|${meta.card ?? ""}`;
   useEffect(() => {
     latest.current = meta;
     send();

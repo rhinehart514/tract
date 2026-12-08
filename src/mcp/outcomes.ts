@@ -6,6 +6,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import { OUTCOME_KINDS, totalsLine, type Totals } from "../core/outcomes.ts";
+import { MAIN_PAGE } from "../core/types.ts";
 
 const Kind = z.enum(OUTCOME_KINDS);
 const OutcomeSchema = z.object({
@@ -88,7 +89,7 @@ export const registerOutcomeTools = (server: McpServer, gtm: Gtm, who: (agent: s
       const line = r.outcome.asset ? totalsLine((await gtm.results(a.product)).byAsset[r.outcome.asset] as Totals) : null;
       if (!r.duplicate && r.outcome.asset) {
         const asset = (await gtm.assets.list(a.product)).find((x) => x.id === r.outcome.asset);
-        await gtm.activity.record(a.product, { page: (await gtm.truth.pages(a.product)).page, who: a.source, kind: "number", said: `${asset?.title.trim() ? `“${asset.title.trim()}”` : a.ref}: ${line ?? `${mine.length} results`}`, cards: asset?.card ? [asset.card] : [] });
+        await gtm.activity.record(a.product, { page: MAIN_PAGE, who: a.source, kind: "number", said: `${asset?.title.trim() ? `“${asset.title.trim()}”` : a.ref}: ${line ?? `${mine.length} results`}`, cards: asset?.card ? [asset.card] : [] });
       }
       return structured({
         outcome: r.outcome,

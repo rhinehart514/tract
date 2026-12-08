@@ -17,7 +17,7 @@ export const SubjectSchema = z.object({
   domain: z.string().optional().describe("A rival's or partner's domain: its id outside Tract."),
   channel: z.enum(CHANNELS).optional().describe("A channel subject's id in the distribution index (get_channel)."),
   mergedFrom: z.array(z.object({ id: z.string(), name: z.string(), on: z.string() })).optional().describe("Subjects folded into this one; their ids still resolve to it."),
-  cards: z.array(z.string()).describe("Card ids on the open GTM that show it."),
+  cards: z.array(z.string()).describe("Card ids on the board that show it."),
   rules: z.array(z.string()).describe("Rule ids scoped to it."),
   claims: z.array(z.string()).describe("Claim ids about it."),
   entity: z.number().int().nullable().describe("The company record (get_signals entities) with the same domain, by id."),

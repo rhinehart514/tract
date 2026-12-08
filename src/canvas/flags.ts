@@ -20,7 +20,7 @@ export const MAX_FILED = 8;
 export const PERSON = "you";
 
 export interface FlagPorts {
-  // The open GTM and what the checks read: the board resolved, its copy, facts and offer.
+  // What the checks read: the board resolved, its copy, facts and offer.
   input(product: string): Promise<{ page: string; input: FlagInput }>;
   // An id a flag may cite: a card on the open board, a fact, a piece of copy, or evidence.
   resolves(product: string, id: string): Promise<boolean>;
@@ -38,7 +38,7 @@ export interface CheckResult {
 }
 
 export interface Flags {
-  // Open flags on the open GTM (or `page`), oldest first.
+  // Open flags on the board (or `page`), oldest first.
   open(product: string, page?: string): Promise<Flag[]>;
   get(id: number): Promise<Flag & { product: string; page: string }>;
   // Run the deterministic checks over a scope and pin what fails. `by`: the person ("you") or the agent.
