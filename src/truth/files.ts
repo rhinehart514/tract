@@ -522,7 +522,7 @@ const today = (): string => localDay();
 
 // When a claim from an older file started: the day a person confirmed it, else the file's date.
 const sinceOf = (f: Fact, fileDay: string): string => f.since ?? (f.confirmed ? day(f.confirmed.on) : fileDay);
-const fileDayOf = (path: string): string => (existsSync(path) ? day(statSync(path).mtime.toISOString()) : today());
+const fileDayOf = (path: string): string => (existsSync(path) ? localDay(statSync(path).mtime) : today());
 
 const toRaw = (f: Fact, fileDay: string): RawClaim => ({
   id: f.id.toLowerCase(),

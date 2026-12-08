@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { createGtm, type Gtm } from "../src/app.ts";
-import { shortDay, sinceLine } from "../src/core/dates.ts";
+import { localDay, shortDay, sinceLine } from "../src/core/dates.ts";
 import { OfferSchema } from "../src/mcp/claims.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { memoryStore } from "../src/shared/store.ts";
@@ -16,7 +16,8 @@ import { findTract, readDoc, readTruth, updateDoc, writeDoc } from "../src/truth
 
 const STRELVA = fileURLToPath(new URL("./fixtures/strelva", import.meta.url));
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const today = new Date().toISOString().slice(0, 10);
+// The local day, as the file writes it (src/core/dates.ts), not the UTC one.
+const today = localDay();
 
 const copyOf = (from: string, slug: string): string => {
   const dir = mkdtempSync(join(tmpdir(), `claims-${slug}-`));
