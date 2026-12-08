@@ -1,29 +1,29 @@
-// ⌘K: find any card, GTM, fact or command, and see it before you jump. After the command
+// ⌘K: find any card, piece of copy, GTM, fact or command, and see it before you jump. After the command
 // palette with a preview pane on 21st.dev. Type to filter (the matched letters are marked),
 // arrows move, Enter runs, ⌘Enter asks Claude about the card under the cursor, Esc closes.
 
 import { Dialog } from "@base-ui/react/dialog";
-import { CornerDownLeft, FileText, Hash, MessageCircle, Search, Variable } from "lucide-react";
+import { CornerDownLeft, FileText, Hash, MessageCircle, PenLine, Search, Variable } from "lucide-react";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 export type PaletteItem = {
   id: string;
-  group: "Cards" | "GTMs" | "Facts" | "Commands";
+  group: "Cards" | "Copy" | "GTMs" | "Facts" | "Commands";
   label: string;
   meta?: string;
   // More words it answers to, never shown: a card's line and kind ("price" finds a pay step).
   terms?: string;
   keys?: string;
   dot?: string;
-  icon?: "card" | "gtm" | "fact" | "command" | "ask";
+  icon?: "card" | "copy" | "gtm" | "fact" | "command" | "ask";
   preview?: ReactNode;
   run: () => void;
   // ⌘Enter on this row: ask Claude about it.
   ask?: () => void;
 };
 
-const GROUPS: PaletteItem["group"][] = ["Cards", "GTMs", "Facts", "Commands"];
+const GROUPS: PaletteItem["group"][] = ["Cards", "Copy", "GTMs", "Facts", "Commands"];
 
 // Where the query sits in the label, ignoring case; -1 when it doesn't.
 const at = (label: string, q: string) => (q ? label.toLowerCase().indexOf(q.toLowerCase()) : 0);
@@ -44,6 +44,7 @@ function RowIcon({ item }: { item: PaletteItem }) {
   if (item.dot) return <span className={cn("size-2 shrink-0 rounded-full", item.dot)} aria-hidden="true" />;
   const cls = "size-3.5 shrink-0 text-muted-foreground";
   if (item.icon === "gtm") return <FileText className={cls} aria-hidden="true" />;
+  if (item.icon === "copy") return <PenLine className={cls} aria-hidden="true" />;
   if (item.icon === "fact") return <Variable className={cls} aria-hidden="true" />;
   if (item.icon === "ask") return <MessageCircle className={cls} aria-hidden="true" />;
   return <Hash className={cls} aria-hidden="true" />;
@@ -122,7 +123,7 @@ export function CommandPalette({ open, onOpenChange, items: given, commands = []
                   run(current, e.metaKey || e.ctrlKey);
                 }
               }}
-              placeholder="Find a card, a GTM, a fact, or a command"
+              placeholder="Find a card, copy, a GTM, a fact, or a command"
               role="combobox"
               aria-expanded="true"
               aria-controls="palette-list"

@@ -61,7 +61,7 @@ import { leadOf } from "@core/noise.ts";
 import { cn, monthDay, plural } from "@/lib/utils";
 import { AgentThread, Conversation } from "./AgentThread";
 import { Gate, mainOf } from "./Gate";
-import { ADD_KINDS, AssetChip, AssetPanel, KIND_LABEL, newAssetId } from "./story/AssetPanel";
+import { ADD_KINDS, AssetChip, AssetPanel, KIND_LABEL, assetState, newAssetId } from "./story/AssetPanel";
 import { BetSentence } from "./story/BetSentence";
 import { CardPanel, type CardEdits } from "./story/CardPanel";
 import { CAPABILITIES, COLUMNS, NEW_LABEL, nextFor, placeClaims, powersFor, shipAsk, writtenOnly } from "./story/plain";
@@ -135,6 +135,10 @@ function KeysList() {
     </div>
   );
 }
+
+// ⌘K commands that act on the canvas, which an empty board doesn't show: they'd do nothing there.
+// Copy and facts stay findable by name in ⌘K's own groups ("drafts" lists every draft).
+const BOARD_ONLY = [...Object.values(WIDGET).map((w) => `widget-${w}`), "copy", "facts", "blocking", "tidy", "overview", "fit", "frame", "link", "mode", ...BOARD_LAYOUTS.map((l) => `layout-${l}`)];
 
 // The board's widgets sit in Growth: the section that asks whether the business is growing.
 const GROWTH = COLUMNS.findIndex((c) => c.title === "Growth");
@@ -1502,6 +1506,28 @@ export function ProductView({
           },
         };
       }),
+    // Every piece of copy, found by its title or any word in it, approved or not: Enter opens it.
+    ...ws.assets.map((a): PaletteItem => {
+      const st = assetState(a, untrue.has(a.id));
+      return {
+        id: `copy-${a.id}`,
+        group: "Copy",
+        label: a.title.trim() || KIND_LABEL[a.kind],
+        meta: `${KIND_LABEL[a.kind]} · ${st.text}`,
+        terms: `copy draft ${a.id} ${a.body}`,
+        icon: "copy",
+        preview: (
+          <div className="w-full max-w-[300px] space-y-2">
+            <p className="text-xs text-muted-foreground">
+              {KIND_LABEL[a.kind]} · {st.text}
+            </p>
+            {a.title.trim() && <p className="text-sm font-medium text-foreground">{a.title}</p>}
+            <p className="line-clamp-6 text-sm whitespace-pre-wrap text-foreground">{a.body.trim() || "No words yet"}</p>
+          </div>
+        ),
+        run: () => showAsset(a.id),
+      };
+    }),
     ...ws.pages.map(
       (p): PaletteItem => ({
         id: `gtm-${p.id}`,
@@ -2536,7 +2562,7 @@ export function ProductView({
         <Sheet open={keysOpen} onOpenChange={setKeysOpen} title="Keys" className="max-w-md">
           <KeysList />
         </Sheet>
-        <CommandPalette open={palette} onOpenChange={setPalette} items={paletteItems} commands={commands} hide={["waiting", "talk"]} />
+        <CommandPalette open={palette} onOpenChange={setPalette} items={paletteItems} commands={commands} hide={["waiting", "talk", ...(empty ? BOARD_ONLY : [])]} />
         {undoDialog}
       </div>
     );
