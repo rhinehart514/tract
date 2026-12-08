@@ -17,7 +17,10 @@ export type Anchor =
   // route:/pricing, a page of the product's own Next.js app; `file` is where it resolved on read ("" when it didn't).
   | { kind: "route"; raw: string; route: string; file: string }
   // stripe:price_…, a price in the person's own Stripe: its amount, currency and interval.
-  | { kind: "stripe"; raw: string; price: string };
+  | { kind: "stripe"; raw: string; price: string }
+  // event:signup_completed, an event the product's own code sends (an activation step); `file` is where
+  // the code sends it, found on read ("" when nothing sends it any more).
+  | { kind: "event"; raw: string; event: string; file: string };
 
 // What a claim is (docs/adr/0012). A fact is proven by code or a page; a belief is about the market,
 // backed by evidence ids; an assumption is a number used in math; a decision is a call a person locked.
@@ -334,13 +337,14 @@ export interface CoherenceAlert {
 // How the product reaches people, as a graph committed in gtm/architecture.yaml.
 // The board: one per product, what exists and what you plan.
 
-// `note`: a sticky note on the board, a person's free text (an idea, a question, something to ask Claude).
-// The last four are lenses on kernel objects (docs/explorations/visual-canvas.md): `named` shows one named
-// value ({price}, {promise}, a fact), `copy` shows a piece of copy inside a real frame, `fact` shows a claim
-// with its proof, `number` shows one number beside what produced it. Their words come from the object.
-export const NODE_KINDS = ["audience", "intent", "surface", "value", "conversion", "loop", "partner", "competitor", "note", "named", "copy", "fact", "number"] as const;
+// The board holds five primitives (docs/adr/0023, docs/canvas.md): four kinds of card, each a lens on a
+// real object, and frames. `named` is Truth (a value copy uses: {promise}, {price}, {offer}, a fact, a
+// subject), `fact` is Code (a claim and its proof in the repo), `copy` is Surface (copy drawn in a real
+// frame), `number` is Signal (one number beside what produced it). Only the pointer is stored. A `note`
+// is a comment, never free text on its own: `on` is the card or frame it's about.
+export const NODE_KINDS = ["named", "fact", "copy", "number", "note"] as const;
 export type NodeKind = (typeof NODE_KINDS)[number];
-// Cards that point at an object instead of holding their own words.
+// Cards that point at an object instead of holding their own words: every kind but the comment.
 export const REF_KINDS = ["named", "copy", "fact", "number"] as const;
 export type RefKind = (typeof REF_KINDS)[number];
 export const isRefKind = (k: NodeKind): k is RefKind => (REF_KINDS as readonly string[]).includes(k);
@@ -354,37 +358,17 @@ export type NodeStatus = (typeof NODE_STATUSES)[number];
 export interface ArchNode {
   id: string;
   kind: NodeKind;
+  // A comment's words. Empty on every other kind: their words come from what they point at.
   label: string;
-  status: NodeStatus;
-  surface?: SurfaceType;
-  url?: string;
-  // The audience it's for, by subject id.
-  audience?: string;
-  // The subject an audience, competitor or partner card shows. Its label, line and address are the
-  // subject's: editing them edits the subject; deleting the card leaves the subject.
-  subject?: string;
-  // What someone should believe after meeting it.
-  perception?: string;
-  // Agents and machines can find and use it (MCP, API, structured data).
-  agentReadable?: boolean;
-  notes?: string;
-  at?: [number, number];
   // Who wrote it. Claude never changes a card a person wrote or edited.
   by?: "you" | "claude";
-  // How it looks and which part of the go-to-market it belongs to. Unset, both follow from its kind.
-  shape?: Shape;
-  area?: Area;
-  // A picture for the card: a page's screenshot, a person's face, a logo.
-  image?: string;
-  // What belongs on its list, in words ("events in Buffalo this month"): the rule Claude fills it by
-  // when its job is on (core/lists.ts). The rows are finds pinned to it, in Postgres.
-  find?: string;
-  // A note Claude left (by: "claude") is a comment in the margin: `on` is the card it's about, and `act`
-  // the one thing it offers to do about it ("Make it an idea"). Pressing it asks Claude to do just that.
+  at?: [number, number];
+  // A comment: the card or frame it's about (required), and the one thing Claude offers to do about it
+  // ("Make it a value"). Pressing it asks Claude to do just that.
   on?: string;
   act?: string;
-  // What a lens card points at (core/cards.ts): a named value, a piece of copy and the frame it's drawn
-  // in, a claim, or a number's source. Only the pointer is stored; the words are resolved on read.
+  // What a card points at (core/cards.ts): a named value, a piece of copy and the frame it's drawn in, a
+  // claim, or a number's source. Only the pointer is stored; the words are resolved on read.
   value?: import("./cards.ts").NamedValueId;
   copy?: string;
   frame?: import("./cards.ts").FrameId;
@@ -397,12 +381,8 @@ export interface ArchNode {
   pinned?: true;
 }
 
-// What a line between two things means, beyond the workflow's finds / tries / pays. `says` on the line
-// carries the words: what disagrees on a conflict, why on an opening.
-//   backs: a note, quote or fact that backs an idea
-//   because: the intent a piece of work serves
-//   conflicts: two things that disagree (drawn red)
-//   opening: people asked for it, it's already true, nobody's said so (drawn green, dashed)
+// What draw_line still takes (docs/adr/0023): `conflicts` files a flag on the first card, the others
+// leave a comment on it. Lines on the board are derived from pointers (`Wire` in core/cards.ts).
 export const LINE_KINDS = ["backs", "because", "conflicts", "opening"] as const;
 export type LineKind = (typeof LINE_KINDS)[number];
 
@@ -421,7 +401,15 @@ export interface BoardFrame {
   at: [number, number];
   size: [number, number];
   area?: Area;
+  // Values this frame sets for the copy inside it, instead of the GTM's ({price} reads "$29" here only):
+  // how a fork changes one value (docs/adr/0023). Keyed by value: promise, price, offer.
+  values?: Partial<Record<FrameValue, string>>;
+  // The frame it was forked from.
+  of?: string;
 }
+// The values a frame can set for itself.
+export const FRAME_VALUES = ["promise", "price", "offer"] as const;
+export type FrameValue = (typeof FRAME_VALUES)[number];
 
 // One page of a product's file: a GTM of its own, with its own board.
 export interface PageInfo {
@@ -456,16 +444,8 @@ export interface BoardChange {
   moved?: string[];
 }
 
-export interface ArchEdge {
-  from: string;
-  to: string;
-  label?: string;
-  says?: string;
-}
-
 export interface Architecture {
   nodes: ArchNode[];
-  edges: ArchEdge[];
   frames?: BoardFrame[];
 }
 

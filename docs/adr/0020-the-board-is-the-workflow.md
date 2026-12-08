@@ -1,5 +1,7 @@
 # The board is the workflow; a card's list holds the rows
 
+Replaced by [0023](0023-five-primitives.md).
+
 A board of one card per person stops working at a few dozen. A go-to-market that Claude runs
 continuously finds hundreds or thousands of people, events and places. They can't each be a card.
 

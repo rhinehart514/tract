@@ -464,7 +464,9 @@ export const placesNamed = (channel: ChannelId, said: string[]): string[] => {
 // ------------------------------------------------------------------ frames
 // The real places copy is read in (docs/explorations/visual-canvas.md): a copy card is drawn inside one,
 // cut where the place cuts it. Each cut names a limit above, so every number keeps its source and date.
-export const FRAMES = ["hero-desktop", "hero-mobile", "email-inbox", "email-open", "x-post", "bluesky-post", "listing", "search-result", "link-card"] as const;
+// `onboarding` (the product's own first screen) and `ai-answer` (what an assistant says when asked about the
+// product) are the product seam (docs/adr/0023): their constraints are filled in by the frames track.
+export const FRAMES = ["hero-desktop", "hero-mobile", "email-inbox", "email-open", "x-post", "bluesky-post", "listing", "search-result", "link-card", "onboarding", "ai-answer"] as const;
 export type FrameId = (typeof FRAMES)[number];
 export type FrameField = "title" | "subject" | "body" | "bullets" | "title+body";
 
@@ -513,6 +515,9 @@ export const FRAME_SPECS: Record<FrameId, FrameSpec> = {
   listing: { id: "listing", channel: "listing", label: "Directory listing", fields: ["title", "body"], cuts: [{ field: "body", limit: "listing_len" }], fold: false },
   "search-result": { id: "search-result", channel: "page", label: "Search result", fields: ["title", "body"], cuts: [{ field: "title", limit: "title_len" }], fold: false, cutWidth: { title: 600, body: 920, source: "https://martech.zone/serp-snippet-preview/", checkedAt: FRAMES_CHECKED } },
   "link-card": { id: "link-card", channel: "page", label: "Shared link", fields: ["title", "body"], cuts: [{ field: "title", limit: "title_len" }], fold: false, image: { ratio: 1.91, source: "https://developers.facebook.com/docs/sharing/webmasters/images/", checkedAt: FRAMES_CHECKED } },
+  // Contract only (Phase 1): real cuts, sources and dates land with the frames track.
+  onboarding: { id: "onboarding", channel: "hero", label: "First screen after sign-up", fields: ["title", "body", "bullets"], cuts: [{ field: "title", limit: "headline_words" }], fold: true, ...LAPTOP, ...ABOVE_FOLD },
+  "ai-answer": { id: "ai-answer", channel: "page", label: "An assistant's answer", fields: ["title", "body"], cuts: [], fold: false },
 };
 
 // The frame a piece of copy is drawn in when nobody chose one.

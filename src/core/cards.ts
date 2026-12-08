@@ -8,19 +8,21 @@ import type { GtmOffer } from "./offers.ts";
 import { priceMismatch, priceWords, saidPrices, type StripePrice } from "./stripe.ts";
 import { renderCitations } from "./claimtext.ts";
 import { OUTCOME_KINDS, type OutcomeKind, type Totals } from "./outcomes.ts";
-import type { Anchor, ArchNode, Architecture, Area, Asset, Claim, ClaimStatus, NodeKind, Reading, RefKind } from "./types.ts";
+import type { Anchor, ArchNode, Architecture, Asset, BoardFrame, Claim, ClaimStatus, FrameValue, NodeKind, Reading, RefKind, Subject } from "./types.ts";
 
 export type { FrameId } from "./distribution.ts";
 export type Point = [number, number];
 export type Author = "you" | "claude";
 
-// A named value: the open GTM's promise, price or offer line, or a fact used as a value ({fact-id}).
-export type NamedValueId = "promise" | "price" | "offer" | `fact:${string}`;
-export const NAMED_VALUE = /^(promise|price|offer|fact:[a-z0-9_.-]+)$/i;
+// A named value (Truth, docs/adr/0023): the open GTM's promise, price or offer line, a fact used as a value
+// ({fact-id}), or a subject (the buyer, a rival, a partner) shown by its name and line.
+export type NamedValueId = "promise" | "price" | "offer" | `fact:${string}` | `subject:${string}`;
+export const NAMED_VALUE = /^(promise|price|offer|fact:[a-z0-9_.-]+|subject:[a-z0-9][a-z0-9-]*)$/i;
 
 export type NumberSource =
   | { from: "results"; asset: string; kind?: OutcomeKind } // came back by ref (adr 0005)
-  | { from: "reading"; card: string; label: string } // a tool's number on a card
+  // A tool's number on a card; no label reads the card's first reading (a folded conversion step).
+  | { from: "reading"; card: string; label?: string }
   | { from: "bet" }; // the bet's count
 
 export type CardRef =
@@ -69,20 +71,15 @@ interface CardBase {
   // A person put it there: Tidy and agents' placement leave it alone.
   pinned: boolean;
   by: Author;
-  area?: Area;
   race?: RaceArm;
   flags: Flag[];
 }
 
-export type MapKind = Exclude<NodeKind, "note" | RefKind>;
-export interface MapCard extends CardBase {
-  kind: MapKind;
-  node: ArchNode;
-}
+// A comment: always on a card or a frame (docs/adr/0023).
 export interface NoteCard extends CardBase {
   kind: "note";
   text: string;
-  on: string | null;
+  on: string;
   act: string | null;
 }
 export interface NamedCard extends CardBase {
@@ -134,19 +131,23 @@ export interface MissingCard extends CardBase {
   says: string;
 }
 
-export type BoardCard = MapCard | NoteCard | NamedCard | CopyCard | FactCard | NumberCard | MissingCard;
+export type BoardCard = NoteCard | NamedCard | CopyCard | FactCard | NumberCard | MissingCard;
+
+// A line the board draws, derived from pointers, never stored (docs/adr/0023):
+//   uses: a value card to a copy card whose words name it (data flow)
+//   proves: a fact card to a copy card that cites it, or to the value card that shows it (verification)
+//   counts: a copy card to the number card that reads its results (attribution)
+export const WIRE_KINDS = ["uses", "proves", "counts"] as const;
+export type WireKind = (typeof WIRE_KINDS)[number];
+export interface Wire {
+  from: string;
+  to: string;
+  kind: WireKind;
+}
 
 // ------------------------------------------------------------------ sizes
 // What each card takes on the board, in board units, so placement clears what's really drawn.
 export const CARD_SIZE: Record<NodeKind, Point> = {
-  audience: [260, 120],
-  intent: [260, 120],
-  surface: [260, 120],
-  value: [260, 120],
-  conversion: [260, 120],
-  loop: [260, 120],
-  partner: [260, 120],
-  competitor: [260, 120],
   note: [260, 120],
   named: [220, 96],
   copy: [360, 240],
@@ -163,6 +164,8 @@ export const FRAME_SIZE: Record<FrameId, Point> = {
   listing: [320, 180],
   "search-result": [360, 120],
   "link-card": [320, 240],
+  onboarding: [480, 300],
+  "ai-answer": [360, 260],
 };
 // How tall a copy card draws on the board: its frame plus the card's own label and foot (measured in the
 // running app, 2026-12-07, with a long post). FRAME_SIZE stays the frame's own size; placement, forks and
@@ -177,6 +180,8 @@ const ON_BOARD_H: Record<FrameId, number> = {
   listing: 180,
   "search-result": 120,
   "link-card": 280,
+  onboarding: 400,
+  "ai-answer": 300,
 };
 export const sizeOf = (n: Pick<ArchNode, "kind" | "frame">): Point => (n.kind === "copy" && n.frame ? [FRAME_SIZE[n.frame][0], ON_BOARD_H[n.frame]] : CARD_SIZE[n.kind]);
 
@@ -202,7 +207,7 @@ export const countedFit = (frame: FrameId, shown: { title: string; body: string 
 // ------------------------------------------------------------------ named values
 const NAMED_LABEL: Record<"promise" | "price" | "offer", string> = { promise: "Promise", price: "Price", offer: "Offer" };
 // The token copy writes for a named value: {price}, {promise}, {fact-id}.
-export const tokenOf = (v: NamedValueId): string => (v.startsWith("fact:") ? v.slice(5) : v);
+export const tokenOf = (v: NamedValueId): string => (v.startsWith("fact:") ? v.slice(5) : v.startsWith("subject:") ? v.slice(8) : v);
 // Copy that names it, as {price} or {price.<gtm>}.
 export const names = (text: string, v: NamedValueId): boolean => new RegExp(`\\{${tokenOf(v).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\.[a-z0-9-]+)?\\}`, "i").test(text);
 
@@ -245,20 +250,41 @@ export interface CardsInput {
   flags?: Flag[];
   // Cards a person placed (layout pins); empty until the layout block lands.
   pinned?: ReadonlySet<string>;
+  // Every subject, for `subject:` values.
+  subjects?: Subject[];
 }
+
+// The frame a card sits in: the smallest that holds its top-left corner.
+export const frameOf = (board: Pick<Architecture, "frames">, at: Point): BoardFrame | null => {
+  const inside = (board.frames ?? []).filter((f) => at[0] >= f.at[0] && at[1] >= f.at[1] && at[0] <= f.at[0] + f.size[0] && at[1] <= f.at[1] + f.size[1]);
+  return inside.sort((a, b) => a.size[0] * a.size[1] - b.size[0] * b.size[1])[0] ?? null;
+};
+
+// The offer as the copy inside a frame reads it: the frame's own values over the GTM's (a fork's change).
+export const offerIn = (offer: GtmOffer, frame: BoardFrame | null): GtmOffer => {
+  const own = frame?.values;
+  if (!own) return offer;
+  const keys = Object.keys(own) as FrameValue[];
+  return keys.reduce<GtmOffer>((o, k) => (own[k] === undefined ? o : { ...o, [k]: own[k] }), offer);
+};
 
 // A lapsed approval comes back with `approved` null (src/truth/assets.ts), so `lapsed` is read first.
 const copyState = (a: Asset): CopyCard["state"] => (a.delivered || a.published ? "out" : a.lapsed.length ? "lapsed" : a.approved ? "approved" : a.suggested ? "suggested" : "draft");
 
 export const resolveCard = (n: ArchNode, i: CardsInput): BoardCard => {
-  const base: CardBase = { id: n.id, at: n.at ?? [0, 0], pinned: i.pinned?.has(n.id) ?? false, by: n.by ?? "you", ...(n.area ? { area: n.area } : {}), ...(n.race ? { race: n.race } : {}), flags: (i.flags ?? []).filter((f) => f.card === n.id && !f.clearedAt) };
+  const base: CardBase = { id: n.id, at: n.at ?? [0, 0], pinned: i.pinned?.has(n.id) ?? false, by: n.by ?? "you", ...(n.race ? { race: n.race } : {}), flags: (i.flags ?? []).filter((f) => f.card === n.id && !f.clearedAt) };
   const missing = (was: RefKind, says: string): MissingCard => ({ ...base, kind: "missing", was, says });
   switch (n.kind) {
     case "note":
-      return { ...base, kind: "note", text: n.label, on: n.on ?? null, act: n.act ?? null };
+      return { ...base, kind: "note", text: n.label, on: n.on ?? "", act: n.act ?? null };
     case "named": {
       const v = n.value;
       if (!v) return missing("named", "This value card doesn't say which value it shows.");
+      if (v.startsWith("subject:")) {
+        const sub = (i.subjects ?? []).find((x) => x.id === v.slice(8) || x.mergedFrom?.some((m) => m.id === v.slice(8)));
+        if (!sub) return missing("named", `“${v.slice(8)}” isn't one of the product's people or companies any more.`);
+        return { ...base, kind: "named", value: v, label: sub.name, reads: sub.about ?? "", own: false, usedBy: [], proof: null };
+      }
       const usedBy = i.assets.filter((a) => names(`${a.title}\n${a.body}`, v)).map((a) => a.id);
       if (v.startsWith("fact:")) {
         const c = i.claims.find((x) => x.id === v.slice(5));
@@ -272,14 +298,18 @@ export const resolveCard = (n: ArchNode, i: CardsInput): BoardCard => {
       const a = i.assets.find((x) => x.id === n.copy);
       if (!a || !n.copy) return missing("copy", "The copy this showed is gone.");
       const frame = n.frame ?? "link-card";
+      // The frame it sits in may set its own values (a fork's one change): then its words read those.
+      const region = n.at ? frameOf(i.board, n.at) : null;
+      const offer = offerIn(i.offer, region);
+      const values = [...i.claims.map((c) => ({ id: c.id, text: c.text })), { id: "promise", text: offer.promise }, { id: "price", text: offer.price }, { id: "offer", text: offer.offer }];
+      const fill = (t: string) => (/\{[a-z0-9_.-]+\}/i.test(t) ? renderCitations(t, values) : t);
       // Drafted by an agent and not yet accepted: the frame reads the suggestion, filled in, not an empty "Copy".
       if (!a.body.trim() && a.suggested) {
-        const values = [...i.claims.map((c) => ({ id: c.id, text: c.text })), { id: "promise", text: i.offer.promise }, { id: "price", text: i.offer.price }, { id: "offer", text: i.offer.offer }];
-        const fill = (t: string) => (/\{[a-z0-9_.-]+\}/i.test(t) ? renderCitations(t, values) : t);
         const shown = { title: fill(a.suggested.title), body: fill(a.suggested.body) };
         return { ...base, kind: "copy", asset: a.id, frame, title: a.suggested.title || a.title, shown, fit: countedFit(frame, shown), state: "suggested" };
       }
-      return { ...base, kind: "copy", asset: a.id, frame, title: a.title, shown: a.shown, fit: countedFit(frame, a.shown), state: copyState(a) };
+      const shown = region?.values ? { title: fill(a.title), body: fill(a.body) } : a.shown;
+      return { ...base, kind: "copy", asset: a.id, frame, title: a.title, shown, fit: countedFit(frame, shown), state: copyState(a) };
     }
     case "fact": {
       const c = i.claims.find((x) => x.id === n.claim);
@@ -296,14 +326,32 @@ export const resolveCard = (n: ArchNode, i: CardsInput): BoardCard => {
         return { ...base, kind: "number", source: s, label: n.label || (s.kind ? `${s.kind}s` : "results"), value, before: null, history: [], period: "since it went out" };
       }
       if (s.from === "reading") {
-        const r = (i.readings[s.card] ?? []).find((x) => x.label === s.label);
-        return { ...base, kind: "number", source: s, label: n.label || s.label, value: r?.value ?? null, before: r?.before ?? null, history: r?.history ?? [], period: r?.period ?? "" };
+        const all = i.readings[s.card] ?? [];
+        const r = s.label === undefined ? all[0] : all.find((x) => x.label === s.label);
+        return { ...base, kind: "number", source: s, label: n.label || s.label || r?.label || "a number", value: r?.value ?? null, before: r?.before ?? null, history: r?.history ?? [], period: r?.period ?? "" };
       }
       return { ...base, kind: "number", source: s, label: n.label || "the bet's count", value: i.bet?.n ?? null, before: null, history: i.bet?.tally.map((t) => t.n).slice(-12) ?? [], period: "since the test began" };
     }
-    default:
-      return { ...base, kind: n.kind, node: n };
   }
 };
 
 export const resolveCards = (i: CardsInput): BoardCard[] => i.board.nodes.map((n) => resolveCard(n, i));
+
+// The lines the board draws, from what the cards point at (docs/adr/0023). `cites`: the fact ids each
+// piece of copy names ({fact-id}), by copy id.
+export const wiresOf = (cards: readonly BoardCard[], cites: Readonly<Record<string, readonly string[]>>): Wire[] => {
+  const out: Wire[] = [];
+  const copies = cards.filter((c): c is CopyCard => c.kind === "copy");
+  for (const c of cards) {
+    if (c.kind === "named") for (const k of copies) if (c.usedBy.includes(k.asset)) out.push({ from: c.id, to: k.id, kind: "uses" });
+    if (c.kind === "fact") {
+      for (const k of copies) if (cites[k.asset]?.includes(c.claim)) out.push({ from: c.id, to: k.id, kind: "proves" });
+      for (const v of cards) if (v.kind === "named" && v.value === `fact:${c.claim}`) out.push({ from: c.id, to: v.id, kind: "proves" });
+    }
+    if (c.kind === "number") {
+      const s = c.source;
+      if (s.from === "results") for (const k of copies) if (k.asset === s.asset) out.push({ from: k.id, to: c.id, kind: "counts" });
+    }
+  }
+  return out;
+};
