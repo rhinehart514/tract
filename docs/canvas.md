@@ -1,80 +1,93 @@
 # The canvas: living spec
 
 What the board is, as built. Update this file in the same PR as any change to the canvas; when it and the
-code disagree, the code wins and this file is the bug. Design history and the reasoning behind each choice:
+code disagree, the code wins and this file is the bug. The decision behind it is
+[adr 0023](adr/0023-five-primitives.md); the design history is
 [explorations/visual-canvas.md](explorations/visual-canvas.md). Last checked against `canvas/foundation`
-at `c08a0b6` (PR #56), 2026-12-07.
+after PRs #63–#66, 2026-12-08.
 
 ## What it is
 
-One spatial surface where the product and its go-to-market sit side by side. Every card on it is either a
-live piece of the repo (a fact and its proof in code), a real channel preview (copy drawn in the place it
-will appear), a live number, or a named value that the copy uses. It lives in the product's `.tract` file,
-it is edited by the person in the app and by coding agents through the tract MCP, and nothing an agent
-does is kept, approved or sent without the person.
+One spatial surface where the product and its go-to-market sit side by side. Every card is a live piece
+of the repo, a real channel preview, a live number, or a value the copy uses, and every line is derived
+from what the cards point at. It lives in the product's `.tract` file. The person edits it in the app,
+coding agents through the tract MCP, and nothing an agent does is kept, approved, shipped or sent without
+the person.
 
-## The five primitives, and where each stands
+## The five primitives
 
-| Primitive | Built as | State |
+| Primitive | Card | Points at |
 |---|---|---|
-| Truth | Value card (`named`): `{promise}`, `{price}`, `{offer}`, `{fact:<id>}`. Edited in place; the ripple shows live. | Built |
-| Code | Fact card (`fact`): a claim and its proof (`file`, `lines`, `phrase`, `url`, `route`, `stripe`), locked, with drift. | Built as a fact, not its own card kind. No activation-event proof. |
-| Surface | Copy card (`copy`) drawn in one of nine real frames, with counted fit and the fold. | Built. No onboarding screen or AI-answer frame. |
-| Signal | Number card (`number`): results by ref, a tool's reading, or the bet's count. Stripe price via `record_price`. | Built. Not drawn as a wire to the copy it counts. |
-| Frame | Named board regions; race frames hold up to four arms. | Fork-and-race built. Ship on a frame and the diff drawer are not. |
+| Truth | `named` | `{promise}`, `{price}`, `{offer}`, a fact used as a value (`fact:<id>`), or a person or company (`subject:<id>`: the buyer, a rival, a partner) |
+| Code | `fact` | A claim and its proof: `file`, `lines`, `phrase`, `url`, `route`, `stripe:<price>`, or `event:<name>` (an activation event the product's code sends) |
+| Surface | `copy` | A piece of copy, drawn in one of eleven real frames |
+| Signal | `number` | Results by ref for a piece of copy, a tool's reading on a card, or the bet's count |
+| Frame | `board.frames` | A named region. It can set its own values, be forked, raced and shipped |
 
-Wires today:
+A `note` is a comment, never free text on its own: `on` is the card or frame it's about, and a write
+without it is refused. There are no other card kinds.
 
-- Data flow, from a value to the copy that uses it: faint "uses" lines from a value card to every copy
-  card that names it. Derived on read, never stored.
-- Verification, from code to copy: carried by the fact's proof and the `drift` and `proof` flags, not
-  drawn as a line.
-- Attribution, from copy to its number: carried by the number card's `source` pointer, not drawn.
-- Stored lines are still the old kinds: `backs`, `because`, `conflicts`, `opening`, or a plain word.
+## Wires
 
-Still on the board from before, and in conflict with the five: the map kinds (audience, intent, surface,
-value, conversion, loop, partner, competitor) and free notes. A note can be attached to a card (`on`), but
-a loose note is still allowed.
+Lines are derived from pointers (`wiresOf` in `src/core/cards.ts`), never drawn by hand or stored:
+
+- `uses`, data flow: a value card to each copy card whose words name it. Solid.
+- `proves`, verification: a fact card to copy that cites it (`{fact-id}`) and to the value card that shows
+  it. Dashed.
+- `counts`, attribution: a copy card to the number card that reads its results. Dotted.
+
+Each starts at a dot and ends in a small arrow into the card it feeds. Hovering a wire lights it, names its
+kind and rings both cards. A disagreement is a check's flag on the card, not a red line.
 
 ## Where it lives
 
-The board is in `<product>.tract` (YAML, adr 0007), read and written only by `src/truth/files.ts`.
+`<product>.tract` (YAML, adr 0007), read and written only by `src/truth/files.ts`.
 
 ```yaml
 board:
   nodes:            # sorted by id, so reordering never shows in a diff
     - { id: price, kind: named, value: price }
+    - { id: buyer, kind: named, value: subject:solo-devs }
     - { id: hero-a, kind: copy, copy: hero-a, frame: hero-desktop }
     - { id: setup-time, kind: fact, claim: setup-time }
-    - { id: hero-signups, kind: number, source: { from: results, asset: hero-a, kind: signup } }
-  edges: [...]
-  frames: [...]     # last, just above layout: a Tidy is one hunk
+    - { id: hero-signups, kind: number, label: sign-ups, source: { from: results, asset: hero-a, kind: signup } }
+    - { id: why-price, kind: note, label: "Is $19 too low?", on: price }
+  frames:
+    - { id: pricing-fork, label: "Pricing (fork)", at: [700, 0], size: [600, 500], values: { price: "$24 a month" }, of: pricing }
 layout:             # one line per card; `you` means a person placed it (pinned)
   hero-a: [640, 120, you]
   price: [80, 120]
 ```
 
-- A lens card (`named`, `copy`, `fact`, `number`) stores only its pointer. Its words, fit and numbers come
-  from the object it points at, so a changed price can never leave a card saying the old one.
-- Positions live in the `layout` block, so moving and rewording land in different hunks. Old files with
-  `at` on each card are rewritten into this shape on their first save.
-- Pages (other GTMs in the same file) each get their own `layout`.
-- Undo history moved out of the file into Postgres (`board_history`, kept by `tract store export`).
-- `tract init` and `tract hooks` write `*.tract merge=tract` to `.gitattributes` and register the driver;
-  `tract merge <base> <ours> <theirs>` merges by card and always leaves valid YAML.
+- A card stores only its pointer. Its words, fit and numbers come from the object it points at.
+- Positions live in the `layout` block, so moving and rewording land in different hunks.
+- Undo history is in Postgres (`board_history`), not the file.
+- `tract init` and `tract hooks` write `*.tract merge=tract` to `.gitattributes` and register the driver.
+  `tract merge` reads each side in today's shape before merging, keeps both sides' separate changes, and on
+  a true clash keeps this side and leaves the other's as a comment on the card or frame. It always leaves
+  valid YAML.
+
+### Older files fold on read
+
+`foldBoard` (`src/core/fold.ts`) runs on every board read, including pages, checkpoints and boards stored in
+Postgres; the first save writes the new shape. Ids are kept, so readings and evidence still attach.
+
+- An audience, rival or partner card becomes a `subject:` value card.
+- A conversion or loop card becomes a number card reading that same card's readings.
+- Every other old map card becomes a comment on the frame it sat in, keeping its words, notes and address.
+- A loose note becomes a comment on its frame, else the nearest card, else a "From the old board" frame.
+- A hand-drawn line with words becomes a comment on its first card; a line without words is dropped.
+- Old section regions stay as plain frames. Section bands, sheets and lists are gone (adr 0023).
 
 ## The card union
 
-Stored: `ArchNode` in `src/core/types.ts`, with `kind` one of the map kinds, `note`, or the four lens
-kinds, plus the pointers `value`, `copy`, `frame`, `claim`, `source` and the race mark `race`. The schema
-requires each lens kind to have its pointer.
-
-Read: `resolveCards()` in `src/core/cards.ts` turns every stored card into one `BoardCard`, the same in the
-server, the MCP and the web app.
+`resolveCards()` in `src/core/cards.ts` turns every stored card into one `BoardCard`, the same in the server,
+the MCP and the web app.
 
 ```ts
-type BoardCard = MapCard | NoteCard | NamedCard | CopyCard | FactCard | NumberCard | MissingCard;
-// every card: id, at, pinned, by ("you" | "claude"), area?, race?, flags[]
+type BoardCard = NoteCard | NamedCard | CopyCard | FactCard | NumberCard | MissingCard;
+// every card: id, at, pinned, by ("you" | "claude"), race?, flags[]
+NoteCard   { text, on, act }
 NamedCard  { value, label, reads, own, usedBy: copyIds, proof }
 CopyCard   { asset, frame, title, shown: {title, body}, fit: FrameFit, state: draft|suggested|approved|lapsed|out }
 FactCard   { claim, text, status, proof: Anchor, excerpt, was, unchecked }
@@ -82,10 +95,23 @@ NumberCard { source, label, value, before, history, period }
 MissingCard{ was, says }   // the object it pointed at is gone; it says so instead of guessing
 ```
 
-Frames for copy (`src/core/distribution.ts`, each cut tied to a sourced, dated limit): `hero-desktop`,
-`hero-mobile`, `email-inbox`, `email-open`, `x-post`, `bluesky-post`, `listing`, `search-result`,
-`link-card`. Fit is counted (chars, graphemes, words, items), not measured in a browser. Cards are sized by
-`sizeOf`, and placement, race arms and Tidy all use that size.
+Copy inside a frame that sets its own values reads those values instead of the GTM's (`offerIn`).
+
+## Frames for copy
+
+`src/core/distribution.ts`; every cut names a limit with a source and the date it was checked. Fit is
+counted, not measured in a browser. Over its limit, copy reads "Doesn't fit X: 304/280"; under it,
+"Fits X: 200/280".
+
+| Frame | Drawn as | Cut by |
+|---|---|---|
+| `hero-desktop`, `hero-mobile` | Homepage on a laptop or phone, fold line drawn | Headline words, props, hero words |
+| `email-inbox`, `email-open` | Gmail on a phone | Subject length, body length, 39-char preheader |
+| `x-post` | A post on X, with X's 2:1 large-image card when the body has a link | Post length (weighted) |
+| `bluesky-post` | A post on Bluesky | Graphemes |
+| `listing`, `search-result`, `link-card` | A directory row, a search result, a shared link | Listing length, title width |
+| `onboarding` | The app's first screen after sign-up: headline, line, first step as the button, checklist | Checklist at 5 items (Chameleon). No headline cut: no source gives one |
+| `ai-answer` | An assistant's answer citing the product, with a source chip | Snippet at 160 chars (Portent's search snippet). No assistant publishes a number |
 
 ## Writes
 
@@ -99,103 +125,133 @@ type BoardOp =
   | { op: "edit"; card; set?; unset? }
   | { op: "move"; card; at; pin }
   | { op: "bind"; card; to: CardRef }
-  | { op: "link" | "unlink"; from; to; label?; says? }
   | { op: "remove"; card }
   | { op: "frame"; frame };
 ```
 
-Ops name cards by id, so a batch made on an older revision replays instead of merging. The only refusal is
-a target card that was deleted (`gone`). The app diffs its edits into ops; agents' tools, forks and
-`propose_architecture` go through the same path. A card a person drags is pinned; Tidy and agent placement
-never move it.
+Ops name cards by id, so a batch made on an older revision replays instead of merging; the only refusal is
+a deleted target. A card a person drags is pinned; Tidy and agent placement never move it. Tidy packs each
+frame's cards inside it, keeps a race whole (arms side by side, the race frame wrapping them, nothing else
+packed in), and packs cards outside frames to the right. It's one step with Undo.
 
 ## The loop
 
-Ripple (`src/core/ripple.ts`). One change to a named value gives every piece of copy that names it: words
-before and after, fit in its frame, the values that changed, and whether its approval lapses. The app runs
-it on every keystroke in a value card; offer proposals from agents return the same ripple.
+Ripple (`src/core/ripple.ts`). One change to a value gives every piece of copy that names it: words before
+and after, fit, the values that changed, and whether its approval lapses. The app runs it on every
+keystroke in a value card: about 4.4ms for 30 copy cards. Copy in a frame with its own values reads those;
+a change aimed at a frame ripples only that frame's copy.
 
-Fork and race (`src/core/race.ts`). `fork_cards` (or the hover bar) wraps a group of up to 12 cards in a
-race frame ("Hero: A / B") and copies it per arm, up to four arms. Each arm's copy is its own piece of
-copy, so its links carry their own `?ref=` and results come back per arm. The verdict is beta-binomial on
-visits against the bet's success kinds (sign-ups by default): "Too early" under 100 visits, "B leads, 97%"
-once one arm is at least 95% likely best, otherwise "Close". Keep drops the other arms and the frame; ⌘Z
-or the toast undoes it, copy included.
+Fork and race (`src/core/race.ts`). `fork_cards` or the hover bar wraps up to 12 cards in a race frame
+("Hero: A / B") and copies it per arm, up to four. Each arm's copy is its own, with its own `?ref=`. The
+verdict is beta-binomial on visits against the bet's success kinds: "Too early" under 100 visits, "B leads,
+97%" once one arm is 95% likely best, otherwise "Close". It shortens to "Too early" or "B leads" when the
+frame is narrow, so Keep always shows. Keep drops the other arms; ⌘Z or the toast undoes it.
 
-Opt-in check (`src/core/flagchecks.ts`, flags in Postgres). Nothing is flagged until someone runs a check
-on some cards, a frame, the view or the whole board. Checks: `proof`, `drift`, `price`, `coherence`,
-`limit`, `hygiene`, `trail`. Each flag sits on one card, says one plain sentence and cites what it rests
-on. In Think mode a card shows only what a check in this session found; in Run mode every open flag shows.
-A check's flags clear themselves when it passes; the person dismisses any flag.
+Fork a frame. A frame's hover head or right-click offers Fork and Fork with a different price, promise or
+offer. The frame is copied beside itself with its own copy, and the new value is focused to type in place.
+⌘Z undoes it, copy included.
 
-Price gate. `record_price` stores what Stripe returned. Approving copy that names `{price}` is blocked
-while the price's Stripe proof is stale or disagrees, whether or not anyone ran a check.
+Opt-in check (`src/core/flagchecks.ts`, flags in Postgres). Nothing is flagged until someone checks some
+cards, a frame, the view or the board. Checks: `proof`, `drift`, `price`, `coherence`, `limit`, `hygiene`,
+`trail`. Each flag sits on one card, says one plain sentence and cites what it rests on. Event facts read
+"No code sends X any more" or "The line that sends X changed". Onboarding copy that promises a step ("in 2
+minutes", "your first …") without citing an event fact gets a `trail` flag. In Think mode a card shows only
+what a check in this session found; in Run mode every open flag shows.
 
-Approval. Agents never approve, confirm, keep or send (adr 0001). Everything an agent does lands in a run.
-The run review (`GET /api/products/:product/runs/:run/review`, `board/RunReview.tsx`) shows the run's
-cards, copy and proposals with the ripple of each, and the person keeps or undoes the run.
+Price gate. `record_price` takes Stripe's Price object as Stripe returned it. Tiered, customer-chosen,
+metered and sub-cent prices are kept as such and said in words. Approving or shipping copy that names
+`{price}` is held while the price's Stripe proof is stale, disagrees, or the price is archived.
+
+Event proof. An `event:<name>` fact is verified by the line in the product's code that sends it (PostHog,
+Segment, Mixpanel, gtag, Amplitude, Firebase and server SDK calls first, then the name as a string; outside
+dependencies, builds and tests). Moving the line keeps it verified; changing it makes it stale; nothing
+sending it makes it removed. Proposals refuse an event proof no code sends.
+
+Ship a frame (`src/core/ship.ts`, `src/truth/ship.ts`, `board/ShipDrawer.tsx`). Ship on a frame opens a
+drawer with the dry run:
+
+- what holds it, each with its way out: the price gate, failing checks in the frame, copy that needs a
+  yes, a stale base;
+- the values that change;
+- each piece of copy in its real frame, before and after, and whether its approval stays, lapses or needs a
+  yes; copy elsewhere that names a changed value;
+- the price against Stripe, read-only;
+- the exact `.tract` file as a unified diff.
+
+"Apply to the GTM" makes the frame's values the open GTM's own, puts each forked piece of copy's words on
+the copy it came from (unless that copy was sent), and clears the frame's values; the toast has Undo while
+the app runs. "Open a pull request" merges the same change by card into origin's copy on a `tract/` branch
+and opens it through the person's own `gh`; nothing changes locally and merging is their yes. Both wait
+while anything holds it, and a ship made on an out-of-date diff is refused with the new one. No MCP tool
+ships, forks or opens a pull request.
+
+Approval. Agents never approve, confirm, keep, ship or send (adr 0001). Everything an agent does lands in a
+run; the run review shows its cards, copy and proposals with the ripple of each, and the person keeps or
+undoes it.
 
 ## MCP
 
-New for the canvas, on top of the existing tools such as `get_architecture`, `arrange_board`,
-`draw_line`, `comment_on_board` and `show_working`:
+Every tool name from before the fold is kept. For the canvas:
 
 | Tool | Does |
 |---|---|
-| `get_view` | What the person is looking at: the cards in view as `BoardCard`s, and with `picture: true` a PNG of it |
-| `place_cards` | Up to 12 cards near a card, into a frame or section, at a point, or in the largest clear spot in view; measured at real size, never overlapping, nothing existing moves. Draft copy is filed as a suggestion. |
+| `get_view` | The cards in the person's view as `BoardCard`s; with `picture: true`, a PNG of it |
+| `place_cards` | Up to 12 cards near a card, into a frame, at a point, or in the largest clear spot in view; real sizes, no overlap, nothing existing moves. A note needs `on`. Draft copy is filed as a suggestion |
 | `bind_card` | Points one of the agent's cards at a value, copy, fact or number |
 | `fork_cards` | Races a group of cards or a frame's cards |
 | `check_board` | Runs the checks over a scope and pins what fails |
-| `flag_cards` | Pins the agent's own judgment to cards, with citations, a few at a time |
-| `clear_flag` | Takes back a flag the agent filed |
-| `record_price` | Records a Stripe price a read-only Stripe tool returned, and says which facts it disagrees with |
-
-`get_architecture` now also returns `cards`, every card resolved. Proposals and suggestions carry their run
-id.
+| `flag_cards` / `clear_flag` | Pins or takes back the agent's own judgment, with citations |
+| `record_price` | Records the Price object a read-only Stripe tool returned, and says which facts disagree |
+| `draw_line` | `conflicts` files a coherence flag on `from` citing both; other kinds leave a comment on `from` |
+| `comment_on_board` | A comment on a card or frame (required) |
+| `group_notes` | Merges comments on one target; the person's stay |
+| `get_architecture`, `propose_architecture` | The five primitives and frames; return `cards` and `wires` |
 
 ## HTTP
 
-All under `/api/products/:product`: `POST ops`, `POST check`, `POST flags/:id/clear`, `POST races/fork`,
-`POST races/:race/keep`, `POST races/undo`, `PUT view` (what the person sees, for `get_view`),
-`GET runs/:run/review`, `PUT claims/:claim`. The old whole-board `PUT architecture` still exists and the
-app no longer calls it.
+All under `/api/products/:product`:
+
+- `POST ops`
+- `POST check`
+- `POST flags/:id/clear`
+- `POST races/fork`, `POST races/:race/keep`, `POST races/undo`
+- `POST frames/:frame/fork { base, value? }`
+- `POST frames/:frame/ship { base, dry: true }` or `{ base, how: apply|pr, holds }`
+- `POST frames/:frame/ship/undo { step }`
+- `PUT view`
+- `GET runs/:run/review`
+- `PUT claims/:claim`
+
+The whole-board `PUT architecture` is deleted.
 
 ## Storage
 
-Migrations 11–16 in `src/shared/schema.ts`: `board_history`, Stripe prices, canvas flags, race steps, board
-views, run ids. All through the storehost; nothing opens PGlite directly.
+Migrations 11–17 in `src/shared/schema.ts`: board history, Stripe prices, canvas flags, race steps, board
+views, run ids, and the Stripe price scheme (tiered, metered, archived). All through the storehost.
 
 ## In the app
 
-- Place tool: pick a value, fact or copy and click where it goes; new copy is saved first, then pointed at.
-- Agents' cards appear live where `place_cards` put them.
-- Zoomed out, every card keeps a face: a fact shows its status, a number its value and line.
-- Hover bar and ⌘K: fork, check this, check the board.
-- A changed fact offers It's true, Fix the wording, Drop it; an empty number offers Measure.
-
-## Known wrong
-
-- Copy over its limit is labelled "Fits X: 304/280 chars"; the label should say it doesn't fit.
-- A fact card shows a raw markdown paragraph of its proof instead of one short line.
-- The race header cuts off "Keep".
-- A number card has no line to the copy it counts.
-- The X frame draws no link card.
-- A fact or value card's panel still shows the generic inspector sections.
+- Place tool: Value or Copy, then click where it goes.
+- A fact card shows its proof's place and one plain sentence. Its panel has the whole excerpt, what changed
+  when stale, Open in editor, the fix/drop actions and the copy that cites it.
+- A value card's panel edits it in place with the ripple per piece of copy; `{price}` shows its Stripe
+  proof. A person or company value is read-only on the board.
+- Zoomed out, every card keeps a face.
+- On a phone, copy frames scale to the column.
 
 ## Not verified
 
-- `tract merge` on two real branches of `tract.tract`.
-- Stripe's real read-tool input shape (the read policy is tested against guessed shapes).
-- `get_view`'s picture through a real `tract mcp` against `tract open`.
-- The ripple's frame time with 30 copy cards.
-- Tidy with a race on the board.
-- The phone layout and dark mode for the new cards.
+- The live Stripe tool: every Stripe shape is from fixtures built on Stripe's documented Price object.
+- Three-decimal currencies (BHD, JOD, KWD, OMR, TND), from memory of Stripe's docs.
+- A real `gh pr create` from Ship; tested with a fake `gh`.
+- X's 2:1 card ratio could not be re-read today (X's docs refused an automated read).
+- Event lookup speed on a large repo, and `tract check --staged` with an event fact.
+- The app has no dark theme.
 
-## Open
+## Known gaps
 
-- Fold the board to the five primitives: map kinds become Truth, Surface or Signal; sections become default
-  Frames; notes only as comments on a card; conflict lines become check badges; wires become bindings; Ship
-  and fork-with-one-value-changed on a Frame; semantic zoom. Needs a yes, and a new ADR replacing 0019–0022,
-  because it changes the file's shape and existing boards.
-- Remove the unused whole-board `PUT architecture` route (needs a yes).
+- Event facts don't refresh on a file save; they update on the next read or Check.
+- Undo of an applied ship lasts only while the app runs.
+- Copy isn't anchored to a span in code yet, so Ship's Files shows only the `.tract`.
+- A person or rival value card's panel still carries Claude's four asks, "What Tract read from it" and Add
+  copy, because those features live there.

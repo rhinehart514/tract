@@ -23,7 +23,7 @@ const note = (id: string, on: string, at: Point): ArchNode => ({ id, kind: "note
 const raced = (): { board: Architecture; race: string } => {
   const section: BoardFrame = { id: "launch", label: "Launch", at: [0, 0], size: [2600, 1400] };
   const start: Architecture = {
-    nodes: [copy("hero", [40, 60], "hero-desktop"), copy("post", [40, 460]), fact("setup", [1800, 80]), named("price", [1800, 400]), fact("pinned-fact", [900, 1000]), fact("roam", [4000, 300])],
+    nodes: [copy("hero", [40, 60], "hero-desktop"), copy("post", [40, 460]), fact("setup", [1800, 80]), named("price", [1800, 400]), fact("pinned-fact", [900, 1180]), fact("roam", [4000, 300])],
     frames: [section],
   };
   const plan = forkPlan(start, { cards: ["hero", "post"] }, { arms: 2, name: "Hero", assets: ["hero", "post"] });
