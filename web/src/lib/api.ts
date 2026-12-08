@@ -80,7 +80,8 @@ export const api = {
   people: (product: string): Promise<{ product: string; relationships: Relationship[] }> => call(r.products[":product"].people.$get({ param: { product } })),
   workspace: (product: string): Promise<Workspace> => call(r.products[":product"].workspace.$get({ param: { product } })),
   // `base` is the board the edit was made on: the server writes only what changed, onto the board as it is now.
-  saveArchitecture: (product: string, architecture: Architecture, base?: Architecture): Promise<Workspace> => call(r.products[":product"].architecture.$put({ param: { product }, json: base ? { architecture, base } : { architecture } })),
+  // `by: "tract"`: a change the app made on its own, credited to Tract in Activity.
+  saveArchitecture: (product: string, architecture: Architecture, base?: Architecture, by?: "tract"): Promise<Workspace> => call(r.products[":product"].architecture.$put({ param: { product }, json: { architecture, ...(base ? { base } : {}), ...(by ? { by } : {}) } })),
   // The GTMs in the product's file. Each answers with the workspace, now showing the open one.
   // A product that lost its .tract file: bring it back from git, or stop tracking it.
   restore: (product: string): Promise<unknown> => call(r.products[":product"].restore.$post({ param: { product } })),

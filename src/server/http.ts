@@ -217,11 +217,12 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     })
     // A person's edit: cards they change become theirs, and Claude leaves those alone.
     // With `base`, the board the edit was made on, only what the edit changed is written.
-    .put("/api/products/:product/architecture", valid("json", z.object({ architecture: ArchitectureSchema, base: ArchitectureSchema.optional() })), async (c) => {
+    // `by: "tract"`: the app did it on its own (the first-open layout), so Activity credits Tract.
+    .put("/api/products/:product/architecture", valid("json", z.object({ architecture: ArchitectureSchema, base: ArchitectureSchema.optional(), by: z.literal("tract").optional() })), async (c) => {
       const b = c.req.valid("json");
       await gtm.baseline(c.req.param("product"));
       await gtm.truth.saveProduction(c.req.param("product"), b.architecture, b.base);
-      await gtm.observe(c.req.param("product"), "you");
+      await gtm.observe(c.req.param("product"), b.by === "tract" ? "Tract" : "you");
       return c.json(await ws(c.req.param("product")));
     })
     // A product whose .tract file was deleted: put it back from git (working tree only), or stop tracking it.

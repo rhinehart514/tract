@@ -215,7 +215,8 @@ export function ProductView({
   view?: PanelView;
   onView?: (v: PanelView) => void;
   // The edited board, and the board it was made on.
-  onChange: (a: Architecture, base: Architecture) => Promise<void>;
+  // `by: "tract"`: the app made the edit on its own (the first-open layout).
+  onChange: (a: Architecture, base: Architecture, by?: "tract") => Promise<void>;
   // The board's own trouble (a refused save, a .tract file that won't load), shown on the
   // same line as this view's errors.
   wsError: string | null;
@@ -385,7 +386,7 @@ export function ProductView({
   // A toast says what changed, with Undo; a quiet edit (a move, a rename) takes any toast
   // away, so an Undo button only ever undoes the latest edit.
   // `from`: the board this edit replaces, when it isn't the one on screen (going back from a replay).
-  const commit = (next: Architecture, said: string, quiet = false, from?: Architecture) => {
+  const commit = (next: Architecture, said: string, quiet = false, from?: Architecture, by?: "tract") => {
     const prod = from ?? shown;
     if (replay && !from) {
       toast.show("You're replaying the day. Esc goes back to now, where you can edit.");
@@ -399,7 +400,7 @@ export function ProductView({
       if (prev && said.startsWith("Moved") && prev.said === said && at - prev.at < 1500) return { undos: [...h.undos.slice(0, -1), { ...prev, after: next, at }], redos: [] };
       return { undos: [...h.undos.slice(-49), { id, before: prod, after: next, said, at }], redos: [] };
     });
-    void onChange(next, prod);
+    void onChange(next, prod, by);
     if (quiet) toast.clear();
     else toast.show(said, { label: "Undo", run: () => window.dispatchEvent(new Event(UNDO_EVENT)) });
   };
@@ -465,11 +466,15 @@ export function ProductView({
   };
   const remove = (n: ArchNode) => removeMany([n.id]);
   const moveTo = (to: Record<string, [number, number]>) => commit({ ...prod, nodes: prod.nodes.map((n) => (to[n.id] ? { ...n, at: to[n.id] } : n)) }, Object.keys(to).length === 1 ? `Moved “${unquote(labelOf(Object.keys(to)[0] ?? ""))}”` : `Moved ${plural(Object.keys(to).length, "card")}`, true);
+  // True while the app tidies a board on its own (its first open): that layout is Tract's, not yours.
+  const tidyingForYou = useRef(false);
   // Frames change as one list, with any cards that moved along (a frame dragged with its cards, Tidy).
-  const setFrames = (frames: BoardFrame[], moves: Record<string, [number, number]>) => {
+  const setFrames =(frames: BoardFrame[], moves: Record<string, [number, number]>) => {
     const was = prod.frames ?? [];
     const said = Object.keys(moves).length && frames.length >= was.length ? (frames.some((f) => f.id.startsWith("lane-")) && !was.some((f) => f.id.startsWith("lane-")) ? "Laid out by section" : "Moved a frame") : frames.length > was.length ? "Added a frame" : frames.length < was.length ? "Removed a frame" : "Changed a frame";
-    commit({ ...prod, frames, nodes: prod.nodes.map((n) => (moves[n.id] ? { ...n, at: moves[n.id] } : n)) }, said, said === "Moved a frame" || said === "Changed a frame");
+    const byTract = tidyingForYou.current;
+    tidyingForYou.current = false;
+    commit({ ...prod, frames, nodes: prod.nodes.map((n) => (moves[n.id] ? { ...n, at: moves[n.id] } : n)) }, said, said === "Moved a frame" || said === "Changed a frame", undefined, byTract ? "tract" : undefined);
     // The board's widgets move with Tidy and with their frame too; where they sit is kept apart.
     const widgetMoves = Object.fromEntries(Object.entries(moves).filter(([id]) => isWidget(id)));
     if (Object.keys(widgetMoves).length) moveWidgets(widgetMoves);
@@ -1691,7 +1696,10 @@ export function ProductView({
       } catch {
         return;
       }
+      // Tract lays it out, not you: Activity says so.
+      tidyingForYou.current = true;
       canvas.current.tidy();
+      tidyingForYou.current = false;
     }, 400);
     return () => window.clearTimeout(t);
   }, [unsorted, layoutKey]);

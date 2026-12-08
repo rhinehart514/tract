@@ -1127,6 +1127,17 @@ describe("Delivering over HTTP", () => {
     expect((await gtm.assets.list("alpha")).find((a) => a.id === "h")?.delivered?.via).toBe("copied");
   });
 
+  it("credits the app's own first-open layout to Tract, and your edits to you", async () => {
+    const app = createApp(gtm);
+    const board = await gtm.truth.architecture("alpha");
+    const tidied = { ...board, frames: [{ id: "lane-0", label: "Market", at: [0, 0] as [number, number], size: [400, 300] as [number, number] }] };
+    expect((await call(app, "PUT", "/api/products/alpha/architecture", { architecture: tidied, base: board, by: "tract" })).status).toBe(200);
+    expect((await gtm.workspace("alpha")).activity[0]?.who).toBe("Tract");
+    const moved = { ...tidied, frames: [...tidied.frames, { id: "frame-2", label: "Mine", at: [900, 0] as [number, number], size: [200, 200] as [number, number] }] };
+    expect((await call(app, "PUT", "/api/products/alpha/architecture", { architecture: moved, base: tidied })).status).toBe(200);
+    expect((await gtm.workspace("alpha")).activity[0]?.who).toBe("you");
+  });
+
   it("drops the routes for sending, batches, accounts, results, keyword finds and drafts", async () => {
     const app = createApp(gtm);
     for (const [method, path] of [
