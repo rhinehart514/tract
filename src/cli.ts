@@ -620,7 +620,7 @@ switch (cmd) {
           await g.confirmClaim(product, id);
           out(`confirmed ${id}`);
         } catch (e) {
-          out(`  ${id}: ${e instanceof Error ? e.message : e}`);
+          out(`  ${id}: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
       break;
@@ -1079,7 +1079,7 @@ switch (cmd) {
         const bad = o.claims.filter((c) => c.status !== "verified").length;
         out(`  ${p.id}  ${!o.claims.length ? "no facts yet" : bad ? (bad === 1 ? "1 fact needs a look" : `${bad} facts need a look`) : o.claims.length === 1 ? "the fact holds" : `all ${o.claims.length} facts hold`}  ${p.dir}`);
       } catch (e) {
-        out(`  ${p.id}  ${e instanceof Error ? e.message : e}`);
+        out(`  ${p.id}  ${e instanceof Error ? e.message : String(e)}`);
       }
     }
     out(appStale() ? "App: needs building (run tract setup)" : "App: built");

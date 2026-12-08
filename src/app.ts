@@ -279,7 +279,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   // you confirmed or dropped, and when the code moved under a fact.
   // `was`: what the fact said before (once accepted, the file already says the new words).
   const proposalWords = async (p: Proposal, before?: string): Promise<string> => {
-    if (p.kind === "rule") return `a rule: ${String((p.payload as { value?: string }).value ?? "")}`;
+    if (p.kind === "rule") return `a rule: ${(p.payload as { value?: string }).value ?? ""}`;
     if (p.kind === "subject") {
       const named = new Map((await truth.subjects(p.product)).map((x) => [x.id, x.name]));
       const { from = "", into = "" } = p.payload as { from?: string; into?: string };
@@ -432,7 +432,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       }
       const held = offer.held.find((c) => c.id === id);
       if (held) return `{${name}} is a ${held.kind ?? "belief"}, not a fact, and copy names facts only`;
-      const proposed = open.find((p) => (p.kind === "fact" || p.kind === "claim") && String(p.payload.claim ?? "").toLowerCase() === id);
+      const proposed = open.find((p) => (p.kind === "fact" || p.kind === "claim") && (typeof p.payload.claim === "string" ? p.payload.claim : "").toLowerCase() === id);
       if (proposed) return `{${name}} is a fact waiting on the person (#${proposed.id}): name it once they accept it, or write the words out`;
       return `{${name}} isn't a fact id (get_offer lists them)`;
     });
@@ -781,7 +781,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     items.push(...grouped.items);
     const named = new Map((await truth.subjects(product)).map((x) => [x.id, x.name]));
     const title = (pr: Proposal): string => {
-      if (pr.kind === "rule") return `New rule: ${String((pr.payload as { value?: string }).value ?? "")}`;
+      if (pr.kind === "rule") return `New rule: ${(pr.payload as { value?: string }).value ?? ""}`;
       if (pr.kind === "subject") {
         const { from = "", into = "" } = pr.payload as { from?: string; into?: string };
         return `“${named.get(from) ?? from}” and “${named.get(into) ?? into}” are the same: keep “${named.get(into) ?? into}”`;
@@ -971,7 +971,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   // (src/home.ts keeps it until something it reads changes). A product whose file can't be read
   // has no row: the app shows it its own way.
   const entryOf = async (p: { id: string; name: string; dir: string }, today: string): Promise<RowEntry> => {
-    const claimCounts = { verified: 0, stale: 0, removed: 0, unverified: 0 } as Record<(typeof CLAIM_STATUSES)[number], number>;
+    const claimCounts: Record<(typeof CLAIM_STATUSES)[number], number> = { verified: 0, stale: 0, removed: 0, unverified: 0 };
     let o: Offer;
     try {
       o = await truth.offer(p.id);
@@ -1188,6 +1188,20 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         if (!currency) throw new GtmError(`Is that ${value} ${o.kind}s or an amount of ${value}? For an amount, give its currency (USD). For a count, record each ${o.kind} on its own with value 1.`, 400, "no_currency");
       }
       const r = await outcomes.record({ ...o, currency, asset });
+      // A result on a post or email that was approved and never marked out is the proof it went out:
+      // its ref only rides on the words the person approved. Marked "seen", so nobody has to come back
+      // and say "it's out". A template's items are each their own send, so they're left to the person.
+      if (asset && !r.duplicate) {
+        const a = (await assetsOf(o.product)).find((x) => x.id === asset);
+        if (a && DELIVERED.has(a.kind) && a.approved && !a.delivered && !a.items.length) {
+          const done = await deliverAsset(await copyOf(o.product), asset, "seen").catch(() => null);
+          if (done) {
+            if (done.replies.length) await signal.setStatus(done.replies, "answered");
+            const name = done.title.trim() ? `“${done.title.trim()}”` : `The ${ASSET_KIND_LABEL[done.kind].toLowerCase()}`;
+            await activity.record(o.product, { page: await pageOf(o.product), who: "Tract", kind: "copy", said: `${name} is out: a result came back on its link`, cards: done.card ? [done.card] : [] });
+          }
+        }
+      }
       // Who it was, matched to an entity by email or profile URL (a new one when nobody matches).
       let entity: number | null = null;
       if (who && (who.email?.trim() || who.url?.trim())) {

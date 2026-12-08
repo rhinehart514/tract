@@ -60,7 +60,7 @@ export function CardEditor({ label, line, onSave, onDone }: { label: string; lin
       ref={box}
       className="space-y-1 rounded-[14px] bg-background p-3 shadow-card ring-2 ring-selection"
       onBlur={(e) => {
-        if (!box.current?.contains(e.relatedTarget as Node)) done();
+        if (!box.current?.contains(e.relatedTarget)) done();
       }}
       onKeyDown={(e) => {
         if (e.key === "Escape") {

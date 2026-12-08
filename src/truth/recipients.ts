@@ -5,7 +5,7 @@
 import type { WorkspaceStore } from "../core/store.ts";
 import { json, str } from "../shared/sql.ts";
 
-export type Delivered = { via: "gmail" | "copied"; on: string; hash: string };
+export type Delivered = { via: "gmail" | "copied" | "seen"; on: string; hash: string };
 export type Item = {
   key: string;
   to?: string;

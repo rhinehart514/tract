@@ -203,7 +203,8 @@ const steps = (b: BetBinding, list: Countable[], start: string, whose?: Map<numb
       }
       return out;
     }
-    default:
+    case "total":
+    case "mrr":
       return sorted.map((o) => ({ id: o.id, day: day(o), add: countOf(o) }));
   }
 };
@@ -233,7 +234,8 @@ const weekValue = (b: BetBinding, inWeek: Countable[], earlier: Set<string>, who
       }
       return Math.max(back.size, told);
     }
-    default:
+    case "total":
+    case "mrr":
       return inWeek.reduce((s, o) => s + countOf(o), 0);
   }
 };

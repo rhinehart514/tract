@@ -122,7 +122,7 @@ const getJson = async (f: Fetch, url: string, tries = 1, pace: Pace = {}): Promi
       const r = await f(url, { headers: { "user-agent": UA, accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
       if (!r.ok) continue;
       const j = await r.json();
-      if (j && typeof j === "object" && "data" in j && (j as { data: unknown }).data === null) continue;
+      if (j && typeof j === "object" && "data" in j && j.data === null) continue;
       return j;
     } catch {
       // Try again, then the next source.
@@ -140,7 +140,7 @@ export const subOf = (s: string): string => s.trim().replace(/^\/?r\//i, "").rep
 export const threadId = (s: string): string | null => /\/comments\/([a-z0-9]+)/i.exec(s)?.[1] ?? (/^(?:t3_)?([a-z0-9]{4,10})$/i.exec(s.trim())?.[1] ?? null);
 
 const postOf = (raw: unknown): RedditPost | null => {
-  const d = (raw && typeof raw === "object" && "data" in raw && (raw as { kind?: unknown }).kind ? (raw as { data: unknown }).data : raw) as Record<string, unknown> | null;
+  const d = (raw && typeof raw === "object" && "data" in raw && (raw as { kind?: unknown }).kind ? raw.data : raw) as Record<string, unknown> | null;
   if (!d || typeof d !== "object" || !str(d.id) || !num(d.created_utc)) return null;
   const permalink = str(d.permalink) || `/r/${str(d.subreddit)}/comments/${str(d.id)}/`;
   return {
@@ -226,7 +226,7 @@ export const searchReddit = async (f: Fetch, ask: { words: string; subreddits?: 
 // Comments in a thread, flattened to two levels, without the moderator bot or deleted ones.
 const commentsOf = (list: unknown[], depth = 0, out: RedditComment[] = []): RedditComment[] => {
   for (const raw of list) {
-    const d = (raw && typeof raw === "object" && "data" in raw ? (raw as { data: unknown }).data : raw) as Record<string, unknown> | null;
+    const d = (raw && typeof raw === "object" && "data" in raw ? raw.data : raw) as Record<string, unknown> | null;
     if (!d || typeof d !== "object") continue;
     const body = str(d.body);
     const author = str(d.author);

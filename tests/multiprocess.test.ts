@@ -101,10 +101,13 @@ describe("several processes on one store", () => {
 
     // Now the app.
     const port = await freePort();
-    const server = spawn(process.execPath, [BIN, "open", "--no-open"], { cwd: repo, env: { ...env, TRACT_PORT: String(port) } });
+    // The app's launch key (src/server/guard.ts): this test stands in for the app's page, so it knows it.
+    const key = "multiprocess-test-launch-key";
+    const app = { "x-tract-key": key, "content-type": "application/json" };
+    const server = spawn(process.execPath, [BIN, "open", "--no-open"], { cwd: repo, env: { ...env, TRACT_PORT: String(port), TRACT_LAUNCH_KEY: key } });
     children.push(server);
     const base = `http://127.0.0.1:${port}`;
-    await until(async () => (await fetch(`${base}/api/state`).catch(() => null))?.ok === true);
+    await until(async () => (await fetch(`${base}/api/state`, { headers: app }).catch(() => null))?.ok === true);
 
     // The board's live feed, listening.
     const events: { product: string | null; kind: string }[] = [];
@@ -135,9 +138,9 @@ describe("several processes on one store", () => {
       writes.push(a.call("tools/call", { name: "record_outcome", arguments: { product: "strelva", ref: "launch", kind: "payment", value: 29, currency: "USD", observed_at: today, source: "Stripe", source_ref: `cs_${i}` } }));
       writes.push(b.call("tools/call", { name: "record_outcome", arguments: { product: "strelva", ref: "launch", kind: "payment", value: 29, currency: "USD", observed_at: today, source: "Stripe", source_ref: `cs_${i}` } }));
       writes.push(cli("outcomes", "add", "launch", "visit", "1", "--source", "cli", "--source-ref", `cli:${i}`, "--product", "strelva"));
-      writes.push(fetch(`${base}/api/products/strelva/checkpoints`, { method: "POST", body: JSON.stringify({ name: `cp ${i}` }) }));
-      writes.push(fetch(`${base}/api/products/strelva/trust`, { method: "PUT", body: JSON.stringify({ on: i % 2 === 0 }) }));
-      writes.push(fetch(`${base}/api/state`));
+      writes.push(fetch(`${base}/api/products/strelva/checkpoints`, { method: "POST", headers: app, body: JSON.stringify({ name: `cp ${i}` }) }));
+      writes.push(fetch(`${base}/api/products/strelva/trust`, { method: "PUT", headers: app, body: JSON.stringify({ on: i % 2 === 0 }) }));
+      writes.push(fetch(`${base}/api/state`, { headers: app }));
     }
     const done = await Promise.all(writes);
     for (const r of done) {
