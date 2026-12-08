@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
-import { RUN_DIR } from "../playwright.config.ts";
+import { PORT, RUN_DIR } from "../playwright.config.ts";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { rectOf, touches } from "../src/core/placement.ts";
 import { connectStore } from "../src/shared/storehost.ts";
@@ -106,7 +106,8 @@ test("get_view over a real `tract mcp` returns the cards in the person's view an
   const xs = placed.map((n) => (n.at as [number, number])[0]);
   const ys = placed.map((n) => (n.at as [number, number])[1]);
   const viewport = { x: Math.min(...xs) - 40, y: Math.min(...ys) - 40, w: 1200, h: 700, zoom: 1 };
-  const put = await request.put("/api/products/strelva/view", { data: { page: "", mode: "run", layout: "map", viewport, screen: [1280, 800], selection: [], card: null } });
+  // The app's own Origin is what lets the server picture the view (a request without one is never pictured).
+  const put = await request.put("/api/products/strelva/view", { headers: { origin: `http://127.0.0.1:${PORT}` }, data: { page: "", mode: "run", layout: "map", viewport, screen: [1280, 800], selection: [], card: null } });
   expect(put.ok()).toBe(true);
 
   const v = await mcp.call<View>("get_view", { product: "strelva", picture: true });

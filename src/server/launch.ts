@@ -41,7 +41,10 @@ export const openLog = (path: string): number => {
 
 const answers = async (): Promise<boolean> => {
   try {
-    return (await fetch(`${appUrl()}/api/state`, { signal: AbortSignal.timeout(800) })).ok;
+    // The API wants the app's launch key (src/server/guard.ts), so Tract answering is a 403 that says so.
+    const r = await fetch(`${appUrl()}/api/state`, { signal: AbortSignal.timeout(800) });
+    if (r.ok) return true;
+    return r.status === 403 && ((await r.json().catch(() => ({}))) as { code?: string }).code === "no_key";
   } catch {
     return false; // nothing listening yet: the caller starts it
   }
