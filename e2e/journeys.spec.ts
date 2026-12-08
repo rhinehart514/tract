@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { RUN_DIR } from "../playwright.config.ts";
+import { PERSON, RUN_DIR } from "../playwright.config.ts";
 import { createGtm } from "../src/app.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import type { Architecture, ArchNode } from "../src/core/types.ts";
@@ -191,7 +191,7 @@ test("⌘K finds a card and opens it", async ({ page }) => {
 });
 
 test("a number from a connected tool counts the bet by itself", async ({ page, request }) => {
-  await request.put("/api/products/strelva/bet", { data: { stage: "testing", says: "Agencies sign up", test: { by: "2027-06-01", pass: "30 sign-ups" }, primary: "", log: [] } });
+  await request.put("/api/products/strelva/bet", { headers: PERSON, data: { stage: "testing", says: "Agencies sign up", test: { by: "2027-06-01", pass: "30 sign-ups" }, primary: "", log: [] } });
   const db = await storeOf();
   const readings = createReadings(db);
   await readings.record({ product: "strelva", nodeId: "waitlist", label: "sign-ups", value: 22, period: "this week", source: "Vercel" });
@@ -209,7 +209,7 @@ test("a number from a connected tool counts the bet by itself", async ({ page, r
 });
 
 test("a bet nothing has counted can be counted as 0 today, then set to any number", async ({ page, request }) => {
-  await request.put("/api/products/strelva/bet", { data: { stage: "testing", says: "Agencies pay", test: { by: "2027-06-01", pass: "10 agencies" }, primary: "Paying agencies", log: [] } });
+  await request.put("/api/products/strelva/bet", { headers: PERSON, data: { stage: "testing", says: "Agencies pay", test: { by: "2027-06-01", pass: "10 agencies" }, primary: "Paying agencies", log: [] } });
   // Groups of alike decisions across products opened: strelva's own, wherever they sit.
   type D = { product: string; kind: string; group?: D[] };
   const decisions = async () => ((await (await request.get("/api/portfolio")).json()) as { decisions: D[] }).decisions.flatMap((d) => d.group ?? [d]).filter((d) => d.product === "strelva").map((d) => d.kind);

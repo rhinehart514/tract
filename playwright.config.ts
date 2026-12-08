@@ -6,6 +6,10 @@ import { defineConfig, devices } from "@playwright/test";
 const portOf = (path: string): number => 4400 + ([...path].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 500);
 export const PORT = Number(process.env.E2E_PORT ?? portOf(new URL(".", import.meta.url).pathname));
 export const RUN_DIR = new URL("./e2e/.run/", import.meta.url).pathname;
+// No desktop notifications from agent tools the tests call.
+process.env.TRACT_NOTIFY ??= "off";
+// What the app's own page sends on every write (src/server/http.ts personOnly). Tests stand in for the person.
+export const PERSON = { "sec-fetch-site": "same-origin" };
 
 export default defineConfig({
   testDir: "./e2e",

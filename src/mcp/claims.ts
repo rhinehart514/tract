@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import { CLAIM_KINDS, CLAIM_STATUSES, CONFIDENCES, RULE_KINDS, STAGES, type Claim, type Offer } from "../core/types.ts";
 import { ClaimChange } from "../truth/index.ts";
+import { handOff } from "./handoff.ts";
 
 const AnchorSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("file"), raw: z.string(), path: z.string() }),
@@ -128,7 +129,7 @@ export const registerClaimTools = (server: McpServer, gtm: Gtm, o: { who: (agent
       const p = await gtm.truth.propose(product, "claim", change, rationale, by);
       if (request_id) await gtm.requests.attach(request_id, drop ? `Suggested dropping it: ${rationale}` : `Suggested a change: ${rationale}`, agent);
       await o.logRun(product, agent, [`claim:${change.claim}`], [`proposal:${p.id}`]);
-      return { content: [{ type: "text" as const, text: JSON.stringify({ proposed: p, next: "A person accepts or rejects it in the app." }, null, 2) }] };
+      return { content: [{ type: "text" as const, text: JSON.stringify({ proposed: p, ...handOff(product, `proposal-${p.id}`, "A change to a fact waits on your yes") }, null, 2) }] };
     },
   );
 };

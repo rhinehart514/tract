@@ -269,8 +269,10 @@ describe("tract context", () => {
       gtm: "Main",
       notes: Array.from({ length: 30 }, (_, i) => ({ label: `Note ${i}`, by: i % 2 ? "claude" : "you", on: i % 2 ? "Homepage" : null, act: i % 2 ? "Park it" : null })),
       openings,
+      waiting: [{ title: "Read Claude's words for the launch post", link: "http://127.0.0.1:4317/#/p/strelva?inbox=copy-launch" }],
     });
     const lines = text.split("\n");
+    expect(text).toContain("- Read Claude's words for the launch post: http://127.0.0.1:4317/#/p/strelva?inbox=copy-launch");
     expect(lines[0]).toBe("Tract: Strelva. Your agent builds each client what they need.");
     expect(text).toContain("Bet: Agencies pay (pass: 3 paying, by 2027-02-01, 1 so far)");
     expect(text).toContain("- Claude on Homepage: Note 1 [Park it]");

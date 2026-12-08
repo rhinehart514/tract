@@ -38,6 +38,7 @@
 import { execFile, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
 import { homedir } from "node:os";
+import { createInterface } from "node:readline";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createGtm, type Gtm } from "./app.ts";
@@ -46,7 +47,7 @@ import { shootWithPlaywright, type Shoot } from "./signal/shots.ts";
 import { createAgentRunner } from "./canvas/runner.ts";
 import { startMcp } from "./mcp/server.ts";
 import { startServer } from "./server/http.ts";
-import { appUrl, boardLink, ensureApp, nodeLauncher, serverLog } from "./server/launch.ts";
+import { appUrl, boardLink, decisionLink, ensureApp, nodeLauncher, serverLog } from "./server/launch.ts";
 import { digestInstalled, digestLog, digestSummary, installDigest, jobsLine, lastDigest, logDigest, notify, uninstallDigest } from "./digest.ts";
 import { defaultSqlitePath, defaultStorePath } from "./shared/store.ts";
 import { connectStore, hostInfo, importReportOf, sqliteChangedAfter } from "./shared/storehost.ts";
@@ -83,6 +84,17 @@ const attempt = async <T>(f: () => T | Promise<T>): Promise<T> => {
   } catch (e) {
     return fail(e instanceof Error ? e.message : String(e));
   }
+};
+
+// A yes from the terminal (docs/adr/0001): only a person at a keyboard, who types it. A coding agent's
+// shell has no terminal, so it's told where the person says yes instead of saying it for them.
+const personSays = async (what: string, link: string): Promise<void> => {
+  const where = `${what} is the person's yes, not an agent's. Ask them to say it in Tract: ${link}`;
+  if (!process.stdin.isTTY || !process.stdout.isTTY) fail(where);
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const said = await new Promise<string>((ok) => rl.question(`${what}? Type yes: `, ok));
+  rl.close();
+  if (said.trim().toLowerCase() !== "yes") fail("Nothing changed.");
 };
 
 const BIN = fileURLToPath(new URL("../bin/tract.mjs", import.meta.url));
@@ -521,6 +533,7 @@ switch (cmd) {
       const offer = await g.truth.offer(product);
       const ids = args[1] === "--all" ? offer.claims.filter((c) => c.status !== "verified" && c.anchor).map((c) => c.id) : args.slice(1);
       if (!ids.length) fail("Name a fact id, or --all.");
+      await personSays(`Confirm ${ids.length === 1 ? `the fact ${ids[0]}` : `${ids.length} facts`}`, boardLink(product));
       for (const id of ids) {
         try {
           await g.confirmClaim(product, id);
@@ -655,6 +668,7 @@ switch (cmd) {
           gtm: pages.find((p) => p.id === page)?.name ?? page,
           notes: board.nodes.filter((x) => x.kind === "note").map((x) => ({ label: x.label, by: x.by === "claude" ? "claude" : "you", on: x.on ? label(x.on) : null, act: x.act ?? null })),
           openings: await g.openings(product),
+          waiting: (await g.waiting(product).catch(() => [])).map((t) => ({ title: t.title, link: decisionLink(product, t.id) })),
         }),
       );
     } catch {
@@ -701,6 +715,8 @@ switch (cmd) {
     if (cmd === "change" || start) {
       const runner = localRunner(g);
       const title = (words.split(/[.\n]/)[0] ?? words).slice(0, 120);
+      // Saying yes to an agent's proposal spends money and opens a pull request: a person's call.
+      if (start) await personSays(`Start change ${start}`, boardLink(product));
       const c = start ? await attempt(() => g.changes.get(Number(start))) : words ? await attempt(() => g.changes.propose(product, { title, change: words, why: flag("why") ?? "", card: flag("card") ?? "", by: "you" })) : fail('Say what to change: tract change "carry ?ref= through checkout".');
       out(`… Claude is preparing “${c.title}” in a fresh copy of the repo (cap $2)`);
       await attempt(() => g.changes.start(c.id, runner));

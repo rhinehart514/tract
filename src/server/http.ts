@@ -88,6 +88,31 @@ const anyJson: MiddlewareHandler = async (c, next) => {
   return next();
 };
 
+// Writes here are a person's clicks (docs/adr/0001). Agents reach Tract through `tract mcp`, never this
+// API, so a write has to come from the app's own page: browsers stamp Sec-Fetch-Site on every request
+// and no script can set or change it. A coding agent with a shell that tries `curl -XPOST …/approve`
+// gets told where its yes lives instead. Forging the header is possible, and is then a deliberate act,
+// not a helpful one. It also turns away any other website posting to 127.0.0.1. Two writes stay open:
+// adding a repo, and reading a page's preview; neither is a yes.
+const OPEN_WRITES = /^\/api\/(register|previews)$/;
+export const PERSON_ONLY = "Only a person's click in the Tract app does this. Agents propose through tract mcp and hand the person the link it returns.";
+const personOnly: MiddlewareHandler = async (c, next) => {
+  if (c.req.method === "GET" || c.req.method === "HEAD" || OPEN_WRITES.test(c.req.path)) return next();
+  const site = c.req.header("sec-fetch-site");
+  const origin = c.req.header("origin");
+  const host = c.req.header("host");
+  const sameOrigin = ((): boolean => {
+    if (!origin || !host) return true;
+    try {
+      return new URL(origin).host === host;
+    } catch {
+      return false;
+    }
+  })();
+  if (site === "same-origin" && sameOrigin) return next();
+  return c.json({ error: PERSON_ONLY, code: "person_only" }, 403);
+};
+
 // `store`: the store /api/events listens to; null (tests) watches the products' .tract files only.
 export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: WorkspaceStore | null = null) => {
   const writes = serial();
@@ -136,6 +161,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       // and the raw text in `detail`, which the app folds away.
       return c.json({ error: "Something went wrong in Tract. Try again; if it keeps happening, the details say why.", code: "internal", detail: (err.message || String(err)).slice(0, 2000) }, 500);
     })
+    .use("/api/*", personOnly)
     .use("/api/*", anyJson)
     // Writes run one at a time, in order (src/shared/serial.ts), except the few that wait on the
     // outside world (an agent's pull, a page, the connector list): those never held the others up.

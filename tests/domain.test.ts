@@ -967,7 +967,7 @@ describe("Public copy in the .tract file", () => {
 
 describe("Customer words and the live product, over HTTP", () => {
   const call = (app: ReturnType<typeof createApp>, method: string, path: string, body?: unknown) =>
-    app.request(path, { method, headers: { "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    app.request(path, { method, headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" }, ...(body ? { body: JSON.stringify(body) } : {}) });
 
   it("pins a buyer's exact words to a card, keeps them out of Finds, and lets copy be checked against them", async () => {
     const app = createApp(gtm);
@@ -1100,7 +1100,7 @@ describe("Approving after an edit", () => {
 
 describe("Delivering over HTTP", () => {
   const call = (app: ReturnType<typeof createApp>, method: string, path: string, body?: unknown) =>
-    app.request(path, { method, headers: { "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    app.request(path, { method, headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" }, ...(body ? { body: JSON.stringify(body) } : {}) });
 
   it("approves in one step, and without Claude Code says plainly that Gmail can't be used", async () => {
     const app = createApp(gtm);
@@ -1118,6 +1118,27 @@ describe("Delivering over HTTP", () => {
     expect((await call(app, "POST", `${base}/delivered`, { via: "fax" })).status).toBe(400);
     expect((await call(app, "POST", `${base}/delivered`, { via: "copied" })).status).toBe(200);
     expect((await gtm.assets.list("alpha")).find((a) => a.id === "h")?.delivered?.via).toBe("copied");
+  });
+
+  it("takes a yes only from the app's own page, never from a script or another site", async () => {
+    const app = createApp(gtm);
+    await email("alpha", "h2", "h2@x.example");
+    const path = "/api/products/alpha/assets/h2/approve";
+    const body = JSON.stringify({ hash: await hashOf("alpha", "h2") });
+    // What `curl -XPOST` from an agent's shell sends: no fetch metadata.
+    const curl = await app.request(path, { method: "POST", headers: { "content-type": "application/json" }, body });
+    expect(curl.status).toBe(403);
+    expect(((await curl.json()) as { code: string }).code).toBe("person_only");
+    // Another website posting to 127.0.0.1.
+    expect((await app.request(path, { method: "POST", headers: { "sec-fetch-site": "cross-site", origin: "https://evil.example", host: "127.0.0.1:4317" }, body })).status).toBe(403);
+    expect((await app.request(path, { method: "POST", headers: { "sec-fetch-site": "same-origin", origin: "https://evil.example", host: "127.0.0.1:4317" }, body })).status).toBe(403);
+    expect((await gtm.assets.list("alpha")).find((a) => a.id === "h2")?.approved ?? null).toBeNull();
+    // Facts and the CLI's other yeses are the same door.
+    expect((await app.request("/api/products/alpha/claims/x/confirm", { method: "POST" })).status).toBe(403);
+    // Reading stays open.
+    expect((await app.request("/api/products/alpha/offer")).status).toBe(200);
+    // The app's page, as a browser sends it.
+    expect((await app.request(path, { method: "POST", headers: { "sec-fetch-site": "same-origin", origin: "http://127.0.0.1:4317", host: "127.0.0.1:4317" }, body })).status).toBe(200);
   });
 
   it("drops the routes for sending, batches, accounts, results, keyword finds and drafts", async () => {
@@ -1211,7 +1232,7 @@ describe("Fixing a fact the code moved", () => {
   type Tool = { handler: (args: unknown) => Promise<{ content: { text: string }[] }>; description?: string };
   const tools = () => (buildServer(gtm) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools;
   const call = (app: ReturnType<typeof createApp>, method: string, path: string, body?: unknown) =>
-    app.request(path, { method, headers: { "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    app.request(path, { method, headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" }, ...(body ? { body: JSON.stringify(body) } : {}) });
   const code = (file: string, text: string) => {
     mkdirSync(join(dirA, "src"), { recursive: true });
     writeFileSync(join(dirA, "src", file), text);
@@ -1356,7 +1377,7 @@ describe("Fixing a fact the code moved", () => {
 
 describe("Paths as people type them", () => {
   const call = (app: ReturnType<typeof createApp>, method: string, path: string, body?: unknown) =>
-    app.request(path, { method, headers: { "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    app.request(path, { method, headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" }, ...(body ? { body: JSON.stringify(body) } : {}) });
   const withHome = async (f: (home: string) => Promise<void>) => {
     const home = mkdtempSync(join(tmpdir(), "tract-home-"));
     const was = process.env.HOME;

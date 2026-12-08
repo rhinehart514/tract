@@ -9,7 +9,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
-import { RUN_DIR } from "../playwright.config.ts";
+import { PERSON, RUN_DIR } from "../playwright.config.ts";
 import { createGtm } from "../src/app.ts";
 import { connectStore } from "../src/shared/storehost.ts";
 
@@ -47,7 +47,7 @@ test.beforeEach(async ({ request }) => {
   // The rival gets an address the way a person gives it one on the Map: an edit to its card.
   const ws = (await (await request.get("/api/products/strelva/workspace")).json()) as { architecture: { nodes: { id: string; url?: string }[] } };
   const architecture = { ...ws.architecture, nodes: ws.architecture.nodes.map((n) => (n.id === "webflow-agencies" ? { ...n, url: `${base}/rival` } : n)) };
-  expect((await request.put("/api/products/strelva/architecture", { data: { architecture, base: ws.architecture } })).ok()).toBe(true);
+  expect((await request.put("/api/products/strelva/architecture", { headers: PERSON, data: { architecture, base: ws.architecture } })).ok()).toBe(true);
   rival = "<h1>Agency builder</h1><p>Plans from $259 a month for every agency.</p>";
   for (const u of [`${base}/`, `${base}/website-check`, `${base}/rival`]) expect((await request.post("/api/previews", { data: { url: u } })).ok()).toBe(true);
   rival = "<h1>Agency builder</h1><p>Plans from $199 a month, with a free trial for every agency.</p>";

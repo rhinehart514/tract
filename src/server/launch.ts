@@ -16,6 +16,9 @@ export const appUrl = (port = Number(process.env.TRACT_PORT ?? process.env.GTM_P
 // A link that opens the board on one product, with one block selected and in view.
 export const boardLink = (product: string, block?: string): string => `${appUrl()}/#/p/${encodeURIComponent(product)}${block ? `/b/${encodeURIComponent(block)}` : ""}`;
 
+// A link that opens one thing waiting on the person, open in the panel, with its one yes (web/src/lib/route.ts inbox=).
+export const decisionLink = (product: string, item: string): string => `${boardLink(product)}?inbox=${encodeURIComponent(item)}`;
+
 // Where Tract keeps what it did while nobody watched: ~/.local/state/tract (XDG_STATE_HOME wins).
 export const stateDir = (): string => join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "tract");
 export const serverLog = (): string => join(stateDir(), "server.log");

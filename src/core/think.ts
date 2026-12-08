@@ -155,6 +155,9 @@ export interface BriefInput {
   // The open GTM's notes: the person's, and Claude's comments with the card each is on.
   notes: { label: string; by: "you" | "claude"; on: string | null; act: string | null }[];
   openings: Openings;
+  // What waits on the person's yes, each with the link that opens it in the app. The agent hands the
+  // link over; it never says yes itself (docs/adr/0001).
+  waiting?: { title: string; link: string }[];
 }
 
 const clip = (s: string, n: number): string => {
@@ -170,6 +173,12 @@ export const sessionBrief = (b: BriefInput, max = 40): string => {
   if (b.bet?.says.trim()) {
     const test = [b.bet.pass && `pass: ${b.bet.pass}`, b.bet.by && `by ${b.bet.by}`, b.bet.n !== null && `${b.bet.n} so far`].filter(Boolean).join(", ");
     lines.push(`Bet: ${clip(b.bet.says, 160)}${test ? ` (${test})` : ""}`);
+  }
+  const waiting = b.waiting ?? [];
+  if (waiting.length) {
+    lines.push("", "Waiting on the person's yes (show them the link; only they can say yes):");
+    for (const w of waiting.slice(0, 4)) lines.push(`- ${clip(w.title, 120)}: ${w.link}`);
+    if (waiting.length > 4) lines.push(`- …and ${waiting.length - 4} more in Tract`);
   }
   const notes = b.notes.slice(0, 8);
   if (notes.length) {

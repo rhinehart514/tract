@@ -2,7 +2,7 @@
 // they see when the .tract file changes underneath them (as when Claude edits it over MCP).
 import { readFileSync, writeFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { RUN_DIR } from "../playwright.config.ts";
+import { PERSON, RUN_DIR } from "../playwright.config.ts";
 
 const FILE = `${RUN_DIR}strelva/strelva.tract`;
 // A card's face, by its name (its sentence follows in the same button).
@@ -136,7 +136,7 @@ test("sixty cards stay quick to open and move between", async ({ page, request }
   const original = ws.architecture;
   const extra = Array.from({ length: 60 }, (_, i) => ({ id: `bulk-${i}`, kind: "surface", label: `Bulk page ${i} with a longer name that wraps onto two lines`, status: "idea", surface: "owned", at: [1400 + (i % 6) * 300, (Math.floor(i / 6)) * 140] }));
   try {
-    const put = await request.put("/api/products/strelva/architecture", { data: { architecture: { ...original, nodes: [...original.nodes, ...extra] } } });
+    const put = await request.put("/api/products/strelva/architecture", { headers: PERSON, data: { architecture: { ...original, nodes: [...original.nodes, ...extra] } } });
     expect(put.ok()).toBe(true);
     // The board's own widgets (the bet) aren't cards.
     await expect(page.locator('[data-card]:not([data-card^="w:"])')).toHaveCount(original.nodes.length + 60, { timeout: 5000 });
@@ -147,7 +147,7 @@ test("sixty cards stay quick to open and move between", async ({ page, request }
     expect(Date.now() - t0).toBeLessThan(1500);
     await page.keyboard.press("Escape");
   } finally {
-    await request.put("/api/products/strelva/architecture", { data: { architecture: original } });
+    await request.put("/api/products/strelva/architecture", { headers: PERSON, data: { architecture: original } });
   }
 });
 
@@ -155,11 +155,11 @@ test("an empty board offers one thing: draft it from the code", async ({ page, r
   const ws = await (await request.get("/api/products/strelva/workspace")).json();
   const original = ws.architecture;
   try {
-    await request.put("/api/products/strelva/architecture", { data: { architecture: { nodes: [], edges: [] } } });
+    await request.put("/api/products/strelva/architecture", { headers: PERSON, data: { architecture: { nodes: [], edges: [] } } });
     await expect(page.getByRole("button", { name: "Draft from the code" })).toBeVisible({ timeout: 5000 });
     await expect(page.locator("[data-card]")).toHaveCount(0);
   } finally {
-    await request.put("/api/products/strelva/architecture", { data: { architecture: original } });
+    await request.put("/api/products/strelva/architecture", { headers: PERSON, data: { architecture: original } });
   }
   await expect(cardNamed(page, "Agency owners")).toBeVisible({ timeout: 5000 });
 });
@@ -194,7 +194,7 @@ test("a save from a board that missed a change writes only its own edit", async 
     const stale = (await (await request.get("/api/products/strelva/workspace")).json()).architecture;
     writeFileSync(FILE, before.replace(/(label|name): Coding agents\n/, "$1: Coding agents by Claude\n"));
     const mine = { ...stale, nodes: stale.nodes.map((n: { label: string }) => (n.label === "Freelance developers" ? { ...n, label: "Freelancers S1" } : n)) };
-    expect((await request.put("/api/products/strelva/architecture", { data: { architecture: mine, base: stale } })).ok()).toBe(true);
+    expect((await request.put("/api/products/strelva/architecture", { headers: PERSON, data: { architecture: mine, base: stale } })).ok()).toBe(true);
     expect(fileHas("name: Freelancers S1")).toBe(true);
     expect(fileHas("name: Coding agents by Claude")).toBe(true);
   } finally {
@@ -253,7 +253,7 @@ test("while Claude drafts an empty board, it says so, offers no second draft, ke
   const original = ws.architecture;
   const draft = page.getByRole("button", { name: "Draft from the code" });
   try {
-    await request.put("/api/products/strelva/architecture", { data: { architecture: { nodes: [], edges: [] } } });
+    await request.put("/api/products/strelva/architecture", { headers: PERSON, data: { architecture: { nodes: [], edges: [] } } });
     await draft.click();
     // Running (Claude Code installed here) or open (waiting for an agent on tract mcp): either way it says so.
     const drafting = page.getByRole("status").filter({ hasText: /Claude (is reading your code|is starting to read your code|will draft your board)/ });
@@ -273,8 +273,8 @@ test("while Claude drafts an empty board, it says so, offers no second draft, ke
     await expect(draft).toBeVisible({ timeout: 5000 });
   } finally {
     const now = await (await request.get("/api/products/strelva/workspace")).json();
-    for (const r of now.requests as { id: number; asked: string; status: string }[]) if (r.asked === "Draft from the code" && (r.status === "open" || r.status === "running")) await request.delete(`/api/requests/${r.id}`);
-    await request.put("/api/products/strelva/architecture", { data: { architecture: original } });
+    for (const r of now.requests as { id: number; asked: string; status: string }[]) if (r.asked === "Draft from the code" && (r.status === "open" || r.status === "running")) await request.delete(`/api/requests/${r.id}`, { headers: PERSON });
+    await request.put("/api/products/strelva/architecture", { headers: PERSON, data: { architecture: original } });
   }
   await expect(cardNamed(page, "Agency owners")).toBeVisible({ timeout: 5000 });
 });

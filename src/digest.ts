@@ -72,12 +72,13 @@ export const lastDigest = (): { at: string; said: string } | null => {
 const has = (cmd: string): boolean => spawnSync("/bin/sh", ["-c", `command -v ${cmd}`], { stdio: "ignore" }).status === 0;
 
 // One notification: terminal-notifier when it's installed (a click opens the board), else the one
-// AppleScript can post. Returns how it went out, or why it didn't.
-export const notify = (s: DigestSummary): string => {
+// AppleScript can post. Returns how it went out, or why it didn't. `group`: a newer one with the same
+// group replaces the last, so a burst of suggestions is one notification, not ten.
+export const notify = (s: DigestSummary, group = DIGEST_LABEL): string => {
   if (process.platform !== "darwin") return "not on a Mac";
   if (process.env.TRACT_NOTIFY === "off") return "notifications off (TRACT_NOTIFY)";
   if (has("terminal-notifier")) {
-    const r = spawnSync("terminal-notifier", ["-title", s.title, "-message", s.message, "-open", s.url, "-group", DIGEST_LABEL], { stdio: "ignore" });
+    const r = spawnSync("terminal-notifier", ["-title", s.title, "-message", s.message, "-open", s.url, "-group", group], { stdio: "ignore" });
     if (r.status === 0) return "terminal-notifier";
   }
   const esc = (x: string) => x.replace(/\\/g, "\\\\").replace(/"/g, '\\"');

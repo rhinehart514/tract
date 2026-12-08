@@ -8,6 +8,7 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import { boardLink, ensureApp } from "../server/launch.ts";
+import { handOff } from "./handoff.ts";
 import { ArchitectureSchema } from "../truth/architecture.ts";
 import { slugOf, startRepo } from "../truth/start.ts";
 import { SHIP_STEPS, STATUS_STEPS, THINK_STEPS, startSteps } from "./prompts.ts";
@@ -47,7 +48,7 @@ Thinking on the board with the person:
 - When several of the person's notes are one idea, group_notes. Answer a note with comment_on_board on it.
 - While you work, show_working says on the board what you're doing and where.
 - When the person asks to change the layout (move cards, make or move a section), arrange_board moves any card or frame; undo puts them back.
-You never approve copy, confirm facts, keep your own changes or send anything; the person does that in the app.`;
+You never approve copy, confirm facts or send anything; the person does that. Every suggestion and proposal returns decide: a link that opens it in Tract with its one yes. Show the person that link where they're working. Never say yes for them another way: Tract's local API and its terminal yeses (tract facts confirm, tract changes --start) refuse anything but a person.`;
 
 const text = (v: unknown) => ({ content: [{ type: "text" as const, text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });
 const scope = z.string().regex(/^(global|audience:[a-z0-9-]+|channel:[a-z]+)$/, "global, audience:<id> or channel:<id>");
@@ -354,7 +355,8 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       const page = await pageOf(a.product);
       const runId = await runOf(a.product, agent, a.request_id);
       await gtm.activity.record(a.product, { page, who: agent, kind: "copy", said: `Suggested words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}`, cards: asset.card ? [asset.card] : [], run: runId });
-      return text({ suggested: asset, failing: (await gtm.assets.verdict(a.product, { id: asset.id, kind: asset.kind, card: asset.card, gtm: asset.gtm, items: asset.items, to: asset.to, title: asset.suggested?.title ?? "", body: asset.suggested?.body ?? "" })).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
+      const named = asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`;
+      return text({ suggested: asset, ...handOff(a.product, `copy-${asset.id}`, `Words for ${named} wait on your yes`), failing: (await gtm.assets.verdict(a.product, { id: asset.id, kind: asset.kind, card: asset.card, gtm: asset.gtm, items: asset.items, to: asset.to, title: asset.suggested?.title ?? "", body: asset.suggested?.body ?? "" })).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
     },
   );
 
@@ -529,8 +531,10 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
         "Propose a new primary promise, buyer, offer line or price, with the evidence behind it. Each GTM can have its own offer: pass gtm (a page id from get_offer's gtms) to propose that GTM's own promise, price, offer line or groups of buyers (audiences, as subject ids from get_subjects) without touching the product's. A person accepts or rejects it; accepting rewrites those lines in the product's .tract file.",
       inputSchema: z.object({ product: z.string(), gtm: z.string().optional(), message: z.string().optional(), buyer: z.string().optional(), offer: z.string().optional(), price: z.string().optional(), audiences: z.array(z.string()).optional(), rationale: z.string().max(2000), agent: z.string().default("agent") }),
     },
-    async ({ product, gtm: page, message, buyer, offer, price, audiences, rationale, agent }) =>
-      text(await gtm.truth.propose(product, "offer", Object.fromEntries(Object.entries({ gtm: page, message, buyer, offer, price, audiences }).filter(([, v]) => (Array.isArray(v) ? v.length : v))), rationale, agent)),
+    async ({ product, gtm: page, message, buyer, offer, price, audiences, rationale, agent }) => {
+      const p = await gtm.truth.propose(product, "offer", Object.fromEntries(Object.entries({ gtm: page, message, buyer, offer, price, audiences }).filter(([, v]) => (Array.isArray(v) ? v.length : v))), rationale, agent);
+      return text({ ...p, ...handOff(product, `proposal-${p.id}`, "A change to the offer waits on your yes") });
+    },
   );
 
   server.registerTool(
@@ -540,7 +544,10 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       description: "Propose a rule (avoid a phrase, a word or item budget, or a note for agents) for a scope. Only a person can accept it; then it's added to the rules in the product's .tract file.",
       inputSchema: z.object({ product: z.string(), scope, kind: z.enum(RULE_KINDS), value: z.string().max(300), rationale: z.string().max(1000), agent: z.string().default("agent") }),
     },
-    async ({ product, scope: sc, kind, value, rationale, agent }) => text(await gtm.truth.propose(product, "rule", { scope: sc, kind, value }, rationale, agent)),
+    async ({ product, scope: sc, kind, value, rationale, agent }) => {
+      const p = await gtm.truth.propose(product, "rule", { scope: sc, kind, value }, rationale, agent);
+      return text({ ...p, ...handOff(product, `proposal-${p.id}`, "A new rule waits on your yes") });
+    },
   );
 
   server.registerTool(
@@ -569,7 +576,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       const p = await gtm.truth.propose(product, "fact", change, rationale, agent);
       if (request_id) await gtm.requests.attach(request_id, drop ? `Suggested dropping the fact: ${rationale}` : `Suggested a fix to the fact: ${rationale}`, agent);
       await run(product, agent, [`claim:${change.claim}`], [`proposal:${p.id}`]);
-      return text({ proposed: p, next: "A person accepts or rejects it in the app." });
+      return text({ proposed: p, ...handOff(product, `proposal-${p.id}`, drop ? "Dropping a fact waits on your yes" : "A fix to a fact waits on your yes") });
     },
   );
 
@@ -593,7 +600,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       if (card && !(await gtm.truth.architecture(product)).nodes.some((n) => n.id === card)) throw new GtmError(`No card "${card}" on the board. Use an id from get_architecture, or leave card out.`, 422, "unknown_card");
       const made = await gtm.changes.propose(product, { title, change, why, card, by: who(agent) });
       await run(product, agent, [...(card ? [card] : []), ...(request_id ? [`request:${request_id}`] : [])], [`change:${made.id}`]);
-      return text({ proposed: { id: made.id, title: made.title, status: made.status }, next: "The person decides whether Claude prepares it as a pull request; their merge is the yes." });
+      return text({ proposed: { id: made.id, title: made.title, status: made.status }, ...handOff(product, `change-${made.id}`, `Change the product: ${made.title}`), merge: "If they start it, Claude prepares a pull request; their merge is the yes." });
     },
   );
 
