@@ -3,6 +3,7 @@
 //   tract start [--no-open]       in a repo: Claude reads the code and drafts the .tract file and the first board, then opens it
 //   tract init [slug] [Name]      write a .tract file here from what the repo says (its README's title, its description), no agent
 //   tract                         open the board
+//   tract register [dir]          add a repo with a .tract file to Tract
 //   tract status                  what to decide first across every product, then each product: its bet, its test, its number
 //   tract check [--strict] [--web]   fail when a fact's proof changed or is gone (CI and the commit hook); --web reads pages too
 //   tract hooks                   run tract check before every commit in this repo
@@ -975,5 +976,5 @@ switch (cmd) {
     break;
   }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, start, init, open, status, digest, check, ci, watch, hooks, facts, change, changes, context, mcp, connect, register, channels, outcomes, results, people, subjects, store, doctor.`);
+    fail(`Unknown command "${cmd}". Try: setup, start, init, open, status, digest, check, ci, watch, hooks, proof, facts, change, changes, context, mcp, connect, register, channels, outcomes, results, people, share, budget, subjects, store, doctor.`);
 }

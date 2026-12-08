@@ -214,7 +214,8 @@ proposal written without access to the code. They're adopted with these changes:
 A sequence of foundations, each keeping today's entry points: MCP tool names, routes, the CLI and the
 file.
 
-1. **The Agent SDK runner** (0009): structured results, spend caps, recorded cost, safety hooks.
+1. **The Agent SDK runner** (0009): structured results, spend caps, recorded cost, safety hooks. Built
+   2026-12-06 in `src/canvas/runner.ts`.
 2. **Postgres through PGlite** (0011). Built 2026-12-06: the `WorkspaceStore` interface in
    `src/core/store.ts` (async; a studio's shared Postgres can implement it later), PGlite behind it
    (`src/shared/store.ts`), the schema as numbered migrations (`src/shared/schema.ts`) with evidence's
@@ -255,7 +256,7 @@ file.
    template after a sample (0010) and sends each. Read through `get_relationships` (typed, stdio only),
    `tract people` and a counts-only line on the portfolio row that opens the list. Nothing about a person
    reaches a `.tract` file or a committed path; a test runs the whole flow and scans for it.
-7. **The math module,** and assumptions.
+7. **The math module,** and assumptions. Started with a bet's chance of passing (`src/core/chance.ts`).
 8. **Components and named values;** an offer per GTM. Built 2026-12-06: each GTM page can set its own
    promise, groups of buyers (subject ids), price and offer line over the product's (`pages[].offer`, a
    base `price`; `src/core/offers.ts`), copy on a GTM is checked against that GTM's offer and its groups'
@@ -269,7 +270,7 @@ file.
    unblocks, how soon its bet ends) over the products table; each Inbox and the phone deck read the same
    list; until a bet's first count, its row and board lead with the next decision. `tract status` and a
    typed `get_portfolio` give the same list. The canvas of real things built 2026-12-06: a product
-   opens on its pages (`views/things/RealThings.tsx`), each shown as a picture taken with Playwright's
+   opened on its pages, each shown as a picture taken with Playwright's
    Chromium when its snapshot is (`src/signal/shots.ts`, the `page_shots` table: a small JPEG, content
    hashed, never changed, like evidence; without a browser the page shows its link preview and says
    so). Every sentence on a page that states a fact is listed under it with its proof, read from the
@@ -292,6 +293,7 @@ file.
 - How Tract is priced, and whether it's sold.
 - Where the studio's Postgres runs.
 - Whether the `.tract` file splits when it grows.
-- The per-server trust policy itself. It's a security rule and needs its own yes.
+- The per-server trust policy itself, beyond the read policy for catch-all connectors
+  ([0018](./adr/0018-per-server-read-policy.md)). It's a security rule and needs its own yes.
 - Products before code, killing a product as one step, and a business level above products. All three
   are out of scope for now (0015).
