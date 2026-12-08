@@ -36,7 +36,7 @@ import { createReadings, type Readings } from "./signal/readings.ts";
 import { createOutcomes, type OutcomeInput, type Outcomes } from "./signal/outcomes.ts";
 import type { EntityInput } from "./signal/entities.ts";
 import { answeredAsks, askedAssetId, countsOf, peopleLine, relationshipsOf, type Relationship, type Shipped } from "./core/relationships.ts";
-import { atMs, countWords, PULL_CEILING_USD, shortLine, spentInDay, totalsByAsset, totalsLine, totalsOf, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
+import { atMs, countWords, currencyOf, MONEY_KINDS, nearRef, PULL_CEILING_USD, shortLine, spentInDay, totalsByAsset, totalsLine, totalsOf, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
 import { SAVED_IN_GMAIL, type AgentRunner } from "./canvas/runner.ts";
 import { createCodeChanges, type CodeChanges } from "./canvas/changes.ts";
 import { proveFacts, type ProveResult } from "./canvas/proving.ts";
@@ -1065,8 +1065,23 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     budget: createBudget(db),
     async recordOutcome(o, who) {
       // The ref is the copy's id: the result lands on that copy when there is one.
-      const asset = (await assetsOf(o.product)).some((a) => a.id === o.ref.trim()) ? o.ref.trim() : null;
-      const r = await outcomes.record({ ...o, asset });
+      const ids = (await assetsOf(o.product)).map((a) => a.id);
+      const asset = ids.includes(o.ref.trim()) ? o.ref.trim() : null;
+      // A ref a letter or a word off a copy's id is a typo, not new copy: it would count nowhere.
+      const near = asset ? null : nearRef(o.ref.trim(), ids);
+      if (near) throw new GtmError(`No copy is called "${o.ref.trim()}". Did you mean "${near}"? Record it on that ref. If it's copy you haven't written yet, suggest it first, then record.`, 422, "unknown_ref");
+      // A payment or donation of more than one with no currency is an amount, not that many payments:
+      // it's in the offer's currency when the price says one, and refused when it doesn't.
+      let currency = o.currency?.trim() ? o.currency : null;
+      const value = o.value ?? 1;
+      if (!currency && MONEY_KINDS.includes(o.kind) && value !== 1) {
+        // The product's price, else the open GTM's, else any GTM's that says one.
+        const offer = await truth.offer(o.product);
+        const open = await pageOf(o.product);
+        currency = [offer.price, ...[...offer.gtms].sort((a, b) => Number(b.id === open) - Number(a.id === open)).map((g) => g.price)].map(currencyOf).find(Boolean) ?? null;
+        if (!currency) throw new GtmError(`Is that ${value} ${o.kind}s or an amount of ${value}? For an amount, give its currency (USD). For a count, record each ${o.kind} on its own with value 1.`, 400, "no_currency");
+      }
+      const r = await outcomes.record({ ...o, currency, asset });
       // Who it was, matched to an entity by email or profile URL (a new one when nobody matches).
       let entity: number | null = null;
       if (who && (who.email?.trim() || who.url?.trim())) {

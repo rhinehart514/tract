@@ -85,6 +85,8 @@ export const checkOutcome = (o: OutcomeInput): Required<Omit<OutcomeInput, "asse
   if (!currency && !Number.isInteger(value)) throw new GtmError("A count is a whole number. For money, give the currency.", 400, "bad_value");
   const observedAt = o.observedAt.trim();
   if (!DAY.test(observedAt) || Number.isNaN(Date.parse(observedAt.slice(0, 10)))) throw new GtmError("Say when it happened, like 2026-12-06.", 400, "bad_date");
+  // A day ahead is allowed for time zones; later than that hasn't happened yet.
+  if (Date.parse(observedAt.slice(0, 10)) > Date.now() + 86_400_000) throw new GtmError(`${observedAt.slice(0, 10)} hasn't happened yet. Record a result once it came back, on the day it did.`, 400, "future_date");
   const source = o.source.trim();
   if (!source || source.length > 60) throw new GtmError("Say which tool or person saw it, in a few letters.", 400, "no_source");
   const sourceRef = o.sourceRef?.trim() || null;
