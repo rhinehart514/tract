@@ -7,7 +7,7 @@
 // Claude sits below (AgentThread).
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, ChevronRight, CornerDownLeft, Route, X } from "lucide-react";
+import { ArrowUpRight, ChevronRight, CornerDownLeft, Plus, Route, X } from "lucide-react";
 import type { ActivityEntry, Area, Claim, NodeStatus, Quote, Workspace } from "@core/types.ts";
 import { Tooltip } from "@/components/ui/tooltip";
 import { agentColor } from "@/lib/faces";
@@ -70,8 +70,8 @@ export function CardPanel({
   edits: CardEdits;
   onTools: () => void;
   onConfirm: (claim: string) => Promise<void>;
-  // The card's public copy, listed in its panel.
-  copy?: React.ReactNode;
+  // The card's public copy, listed in its panel (null when it has none), and the + that adds some.
+  copy?: { items: React.ReactNode | null; add: React.ReactNode };
   // How the card looks (shape, area, picture), folded at the foot above Delete.
   look?: React.ReactNode;
   // Where it sits: the cards that lead into it and the ones it leads to, each with what the link
@@ -229,8 +229,8 @@ export function CardPanel({
       {n.url && !live && <LivePage url={n.url} ws={ws} onCheck={edits.checkLive} />}
 
       {copy && (
-        <Section title="Copy" label="Copy for this card">
-          {copy}
+        <Section title="Copy" label="Copy for this card" aside={copy.add}>
+          {copy.items}
         </Section>
       )}
 
@@ -261,14 +261,16 @@ const working0 = (n: Card["node"], ws: Workspace, proofs: Claim[]): string => is
 export type FlowCard = { id: string; label: string; area: Area | null; kind: string | null; share: string | null };
 
 // One section of the inspector: a quiet label, an optional aside, its rows. Same order on every card.
-function Section({ title, label, aside, children }: { title: string; label?: string; aside?: React.ReactNode; children: React.ReactNode }) {
+// A section of the inspector. With nothing in it, it's one row with its + at the right, the way
+// pen.dev shows Fill, Stroke and Effects until they hold something.
+function Section({ title, label, aside, children }: { title: string; label?: string; aside?: React.ReactNode; children?: React.ReactNode }) {
   return (
-    <section aria-label={label ?? title} className="border-t border-border px-4 pt-2.5 pb-3">
+    <section aria-label={label ?? title} className={cn("border-t border-border px-4 pt-2.5", children ? "pb-3" : "pb-2.5")}>
       <div className="flex h-6 items-center justify-between gap-3">
         <h3 className="shrink-0 text-xs font-medium text-muted-foreground">{title}</h3>
         {aside}
       </div>
-      <div className="pt-1">{children}</div>
+      {children && <div className="pt-1">{children}</div>}
     </section>
   );
 }
@@ -491,6 +493,22 @@ function Said({ quotes, edits }: { quotes: Quote[]; edits: CardEdits }) {
       (e: Error) => setState({ s: "error", message: e.message }),
     );
   };
+  // With no quotes yet the section is one row; + opens the field.
+  const [adding, setAdding] = useState(false);
+  if (!quotes.length && !adding && !quote)
+    return (
+      <Section
+        title="Their words"
+        label="What they said"
+        aside={
+          <Tooltip label="Paste their words">
+            <Button variant="ghost" size="icon" className="-mr-1.5 size-6" aria-label="Paste their words" onClick={() => setAdding(true)}>
+              <Plus className="size-3.5" />
+            </Button>
+          </Tooltip>
+        }
+      />
+    );
   return (
     <Section title={quotes.length ? `Their words · ${quotes.length}` : "Their words"} label="What they said">
       {quotes.length > 0 && (
@@ -520,6 +538,8 @@ function Said({ quotes, edits }: { quotes: Quote[]; edits: CardEdits }) {
       <Textarea
         aria-label="What someone said, in their words"
         placeholder={quotes.length ? "Paste another" : "Paste their words"}
+        autoFocus={adding && !quotes.length}
+        onBlur={() => !quote.trim() && setAdding(false)}
         value={quote}
         rows={1}
         className="min-h-8 resize-none py-1.5 text-[13px] [field-sizing:content]"

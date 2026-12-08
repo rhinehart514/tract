@@ -68,3 +68,8 @@ sentence over the canvas), `text-base` (panel titles), `text-2xl` (one page titl
   collaborator cursor on the card it's changing, its tag saying what it's doing.
 - A card's actions say what Claude would do for that card ("Find 5 to talk to", "Draft the listing", "Count sign-ups"),
   never the capability's abstract name; the four capabilities stay underneath (`powersFor`).
+- A control shows once it can do something, never disabled without a reason: a list's "Claude fills it" appears once
+  it has a rule, how often once it's on, Open the list once there's a row. An empty inspector section is one row with
+  its + at the right (pen.dev's Fill, Stroke, Effects), and opens in place.
+- The inspector's header names the kind, and the card's name too once it scrolls away under it (Linear's issue view).
+- Bars over the board never cover a label: the selection bar steps above a section's name and a group's heading.

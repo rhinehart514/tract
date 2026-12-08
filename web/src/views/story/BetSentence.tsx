@@ -236,7 +236,8 @@ function Blank({ initial, label, hint, invalid, onType, onDone }: { initial: str
         }
       }}
       className={cn(
-        "rounded-item text-foreground underline decoration-border decoration-2 underline-offset-4 transition-colors duration-150 outline-none hover:bg-muted/60 focus:bg-muted focus:decoration-foreground focus:ring-2 focus:ring-ring/60",
+        // One mark for focus, not three: the line under the blank goes solid and dark, on a faint tint.
+        "rounded-[6px] px-0.5 text-foreground underline decoration-border decoration-2 underline-offset-4 transition-colors duration-150 outline-none hover:bg-muted/60 hover:decoration-muted-foreground focus:bg-muted/70 focus:decoration-foreground",
         "blank",
         empty && "inline-block min-w-16 align-bottom",
         invalid && "decoration-destructive",

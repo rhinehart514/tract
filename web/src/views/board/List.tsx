@@ -36,6 +36,7 @@ export function ListSection({ product, node, list, measured, onRule, onOpen, onC
   const setJob = (on: boolean, every: Every) => act(() => api.setJob(product, node.id, { on, every }));
   const words = listWords(list);
   const last = list?.last;
+  const ruled = Boolean(node.find?.trim());
   return (
     <div className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
@@ -56,35 +57,47 @@ export function ListSection({ product, node, list, measured, onRule, onOpen, onC
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
         />
       </label>
-      <div className="flex items-center justify-between gap-2">
-        <label className="flex items-center gap-2 text-sm text-foreground">
-          <Switch checked={job?.on ?? false} disabled={busy || !node.find?.trim()} onCheckedChange={(on) => setJob(on, job?.every ?? "day")} aria-label="Claude fills it" />
-          Claude fills it
-        </label>
-        <SegmentedControl
-          label="How often"
-          value={job?.every ?? "day"}
-          onValueChange={(v) => setJob(job?.on ?? false, v)}
-          options={[
-            { value: "day", label: "Daily" },
-            { value: "week", label: "Weekly" },
-          ]}
-        />
-      </div>
+      {/* Each control shows once it can do something: Claude fills it once there's a rule, how often
+          once it's on, and the buttons once there's a list to open or a rule to fill from. */}
+      {ruled && (
+        <div className="flex min-h-8 items-center justify-between gap-2">
+          <label className="flex items-center gap-2 text-sm text-foreground">
+            <Switch checked={job?.on ?? false} disabled={busy} onCheckedChange={(on) => setJob(on, job?.every ?? "day")} aria-label="Claude fills it" />
+            Claude fills it
+          </label>
+          {job?.on && (
+            <SegmentedControl
+              label="How often"
+              value={job.every}
+              onValueChange={(v) => setJob(true, v)}
+              options={[
+                { value: "day", label: "Daily" },
+                { value: "week", label: "Weekly" },
+              ]}
+            />
+          )}
+        </div>
+      )}
       {last && (
         <p className={cn("text-xs", last.status === "failed" ? "text-destructive" : "text-muted-foreground")}>
           {RUN_WORDS[last.status]} {last.status === "done" || last.status === "failed" ? agoWords(last.at) : ""}
           {last.said && last.status !== "running" ? `: ${last.said}` : ""}
         </p>
       )}
-      <div className="flex flex-wrap gap-1.5">
-        <Button size="sm" variant="secondary" disabled={!list?.total} onClick={onOpen}>
-          Open the list
-        </Button>
-        <Button size="sm" variant="ghost" disabled={busy || !node.find?.trim() || last?.status === "running" || last?.status === "open"} onClick={() => act(() => api.fill(product, node.id))}>
-          Fill it now
-        </Button>
-      </div>
+      {(Boolean(list?.total) || ruled) && (
+        <div className="flex flex-wrap gap-1.5">
+          {Boolean(list?.total) && (
+            <Button size="sm" variant="secondary" onClick={onOpen}>
+              Open the list
+            </Button>
+          )}
+          {ruled && (
+            <Button size="sm" variant="ghost" className={cn(!list?.total && "-ml-3.5")} disabled={busy || last?.status === "running" || last?.status === "open"} onClick={() => act(() => api.fill(product, node.id))}>
+              Fill it now
+            </Button>
+          )}
+        </div>
+      )}
       {error && (
         <p role="alert" className="text-xs text-destructive">
           {error}
