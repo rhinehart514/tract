@@ -7,7 +7,8 @@
 import { Building2, Handshake, Radio, Shield, User, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { AREA_LABEL, areaOf, faceName, shapeOf } from "@core/shapes.ts";
-import type { Area, ArchNode, Claim, NodeKind, Workspace } from "@core/types.ts";
+import { isRefKind, type Area, type ArchNode, type Claim, type NodeKind, type Workspace } from "@core/types.ts";
+import { LensFace, lensLabel } from "./lens";
 import { Tooltip } from "@/components/ui/tooltip";
 import { amount, Trend } from "@/lib/arch";
 import { cn } from "@/lib/utils";
@@ -185,6 +186,12 @@ export function StoryCard({
         )}
       </div>
     );
+
+  // A card that shows a kernel object: its face comes from the object (core/cards.ts).
+  if (isRefKind(n.kind)) {
+    const lens = ws.cards.find((c) => c.id === n.id);
+    if (lens) return wrap(<LensFace card={lens} />, "rounded-xl bg-background shadow-card", lensLabel(lens));
+  }
 
   // A sticky note is just its words, on warm paper.
   if (shape === "note") return wrap(<span className="block min-h-20 px-3.5 py-3 text-sm whitespace-pre-wrap text-(--note-ink)">{n.label}</span>, "rounded-[4px_4px_4px_14px] bg-(--note) shadow-card", `Note: ${n.label}`);

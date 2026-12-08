@@ -39,6 +39,10 @@ const KIND_SHAPE: Record<NodeKind, Shape> = {
   conversion: "stage",
   loop: "stage",
   note: "note",
+  named: "statement",
+  copy: "page",
+  fact: "statement",
+  number: "metric",
 };
 
 const KIND_AREA: Record<NodeKind, Area | null> = {
@@ -51,6 +55,10 @@ const KIND_AREA: Record<NodeKind, Area | null> = {
   conversion: "revenue",
   loop: "customer",
   note: null,
+  named: "strategy",
+  copy: "creative",
+  fact: "strategy",
+  number: "experiments",
 };
 
 // A number leads the words: $295, 4.2%, 1,204, +38%.

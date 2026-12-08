@@ -29,7 +29,7 @@ export const hasStatus = (k: NodeKind): boolean => k === "surface" || k === "con
 
 // The four lanes, left to right: who, where, proof, pay; sticky notes to the right of them.
 // Rows stack within a lane. Only where a card starts; after that it goes wherever it's put.
-export const COLUMN: Record<NodeKind, number> = { audience: 0, intent: 0, competitor: 0, surface: 1, partner: 1, value: 2, conversion: 3, loop: 3, note: 4 };
+export const COLUMN: Record<NodeKind, number> = { audience: 0, intent: 0, competitor: 0, surface: 1, partner: 1, value: 2, conversion: 3, loop: 3, note: 4, named: 2, copy: 1, fact: 2, number: 3 };
 export const COL_W = 320;
 export const ROW_H = 150;
 

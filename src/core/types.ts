@@ -329,8 +329,15 @@ export interface CoherenceAlert {
 // The board: one per product, what exists and what you plan.
 
 // `note`: a sticky note on the board, a person's free text (an idea, a question, something to ask Claude).
-export const NODE_KINDS = ["audience", "intent", "surface", "value", "conversion", "loop", "partner", "competitor", "note"] as const;
+// The last four are lenses on kernel objects (docs/explorations/visual-canvas.md): `named` shows one named
+// value ({price}, {promise}, a fact), `copy` shows a piece of copy inside a real frame, `fact` shows a claim
+// with its proof, `number` shows one number beside what produced it. Their words come from the object.
+export const NODE_KINDS = ["audience", "intent", "surface", "value", "conversion", "loop", "partner", "competitor", "note", "named", "copy", "fact", "number"] as const;
 export type NodeKind = (typeof NODE_KINDS)[number];
+// Cards that point at an object instead of holding their own words.
+export const REF_KINDS = ["named", "copy", "fact", "number"] as const;
+export type RefKind = (typeof REF_KINDS)[number];
+export const isRefKind = (k: NodeKind): k is RefKind => (REF_KINDS as readonly string[]).includes(k);
 
 export const SURFACE_TYPES = ["owned", "programmatic", "external", "machine", "embedded", "generated", "human", "emergent"] as const;
 export type SurfaceType = (typeof SURFACE_TYPES)[number];
@@ -370,6 +377,15 @@ export interface ArchNode {
   // the one thing it offers to do about it ("Make it an idea"). Pressing it asks Claude to do just that.
   on?: string;
   act?: string;
+  // What a lens card points at (core/cards.ts): a named value, a piece of copy and the frame it's drawn
+  // in, a claim, or a number's source. Only the pointer is stored; the words are resolved on read.
+  value?: import("./cards.ts").NamedValueId;
+  copy?: string;
+  frame?: import("./cards.ts").FrameId;
+  claim?: string;
+  source?: import("./cards.ts").NumberSource;
+  // Set on a card that's one arm of a race (fork_cards): the race's frame, its arm, the card it forked.
+  race?: import("./cards.ts").RaceArm;
 }
 
 // What a line between two things means, beyond the workflow's finds / tries / pays. `says` on the line
@@ -638,6 +654,9 @@ export interface Workspace {
   countProposal: import("./binding.ts").CountProposal | null;
   // Agents working on the board without a request, and what each says it's doing (show_working).
   presence?: Presence[];
+  // Every card on the open board as the read model resolves it (core/cards.ts): lens cards with their
+  // object's words, copy with its frame's fit, numbers with their values.
+  cards: import("./cards.ts").BoardCard[];
   // Results recorded in the last 30 days, newest last (no people in them): what came back since you last looked.
   recentResults: import("./outcomes.ts").Outcome[];
   // The last pull of results, and what pulls spent in the last 24 hours against the daily ceiling.

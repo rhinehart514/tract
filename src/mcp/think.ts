@@ -8,13 +8,13 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import { belowNotes, besideCard, freeId, openSpace } from "../core/think.ts";
-import { LINE_KINDS, NODE_KINDS, SURFACE_TYPES, type ArchEdge, type ArchNode, type Architecture } from "../core/types.ts";
+import { isRefKind, LINE_KINDS, NODE_KINDS, type RefKind, SURFACE_TYPES, type ArchEdge, type ArchNode, type Architecture } from "../core/types.ts";
 import { UNTRUSTED_NOTE } from "../core/evidence.ts";
 import { GtmError } from "../shared/errors.ts";
 import type { PeopleScope } from "./scope.ts";
 
 const text = (v: unknown) => ({ content: [{ type: "text" as const, text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });
-const IDEA_KINDS = NODE_KINDS.filter((k) => k !== "note") as [Exclude<(typeof NODE_KINDS)[number], "note">, ...Exclude<(typeof NODE_KINDS)[number], "note">[]];
+const IDEA_KINDS = NODE_KINDS.filter((k) => k !== "note" && !isRefKind(k)) as [Exclude<(typeof NODE_KINDS)[number], "note" | RefKind>, ...Exclude<(typeof NODE_KINDS)[number], "note" | RefKind>[]];
 
 export interface ThinkDeps {
   who: (agent: string) => string;

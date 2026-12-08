@@ -7,6 +7,7 @@
 //   Live Signal ───SignalsDismissed───────────▶ Product Truth (rule proposal)
 //   Copy delivered (a reply sent) ─────────────▶ Live Signal (the finds it answers, answered)
 
+import { resolveCards } from "./core/cards.ts";
 import { basename } from "node:path";
 import { checkpointsOf, checkpointWords, chanceShort, nextCheckpoint, paceInput, paceOf, paceWords, perWeek, primaryOf } from "./core/bet.ts";
 import { bindingOf, boundWords, countBet, countsItself, countsProducts, proposeBinding, type BoundCount, type CountProposal } from "./core/binding.ts";
@@ -1075,9 +1076,13 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const last = recent[0];
       const repo = await truth.repoOf(product);
       const history = await truth.history(product);
+      const gtmOffer = offer.gtms.find((g) => g.id === page) ?? { id: page, name: page, promise: offer.primaryPromise, offer: offer.offer, price: offer.price, audiences: offer.audiences, own: [] };
+      const claims = [...new Map([...offer.claims, ...offer.pricingTiers, ...offer.held].map((c) => [c.id, c])).values()];
+      const cards = resolveCards({ board: architecture, offer: gtmOffer, claims, assets: copy, readings: latest, results: totals, bet: byRef ? { n: byRef.n, tally: byRef.tally.map(({ on, n }) => ({ on, n })) } : null });
       return {
         product,
         pages,
+        cards,
         page,
         file: basename(await truth.fileOf(product)),
         architecture,

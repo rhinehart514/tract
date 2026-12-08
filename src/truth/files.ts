@@ -10,14 +10,21 @@ import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileS
 import { join } from "node:path";
 import { parse, stringify } from "yaml";
 import { z } from "zod";
-import { AREAS, ASSET_KINDS, CHANNELS, CLAIM_KINDS, CONFIDENCES, type ClaimKind, type ClaimVersion, type Confidence, NODE_KINDS, SHAPES, NODE_STATUSES, RULE_KINDS, STAGES, SUBJECT_KINDS, SURFACE_TYPES, type Audience, type Bet, type StrategyRule, type Subject } from "../core/types.ts";
+import { AREAS, ASSET_KINDS, CHANNELS, CLAIM_KINDS, CONFIDENCES, type ClaimKind, type ClaimVersion, type Confidence, NODE_KINDS, isRefKind, SHAPES, NODE_STATUSES, RULE_KINDS, STAGES, SUBJECT_KINDS, SURFACE_TYPES, type Audience, type Bet, type StrategyRule, type Subject } from "../core/types.ts";
 import { cardText, domainOf, findSubject, freeSubjectId, mergeSubjects, SUBJECT_OF_CARD, subjectFromCard } from "../core/subjects.ts";
 import { ownFields, resolveGtm, type BaseOffer, type GtmOffer, type OfferOverride } from "../core/offers.ts";
 import { TruthError } from "../shared/errors.ts";
 import { OUTCOME_KINDS } from "../core/outcomes.ts";
+import { ARMS, NAMED_VALUE, type NamedValueId } from "../core/cards.ts";
+import { FRAMES } from "../core/distribution.ts";
 
 const Slug = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "use lowercase-with-dashes");
 const Point = z.tuple([z.number(), z.number()]);
+const NumberSourceSchema = z.union([
+  z.object({ from: z.literal("results"), asset: Slug, kind: z.enum(OUTCOME_KINDS).optional() }),
+  z.object({ from: z.literal("reading"), card: Slug, label: z.string().min(1).max(120) }),
+  z.object({ from: z.literal("bet") }),
+]);
 
 export const BoardSchema = z.object({
   nodes: z
@@ -45,8 +52,19 @@ export const BoardSchema = z.object({
         find: z.string().max(300).optional(),
         on: Slug.optional(),
         act: z.string().max(40).optional(),
+        // A lens card's pointer (core/cards.ts): only the pointer is stored, the words come from the object.
+        value: z.string().regex(NAMED_VALUE, "value is promise, price, offer or fact:<id>").transform((v) => v as NamedValueId).optional(),
+        copy: Slug.optional(),
+        frame: z.enum(FRAMES).optional(),
+        claim: z.string().regex(/^[a-z0-9_.-]+$/i).optional(),
+        source: NumberSourceSchema.optional(),
+        race: z.object({ race: Slug, arm: z.enum(ARMS), of: Slug }).optional(),
       })
-      .refine((n) => n.label.trim() || n.subject, { message: "a card needs a label (or a subject to show)", path: ["label"] }),
+      .refine((n) => n.label.trim() || n.subject || isRefKind(n.kind), { message: "a card needs a label (or a subject to show)", path: ["label"] })
+      .refine((n) => (n.kind === "named" ? Boolean(n.value) : n.kind === "copy" ? Boolean(n.copy) : n.kind === "fact" ? Boolean(n.claim) : n.kind === "number" ? Boolean(n.source) : true), {
+        message: "a value card needs value, a copy card copy, a fact card claim, a number card source",
+        path: ["kind"],
+      }),
     )
     .default([]),
   edges: z.array(z.object({ from: z.string(), to: z.string(), label: z.string().optional(), says: z.string().max(140).optional() })).default([]),

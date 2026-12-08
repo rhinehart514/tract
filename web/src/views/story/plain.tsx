@@ -44,6 +44,10 @@ export const STATUS_IN_WORDS: Record<NodeKind, Record<NodeStatus, string>> = {
   conversion: BUILD_WORDS,
   loop: BUILD_WORDS,
   note: { idea: "", building: "", live: "" },
+  named: { idea: "", building: "", live: "" },
+  copy: { idea: "Draft", building: "Waiting on you", live: "Out" },
+  fact: { idea: "", building: "", live: "" },
+  number: { idea: "", building: "", live: "" },
 };
 
 export const NEW_LABEL: Record<NodeKind, string> = {
@@ -56,6 +60,10 @@ export const NEW_LABEL: Record<NodeKind, string> = {
   conversion: "New sign-up step",
   loop: "New way people spread it",
   note: "Note",
+  named: "New value",
+  copy: "New copy",
+  fact: "New fact",
+  number: "New number",
 };
 
 // What the card itself says: your line about it, else what people should think. Never a

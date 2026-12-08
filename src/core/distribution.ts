@@ -459,3 +459,37 @@ export const placesNamed = (channel: ChannelId, said: string[]): string[] => {
   const words = new Set(said.join(" ").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
   return INDEX[channel].limits.flatMap((l) => (l.where && l.names?.some((n) => words.has(n)) ? [l.where] : []));
 };
+
+// ------------------------------------------------------------------ frames
+// The real places copy is read in (docs/explorations/visual-canvas.md): a copy card is drawn inside one,
+// cut where the place cuts it. Each cut names a limit above, so every number keeps its source and date.
+export const FRAMES = ["hero-desktop", "hero-mobile", "email-inbox", "email-open", "x-post", "bluesky-post", "listing", "search-result", "link-card"] as const;
+export type FrameId = (typeof FRAMES)[number];
+export type FrameField = "title" | "subject" | "body" | "bullets" | "title+body";
+
+export interface FrameSpec {
+  id: FrameId;
+  channel: ChannelId;
+  // How a person names it: "Homepage, laptop", "Gmail on a phone".
+  label: string;
+  fields: FrameField[];
+  // Which indexed limit cuts which field.
+  cuts: { field: FrameField; limit: string }[];
+  // Judged by what shows without scrolling.
+  fold: boolean;
+}
+
+export const FRAME_SPECS: Record<FrameId, FrameSpec> = {
+  "hero-desktop": { id: "hero-desktop", channel: "hero", label: "Homepage, laptop", fields: ["title", "body", "bullets"], cuts: [{ field: "title", limit: "headline_words" }, { field: "bullets", limit: "props" }, { field: "title+body", limit: "hero_words" }], fold: true },
+  "hero-mobile": { id: "hero-mobile", channel: "hero", label: "Homepage, phone", fields: ["title", "body", "bullets"], cuts: [{ field: "title", limit: "headline_words" }, { field: "bullets", limit: "props" }, { field: "title+body", limit: "hero_words" }], fold: true },
+  "email-inbox": { id: "email-inbox", channel: "email", label: "Inbox on a phone", fields: ["subject", "body"], cuts: [{ field: "subject", limit: "subject_len" }], fold: false },
+  "email-open": { id: "email-open", channel: "email", label: "Email, opened", fields: ["subject", "body"], cuts: [{ field: "subject", limit: "subject_len" }, { field: "body", limit: "body_len" }], fold: false },
+  "x-post": { id: "x-post", channel: "post", label: "Post on X", fields: ["body"], cuts: [{ field: "body", limit: "post_len" }], fold: false },
+  "bluesky-post": { id: "bluesky-post", channel: "post", label: "Post on Bluesky", fields: ["body"], cuts: [{ field: "body", limit: "bluesky_len" }], fold: false },
+  listing: { id: "listing", channel: "listing", label: "Directory listing", fields: ["title", "body"], cuts: [{ field: "body", limit: "listing_len" }], fold: false },
+  "search-result": { id: "search-result", channel: "page", label: "Search result", fields: ["title", "body"], cuts: [{ field: "title", limit: "title_len" }], fold: false },
+  "link-card": { id: "link-card", channel: "page", label: "Shared link", fields: ["title", "body"], cuts: [{ field: "title", limit: "title_len" }], fold: false },
+};
+
+// The frame a piece of copy is drawn in when nobody chose one.
+export const DEFAULT_FRAME: Record<ChannelId, FrameId> = { hero: "hero-desktop", email: "email-inbox", post: "x-post", page: "search-result", listing: "listing", note: "link-card" };
