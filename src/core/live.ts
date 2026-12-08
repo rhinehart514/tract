@@ -220,7 +220,8 @@ export const compareChannels = (copy: ChannelIn[], results: Record<string, Total
   rows.sort((a, b) => b.n - a.n || b.of - a.of);
   const [top, next] = rows;
   const word = kindWords(success, 2).replace(/^2 /, "");
-  if (!top || !top.n) return { rows, success, says: rows.length ? `Nothing has brought ${word} yet` : null, leader: null };
+  // Quiet until something came back; then honest that nothing brought any yet.
+  if (!top || !top.n) return { rows, success, says: rows.some((r) => r.of > 0) ? `Nothing has brought ${word} yet` : null, leader: null };
   const vs = next ? (next.n ? `, ${times(top.n / next.n)} ${next.label.toLowerCase()}'s ${next.n}` : `; ${next.label.toLowerCase()} none yet`) : "";
   const lead = rated.length > 1 && top.best > LEAD_AT ? top : null;
   const more = rated.length > 1 && !lead && next ? visitsNeeded(top, next) : null;

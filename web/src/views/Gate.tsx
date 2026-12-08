@@ -65,6 +65,13 @@ export type MainAction = { label: string; run?: () => Promise<unknown>; open?: (
 export const mainOf = (t: GateItem, product: string, bet: Bet | null): MainAction | null => {
   const claim = t.ref?.claim ?? "";
   switch (t.kind) {
+    case "keep": {
+      // A race that's been called: keep the winner. Every version is live by design, so the others' copy
+      // stays where it went out.
+      const { race, arm } = t.ref ?? {};
+      if (!race || !arm || !isArm(arm)) return null;
+      return { label: `Keep ${arm}`, run: () => api.keepArm(product, race, arm, true), hold: true };
+    }
     case "call":
       return bet?.stage === "killed" ? { label: "Bring it back", open: (a) => a.count() } : { label: "Keep or kill", open: (a) => a.count() };
     case "bet":
@@ -127,10 +134,17 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null): MainActio
   }
 };
 
+const isArm = (a: string): a is "A" | "B" | "C" | "D" => a === "A" || a === "B" || a === "C" || a === "D";
+
+// The second action on a race's call: "Not yet" puts it away for a week. Null on anything else.
+export const laterOf = (t: GateItem, product: string): MainAction | null => (t.kind === "keep" && t.ref?.race ? { label: "Not yet", run: () => api.keepLater(product, t.ref?.race ?? ""), hold: true } : null);
+
 // An action that vouches for exact words (a fact is true, the code's words replace a fact, a proposal
 // is accepted) shows those words in full before the click: a short name can drop the qualifier that matters.
-export const vouches = (t: GateItem): boolean => (t.kind === "fact" && !t.id.startsWith("fact-lost-")) || t.kind === "proposal";
-export const fullOf = (t: GateItem): string => [t.title, t.sub].filter((x) => x?.trim()).join(" · ");
+// A race's call shows its numbers in full too: a keep rests on them.
+export const vouches = (t: GateItem): boolean => (t.kind === "fact" && !t.id.startsWith("fact-lost-")) || t.kind === "proposal" || t.kind === "keep";
+// A race's call: the title says it, the detail is its numbers.
+export const fullOf = (t: GateItem): string => (t.kind === "keep" ? t.sub : [t.title, t.sub].filter((x) => x?.trim()).join(" · "));
 
 // The item in a few words, for a widget row: the full title stays in the Inbox and its detail.
 export const shortOf = (t: GateItem, bet: Bet | null): string => {
@@ -244,6 +258,11 @@ export function Gate({ product, items, bet, actions, onChanged, flat = false }: 
                       {act.label}
                     </Button>
                   )
+                )}
+                {t.kind === "keep" && (
+                  <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.keepLater(product, t.ref?.race ?? ""), saidOf("Not yet"))}>
+                    Not yet
+                  </Button>
                 )}
                 {t.kind === "fact" && t.ref?.claim && (
                   <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.dropClaim(product, t.ref?.claim ?? ""), saidOf("Drop it"))}>

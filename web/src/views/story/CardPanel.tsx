@@ -28,6 +28,7 @@ import { shortLine } from "@core/outcomes.ts";
 import { cn } from "@/lib/utils";
 import { CAPABILITIES, cardResults, excerpt, isActivity, powersFor, proofWord, sourceOf, writtenOnly, type NextStep } from "./plain";
 import type { Card } from "./StoryCard";
+import { GoingLive } from "../board/GoLive";
 
 export type CardEdits = {
   // A comment's words.
@@ -226,6 +227,16 @@ export function CardPanel({
           {copy}
         </Section>
       )}
+
+      {/* A copy card's words, once approved or out: where they go, the link with its ref, and It's live. */}
+      {n.kind === "copy" && n.copy && (() => {
+        const a = ws.assets.find((x) => x.id === n.copy);
+        return a && (a.approved || a.published || a.delivered || a.pr || ws.live?.[a.id] || (ws.merging ?? []).includes(a.id)) ? (
+          <Section title="Going live" label="Putting it out">
+            <GoingLive ws={ws} assets={[a.id]} onReload={onChanged} />
+          </Section>
+        ) : null;
+      })()}
 
       {history.length > 0 && (
         <Section title="Changes" label="What changed">

@@ -3,7 +3,7 @@
 
 import { localDay } from "@core/dates.ts";
 import { chanceShort, isAmount, paceOf } from "@core/bet.ts";
-import { CircleDot, CircleHelp, Copy, FileText, Frame, GitBranch, GitPullRequest, Hash, Lightbulb, MessageSquareQuote, MoreHorizontal, PenLine, Plus, Rocket, Settings2, Trash2, TriangleAlert, Users } from "lucide-react";
+import { CircleDot, CircleHelp, Copy, FileText, Frame, GitBranch, GitPullRequest, Hash, Lightbulb, MessageSquareQuote, MoreHorizontal, PenLine, Plus, Rocket, Settings2, Split, Trash2, TriangleAlert, Users } from "lucide-react";
 import { useState } from "react";
 import { frameOf } from "@core/cards.ts";
 import type { ArchNode, Architecture, Bet, GateItem, GateKind, PageInfo, Workspace } from "@core/types.ts";
@@ -153,7 +153,7 @@ const betLine = (bet: PageInfo["bet"], cards: number): string => {
   return [count, pace, due].filter(Boolean).join(" · ");
 };
 
-export const GATE_ICON: Record<GateKind, typeof CircleDot> = { call: CircleDot, bet: PenLine, count: Hash, copy: FileText, fact: CircleHelp, alert: TriangleAlert, ship: Rocket, asked: Users, find: MessageSquareQuote, proposal: GitPullRequest, change: GitBranch, advice: Lightbulb, setup: Settings2 };
+export const GATE_ICON: Record<GateKind, typeof CircleDot> = { call: CircleDot, keep: Split, bet: PenLine, count: Hash, copy: FileText, fact: CircleHelp, alert: TriangleAlert, ship: Rocket, asked: Users, find: MessageSquareQuote, proposal: GitPullRequest, change: GitBranch, advice: Lightbulb, setup: Settings2 };
 
 // What waits on you, each in a few words, pointing at what it's about. Opening one shows it in the right panel.
 export function InboxList({ items, bet, open, onOpen }: { items: GateItem[]; bet: Bet | null; open: string | null; onOpen: (item: GateItem) => void }) {

@@ -660,10 +660,12 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     }
     // Words ready to go out, then words Claude wrote for you to read.
     const assets = await assetsOf(product);
+    // Copy the person said is live is out: nothing asks to publish or send it again.
+    const isLive = await liveSinceOf(product, assets).catch((): Record<string, string> => ({}));
     for (const a of assets) {
       // Its title, else what kind it is: "Send the post". Never its id.
       const name = a.title.trim() ? quoted(a.title) : `the ${ASSET_KIND_LABEL[a.kind].toLowerCase()}`;
-      if (a.approved && !a.delivered && !(a.published && a.published.hash === a.hash))
+      if (a.approved && !a.delivered && !isLive[a.id] && !(a.published && a.published.hash === a.hash))
         items.push({ id: `copy-${a.id}`, kind: "copy", title: DELIVERED.has(a.kind) ? `Send ${name}` : `Publish ${name}`, sub: DELIVERED.has(a.kind) ? "Approved" : `Approved · ${a.file ?? "no file chosen"}`, ref: { asset: a.id } });
       else if (a.suggested && !a.suggested.stale) items.push({ id: `copy-${a.id}`, kind: "copy", title: `Read Claude's words for ${name}`, sub: a.suggested.why, ref: { asset: a.id } });
       // Approved, then a value it names changed (core/ripple.ts): it waits for a fresh read before it counts.

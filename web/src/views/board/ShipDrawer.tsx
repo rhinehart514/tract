@@ -21,6 +21,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { FRAME_VIEW } from "../story/lens/frames";
+import { GoingLive } from "./GoLive";
 import { useRipple } from "../story/lens/ripple";
 
 const VALUE_WORD: Record<FrameValue, string> = { promise: "promise", price: "price", offer: "offer" };
@@ -447,9 +448,12 @@ export function ShipDrawer({ ws, ship, onReload, onError, ...deal }: { ws: Works
   const q = useQuery({ queryKey: key, queryFn: () => api.shipDiff(ws.product, ship.open ?? "", base), enabled: frame !== null });
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  // Shipped: the drawer turns into going live (GoLive.tsx), each piece with where it goes and its link.
+  const [shipped, setShipped] = useState<{ frame: string; how: ShipHow; live: string[] } | null>(null);
   const close = () => {
     ship.setOpen(null);
     setNote(null);
+    setShipped(null);
   };
   const away = (f: (x: string) => void) => (x: string) => {
     close();
@@ -469,7 +473,8 @@ export function ShipDrawer({ ws, ship, onReload, onError, ...deal }: { ws: Works
             setNote(r.reason === "held" ? "Something still holds it." : "Something changed since you looked. This is the diff now.");
             return;
           }
-          close();
+          setNote(null);
+          setShipped({ frame: frame.id, how: r.how, live: r.live });
           onReload();
           if (r.how === "pr" && r.pr) {
             const url = r.pr;
@@ -491,8 +496,13 @@ export function ShipDrawer({ ws, ship, onReload, onError, ...deal }: { ws: Works
       .finally(() => setBusy(false));
   };
   return (
-    <Sheet open={frame !== null} onOpenChange={(o) => !o && close()} title={frame ? `Ship “${frame.label}”` : "Ship"} className="max-w-2xl">
-      {q.data && frame ? (
+    <Sheet open={frame !== null} onOpenChange={(o) => !o && close()} title={frame ? (shipped?.frame === frame.id ? `Put “${frame.label}” out` : `Ship “${frame.label}”`) : "Ship"} className="max-w-2xl">
+      {frame && shipped?.frame === frame.id ? (
+        <div className="space-y-4 overflow-y-auto p-5">
+          <p className="text-sm text-muted-foreground">{shipped.how === "pr" ? "The pull request is open. Each piece goes live by itself when it merges; use these links wherever it goes out." : "Shipped to the GTM. Put each piece out with its link, then say it's live."}</p>
+          <GoingLive ws={ws} assets={shipped.live} onReload={onReload} solid />
+        </div>
+      ) : q.data && frame ? (
         <ShipBody diff={q.data} label={frame.label} deal={{ onCard: away(deal.onCard), onCheck: away(deal.onCheck), onCopy: away(deal.onCopy) }} onLook={() => {
             setNote(null);
             if (q.data && q.data.base !== base) setLook({ rev: ws.rev, base: q.data.base });

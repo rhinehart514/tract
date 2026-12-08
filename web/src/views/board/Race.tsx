@@ -69,7 +69,7 @@ export function useRaces(product: string, onReload: () => void, onError: (m: str
 // The head of a race frame: each arm's letter and number over its column, inside the frame's top band;
 // the verdict and Keep beside the frame's name. `scale` keeps the words at screen size at any zoom.
 // The verdict in a word or two, when the frame is too narrow on screen for the whole sentence.
-const shortVerdict = (r: RaceView): string => (r.verdict.says === "leads" ? `${r.verdict.leader} leads` : r.verdict.says === "close" ? "Close" : "Too early");
+const shortVerdict = (r: RaceView): string => (r.verdict.says === "leads" ? `${r.verdict.leader} leads` : r.verdict.says === "close" ? "Close" : "Too few visits");
 // Roughly how wide the frame's name draws above it (12px type), so the verdict never runs into it.
 const NAME_PX = 6.6;
 // Keep, whole: the solid button or the menu with its chevron.

@@ -25,7 +25,7 @@ import { api } from "@/lib/api";
 import { holdDecision, isHeld, saidOf, useHeld } from "@/lib/held";
 import { keys } from "@/lib/queries";
 import { cn } from "@/lib/utils";
-import { fullOf, mainOf, shortOf, vouches } from "./Gate";
+import { fullOf, laterOf, mainOf, shortOf, vouches } from "./Gate";
 import { PeopleSheet } from "./People";
 
 // How many decisions show before "more": five on a wide screen, three on a phone.
@@ -102,8 +102,9 @@ function Measured({ m }: { m: PortfolioRow["measured"] }) {
   );
 }
 
+// What came back this week leads; the all-time line and when it was read sit under it.
 const resultsOf = (r: PortfolioRow): { line: string; sub: string | null } =>
-  r.results ? { line: r.results, sub: r.pulled ? `Pulled ${dayOf(r.pulled)}` : "By ref" } : r.pulled ? { line: "Nothing came back", sub: `Pulled ${dayOf(r.pulled)}` } : { line: "Not pulled yet", sub: null };
+  r.week ? { line: r.week, sub: r.pulled ? `Read ${dayOf(r.pulled)}` : "By ref" } : r.results ? { line: r.pulled ? "Nothing this week" : r.results, sub: r.pulled ? `${r.results} in all · read ${dayOf(r.pulled)}` : "By ref" } : r.pulled ? { line: "Nothing came back", sub: `Read ${dayOf(r.pulled)}` } : { line: "Not read yet", sub: null };
 
 export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings }: { products: ProductSummary[]; onOpen: (product: string, act?: string) => void; onStart: () => void; onSettings: () => void }) {
   const wide = useMedia("(min-width: 768px)");
@@ -268,6 +269,12 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
   const more = decisions.length - shown.length;
   const decisionList = (
     <section aria-labelledby="decide-title" className="space-y-4">
+      {query.data.progress && query.data.progress.of > 0 && (
+        <p aria-label="Progress on the bet" className="px-1 text-sm text-muted-foreground tabular-nums">
+          <span className={cn("mr-2 inline-block size-1.5 rounded-full align-middle", query.data.progress.n > 0 ? "bg-success" : "bg-muted-foreground/40")} aria-hidden="true" />
+          {query.data.progress.says}
+        </p>
+      )}
       {wide && (
         <div className="space-y-1">
           <h2 id="decide-title" className="text-2xl font-medium tracking-tight text-foreground tabular-nums">
@@ -307,6 +314,21 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
                   </kbd>
                 )}
               </Button>
+            );
+            // A race's call has a second way out: Not yet puts it away for a week.
+            const later = d.group ? null : laterOf(d, d.product);
+            const second = later?.run ? (
+              <Button size={wide ? "sm" : "default"} variant="ghost" disabled={busy === d.id} className={wide ? "shrink-0" : "w-full"} onClick={() => later.run && holdDecision(d.product, d.id, saidOf(later.label), later.run, refresh, (e) => setError(e.message))}>
+                {later.label}
+              </Button>
+            ) : null;
+            const buttons = second ? (
+              <div className={wide ? "flex shrink-0 items-center gap-1.5" : "flex flex-col gap-2"}>
+                {button}
+                {second}
+              </div>
+            ) : (
+              button
             );
             // What's inside a group: each product's decision, with its own action, or a tick to leave it
             // out of the group's one step.
@@ -374,7 +396,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
                   {!d.group && vouches(d) && <p className="text-sm text-muted-foreground">{fullOf(d)}</p>}
                   {showInside}
                 </div>
-                {button}
+                {buttons}
                 {inside}
               </li>
             ) : (
@@ -390,7 +412,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
                   {showInside}
                 </div>
                 {inside}
-                {button}
+                {buttons}
               </li>
             );
           })}
@@ -418,7 +440,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
             <th scope="col" className="px-3 py-3 font-normal">Bet</th>
             <th scope="col" className="px-3 py-3 font-normal">Toward the target</th>
             <th scope="col" className="px-3 py-3 font-normal">Measured</th>
-            <th scope="col" className="px-5 py-3 font-normal">Last results</th>
+            <th scope="col" className="px-5 py-3 font-normal">This week</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-border">
@@ -456,7 +478,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
                   <Measured m={r.measured} />
                 </td>
                 <td className="px-5 py-4 whitespace-nowrap">
-                  <p className={res.line === "Not pulled yet" || res.line === "Nothing came back" ? "text-muted-foreground" : "text-foreground"}>{res.line}</p>
+                  <p className={res.line === "Not read yet" || res.line === "Nothing came back" || res.line === "Nothing this week" ? "text-muted-foreground" : "text-foreground"}>{res.line}</p>
                   {res.sub && <p className="text-xs text-muted-foreground">{res.sub}</p>}
                 </td>
               </tr>
@@ -489,6 +511,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
               <span className="block truncate text-base text-foreground">{r.name}</span>
               {waitingIn(r.product) > 0 && <span className="block text-xs text-muted-foreground tabular-nums">{waitingIn(r.product)} waiting on you</span>}
               <span className="block truncate text-sm text-muted-foreground">{r.bet?.test?.pass ? `${r.bet.test.pass}${r.bet.test.by ? ` by ${dayOf(r.bet.test.by)}` : ""}` : r.bet?.says || "No bet yet"}</span>
+              <span className={cn("block truncate text-xs tabular-nums", r.week ? "text-foreground" : "text-muted-foreground")}>{r.week ?? (r.results ? "Nothing this week" : "No results yet")}</span>
             </span>
             <span className="shrink-0 text-sm text-foreground">{chanceOf(r)}</span>
           </button>

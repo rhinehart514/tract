@@ -21,6 +21,7 @@ import { ChangeReview } from "./board/ChangeReview";
 import { RunReviewSheet } from "./board/RunReview";
 import { pictureView, useReportView } from "@/lib/seenview";
 import { InboxDeck } from "./board/InboxDeck";
+import { GoingLive } from "./board/GoLive";
 import { Compare } from "./board/Compare";
 import { History, type HistoryRow } from "./board/History";
 import { awayLongEnough, CatchUp, lastSeen, LOOKED_MS, markSeen, sinceWords, type CatchUpStep } from "./board/CatchUp";
@@ -806,6 +807,7 @@ export function ProductView({
         showAsset(null);
         onReload();
       }}
+      footer={a.approved || a.published || a.delivered || a.pr || ws.live?.[a.id] || (ws.merging ?? []).includes(a.id) ? <GoingLive ws={ws} assets={[a.id]} onReload={onReload} /> : null}
     />
   );
 
