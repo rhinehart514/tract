@@ -122,7 +122,7 @@ export function CommandPalette({ open, onOpenChange, items: given, commands = []
                   run(current, e.metaKey || e.ctrlKey);
                 }
               }}
-              placeholder="Find a card, a GTM, a fact, or a command"
+              placeholder="Find a card, a frame, a fact, or a command"
               role="combobox"
               aria-expanded="true"
               aria-controls="palette-list"

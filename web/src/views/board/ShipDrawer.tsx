@@ -74,7 +74,7 @@ export function FrameHead({ frame, scale, ship, onValue }: { frame: BoardFrame; 
         <ValueField key={k} id={k} value={frame.values?.[k] ?? ""} focus={ship.typing?.frame === frame.id && ship.typing.id === k} onFocused={() => ship.setTyping(null)} onSave={(to) => onValue(k, to)} />
       ))}
       <ForkMenu frame={frame} ship={ship} open={menu} setOpen={setMenu} />
-      {/* Only a fork has something to ship: a plain frame reads the same as the GTM. */}
+      {/* Only a fork has something to ship: a plain frame reads the same as the board. */}
       {forked && (
         <Tooltip label="See what changes, then save it to the file or open a pull request">
           <Button size="sm" variant="outline" className="h-6 px-2.5 text-xs" onClick={() => ship.setOpen(frame.id)}>
@@ -425,7 +425,7 @@ function Files({ diff }: { diff: ShipDiff }) {
 // Why the buttons wait, in a few words.
 const heldWords = (d: ShipDiff): string | null => {
   if (!d.ready) return `${plural(d.holds.length, "thing")} ${d.holds.length === 1 ? "holds" : "hold"} it. Deal with ${d.holds.length === 1 ? "it" : "them"} above.`;
-  if (!shipChanges(d)) return "Nothing to ship: this frame reads the same as the GTM.";
+  if (!shipChanges(d)) return "Nothing to ship: this frame reads the same as the board.";
   return null;
 };
 
@@ -439,7 +439,7 @@ export function ShipBody({ diff, label, deal, onLook, onShip, onFork, forkOf = f
   if (diff.ready && !shipChanges(diff))
     return (
       <div className="space-y-4 px-5 pt-4 pb-6 text-sm">
-        <p className="text-foreground">“{label}” reads the same as the GTM, so there's nothing to ship yet.</p>
+        <p className="text-foreground">“{label}” reads the same as the rest of the board, so there's nothing to ship yet.</p>
         {forkOf && <p className="text-foreground">It's a fork: type its new value over the frame (on a phone, in its row under Frames), then ship it here.</p>}
         <p className="text-muted-foreground">Shipping a frame makes what it says the GTM's own: its promise, price or offer, and the copy in it. You save it to the .tract file, or open a pull request to merge it. Nothing reaches a buyer.</p>
         {!forkOf && <p className="text-muted-foreground">To have something to ship, fork this frame with one value changed, then edit the fork:</p>}
@@ -458,7 +458,7 @@ export function ShipBody({ diff, label, deal, onLook, onShip, onFork, forkOf = f
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 pt-4 pb-6">
         <p className="text-xs text-muted-foreground">
-          What shipping “{label}” changes in the GTM. Nothing changes until you choose below.
+          What shipping “{label}” changes in the file. Nothing changes until you choose below.
         </p>
         {note && (
           <p role="status" className="text-sm text-warning">
@@ -554,7 +554,7 @@ export function ShipDrawer({ ws, ship, onReload, onError, ...deal }: { ws: Works
     <Sheet open={frame !== null} onOpenChange={(o) => !o && close()} title={frame ? (shipped?.frame === frame.id ? `Put “${frame.label}” out` : `Ship “${frame.label}”`) : "Ship"} className="max-w-2xl">
       {frame && shipped?.frame === frame.id ? (
         <div className="space-y-4 overflow-y-auto p-5">
-          <p className="text-sm text-muted-foreground">{shipped.how === "pr" ? "The pull request is open. Each piece goes live by itself when it merges; use these links wherever it goes out." : "Shipped to the GTM. Put each piece out with its link, then say it's live."}</p>
+          <p className="text-sm text-muted-foreground">{shipped.how === "pr" ? "The pull request is open. Each piece goes live by itself when it merges; use these links wherever it goes out." : "Saved to the file. Put each piece out with its link, then say it's live."}</p>
           <GoingLive ws={ws} assets={shipped.live} onReload={onReload} solid />
         </div>
       ) : q.data && frame ? (

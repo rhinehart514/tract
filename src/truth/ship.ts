@@ -133,7 +133,7 @@ export const shipFrame = async (p: ShipPlace, i: ShipInput, o: { base: Rev; how:
   if (o.base !== i.rev) return { ok: false, reason: "stale", diff };
   if (!sameHolds(o.holds, diff.holds)) return { ok: false, reason: "changed", diff };
   if (!diff.ready) return { ok: false, reason: "held", diff };
-  if (!shipChanges(diff)) throw new GtmError("Nothing to ship: this frame reads the same as the GTM.", 409, "nothing_to_ship");
+  if (!shipChanges(diff)) throw new GtmError("Nothing to ship: this frame reads the same as the board.", 409, "nothing_to_ship");
   const label = plan.frame.label;
   const live = [...new Set(plan.copy.filter((c) => !c.elsewhere).map((c) => c.target))];
   if (o.how === "pr") {
