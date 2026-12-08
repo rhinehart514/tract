@@ -148,7 +148,7 @@ export const discoverWithSdk =
   };
 
 // The default: the Agent SDK's own query().
-export const discoverWithClaude = (): Discover => discoverWithSdk(sdkQuery as unknown as StatusQueryFn);
+export const discoverWithClaude = (): Discover => discoverWithSdk(sdkQuery);
 
 export interface Connectors {
   list(product: string, repo: string, refresh?: boolean): Promise<Connector[]>;

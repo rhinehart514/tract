@@ -224,11 +224,17 @@ export const shapeOf = (d: GateItem): string => {
       return d.ref?.signals ? "finds" : "find";
     case "advice":
       return d.id === "advice-taken" ? "advice-taken" : "advice";
+    case "person":
+      return "person";
     case "setup":
       return d.id;
     case "change":
       return d.title.startsWith("Waiting on your merge") ? "change-merge" : d.title.startsWith("Couldn't prepare") ? "change-failed" : d.title.startsWith("Closed without merging") ? "change-closed" : "change";
-    default:
+    case "alert":
+    case "asked":
+    case "call":
+    case "count":
+    case "ship":
       return d.kind;
   }
 };

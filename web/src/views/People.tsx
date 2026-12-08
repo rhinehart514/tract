@@ -107,7 +107,7 @@ function SaidInput({ product }: { product: string }) {
         return;
       }
       const o = r.recorded.outcome;
-      setDone(`${SAID_WORDS[r.recorded.kind as SaidKind]}${o.currency ? ` of ${o.currency === "USD" ? "$" : ""}${o.value}${o.currency === "USD" ? "" : ` ${o.currency}`}` : ""} from ${r.recorded.who.name} · ${o.ref}`);
+      setDone(`${SAID_WORDS[r.recorded.kind]}${o.currency ? ` of ${o.currency === "USD" ? "$" : ""}${o.value}${o.currency === "USD" ? "" : ` ${o.currency}`}` : ""} from ${r.recorded.who.name} · ${o.ref}`);
       setText("");
       setChoice({});
       setAsk(null);

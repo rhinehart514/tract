@@ -173,7 +173,13 @@ export const shortOf = (t: GateItem, bet: Bet | null): string => {
       return t.title.replace("Tell people what you shipped: ", "Announce ");
     case "setup":
       return "Check facts on commit";
-    default:
+    case "person":
+      return t.title.replace(/ is waiting on you$/, " waits on you");
+    case "advice":
+    case "alert":
+    case "asked":
+    case "bet":
+    case "find":
       return t.title;
   }
 };
