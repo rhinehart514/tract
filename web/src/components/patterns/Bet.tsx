@@ -475,6 +475,9 @@ function Binding({ bet, proposal, counted, busy, onSave }: { bet: Bet; proposal:
     );
   }
   if (!proposal) return null;
+  // Results by ref already count it (the line above says from where): no step to start counting,
+  // and no "count by hand for now".
+  if (counted && proposal.step) return null;
   const p = proposal.binding;
   const products = "products" in p.what;
   const where = products ? "from every product's results by ref" : p.from === "you" ? "counted by hand" : p.from ? `from ${p.from}` : "from any tool that reports it";

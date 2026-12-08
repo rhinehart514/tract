@@ -5,13 +5,13 @@
 // person-only action, run here when it needs nothing else, or opened on its product's board.
 // Until a bet has its first count, its row leads with its next decision, never a made-up number.
 
-import { localDay } from "@core/dates.ts";
+import { oddsWords } from "@core/chance.ts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileX, Plus, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
 import { flatDecisions, type Decision } from "@core/decide.ts";
 import type { PortfolioRow, ProductSummary } from "@core/types.ts";
-import { chanceShort, paceInput, paceOf, perOf, startOf, targetOf } from "@core/bet.ts";
+import { perOf, startOf, targetOf } from "@core/bet.ts";
 import { BetLine, daysTo } from "@/components/patterns/Bet";
 import { ErrorState } from "@/components/patterns/ErrorState";
 import { modalOpen, typing } from "@/components/patterns/FloatPanel";
@@ -45,9 +45,8 @@ const chanceOf = (r: PortfolioRow): string => {
   if (r.pace.verdict === "passed") return "Passed";
   if (r.pace.verdict === "over") return "Ended";
   if (r.pace.verdict === "early" || r.pace.chance === null) return "Too early";
-  const n = r.primary?.value ?? r.counted?.n ?? b.count?.n ?? 0;
-  const p = paceOf(paceInput(b, n), localDay());
-  return chanceShort(p) ?? "Too early";
+  // The row's own chance, counted the way the bet card counts it (results by ref, weeks for a rate).
+  return `${oddsWords(r.pace.chance).replace(/^about /, "")} chance`;
 };
 
 // The count the row stands at, when anything counted it.
