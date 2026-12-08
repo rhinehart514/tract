@@ -386,6 +386,9 @@ export interface ArchNode {
   source?: import("./cards.ts").NumberSource;
   // Set on a card that's one arm of a race (fork_cards): the race's frame, its arm, the card it forked.
   race?: import("./cards.ts").RaceArm;
+  // A person put it where it is (a drag): Tidy and agents' placement leave it there. The file keeps it
+  // as `you` on the card's line in the layout block (src/truth/files.ts).
+  pinned?: true;
 }
 
 // What a line between two things means, beyond the workflow's finds / tries / pays. `says` on the line
@@ -443,6 +446,8 @@ export interface BoardChange {
   run?: string;
   // Lines (from->to) it drew or rewrote. Like cards it added, they wait until kept and undo with it.
   lines?: string[];
+  // Cards it moved (an op batch's moves); undo puts them back.
+  moved?: string[];
 }
 
 export interface ArchEdge {
@@ -661,6 +666,10 @@ export interface Workspace {
   recentResults: import("./outcomes.ts").Outcome[];
   // The last pull of results, and what pulls spent in the last 24 hours against the daily ceiling.
   pulls: import("./outcomes.ts").PullSummary;
+  // The .tract file's revision when this was read (core/boardops.ts): an op batch names it as its base.
+  rev: import("./boardops.ts").Rev;
+  // Cards a person placed by hand: Tidy and agents leave them where they are.
+  pinned: string[];
 }
 
 // A subject as readers see it: where it's referenced, and the local company record it matches by domain.

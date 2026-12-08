@@ -4,6 +4,7 @@
 // never overwritten. The file is kept out of coding agents' searches (.ignore), so
 // strategy doesn't crowd the code.
 
+import { spawnSync } from "node:child_process";
 import { appendFileSync, chmodSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
@@ -82,6 +83,22 @@ export const installHook = (dir: string): "added" | "already" | "no-git" => {
   writeFileSync(hook, `${current ? current.trimEnd() : "#!/bin/sh"}\n\n# Tract: block commits that make a fact untrue.\n${HOOK}\n`);
   chmodSync(hook, 0o755);
   return "added";
+};
+
+// Two branches that both changed the go-to-market merge by card, not by line: .gitattributes (committed,
+// so every clone has it) sends *.tract to the `tract` merge driver, and this clone's git config says
+// what that driver runs (src/truth/merge.ts). Outside git it does nothing.
+export const MERGE_ATTRIBUTE = "*.tract merge=tract";
+export const installMergeDriver = (dir: string): "added" | "already" | "no-git" => {
+  const git = (...a: string[]) => spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
+  if (git("rev-parse", "--is-inside-work-tree").stdout.trim() !== "true") return "no-git";
+  const attrs = join(dir, ".gitattributes");
+  const current = existsSync(attrs) ? readFileSync(attrs, "utf8") : "";
+  const had = current.split("\n").some((l) => l.trim() === MERGE_ATTRIBUTE) && git("config", "--get", "merge.tract.driver").stdout.trim() !== "";
+  if (!current.split("\n").some((l) => l.trim() === MERGE_ATTRIBUTE)) appendFileSync(attrs, `${current && !current.endsWith("\n") ? "\n" : ""}# Tract merges its go-to-market file by card, so two branches never leave conflict markers in it.\n${MERGE_ATTRIBUTE}\n`);
+  git("config", "merge.tract.name", "Tract: merge a .tract file by card");
+  git("config", "merge.tract.driver", "tract merge %O %A %B");
+  return had ? "already" : "added";
 };
 
 // Whether this clone's commits are checked: the pre-commit hook runs tract check.
@@ -242,5 +259,6 @@ export const startRepo = (dir: string, opts: { slug?: string; name?: string; dra
   });
   settle(dir, file);
   const hook = installHook(dir) !== "no-git";
+  installMergeDriver(dir);
   return { dir, slug, name, file, hook, says };
 };

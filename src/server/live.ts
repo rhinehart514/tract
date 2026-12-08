@@ -62,6 +62,8 @@ const SIGNATURES: { kind: LiveKind; table: string; sql: string }[] = [
   { kind: "activity", table: "agent_runs", sql: "select product, count(*) n, max(last_at) l from agent_runs group by product" },
   { kind: "activity", table: "checkpoints", sql: "select product, count(*) n from checkpoints group by product" },
   { kind: "activity", table: "product_settings", sql: "select product, string_agg(key || '=' || value, ',' order by key) v from product_settings group by product" },
+  // Claude's changes to the board, kept or waiting (src/truth/history.ts): keeping one writes no file.
+  { kind: "file", table: "board_history", sql: "select product, count(*) n, max(id) m, sum(settled) s from board_history group by product" },
 ];
 
 export const createLive = (src: LiveSources): Live => {

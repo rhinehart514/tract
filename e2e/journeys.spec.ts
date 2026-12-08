@@ -12,6 +12,7 @@ import { buildServer } from "../src/mcp/server.ts";
 import type { Architecture, ArchNode } from "../src/core/types.ts";
 import { createReadings } from "../src/signal/readings.ts";
 import { connectStore } from "../src/shared/storehost.ts";
+import { history } from "./history.ts";
 
 const REPO = `${RUN_DIR}strelva`;
 // The same store the server uses, reached through the host that owns it (one owner per folder).
@@ -46,20 +47,26 @@ const fileHas = (text: string | RegExp) => {
 };
 
 let original = "";
+let changes: Awaited<ReturnType<typeof history.snapshot>> = [];
 test.beforeAll(async ({ request }) => {
   const r = await request.post("/api/register", { data: { dir: REPO } });
   expect(r.ok()).toBe(true);
   original = readFileSync(FILE, "utf8");
+  changes = await history.snapshot();
 });
-// Every journey starts from the same file.
+// Every journey starts from the same file, and the same changes of Claude's to keep or undo.
 test.beforeEach(async ({ page }) => {
   // These journeys are on the Map, the board of strategy cards; a product opens on its real things.
   await page.addInitScript(() => localStorage.setItem("tract:view", "map"));
   writeFileSync(FILE, original);
+  await history.restore(changes);
   await page.goto("/#/p/strelva");
   await expect(cardNamed(page, "Agency owners")).toBeVisible();
 });
-test.afterAll(() => writeFileSync(FILE, original));
+test.afterAll(async () => {
+  writeFileSync(FILE, original);
+  await history.restore(changes);
+});
 
 test("the bet: written in place, counted by hand, tested longer, killed with a reason", async ({ page }) => {
   await page.mouse.click(700, 120);
@@ -363,7 +370,7 @@ test("the selection bar says what a selected card can do, and right-click says t
   await cardNamed(page, "Vercel partner directory").first().click({ button: "right" });
   const menu = page.getByRole("menu", { name: "Vercel partner directory" });
   await expect(menu).toBeVisible();
-  const saved = page.waitForResponse((r) => r.request().method() === "PUT");
+  const saved = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/ops"));
   await menu.getByRole("menuitem", { name: /^Delete/ }).click();
   await expect(menu).toBeHidden();
   await expect(cardNamed(page, "Vercel partner directory")).toHaveCount(0);
@@ -375,13 +382,13 @@ test("the selection bar says what a selected card can do, and right-click says t
 });
 
 test("a card from Claude offers Keep and Undo over it, and the hint says the keys", async ({ page }) => {
-  writeFileSync(FILE, original.replace(/\n {4}settled: true/g, ""));
+  await history.unsettle();
   await expect(page.getByRole("note").filter({ hasText: "Tab keeps" })).toBeVisible({ timeout: 5000 });
   await cardNamed(page, "Change receipt").first().click();
   const bar = page.getByRole("toolbar", { name: "Selection" });
   await expect(bar.getByText("From Claude")).toBeVisible();
   await bar.getByRole("button", { name: /^Keep/ }).click();
-  await expect.poll(() => fileHas("settled: true"), { timeout: 5000 }).toBe(true);
+  await expect.poll(() => history.settled(), { timeout: 5000 }).toBeGreaterThan(0);
   await expect(page.getByRole("note").filter({ hasText: "Tab keeps" })).toBeHidden();
 });
 
@@ -443,7 +450,7 @@ test("an agent's run from any harness lands live: the run, the feed, a number th
     await expect(page.getByRole("region", { name: "Checkpoints" }).getByText("Before agents")).toBeVisible();
     // Kept as one: both changes in the run settle.
     await run.getByRole("button", { name: "Keep the run" }).click();
-    await expect.poll(() => (readFileSync(FILE, "utf8").match(/settled: true/g) ?? []).length, { timeout: 5000 }).toBeGreaterThanOrEqual(2);
+    await expect.poll(async () => (await gtm.truth.history("strelva")).filter((h) => h.run && h.settled).length, { timeout: 5000 }).toBeGreaterThanOrEqual(2);
     await expect(run).toBeHidden();
   } finally {
     for (const t of ["activity", "agent_runs", "checkpoints", "product_settings", "signal_readings"]) await gtm.store.run(`delete from ${t} where product = 'strelva'`);
@@ -459,7 +466,8 @@ test("replay steps through the day read-only; checks list what to fix; the trust
   await page.mouse.click(700, 120);
   await cardNamed(page, "Guides").first().click();
   await page.keyboard.press("ArrowRight");
-  await expect.poll(() => fileHas(/id: guides[\s\S]*?at:\n\s+- \d+/), { timeout: 5000 }).toBe(true);
+  // A nudge is the person's placement: its line in the layout block is pinned (`you`).
+  await expect.poll(() => fileHas(/^ {2}guides: \[-?\d+, -?\d+, you\]$/m), { timeout: 5000 }).toBe(true);
   await page.getByRole("tab", { name: /^Activity/ }).click();
   await expect(page.getByRole("region", { name: "Every write" }).getByText(/moved “Guides”/)).toBeVisible({ timeout: 5000 });
   await command(page, "Replay today");

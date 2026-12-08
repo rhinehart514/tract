@@ -49,7 +49,8 @@ describe("lens cards", () => {
     const d = readDoc(path);
     writeDoc(path, d);
     const again = readDoc(path);
-    expect(again.board.nodes.map((n) => n.kind)).toEqual(["named", "copy", "fact", "number", "value"]);
+    // Written sorted by id (src/truth/files.ts), so a reorder in memory never shows as a diff.
+    expect(again.board.nodes.map((n) => [n.id, n.kind])).toEqual([["hero", "copy"], ["idea", "value"], ["price", "named"], ["proof", "fact"], ["visits", "number"]]);
     expect(readFileSync(path, "utf8")).not.toMatch(/label: ""/);
   });
 

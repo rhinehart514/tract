@@ -43,6 +43,7 @@ it's going), [product-map.md](product-map.md) (the sections and their status), t
 | `web/src/views/board/` | Parts around the canvas: `Panels` (GTMs, Inbox, Layers, CardLook), `Watch` (look pill, checks, numbers, Activity, replay), `ChangeReview`, `CommandPalette`, `Compare`. |
 | `web/src/views/things/Live.tsx` | What Tract reads from a card's real page: the page's picture, facts and proof, a rival's changes. Its glance is on the card; `PageDetail` and `RivalDetail` are its detail in the card's panel. |
 | `web/src/views/board/Widgets.tsx`, `StartHere.tsx` | The board's own widgets (the bet in Growth; sources, facts, shipped, drafts from ⌘K) and the Claude tab's Start here. |
+| `src/core/boardops.ts`, `src/truth/history.ts`, `src/truth/merge.ts` | Every board write as ops against the file's revision (`applyOps`; the app diffs its edits with `diffOps`, `propose_architecture` diffs the wanted board on the server); the undo history in Postgres; the `tract merge` git driver. |
 | `src/core/layout.ts` | Tidy: the board as a bento of section regions, each a loose cluster of its groups ([adr 0022](adr/0022-sections-are-regions.md)). |
 | `src/core/sections.ts`, `web/src/views/board/SectionSheet.tsx` | How each section is doing (its band on the board) and the section's sheet: numbers, steps, blind spots, Explore / Observe / Measure ([adr 0021](adr/0021-sections-say-how-they-are-doing.md)). |
 | `src/core/lists.ts`, `web/src/views/board/List.tsx` | A card's list: the finds pinned to it as a count and a table, its `find` rule, and the job that has Claude fill it (`startListSchedule` in `src/canvas/schedule.ts`) ([adr 0020](adr/0020-the-board-is-the-workflow.md)). |
@@ -152,6 +153,12 @@ screenshot. The `design-verdicts` skill does this.
   broken the build twice.
 - **Commits:** stage and commit by explicit path (`git commit -- <paths>`), never `git add -A`. Other sessions
   may have work in the tree. The repo's pre-commit hook runs `tract check`.
+- **Positions live in the file's `layout` block,** one `[x, y]` or `[x, y, you]` line per card; in memory they're
+  still `ArchNode.at` (and `pinned`). A card the person dragged is pinned: Tidy and agents leave it. Board writes
+  go through ops (`POST /api/p/:product/ops`, `gtm.truth.applyOps`); a batch on an older revision is replayed,
+  and only a card that's gone refuses it.
+- **The undo history is in Postgres** (`board_history`), not the file. A spec that puts the file back also puts
+  the history back (`e2e/history.ts`); look for "settled" with `gtm.truth.history`, not in the file.
 - **Ask first** before renaming or removing anything people or agents depend on: MCP tool names, API fields,
   `.tract` shapes, URLs, env vars (`TRACT_*`).
 - **e2e selectors follow accessible names.** If you move a control, keep its `aria-label` or update the

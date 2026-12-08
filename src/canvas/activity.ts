@@ -18,7 +18,8 @@ const RUN_GAP_MS = 20 * 60_000;
 const KEEP_ROWS = 800;
 
 const now = () => new Date().toISOString();
-const content = (n: ArchNode): string => JSON.stringify({ ...n, at: undefined, by: undefined });
+// What a card says: not where it sits, who wrote it, or whether a person pinned it there.
+const content = (n: ArchNode): string => JSON.stringify({ ...n, at: undefined, by: undefined, pinned: undefined });
 const quote = (label: string) => {
   const s = unquote(label);
   return `“${s.length > 48 ? `${s.slice(0, 46)}…` : s}”`;

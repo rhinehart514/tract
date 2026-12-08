@@ -8,6 +8,7 @@
 //   Copy delivered (a reply sent) ─────────────▶ Live Signal (the finds it answers, answered)
 
 import { resolveCards } from "./core/cards.ts";
+import { pinnedOf } from "./core/boardops.ts";
 import { basename } from "node:path";
 import { checkpointsOf, checkpointWords, chanceShort, nextCheckpoint, paceInput, paceOf, paceWords, perWeek, primaryOf } from "./core/bet.ts";
 import { bindingOf, boundWords, countBet, countsItself, countsProducts, proposeBinding, type BoundCount, type CountProposal } from "./core/binding.ts";
@@ -1053,7 +1054,10 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     subjects: (product) => subjects(product),
 
     async workspace(product) {
+      // The revision first: a write landing while this reads makes the board newer than it, never older.
+      const rev = await truth.rev(product);
       const architecture = await truth.architecture(product);
+      const pinned = pinnedOf(architecture);
       const urls = new Set(architecture.nodes.flatMap((n) => (n.url ? [n.url] : [])));
       const { pages: listed, page } = await truth.pages(product);
       const latest = await readings.latest(product);
@@ -1078,7 +1082,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const history = await truth.history(product);
       const gtmOffer = offer.gtms.find((g) => g.id === page) ?? { id: page, name: page, promise: offer.primaryPromise, offer: offer.offer, price: offer.price, audiences: offer.audiences, own: [] };
       const claims = [...new Map([...offer.claims, ...offer.pricingTiers, ...offer.held].map((c) => [c.id, c])).values()];
-      const cards = resolveCards({ board: architecture, offer: gtmOffer, claims, assets: copy, readings: latest, results: totals, bet: byRef ? { n: byRef.n, tally: byRef.tally.map(({ on, n }) => ({ on, n })) } : null });
+      const cards = resolveCards({ board: architecture, offer: gtmOffer, claims, assets: copy, readings: latest, results: totals, bet: byRef ? { n: byRef.n, tally: byRef.tally.map(({ on, n }) => ({ on, n })) } : null, pinned: new Set(pinned) });
       return {
         product,
         pages,
@@ -1122,6 +1126,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         // How often each card changed today (since local midnight; Tract runs on the person's machine):
         // the cards that keep changing are the ones under-specified.
         heat: await activity.heat(product, new Date(new Date().setHours(0, 0, 0, 0)).toISOString()),
+        rev,
+        pinned,
       };
     },
 

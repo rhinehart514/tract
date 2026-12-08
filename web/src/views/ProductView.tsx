@@ -457,7 +457,8 @@ export function ProductView({
     select([]);
   };
   const remove = (n: ArchNode) => removeMany([n.id]);
-  const moveTo = (to: Record<string, [number, number]>) => commit({ ...prod, nodes: prod.nodes.map((n) => (to[n.id] ? { ...n, at: to[n.id] } : n)) }, Object.keys(to).length === 1 ? `Moved “${unquote(labelOf(Object.keys(to)[0] ?? ""))}”` : `Moved ${plural(Object.keys(to).length, "card")}`, true);
+  // A card a person drags is pinned where they drop it: Tidy and agents leave it there (core/boardops.ts).
+  const moveTo = (to: Record<string, [number, number]>) => commit({ ...prod, nodes: prod.nodes.map((n) => (to[n.id] ? { ...n, at: to[n.id], pinned: true as const } : n)) }, Object.keys(to).length === 1 ? `Moved “${unquote(labelOf(Object.keys(to)[0] ?? ""))}”` : `Moved ${plural(Object.keys(to).length, "card")}`, true);
   // Frames change as one list, with any cards that moved along (a frame dragged with its cards, Tidy).
   const setFrames = (frames: BoardFrame[], moves: Record<string, [number, number]>) => {
     const was = prod.frames ?? [];
@@ -2211,7 +2212,7 @@ export function ProductView({
                   fitKey={`${ws.product}/${ws.page}/${layout}`}
                   fitTop={104}
                   focus={selected ? { id: selected } : null}
-                  items={[...(arranged ? [] : widgetItems), ...cards.map((c) => ({ id: c.node.id, label: c.node.label, kind: sectionKind(c.node), at: arranged?.at[c.node.id] ?? c.node.at ?? [0, 0] }))]}
+                  items={[...(arranged ? [] : widgetItems), ...cards.map((c) => ({ id: c.node.id, label: c.node.label, kind: sectionKind(c.node), at: arranged?.at[c.node.id] ?? c.node.at ?? [0, 0], ...(c.node.pinned ? { pinned: true } : {}) }))]}
                   edges={[...prod.edges, ...aboutEdges]}
                   selected={selection}
                   kinds={PLACEABLE}
