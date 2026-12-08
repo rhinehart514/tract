@@ -12,4 +12,4 @@
 | tract status shows each product's bet, its test and what's due | [src/cli.ts](src/cli.ts) | ✓ |
 | One setup command adds Tract to Claude Code for every repo | [src/cli.ts](src/cli.ts) | ✓ |
 
-Checked 2026-12-07 at 49e100c by [Tract](https://github.com/rhinehart514/tract). `tract check` stops a commit that makes one of these untrue; `tract proof` writes this page again.
+Checked 2026-12-07 at 49e100c by [Tract](https://github.com/rhinehart514/tract). A ✓ means the linked code still reads as it did when the fact was last checked. `tract check` stops a commit that changes or removes that line (or those lines, or that file); it doesn't read the code around it, so a change elsewhere can still make a fact untrue. `tract proof` writes this page again.

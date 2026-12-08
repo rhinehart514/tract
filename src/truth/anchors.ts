@@ -84,3 +84,14 @@ export const readAnchor = (repo: string, a: Anchor, web?: WebProof): Read => {
   if (!line) return { found: false, why: "phrase not found" };
   return { found: true, fingerprint: sha(line.trim()), excerpt: line.trim().slice(0, 200) };
 };
+
+// The line a phrase proof sits on now (1-based), so a page can link to exactly what's watched.
+export const phraseLine = (repo: string, a: Anchor): number | undefined => {
+  if (a.kind !== "phrase") return undefined;
+  const full = resolve(repo, a.path);
+  const rel = relative(repo, full);
+  if (rel.startsWith("..") || isAbsolute(rel)) return undefined;
+  const text = textAt(repo, rel, full);
+  const at = text?.split("\n").findIndex((l) => l.includes(a.phrase)) ?? -1;
+  return at >= 0 ? at + 1 : undefined;
+};

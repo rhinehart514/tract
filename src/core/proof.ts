@@ -7,7 +7,8 @@ import type { Anchor, Claim } from "./types.ts";
 
 export interface ProofInput {
   name: string;
-  facts: Pick<Claim, "text" | "status" | "anchor">[];
+  // `line`: where a phrase proof sits in its file now, so the page links to the exact line it watches.
+  facts: (Pick<Claim, "text" | "status" | "anchor"> & { line?: number })[];
   bet: { says: string; n: number | null; pass: string | null; by: string | null } | null;
   // The commit the facts were checked at, short.
   commit: string | null;
@@ -19,8 +20,10 @@ export const PAGE_FILE = "PROOF.md";
 
 const proven = (f: Pick<Claim, "status" | "anchor">) => f.status === "verified" && f.anchor !== null;
 
-const where = (a: Anchor): string => (a.kind === "url" ? a.url : a.kind === "lines" ? `${a.path}#L${a.from}-L${a.to}` : a.path);
-const link = (a: Anchor): string => (a.kind === "url" ? a.url : a.kind === "lines" ? `${a.path}#L${a.from}-L${a.to}` : a.path);
+// What a fact's check watches, named exactly: a page, a span of lines, the one line a phrase is on,
+// or a whole file.
+const where = (a: Anchor, line?: number): string => (a.kind === "url" ? a.url : a.kind === "lines" ? `${a.path}#L${a.from}-L${a.to}` : a.kind === "phrase" && line ? `${a.path}:${line}` : a.path);
+const link = (a: Anchor, line?: number): string => (a.kind === "url" ? a.url : a.kind === "lines" ? `${a.path}#L${a.from}-L${a.to}` : a.kind === "phrase" && line ? `${a.path}#L${line}` : a.path);
 
 // "5 of 6 facts proven by code", the badge's words and the page's first line.
 export const proofLine = (p: Pick<ProofInput, "facts">): string => {
@@ -64,9 +67,9 @@ export const proofPage = (p: ProofInput): string => {
   }
   lines.push("| Fact | Proof | |", "|---|---|---|");
   for (const f of p.facts) {
-    const cell = f.anchor ? `[${where(f.anchor).replace(/\|/g, "\\|")}](${link(f.anchor)})` : "none yet";
+    const cell = f.anchor ? `[${where(f.anchor, f.line).replace(/\|/g, "\\|")}](${link(f.anchor, f.line)})` : "none yet";
     lines.push(`| ${f.text.replace(/\|/g, "\\|").replace(/\n/g, " ")} | ${cell} | ${proven(f) ? "✓" : STATUS_WORD[f.status]} |`);
   }
-  lines.push("", `Checked ${p.today}${p.commit ? ` at ${p.commit}` : ""} by [Tract](https://github.com/rhinehart514/tract). \`tract check\` stops a commit that makes one of these untrue; \`tract proof\` writes this page again.`, "");
+  lines.push("", `Checked ${p.today}${p.commit ? ` at ${p.commit}` : ""} by [Tract](https://github.com/rhinehart514/tract). A ✓ means the linked code still reads as it did when the fact was last checked. \`tract check\` stops a commit that changes or removes that line (or those lines, or that file); it doesn't read the code around it, so a change elsewhere can still make a fact untrue. \`tract proof\` writes this page again.`, "");
   return lines.join("\n");
 };

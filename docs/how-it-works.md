@@ -86,7 +86,7 @@ tract status          # every product: bet, test, number, and what waits on you 
 tract check           # fails when a fact's proof changed or is gone; --strict also fails on warnings; --web also reads pages facts rest on
 tract hooks           # before every commit, check the facts against what's being committed
 tract facts           # each fact: proven by code, you said it's true, waiting on you, proof gone, changed since you checked
-tract facts confirm --all
+tract facts confirm --all   # shows each fact beside its proof's line (was / now), then asks y/N; --yes skips the question
 tract facts --history <id>   # every version a fact (or belief, number, decision) has had, and who made each
 tract facts prove     # look in the code for proof of facts only your docs back (Haiku, $0.10 cap)
 tract proof           # write PROOF.md and tract-proof.svg: each fact beside its proof, and the bet's number

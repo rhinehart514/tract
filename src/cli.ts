@@ -9,7 +9,7 @@
 //   tract hooks                   run tract check before every commit in this repo
 //   tract proof [product]         write PROOF.md and tract-proof.svg here: each fact beside its proof, and the bet's number
 //   tract facts                   each fact and whether its code still proves it
-//   tract facts confirm <id|--all>   confirm facts whose proof you checked
+//   tract facts confirm <id|--all> [--yes]   show each fact beside its proof's line, then confirm it's true of the code (y/N, or --yes)
 //   tract facts --history <id>    every version a fact (or belief, number, decision) has had, and who made each
 //   tract facts prove [--force]   look in the code for proof of facts only your docs back (Haiku, $0.10 cap)
 //   tract change "<what>" [--card id] [--why "..."]   Claude prepares a pull request that changes the product ($2 cap)
@@ -40,6 +40,7 @@ import { execFile, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { createGtm, type Gtm } from "./app.ts";
 import { peopleGroups, setPeopleGroup } from "./mcp/scope.ts";
@@ -59,7 +60,7 @@ import { checkOffer, factState, FIX_IN_APP } from "./truth/check.ts";
 import { localDay, shortDay, sinceLine } from "./core/dates.ts";
 import { BADGE_FILE, PAGE_FILE, proofBadge, proofLine, proofPage } from "./core/proof.ts";
 import { checkStartable, expandHome, installHook, MARKETING_NOTES, marketingNotes, startRepo } from "./truth/start.ts";
-import type { WebProof } from "./truth/anchors.ts";
+import { phraseLine, type WebProof } from "./truth/anchors.ts";
 import { pageExcerpt, readPageNow } from "./signal/previews.ts";
 import { channelRecord, INDEX_VERSION, resolveChannels, type ChannelRecord } from "./core/distribution.ts";
 import { OUTCOME_KINDS, kindWords, moneyWords, totalsLine, type OutcomeKind } from "./core/outcomes.ts";
@@ -496,7 +497,7 @@ switch (cmd) {
     const head = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd, encoding: "utf8" });
     const input = {
       name: offer.name,
-      facts: offer.claims.filter((c) => c.kind === undefined || c.kind === "fact"),
+      facts: offer.claims.filter((c) => c.kind === undefined || c.kind === "fact").map((c) => ({ ...c, line: c.anchor ? phraseLine(cwd, c.anchor) : undefined })),
       bet: offer.bet?.says ? { says: offer.bet.says, n: row?.uncounted ? null : n, pass: offer.bet.test?.pass ?? null, by: offer.bet.test?.by ?? null } : null,
       commit: head.status === 0 ? head.stdout.trim() || null : null,
       today: localDay(),
@@ -519,9 +520,34 @@ switch (cmd) {
     const g = await gtm();
     const product = hasTract(cwd) ? (await attempt(() => g.truth.register(cwd))).product : fail("Run this in a repo with a .tract file.");
     if (args[0] === "confirm") {
+      // Confirming says the fact is true of the code as it is now, so the person sees what they're
+      // saying yes to first: the words, and the proof's line (what it was when last checked and
+      // what it says now). Then a y/N on a terminal, or --yes.
       const offer = await g.truth.offer(product);
-      const ids = args[1] === "--all" ? offer.claims.filter((c) => c.status !== "verified" && c.anchor).map((c) => c.id) : args.slice(1);
-      if (!ids.length) fail("Name a fact id, or --all.");
+      const named = args.slice(1).filter((a) => !a.startsWith("--"));
+      const ids = args.includes("--all") ? offer.claims.filter((c) => c.status !== "verified" && c.anchor).map((c) => c.id) : named;
+      if (!ids.length) fail(args.includes("--all") ? "Nothing to confirm: every fact with proof is already checked." : "Name a fact id, or --all.");
+      for (const id of ids) {
+        const c = offer.claims.find((x) => x.id === id) ?? offer.held.find((x) => x.id === id);
+        if (!c) continue;
+        out(`${factState(c).padEnd(26)} ${quoted(c.text)}`);
+        out(`${"".padEnd(27)}${c.id} · ${c.anchor?.raw ?? "no proof"}`);
+        if (c.reworded) out(`${"".padEnd(27)}new words: read them against the proof`);
+        if (c.status === "stale") out(`${"".padEnd(27)}was: ${c.confirmedExcerpt}\n${"".padEnd(27)}now: ${c.currentExcerpt}`);
+        else if (c.currentExcerpt) out(`${"".padEnd(27)}proof: ${c.currentExcerpt}`);
+      }
+      if (!args.includes("--yes")) {
+        const what = ids.length === 1 ? "this fact is" : `these ${ids.length} facts are`;
+        if (!process.stdin.isTTY) fail(`Confirming says ${what} true of the code above. Run it again with --yes to confirm.`);
+        const rl = createInterface({ input: process.stdin, output: process.stdout });
+        // Ctrl-C or Ctrl-D is a no.
+        const said = await rl.question(`Confirm ${what} true of the code above? [y/N] `).catch(() => "");
+        rl.close();
+        if (!/^y(es)?$/i.test(said.trim())) {
+          out("Nothing confirmed.");
+          break;
+        }
+      }
       for (const id of ids) {
         try {
           await g.confirmClaim(product, id);
@@ -562,6 +588,7 @@ switch (cmd) {
       out(`${factState(c).padEnd(26)} ${quoted(c.text)}`);
       out(`${"".padEnd(27)}${c.id} · ${c.anchor?.raw ?? "no proof"} · ${sinceLine(c)}${c.versions ? ` · ${c.versions + 1} versions` : ""}`);
       if (c.status === "stale") out(`${"".padEnd(27)}was: ${c.confirmedExcerpt}\n${"".padEnd(27)}now: ${c.currentExcerpt}`);
+      else if (c.reworded) out(`${"".padEnd(27)}new words on the same proof: ${c.currentExcerpt ?? "?"}`);
     }
     break;
   }
