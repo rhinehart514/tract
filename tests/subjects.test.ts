@@ -29,6 +29,7 @@ type Tool = { handler: (args: unknown) => Promise<{ content: { text: string }[];
 const tools = (g: Gtm) => (buildServer(g) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools;
 
 let gtm: Gtm;
+let raw: Awaited<ReturnType<typeof memoryStore>>;
 let dir: string;
 const file = () => findTract(dir);
 const card = async (id: string): Promise<ArchNode | undefined> => (await gtm.truth.architecture("alpha")).nodes.find((n) => n.id === id);
@@ -40,7 +41,8 @@ const edit = async (change: (a: Architecture) => Architecture) => {
 };
 
 beforeEach(async () => {
-  gtm = await createGtm(await memoryStore());
+  raw = await memoryStore();
+  gtm = await createGtm(raw);
   dir = copyOf("alpha");
   await gtm.truth.register(dir);
 });
@@ -176,6 +178,17 @@ describe("merging", () => {
     // The old id still resolves.
     await edit((a) => ({ ...a, nodes: [...a.nodes, { id: "owners-2", kind: "audience", label: "", status: "idea", subject: "agency-owners", at: [0, 1400] }] }));
     expect((await card("owners-2"))?.subject).toBe("agency-owner");
+  });
+
+  it("rewrites the boards undo keeps, so undoing an agent's change never brings the old id back", async () => {
+    const board = await gtm.truth.architecture("alpha");
+    const change = await gtm.truth.applyByAgent("alpha", { ...board, nodes: [...board.nodes, { id: "owners-x", kind: "audience", label: "", status: "idea", subject: "agency-owner" }] }, "claude", "show owners");
+    await gtm.truth.mergeSubjects("alpha", "agency-owners", "agency-owner");
+    const stored = await raw.all("select board from board_history where product = 'alpha'");
+    expect(stored.length).toBeGreaterThan(0);
+    for (const r of stored) expect(String(r.board)).not.toContain('"subject":"agency-owners"');
+    await gtm.truth.undo("alpha", change.at);
+    expect((await card("agency-owners"))?.subject).toBe("agency-owner");
   });
 
   it("refuses two different kinds, as a pure function too", async () => {

@@ -44,6 +44,12 @@ it's going), [product-map.md](product-map.md) (the sections and their status), t
 | `web/src/views/things/Live.tsx` | What Tract reads from a card's real page: the page's picture, facts and proof, a rival's changes. Its glance is on the card; `PageDetail` and `RivalDetail` are its detail in the card's panel. |
 | `web/src/views/board/Widgets.tsx`, `StartHere.tsx` | The board's own widgets (the bet in Growth; sources, facts, shipped, drafts from ⌘K) and the Claude tab's Start here. |
 | `src/core/boardops.ts`, `src/truth/history.ts`, `src/truth/merge.ts` | Every board write as ops against the file's revision (`applyOps`; the app diffs its edits with `diffOps`, `propose_architecture` diffs the wanted board on the server); the undo history in Postgres; the `tract merge` git driver. |
+| `src/core/cards.ts`, `web/src/views/story/lens/` | The visual canvas's lens cards ([spec](explorations/visual-canvas.md)): value, copy (drawn in its real frame, `lens/frames/`), fact and number cards, resolved from what they point at. `sizeOf` is how big each draws on the board; placement, forks and `get_view` all measure by it. `priceTrouble` is the {price}-against-Stripe check. |
+| `src/core/ripple.ts` | Every piece of copy a value change reaches, before and after, in its frame (`ripple`), and a value typed out where its {token} would follow it (`hardcodedValues`). |
+| `src/core/flagchecks.ts`, `src/canvas/flags.ts`, `src/mcp/flags.ts`, `web/src/views/board/Flags.tsx` | The opt-in reality check: `check_board`, `flag_cards`, `clear_flag`, flags pinned to cards in `canvas_flags`. |
+| `src/core/stripe.ts`, `src/signal/prices.ts`, `src/mcp/prices.ts` | `stripe:price_…` proof: what the person's Stripe last returned (`stripe_prices`, `record_price`), and `priceMismatch`. `route:/path` proof is in `src/truth/anchors.ts`. |
+| `src/core/race.ts`, `src/truth/races.ts`, `src/mcp/races.ts`, `web/src/views/board/Race.tsx` | Fork and race: `fork_cards`, arms side by side, the verdict, Keep (person only), undo (`race_steps`). |
+| `src/core/placement.ts`, `src/canvas/view.ts`, `src/mcp/view.ts`, `web/src/views/board/RunReview.tsx` | What the person is looking at (`board_views`, `get_view`), `place_cards` and `bind_card`, and one run reviewed as one. |
 | `src/core/layout.ts` | Tidy: the board as a bento of section regions, each a loose cluster of its groups ([adr 0022](adr/0022-sections-are-regions.md)). |
 | `src/core/sections.ts`, `web/src/views/board/SectionSheet.tsx` | How each section is doing (its band on the board) and the section's sheet: numbers, steps, blind spots, Explore / Observe / Measure ([adr 0021](adr/0021-sections-say-how-they-are-doing.md)). |
 | `src/core/lists.ts`, `web/src/views/board/List.tsx` | A card's list: the finds pinned to it as a count and a table, its `find` rule, and the job that has Claude fill it (`startListSchedule` in `src/canvas/schedule.ts`) ([adr 0020](adr/0020-the-board-is-the-workflow.md)). |
@@ -141,6 +147,17 @@ screenshot. The `design-verdicts` skill does this.
   first-open layout clears `tract:laid-out:strelva` itself (see `board.spec.ts`).
 - **Date tests fail after 7pm US Eastern**, because UTC has rolled over to the next day. They fail on main too.
   Run the gate as `TZ=UTC pnpm check`.
+- **Never `pkill` by pattern.** Other sessions run preview servers on this machine. Run your preview on a port
+  nobody else uses (`E2E_PORT=4811`) and kill only the PID you started. `e2e/serve.ts` spawns `tract open` as a
+  child: kill serve.ts itself (it stops the child), and note `$!` of a `( … & )` subshell is the subshell, not node.
+- **Migrations 11–16 came from parallel branches.** They're written to run again safely, and `migrate()` reruns
+  one recorded under another name. A new migration is the next number, and should be safe to run twice too.
+- **Every agent write carries its run.** Proposals, code changes and suggested copy record `run` (from `runOf`
+  in the MCP), and board changes carry it in `board_history`. A new tool that writes should pass it, or the run
+  review falls back to guessing by agent and time.
+- **Board writes go through ops.** Use `gtm.truth.applyOps` (or `applyByAgent`, which diffs into ops) so a write
+  gets a rev, respects pins and lands in the undo history. Writing `d.board` with `updateDoc` skips all three;
+  only undo and its race cleanup (`sweepRaces`) still do it.
 - **Timing tests flake when the machine is busy** (`import.test.ts`, `live.test.ts`). Rerun the file alone
   before you believe a failure.
 - **On the canvas, motion's `animate` scale overrides a `style` transform.** To keep a label the same size

@@ -108,6 +108,8 @@ create table if not exists agent_runs (id text primary key, product text not nul
 create table if not exists checkpoints (id integer primary key, product text not null, page text not null, name text not null, by text not null, at text not null, board text not null);
 -- Per-product switches a person sets in the app. No agent tool writes here.
 create table if not exists product_settings (product text not null, key text not null, value text not null, primary key (product, key));
+-- The board's undo history (Postgres's board_history), so an export keeps undo and keep after a restore.
+create table if not exists board_history (id integer primary key, product text not null, page text not null, at text not null, by text not null, why text not null default '', added text not null default '[]', changed text not null default '[]', removed text not null default '[]', kept text not null default '[]', lines text not null default '[]', moved text not null default '[]', settled integer not null default 0, run text, board text not null);
 `;
 
 const has = (db: DatabaseSync, table: string): boolean => Boolean(db.prepare("select 1 from sqlite_master where type = 'table' and name = ?").get(table));
@@ -138,6 +140,8 @@ export const openSqlite = (path: string): DatabaseSync => {
   if (!hasColumn(db, "agent_requests", "cost_usd")) db.exec("alter table agent_requests add column cost_usd real");
   if (!hasColumn(db, "agent_requests", "duration_ms")) db.exec("alter table agent_requests add column duration_ms integer");
   if (!hasColumn(db, "agent_requests", "model")) db.exec("alter table agent_requests add column model text not null default ''");
+  // The agent run a proposal came from (Postgres migration 16).
+  if (!hasColumn(db, "truth_proposals", "run")) db.exec("alter table truth_proposals add column run text");
   // v5: a signal points at the evidence it came with.
   if (!hasColumn(db, "signals", "evidence_id")) db.exec("alter table signals add column evidence_id integer references evidence(id)");
   // v3: Tract never sends. The outbound ledger, batches, buyer objections and results are gone.

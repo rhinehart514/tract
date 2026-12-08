@@ -51,7 +51,7 @@ describe("placeAll", () => {
   });
 
   it("fills the largest clear spot in view, and every card of mixed sizes lands clear of the rest", () => {
-    const view = { x: -100, y: -100, w: 1600, h: 1000 };
+    const view = { x: -100, y: -100, w: 1800, h: 1200 };
     const r = placeAll(
       board,
       [

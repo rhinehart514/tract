@@ -67,6 +67,10 @@ export interface SubjectRefs<N extends Pick<ArchNode, "subject" | "audience"> = 
 // points at `into`; `into` keeps its own name and takes what it was missing (a line, an address);
 // `from` goes, and its id (and any it had absorbed) stays in `into`'s history, so it still resolves.
 // Only two subjects of the same kind are the same thing.
+// Cards that pointed at `from` (as their subject or their audience) point at `into`.
+export const moveSubject = <N extends Pick<ArchNode, "subject" | "audience">>(nodes: N[], from: string, into: string): N[] =>
+  nodes.map((n) => (n.subject === from || n.audience === from ? { ...n, ...(n.subject === from ? { subject: into } : {}), ...(n.audience === from ? { audience: into } : {}) } : n));
+
 export const mergeSubjects = <N extends Pick<ArchNode, "subject" | "audience">, R extends { scope: string }, C extends { subject?: string }>(w: SubjectRefs<N, R, C>, fromId: string, intoId: string, on: string): SubjectRefs<N, R, C> => {
   const from = w.subjects.find((s) => s.id === fromId);
   const into = w.subjects.find((s) => s.id === intoId);
@@ -82,10 +86,9 @@ export const mergeSubjects = <N extends Pick<ArchNode, "subject" | "audience">, 
     ...(!into.channel && from.channel ? { channel: from.channel } : {}),
     mergedFrom: [...(into.mergedFrom ?? []), ...(from.mergedFrom ?? []), { id: from.id, name: from.name, on }],
   };
-  const moved = (id: string | undefined): string | undefined => (id === from.id ? into.id : id);
   return {
     subjects: w.subjects.filter((s) => s.id !== from.id).map((s) => (s.id === into.id ? merged : s)),
-    boards: w.boards.map((b) => ({ ...b, nodes: b.nodes.map((n) => (n.subject === from.id || n.audience === from.id ? { ...n, ...(n.subject === from.id ? { subject: into.id } : {}), ...(n.audience === from.id ? { audience: moved(n.audience) } : {}) } : n)) })),
+    boards: w.boards.map((b) => ({ ...b, nodes: moveSubject(b.nodes, from.id, into.id) })),
     rules: w.rules.map((r) => (r.scope === `audience:${from.id}` ? { ...r, scope: `audience:${into.id}` } : r)),
     claims: w.claims.map((c) => (c.subject === from.id ? { ...c, subject: into.id } : c)),
   };

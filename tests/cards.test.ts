@@ -99,7 +99,7 @@ describe("lens cards", () => {
     expect(fit.cut.find((c) => c.limit === "headline_words")).toMatchObject({ n: 12, max: 10, over: true });
     expect(fit.belowFold).toContain("title");
     expect(countedFit("x-post", { title: "", body: "a".repeat(281) }).cut[0]?.over).toBe(true);
-    expect(sizeOf({ kind: "copy", frame: "email-inbox" })).toEqual([360, 88]);
+    expect(sizeOf({ kind: "copy", frame: "email-inbox" })).toEqual([360, 300]);
   });
 
   it("find copy that names a value", () => {

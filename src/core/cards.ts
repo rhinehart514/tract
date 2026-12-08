@@ -150,7 +150,7 @@ export const CARD_SIZE: Record<NodeKind, Point> = {
   note: [260, 120],
   named: [220, 96],
   copy: [360, 240],
-  fact: [260, 120],
+  fact: [260, 180],
   number: [200, 120],
 };
 export const FRAME_SIZE: Record<FrameId, Point> = {
@@ -164,7 +164,21 @@ export const FRAME_SIZE: Record<FrameId, Point> = {
   "search-result": [360, 120],
   "link-card": [320, 240],
 };
-export const sizeOf = (n: Pick<ArchNode, "kind" | "frame">): Point => (n.kind === "copy" && n.frame ? FRAME_SIZE[n.frame] : CARD_SIZE[n.kind]);
+// How tall a copy card draws on the board: its frame plus the card's own label and foot (measured in the
+// running app, 2026-12-07, with a long post). FRAME_SIZE stays the frame's own size; placement, forks and
+// get_view measure by this, so nothing placed below a card lands on it.
+const ON_BOARD_H: Record<FrameId, number> = {
+  "hero-desktop": 400,
+  "hero-mobile": 545,
+  "email-inbox": 300,
+  "email-open": 320,
+  "x-post": 300,
+  "bluesky-post": 300,
+  listing: 180,
+  "search-result": 120,
+  "link-card": 280,
+};
+export const sizeOf = (n: Pick<ArchNode, "kind" | "frame">): Point => (n.kind === "copy" && n.frame ? [FRAME_SIZE[n.frame][0], ON_BOARD_H[n.frame]] : CARD_SIZE[n.kind]);
 
 // ------------------------------------------------------------------ fit
 const words = (t: string): number => (t.match(/\S+/g) ?? []).length;

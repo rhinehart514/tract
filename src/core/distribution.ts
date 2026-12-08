@@ -6,7 +6,7 @@
 import type { ChannelId } from "./types.ts";
 
 // Bumped whenever any record changes. A record's own version counts its edits.
-export const INDEX_VERSION = "2026-12-06";
+export const INDEX_VERSION = "2026-12-07";
 
 export interface Sourced {
   // Where the fact can be checked, and the day it was.
@@ -90,13 +90,14 @@ export const INDEX: Record<ChannelId, ChannelRecord> = {
         id: "subject_len",
         label: "Subject fits a phone",
         measures: "subject",
-        max: 35,
+        max: 37,
         unit: "chars",
         basis: "convention",
         hard: true,
-        hint: "Phones cut subjects past 35 characters.",
+        // Buzzstream's table (updated June 1, 2026): the Gmail app shows 37 on iPhone and Android.
+        hint: "Gmail on a phone cuts subjects past 37 characters.",
         source: "https://www.buzzstream.com/blog/email-subject-line-length/",
-        checkedAt: CHECKED,
+        checkedAt: "2026-12-07",
       },
       {
         id: "body_len",

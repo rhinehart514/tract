@@ -535,6 +535,38 @@ What to verify beyond the gate:
 - the ripple's frame time with 30 copy cards on the board;
 - that no MCP tool name trips the adr 0001 test.
 
+### Built (December 2026, `canvas/foundation`, PR #56)
+
+All twelve steps landed as six tracks merged into one branch (#62 sync, #59 ripple, #58 facts and numbers,
+#60 flags, #57 races, #61 agent surface), then integrated:
+
+- **Writes.** Every board write is ops against a revision (`POST /api/products/:product/ops`). Pins, the layout
+  block and undo history in Postgres (`board_history`, kept in `tract store export`). Forks, `place_cards` and
+  `bind_card` write through the same path. A subject merge rewrites the boards undo keeps.
+- **Cards.** Value, copy in nine real frames, fact (`route:` and `stripe:` proof) and number cards. Each draws at
+  `sizeOf` on the canvas, in race arms and in placement, and has a non-blank face zoomed out. Drafted copy reads
+  as its suggestion; a results number with no results says nothing measures it yet.
+- **The loop.** The ripple, live while you type a value. Flags from `check_board` and `flag_cards`, including a
+  price check: Stripe's price against `{price}`, on the price card and every copy card naming it. Approving copy
+  that names `{price}` is held while that price's Stripe proof is stale or disagrees (step 7's "blocks copy").
+  Races with a beta-binomial verdict, Keep, and undo from the toast or ⌘Z.
+- **Agents.** `get_view` (with a picture), `place_cards`, `bind_card`, `fork_cards`, `check_board`, `flag_cards`,
+  `clear_flag`, `record_price`. Every proposal, code change and suggestion records its run, and the run review
+  matches by run id.
+- Migrations 11–16: board history, Stripe prices, flags, race steps, board views, run ids.
+
+Not built or not verified:
+
+- the X frame draws no link card (no source for X's card ratio);
+- `tract merge` against two real branches of `tract.tract`, and the ripple's frame time with 30 copy cards;
+- Stripe's real `stripe_api_read` input shape (the read policy is tested against guessed shapes);
+- a fact or value card's panel still shows the generic inspector sections;
+- Tidy with a race on the board, and a race frame drawn round a card that sat between the arms;
+- `get_view`'s picture through a real `tract mcp` against `tract open`;
+- the narrow layout and dark mode for the new cards.
+
+![The integrated board](ux/shots/canvas-integrated.png)
+
 ## 6. Needs a yes before building
 
 1. **New card kinds in the `.tract` file** (additive). An older Tract can't read a file that uses them.

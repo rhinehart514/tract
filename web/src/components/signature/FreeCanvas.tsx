@@ -1354,7 +1354,7 @@ export function FreeCanvas({
                     <>
                       {/* The card stays (its size, its button, its name for assistive tech); its face shows at screen size on top. */}
                       <div className="opacity-0">{renderCard(it.id)}</div>
-                      <CompactFace label={it.label} figure={figureOf?.(it.id) ?? null} face={faceOf?.(it.id) ?? null} k={view.k} h={r.h} room={room.get(it.id) ?? null} on={on} />
+                      <CompactFace label={it.label} figure={figureOf?.(it.id) ?? null} face={faceOf?.(it.id) ?? null} k={view.k} w={r.w} h={r.h} room={room.get(it.id) ?? null} on={on} />
                       {compactCorner?.(it.id)}
                     </>
                   ) : (
@@ -1578,11 +1578,11 @@ function CardShell({ id, x, y, w, held, className, face, onPointerDown, onPointe
 // set at screen size so the text stays legible however far out. The face may grow past the card's
 // own box into the empty board beside and under it (never onto the next card), so a short name
 // reads whole and a longer one wraps to two lines.
-function CompactFace({ label, figure, face, k, h, room, on }: { label: string; figure: string | null; face: CardFace | null; k: number; h: number; room: { w: number; h: number } | null; on: boolean }) {
-  // On screen: at least the card's own box; at most a readable width and three 16px lines, within
+function CompactFace({ label, figure, face, k, w, h, room, on }: { label: string; figure: string | null; face: CardFace | null; k: number; w: number; h: number; room: { w: number; h: number } | null; on: boolean }) {
+  // On screen: at least the card's own box (a copy card is as wide as its frame, so its badge stays on its corner); at most a readable width and three 16px lines, within
   // the room it has. In between, as big as the name needs. A picture or logo sits to the left.
   const pic = face?.image ?? face?.logo ?? null;
-  const min = CARD_W * k;
+  const min = w * k;
   const maxW = Math.max(min, Math.min(FACE_W + (pic ? 34 : 0), (room?.w ?? COL) * k - 12));
   const maxH = Math.max(h * k, Math.min(FACE_H, (room?.h ?? Infinity) * k - 6));
   const lines = Math.max(1, Math.floor((maxH - 4) / 16));

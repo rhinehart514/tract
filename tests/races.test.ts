@@ -71,7 +71,7 @@ describe("forkPlan", () => {
   const board: Architecture = {
     nodes: [
       { id: "hero-card", kind: "copy", label: "", status: "idea", copy: "hero", frame: "hero-desktop", at: [0, 0] },
-      { id: "hero-visits", kind: "number", label: "", status: "idea", source: { from: "results", asset: "hero", kind: "visit" }, at: [0, 340] },
+      { id: "hero-visits", kind: "number", label: "", status: "idea", source: { from: "results", asset: "hero", kind: "visit" }, at: [0, 440] },
       // Right where the first arm would go.
       { id: "in-the-way", kind: "note", label: "In the way", status: "idea", at: [560, 100] },
     ],

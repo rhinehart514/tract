@@ -386,16 +386,21 @@ export function ProductView({
   // ---------------------------------------------------------------- your edits, undo and redo
 
   const [error, setError] = useState<string | null>(null);
-  // Races: fork cards into arms side by side, keep one arm (board/Race.tsx).
-  const races = useRaces(ws.product, onReload, setError);
   // The board error you dismissed stays hidden until it clears; the same one coming back after that shows again.
   const [dismissed, setDismissed] = useState<string | null>(null);
   if (dismissed !== null && wsError === null) setDismissed(null);
   const [fresh, setFresh] = useState<string | null>(null);
   // Each entry keeps the board before and after your edit. Undo carries back only what that
   // edit changed, onto the board as it is now, so Claude's later changes stay.
-  type Snap = { id: number; before: Architecture; after: Architecture; said: string; at: number };
+  // `race`: a fork or keep, undone on the server (its board and copy), not by rebasing here.
+  type Snap = { id: number; before: Architecture; after: Architecture; said: string; at: number; race?: string };
   const [history, setHistory] = useState<{ undos: Snap[]; redos: Snap[] }>({ undos: [], redos: [] });
+  // Races: fork cards into arms side by side, keep one arm (board/Race.tsx). Each fork or keep goes on
+  // this undo stack as a server step, so ⌘Z and the toast's Undo take it back, copy included.
+  const races = useRaces(ws.product, onReload, setError, (race, said) => {
+    setHistory((h) => ({ undos: [...h.undos.slice(-49), { id: nextEntry(), before: prod, after: prod, said, at: clock(), race }], redos: [] }));
+    return () => window.dispatchEvent(new Event(UNDO_EVENT));
+  });
   // A toast says what changed, with Undo; a quiet edit (a move, a rename) takes any toast
   // away, so an Undo button only ever undoes the latest edit.
   // `from`: the board this edit replaces, when it isn't the one on screen (going back from a replay).
@@ -420,6 +425,12 @@ export function ProductView({
   const step = (back: boolean) => {
     const s = (back ? history.undos : history.redos).at(-1);
     if (!s) return false;
+    if (s.race) {
+      // A race step undoes once, on the server; it isn't redone from here.
+      if (back) races.undo(s.race);
+      setHistory((h) => (back ? { undos: h.undos.slice(0, -1), redos: h.redos } : { undos: h.undos, redos: h.redos.slice(0, -1) }));
+      return true;
+    }
     void onChange(back ? rebase(prod, s.after, s.before) : rebase(prod, s.before, s.after), prod);
     setHistory((h) => (back ? { undos: h.undos.slice(0, -1), redos: [...h.redos, s] } : { undos: [...h.undos, s], redos: h.redos.slice(0, -1) }));
     toast.show(`${back ? "Undid" : "Redid"}: ${s.said}`);
@@ -431,9 +442,12 @@ export function ProductView({
     if (i < 0) return;
     const gone = history.undos.slice(i).reverse();
     let arch = prod;
-    for (const sn of gone) arch = rebase(arch, sn.after, sn.before);
+    for (const sn of gone) {
+      if (sn.race) races.undo(sn.race);
+      else arch = rebase(arch, sn.after, sn.before);
+    }
     void onChange(arch, prod);
-    setHistory((h) => ({ undos: h.undos.slice(0, i), redos: [...h.redos, ...gone] }));
+    setHistory((h) => ({ undos: h.undos.slice(0, i), redos: [...h.redos, ...gone.filter((sn) => !sn.race)] }));
     toast.show(gone.length === 1 ? `Undid: ${gone[0]?.said}` : `Undid ${gone.length} edits`);
   };
   // The toast's Undo runs after renders it didn't see, so it asks through an event the page

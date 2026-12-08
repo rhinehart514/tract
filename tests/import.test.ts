@@ -149,5 +149,10 @@ describe("moving SQLite into Postgres", () => {
     const b = readSqlite(back);
     for (const t of TABLES) expect(b.tables.get(t)?.rows, t).toEqual(a.tables.get(t)?.rows);
     await expect(exportSqlite(store, back)).rejects.toThrow(/already exists/);
+    // The board's undo history goes out too, and comes back in.
+    await store.run("insert into board_history (product, page, at, by, why, board) values ('alpha', 'main', '2026-12-07T10:00:00.000Z', 'claude', 'Drafted', '{\"nodes\":[],\"edges\":[]}')");
+    const withHistory = join(tmp, "back-2.db");
+    expect((await exportSqlite(store, withHistory)).board_history).toBe(1);
+    expect(readSqlite(withHistory).tables.get("board_history")?.rows[0]).toMatchObject({ product: "alpha", by: "claude", why: "Drafted" });
   });
 });

@@ -18,7 +18,7 @@ import type { OpBatch, OpResult, Rev } from "../core/boardops.ts";
 import { addPage, listPages, openPage, removePage, renamePage } from "./pages.ts";
 import { sweepRaces } from "./races.ts";
 import { addSubjects, claimHistory, dropClaimVersion, findTract, mergeSubjectsIn, readDoc, readSubjects, readTruth, revOf, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, applyOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
-import { findSubject } from "../core/subjects.ts";
+import { findSubject, moveSubject } from "../core/subjects.ts";
 import { aSubjectKind, type Subject } from "../core/types.ts";
 
 // One change to a claim, of any kind: new words, new proof, new evidence, a new number, a new
@@ -533,6 +533,8 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
   const mergeSubjects = async (product: string, a: string, b: string, except = 0): Promise<Subject> => {
     const { from, into, file } = await checkMerge(product, SubjectMerge.parse({ from: a, into: b }));
     const left = mergeSubjectsIn(file, from.id, into.id);
+    // The boards undo would bring back point at the subject that's left too.
+    await boardHistory.rewrite(product, (b) => ({ ...b, nodes: moveSubject(b.nodes, from.id, into.id) }));
     // Other suggestions to fold the subject that's gone have nothing left to do.
     await db.run("update truth_proposals set status = 'rejected', decided_at = tract_now() where product = ? and kind = 'subject' and status = 'open' and (payload::jsonb ->> 'from' = ? or payload::jsonb ->> 'into' = ?) and id != ?", product, from.id, from.id, except);
     return left;

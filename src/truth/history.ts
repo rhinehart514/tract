@@ -20,6 +20,8 @@ export interface BoardHistory {
   cut(product: string, page: string, at: string): Promise<void>;
   // A GTM that's gone takes its history with it.
   drop(product: string, page: string): Promise<void>;
+  // Rewrite every board the product's history keeps, on every GTM (a subject merge renames its id).
+  rewrite(product: string, f: (board: Architecture) => Architecture): Promise<void>;
 }
 
 const toEntry = (r: Record<string, unknown>): HistoryEntry & { id: number } => {
@@ -78,6 +80,15 @@ export const createBoardHistory = (db: Sql): BoardHistory => {
     },
     async drop(product, page) {
       await db.run("delete from board_history where product = ? and page = ?", product, page);
+    },
+    async rewrite(product, f) {
+      await db.tx(async () => {
+        for (const r of await db.all("select id, board from board_history where product = ?", product)) {
+          const was = str(r.board as string);
+          const next = JSON.stringify(f(json<Architecture>(was, { nodes: [], edges: [] })));
+          if (next !== was) await db.run("update board_history set board = ? where id = ?", next, num(r.id as number));
+        }
+      });
     },
   };
 };

@@ -109,4 +109,12 @@ test("fork a copy card, race A against B by ref, keep B, and undo brings A back"
   await expect(race.locator('[data-arm="A"]')).toContainText("2.0%");
   await expect.poll(async () => (await gtm.truth.architecture("strelva")).nodes.find((n) => n.id === "race-hero-card")?.race?.arm).toBe("A");
   expect((await gtm.assets.list("strelva")).find((a) => a.id === "race-hero")?.title).toBe("Check any site");
+
+  // ⌘Z takes a keep back the same way, copy included.
+  await race.getByRole("button", { name: "Keep B" }).click();
+  await expect(hero).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(race).toContainText("B leads, 99%");
+  await expect.poll(async () => (await gtm.assets.list("strelva")).some((a) => a.id === "race-hero")).toBe(true);
 });

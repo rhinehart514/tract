@@ -48,8 +48,8 @@ describe("the distribution index", () => {
   });
 
   it("enforces the limits it lists", () => {
-    expect(check("email", { subject: "x".repeat(36), body: "hi" }).blocking.map((c) => c.id)).toContain("subject_len");
-    expect(check("email", { subject: "x".repeat(35), body: "hi" }).blocking.map((c) => c.id)).not.toContain("subject_len");
+    expect(check("email", { subject: "x".repeat(38), body: "hi" }).blocking.map((c) => c.id)).toContain("subject_len");
+    expect(check("email", { subject: "x".repeat(37), body: "hi" }).blocking.map((c) => c.id)).not.toContain("subject_len");
     expect(check("email", { subject: "Hi", body: "word ".repeat(151) }).blocking.map((c) => c.id)).toContain("body_len");
     expect(check("page", { title: "t".repeat(71), body: "b" }).blocking.map((c) => c.id)).toContain("title_len");
     expect(check("listing", { body: "l".repeat(501) }).blocking.map((c) => c.id)).toContain("listing_len");

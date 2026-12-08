@@ -27,20 +27,26 @@ export const raceNameFor = (ids: string[], nodes: ArchNode[], cards: BoardCard[]
 };
 
 // Fork, keep and undo, each a person's edit with Undo in its toast.
-export function useRaces(product: string, onReload: () => void, onError: (m: string) => void) {
+// `onStep`: a fork or keep landed, with its step and what it said. The page puts it on its own undo
+// stack, so ⌘Z and the toast's Undo take it back like any edit; without it, the toast undoes it here.
+export function useRaces(product: string, onReload: () => void, onError: (m: string) => void, onStep?: (step: string, said: string) => () => void) {
   const [busy, setBusy] = useState(false);
   const undo = (step: string) =>
     void api.undoRace(product, step).then(
       (r) => (onReload(), toast.show(r.said)),
       (e: Error) => onError(e.message),
     );
+  const landed = (r: { step: string; said: string }) => {
+    onReload();
+    toast.show(r.said, { label: "Undo", run: onStep ? onStep(r.step, r.said) : () => undo(r.step) });
+  };
   const fork = (ids: string[], name: string) => {
     if (!ids.length || busy) return;
     setBusy(true);
     api
       .forkCards(product, ids, name)
       .then(
-        (r) => (onReload(), toast.show(r.said, { label: "Undo", run: () => undo(r.step) })),
+        landed,
         (e: Error) => onError(e.message),
       )
       .finally(() => setBusy(false));
@@ -51,12 +57,12 @@ export function useRaces(product: string, onReload: () => void, onError: (m: str
     api
       .keepArm(product, race, arm)
       .then(
-        (r) => (onReload(), toast.show(r.said, { label: "Undo", run: () => undo(r.step) })),
+        landed,
         (e: Error) => onError(e.message),
       )
       .finally(() => setBusy(false));
   };
-  return { fork, keep, busy };
+  return { fork, keep, undo, busy };
 }
 
 // The head of a race frame: each arm's letter and number over its column, inside the frame's top band;
