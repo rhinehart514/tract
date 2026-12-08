@@ -84,3 +84,30 @@ export const readAnchor = (repo: string, a: Anchor, web?: WebProof): Read => {
   if (!line) return { found: false, why: "phrase not found" };
   return { found: true, fingerprint: sha(line.trim()), excerpt: line.trim().slice(0, 200) };
 };
+
+// Where git says a proof's file went: a rename being committed, or one in recent history (a chain
+// of them followed to the end). Only when the proof's words are still there, so a fact whose file
+// moved without its code changing can be pointed at the new path instead of looking gone.
+export const movedTo = (repo: string, a: Anchor): string | null => {
+  if (a.kind === "url") return null;
+  const renames = (args: string[]): [string, string][] => {
+    const r = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+    if (r.status !== 0) return [];
+    return r.stdout.split("\n").flatMap((l) => {
+      const [kind, from, to] = l.split("\t");
+      return kind?.startsWith("R") && from && to ? [[from, to] as [string, string]] : [];
+    });
+  };
+  // Newest first: what's being committed, then the history.
+  const all = [...renames(["diff", "--cached", "-M", "--name-status", "--diff-filter=R"]), ...renames(["log", "-M", "--diff-filter=R", "--name-status", "--format=", "-n", "500"])];
+  let path = relative(repo, resolve(repo, a.path)).split(sep).join("/");
+  const seen = new Set([path]);
+  for (;;) {
+    const next = all.find(([from]) => from === path)?.[1];
+    if (!next || seen.has(next)) break;
+    seen.add(next);
+    path = next;
+  }
+  if (seen.size === 1) return null;
+  return readAnchor(repo, { ...a, path }).found ? path : null;
+};

@@ -129,6 +129,8 @@ export interface Gtm {
   confirmClaim(product: string, claimId: string): Promise<void>;
   // Take a fact out of the .tract file, and any alert about it with it.
   dropClaim(product: string, claimId: string): Promise<void>;
+  // Point a fact at where it's true now (a renamed file, moved code), and settle any alert about it.
+  moveProof(product: string, claimId: string, to: string): Promise<Claim>;
 
   // `lean`: the menu only, with no finds or people (what the app reads).
   state(o?: { lean?: boolean }): Promise<State>;
@@ -1048,6 +1050,12 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     },
 
     dropClaim: (product, claimId) => truth.dropClaim(product, claimId),
+
+    async moveProof(product, claimId, to) {
+      const c = await truth.moveProof(product, claimId, to);
+      if (c.status === "verified") await canvas.resolve(`claim:${product}:${c.id}`);
+      return c;
+    },
 
     subjects: (product) => subjects(product),
 
