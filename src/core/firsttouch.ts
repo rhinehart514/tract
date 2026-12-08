@@ -16,7 +16,8 @@ export const FIRST_TOUCH_CAP = 5;
 export const FIRST_TOUCH_WORDS = 60;
 
 // The checks no reason gets past: a person fixes the words or waits (the cap, a pause), never overrides.
-export const GUARDRAILS: ReadonlySet<string> = new Set(["community_rules", "first_touch_cap", "own_community", "community_paused"]);
+// A branch's prediction comes before its first touch (step 3): nothing goes out that nothing can be checked against.
+export const GUARDRAILS: ReadonlySet<string> = new Set(["community_rules", "first_touch_cap", "own_community", "community_paused", "branch_prediction"]);
 
 export interface Community {
   // Stable id: "reddit.com/r/selfhosted", "github.com/acme/widget", "news.ycombinator.com".
@@ -213,6 +214,8 @@ export interface FirstTouchContext {
   // The product's own repo as a community id (from its git remote), when it has one.
   own: string | null;
   pauses: Map<string, Pause>;
+  // The branch it goes out on, by name, when that branch has no prediction yet. Null on main, or with one.
+  unpredicted?: string | null;
 }
 
 export const ruleFor = (community: string, recorded: CommunityRule[]): CommunityRule | null => recorded.find((r) => r.community === community) ?? COMMUNITY_RULES.find((r) => r.community === community) ?? null;
@@ -229,6 +232,8 @@ export const firstTouchChecks = (c: FirstTouchContext): Check[] => {
       hard: true,
     },
   ];
+  if (c.unpredicted)
+    checks.push({ id: "branch_prediction", label: "The branch's prediction", value: `${c.unpredicted} has no prediction yet: write the prediction first`, ok: false, hint: "Say what you expect back before anyone hears from you: a number, a count of whom, a date. Then every reply is a check against it.", hard: true });
   const at = c.community;
   if (!at) return checks;
   const paused = c.pauses.get(at.id);
