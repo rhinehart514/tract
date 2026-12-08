@@ -6,7 +6,7 @@
 
 import { localDay } from "../core/dates.ts";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Document, isMap, isSeq, parse } from "yaml";
 import { z } from "zod";
@@ -211,8 +211,14 @@ const ItemSchema = z.object({
   delivered: z.object({ via: z.enum(["gmail", "copied"]), on: z.string(), hash: z.string() }).optional(),
 });
 
+// The file's format: what shape its board and fields are in. 2 is the five-primitive board (docs/adr/0023);
+// a file without it is older and folds on read. A reader refuses a file from a newer format instead of
+// guessing at fields it doesn't know (and a merge never writes one down a format).
+export const FORMAT = 2;
+
 const DocSchema = z.object({
   tract: z.literal(1, { error: "tract: 1 is the only version so far" }),
+  format: z.number().int().min(1).optional(),
   product: Slug,
   name: z.string().min(1),
   // The invariant: one primary promise per GTM. This is the product's; a GTM can set its own.
@@ -336,6 +342,12 @@ export const findTract = (repo: string): string => {
   throw new TruthError(`No .tract file in ${repo}. Run \`tract init\` there, or /mcp__tract__start in Claude Code.`);
 };
 
+// A file from a newer Tract says so in one sentence, not as a list of fields this build doesn't know.
+export const newerFormat = (path: string, raw: unknown): void => {
+  const f = typeof raw === "object" && raw !== null && "format" in raw ? (raw as { format: unknown }).format : undefined;
+  if (typeof f === "number" && f > FORMAT) throw new TruthError(`This file was written by a newer Tract (format ${f}; this one reads up to ${FORMAT}): ${path}. Update with \`npm install -g tract-gtm\`, or pull and rebuild your checkout of Tract.`, "newer_format");
+};
+
 export const readDoc = (path: string): Tract => {
   let raw: unknown;
   try {
@@ -343,6 +355,7 @@ export const readDoc = (path: string): Tract => {
   } catch (e) {
     throw new TruthError(`${path} isn't valid YAML: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
   }
+  newerFormat(path, raw);
   const r = DocSchema.safeParse(raw ?? {});
   if (!r.success) throw new TruthError(`${path}: ${r.error.issues.map((i) => `${i.path.join(".") || "file"} ${i.message}`).join("; ")}`);
   return broughtForward(r.data);
@@ -498,7 +511,7 @@ export const writeDoc = (path: string, doc: TractDoc | Tract): void => {
   const d = broughtForward(raw, false);
   const bad = [...bare("board", raw.board), ...boardProblems("board", d.board), ...d.pages.flatMap((p) => (p.board && p.id !== d.page ? boardProblems(`pages.${p.id}.board`, p.board) : []))];
   if (bad.length) throw new TruthError(`Not written: ${bad.join(" ")}`);
-  const out: Record<string, unknown> = { tract: 1, product: d.product, name: d.name, promise: d.promise, buyer: d.buyer, offer: d.offer, ...(d.price.trim() ? { price: d.price } : {}) };
+  const out: Record<string, unknown> = { tract: 1, format: FORMAT, product: d.product, name: d.name, promise: d.promise, buyer: d.buyer, offer: d.offer, ...(d.price.trim() ? { price: d.price } : {}) };
   if (d.bet) out.bet = d.bet;
   if (d.subjects.length) out.subjects = (d.subjects as Subject[]).map(storedSubject);
   for (const k of ["pillars", "disqualifiers", "facts", "dropped", "rules"] as const) if (d[k].length) out[k] = d[k];
@@ -566,13 +579,87 @@ export const writeMerged = (path: string, raw: Record<string, unknown>): void =>
 // one it was made on; every read of the board says which one it read.
 export const revOf = (path: string): string => createHash("sha256").update(readFileSync(path)).digest("hex").slice(0, 16);
 
-// Read, change and write back in one step.
-export const updateDoc = (path: string, change: (d: Tract) => void): Tract => {
-  const d = readDoc(path);
-  change(d);
-  writeDoc(path, d);
-  return readDoc(path);
+// ------------------------------------------------------------------ one writer at a time
+// The app, each `tract mcp`, the CLI and the commit hook all write the same file. A read-modify-write
+// holds `<file>.lock` (made with O_EXCL, holding the writer's pid and when) across processes, so two
+// writers can't each read the old file and the last one win. A lock whose writer is gone, or older
+// than LOCK_STALE_MS, is taken over. Within one process the lock is re-entrant.
+export const LOCK_STALE_MS = 10_000;
+const LOCK_WAIT_MS = 5_000;
+const held = new Map<string, number>();
+const nap = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
 };
+
+const stale = (lock: string): boolean => {
+  try {
+    const [pid, at] = readFileSync(lock, "utf8").split(" ").map(Number);
+    return !pid || !at || !alive(pid) || Date.now() - at > LOCK_STALE_MS;
+  } catch {
+    return false; // gone between the try and the read: try again
+  }
+};
+
+export const withFileLock = <T>(path: string, f: () => T): T => {
+  const lock = `${path}.lock`;
+  const depth = held.get(lock) ?? 0;
+  if (depth) {
+    held.set(lock, depth + 1);
+    try {
+      return f();
+    } finally {
+      held.set(lock, depth);
+    }
+  }
+  const until = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      const fd = openSync(lock, "wx");
+      writeFileSync(fd, `${process.pid} ${Date.now()}`);
+      closeSync(fd);
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      if (stale(lock)) {
+        try {
+          unlinkSync(lock);
+        } catch {
+          // another process took it over first
+        }
+        continue;
+      }
+      if (Date.now() > until) throw new TruthError(`Another Tract process is writing ${path}. Try again in a moment.`, "file_busy");
+      nap(15);
+    }
+  }
+  held.set(lock, 1);
+  try {
+    return f();
+  } finally {
+    held.delete(lock);
+    try {
+      unlinkSync(lock);
+    } catch {
+      // already taken over as stale; nothing to release
+    }
+  }
+};
+
+// Read, change and write back in one step, holding the file's lock throughout.
+export const updateDoc = (path: string, change: (d: Tract) => void): Tract =>
+  withFileLock(path, () => {
+    const d = readDoc(path);
+    change(d);
+    writeDoc(path, d);
+    return readDoc(path);
+  });
 
 export interface RawClaim {
   id: string;
