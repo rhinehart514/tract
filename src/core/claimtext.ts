@@ -139,6 +139,8 @@ const NOT_CLAIMS = [
   // A list's own numbering, at the start of a line: "1.", "2)", "(3)", "#4", "Step 5:".
   /^[ \t>*-]*(?:\(?\d{1,3}[.)](?!\d)|#\d{1,3}\b|step\s+\d{1,3}\b\s*[:.)-]?)/gim,
   /\b[a-z]+\d[\w]*\b/gi,
+  // A name that starts with digits: 10DLC, 2FA, 3DS. Units stay figures: 10GB, 5K, 200MS.
+  /\b\d+(?!(?:[KMGTP]B|MS|HZ|[KMG]HZ|KG|KM|KW|MW|HRS?|MINS?|X)\b)[A-Z]{2,}\d*\b/g,
   /\b\d+(?:st|nd|rd|th)\b/gi,
   /\b(?:week|day|step|stage|phase|part|round|no\.?|#)\s*\d+\b/gi,
   /\b\d{1,2}(?::\d{2})?\s?(?:am|pm)\b/gi,

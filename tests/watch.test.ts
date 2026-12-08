@@ -227,6 +227,11 @@ describe("checks", () => {
       const i = base();
       i.board = { nodes: [priced("Week 2: B2B launch on Web3 forums", "Step 3, 9am Jan 5 2027, 1st post, 24/7")], edges: [] };
       expect(runChecks(i).checks).toEqual([]);
+      // A name that starts with digits isn't a figure; a size is.
+      i.board = { nodes: [priced("Signup", "Text JOIN needs a short code or a 10DLC number, and 2FA.")], edges: [] };
+      expect(runChecks(i).checks).toEqual([]);
+      i.board = { nodes: [priced("Signup", "Stores 10GB per site.")], edges: [] };
+      expect(runChecks(i).checks.map((x) => x.detail)).toEqual([expect.stringMatching(/^10 on/)]);
       // Who you chose to sell to is a choice, not a claim.
       i.board = { nodes: [{ ...card("a", "Agency owners"), notes: "Run 5-50 client sites." }], edges: [] };
       expect(runChecks(i).checks).toEqual([]);
