@@ -241,7 +241,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     "get_coherence_alerts",
     {
       title: "Get coherence alerts",
-      description: "Open alerts: a fact whose proof changed in the code, and copy that states a fact the code no longer backs.",
+      description: "Open alerts, read now: a fact whose proof changed or is gone from the code, and copy that states a fact the code no longer backs. get_checks lists these too, with the rest of the checks.",
       inputSchema: z.object({ product: z.string() }),
     },
     async ({ product }) => text(await gtm.canvas.alerts(product)),

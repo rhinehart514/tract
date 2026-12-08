@@ -78,7 +78,9 @@ export const createCanvas = (db: Sql, ports: CanvasPorts): StrategyCanvas => {
     async alerts(product) {
       const open: CoherenceAlert[] = [];
       for (const a of await stored(product)) if (!(await verified(a))) open.push(a);
-      for (const p of product ? [product] : await ports.products()) open.push(...(await derived(p)));
+      // A fact already flagged by a stored alert isn't flagged twice.
+      const flagged = new Set(open.filter((a) => a.kind === "claim_changed").flatMap((a) => a.refs.map((r) => `${a.product}:${r}`)));
+      for (const p of product ? [product] : await ports.products()) open.push(...(await derived(p)).filter((a) => a.kind !== "claim_changed" || !a.refs.some((r) => flagged.has(`${p}:${r}`))));
       return open;
     },
   };
