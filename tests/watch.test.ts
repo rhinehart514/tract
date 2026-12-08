@@ -142,10 +142,52 @@ describe("checkpoints", () => {
     await mcp("propose_architecture", { product: P, description: "blitz", architecture: await withCards(card("b1", "Blitz")), agent: "Codex" });
     // The person adds a card of their own during the run.
     await gtm.truth.saveProduction(P, await withCards(card("mine", "Mine")));
-    await mcp("restore_checkpoint", { product: P, checkpoint: "before the blitz", agent: "Codex" });
+    const r = await mcp("restore_checkpoint", { product: P, checkpoint: "before the blitz", agent: "Codex" });
+    // It says what going back changed.
+    expect(r).toMatchObject({ ok: true, removed: ["b1"] });
+    expect(r.restored).toMatch(/Blitz/);
     const ids = (await gtm.truth.architecture(P)).nodes.map((n) => n.id);
     expect(ids).toContain("mine");
     expect(ids).not.toContain("b1");
+  });
+
+  it("a run that forks part way through is one run: get_runs shows both GTMs' work, keep and undo take all of it", async () => {
+    const mcp = session();
+    await mcp("begin_run", { product: P, prompt: "try a PTA-first GTM", agent: "Codex" });
+    await mcp("propose_architecture", { product: P, description: "on main", architecture: await withCards(card("m1", "On main")), agent: "Codex" });
+    await mcp("fork_gtm", { product: P, name: "PTA first", agent: "Codex" });
+    await mcp("propose_architecture", { product: P, description: "on the fork", architecture: await withCards(card("f1", "On the fork")), agent: "Codex" });
+    const runs = (await mcp("get_runs", { product: P })) as unknown as { prompt: string; added: string[]; settled: boolean; pages?: string[]; id: string }[];
+    const run = runs.find((r) => r.prompt === "try a PTA-first GTM");
+    expect(run?.added).toEqual(expect.arrayContaining(["m1", "f1"]));
+    expect(run?.pages).toHaveLength(2);
+    expect(run?.settled).toBe(false);
+    // Undo takes the run back on both GTMs, and leaves the fork open.
+    const fork = (await gtm.truth.pages(P)).page;
+    await gtm.undoRun(P, run?.id ?? "");
+    expect((await gtm.truth.pages(P)).page).toBe(fork);
+    expect((await gtm.truth.architecture(P)).nodes.some((n) => n.id === "f1")).toBe(false);
+    await gtm.truth.openPage(P, "main");
+    expect((await gtm.truth.architecture(P)).nodes.some((n) => n.id === "m1")).toBe(false);
+  });
+
+  it("keeping a run that forked keeps its changes on both GTMs", async () => {
+    const mcp = session();
+    await mcp("begin_run", { product: P, prompt: "fork and keep", agent: "Codex" });
+    await mcp("propose_architecture", { product: P, description: "on main", architecture: await withCards(card("m2", "On main")), agent: "Codex" });
+    await mcp("fork_gtm", { product: P, name: "Keepers", agent: "Codex" });
+    await mcp("propose_architecture", { product: P, description: "on the fork", architecture: await withCards(card("f2", "On the fork")), agent: "Codex" });
+    const id = ((await mcp("get_runs", { product: P })) as unknown as { id: string; prompt: string }[]).find((r) => r.prompt === "fork and keep")?.id ?? "";
+    await gtm.keepRun(P, id);
+    expect(((await mcp("get_runs", { product: P })) as unknown as { id: string; settled: boolean }[]).find((r) => r.id === id)?.settled).toBe(true);
+  });
+
+  it("gives a second checkpoint of the same name its own name, so going back by name is never a guess", async () => {
+    const mcp = session();
+    const a = await mcp("save_checkpoint", { product: P, name: "First draft", agent: "Codex" });
+    const b = await mcp("save_checkpoint", { product: P, name: "first draft", agent: "Codex" });
+    expect(a.name).toBe("First draft");
+    expect(b).toMatchObject({ name: "first draft (2)", note: expect.stringMatching(/already called/) });
   });
 
   it("a fork copies the GTM and opens it, and the feed says so", async () => {
@@ -227,6 +269,11 @@ describe("checks", () => {
       const i = base();
       i.board = { nodes: [priced("Week 2: B2B launch on Web3 forums", "Step 3, 9am Jan 5 2027, 1st post, 24/7")], edges: [] };
       expect(runChecks(i).checks).toEqual([]);
+      // A name that starts with digits isn't a figure; a size is.
+      i.board = { nodes: [priced("Signup", "Text JOIN needs a short code or a 10DLC number, and 2FA.")], edges: [] };
+      expect(runChecks(i).checks).toEqual([]);
+      i.board = { nodes: [priced("Signup", "Stores 10GB per site.")], edges: [] };
+      expect(runChecks(i).checks.map((x) => x.detail)).toEqual([expect.stringMatching(/^10 on/)]);
       // Who you chose to sell to is a choice, not a claim.
       i.board = { nodes: [{ ...card("a", "Agency owners"), notes: "Run 5-50 client sites." }], edges: [] };
       expect(runChecks(i).checks).toEqual([]);

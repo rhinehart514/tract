@@ -173,6 +173,35 @@ describe("named values", () => {
     expect(stored?.suggested?.body).toBe("Now {price} for solo developers.");
   });
 
+  it("says why each name isn't filled in: a fact still waiting, a price still waiting, no such fact", async () => {
+    const t = tools(gtm);
+    await t.propose_claim_change?.handler({ product: P, claim: "fast-yes", kind: "fact", text: "Nothing goes live without the owner's yes", proof: "DECISIONS.md#Nothing goes live without it", rationale: "From the decisions.", agent: "claude" });
+    await t.propose_offer_change?.handler({ product: P, price: "$59 a month", rationale: "One plan.", agent: "claude" });
+    const err = await t.suggest_asset?.handler({ product: P, asset_id: "hero-2", kind: "post", title: "", body: "{fast-yes}. {price}. {nope}.", why: "x", agent: "claude" }).catch((e: Error) => e.message);
+    expect(err).toMatch(/\{fast-yes\} is a fact waiting on the person \(#\d+\)/);
+    expect(err).toMatch(/\{price\} is empty until the person accepts the offer change waiting on them \(#\d+\)/);
+    expect(err).toMatch(/\{nope\} isn't a fact id/);
+  });
+
+  it("checks new copy by its suggestion alone, not by the empty words it has until the person accepts", async () => {
+    const t = tools(gtm);
+    await t.suggest_asset?.handler({ product: P, asset_id: "note", kind: "email", title: "The owner's yes", body: "Nothing goes live without the owner's yes.", why: "x", agent: "claude" });
+    // The empty words it holds would fail on their own (no subject, no length).
+    expect((await failing("note")).some((c) => c.hard)).toBe(true);
+    expect((await gtm.checks(P)).checks.find((c) => c.asset === "note")?.detail ?? "").not.toMatch(/: 0/);
+    const listed = JSON.parse((await t.get_assets?.handler({ product: P }))?.content[0]?.text ?? "[]") as { id: string; failing: string[] }[];
+    expect(listed.find((a) => a.id === "note")?.failing.filter((f) => !f.startsWith("Suggested words, "))).toEqual([]);
+  });
+
+  it("refuses a template whose item leaves one of its names empty, naming the item", async () => {
+    const t = tools(gtm);
+    const items = [
+      { key: "dana", to: "a@example.org", with: { name: "Dana", school: "Maple East" } },
+      { key: "lou", to: "b@example.org", with: { name: "Lou" } },
+    ];
+    await expect(t.suggest_asset?.handler({ product: P, asset_id: "batch", kind: "email", title: "Texts for {item.school}", body: "Hi {item.name}, at {item.school} nothing goes live without the owner's yes.", items, why: "x", agent: "claude" })).rejects.toThrow(/item lou has nothing for \{item\.school\}/);
+  });
+
   it("flags a value that names nothing", async () => {
     await gtm.assets.save(P, "post", { kind: "post", body: "Only {price.nowhere}." });
     expect((await failing("post")).find((c) => c.id === "claims_filled")?.value).toContain("{price.nowhere}");

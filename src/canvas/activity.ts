@@ -263,6 +263,7 @@ export const createActivity = (db: Sql): Activity => {
           removed: [...removed],
           changes: mine.map((h) => h.at),
           settled: mine.every((h) => h.settled),
+          ...(new Set(mine.flatMap((h) => (h.page ? [h.page] : []))).size > 1 ? { pages: [...new Set(mine.flatMap((h) => (h.page ? [h.page] : [])))] } : {}),
           lines: (await db.all("select * from activity where product = ? and run = ? order by id desc limit 40", product, id)).map(toEntry),
         };
         if (run.lines.length || run.changes.length) out.push(run);
@@ -271,7 +272,11 @@ export const createActivity = (db: Sql): Activity => {
     },
     async saveCheckpoint(product, page, name, by, board) {
       const at = now();
-      const n = name.trim() || `Checkpoint ${new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+      const asked = name.trim() || `Checkpoint ${new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+      // A name is one checkpoint, so going back by name is never a guess: a second "First draft" is "First draft (2)".
+      const taken = new Set((await db.all("select name from checkpoints where product = ?", product)).map((r) => str(r.name).toLowerCase()));
+      let n = asked;
+      for (let i = 2; taken.has(n.toLowerCase()); i++) n = `${asked} (${i})`;
       const made = await db.one("insert into checkpoints (product, page, name, by, at, board) values (?, ?, ?, ?, ?, ?) returning id", product, page, n, by, at, JSON.stringify(board));
       await record(product, { page, who: by, kind: "checkpoint", said: `Saved a checkpoint, “${n}”` });
       return { id: num(made?.id), page, name: n, by, at, cards: board.nodes.length };

@@ -13,7 +13,7 @@ import { slugOf, startRepo } from "../truth/start.ts";
 import { SHIP_STEPS, STATUS_STEPS, THINK_STEPS, startSteps } from "./prompts.ts";
 import { ASSET_KIND_LABEL, ASSET_KINDS, CONFIDENCES, ENTITY_KINDS, RULE_KINDS, SIGNAL_KINDS } from "../core/types.ts";
 import { briefClaimId, FactChange } from "../truth/index.ts";
-import { agentName } from "../canvas/activity.ts";
+import { agentName, diffBoards, sayDiff } from "../canvas/activity.ts";
 import { registerChannelTools } from "./channels.ts";
 import { registerPortfolioTools } from "./portfolio.ts";
 import { registerEvidenceTools } from "./evidence.ts";
@@ -241,7 +241,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     "get_coherence_alerts",
     {
       title: "Get coherence alerts",
-      description: "Open alerts: a fact whose proof changed in the code, and copy that states a fact the code no longer backs.",
+      description: "Open alerts, read now: a fact whose proof changed or is gone from the code, and copy that states a fact the code no longer backs. get_checks lists these too, with the rest of the checks.",
       inputSchema: z.object({ product: z.string() }),
     },
     async ({ product }) => text(await gtm.canvas.alerts(product)),
@@ -300,7 +300,12 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       // Who copy goes to is people data: another business's recipients stay out (src/mcp/scope.ts).
       const mine = await people.allows(product, true);
       const out = [];
-      for (const a of await gtm.assets.list(product)) out.push({ ...(mine ? a : { ...a, to: null, items: a.items.map((i) => ({ ...i, to: null, with: {} })) }), failing: (await gtm.assets.verdict(product, a)).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
+      for (const a of await gtm.assets.list(product)) {
+        // New copy has no words until the person accepts some: what's checked is the suggestion.
+        const s = a.suggested && !a.suggested.stale && !a.title.trim() && !a.body.trim() ? a.suggested : null;
+        const failing = (await gtm.assets.verdict(product, s ? { ...a, title: s.title, body: s.body } : a)).checks.filter((c) => !c.ok).map((c) => `${s ? "Suggested words, " : ""}${c.label}: ${c.value}`);
+        out.push({ ...(mine ? a : { ...a, to: null, items: a.items.map((i) => ({ ...i, to: null, with: {} })) }), failing });
+      }
       return text(out);
     },
   );
@@ -636,7 +641,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       description: "The latest runs on this product, one per prompt: who, what was asked, what it did to the board in the end (added, changed, removed), and whether the person kept it.",
       inputSchema: z.object({ product: z.string() }),
     },
-    async ({ product }) => text((await gtm.activity.runs(product, await gtm.truth.history(product))).map(({ lines, ...r }) => ({ ...r, lines: lines.slice(0, 10).map((l) => l.said) }))),
+    async ({ product }) => text((await gtm.activity.runs(product, await gtm.truth.histories(product))).map(({ lines, ...r }) => ({ ...r, lines: lines.slice(0, 10).map((l) => l.said) }))),
   );
 
   server.registerTool(
@@ -657,7 +662,10 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       description: "Save the open GTM's board under a name before a big or risky pass, so you (or the person) can go back to it.",
       inputSchema: z.object({ product: z.string(), name: z.string().min(1).max(80), agent: z.string().default("agent") }),
     },
-    async ({ product, name, agent }) => text(await gtm.activity.saveCheckpoint(product, await pageOf(product), name, who(agent), await gtm.truth.architecture(product))),
+    async ({ product, name, agent }) => {
+      const c = await gtm.activity.saveCheckpoint(product, await pageOf(product), name, who(agent), await gtm.truth.architecture(product));
+      return text({ ...c, ...(c.name !== name.trim() ? { note: `A checkpoint is already called “${name.trim()}”, so this one is “${c.name}”.` } : {}) });
+    },
   );
 
   server.registerTool(
@@ -676,8 +684,11 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     },
     async ({ product, checkpoint, agent }) => {
       const as = who(agent);
-      await gtm.restoreCheckpoint(product, checkpoint, as, { run: await runOf(product, as) });
-      return text({ ok: true, checks: await checkLine(product) });
+      const before = await gtm.truth.architecture(product);
+      const after = await gtm.restoreCheckpoint(product, checkpoint, as, { run: await runOf(product, as) });
+      const d = diffBoards(before, after);
+      const changed = d.added.length + d.changed.length + d.removed.length + d.moved.length + d.linked.length + d.unlinked.length + d.framesAdded.length + d.framesRemoved.length + d.framesRenamed.length > 0;
+      return text({ ok: true, restored: changed ? sayDiff(d, before, after) : "Nothing to change: the board already matched it.", added: d.added, changed: d.changed, removed: d.removed, checks: await checkLine(product) });
     },
   );
 

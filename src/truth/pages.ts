@@ -8,6 +8,7 @@ import type { GtmOffer } from "../core/offers.ts";
 import { slugify } from "../core/text.ts";
 import type { PageInfo } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
+import { undoIn } from "./architecture.ts";
 import { MAIN_PAGE, offerParts, readDoc, updateDoc, type Tract } from "./files.ts";
 
 const slug = (s: string): string => slugify(s) || "gtm";
@@ -53,6 +54,16 @@ const swap = (d: Tract, id: string): void => {
 };
 
 export const openPage = (file: string, id: string): void => void updateDoc(file, (d) => swap(d, id));
+
+// Undo one of Claude's changes on a GTM that may not be the open one, in one write: the person's
+// open GTM stays open.
+export const undoOnPage = (file: string, id: string, at: string): void =>
+  void updateDoc(file, (d) => {
+    const back = d.page;
+    swap(d, id);
+    undoIn(d, at);
+    swap(d, back);
+  });
 
 // A new GTM: blank, or a copy of the one that's open (without Claude's changes to undo). It opens.
 export const addPage = (file: string, name: string, copy: boolean): string => {

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
-import { besideCard, CARD_W, intoFrame, isSaid, looseNotes, sessionBrief, type Openings } from "../src/core/think.ts";
+import { besideCard, CARD_W, intoFrame, isSaid, looseNotes, SECTION_HEAD, sessionBrief, type Openings } from "../src/core/think.ts";
 import type { ArchNode, Architecture } from "../src/core/types.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { memoryStore } from "../src/shared/store.ts";
@@ -90,6 +90,22 @@ describe("arrange_board", () => {
     expect(back.frames?.some((f) => f.id === "partners") ?? false).toBe(false);
   });
 
+  it("moves a card into a section before the app ever tidied the board, below the section's heading", async () => {
+    const before = await board();
+    expect((before.frames ?? []).some((f) => f.label === "Market")).toBe(false);
+    await call("arrange_board", { moves: [{ card: "home", into: "Market" }], why: "Put the site with the market" });
+    const after = await board();
+    const market = after.frames?.find((f) => f.label === "Market");
+    expect(market).toMatchObject({ id: "lane-0", area: "intelligence" });
+    const at = after.nodes.find((n) => n.id === "home")?.at ?? [0, 0];
+    const [fx, fy] = market?.at ?? [0, 0];
+    expect(at[0]).toBeGreaterThanOrEqual(fx);
+    expect(at[1]).toBeGreaterThanOrEqual(fy + SECTION_HEAD);
+    // The same section again is the frame just made, not a second one.
+    await call("arrange_board", { moves: [{ card: "guides", into: "market" }], why: "And the guides" });
+    expect((await board()).frames?.filter((f) => f.label === "Market")).toHaveLength(1);
+  });
+
   it("says where a card can't go", async () => {
     await expect(call("arrange_board", { moves: [{ card: "home", into: "Nowhere" }], why: "x" })).rejects.toThrow(/No frame or section/);
     await expect(call("arrange_board", { moves: [{ card: "ghost", at: [0, 0] }], why: "x" })).rejects.toThrow(/No card/);
@@ -167,7 +183,9 @@ describe("draw_line", () => {
     const line = () => board().then((b) => b.edges.filter((e) => (e.from === "agency-owners" && e.to === "website-check") || (e.from === "website-check" && e.to === "agency-owners")));
     const before = await line();
     expect(before.some((e) => e.label === "opening" && e.says === "They asked; it already does this.") || r.reversed).toBeTruthy();
-    await call("draw_line", { from: "agency-owners", to: "website-check", kind: "conflicts", says: "The page says otherwise." });
+    const r2 = await call("draw_line", { from: "agency-owners", to: "website-check", kind: "conflicts", says: "The page says otherwise." });
+    // The line it took the place of is named, so nothing is overwritten silently.
+    expect(r2.replaced).toEqual({ kind: "opening", says: "They asked; it already does this." });
     expect((await line()).filter((e) => e.label === "conflicts")).toHaveLength(1);
     expect((await line()).some((e) => e.label === "opening")).toBe(false);
     const changes = await gtm.truth.history("alpha");
@@ -183,12 +201,14 @@ describe("draw_line", () => {
     next.edges.push({ from: "home", to: "guides", label: "finds" });
     await gtm.truth.saveProduction("alpha", next, base);
     const r = await call("draw_line", { from: "home", to: "guides", kind: "conflicts", says: "Two promises." });
-    expect(r.reversed).toBeTruthy();
+    // Named by what the link says, not by who drew it: edges don't record that.
+    expect(r.reversed).toMatch(/“finds” link already runs from home to guides/);
+    expect(r.reversed).not.toMatch(/person/);
     const b = await board();
     expect(b.edges.find((e) => e.from === "home" && e.to === "guides")).toEqual({ from: "home", to: "guides", label: "finds" });
     expect(b.edges.find((e) => e.from === "guides" && e.to === "home")).toEqual({ from: "guides", to: "home", label: "conflicts", says: "Two promises." });
     // Claude's own line is rewritten where it is.
-    await call("draw_line", { from: "home", to: "guides", kind: "opening" });
+    expect((await call("draw_line", { from: "home", to: "guides", kind: "opening" })).replaced).toEqual({ kind: "conflicts", says: "Two promises." });
     expect((await board()).edges.find((e) => e.from === "guides" && e.to === "home")?.label).toBe("opening");
 
     const base2 = await board();

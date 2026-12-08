@@ -845,6 +845,13 @@ describe("Draft checks catch what a draft really says", () => {
 });
 
 describe("Facts and their warnings agree", () => {
+  it("a fact whose proof went is an alert on the first read, before anything else looked, and only once", async () => {
+    editDecisions("Owners take part without signing up", "Owners sign up");
+    const changed = async () => (await gtm.canvas.alerts("alpha")).filter((a) => a.kind === "claim_changed");
+    expect(await changed()).toHaveLength(1);
+    expect((await changed())[0]?.message).toMatch(/its proof (is gone from|changed in) the code/);
+  });
+
   it("a warning about a fact goes away once its proof matches again", async () => {
     editDecisions("Owners take part without signing up", "Owners sign up");
     await gtm.truth.offer("alpha");
