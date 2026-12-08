@@ -18,7 +18,7 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import type { AgentRunner } from "../canvas/runner.ts";
-import { pullNow } from "../canvas/schedule.ts";
+import { fillBranches, pullNow } from "../canvas/schedule.ts";
 import { ArchitectureSchema } from "../truth/architecture.ts";
 import { BindingSchema } from "../truth/files.ts";
 import { GtmOfferEdit } from "../truth/index.ts";
@@ -481,6 +481,25 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     // Main and its branches: each GTM page with its people, its prediction against what came back,
     // and what Tract would do (adr 0023).
     .get("/api/products/:product/branches", async (c) => c.json({ branches: await gtm.branches(c.req.param("product")) }))
+    // The person writes a branch's prediction (its bet), here from Compare's suggestion. Never over MCP.
+    .put(
+      "/api/products/:product/branches/:page/prediction",
+      valid("json", z.object({ says: Line.refine((x) => x.trim().length > 0, "Say what you expect."), test: z.object({ by: z.string().regex(DATE, "Use a date like 2027-01-05."), pass: z.string().trim().min(1).max(200) }) })),
+      async (c) => {
+        const P = c.req.param("product");
+        const id = c.req.param("page");
+        await gtm.truth.writePrediction(P, id, c.req.valid("json"));
+        await gtm.activity.record(P, { page: id, who: "you", kind: "bet", said: "Wrote the prediction" });
+        return c.json({ branches: await gtm.branches(P) });
+      },
+    )
+    // Find people for each new branch's own card now, once, within the day's budget. Tract only finds
+    // and saves; nothing is sent. `tract start` asks for it once the board answers.
+    .post("/api/products/:product/branches/fill", async (c) => {
+      const P = c.req.param("product");
+      if (!runner) throw new GtmError("Finding people needs Claude Code on this computer.", 409, "no_runner");
+      return c.json({ fills: await fillBranches(gtm, runner, P) });
+    })
     // A person's call: merge a branch someone paid on into main. Never over MCP (adr 0001).
     .post("/api/products/:product/branches/:page/merge", valid("json", z.object({ why: z.string().max(300).default("") })), async (c) => {
       const P = c.req.param("product");
@@ -549,7 +568,11 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
         const { dir } = c.req.valid("json");
         if (!runner) throw new GtmError("Starting from the app needs Claude Code on this computer. Or run `tract init` in the repo.", 409, "no_runner");
         checkStartable(dir);
-        runner.start(dir);
+        // Once main and its branches are drafted, each branch starts finding its people.
+        runner.start(dir, async (s) => {
+          const product = s.status === "done" ? (await gtm.truth.list()).find((p) => p.dir === dir)?.id : undefined;
+          if (product) await fillBranches(gtm, runner, product).catch(() => undefined);
+        });
         live.track(dir);
         return c.json(await startOf(dir));
       },

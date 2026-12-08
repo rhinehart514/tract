@@ -584,12 +584,22 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   // what came back by ref.
   const branchesFor = async (product: string, today = localDay()): Promise<Branch[]> => {
     const assets = await assetsOf(product);
-    const [{ pages, page }, boards, evidence, merged, results, rels] = await Promise.all([truth.pages(product), truth.boards(product), truth.evidence(product), truth.merged(product), outcomes.list(product), relationshipsFor(product, today, assets)]);
+    const [{ pages, page }, boards, evidence, merged, results, rels, found, asked] = await Promise.all([truth.pages(product), truth.boards(product), truth.evidence(product), truth.merged(product), outcomes.list(product), relationshipsFor(product, today, assets), signal.signals({ product }), requests.list(product)]);
+    // The last run that filled each card with a rule, newest first in the list.
+    const fills: Record<string, JobRun> = {};
+    for (const b of Object.values(boards))
+      for (const n of b.nodes as ArchNode[]) {
+        if (!n.find || fills[n.id]) continue;
+        const run = asked.filter((r) => r.instruction.startsWith(fillPrefix(n.id))).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+        if (run) fills[n.id] = { at: run.createdAt, status: run.status, said: run.response.slice(0, 200) };
+      }
     return branchesOf({
       pages,
       open: page,
       boards,
       evidence,
+      finds: new Map(found.map((x) => [x.id, { title: x.title, quote: x.evidence, url: x.sourceUrl, source: x.sourceName, at: x.createdAt, dropped: x.status === "dismissed" }])),
+      fills,
       merged,
       relationships: rels,
       copy: assets.map((a) => ({ id: a.id, gtm: a.gtm, delivered: a.delivered, items: a.items.map((i) => ({ delivered: i.delivered })) })),
@@ -1323,9 +1333,10 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       await activity.setSetting(product, jobKey(card), job ? JSON.stringify(job) : null);
     },
     async fillRequest(product, card) {
-      const n = (await truth.architecture(product)).nodes.find((x) => x.id === card);
+      // The open board's card, else a card on another GTM (a branch's own card fills while main is open).
+      const n = (await truth.architecture(product)).nodes.find((x) => x.id === card) ?? Object.values(await truth.boards(product)).flatMap((b) => b.nodes as ArchNode[]).find((x) => x.id === card);
       if (!n) throw new GtmError(`No card "${card}" on the board.`, 404, "no_card");
-      const have = (await listsOf(product))[card]?.total ?? 0;
+      const have = (await listsOf(product))[card]?.total ?? (await truth.evidence(product)).get(card)?.length ?? 0;
       const going = (await requests.list(product)).find((r) => (r.status === "open" || r.status === "running") && r.instruction.startsWith(fillPrefix(card)));
       return going ?? requests.file(product, [card], fillInstruction(n, have), `Fill “${n.label}”`);
     },

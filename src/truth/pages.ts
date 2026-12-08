@@ -5,8 +5,9 @@
 
 import { perOf, startOf, targetOf } from "../core/bet.ts";
 import type { GtmOffer } from "../core/offers.ts";
+import { freeSubjectId } from "../core/subjects.ts";
 import { slugify } from "../core/text.ts";
-import type { PageInfo } from "../core/types.ts";
+import type { PageInfo, Subject } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { undoIn } from "./architecture.ts";
 import { MAIN_PAGE, offerParts, readDoc, updateDoc, type Tract } from "./files.ts";
@@ -83,6 +84,69 @@ export const addPage = (file: string, name: string, copy: boolean): string => {
   });
   return id;
 };
+
+// A branch drafted from main (adr 0023): a copy of main's board, its own offer changing one thing
+// (the buyer, the promise or the price), and one card of its own whose `find` says who to look for.
+// Main stays the product's offer and stays open; the branch has no bet, since its prediction is the
+// person's to write. Copied cards still belong to main; the new card is the branch's own, so the
+// people found for it land on the branch.
+export interface BranchDraft {
+  name: string;
+  buyer?: string;
+  promise?: string;
+  price?: string;
+  find: string;
+}
+export const BRANCH_FIELDS = ["buyer", "promise", "price"] as const;
+export const startBranch = (file: string, draft: BranchDraft): { page: string; card: string; changes: (typeof BRANCH_FIELDS)[number] } => {
+  const changes = BRANCH_FIELDS.filter((f) => draft[f]?.trim());
+  if (changes.length !== 1) throw new GtmError("A branch changes one thing from main, so the two compare: give a buyer, a promise or a price, just one.", 422, "one_change");
+  if (!draft.find.trim()) throw new GtmError("Say who to look for on the branch, in the buyer's words.", 422, "no_find");
+  let page = "";
+  let card = "";
+  updateDoc(file, (d) => {
+    const pages = withPages(d);
+    const main = pages.some((p) => p.id === MAIN_PAGE) ? MAIN_PAGE : (pages[0]?.id ?? MAIN_PAGE);
+    const back = d.page;
+    swap(d, main);
+    const all = withPages(d);
+    const base = slug(draft.name);
+    page = base;
+    for (let n = 2; all.some((p) => p.id === page); n++) page = `${base}-${n}`;
+    const taken = new Set([...d.board.nodes, ...all.flatMap((p) => p.board?.nodes ?? [])].map((n) => n.id));
+    card = `${page}-people`;
+    for (let n = 2; taken.has(card); n++) card = `${page}-people-${n}`;
+    const subjects = d.subjects as Subject[];
+    const offer = structuredClone(all.find((p) => p.id === main)?.offer ?? {});
+    // Who the card shows: the branch's own buyer, as a new group of buyers, or main's first group.
+    let who = "";
+    if (draft.buyer?.trim()) {
+      who = freeSubjectId(subjects, slug(draft.buyer).slice(0, 40));
+      subjects.push({ id: who, kind: "audience", name: draft.buyer.trim().slice(0, 120) });
+      offer.audiences = [who];
+    } else who = offer.audiences?.[0] ?? subjects.find((s) => s.kind === "audience")?.id ?? "";
+    if (draft.promise?.trim()) offer.promise = draft.promise.trim();
+    if (draft.price?.trim()) offer.price = draft.price.trim();
+    const board = structuredClone(d.board);
+    board.nodes.push({ id: card, kind: "audience", label: subjects.find((s) => s.id === who)?.name ?? "Who to find", status: "idea", by: "claude", find: draft.find.trim().slice(0, 300), ...(who ? { subject: who } : {}) });
+    d.pages = [...all, { id: page, name: draft.name.trim() || "Branch", board, offer }];
+    if (back !== main) swap(d, back);
+  });
+  return { page, card, changes: (BRANCH_FIELDS.find((f) => draft[f]?.trim()) ?? "buyer") };
+};
+
+// A person writes a branch's prediction: its bet's words and the test that decides it, on that
+// branch whether or not it's open. Only the app calls this (bets are the person's, adr 0001).
+export const writePrediction = (file: string, id: string, p: { says: string; test: { by: string; pass: string } }): void =>
+  void updateDoc(file, (d) => {
+    const pages = withPages(d);
+    const page = pages.find((x) => x.id === id);
+    if (!page) throw new GtmError(`No GTM "${id}" in this file.`, 404, "no_page");
+    const was = id === d.page ? d.bet : page.bet;
+    const bet = { ...(was ?? { stage: "testing" as const, primary: "", log: [] }), says: p.says.trim(), test: { by: p.test.by, pass: p.test.pass.trim() } };
+    if (id === d.page) d.bet = bet;
+    else d.pages = pages.map((x) => (x.id === id ? { ...x, bet } : x));
+  });
 
 // Which pages were merged into main, and when.
 export const mergedPages = (file: string): Record<string, { on: string; why: string }> =>
