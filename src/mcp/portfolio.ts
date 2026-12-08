@@ -9,7 +9,7 @@ import type { Gtm } from "../app.ts";
 import { BATCH_ACTIONS, flatDecisions, type Decision } from "../core/decide.ts";
 import { targetOf } from "../core/bet.ts";
 import type { PeopleScope } from "./scope.ts";
-import { GATE_KINDS, STAGES, type PortfolioRow, type You } from "../core/types.ts";
+import { GATE_KINDS, STAGES, type GateItem, type PortfolioRow, type You } from "../core/types.ts";
 import { appUrl, boardLink } from "../server/launch.ts";
 import { readYou } from "../truth/portfolio.ts";
 
@@ -42,9 +42,12 @@ const RowSchema = z.object({
   waiting: z.number().describe("How many decisions wait on the person for this product."),
   next: z.string().nullable().describe("The first of them."),
   people: z.string().nullable().describe("Where people stand with it, counts only: \"3 asked · 1 paid\". get_relationships has who."),
+  measured: z.object({ n: z.number(), of: z.number() }).optional().describe("Steps on the board something measures, of all its steps."),
 }) satisfies z.ZodType<PortfolioRow>;
 
-const RefSchema = z.object({ asset: z.string().optional(), claim: z.string().optional(), signal: z.number().optional(), signals: z.array(z.number()).optional(), theme: z.string().optional(), proposal: z.number().optional(), card: z.string().optional() }).nullable();
+const RefSchema = z
+  .object({ asset: z.string().optional(), claim: z.string().optional(), signal: z.number().optional(), signals: z.array(z.number()).optional(), theme: z.string().optional(), proposal: z.number().optional(), proposals: z.array(z.number()).optional(), card: z.string().optional(), change: z.number().optional(), url: z.string().optional() })
+  .nullable() satisfies z.ZodType<GateItem["ref"]>;
 
 // One decision inside a group: which product, and what.
 const MemberSchema = z.object({ product: z.string(), id: z.string(), title: z.string() });
@@ -59,6 +62,8 @@ const DecisionSchema = z.object({
   sub: z.string(),
   ref: RefSchema,
   places: z.number().optional(),
+  diff: z.array(z.object({ label: z.string(), was: z.string(), now: z.string() })).optional().describe("A proposal's: each line as it reads now and as it would read."),
+  code: z.array(z.object({ path: z.string(), from: z.number(), lines: z.array(z.string()), at: z.array(z.number()) })).optional().describe("A proposal's: the code its proof points at."),
   score: z.number().optional().describe("What it unblocks plus how soon its bet ends; higher goes first. With detail: true."),
   link: z.string().describe("Where the person decides it: the product's board in the app, or the home for a group."),
   size: z.number().int().optional().describe("A group: how many decisions it holds."),
@@ -78,6 +83,14 @@ const LineSchema = z.object({
 });
 
 const YouSchema = z.object({ name: z.string(), buyer: z.string(), channels: z.array(z.string()), communities: z.array(z.string()), voice: z.array(z.string()) }) satisfies z.ZodType<You>;
+
+// The JSON Schema a client checks this against forbids keys it doesn't list, so a field added to a
+// row or a decision but not here fails every get_portfolio call. These make it fail the typecheck instead.
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+const rowKeysMatch: Same<keyof PortfolioRow, keyof z.infer<typeof RowSchema>> = true;
+const refKeysMatch: Same<keyof NonNullable<GateItem["ref"]>, keyof NonNullable<z.infer<typeof RefSchema>>> = true;
+const decisionKeysMatch: Same<Exclude<keyof Decision, "group">, Exclude<keyof z.infer<typeof DecisionSchema>, "rank" | "link" | "size" | "members">> = true;
+void [rowKeysMatch, refKeysMatch, decisionKeysMatch];
 
 export const PortfolioOut = z.object({
   you: YouSchema,

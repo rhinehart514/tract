@@ -1,9 +1,10 @@
-// Every GTM in the file side by side: what each bets, what it offers (its own promise, price and
-// groups of buyers, or the product's), how far its test has got, how long it has left, and how much is
-// on its board. Open one to work on it or make the call on it; change its offer in place.
+// Main and its branches side by side (adr 0023): what each bets, what it offers (its own promise, price
+// and groups of buyers, or the product's), who is on it and how far they got, its prediction against
+// what came back, and what Tract would do. Open one to work on it; merge one someone paid on into main.
 
+import type { Branch } from "@core/branches.ts";
 import { localDay } from "@core/dates.ts";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
@@ -34,7 +35,35 @@ export function Compare({
 }) {
   const [now] = useState(() => Date.now());
   const today = localDay(now);
-  const paceFor = (p: PageInfo) => (p.bet && p.bet.stage === "testing" ? paceOf({ n: p.bet.n ?? 0, of: p.bet.of, start: p.bet.start, by: p.bet.by, amount: isAmount({ pass: p.bet.pass }), per: p.bet.per ?? null, weeks: p.bet.n !== null ? [p.bet.n] : [] }, today) : null);
+  // Each branch's people, checks and verdict, read from the server (people data stays on this machine).
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [mergeError, setMergeError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!product) return;
+    let live = true;
+    api.branches(product).then((r) => live && setBranches(r.branches), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [product, pages]);
+  // The count: what came back through the branch's own copy and people when its prediction names a
+  // kind (payments, sign-ups, replies), else the bet's own count.
+  const shown = (p: PageInfo): number => {
+    const br = branches.find((x) => x.id === p.id);
+    return br?.prediction?.counts ? Math.max(br.n, p.bet?.n ?? 0) : (p.bet?.n ?? 0);
+  };
+  const merge = (id: string) => {
+    if (!product) return;
+    api.mergeBranch(product, id).then(
+      (r) => {
+        setBranches(r.branches);
+        setMergeError(null);
+        onChanged?.();
+      },
+      (e: Error) => setMergeError(e.message),
+    );
+  };
+  const paceFor = (p: PageInfo) => (p.bet && p.bet.stage === "testing" ? paceOf({ n: shown(p), of: p.bet.of, start: p.bet.start ?? branches.find((x) => x.id === p.id)?.since ?? null, by: p.bet.by, amount: isAmount({ pass: p.bet.pass }), per: p.bet.per ?? null, weeks: p.bet.n !== null || shown(p) ? [shown(p)] : [] }, today) : null);
   // The chance of passing leads the ranking (a test that passed is certain); one too early to say
   // ranks by how far along it is, below every one with odds.
   const rank = (p: PageInfo) => {
@@ -43,7 +72,9 @@ export function Compare({
     if (!of) return -2;
     return pace?.chance ?? (p.bet?.n ?? 0) / of - 1;
   };
-  const ranked = [...pages].sort((a, b) => rank(b) - rank(a));
+  // Main first, then the branches by their chance.
+  const isMain = (p: PageInfo) => branches.find((x) => x.id === p.id)?.main ?? false;
+  const ranked = [...pages].sort((a, b) => Number(isMain(b)) - Number(isMain(a)) || rank(b) - rank(a));
   // Two GTMs' chances only compare head to head when their tests ran over the same dates: a week
   // in December and a week in January see different buyers. Otherwise no winner is named.
   const live = ranked.filter((p) => p.bet?.stage === "testing" && p.bet.of && paceFor(p)?.chance != null);
@@ -55,6 +86,11 @@ export function Compare({
   const odds = (pace: ReturnType<typeof paceFor>): string | null => (pace?.chance != null && !pace.amount && pace.verdict !== "passed" && pace.verdict !== "over" ? oddsWords(pace.chance).replace(/^about /, "") : null);
   return (
     <div className="grid gap-3 p-4 sm:grid-cols-2">
+      {mergeError && (
+        <p role="alert" className="text-xs text-destructive sm:col-span-2">
+          {mergeError}
+        </p>
+      )}
       {live.length > 1 && !headToHead && <p className="text-xs text-muted-foreground sm:col-span-2">These tests ran over different dates, so their chances don't compare head to head.</p>}
       {ranked.map((p) => {
         const b = p.bet;
@@ -66,7 +102,8 @@ export function Compare({
             <header className="space-y-1">
               <div className="flex items-baseline gap-2 text-xs text-muted-foreground">
                 <span className="min-w-0 flex-1 truncate">
-                  <span className="font-medium text-foreground">{p.name}</span> · {b ? STAGE[b.stage] : "No bet yet"} · {plural(p.cards, "card")}
+                  <span className="font-medium text-foreground">{p.name}</span>
+                  {branches.find((x) => x.id === p.id)?.main && p.name.trim().toLowerCase() !== "main" ? " · main" : ""} · {b ? STAGE[b.stage] : "No bet yet"} · {plural(p.cards, "card")}
                 </span>
                 {p.id === best && (
                   <span className="flex shrink-0 items-center gap-1.5 text-foreground">
@@ -79,9 +116,13 @@ export function Compare({
               {b?.pass && <p className="text-xs text-muted-foreground">Stop if fewer than {b.pass}</p>}
             </header>
             <OfferBlock page={p} product={product} groups={groups} onChanged={onChanged} />
+            {(() => {
+              const br = branches.find((x) => x.id === p.id);
+              return br ? <BranchBlock branch={br} onMerge={() => merge(p.id)} /> : null;
+            })()}
             <div className="flex items-end gap-3">
               <p className="min-w-0 flex-1 leading-none">
-                <span className={cn("text-2xl font-medium tracking-tight tabular-nums", dead && "text-destructive")}>{b?.n ?? 0}</span>
+                <span className={cn("text-2xl font-medium tracking-tight tabular-nums", dead && "text-destructive")}>{shown(p)}</span>
                 <span className="ml-1.5 text-sm text-muted-foreground tabular-nums">{b?.of ? `of ${b.of}${b.per ? " a week" : ""}` : "so far"}</span>
               </p>
               {odds(pace) && (
@@ -216,6 +257,44 @@ function OfferBlock({ page, product, groups, onChanged }: { page: PageInfo; prod
         <span className={cn("tabular-nums", own("price") && "text-foreground")}>{o.price || "No price yet"}</span>
         {o.audiences.length > 0 && <span className={cn(own("audiences") && "text-foreground")}> · {groupsLine(o.audiences)}</span>}
       </p>
+    </div>
+  );
+}
+
+const STEPS: [keyof Branch["stages"], string][] = [
+  ["asked", "Asked"],
+  ["told", "Told"],
+  ["tried", "Tried"],
+  ["paid", "Paid"],
+];
+
+// Who is on a branch and how far they got, its prediction against what came back, and what Tract
+// would do. Merging is the person's call, offered only once someone paid.
+function BranchBlock({ branch: b, onMerge }: { branch: Branch; onMerge: () => void }) {
+  const tone = b.verdict.tone === "behind" ? "text-warning" : b.verdict.tone === "ahead" ? "text-success" : "text-muted-foreground";
+  return (
+    <div className="space-y-2 border-t border-border pt-3" aria-label={`People on ${b.name}`}>
+      <div className="grid grid-cols-4 gap-1.5">
+        {STEPS.map(([k, label]) => (
+          <p key={k} className="rounded-item bg-surface px-2 py-1.5 leading-tight">
+            <span className="block text-sm font-medium tabular-nums">{b.stages[k]}</span>
+            <span className="text-xs text-muted-foreground">{label}</span>
+          </p>
+        ))}
+      </div>
+      {!b.main && <p className={cn("text-xs leading-relaxed", tone)}>{b.verdict.says}</p>}
+      {b.recommend && (
+        <div className="flex items-center gap-2">
+          <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
+            <span className="text-foreground">Tract would {b.recommend.act}.</span> {b.recommend.why}
+          </p>
+          {b.mergeable && (
+            <Button size="sm" onClick={onMerge}>
+              Merge into main
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -231,7 +231,8 @@ const DocSchema = z.object({
   // and Claude's changes to it; the open one's are `board` and `history`.
   page: Slug.default(MAIN_PAGE),
   // A page's `offer` stays on its entry whether or not it's open.
-  pages: z.array(z.object({ id: Slug, name: z.string().min(1), board: BoardSchema.optional(), history: HistorySchema.optional(), bet: BetSchema.optional(), offer: OfferOverrideSchema.optional() })).default([]),
+  // `merged`: a person folded this branch into the product's offer (main) after someone paid (adr 0023).
+  pages: z.array(z.object({ id: Slug, name: z.string().min(1), board: BoardSchema.optional(), history: HistorySchema.optional(), bet: BetSchema.optional(), offer: OfferOverrideSchema.optional(), merged: z.object({ on: z.string(), why: z.string().default("") }).optional() })).default([]),
   // Public copy, so every change to it is a diff in git. Agents only ever write `suggested`.
   assets: z
     .record(
@@ -500,7 +501,7 @@ export const writeDoc = (path: string, doc: TractDoc): void => {
   for (const k of ["pillars", "disqualifiers", "facts", "dropped", "rules"] as const) if (d[k].length) out[k] = d[k];
   if (d.pages.length) {
     out.page = d.page;
-    const offer = (p: Tract["pages"][number]) => (ownFields(p.offer).length ? { offer: storedOverride(p.offer ?? {}) } : {});
+    const offer = (p: Tract["pages"][number]) => ({ ...(ownFields(p.offer).length ? { offer: storedOverride(p.offer ?? {}) } : {}), ...(p.merged ? { merged: p.merged } : {}) });
     out.pages = d.pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name, ...offer(p) } : { id: p.id, name: p.name, ...offer(p), ...(p.board ? { board: storedBoard(p.board) } : {}), ...(p.history?.length ? { history: p.history } : {}), ...(p.bet ? { bet: p.bet } : {}) }));
   }
   out.board = storedBoard(d.board);

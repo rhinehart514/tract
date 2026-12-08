@@ -45,7 +45,7 @@ const swap = (d: Tract, id: string): void => {
   if (id === d.page) return;
   // Each GTM keeps its own board, Claude's changes to it, and its own bet.
   // A page's own offer stays on its entry, open or not.
-  const own = (p: Tract["pages"][number]) => (p.offer ? { offer: p.offer } : {});
+  const own = (p: Tract["pages"][number]) => ({ ...(p.offer ? { offer: p.offer } : {}), ...(p.merged ? { merged: p.merged } : {}) });
   d.pages = pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name, ...own(p), board: d.board, history: d.history, ...(d.bet ? { bet: d.bet } : {}) } : p.id === id ? { id: p.id, name: p.name, ...own(p) } : p));
   d.board = to.board ?? { nodes: [], edges: [] };
   d.history = to.history ?? [];
@@ -83,6 +83,40 @@ export const addPage = (file: string, name: string, copy: boolean): string => {
   });
   return id;
 };
+
+// Which pages were merged into main, and when.
+export const mergedPages = (file: string): Record<string, { on: string; why: string }> =>
+  Object.fromEntries(readDoc(file).pages.flatMap((p) => (p.merged ? [[p.id, p.merged] as const] : [])));
+
+// A person merges a branch: its own promise, price, offer line and first group of buyers become the
+// product's (main), and the branch is marked merged so its history stays readable. Main can't be
+// merged into itself, and a branch merges once. Whether someone paid is the caller's check.
+export const mergePage = (file: string, id: string, on: string, why: string): void =>
+  void updateDoc(file, (d) => {
+    const pages = withPages(d);
+    const p = pages.find((x) => x.id === id);
+    if (!p) throw new GtmError(`No GTM "${id}" in this file.`, 404, "no_page");
+    if (id === MAIN_PAGE || id === pages[0]?.id) throw new GtmError("Main can't be merged into itself.", 422, "main");
+    if (p.merged) throw new GtmError(`“${p.name}” was merged on ${p.merged.on}.`, 409, "merged");
+    const o = p.offer ?? {};
+    if (o.promise?.trim()) d.promise = o.promise.trim();
+    if (o.price !== undefined) d.price = o.price.trim();
+    if (o.offer?.trim()) d.offer = o.offer.trim();
+    const first = o.audiences?.[0];
+    const group = first ? d.subjects.find((s) => s.id === first) : undefined;
+    if (group) d.buyer = group.name;
+    // Main's own overrides of what the branch sets would still win over the product's (resolveGtm),
+    // so they give way: main reads the merged offer.
+    const mainId = pages.some((x) => x.id === MAIN_PAGE) ? MAIN_PAGE : pages[0]?.id;
+    const set = { promise: !!o.promise?.trim(), price: o.price !== undefined, offer: !!o.offer?.trim(), audiences: !!o.audiences?.length };
+    d.pages = pages.map((x) => {
+      if (x.id === id) return { ...x, merged: { on, why: why.trim() } };
+      if (x.id !== mainId || !x.offer) return x;
+      const kept = { ...x.offer, ...(set.promise ? { promise: undefined } : {}), ...(set.price ? { price: undefined } : {}), ...(set.offer ? { offer: undefined } : {}), ...(set.audiences ? { audiences: o.audiences } : {}) };
+      const left = Object.values(kept).some((v) => v !== undefined);
+      return { ...x, offer: left ? kept : undefined };
+    });
+  });
 
 export const renamePage = (file: string, id: string, name: string): void =>
   void updateDoc(file, (d) => {

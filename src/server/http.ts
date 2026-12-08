@@ -483,6 +483,18 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       await gtm.board.adopt(c.req.param("product"), c.req.valid("query").node);
       return c.json({ ok: true as const });
     })
+    // Main and its branches: each GTM page with its people, its prediction against what came back,
+    // and what Tract would do (adr 0023).
+    .get("/api/products/:product/branches", async (c) => c.json({ branches: await gtm.branches(c.req.param("product")) }))
+    // A person's call: merge a branch someone paid on into main. Never over MCP (adr 0001).
+    .post("/api/products/:product/branches/:page/merge", valid("json", z.object({ why: z.string().max(300).default("") })), async (c) => {
+      const P = c.req.param("product");
+      const id = c.req.param("page");
+      const branches = await gtm.mergeBranch(P, id, c.req.valid("json").why);
+      const name = branches.find((b) => b.id === id)?.name ?? id;
+      await gtm.activity.record(P, { page: id, who: "you", kind: "page", said: `Merged “${name}” into main` });
+      return c.json({ branches });
+    })
     // A person's call: the bet a product makes, the test that decides it, keep, kill or scale.
     .put(
       "/api/products/:product/bet",

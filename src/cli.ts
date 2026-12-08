@@ -1,6 +1,6 @@
 // tract: one command, run from any product repo.
 //   tract setup                   once per computer: tract on your PATH, the app built, Tract in Applications, the MCP in Claude Code
-//   tract start [--no-open]       in a repo: Claude reads the code and drafts the .tract file and the first board, then opens it
+//   tract start [--no-open]       in a repo: Claude reads the code and drafts the .tract file and the first board, starts the board and opens it, and turns on the morning digest
 //   tract init [slug] [Name]      write a .tract file here from what the repo says (its README's title, its description), no agent
 //   tract                         open the board
 //   tract register [dir]          add a repo with a .tract file to Tract
@@ -31,6 +31,8 @@
 //   tract communities resume <community> [--product p]   let first touches go into a paused community again
 //   tract results pull [product]  read the tools you granted for results by ref since the last pull (Haiku, $0.10 cap)
 //   tract people [product] [--json]     where each person or company stands: asked, told, tried, paid, left, quiet
+//   tract branches [product] [--json]   main and its branches: people, the prediction against what came back, keep, kill or merge
+//   tract merge [product] <branch> [--why "..."]   fold a branch someone paid on into main (your call, never an agent's)
 //   tract share <product> <product>...  these products are one business: their agents may read each other's people
 //   tract share --off <product>   take a product out of its group again (`tract share` lists the groups)
 //   tract budget [dollars]        the daily budget for agent work across every product, and what's spent today
@@ -45,6 +47,7 @@
 import { execFile, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
 import { homedir } from "node:os";
+import { branchLine } from "./core/branches.ts";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
@@ -55,7 +58,7 @@ import { createAgentRunner } from "./canvas/runner.ts";
 import { startMcp } from "./mcp/server.ts";
 import { startServer } from "./server/http.ts";
 import { appUrl, boardLink, ensureApp, nodeLauncher, serverLog, tractAt } from "./server/launch.ts";
-import { digestInstalled, digestLog, digestSummary, installDigest, jobsLine, lastDigest, logDigest, notify, uninstallDigest } from "./digest.ts";
+import { digestAtStart, digestInstalled, digestLog, digestSummary, installDigest, jobsLine, lastDigest, logDigest, notify, uninstallDigest } from "./digest.ts";
 import { defaultSqlitePath, defaultStorePath } from "./shared/store.ts";
 import { connectStore, hostInfo, importReportOf, sqliteChangedAfter } from "./shared/storehost.ts";
 import { exportSqlite } from "./shared/import.ts";
@@ -290,12 +293,24 @@ switch (cmd) {
     // it's for, facts tied to the code, the first board), proves the facts, and the board opens.
     const open = !args.includes("--no-open");
     const g = await gtm();
+    // The link is printed only once the board answers on it (started in the background when it
+    // wasn't running), so it works whether or not the window opens.
     const show = async (product: string) => {
+      const digest = digestAtStart({ bin: BIN, node: NODE });
+      if (digest) out(digest);
       const link = boardLink(product);
+      const why = await ensureApp().then(
+        () => null,
+        (e: unknown) => (e instanceof Error ? e.message : String(e)),
+      );
+      if (why) {
+        out(`\n! ${why}`);
+        out(`Start it with tract open; then the board is at ${link}`);
+        process.exitCode = 1;
+        return;
+      }
       out(`\nThe board: ${link}`);
-      if (!open) return;
-      await attempt(() => ensureApp());
-      openWindow(link);
+      if (open) openWindow(link);
     };
     // Already started (tract init, or an earlier start): Claude drafts the board from the code, as the
     // app's "Draft from the code" does. What it drafts comes as suggestions; nothing written is lost.
@@ -945,6 +960,45 @@ switch (cmd) {
     out(last ? `Last pulled ${last.at.slice(0, 16)}.` : "Never pulled: tract results pull.");
     break;
   }
+  // Git for your market (adr 0023): main and its branches, each with its people and its prediction
+  // against what came back. `tract merge <branch>` is a person's call, after someone paid.
+  case "branches":
+  case "merge": {
+    const g = await gtm();
+    if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
+    const known = await g.truth.list();
+    const here = known.find((p) => p.dir === cwd)?.id;
+    const words = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--why");
+    const P = (cmd === "merge" ? (words.length > 1 ? words[0] : here) : (words[0] ?? here)) as string | undefined;
+    if (!P) fail(`Run this in a product's repo, or name one: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
+    const product = P as string;
+    await attempt(() => g.truth.repoOf(product));
+    if (cmd === "merge") {
+      const id = words.at(-1);
+      if (!id || (words.length === 1 && !here)) fail("Say which branch: tract merge <branch>. tract branches lists them.");
+      const why = (() => {
+        const i = args.indexOf("--why");
+        return i >= 0 ? (args[i + 1] ?? "") : "";
+      })();
+      const after = await attempt(() => g.mergeBranch(product, id as string, why));
+      const b = after.find((x) => x.id === id);
+      await g.activity.record(product, { page: id as string, who: "you", kind: "page", said: `Merged “${b?.name ?? id}” into main` });
+      out(`✓ Merged “${b?.name ?? id}” into main. Its promise, price and buyer are the product's now; new branches start from them.`);
+      break;
+    }
+    const bs = await g.branches(product);
+    if (args.includes("--json")) {
+      out(JSON.stringify(bs, null, 2));
+      break;
+    }
+    for (const b of bs) {
+      out(`${b.open ? "*" : " "} ${branchLine(b)}`);
+      out(`    ${b.verdict.says}`);
+      if (b.recommend) out(`    Tract would ${b.recommend.act}: ${b.recommend.why}`);
+    }
+    if (bs.length < 2) out("\nOnly main so far. Try a buyer, promise or price without touching it: in the app, Branch; or ask your agent to fork_gtm.");
+    break;
+  }
   case "people": {
     const g = await gtm();
     if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
@@ -1111,5 +1165,5 @@ switch (cmd) {
     break;
   }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, start, init, open, status, digest, check, ci, watch, hooks, proof, facts, change, changes, context, mcp, connect, register, channels, outcomes, results, people, share, budget, subjects, store, doctor.`);
+    fail(`Unknown command "${cmd}". Try: setup, start, init, open, status, digest, check, ci, watch, hooks, proof, facts, change, changes, context, mcp, connect, register, channels, outcomes, results, people, branches, merge, share, budget, subjects, store, doctor.`);
 }
