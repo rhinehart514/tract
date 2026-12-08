@@ -71,7 +71,7 @@ import { ListSection, ListSheet, listWords } from "./board/List";
 import { SectionSheet } from "./board/SectionSheet";
 import { sectionStats, statsWords } from "@core/sections.ts";
 import { actAsk, CATCH_UP_ASKED, catchUpAsk, groupAsk, NEXT_ASKED, nextAsk, sectionAsk, THINK_ASKED, thinkAsk } from "@core/asks.ts";
-import { boardCommand, boardCommandDone, type BoardCommand } from "@core/boardcommand.ts";
+import { boardCommand, boardCommandDone, canThink, type BoardCommand } from "@core/boardcommand.ts";
 import { countShort } from "@core/lists.ts";
 import { unquote } from "@core/claimtext.ts";
 import { PageDetail, RivalDetail, factsOn, useThings } from "./things/Live";
@@ -81,8 +81,6 @@ const slug = (s: string) => slugify(s) || "card";
 
 const WIDE = "(min-width: 1024px)";
 const UNDO_EVENT = "tract:undo";
-// The agents Tract names by the client they connect with (src/canvas/activity.ts agentName).
-const AGENTS = new Set(["Claude Code", "Codex", "Cursor", "T3 Code", "Windsurf", "Zed", "Gemini"]);
 
 // Claude's change, counted in the words given ("#" is the number), skipping what's zero:
 // "added 2, removed 1", or "2 new cards, 1 removals".
@@ -222,7 +220,8 @@ export function ProductView({
   view?: PanelView;
   onView?: (v: PanelView) => void;
   // The edited board, and the board it was made on.
-  onChange: (a: Architecture, base: Architecture) => Promise<void>;
+  // `by: "tract"`: the app made the edit on its own (the first-open layout).
+  onChange: (a: Architecture, base: Architecture, by?: "tract") => Promise<void>;
   // The board's own trouble (a refused save, a .tract file that won't load), shown on the
   // same line as this view's errors.
   wsError: string | null;
@@ -242,11 +241,14 @@ export function ProductView({
   const [mode, setModeState] = useState<BoardMode>(() => readPref("tract:mode", BOARD_MODES, "run"));
   const setLayout = (l: BoardLayout) => (setLayoutState(l), writePref("tract:layout", l));
   const setMode = (m: BoardMode) => (setModeState(m), writePref("tract:mode", m));
-  const think = mode === "think";
   // Replaying the day: the board as it was after one write, read-only, until Esc.
   const [replay, setReplay] = useState<{ snaps: Snapshot[]; i: number } | null>(null);
   const shown = replay ? (replay.snaps[replay.i]?.board ?? ws.architecture) : ws.architecture;
   const prod = shown;
+  // Think quiets the numbers and draws ideas as sketches. With no idea or note on the board there's
+  // nothing to think with, so the switch isn't offered and the board runs.
+  const thinkable = canThink(prod.nodes);
+  const think = mode === "think" && thinkable;
   const newest = ws.history[0] ?? null;
   // An agent's change that belongs to a run is judged with the rest of its run: one prompt, kept or undone as one.
   const lastRun = newest?.run ? (ws.runs.find((r) => r.id === newest.run) ?? null) : null;
@@ -254,8 +256,6 @@ export function ProductView({
     () => (newest && lastRun ? { ...newest, by: lastRun.agent, why: lastRun.prompt || newest.why, added: lastRun.added, changed: lastRun.changed, removed: lastRun.removed, ...(lastRun.settled ? { settled: true as const } : {}) } : newest),
     [newest, lastRun],
   );
-  // Who made it, by the harness it ran in (Codex, Cursor…); older changes and unnamed agents were Claude.
-  const agentLabel = last && AGENTS.has(last.by) ? last.by : "Claude";
   // Kept is saved in the .tract file, so every window stops marking it.
   const [keeping, setKeeping] = useState<string | null>(null);
   const settled = !last || last.settled === true || keeping === last.at;
@@ -397,7 +397,7 @@ export function ProductView({
   // A toast says what changed, with Undo; a quiet edit (a move, a rename) takes any toast
   // away, so an Undo button only ever undoes the latest edit.
   // `from`: the board this edit replaces, when it isn't the one on screen (going back from a replay).
-  const commit = (next: Architecture, said: string, quiet = false, from?: Architecture) => {
+  const commit = (next: Architecture, said: string, quiet = false, from?: Architecture, by?: "tract") => {
     const prod = from ?? shown;
     if (replay && !from) {
       toast.show("You're replaying the day. Esc goes back to now, where you can edit.");
@@ -411,7 +411,7 @@ export function ProductView({
       if (prev && said.startsWith("Moved") && prev.said === said && at - prev.at < 1500) return { undos: [...h.undos.slice(0, -1), { ...prev, after: next, at }], redos: [] };
       return { undos: [...h.undos.slice(-49), { id, before: prod, after: next, said, at }], redos: [] };
     });
-    void onChange(next, prod);
+    void onChange(next, prod, by);
     if (quiet) toast.clear();
     else toast.show(said, { label: "Undo", run: () => window.dispatchEvent(new Event(UNDO_EVENT)) });
   };
@@ -477,11 +477,15 @@ export function ProductView({
   };
   const remove = (n: ArchNode) => removeMany([n.id]);
   const moveTo = (to: Record<string, [number, number]>) => commit({ ...prod, nodes: prod.nodes.map((n) => (to[n.id] ? { ...n, at: to[n.id] } : n)) }, Object.keys(to).length === 1 ? `Moved “${unquote(labelOf(Object.keys(to)[0] ?? ""))}”` : `Moved ${plural(Object.keys(to).length, "card")}`, true);
+  // True while the app tidies a board on its own (its first open): that layout is Tract's, not yours.
+  const tidyingForYou = useRef(false);
   // Frames change as one list, with any cards that moved along (a frame dragged with its cards, Tidy).
-  const setFrames = (frames: BoardFrame[], moves: Record<string, [number, number]>) => {
+  const setFrames =(frames: BoardFrame[], moves: Record<string, [number, number]>) => {
     const was = prod.frames ?? [];
     const said = Object.keys(moves).length && frames.length >= was.length ? (frames.some((f) => f.id.startsWith("lane-")) && !was.some((f) => f.id.startsWith("lane-")) ? "Laid out by section" : "Moved a frame") : frames.length > was.length ? "Added a frame" : frames.length < was.length ? "Removed a frame" : "Changed a frame";
-    commit({ ...prod, frames, nodes: prod.nodes.map((n) => (moves[n.id] ? { ...n, at: moves[n.id] } : n)) }, said, said === "Moved a frame" || said === "Changed a frame");
+    const byTract = tidyingForYou.current;
+    tidyingForYou.current = false;
+    commit({ ...prod, frames, nodes: prod.nodes.map((n) => (moves[n.id] ? { ...n, at: moves[n.id] } : n)) }, said, said === "Moved a frame" || said === "Changed a frame", undefined, byTract ? "tract" : undefined);
     // The board's widgets move with Tidy and with their frame too; where they sit is kept apart.
     const widgetMoves = Object.fromEntries(Object.entries(moves).filter(([id]) => isWidget(id)));
     if (Object.keys(widgetMoves).length) moveWidgets(widgetMoves);
@@ -540,6 +544,9 @@ export function ProductView({
       )
       .finally(() => setAsking(false));
   };
+  // What the toast says once an ask is filed: asked, when an agent here picks it up; waiting, when
+  // none is connected, with Show to open the Claude tab that says how to connect one.
+  const saidAsked = (asked: string) => (ws.runner ? toast.show(`Asked Claude: ${asked}`) : toast.show(`Waiting for an agent: ${asked}`, { label: "Show", run: () => setTab("claude") }));
 
   // ---------------------------------------------------------------- copy
 
@@ -918,7 +925,7 @@ export function ProductView({
     if (!act) return;
     const frame = requestAnimationFrame(() => {
       const t = ws.waiting.find((x) => x.id === act);
-      const main = t ? mainOf(t, ws.product, bet) : null;
+      const main = t ? mainOf(t, ws.product, bet, !ws.runner) : null;
       if (main?.open) main.open(gateActions);
       else if (t) setInboxOpen(t.id);
       onActed?.();
@@ -1026,9 +1033,9 @@ export function ProductView({
 
   const commands: Command[] = [
     ...COLUMNS.map((c, col) => ({ id: `section-${col}`, label: `Section: ${c.title}, ${c.question.toLowerCase()}`, run: () => setSectionOpen(col) })),
-    { id: "think", label: `${THINK_ASKED}: Claude brings openings, conflicts and drift onto the board`, run: () => void askAbout([], thinkAsk(), THINK_ASKED).then(() => toast.show("Claude is thinking on the board")) },
+    { id: "think", label: `${THINK_ASKED}: Claude brings openings, conflicts and drift onto the board`, run: () => void askAbout([], thinkAsk(), THINK_ASKED).then(() => saidAsked(THINK_ASKED)) },
     ...BOARD_LAYOUTS.map((l) => ({ id: `layout-${l}`, label: `Layout: ${LAYOUT_LABEL[l]}`, run: () => setLayout(l) })),
-    { id: "mode", label: think ? "Run the board: numbers and status back" : "Think: quiet the numbers, bring notes and ideas forward", run: () => setMode(think ? "run" : "think") },
+    ...(thinkable ? [{ id: "mode", label: think ? "Run the board: numbers and status back" : "Think: quiet the numbers, bring notes and ideas forward", run: () => setMode(think ? "run" : "think") }] : []),
     { id: "catch-up", label: `${CATCH_UP_ASKED}: Claude reads the site, the web and your tools onto the board`, run: () => void askAbout([], catchUpAsk(), CATCH_UP_ASKED) },
     ...([
       [WIDGET.sources, "Sources"],
@@ -1088,6 +1095,7 @@ export function ProductView({
       } else f();
     };
     if (c.kind === "layout") setLayout(c.layout);
+    else if (c.kind === "mode" && c.mode === "think" && !thinkable) said = "Nothing to think with yet: Think brings ideas and notes forward, and this board has none";
     else if (c.kind === "mode") setMode(c.mode);
     else if (c.kind === "tidy") onCanvas(() => canvas.current?.tidy());
     else if (c.kind === "fit") onCanvas(() => canvas.current?.fit());
@@ -1602,7 +1610,8 @@ export function ProductView({
   const setLinkKind = (e: { from: string; to: string }, kind: string | null) =>
     commit({ ...prod, edges: prod.edges.map((x) => (x.from === e.from && x.to === e.to ? { from: x.from, to: x.to, ...(kind ? { label: kind } : {}) } : x)) }, kind ? `Marked the link “${kind}”` : "Cleared the link's kind", true);
 
-  // While Claude works, the cursor sits on what it's working on.
+  // A cursor means an agent is here now: it shows only while one works (a running ask, show_working, presence),
+  // on what it's working on, and never after it has gone.
   const working = running[0] ?? null;
   // An agent answering over MCP says where it is (show_working): on an open request, or with none.
   const saying = working ?? ws.requests.find((r) => r.status === "open" && r.on?.length && r.progress) ?? null;
@@ -1611,8 +1620,6 @@ export function ProductView({
     ? { on: saying.on?.length ? saying.on : saying.selection, label: `Claude · ${saying.progress || saying.steps.at(-1) || "reading"}`.slice(0, 48), color: agentColor("Claude") }
     : present
       ? { on: present.on, label: `${present.who === "Claude Code" ? "Claude" : present.who} · ${present.doing}`.slice(0, 48), color: agentColor(present.who) }
-      : ghosts?.size
-      ? { on: last?.added ?? [], label: agentLabel === "Claude Code" ? "Claude" : agentLabel, color: agentColor(agentLabel) }
       : null;
   // A link between two cards that each have a number carries the share that got through.
   const latest = (id: string) => leadOf(ws.readings[id]);
@@ -1726,7 +1733,10 @@ export function ProductView({
       } catch {
         return;
       }
+      // Tract lays it out, not you: Activity says so.
+      tidyingForYou.current = true;
       canvas.current.tidy();
+      tidyingForYou.current = false;
     }, 400);
     return () => window.clearTimeout(t);
   }, [unsorted, layoutKey]);
@@ -2248,10 +2258,10 @@ export function ProductView({
               </>
             )}
           </div>
-          {/* The same board four ways, and whether you're thinking on it or running it. */}
+          {/* The same board four ways, and whether you're thinking on it or running it (once there's an idea or note to think with). */}
           <div className="flex items-center gap-2">
             <SegmentedControl label="Layout" value={layout} options={BOARD_LAYOUTS.map((l) => ({ value: l, label: LAYOUT_LABEL[l] }))} onValueChange={setLayout} />
-            <SegmentedControl<BoardMode> label="Mode" value={mode} options={[{ value: "think", label: "Think" }, { value: "run", label: "Run" }]} onValueChange={setMode} />
+            {thinkable && <SegmentedControl<BoardMode> label="Mode" value={think ? "think" : "run"} options={[{ value: "think", label: "Think" }, { value: "run", label: "Run" }]} onValueChange={setMode} />}
           </div>
           <div className="flex min-w-0 items-center justify-end gap-1.5">
             {running.length > 0 && (
@@ -2371,6 +2381,8 @@ export function ProductView({
                   laneHead={(col) => {
                     const c = COLUMNS[col];
                     if (!c) return null;
+                    // Thinking quiets the numbers: the section keeps its question, not how it's measured.
+                    if (think) return { question: c.question, dot: AREA_BG[c.area], onOpen: () => setSectionOpen(col) };
                     const s = sectionStats(ws, sectionNodes(col));
                     return { question: c.question, dot: AREA_BG[c.area], stats: statsWords(s), measured: [s.measured, s.cards], onOpen: () => setSectionOpen(col) };
                   }}
@@ -2534,13 +2546,13 @@ export function ProductView({
                 busy={busy}
                 onAsk={(sel, instruction, asked) => {
                   void askAbout(sel, instruction, asked);
-                  toast.show(`Asked Claude: ${asked}`);
+                  saidAsked(asked);
                 }}
                 onOpenCard={openFromSection}
                 onTools={onTools}
                 onCatchUp={() => {
                   void askAbout([], catchUpAsk(), CATCH_UP_ASKED);
-                  toast.show(`Asked Claude: ${CATCH_UP_ASKED}`);
+                  saidAsked(CATCH_UP_ASKED);
                 }}
               />
             );

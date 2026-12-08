@@ -2,7 +2,7 @@
 // longer or about moving cards is for Claude.
 
 import { describe, expect, it } from "vitest";
-import { boardCommand } from "../src/core/boardcommand.ts";
+import { boardCommand, canThink } from "../src/core/boardcommand.ts";
 
 const SECTIONS = ["Market", "Product", "Presence", "Distribution", "Growth"];
 
@@ -30,5 +30,18 @@ describe("boardCommand", () => {
     expect(boardCommand("Why does the flow from Reddit stall at signup?")).toBeNull();
     expect(boardCommand("market", [])).toBeNull();
     expect(boardCommand("")).toBeNull();
+  });
+});
+
+// Think is offered only when there's something to think with.
+describe("canThink", () => {
+  it("is off for a board of live cards, where Think would look just like Run", () => {
+    expect(canThink([])).toBe(false);
+    expect(canThink([{ kind: "audience", status: "live" }, { kind: "surface", status: "building" }])).toBe(false);
+  });
+
+  it("is on once the board holds an idea or a note", () => {
+    expect(canThink([{ kind: "audience", status: "live" }, { kind: "surface", status: "idea" }])).toBe(true);
+    expect(canThink([{ kind: "audience", status: "live" }, { kind: "note" }])).toBe(true);
   });
 });

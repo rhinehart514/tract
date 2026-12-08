@@ -1128,11 +1128,18 @@ describe("What you shipped", () => {
     const repo = mkdtempSync(join(tmpdir(), "tract-git-"));
     const git = (...a: string[]) => execFileSync("git", ["-C", repo, ...a], { stdio: "ignore", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" } });
     git("init", "-q");
+    writeFileSync(join(repo, "shop.tract"), "product: shop\n");
+    git("add", ".");
+    git("commit", "-q", "-m", "Start following");
     for (const m of ["Add receipts for every change", "chore: bump deps", "test: cover receipts", "Let owners undo a change"]) {
       writeFileSync(join(repo, "f.txt"), m);
       git("add", ".");
       git("commit", "-q", "-m", m);
     }
+    // Saving the go-to-market itself (the .tract file alone) is not shipped work.
+    writeFileSync(join(repo, "shop.tract"), "product: shop\nbet: x\n");
+    git("add", ".");
+    git("commit", "-q", "-m", "after first open");
     const r = unannounced(repo, null);
     expect(r.problem).toBeNull();
     expect(r.commits.map((c) => c.subject)).toEqual(["Let owners undo a change", "Add receipts for every change"]);
@@ -1190,6 +1197,17 @@ describe("Delivering over HTTP", () => {
     expect((await call(app, "POST", `${base}/delivered`, { via: "fax" })).status).toBe(400);
     expect((await call(app, "POST", `${base}/delivered`, { via: "copied" })).status).toBe(200);
     expect((await gtm.assets.list("alpha")).find((a) => a.id === "h")?.delivered?.via).toBe("copied");
+  });
+
+  it("credits the app's own first-open layout to Tract, and your edits to you", async () => {
+    const app = createApp(gtm);
+    const board = await gtm.truth.architecture("alpha");
+    const tidied = { ...board, frames: [{ id: "lane-0", label: "Market", at: [0, 0] as [number, number], size: [400, 300] as [number, number] }] };
+    expect((await call(app, "PUT", "/api/products/alpha/architecture", { architecture: tidied, base: board, by: "tract" })).status).toBe(200);
+    expect((await gtm.workspace("alpha")).activity[0]?.who).toBe("Tract");
+    const moved = { ...tidied, frames: [...tidied.frames, { id: "frame-2", label: "Mine", at: [900, 0] as [number, number], size: [200, 200] as [number, number] }] };
+    expect((await call(app, "PUT", "/api/products/alpha/architecture", { architecture: moved, base: tidied })).status).toBe(200);
+    expect((await gtm.workspace("alpha")).activity[0]?.who).toBe("you");
   });
 
   it("drops the routes for sending, batches, accounts, results, keyword finds and drafts", async () => {

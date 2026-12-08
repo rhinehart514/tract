@@ -2,8 +2,8 @@
 // published, read straight from git. Only work since Tract started following the product counts:
 // the commit that added its .tract file and everything before it is the product's history, not news
 // (a five-year-old repo would otherwise open on "50+ changes"). A .tract file not committed yet
-// counts from when it was written. Merges and housekeeping (chore, tests, ci, formatting,
-// dependency bumps) are left out: they're not news to a buyer.
+// counts from when it was written. Merges, housekeeping (chore, tests, ci, formatting,
+// dependency bumps) and commits that only touch the .tract file are left out: they're not news to a buyer.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
@@ -16,6 +16,9 @@ export interface Shipped {
 }
 
 const HOUSEKEEPING = /^(chore|test|tests|ci|build|style|refactor|wip|lint|format|deps?|bump|typo|revert|merge)\b|^merge (pull request|branch)/i;
+// A commit that only touched the go-to-market itself (the .tract file, and the .ignore that keeps it
+// out of search) changed nothing a buyer can use.
+const gtmOnly = (files: string[]): boolean => files.length > 0 && files.every((f) => f.endsWith(".tract") || f === ".ignore" || f.endsWith("/.ignore"));
 // Enough for a changelog entry; older work was either announced or isn't news any more.
 const MAX = 50;
 
@@ -75,15 +78,18 @@ export const unannounced = (repo: string, since: string | null): { commits: Ship
   if (!existsSync(join(repo, ".git"))) return { commits: [], problem: null };
   let out: string;
   try {
-    out = execFileSync("git", ["-C", repo, "log", "--no-merges", ...sinceArgs(repo, since), "--format=%h%x1f%s%x1f%cI", "-n", String(MAX * 2)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000 });
+    out = execFileSync("git", ["-C", repo, "log", "--no-merges", ...sinceArgs(repo, since), "--format=%x1e%h%x1f%s%x1f%cI", "--name-only", "-n", String(MAX * 2)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000, maxBuffer: 16 * 1024 * 1024 });
   } catch (e) {
     return { commits: [], problem: `Couldn't read git history: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}` };
   }
   const commits = out
-    .split("\n")
-    .map((l) => l.split("\x1f"))
-    .filter((p): p is [string, string, string] => p.length === 3 && Boolean(p[0]))
-    .map(([sha, subject, at]) => ({ sha, subject: subject.trim(), at }))
+    .split("\x1e")
+    .map((rec) => {
+      const [head = "", ...names] = rec.split("\n");
+      return { parts: head.split("\x1f"), files: names.map((f) => f.trim()).filter(Boolean) };
+    })
+    .filter((r) => r.parts.length === 3 && Boolean(r.parts[0]) && !gtmOnly(r.files))
+    .map(({ parts: [sha = "", subject = "", at = ""] }) => ({ sha, subject: subject.trim(), at }))
     .filter((c) => c.subject && !HOUSEKEEPING.test(c.subject))
     .slice(0, MAX);
   return { commits, problem: null };
