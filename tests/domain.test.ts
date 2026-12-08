@@ -1056,11 +1056,18 @@ describe("What you shipped", () => {
     const repo = mkdtempSync(join(tmpdir(), "tract-git-"));
     const git = (...a: string[]) => execFileSync("git", ["-C", repo, ...a], { stdio: "ignore", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" } });
     git("init", "-q");
+    writeFileSync(join(repo, "shop.tract"), "product: shop\n");
+    git("add", ".");
+    git("commit", "-q", "-m", "Start following");
     for (const m of ["Add receipts for every change", "chore: bump deps", "test: cover receipts", "Let owners undo a change"]) {
       writeFileSync(join(repo, "f.txt"), m);
       git("add", ".");
       git("commit", "-q", "-m", m);
     }
+    // Saving the go-to-market itself (the .tract file alone) is not shipped work.
+    writeFileSync(join(repo, "shop.tract"), "product: shop\nbet: x\n");
+    git("add", ".");
+    git("commit", "-q", "-m", "after first open");
     const r = unannounced(repo, null);
     expect(r.problem).toBeNull();
     expect(r.commits.map((c) => c.subject)).toEqual(["Let owners undo a change", "Add receipts for every change"]);
