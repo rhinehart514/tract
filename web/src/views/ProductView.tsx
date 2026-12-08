@@ -39,7 +39,7 @@ import { slugify } from "@core/text.ts";
 import { realDrop } from "@core/noise.ts";
 import { countsItself } from "@core/binding.ts";
 import { Above, AboveLine, BAR_INPUT, type Command } from "./board/Bar";
-import { cardTag, LANE_COPY, laneSlot, PLACEABLE } from "./board/lanes";
+import { ALSO_HERE, cardTag, GROWTH, groupTitle, HEAD_GROUP, LANE_COPY, laneOfKind, laneSlot, ownHostOf, placeOf, PLACEABLE, sectionKind as sectionKindAt, sectionOfFrame } from "./board/lanes";
 import { rebase } from "@core/architecture.ts";
 import type { AgentRequest, ArchEdge, ArchNode, Architecture, BoardFrame, Asset, AssetKind, BoardChange, GtmCheck, GtmChecks, NodeKind, NodeStatus, Offer, Snapshot, Workspace } from "@core/types.ts";
 import { modalOpen, typing } from "@/components/patterns/FloatPanel";
@@ -137,9 +137,6 @@ function KeysList() {
   );
 }
 
-// The board's widgets sit in Growth: the section that asks whether the business is growing.
-const GROWTH = COLUMNS.findIndex((c) => c.title === "Growth");
-const DISTRIBUTION = COLUMNS.findIndex((c) => c.title === "Distribution");
 // How each kind reads zoomed out, before its name is read: its shape and its icon. A channel is a
 // place off the product's own site (sectionKind), so it's Distribution's, drawn as a pill.
 const FACE_OF_KIND: Partial<Record<string, Pick<CardFace, "shape" | "icon">>> = {
@@ -153,20 +150,6 @@ const FACE_OF_KIND: Partial<Record<string, Pick<CardFace, "shape" | "icon">>> = 
   loop: { shape: null, icon: Repeat },
   conversion: { shape: null, icon: MousePointerClick },
 };
-// The groups a section holds that aren't a stored kind: Distribution's channels and Growth's bet,
-// at the head of their section.
-const groupTitle = (col: number, group: number): string | null => (group === 99 ? "Also here" : group < 0 ? (col === DISTRIBUTION ? "Channels" : col === GROWTH ? "Bet" : null) : (COLUMNS[col]?.groups[group]?.title ?? null));
-// Which section a frame is: one Tidy made (lane-N), one given a section's colour, or one named for it.
-// A frame is a region; the cards inside it are that section's, whatever their kind.
-const sectionOfFrame = (f: BoardFrame): number | null => {
-  const byArea = f.area ? COLUMNS.findIndex((c) => c.area === f.area) : -1;
-  if (byArea >= 0) return byArea;
-  // Only a lane that is one of the five: an older board's "lane-5" was its Notes, not a section.
-  const lane = f.id.startsWith("lane-") ? Number(f.id.slice(5)) : -1;
-  if (Number.isInteger(lane) && lane >= 0 && lane < COLUMNS.length) return lane;
-  const byName = COLUMNS.findIndex((c) => c.title.toLowerCase() === f.label.trim().toLowerCase());
-  return byName >= 0 ? byName : null;
-};
 // The lane names boards had before the five sections (the Map's Who / Where / Proof / Pay). A
 // section still wearing one shows, and is saved with, its section's own name, so its name and its
 // question agree. A name you gave it yourself stays.
@@ -176,7 +159,6 @@ const namedForSection = (f: BoardFrame): BoardFrame => {
   const c = col === null ? undefined : COLUMNS[col];
   return c && OLD_LANE_NAMES.has(f.label.trim().toLowerCase()) ? { ...f, label: c.title } : f;
 };
-const hostOf = (url: string | undefined): string | null => (url ? (/^https?:\/\/(?:www\.)?([^/:?#]+)/i.exec(url)?.[1]?.toLowerCase() ?? null) : null);
 // A section's width on the canvas (FreeCanvas lays sections out at this pitch).
 const LANE_W = 388;
 // The words ⌘K finds a card by besides its name: its line, its address, what goes on its list,
@@ -1288,6 +1270,9 @@ export function ProductView({
       </div>
     );
   };
+  // A card's section and group, one answer for the phone's lanes and the wide board (placeOf, board/lanes.ts).
+  const ownHost = ownHostOf(prod.nodes);
+  const placed = (n: ArchNode) => placeOf(n, prod.frames, ownHost);
   const lists = (
     <ol className="grid gap-y-8 px-4 pt-5 pb-20">
       {COLUMNS.map((col) => (
@@ -1297,17 +1282,23 @@ export function ProductView({
             {col.title}
             <span className="text-xs font-normal text-muted-foreground">{col.question}</span>
           </h2>
-          {col.groups.map((g, gi) => {
-            const here = cards.filter((c) => c.node.kind === g.kind);
-            if (gi > 0 && here.length === 0) return null;
+          {/* The same sections and groups as the wide board (placeOf): a card sits in the section
+              whose region holds it, else where its kind belongs; a page off the product's own site
+              is one of Distribution's channels. */}
+          {[HEAD_GROUP, ...col.groups.map((_, gi) => gi), ALSO_HERE].map((gi, i, all) => {
+            const ci = COLUMNS.indexOf(col);
+            const here = cards.filter((c) => c.node.kind !== "note" && placed(c.node)[0] === ci && placed(c.node)[1] === gi);
+            if (gi !== 0 && here.length === 0) return null;
+            const title = groupTitle(ci, gi);
+            const many = col.groups.length > 1 || all.some((g) => g !== gi && g !== 0 && cards.some((c) => c.node.kind !== "note" && placed(c.node)[0] === ci && placed(c.node)[1] === g));
             return (
-              <div key={g.kind} className={cn("space-y-2", gi > 0 && "pt-3")}>
-                {col.groups.length > 1 && <h3 className="px-1 text-sm text-muted-foreground">{g.title}</h3>}
+              <div key={gi} className={cn("space-y-2", i > 0 && gi !== 0 && "pt-3")}>
+                {many && title && <h3 className="px-1 text-sm text-muted-foreground">{title}</h3>}
                 {here.length > 0 && (
                   <ul className="space-y-2">
                     {/* Under its group's heading a card doesn't need the group's name again. */}
                     {here.map((c) => (
-                      <li key={c.node.id}>{cardView(c, true)}</li>
+                      <li key={c.node.id}>{cardView(c, gi !== ALSO_HERE)}</li>
                     ))}
                   </ul>
                 )}
@@ -1382,17 +1373,8 @@ export function ProductView({
 
   // ---------------------------------------------------------------- the board's own widgets
 
-  // Which section a card belongs in. A page on the product's own site is Presence; a place
-  // elsewhere (a newsletter, a group, another site) is a channel, so it's Distribution.
-  const ownHost = (() => {
-    const hosts = prod.nodes.filter((n) => n.kind === "surface").flatMap((n) => hostOf(n.url) ?? []);
-    const count = new Map<string, number>();
-    for (const h of hosts) count.set(h, (count.get(h) ?? 0) + 1);
-    return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-  })();
-  const sectionKind = (n: ArchNode): NodeKind => (n.kind === "surface" && (!n.url || hostOf(n.url) !== ownHost) ? ("channel" as NodeKind) : n.kind);
-  // Which section and group a kind sits in; a section's cards, by where their kind belongs.
-  const laneOfKind = (k: NodeKind): [number, number] => (k === ("widget" as NodeKind) ? [GROWTH, -1] : k === ("channel" as NodeKind) ? [DISTRIBUTION, -1] : laneSlot(k));
+  // What a card is for placing it: a page off the product's own site is a channel (Distribution).
+  const sectionKind = (n: ArchNode): NodeKind => sectionKindAt(n, ownHost);
   // A step picked in a section's sheet: the sheet closes on that card, centred on the board.
   const openFromSection = (id: string) => {
     setSectionOpen(null);
@@ -1400,10 +1382,7 @@ export function ProductView({
     canvas.current?.focus(id);
   };
   // A card's section is the region it sits in; a card outside every region goes by its kind.
-  const sectionAt = (n: ArchNode): number => {
-    const f = frameOf(n.at, (prod.frames ?? []).filter((x) => sectionOfFrame(x) !== null));
-    return f ? (sectionOfFrame(f) ?? laneOfKind(sectionKind(n))[0]) : laneOfKind(sectionKind(n))[0];
-  };
+  const sectionAt = (n: ArchNode): number => placed(n)[0];
   const sectionNodes = (col: number) => prod.nodes.filter((n) => n.kind !== "note" && sectionAt(n) === col);
 
   // Beside the cards, left of the first lane: the bet, the sources Tract reads, the facts, what
