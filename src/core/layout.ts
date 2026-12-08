@@ -1,10 +1,12 @@
 // Tidy (docs/adr/0023): each frame's cards packed into rows inside it, by their real size (sizeOf), and
 // the cards outside every frame packed the same way to the right of the frames. A card a person placed
 // by hand (pinned) stays where it is and the rest pack around it. A comment sits right after what it's
-// on. A frame grows taller when its cards need the room; it never shrinks or moves. Pure: board in,
-// positions and frames out.
+// on. A frame grows taller when its cards need the room; it never shrinks or moves. A race (core/race.ts)
+// is one block: its arms stay where the fork put them, side by side, its comments sit under the arms, its
+// frame grows to wrap them, and no other card is packed into it. Pure: board in, positions and frames out.
 
 import { frameOf, sizeOf, type Point } from "./cards.ts";
+import { hullOf, RACE_PAD, RACE_TOP } from "./race.ts";
 import type { ArchNode, Architecture, BoardFrame } from "./types.ts";
 
 export interface TidyOptions {
@@ -24,6 +26,7 @@ export interface Tidied {
 }
 
 type Box = { x: number; y: number; w: number; h: number };
+const frameBox = (f: BoardFrame): Box => ({ x: f.at[0], y: f.at[1], w: f.size[0], h: f.size[1] });
 const hits = (a: Box, b: Box, gap: number): boolean => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
 
 // Rows from left to right inside [x0, x0 + width), clear of what's fixed; returns each card's place
@@ -75,24 +78,47 @@ export const tidy = (board: Architecture, pinned: ReadonlySet<string> = new Set(
   const o = { ...DEFAULTS, ...options };
   const frames = (board.frames ?? []).map((f) => ({ ...f, at: [...f.at] as Point, size: [...f.size] as Point }));
   const byId = new Map(board.nodes.map((n) => [n.id, n]));
-  // The frame each card belongs to: a comment follows what it's on, every other card the frame its corner is in.
+  // Race frames: the frames some card races in. Only their own cards and comments go in them.
+  const races = new Set(board.nodes.flatMap((n) => (n.race && frames.some((f) => f.id === n.race?.race) ? [n.race.race] : [])));
+  const plain = frames.filter((f) => !races.has(f.id));
+  // The frame each card belongs to: a comment follows what it's on, a race's card its race, every other
+  // card the plain frame its corner is in.
   const home = (n: ArchNode, seen = new Set<string>()): string | null => {
+    if (n.race && races.has(n.race.race)) return n.race.race;
     if (n.kind === "note" && n.on && !seen.has(n.id)) {
       if (frames.some((f) => f.id === n.on)) return n.on;
       const target = byId.get(n.on);
       if (target) return home(target, seen.add(n.id));
     }
-    return n.at ? (frameOf({ frames }, n.at)?.id ?? null) : null;
+    return n.at ? (frameOf({ frames: plain }, n.at)?.id ?? null) : null;
   };
   const fixed: Box[] = board.nodes.filter((n) => pinned.has(n.id) && n.at).map((n) => {
     const [w, h] = sizeOf(n);
     const p = n.at as Point;
     return { x: p[0], y: p[1], w, h };
   });
-  const moving = board.nodes.filter((n) => !pinned.has(n.id));
   const at: Record<string, Point> = {};
-  // Inside each frame, smallest first, so a frame inside another keeps its own cards.
-  for (const f of [...frames].sort((a, b) => a.size[0] * a.size[1] - b.size[0] * b.size[1])) {
+  // Each race first, as one block: its arms stay put, its comments go under them, and its frame grows to
+  // wrap them all. Then the whole race frame is fixed, so nothing else is packed into it.
+  const raced = new Set<string>();
+  for (const f of frames.filter((x) => races.has(x.id))) {
+    const arms = board.nodes.filter((n) => n.race?.race === f.id && n.at);
+    const notes = ordered(board.nodes.filter((n) => !n.race && !pinned.has(n.id) && home(n) === f.id));
+    for (const n of [...arms, ...notes]) raced.add(n.id);
+    const [x, y, w, h] = hullOf(arms);
+    const below = notes.length ? pack(notes, x, y + h + o.gap, Math.max(w, ...notes.map((n) => sizeOf(n)[0])), [...fixed, ...arms.map((n) => ({ x: (n.at as Point)[0], y: (n.at as Point)[1], w: sizeOf(n)[0], h: sizeOf(n)[1] }))], o) : null;
+    if (below) Object.assign(at, below.at);
+    const right = Math.max(x + w, ...notes.map((n) => (below?.at[n.id]?.[0] ?? 0) + sizeOf(n)[0]));
+    const bottom = below ? below.bottom : y + h;
+    const x0 = Math.min(f.at[0], Math.round(x - RACE_PAD));
+    const y0 = Math.min(f.at[1], Math.round(y - RACE_TOP));
+    f.size = [Math.max(f.at[0] + f.size[0], Math.round(right + RACE_PAD)) - x0, Math.max(f.at[1] + f.size[1], Math.round(bottom + RACE_PAD)) - y0];
+    f.at = [x0, y0];
+    fixed.push(frameBox(f));
+  }
+  const moving = board.nodes.filter((n) => !pinned.has(n.id) && !raced.has(n.id));
+  // Inside each plain frame, smallest first, so a frame inside another keeps its own cards.
+  for (const f of [...plain].sort((a, b) => a.size[0] * a.size[1] - b.size[0] * b.size[1])) {
     const mine = ordered(moving.filter((n) => home(n) === f.id));
     if (!mine.length) continue;
     const width = Math.max(f.size[0] - o.pad * 2, ...mine.map((n) => sizeOf(n)[0]));
@@ -105,7 +131,7 @@ export const tidy = (board: Architecture, pinned: ReadonlySet<string> = new Set(
   if (loose.length) {
     const right = frames.length ? Math.max(...frames.map((f) => f.at[0] + f.size[0])) + o.gap * 2 : 0;
     const top = frames.length ? Math.min(...frames.map((f) => f.at[1])) : 0;
-    Object.assign(at, pack(loose, right, top, o.looseWidth, [...fixed, ...frames.map((f) => ({ x: f.at[0], y: f.at[1], w: f.size[0], h: f.size[1] }))], o).at);
+    Object.assign(at, pack(loose, right, top, o.looseWidth, [...fixed, ...frames.map(frameBox)], o).at);
   }
   return { at, frames };
 };
