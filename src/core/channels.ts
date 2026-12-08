@@ -60,8 +60,9 @@ const email: Channel = {
 
 // X and Bluesky are where a post goes unless it's named for somewhere else (a Show HN, a Facebook group, a text).
 const socialToo = (meant: string[]): boolean => meant.includes("X") || meant.includes("Bluesky") || meant.every((m) => m === "X" || m === "Bluesky");
-// A Hacker News story's title is the copy's title; with none, its first line.
-const hnTitle = (t: CopyText): string => (t.title.trim() || (t.body.trim().split("\n")[0] ?? "")).trim();
+// A Hacker News story's title is the copy's title. With none yet, there's nothing to measure, and you
+// type it on HN's own form.
+const hnTitle = (t: CopyText): string => t.title.trim();
 const firstLink = (body: string): string => (body.match(/https?:\/\/[^\s)>\]<"']+/)?.[0] ?? "").replace(/[.,;:!?'"]+$/, "");
 
 // A text counts the way phones do: plain GSM characters fit 160 (the extension ones take two), and one
@@ -95,7 +96,7 @@ const post: Channel = {
   limits: (t, meant = []) => [
     ...(socialToo(meant) ? [limit("post", "post_len", xLength(t.body), meant)] : []),
     ...(meant.includes("Bluesky") ? [limit("post", "bluesky_len", graphemes(t.body), meant)] : []),
-    ...(meant.includes("Hacker News") ? [limit("post", "hn_title_len", hnTitle(t).length, meant)] : []),
+    ...(meant.includes("Hacker News") && hnTitle(t) ? [limit("post", "hn_title_len", hnTitle(t).length, meant)] : []),
     ...(meant.includes("Facebook group") ? [limit("post", "facebook_len", t.body.length, meant)] : []),
     ...(meant.includes("Text message") ? [textFits(t.body)] : []),
   ],
