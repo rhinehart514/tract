@@ -8,6 +8,7 @@
 //   Copy delivered (a reply sent) ─────────────▶ Live Signal (the finds it answers, answered)
 
 import { resolveCards } from "./core/cards.ts";
+import { createRunReviews, createViews, type BoardViews, type RunReview } from "./canvas/view.ts";
 import { basename } from "node:path";
 import { checkpointsOf, checkpointWords, chanceShort, nextCheckpoint, paceInput, paceOf, paceWords, perWeek, primaryOf } from "./core/bet.ts";
 import { bindingOf, boundWords, countBet, countsItself, countsProducts, proposeBinding, type BoundCount, type CountProposal } from "./core/binding.ts";
@@ -158,6 +159,9 @@ export interface Gtm {
   // items in one list, with the portfolio rows, read once.
   home(today?: string): Promise<{ products: PortfolioRow[]; decisions: Decision[] }>;
   close(): Promise<void>;
+  // What the person is looking at in the app, and one run's review (src/canvas/view.ts).
+  views: BoardViews;
+  reviewRun(product: string, run: string): Promise<RunReview | null>;
 }
 
 // Every word that goes out, in the .tract file. Agents only suggest; a person approves,
@@ -1179,5 +1183,15 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       return { row: e.row, source: e.source, summary: { id: p.id, name: p.name, dir: p.dir, ...e.summary } };
     },
     close: () => db.close(),
+    views: createViews(db),
+    reviewRun: (product, run) =>
+      createRunReviews(db, {
+        runs: async (p) => activity.runs(p, await truth.history(p), 40),
+        offer: (p) => truth.offer(p),
+        assets: assetsOf,
+        proposals: (p) => truth.proposals(p),
+        changes: (p) => changes.list(p),
+        board: (p) => truth.architecture(p),
+      }).review(product, run),
   };
 };

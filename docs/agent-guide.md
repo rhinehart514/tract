@@ -167,8 +167,15 @@ screenshot. The `design-verdicts` skill does this.
     (`Checkpoints` only after the ⌘K command);
   - a post's send buttons are `Approve and open X` (then `Yes, approve and open X` when a check needs vouching),
     and the `Did it go out` group with `Yes, it's out`; tests route x.com and bsky.app to an empty page;
+  - a run waiting in Activity is the `Run by <agent>` article; its `Review` button opens the `Review the run` dialog,
+    whose parts are the `On the board`, `Proposed changes`, `Suggested copy` and `Code changes` regions;
   - decisions in the Inbox are held 6 seconds with Undo in the toast before they're sent: poll the file
     with a longer timeout, or check the toast's words ("Dropped", "Accepted").
+
+- **The app tells the server what the person is looking at** (`web/src/lib/seenview.ts`, `PUT
+  /api/products/:product/view`, kept in `board_views`): get_view reads it, and place_cards puts cards there.
+  A picture of the view opens the app at `?view=x,y,zoom`, which never posts its own view or tidies the board.
+  Pictures land in `~/.local/state/tract/views/` (the newest 20 are kept).
 
 ## Where to put new knowledge
 

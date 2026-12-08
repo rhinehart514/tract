@@ -281,6 +281,13 @@ create table agent_presence (product text not null, who text not null, cards tex
 create trigger agent_presence_changed after insert or update or delete on agent_presence for each statement execute function tract_changed();
 `;
 
+// What the person is looking at in the app (src/canvas/view.ts): one short-lived row per product, read by
+// get_view while it's fresh. Not in TABLES and no trigger: the app posts it as it pans, and nothing here
+// is worth keeping across an import or pushing back to the app.
+const BOARD_VIEWS = `
+create table board_views (product text primary key, view text not null, origin text not null default '', at text not null);
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -292,4 +299,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 8, name: "portfolio rows", sql: PORTFOLIO_ROWS },
   { version: 9, name: "agent spend", sql: AGENT_SPEND },
   { version: 10, name: "agent presence", sql: PRESENCE },
+  { version: 11, name: "board views", sql: BOARD_VIEWS },
 ];

@@ -36,10 +36,54 @@ import { nextFor, placeClaims } from "../story/plain";
 import { StoryCard, type Card } from "../story/StoryCard";
 import { BetCard } from "@/components/patterns/Bet";
 import { ChangeReview } from "../board/ChangeReview";
+import { RunReviewBody } from "../board/RunReview";
+import type { RunReview } from "@/lib/api";
 import { ProofLine, Tracked } from "../things/Live";
 import { assets, bet, claims, drafting, draftWaiting, empty, outUntrue, LONG_LABEL, nodes, requests, unanswered, waiting, ws } from "./fixtures";
 
 const noop = () => undefined;
+// A run that touched every part of the review, for its gallery state. Words only: no product numbers.
+const runReview: RunReview = {
+  run: { id: "r1", agent: "Claude Code", prompt: "Lay out three hero angles", startedAt: "2026-12-04T09:58:00Z", lastAt: "2026-12-04T10:01:00Z", settled: false, changes: ["2026-12-04T09:59:00Z", "2026-12-04T10:01:00Z"] },
+  board: {
+    added: [
+      { id: "hero-owners", kind: "copy", label: "Sell your agent's work to the next fifty clients", was: null, now: "Sell your agent's work to the next fifty clients\nThe owner says yes to the exact version." },
+    ],
+    changed: [{ id: "price-card", kind: "named", label: "Price: Pilot pricing, set with you", was: "Try annual", now: "Price: Pilot pricing, set with you" }, { id: "agents", kind: "audience", label: "Agents", was: "Agents\nClaude Code and Codex users", now: "Agents\nClaude Code, Codex and Cursor users" }],
+    removed: [{ id: "old-idea", kind: "note", label: "Try a webinar", was: "Try a webinar", now: null }],
+    moved: [{ id: "home", label: "Home page", from: [0, 0], to: [320, 0] }],
+    lines: [{ from: "approval", to: "hero-owners", fromLabel: "Owner approval", toLabel: "Sell your agent's work to the next fifty clients", label: "backs", says: "The hero leads with the owner's yes", drawn: true }],
+  },
+  proposals: [
+    {
+      id: 7,
+      kind: "offer",
+      title: "Price",
+      changes: [{ what: "Price", was: "Pilot pricing, set with you", now: "One price per agency, set on the first call" }],
+      rationale: "Owners asked what it costs before booking a call.",
+      status: "open",
+      inbox: "proposal-7",
+      ripple: { copy: [{ asset: "pricing", card: null, was: "Pricing\nPilot pricing, set with you.", now: "Pricing\nOne price per agency, set on the first call.", lapses: true }], facts: [], checks: [] },
+    },
+  ],
+  copy: [
+    {
+      asset: "hero-owners",
+      kind: "hero",
+      title: "Sell your agent's work to the next fifty clients",
+      frame: "hero-desktop",
+      shown: { title: "Sell your agent's work to the next fifty clients", body: "The owner says yes to the exact version. Strelva checks it's live and keeps an undo." },
+      fit: { cut: [], belowFold: [], measured: "counted" },
+      why: "Leads with the owner's yes, which every call asked about.",
+      card: "hero-owners",
+      inbox: "copy-hero-owners",
+    },
+  ],
+  code: [
+    { id: 3, title: "Keep ?ref through checkout", status: "waiting", pr: "https://github.com/example/strelva/pull/12", inbox: "change-3" },
+    { id: 4, title: "Show the receipt link after a change", status: "proposed", pr: null, inbox: "change-4" },
+  ],
+};
 const later = () => Promise.resolve();
 const actions: GateActions = { bet: noop, openAsset: noop, ask: noop, ship: noop, count: noop };
 const edits: CardEdits = { rename: noop, setLink: noop, checkLive: later, addSaid: later, removeSaid: later, describe: noop, setStatus: noop, remove: noop };
@@ -342,6 +386,21 @@ export function Gallery() {
             </State>
             <State label="Bet that missed a checkpoint" className="max-w-[360px]">
               <BetCard product="strelva" gtm="Freelancers" bet={{ ...bet, says: "Freelancers pay $19/mo for client approvals", test: { by: "2027-01-05", pass: "10 paying freelancers" }, count: { n: 1, on: "2026-11-28" }, tally: [{ on: "2026-11-28", n: 1 }], checkpoints: [{ by: "2026-12-01", atLeast: 3 }] }} onChanged={noop} onEdit={noop} />
+            </State>
+          </div>
+        </Section>
+
+        <Section title="Review the run" note="One run as one review: its board changes with the words before and after, the proposals it filed with their ripple through the copy that names the value, the copy it suggested in its frame, its code changes with the pull request. Keep and Undo for the run at the foot.">
+          <div className="grid gap-6 md:grid-cols-2">
+            <State label="A run with every part">
+              <div className="flex h-[1240px] max-w-xl flex-col overflow-hidden rounded-panel bg-background ring-1 ring-border">
+                <RunReviewBody review={runReview} now={Date.parse("2026-12-04T10:05:00Z")} onCard={noop} onInbox={noop} onKeep={noop} onUndo={noop} busy={false} />
+              </div>
+            </State>
+            <State label="Kept, board changes only">
+              <div className="flex h-[420px] max-w-xl flex-col overflow-hidden rounded-panel bg-background ring-1 ring-border">
+                <RunReviewBody review={{ ...runReview, run: { ...runReview.run, settled: true }, proposals: [], copy: [], code: [] }} now={Date.parse("2026-12-04T10:05:00Z")} onCard={noop} onInbox={noop} onKeep={noop} onUndo={noop} busy={false} />
+              </div>
             </State>
           </div>
         </Section>

@@ -11,6 +11,9 @@ import type { Things } from "@core/things.ts";
 import type { Job, ListInfo, ListRow } from "@core/lists.ts";
 import type { Asset, AssetKind, AgentRequest, CodeChange, Bet, Connector, GtmChecks, PortfolioRow, Snapshot, You, Architecture, SurfacePreview, Workspace, Offer, ProductSummary, Proposal, Signal, State, StrategyRule } from "@core/types.ts";
 import type { AppType } from "../../../src/server/http.ts";
+import type { BoardView, RunReview } from "../../../src/canvas/view.ts";
+
+export type { BoardView, RunReview };
 
 export type Spend = { daily: number; spent: number; held: number; left: number };
 export type Portfolio = { you: You; products: PortfolioRow[]; decisions: Decision[]; budget: Spend };
@@ -157,6 +160,9 @@ export const api = {
   startBlank: (dir: string): Promise<{ product: string }> => call(r.start.blank.$post({ json: { dir } })),
   start: (dir: string): Promise<StartState> => call(r.start.$post({ json: { dir } })),
   startState: (dir: string): Promise<StartState> => call(r.start.$get({ query: { dir } })),
+  // What the person is looking at, for get_view; and one run's review sheet (src/canvas/view.ts).
+  setView: (product: string, view: BoardView): Promise<{ ok: true }> => call(r.products[":product"].view.$put({ param: { product }, json: view })),
+  runReview: (product: string, run: string): Promise<RunReview> => call(r.products[":product"].runs[":run"].review.$get({ param: { product, run } })),
 };
 
 // "5m ago", or "just now", for a sentence.

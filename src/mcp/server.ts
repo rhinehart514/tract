@@ -26,6 +26,7 @@ import { registerClaimTools } from "./claims.ts";
 import { registerSubjectTools } from "./subjects.ts";
 import { peopleScope } from "./scope.ts";
 import { registerThinkTools } from "./think.ts";
+import { registerViewTools } from "./view.ts";
 
 // What get_architecture can return in full; by default the latest few of each.
 const ARCH_DETAIL = ["results", "requests", "history"] as const;
@@ -46,6 +47,7 @@ Thinking on the board with the person:
 - Place an opening with draw_line kind opening and comment_on_board with an act; flag a conflict with draw_line kind conflicts, its says naming the disagreement; ask about drift with comment_on_board ("new intent, or a detour?").
 - When several of the person's notes are one idea, group_notes. Answer a note with comment_on_board on it.
 - While you work, show_working says on the board what you're doing and where.
+- get_view shows what the person is looking at (picture: true for a PNG of it); place_cards puts new cards there without landing on anything; bind_card points one of your cards at a value, copy, fact or number.
 You never approve copy, confirm facts, keep your own changes or send anything; the person does that in the app.`;
 
 const text = (v: unknown) => ({ content: [{ type: "text" as const, text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });
@@ -96,6 +98,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
   registerClaimTools(server, gtm, { who, logRun: run });
   registerSubjectTools(server, gtm, { who, logRun: run });
   registerThinkTools(server, gtm, people, { who, runOf, logRun: run });
+  registerViewTools(server, gtm, { who, runOf, logRun: run });
 
   // ------------------------------------------------------------------ start
 
@@ -362,7 +365,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     {
       title: "Get the board",
       description:
-        "How the product reaches people, as a graph: audiences, intents, surfaces (owned, programmatic, external, machine, embedded, generated, human, emergent), value, conversions, loops, partners and competitors, with edges between them. Audience, competitor and partner cards reference a subject (subject: its id, from get_subjects): their label, line and url are the subject's, so renaming one renames the subject everywhere, and deleting the card leaves the subject. A surface's audience is a subject id; subjects lists them all. Each card says who wrote it (by: you or claude), and may set its shape (entity, quote, page, metric, bet, statement, stage, channel, container, note) and area (portfolio, intelligence, strategy, distribution, creative, revenue, customer, experiments, operations); unset, both follow from its words and kind. Frames are named regions the person drew; a card is in the frame that holds its top-left corner. The product's file holds several GTMs as pages: this is the open one (page, pages). Also returns evidence (signal ids per card), numbers, briefs and your last changes.",
+        "How the product reaches people, as a graph: audiences, intents, surfaces (owned, programmatic, external, machine, embedded, generated, human, emergent), value, conversions, loops, partners and competitors, with edges between them. Audience, competitor and partner cards reference a subject (subject: its id, from get_subjects): their label, line and url are the subject's, so renaming one renames the subject everywhere, and deleting the card leaves the subject. A surface's audience is a subject id; subjects lists them all. Each card says who wrote it (by: you or claude), and may set its shape (entity, quote, page, metric, bet, statement, stage, channel, container, note) and area (portfolio, intelligence, strategy, distribution, creative, revenue, customer, experiments, operations); unset, both follow from its words and kind. Frames are named regions the person drew; a card is in the frame that holds its top-left corner. The product's file holds several GTMs as pages: this is the open one (page, pages). Also returns evidence (signal ids per card), numbers, briefs and your last changes. cards is every card as it reads: value, copy, fact and number cards with the words, frame fit and numbers of what they point at, so you don't resolve them yourself.",
       inputSchema: z.object({
         product: z.string(),
         detail: z.array(z.enum(ARCH_DETAIL)).optional().describe("Also return these in full: results (every result by ref of the last 30 days, up to 500), requests (every request), history (every change). By default each comes as its latest few and a count, so the board reads the same size however busy the product is."),
