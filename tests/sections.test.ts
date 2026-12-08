@@ -1,7 +1,7 @@
 // A section's health from what Tract holds: numbers added up by label, lists, results, blind spots.
 import { describe, expect, it } from "vitest";
 import { catchUpAsk, sectionAsk } from "../src/core/asks.ts";
-import { sectionStats, statsWords } from "../src/core/sections.ts";
+import { hasNews, sectionStats, statsWords } from "../src/core/sections.ts";
 import type { ArchNode, Reading, Workspace } from "../src/core/types.ts";
 
 const node = (id: string, kind: ArchNode["kind"] = "surface", status: ArchNode["status"] = "live"): ArchNode => ({ id, kind, label: id, status });
@@ -27,6 +27,9 @@ describe("a section's health", () => {
     const s = sectionStats(ws(), [node("x"), node("y"), node("n", "note")]);
     expect(s.cards).toBe(2);
     expect(statsWords(s)).toBe("Nothing measured yet");
+    // On the board at rest a quiet section shows its name and question, not an empty bar.
+    expect(hasNews(s)).toBe(false);
+    expect(hasNews(sectionStats(ws({ readings: { x: [reading("x", "Visits", 3, null, [3])] } }), [node("x")]))).toBe(true);
   });
 
   it("asks about a section and catches up within the request's 2,000 characters, without sending", () => {

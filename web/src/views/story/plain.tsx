@@ -238,35 +238,88 @@ export const CAPABILITIES: { id: Capability; label: string }[] = [
   { id: "measure", label: "Measure" },
 ];
 
-export function powersFor(n: ArchNode): Record<Capability, Ask> {
+// Each card says the four in its own verbs: what Claude would do for these people, this page,
+// this step ("Find 5 to talk to", "Count sign-ups"). The capability underneath stays the same, so
+// every card still has an Observe, an Explore, an Execute and a Measure. `channel` is a place off
+// the product's own site (Distribution's Channels): a listing, a group, a newsletter.
+export function powersFor(n: ArchNode, channel = false): Record<Capability, Ask> {
   const l = unquote(n.label);
   const url = n.url && /^https?:\/\//.test(n.url) ? n.url : null;
-  const observe = ((): string => {
-    switch (n.kind) {
-      case "audience":
-        return `Find where ${lowerFirst(l)} are and what they say about this problem, in their own words. For each real quote, call add_signal with the exact words, where it came from as source_name and source_url, then link_evidence to the card "${n.id}". Add the places they gather as cards linked to this one. Never your own summary.`;
-      case "intent":
-        return `Find where and how often people ask "${l}" (search, forums, communities). Put what you find on this card in short lines with links.`;
-      case "competitor":
-        return `Read ${l}${url ? ` (${url})` : ""} as a buyer would: what they promise, their price, what changed lately. Put three short lines on this card, with links.`;
-      case "value":
-        return `Check "${l}" against the code and our facts. Is it true today? Say what backs it, file and line.`;
-      case "surface":
-        return url ? `Read ${url} as a first-time visitor: what it says, what it promises, what's missing. Three short lines on this card.` : `Find where "${l}" lives and who is there. Put the link and one line on this card.`;
-      case "partner":
-        return `Find out who ${l} reaches and what they care about. Two short lines on this card, with links.`;
-      case "conversion":
-      case "loop":
-      case "note":
-        return `Look at what's real about "${l}" today, from the code, the live pages and the connected tools. Three short lines on this card.`;
-    }
-  })();
-  return {
-    observe: { label: "Observe", ask: observe },
-    explore: { label: "Explore", ask: `List three different ways to win with "${l}" that we aren't trying, one line each, ranked by how much each would move the bet. Add the best one as an idea card linked to "${n.id}".` },
+  const NUMBER = `Record it on this card with record_reading. Never invent a number: if nothing counts it, say exactly what would.`;
+  const explore = (what: string) => `List three ${what} we aren't trying, one line each, ranked by how much each would move the bet. Add the best one as an idea card linked to "${n.id}".`;
+  const generic: Record<Capability, Ask> = {
+    observe: { label: "Observe", ask: `Look at what's real about "${l}" today, from the code, the live pages and the connected tools. Three short lines on this card.` },
+    explore: { label: "Explore", ask: explore(`different ways to win with "${l}"`) },
     execute: { label: "Execute", ask: `Make the one most useful change for "${l}" now: a change to the board, a draft (${NOSEND}), or a change to the product's code with propose_code_change, whichever fits. Say in one line what you did. Never send or publish anything.` },
     measure: { label: "Measure", ask: `Put a number on "${l}": find what measures it in the connected tools or the code and record it on this card. Visits, sign-ups, replies or revenue, never deploys. If nothing measures it, say exactly what would.` },
   };
+  if (channel)
+    return {
+      observe: { label: "Check if it's live", ask: `Is "${l}" live${url ? ` at ${url}` : ""}? Look at it as a stranger would: are we listed or posted there, what does it say about us, and is anything out of date or broken? Three short lines on this card, with links.` },
+      explore: { label: "Places like this", ask: explore(`places like "${l}" where the same people gather`) },
+      execute: { label: "Draft the listing", ask: `Draft our listing or post for "${l}": read its rules first with get_channels, then write it in the words its readers use, true to what the product does. ${NOSEND}` },
+      measure: { label: "Count what it brings", ask: `Count what "${l}" brings: visits and sign-ups that came from it (links with ?ref, the connected tools). ${NUMBER}` },
+    };
+  switch (n.kind) {
+    case "audience":
+      return {
+        observe: { label: "What they're saying", ask: `Find where ${lowerFirst(l)} are and what they say about this problem, in their own words. For each real quote, call add_signal with the exact words, where it came from as source_name and source_url, then link_evidence to the card "${n.id}". Add the places they gather as cards linked to this one. Never your own summary.` },
+        explore: { label: "Who else feels it", ask: explore(`groups close to ${lowerFirst(l)} who might feel this problem more`) },
+        execute: { label: "Find 5 to talk to", ask: `Find five real ${lowerFirst(l)} (or the places they talk) I could reach this week, from our finds and connected tools. Save each as a find. ${NOSEND}` },
+        measure: { label: "Count them", ask: `How many ${lowerFirst(l)} are there, and how many have we reached? Use our finds, the connected tools and public sources you can cite. ${NUMBER}` },
+      };
+    case "intent":
+      return {
+        observe: { label: "Who asks this", ask: `Find where and how often people ask "${l}" (search, forums, communities). Put what you find on this card in short lines with links.` },
+        explore: { label: "Other ways they ask", ask: explore(`other ways people ask for "${l}"`) },
+        execute: { label: "Answer it", ask: `Do we have a page that answers "${l}" in those words? If not, write what it should say. ${NOSEND}` },
+        measure: { label: "How often it's asked", ask: `How often do people ask "${l}"? Use search data, forum counts or the connected tools. ${NUMBER}` },
+      };
+    case "competitor":
+      return {
+        observe: { label: "What they promise", ask: `Read ${l}${url ? ` (${url})` : ""} as a buyer would: what they promise, their price, what changed lately. Put three short lines on this card, with links.` },
+        explore: { label: "Where they're weak", ask: explore(`ways to win against ${l}`) },
+        execute: { label: "Say how we differ", ask: `How are we different from ${l}, in one line a buyer would repeat? Ground it in what our product really does. ${NOSEND}` },
+        measure: { label: "Size them up", ask: `Put numbers on ${l}: price, customers, reviews or traffic, from public sources you can cite. ${NUMBER}` },
+      };
+    case "value":
+      return {
+        observe: { label: "Is it true?", ask: `Check "${l}" against the code and our facts. Is it true today? Say what backs it, file and line.` },
+        explore: { label: "Say it sharper", ask: explore(`sharper ways to say "${l}" in a buyer's words`) },
+        execute: { label: "Find proof", ask: `Find where the code or docs prove "${l}", and propose it as a fact with the file it comes from.` },
+        measure: { label: "Does it land?", ask: `Does "${l}" land with buyers? Find replies, sign-ups or results from the pages and copy that say it. ${NUMBER}` },
+      };
+    case "surface":
+      return {
+        observe: { label: "Read it fresh", ask: url ? `Read ${url} as a first-time visitor: what it says, what it promises, what's missing. Three short lines on this card.` : `Find where "${l}" lives and who is there. Put the link and one line on this card.` },
+        explore: { label: "Other angles", ask: explore(`other angles for "${l}" (a headline, an offer, who it speaks to)`) },
+        execute: { label: "Fix what's weak", ask: `Read the code behind "${l}" and make the one change most likely to get more sign-ups, with propose_code_change. Say in one line what you changed. Never publish anything.` },
+        measure: { label: "Count visits", ask: `Count visits to "${l}" and how many go on to sign up, from the connected tools. Visits and sign-ups only, never deploys. ${NUMBER}` },
+      };
+    case "partner":
+      return {
+        observe: { label: "Who they reach", ask: `Find out who ${l} reaches and what they care about. Two short lines on this card, with links.` },
+        explore: { label: "Partners like them", ask: explore(`partners like ${l} who reach the same people`) },
+        execute: { label: "Write the first message", ask: `Write the first message I'd send ${l} to work together: why they'd care, in their terms, and what I'd ask for. ${NOSEND}` },
+        measure: { label: "Count their reach", ask: `How many people does ${l} reach, and how many came to us from them? ${NUMBER}` },
+      };
+    case "conversion":
+      return {
+        observe: { label: "Where people stop", ask: `Where do people drop off before or at "${l}"? Use the connected tools and the code, and put what you find on this card.` },
+        explore: { label: "Ways to get more", ask: explore(`ways to get more people through "${l}"`) },
+        execute: { label: "Fix the biggest leak", ask: `Find the biggest leak at "${l}" in the code and fix it with propose_code_change. Say in one line what you changed. Never publish anything.` },
+        measure: { label: "Count sign-ups", ask: `Count sign-ups through "${l}", this week and the week before, from the connected tools or the database. ${NUMBER}` },
+      };
+    case "loop":
+      return {
+        observe: { label: "Who it brings in", ask: `Who has "${l}" brought in so far, and from whom? Three short lines on this card.` },
+        explore: { label: "Other ways to spread", ask: explore(`other ways people could spread the product like "${l}"`) },
+        execute: { label: "Make sharing easier", ask: `Make "${l}" easier to pass on: the one change in the product's code that would do it, with propose_code_change. Say in one line what you changed.` },
+        measure: { label: "Count who it brings", ask: `Count the people "${l}" brought in (links with ?ref, invites, the connected tools). ${NUMBER}` },
+      };
+    case "note":
+      return generic;
+  }
 }
 
 // Claude's advised next step for this card wins over Tract's own guess; its buttons stay.

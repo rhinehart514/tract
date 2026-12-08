@@ -63,3 +63,8 @@ sentence over the canvas), `text-base` (panel titles), `text-2xl` (one page titl
 - Lists answer to the keyboard: type to filter, arrows to move, Enter to act.
 - Explain an icon with the Tooltip primitive (and its key), never a `title=` attribute.
 - Ask before only what is big and hard to take back (ConfirmDialog); everything else applies at once with Undo in the toast.
+- The board at rest shows objects, not connectors or empty meters: links draw for the selected card (and preview under
+  the pointer), and a section says how it's doing only once something is measured. An agent at work shows as a pen.dev
+  collaborator cursor on the card it's changing, its tag saying what it's doing.
+- A card's actions say what Claude would do for that card ("Find 5 to talk to", "Draft the listing", "Count sign-ups"),
+  never the capability's abstract name; the four capabilities stay underneath (`powersFor`).

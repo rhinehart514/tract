@@ -71,7 +71,8 @@ As of PR #43, December 2026 ([adr 0019](adr/0019-one-board-five-sections.md)):
   not a sentence: their name, and what Tract read from their page ("2 facts · 2 to check"). The bet is a
   widget in Growth (id `w:bet`); ⌘K puts Sources, Facts, Shipped and Drafts on the board. Layers float over
   the board from the toolbar (remembered in `localStorage` under `tract:layers`).
-- **Four capabilities on every card:** Observe, Explore, Execute, Measure, in its hover bar and its panel
+- **Four capabilities on every card:** Observe, Explore, Execute, Measure, in its hover bar and its panel, each
+  labelled with what it does on that kind of card ("Find 5 to talk to", "Draft the listing", "Count sign-ups")
   (`powersFor` in `plain.tsx`); each is an ask about that card.
 - **Right panel:** three tabs, Claude, Card (while one is open) and Activity.
   - Claude is the product's one thread (`views/board/Thread.tsx`), in time order like an agent chat:
@@ -175,7 +176,7 @@ screenshot. The `design-verdicts` skill does this.
 - **e2e selectors follow accessible names.** If you move a control, keep its `aria-label` or update the
   spec. The current names are:
   - `To look at:` (the look pill; its text is "N waiting · N checks", the first number the Inbox's);
-  - `Capabilities` (the four buttons in a card's panel) and `What Tract read from it` (its Live section);
+  - `Capabilities` (the four buttons in a card's panel, named by the card's verbs: for an audience "What they're saying", "Who else feels it", "Find 5 to talk to", "Count them") and `What Tract read from it` (its Live section);
   - `[data-card="w:bet"]` opens the bet's detail (the `The bet` region); board widget ids start with `w:`;
   - `GTM:` (the GTM menu, in the top bar only with two or more GTMs; with one, the ⌘K command `GTMs:` opens it);
   - `Find` (the ⌘K button; its `combobox`, then an `option` by name runs a command). Compare GTMs, Replay

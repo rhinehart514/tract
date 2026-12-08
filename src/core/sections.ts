@@ -83,6 +83,10 @@ export function sectionStats(ws: Pick<Workspace, "readings" | "lists" | "results
   };
 }
 
+// Whether a section has anything to say about how it's doing: a number, a result, a find or a
+// measured card. Without one the board shows its name and question only.
+export const hasNews = (s: SectionStats): boolean => Boolean(s.numbers[0] || OUTCOME_KINDS.some((k) => s.results[k]) || s.found || s.measured);
+
 // The section in a few words for its heading: its lead number, else what came back, else what it
 // found, else how much of it nothing measures.
 export function statsWords(s: SectionStats): string {
