@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.rhinehart514/tract",
   "title": "Tract",
-  "description": "Your coding agent runs your go-to-market from a file in your repo, with facts checked against code.",
+  "description": "Keeps your product and how you sell it saying the same thing, with facts checked against code.",
   "websiteUrl": "https://github.com/rhinehart514/tract",
   "repository": {
     "url": "https://github.com/rhinehart514/tract",

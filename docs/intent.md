@@ -1,8 +1,13 @@
 # What Tract is for
 
-Tract holds what you're going for with each product, product and go-to-market together, and keeps it
-coherent with your code, your market and your numbers. Claude thinks with you on the board: it groups your
-notes, finds openings, flags conflicts and does the work when you say go.
+Tract keeps your product and how you sell it saying the same thing. It holds what you're going for with each
+product next to its code, and keeps the code, the copy, the bet and the numbers coherent with it. Claude thinks
+with you on the board: it groups your notes, finds openings, flags conflicts and does the work when you say go.
+
+This is the one statement of what Tract is. README, package, server and plugin descriptions say the same
+sentence, and `get_openings` flags any of them that drifts from the promise in `tract.tract`. The board's five
+sections are the product's sections; the nine in [product-map.md](./product-map.md) and everything in
+[explorations](./explorations) are history: ground that was explored, not what Tract is.
 
 Read this before proposing what Tract should do next. Anything that can't say which part of this it serves
 gets cut or folded in.
@@ -121,6 +126,9 @@ Landed in #50 (stacked on #48):
 - Claude's cursor (`show_working`), its unkept cards and lines faded until kept.
 - Map, Flow, Tree and List; Think and Run.
 - Context at session start: `tract context`, run by the plugin's SessionStart hook.
+- The product against how it's described: `get_openings` reads every place the repo says what the product is
+  (README opening, package, server and plugin descriptions, `docs/intent.md`), scores each against the promise,
+  and `tract context` names the ones that say something else. Word overlap, so Claude judges the rest.
 - The Claude tab as one thread with Claude's work and its board changes (Undo inline), and layout by prompt: commands in the ask box, `arrange_board` for Claude.
 
 Not built yet:

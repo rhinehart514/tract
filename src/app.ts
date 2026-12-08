@@ -47,7 +47,8 @@ import { freshWorktree, lookWithGh, pullRequestReady, pushAndOpen, runCommand, w
 import { namedValues, offerOn, ownAudiences } from "./core/offers.ts";
 import { createProductTruth, type ProductTruth } from "./truth/index.ts";
 import { recentWork, unannounced, unannouncedDetail, type ShippedDetail } from "./truth/shipped.ts";
-import { FROM_PEOPLE, looseNotes, unsaidFacts, type Openings } from "./core/think.ts";
+import { againstPromise, FROM_PEOPLE, looseNotes, unsaidFacts, type Openings } from "./core/think.ts";
+import { describedIn } from "./truth/described.ts";
 import { findLost } from "./truth/lost.ts";
 import { hookInstalled } from "./truth/start.ts";
 import { claimsUsed, quoted, renderCitations, writtenOnly } from "./core/claimtext.ts";
@@ -963,12 +964,14 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         .slice(0, 40)
         .map((x) => ({ id: x.id, quote: (x.evidence.trim() || x.title).slice(0, 400), source: x.sourceName, url: x.sourceUrl, on: x.createdAt.slice(0, 10), cards: pinned.get(x.id) ?? [] }));
-      const work = recentWork(await truth.repoOf(product));
+      const repo = await truth.repoOf(product);
+      const work = recentWork(repo);
       return {
         unsaid: unsaidFacts(offer.claims, said),
         asks,
         loose: looseNotes(await truth.architecture(product)),
         work: work.commits.map((c) => ({ sha: c.sha, subject: c.subject, on: c.at.slice(0, 10), files: c.more ? [...c.files, `…and ${c.more} more`] : c.files })),
+        described: againstPromise(offer.primaryPromise, describedIn(repo)),
         problem: work.problem,
       };
     },

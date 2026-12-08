@@ -6,6 +6,9 @@ in [docs/explorations](./explorations). Decisions are recorded in [docs/adr](./a
 
 ## What Tract is
 
+Tract keeps your product and how you sell it saying the same thing ([intent.md](./intent.md) is the one
+statement of it). What follows is how it's built.
+
 An environment where people and agents work on the same commercial objects to research, decide, make,
 ship and learn. It's built first for a studio running many products ([0015](./adr/0015-studio-first.md)).
 Every commercial domain is a way of looking at one small set of shared objects, not a module with its own

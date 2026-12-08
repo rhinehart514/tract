@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
-import { besideCard, CARD_W, intoFrame, isSaid, looseNotes, sessionBrief, type Openings } from "../src/core/think.ts";
+import { againstPromise, APART, besideCard, CARD_W, intoFrame, isSaid, looseNotes, sessionBrief, type Openings } from "../src/core/think.ts";
+import { describedIn, firstParagraph } from "../src/truth/described.ts";
 import type { ArchNode, Architecture } from "../src/core/types.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { memoryStore } from "../src/shared/store.ts";
@@ -260,6 +261,10 @@ describe("tract context", () => {
       asks: Array.from({ length: 10 }, (_, i) => ({ id: i, quote: `Ask ${i}`, source: "hn", url: null, on: "2026-12-01", cards: [] })),
       loose: [{ id: "n1", label: "Owners hate logins" }],
       work: Array.from({ length: 20 }, (_, i) => ({ sha: `a${i}`, subject: `Commit ${i}`, on: "2026-12-02", files: [] })),
+      described: [
+        { where: "package.json", says: "A static site generator for blogs", carries: 0 },
+        { where: "README.md", says: "Your agent builds each client what they need", carries: 1 },
+      ],
     };
     const text = sessionBrief({
       name: "Strelva",
@@ -275,7 +280,43 @@ describe("tract context", () => {
     expect(text).toContain("Bet: Agencies pay (pass: 3 paying, by 2027-02-01, 1 so far)");
     expect(text).toContain("- Claude on Homepage: Note 1 [Park it]");
     expect(text).toContain("True, not said anywhere yet");
+    expect(text).toContain('Says something else about what the product is (package.json): "A static site generator for blogs"');
+    expect(text).not.toContain("(README.md)");
     expect(lines.length).toBeLessThanOrEqual(40);
     expect(lines.at(-1)).toMatch(/get_openings/);
+  });
+});
+
+describe("where the product says what it is", () => {
+  it("scores each place against the promise, furthest apart first", () => {
+    const got = againstPromise("Your agent builds each client the tool they need", [
+      { where: "README.md", says: "An agent that builds each client the tool they need." },
+      { where: "package.json", says: "A static site generator for blogs" },
+    ]);
+    expect(got.map((d) => d.where)).toEqual(["package.json", "README.md"]);
+    const [apart, close] = got.map((d) => d.carries);
+    expect(apart).toBeLessThan(APART);
+    expect(close).toBeGreaterThan(0.6);
+  });
+
+  it("takes the first paragraph of prose, past headings, badges and front matter", () => {
+    expect(firstParagraph("---\nname: x\n---\n# Title\n\n[![badge](b.svg)](p.md)\n\nThe product\nsays this.\n\nMore.")).toBe("The product says this.");
+  });
+
+  it("reads the known places in a repo, and nothing when there's no repo", () => {
+    const repo = mkdtempSync(join(tmpdir(), "described-"));
+    writeFileSync(join(repo, "README.md"), "# X\n\nX keeps your pitch and your code saying the same thing.\n");
+    writeFileSync(join(repo, "package.json"), JSON.stringify({ name: "x", description: "A blog engine" }));
+    expect(describedIn(repo)).toEqual([
+      { where: "README.md", says: "X keeps your pitch and your code saying the same thing." },
+      { where: "package.json", says: "A blog engine" },
+    ]);
+    expect(describedIn(null)).toEqual([]);
+  });
+
+  it("get_openings hands them to Claude", async () => {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "x", description: "A static site generator for blogs" }));
+    const o = await call("get_openings", {});
+    expect(o.described).toEqual([expect.objectContaining({ where: "package.json", says: "A static site generator for blogs", carries: 0 })]);
   });
 });

@@ -1,7 +1,7 @@
 {
   "name": "tract-gtm",
   "version": "0.1.0",
-  "description": "Your coding agent runs your go-to-market from a .tract file in your repo. Every claim in your copy is checked against your code on each commit, and nothing reaches a buyer without your yes.",
+  "description": "Keeps your product and how you sell it saying the same thing: your coding agent works from one .tract file next to your code, every claim is checked against the code on each commit, and nothing reaches a buyer without your yes.",
   "keywords": [
     "go-to-market",
     "gtm",

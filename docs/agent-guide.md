@@ -6,6 +6,9 @@ live, how to see a change running, and the traps earlier sessions fell into.
 
 ## What Tract is, in one minute
 
+Tract keeps your product and how you sell it saying the same thing ([intent.md](intent.md)). Everything
+below serves that.
+
 - **Go-to-market as code.** Each product's strategy lives in a `.tract` file next to its code: the bet,
   the board of cards, the copy, and facts tied to the code. The person's coding agent reads it through
   `tract mcp`. A commit hook (`tract check`) blocks a commit that makes a fact untrue.
@@ -20,9 +23,10 @@ live, how to see a change running, and the traps earlier sessions fell into.
 - **Built for a studio of many products**, one founder ([adr 0015](adr/0015-studio-first.md)). Its own go-to-market is
   in `tract.tract`. Don't edit that file by hand; change it through the tract MCP.
 
-For the longer story read, in order: [README](../README.md), [architecture.md](architecture.md) (where
-it's going), [product-map.md](product-map.md) (the sections and their status), then
-[exploration.md](exploration.md) before proposing what Tract should become.
+For the longer story read, in order: [intent.md](intent.md) (what Tract is, in one sentence),
+[README](../README.md), [architecture.md](architecture.md) (how it's built), then
+[exploration.md](exploration.md) before proposing what Tract should become. [product-map.md](product-map.md)
+and [explorations](explorations) are history.
 
 ## Map of the code
 

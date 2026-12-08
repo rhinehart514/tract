@@ -1,5 +1,8 @@
 # Product map
 
+History. These nine sections were the exploration boundaries. The product has the board's five (Market,
+Product, Presence, Distribution, Growth), and what Tract is lives in [intent.md](./intent.md).
+
 Tract is organized around the whole lifecycle of growing a business, not around marketing departments.
 Each section is a distinct kind of work. All of them sit in one connected environment.
 

@@ -1,5 +1,8 @@
 # Round two: the commercial domain, what's code and what's agents, and what's already built
 
+History. The fourteen objects below were explored; the decided core is six, in
+[architecture.md](../../architecture.md) and ADR 0012.
+
 Round one ([synthesis.md](../synthesis.md)) explored every section at the level of product ideas and found six
 missing engines. Round two asked a harder question: what is the smallest set of objects and rules that can carry
 all nine commercial domains, which parts of that must be code and which can be left to agents, and which parts

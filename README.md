@@ -2,7 +2,7 @@
 
 [![5 facts proven by code](./tract-proof.svg)](./PROOF.md)
 
-Tract lets your coding agent run your go-to-market from a file in your repo.
+Tract keeps your product and how you sell it saying the same thing. Your coding agent works from one file next to your code, and nothing reaches a buyer without your yes.
 
 It's for the solo founder who ships with Claude Code and can build almost anything, but keeps hitting the same
 wall: getting it in front of people who pay.
