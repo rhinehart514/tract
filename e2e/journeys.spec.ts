@@ -604,7 +604,7 @@ test("a post goes out in one click: approved, opened on X with its ref, then mar
     await expect.poll(() => decodeURIComponent(x.url())).toMatch(/x\.com\/intent\/post\?text=.*strelva\.com\/check\?ref=launch-note/);
     await x.close();
     const out = copy.getByRole("group", { name: "Did it go out" });
-    await expect(out.getByText("Posted it on X?")).toBeVisible();
+    await expect(out.getByText(/Already posted it on X\?/)).toBeVisible();
     await out.getByRole("button", { name: "Yes, it's out" }).click();
     await expect.poll(async () => (await gtm.assets.list("strelva")).find((a) => a.id === "launch-note")?.delivered?.via, { timeout: 5000 }).toBe("copied");
     await expect(copy.getByText(/^Sent/)).toBeVisible();

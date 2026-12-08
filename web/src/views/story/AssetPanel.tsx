@@ -553,8 +553,8 @@ export function AssetPanel({
             )}
             {posting !== null ? (
               <div role="group" aria-label="Did it go out" className="flex flex-wrap items-center gap-2">
-                <p className="text-sm text-foreground">{posting ? `Posted it on ${posting}?` : "Posted it?"}</p>
-                <Button onClick={posted}>Yes, it's out</Button>
+                <p className="w-full text-sm text-muted-foreground">Tract marks it out when its link brings back a result. Already posted it{posting ? ` on ${posting}` : ""}?</p>
+                <Button variant="outline" onClick={posted}>Yes, it's out</Button>
                 <Button variant="ghost" onClick={() => setPosting(null)}>
                   Not yet
                 </Button>
