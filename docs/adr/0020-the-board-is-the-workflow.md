@@ -1,5 +1,7 @@
 # The board is the workflow; a card's list holds the rows
 
+Superseded in direction by 0023 (git for your market). The code stays until docs/done.md replaces it.
+
 A board of one card per person stops working at a few dozen. A go-to-market that Claude runs
 continuously finds hundreds or thousands of people, events and places. They can't each be a card.
 

@@ -1,5 +1,7 @@
 # Sections are regions on the board, not columns
 
+Superseded in direction by 0023 (git for your market). The code stays until docs/done.md replaces it.
+
 ADR 0019 laid the five sections out as columns: Tidy put each kind of card in its section's lane,
 stacked in order. That reads like a spreadsheet. A go-to-market isn't five equal columns, and a card
 should belong to whatever area the person puts it in.

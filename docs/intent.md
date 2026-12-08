@@ -1,139 +1,123 @@
 # What Tract is for
 
-Tract holds what you're going for with each product, product and go-to-market together, and keeps it
-coherent with your code, your market and your numbers. Claude thinks with you on the board: it groups your
-notes, finds openings, flags conflicts and does the work when you say go.
+Tract is git for your market. Main is what you've proven about who buys and why. A branch is a bet on a
+buyer, a promise and a path, with a written prediction. Real people are the test suite: their replies,
+asks and payments are the checks. A payment is the merge.
 
-Read this before proposing what Tract should do next. Anything that can't say which part of this it serves
-gets cut or folded in.
+Read this before proposing what Tract should do next. Every feature answers one question, or it stays out:
 
-## Intent lives anywhere and changes all the time
+> Which branch does this create, check or merge, and which real person's response is the check?
 
-Intent isn't one document. It sits at every level, from the studio down to a single commit, and each piece
-exists because of the one above it. It changes at every level, every day. Coherence doesn't mean it stays
-still. It means every piece still traces up to something you currently want, and nothing contradicts it.
+How we got here: two rounds of simulated customers (21 runs, December 2026), written up in
+[docs/evaluation/paradigm.md](evaluation/paradigm.md). The decision is [adr 0023](adr/0023-git-for-your-market.md).
+What "done" means against it is [docs/done.md](done.md).
 
-```mermaid
-flowchart TD
-    S["Studio: one product to $10k MRR by summer"] --> P1["Tract: solo devs see results from their GTM"]
-    S --> P2["Strelva (paused)"]
-    P1 --> B["Bet: 3 products with results by Feb 1"]
-    B --> I1["Install in one line"]
-    B --> I2["List on Codex and Cursor directories"]
-    I1 --> W1["PR: tract start reads the repo"]
-    I2 --> W2["Listing draft"]
-    X["Team invites: 3 commits"]:::orphan
-    classDef orphan stroke-dasharray: 4 4,color:#6b6f76
-```
+## Why this, in 2026
 
-Work that traces to nothing is the "don't build this" signal. Changing an intent shows everything below it
-that now points the wrong way.
+Pages, copy, people search, A/B tests and scheduling are commodity. Claude Code writes a landing page in a
+minute, and Vercel or Anthropic could ship "variants as PRs" next quarter. What a founder can't get anywhere
+else:
 
-## Scratch, then idea, then real
+1. Named people who said they have the problem, quoted and linked, before you've written a word.
+2. Copy that can't claim what the code doesn't do (facts anchored to code, checked on every commit).
+3. The chain from a person's ask, to a pull request, to the "it shipped" reply, to their payment.
+4. A history of your market you can read like `git log`: what you predicted, who answered, what you merged.
 
-The board is for thinking, mess included. Nothing has to be right to go on it.
+Tract builds those four. Everything else it borrows or leaves to the agent.
+
+## The objects
+
+| Word | What it is | In the code today |
+|---|---|---|
+| Product | A repo with a `.tract` file | The product and its file (adr 0007) |
+| Main | What's proven: the buyer, the promise in their words, the price, the paths that work, who paid. Facts backed by code | The file's base offer, facts, rules |
+| Branch | A bet: buyer × promise × path, with its people, first messages, price and a written prediction ("6 of 20 reply, 1 pays, by Jan 10") | A GTM page with its own offer and bet (adr 0008, 0013) |
+| Person | Someone who said they have the problem. The unit everything hangs off | A signal's entity, relationships derived on read |
+| Ask | A person asking for something, like an issue | A signal with an ask, grouped by theme |
+| Check | A real person's response against a branch: replied, asked, booked, tried, paid, or said no | Outcomes by ref and relationship stages |
+
+Verbs: branch, launch, kill, merge, ship, revert. Only a person launches, kills or merges (adr 0001).
+
+## The loop
 
 ```mermaid
 flowchart LR
-    N["Note (scratch)"] -->|"something backs it: a quote, a fact, other notes"| I["Idea (dashed)"]
-    I -->|"it ships, or Tract can read it"| R["Real (solid)"]
-    C(("Claude")) -.->|groups, comments| N
-    C -.->|"finds the evidence, drafts the work"| I
-    Y(("You")) -->|"say go"| R
+    M["Main"] -->|branch| B["Branch + prediction"]
+    B -->|launch: your yes per first touch| P["People"]
+    P -->|reply, ask, pay| C["Checks"]
+    C -->|ask| S["PR → it shipped → told"]
+    S --> C
+    C -->|payment| G["Merge into main"]
+    C -->|prediction missed| K["Kill, with what it taught"]
+    G --> M
 ```
 
-- A note goes anywhere. Where it sits says what it's about; a note you can't place yet goes in Loose.
-- Claude moves things right when there's evidence. Only you make something real that leaves the machine
-  (adr 0001).
-- In code these are the board's existing `note` kind and its `idea`, `building`, `live` statuses.
+- Minute 2. `tract start` drafts main and up to three branches from the repo. Within ten minutes each
+  branch holds real people who already said they have the problem, quoted and linked. The page and the copy
+  come too, but they aren't the point.
+- Minute 10. You read, edit, and say yes to each first touch. A first touch is the person's own words and one
+  question: no link, no pitch, no ref. It goes out through your account (adr 0010). The first hour ends
+  with strangers reached.
+- Hours to days. Replies come back to one thread per person. Tract groups objections with counts and
+  quotes, drafts the next message in your voice and the buyer's language, checks every claim against the
+  code, and tracks what you promised. Replies and "it shipped" messages can be approved as a batch.
+- Days. An ask becomes a pull request. You merge it, and everyone who asked gets the reply already drafted.
+  Their payment counts back to the branch.
+- Seven to fourteen days. Each branch is judged against its prediction, on named next steps and payments,
+  labelled directional when the numbers are small. Tract recommends kill or keep; you decide. A payment is
+  the merge: the branch's people, winning phrases, objections and price fold into main.
+- Weekly. Release notes for main: what the market taught you, how your predictions did.
 
-## One board, several layouts
+## How it teaches
 
-Same five sections (Market, Product, Presence, Distribution, Growth), same objects, more than one way to
-look at them. A layout is a view, never a copy.
+By calibration, not tips. You write a prediction before anything goes out, agents do the legwork, and the
+checks score you. Over weeks you see where your guesses run hot or cold: buyers, promises, paths, prices.
+That's how someone without GTM experience builds judgment instead of dependence.
 
-| Layout | For | Shape |
-|---|---|---|
-| Map | Thinking in space | Sections as soft regions, a bento (adr 0022). Notes and widgets anywhere |
-| Flow | Seeing how it connects | Sections as columns left to right, linked cards level, like a mermaid flowchart |
-| Tree | Seeing why | Intent at the top, work at the bottom; orphans off to the side |
-| List | Getting through it | Every open item in one ranked list, with its one action |
+## Guardrails
 
-Two modes sit across every layout:
+Your reputation is the scarce resource, so these are the product, not settings.
 
-- **Think** quiets numbers and status, brings notes, ideas and Claude's comments forward, and puts the note
-  tool first.
-- **Run** shows numbers, pace, what's live and what waits on you.
+- First touch: a quote of the person and one question. No link, no pitch, no ref.
+- Each first touch gets its own yes. Replies and "it shipped" messages can go in a batch.
+- At most five first touches per community per day. No launch into a community whose self-promotion rule
+  Tract hasn't read and quoted, with the date it read it.
+- Nothing cold in your own community (your repo's issues, your own threads).
+- A removal, a flag or "is this a bot?" pauses that community for every branch until you look.
+- Sends are a budget. Across products a weekly send budget is earned with evidence, and a new branch is
+  funded by killing one. After the first merge, at most two branches are live per product, each forked
+  from main and changing one thing.
 
-## What Claude brings, in this order
+## Paths beyond the web
 
-1. **Openings.** Something people asked for that you already have and haven't said. Free growth, so it
-   comes first and gets the solid button.
-2. **Conflicts.** Two things that disagree: copy against code, the promise against what buyers say, the bet
-   against the numbers. Drawn as a red line between them, with the disagreement written on it.
-3. **Drift.** Work that serves no current intent. "Park it" or "make it an intent".
+A branch's path can be a person or a place: an introduction, a list of 40 practices, a call script, a
+leave-behind with a QR ref. A result can be reported in one sentence or a voice note. The phone is where
+you say yes, at most three decisions a day; agents work elsewhere.
 
-Openings come from crossing Tract's own data (your code, your market, your copy, your numbers), which a
-generic marketing agent can't see. Ideas that only need a web search stay out, on purpose.
+## What folds in
 
-How it feels intelligent:
+Everything that came before is a view of this, not a separate idea.
 
-- **It infers intent from what you do.** It reads commits and coding sessions and asks: new intent, or a
-  detour? You never fill in a form.
-- **It notices before you ask.** When a commit lands, a signal arrives or a number moves, it shows up
-  where you are: the start of a coding session, the commit, the morning note.
-- **It brings the fix, not only the problem.** Usually two options with what each one changes, and one tap.
-- **It remembers why.** Every change of intent keeps its reason, so old reasons come back when new
-  evidence contradicts them.
-- **You see it work.** Its cursor is on the board, saying what it's doing, the way an agent works in a
-  pen.dev file.
+| Was | Becomes |
+|---|---|
+| The board, its five sections, Map, Flow, Tree and List | A view of main and its branches. Sections are fields on main |
+| Compare | A branch diff |
+| Think and Run | A branch before and after launch |
+| Runs, keep or undo, checkpoints | Commits and revert |
+| The waiting list | Review requests |
+| Openings | Asks you can already answer: a branch waiting to happen |
+| Conflicts and drift | A failing check on main |
+| The bet | The branch's prediction |
+| Portfolio | A screen over every product's main, not a loop |
 
-## Claude's capabilities
+Claude's board tools (`comment_on_board`, `draw_line`, `group_notes`, `show_working`, `arrange_board`)
+keep working until a replacement lands. Retiring any of them, or any URL or data shape, needs Jacob's yes
+first.
 
-What exists today, and what this direction adds. Nothing here lets an agent approve, confirm, commit or
-send (adr 0001); the test on tool names still holds.
+## Out on purpose
 
-| Capability | Today | Adds |
-|---|---|---|
-| Think on the board | `propose_architecture` (cards, links, notes) | Leave a note anywhere or in Loose; comment in the margin on any card, region or link |
-| Shape ideas | none | Group notes into one idea that cites the notes and evidence behind it |
-| Draw meaning | Link labels | Typed lines: because, evidence, conflict, opening |
-| Arrange | `arrange_board`: move any card, add, move or resize frames; layout commands in the ask box | Tidy a region by rule from Claude, and a picture of it to judge by |
-| Show itself | "Claude is working" | Its cursor and a short line on what it's doing, where it's doing it |
-| Notice | `get_coherence_alerts`, `get_checks` | Openings and drift next to conflicts, ranked, each with its fix |
-| Read your work | `get_shipped` | Commits and coding sessions read as intent: "you seem to be building X" |
-| Ask you | Agent requests | A question pinned on the board; your answer comes back as a note |
-| Remember | Activity, the bet log | Why each intent changed, readable when new evidence arrives |
-| See the board | `get_architecture` | A picture of a region, so it can judge layout like a person |
-| Arrive with context | none | The product's live intent and top openings handed to every coding session at its start |
-| Do the work | `suggest_asset`, `propose_code_change`, `write_brief` | Unchanged: drafts and proposals that wait on your yes |
-
-## What's built
-
-Landed in #50 (stacked on #48):
-
-- Notes anywhere, Claude's margin comments with one act, and grouping notes into an idea (`comment_on_board`,
-  `group_notes`; Make one idea on a selection).
-- Lines that mean something (`draw_line`): conflicts, openings, backs, because. A meaning line between two
-  cards already linked goes the other way round.
-- The raw material for openings, conflicts and drift (`get_openings`: unsaid facts, recent asks, loose notes,
-  the last 14 days of commits). Claude judges; Think with me (⌘K) runs the pass in that order.
-- Claude's cursor (`show_working`), its unkept cards and lines faded until kept.
-- Map, Flow, Tree and List; Think and Run.
-- Context at session start: `tract context`, run by the plugin's SessionStart hook.
-- The Claude tab as one thread with Claude's work and its board changes (Undo inline), and layout by prompt: commands in the ask box, `arrange_board` for Claude.
-
-Not built yet:
-
-- A question Claude pins on the board that your answer turns into a note.
-- Reading back why an intent changed when new evidence arrives (the history keeps the why; nothing raises it).
-- A picture of a region for Claude to judge layout.
-- Comments on a region or a line (only on cards today).
-- Deciding whether a fact is already said by meaning, not word overlap.
-
-## Open questions
-
-- How hard Claude pushes: continuously on the board, or a few ranked each morning plus live while you watch.
-- Whether the studio is one map with products as regions, or one board per product with the studio as the
-  zoomed-out view.
-- "Intent" is the word in code; the UI says "what you're going for" until something plainer wins.
+- Agents setting stop rules, or killing on an hourly peek.
+- Posting on a schedule from your accounts.
+- Prices invented from nothing. A price is a real checkout or preorder link.
+- Generated pages as the hook.
+- More layouts, lenses or sections.

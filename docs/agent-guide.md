@@ -20,7 +20,8 @@ live, how to see a change running, and the traps earlier sessions fell into.
 - **Built for a studio of many products**, one founder ([adr 0015](adr/0015-studio-first.md)). Its own go-to-market is
   in `tract.tract`. Don't edit that file by hand; change it through the tract MCP.
 
-For the longer story read, in order: [README](../README.md), [architecture.md](architecture.md) (where
+For the longer story read, in order: [intent.md](intent.md) (what Tract is: git for your market) and
+[done.md](done.md) (what v1 needs, step by step), [README](../README.md), [architecture.md](architecture.md) (where
 it's going), [product-map.md](product-map.md) (the sections and their status), then
 [exploration.md](exploration.md) before proposing what Tract should become.
 
@@ -88,7 +89,7 @@ As of PR #43, December 2026 ([adr 0019](adr/0019-one-board-five-sections.md)):
   rival's changes), Result, On the board, Their words, Proof, Live page (a card with a link and no Live),
   Copy, Changes, then Properties folded at the foot. A section with nothing
   in it is hidden.
-- **Layouts and modes** (docs/intent.md): Map, Flow, Tree and List in the top bar, and Think or Run
+- **Layouts and modes** (adr 0019 to 0022, superseded in direction by 0023): Map, Flow, Tree and List in the top bar, and Think or Run
   (`web/src/lib/boardview.ts`, `views/board/BoardList.tsx`). Flow and Tree place cards for the view only.
   Claude's comments are notes with `by: "claude"`, `on` and `act`; lines carry a `LINE_KINDS` label and
   `says`. One edge per pair of cards: a meaning line between two cards already linked goes the other way.

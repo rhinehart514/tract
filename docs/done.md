@@ -1,0 +1,85 @@
+# Done
+
+What "done" means for Tract until v1 ships, against [docs/intent.md](intent.md). Anything an agent builds
+traces to a step here, or it waits.
+
+## Complete
+
+Tract is complete when both of these hold:
+
+1. No pull request sits open without a decision. Each one is merged, or closed with its salvage ported.
+2. A founder can experiment and explore freely, across product, GTM and campaigns, without a rigid flow.
+   Branching anything is free: a product idea, a buyer, a promise, a campaign, a price. They can poke at a
+   branch, compare it, drop it or keep it, from the app, the CLI or their agent over MCP. The only gates
+   are the ones that touch a real person: a first touch, a send, a kill, a merge. The steps below are
+   capabilities to reach in any order, not a sequence to march through.
+
+The global bar applies too (`~/.agents/PRODUCT.md`):
+
+- A new user reaches a real outcome in under a minute, from real data, with no empty state.
+- An agent can do the same job over MCP.
+- Each step names its distribution surface and the next manual step it removes.
+
+## v1 is done when a stranger's branch gets its first merge
+
+One person who isn't Jacob installs Tract from npm and runs it on their own repo. Without help, they:
+
+1. get main and a branch with real people on it,
+2. say yes to first touches,
+3. see real responses come back as checks against their prediction,
+4. ship one thing someone asked for,
+5. and merge a branch on a payment.
+
+There are two milestones on the way:
+
+- First check: steps 1 to 8 pass, and a stranger's first touch gets a real reply that shows up against
+  their prediction.
+- First merge: every step passes, and a stranger merges a branch on a real payment.
+
+Every step has a check a machine can run. All of them go in one test, `e2e/stranger.spec.ts`. It runs
+against the packed npm tarball, with the agent and the outside world stubbed at their edges. A step isn't
+done until that test passes and Jacob has watched one real stranger do it.
+
+| # | Step | Done when | Today |
+|---|---|---|---|
+| 1 | Install | `npm i -g tract-gtm`, then `tract start` in a fresh repo, reaches main and a first branch in under 2 minutes | File and board in 20s. No branch at start |
+| 2 | Main | Code-backed facts lock themselves. A fact backed only by docs can be confirmed in one step from the draft that uses it. Main reads as buyer, promise, price, paths and who paid | Code facts lock. Drafts arrive red: "1 not confirmed" |
+| 3 | Branch | A branch is a GTM page with its own buyer, promise, path, offer and a prediction (a number, a count of whom, a date). It can't launch without a prediction | Pages carry their own offer and bet (adr 0008, 0013). The bet isn't required, and isn't worded as a prediction |
+| 4 | People | Each branch fills with people who said they have the problem, each one quoted and linked on the branch itself, within 10 minutes of `tract start` | Find returns 5 real people in about 5 minutes, but only in the thread and the waiting list |
+| 5 | First touch | Each person's draft is a quote plus one question, with no link, pitch or ref, and passes the community's rules. Tract read and quoted those rules, with a date | Drafts pass their checks. No first-touch check, and no quoted community rule |
+| 6 | Yes and send | Each first touch has its own yes. Approving opens the person's composer with the words in. Replies and "it shipped" messages can be approved as a batch | Per-item yes and composer built, not verified end to end. No batch for replies |
+| 7 | Guardrails | At most 5 first touches per community per day. Nothing cold in your own community. A removal, flag or "is this a bot?" pauses that community for every branch | None |
+| 8 | Checks | A reply, ask, call, signup or payment shows on the branch next to its prediction, through a connector, by ref, or as one sentence typed by hand | Results by ref and relationship stages built, not verified end to end. No comparison with a prediction |
+| 9 | Thread | One thread per person across channels: what they said, what you promised, what's due. A follow-up is flagged after 24 hours with no answer | Relationships derived on read. No promises, no flag |
+| 10 | Ship | An ask becomes a pull request. Merging it drafts "it shipped" to everyone who asked | "N people asked for X. It shipped" exists. Not verified end to end |
+| 11 | Judge | At 7 to 14 days Tract recommends kill or keep, with the prediction, the actual numbers, and "directional" when they're small. Only a person kills | Pace and chance exist for the bet. No recommendation, no labelling |
+| 12 | Merge | A payment makes a branch mergeable. Merging folds its people, winning phrases, objections and price into main, and later branches fork from main | Forks and Compare exist. No merge |
+| 13 | Coming back | `tract start` turns the morning digest on, says so, and says how to turn it off. The digest leads with checks and what waits on you | Off until found |
+| 14 | Honest words | No internal name or dead link anywhere on the path (a board link with no server behind it) | "Main" shows as a page name; `--no-open` prints a dead link |
+| 15 | Agent surface | Every MCP tool on the path returns, even with one broken product in the portfolio | `get_portfolio` fails its schema. `list_products` fails on one folder with no `.tract` |
+
+## Every change is done when
+
+1. `TZ=UTC pnpm check` passes.
+2. `e2e/stranger.spec.ts` still passes.
+3. A UI change was looked at running, against `design/verdicts/log.md`.
+4. It names the step above it moves. Work that moves none waits until v1, however good it is.
+5. It ships through a PR, and the PR says what wasn't verified.
+
+## Salvage, waiting on a step
+
+These pieces come from PRs closed in the December 8 triage. Each gets ported when its step is built, not before.
+
+| From | Piece | Serves |
+|---|---|---|
+| #56 `321906c` | API Host/Origin checks and a launch key per server | Step 15, and safety on every step |
+| #56 `4a14102` | Runs read no secrets | Every agent run |
+| #56 `b0daec4`, `ea82544` | Results work | Step 8 |
+| #53 | Same-origin check on writes; "seen" set automatically | Step 6 |
+| #18 | The stricter lint rules for agent code, with the file-length rule off | Every change |
+
+## What waits until v1
+
+New board layouts, lenses and sections, the visual canvas, portfolio work across many products, and
+generated pages as a feature. They're parked, not rejected. Each comes back when a stranger's branch shows
+it's needed.

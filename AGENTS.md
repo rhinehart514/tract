@@ -13,7 +13,7 @@ New here? Read [docs/agent-guide.md](docs/agent-guide.md) first: what Tract is, 
 - Before any UI work, read `design/verdicts/log.md`, then `DESIGN.md` and `COMPONENTS.md`.
 - Stage and commit by explicit path; other sessions may have work in the tree.
 - The target architecture is `docs/architecture.md`. ADRs 0009–0015 are decided; the steps that have landed are marked there. Until each step lands, today's rules above still describe the code.
-- What Tract is for, and the direction for the board and Claude: `docs/intent.md`. Work that can't say which part of it it serves gets cut or folded in.
+- What Tract is for: `docs/intent.md` (git for your market, adr 0023). What done means until v1: `docs/done.md`. Work that can't name the step in done.md it moves waits.
 - Before proposing what Tract should become or do next, read `docs/exploration.md` (how to explore, not a list of answers) and `docs/product-map.md` (the sections and their status).
 
 This product's go-to-market lives in `tract.tract`. Leave it alone while coding; change it through the tract MCP.

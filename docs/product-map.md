@@ -1,5 +1,8 @@
 # Product map
 
+Since adr 0023 the sections below are fields on main, not destinations or loops. They stay as a map of
+the domain for exploration. What Tract is now is in [intent.md](./intent.md).
+
 Tract is organized around the whole lifecycle of growing a business, not around marketing departments.
 Each section is a distinct kind of work. All of them sit in one connected environment.
 
