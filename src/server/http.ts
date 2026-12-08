@@ -308,6 +308,17 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     // Watching the GTM: its checks (links checked now, up to a few seconds), a run kept or undone
     // as one, the trust switch, checkpoints, and the day's boards to replay.
     .get("/api/products/:product/checks", async (c) => c.json(await gtm.checksNow(c.req.param("product"))))
+    // The opt-in reality check: the person runs the board's checks over a selection, a frame or the
+    // board, and says a flag isn't a problem. Flags are findings; nothing here approves anything.
+    .post("/api/products/:product/check", valid("json", z.object({ scope: z.union([z.object({ cards: z.array(z.string().max(80)).min(1).max(500) }), z.object({ frame: z.string().min(1).max(120) }), z.object({ board: z.literal(true) })]).default({ board: true }) })), async (c) => {
+      const product = c.req.param("product");
+      const check = await gtm.flags.checkBoard(product, c.req.valid("json").scope, { by: "you" });
+      return c.json({ check, workspace: await ws(product) });
+    })
+    .post("/api/products/:product/flags/:id/clear", async (c) => {
+      await gtm.flags.clear(c.req.param("product"), id(c.req.param("id")), "you");
+      return c.json(await ws(c.req.param("product")));
+    })
     .post("/api/products/:product/runs/:run/keep", async (c) => {
       await gtm.keepRun(c.req.param("product"), c.req.param("run"));
       return c.json(await ws(c.req.param("product")));

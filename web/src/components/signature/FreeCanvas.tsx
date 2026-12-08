@@ -188,6 +188,7 @@ export function FreeCanvas({
   figureOf,
   faceOf,
   flags = {},
+  compactCorner,
   touched = {},
   hoverBar,
   litPath = null,
@@ -262,6 +263,8 @@ export function FreeCanvas({
   faceOf?: (id: string) => CardFace | null;
   // What's wrong with a card, pinned to its corner: a red or amber dot with its words on hover.
   flags?: Record<string, { level: "fail" | "warn"; text: string }>;
+  // What sits in a card's corner when it's zoomed out to its compact face (the card itself draws it otherwise).
+  compactCorner?: (id: string) => ReactNode;
   // Cards an agent touched a moment ago, in that agent's colour.
   touched?: Record<string, { who: string; color: string }>;
   // The one or two things to do with a card, floated over it while the pointer is on it.
@@ -1029,7 +1032,7 @@ export function FreeCanvas({
         className={cn("canvas-fill relative z-canvas h-full w-full touch-none overflow-hidden select-none", panning ? (g?.kind === "pan" ? "cursor-grabbing" : "cursor-grab") : toolKind ? "cursor-crosshair" : "cursor-default")}
         style={{ backgroundPosition: `${view.x}px ${view.y}px`, backgroundSize: `${16 * view.k}px ${16 * view.k}px` }}
       >
-        <div className="absolute top-0 left-0 origin-top-left" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
+        <div className="absolute top-0 left-0 origin-top-left" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})`, ["--board-k" as string]: view.k }}>
           {frames.map((f) => {
             const moving = g?.kind === "frame" && g.id === f.id && g.moved ? [g.dx, g.dy] : [0, 0];
             const x = f.at[0] + (moving[0] ?? 0);
@@ -1334,6 +1337,7 @@ export function FreeCanvas({
                       {/* The card stays (its size, its button, its name for assistive tech); its face shows at screen size on top. */}
                       <div className="opacity-0">{renderCard(it.id)}</div>
                       <CompactFace label={it.label} figure={figureOf?.(it.id) ?? null} face={faceOf?.(it.id) ?? null} k={view.k} h={r.h} room={room.get(it.id) ?? null} on={on} />
+                      {compactCorner?.(it.id)}
                     </>
                   ) : (
                     renderCard(it.id)

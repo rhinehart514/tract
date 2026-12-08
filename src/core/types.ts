@@ -814,7 +814,7 @@ export interface Run {
 
 // ------------------------------------------------------------------ watching it happen
 
-export type ActivityKind = "board" | "copy" | "number" | "advice" | "bet" | "page" | "checkpoint" | "keep" | "undo";
+export type ActivityKind = "board" | "copy" | "number" | "advice" | "bet" | "page" | "checkpoint" | "keep" | "undo" | "flag";
 
 export interface ActivityEntry {
   id: number;

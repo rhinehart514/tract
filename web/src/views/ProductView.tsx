@@ -51,6 +51,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Sheet } from "@/components/ui/sheet";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { toast } from "@/components/ui/toast";
+import { FlagBadge, FlagsProvider, type FlagsView } from "./board/Flags";
 import { NO_VIEW, type PanelView } from "@/lib/route";
 import { Tooltip } from "@/components/ui/tooltip";
 import { edgeKey, FreeCanvas, type CanvasHandle, type CardFace } from "@/components/signature/FreeCanvas";
@@ -244,8 +245,11 @@ export function ProductView({
   const [layout, setLayoutState] = useState<BoardLayout>(() => readPref("tract:layout", BOARD_LAYOUTS, "map"));
   const [mode, setModeState] = useState<BoardMode>(() => readPref("tract:mode", BOARD_MODES, "run"));
   const setLayout = (l: BoardLayout) => (setLayoutState(l), writePref("tract:layout", l));
-  const setMode = (m: BoardMode) => (setModeState(m), writePref("tract:mode", m));
+  const setMode = (m: BoardMode) => (setModeState(m), writePref("tract:mode", m), setFlagsShown(new Set()));
   const think = mode === "think";
+  // The opt-in reality check: in Think, a card shows only what a check run in this session found, until
+  // the mode changes; in Run, every open flag (views/board/Flags.tsx).
+  const [flagsShown, setFlagsShown] = useState<ReadonlySet<number>>(() => new Set());
   // Replaying the day: the board as it was after one write, read-only, until Esc.
   const [replay, setReplay] = useState<{ snaps: Snapshot[]; i: number } | null>(null);
   const shown = replay ? (replay.snaps[replay.i]?.board ?? ws.architecture) : ws.architecture;
@@ -692,6 +696,18 @@ export function ProductView({
   };
   // Faint "uses" lines from a value card to the copy cards that name it: derived, never stored.
   const usesLines = ws.cards.flatMap((v) => (v.kind === "named" ? v.usedBy.flatMap((a) => ws.cards.flatMap((c) => (c.kind === "copy" && c.asset === a ? [{ from: v.id, to: c.id }] : []))) : []));
+  const flagsView: FlagsView = {
+    visible: (f) => !think || flagsShown.has(f.id),
+    onClear: (f) => void api.clearFlag(ws.product, f.id).then(() => (onReload(), toast.show("Not a problem: cleared")), (e: Error) => setError(e.message)),
+  };
+  // "Check this" and "Check the board": the checks run over that scope and pin what fails to its cards.
+  const runCheck = (scope: { cards: string[] } | { frame: string } | { board: true }, what: string) =>
+    void api.checkBoard(ws.product, scope).then(({ check }) => {
+      setFlagsShown((was) => new Set([...was, ...check.flags.map((f) => f.id)]));
+      onReload();
+      const on = new Set(check.flags.map((f) => f.card)).size;
+      toast.show(check.flags.length ? `${what}: ${plural(check.flags.length, "thing")} to look at on ${plural(on, "card")}` : `${what}: nothing to fix${check.cleared ? `, ${plural(check.cleared, "flag")} cleared` : ""}`);
+    }, (e: Error) => setError(e.message));
   const cardView = (c: Card, inList = false) =>
     c.node.kind === "note" && editing === c.node.id ? (
       <NoteEditor
@@ -713,7 +729,7 @@ export function ProductView({
       />
     ) : (
       <>
-        <StoryCard card={c} ws={ws} proofs={proofs.byNode.get(c.node.id) ?? []} lane={inList ? "" : cardTag(c.node.kind)} selected={selection.includes(c.node.id)} onOpen={() => select([c.node.id])} picture={pictureOf(c.node)} logo={logoFor(c.node.label, c.node.url)} quote={(c.node.kind === "audience" || c.node.kind === "competitor") && !ws.lists[c.node.id]?.total ? quoteOf(c.node.id) : null} stats={think ? null : statsOf(c.node.id)} think={think} onAct={c.node.act ? () => { const n = c.node; void askAbout(n.on ? [n.on] : [], actAsk(n.label, n.act ?? ""), n.act ?? "").then(() => remove(n)); } : undefined} onDismiss={c.node.kind === "note" && c.node.by === "claude" ? () => remove(c.node) : undefined} foot={lensFoot} />
+        <FlagsProvider value={flagsView}><StoryCard card={c} ws={ws} proofs={proofs.byNode.get(c.node.id) ?? []} lane={inList ? "" : cardTag(c.node.kind)} selected={selection.includes(c.node.id)} onOpen={() => select([c.node.id])} picture={pictureOf(c.node)} logo={logoFor(c.node.label, c.node.url)} quote={(c.node.kind === "audience" || c.node.kind === "competitor") && !ws.lists[c.node.id]?.total ? quoteOf(c.node.id) : null} stats={think ? null : statsOf(c.node.id)} think={think} onAct={c.node.act ? () => { const n = c.node; void askAbout(n.on ? [n.on] : [], actAsk(n.label, n.act ?? ""), n.act ?? "").then(() => remove(n)); } : undefined} onDismiss={c.node.kind === "note" && c.node.by === "claude" ? () => remove(c.node) : undefined} foot={lensFoot} /></FlagsProvider>
         {chips(ws.assets.filter((a) => a.card === c.node.id))}
         {replay && (ws.heat[c.node.id] ?? 0) >= 2 && (
           // How often this card changed today: the warmer, the more it was rewritten.
@@ -1054,6 +1070,7 @@ export function ProductView({
     ...COLUMNS.map((c, col) => ({ id: `section-${col}`, label: `Section: ${c.title}, ${c.question.toLowerCase()}`, run: () => setSectionOpen(col) })),
     { id: "think", label: `${THINK_ASKED}: Claude brings openings, conflicts and drift onto the board`, run: () => void askAbout([], thinkAsk(), THINK_ASKED).then(() => toast.show("Claude is thinking on the board")) },
     ...BOARD_LAYOUTS.map((l) => ({ id: `layout-${l}`, label: `Layout: ${LAYOUT_LABEL[l]}`, run: () => setLayout(l) })),
+    { id: "check-board", label: "Check the board: proof, drift, limits, two frames saying it two ways, craft, numbers with no trail", run: () => runCheck({ board: true }, "Checked the board") },
     { id: "mode", label: think ? "Run the board: numbers and status back" : "Think: quiet the numbers, bring notes and ideas forward", run: () => setMode(think ? "run" : "think") },
     { id: "catch-up", label: `${CATCH_UP_ASKED}: Claude reads the site, the web and your tools onto the board`, run: () => void askAbout([], catchUpAsk(), CATCH_UP_ASKED) },
     ...([
@@ -1931,7 +1948,7 @@ export function ProductView({
       if (many)
         return {
           title: plural(selection.length, "card"),
-          actions: [{ label: "Frame them", keys: "F", run: frameIt }, { label: "Ask Claude about them", keys: "A", run: askAboutSelection }, "-", { label: `Delete ${selection.length}`, keys: "⌫", danger: true, run: () => removeMany(selection) }],
+          actions: [{ label: "Frame them", keys: "F", run: frameIt }, { label: "Ask Claude about them", keys: "A", run: askAboutSelection }, { label: "Check these", run: () => runCheck({ cards: selection }, `Checked ${plural(selection.length, "card")}`) }, "-", { label: `Delete ${selection.length}`, keys: "⌫", danger: true, run: () => removeMany(selection) }],
         };
       return {
         title: n?.label ?? "Card",
@@ -1940,6 +1957,7 @@ export function ProductView({
           { label: "Edit here", keys: "2×click", run: () => editCard(t.id) },
           { label: "Open in the panel", keys: "↵", run: () => openCard(t.id) },
           { label: "Ask Claude about it", keys: "A", run: askAboutSelection },
+          { label: "Check this", run: () => runCheck({ cards: [t.id] }, "Checked it") },
           { label: "Put it in a frame", keys: "F", run: frameIt },
           { label: "Center it", keys: "⇧2", run: () => canvas.current?.focus(t.id) },
           "-",
@@ -1979,6 +1997,7 @@ export function ProductView({
             select(inside);
             askAboutSelection();
           } },
+          { label: "Check this frame", disabled: !inside.length, run: () => runCheck({ frame: t.id }, `Checked ${f?.label ?? "the frame"}`) },
           "-",
           { label: "Remove the frame (cards stay)", danger: true, run: () => setFrames((prod.frames ?? []).filter((x) => x.id !== t.id), {}) },
         ],
@@ -2357,6 +2376,7 @@ export function ProductView({
                   dim={canvasDim}
                   faceOf={faceOf}
                   flags={flags}
+                  compactCorner={(id) => <FlagsProvider value={flagsView}><FlagBadge card={id} ws={ws} top /></FlagsProvider>}
                   touched={touched}
                   hoverBar={hoverBar}
                   litPath={route?.links ?? null}

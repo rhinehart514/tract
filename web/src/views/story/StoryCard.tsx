@@ -10,6 +10,7 @@ import { AREA_LABEL, areaOf, faceName, shapeOf } from "@core/shapes.ts";
 import type { BoardCard } from "@core/cards.ts";
 import { isRefKind, type Area, type ArchNode, type Claim, type NodeKind, type Workspace } from "@core/types.ts";
 import { LensFace, lensLabel } from "./lens";
+import { FlagBadge } from "../board/Flags";
 import { Tooltip } from "@/components/ui/tooltip";
 import { amount, Trend } from "@/lib/arch";
 import { cn } from "@/lib/utils";
@@ -111,7 +112,7 @@ function Meta({ area, text, changed }: { area: Area | null; text: string; change
 
 const FACE = "block w-full text-left outline-none focus-visible:ring-2 focus-visible:ring-selection";
 
-export function StoryCard({
+function StoryFace({
   card,
   ws,
   proofs,
@@ -356,5 +357,15 @@ export function StoryCard({
       {signal}
     </span>,
     "rounded-[14px] border border-dashed border-(--frame-line) bg-background/40",
+  );
+}
+
+// A card on the board, with what a check found pinned to its corner (views/board/Flags.tsx).
+export function StoryCard(props: Parameters<typeof StoryFace>[0]) {
+  return (
+    <div className="relative">
+      <StoryFace {...props} />
+      <FlagBadge card={props.card.node.id} ws={props.ws} />
+    </div>
   );
 }
