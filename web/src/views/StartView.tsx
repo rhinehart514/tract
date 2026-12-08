@@ -193,7 +193,8 @@ export function StartView({ first, onStarted: opened }: { first: boolean; onStar
               }}
             >
               <Input autoFocus aria-label="The repo's folder" placeholder="/Users/you/code/your-product" value={path} onChange={(e) => setPath(e.target.value)} className="font-mono" />
-              <Button type="submit" disabled={!path.trim() || running}>
+              {/* With Start blank on screen, it's the one solid button. */}
+              <Button type="submit" variant={blankFor && error ? "outline" : "default"} disabled={!path.trim() || running}>
                 Start
               </Button>
             </form>

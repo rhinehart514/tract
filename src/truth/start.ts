@@ -226,9 +226,10 @@ export const readRepo = (dir: string): RepoSays => {
   const pkgName = typeof pkg.name === "string" ? pkg.name.replace(/^@[^/]+\//, "").trim() : "";
   if (readme.title) [says.name, says.from.name] = [readme.title, readmeFile ?? "README"];
   else if (pkgName) [says.name, says.from.name] = [pkgName, "package.json"];
+  // The README's own first paragraph is the tagline people read; package.json's description is the fallback.
   const description = typeof pkg.description === "string" ? line(pkg.description) : "";
-  if (description.split(" ").length >= 3) [says.promise, says.from.promise] = [promiseOf(description), "package.json"];
-  else if (readme.paragraph) [says.promise, says.from.promise] = [promiseOf(readme.paragraph), readmeFile ?? "README"];
+  if (readme.paragraph) [says.promise, says.from.promise] = [promiseOf(readme.paragraph), readmeFile ?? "README"];
+  else if (description.split(" ").length >= 3) [says.promise, says.from.promise] = [promiseOf(description), "package.json"];
   return says;
 };
 
@@ -270,9 +271,10 @@ export const startRepo = (dir: string, opts: { slug?: string; name?: string; dra
     tract: 1,
     product: slug,
     name,
-    promise: d ? line(d.promise) : (says?.promise ?? "Replace with the one thing you want every buyer to remember."),
-    buyer: d ? line(d.buyer) : "Who pays, in one line: role, size, situation.",
-    offer: d ? line(d.offer) : "What they get and what it costs.",
+    // What the repo doesn't say stays blank: never a placeholder sentence that reads as the product's own words.
+    promise: d ? line(d.promise) : (says?.promise ?? ""),
+    buyer: d ? line(d.buyer) : "",
+    offer: d ? line(d.offer) : "",
     audiences: d ? d.audiences.map((a) => ({ id: slugOf(a.id), who: line(a.who) })) : [],
     bet: { stage: "testing", says: "", primary: "", log: [] },
     facts: d ? d.claims.map((c) => ({ id: slugOf(c.id), says: line(c.text), proof: c.source.trim() })) : [],

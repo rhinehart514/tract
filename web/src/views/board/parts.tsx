@@ -86,7 +86,9 @@ const STARTERS: Starter[] = [
 // No agent can pick up an ask yet: the one thing to type to connect one, to copy.
 export const DRAFT_COMMAND = "/mcp__tract__start";
 
-export function EmptyBoard({ product, runner, requests, onReload, onAdd }: { product: string; runner: string | null; requests: AgentRequest[]; onReload: () => void; onAdd?: (starter?: Starter) => void }) {
+// `promise`: what the file already promises (read from the README on a blank start), shown so the first
+// card can be it. Without an agent on this computer, the main button is yours to press, never Claude's.
+export function EmptyBoard({ product, runner, requests, onReload, onAdd, promise = "" }: { product: string; runner: string | null; requests: AgentRequest[]; onReload: () => void; onAdd?: (starter?: Starter) => void; promise?: string }) {
   const [state, setState] = useState<{ s: "idle" } | { s: "asking" } | { s: "cancelling" } | { s: "error"; message: string }>({ s: "idle" });
   const drafting = draftingRequest(requests);
   const draft = () => {
@@ -151,18 +153,28 @@ export function EmptyBoard({ product, runner, requests, onReload, onAdd }: { pro
         </div>
       ) : (
         <EmptyState
-          title={runner ? "Claude reads the repo and lays out who buys, where they find you, and what you charge. Or start with one card." : "Claude drafts it from your code once an agent picks it up (in Claude Code, /mcp__tract__start). Or start with one card."}
+          title={runner ? "Claude reads the repo and lays out who buys, where they find you, and what you charge. Or start with one card." : promise ? `Your README promises: “${promise}”` : "Start with one card. Claude Code drafts the rest from your code once it's connected (/mcp__tract__start)."}
           action={
-            <div className="flex flex-wrap justify-center gap-2">
-              <Button disabled={state.s === "asking"} onClick={draft}>
-                {state.s === "asking" ? "Asking Claude…" : "Draft from the code"}
-              </Button>
-              {onAdd && (
-                <Button variant="outline" onClick={() => onAdd()}>
-                  Add the first card
+            runner || !onAdd ? (
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button disabled={state.s === "asking"} onClick={draft}>
+                  {state.s === "asking" ? "Asking Claude…" : "Draft from the code"}
                 </Button>
-              )}
-            </div>
+                {onAdd && (
+                  <Button variant="outline" onClick={() => onAdd()}>
+                    Add the first card
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-wrap justify-center gap-2">
+                {/* No agent here: start it yourself; asking Claude Code is the quiet second way. */}
+                <Button onClick={() => onAdd(promise ? STARTERS[0] : undefined)}>{promise ? "Put the promise on the board" : "Add the first card"}</Button>
+                <Button variant="ghost" disabled={state.s === "asking"} onClick={draft}>
+                  {state.s === "asking" ? "Asking Claude…" : "Draft from the code"}
+                </Button>
+              </div>
+            )
           }
         />
       )}

@@ -31,7 +31,7 @@ test.afterAll(async () => {
 });
 
 test("Tab fills every blank before anything saves; Enter on the last one saves the whole bet", async ({ page }) => {
-  expect(fileHas(/^  says:/m)).toBe(false);
+  expect(fileHas(/^ {2}says: \S/m)).toBe(false);
   const s = sentence(page);
   await s.getByLabel("Who will pay").click();
   await page.keyboard.type("agency owners");

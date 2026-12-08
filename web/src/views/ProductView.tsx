@@ -2131,7 +2131,7 @@ export function ProductView({
             <div className="absolute inset-0">
               {empty ? (
                 <div className="canvas-fill grid h-full place-items-center p-6">
-                  <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} onAdd={(st) => (st ? addValue(st.value, st.at) : setPlacing({ kind: "named", at: [0, 0] }))} />
+                  <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} promise={offer?.primaryPromise ?? ""} onReload={onReload} onAdd={(st) => (st ? addValue(st.value, st.at) : setPlacing({ kind: "named", at: [0, 0] }))} />
                 </div>
               ) : layout === "list" ? (
                 <BoardList
@@ -2416,7 +2416,7 @@ export function ProductView({
             </AnimatePresence>
           </div>
         )}
-        {empty ? <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} onAdd={(st) => (st ? addValue(st.value, st.at) : setPlacing({ kind: "named", at: [0, 0] }))} /> : lists}
+        {empty ? <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} promise={offer?.primaryPromise ?? ""} onReload={onReload} onAdd={(st) => (st ? addValue(st.value, st.at) : setPlacing({ kind: "named", at: [0, 0] }))} /> : lists}
       </main>
       <Sheet open={Boolean(current)} onOpenChange={(o) => !o && select([])} title={current ? KIND_WORD[current.node.kind] : ""} className="max-w-md">
         {current && sheetThread(current)}
