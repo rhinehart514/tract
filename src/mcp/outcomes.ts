@@ -5,7 +5,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
-import { OUTCOME_KINDS, totalsLine, type Totals } from "../core/outcomes.ts";
+import { OUTCOME_KINDS, PULLED_BY, totalsLine, type Totals } from "../core/outcomes.ts";
 
 const Kind = z.enum(OUTCOME_KINDS);
 const OutcomeSchema = z.object({
@@ -82,7 +82,10 @@ export const registerOutcomeTools = (server: McpServer, gtm: Gtm, who: (agent: s
       annotations: { readOnlyHint: false, idempotentHint: true, destructiveHint: false, openWorldHint: false },
     },
     async (a) => {
-      const by = who(a.agent);
+      // A results run Tract started records as its pull (TRACT_MCP_RUN, src/canvas/runner.ts); any other
+      // caller is an agent, whatever name it gives, never "you" or Tract's own pull.
+      const named = who(a.agent);
+      const by = process.env.TRACT_MCP_RUN === "results" ? PULLED_BY : named === PULLED_BY || named.toLowerCase() === "you" ? "an agent" : named;
       const r = await gtm.recordOutcome({ product: a.product, ref: a.ref, kind: a.kind, value: a.value, currency: a.currency ?? null, observedAt: a.observed_at, source: a.source, sourceRef: a.source_ref ?? null, key: a.key ?? null, event: a.event ?? null, createdBy: by }, a.who ? { kind: a.who.kind, name: a.who.name ?? "", ...(a.who.email ? { email: a.who.email } : {}), ...(a.who.url ? { url: a.who.url } : {}) } : undefined);
       const mine = r.outcome.asset ? (await gtm.results(a.product, { ref: a.ref })).outcomes : [];
       const line = r.outcome.asset ? totalsLine((await gtm.results(a.product)).byAsset[r.outcome.asset] as Totals) : null;

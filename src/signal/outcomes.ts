@@ -37,7 +37,11 @@ export interface Pull {
 
 export interface Outcomes {
   record(o: OutcomeInput): Promise<{ outcome: Outcome; duplicate: boolean }>;
-  list(product: string, o?: { ref?: string; since?: string }): Promise<Outcome[]>;
+  // Results a person said aren't real are left out, unless `removed` asks for them too.
+  list(product: string, o?: { ref?: string; since?: string; removed?: boolean }): Promise<Outcome[]>;
+  // A person says a result isn't real (a forged or mistaken one): it stops counting, and can come back.
+  remove(product: string, id: number, by: string): Promise<Outcome>;
+  restore(product: string, id: number): Promise<Outcome>;
   // When results were last pulled for a product, and how it went.
   pulled(product: string, p: Omit<Pull, "id" | "at" | "product">): Promise<Pull>;
   lastPull(product: string): Promise<Pull | null>;
@@ -68,6 +72,7 @@ const toOutcome = (r: Row): Outcome => ({
   event: r.event === null || r.event === undefined ? null : str(r.event),
   createdBy: str(r.created_by),
   createdAt: str(r.created_at),
+  removedAt: r.removed_at === null || r.removed_at === undefined ? null : str(r.removed_at),
 });
 
 const toPull = (r: Row): Pull => ({ id: num(r.id), product: str(r.product), at: str(r.at), recorded: num(r.recorded), note: str(r.note), missing: JSON.parse(str(r.missing) || "[]") as string[], costUsd: r.cost_usd === null ? null : num(r.cost_usd), ok: num(r.ok) === 1 });
@@ -131,7 +136,7 @@ export const createOutcomes = (db: Sql): Outcomes => ({
     });
   },
   async list(product, f = {}) {
-    const where = ["product = ?"];
+    const where = ["product = ?", ...(f.removed ? [] : ["removed_at is null"])];
     const args: string[] = [product];
     if (f.ref) {
       where.push("ref = ?");
@@ -142,6 +147,16 @@ export const createOutcomes = (db: Sql): Outcomes => ({
       args.push(f.since);
     }
     return (await db.all(`select * from signal_outcomes where ${where.join(" and ")} order by observed_at, id limit 20000`, ...args)).map(toOutcome);
+  },
+  async remove(product, id, by) {
+    const r = await db.one("update signal_outcomes set removed_at = ?, removed_by = ? where product = ? and id = ? returning *", new Date().toISOString(), by, product, id);
+    if (!r) throw new GtmError("No such result.", 404, "unknown_outcome");
+    return toOutcome(r);
+  },
+  async restore(product, id) {
+    const r = await db.one("update signal_outcomes set removed_at = null, removed_by = null where product = ? and id = ? returning *", product, id);
+    if (!r) throw new GtmError("No such result.", 404, "unknown_outcome");
+    return toOutcome(r);
   },
   async pulled(product, p) {
     const made = await db.one("insert into signal_pulls (product, recorded, note, missing, cost_usd, ok) values (?, ?, ?, ?, ?, ?) returning *", product, p.recorded, p.note.slice(0, 1000), JSON.stringify(p.missing), p.costUsd, p.ok ? 1 : 0);

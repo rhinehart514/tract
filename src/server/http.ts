@@ -6,7 +6,7 @@
 // app's typed client (web/src/lib/api.ts): change a route here and the app stops compiling.
 
 import { primaryOf } from "../core/bet.ts";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
@@ -28,6 +28,7 @@ import { readYou, writeYou } from "../truth/portfolio.ts";
 import { checkStartable, expandHome, hookInstalled, installHook, startRepo } from "../truth/start.ts";
 import { findRepos } from "./repos.ts";
 import { createLive } from "./live.ts";
+import { guard, launchKey, ownOrigin, withKey, type Guard } from "./guard.ts";
 import { VIEW_LAYOUTS, VIEW_MODES } from "../canvas/view.ts";
 import { ASSET_KINDS, FRAME_VALUES, STAGES, RULE_KINDS } from "../core/types.ts";
 import { ARMS } from "../core/cards.ts";
@@ -79,29 +80,28 @@ const valid = <T extends z.ZodType, Target extends keyof ValidationTargets>(targ
     if (!result.success) throw result.error;
   });
 
-const jsonOr = (text: string, fallback: unknown): unknown => {
-  if (!text.trim()) return fallback;
-  try {
-    return JSON.parse(text);
-  } catch {
-    return fallback;
-  }
-};
-
-// A body is read as JSON whatever its content type, and a missing or unreadable one
-// counts as {} (the schema's defaults then apply), as this API always has.
-const anyJson: MiddlewareHandler = async (c, next) => {
+// A write's body is JSON (the guard refuses any other type); a missing one counts as {} so the
+// schema's defaults apply, as this API always has. Unreadable JSON is a 400.
+const emptyJson: MiddlewareHandler = async (c, next) => {
   if (c.req.method === "GET" || c.req.method === "HEAD") return next();
-  const body = jsonOr(await c.req.text(), {});
+  const text = await c.req.text();
+  if (text.trim()) {
+    try {
+      JSON.parse(text);
+    } catch {
+      return c.json({ error: "The body isn't valid JSON.", code: "invalid" }, 400);
+    }
+  }
   const headers = new Headers(c.req.raw.headers);
   headers.set("content-type", "application/json");
-  c.req.raw = new Request(c.req.raw.url, { method: c.req.method, headers, body: JSON.stringify(body), signal: c.req.raw.signal });
+  c.req.raw = new Request(c.req.raw.url, { method: c.req.method, headers, body: text.trim() ? text : "{}", signal: c.req.raw.signal });
   c.req.bodyCache = {};
   return next();
 };
 
 // `store`: the store /api/events listens to; null (tests) watches the products' .tract files only.
-export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: WorkspaceStore | null = null) => {
+// `door`: the launch key and port the guard checks (src/server/guard.ts). Tests leave it open.
+export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: WorkspaceStore | null = null, door: Guard = { key: null, port: null }) => {
   const writes = serial();
   const live = createLive({ products: () => gtm.truth.list(), store, starting: (dir) => runner?.starting(dir) ?? null });
   const ws = async (product: string) => ({ ...(await gtm.workspace(product)), runner: runner?.name ?? null });
@@ -148,7 +148,8 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       // and the raw text in `detail`, which the app folds away.
       return c.json({ error: "Something went wrong in Tract. Try again; if it keeps happening, the details say why.", code: "internal", detail: (err.message || String(err)).slice(0, 2000) }, 500);
     })
-    .use("/api/*", anyJson)
+    .use("/api/*", guard(door))
+    .use("/api/*", emptyJson)
     // Writes run one at a time, in order (src/shared/serial.ts), except the few that wait on the
     // outside world (an agent's pull, a page, the connector list): those never held the others up.
     .use("/api/*", async (c, next) => {
@@ -282,7 +283,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       if (r === "no-git") throw new GtmError("This folder isn't a git repo, so there's no commit to check.", 409, "no_git");
       return c.json(await ws(c.req.param("product")));
     })
-    // Undo one of Claude's changes to the board (and any it made after).
+    // Undo one of Claude's changes to the board, only that one (refused, naming it, when a later change touched the same card).
     .post("/api/products/:product/history/undo", valid("json", z.object({ at: z.string().max(40) })), async (c) => {
       await gtm.truth.undo(c.req.param("product"), c.req.valid("json").at);
       await gtm.observe(c.req.param("product"), "you", { lead: "Undid an agent's change" });
@@ -542,6 +543,11 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       return c.json({ ok: r.ok, recorded: r.recorded, note: r.note, missing: r.missing, costUsd: r.costUsd, since: r.since });
     })
 
+    // A person says a result isn't real (forged by an agent, or a mistake), or takes that back. It stops
+    // counting toward the copy, the bet and races. Only here: no MCP tool removes a result.
+    .post("/api/products/:product/results/:id/not-real", async (c) => c.json(await gtm.notReal(c.req.param("product"), id(c.req.param("id")), "app")))
+    .post("/api/products/:product/results/:id/real", async (c) => c.json(await gtm.real(c.req.param("product"), id(c.req.param("id")), "app")))
+
     .post(
       "/api/start",
       valid(
@@ -601,7 +607,6 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       const b = c.req.valid("json");
       return c.json(await gtm.signal.dismiss(b.signalIds, b.reason));
     })
-    .post("/api/signals/:id/reopen", async (c) => c.json(await gtm.signal.reopen(id(c.req.param("id")))))
 
     // Races on the board (src/truth/races.ts). The person forks a card or a group into arms beside it,
     // keeps one arm (only here: no agent tool keeps an arm), and undoes either from the toast.
@@ -680,6 +685,8 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
         await gtm.baseline(P);
         const result = await gtm.frames.ship(P, frame, { base: b.base, how: b.how, holds: b.holds });
         if (result.ok && result.how === "apply") await gtm.observe(P, "you", { lead: "Shipped a frame to the GTM" });
+        // A ship as a pull request changes nothing here yet; the feed still says it went out for review.
+        if (result.ok && result.how === "pr") await gtm.activity.record(P, { page: await pageOf(P), who: "you", kind: "page", said: `Opened a pull request to ship a frame: ${result.pr ?? ""}`.trim(), cards: [frame] });
         return c.json<Answer>({ diff: null, result, workspace: result.ok ? await ws(P) : null });
       },
     )
@@ -691,9 +698,8 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     })
     // What the person is looking at (get_view reads it), and one run's review sheet (src/canvas/view.ts).
     .put("/api/products/:product/view", valid("json", BoardViewBody), async (c) => {
-      // Only the app on this machine is pictured: an origin that isn't loopback is kept as none.
-      const origin = new URL(c.req.url).origin;
-      await gtm.views.set(c.req.param("product"), c.req.valid("json"), /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin) ? origin : "");
+      // Only the app on this machine is pictured: the browser's Origin, when it's this server; else none.
+      await gtm.views.set(c.req.param("product"), c.req.valid("json"), ownOrigin(c.req.header("origin"), door.port));
       return c.json({ ok: true as const });
     })
     .get("/api/products/:product/runs/:run/review", async (c) => {
@@ -705,22 +711,25 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
   // The built web app. Hashed files under /assets never change, so they cache for a year;
   // index.html always revalidates so a new build shows on the next load. Any other path
   // that isn't /api falls back to index.html (the app routes by hash).
-  let statics: { files: MiddlewareHandler; index: MiddlewareHandler } | null = null;
+  // index.html is read once and served with the launch key in it; every other built file as it is.
+  let statics: { files: MiddlewareHandler; index: string } | null = null;
   const built = () => {
-    if (!statics && existsSync(WEB_DIR)) {
-      const onFound = (path: string, c: { header: (k: string, v: string) => void }) =>
-        c.header("cache-control", path.includes("/assets/") && !path.endsWith(".html") ? "public, max-age=31536000, immutable" : "no-cache");
-      statics = { files: serveStatic({ root: WEB_DIR, onFound }), index: serveStatic({ path: join(WEB_DIR, "index.html"), onFound }) };
+    if (!statics && existsSync(join(WEB_DIR, "index.html"))) {
+      const onFound = (path: string, c: { header: (k: string, v: string) => void }) => c.header("cache-control", path.includes("/assets/") ? "public, max-age=31536000, immutable" : "no-cache");
+      statics = { files: serveStatic({ root: WEB_DIR, onFound }), index: withKey(readFileSync(join(WEB_DIR, "index.html"), "utf8"), door.key) };
     }
     return statics;
   };
+  // Not built (the Vite dev server serves the app): a plain page that still carries the key, which
+  // web/vite.config.ts reads and puts in the page it serves.
+  const unbuilt = withKey("<!doctype html><html><head><title>Tract</title></head><body>The app isn't built. Run `pnpm build` in the gtm repo.</body></html>", door.key);
   app.get("*", async (c, next) => {
     if (c.req.path.startsWith("/api/")) return next();
     const s = built();
-    if (!s) return c.text("The app isn't built. Run `pnpm build` in the gtm repo.", 500);
-    const file = await s.files(c, async () => undefined);
-    if (file) return file;
-    return (await s.index(c, async () => undefined)) ?? c.text("The app isn't built. Run `pnpm build` in the gtm repo.", 500);
+    if (!s) return c.html(unbuilt, 500, { "cache-control": "no-store" });
+    const page = () => c.html(s.index, 200, { "cache-control": "no-store" });
+    if (c.req.path === "/" || c.req.path.endsWith(".html")) return page();
+    return (await s.files(c, async () => undefined)) ?? page();
   });
   return app;
 };
@@ -729,5 +738,5 @@ export type AppType = ReturnType<typeof createApp>;
 
 export const startServer = (gtm: Gtm, port: number, runner: AgentRunner | null = null): Promise<string> =>
   new Promise((resolve) => {
-    serve({ fetch: createApp(gtm, runner, gtm.store).fetch, hostname: "127.0.0.1", port }, (info) => resolve(`http://127.0.0.1:${info.port}`));
+    serve({ fetch: createApp(gtm, runner, gtm.store, { key: launchKey(), port }).fetch, hostname: "127.0.0.1", port }, (info) => resolve(`http://127.0.0.1:${info.port}`));
   });

@@ -17,6 +17,9 @@ import { compareChannels, keepCallOf, keepItem, liveSince, newestLive, weekLine,
 import { createLive, type LiveStore } from "./canvas/live.ts";
 import { forkCards, keepArm, undoRaceStep, type ForkInput, type ForkResult } from "./truth/races.ts";
 import { dryRun, forkFrame, shipFrame, undoShip } from "./truth/ship.ts";
+import { readDoc } from "./truth/files.ts";
+import { undoRefusal } from "./truth/architecture.ts";
+import type { PersonBy } from "./truth/yeses.ts";
 import type { FrameFork, ShipDiff, ShipHow, ShipInput, ShipResult } from "./core/ship.ts";
 import type { FlagInput } from "./core/flagchecks.ts";
 import type { FrameValue } from "./core/types.ts";
@@ -51,7 +54,7 @@ import { createReadings, type Readings } from "./signal/readings.ts";
 import { createOutcomes, type OutcomeInput, type Outcomes } from "./signal/outcomes.ts";
 import type { EntityInput } from "./signal/entities.ts";
 import { answeredAsks, askedAssetId, countsOf, peopleLine, relationshipsOf, type Relationship, type Shipped } from "./core/relationships.ts";
-import { atMs, countWords, PULL_CEILING_USD, shortLine, spentInDay, totalsByAsset, totalsLine, totalsOf, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
+import { atMs, countWords, fromAgents, ORIGIN_WORDS, originOf, PULL_CEILING_USD, shortLine, spentInDay, totalsByAsset, totalsLine, totalsOf, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
 import { SAVED_IN_GMAIL, type AgentRunner } from "./canvas/runner.ts";
 import { createCodeChanges, type CodeChanges } from "./canvas/changes.ts";
 import { proveFacts, type ProveResult } from "./canvas/proving.ts";
@@ -110,6 +113,10 @@ export interface Gtm {
   // Where each person or company stands with a product, derived from signals, copy that went to them
   // and results tied to them (core/relationships.ts). People data: for this machine only.
   relationships(product: string, today?: string): Promise<Relationship[]>;
+  // A person says a result isn't real (forged or a mistake): it stops counting toward copy, the bet and
+  // races, and `real` takes that back. The person's alone: no MCP tool reaches it.
+  notReal(product: string, id: number, by?: PersonBy): Promise<Outcome>;
+  real(product: string, id: number, by?: PersonBy): Promise<Outcome>;
   // What came back for a product: every outcome, totals per copy, and the bet's count from them.
   results(product: string, o?: { ref?: string }): Promise<{ outcomes: Outcome[]; byAsset: Record<string, Totals>; bet: (BetCount & { says: string }) | null }>;
 
@@ -134,7 +141,8 @@ export interface Gtm {
   // Read the pages the product's facts rest on (each at most once per cache window), then the offer.
   offerNow(product: string): Promise<Offer>;
   // Keep or undo every change in one agent run.
-  keepRun(product: string, run: string): Promise<void>;
+  // `by`: where the person said yes (src/truth/yeses.ts).
+  keepRun(product: string, run: string, by?: PersonBy): Promise<void>;
   undoRun(product: string, run: string): Promise<void>;
   // The person's switch: Claude's board changes are kept as they land. Off unless they turn it on.
   trusted(product: string): Promise<boolean>;
@@ -145,7 +153,7 @@ export interface Gtm {
   runs(): Promise<Run[]>;
 
   // Human use cases that cross contexts.
-  confirmClaim(product: string, claimId: string): Promise<void>;
+  confirmClaim(product: string, claimId: string, by?: PersonBy): Promise<void>;
   // What changing named values would do to every piece of copy that names them (core/ripple.ts).
   ripples(product: string, changes: NamedValueChange[]): Promise<Ripple[]>;
   // Take a fact out of the .tract file, and any alert about it with it.
@@ -176,7 +184,7 @@ export interface Gtm {
   // person's fork or keep, are the person's alone.
   races: {
     fork(product: string, o: ForkInput): Promise<ForkResult>;
-    keep(product: string, race: string, arm: Arm, o?: { out?: boolean }): Promise<{ step: string; said: string }>;
+    keep(product: string, race: string, arm: Arm, o?: { out?: boolean; by?: PersonBy }): Promise<{ step: string; said: string }>;
     undo(product: string, step: string): Promise<{ said: string }>;
   };
   // When copy went live (core/live.ts, src/canvas/live.ts): "It's live" and its undo are the person's alone;
@@ -194,7 +202,7 @@ export interface Gtm {
     fork(product: string, frame: string, o: { base: string; value?: { id: FrameValue; to: string } | null }): Promise<FrameFork>;
     diff(product: string, frame: string, seen: string | null): Promise<ShipDiff>;
     // `run`: how git and gh run (tests pass a fake; the app never does).
-    ship(product: string, frame: string, o: { base: string; how: ShipHow; holds: string[]; run?: GhRun }): Promise<ShipResult>;
+    ship(product: string, frame: string, o: { base: string; how: ShipHow; holds: string[]; run?: GhRun; by?: PersonBy }): Promise<ShipResult>;
     undo(product: string, step: string): Promise<{ said: string }>;
   };
   // What the person is looking at in the app, and one run's review (src/canvas/view.ts).
@@ -215,10 +223,10 @@ export interface Assets {
   decide(product: string, id: string, accept: boolean): Promise<Asset>;
   // `expect`: the hash of the words the person read; `reads`: of the words as they read, values filled
   // in. `override`: their reason to approve past a limit.
-  approve(product: string, id: string, expect: string, override?: string, reads?: string): Promise<Asset>;
+  approve(product: string, id: string, expect: string, override?: string, reads?: string, by?: PersonBy): Promise<Asset>;
   // Human-only: a template approved once, after its sample and what it touches were shown. Every item
   // is checked; any that fails comes back on its own.
-  approveTemplate(product: string, id: string, seen: { hash: string; sample: string[]; touches: string }): Promise<{ asset: Asset; approved: string[]; held: { key: string; why: string[] }[] }>;
+  approveTemplate(product: string, id: string, seen: { hash: string; sample: string[]; touches: string }, by?: PersonBy): Promise<{ asset: Asset; approved: string[]; held: { key: string; why: string[] }[] }>;
   // Files the request that puts an approved email in Gmail drafts. Tract never sends.
   mail(product: string, id: string): Promise<AgentRequest>;
   // The person sent an approved post or email (or one item of a template): Gmail confirmed the draft, or they copied it.
@@ -289,6 +297,11 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   });
   // Where a product's copy lives: its words in the .tract file, who it goes to in the store.
   const copyOf = async (product: string) => ({ db, product, file: await truth.fileOf(product) });
+  // A person's approval, with where they said it (src/truth/yeses.ts).
+  const recordApproval = async (product: string, id: string, by: PersonBy) => {
+    const hash = readDoc(await truth.fileOf(product)).assets[id]?.approved?.hash;
+    if (hash) await truth.yeses.record(product, "approve", id, hash, by);
+  };
   // A pull request Tract opened is checked through the person's gh (cached) whenever copy is read,
   // so a merge publishes the copy and a close says so, without anyone coming back to tell Tract.
   // (A test passes its own look, asked every time.)
@@ -520,14 +533,16 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       return suggestAsset(await copyOf(product), await truth.repoOf(product), id, s);
     },
     decide: async (product, id, accept) => decideSuggestion(await copyOf(product), id, accept),
-    async approve(product, id, expect, override, reads) {
+    async approve(product, id, expect, override, reads, by = "app") {
       const a = await one(product, id);
       const blocking = (await assets.verdict(product, a)).blocking;
       const said = (c: { label: string; value: string }) => `${c.label} (${c.value})`;
       // A fact the code doesn't back is never approved past; a limit can be, with a reason.
-      return approveAsset(await copyOf(product), id, expect, { facts: factsOf(blocking), limits: blocking.filter((c) => !c.id.startsWith("claims_")).map(said) }, override, reads);
+      const done = await approveAsset(await copyOf(product), id, expect, { facts: factsOf(blocking), limits: blocking.filter((c) => !c.id.startsWith("claims_")).map(said) }, override, reads);
+      await recordApproval(product, id, by);
+      return done;
     },
-    async approveTemplate(product, id, seen) {
+    async approveTemplate(product, id, seen, by = "app") {
       const a = await one(product, id);
       // Every item is checked on its own, as it reads; any hard check it fails holds it back.
       const input = await verdictInput(product);
@@ -536,7 +551,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         const blocking = (await verdictWith(input, a, it.key)).blocking;
         if (blocking.length) failing[it.key] = blocking.map((c) => `${c.label} (${c.value})`);
       }
-      return approveTemplate(await copyOf(product), id, seen, failing);
+      const done = await approveTemplate(await copyOf(product), id, seen, failing);
+      await recordApproval(product, id, by);
+      return done;
     },
     publish: async (product, id, replace) => publishAsset(await copyOf(product), await truth.repoOf(product), id, replace),
     async publishPullRequest(product, id, run) {
@@ -940,13 +957,17 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
 
   // The bet's count from what came back by ref, by its binding (or its words), with where it came
   // from in words. A rate is judged per week; people count once; MRR is subscriptions still active.
-  const betCount = async (product: string, given?: Offer["bet"], today = localDay()): Promise<(BoundCount & { says: string }) | null> => {
+  const betCount = async (product: string, given?: Offer["bet"], today = localDay()): Promise<(BoundCount & { says: string; agents?: number }) | null> => {
     const bet = given === undefined ? (await truth.offer(product)).bet : given;
     if (!bet) return null;
     // "Products with results" counts across the portfolio: every product's results by ref.
     const products = countsProducts(bindingOf(bet)) ? await Promise.all((await truth.list()).map(async (p) => ({ product: p.id, outcomes: await outcomes.list(p.id) }))) : [];
-    const c = countBet(bet, await outcomes.list(product), today, { whose: await outcomes.whose(product), products });
-    return c ? { ...c, says: boundWords(c) || countWords(c) } : null;
+    const mine = await outcomes.list(product);
+    const c = countBet(bet, mine, today, { whose: await outcomes.whose(product), products });
+    if (!c) return null;
+    // How much of the count an agent recorded on its own word, said with it.
+    const agents = fromAgents(mine, c.outcomes);
+    return { ...c, agents, says: boundWords(c) || countWords(c) };
   };
   // Tract's proposal for what counts the bet and from where, and the one smallest step that makes it
   // countable. `wait`: read the product's code now (the bet card); otherwise use what's cached (home).
@@ -1124,18 +1145,30 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       await previews.settle(await pageProofs(product));
       return truth.offer(product);
     },
-    async keepRun(product, run) {
+    async keepRun(product, run, by = "app") {
       const mine = (await runChanges(product, run)).filter((h) => !h.settled);
       if (!mine.length) throw new GtmError("Nothing in that run is waiting to be kept.", 404, "no_change");
-      for (const h of mine) await truth.keep(product, h.at);
+      for (const h of mine) await truth.keep(product, h.at, by);
+      await truth.yeses.record(product, "keep_run", run, "", by);
       const agent = (await activity.runs(product, await truth.history(product), 40)).find((r) => r.id === run)?.agent ?? "an agent";
       await activity.record(product, { page: await pageOf(product), who: "you", kind: "keep", said: `Kept ${mine.length === 1 ? "a change" : `${mine.length} changes`} from ${agent}`, run });
     },
     async undoRun(product, run) {
-      // History is newest first: the run's oldest change is the last of its entries. Undoing it takes every later change with it.
-      const oldest = (await runChanges(product, run)).at(-1);
-      if (!oldest) throw new GtmError("That run's changes can't be undone any more.", 404, "no_change");
-      await truth.undo(product, oldest.at);
+      // History is newest first, so the run's changes undo newest first, each by itself: a later change
+      // from another run that touched the same card refuses it with that change named, and nothing
+      // else on the board or in the history goes with it.
+      const mine = await runChanges(product, run);
+      if (!mine.length) throw new GtmError("That run's changes can't be undone any more.", 404, "no_change");
+      // Checked for the whole run first, so a refusal leaves all of it as it was.
+      const list = [...(await truth.history(product))].reverse();
+      const board = await truth.architecture(product);
+      const also = new Set(mine.map((h) => h.at));
+      const name = (id: string) => `“${board.nodes.find((n) => n.id === id)?.label.trim() || board.frames?.find((f) => `frame:${f.id}` === id)?.label || id.replace(/^frame:/, "")}”`;
+      for (const h of mine) {
+        const refused = undoRefusal(list, h.at, also, name);
+        if (refused) throw new GtmError(refused, 409, "changed_since");
+      }
+      for (const h of mine) await truth.undo(product, h.at);
       await activity.observe(product, await pageOf(product), "you", await truth.architecture(product), { lead: "Undid a run", run });
     },
     trusted: async (product) => (await activity.setting(product, "trust")) === "on",
@@ -1173,6 +1206,18 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       return { ...r, entity };
     },
     relationships: (product, today) => relationshipsFor(product, today),
+    async notReal(product, id, by = "app") {
+      const o = await outcomes.remove(product, id, by);
+      await truth.yeses.record(product, "outcome", String(id), "not_real", by);
+      await activity.record(product, { page: await pageOf(product), who: "you", kind: "number", said: `Said a result isn't real: ${o.value} ${o.kind} on ${o.ref}, ${ORIGIN_WORDS[originOf(o)]}` });
+      return o;
+    },
+    async real(product, id, by = "app") {
+      const o = await outcomes.restore(product, id);
+      await truth.yeses.record(product, "outcome", String(id), "real", by);
+      await activity.record(product, { page: await pageOf(product), who: "you", kind: "number", said: `Took back "not real" on a result: ${o.value} ${o.kind} on ${o.ref}` });
+      return o;
+    },
     async results(product, o = {}) {
       const all = await outcomes.list(product, o);
       return { outcomes: all, byAsset: totalsByAsset(all), bet: o.ref ? null : await betCount(product) };
@@ -1191,8 +1236,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       return ripples({ offer: await truth.offer(product), assets: await assetsOf(product), board: await truth.architecture(product) }, changes);
     },
 
-    async confirmClaim(product, claimId) {
-      await truth.confirmClaim(product, claimId);
+    async confirmClaim(product, claimId, by = "app") {
+      await truth.confirmClaim(product, claimId, by);
       await canvas.resolve(`claim:${product}:${claimId}`);
     },
 
@@ -1326,19 +1371,30 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     races: {
       // Read the board first, so a file from before the history moved to Postgres gives it up before an agent's fork lands in it.
       fork: async (product, o) => (await truth.architecture(product), forkCards({ db, product, file: await truth.fileOf(product), history: boardHistory }, o)),
-      keep: async (product, race, arm, o) => keepArm({ db, product, file: await truth.fileOf(product), history: boardHistory }, race, arm, o),
+      keep: async (product, race, arm, o = {}) => {
+        const r = await keepArm({ db, product, file: await truth.fileOf(product), history: boardHistory }, race, arm, { out: o.out });
+        await truth.yeses.record(product, "keep_race", race, arm, o.by ?? "app");
+        return r;
+      },
       undo: async (product, step) => undoRaceStep({ db, product, file: await truth.fileOf(product), history: boardHistory }, step),
     },
     frames: {
       fork: async (product, frame, o) => (await truth.architecture(product), forkFrame(await shipPlace(product), frame, o)),
       diff: async (product, frame, seen) => dryRun(await shipPlace(product), await shipInput(product, frame, seen)),
       ship: async (product, frame, o) => {
+        const file = await truth.fileOf(product);
+        const was = readDoc(file).assets;
         const r = await shipFrame(await shipPlace(product), await shipInput(product, frame, o.base), o);
+        if (!r.ok) return r;
+        const by = o.by ?? "app";
+        await truth.yeses.record(product, "ship", frame, r.how, by);
+        // Copy the ship carried an approval onto is approved by this yes.
+        if (r.how === "apply") for (const [id, a] of Object.entries(readDoc(file).assets)) if (a.approved && a.approved.hash !== was[id]?.approved?.hash) await truth.yeses.record(product, "approve", id, a.approved.hash, by);
         // Shipped as a pull request: its copy goes live by itself when the pull request merges.
-        if (r.ok && r.how === "pr" && r.pr) await liveStore.onMerge(product, r.live, r.pr);
+        if (r.how === "pr" && r.pr) await liveStore.onMerge(product, r.live, r.pr);
         return r;
       },
-      undo: async (product, step) => undoShip({ product, file: await truth.fileOf(product) }, step),
+      undo: async (product, step) => undoShip(await shipPlace(product), step),
     },
     live: {
       ...liveStore,

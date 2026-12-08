@@ -151,7 +151,7 @@ const HEADLINE: Partial<Record<PaceVerdict, string>> = { passed: "Passed", over:
 // byRef: the count filled in from results that came back by ref, and where it came from.
 // children: the quieter row under the bet (when results were last pulled, and pulling them now).
 // proposal: what Tract would count the bet by, and from where, until the person accepts it.
-export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters = [], assets = [], byRef = null, proposal = null, children }: { product: string; bet: Bet; gtm: string; onChanged: () => void; onEdit: () => void; counters?: Counter[]; assets?: Asset[]; byRef?: { n: number; says: string; tally: { on: string; n: number }[]; weeks?: { from: string; n: number }[]; currency?: string | null } | null; proposal?: CountProposal | null; children?: React.ReactNode }) {
+export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters = [], assets = [], byRef = null, proposal = null, children }: { product: string; bet: Bet; gtm: string; onChanged: () => void; onEdit: () => void; counters?: Counter[]; assets?: Asset[]; byRef?: { n: number; says: string; tally: { on: string; n: number }[]; weeks?: { from: string; n: number }[]; currency?: string | null; outcomes?: number[]; agents?: number } | null; proposal?: CountProposal | null; children?: React.ReactNode }) {
   // Pace and what moved it read the count filled in from results; saving sends the person's own.
   const bet: Bet = byRef ? { ...typed, tally: byRef.tally.map(({ on, n }) => ({ on, n })) } : typed;
   const [now] = useState(() => Date.now());
@@ -225,7 +225,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
   const status = pace ? (odds ? detail : pace.verdict === "unknown" || pace.verdict === "over" || pace.verdict === "early" || pace.amount || pace.daysLeft === 0 ? paceWords(pace) : detail) : null;
   // A bet that counts itself (Tract's own results, a granted tool) stands at 0 instead.
   const self = countsItself(proposal, typed.binding);
-  const sourceWords = auto ? `Counting ${auto.label.toLowerCase()} from ${auto.source}, live` : byRef ? byRef.says : bet.count?.on ? `You counted it ${dayOf(bet.count.on)}` : self ? "Counting itself. Nothing has come back yet" : proposal && !bet.binding ? "Or by hand:" : "Nothing counts it yet";
+  const sourceWords = auto ? `Counting ${auto.label.toLowerCase()} from ${auto.source}, live` : byRef ? `${byRef.says}${byRef.agents ? ` · ${byRef.agents} of ${byRef.outcomes?.length ?? byRef.agents} recorded by an agent` : ""}` : bet.count?.on ? `You counted it ${dayOf(bet.count.on)}` : self ? "Counting itself. Nothing has come back yet" : proposal && !bet.binding ? "Or by hand:" : "Nothing counts it yet";
   const stop = bet.test?.pass ? `Stop if fewer than ${bet.test.pass}${bet.test.by ? ` by ${dayOf(bet.test.by)}` : ""}.` : "No stop rule yet. Click to write one.";
   // Nothing has ever counted it: no number to lead with, no line to draw, no chance to give.
   const never = !dead && !auto && !byRef && !bet.count && !bet.tally?.length && !self;

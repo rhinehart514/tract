@@ -799,6 +799,7 @@ export function ProductView({
       live={null}
       untrue={untrue.has(a.id)}
       results={ws.results[a.id]?.line ?? null}
+      came={ws.recentResults.filter((o) => o.asset === a.id)}
       thread={ws.threads[a.id] ?? null}
       requests={ws.requests}
       onAsk={(i, asked) => void askAbout(a.card ? [a.card] : [], i, asked)}

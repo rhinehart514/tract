@@ -446,6 +446,8 @@ export interface BoardChange {
   lines?: string[];
   // Cards it moved (an op batch's moves); undo puts them back.
   moved?: string[];
+  // Frames it added, changed or removed; undo puts them back as they were.
+  frames?: string[];
 }
 
 export interface Architecture {
@@ -644,7 +646,8 @@ export interface Workspace {
   results: Record<string, { totals: import("./outcomes.ts").Totals; line: string | null }>;
   // The open bet's count filled in from those results, each step traced to its outcomes; null
   // when its number names no kind of result or nothing came back.
-  betCount: (import("./binding.ts").BoundCount & { says: string }) | null;
+  // `agents`: how many of the results it counts an agent recorded on its own word.
+  betCount: (import("./binding.ts").BoundCount & { says: string; agents?: number }) | null;
   // What Tract would count the bet by and from where, until the person accepts it; with the one
   // smallest step that makes it countable when no granted tool can see it. Null when a tool's reading counts it.
   countProposal: import("./binding.ts").CountProposal | null;

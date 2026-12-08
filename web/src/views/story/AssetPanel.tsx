@@ -4,6 +4,8 @@
 // The words live in the .tract file, so every change is a git diff. A swap or cut you make
 // by hand can become a rule, so the next draft makes it too.
 
+import { CameBack } from "@/components/patterns/CameBack";
+import type { Outcome } from "@core/outcomes.ts";
 import { Check, Copy, ExternalLink, FileText, GitPullRequest, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Verdict } from "@core/checks.ts";
@@ -98,6 +100,7 @@ export function AssetPanel({
   live,
   untrue = false,
   results = null,
+  came = [],
   thread = null,
   requests,
   onAsk,
@@ -116,6 +119,8 @@ export function AssetPanel({
   untrue?: boolean;
   // What came back by ref for these words, in one line: "12 visits · 2 sign-ups · $295 since Dec 6".
   results?: string | null;
+  // Each result behind that line, to see where it came from and say one isn't real.
+  came?: Outcome[];
   // A reply's thread: where the person said it, so the reply goes there.
   thread?: string | null;
   // This product's requests to Claude: its meaning check and the Gmail draft show from these.
@@ -389,6 +394,11 @@ export function AssetPanel({
         {saved.published && <span> · {agoWords(saved.published.on)}</span>}
       </p>
       {results && <p className="-mt-4 text-sm text-foreground tabular-nums">{results}</p>}
+      {came.length > 0 && (
+        <div className="-mt-4">
+          <CameBack product={product} results={came} onChanged={onChanged} />
+        </div>
+      )}
 
       {saved.suggested && (
         <section aria-label="Claude's suggestion" className="space-y-3 rounded-panel bg-surface p-4 ring-1 ring-border">

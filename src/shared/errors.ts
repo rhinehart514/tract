@@ -11,7 +11,7 @@ export class GtmError extends Error {
 }
 
 export class TruthError extends GtmError {
-  constructor(message: string) {
-    super(message, 422, "truth_invalid");
+  constructor(message: string, code = "truth_invalid") {
+    super(message, 422, code);
   }
 }

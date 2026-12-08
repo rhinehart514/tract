@@ -181,8 +181,8 @@ drawer with the dry run:
 - the exact `.tract` file as a unified diff.
 
 "Apply to the GTM" makes the frame's values the open GTM's own, puts each forked piece of copy's words on
-the copy it came from (unless that copy was sent), and clears the frame's values; the toast has Undo while
-the app runs. "Open a pull request" merges the same change by card into origin's copy on a `tract/` branch
+the copy it came from (unless that copy was sent), and clears the frame's values; the toast has Undo until
+anything else writes the file (kept in the store, so a restart doesn't lose it). "Open a pull request" merges the same change by card into origin's copy on a `tract/` branch
 and opens it through the person's own `gh`; nothing changes locally and merging is their yes. Both wait
 while anything holds it, and a ship made on an out-of-date diff is refused with the new one. No MCP tool
 ships, forks or opens a pull request.
@@ -218,9 +218,45 @@ docs/explorations/next-results-and-first-board.md, part 1):
 - **Progress on the bet.** Home opens with "1 of 3 products has results tied to its links" (results whose
   ref names a piece of copy), and each product's row says what came back in the last seven days.
 
-Approval. Agents never approve, confirm, keep, ship or send (adr 0001). Everything an agent does lands in a
-run; the run review shows its cards, copy and proposals with the ripple of each, and the person keeps or
-undoes it.
+Approval. No MCP tool approves, confirms, keeps, ships or sends (adr 0001), and no MCP tool removes a result.
+Everything an agent does over MCP lands in a run; the run review shows its cards, copy and proposals with the
+ripple of each, and the person keeps or undoes it. Undoing a change takes back that change only: a later change
+that touched the same card refuses it, by name, until that one is undone first. MCP is not the whole boundary,
+though: an agent on this machine can also reach the app's API, the CLI and the file. What holds there is under
+Trust.
+
+## Trust
+
+Tract runs on the person's own machine, where it can't tell a person from a program they run. So it doesn't
+pretend to. What it does:
+
+- **Other websites can't drive the app.** The API answers only requests made to `127.0.0.1` or `localhost`
+  on its own port (a rebound domain is refused, reads included), refuses a write whose `Origin` isn't the
+  app's or that the browser marks `Sec-Fetch-Site: cross-site`, takes bodies only as `application/json`
+  (415 otherwise), and wants the launch key on every call: made fresh each time the server starts, written
+  only into the page the server serves, never to disk or an env var an agent inherits
+  (`src/server/guard.ts`). The live stream and page pictures are the only keyless reads.
+- **Every yes says where it was said.** Approving copy, confirming or locking a fact, accepting a proposal,
+  keeping a run, a race or a change, shipping, and saying a result isn't real are recorded in the store
+  (`yeses`) as said in the app or at a terminal. What Tract locks itself (a fact the code proves) is
+  "tract"; what a file already held the first time this machine saw it is "before".
+- **The CLI's yeses need a person at the keyboard.** `tract facts confirm` (`--all` lists what it covers
+  first), `tract outcomes add`, raising `tract budget` (capped at $10,000, as in the app) and
+  `tract check --adopt` run only with a terminal and a typed word; without one they say "This needs a person
+  at the keyboard". A program can fake a terminal: this is a step an agent has to mean to take, not a wall.
+- **A yes written into the file is caught.** The `.tract` file carries approvals and fact locks, so anything
+  that edits it can write one. `tract check` (and so the commit hook) fails on an approval or lock no
+  recorded yes explains, in a sentence. If it was the person (by hand, or on another computer), `tract check
+  --adopt` at the keyboard takes it as theirs. A store that never saw the product (CI) has nothing to hold
+  the file to and skips this.
+- **Results show where they came from.** Each is pulled from a tool (Tract's own pull), recorded by an agent,
+  or added by a person; the copy's panel lists them that way, the bet card says how many of its count an
+  agent recorded, and Not real takes any one out of every count (Undo in the toast).
+- **Board runs read the repo, not its secrets.** Read, Grep and Glob in a board or start run stay inside the
+  product's repo and never open `.env` files, keys, credentials or `~/.ssh`.
+- **One writer at a time.** Every read-modify-write of the `.tract` file holds `<file>.lock` across
+  processes; a lock whose writer died is taken over. A file from a newer Tract (`format:` above this
+  build's) is refused in one sentence that says to update.
 
 ## MCP
 
@@ -251,6 +287,7 @@ All under `/api/products/:product`:
 - `POST frames/:frame/fork { base, value? }`
 - `POST frames/:frame/ship { base, dry: true }` or `{ base, how: apply|pr, holds }`
 - `POST frames/:frame/ship/undo { step }`
+- `POST results/:id/not-real`, `POST results/:id/real`
 - `PUT view`
 - `GET runs/:run/review`
 - `PUT claims/:claim`
@@ -259,8 +296,9 @@ The whole-board `PUT architecture` is deleted.
 
 ## Storage
 
-Migrations 11–17 in `src/shared/schema.ts`: board history, Stripe prices, canvas flags, race steps, board
-views, run ids, and the Stripe price scheme (tiered, metered, archived). All through the storehost.
+Migrations 11–19 in `src/shared/schema.ts`: board history, Stripe prices, canvas flags, race steps, board
+views, run ids, the Stripe price scheme (tiered, metered, archived), copy live (18), and trust (19: yeses, ship undos, results
+said not real, the frames each change touched). All through the storehost.
 
 ## In the app
 

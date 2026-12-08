@@ -17,8 +17,8 @@ export interface BoardHistory {
   push(product: string, page: string, e: HistoryEntry, keep: number): Promise<void>;
   // Mark one kept; false when it isn't there.
   settle(product: string, page: string, at: string): Promise<boolean>;
-  // Take away the change made at `at` and every later one.
-  cut(product: string, page: string, at: string): Promise<void>;
+  // Take away the one change made at `at` (an undo); later ones stay.
+  remove(product: string, page: string, at: string): Promise<boolean>;
   // A GTM that's gone takes its history with it.
   drop(product: string, page: string): Promise<void>;
   // Rewrite every board the product's history keeps, on every GTM (a subject merge renames its id).
@@ -29,6 +29,7 @@ const toEntry = (r: Record<string, unknown>): HistoryEntry & { id: number } => {
   const list = (v: unknown) => json<string[]>(v as string, []);
   const lines = list(r.lines);
   const moved = list(r.moved);
+  const frames = list(r.frames);
   return {
     id: num(r.id as number),
     at: str(r.at as string),
@@ -40,6 +41,7 @@ const toEntry = (r: Record<string, unknown>): HistoryEntry & { id: number } => {
     kept: list(r.kept),
     ...(lines.length ? { lines } : {}),
     ...(moved.length ? { moved } : {}),
+    ...(frames.length ? { frames } : {}),
     ...(num(r.settled as number) ? { settled: true as const } : {}),
     ...(r.run ? { run: str(r.run as string) } : {}),
     board: foldBoard(json<LegacyBoard>(r.board as string, { nodes: [] })),
@@ -53,7 +55,7 @@ export const createBoardHistory = (db: Sql): BoardHistory => {
     async push(product, page, e, keep) {
       await db.tx(async () => {
         await db.run(
-          "insert into board_history (product, page, at, by, why, added, changed, removed, kept, lines, moved, settled, run, board) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "insert into board_history (product, page, at, by, why, added, changed, removed, kept, lines, moved, frames, settled, run, board) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           product,
           page,
           e.at,
@@ -65,6 +67,7 @@ export const createBoardHistory = (db: Sql): BoardHistory => {
           JSON.stringify(e.kept),
           JSON.stringify(e.lines ?? []),
           JSON.stringify(e.moved ?? []),
+          JSON.stringify(e.frames ?? []),
           e.settled ? 1 : 0,
           e.run ?? null,
           JSON.stringify(e.board),
@@ -75,9 +78,8 @@ export const createBoardHistory = (db: Sql): BoardHistory => {
     async settle(product, page, at) {
       return (await db.run("update board_history set settled = 1 where product = ? and page = ? and at = ?", product, page, at)).changes > 0;
     },
-    async cut(product, page, at) {
-      const first = (await rows(product, page)).find((e) => e.at === at);
-      if (first) await db.run("delete from board_history where product = ? and page = ? and id >= ?", product, page, first.id);
+    async remove(product, page, at) {
+      return (await db.run("delete from board_history where product = ? and page = ? and at = ?", product, page, at)).changes > 0;
     },
     async drop(product, page) {
       await db.run("delete from board_history where product = ? and page = ?", product, page);

@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { Verdict } from "@core/checks.ts";
 import type { Decision, DecisionSource } from "@core/decide.ts";
 import type { Relationship } from "@core/relationships.ts";
+import type { Outcome } from "@core/outcomes.ts";
 import type { Things } from "@core/things.ts";
 import type { BoardOp, OpResult, Rev } from "@core/boardops.ts";
 import type { Flag, FlagCheck } from "@core/cards.ts";
@@ -47,7 +48,15 @@ let leaving = false;
 export const markLeaving = () => {
   leaving = true;
 };
-const client = hc<AppType>("/", { fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, leaving ? { ...init, keepalive: true } : init) });
+// The launch key the server wrote into this page (src/server/guard.ts): every /api request carries it,
+// so another website can't drive the app. A restarted server has a new key; the page reloads for it.
+const KEY = typeof document === "undefined" ? "" : (document.querySelector<HTMLMetaElement>('meta[name="tract-key"]')?.content ?? "");
+const keyed = (init?: RequestInit): RequestInit => {
+  const headers = new Headers(init?.headers);
+  if (KEY) headers.set("x-tract-key", KEY);
+  return { ...init, headers, ...(leaving ? { keepalive: true } : {}) };
+};
+const client = hc<AppType>("/", { fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, keyed(init)) });
 const r = client.api;
 
 const Failure = z.object({ error: z.string().optional(), code: z.string().optional(), detail: z.string().optional() });
@@ -59,9 +68,22 @@ const call = async <T,>(req: Promise<{ ok: boolean; status: number; json(): Prom
   const raw: unknown = await res.json().catch(() => ({}));
   const d = Failure.safeParse(raw);
   const detail = (d.success ? d.data.detail : undefined) ?? "";
+  if (res.status === 403 && d.success && d.data.code === "no_key") reloadForKey();
   // Kept for whoever opens the console; the screen shows the plain line.
   if (detail) console.error(`Tract: ${detail}`);
   throw new ApiError((d.success ? d.data.error : undefined) ?? `The server answered ${res.status}.`, (d.success ? d.data.code : undefined) ?? "unknown", detail);
+};
+
+// The server restarted, so this page's key is old: reload once to get the new one (not in a loop).
+const reloadForKey = () => {
+  try {
+    const last = Number(sessionStorage.getItem("tract:key-reload") ?? "0");
+    if (Date.now() - last < 30_000) return;
+    sessionStorage.setItem("tract:key-reload", String(Date.now()));
+    location.reload();
+  } catch {
+    // No session storage: the error shows, and a reload by hand fixes it.
+  }
 };
 
 // Midnight where the person is: "today" in Replay today and "changed today" start here.
@@ -85,7 +107,6 @@ export const api = {
   decide: (id: number, decision: "accepted" | "rejected"): Promise<Proposal> => call(r.proposals[":id"].$post({ param: { id: String(id) }, json: { decision } })),
 
   dismiss: (signalIds: number[], reason: string): Promise<Signal[]> => call(r.signals.dismiss.$post({ json: { signalIds, reason } })),
-  reopen: (id: number): Promise<Signal> => call(r.signals[":id"].reopen.$post({ param: { id: String(id) } })),
 
   // Where each person or company stands with a product: people data, read from this machine only.
   people: (product: string): Promise<{ product: string; relationships: Relationship[] }> => call(r.products[":product"].people.$get({ param: { product } })),
@@ -104,7 +125,7 @@ export const api = {
   renamePage: (product: string, page: string, name: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].$patch({ param: { product, page }, json: { name } })),
   removePage: (product: string, page: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].$delete({ param: { product, page } })),
   commitCheck: (product: string): Promise<Workspace> => call(r.products[":product"]["commit-check"].$post({ param: { product } })),
-  // Undo one of Claude's changes to the board, and any it made after.
+  // Undo one of Claude's changes to the board, and only that one.
   undo: (product: string, at: string): Promise<Workspace> => call(r.products[":product"].history.undo.$post({ param: { product }, json: { at } })),
   // Keep one of Claude's changes: its cards stop being marked, in every window.
   keepChange: (product: string, at: string): Promise<Workspace> => call(r.products[":product"].history.keep.$post({ param: { product }, json: { at } })),
@@ -161,6 +182,9 @@ export const api = {
     call(r.products[":product"].said.$post({ param: { product }, json: { card, quote, source, ...(url ? { url } : {}) } })),
   removeSaid: (product: string, id: number, card: string): Promise<{ ok: true }> => call(r.products[":product"].said[":id"].$delete({ param: { product, id: String(id) }, query: { card } })),
   // Pull what came back by ref from the granted tools now (read-only, within the daily ceiling).
+  // A person says a result isn't real, or takes that back.
+  notReal: (product: string, id: number): Promise<Outcome> => call(r.products[":product"].results[":id"]["not-real"].$post({ param: { product, id: String(id) } })),
+  real: (product: string, id: number): Promise<Outcome> => call(r.products[":product"].results[":id"].real.$post({ param: { product, id: String(id) } })),
   pullResults: (product: string): Promise<{ ok: boolean; recorded: number; note: string; missing: string[]; costUsd: number | null; since: string }> => call(r.products[":product"].results.pull.$post({ param: { product } })),
   setBet: (product: string, bet: Bet): Promise<Offer> => call(r.products[":product"].bet.$put({ param: { product }, json: bet })),
   repos: (): Promise<Repo[]> => call(r.repos.$get()),

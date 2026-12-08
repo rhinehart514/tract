@@ -1,13 +1,32 @@
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 
 const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
+// The Tract server the dev app talks to (`pnpm start`, or `tract open`).
+const API = `http://127.0.0.1:${process.env.TRACT_PORT ?? 4317}`;
+const META = /<meta name="tract-key" content="([^"]+)"/;
+
+// The server writes its launch key into the page it serves (src/server/guard.ts). In dev, Vite serves
+// the page, so it asks the running server for that page and copies the key into its own.
+const launchKey = (): Plugin => ({
+  name: "tract-launch-key",
+  apply: "serve",
+  transformIndexHtml: async (html) => {
+    try {
+      const key = META.exec(await (await fetch(`${API}/`)).text())?.[1];
+      return key ? html.replace("<head>", `<head>\n    <meta name="tract-key" content="${key}" />`) : html;
+    } catch {
+      return html; // no server yet: start it, then reload
+    }
+  },
+});
+
 export default defineConfig({
   root: r("."),
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), launchKey()],
   resolve: { alias: { "@": r("./src"), "@core": r("../src/core") } },
   build: {
     outDir: r("../dist/web"),
@@ -15,5 +34,21 @@ export default defineConfig({
     // Served from this machine, never over a network: one bigger chunk costs nothing.
     chunkSizeWarningLimit: 1200,
   },
-  server: { proxy: { "/api": "http://127.0.0.1:4317" } },
+  server: {
+    proxy: {
+      "/api": {
+        target: API,
+        // The server only answers its own Host, and only writes whose Origin is its own: the dev page's
+        // origin is passed on as the server's. Any other origin goes through as it is, and is refused.
+        changeOrigin: true,
+        configure: (proxy) => {
+          proxy.on("proxyReq", (req, incoming) => {
+            const origin = incoming.headers.origin;
+            const host = incoming.headers.host;
+            if (origin && host && /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host) && origin === `http://${host}`) req.setHeader("origin", API);
+          });
+        },
+      },
+    },
+  },
 });

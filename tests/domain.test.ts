@@ -348,6 +348,8 @@ describe("Agent interface", () => {
     expect(names).toEqual(expect.arrayContaining(["get_offer", "get_signals", "get_coherence_alerts", "get_assets", "suggest_asset", "propose_offer_change"]));
     expect(names).toEqual(expect.arrayContaining(["get_architecture", "propose_architecture", "link_evidence", "resolve_agent_request", "get_channels", "get_channel"]));
     expect(names.some((x) => /approve|override|commit|confirm|send|execute|deliver|merge|mail|gmail/.test(x))).toBe(false);
+    // Nor ships, publishes, keeps, opens a pull request, removes a result or sets the budget (get_shipped only reads).
+    expect(names.filter((x) => /(^|_)(ship|publish|keep|pull_request|not_real|remove_outcome|outcome_remove|budget)(_|$)/.test(x))).toEqual([]);
     for (const gone of ["stage_action_batch", "get_account", "record_result", "record_buyer_signal", "find", "draft_frame", "list_frames", "get_canvas_frame", "add_note", "get_agent_requests", "capture_market_snapshot"]) expect(names).not.toContain(gone);
   });
 

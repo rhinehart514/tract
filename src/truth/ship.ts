@@ -17,7 +17,7 @@ import type { WorkspaceStore } from "../core/store.ts";
 import type { FrameValue } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { applyOpsBy, readProduction } from "./architecture.ts";
-import { applyOfferFields, readDoc, revOf, updateDoc, writeDoc, type OfferFields, type Tract } from "./files.ts";
+import { applyOfferFields, readDoc, revOf, updateDoc, withFileLock, writeDoc, type OfferFields, type Tract } from "./files.ts";
 import type { BoardHistory } from "./history.ts";
 import { openPullRequest, runCommand, type GhRun } from "./pullrequest.ts";
 import { recordStep, stepStamp } from "./races.ts";
@@ -125,11 +125,8 @@ export const dryRun = async (p: ShipPlace, i: ShipInput): Promise<ShipDiff> => {
   return shipDiff(plan, i.rev, await filesOf(p, plan));
 };
 
-// What an applied ship takes back: the file as it was, while nothing has written it since. Kept while the
-// app runs; the toast's Undo is the way back, and after that the file's own history in git.
-const undos = new Map<string, { before: string; after: Rev; said: string }>();
-const undoKey = (product: string, step: string) => `${product}\u0000${step}`;
-
+// What an applied ship takes back: the file as it was, while nothing has written it since. Kept in the
+// store (ship_undos), so the toast's Undo still works after the app restarts; after that, git.
 export const shipFrame = async (p: ShipPlace, i: ShipInput, o: { base: Rev; how: ShipHow; holds: string[]; run?: GhRun }): Promise<ShipResult> => {
   const plan = planOf(i);
   const diff = shipDiff(plan, i.rev, await filesOf(p, plan));
@@ -150,25 +147,28 @@ export const shipFrame = async (p: ShipPlace, i: ShipInput, o: { base: Rev; how:
   await writeShip(p.file, p.history, plan);
   const step = new Date().toISOString();
   const after = revOf(p.file);
-  undos.set(undoKey(p.product, step), { before, after, said: `Shipped ${label}` });
+  await p.db.run("insert into ship_undos (product, step, before, after, said) values (?, ?, ?, ?, ?) on conflict (product, step) do nothing", p.product, step, before, after, `Shipped ${label}`);
   return { ok: true, rev: after, how: "apply", pr: null, step, live };
 };
 
 // Take an applied ship back: the file as it was before, values and copy included. Refused once anything
 // else wrote the file, so it never takes a later edit back with it.
-export const undoShip = (p: Pick<ShipPlace, "product" | "file">, step: string): { said: string } => {
-  const u = undos.get(undoKey(p.product, step));
-  if (!u) throw new GtmError("That ship can't be undone from here any more.", 404, "no_step");
-  if (revOf(p.file) !== u.after) throw new GtmError("The file changed since this shipped, so undoing it would take those changes back too.", 409, "changed");
-  // Written by the file's own writer, from the words it had.
-  const dir = mkdtempSync(join(tmpdir(), "tract-ship-"));
-  try {
-    const was = join(dir, basename(p.file));
-    writeFileSync(was, u.before);
-    writeDoc(p.file, readDoc(was));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-  undos.delete(undoKey(p.product, step));
+export const undoShip = async (p: Pick<ShipPlace, "product" | "file" | "db">, step: string): Promise<{ said: string }> => {
+  const r = await p.db.one("select before, after, said from ship_undos where product = ? and step = ?", p.product, step);
+  if (!r) throw new GtmError("That ship can't be undone from here any more.", 404, "no_step");
+  const u = { before: String(r.before), after: String(r.after), said: String(r.said) };
+  // Written by the file's own writer, from the words it had, holding the file's lock from the check on.
+  withFileLock(p.file, () => {
+    if (revOf(p.file) !== u.after) throw new GtmError("The file changed since this shipped, so undoing it would take those changes back too.", 409, "changed");
+    const dir = mkdtempSync(join(tmpdir(), "tract-ship-"));
+    try {
+      const was = join(dir, basename(p.file));
+      writeFileSync(was, u.before);
+      writeDoc(p.file, readDoc(was));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  await p.db.run("delete from ship_undos where product = ? and step = ?", p.product, step);
   return { said: `Undid: ${u.said}` };
 };

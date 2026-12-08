@@ -16,7 +16,7 @@ import { FactActions, factStatusWord, isProse, plainText, proofShort } from "./l
 import { NamedFace } from "./lens/Named";
 import { useRipple } from "./lens/ripple";
 import { agentColor } from "@/lib/faces";
-import { ago } from "@/lib/api";
+
 import { unquote } from "@core/claimtext.ts";
 import { sinceLine } from "@core/dates.ts";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { amount, Sparkline, Trend } from "@/lib/arch";
 import { leadOf } from "@core/noise.ts";
 import { shortLine } from "@core/outcomes.ts";
+import { ago } from "@/lib/api";
+import { CameBack } from "@/components/patterns/CameBack";
 import { cn } from "@/lib/utils";
 import { CAPABILITIES, cardResults, excerpt, isActivity, powersFor, proofWord, sourceOf, writtenOnly, type NextStep } from "./plain";
 import type { Card } from "./StoryCard";
@@ -190,9 +192,12 @@ export function CardPanel({
               ))}
             </>
           ) : results ? (
-            <Row name="By ref">
-              <span className="text-xs text-muted-foreground">{shortLine(results)}</span>
-            </Row>
+            <>
+              <Row name="By ref">
+                <span className="text-xs text-muted-foreground">{shortLine(results)}</span>
+              </Row>
+              <ResultList ws={ws} cardId={n.id} onChanged={onChanged} />
+            </>
           ) : null}
         </Section>
       )}
@@ -279,6 +284,18 @@ function Row({ name, children }: { name: string; children: React.ReactNode }) {
       <span className="pt-1.5 text-xs text-muted-foreground">{name}</span>
       <div className="flex min-h-7 min-w-0 flex-col justify-center">{children}</div>
     </div>
+  );
+}
+
+// Each result that came back on the card's copy, with where it came from and Not real.
+function ResultList({ ws, cardId, onChanged }: { ws: Workspace; cardId: string; onChanged: () => void }) {
+  const mine = new Set(ws.assets.filter((a) => a.card === cardId).map((a) => a.id));
+  const list = ws.recentResults.filter((o) => o.asset && mine.has(o.asset));
+  if (!list.length) return null;
+  return (
+    <Row name="Came back">
+      <CameBack product={ws.product} results={list} onChanged={onChanged} />
+    </Row>
   );
 }
 

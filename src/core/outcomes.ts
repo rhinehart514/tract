@@ -34,7 +34,22 @@ export interface Outcome {
   event?: string | null;
   createdBy: string;
   createdAt: string;
+  // A person said it isn't real (src/signal/outcomes.ts remove): it counts for nothing until they take that back.
+  removedAt?: string | null;
 }
+
+// Where a result came from: Tract's own pull from a tool the person granted, an agent's record_outcome,
+// or a person adding it by hand. Self-reported by the process that stored it, and shown wherever
+// results are listed so a forged one stands out; a person can say any one isn't real.
+export const PULLED_BY = "Tract pull";
+export type ResultOrigin = "pulled" | "agent" | "person";
+export const originOf = (o: Pick<Outcome, "createdBy">): ResultOrigin => (o.createdBy === PULLED_BY ? "pulled" : o.createdBy === "you" ? "person" : "agent");
+export const ORIGIN_WORDS: Record<ResultOrigin, string> = { pulled: "pulled from a tool", agent: "recorded by an agent", person: "added by a person" };
+// How many of these results an agent recorded on its own word, for the bet's count.
+export const fromAgents = (outcomes: Pick<Outcome, "id" | "createdBy">[], ids: number[]): number => {
+  const counted = new Set(ids);
+  return outcomes.filter((o) => counted.has(o.id) && originOf(o) === "agent").length;
+};
 
 // Kinds that can carry an amount of money.
 export const MONEY_KINDS: readonly OutcomeKind[] = ["payment", "donation"];

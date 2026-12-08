@@ -8,7 +8,7 @@ import { anchorTo, layout, problems } from "../core/architecture.ts";
 import { applyOps, diffOps, type Applied, type OpBatch, type OpResult } from "../core/boardops.ts";
 import { subjectProblems } from "../core/subjects.ts";
 import { NAMED_VALUE } from "../core/cards.ts";
-import { type ArchNode, type Architecture, type BoardChange, type Subject } from "../core/types.ts";
+import { type ArchNode, type Architecture, type BoardChange, type BoardFrame, type Subject } from "../core/types.ts";
 import { GtmError, TruthError } from "../shared/errors.ts";
 import { z } from "zod";
 import { FRAMES } from "../core/distribution.ts";
@@ -92,28 +92,72 @@ export const keepChange = async (file: string, history: BoardHistory, at: string
   if (!(await history.settle(d.product, d.page, at))) throw new GtmError("That change is gone, so there's nothing to keep.", 404, "no_change");
 };
 
-// Undo one of Claude's changes: the board goes back to how it was before it, except cards you
-// wrote or edited since, which stay as you left them, and cards you placed by hand, which stay where you put them.
+// The cards and frames one change touched.
+const touchedBy = (h: BoardChange): Set<string> => new Set([...h.added, ...h.changed, ...h.removed, ...(h.moved ?? []), ...(h.frames ?? []).map((f) => `frame:${f}`)]);
+
+// Why undoing the change at `at` would take a later one's work with it, or null. `list` is oldest first;
+// later changes whose time is in `also` are being undone with it (a run, newest first).
+export const undoRefusal = (list: BoardChange[], at: string, also: Set<string>, name: (id: string) => string): string | null => {
+  const i = list.findIndex((x) => x.at === at);
+  const h = list[i];
+  if (!h) return null;
+  const mine = touchedBy(h);
+  for (const later of list.slice(i + 1)) {
+    if (also.has(later.at)) continue;
+    const both = [...touchedBy(later)].filter((id) => mine.has(id));
+    if (both.length) return `${later.by === "claude" ? "Claude" : later.by} changed ${both.map(name).join(", ")} again after this${later.why ? ` (“${later.why}”)` : ""}. Undo that change first.`;
+  }
+  return null;
+};
+
+// Undo one of Claude's changes, and only that one: each card it added goes, each card it changed or
+// removed comes back as it was before it, each card it moved goes back, and each frame it touched is as
+// it was. A card a person has written or edited since is theirs and stays; a card they placed by hand
+// stays where they put it. When a later change touched the same card or frame, the undo is refused with
+// a sentence naming it: undo that one first. Later history is never taken with it.
 export const undoAgent = async (file: string, history: BoardHistory, at: string): Promise<Architecture> => {
   const d0 = readDoc(file);
   const list = await history.list(d0.product, d0.page);
-  const h = list.find((x) => x.at === at);
+  const i = list.findIndex((x) => x.at === at);
+  const h = list[i];
   if (!h) throw new GtmError("That change can't be undone any more.", 404, "no_change");
+  const name = (id: string): string => {
+    const f = id.startsWith("frame:") ? [...(h.board.frames ?? []), ...(d0.board.frames ?? [])].find((x) => `frame:${x.id}` === id) : undefined;
+    const n = [...h.board.nodes, ...(d0.board.nodes as ArchNode[])].find((x) => x.id === id);
+    const words = (f?.label ?? n?.label ?? "").trim();
+    return words ? `“${words.length > 60 ? `${words.slice(0, 59)}…` : words}”` : `“${id.replace(/^frame:/, "")}”`;
+  };
+  const refused = undoRefusal(list, at, new Set(), name);
+  if (refused) throw new GtmError(refused, 409, "changed_since");
+  const was = new Map(h.board.nodes.map((n) => [n.id, n]));
   updateDoc(file, (d) => {
-    const yours = d.board.nodes.filter((n) => !theirs(n));
-    const pinned = new Map(d.board.nodes.flatMap((n) => (n.pinned && n.at ? [[n.id, n.at] as const] : [])));
-    const back = h.board.nodes
-      .filter((n) => !yours.some((y) => y.id === n.id))
-      .map((n): ArchNode => {
-        const p = pinned.get(n.id);
-        return p ? { ...n, at: p, pinned: true } : n;
-      });
-    const frames = h.board.frames ?? d.board.frames;
+    const now = new Map((d.board.nodes as ArchNode[]).map((n) => [n.id, n]));
+    const out = new Map(now);
+    for (const id of h.added) if (theirs(now.get(id))) out.delete(id);
+    for (const id of [...h.changed, ...h.removed]) {
+      const before = was.get(id);
+      const n = now.get(id);
+      if (!before || (n && !theirs(n))) continue;
+      out.set(id, n?.pinned && n.at ? { ...before, at: n.at, pinned: true } : n?.at && !h.moved?.includes(id) ? { ...before, at: n.at } : before);
+    }
+    for (const id of h.moved ?? []) {
+      const n = out.get(id);
+      const before = was.get(id);
+      if (!n || !before?.at || (n.pinned && !before.pinned)) continue;
+      out.set(id, { ...n, at: before.at, ...(before.pinned ? { pinned: true } : {}) });
+    }
+    let frames = d.board.frames ? [...d.board.frames] : [];
+    for (const f of h.frames ?? []) {
+      const before = (h.board.frames ?? []).find((x) => x.id === f);
+      frames = before ? (frames.some((x) => x.id === f) ? frames.map((x) => (x.id === f ? before : x)) : [...frames, before]) : frames.filter((x) => x.id !== f);
+    }
+    // In the order the board had them, the ones coming back after.
+    const order = [...(d.board.nodes as ArchNode[]).map((n) => n.id), ...h.board.nodes.map((n) => n.id)];
+    const nodes = [...new Set(order)].flatMap((id) => (out.has(id) ? [out.get(id) as ArchNode] : []));
     // A person's comment on a card the undo takes away goes on the frame it sits in or the nearest card.
-    d.board = folded({ nodes: [...back, ...yours], ...(frames ? { frames } : {}) });
+    d.board = folded({ nodes, ...(frames.length ? { frames } : {}) });
   });
-  // This change and every later one of Claude's are undone together.
-  await history.cut(d0.product, d0.page, at);
+  await history.remove(d0.product, d0.page, at);
   return readProduction(file);
 };
 
@@ -144,6 +188,7 @@ const applyNow = (file: string, batch: OpBatch, o: { settled?: boolean; kept?: s
   // (still undoable), so the first thing you see isn't a review of every card.
   // With the person's trust switch on, it's kept as it lands too.
   const first = before.nodes.length === 0;
+  const frameIds = applied.frames ? changedFrames(before.frames ?? [], applied.board.frames ?? []) : [];
   const change: BoardChange = {
     ...base,
     at: new Date().toISOString(),
@@ -152,12 +197,20 @@ const applyNow = (file: string, batch: OpBatch, o: { settled?: boolean; kept?: s
     removed: applied.removed,
     kept,
     ...(applied.moved.length ? { moved: applied.moved } : {}),
+    ...(frameIds.length ? { frames: frameIds } : {}),
     ...(agent && (first || o.settled) ? { settled: true as const } : {}),
     ...(batch.run ? { run: batch.run } : {}),
   };
   d.board = applied.board;
   writeDoc(file, d);
   return { ...out, applied, change, rev: revOf(file) };
+};
+
+// The frames that differ between two boards: added, removed or changed.
+const changedFrames = (a: BoardFrame[], b: BoardFrame[]): string[] => {
+  const A = new Map(a.map((f) => [f.id, JSON.stringify(f)]));
+  const B = new Map(b.map((f) => [f.id, JSON.stringify(f)]));
+  return [...new Set([...A.keys(), ...B.keys()])].filter((id) => A.get(id) !== B.get(id));
 };
 
 // An agent's change goes into the undo history with the board as it was before it.

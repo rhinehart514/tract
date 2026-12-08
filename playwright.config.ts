@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { defineConfig, devices } from "@playwright/test";
 
 // Browser tests run the built app (pnpm build first) against a throwaway fixture.
@@ -5,6 +6,9 @@ import { defineConfig, devices } from "@playwright/test";
 // same time don't collide. E2E_PORT still overrides it.
 const portOf = (path: string): number => 4400 + ([...path].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 500);
 export const PORT = Number(process.env.E2E_PORT ?? portOf(new URL(".", import.meta.url).pathname));
+// The server's launch key (src/server/guard.ts), made here so the test server and the specs' own
+// requests agree on it. Workers and the web server inherit it from this process.
+export const KEY = (process.env.E2E_LAUNCH_KEY ??= randomBytes(24).toString("base64url"));
 export const RUN_DIR = new URL("./e2e/.run/", import.meta.url).pathname;
 
 export default defineConfig({
@@ -18,7 +22,9 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${PORT}`,
     ...devices["Desktop Chrome"],
     viewport: { width: 1440, height: 900 },
+    // The specs' own API calls carry the key; the app reads its own from the page (trust.spec.ts checks it does).
+    extraHTTPHeaders: { "x-tract-key": KEY },
     storageState: { cookies: [], origins: [{ origin: `http://127.0.0.1:${PORT}`, localStorage: [{ name: "tract:laid-out:strelva", value: "1" }] }] },
   },
-  webServer: { command: "node e2e/serve.ts", url: `http://127.0.0.1:${PORT}/api/state`, reuseExistingServer: false, timeout: 30_000 },
+  webServer: { command: "node e2e/serve.ts", url: `http://127.0.0.1:${PORT}/`, reuseExistingServer: false, timeout: 30_000 },
 });

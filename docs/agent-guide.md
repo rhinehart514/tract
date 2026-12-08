@@ -14,9 +14,13 @@ live, how to see a change running, and the traps earlier sessions fell into.
   - a product's board: cards on a canvas, laid out like pen.dev or Figma;
   - the inspector for the open card;
   - Claude, and the activity feed.
-- **Agents propose; people decide.** No tool lets an agent approve, confirm, commit or send
+- **Agents propose; people decide.** No MCP tool lets an agent approve, confirm, commit or send
   ([adr 0001](adr/0001-agents-never-deliver.md)). Anything that leaves the machine waits on the person, in
-  the Inbox ("waiting on you").
+  the Inbox ("waiting on you"). On this machine an agent could still reach the API, the CLI or the file, so
+  the rest of the boundary is honest rather than total: the API takes only the app's own page (Host, Origin,
+  JSON, a launch key), every yes is recorded with where it was said, the CLI's yeses need a person at the
+  keyboard, and `tract check` fails on an approval in the file nobody gave here. See "Trust" in
+  [canvas.md](canvas.md).
 - **Built for a studio of many products**, one founder ([adr 0015](adr/0015-studio-first.md)). Its own go-to-market is
   in `tract.tract`. Don't edit that file by hand; change it through the tract MCP.
 
@@ -84,7 +88,8 @@ a throwaway copy of the Strelva fixture (`tests/fixtures/strelva`):
 ```bash
 pnpm build
 E2E_PORT=4791 node e2e/serve.ts &          # own DB, own repo copy, no agent; nothing touches real data
-curl -s -XPOST localhost:4791/api/register -H 'content-type: application/json' \
+KEY=$(curl -s 127.0.0.1:4791/ | sed -n 's/.*name="tract-key" content="\([^"]*\)".*/\1/p')
+curl -s -XPOST 127.0.0.1:4791/api/register -H 'content-type: application/json' -H "x-tract-key: $KEY" \
   -d "{\"dir\":\"$PWD/e2e/.run/strelva\"}"
 open http://127.0.0.1:4791/#/p/strelva      # or drive it with Playwright and screenshot
 ```
@@ -160,6 +165,16 @@ screenshot. The `design-verdicts` skill does this.
   and only a card that's gone refuses it.
 - **The undo history is in Postgres** (`board_history`), not the file. A spec that puts the file back also puts
   the history back (`e2e/history.ts`); look for "settled" with `gtm.truth.history`, not in the file.
+- **Calling the API by hand** (curl, a script, a test) needs the launch key: the server writes it into the
+  page it serves as `<meta name="tract-key">`; send it as `x-tract-key`, with `content-type:
+  application/json` on any body. The browser tests share one through `TRACT_LAUNCH_KEY` (`playwright.config.ts`);
+  `tract open` reads that once and drops it from its environment. `pnpm dev` (Vite) copies the key from the
+  running server on port 4317 (`TRACT_PORT`).
+- **A yes needs `by`.** A new human-only action records where it was said (`gtm.truth.yeses.record`, "app"
+  from HTTP, "terminal" from the CLI behind `atKeyboard`). A new writer of approvals or fact locks in the
+  file must record them too, or `tract check` will call them forged.
+- **Undo is per change.** `truth.undo` takes back one agent change by its inverse and refuses when a later
+  change touched the same card; it never cuts later history.
 - **Ask first** before renaming or removing anything people or agents depend on: MCP tool names, API fields,
   `.tract` shapes, URLs, env vars (`TRACT_*`).
 - **e2e selectors follow accessible names.** If you move a control, keep its `aria-label` or update the
