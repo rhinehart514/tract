@@ -82,6 +82,15 @@ describe("lens cards", () => {
     expect(visits).toMatchObject({ kind: "number", value: 31 });
     expect(idea?.kind).toBe("value");
     expect(resolveCards({ ...input, assets: [] })[1]).toMatchObject({ kind: "missing", was: "copy" });
+    // A real 0 among other results stays 0; copy with no results at all has nothing measuring it yet.
+    const had = input.results["hero-v1"] as CardsInput["results"][string];
+    const zero = { ...had, n: { ...had.n, visit: 0 } };
+    expect(resolveCards({ ...input, results: { "hero-v1": zero } })[3]).toMatchObject({ kind: "number", value: 0 });
+    expect(resolveCards({ ...input, results: { "hero-v1": { ...zero, n: { ...zero.n, signup: 0 }, outcomes: 0 } } })[3]).toMatchObject({ kind: "number", value: null });
+    expect(resolveCards({ ...input, results: {} })[3]).toMatchObject({ kind: "number", value: null });
+    // Copy an agent drafted reads as its suggestion, filled in, until the person accepts it.
+    const drafted = asset({ title: "", body: "", shown: { title: "", body: "" }, suggested: { title: "Undo it", body: "From {price}, and {undo}.", why: "w", by: "claude", at: "t", stale: false } });
+    expect(resolveCards({ ...input, assets: [drafted] })[1]).toMatchObject({ kind: "copy", state: "suggested", title: "Undo it", shown: { title: "Undo it", body: "From $19 a month, and Every change undoes in one click." } });
   });
 
   it("count where a frame cuts copy", () => {

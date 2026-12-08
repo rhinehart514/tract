@@ -320,17 +320,20 @@ export const createRunReviews = (db: Sql, ports: ReviewPorts): RunReviews => ({
       for (const e of before?.edges ?? []) if (!isEdges.has(key(e)) && is.has(e.from) && is.has(e.to)) board.lines.push({ from: e.from, to: e.to, fromLabel: label(e.from), toLabel: label(e.to), label: e.label ?? null, says: e.says ?? null, drawn: false });
     }
 
-    const filed = proposals.filter((p) => sameAgent(p.proposedBy, run.agent) && during(p.createdAt)).sort((a, b) => a.id - b.id);
+    // Work that recorded its run matches by id, exactly. Older rows with no run fall back to the guess:
+    // the same agent, between this run's start and that agent's next run.
+    const ours = (x: { run?: string | null; by: string; at: string }): boolean => (x.run ? x.run === run.id : sameAgent(x.by, run.agent) && during(x.at));
+    const filed = proposals.filter((p) => ours({ run: p.run, by: p.proposedBy, at: p.createdAt })).sort((a, b) => a.id - b.id);
     const copy = assets.flatMap((a): ReviewCopy[] => {
       const s = a.suggested;
-      if (!s || !sameAgent(s.by, run.agent) || !during(s.at)) return [];
+      if (!s || !ours(s)) return [];
       const values = namedValues(offer, a.gtm);
       const shown = { title: fillIn(s.title, values), body: fillIn(s.body, values) };
       const frame = frameForAsset(a, now, a.id);
       const card = now.nodes.find((n) => n.kind === "copy" && n.copy === a.id)?.id ?? a.card ?? null;
       return [{ asset: a.id, kind: a.kind, title: shown.title || a.id, frame, shown, fit: countedFit(frame, shown), why: s.why, card, inbox: `copy-${a.id}` }];
     });
-    const code = changes.filter((c) => sameAgent(c.proposedBy, run.agent) && during(c.createdAt)).map((c) => ({ id: c.id, title: c.title, status: c.status, pr: c.pr?.url ?? null, inbox: `change-${c.id}` }));
+    const code = changes.filter((c) => ours({ run: c.run, by: c.proposedBy, at: c.createdAt })).map((c) => ({ id: c.id, title: c.title, status: c.status, pr: c.pr?.url ?? null, inbox: `change-${c.id}` }));
     return {
       run: { id: run.id, agent: run.agent, prompt: run.prompt, startedAt: run.startedAt, lastAt: run.lastAt, settled: run.settled, changes: run.changes },
       board,

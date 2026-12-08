@@ -293,6 +293,13 @@ describe("the run review", () => {
     expect(r?.copy).toHaveLength(1);
     expect(r?.copy[0]).toMatchObject({ kind: "post", frame: "x-post", shown: { body: "Your agent builds it; the owner says yes." }, inbox: expect.stringMatching(/^copy-/) });
     expect(r?.code[0]).toMatchObject({ title: "Keep ?ref through checkout", pr: null, inbox: expect.stringMatching(/^change-/) });
+    // Each piece of work records its run, so the review matches it by id.
+    expect((await gtm.truth.proposals("alpha"))[0]?.run).toBe(run?.id);
+    expect((await gtm.changes.list("alpha"))[0]?.run).toBe(run?.id);
+    expect((await gtm.assets.list("alpha")).find((a) => a.suggested)?.suggested?.run).toBe(run?.id);
+    // Work from another run, even by the same agent in this run's time, isn't this run's.
+    await gtm.truth.propose("alpha", "rule", { scope: "global", kind: "avoid", value: "synergy" }, "why", "claude", { run: "another-run" });
+    expect((await gtm.reviewRun("alpha", run?.id ?? ""))?.proposals).toHaveLength(1);
   });
 
   it("is null for a run that isn't there", async () => {

@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { WorkspaceStore } from "../src/core/store.ts";
 import { MIGRATIONS } from "../src/shared/schema.ts";
-import { memoryStore, toPg } from "../src/shared/store.ts";
+import { createPGlite, memoryStore, migrate, toPg } from "../src/shared/store.ts";
 
 let store: WorkspaceStore;
 beforeEach(async () => {
@@ -24,6 +24,34 @@ describe("the store", () => {
   it("starts at the newest schema, each migration recorded once", async () => {
     const done = await store.all("select version from schema_migrations order by version");
     expect(done.map((r) => r.version)).toEqual(MIGRATIONS.map((m) => m.version));
+  });
+
+  it("brings a store from before the canvas up to date, and one that ran a canvas branch's own 11", async () => {
+    const tables = async (pg: Awaited<ReturnType<typeof createPGlite>>) => (await pg.query<{ t: string }>("select table_name t from information_schema.tables where table_schema = 'public'")).rows.map((r) => r.t);
+    const upTo = async (pg: Awaited<ReturnType<typeof createPGlite>>, last: number) => {
+      await pg.exec("create table if not exists schema_migrations (version integer primary key, name text not null, at text not null)");
+      for (const m of MIGRATIONS.filter((x) => x.version <= last)) {
+        await pg.exec(m.sql);
+        await pg.query("insert into schema_migrations (version, name, at) values ($1, $2, $3)", [m.version, m.name, "2026-12-01"]);
+      }
+    };
+    const canvas = ["board_history", "stripe_prices", "canvas_flags", "race_steps", "board_views"];
+    // main before the canvas: 1–10.
+    const old = await createPGlite();
+    await upTo(old, 10);
+    expect(await migrate(old)).toEqual([11, 12, 13, 14, 15, 16]);
+    expect(await tables(old)).toEqual(expect.arrayContaining(canvas));
+    await old.close();
+    // A store that ran the facts branch, whose stripe prices were 11.
+    const branch = await createPGlite();
+    await upTo(branch, 10);
+    await branch.exec(MIGRATIONS.find((m) => m.name === "stripe prices")?.sql ?? "");
+    await branch.query("insert into schema_migrations (version, name, at) values (11, 'stripe prices', '2026-12-07')");
+    await migrate(branch);
+    expect(await tables(branch)).toEqual(expect.arrayContaining(canvas));
+    expect((await branch.query<{ name: string }>("select name from schema_migrations where version = 11")).rows[0]?.name).toBe("board history");
+    expect((await branch.query<{ c: string }>("select column_name c from information_schema.columns where table_name = 'code_changes' and column_name = 'run'")).rows).toHaveLength(1);
+    await branch.close();
   });
 
   it("reads numbers as numbers and times in SQLite's old shape", async () => {

@@ -99,8 +99,8 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
   registerEvidenceTools(server, gtm, people);
   registerOutcomeTools(server, gtm, (agent) => who(agent));
   registerRelationshipTools(server, gtm, people);
-  registerClaimTools(server, gtm, { who, logRun: run });
-  registerSubjectTools(server, gtm, { who, logRun: run });
+  registerClaimTools(server, gtm, { who, logRun: run, runOf });
+  registerSubjectTools(server, gtm, { who, logRun: run, runOf });
   registerThinkTools(server, gtm, people, { who, runOf, logRun: run });
   registerPriceTools(server, gtm, (agent) => who(agent));
   registerFlagTools(server, gtm, { who, runOf });
@@ -356,12 +356,12 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     async (a) => {
       for (const id of a.replies ?? []) if ((await gtm.signal.signal(id)).product !== a.product) throw new Error(`Signal ${id} belongs to another product.`);
       // Named values stay references: they're filled in when the words are read, published or sent.
-      const asset = await gtm.assets.suggest(a.product, a.asset_id, { kind: a.kind, card: a.card ?? null, file: a.file ?? null, to: a.to ?? null, replies: a.replies, items: a.items, title: a.title, body: a.body, why: a.why, by: a.agent });
+      const agent = who(a.agent);
+      const runId = await runOf(a.product, agent, a.request_id);
+      const asset = await gtm.assets.suggest(a.product, a.asset_id, { kind: a.kind, card: a.card ?? null, file: a.file ?? null, to: a.to ?? null, replies: a.replies, items: a.items, title: a.title, body: a.body, why: a.why, by: a.agent, run: runId });
       if (a.request_id) await gtm.requests.attach(a.request_id, `Suggested new words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}: ${a.why}`, a.agent);
       await run(a.product, a.agent, [], [`asset:${a.asset_id}`]);
-      const agent = who(a.agent);
       const page = await pageOf(a.product);
-      const runId = await runOf(a.product, agent, a.request_id);
       await gtm.activity.record(a.product, { page, who: agent, kind: "copy", said: `Suggested words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}`, cards: asset.card ? [asset.card] : [], run: runId });
       return text({ suggested: asset, failing: (await gtm.assets.verdict(a.product, { id: asset.id, kind: asset.kind, card: asset.card, gtm: asset.gtm, items: asset.items, to: asset.to, title: asset.suggested?.title ?? "", body: asset.suggested?.body ?? "" })).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
     },
@@ -539,7 +539,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       inputSchema: z.object({ product: z.string(), gtm: z.string().optional(), message: z.string().optional(), buyer: z.string().optional(), offer: z.string().optional(), price: z.string().optional(), audiences: z.array(z.string()).optional(), rationale: z.string().max(2000), agent: z.string().default("agent") }),
     },
     async ({ product, gtm: page, message, buyer, offer, price, audiences, rationale, agent }) => {
-      const p = await gtm.truth.propose(product, "offer", Object.fromEntries(Object.entries({ gtm: page, message, buyer, offer, price, audiences }).filter(([, v]) => (Array.isArray(v) ? v.length : v))), rationale, agent);
+      const p = await gtm.truth.propose(product, "offer", Object.fromEntries(Object.entries({ gtm: page, message, buyer, offer, price, audiences }).filter(([, v]) => (Array.isArray(v) ? v.length : v))), rationale, agent, { run: await runOf(product, who(agent)) });
       // Every piece of copy the change reaches, in its frame, before and after (core/ripple.ts).
       return text({ ...p, ripple: await gtm.ripples(product, proposalChanges("offer", p.payload)) });
     },
@@ -552,7 +552,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       description: "Propose a rule (avoid a phrase, a word or item budget, or a note for agents) for a scope. Only a person can accept it; then it's added to the rules in the product's .tract file.",
       inputSchema: z.object({ product: z.string(), scope, kind: z.enum(RULE_KINDS), value: z.string().max(300), rationale: z.string().max(1000), agent: z.string().default("agent") }),
     },
-    async ({ product, scope: sc, kind, value, rationale, agent }) => text(await gtm.truth.propose(product, "rule", { scope: sc, kind, value }, rationale, agent)),
+    async ({ product, scope: sc, kind, value, rationale, agent }) => text(await gtm.truth.propose(product, "rule", { scope: sc, kind, value }, rationale, agent, { run: await runOf(product, who(agent)) })),
   );
 
   server.registerTool(
@@ -578,7 +578,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       // The same check the proposal itself gets, so a bad one is refused here, in plain words. A fact
       // change is a claim change (propose_claim_change): accepting it supersedes the fact.
       const change = FactChange.parse({ claim, text: words, proof, drop });
-      const p = await gtm.truth.propose(product, "fact", change, rationale, agent);
+      const p = await gtm.truth.propose(product, "fact", change, rationale, agent, { run: await runOf(product, who(agent), request_id) });
       if (request_id) await gtm.requests.attach(request_id, drop ? `Suggested dropping the fact: ${rationale}` : `Suggested a fix to the fact: ${rationale}`, agent);
       await run(product, agent, [`claim:${change.claim}`], [`proposal:${p.id}`]);
       return text({ proposed: p, next: "A person accepts or rejects it in the app." });
@@ -603,7 +603,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     },
     async ({ product, title, change, why, card, agent, request_id }) => {
       if (card && !(await gtm.truth.architecture(product)).nodes.some((n) => n.id === card)) throw new GtmError(`No card "${card}" on the board. Use an id from get_architecture, or leave card out.`, 422, "unknown_card");
-      const made = await gtm.changes.propose(product, { title, change, why, card, by: who(agent) });
+      const made = await gtm.changes.propose(product, { title, change, why, card, by: who(agent), run: await runOf(product, who(agent), request_id) });
       await run(product, agent, [...(card ? [card] : []), ...(request_id ? [`request:${request_id}`] : [])], [`change:${made.id}`]);
       return text({ proposed: { id: made.id, title: made.title, status: made.status }, next: "The person decides whether Claude prepares it as a pull request; their merge is the yes." });
     },

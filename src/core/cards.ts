@@ -5,7 +5,8 @@
 
 import { FRAME_SPECS, graphemes, INDEX, xLength, type FrameField, type FrameId } from "./distribution.ts";
 import type { GtmOffer } from "./offers.ts";
-import { saidPrices } from "./stripe.ts";
+import { priceMismatch, priceWords, saidPrices, type StripePrice } from "./stripe.ts";
+import { renderCitations } from "./claimtext.ts";
 import { OUTCOME_KINDS, type OutcomeKind, type Totals } from "./outcomes.ts";
 import type { Anchor, ArchNode, Architecture, Area, Asset, Claim, ClaimStatus, NodeKind, Reading, RefKind } from "./types.ts";
 
@@ -199,6 +200,22 @@ export const priceProofOf = (words: string, claims: Claim[]): Claim | null => {
   return tiers.find((c) => saidPrices(c.text).some((p) => amounts.has(p.amount))) ?? (tiers.length === 1 ? (tiers[0] ?? null) : null);
 };
 
+// What's wrong with a price as words say it, against the Stripe price its fact rests on: the words name a
+// different price than Stripe charges, or Stripe's price moved since the fact was confirmed (or is gone).
+// `stripe`: what Stripe last returned, by the fact's id. Null when nothing is wrong, or no fact backs it.
+// Flags on a price card and on copy that names {price} come from it, and so does the hard check that
+// holds back approving copy that names {price} (src/app.ts, verdictWith).
+export const priceTrouble = (words: string, claims: Claim[], stripe: Readonly<Record<string, StripePrice>>): { fact: Claim; says: string } | null => {
+  const fact = priceProofOf(words, claims);
+  if (!fact) return null;
+  const sp = stripe[fact.id];
+  const wrong = sp ? priceMismatch(words, sp) : null;
+  if (wrong) return { fact, says: wrong };
+  if (fact.status === "stale") return { fact, says: `Stripe's price behind “${fact.text}” changed since it was confirmed${sp ? `: it charges ${priceWords(sp)} now` : ""}.` };
+  if (fact.status === "removed") return { fact, says: `The Stripe price behind “${fact.text}” is gone.` };
+  return null;
+};
+
 // ------------------------------------------------------------------ resolve
 export interface CardsInput {
   board: Architecture;
@@ -241,6 +258,13 @@ export const resolveCard = (n: ArchNode, i: CardsInput): BoardCard => {
       const a = i.assets.find((x) => x.id === n.copy);
       if (!a || !n.copy) return missing("copy", "The copy this showed is gone.");
       const frame = n.frame ?? "link-card";
+      // Drafted by an agent and not yet accepted: the frame reads the suggestion, filled in, not an empty "Copy".
+      if (!a.body.trim() && a.suggested) {
+        const values = [...i.claims.map((c) => ({ id: c.id, text: c.text })), { id: "promise", text: i.offer.promise }, { id: "price", text: i.offer.price }, { id: "offer", text: i.offer.offer }];
+        const fill = (t: string) => (/\{[a-z0-9_.-]+\}/i.test(t) ? renderCitations(t, values) : t);
+        const shown = { title: fill(a.suggested.title), body: fill(a.suggested.body) };
+        return { ...base, kind: "copy", asset: a.id, frame, title: a.suggested.title || a.title, shown, fit: countedFit(frame, shown), state: "suggested" };
+      }
       return { ...base, kind: "copy", asset: a.id, frame, title: a.title, shown: a.shown, fit: countedFit(frame, a.shown), state: copyState(a) };
     }
     case "fact": {
@@ -253,7 +277,8 @@ export const resolveCard = (n: ArchNode, i: CardsInput): BoardCard => {
       if (!s) return missing("number", "This number doesn't say where it comes from.");
       if (s.from === "results") {
         const t = i.results[s.asset];
-        const value = !t ? null : s.kind ? t.n[s.kind] : OUTCOME_KINDS.reduce((sum, k) => sum + t.n[k], 0);
+        // No results at all: nothing measures it yet. A 0 among other results is a real 0.
+        const value = !t || !t.outcomes ? null : s.kind ? t.n[s.kind] : OUTCOME_KINDS.reduce((sum, k) => sum + t.n[k], 0);
         return { ...base, kind: "number", source: s, label: n.label || (s.kind ? `${s.kind}s` : "results"), value, before: null, history: [], period: "since it went out" };
       }
       if (s.from === "reading") {

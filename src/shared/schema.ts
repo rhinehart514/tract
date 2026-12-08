@@ -281,30 +281,34 @@ create table agent_presence (product text not null, who text not null, cards tex
 create trigger agent_presence_changed after insert or update or delete on agent_presence for each statement execute function tract_changed();
 `;
 
+// Migrations 11–16 came from six branches built side by side, each first numbered 11. They're written to
+// run again safely (if not exists, or replace), so a store that ran one branch's 11 under another name
+// still gets every table: migrate() runs a migration again when its version was recorded under a
+// different name.
 // The board's undo history (src/truth/history.ts): each agent change with the whole board as it was
 // before it, per product and GTM. It used to sit in the .tract file and added a board's worth of lines
 // to every commit; the file keeps what the board is, this keeps how it got there. Not in TABLES: the
 // old SQLite schema had no place for it.
 const BOARD_HISTORY = `
-create table board_history (
+create table if not exists board_history (
   id ${ID}, product text not null, page text not null, at text not null, by text not null, why text not null default '',
   added text not null default '[]', changed text not null default '[]', removed text not null default '[]', kept text not null default '[]',
   lines text not null default '[]', moved text not null default '[]', settled integer not null default 0, run text, board text not null
 );
-create index board_history_by_page on board_history (product, page, id);
-create trigger board_history_changed after insert or update or delete on board_history for each statement execute function tract_changed();
+create index if not exists board_history_by_page on board_history (product, page, id);
+create or replace trigger board_history_changed after insert or update or delete on board_history for each statement execute function tract_changed();
 `;
 
 // Stripe prices a fact rests on (`stripe:price_…`): what the person's own Stripe connector last returned
 // for each, read-only under its read policy (adr 0018). Only amount, currency and interval: never a
 // customer. Not in TABLES: it's read again from Stripe on the next pull.
 const STRIPE_PRICES = `
-create table stripe_prices (
+create table if not exists stripe_prices (
   product text not null, price text not null, amount bigint, currency text not null, interval text,
   interval_count integer not null default 1, active integer not null default 1, read_by text not null default '',
   read_at text not null default ${NOW}, primary key (product, price)
 );
-create trigger stripe_prices_changed after insert or update or delete on stripe_prices for each statement execute function tract_changed();
+create or replace trigger stripe_prices_changed after insert or update or delete on stripe_prices for each statement execute function tract_changed();
 `;
 
 // Flags (docs/explorations/visual-canvas.md, opt-in reality check): what a check someone ran, or an
@@ -314,27 +318,34 @@ create trigger stripe_prices_changed after insert or update or delete on stripe_
 // again in a later run; filing the same flag in that run opens it again). Not in TABLES: the old SQLite
 // schema had none.
 const FLAGS = `
-create table canvas_flags (
+create table if not exists canvas_flags (
   id ${ID}, product text not null, page text not null default '', card text not null, level text not null,
   "check" text not null, says text not null, cites text not null default '[]', by text not null,
   run text, at text not null, cleared_at text, cleared_by text
 );
-create index canvas_flags_open on canvas_flags (product, page, cleared_at);
-create trigger canvas_flags_changed after insert or update or delete on canvas_flags for each statement execute function tract_changed();
+create index if not exists canvas_flags_open on canvas_flags (product, page, cleared_at);
+create or replace trigger canvas_flags_changed after insert or update or delete on canvas_flags for each statement execute function tract_changed();
 `;
 
 // Races on the board (src/truth/races.ts): each fork or keep, with the board and the copy as they were,
 // so the person can undo it with its copy, and an undone agent fork takes its copy with it. Not in
 // TABLES: an undo step isn't worth keeping across an import.
 const RACE_STEPS = `
-create table race_steps (product text not null, at text not null, by text not null, race text not null, said text not null default '', before text not null, after text not null, assets text not null default '{}', undone text, primary key (product, at));
+create table if not exists race_steps (product text not null, at text not null, by text not null, race text not null, said text not null default '', before text not null, after text not null, assets text not null default '{}', undone text, primary key (product, at));
 `;
 
 // What the person is looking at in the app (src/canvas/view.ts): one short-lived row per product, read by
 // get_view while it's fresh. Not in TABLES and no trigger: the app posts it as it pans, and nothing here
 // is worth keeping across an import or pushing back to the app.
 const BOARD_VIEWS = `
-create table board_views (product text primary key, view text not null, origin text not null default '', at text not null);
+create table if not exists board_views (product text primary key, view text not null, origin text not null default '', at text not null);
+`;
+
+// The agent run each proposal and code change came from (activity.run), so a run's review matches its
+// work by id. Rows from before have none and are matched the old way, by agent and time.
+const RUN_IDS = `
+alter table truth_proposals add column if not exists run text;
+alter table code_changes add column if not exists run text;
 `;
 
 export const MIGRATIONS: Migration[] = [
@@ -353,4 +364,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 13, name: "canvas flags", sql: FLAGS },
   { version: 14, name: "race steps", sql: RACE_STEPS },
   { version: 15, name: "board views", sql: BOARD_VIEWS },
+  { version: 16, name: "run ids", sql: RUN_IDS },
 ];

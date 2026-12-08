@@ -7,7 +7,8 @@
 //   Live Signal ───SignalsDismissed───────────▶ Product Truth (rule proposal)
 //   Copy delivered (a reply sent) ─────────────▶ Live Signal (the finds it answers, answered)
 
-import { resolveCards, type Arm } from "./core/cards.ts";
+import { priceTrouble, resolveCards, type Arm } from "./core/cards.ts";
+import type { StripePrice } from "./core/stripe.ts";
 import { pinnedOf } from "./core/boardops.ts";
 import { proposalChanges, ripples, type NamedValueChange, type Ripple } from "./core/ripple.ts";
 import { createPrices, type Prices } from "./signal/prices.ts";
@@ -69,7 +70,7 @@ import { createActivity, type Activity } from "./canvas/activity.ts";
 import { createBudget, type Budget } from "./canvas/budget.ts";
 import { createLinkCheck, runChecks } from "./canvas/gtmchecks.ts";
 import { createFlags, type Flags } from "./canvas/flags.ts";
-import type { ArchNode, Architecture, GtmChecks, Offer } from "./core/types.ts";
+import type { ArchNode, Architecture, Check, GtmChecks, Offer } from "./core/types.ts";
 
 export interface Gtm {
   truth: ProductTruth;
@@ -192,7 +193,8 @@ export interface Assets {
   // is checked as its first item reads; `item` checks one item.
   verdict(product: string, a: Pick<Asset, "kind" | "title" | "body"> & { id?: string; to?: string | null; replies?: number[]; card?: string | null; gtm?: string | null; items?: Pick<AssetItem, "key" | "to" | "with">[] }, item?: string): Promise<Verdict>;
   save(product: string, id: string, patch: { kind?: AssetKind; card?: string | null; title?: string; body?: string; file?: string | null; to?: string | null; items?: ItemInput[] | null }): Promise<Asset>;
-  suggest(product: string, id: string, s: { kind?: AssetKind; card?: string | null; file?: string | null; to?: string | null; replies?: number[]; items?: ItemInput[]; title: string; body: string; why: string; by: string }): Promise<Asset>;
+  // `run`: the agent run it came from, kept with the suggestion.
+  suggest(product: string, id: string, s: { kind?: AssetKind; card?: string | null; file?: string | null; to?: string | null; replies?: number[]; items?: ItemInput[]; title: string; body: string; why: string; by: string; run?: string }): Promise<Asset>;
   decide(product: string, id: string, accept: boolean): Promise<Asset>;
   // `expect`: the hash of the words the person read; `reads`: of the words as they read, values filled
   // in. `override`: their reason to approve past a limit.
@@ -305,7 +307,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const claims = [...new Map([...offer.claims, ...offer.pricingTiers, ...offer.held].map((c) => [c.id, c])).values()];
       const latest = await readings.latest(product);
       const trail = [...Object.values(latest).flat().map((r) => `${r.label} ${r.value}`), ...(await quotesOf(product)).map((q) => q.quote)];
-      return { page, input: { board, cards: resolveCards({ board, offer: gtm, claims, assets, readings: latest, results: {}, bet: null }), assets, claims, offer, gtm, trail } };
+      return { page, input: { board, cards: resolveCards({ board, offer: gtm, claims, assets, readings: latest, results: {}, bet: null }), assets, claims, offer, gtm, trail, stripe: await stripeOf(product, claims) } };
     },
     async resolves(product, id) {
       if ((await truth.architecture(product)).nodes.some((n) => n.id === id)) return true;
@@ -374,7 +376,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   const quotesOf = async (product: string): Promise<Quote[]> => Object.values(await saidOf(product)).flat();
 
   // A verdict on copy, given what it's checked against (read once when many pieces are checked).
-  type VerdictInput = { offer: Offer; buyerWords: string[]; board: Architecture; boards: Record<string, Pick<Architecture, "nodes" | "edges">> };
+  type VerdictInput = { offer: Offer; buyerWords: string[]; board: Architecture; boards: Record<string, Pick<Architecture, "nodes" | "edges">>; stripe: Record<string, StripePrice> };
   const verdictWith = async (i: VerdictInput, a: Parameters<Assets["verdict"]>[1], item?: string): Promise<Verdict> => {
     // Copy is checked against the offer of the GTM it's for, and finds its card on that GTM's board.
     // With no group of its own, it's for the groups that GTM chose, so their rules apply only there.
@@ -403,13 +405,29 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     // A changelog or post may have no title, and a changelog isn't an article: its length and
     // a page title's length don't apply.
     const skip = new Set([...(a.title.trim() || a.kind === "page" || a.kind === "hero" ? [] : ["title_len"]), ...(a.kind === "changelog" ? ["depth"] : [])]);
-    if (!skip.size) return v;
-    const checks = v.checks.filter((c) => !skip.has(c.id));
+    // Copy that names {price} waits while the Stripe price behind it moved or disagrees with the words
+    // (docs/explorations/visual-canvas.md, step 7). A fact problem, so no reason gets past it.
+    const trouble = /\{price\}/i.test(`${a.title}\n${a.body}`) ? priceTrouble(offer.price, [...offer.claims, ...offer.pricingTiers], i.stripe) : null;
+    const priced: Check[] = trouble ? [{ id: "claims_price", label: "The price against Stripe", value: trouble.says, ok: false, hard: true, hint: `Fix {price} or the price in Stripe, then confirm “${trouble.fact.text}” again.` }] : [];
+    const checks = [...v.checks.filter((c) => !skip.has(c.id)), ...priced];
     return { ...v, checks, blocking: checks.filter((c) => c.hard && !c.ok) };
   };
   // What people said, pinned to a card: what copy should sound like, and the only outside
   // backing a number gets. A quote taken off its card stops counting.
-  const verdictInput = async (product: string): Promise<VerdictInput> => ({ offer: await truth.offer(product), buyerWords: (await quotesOf(product)).map((q) => q.quote), board: await truth.architecture(product), boards: await truth.boards(product) });
+  // What Stripe last returned for each price a fact rests on (`stripe:price_…`), by the fact's id.
+  const stripeOf = async (product: string, claims: Claim[]): Promise<Record<string, StripePrice>> => {
+    const out: Record<string, StripePrice> = {};
+    for (const c of claims) {
+      if (c.anchor?.kind !== "stripe") continue;
+      const r = await prices.read(product, c.anchor.price);
+      if (r.found) out[c.id] = r.price;
+    }
+    return out;
+  };
+  const verdictInput = async (product: string): Promise<VerdictInput> => {
+    const offer = await truth.offer(product);
+    return { offer, buyerWords: (await quotesOf(product)).map((q) => q.quote), board: await truth.architecture(product), boards: await truth.boards(product), stripe: await stripeOf(product, offer.pricingTiers) };
+  };
   const factsOf = (blocking: Verdict["blocking"]) => blocking.filter((c) => c.id.startsWith("claims_")).map((c) => `${c.label} (${c.value})`);
 
   const assets: Assets = {

@@ -101,7 +101,7 @@ const toAsset = (id: string, a: Stored, values: NamedValue[], p: People = NOBODY
     file: a.file ?? null,
     approved: approved ? { hash: approved.hash, on: approved.on, ...(approved.override ? { override: approved.override } : {}) } : null,
     published: a.published ?? null,
-    suggested: a.suggested ? { title: a.suggested.title, body: a.suggested.body, why: a.suggested.why, by: a.suggested.by, at: a.suggested.at, stale: a.suggested.base !== hash } : null,
+    suggested: a.suggested ? { title: a.suggested.title, body: a.suggested.body, why: a.suggested.why, by: a.suggested.by, at: a.suggested.at, stale: a.suggested.base !== hash, ...(a.suggested.run ? { run: a.suggested.run } : {}) } : null,
     hash,
     to: p.to ?? null,
     replies: a.replies ?? [],
@@ -281,7 +281,7 @@ export const saveAsset = async (c: CopyPlace, repo: string, id: string, patch: {
 };
 
 // Claude's version, beside yours. Creating new copy this way leaves it empty until you accept.
-export const suggestAsset = async (c: CopyPlace, repo: string, id: string, s: { kind?: AssetKind; card?: string | null; file?: string | null; to?: string | null; replies?: number[]; items?: ItemInput[]; title: string; body: string; why: string; by: string }): Promise<Asset> => {
+export const suggestAsset = async (c: CopyPlace, repo: string, id: string, s: { kind?: AssetKind; card?: string | null; file?: string | null; to?: string | null; replies?: number[]; items?: ItemInput[]; title: string; body: string; why: string; by: string; run?: string }): Promise<Asset> => {
   if (!s.body.trim()) throw new GtmError("A suggestion needs the words.", 400, "empty");
   // A headline repeated as the body's first line would print twice.
   const title = s.title.trim();
@@ -306,7 +306,7 @@ export const suggestAsset = async (c: CopyPlace, repo: string, id: string, s: { 
       ...(s.replies?.length ? { replies: s.replies } : {}),
       gtm: doc.page,
     };
-    doc.assets[id] = { ...base, suggested: { title, body, why: s.why.trim(), by: s.by, at: new Date().toISOString(), base: assetHash(base.title, base.body, (fresh ?? people.get(id))?.to) } };
+    doc.assets[id] = { ...base, suggested: { title, body, why: s.why.trim(), by: s.by, at: new Date().toISOString(), base: assetHash(base.title, base.body, (fresh ?? people.get(id))?.to), ...(s.run ? { run: s.run } : {}) } };
   });
   if (fresh) {
     await setPeople(c.db, c.product, id, fresh);

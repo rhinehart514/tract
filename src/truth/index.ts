@@ -122,7 +122,8 @@ export interface ProductTruth {
   commitRule(product: string, rule: { scope: RuleScope; kind: RuleKind; value: string }, source?: StrategyRule["source"]): Promise<StrategyRule>;
   decide(proposalId: number, decision: "accepted" | "rejected"): Promise<Proposal>;
   // Agents and people can propose.
-  propose(product: string, kind: Proposal["kind"], payload: Record<string, unknown>, rationale: string, by: string): Promise<Proposal>;
+  // `run`: the agent run it came from.
+  propose(product: string, kind: Proposal["kind"], payload: Record<string, unknown>, rationale: string, by: string, o?: { run?: string }): Promise<Proposal>;
   proposals(product?: string): Promise<Proposal[]>;
   repoOf(product: string): Promise<string>;
   // The product's .tract file.
@@ -173,6 +174,7 @@ const toProposal = (r: Record<string, unknown>): Proposal => ({
   proposedBy: str(r.proposed_by as string),
   status: str(r.status as string) as Proposal["status"],
   createdAt: str(r.created_at as string),
+  run: r.run ? str(r.run as string) : null,
 });
 
 // What Product Truth reads from outside the repo: the latest snapshot of a page proof points at.
@@ -599,7 +601,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
 
     commitRule,
 
-    async propose(product, kind, payload, rationale, by) {
+    async propose(product, kind, payload, rationale, by, o) {
       const repo = await repoOf(product);
       // Checked now, so an agent hears at once about a claim that isn't there, a proof that isn't in
       // the code, or a proposal missing what it needs. A fact change is a claim change.
@@ -615,7 +617,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       // A GTM or group of buyers that isn't there is refused now, not when a person accepts it.
       if (offerChange?.gtm) applyOfferFields(structuredClone(readDoc(findTract(repo))), offerChange);
       const body = claimChange ?? merge ?? offerChange ?? RuleChange.parse(payload);
-      const made = await db.one("insert into truth_proposals (product, kind, payload, rationale, proposed_by) values (?, ?, ?, ?, ?) returning *", product, kind, JSON.stringify(body), rationale, by);
+      const made = await db.one("insert into truth_proposals (product, kind, payload, rationale, proposed_by, run) values (?, ?, ?, ?, ?, ?) returning *", product, kind, JSON.stringify(body), rationale, by, o?.run ?? null);
       return toProposal(made as Record<string, unknown>);
     },
 

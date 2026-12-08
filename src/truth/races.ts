@@ -90,7 +90,7 @@ export const forkCards = async (p: RacePlace, o: ForkInput): Promise<ForkResult>
       copies[to] = person
         ? words
         : // An agent only ever leaves a suggestion: the same words, waiting for its rewrite (suggest_asset).
-          { ...words, suggested: { title: was.title, body: was.body, why: o.why.trim() || `Arm of ${plan.name}`, by: o.by, at: new Date().toISOString(), base: assetHash(was.title, was.body) } };
+          { ...words, suggested: { title: was.title, body: was.body, why: o.why.trim() || `Arm of ${plan.name}`, by: o.by, at: new Date().toISOString(), base: assetHash(was.title, was.body), ...(o.run ? { run: o.run } : {}) } };
     }
   const tagged = new Map(plan.board.nodes.filter((n) => n.race?.arm === "A").map((n) => [n.id, n.race]));
   updateDoc(p.file, (d) => {

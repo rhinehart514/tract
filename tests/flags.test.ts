@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { resolveCards } from "../src/core/cards.ts";
-import { boardChecks, literalValues, scopeCards, type FlagInput } from "../src/core/flagchecks.ts";
+import { boardChecks, scopeCards, type FlagInput } from "../src/core/flagchecks.ts";
+import { hardcodedValues } from "../src/core/ripple.ts";
 import type { GtmOffer } from "../src/core/offers.ts";
 import type { ArchNode, Architecture, Asset, Claim, Offer } from "../src/core/types.ts";
 import { buildServer } from "../src/mcp/server.ts";
@@ -84,16 +85,18 @@ describe("the board's checks", () => {
     const a = asset({ id: "p", body: "A revolutionary way in, for $19 a month. https://a.dev https://b.dev" });
     const flags = boardChecks(inputOf([node("c", { kind: "copy", copy: "p", frame: "x-post" })], [a], [], offer({ rules })), all, ["hygiene"]);
     expect(flags.map((f) => f.says)).toEqual(
-      expect.arrayContaining([expect.stringMatching(/At most one link/), expect.stringMatching(/Avoid "revolutionary": found/), expect.stringMatching(/Types “\$19” where \{price\} would change with it/)]),
+      expect.arrayContaining([expect.stringMatching(/At most one link/), expect.stringMatching(/Avoid "revolutionary": found/), expect.stringMatching(/Types “\$19 a month” where \{price\} would change with it/)]),
     );
     expect(flags.find((f) => /Avoid/.test(f.says))?.cites).toContain("rule:no-hype");
   });
 
-  it("literal values: only what's typed, never what a {name} fills in", () => {
-    expect(literalValues("From $19 a month", { price: "$19 a month", promise: "", offer: "" })).toEqual([{ value: "price", literal: "$19" }]);
-    expect(literalValues("From {price}", { price: "$19 a month", promise: "", offer: "" })).toEqual([]);
-    expect(literalValues("From $199", { price: "$19 a month", promise: "", offer: "" })).toEqual([]);
-    expect(literalValues("Undo any change your agent makes in one click.", { price: "", promise: "Undo any change your agent makes in one click", offer: "" })).toEqual([{ value: "promise", literal: "Undo any change your agent makes in one click" }]);
+  it("literal values (ripple's hardcodedValues): only what's typed, never what a {name} fills in", () => {
+    const o = (x: Partial<{ price: string; promise: string; offer: string }>) => ({ price: "", promise: "", offer: "", ...x });
+    expect(hardcodedValues("From $19 a month", o({ price: "$19 a month" })).map((h) => [h.token, h.words])).toEqual([["{price}", "$19 a month"]]);
+    expect(hardcodedValues("From $19 today", o({ price: "$19 a month" })).map((h) => [h.token, h.words, h.partial])).toEqual([["{price}", "$19", true]]);
+    expect(hardcodedValues("From {price}", o({ price: "$19 a month" }))).toEqual([]);
+    expect(hardcodedValues("From $199", o({ price: "$19 a month" }))).toEqual([]);
+    expect(hardcodedValues("Undo any change your agent makes in one click.", o({ promise: "Undo any change your agent makes in one click" })).map((h) => h.token)).toEqual(["{promise}"]);
   });
 
   it("trail: a number nothing backs, on copy and on the board's own cards", () => {

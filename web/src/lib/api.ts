@@ -93,7 +93,7 @@ export const api = {
   saveArchitecture: (product: string, architecture: Architecture, base?: Architecture): Promise<Workspace> => call(r.products[":product"].architecture.$put({ param: { product }, json: base ? { architecture, base } : { architecture } })),
   // A person's edit as ops against the revision it was made on (core/boardops.ts): the server replays
   // them onto the file as it is now. `result.ok` is false only when a card an op names is gone.
-  ops: (product: string, batch: { base: Rev; ops: BoardOp[]; why?: string }): Promise<{ result: OpResult; workspace: Workspace }> => call(r.p[":product"].ops.$post({ param: { product }, json: batch })),
+  ops: (product: string, batch: { base: Rev; ops: BoardOp[]; why?: string }): Promise<{ result: OpResult; workspace: Workspace }> => call(r.products[":product"].ops.$post({ param: { product }, json: batch })),
   // The GTMs in the product's file. Each answers with the workspace, now showing the open one.
   // A product that lost its .tract file: bring it back from git, or stop tracking it.
   restore: (product: string): Promise<unknown> => call(r.products[":product"].restore.$post({ param: { product } })),

@@ -61,13 +61,17 @@ export const createPGlite = async (dir?: string): Promise<PGlite> => PGlite.crea
 // Bring a database up to the newest schema: each missing migration runs in its own transaction.
 export const migrate = async (pg: PGlite): Promise<number[]> => {
   await pg.exec("create table if not exists schema_migrations (version integer primary key, name text not null, at text not null)");
-  const done = new Set((await pg.query<{ version: number }>("select version from schema_migrations")).rows.map((r) => r.version));
+  const done = new Map((await pg.query<{ version: number; name: string }>("select version, name from schema_migrations")).rows.map((r) => [r.version, r.name]));
   const ran: number[] = [];
   for (const m of MIGRATIONS) {
-    if (done.has(m.version)) continue;
+    if (done.get(m.version) === m.name) continue;
+    // Recorded under another name: a store that ran a branch's migration with the same number
+    // (schema.ts, 11–16). Those are safe to run again, and the row takes this one's name.
+    const other = done.has(m.version);
     await pg.transaction(async (tx) => {
       await tx.exec(m.sql);
-      await tx.query("insert into schema_migrations (version, name, at) values ($1, $2, $3)", [m.version, m.name, new Date().toISOString()]);
+      if (other) await tx.query("update schema_migrations set name = $2, at = $3 where version = $1", [m.version, m.name, new Date().toISOString()]);
+      else await tx.query("insert into schema_migrations (version, name, at) values ($1, $2, $3)", [m.version, m.name, new Date().toISOString()]);
     });
     ran.push(m.version);
   }

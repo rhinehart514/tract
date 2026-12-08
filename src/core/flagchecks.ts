@@ -4,11 +4,13 @@
 //
 // A flag says one short plain sentence and cites what it rests on (card, fact, copy ids); never nothing.
 
-import { type BoardCard, type CopyCard, type Flag, type FlagCheck, FLAG_CHECKS } from "./cards.ts";
+import { priceTrouble, type BoardCard, type CopyCard, type Flag, type FlagCheck, FLAG_CHECKS } from "./cards.ts";
+import type { StripePrice } from "./stripe.ts";
 import { CHANNEL_DEFS } from "./channels.ts";
 import { claimsUsed, mayContradict, untracedFigures } from "./claimtext.ts";
 import { knownOf } from "./checks.ts";
 import { namedValues, type GtmOffer } from "./offers.ts";
+import { hardcodedValues } from "./ripple.ts";
 import { audienceOf, ruleChecks } from "./rulecheck.ts";
 import { ASSET_CHANNEL, type Architecture, type Asset, type Claim, type Offer } from "./types.ts";
 
@@ -36,6 +38,9 @@ export interface FlagInput {
   // Findings from checks that read outside the board (a Stripe price against the words), already
   // worked out by the caller. Passed through for the cards in scope.
   priceChecks?: NewFlag[];
+  // What Stripe last returned for each price fact (`stripe:price_…`), by the fact's id: the price check
+  // reads the open GTM's {price} against it.
+  stripe?: Record<string, StripePrice>;
 }
 
 const quoted = (s: string, max = 60): string => {
@@ -74,27 +79,6 @@ export const scopeCards = (i: Pick<FlagInput, "board" | "inView">, scope: FlagSc
     return all.filter((id) => seen.has(id));
   }
   return all;
-};
-
-// Words that name a value as it's written: "$19" when the price is "$19 a month", the promise said
-// out in full, the offer line. Copy that types them won't change when the value does; {price} would.
-// Read on the words as written, so a {price} that fills in to "$19" isn't a literal.
-const MONEY = /\$\s?\d+(?:,\d{3})*(?:\.\d+)?/g;
-const flat = (s: string) => s.toLowerCase().replace(/[^a-z0-9$%.]+/g, " ").replace(/\.(?=\s|$)/g, "").trim();
-export const literalValues = (text: string, offer: { price: string; promise: string; offer: string }): { value: "price" | "promise" | "offer"; literal: string }[] => {
-  const raw = text.replace(/\{[a-z0-9_.-]+\}/gi, " ");
-  const out: { value: "price" | "promise" | "offer"; literal: string }[] = [];
-  for (const m of new Set(offer.price.match(MONEY) ?? [])) {
-    const bare = m.replace(/\s/g, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (new RegExp(`${bare}(?![\\d,.]*\\d)`).test(raw.replace(/\$\s+/g, "$"))) out.push({ value: "price", literal: m.replace(/\s/g, "") });
-  }
-  const body = ` ${flat(raw)} `;
-  for (const k of ["promise", "offer"] as const) {
-    const line = flat(offer[k]);
-    // A short line ("Free") is a word anyone may use; only a sentence counts.
-    if (line.split(" ").length >= 4 && body.includes(` ${line} `)) out.push({ value: k, literal: offer[k].trim() });
-  }
-  return out;
 };
 
 const NAMED_GTM_VALUE = /\{(price|promise|offer)\.([a-z0-9-]+)\}/gi;
@@ -158,8 +142,9 @@ export const boardChecks = (i: FlagInput, scope: FlagScope, only: readonly FlagC
     if (failed.length) add({ card: c.id, level: "info", check: "hygiene", says: failed.map((x) => x.hint).join(" "), cites: [c.id, a.id] });
     const audience = audienceOf(i.board, a.card);
     for (const r of ruleChecks(i.offer.rules, channel, audience, shown).filter((x) => !x.ok)) add({ card: c.id, level: "warn", check: "hygiene", says: `${r.label}: ${r.value}. ${r.hint}`, cites: [c.id, a.id, r.id] });
-    for (const l of literalValues(raw, { price: i.gtm.price, promise: i.gtm.promise, offer: i.gtm.offer }))
-      add({ card: c.id, level: "warn", check: "hygiene", says: `Types ${quoted(l.literal, 40)} where {${l.value}} would change with it. Use {${l.value}}.`, cites: [c.id, a.id] });
+    // A value typed out where its {token} would change with it (core/ripple.ts), once per value.
+    for (const l of new Map(hardcodedValues(raw, i.gtm).map((h) => [h.token, h])).values())
+      add({ card: c.id, level: "warn", check: "hygiene", says: `Types ${quoted(l.words, 40)} where ${l.token} would change with it. Use ${l.token}.`, cites: [c.id, a.id] });
 
     // -------------------------------------------------------------- trail
     const loose = untracedFigures(shown, [...i.claims.map((x) => x.text), ...known, ...(i.trail ?? [])]);
@@ -199,6 +184,16 @@ export const boardChecks = (i: FlagInput, scope: FlagScope, only: readonly FlagC
 
   // ---------------------------------------------------------------- price
   for (const f of i.priceChecks ?? []) add({ ...f, check: "price" });
+  // The open GTM's {price} against the Stripe price its fact rests on: the price card, and every copy card
+  // whose words name {price}, carry it.
+  const trouble = priceTrouble(i.gtm.price, i.claims, i.stripe ?? {});
+  if (trouble) {
+    for (const c of i.cards) if (c.kind === "named" && c.value === "price") add({ card: c.id, level: "fail", check: "price", says: `{price} reads ${quoted(i.gtm.price, 40)}. ${trouble.says}`, cites: [c.id, trouble.fact.id] });
+    for (const c of copyCards) {
+      const a = assetOf(c);
+      if (a && /\{price\}/i.test(`${a.title}\n${a.body}`)) add({ card: c.id, level: "fail", check: "price", says: `Names {price}, which reads ${quoted(i.gtm.price, 40)}. ${trouble.says}`, cites: [c.id, a.id, trouble.fact.id] });
+    }
+  }
 
   return out;
 };

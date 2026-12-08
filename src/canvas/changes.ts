@@ -40,7 +40,8 @@ export interface ChangePorts {
 
 export interface CodeChanges {
   // An agent's (or the person's) proposal: it waits for the person to start it.
-  propose(product: string, c: { title: string; change: string; why: string; card?: string; by: string }): Promise<CodeChange>;
+  // `run`: the agent run it came from.
+  propose(product: string, c: { title: string; change: string; why: string; card?: string; by: string; run?: string }): Promise<CodeChange>;
   get(id: number): Promise<CodeChange>;
   list(product: string): Promise<CodeChange[]>;
   // The person's yes to prepare it: files the run and returns at once; the pull request follows.
@@ -65,6 +66,7 @@ const toChange = (r: Row): CodeChange => ({
   why: str(r.why),
   status: str(r.status) as CodeChangeStatus,
   proposedBy: str(r.proposed_by),
+  run: r.run ? str(r.run) : null,
   request: numOrNull(r.request),
   pr: str(r.pr_url) ? { url: str(r.pr_url), branch: str(r.branch), base: str(r.base) } : null,
   summary: str(r.summary),
@@ -226,7 +228,7 @@ export const createCodeChanges = (db: Sql, requests: AgentRequests, ports: Chang
       // The same change proposed twice while the first is still on its way is the first.
       const same = await db.one("select id from code_changes where product = ? and lower(title) = lower(?) and status in ('proposed', 'running', 'waiting', 'failed') order by id desc limit 1", product, title);
       if (same) return get(num(same.id));
-      const made = await db.one("insert into code_changes (product, card, title, change, why, proposed_by) values (?, ?, ?, ?, ?, ?) returning id", product, (p.card ?? "").trim(), title, change, p.why.trim().slice(0, 2000), p.by);
+      const made = await db.one("insert into code_changes (product, card, title, change, why, proposed_by, run) values (?, ?, ?, ?, ?, ?, ?) returning id", product, (p.card ?? "").trim(), title, change, p.why.trim().slice(0, 2000), p.by, p.run ?? null);
       return get(num(made?.id));
     },
     list: async (product) => (await db.all("select * from code_changes where product = ? order by id desc limit 200", product)).map(toChange),

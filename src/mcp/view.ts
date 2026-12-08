@@ -365,7 +365,7 @@ export const registerViewTools = (server: McpServer, gtm: Gtm, d: ViewDeps): voi
         try {
           const kind = kindForFrame(r.node.frame);
           // Filed without its card, which isn't on the board yet; it's tied to the card once the card lands.
-          const a: Asset = await gtm.assets.suggest(product, r.node.copy, { kind, card: null, title: r.draft.title, body: r.draft.body, why: why.trim(), by: named });
+          const a: Asset = await gtm.assets.suggest(product, r.node.copy, { kind, card: null, title: r.draft.title, body: r.draft.body, why: why.trim(), by: named, run: runId });
           await gtm.activity.record(product, { page, who: agent, kind: "copy", said: `Suggested words for ${a.title.trim() || r.draft.title ? `“${(r.draft.title || a.title).trim()}”` : `the ${ASSET_KIND_LABEL[kind].toLowerCase()}`}`, cards: [r.node.id], run: runId });
         } catch (e) {
           skipped.push({ id: r.node.id, why: e instanceof Error ? e.message : String(e) });

@@ -247,6 +247,8 @@ export interface Proposal {
   proposedBy: string;
   status: "open" | "accepted" | "rejected";
   createdAt: string;
+  // The agent run it came from; null for a person's, or one made before runs were recorded.
+  run?: string | null;
 }
 
 // ------------------------------------------------------------------ Live Signal
@@ -530,6 +532,8 @@ export interface CodeChange {
   why: string;
   status: CodeChangeStatus;
   proposedBy: string;
+  // The agent run that proposed it; null for a person's, or one made before runs were recorded.
+  run?: string | null;
   // The agent request that ran it, once started.
   request: number | null;
   pr: { url: string; branch: string; base: string } | null;
@@ -565,7 +569,8 @@ export interface Asset {
   approved: { hash: string; on: string; override?: string } | null;
   published: { hash: string; reads?: string; on: string; file: string; print?: string } | null;
   // Claude's version waiting for your yes. `stale`: written against text you've changed since.
-  suggested: { title: string; body: string; why: string; by: string; at: string; stale: boolean } | null;
+  // `run`: the agent run the suggestion came from, when it was recorded.
+  suggested: { title: string; body: string; why: string; by: string; at: string; stale: boolean; run?: string } | null;
   hash: string;
   // An email's recipient and subject (the title is its subject).
   to: string | null;

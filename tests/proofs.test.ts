@@ -257,6 +257,31 @@ describe("facts on routes and Stripe prices, end to end", () => {
     expect(lost?.unchecked).toMatch(/Stripe hasn't been read/);
   });
 
+  it("copy that names {price} can't be approved while Stripe disagrees with the price, and its card is flagged", async () => {
+    updateDoc(file, (d) => {
+      d.price = "$19 a month";
+    });
+    const record = (buildServer(gtm) as unknown as { _registeredTools: Record<string, { handler: (a: unknown, extra: unknown) => Promise<unknown> }> })._registeredTools.record_price?.handler;
+    if (!record) throw new Error("no record_price");
+    await record({ product: "pf", price: "price_1Pro", unit_amount: 1900, currency: "usd", interval: "month", interval_count: 1, active: true, agent: "claude" }, {});
+    const a = await gtm.assets.save("pf", "pro-hero", { kind: "hero", title: "Pro", body: "Every agency gets the full plan for {price}." });
+    const blocking = async () => (await gtm.assets.verdict("pf", (await gtm.assets.list("pf")).find((x) => x.id === a.id) ?? a)).blocking.map((c) => c.id);
+    expect(await blocking()).not.toContain("claims_price");
+
+    // Stripe now charges $24: the words say $19, so approving waits, with no reason that gets past it.
+    await record({ product: "pf", price: "price_1Pro", unit_amount: 2400, currency: "usd", interval: "month", interval_count: 1, active: true, agent: "claude" }, {});
+    expect(await blocking()).toContain("claims_price");
+    const now = (await gtm.assets.list("pf")).find((x) => x.id === a.id);
+    await expect(gtm.assets.approve("pf", a.id, now?.hash ?? "", "I checked")).rejects.toThrow(/Stripe charges \$24 a month/);
+
+    // On the board, a check pins it to the price card and to the copy card.
+    const board = await gtm.truth.architecture("pf");
+    await gtm.truth.saveProduction("pf", { ...board, nodes: [...board.nodes, { id: "v-price", kind: "named", label: "", status: "idea", value: "price", at: [0, 900] }, { id: "c-hero", kind: "copy", label: "", status: "idea", copy: a.id, frame: "hero-desktop", at: [400, 900] }] }, board);
+    const r = await gtm.flags.checkBoard("pf", { board: true }, { by: "you", checks: ["price"] });
+    expect(r.flags.map((f) => f.card).sort()).toEqual(["c-hero", "v-price"]);
+    expect(r.flags[0]?.says).toMatch(/Stripe charges \$24 a month/);
+  });
+
   it("a proposed route proof must name a page that's there; a Stripe proof is taken as given", async () => {
     await expect(gtm.truth.propose("pf", "claim", { claim: "terms", kind: "fact", text: "There are terms", proof: "route:/terms" }, "why", "claude")).rejects.toThrow(/no page for \/terms/);
     const p = await gtm.truth.propose("pf", "claim", { claim: "price.team", kind: "fact", text: "Team is $49 a month", proof: "stripe:price_1Team" }, "why", "claude");

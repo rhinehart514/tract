@@ -155,7 +155,7 @@ screenshot. The `design-verdicts` skill does this.
   may have work in the tree. The repo's pre-commit hook runs `tract check`.
 - **Positions live in the file's `layout` block,** one `[x, y]` or `[x, y, you]` line per card; in memory they're
   still `ArchNode.at` (and `pinned`). A card the person dragged is pinned: Tidy and agents leave it. Board writes
-  go through ops (`POST /api/p/:product/ops`, `gtm.truth.applyOps`); a batch on an older revision is replayed,
+  go through ops (`POST /api/products/:product/ops`, `gtm.truth.applyOps`); a batch on an older revision is replayed,
   and only a card that's gone refuses it.
 - **The undo history is in Postgres** (`board_history`), not the file. A spec that puts the file back also puts
   the history back (`e2e/history.ts`); look for "settled" with `gtm.truth.history`, not in the file.

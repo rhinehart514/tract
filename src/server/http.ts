@@ -244,7 +244,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     // A person's edit as ops against the revision it was made on (core/boardops.ts): a drag is a move
     // that pins the card, a card's words are a words op. Made on an older file, it's replayed onto
     // this one; the only refusal is a card that's gone, and nothing is written then.
-    .post("/api/p/:product/ops", valid("json", OpBatchSchema), async (c) => {
+    .post("/api/products/:product/ops", valid("json", OpBatchSchema), async (c) => {
       const P = c.req.param("product");
       const b = c.req.valid("json");
       await gtm.baseline(P);

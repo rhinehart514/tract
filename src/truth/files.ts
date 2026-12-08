@@ -276,7 +276,7 @@ const DocSchema = z.object({
         // `print`: what the file held right after Tract wrote it, to tell your own edits there from ours.
         // `reads`: the words as they read, values filled in, when they went out.
         published: z.object({ hash: z.string(), reads: z.string().optional(), on: z.string(), file: z.string(), print: z.string().optional() }).optional(),
-        suggested: z.object({ title: z.string().default(""), body: z.string(), why: z.string().default(""), by: z.string(), at: z.string(), base: z.string() }).optional(),
+        suggested: z.object({ title: z.string().default(""), body: z.string(), why: z.string().default(""), by: z.string(), at: z.string(), base: z.string(), run: z.string().optional() }).optional(),
         // Read only to bring old files forward: an email's recipient, in Postgres now.
         to: z.string().optional(),
         // The finds (by id) this answers.
