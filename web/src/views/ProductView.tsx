@@ -70,7 +70,7 @@ import { ListSection, ListSheet, listWords } from "./board/List";
 import { SectionSheet } from "./board/SectionSheet";
 import { sectionStats, statsWords } from "@core/sections.ts";
 import { actAsk, CATCH_UP_ASKED, catchUpAsk, groupAsk, NEXT_ASKED, nextAsk, sectionAsk, THINK_ASKED, thinkAsk } from "@core/asks.ts";
-import { boardCommand, boardCommandDone, type BoardCommand } from "@core/boardcommand.ts";
+import { boardCommand, boardCommandDone, canThink, type BoardCommand } from "@core/boardcommand.ts";
 import { countShort } from "@core/lists.ts";
 import { unquote } from "@core/claimtext.ts";
 import { PageDetail, RivalDetail, factsOn, useThings } from "./things/Live";
@@ -236,11 +236,14 @@ export function ProductView({
   const [mode, setModeState] = useState<BoardMode>(() => readPref("tract:mode", BOARD_MODES, "run"));
   const setLayout = (l: BoardLayout) => (setLayoutState(l), writePref("tract:layout", l));
   const setMode = (m: BoardMode) => (setModeState(m), writePref("tract:mode", m));
-  const think = mode === "think";
   // Replaying the day: the board as it was after one write, read-only, until Esc.
   const [replay, setReplay] = useState<{ snaps: Snapshot[]; i: number } | null>(null);
   const shown = replay ? (replay.snaps[replay.i]?.board ?? ws.architecture) : ws.architecture;
   const prod = shown;
+  // Think quiets the numbers and draws ideas as sketches. With no idea or note on the board there's
+  // nothing to think with, so the switch isn't offered and the board runs.
+  const thinkable = canThink(prod.nodes);
+  const think = mode === "think" && thinkable;
   const newest = ws.history[0] ?? null;
   // An agent's change that belongs to a run is judged with the rest of its run: one prompt, kept or undone as one.
   const lastRun = newest?.run ? (ws.runs.find((r) => r.id === newest.run) ?? null) : null;
@@ -1017,7 +1020,7 @@ export function ProductView({
     ...COLUMNS.map((c, col) => ({ id: `section-${col}`, label: `Section: ${c.title}, ${c.question.toLowerCase()}`, run: () => setSectionOpen(col) })),
     { id: "think", label: `${THINK_ASKED}: Claude brings openings, conflicts and drift onto the board`, run: () => void askAbout([], thinkAsk(), THINK_ASKED).then(() => saidAsked(THINK_ASKED)) },
     ...BOARD_LAYOUTS.map((l) => ({ id: `layout-${l}`, label: `Layout: ${LAYOUT_LABEL[l]}`, run: () => setLayout(l) })),
-    { id: "mode", label: think ? "Run the board: numbers and status back" : "Think: quiet the numbers, bring notes and ideas forward", run: () => setMode(think ? "run" : "think") },
+    ...(thinkable ? [{ id: "mode", label: think ? "Run the board: numbers and status back" : "Think: quiet the numbers, bring notes and ideas forward", run: () => setMode(think ? "run" : "think") }] : []),
     { id: "catch-up", label: `${CATCH_UP_ASKED}: Claude reads the site, the web and your tools onto the board`, run: () => void askAbout([], catchUpAsk(), CATCH_UP_ASKED) },
     ...([
       [WIDGET.sources, "Sources"],
@@ -1077,6 +1080,7 @@ export function ProductView({
       } else f();
     };
     if (c.kind === "layout") setLayout(c.layout);
+    else if (c.kind === "mode" && c.mode === "think" && !thinkable) said = "Nothing to think with yet: Think brings ideas and notes forward, and this board has none";
     else if (c.kind === "mode") setMode(c.mode);
     else if (c.kind === "tidy") onCanvas(() => canvas.current?.tidy());
     else if (c.kind === "fit") onCanvas(() => canvas.current?.fit());
@@ -2220,10 +2224,10 @@ export function ProductView({
               </>
             )}
           </div>
-          {/* The same board four ways, and whether you're thinking on it or running it. */}
+          {/* The same board four ways, and whether you're thinking on it or running it (once there's an idea or note to think with). */}
           <div className="flex items-center gap-2">
             <SegmentedControl label="Layout" value={layout} options={BOARD_LAYOUTS.map((l) => ({ value: l, label: LAYOUT_LABEL[l] }))} onValueChange={setLayout} />
-            <SegmentedControl<BoardMode> label="Mode" value={mode} options={[{ value: "think", label: "Think" }, { value: "run", label: "Run" }]} onValueChange={setMode} />
+            {thinkable && <SegmentedControl<BoardMode> label="Mode" value={think ? "think" : "run"} options={[{ value: "think", label: "Think" }, { value: "run", label: "Run" }]} onValueChange={setMode} />}
           </div>
           <div className="flex min-w-0 items-center justify-end gap-1.5">
             {running.length > 0 && (
@@ -2342,6 +2346,8 @@ export function ProductView({
                   laneHead={(col) => {
                     const c = COLUMNS[col];
                     if (!c) return null;
+                    // Thinking quiets the numbers: the section keeps its question, not how it's measured.
+                    if (think) return { question: c.question, dot: AREA_BG[c.area], onOpen: () => setSectionOpen(col) };
                     const s = sectionStats(ws, sectionNodes(col));
                     return { question: c.question, dot: AREA_BG[c.area], stats: statsWords(s), measured: [s.measured, s.cards], onOpen: () => setSectionOpen(col) };
                   }}

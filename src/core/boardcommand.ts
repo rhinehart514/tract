@@ -46,3 +46,7 @@ export const boardCommandDone = (c: BoardCommand): string => {
   if (c.kind === "fit") return "Fitted the whole board";
   return `Went to ${c.section}`;
 };
+
+// Think has something to bring forward only when the board holds an idea or a note. Without one it
+// would look just like Run, so the switch isn't offered.
+export const canThink = (nodes: { kind: string; status?: string }[]): boolean => nodes.some((n) => n.kind === "note" || n.status === "idea");
