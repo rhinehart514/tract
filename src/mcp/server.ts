@@ -21,6 +21,7 @@ import { UNTRUSTED_NOTE } from "../core/evidence.ts";
 import { GtmError } from "../shared/errors.ts";
 import { serial } from "../shared/serial.ts";
 import { registerOutcomeTools } from "./outcomes.ts";
+import { registerCommunityTools } from "./communities.ts";
 import { registerRelationshipTools } from "./relationships.ts";
 import { registerClaimTools } from "./claims.ts";
 import { registerSubjectTools } from "./subjects.ts";
@@ -40,6 +41,7 @@ Working fast:
 - After a batch of changes, call get_checks and fix the reds (a bet with no stop rule, copy that fails its checks, a link that doesn't load).
 - Before writing copy for a channel, get_channels gives its current limits and rules, each with a source and date.
 - get_activity shows what changed since you last looked, from anyone: the person, other agents, the file edited by hand.
+- A reply to someone nobody has told anything yet is a first touch: their words or a pointer to them, and one question, with no link, pitch or ref. Into a community (a subreddit, a GitHub repo, a Discord, a forum), read its self-promotion rule first and record_community_rule; get_communities shows the rules, the daily cap and paused communities.
 - Results come back by ref: every link in copy carries ?ref=<copy id>. With a read-only tool (Stripe, Vercel, PostHog, Gmail), record what came back with record_outcome; get_outcomes shows the totals and the bet's count.
 Thinking on the board with the person:
 - Call get_openings and bring what you find in this order: openings first (something people asked for that is already true and nobody has said), then conflicts (two things that disagree), then drift (recent work that serves nothing on the board or the bet).
@@ -93,6 +95,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
   registerChannelTools(server);
   registerEvidenceTools(server, gtm, people);
   registerOutcomeTools(server, gtm, (agent) => who(agent));
+  registerCommunityTools(server, gtm, (agent) => who(agent));
   registerRelationshipTools(server, gtm, people);
   registerClaimTools(server, gtm, { who, logRun: run });
   registerSubjectTools(server, gtm, { who, logRun: run });

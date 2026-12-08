@@ -6,13 +6,16 @@
 
 import { Check, Copy, ExternalLink, FileText, GitPullRequest, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { Verdict } from "@core/checks.ts";
+import { factsToConfirm, fixFirst, type Verdict } from "@core/checks.ts";
+import type { ReplyBatch } from "@core/replies.ts";
+import { proofOf } from "@core/things.ts";
 import { removedPhrases, swappedPhrases } from "@core/edits.ts";
-import type { AgentRequest, Asset, AssetItem, AssetKind } from "@core/types.ts";
+import type { AgentRequest, Asset, AssetItem, AssetKind, Claim } from "@core/types.ts";
 import { gmailComposeUrl } from "@core/compose.ts";
 import { isWebUrl, tagLinks } from "@core/ref.ts";
 import { CHANNEL_DEFS, copyOut, type Delivery } from "@core/channels.ts";
 import { placesNamed } from "@core/distribution.ts";
+import { GUARDRAILS } from "@core/firsttouch.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -47,7 +50,7 @@ export const assetState = (a: Asset, untrue = false): { text: string; tone: "qui
     : a.items.length
     ? { text: templateState(a.items), tone: a.items.some((i) => i.state === "held") ? "warn" : a.items.every((i) => i.state === "sent") ? "ok" : "quiet" }
     : a.delivered
-    ? { text: a.delivered.via === "gmail" ? "Sent through Gmail drafts" : a.kind === "post" ? "Posted" : "Sent", tone: "ok" }
+    ? { text: a.delivered.via === "gmail" ? "Sent through Gmail drafts" : a.delivered.via === "seen" ? "Out: a result came back on its link" : a.kind === "post" ? "Posted" : "Sent", tone: "ok" }
     : a.suggested
     ? { text: `${agentWord(a.suggested.by)} suggests new words`, tone: "warn" }
     : a.published && (a.published.hash !== a.hash || (a.published.reads && a.published.reads !== a.reads))
@@ -103,6 +106,8 @@ export function AssetPanel({
   untrue = false,
   results = null,
   thread = null,
+  threads = {},
+  facts = [],
   requests,
   onAsk,
   onChanged,
@@ -121,6 +126,10 @@ export function AssetPanel({
   results?: string | null;
   // A reply's thread: where the person said it, so the reply goes there.
   thread?: string | null;
+  // Every reply's thread, by copy id: a batch of replies opens each one where its person said it.
+  threads?: Record<string, string>;
+  // The product's facts: one this copy uses that waits for a person's yes is confirmed right here.
+  facts?: Claim[];
   // This product's requests to Claude: its meaning check and the Gmail draft show from these.
   requests: AgentRequest[];
   onAsk: (instruction: string, asked: string) => void;
@@ -168,15 +177,30 @@ export function AssetPanel({
     }
   }
 
+  // Every piece of copy (a batch of replies reads its sample from them) and the replies waiting for a yes.
+  const [all, setAll] = useState<Asset[]>([]);
+  const [batch, setBatch] = useState<(ReplyBatch & { items: Record<string, string[]> }) | null>(null);
   const loadVerdict = () =>
-    api.assets(product).then(
-      (all) => setVerdict(all.find((a) => a.id === asset.id)?.verdict ?? null),
+    Promise.all([api.assets(product), api.replies(product)]).then(
+      ([list, b]) => {
+        setAll(list);
+        setBatch(b);
+        const me = list.find((a) => a.id === asset.id);
+        setVerdict(me?.verdict ?? null);
+        // Approved in a batch: same words, now with their yes.
+        if (me) setSaved((was) => (was.hash === me.hash && (Boolean(was.approved) !== Boolean(me.approved) || Boolean(was.delivered) !== Boolean(me.delivered)) ? me : was));
+      },
       (e: Error) => setError(e.message),
     );
   useEffect(() => {
     let live = true;
-    api.assets(product).then(
-      (all) => live && setVerdict(all.find((a) => a.id === asset.id)?.verdict ?? null),
+    Promise.all([api.assets(product), api.replies(product)]).then(
+      ([list, b]) => {
+        if (!live) return;
+        setAll(list);
+        setBatch(b);
+        setVerdict(list.find((a) => a.id === asset.id)?.verdict ?? null);
+      },
       (e: Error) => live && setError(e.message),
     );
     return () => {
@@ -248,9 +272,41 @@ export function AssetPanel({
   const sends = SENT.has(asset.kind);
   const failing = verdict?.checks.filter((c) => !c.ok) ?? [];
   const hard = failing.filter((c) => c.hard);
-  // A fact the code doesn't back can't be approved past; a word or length limit can, with a reason.
-  const factsBlock = hard.some((c) => c.id.startsWith("claims_"));
+  // A fact the code doesn't back, or a first touch's guardrail, can't be approved past; a word or length
+  // limit can, with a reason.
+  const factsBlock = hard.some((c) => fixFirst(c.id));
+  // A first touch into a community shows that community's rule, as read, even when it passes.
+  const communityRule = verdict?.checks.find((c) => c.id === "community_rules" && c.ok);
+  const resume = (community: string) =>
+    api.resumeCommunity(product, community).then(
+      () => {
+        onChanged();
+        void loadVerdict();
+      },
+      (e: Error) => setError(e.message),
+    );
   const needsReason = hard.length > 0 && !factsBlock && body.trim() !== "";
+  // Facts these words use that wait only on your yes: confirmed right here, the check goes green.
+  const toConfirm = !dirty && verdict ? factsToConfirm(verdict.claims, facts) : [];
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const confirmFact = (id: string) => {
+    setConfirming(id);
+    api
+      .confirmClaim(product, id)
+      .then(
+        () => {
+          setError(null);
+          onChanged();
+          return loadVerdict();
+        },
+        (e: Error) => setError(e.message),
+      )
+      .finally(() => setConfirming(null));
+  };
+  // This reply is one of several to people already in a conversation: they can be approved together.
+  // What the batch's yes did stays here, so each approved reply can still be opened once the batch moves on.
+  const [batchDone, setBatchDone] = useState<{ approved: string[]; held: { id: string; why: string[] }[] } | null>(null);
+  const inBatch = Boolean(batch && batch.ids.length >= 2 && batch.ids.includes(asset.id) && !dirty);
   const [meaning, setMeaning] = useState<{ backed: boolean; for: string } | null>(null);
   const backedNow = meaning?.backed && meaning.for === body.slice(0, 1600);
   const vouch = failing.filter((c) => !c.hard && VOUCH[c.id]).map((c) => VOUCH[c.id] ?? "");
@@ -354,6 +410,9 @@ export function AssetPanel({
   const canApprove = !dirty && Boolean(body.trim()) && !factsBlock && !(needsReason && !reason.trim()) && Boolean(verdict);
   const openTo = (d: Delivery) => {
     if (!d.url || !isWebUrl(d.url)) return setError("That link isn't a web address, so Tract won't open it.");
+    // An approval doesn't outlast the guardrails: a pause or today's cap since it was approved stops it here too.
+    const held = verdict?.checks.find((c) => GUARDRAILS.has(c.id) && !c.ok);
+    if (held) return setError(held.value);
     if (!approved && vouch.length && !backedNow && confirm !== "approve") return setConfirm("approve");
     setConfirm(null);
     const text = tagLinks(reads.body, asset.id);
@@ -546,8 +605,23 @@ export function AssetPanel({
                   {" "}
                   · {c.value}. {c.hint}
                 </span>
+                {!sent && c.id === "claims_verified" && toConfirm.length > 0 && (
+                  <span className="mt-2 block space-y-2">
+                    {toConfirm.map((f) => (
+                      <FactToConfirm key={f.id} fact={f} busy={confirming !== null} onConfirm={() => confirmFact(f.id)} />
+                    ))}
+                  </span>
+                )}
                 {/* The way out is in the words: take the person to each one, selected, so a tap and a
                     keystroke change or cut it (on a phone the field may be far above). */}
+                {/* Resuming is the person's call, here or with tract communities resume: never an agent's. */}
+                {!sent && c.id === "community_paused" && c.community && (
+                  <span className="mt-1 flex">
+                    <Button size="sm" variant="outline" className="h-7" onClick={() => void resume(c.community ?? "")}>
+                      Resume first touches there
+                    </Button>
+                  </span>
+                )}
                 {!sent && NAMES_WORDS.has(c.id) && (
                   <span className="mt-1 flex flex-wrap gap-1">
                     {c.value
@@ -564,6 +638,14 @@ export function AssetPanel({
             ))}
           </ul>
         )}
+        {communityRule && (
+          <p className="text-xs text-muted-foreground">
+            {communityRule.label}, {communityRule.value}{" "}
+            <a href={communityRule.hint} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+              Source
+            </a>
+          </p>
+        )}
         {!sent && body.trim() && <ClaudeCheck id={asset.id} text={body} requests={requests} onAsk={onAsk} onVerdict={setMeaning} />}
       </section>
 
@@ -573,8 +655,10 @@ export function AssetPanel({
         </p>
       )}
 
+      {(inBatch || batchDone) && batch && <RepliesBatch product={product} batch={batch} all={all} threads={threads} result={batchDone} onResult={setBatchDone} onDone={() => { onChanged(); void loadVerdict(); }} onError={setError} />}
+
       {saved.items.length > 0 ? (
-        <TemplatePanel product={product} asset={saved} blocked={dirty || factsBlock} onDone={(a) => { setSaved(a); onChanged(); void loadVerdict(); }} onError={setError} />
+        <TemplatePanel product={product} asset={saved} blocked={dirty || factsBlock} own={batch?.items[asset.id] ?? []} onDone={(a) => { setSaved(a); onChanged(); void loadVerdict(); }} onError={setError} />
       ) : sent ? (
         <p className="flex items-center gap-1.5 text-sm text-success">
           <Check className="size-4" /> {st.text} {saved.delivered && agoWords(saved.delivered.on)}.
@@ -602,7 +686,7 @@ export function AssetPanel({
                 {deliveries.map((d, i) => {
                   const where = d.label.replace(/^Open /, "open ");
                   return (
-                    <Button key={d.label} variant={i === 0 ? "default" : "outline"} disabled={!approved && !canApprove} onClick={() => openTo(d)} onBlur={() => confirm === "approve" && setConfirm(null)}>
+                    <Button key={d.label} variant={i === 0 && !inBatch ? "default" : "outline"} disabled={!approved && !canApprove} onClick={() => openTo(d)} onBlur={() => confirm === "approve" && setConfirm(null)}>
                       <ExternalLink /> {approved ? d.label : confirm === "approve" ? `Yes, approve and ${where}` : `Approve and ${where}`}
                     </Button>
                   );
@@ -617,7 +701,7 @@ export function AssetPanel({
                 )}
               </div>
             )}
-            {factsBlock && <p className="text-sm text-muted-foreground">Fix the facts in red first.</p>}
+            {factsBlock && <p className="text-sm text-muted-foreground">{toConfirm.length ? "Confirm the fact above, or cut it from the words." : "Fix the facts in red first."}</p>}
             {confirm === "approve" && <p className="text-sm text-muted-foreground">You're saying you checked: {vouch.join("; ")}.</p>}
           </div>
         ) : !approved ? (
@@ -629,13 +713,14 @@ export function AssetPanel({
               </label>
             )}
             <Button
+              variant={inBatch ? "outline" : "default"}
               disabled={dirty || !body.trim() || factsBlock || (needsReason && !reason.trim()) || !verdict || (asset.kind === "email" && !EMAIL.test(to.trim()))}
               onClick={approve}
               onBlur={() => confirm === "approve" && setConfirm(null)}
             >
               {confirm === "approve" ? "Yes, approve these words" : needsReason ? "Approve anyway" : "Approve"}
             </Button>
-            {factsBlock && <p className="text-sm text-muted-foreground">Fix the facts in red first.</p>}
+            {factsBlock && <p className="text-sm text-muted-foreground">{toConfirm.length ? "Confirm the fact above, or cut it from the words." : "Fix the facts in red first."}</p>}
             {asset.kind === "email" && !EMAIL.test(to.trim()) && <p className="text-sm text-muted-foreground">Add who it goes to.</p>}
             {confirm === "approve" && <p className="text-sm text-muted-foreground">You're saying you checked: {vouch.join("; ")}.</p>}
           </div>
@@ -675,17 +760,16 @@ export function AssetPanel({
             value={file}
             placeholder={defaultFile({ ...asset, file: null })}
             onChange={(e) => setFile(e.target.value)}
-            onBlur={() =>
-              target &&
-              target !== (saved.file ?? "") &&
-              api.saveAsset(product, asset.id, { file: target }).then(
+            onBlur={() => {
+              if (!target || target === (saved.file ?? "")) return;
+              void api.saveAsset(product, asset.id, { file: target }).then(
                 (a) => {
                   setSaved(a);
                   setError(null);
                 },
                 (e: Error) => setError(e.message),
-              )
-            }
+              );
+            }}
           />
         </label>
         <div className="flex flex-wrap gap-2">
@@ -844,14 +928,17 @@ function ItemsEditor({ kind, body, items, onSave }: { kind: AssetKind; body: str
 
 // A template's yes (docs/adr/0010): read a sample first, see what the yes touches, then approve it once.
 // Every item is still checked, and any that fails comes back on its own. Each item goes out on its own.
-function TemplatePanel({ product, asset, blocked, onDone, onError }: { product: string; asset: Asset; blocked: boolean; onDone: (a: Asset) => void; onError: (m: string) => void }) {
+// `own`: the items that are first touches. The template's yes leaves them out; each has its own.
+function TemplatePanel({ product, asset, blocked, own, onDone, onError }: { product: string; asset: Asset; blocked: boolean; own: string[]; onDone: (a: Asset) => void; onError: (m: string) => void }) {
   const [sure, setSure] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const t = asset.template;
   if (!t) return null;
   const sample = t.sample.map((k) => asset.items.find((i) => i.key === k)).filter((i): i is AssetItem => Boolean(i));
-  const waiting = asset.items.filter((i) => i.state === "waiting").length;
-  const held = asset.items.filter((i) => i.state === "held").length;
+  const waiting = asset.items.filter((i) => i.state === "waiting" && !own.includes(i.key)).length;
+  const firsts = asset.items.filter((i) => own.includes(i.key) && (i.state === "waiting" || i.state === "held"));
+  const approveOne = (i: AssetItem) => api.approveItem(product, asset.id, i.key, i.hash).then(onDone, (e: Error) => onError(e.message));
+  const held = asset.items.filter((i) => i.state === "held" && !own.includes(i.key)).length;
   const approve = () => {
     if (!sure) return setSure(true);
     setSure(false);
@@ -888,9 +975,12 @@ function TemplatePanel({ product, asset, blocked, onDone, onError }: { product: 
             ))}
           </ol>
           <p className="text-sm text-foreground">{t.touches}</p>
-          <p className="text-sm text-muted-foreground">Every one is still checked. Any that fails a check comes back here on its own.</p>
+          <p className="text-sm text-muted-foreground">
+            Every one is still checked. Any that fails a check comes back here on its own.
+            {firsts.length > 0 && ` ${firsts.length === 1 ? "1 is a first touch" : `${firsts.length} are first touches`}: each gets its own yes below.`}
+          </p>
           <Button disabled={blocked} onClick={approve} onBlur={() => setSure(false)}>
-            {sure ? `Yes, approve all ${asset.items.filter((i) => i.state !== "sent").length}` : "Approve the template"}
+            {sure ? `Yes, approve ${waiting === 1 ? "it" : `all ${waiting}`}` : "Approve the template"}
           </Button>
           {blocked && <p className="text-sm text-muted-foreground">Fix the facts in red first.</p>}
         </div>
@@ -902,7 +992,16 @@ function TemplatePanel({ product, asset, blocked, onDone, onError }: { product: 
               <span className="min-w-0 flex-1 truncate text-foreground">{i.to ?? Object.values(i.with)[0] ?? i.key}</span>
               <span className={cn("shrink-0 text-xs", i.state === "approved" || i.state === "sent" ? "text-success" : "text-muted-foreground")}>{i.state === "held" ? "Held back" : i.state === "approved" ? "Approved" : i.state === "sent" ? "Sent" : "Waiting"}</span>
             </div>
-            {i.state === "held" && <p className="text-xs text-destructive">{i.why.join("; ")}</p>}
+            {i.state === "held" && !own.includes(i.key) && <p className="text-xs text-destructive">{i.why.join("; ")}</p>}
+            {own.includes(i.key) && (i.state === "waiting" || i.state === "held") && (
+              <div className="space-y-1.5 pt-1">
+                <p className="text-xs text-muted-foreground">A first touch: read it, then approve it on its own.</p>
+                <p className="whitespace-pre-wrap text-foreground">{i.body}</p>
+                <Button size="sm" variant="outline" className="h-7" disabled={blocked} onClick={() => void approveOne(i)}>
+                  Approve this one
+                </Button>
+              </div>
+            )}
             {i.state === "approved" && (
               <span className="-ml-2.5 flex gap-1">
                 <Button size="sm" variant="ghost" onClick={() => void copy(i)} onBlur={() => setCopied(null)}>
@@ -916,6 +1015,150 @@ function TemplatePanel({ product, asset, blocked, onDone, onError }: { product: 
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+// A fact these words use that waits only on your yes (docs/done.md step 2): its words, the line that
+// proves it, and one click that confirms it. The same yes the Inbox and a page's facts give; only a
+// person gives it (docs/adr/0001).
+function FactToConfirm({ fact, busy, onConfirm }: { fact: Claim; busy: boolean; onConfirm: () => void }) {
+  const p = proofOf(fact);
+  const excerpt = fact.currentExcerpt ?? fact.confirmedExcerpt;
+  return (
+    <span role="group" aria-label={`Fact: ${fact.text}`} className="block space-y-1.5 rounded-tile bg-surface p-3 ring-1 ring-border">
+      <span className="block text-sm text-foreground">{fact.text}</span>
+      {excerpt && <span className="block border-l-2 border-border pl-2.5 text-xs text-muted-foreground">“{excerpt}”</span>}
+      <span className="block text-xs text-muted-foreground">
+        {p.says}
+        {p.where && <span className="font-mono break-all"> · {p.where}</span>}
+      </span>
+      <span className="flex pt-0.5">
+        <Button size="sm" variant="outline" className="h-7" disabled={busy} onClick={onConfirm}>
+          <Check /> {p.state === "stale" ? "Confirm new proof" : "It's true"}
+        </Button>
+      </span>
+    </span>
+  );
+}
+
+// Where a reply goes: the thread its person said it in, or an email's composer, with the words in.
+const replyDelivery = (a: Asset, thread: string | null): Delivery | null => {
+  const text = { to: a.to ?? "", subject: a.kind === "email" ? a.shown.title : "", title: a.kind === "email" ? "" : a.shown.title, body: tagLinks(a.shown.body, a.id) };
+  const d = a.kind === "email" ? CHANNEL_DEFS.email.deliveries(text, null)[0] : CHANNEL_DEFS.post.deliveries(text, thread, placesNamed("post", [a.id, a.title]))[0];
+  return d?.url && isWebUrl(d.url) ? d : null;
+};
+// Who a reply is for, in a few words: their address, else where they said it, else how it starts.
+const whoOf = (a: Asset, thread: string | null): string => {
+  if (a.to) return a.to;
+  const start = a.shown.body.replace(/\s+/g, " ").trim();
+  const words = start.length > 48 ? `“${start.slice(0, 47)}…”` : `“${start}”`;
+  try {
+    return thread ? `${new URL(thread).hostname.replace(/^www\./, "")} · ${words}` : words;
+  } catch {
+    return words;
+  }
+};
+
+// Replies to people already in a conversation, approved together (docs/done.md step 6, docs/adr/0010):
+// read a sample first, see what the yes touches, then one yes. Every reply is still checked, and any
+// that fails comes back on its own. First touches never join: each keeps its own yes. Then each opens
+// in its own thread or composer, words in, one click each. Tract never sends.
+type BatchResult = { approved: string[]; held: { id: string; why: string[] }[] };
+function RepliesBatch({ product, batch, all, threads, result, onResult, onDone, onError }: { product: string; batch: ReplyBatch; all: Asset[]; threads: Record<string, string>; result: BatchResult | null; onResult: (r: BatchResult) => void; onDone: () => void; onError: (m: string) => void }) {
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [opened, setOpened] = useState<Set<string>>(new Set());
+  const byId = new Map(all.map((a) => [a.id, a]));
+  const sample = batch.sample.map((id) => byId.get(id)).filter((a): a is Asset => Boolean(a));
+  const n = batch.ids.length;
+  const approve = () => {
+    if (!sure) return setSure(true);
+    setSure(false);
+    setBusy(true);
+    const hashes = Object.fromEntries(batch.ids.flatMap((id) => (byId.get(id) ? [[id, byId.get(id)?.hash ?? ""]] : [])));
+    api
+      .approveReplies(product, { ids: batch.ids, sample: batch.sample, touches: batch.touches, hashes, reads: Object.fromEntries(batch.ids.flatMap((id) => (byId.get(id) ? [[id, byId.get(id)?.reads ?? ""]] : []))) })
+      .then(
+        (r) => {
+          onResult(r);
+          onDone();
+        },
+        (e: Error) => onError(e.message),
+      )
+      .finally(() => setBusy(false));
+  };
+  const open = (a: Asset) => {
+    if (!a.approved && !a.delivered) return onError("Its words changed since you approved it: approve it again first.");
+    const d = replyDelivery(a, threads[a.id] ?? null);
+    if (!d?.url) return onError("That reply has no thread or address to open.");
+    if (d.paste) void navigator.clipboard?.writeText(tagLinks(a.shown.body, a.id)).catch(() => undefined);
+    const w = window.open(d.url, "_blank", "noopener");
+    if (w) w.opener = null;
+    setOpened((s) => new Set(s).add(a.id));
+  };
+  const sentIt = (a: Asset) => api.deliverAsset(product, a.id, "copied").then(onDone, (e: Error) => onError(e.message));
+  if (result) {
+    const done = result.approved.map((id) => byId.get(id)).filter((a): a is Asset => Boolean(a));
+    return (
+      <section aria-label="Replies approved together" className="space-y-3">
+        <h3 className="text-sm font-medium">
+          Approved {done.length === 1 ? "1 reply" : `${done.length} replies`}
+          {result.held.length > 0 && <span className="font-normal text-muted-foreground"> · {result.held.length} came back on {result.held.length === 1 ? "its" : "their"} own</span>}
+        </h3>
+        <ul aria-label="Open each" className="divide-y divide-border rounded-panel ring-1 ring-border">
+          {done.map((a) => (
+            <li key={a.id} className="flex items-center gap-2 px-3 py-2 text-sm">
+              <span className="min-w-0 flex-1 truncate text-foreground">{whoOf(a, threads[a.id] ?? null)}</span>
+              {/* Changed since the batch's yes: it isn't approved any more, so it can't open from here. */}
+              {a.approved || a.delivered ? (
+                <Button size="sm" variant="ghost" onClick={() => open(a)}>
+                  <ExternalLink /> {opened.has(a.id) ? "Open again" : "Open"}
+                </Button>
+              ) : (
+                <span className="text-xs text-warning">Changed: approve it again</span>
+              )}
+              {a.delivered ? (
+                <span className="text-xs text-success">Sent</span>
+              ) : opened.has(a.id) && (
+                <Button size="sm" variant="ghost" onClick={() => void sentIt(a)}>
+                  I sent it
+                </Button>
+              )}
+            </li>
+          ))}
+          {result.held.map((h) => (
+            <li key={h.id} className="space-y-0.5 px-3 py-2 text-sm">
+              <span className="block truncate text-foreground">{byId.get(h.id) ? whoOf(byId.get(h.id) as Asset, threads[h.id] ?? null) : h.id}</span>
+              <span className="block text-xs text-destructive">{h.why.join("; ")}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="text-xs text-muted-foreground">Each opens where its person said it, the words in. You press send there.</p>
+      </section>
+    );
+  }
+  return (
+    <section aria-label="Approve replies together" className="space-y-3">
+      <h3 className="text-sm font-medium">{n} replies to people you're already talking to</h3>
+      <p className="text-sm text-muted-foreground">Read {sample.length === n ? `all ${n}` : `these ${sample.length} of ${n}`} first</p>
+      <ol className="space-y-2">
+        {sample.map((a) => (
+          <li key={a.id} className="space-y-1 rounded-panel bg-surface p-3 text-sm ring-1 ring-border">
+            <p className="text-xs text-muted-foreground">{whoOf(a, threads[a.id] ?? null)}</p>
+            {a.shown.title && <p className="font-medium text-foreground">{a.shown.title}</p>}
+            <p className="whitespace-pre-wrap text-foreground">{a.shown.body}</p>
+          </li>
+        ))}
+      </ol>
+      <p className="text-sm text-foreground">{batch.touches}</p>
+      <p className="text-sm text-muted-foreground">
+        Every one is still checked. Any that fails a check comes back on its own.
+        {batch.own.length > 0 && ` ${batch.own.length === 1 ? "1 first touch waits" : `${batch.own.length} first touches wait`} for ${batch.own.length === 1 ? "its" : "their"} own yes.`}
+      </p>
+      <Button disabled={busy} onClick={approve} onBlur={() => setSure(false)}>
+        {busy ? "Approving…" : sure ? `Yes, approve all ${n}` : `Approve ${n} replies`}
+      </Button>
     </section>
   );
 }

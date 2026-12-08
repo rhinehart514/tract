@@ -6,6 +6,7 @@
 import { CHANNEL_DEFS, type CopyText } from "./channels.ts";
 import { claimsUsed, mayContradict, renderCitations, sharesWords, writtenOnly, unbackedFigures, unfilled, unknownNames } from "./claimtext.ts";
 import { channelNames } from "./distribution.ts";
+import { GUARDRAILS } from "./firsttouch.ts";
 import { ruleChecks } from "./rulecheck.ts";
 import type { NamedValue } from "./offers.ts";
 import type { Check, Claim, ChannelId, ClaimUse, Offer, StrategyRule } from "./types.ts";
@@ -33,6 +34,10 @@ export interface CheckContext {
 
 // What the product already says about itself, so its names and numbers count as known.
 export const knownOf = (o: Pick<Offer, "name" | "primaryPromise" | "offer" | "pillars" | "audiences" | "bet"> & { price?: string }): string[] => [o.name, o.primaryPromise, o.offer, o.price ?? "", ...o.pillars, ...o.audiences.map((a) => a.who), o.bet?.says ?? "", o.bet?.test?.pass ?? ""];
+
+// Checks no reason gets past: a fact the code doesn't back, and a first touch's guardrails (a paused
+// community, the day's cap, unread rules, your own repo). Every other hard check can be approved past with one.
+export const fixFirst = (id: string): boolean => id.startsWith("claims_") || GUARDRAILS.has(id);
 
 export interface Verdict {
   checks: Check[];
@@ -144,3 +149,24 @@ export const checkCopy = (t: CopyText, ctx: CheckContext): Verdict => {
   const checks = [...ch.limits(shown, ctx.meant), ...claimChecks, ...ruleChecks(ctx.rules, ctx.channel, ctx.audience, rendered), ...ch.craft(shown, ctx.firstTouch)];
   return { checks, claims: uses, blocking: checks.filter((c) => c.hard && !c.ok) };
 };
+
+// Facts a piece of copy uses that wait only on a person's yes (docs/done.md step 2): not confirmed yet,
+// or confirmed before the proof moved, with proof still there to read. Code-backed facts lock
+// themselves; one only the docs back can be confirmed right from the copy that uses it. A fact whose
+// proof is gone, or that has none, needs new proof first, so it isn't one of these.
+export const factsToConfirm = (uses: ClaimUse[], claims: Claim[]): Claim[] => {
+  const ids = new Set(uses.filter((u) => u.status !== "verified").map((u) => u.claimId));
+  return claims.filter((c) => ids.has(c.id) && c.anchor && (c.status === "unverified" || c.status === "stale") && !c.unchecked);
+};
+
+// Whether a person confirming those facts is all that stands between this copy and a green check:
+// the only hard check it fails is "Facts confirmed", and every fact behind it can be confirmed.
+export const onlyUnconfirmed = (v: Pick<Verdict, "blocking" | "claims">, claims: Claim[]): Claim[] | null => {
+  if (!v.blocking.length || v.blocking.some((c) => c.id !== "claims_verified")) return null;
+  const facts = factsToConfirm(v.claims, claims);
+  const waiting = new Set(v.claims.filter((u) => u.status !== "verified").map((u) => u.claimId));
+  return facts.length === waiting.size ? facts : null;
+};
+
+// The command a person runs to confirm them from a terminal. Agents can't: it asks the person (y/N).
+export const confirmCommand = (ids: string[]): string => `tract facts confirm ${ids.join(" ")}`;

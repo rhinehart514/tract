@@ -77,7 +77,7 @@ export const OfferSchema = z.object({
   dir: z.string(),
 });
 
-const structured = <T extends object>(v: T) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }], structuredContent: v as unknown as Record<string, unknown> });
+const structured = (v: object) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }], structuredContent: v as unknown as Record<string, unknown> });
 
 // Every claim with its kind, since and by filled in, so the output matches its schema.
 const typed = (o: Offer): z.output<typeof OfferSchema> => {

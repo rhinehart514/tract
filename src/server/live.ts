@@ -146,7 +146,7 @@ export const createLive = (src: LiveSources): Live => {
       let watcher: FSWatcher | null = null;
       try {
         watcher = watch(p.dir, { persistent: false }, (_event, name) => {
-          if (!name || String(name).endsWith(".tract")) fileChanged(p.id);
+          if (!name || name.endsWith(".tract")) fileChanged(p.id);
         });
         watcher.on("error", () => {
           // The folder went away; the mtime check covers it until the product list changes.

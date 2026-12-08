@@ -212,7 +212,7 @@ export function isWorking(n: ArchNode, ws: Workspace, proofs: Claim[]): string {
       return "Nothing to measure until you work with them.";
     case "competitor":
       return "An alternative buyers have.";
-    default:
+    case "note":
       return "Not measured.";
   }
 }
@@ -255,7 +255,9 @@ export function powersFor(n: ArchNode): Record<Capability, Ask> {
         return url ? `Read ${url} as a first-time visitor: what it says, what it promises, what's missing. Three short lines on this card.` : `Find where "${l}" lives and who is there. Put the link and one line on this card.`;
       case "partner":
         return `Find out who ${l} reaches and what they care about. Two short lines on this card, with links.`;
-      default:
+      case "conversion":
+      case "loop":
+      case "note":
         return `Look at what's real about "${l}" today, from the code, the live pages and the connected tools. Three short lines on this card.`;
     }
   })();
@@ -370,7 +372,7 @@ function guessNext(n: ArchNode, ws: Workspace, bet: Bet | null, proofs: Claim[])
         primary: { label: "Write the first message for me", ask: `Write the first message I'd send ${l} to work together: why they'd care, in their terms, and what I'd ask for. ${NOSEND}` },
         more: [],
       };
-    default:
+    case "note":
       return { text: "", primary: { label: "What should I do here?", ask: `What should I do next about "${l}"?` }, more: [] };
   }
 }

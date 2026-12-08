@@ -8,6 +8,7 @@ import type { Verdict } from "@core/checks.ts";
 import type { Decision, DecisionSource } from "@core/decide.ts";
 import type { Relationship } from "@core/relationships.ts";
 import type { Branch } from "@core/branches.ts";
+import type { ReplyBatch } from "@core/replies.ts";
 import type { Things } from "@core/things.ts";
 import type { Job, ListInfo, ListRow } from "@core/lists.ts";
 import type { Asset, AssetKind, AgentRequest, CodeChange, Bet, Connector, GtmChecks, PortfolioRow, Snapshot, You, Architecture, SurfacePreview, Workspace, Offer, ProductSummary, Proposal, Signal, State, StrategyRule } from "@core/types.ts";
@@ -39,10 +40,30 @@ let leaving = false;
 export const markLeaving = () => {
   leaving = true;
 };
-const client = hc<AppType>("/", { fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, leaving ? { ...init, keepalive: true } : init) });
+// The launch key the server wrote into this page (src/server/guard.ts): every /api request carries it,
+// so another website can't drive the app. A restarted server has a new key; the page reloads for it.
+const KEY = typeof document === "undefined" ? "" : (document.querySelector<HTMLMetaElement>('meta[name="tract-key"]')?.content ?? "");
+const keyed = (init?: RequestInit): RequestInit => {
+  const headers = new Headers(init?.headers);
+  if (KEY) headers.set("x-tract-key", KEY);
+  return { ...init, headers, ...(leaving ? { keepalive: true } : {}) };
+};
+const client = hc<AppType>("/", { fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, keyed(init)) });
 const r = client.api;
 
 const Failure = z.object({ error: z.string().optional(), code: z.string().optional(), detail: z.string().optional() });
+
+// The server restarted, so this page's key is old: reload once to get the new one (not in a loop).
+const reloadForKey = () => {
+  try {
+    const last = Number(sessionStorage.getItem("tract:key-reload") ?? "0");
+    if (Date.now() - last < 30_000) return;
+    sessionStorage.setItem("tract:key-reload", String(Date.now()));
+    location.reload();
+  } catch {
+    // No session storage: the error shows, and a reload by hand fixes it.
+  }
+};
 
 // The answer's body, or an ApiError with the server's message and code.
 const call = async <T,>(req: Promise<{ ok: boolean; status: number; json(): Promise<T> }>): Promise<T> => {
@@ -51,6 +72,7 @@ const call = async <T,>(req: Promise<{ ok: boolean; status: number; json(): Prom
   const raw: unknown = await res.json().catch(() => ({}));
   const d = Failure.safeParse(raw);
   const detail = (d.success ? d.data.detail : undefined) ?? "";
+  if (res.status === 403 && d.success && d.data.code === "no_key") reloadForKey();
   // Kept for whoever opens the console; the screen shows the plain line.
   if (detail) console.error(`Tract: ${detail}`);
   throw new ApiError((d.success ? d.data.error : undefined) ?? `The server answered ${res.status}.`, (d.success ? d.data.code : undefined) ?? "unknown", detail);
@@ -147,11 +169,19 @@ export const api = {
   // A template, approved once after its sample: every item is checked, and any that fails comes back.
   approveTemplate: (product: string, id: string, seen: { hash: string; sample: string[]; touches: string }): Promise<{ asset: Asset; approved: string[]; held: { key: string; why: string[] }[] }> =>
     call(r.products[":product"].assets[":asset"]["approve-template"].$post({ ...asset(product, id), json: seen })),
+  // One item of a template approved on its own: a first touch.
+  approveItem: (product: string, id: string, item: string, hash: string): Promise<Asset> => call(r.products[":product"].assets[":asset"].items[":item"].approve.$post({ param: { product, asset: id, item }, json: { hash } })),
+  // The replies waiting for a yes: the batch (people already in a conversation) and the first touches.
+  replies: (product: string): Promise<ReplyBatch & { items: Record<string, string[]> }> => call(r.products[":product"].replies.$get({ param: { product } })),
+  approveReplies: (product: string, seen: { ids: string[]; sample: string[]; touches: string; hashes: Record<string, string>; reads: Record<string, string> }): Promise<{ approved: string[]; held: { id: string; why: string[] }[] }> =>
+    call(r.products[":product"].replies.approve.$post({ param: { product }, json: seen })),
   // Write the file on a new branch and open a pull request through the person's own gh.
   pullRequestAsset: (product: string, id: string): Promise<Asset> => call(r.products[":product"].assets[":asset"]["pull-request"].$post(asset(product, id))),
   // Files the request that puts an approved email in Gmail drafts; watch it in the workspace's requests.
   gmailAsset: (product: string, id: string): Promise<AgentRequest> => call(r.products[":product"].assets[":asset"].gmail.$post(asset(product, id))),
   deliverAsset: (product: string, id: string, via: "gmail" | "copied", item?: string): Promise<Asset> => call(r.products[":product"].assets[":asset"].delivered.$post({ ...asset(product, id), json: { via, ...(item ? { item } : {}) } })),
+  // A person lets first touches go into a community a removal, flag or "is this a bot?" paused.
+  resumeCommunity: (product: string, community: string): Promise<{ ok: boolean }> => call(r.products[":product"].communities.resume.$post({ param: { product }, json: { community } })),
   publishAsset: (product: string, id: string, replace = false): Promise<Asset> => call(r.products[":product"].assets[":asset"].publish.$post({ ...asset(product, id), json: { replace } })),
   addSaid: (product: string, card: string, quote: string, source: string, url?: string): Promise<{ id: number }> =>
     call(r.products[":product"].said.$post({ param: { product }, json: { card, quote, source, ...(url ? { url } : {}) } })),
