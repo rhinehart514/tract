@@ -549,7 +549,7 @@ export interface Asset {
   // The finds this answers (a reply to someone); delivering it marks them answered.
   replies: number[];
   // A post or email the person sent themselves: through Gmail drafts, or copied and posted.
-  delivered: { via: "gmail" | "copied"; on: string; hash: string } | null;
+  delivered: { via: "gmail" | "copied" | "seen"; on: string; hash: string } | null;
   // The GTM it's for (a page id): it's checked against that GTM's offer. Null: copy from before GTMs had
   // their own offers, checked against the product's.
   gtm: string | null;
@@ -582,7 +582,7 @@ export interface AssetItem {
   hash: string;
   state: "approved" | "held" | "waiting" | "sent";
   why: string[];
-  delivered: { via: "gmail" | "copied"; on: string; hash: string } | null;
+  delivered: { via: "gmail" | "copied" | "seen"; on: string; hash: string } | null;
 }
 
 export interface Workspace {

@@ -178,7 +178,7 @@ export interface Assets {
   // Files the request that puts an approved email in Gmail drafts. Tract never sends.
   mail(product: string, id: string): Promise<AgentRequest>;
   // The person sent an approved post or email (or one item of a template): Gmail confirmed the draft, or they copied it.
-  deliver(product: string, id: string, via: "gmail" | "copied", item?: string): Promise<Asset>;
+  deliver(product: string, id: string, via: "gmail" | "copied" | "seen", item?: string): Promise<Asset>;
   // `replace`: the person said to overwrite a file holding words Tract didn't write.
   publish(product: string, id: string, replace?: boolean): Promise<Asset>;
   // Human-only: write the file on a new branch and open a pull request through the person's own gh.
@@ -1019,6 +1019,20 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       // The ref is the copy's id: the result lands on that copy when there is one.
       const asset = (await assetsOf(o.product)).some((a) => a.id === o.ref.trim()) ? o.ref.trim() : null;
       const r = await outcomes.record({ ...o, asset });
+      // A result on a post or email that was approved and never marked out is the proof it went out:
+      // its ref only rides on the words the person approved. Marked "seen", so nobody has to come back
+      // and say "it's out". A template's items are each their own send, so they're left to the person.
+      if (asset && !r.duplicate) {
+        const a = (await assetsOf(o.product)).find((x) => x.id === asset);
+        if (a && DELIVERED.has(a.kind) && a.approved && !a.delivered && !a.items.length) {
+          const done = await deliverAsset(await copyOf(o.product), asset, "seen").catch(() => null);
+          if (done) {
+            if (done.replies.length) await signal.setStatus(done.replies, "answered");
+            const name = done.title.trim() ? `“${done.title.trim()}”` : `The ${ASSET_KIND_LABEL[done.kind].toLowerCase()}`;
+            await activity.record(o.product, { page: await pageOf(o.product), who: "Tract", kind: "copy", said: `${name} is out: a result came back on its link`, cards: done.card ? [done.card] : [] });
+          }
+        }
+      }
       // Who it was, matched to an entity by email or profile URL (a new one when nobody matches).
       let entity: number | null = null;
       if (who && (who.email?.trim() || who.url?.trim())) {

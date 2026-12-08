@@ -393,7 +393,7 @@ export const approveTemplate = async (c: CopyPlace, id: string, seen: { hash: st
 
 // The person sent a post or email themselves. Only the approved words count as sent. With `item`, one
 // item of a template, approved with it.
-export const deliverAsset = async (c: CopyPlace, id: string, via: "gmail" | "copied", item?: string): Promise<Asset> => {
+export const deliverAsset = async (c: CopyPlace, id: string, via: "gmail" | "copied" | "seen", item?: string): Promise<Asset> => {
   const { doc, people } = await state(c);
   const a = one(doc, people, id);
   if (!DELIVERED.has(a.kind)) throw new GtmError("Publish this one into the repo instead.", 409, "publishes");

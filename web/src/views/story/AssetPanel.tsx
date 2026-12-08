@@ -43,7 +43,7 @@ export const assetState = (a: Asset, untrue = false): { text: string; tone: "qui
     : a.items.length
     ? { text: templateState(a.items), tone: a.items.some((i) => i.state === "held") ? "warn" : a.items.every((i) => i.state === "sent") ? "ok" : "quiet" }
     : a.delivered
-    ? { text: a.delivered.via === "gmail" ? "Sent through Gmail drafts" : "Sent", tone: "ok" }
+    ? { text: a.delivered.via === "gmail" ? "Sent through Gmail drafts" : a.delivered.via === "seen" ? "Out: a result came back on its link" : "Sent", tone: "ok" }
     : a.suggested
     ? { text: "Claude suggests new words", tone: "warn" }
     : a.published && (a.published.hash !== a.hash || (a.published.reads && a.published.reads !== a.reads))

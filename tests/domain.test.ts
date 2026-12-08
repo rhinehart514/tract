@@ -264,6 +264,18 @@ describe("Sending an approved post or email", () => {
     await expect(gtm.assets.mail("alpha", "m")).rejects.toThrow(/Approve it first/);
   });
 
+  it("knows an approved post is out when a result comes back on its link, so nobody has to say so", async () => {
+    await write("alpha", "launch", "post", { body: "Owners see each change before it ships." });
+    // Before a yes, a result on its ref proves nothing about these words.
+    await gtm.recordOutcome({ product: "alpha", ref: "launch", kind: "visit", value: 1, currency: null, observedAt: "2026-12-06", source: "PostHog", sourceRef: "q1", key: null, event: null, createdBy: "agent" });
+    expect((await gtm.assets.list("alpha")).find((a) => a.id === "launch")?.delivered ?? null).toBeNull();
+    await approve("alpha", "launch");
+    await gtm.recordOutcome({ product: "alpha", ref: "launch", kind: "visit", value: 3, currency: null, observedAt: "2026-12-07", source: "PostHog", sourceRef: "q2", key: null, event: null, createdBy: "agent" });
+    expect((await gtm.assets.list("alpha")).find((a) => a.id === "launch")?.delivered?.via).toBe("seen");
+    expect((await gtm.waiting("alpha")).some((t) => t.id === "copy-launch")).toBe(false);
+    expect((await gtm.activity.list("alpha")).some((e) => /is out: a result came back on its link/.test(e.said))).toBe(true);
+  });
+
   it("refuses Gmail for anything that isn't an email, and publishing for a post", async () => {
     await write("alpha", "p", "post", { body: "Owners see each change before it ships." });
     await approve("alpha", "p");

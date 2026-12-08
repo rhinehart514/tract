@@ -177,7 +177,7 @@ const ItemSchema = z.object({
   key: Slug,
   to: z.string().optional(),
   with: z.record(z.string().regex(/^[a-z0-9_-]+$/i), z.string()).default({}),
-  delivered: z.object({ via: z.enum(["gmail", "copied"]), on: z.string(), hash: z.string() }).optional(),
+  delivered: z.object({ via: z.enum(["gmail", "copied", "seen"]), on: z.string(), hash: z.string() }).optional(),
 });
 
 const DocSchema = z.object({
@@ -255,7 +255,7 @@ const DocSchema = z.object({
         // The finds (by id) this answers.
         replies: z.array(z.number().int()).optional(),
         // A post or email the person sent themselves, and the words they sent.
-        delivered: z.object({ via: z.enum(["gmail", "copied"]), on: z.string(), hash: z.string() }).optional(),
+        delivered: z.object({ via: z.enum(["gmail", "copied", "seen"]), on: z.string(), hash: z.string() }).optional(),
         // The GTM it's for, by page id.
         gtm: Slug.optional(),
         // Read only to bring old files forward: a template's items, in Postgres now.
