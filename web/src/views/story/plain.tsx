@@ -369,6 +369,5 @@ function guessNext(n: ArchNode, ws: Workspace, bet: Bet | null, proofs: Claim[])
 // What Claude is told to announce what shipped: in the shared kernel, so a test holds it under the cap.
 export { shipAsk } from "@core/asks.ts";
 
-// What Claude is told when an empty board asks it to draft one.
-export const DRAFT_BOARD =
-  "Draft our go-to-market board: read the code, the offer and the connected tools, then propose who we're for, what they need, where they'd find us, our promise and how they sign up. Keep it small and plain.";
+// What Claude is told when an empty board asks it to draft one (`tract start` asks the same).
+export { DRAFT_BOARD } from "@core/asks.ts";
