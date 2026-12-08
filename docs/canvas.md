@@ -223,10 +223,13 @@ docs/explorations/next-results-and-first-board.md, part 1):
 - **Where results come from, once.** The first time anything goes live, one sheet asks "Where do sign-ups and
   payments show up?", listing the read tools already connected to Claude (Vercel, PostHog, Stripe and other
   analytics). Ticking one grants it for the product, read-only under the existing read rules.
-- **Faster at first.** Results are read every hour for the 48 hours after the newest copy went live, then
-  daily (`readDue`). Those reads include today's counts so far; a day's count read again under the same
-  source id keeps the bigger count. Every read still goes through `pullNow`, so the product's daily ceiling
-  and the portfolio's daily budget hold.
+- **Faster at first.** Results are read every five minutes for the first hour after the newest copy went
+  live, every hour for the 48 hours after it, then daily (`readDue`, cadence `minutes`, `hour`, `day`). The
+  schedule wakes every five minutes; a pass with nothing due costs nothing. Each first-hour read is capped at
+  $0.02, and once those reads have spent half the product's daily ceiling the rest of the hour reads hourly.
+  Those reads include today's counts so far; a day's count read again under the same source id keeps the
+  bigger count. Copy the person said is live is read by its ref like copy that was published or sent. Every
+  read still goes through `pullNow`, so the product's daily ceiling and the portfolio's daily budget hold.
 - **The call.** When every version of a race is live and one is 95% likely the better one, or 14 days pass
   with no clear winner, the product's Inbox and home get one decision, kind `keep`: "B got 2.1× the sign-ups
   per visit. Keep B?" with its numbers, or "14 days and no clear winner. Keep B?" with what calling it would
@@ -240,6 +243,42 @@ docs/explorations/next-results-and-first-board.md, part 1):
   99%". It shows under the going-live list and is on the workspace as `channels`.
 - **Progress on the bet.** Home opens with "1 of 3 products has results tied to its links" (results whose
   ref names a piece of copy), and each product's row says what came back in the last seven days.
+
+First run is a first post (`src/core/firstpost.ts`, `src/canvas/firstpost.ts`, `board/FirstPost.tsx`;
+docs/explorations/go-wide.md, 2 and 7):
+
+- **Five drafts, not the bet form.** The first open of a board with no copy and no bet (and `tract start`,
+  at its end) drafts five posts for the channel the product most likely gets its first visit from
+  (`firstChannel`: X for builders and developers and by default, Bluesky when the product names it, a
+  directory listing for an extension or an app), from the name and promise with simple templates, each with
+  the site's link (a fact proved by a URL, else a link in copy, else package.json's homepage or the README's
+  first site link). They're drafts (`first-1` … `first-5`, nothing approved) in one frame, "First posts ·
+  Posts on X". Seeded once per product (`product_settings` `first-run`); a board that started another way
+  is marked skipped. Not while Claude is still starting the product. `tract start` prints the five with
+  their tagged links.
+- **The first post section.** The Claude tab (and the phone's list) opens on "Post one of these": whether the
+  product can count, the five with where each goes, its tagged link and It's live, then how often results
+  are read. "Write the bet" isn't asked for, and `get_checks` has no "No bet written", until the first
+  result comes back.
+- **First visit.** The first visit or sign-up any live draft brings is one line, from the time the tool gave
+  (else when it was recorded): "First visit from your X post, 12 minutes after it went out." Said once in
+  Activity too. The drafts step aside for what's live.
+- **The bet comes after.** Then the bet opens pre-filled from it: "One of these posts brings 3 or more
+  sign-ups by Dec 22" (14 days, pass at 3 sign-ups), with Use this bet. Writing the bet ends the first run.
+
+Can this product count (`src/core/count.ts`, `src/canvas/count.ts`; go-wide 1). Before anything goes out,
+Tract reads the product's code (tracked files, as text, no tests or build output) and opens its live site
+once with `?ref=tract-count-check`, a normal read-only load following redirects. It fails when a redirect
+drops the query, when an analytics filter (`beforeSend` and the like) rebuilds a pageview without its query
+and never names the ref (Strelva's `analytics-privacy.ts` before PR 680), or when the sign-up (a waitlist,
+sign-up, register or join route or form) never carries the ref. A failure is one line on the first post (and
+over the bet) and a `count` fail in `get_checks`, with the files in its detail, and Tract proposes one code
+change, "Keep the link's ref on pageviews and sign-ups", through the existing runs (`proposed_by` Tract): the
+person starts it, Claude opens the pull request in the product's own repo, the person merges it. A change the
+person let go isn't offered again. The check runs on the first open, at the end of `tract start`, from the
+code schedule when HEAD moved or a day passed, and on `POST count-check`. Its verdict is kept in
+`product_settings` (`count-check`); a failure, and the fix landing, are said once in Activity.
+`TRACT_COUNT_CHECK=off` keeps the page load off the network (tests run that way).
 
 Approval. No MCP tool approves, confirms, keeps, ships or sends (adr 0001), and no MCP tool removes a result.
 Everything an agent does over MCP lands in a run; the run review shows its cards, copy and proposals with the
@@ -317,6 +356,7 @@ All under `/api/products/:product`:
 - `POST wide/answer { cut?, winner? }`: the call answered, person-only; `POST frames/:frame/back` brings a cut frame back
 - `PUT wide/day { day | null }`, `POST wide/later`
 - `POST results/:id/not-real`, `POST results/:id/real`
+- `POST count-check`: can this product count, run now (reads the code, opens the site once with a test ref)
 - `PUT view`
 - `GET runs/:run/review`
 - `PUT claims/:claim`
@@ -358,10 +398,16 @@ their values and the cut day in the `.tract` file.
 - X's 2:1 card ratio could not be re-read today (X's docs refused an automated read).
 - Event lookup speed on a large repo, and `tract check --staged` with an event fact.
 - The app has no dark theme.
+- The count check's page load against a real site, and its code reading beyond Strelva's site and the
+  fixtures (Next.js with Vercel Analytics); other stacks (PostHog's `sanitize_properties`, server-rendered
+  forms) are read by pattern and may miss.
+- Claude rewriting the five first posts: today they're the templates, with or without Claude.
 
 ## Known gaps
 
 - Event facts don't refresh on a file save; they update on the next read or Check.
+- The count check reads code, not the running page's scripts: a site whose analytics strip the query in a
+  tag manager or a third-party script it doesn't hold passes the code reading.
 - Undo of an applied ship lasts only while the app runs.
 - Copy isn't anchored to a span in code yet, so Ship's Files shows only the `.tract`.
 - A person or rival value card's panel still carries Claude's four asks, "What Tract read from it" and Add

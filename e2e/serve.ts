@@ -20,7 +20,7 @@ writeFileSync(`${run}you.tract`, "");
 const server = spawn(process.execPath, ["bin/tract.mjs", "open", "--no-open"], {
   cwd: root,
   stdio: "inherit",
-  env: { ...process.env, TRACT_DB: `${run}tract.db`, TRACT_STORE: `${run}tract.pg`, TRACT_STORE_IDLE_MS: "5000", TRACT_PORT: String(PORT), TRACT_YOU: `${run}you.tract`, TRACT_CLAUDE: "tract-test-no-agent", TRACT_LAUNCH_KEY: KEY },
+  env: { ...process.env, TRACT_DB: `${run}tract.db`, TRACT_STORE: `${run}tract.pg`, TRACT_STORE_IDLE_MS: "5000", TRACT_PORT: String(PORT), TRACT_YOU: `${run}you.tract`, TRACT_CLAUDE: "tract-test-no-agent", TRACT_LAUNCH_KEY: KEY, TRACT_COUNT_CHECK: "off" },
 });
 const stop = () => server.kill();
 process.on("SIGTERM", stop);

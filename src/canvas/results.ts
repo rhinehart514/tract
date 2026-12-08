@@ -41,8 +41,9 @@ export const wantedKinds = async (gtm: Gtm, product: string): Promise<OutcomeKin
   const want = new Set<OutcomeKind>();
   // A count of products is read from every product's own results, not pulled for this one.
   for (const k of kindsOf(bindingOf((await gtm.truth.offer(product)).bet))) if (k !== "other") want.add(k);
+  const live = await gtm.live.since(product).catch((): Record<string, string> => ({}));
   for (const a of await gtm.assets.list(product)) {
-    if (!(a.published || a.delivered)) continue;
+    if (!(a.published || a.delivered || live[a.id])) continue;
     if (/https?:\/\/(buy|checkout)\.stripe\.com\//i.test(a.body)) want.add("payment");
     if (/https?:\/\//.test(a.body)) want.add("visit");
     if (a.kind === "email" && a.delivered) want.add("reply");
@@ -110,11 +111,13 @@ const priceLine = (product: string, prices: string[]): string =>
     ? `Prices (Stripe): facts rest on ${prices.join(", ")}. For each, read the price with Stripe's own read tool (stripe_api_read with GET /v1/prices/<id>, or list_prices), then call record_price with product "${product}", the price id, and the Price object exactly as Stripe returned it as "returned" (tiered, customer-chosen and fractional-cent prices have no unit_amount; Tract reads them from the object). Read nothing else about prices.`
     : "";
 
-// `fast`: in the first 48 hours after something went live, read every hour, today's counts so far included.
+// `fast`: in the first 48 hours after something went live, read often, today's counts so far included.
 export const resultsPrompt = async (gtm: Gtm, product: string, since: string, open: Discovered[], today: string, fast = false): Promise<string> => {
-  const out = (await gtm.assets.list(product)).filter((a) => a.published || a.delivered);
+  // Out: published, sent, or a person said It's live (a post they put out themselves).
+  const live = await gtm.live.since(product).catch((): Record<string, string> => ({}));
+  const out = (await gtm.assets.list(product)).filter((a) => a.published || a.delivered || live[a.id]);
   const lines = out.map((a) => {
-    const went = (a.delivered?.on ?? a.published?.on ?? "").slice(0, 10);
+    const went = (live[a.id] ?? a.delivered?.on ?? a.published?.on ?? "").slice(0, 10);
     const links = [...a.body.matchAll(/https?:\/\/[^\s)>\]<"']+/g)].map((m) => m[0]).slice(0, 4);
     return `- ref "${a.id}": ${a.kind}${a.title.trim() ? ` "${a.title.trim().slice(0, 80)}"` : ""}, went out ${went}${links.length ? `; links: ${links.join(" ")}` : ""}${refsIn(a.body).length ? ` (also carries ${refsIn(a.body).join(", ")})` : ""}`;
   });
@@ -128,7 +131,7 @@ export const resultsPrompt = async (gtm: Gtm, product: string, since: string, op
   ].filter(Boolean) : [];
   return [
     fast
-      ? `You are collecting results for product "${product}" from the person's connected tools, read-only. Today is ${today}. Something went live in the last two days, so this read runs every hour: look at results from ${since} up to now, today's so far included. For today, record the count so far with the same source_ref as a whole day would have; a later read replaces it with the bigger count.`
+      ? `You are collecting results for product "${product}" from the person's connected tools, read-only. Today is ${today}. Something went live in the last two days, so this read runs often (every few minutes in the first hour, then hourly): look at results from ${since} up to now, today's so far included. For today, record the count so far with the same source_ref as a whole day would have; a later read replaces it with the bigger count.`
       : `You are collecting results for product "${product}" from the person's connected tools, read-only. Today is ${today}. Look only at results from ${since} up to yesterday.`,
     ...counting,
     "Each piece of copy that went out carries its ref on every link as ?ref=<ref>; a Stripe Payment Link also carries it as client_reference_id=<ref>.",

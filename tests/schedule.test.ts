@@ -126,8 +126,10 @@ describe("faster at first: every hour for two days after something goes live, th
     await grant();
     await gtm.assets.save("alpha", "hero", { kind: "hero", title: "Check any site", body: "Strelva reads your site the way a buyer does. https://strelva.com" });
     const now = Date.now();
-    await gtm.live.mark("alpha", "hero", new Date(now).toISOString());
-    expect(await gtm.live.newest("alpha")).toBe(now);
+    // Live an hour ago: past the first hour's five-minute reads (tests/firstpost.test.ts), into the hourly ones.
+    const went = now - HOUR - 1000;
+    await gtm.live.mark("alpha", "hero", new Date(went).toISOString());
+    expect(await gtm.live.newest("alpha")).toBe(went);
     expect(await tickOnce(gtm, runner, now)).toMatchObject([{ did: "pulled" }]);
     // Within the hour: not yet. An hour on: again, today's counts so far asked for.
     expect(await tickOnce(gtm, runner, now + HOUR / 2)).toEqual([{ product: "alpha", did: "not_due" }]);

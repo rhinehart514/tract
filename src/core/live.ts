@@ -71,26 +71,39 @@ export const taggedLinks = (body: string, ref: string): string[] => linksIn(body
 
 // ------------------------------------------------------------------ how often results are read
 
-// For the first two days after anything goes live, results are read every hour; then once a day.
-// The daily spend limit stays: an hourly read is still held to it (src/canvas/schedule.ts pullNow).
+// For the first hour after anything goes live, results are read every few minutes, so the first visit
+// shows the same hour (docs/explorations/go-wide.md, 2); then every hour for the first two days; then
+// once a day. The daily spend limit stays: every read is still held to it (src/canvas/schedule.ts pullNow).
 export const FAST_HOURS = 48;
-// A little slack so an hourly tick that lands a few seconds early still reads.
+export const FIRST_HOUR_MS = HOUR_MS;
+export const FIRST_HOUR_EVERY_MS = 5 * 60_000;
+// A little slack so a tick that lands a few seconds early still reads.
 const SLACK_MS = 5 * 60_000;
+const FIRST_SLACK_MS = 30_000;
 
-export type Cadence = "hour" | "day";
+export type Cadence = "minutes" | "hour" | "day";
 // The newest live time among a product's copy, in ms, or null when nothing is live.
 export const newestLive = (sinces: (string | null | undefined)[]): number | null => {
   const ms = sinces.flatMap((s) => (s ? [atMs(s)] : [])).filter((t) => !Number.isNaN(t));
   return ms.length ? Math.max(...ms) : null;
 };
-export const cadenceOf = (lastLive: number | null, now: number): Cadence => (lastLive !== null && now >= lastLive && now - lastLive < FAST_HOURS * HOUR_MS ? "hour" : "day");
-// Due when nothing was ever tried, or the last try (worked or not) is an hour old in the first two days
-// after something went live, else a day old.
-export const readDue = (lastAt: string | null, now: number, lastLive: number | null = null): boolean => {
+export const cadenceOf = (lastLive: number | null, now: number): Cadence => {
+  if (lastLive === null || now < lastLive) return "day";
+  const since = now - lastLive;
+  return since < FIRST_HOUR_MS ? "minutes" : since < FAST_HOURS * HOUR_MS ? "hour" : "day";
+};
+// Due when nothing was ever tried, or the last try (worked or not) is five minutes old in the first hour
+// after something went live, an hour old in the first two days, else a day old. `slow`: the first hour's
+// reads already spent half the day's limit, so the rest of the hour reads hourly.
+export const readDue = (lastAt: string | null, now: number, lastLive: number | null = null, slow = false): boolean => {
   if (!lastAt) return true;
   const since = now - atMs(lastAt);
-  return cadenceOf(lastLive, now) === "hour" ? since >= HOUR_MS - SLACK_MS : since >= DAY_MS;
+  const c = cadenceOf(lastLive, now);
+  if (c === "minutes" && !slow) return since >= FIRST_HOUR_EVERY_MS - FIRST_SLACK_MS;
+  return c === "day" ? since >= DAY_MS : since >= HOUR_MS - SLACK_MS;
 };
+// How often the reads run now, in a person's words ("every 5 minutes for the first hour").
+export const cadenceWords = (c: Cadence): string => (c === "minutes" ? `every ${FIRST_HOUR_EVERY_MS / 60_000} minutes for the first hour` : c === "hour" ? "every hour for two days" : "once a day");
 
 // ------------------------------------------------------------------ the call, when it's made
 

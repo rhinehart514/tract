@@ -227,7 +227,7 @@ test("a .tract file deleted in a commit comes back from git", async ({ page }) =
   }
 });
 
-test("without Claude Code, a repo starts blank and gets its first card", async ({ page }) => {
+test("without Claude Code, a repo starts blank and opens on its first posts", async ({ page }) => {
   const dir = mkdtempSync(join(tmpdir(), "tract-blank-"));
   execFileSync("git", ["init", "-q"], { cwd: dir });
   await page.goto("/#/p/strelva/s/start");
@@ -235,11 +235,12 @@ test("without Claude Code, a repo starts blank and gets its first card", async (
   await page.getByPlaceholder(/your-product/).fill(dir);
   await page.getByRole("button", { name: "Start", exact: true }).click();
   await page.getByRole("button", { name: "Start blank" }).click();
-  await expect(page.getByRole("button", { name: "Add the first card" })).toBeVisible({ timeout: 8000 });
-  // Or start from one of three values most GTMs begin with.
-  await page.getByRole("button", { name: "Your promise" }).click();
-  await expect(page.locator('[data-card]:not([data-card^="w:"])')).toHaveCount(1, { timeout: 5000 });
-  await expect(page.locator("#card-promise")).toBeVisible();
+  // Not an empty board and not the bet form: five first posts to put out (e2e/first-post.spec.ts follows one).
+  const first = page.getByRole("region", { name: "First post" });
+  await expect(first).toBeVisible({ timeout: 8000 });
+  await expect(first.locator("[data-live]")).toHaveCount(5);
+  await expect(page.locator('[data-card^="first-"]')).toHaveCount(5);
+  await expect(page.getByRole("region", { name: "Write the bet" })).toHaveCount(0);
   rmSync(dir, { recursive: true, force: true });
 });
 

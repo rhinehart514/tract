@@ -192,6 +192,9 @@ screenshot. The `design-verdicts` skill does this.
     `Decisions, first things first`;
   - a post's send buttons are `Approve and open X` (then `Yes, approve and open X` when a check needs vouching),
     and the `Did it go out` group with `Yes, it's out`; tests route x.com and bsky.app to an empty page;
+  - a new board's first run is the `First post` region (its drafts are `[data-live="first-N"]` rows with It's
+    live; `Can this product count` is the check's line, `First visit` the first visit's); the bet waits for
+    the first result, then `Write the bet` opens with Use this bet;
   - a run waiting in Activity is the `Run by <agent>` article; its `Review` button opens the `Review the run` dialog,
     whose parts are the `On the board`, `Proposed changes`, `Suggested copy` and `Code changes` regions;
   - decisions in the Inbox are held 6 seconds with Undo in the toast before they're sent: poll the file

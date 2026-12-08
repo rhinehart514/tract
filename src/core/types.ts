@@ -610,6 +610,12 @@ export interface Workspace {
   activity: ActivityEntry[];
   runs: AgentRun[];
   checks: GtmChecks;
+  // Can this product count (src/core/count.ts): the last check of its code and live page, or null before
+  // the first one ran.
+  count?: import("./count.ts").CountCheck | null;
+  // The first run (src/core/firstpost.ts): five drafts for one channel, the first visit, the bet from it.
+  // Null for a board that started some other way, or once the bet is written.
+  firstRun?: import("./firstpost.ts").FirstRunView | null;
   // The person's switch: agents' board changes are kept as they land.
   trusted: boolean;
   // How many writes touched each card in the last day.

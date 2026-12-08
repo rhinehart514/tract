@@ -37,6 +37,9 @@
 //   tract digest --on | --off     turn the morning digest on or off
 //   tract doctor                  check the setup
 
+import { cadenceWords, linksIn } from "./core/live.ts";
+import { isFirstPost } from "./core/firstpost.ts";
+import { tagUrl } from "./core/ref.ts";
 import { execFile, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
 import { homedir } from "node:os";
@@ -211,6 +214,27 @@ const initHere = async (g: Gtm, o: { slug?: string; name?: string } = {}): Promi
   return slug;
 };
 
+// The end of a start (docs/explorations/go-wide.md, 1 and 2): whether the product can count, then five
+// first posts for the channel most likely to bring the first visit, each with its tagged link. The board
+// opens on the same five. Never the bet form first: the bet is written from the first result.
+const firstPost = async (g: Gtm, product: string): Promise<void> => {
+  await g.firstRuns.due(product);
+  await g.firstRuns.ensure(product).catch(() => false);
+  const seed = await g.firstRuns.get(product);
+  const check = await g.count.run(product).catch(() => null);
+  if (check) out(`${check.level === "pass" ? "✓" : "!"} ${check.line}${check.fix ? " The fix waits on the board as a pull request for you to start." : ""}`);
+  if (!seed) return;
+  const copy = (await g.assets.list(product)).filter((a) => isFirstPost(a.id));
+  if (!copy.length) return;
+  out(`\nFive first posts for ${seed.channel.label} (${seed.channel.why.charAt(0).toLowerCase()}${seed.channel.why.slice(1)}). Drafts: change any of them on the board.`);
+  copy.forEach((a, i) => {
+    const tagged = linksIn(a.body).reduce((t, u) => t.replace(u, tagUrl(u, a.id)), a.body);
+    out(`  ${i + 1}. ${tagged.replace(/\s*\n+\s*/g, " ")}`);
+  });
+  if (!seed.site) out("  No site address found in the repo yet: add your link to a post, and it carries its ref.");
+  out(`Post one yourself, then press It's live on the board. Results are read ${cadenceWords("minutes")}, so the first visit shows the same day.`);
+};
+
 // Opens the board as its own window (Chrome's app mode when it's there), else in the browser.
 const openWindow = (url: string): void => {
   if (process.platform !== "darwin") {
@@ -323,6 +347,7 @@ switch (cmd) {
     if (!runner) {
       const slug = await initHere(g);
       out("For Claude's draft of the facts and the first board: install Claude Code (claude.com/claude-code), run tract setup, then in this repo ask Claude Code to draft them with the tract MCP.");
+      await firstPost(g, slug);
       await show(slug);
       break;
     }
@@ -343,6 +368,7 @@ switch (cmd) {
     if (!product || end?.status === "failed") {
       out(`! Claude didn't finish the draft${end?.error ? `: ${end.error}` : "."} Writing the file from what the repo says instead.`);
       const slug = await initHere(g);
+      await firstPost(g, slug);
       await show(slug);
       process.exitCode = 1;
       break;
@@ -354,6 +380,7 @@ switch (cmd) {
       out("checked" in r ? `${r.error ? "!" : "✓"} ${proveLine(r)}` : `! Couldn't prove the facts: ${r.error}`);
     }
     out("Every fact waits on your check; nothing goes out without your yes.");
+    await firstPost(g, product);
     await show(product);
     break;
   }

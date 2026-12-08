@@ -9,7 +9,7 @@ export const startSteps = (dir?: string): string =>
     "2. Read what the product really does: the README, the landing or marketing page code, pricing, sign-up. If connected tools like Vercel, Stripe or Gmail are available, a quick look at who uses it helps. Never invent facts.",
     `3. Call start_product${dir ? ` with dir "${dir}"` : ""} and: the name, one promise sentence a buyer would remember, who pays, what they get and what it costs, 1-3 audiences, and 3-6 facts, each with a source pointing at the code (path#a phrase that appears in that file). If the product charges, one fact per price, pointing at the pricing code or page where that exact price appears, so a changed price is caught.`,
     "4. Call get_architecture for the product, then propose_architecture with the first board: a value card for the promise, the price and each group of buyers (value subject:<id>), a fact card for each fact, and a frame around each part. Give a fact about the website the product's real address as its proof: the canonical domain the code links to most (or the Vercel production domain if a Vercel connector is available).",
-    "5. Call open_board and give the person the link. Then, in at most three short lines: what you drafted, and the two or three things to check first, including writing the bet and its test (what has to be true, and the date that decides it).",
+    "5. Call open_board and give the person the link. Then, in at most three short lines: what you drafted, and the two or three things to check first. Don't ask for a bet yet: the board opens on five first posts for one channel, the person posts one, and the bet is written from its first result.",
   ].join("\n");
 
 export const STATUS_STEPS = [
