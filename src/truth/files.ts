@@ -7,7 +7,8 @@
 import { localDay } from "../core/dates.ts";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { spawnSync } from "node:child_process";
 import { parse, stringify } from "yaml";
 import { z } from "zod";
 import { AREAS, ASSET_KINDS, CHANNELS, CLAIM_KINDS, CONFIDENCES, type ClaimKind, type ClaimVersion, type Confidence, NODE_KINDS, SHAPES, NODE_STATUSES, RULE_KINDS, STAGES, SUBJECT_KINDS, SURFACE_TYPES, type Audience, type Bet, type StrategyRule, type Subject } from "../core/types.ts";
@@ -142,6 +143,9 @@ const FactSchema = z.object({
   // What the proof said when a person confirmed it (or, for a decision, the words a person locked).
   // A change since then makes the fact stale.
   confirmed: z.object({ print: z.string(), excerpt: z.string(), on: z.string() }).optional(),
+  // New words on the same proof: nobody has read them against the proof yet, so the fact waits for
+  // a person instead of being taken as proven the moment its proof is found.
+  reworded: z.literal(true).optional(),
   was: z.array(PastSchema).optional(),
 });
 type Fact = z.output<typeof FactSchema>;
@@ -292,10 +296,21 @@ export const findTract = (repo: string): string => {
   throw new TruthError(`No .tract file in ${repo}. Run \`tract init\` there, or /mcp__tract__start in Claude Code.`);
 };
 
+// Before a commit (`tract check --staged`), the .tract file is read as it is being committed, like
+// the code: a confirmation left unstaged on disk isn't part of the commit, and CI won't see it.
+// A file that isn't staged at all (never added) is read from disk.
+const docText = (path: string): string => {
+  if (process.env.TRACT_STAGED === "1") {
+    const r = spawnSync("git", ["-C", dirname(path), "show", `:./${basename(path)}`], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    if (r.status === 0) return r.stdout;
+  }
+  return readFileSync(path, "utf8");
+};
+
 export const readDoc = (path: string): Tract => {
   let raw: unknown;
   try {
-    raw = parse(readFileSync(path, "utf8"));
+    raw = parse(docText(path));
   } catch (e) {
     throw new TruthError(`${path} isn't valid YAML: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
   }
@@ -488,9 +503,12 @@ export const writeDoc = (path: string, doc: TractDoc): void => {
   if (Object.keys(d.assets).length) out.assets = d.assets;
   if (d.history.length) out.history = d.history;
   if (Object.keys(d.briefs).length) out.briefs = d.briefs;
+  // Nothing changed: the file isn't touched, so reading or registering a repo leaves no diff.
+  const text = HEADER + stringify(out, { lineWidth: 0 });
+  if (existsSync(path) && readFileSync(path, "utf8") === text) return;
   // Written beside it and moved into place, so a reader never sees half a file.
   const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, HEADER + stringify(out, { lineWidth: 0 }));
+  writeFileSync(tmp, text);
   renameSync(tmp, path);
 };
 
@@ -515,6 +533,8 @@ export interface RawClaim {
   unit?: string;
   subject?: string;
   versions: number;
+  // New words on an unchanged proof, waiting for a person to read them against it.
+  reworded?: true;
 }
 
 const day = (iso: string): string => iso.slice(0, 10);
@@ -537,6 +557,7 @@ const toRaw = (f: Fact, fileDay: string): RawClaim => ({
   ...(f.unit ? { unit: f.unit } : {}),
   ...(f.subject ? { subject: f.subject } : {}),
   versions: f.was?.length ?? 0,
+  ...(f.reworded ? { reworded: true as const } : {}),
 });
 
 export interface LockEntry {
@@ -601,7 +622,11 @@ export const writeLock = (t: TruthFiles, lock: Record<string, LockEntry>): void 
   void updateDoc(t.dir, (d) => {
     d.facts = d.facts.map((f) => {
       const l = lock[f.id.toLowerCase()];
-      return l ? { ...f, confirmed: { print: l.fingerprint, excerpt: l.excerpt, on: l.confirmedAt } } : f;
+      if (!l) return f;
+      // A person's yes covers the words as they stand now.
+      const next = { ...f, confirmed: { print: l.fingerprint, excerpt: l.excerpt, on: l.confirmedAt } };
+      delete next.reworded;
+      return next;
     });
   });
 
@@ -730,8 +755,12 @@ export const supersedeClaim = (t: TruthFiles, id: string, draft: ClaimDraft): vo
     if (same) return;
     // Only the words a person checked stay checked: new words or proof are checked again. A belief's
     // or assumption's lock means nothing, so it simply goes with the old version.
-    const keepLock = f.confirmed && next.says === f.says && next.proof === f.proof && (f.kind ?? "fact") === "fact";
-    d.facts[at] = { ...next, ...(keepLock && f.confirmed ? { confirmed: f.confirmed } : {}), was: [...(f.was ?? []), pastOf(f, on, fileDay)] };
+    const fact = (f.kind ?? "fact") === "fact";
+    const keepLock = f.confirmed && next.says === f.says && next.proof === f.proof && fact;
+    // New words on the same proof: the proof was read against the old words, not these, so the fact
+    // waits for a person (and stays waiting) until someone reads them against it.
+    const reworded = fact && !!next.proof && next.proof === f.proof && (next.says !== f.says || !!f.reworded);
+    d.facts[at] = { ...next, ...(keepLock && f.confirmed ? { confirmed: f.confirmed } : {}), ...(reworded ? { reworded: true as const } : {}), was: [...(f.was ?? []), pastOf(f, on, fileDay)] };
   });
 
 // Dropping a claim ends its current version with nothing after it. It and its history move to `dropped`.

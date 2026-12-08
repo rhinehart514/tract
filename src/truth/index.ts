@@ -217,6 +217,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     ...(c.unit ? { unit: c.unit } : {}),
     ...(c.subject ? { subject: c.subject } : {}),
     versions: c.versions,
+    ...(c.reworded ? { reworded: true as const } : {}),
   });
 
   // Beliefs and assumptions aren't checked against anything; a decision is verified while the
@@ -270,7 +271,8 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
   // pages were read (it held only the address).
   const lockCodeFacts = (t: TruthFiles, web: WebProof | undefined): TruthFiles => {
     const fresh = t.claims.flatMap((c) => {
-      if (c.kind !== "fact") return [];
+      // New words on an old proof wait for a person: finding the proof says nothing about the words.
+      if (c.kind !== "fact" || c.reworded) return [];
       const anchor = parseAnchor(c.source);
       const lock = t.lock[c.id];
       if ((lock && !addressLock(anchor, lock.fingerprint)) || !anchor || writtenOnly({ anchor })) return [];

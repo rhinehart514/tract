@@ -59,6 +59,9 @@ export interface Claim {
   subject?: string;
   // How many earlier versions it has.
   versions?: number;
+  // A fact whose words changed on the same proof: it waits for a person to read the new words
+  // against the proof before it counts as proven.
+  reworded?: true;
   // What the anchor said when a person last confirmed it, and what it says now.
   confirmedExcerpt: string | null;
   currentExcerpt: string | null;
