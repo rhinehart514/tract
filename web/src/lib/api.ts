@@ -13,7 +13,7 @@ import type { Asset, AssetKind, AgentRequest, CodeChange, Bet, Connector, GtmChe
 import type { AppType } from "../../../src/server/http.ts";
 
 export type Spend = { daily: number; spent: number; held: number; left: number };
-export type Portfolio = { you: You; products: PortfolioRow[]; decisions: Decision[]; budget: Spend };
+export type Portfolio = { you: You; products: PortfolioRow[]; decisions: Decision[]; budget: Spend; runner?: string | null };
 
 export type Repo = { dir: string; name: string; active: number; tract: boolean; product: string | null };
 

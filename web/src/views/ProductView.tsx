@@ -907,7 +907,7 @@ export function ProductView({
     if (!act) return;
     const frame = requestAnimationFrame(() => {
       const t = ws.waiting.find((x) => x.id === act);
-      const main = t ? mainOf(t, ws.product, bet) : null;
+      const main = t ? mainOf(t, ws.product, bet, !ws.runner) : null;
       if (main?.open) main.open(gateActions);
       else if (t) setInboxOpen(t.id);
       onActed?.();

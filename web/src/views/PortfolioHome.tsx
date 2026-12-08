@@ -139,6 +139,8 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
   // Products Tract can't read (file gone or broken) aren't in the table's numbers; they still get a row.
   const broken = summaries.filter((p) => p.problem);
   const betOf = (product: string) => rows.find((r) => r.product === product)?.bet ?? null;
+  // No agent can pick up an ask here: a step that only asks Claude opens the item in its Inbox instead.
+  const noAgent = query.data?.runner === null;
   // A decision in a few words, the same words its product's Inbox and Start here use; a group keeps its own.
   const titleOf = (d: Decision) => (d.group ? d.title : shortOf(d, betOf(d.product)));
   // What waits on you in one product: the same items its Inbox lists and its pill counts.
@@ -165,7 +167,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
       if (d.batch === "commit-check" && chosen(d).length) return run(d.id, () => api.commitCheckMany(chosen(d)));
       return toggle(d.id);
     }
-    const main = mainOf(d, d.product, betOf(d.product));
+    const main = mainOf(d, d.product, betOf(d.product), noAgent);
     if (!main?.run) return onOpen(d.product, d.id);
     setError(null);
     if (main.hold) return holdDecision(d.product, d.id, saidOf(main.label), main.run, refresh, (e) => setError(e.message));
@@ -283,7 +285,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
       {count > 0 && (
         <ol aria-label="Decisions, first things first" className={wide ? "divide-y divide-border overflow-hidden rounded-panel bg-background ring-1 ring-border" : "space-y-3"}>
           {shown.map((d, i) => {
-            const main = d.group ? null : mainOf(d, d.product, betOf(d.product));
+            const main = d.group ? null : mainOf(d, d.product, betOf(d.product), noAgent);
             const on = i === cursor;
             const isOpen = opened.has(d.id);
             const label = d.group ? (d.batch ? (chosen(d).length === new Set(d.group.map((m) => m.product)).size ? "Set it up for all" : `Set it up for ${plural(chosen(d).length, "product")}`) : isOpen ? "Hide them" : `Show the ${d.group.length}`) : (main?.label ?? "Open");
@@ -326,7 +328,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
             ) : d.group && isOpen ? (
               <ul aria-label={`Inside: ${d.title}`} className={cn("divide-y divide-border", wide ? "col-span-3 -mx-5 -mb-3.5 mt-1 border-t border-border bg-surface" : "rounded-tile ring-1 ring-border")}>
                 {d.group.map((m) => {
-                  const mm = mainOf(m, m.product, betOf(m.product));
+                  const mm = mainOf(m, m.product, betOf(m.product), noAgent);
                   const key = `${d.id}/${m.product}`;
                   return (
                     <li key={`${m.product}/${m.id}`} className={cn("flex items-center gap-3 py-2.5", wide ? "px-5" : "px-3")}>

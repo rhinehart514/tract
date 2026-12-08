@@ -60,9 +60,12 @@ const proofAsk = (claim: string): string =>
 // home. `run` acts right where you are, through the same person-only calls the Inbox makes; an
 // action without it needs the product's board (the bet, the copy, Claude), so `open` takes it there.
 // `hold`: a decision that waits a few seconds with Undo in the toast before it's sent (lib/held.ts);
-// starting work or opening a page goes at once.
+// starting work or opening a page goes at once. An action with neither `run` nor `open` opens the item
+// in its product's Inbox, where every way to settle it sits.
+// `noAgent`: nothing can pick up an ask right now, so an action that only asks Claude would dead-end;
+// it opens the item instead. Leave it out where the item is already open (the Inbox's own rows).
 export type MainAction = { label: string; run?: () => Promise<unknown>; open?: (a: GateActions) => void; hold?: boolean };
-export const mainOf = (t: GateItem, product: string, bet: Bet | null): MainAction | null => {
+export const mainOf = (t: GateItem, product: string, bet: Bet | null, noAgent = false): MainAction | null => {
   const claim = t.ref?.claim ?? "";
   switch (t.kind) {
     case "call":
@@ -82,7 +85,8 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null): MainActio
     }
     case "fact":
       if (!claim) return null;
-      return t.id.startsWith("fact-lost-") ? { label: "Ask Claude to fix it", open: (a) => a.ask(proofAsk(claim), "Fix this fact") } : { label: "It's true", run: () => api.confirmClaim(product, claim), hold: true };
+      if (t.id.startsWith("fact-lost-")) return noAgent ? { label: "Fix or drop it" } : { label: "Ask Claude to fix it", open: (a) => a.ask(proofAsk(claim), "Fix this fact") };
+      return { label: "It's true", run: () => api.confirmClaim(product, claim), hold: true };
     case "ship":
       return { label: "Write it up", open: (a) => a.ship() };
     case "asked": {
