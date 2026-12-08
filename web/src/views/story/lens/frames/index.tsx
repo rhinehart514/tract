@@ -1,8 +1,10 @@
 // One component per frame (FRAME_SPECS in core/distribution.ts): copy drawn in the place it's read.
 import type { ComponentType } from "react";
 import type { FrameId } from "@core/distribution.ts";
+import { AiAnswer } from "./AiAnswer";
 import { EmailInbox, EmailOpen } from "./Email";
 import { HeroDesktop, HeroMobile } from "./Hero";
+import { Onboarding } from "./Onboarding";
 import type { FrameProps } from "./parts";
 import { BlueskyPost, XPost } from "./Post";
 import { LinkCard, Listing, SearchResult } from "./Web";
@@ -17,9 +19,7 @@ export const FRAME_VIEW: Record<FrameId, ComponentType<FrameProps>> = {
   listing: Listing,
   "search-result": SearchResult,
   "link-card": LinkCard,
-  // Placeholders until the frames track draws them: the product's first screen reads like its hero,
-  // an assistant's answer like a result about it.
-  onboarding: HeroDesktop,
-  "ai-answer": SearchResult,
+  onboarding: Onboarding,
+  "ai-answer": AiAnswer,
 };
 export type { FrameProps } from "./parts";

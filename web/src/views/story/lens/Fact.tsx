@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 
 // A fact's status in plain words. A changed proof says what changed: the code, the page or the price.
 export const factStatusWord = (c: Pick<FactCard, "status" | "proof">): string =>
-  c.status === "verified" ? "Backed" : c.status === "removed" ? "Proof gone" : c.status === "unverified" ? "Not checked yet" : c.proof?.kind === "stripe" ? "Price changed" : c.proof?.kind === "url" ? "Page changed" : "Code changed";
+  c.status === "verified" ? "Backed" : c.status === "removed" ? (c.proof?.kind === "event" ? "Not sent any more" : "Proof gone") : c.status === "unverified" ? "Not checked yet" : c.proof?.kind === "stripe" ? "Price changed" : c.proof?.kind === "url" ? "Page changed" : "Code changed";
 
 // The proof, short: a file and line, a route and the file it resolved to, a page's address, or the Stripe price.
 export const proofShort = (a: Anchor): string => {
@@ -21,7 +21,7 @@ export const proofShort = (a: Anchor): string => {
     case "lines":
       return `${tail(a.path)}:${a.from}${a.to !== a.from ? `-${a.to}` : ""}`;
     case "event":
-      return a.file ? `${a.event} · ${tail(a.file)}` : `event ${a.event}`;
+      return a.file ? `${a.event} · sent in ${tail(a.file)}` : `${a.event} · not sent`;
     default:
       return tail(a.path);
   }
@@ -67,7 +67,7 @@ export function FactFace({ card }: { card: FactCard }) {
 // What Claude is asked when you'd rather fix the words than vouch for the change.
 export const fixWordingAsk = (c: FactCard): string =>
   c.status === "removed"
-    ? `The fact "${c.claim}" (“${c.text}”) has no proof any more: ${c.proof?.raw ?? "its proof"} is gone. Search the repo for where the product does this now, then call propose_claim_change for this fact with a new proof (path#phrase, route:/path or stripe:price_…), new wording if it now does something a little different, or drop: true if it no longer does this. Don't change anything else.`
+    ? `The fact "${c.claim}" (“${c.text}”) has no proof any more: ${c.proof?.raw ?? "its proof"} is gone. Search the repo for where the product does this now, then call propose_claim_change for this fact with a new proof (path#phrase, route:/path, stripe:price_… or event:<name>), new wording if it now does something a little different, or drop: true if it no longer does this. Don't change anything else.`
     : `The fact "${c.claim}" says “${c.text}”. Its proof (${c.proof?.raw ?? "none"}) said “${c.was ?? "?"}” when it was last checked and now says “${c.excerpt ?? "?"}”. Fix the wording: call propose_claim_change with words that say only what the proof backs now, in the product's own voice. Don't change anything else.`;
 
 // The person's own actions on a fact that changed or lost its proof: the same three the Inbox and the

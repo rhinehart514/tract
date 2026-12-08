@@ -35,6 +35,14 @@ export const linesOf = (body: string): { text: string[]; bullets: string[] } => 
   return { text: lines.filter((l) => !bullet(l)), bullets: lines.filter(bullet).map((l) => l.replace(/^[-*•]\s+/, "")) };
 };
 
+// The question: what the title says the product is for, or, when the title is just the product's name,
+// what it does.
+export const questionOf = (title: string, brand: string): string => {
+  const t = title.trim().replace(/[.?!:]+$/, "");
+  if (!t || t.toLowerCase() === brand.trim().toLowerCase()) return `What does ${brand} do?`;
+  return `What's a good tool for ${t.charAt(0).toLowerCase()}${t.slice(1)}?`;
+};
+
 // A copy card is FRAME_SIZE wide on the board; the frame inside it leaves a 10px margin each side.
 export const drawnWidth = (f: FrameId): number => FRAME_SIZE[f][0] - 20;
 

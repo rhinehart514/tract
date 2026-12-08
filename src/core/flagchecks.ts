@@ -7,7 +7,7 @@
 import { priceTrouble, type BoardCard, type CopyCard, type Flag, type FlagCheck, FLAG_CHECKS } from "./cards.ts";
 import type { StripePrice } from "./stripe.ts";
 import { CHANNEL_DEFS } from "./channels.ts";
-import { claimsUsed, mayContradict, untracedFigures } from "./claimtext.ts";
+import { citedIds, claimsUsed, mayContradict, untracedFigures } from "./claimtext.ts";
 import { knownOf } from "./checks.ts";
 import { namedValues, type GtmOffer } from "./offers.ts";
 import { hardcodedValues } from "./ripple.ts";
@@ -82,6 +82,25 @@ export const scopeCards = (i: Pick<FlagInput, "board" | "inView">, scope: FlagSc
 };
 
 const NAMED_GTM_VALUE = /\{(price|promise|offer)\.([a-z0-9-]+)\}/gi;
+
+// Words on a product's first screen that promise the person gets somewhere: "in 2 minutes", "your first
+// report". Each should rest on an event the product sends when they get there (an `event:` fact), or the
+// promise can't be counted.
+const ACTIVATION = [
+  /\b(?:in|within|under|takes?)\s+(?:about\s+|just\s+|less than\s+)?(?:\d+|a|an|one|two|three|five|ten|a few)\s+(?:seconds?|secs?|minutes?|mins?|hours?|clicks?|steps?)\b/i,
+  /\byour first\s+[a-z][\w-]*/i,
+];
+export const activationPromise = (text: string): string | null => {
+  for (const re of ACTIVATION) {
+    const m = re.exec(text);
+    if (m) return m[0];
+  }
+  return null;
+};
+
+// What a fact's proof failing means, in words: an event says the code stopped sending it.
+const lostWords = (a: Claim["anchor"] | null | undefined, status: "stale" | "removed"): string =>
+  a?.kind === "event" ? (status === "stale" ? `the line that sends ${a.event} changed` : `no code sends ${a.event} any more`) : status === "stale" ? "proof changed in the code" : "proof is gone from the code";
 const LINE_WORD = { price: "price", promise: "promise", offer: "offer line" } as const;
 
 export const boardChecks = (i: FlagInput, scope: FlagScope, only: readonly FlagCheck[] = FLAG_CHECKS): NewFlag[] => {
@@ -100,7 +119,13 @@ export const boardChecks = (i: FlagInput, scope: FlagScope, only: readonly FlagC
   // ---------------------------------------------------------------- proof
   for (const c of i.cards) {
     if (c.kind === "fact" && c.status !== "verified")
-      add({ card: c.id, level: c.status === "unverified" ? "warn" : "fail", check: "proof", says: c.status === "unverified" ? "Nobody has confirmed this fact yet." : c.status === "stale" ? "Its proof changed in the code; check it still holds." : "Its proof is gone from the code.", cites: [c.id, c.claim] });
+      add({
+        card: c.id,
+        level: c.status === "unverified" ? "warn" : "fail",
+        check: "proof",
+        says: c.status === "unverified" ? "Nobody has confirmed this fact yet." : c.proof?.kind === "event" ? (c.status === "stale" ? `The line that sends ${c.proof.event} changed; check it still holds.` : `No code sends ${c.proof.event} any more.`) : c.status === "stale" ? "Its proof changed in the code; check it still holds." : "Its proof is gone from the code.",
+        cites: [c.id, c.claim],
+      });
     if (c.kind === "named" && c.value.startsWith("fact:") && c.proof && c.proof !== "verified") {
       const id = c.value.slice(5);
       add({ card: c.id, level: c.proof === "unverified" ? "warn" : "fail", check: "proof", says: c.proof === "unverified" ? `{${id}} names a fact nobody has confirmed yet.` : `{${id}} names a fact whose proof ${c.proof === "stale" ? "changed in" : "is gone from"} the code.`, cites: [c.id, id] });
@@ -117,7 +142,8 @@ export const boardChecks = (i: FlagInput, scope: FlagScope, only: readonly FlagC
     // -------------------------------------------------------------- drift
     for (const u of claimsUsed(raw, i.claims)) {
       if (u.status !== "stale" && u.status !== "removed") continue;
-      add({ card: c.id, level: "fail", check: "drift", says: `Uses ${quoted(claim(u.claimId)?.text ?? u.claimId)}, whose proof ${u.status === "stale" ? "changed in" : "is gone from"} the code.`, cites: [c.id, u.claimId, a.id] });
+      const used = claim(u.claimId);
+      add({ card: c.id, level: "fail", check: "drift", says: used?.anchor?.kind === "event" ? `Uses ${quoted(used.text)}, but ${lostWords(used.anchor, u.status)}.` : `Uses ${quoted(used?.text ?? u.claimId)}, whose proof ${u.status === "stale" ? "changed in" : "is gone from"} the code.`, cites: [c.id, u.claimId, a.id] });
     }
 
     // -------------------------------------------------------------- limit
@@ -149,6 +175,10 @@ export const boardChecks = (i: FlagInput, scope: FlagScope, only: readonly FlagC
     // -------------------------------------------------------------- trail
     const loose = untracedFigures(shown, [...i.claims.map((x) => x.text), ...known, ...(i.trail ?? [])]);
     if (loose.length) add({ card: c.id, level: "warn", check: "trail", says: `${loose.slice(0, 3).join(", ")}: no fact, number or quote backs ${loose.length === 1 ? "it" : "them"}.`, cites: [c.id, a.id] });
+    // On the first screen, a promise of getting somewhere needs the event that says they got there.
+    const promise = c.frame === "onboarding" ? activationPromise(shown) : null;
+    if (promise && !citedIds(raw).some((id) => claim(id)?.anchor?.kind === "event"))
+      add({ card: c.id, level: "warn", check: "trail", says: `${quoted(promise, 40)} promises a step, and no event fact backs it: cite the event the product sends when it happens.`, cites: [c.id, a.id] });
   }
 
   // Two copy cards that read the same value differently: a GTM's own price beside the product's, or a

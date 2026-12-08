@@ -6,7 +6,7 @@
 import type { ChannelId } from "./types.ts";
 
 // Bumped whenever any record changes. A record's own version counts its edits.
-export const INDEX_VERSION = "2026-12-07";
+export const INDEX_VERSION = "2026-12-08";
 
 export interface Sourced {
   // Where the fact can be checked, and the day it was.
@@ -250,6 +250,21 @@ export const INDEX: Record<ChannelId, ChannelRecord> = {
         source: "https://zyppy.com/title-tags/meta-title-tag-length/",
         checkedAt: CHECKED,
       },
+      // Only the ai-answer frame cuts by this one; a page's own checks don't read it (channels.ts).
+      // Portent's 2020 measure of what Google shows: desktop peaks at 156 and falls off after 165.
+      {
+        id: "snippet_len",
+        label: "Fits a snippet",
+        measures: "body",
+        max: 160,
+        unit: "chars",
+        basis: "convention",
+        hard: false,
+        where: "Search snippet",
+        hint: "Search shows 150 to 160 characters of a description on a laptop, then cuts it.",
+        source: "https://www.portent.com/blog/seo/how-often-google-ignores-our-meta-descriptions.htm",
+        checkedAt: "2026-12-08",
+      },
     ],
     delivery: [],
     rules: [
@@ -319,6 +334,20 @@ export const INDEX: Record<ChannelId, ChannelRecord> = {
       { id: "headline_words", label: "Headline", measures: "title", max: 10, unit: "words", basis: "convention", hard: true, hint: "A hero headline is read in one glance.", source: NNG_READING, checkedAt: CHECKED },
       { id: "props", label: "Value props", measures: "bullets", max: 3, unit: "items", basis: "convention", hard: true, hint: "More than three and none land.", source: NNG_READING, checkedAt: CHECKED },
       { id: "hero_words", label: "Total words", measures: "title+body", max: 45, unit: "words", basis: "convention", hard: true, hint: "Heroes that need scrolling don't work.", source: NNG_READING, checkedAt: CHECKED },
+      // Only the onboarding frame cuts by this one; a hero's own checks don't read it (channels.ts).
+      {
+        id: "checklist_items",
+        label: "Checklist",
+        measures: "bullets",
+        max: 5,
+        unit: "items",
+        basis: "convention",
+        hard: false,
+        where: "Onboarding",
+        hint: "People finish about five items of a checklist; past that, cut.",
+        source: "https://chameleon.io/patterns/checklists",
+        checkedAt: "2026-12-08",
+      },
     ],
     delivery: [],
     rules: [
@@ -465,7 +494,7 @@ export const placesNamed = (channel: ChannelId, said: string[]): string[] => {
 // The real places copy is read in (docs/explorations/visual-canvas.md): a copy card is drawn inside one,
 // cut where the place cuts it. Each cut names a limit above, so every number keeps its source and date.
 // `onboarding` (the product's own first screen) and `ai-answer` (what an assistant says when asked about the
-// product) are the product seam (docs/adr/0023): their constraints are filled in by the frames track.
+// product) are the product seam (docs/adr/0023): copy read inside the product, and copy read about it.
 export const FRAMES = ["hero-desktop", "hero-mobile", "email-inbox", "email-open", "x-post", "bluesky-post", "listing", "search-result", "link-card", "onboarding", "ai-answer"] as const;
 export type FrameId = (typeof FRAMES)[number];
 export type FrameField = "title" | "subject" | "body" | "bullets" | "title+body";
@@ -515,9 +544,17 @@ export const FRAME_SPECS: Record<FrameId, FrameSpec> = {
   listing: { id: "listing", channel: "listing", label: "Directory listing", fields: ["title", "body"], cuts: [{ field: "body", limit: "listing_len" }], fold: false },
   "search-result": { id: "search-result", channel: "page", label: "Search result", fields: ["title", "body"], cuts: [{ field: "title", limit: "title_len" }], fold: false, cutWidth: { title: 600, body: 920, source: "https://martech.zone/serp-snippet-preview/", checkedAt: FRAMES_CHECKED } },
   "link-card": { id: "link-card", channel: "page", label: "Shared link", fields: ["title", "body"], cuts: [{ field: "title", limit: "title_len" }], fold: false, image: { ratio: 1.91, source: "https://developers.facebook.com/docs/sharing/webmasters/images/", checkedAt: FRAMES_CHECKED } },
-  // Contract only (Phase 1): real cuts, sources and dates land with the frames track.
-  onboarding: { id: "onboarding", channel: "hero", label: "First screen after sign-up", fields: ["title", "body", "bullets"], cuts: [{ field: "title", limit: "headline_words" }], fold: true, ...LAPTOP, ...ABOVE_FOLD },
-  "ai-answer": { id: "ai-answer", channel: "page", label: "An assistant's answer", fields: ["title", "body"], cuts: [], fold: false },
+  // The product's first screen after sign-up, as an app screen: a headline, one line, the first action and a
+  // checklist (the bullets). Cut only where a source gives a number: the checklist at Chameleon's ~5 items.
+  // No source gives a number for an onboarding headline's words (NN/g's onboarding articles give none,
+  // checked 2026-12-08), so the headline isn't cut; the fold still shows what a laptop hides.
+  onboarding: { id: "onboarding", channel: "hero", label: "First screen after sign-up", fields: ["title", "body", "bullets"], cuts: [{ field: "bullets", limit: "checklist_items" }], fold: true, ...LAPTOP, ...ABOVE_FOLD },
+  // What an assistant (ChatGPT, Claude, Perplexity) says when asked for a tool like this one: the question, an
+  // answer, and the product's words as the cited snippet with its source. No assistant publishes how much of
+  // a cited page it quotes, and llmstxt.org asks only for "a short summary" with no number (checked
+  // 2026-12-08). The one published number for a page's description read out of context is the search
+  // snippet's, so the snippet is cut there, labelled as search's number, not an assistant's.
+  "ai-answer": { id: "ai-answer", channel: "page", label: "An assistant's answer", fields: ["title", "body"], cuts: [{ field: "body", limit: "snippet_len" }], fold: false },
 };
 
 // The frame a piece of copy is drawn in when nobody chose one.

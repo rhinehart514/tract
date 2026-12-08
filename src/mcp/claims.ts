@@ -16,7 +16,7 @@ const AnchorSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("url"), raw: z.string(), url: z.string() }),
   z.object({ kind: z.literal("route"), raw: z.string(), route: z.string(), file: z.string().describe("The page's file in the repo, where the route resolved; empty when no page serves it.") }),
   z.object({ kind: z.literal("stripe"), raw: z.string(), price: z.string() }),
-  z.object({ kind: z.literal("event"), raw: z.string(), event: z.string(), file: z.string().describe("Where the product's code sends the event; empty until the event check finds it.") }),
+  z.object({ kind: z.literal("event"), raw: z.string(), event: z.string(), file: z.string().describe("Where the product's code sends the event; file:line, empty when no code sends it.") }),
 ]);
 
 export const ClaimSchema = z.object({
@@ -108,13 +108,13 @@ export const registerClaimTools = (server: McpServer, gtm: Gtm, o: { who: (agent
     {
       title: "Propose a change to a claim",
       description:
-        "Propose any change to a claim, or a new one. Kinds: fact (proven by the code: proof is path#phrase, like src/billing.ts#PRO_PRICE; or route:/pricing for a page of the app; or stripe:price_… for a price in the person's Stripe), belief (about buyers or the market: evidence is ids from get_evidence or get_signals), assumption (a number used in math: value and unit), decision (a call for the person to lock). Give the claim id from get_offer with new text, proof, evidence, value/unit, confidence or the subject it's about (get_subjects), or drop: true; for a new claim give a new id (lowercase, dots or dashes) with its kind. A person accepts it; then the old version ends and the new one starts, with the old kept as history. Only a person confirms a fact or locks a decision. It's checked now, so a proof that isn't in the code or evidence that doesn't exist is refused. Say in rationale, in one plain sentence first, why.",
+        "Propose any change to a claim, or a new one. Kinds: fact (proven by the code: proof is path#phrase, like src/billing.ts#PRO_PRICE; or route:/pricing for a page of the app; or stripe:price_… for a price in the person's Stripe; or event:signup_completed for an event the product's code sends), belief (about buyers or the market: evidence is ids from get_evidence or get_signals), assumption (a number used in math: value and unit), decision (a call for the person to lock). Give the claim id from get_offer with new text, proof, evidence, value/unit, confidence or the subject it's about (get_subjects), or drop: true; for a new claim give a new id (lowercase, dots or dashes) with its kind. A person accepts it; then the old version ends and the new one starts, with the old kept as history. Only a person confirms a fact or locks a decision. It's checked now, so a proof that isn't in the code or evidence that doesn't exist is refused. Say in rationale, in one plain sentence first, why.",
       inputSchema: z.object({
         product: z.string(),
         claim: z.string().min(1).max(80),
         kind: z.enum(CLAIM_KINDS).optional().describe("Needed for a new claim; leave out to change one."),
         text: z.string().max(300).optional(),
-        proof: z.string().max(300).optional().describe("A fact's proof: path#phrase from the code, route:/path for a page of the app, or stripe:price_… for a Stripe price."),
+        proof: z.string().max(300).optional().describe("A fact's proof: path#phrase from the code, route:/path for a page of the app, stripe:price_… for a Stripe price, or event:name for an event the product's code sends."),
         evidence: z.array(z.number().int()).max(20).optional().describe("A belief's evidence ids."),
         value: z.number().optional(),
         unit: z.string().max(40).optional(),

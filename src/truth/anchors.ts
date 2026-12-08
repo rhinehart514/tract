@@ -10,6 +10,9 @@
 //                                    (app router or pages router) and fingerprinted like a file
 //   stripe:price_…                   a price in the person's own Stripe: amount, currency and interval, as
 //                                    last read through their Stripe connector (never read from here)
+//   event:signup_completed           an event the product's own code sends: found by reading the repo for the
+//                                    analytics call that sends it (posthog.capture, analytics.track, gtag…),
+//                                    else the name as a plain string, and fingerprinted by that line
 
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -30,10 +33,14 @@ export const parseAnchor = (raw: string | null, repo?: string): Anchor | null =>
   }
   const stripe = /^stripe:\s*(price_[A-Za-z0-9]+)$/i.exec(s);
   if (stripe) return { kind: "stripe", raw: s, price: stripe[1] ?? "" };
-  // event:signup_completed, an event the product's code sends. Where it's sent is found by the event
-  // check (not built yet), so `file` is "" for now.
+  // event:signup_completed, an event the product's code sends. With `repo`, `file` is where it's sent
+  // ("src/app/onboarding.tsx:42"), and "" when nothing sends it.
   const event = /^event:\s*([A-Za-z0-9_.:$-]+)$/i.exec(s);
-  if (event) return { kind: "event", raw: s, event: event[1] ?? "", file: "" };
+  if (event) {
+    const name = event[1] ?? "";
+    const at = repo ? eventSent(repo, name) : null;
+    return { kind: "event", raw: s, event: name, file: at ? `${at.file}:${at.line}` : "" };
+  }
   const hash = s.indexOf("#");
   if (hash > 0) return { kind: "phrase", raw: s, path: s.slice(0, hash).trim(), phrase: s.slice(hash + 1).trim() };
   const lines = /^(.+?):(\d+)(?:-(\d+))?$/.exec(s);
@@ -86,8 +93,12 @@ export const readAnchor = (repo: string, a: Anchor, web?: WebProof, stripe?: Str
     if (!r.found) return { found: false, why: r.why, unchecked: true };
     return { found: true, fingerprint: sha(stripePrint(r.price)), excerpt: priceWords(r.price), ...(r.note ? { unchecked: r.note } : {}) };
   }
-  // The seam for the event check: until it's built, an event's fact keeps its last status, unchecked.
-  if (a.kind === "event") return { found: false, why: "the event check isn't built yet", unchecked: true };
+  // An event: the line that sends it, wherever it moved to. Gone when no code sends it any more.
+  if (a.kind === "event") {
+    const at = eventSent(repo, a.event);
+    if (!at) return { found: false, why: `nothing in the code sends ${a.event}` };
+    return { found: true, fingerprint: sha(at.text), excerpt: at.text.slice(0, 200) };
+  }
   if (a.kind === "route") {
     const file = routeFile(pageFiles(repo), a.route);
     if (!file) return { found: false, why: `no page for ${a.route}` };
@@ -232,4 +243,96 @@ const pageRead = (repo: string, file: string): Read => {
   const lines = text.split("\n").map((l) => l.trim());
   const shown = lines.find((l) => />[^<>{}]*[A-Za-z]{3,}[^<>{}]*</.test(l) || /^#\s+\S/.test(l) || /\btitle:\s*["'`]/.test(l)) ?? lines.find((l) => l && !/^(import|"use |'use )/.test(l)) ?? lines.find(Boolean) ?? "";
   return { found: true, fingerprint: sha(text), excerpt: shown.replace(/\s+/g, " ").slice(0, 200) };
+};
+
+// ------------------------------------------------------------------ events
+
+const CODE_EXT = /\.(tsx?|jsx?|mjs|cjs|mts|cts)$/;
+// Dependencies, build output and tests don't send anything to anyone.
+const NOT_SENT_FROM = new Set([...SKIP, "coverage", "vendor", "tests", "test", "__tests__", "e2e", "__mocks__", "fixtures"]);
+const TEST_FILE = /\.(test|spec|stories)\.[a-z]+$/;
+const MAX_FILES = 8000;
+const MAX_BYTES = 1024 * 1024;
+const kept = (rel: string): boolean => CODE_EXT.test(rel) && !TEST_FILE.test(rel) && !rel.split("/").some((part) => NOT_SENT_FROM.has(part) || part.startsWith("."));
+
+// The code files an event could be sent from, relative with forward slashes and sorted, so the same repo
+// always gives the same answer. Before a commit (`tract check --staged`), the files being committed.
+export const codeFiles = (repo: string): string[] => {
+  if (process.env.TRACT_STAGED === "1") {
+    const r = spawnSync("git", ["-C", repo, "ls-files", "--cached"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    return r.status === 0 ? r.stdout.split("\n").filter((f) => f && kept(f)).sort().slice(0, MAX_FILES) : [];
+  }
+  const out: string[] = [];
+  const walk = (rel: string, depth: number) => {
+    if (depth > 12 || out.length >= MAX_FILES) return;
+    let entries: import("node:fs").Dirent[];
+    try {
+      entries = readdirSync(rel ? resolve(repo, rel) : repo, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (NOT_SENT_FROM.has(e.name) || e.name.startsWith(".")) continue;
+      const p = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) walk(p, depth + 1);
+      else if (e.isFile() && kept(p)) out.push(p);
+    }
+  };
+  walk("", 0);
+  return out.sort();
+};
+
+const escaped = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// The ways code sends a named event, strongest first:
+//   posthog.capture("x"), analytics.track("x") (Segment), mixpanel.track("x"), amplitude.track("x"),
+//   amplitude.logEvent("x"), logEvent(analytics, "x") (Firebase), track("x"), trackEvent("x"), capture("x")
+//   gtag("event", "x")
+//   posthog.capture({ event: "x" }), analytics.track({ event: "x" }) (the server SDKs)
+// then the name as a plain string anywhere ("x"), for an event sent through the product's own wrapper.
+export const eventPatterns = (name: string): { how: "call" | "string"; re: RegExp }[] => {
+  const n = escaped(name);
+  const q = (i: number) => `(["'\`])${n}\\${i}`;
+  return [
+    { how: "call", re: new RegExp(`(?:^|[^\\w$])(?:[\\w$]+\\??\\.)*(?:capture|track|trackEvent|logEvent|sendEvent)\\s*\\(\\s*(?:[\\w$.]+\\s*,\\s*)?${q(1)}`) },
+    { how: "call", re: new RegExp(`\\bgtag\\s*\\(\\s*(["'\`])event\\1\\s*,\\s*${q(2)}`) },
+    { how: "call", re: new RegExp(`\\bevent\\s*:\\s*${q(1)}`) },
+    { how: "string", re: new RegExp(q(1)) },
+  ];
+};
+
+export interface EventSent {
+  file: string;
+  // 1-based.
+  line: number;
+  // The line, trimmed: what the fact is locked to.
+  text: string;
+  how: "call" | "string";
+}
+
+// Where the product's code sends an event: the first analytics call that names it, else the first line
+// that names it as a string. Null when nothing does.
+export const eventSent = (repo: string, name: string): EventSent | null => {
+  if (!name) return null;
+  const files: [string, string[]][] = [];
+  for (const file of codeFiles(repo)) {
+    const full = resolve(repo, file);
+    if (process.env.TRACT_STAGED !== "1") {
+      try {
+        if (statSync(full).size > MAX_BYTES) continue;
+      } catch {
+        continue;
+      }
+    }
+    const text = textAt(repo, relative(repo, full), full);
+    // Cheap first: a file that never says the name is skipped.
+    if (text === null || !text.includes(name)) continue;
+    files.push([file, text.split("\n")]);
+  }
+  for (const { how, re } of eventPatterns(name))
+    for (const [file, lines] of files) {
+      const i = lines.findIndex((l) => re.test(l));
+      if (i >= 0) return { file, line: i + 1, text: (lines[i] ?? "").trim(), how };
+    }
+  return null;
 };
