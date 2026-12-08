@@ -1,6 +1,6 @@
 // tract: one command, run from any product repo.
 //   tract setup                   once per computer: tract on your PATH, the app built, Tract in Applications, the MCP in Claude Code
-//   tract start [--no-open]       in a repo: Claude reads the code and drafts the .tract file and the first board, then opens it
+//   tract start [--no-open]       in a repo: Claude reads the code and drafts the .tract file and the first board, starts the board and opens it, and turns on the morning digest
 //   tract init [slug] [Name]      write a .tract file here from what the repo says (its README's title, its description), no agent
 //   tract                         open the board
 //   tract register [dir]          add a repo with a .tract file to Tract
@@ -52,7 +52,7 @@ import { createAgentRunner } from "./canvas/runner.ts";
 import { startMcp } from "./mcp/server.ts";
 import { startServer } from "./server/http.ts";
 import { appUrl, boardLink, ensureApp, nodeLauncher, serverLog, tractAt } from "./server/launch.ts";
-import { digestInstalled, digestLog, digestSummary, installDigest, jobsLine, lastDigest, logDigest, notify, uninstallDigest } from "./digest.ts";
+import { digestAtStart, digestInstalled, digestLog, digestSummary, installDigest, jobsLine, lastDigest, logDigest, notify, uninstallDigest } from "./digest.ts";
 import { defaultSqlitePath, defaultStorePath } from "./shared/store.ts";
 import { connectStore, hostInfo, importReportOf, sqliteChangedAfter } from "./shared/storehost.ts";
 import { exportSqlite } from "./shared/import.ts";
@@ -286,12 +286,24 @@ switch (cmd) {
     // it's for, facts tied to the code, the first board), proves the facts, and the board opens.
     const open = !args.includes("--no-open");
     const g = await gtm();
+    // The link is printed only once the board answers on it (started in the background when it
+    // wasn't running), so it works whether or not the window opens.
     const show = async (product: string) => {
+      const digest = digestAtStart({ bin: BIN, node: NODE });
+      if (digest) out(digest);
       const link = boardLink(product);
+      const why = await ensureApp().then(
+        () => null,
+        (e: unknown) => (e instanceof Error ? e.message : String(e)),
+      );
+      if (why) {
+        out(`\n! ${why}`);
+        out(`Start it with tract open; then the board is at ${link}`);
+        process.exitCode = 1;
+        return;
+      }
       out(`\nThe board: ${link}`);
-      if (!open) return;
-      await attempt(() => ensureApp());
-      openWindow(link);
+      if (open) openWindow(link);
     };
     // Already started (tract init, or an earlier start): Claude drafts the board from the code, as the
     // app's "Draft from the code" does. What it drafts comes as suggestions; nothing written is lost.

@@ -2,7 +2,9 @@
 // product, the same count in the product menu, each Inbox, the home, the API and MCP; and a bet
 // nothing has counted leads with its next decision, never a number.
 
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { InMemoryTransport, LATEST_PROTOCOL_VERSION, type JSONRPCMessage } from "@modelcontextprotocol/server";
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/server/validators/ajv";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -177,5 +179,66 @@ describe("the portfolio home", () => {
     const item = (await gtm.waiting("alpha", TODAY)).find((i) => i.ref?.claim === fact.id && i.kind === "fact");
     expect(item?.id).toBe("fact-lost-owners");
     expect(item).toMatchObject({ places: 3, sub: expect.stringMatching(/Your copy says it in 3 places\.$/) });
+  });
+});
+
+// A real MCP round trip: the client checks structuredContent against the JSON Schema the server
+// advertised, which forbids keys it doesn't list. Calling the handler alone (as above) never sees that.
+const connect = async (g: Gtm) => {
+  const server = buildServer(g);
+  const [client, end] = InMemoryTransport.createLinkedPair();
+  const waiting = new Map<number, (m: JSONRPCMessage) => void>();
+  client.onmessage = (m) => {
+    if ("id" in m && typeof m.id === "number") waiting.get(m.id)?.(m);
+  };
+  await server.connect(end);
+  await client.start();
+  let n = 0;
+  const call = (method: string, params: Record<string, unknown> = {}) =>
+    new Promise<{ result: { content: { text: string }[]; structuredContent?: unknown; isError?: boolean; tools?: { name: string; outputSchema?: object }[] } }>((done) => {
+      const id = ++n;
+      waiting.set(id, (m) => done(m as never));
+      client.send({ jsonrpc: "2.0", id, method, params }).catch(() => undefined);
+    });
+  await call("initialize", { protocolVersion: LATEST_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "test", version: "0" } });
+  await client.send({ jsonrpc: "2.0", method: "notifications/initialized" });
+  return call;
+};
+
+describe("the portfolio over MCP", () => {
+  it("get_portfolio passes the output schema it advertises, for several products, compact and whole", async () => {
+    const call = await connect(gtm);
+    // A proposal waits too: its decision carries what accepting it changes.
+    const proposed = (await call("tools/call", { name: "propose_offer_change", arguments: { product: "beta", buyer: "Agency owners with ten or more clients", rationale: "The code is built for agencies" } })).result;
+    expect(proposed.isError, proposed.content[0]?.text).toBeFalsy();
+    const schema = (await call("tools/list")).result.tools?.find((t) => t.name === "get_portfolio")?.outputSchema;
+    if (!schema) throw new Error("get_portfolio advertises no output schema");
+    const check = new AjvJsonSchemaValidator().getValidator(schema as never);
+    for (const args of [{}, { detail: true }, { product: "beta", detail: true }, { kind: "proposal" }]) {
+      const r = (await call("tools/call", { name: "get_portfolio", arguments: args })).result;
+      expect(r.isError, r.content[0]?.text).toBeFalsy();
+      const v = check(r.structuredContent);
+      expect(v.valid, `${JSON.stringify(args)}: ${v.errorMessage}`).toBe(true);
+    }
+    const whole = (await call("tools/call", { name: "get_portfolio", arguments: { detail: true } })).result.structuredContent as { products: { product: string }[]; decisions: { kind: string; diff?: unknown }[] };
+    expect(whole.products.map((p) => p.product).sort()).toEqual(["alpha", "beta", "gamma"]);
+    expect(whole.decisions.find((d) => d.kind === "proposal")?.diff).toBeTruthy();
+  });
+
+  it("lists every product when one folder has no .tract file, and says what's wrong with it", async () => {
+    // A folder whose file went away (a worktree of another repo, a moved file).
+    rmSync(join(alpha, "strelva.tract"));
+    const call = await connect(gtm);
+    const r = (await call("tools/call", { name: "list_products", arguments: {} })).result;
+    expect(r.isError, r.content[0]?.text).toBeFalsy();
+    const list = JSON.parse(r.content[0]?.text ?? "[]") as { id: string; promise: string | null; claimsToCheck: number | null; problem?: string }[];
+    expect(list.map((p) => p.id).sort()).toEqual(["alpha", "beta", "gamma"]);
+    expect(list.find((p) => p.id === "alpha")).toMatchObject({ promise: null, claimsToCheck: null, problem: expect.stringMatching(/No \.tract file/) });
+    expect(list.find((p) => p.id === "beta")).toMatchObject({ promise: expect.any(String), claimsToCheck: expect.any(Number) });
+    expect(list.find((p) => p.id === "beta")?.problem).toBeUndefined();
+    // The portfolio still answers, with the products it can read.
+    const p = (await call("tools/call", { name: "get_portfolio", arguments: {} })).result;
+    expect(p.isError, p.content[0]?.text).toBeFalsy();
+    expect((p.structuredContent as { products: { product: string }[] }).products.map((x) => x.product).sort()).toEqual(["beta", "gamma"]);
   });
 });

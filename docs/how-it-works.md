@@ -79,7 +79,8 @@ From the terminal:
 
 ```bash
 tract start           # Claude reads the code and drafts the .tract file (name, promise, who it's for, facts tied to code)
-                      # and the first board, proves the facts and opens the board (--no-open: don't); without Claude
+                      # and the first board, proves the facts, starts the board and opens it (--no-open: start it,
+                      # print the link, open no window), and turns on the morning digest; without Claude
                       # Code it writes the file from the README and package.json and says how to get Claude's draft
 tract init            # a .tract file from what the repo says (README title, description), no agent
 tract status          # every product: bet, test, number, and what waits on you first (as the app lists it)

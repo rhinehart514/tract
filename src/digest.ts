@@ -127,11 +127,16 @@ ${env.length ? `  <key>EnvironmentVariables</key>\n  <dict>\n${env.map(([k, v]) 
 const loadable = (): boolean => process.platform === "darwin" && process.env.TRACT_LAUNCHCTL !== "off" && homedir() === userInfo().homedir;
 const domain = () => `gui/${userInfo().uid}`;
 
+// Left behind by `tract digest --off`, so `tract start` in the next repo doesn't turn it back on.
+const offMark = (): string => join(stateDir(), "digest.off");
+export const digestTurnedOff = (): boolean => existsSync(offMark());
+
 // `loaded`: launchd has it; false when loading failed; null when it wasn't asked (see loadable).
 export const installDigest = (o: { bin: string; node: string }): { path: string; loaded: boolean | null } => {
   const path = digestPlist();
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, digestPlistXml({ ...o, env: process.env }));
+  if (existsSync(offMark())) unlinkSync(offMark());
   if (!loadable()) return { path, loaded: null };
   spawnSync("launchctl", ["bootout", domain(), path], { stdio: "ignore" });
   const r = spawnSync("launchctl", ["bootstrap", domain(), path], { stdio: "ignore" });
@@ -140,6 +145,8 @@ export const installDigest = (o: { bin: string; node: string }): { path: string;
 
 export const uninstallDigest = (): boolean => {
   const path = digestPlist();
+  mkdirSync(stateDir(), { recursive: true });
+  writeFileSync(offMark(), `${new Date().toISOString()} turned off with tract digest --off\n`);
   if (!existsSync(path)) return false;
   if (loadable()) spawnSync("launchctl", ["bootout", domain(), path], { stdio: "ignore" });
   unlinkSync(path);
@@ -147,3 +154,19 @@ export const uninstallDigest = (): boolean => {
 };
 
 export const digestInstalled = (): boolean => existsSync(digestPlist());
+
+// `tract start`: the digest comes on with the first board, so the person hears back tomorrow without
+// another command. Nothing when it's on already or they turned it off; TRACT_LAUNCHCTL=off (tests,
+// isolated runs) writes nothing, since the plist would land in the real ~/Library/LaunchAgents.
+// One line to print, or null; it never throws, so start never fails on it.
+export const digestAtStart = (o: { bin: string; node: string }, platform = process.platform): string | null => {
+  if (platform !== "darwin" || digestInstalled() || digestTurnedOff()) return null;
+  if (process.env.TRACT_LAUNCHCTL === "off") return "Morning digest: left off (TRACT_LAUNCHCTL=off). tract digest --on turns it on.";
+  try {
+    const d = installDigest(o);
+    if (d.loaded === false) return `! Couldn't turn on the morning digest: launchd didn't take ${d.path}. tract digest --on tries again.`;
+    return `✓ Morning digest on: at 8:30 each day, what waits on you across your products${d.loaded === null ? ` (written to ${d.path}, not loaded: this HOME isn't your own)` : ""}. tract digest --off turns it off.`;
+  } catch (e) {
+    return `! Couldn't turn on the morning digest: ${e instanceof Error ? e.message : String(e)}. tract digest --on tries again.`;
+  }
+};
