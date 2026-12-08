@@ -2,7 +2,7 @@
 // the new frame's value is focused to type, no wizard) and Ship. Ship opens a drawer from the right that
 // shows exactly what changes before anything does: what holds it, each with the way to deal with it; the
 // values; each piece of copy drawn in its frame, before and after; what billing says against Stripe
-// (read-only); and the file itself as a unified diff. Only the person's click here ships: Apply to the GTM
+// (read-only); and the file itself as a unified diff. Only the person's click here ships: Save to the file
 // (Undo in the toast) or Open a pull request through their own gh.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -31,7 +31,8 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 // `onStep`: a fork landed; the page puts it on its undo stack (⌘Z and the toast's Undo take it back,
 // copy included) and returns what the toast's Undo runs.
-export function useFrameShip(o: { ws: Workspace; offer: Offer | null; onReload: () => void; onError: (m: string) => void; onStep: (step: string, said: string) => () => void; onFocus: (card: string) => void }) {
+// `onFocusFrame`: bring the new frame into view and select it, once it is on the board.
+export function useFrameShip(o: { ws: Workspace; offer: Offer | null; onReload: () => void; onError: (m: string) => void; onStep: (step: string, said: string) => () => void; onFocusFrame: (frame: string) => void }) {
   const { ws } = o;
   const [open, setOpen] = useState<string | null>(null);
   // A fork's value to type, right after it lands: the frame head focuses it.
@@ -47,8 +48,7 @@ export function useFrameShip(o: { ws: Workspace; offer: Offer | null; onReload: 
         (r) => {
           o.onReload();
           toast.show(r.said, { label: "Undo", run: o.onStep(r.fork.step, r.said) });
-          const first = Object.values(r.fork.cards)[0];
-          if (first) requestAnimationFrame(() => o.onFocus(first));
+          o.onFocusFrame(r.fork.frame);
           if (value) setTyping({ frame: r.fork.frame, id: value });
         },
         (e: Error) => o.onError(e.message),
@@ -66,21 +66,53 @@ export type FrameShip = ReturnType<typeof useFrameShip>;
 export function FrameHead({ frame, scale, ship, onValue }: { frame: BoardFrame; scale: number; ship: FrameShip; onValue: (id: FrameValue, to: string) => void }) {
   const own = FRAME_VALUES.filter((k) => frame.values?.[k] !== undefined);
   const forked = own.length > 0 || Boolean(frame.of);
+  // Its menu open, the head sits over every card, so the menu is never under one.
+  const [menu, setMenu] = useState(false);
   return (
-    <div
-      role="group"
-      aria-label={`Frame ${frame.label}: fork or ship`}
-      className={cn("absolute right-0 bottom-full mb-1 flex origin-bottom-right items-center gap-1 transition-opacity duration-150 focus-within:opacity-100 [:hover>&]:opacity-100", forked ? "opacity-100" : "opacity-0")}
-      style={{ transform: `scale(${scale})` }}
-      onPointerDown={(e) => e.stopPropagation()}
-    >
+    <div role="group" aria-label={`Frame ${frame.label}: fork or ship`} className={cn("absolute right-0 bottom-full mb-1 flex origin-bottom-right items-center gap-1", menu ? "z-popover" : "z-raised")} style={{ transform: `scale(${scale})` }} onPointerDown={(e) => e.stopPropagation()}>
       {own.map((k) => (
         <ValueField key={k} id={k} value={frame.values?.[k] ?? ""} focus={ship.typing?.frame === frame.id && ship.typing.id === k} onFocused={() => ship.setTyping(null)} onSave={(to) => onValue(k, to)} />
       ))}
-      <ForkMenu frame={frame} ship={ship} />
-      <Button size="sm" variant="outline" className="h-6 px-2.5 text-xs" onClick={() => ship.setOpen(frame.id)}>
-        Ship
-      </Button>
+      <ForkMenu frame={frame} ship={ship} open={menu} setOpen={setMenu} />
+      {/* Only a fork has something to ship: a plain frame reads the same as the GTM. */}
+      {forked && (
+        <Tooltip label="See what changes, then save it to the file or open a pull request">
+          <Button size="sm" variant="outline" className="h-6 px-2.5 text-xs" onClick={() => ship.setOpen(frame.id)}>
+            Ship
+          </Button>
+        </Tooltip>
+      )}
+    </div>
+  );
+}
+
+// On a phone, where there's no canvas: a frame as a row, its card count, and the same Fork and Ship.
+export function FrameRow({ frame, cards, ship, onValue }: { frame: BoardFrame; cards: number; ship: FrameShip; onValue: (id: FrameValue, to: string) => void }) {
+  const own = FRAME_VALUES.filter((k) => frame.values?.[k] !== undefined);
+  const forked = own.length > 0 || Boolean(frame.of);
+  const [menu, setMenu] = useState(false);
+  return (
+    <div role="group" aria-label={`Frame ${frame.label}: fork or ship`} className="space-y-2 rounded-panel bg-background px-4 py-3 shadow-card ring-1 ring-border/60">
+      <div className="flex items-center gap-2">
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium text-foreground">{frame.label}</span>
+          <span className="block text-xs text-muted-foreground tabular-nums">{plural(cards, "card")}</span>
+        </span>
+        <ForkMenu frame={frame} ship={ship} open={menu} setOpen={setMenu} />
+        {forked && (
+          <Button size="sm" variant="outline" className="h-8 px-3 text-xs" onClick={() => ship.setOpen(frame.id)}>
+            Ship
+          </Button>
+        )}
+      </div>
+      {/* A fork's own value, typed here as it is over the frame on the board. */}
+      {own.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {own.map((k) => (
+            <ValueField key={k} id={k} value={frame.values?.[k] ?? ""} focus={ship.typing?.frame === frame.id && ship.typing.id === k} onFocused={() => ship.setTyping(null)} onSave={(to) => onValue(k, to)} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -128,13 +160,14 @@ function ValueField({ id, value, focus, onFocused, onSave }: { id: FrameValue; v
   );
 }
 
-function ForkMenu({ frame, ship }: { frame: BoardFrame; ship: FrameShip }) {
-  const [open, setOpen] = useState(false);
+function ForkMenu({ frame, ship, open, setOpen }: { frame: BoardFrame; ship: FrameShip; open: boolean; setOpen: (o: boolean) => void }) {
   return (
     <span className="relative">
-      <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" aria-expanded={open} aria-haspopup="menu" disabled={ship.busy} onClick={() => setOpen(!open)}>
-        Fork
-      </Button>
+      <Tooltip label="A copy of this frame beside it, to try a different promise, price or offer">
+        <Button size="sm" variant="ghost" className="h-6 px-2 text-xs text-muted-foreground" aria-expanded={open} aria-haspopup="menu" disabled={ship.busy} onClick={() => setOpen(!open)}>
+          Fork
+        </Button>
+      </Tooltip>
       {open && (
         <div role="menu" aria-label={`Fork ${frame.label}`} className="absolute top-full right-0 z-popover mt-1 w-60 rounded-tile bg-background p-1 shadow-float ring-1 ring-border" onKeyDown={(e) => e.key === "Escape" && setOpen(false)} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}>
           {[null, ...FRAME_VALUES].map((k) => (
@@ -397,8 +430,30 @@ const heldWords = (d: ShipDiff): string | null => {
 };
 
 // The drawer's body, given the diff: the gallery shows it with a fixture.
-export function ShipBody({ diff, label, deal, onLook, onShip, busy, note }: { diff: ShipDiff; label: string; deal: Deal; onLook: () => void; onShip: (how: ShipHow) => void; busy: boolean; note: string | null }) {
+// `onFork`: fork this frame with one value changed, from the empty drawer's explanation.
+// `forkOf`: the frame is a fork already, so what it needs is its new value, not another fork.
+export function ShipBody({ diff, label, deal, onLook, onShip, onFork, forkOf = false, busy, note }: { diff: ShipDiff; label: string; deal: Deal; onLook: () => void; onShip: (how: ShipHow) => void; onFork?: (value: FrameValue) => void; forkOf?: boolean; busy: boolean; note: string | null }) {
   const why = heldWords(diff);
+  // Nothing differs from the GTM: say what shipping is for and how to get something to ship, instead of
+  // a +0 −0 file and two buttons that can't be pressed.
+  if (diff.ready && !shipChanges(diff))
+    return (
+      <div className="space-y-4 px-5 pt-4 pb-6 text-sm">
+        <p className="text-foreground">“{label}” reads the same as the GTM, so there's nothing to ship yet.</p>
+        {forkOf && <p className="text-foreground">It's a fork: type its new value over the frame (on a phone, in its row under Frames), then ship it here.</p>}
+        <p className="text-muted-foreground">Shipping a frame makes what it says the GTM's own: its promise, price or offer, and the copy in it. You save it to the .tract file, or open a pull request to merge it. Nothing reaches a buyer.</p>
+        {!forkOf && <p className="text-muted-foreground">To have something to ship, fork this frame with one value changed, then edit the fork:</p>}
+        {onFork && !forkOf && (
+          <div className="flex flex-wrap gap-2">
+            {FRAME_VALUES.map((k) => (
+              <Button key={k} size="sm" variant="outline" disabled={busy} onClick={() => onFork(k)}>
+                Fork with a different {VALUE_WORD[k]}
+              </Button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 pt-4 pb-6">
@@ -417,7 +472,7 @@ export function ShipBody({ diff, label, deal, onLook, onShip, busy, note }: { di
         <Files diff={diff} />
       </div>
       <footer className="flex flex-wrap items-center gap-2 border-t border-border px-5 py-3">
-        <p className="min-w-0 flex-1 text-xs text-muted-foreground">{why ?? "Ready. Apply writes the .tract file now; a pull request writes it on a branch for you to merge."}</p>
+        <p className="min-w-0 basis-full text-xs text-muted-foreground sm:flex-1 sm:basis-auto">{why ?? "Ready. Save to the file writes the .tract file now; a pull request writes it on a branch for you to merge. Nothing reaches a buyer."}</p>
         <Tooltip label={why ?? "A branch with this file, through your own gh. Merging it is your yes."} disabled={busy}>
           <span>
             <Button size="sm" variant="outline" disabled={busy || why !== null} onClick={() => onShip("pr")}>
@@ -425,10 +480,10 @@ export function ShipBody({ diff, label, deal, onLook, onShip, busy, note }: { di
             </Button>
           </span>
         </Tooltip>
-        <Tooltip label={why ?? "Write it into the GTM now. Undo is in the toast."} disabled={busy}>
+        <Tooltip label={why ?? "Write it into the .tract file now. Undo is in the toast."} disabled={busy}>
           <span>
             <Button size="sm" disabled={busy || why !== null} onClick={() => onShip("apply")}>
-              Apply to the GTM
+              Save to the file
             </Button>
           </span>
         </Tooltip>
@@ -481,7 +536,7 @@ export function ShipDrawer({ ws, ship, onReload, onError, ...deal }: { ws: Works
             toast.show(`Opened a pull request for “${frame.label}”`, { label: "Open it", run: () => window.open(url, "_blank", "noopener") });
           } else if (r.step) {
             const step = r.step;
-            toast.show(`Shipped “${frame.label}” to the GTM`, {
+            toast.show(`Saved “${frame.label}” to the file`, {
               label: "Undo",
               run: () =>
                 void api.undoShip(ws.product, frame.id, step).then(
@@ -503,7 +558,11 @@ export function ShipDrawer({ ws, ship, onReload, onError, ...deal }: { ws: Works
           <GoingLive ws={ws} assets={shipped.live} onReload={onReload} solid />
         </div>
       ) : q.data && frame ? (
-        <ShipBody diff={q.data} label={frame.label} deal={{ onCard: away(deal.onCard), onCheck: away(deal.onCheck), onCopy: away(deal.onCopy) }} onLook={() => {
+        <ShipBody diff={q.data} label={frame.label} forkOf={Boolean(frame.of) || FRAME_VALUES.some((k) => frame.values?.[k] !== undefined)} onFork={(k) => {
+            const id = frame.id;
+            close();
+            ship.fork(id, k);
+          }} deal={{ onCard: away(deal.onCard), onCheck: away(deal.onCheck), onCopy: away(deal.onCopy) }} onLook={() => {
             setNote(null);
             if (q.data && q.data.base !== base) setLook({ rev: ws.rev, base: q.data.base });
             else void q.refetch();

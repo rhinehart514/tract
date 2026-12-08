@@ -48,13 +48,13 @@ function List() {
   ));
 }
 
-// The viewport: top centre, above everything else on screen. It sits over the top bar, so it
-// lets clicks through and only a showing toast takes them.
+// The viewport: top centre, just under the top bar so it never covers its controls (Map, List, Think,
+// Run), above everything else on screen. It lets clicks through and only a showing toast takes them.
 export function Toaster() {
   return (
     <Toast.Provider toastManager={manager} limit={1}>
       <Toast.Portal>
-        <Toast.Viewport className="pointer-events-none fixed inset-x-4 top-4 z-toast mx-auto h-9 max-w-xl outline-none">
+        <Toast.Viewport className="pointer-events-none fixed inset-x-4 top-16 z-toast mx-auto h-9 max-w-xl outline-none">
           <List />
         </Toast.Viewport>
       </Toast.Portal>

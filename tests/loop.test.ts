@@ -33,10 +33,17 @@ describe("tract init reads the repo", () => {
     expect(r.says?.from).toEqual({ name: "README.md", promise: "README.md" });
   });
 
-  it("keeps package.json's casing, and prefers its description when it says something", () => {
+  it("keeps package.json's casing, and uses its description when the README has no tagline", () => {
     const dir = temp("init");
     writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "rodentRadar", description: "Find where rodents get into a house before they do." }));
     expect(readRepo(dir)).toEqual({ name: "rodentRadar", promise: "Find where rodents get into a house before they do.", from: { name: "package.json", promise: "package.json" } });
+  });
+
+  it("takes the promise from the README's tagline over package.json's description", () => {
+    const dir = temp("init");
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "rodent-radar", description: "A Next.js app with Prisma and Tailwind." }));
+    writeFileSync(join(dir, "README.md"), "# Rodent Radar\n\nFind where rodents get into a house before they do.\n");
+    expect(readRepo(dir)).toMatchObject({ promise: "Find where rodents get into a house before they do.", from: { promise: "README.md" } });
   });
 
   it("drops what a title trails, skips badges and code, and invents nothing when the repo is silent", () => {
@@ -45,7 +52,9 @@ describe("tract init reads the repo", () => {
     const dir = temp("silent");
     expect(readRepo(dir)).toEqual({ name: null, promise: null, from: { name: null, promise: null } });
     const r = startRepo(dir);
-    expect(readFileSync(join(dir, r.file), "utf8")).toContain("Replace with the one thing");
+    // What the repo doesn't say stays blank, never a placeholder that reads as the product's words.
+    const file = readFileSync(join(dir, r.file), "utf8");
+    for (const placeholder of ["Replace with", "Who pays, in one line", "What they get and what it costs"]) expect(file).not.toContain(placeholder);
   });
 
   it("reads the marketingskills notes for a start, as data", () => {

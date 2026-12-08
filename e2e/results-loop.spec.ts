@@ -74,8 +74,8 @@ test("ship a new promise, put it live, race B against it, read hourly, and keep 
   await expect.poll(async () => (await gtm.truth.architecture(P)).frames?.find((f) => f.id === "homepage-fork")?.values?.promise).toBe("See your site the way a buyer does.");
   await page.getByRole("group", { name: "Frame Homepage (fork): fork or ship" }).getByRole("button", { name: "Ship" }).click();
   const drawer = page.getByRole("dialog", { name: "Ship “Homepage (fork)”" });
-  await expect(drawer.getByRole("button", { name: "Apply to the GTM" })).toBeEnabled();
-  await drawer.getByRole("button", { name: "Apply to the GTM" }).click();
+  await expect(drawer.getByRole("button", { name: "Save to the file" })).toBeEnabled();
+  await drawer.getByRole("button", { name: "Save to the file" }).click();
 
   // The drawer turns into going live: where it goes, the link with its ref, and It's live.
   const out = page.getByRole("dialog", { name: "Put “Homepage (fork)” out" });

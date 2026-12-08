@@ -88,7 +88,10 @@ test("the bet: written in place, counted by hand, tested longer, killed with a r
   const bet = await openBet(page);
   await expect(bet).toBeVisible();
   await expect(bet.getByText("Next check: at least 3 by Jan 5, or stop.")).toBeVisible();
-  await bet.getByRole("button", { name: /^\+ 1/ }).click();
+  // Nothing counted yet: one plain way in, the count typed.
+  await bet.getByRole("button", { name: "Set the count" }).click();
+  await bet.getByLabel("The count today").fill("1");
+  await bet.getByRole("button", { name: "Save" }).click();
   await expect.poll(() => fileHas(/count:\n\s+n: 1/), { timeout: 5000 }).toBe(true);
   // The bet's own card says the count; there's no GTM list to read it from any more.
   await expect(bet.locator("p", { hasText: /^1\s*of 10$/ }).first()).toBeVisible();
@@ -181,7 +184,7 @@ test("a number from a connected tool counts the bet by itself", async ({ page, r
   await db.close();
 });
 
-test("a bet nothing has counted can be counted as 0 today, then set to any number", async ({ page, request }) => {
+test("a bet nothing has counted can be counted as 0, then set to any number", async ({ page, request }) => {
   await request.put("/api/products/strelva/bet", { data: { stage: "testing", says: "Agencies pay", test: { by: "2027-06-01", pass: "10 agencies" }, primary: "Paying agencies", log: [] } });
   // Groups of alike decisions across products opened: strelva's own, wherever they sit.
   type D = { product: string; kind: string; group?: D[] };
@@ -189,11 +192,13 @@ test("a bet nothing has counted can be counted as 0 today, then set to any numbe
   expect(await decisions()).toContain("count");
   await page.reload();
   const bet = await openBet(page);
-  await expect(bet.getByText("Not counted")).toBeVisible();
+  await expect(bet.getByText("Nothing counted yet.")).toBeVisible();
   // Counting zero is a count: the decision goes, and the chance math has a start.
-  await bet.getByRole("button", { name: "It's 0 today" }).click();
+  await bet.getByRole("button", { name: "Set the count" }).click();
+  await bet.getByLabel("The count today").fill("0");
+  await bet.getByLabel("The count today").press("Enter");
   await expect.poll(() => fileHas(/count:\s*\n\s*n: 0/), { timeout: 5000 }).toBe(true);
-  await expect(bet.getByText("Not counted")).toBeHidden();
+  await expect(bet.getByText("Nothing counted yet.")).toBeHidden();
   await expect(bet.getByText(/^0$/)).toBeVisible();
   expect(await decisions()).not.toContain("count");
   // Any count, typed in.
@@ -268,10 +273,13 @@ test("the app opens on the portfolio home: one count, ranked decisions, rows tha
   const total = state.products.reduce((n, p) => n + p.waiting, 0);
   await page.goto("/");
   await expect(page).toHaveURL(/#\/$/);
-  // One count: the home's heading says what the product menu's numbers add up to.
-  await expect(page.getByRole("heading", { level: 2, name: total ? new RegExp(`^${total} things? to decide$`) : "Nothing to decide" })).toBeVisible();
+  // The heading counts the rows under it: a row that covers several products ("2 products: check facts on
+  // every commit") is one decision. The product menu's numbers add up per product.
   const decisions = page.getByRole("list", { name: "Decisions, first things first" });
-  await expect(decisions.getByRole("listitem").first()).toBeVisible();
+  await expect(decisions.locator("li[data-decision]").first()).toBeVisible();
+  const rows = await decisions.locator("li[data-decision]").count();
+  expect(rows).toBeLessThanOrEqual(total);
+  if (rows < 5) await expect(page.getByRole("heading", { level: 2, name: new RegExp(`^${rows} things? to decide$`) })).toBeVisible();
   // A product's row opens its board; Back comes home.
   await page.getByRole("table").getByRole("button", { name: "Strelva" }).click();
   await expect(page).toHaveURL(/#\/p\/strelva$/);
@@ -282,7 +290,7 @@ test("the app opens on the portfolio home: one count, ranked decisions, rows tha
   await page.goto("/#/p/strelva");
   await page.getByRole("button", { name: "Strelva" }).first().click();
   const home = page.getByRole("menuitem", { name: /Portfolio/ });
-  if (total) await expect(home).toContainText(String(total));
+  await expect(home).toContainText(String(total));
   await home.click();
   await expect(page).toHaveURL(/#\/$/);
   // J moves to the next decision; Enter acts on it, on its product's board when it needs one.

@@ -40,7 +40,7 @@
 import { execFile, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createGtm, type Gtm } from "./app.ts";
 import { peopleGroups, setPeopleGroup } from "./mcp/scope.ts";
@@ -205,7 +205,9 @@ const initHere = async (g: Gtm, o: { slug?: string; name?: string } = {}): Promi
   out(`✓ Wrote ${file} for ${name}${says?.from.name && !o.name ? ` (the name as ${says.from.name} writes it)` : ""}.`);
   if (says?.promise) out(`  Draft promise, from ${says.from.promise}: “${says.promise}” Yours to change on the board.`);
   else out("  Write its promise, who pays and the bet on the board.");
-  if (hook) out("  Commits are now checked against the facts.");
+  // A blank start has no facts yet: the hook is in place, but there's nothing for it to check.
+  if (hook) out("  tract check now runs before every commit. It has nothing to check until the file has facts.");
+  out(`  Also wrote .ignore (keeps ${basename(file)} out of coding agents' searches)${hook ? " and .gitattributes (two branches merge it by card)" : ""}.`);
   return slug;
 };
 
@@ -219,6 +221,9 @@ const openWindow = (url: string): void => {
   if (chrome) execFile("open", ["-na", chrome, "--args", `--app=${url}`, "--new-window"]);
   else execFile("open", [url]);
 };
+
+// Every command, for the help an unknown one prints (aliases left out).
+const COMMANDS = ["setup", "start", "init", "open", "status", "check", "hooks", "merge", "proof", "facts", "change", "changes", "context", "mcp", "connect", "watch", "ci", "channels", "outcomes", "results", "people", "share", "budget", "subjects", "store", "digest", "doctor", "register", "window"];
 
 switch (cmd) {
   case "setup": {
@@ -297,9 +302,13 @@ switch (cmd) {
     const open = !args.includes("--no-open");
     const g = await gtm();
     const show = async (product: string) => {
+      // Without opening, Tract may not be running: a link to it would lead nowhere. Say how to open it.
+      if (!open) {
+        out("\nOpen the board: run `tract` here.");
+        return;
+      }
       const link = boardLink(product);
       out(`\nThe board: ${link}`);
-      if (!open) return;
       await attempt(() => ensureApp());
       openWindow(link);
     };
@@ -378,7 +387,11 @@ switch (cmd) {
   case "open":
   case "app": {
     const g = await gtm({ shoot: process.env.TRACT_PAGE_PICTURES === "off" ? null : shootWithPlaywright() });
-    if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
+    // A .tract file here that won't read (empty, broken) is said in one line; Tract still opens.
+    if (hasTract(cwd))
+      await Promise.resolve(g.truth.register(cwd)).catch((e: unknown) => {
+        out(`! ${e instanceof Error ? e.message : String(e)}`);
+      });
     // Only this server runs agents, so anything still marked running lost its agent when it last stopped.
     await g.requests.recover();
     await g.changes.recover();
@@ -1024,5 +1037,5 @@ switch (cmd) {
     break;
   }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, start, init, open, status, digest, check, ci, watch, hooks, facts, change, changes, context, mcp, connect, register, channels, outcomes, results, people, subjects, store, doctor.`);
+    fail(`Unknown command "${cmd}". The commands: ${COMMANDS.join(", ")}.`);
 }

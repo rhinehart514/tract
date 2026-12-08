@@ -34,6 +34,7 @@ import { faceName } from "@core/facename.ts";
 import type { Bet, GateItem, GateKind, Stage } from "@core/types.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { holdDecision, saidOf } from "@/lib/held";
 import { cn } from "@/lib/utils";
@@ -461,10 +462,15 @@ export const KINDS: Record<GateKind, Kind> = {
   setup: {
     icon: Settings2,
     short: () => "Check facts on commit",
+    // Not held: turning on a hook is safe and the server may refuse (not a git repo), so its real
+    // error shows at once.
     main: (_t, c) => ({
       label: "Turn it on",
-      run: () => api.commitCheck(c.product),
-      hold: true,
+      run: async () => {
+        const w = await api.commitCheck(c.product);
+        toast.show("Commits here are checked against the facts now");
+        return w;
+      },
     }),
   },
 };

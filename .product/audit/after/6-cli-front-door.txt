@@ -1,0 +1,21 @@
+$ tract start --no-open   # README tagline, package.json says "A Next.js app with Prisma", no Claude Code
+✓ Wrote rodent-radar.tract for Rodent Radar (the name as README.md writes it).
+  Draft promise, from README.md: “Find where rodents get into a house before they do.” Yours to change on the board.
+  tract check now runs before every commit. It has nothing to check until the file has facts.
+  Also wrote .ignore (keeps rodent-radar.tract out of coding agents' searches) and .gitattributes (two branches merge it by card).
+For Claude's draft of the facts and the first board: install Claude Code (claude.com/claude-code), run tract setup, then in this repo ask Claude Code to draft them with the tract MCP.
+
+Open the board: run `tract` here.
+
+$ grep promise/buyer/offer rodent-radar.tract
+promise: Find where rodents get into a house before they do.
+buyer: ""
+offer: ""
+
+$ touch x.tract && tract open --no-open
+! x.tract is empty. Delete it and run `tract init` here, or put the file back from git.
+Tract is running at http://127.0.0.1:4865  (data: /private/tmp/claude-501/-Users-jacobrhinehart--t3-worktrees-tract-t3-6daea5c1-d8a1f4d0f589abdb/a89248d6-0fd8-4624-90ba-e2870f54c1df/scratchpad/cli/pg)
+Claude Code not found: requests wait for an agent connected with `tract mcp`.
+
+$ tract nope
+tract: Unknown command "nope". The commands: setup, start, init, open, status, check, hooks, merge, proof, facts, change, changes, context, mcp, connect, watch, ci, channels, outcomes, results, people, share, budget, subjects, store, digest, doctor, register, window.

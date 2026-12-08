@@ -107,7 +107,7 @@ test("fork a frame with a different price, read the diff, fix Stripe, apply, and
   // Billing holds it: the words will say $24, Stripe charges $19.
   await expect(drawer.locator('[data-billing="differs"]')).toContainText("Stripe charges $19 a month");
   await expect(drawer.locator('[data-hold="price"]')).toContainText("Stripe charges $19 a month");
-  await expect(drawer.getByRole("button", { name: "Apply to the GTM" })).toBeDisabled();
+  await expect(drawer.getByRole("button", { name: "Save to the file" })).toBeDisabled();
   await expect(drawer.getByRole("button", { name: "Open a pull request" })).toBeDisabled();
   await expect(drawer).toContainText("1 thing holds it");
   await shoot(page, "canvas-ship-held");
@@ -131,8 +131,8 @@ test("fork a frame with a different price, read the diff, fix Stripe, apply, and
   await shoot(page, "canvas-ship-ready");
 
   const was = readFileSync(FILE, "utf8");
-  await drawer.getByRole("button", { name: "Apply to the GTM" }).click();
-  await expect(page.getByText("Shipped “Pricing (fork)” to the GTM", { exact: true }).first()).toBeVisible();
+  await drawer.getByRole("button", { name: "Save to the file" }).click();
+  await expect(page.getByText("Saved “Pricing (fork)” to the file", { exact: true }).first()).toBeVisible();
   await expect(drawer).toHaveCount(0);
   expect(await price()).toBe("$24 a month");
   expect(await hero()).toMatchObject({ approved: null, lapsed: [{ id: "price", was: "$19 a month", now: "$24 a month" }] });

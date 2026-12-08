@@ -2,6 +2,7 @@
 // product, the same count in the product menu, each Inbox, the home, the API and MCP; and a bet
 // nothing has counted leads with its next decision, never a number.
 
+import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,6 +23,8 @@ const copyOf = (slug: string): string => {
   cpSync(STRELVA, dir, { recursive: true });
   const p = join(dir, "strelva.tract");
   writeFileSync(p, readFileSync(p, "utf8").replace("product: strelva", `product: ${slug}`));
+  // A git repo, so the commit check is something to set up.
+  execFileSync("git", ["init", "-q", dir]);
   return dir;
 };
 

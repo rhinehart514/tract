@@ -32,6 +32,10 @@ export type BoardOp =
   | { op: "remove"; card: string }
   | { op: "frame"; frame: BoardFrame | { id: string; remove: true } };
 
+// The `why` of the batch the app sends when a board with no frames lays itself out on first open: Activity
+// says Tract did it, not the person.
+export const FIRST_LAYOUT = "first-layout";
+
 export interface OpBatch {
   base: Rev;
   ops: BoardOp[];

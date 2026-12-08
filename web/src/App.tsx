@@ -16,7 +16,7 @@ import { Skeleton } from "@/components/patterns/Skeleton";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { Sheet } from "@/components/ui/sheet";
-import { Toaster } from "@/components/ui/toast";
+import { Toaster, toast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { api, detailOf } from "@/lib/api";
@@ -51,8 +51,21 @@ export function App() {
   // A decision picked on the home that its product's board acts on when it opens.
   const [act, setAct] = useState<{ product: string; id: string } | null>(null);
 
-  // The product named in the link; none is the portfolio home.
+  // The product named in the link; none is the portfolio home. A link to a product Tract doesn't have
+  // goes home and says so, instead of landing there with no word.
   const product = picked && state?.products.some((p) => p.id === picked) ? picked : null;
+  // Only a link typed or followed: a product just started from the app may not be in the list for a moment.
+  const [linked, setLinked] = useState(() => linkOf(window.location.hash)?.product ?? null);
+  const [lostSaid, setLostSaid] = useState<string | null>(null);
+  if (picked && picked === linked && state && !product) {
+    setLinked(null);
+    setPicked(null);
+    setSelected(null);
+    setLostSaid(picked);
+  }
+  useEffect(() => {
+    if (lostSaid) toast.show(`No product “${lostSaid}” in Tract`);
+  }, [lostSaid]);
   const { ws: loaded, error: wsError, reload, save } = useWorkspace(product);
   // A decision held for its Undo (lib/held.ts) is gone from what waits everywhere at once: the pill,
   // the Inbox, Start here, the pins, the menu's counts. One list, so they all say the same.
@@ -70,6 +83,7 @@ export function App() {
       sheetPushed.current = false;
       setSheet(sheetOf(window.location.hash));
       setPicked(l?.product ?? null);
+      setLinked(l?.product ?? null);
       setSelected(l?.block ?? null);
       onView(viewOf(window.location.hash));
     };

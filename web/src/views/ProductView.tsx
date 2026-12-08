@@ -36,6 +36,8 @@ import { Above, AboveLine, BAR_INPUT, type Command } from "./board/Bar";
 import { rebase } from "@core/architecture.ts";
 import type { AgentRequest, ArchNode, Architecture, BoardFrame, Asset, AssetKind, BoardChange, GtmChecks, NodeKind, Offer, Snapshot, Workspace } from "@core/types.ts";
 import { FRAME_VALUES, isRefKind } from "@core/types.ts";
+import { firstLayout } from "@core/layout.ts";
+import { FIRST_LAYOUT } from "@core/boardops.ts";
 import { PlacePanel, type Placed } from "./story/lens/Place";
 import { RippleReview } from "./story/lens/RippleReview";
 import { lensLabel } from "./story/lens";
@@ -47,7 +49,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { toast } from "@/components/ui/toast";
 import { FlagBadge, FlagsProvider, type FlagsView } from "./board/Flags";
 import { RaceHead, raceNameFor, useRaces } from "./board/Race";
-import { FrameHead, ShipDrawer, useFrameShip } from "./board/ShipDrawer";
+import { FrameHead, FrameRow, ShipDrawer, useFrameShip } from "./board/ShipDrawer";
 import { NO_VIEW, type PanelView } from "@/lib/route";
 import { Tooltip } from "@/components/ui/tooltip";
 import { FreeCanvas, type CanvasHandle, type CardFace } from "@/components/signature/FreeCanvas";
@@ -172,7 +174,7 @@ export function ProductView({
   view?: PanelView;
   onView?: (v: PanelView) => void;
   // The edited board, and the board it was made on.
-  onChange: (a: Architecture, base: Architecture) => Promise<void>;
+  onChange: (a: Architecture, base: Architecture, why?: string) => Promise<void>;
   // The board's own trouble (a refused save, a .tract file that won't load), shown on the
   // same line as this view's errors.
   wsError: string | null;
@@ -235,20 +237,39 @@ export function ProductView({
   // The bet's detail (its card in the Claude tab), opened from the bet's widget or "By hand", and
   // open once you've just written one.
   const [betOpen, setBetOpen] = useState(false);
-  const [hadBet, setHadBet] = useState(Boolean(ws.bet?.says));
-  if (Boolean(ws.bet?.says) !== hadBet) {
-    setHadBet(Boolean(ws.bet?.says));
-    if (ws.bet?.says) setBetOpen(true);
+  // A bet is whole once it has its words, its date and its stop number; until then the sentence stays open.
+  const betWhole = Boolean(ws.bet?.says && ws.bet.test?.by && ws.bet.test.pass);
+  const [hadBet, setHadBet] = useState(betWhole);
+  if (betWhole !== hadBet) {
+    setHadBet(betWhole);
+    if (betWhole) setBetOpen(true);
   }
 
-  // What's selected on the canvas: one card (its id is in the address) or several.
-  const [selection, setSelection] = useState<string[]>(() => (selected ? [selected] : []));
-  const [seen, setSeen] = useState(selected);
-  if (selected !== seen) {
-    setSeen(selected);
-    if (selected && !(selection.length === 1 && selection[0] === selected)) setSelection([selected]);
+  // What's selected on the canvas: one card (its id is in the address) or several. A link to a card
+  // that isn't on the board (deleted, or a typo) selects nothing and says so, once.
+  const onBoard = (id: string) => isWidget(id) || ws.architecture.nodes.some((n) => n.id === id) || (ws.architecture.frames ?? []).some((f) => f.id === id);
+  const [selection, setSelection] = useState<string[]>(() => (selected && onBoard(selected) ? [selected] : []));
+  // A card that lands on the board after its link was opened (made since the board was read) is selected then.
+  const selectedOnBoard = Boolean(selected && onBoard(selected));
+  const [seen, setSeen] = useState({ selected, on: selectedOnBoard });
+  if (selected !== seen.selected || selectedOnBoard !== seen.on) {
+    setSeen({ selected, on: selectedOnBoard });
+    if (selected && selectedOnBoard && !(selection.length === 1 && selection[0] === selected)) setSelection([selected]);
     if (!selected && selection.length === 1) setSelection([]);
   }
+  const lostCard = selected && !selectedOnBoard ? selected : null;
+  const productName = offer?.name || ws.product;
+  // The board on screen may be older than the link: read it again, and say the card isn't there only if
+  // it still isn't a moment later.
+  useEffect(() => {
+    if (!lostCard) return;
+    onReload();
+    const t = window.setTimeout(() => {
+      toast.show(`No card “${lostCard}” on ${productName}'s board`);
+      onSelect(null);
+    }, 1500);
+    return () => window.clearTimeout(t);
+  }, [lostCard, productName, onSelect, onReload]);
   const current = selection.length === 1 ? (cards.find((c) => c.node.id === selection[0]) ?? null) : null;
   const many = selection.length > 1 ? cards.filter((c) => selection.includes(c.node.id)) : [];
 
@@ -340,7 +361,25 @@ export function ProductView({
   };
   const races = useRaces(ws.product, onReload, setError, serverStep);
   // A frame forked with one value changed (its step undoes like a race's), and shipped through its drawer.
-  const frameShip = useFrameShip({ ws, offer, onReload, onError: setError, onStep: serverStep, onFocus: (id) => canvas.current?.focus(id) });
+  // A fork's new frame, waiting to be on the board so it can be brought into view and selected.
+  const [frameToShow, setFrameToShow] = useState<string | null>(null);
+  // Frames just laid out, to bring into view together once they're on the board.
+  const [framesToShow, setFramesToShow] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!framesToShow) return;
+    const t = window.setTimeout(() => {
+      if (canvas.current?.showFrames(framesToShow)) setFramesToShow(null);
+    }, 120);
+    return () => window.clearTimeout(t);
+  }, [framesToShow, ws.architecture.frames]);
+  const frameShip = useFrameShip({ ws, offer, onReload, onError: setError, onStep: serverStep, onFocusFrame: setFrameToShow });
+  useEffect(() => {
+    if (!frameToShow) return;
+    const t = window.setTimeout(() => {
+      if (canvas.current?.focusFrame(frameToShow)) setFrameToShow(null);
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [frameToShow, ws.architecture.frames]);
   // A toast says what changed, with Undo; a quiet edit (a move, a rename) takes any toast
   // away, so an Undo button only ever undoes the latest edit.
   // `from`: the board this edit replaces, when it isn't the one on screen (going back from a replay).
@@ -505,6 +544,20 @@ export function ProductView({
     commit({ ...prod, ...(frames.length ? { frames } : {}), nodes: prod.nodes.map((n) => (cards[n.id] ? { ...n, at: cards[n.id] } : n)) }, "Tidied the board");
     const widgetMoves = Object.fromEntries(Object.entries(moves).filter(([id]) => isWidget(id)));
     if (Object.keys(widgetMoves).length) moveWidgets(widgetMoves);
+  };
+
+  // The first time a board with no frames opens: its cards go into the frames they belong in, the promise
+  // first (core/layout.ts firstLayout). It's quiet: no toast, since the person didn't do it, and Activity
+  // credits Tract. ⌘Z still takes it back as one step.
+  const firstLayoutNow = () => {
+    const kinds = new Map(ws.subjects.map((x) => [x.id, x.kind]));
+    const r = firstLayout(prod, (id) => kinds.get(id), { promise: Boolean(offer?.primaryPromise.trim()) });
+    const next: Architecture = { ...prod, frames: r.frames, nodes: [...r.added, ...prod.nodes.map((n) => (r.at[n.id] ? { ...n, at: r.at[n.id] } : n))] };
+    setHistory((h) => ({ undos: [...h.undos.slice(-49), { id: nextEntry(), before: prod, after: next, said: "Laid out the board", at: clock() }], redos: [] }));
+    // Board widgets nobody has placed sit right of the board, so they follow the new frames on their own.
+    void onChange(next, prod, FIRST_LAYOUT);
+    // The first look reads, not the whole board shrunk: the promise and who buys, at a size to read.
+    setFramesToShow(r.frames.slice(0, 2).map((f) => f.id));
   };
 
   // Claude's last change: keep it (the marks go solid), or undo it in one click; your own
@@ -709,8 +762,9 @@ export function ProductView({
     );
 
   // A comment: its words, and one button that hands them to Claude.
+  // Its own gutter, like the inspector's sections: the panel runs edge to edge.
   const noteBody = (n: ArchNode) => (ask: (instruction: string, asked?: string) => void, working: boolean) => (
-    <div className="space-y-3">
+    <div className="space-y-3 px-4">
       <p className={cn("text-sm whitespace-pre-wrap", n.label === NEW_LABEL.note ? "text-muted-foreground" : "text-foreground")}>{n.label === NEW_LABEL.note ? "Empty comment" : n.label}</p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" disabled={working || n.label === NEW_LABEL.note} onClick={() => ask(`A comment on "${labelOf(n.on ?? "")}" says: "${n.label}". Do what it asks, or answer it, using the board, the facts and the code. Change the board or suggest copy if that's what it takes.`, n.label)}>
@@ -1031,6 +1085,11 @@ export function ProductView({
     { id: "talk", label: "Conversation", run: () => setPop("talk") },
     { id: "note", label: "New comment", keys: "N", run: () => canvas.current?.place("note") },
     { id: "tidy", label: "Tidy into frames", run: () => canvas.current?.tidy() },
+    // Fork and Ship, by frame: the same as the controls over each frame's name.
+    ...(prod.frames ?? []).flatMap((f) => [
+      { id: `fork-frame-${f.id}`, label: `Fork the frame “${f.label}”: a copy beside it to try a different promise, price or offer`, run: () => frameShip.fork(f.id) },
+      { id: `ship-frame-${f.id}`, label: `Ship the frame “${f.label}”: save it to the file or open a pull request`, run: () => frameShip.setOpen(f.id) },
+    ]),
     { id: "history", label: "History: undo to any point", run: () => setHistoryOpen(true) },
     { id: "overview", label: "Overview: zoom out to each frame's totals", keys: "⌘−", run: () => canvas.current?.overview() },
     { id: "ask", label: "Ask Claude about what's selected", keys: "A", run: () => askAboutSelection() },
@@ -1260,6 +1319,21 @@ export function ProductView({
           </li>
         );
       })}
+      {(prod.frames ?? []).length > 0 && (
+        // Frames, with the same Fork and Ship as over a frame's name on the board.
+        <li className="min-w-0 space-y-3">
+          <h2 className="flex items-baseline gap-2 px-1 text-sm font-medium text-foreground">
+            Frames <span className="text-xs font-normal text-muted-foreground tabular-nums">{(prod.frames ?? []).length}</span>
+          </h2>
+          <ul className="space-y-2">
+            {(prod.frames ?? []).map((f) => (
+              <li key={f.id}>
+                <FrameRow frame={f} cards={prod.nodes.filter((n) => n.at && frameOf({ frames: prod.frames ?? [] }, n.at)?.id === f.id).length} ship={frameShip} onValue={(k, to) => setFrames((prod.frames ?? []).map((x) => (x.id === f.id ? { ...x, values: { ...x.values, [k]: to } } : x)), {})} />
+              </li>
+            ))}
+          </ul>
+        </li>
+      )}
       <li className="min-w-0 space-y-3">
         <h2 className="px-1 text-sm font-medium text-foreground">Copy on no card</h2>
         {chips(looseCopy, false)}
@@ -1540,6 +1614,11 @@ export function ProductView({
   // frames" does it by hand.
   const unsorted = wide && !replay && !catchingUp && !picturing && prod.nodes.length > 3 && !(prod.frames ?? []).length;
   const layoutKey = `tract:laid-out:${ws.product}`;
+  // The newest firstLayoutNow, for the timer below (it reads the board as it is when it fires).
+  const laysOut = useRef(firstLayoutNow);
+  useEffect(() => {
+    laysOut.current = firstLayoutNow;
+  });
   useEffect(() => {
     if (!unsorted) return;
     const key = layoutKey;
@@ -1559,7 +1638,7 @@ export function ProductView({
       } catch {
         return;
       }
-      canvas.current.tidy();
+      laysOut.current();
     }, 400);
     return () => window.clearTimeout(t);
   }, [unsorted, layoutKey]);
@@ -1682,7 +1761,8 @@ export function ProductView({
     );
   };
 
-  const canvasDim = dim;
+  // Thinking quiets the numbers: number cards fade back so comments and values lead. A lens (G) wins.
+  const canvasDim = dim ?? (think ? new Set(prod.nodes.filter((n) => n.kind !== "number").map((n) => n.id).concat(widgetItems.map((w) => w.id))) : null);
 
   // What floats over the selection: the actions you'd otherwise have to know the keys for.
   const selectionBar = (ids: string[]) => {
@@ -1880,7 +1960,7 @@ export function ProductView({
           </section>
         )}
         {claudeScope.length === 0 &&
-          (bet && !editingBet && (bet.says || bet.test?.pass) ? (
+          (bet && !editingBet && betWhole ? (
             // The bet's glance is its widget on the board; its detail opens here on demand, once.
             betOpen ? (
               <section aria-label="Bet detail" className="space-y-1.5">
@@ -1912,7 +1992,15 @@ export function ProductView({
                   <p className="text-xs text-muted-foreground">Or write your own below.</p>
                 </div>
               )}
-              <BetSentence key={ws.product} product={ws.product} bet={bet} onSaved={onReload} />
+              <BetSentence
+                key={ws.product}
+                product={ws.product}
+                bet={bet}
+                onSaved={(done) => {
+                  onReload();
+                  if (done) setEditingBet(false);
+                }}
+              />
               {editingBet && (
                 <Button size="sm" variant="ghost" onClick={() => setEditingBet(false)}>
                   Done
@@ -2033,7 +2121,7 @@ export function ProductView({
             <div className="absolute inset-0">
               {empty ? (
                 <div className="canvas-fill grid h-full place-items-center p-6">
-                  <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} onAdd={(st) => (st ? addValue(st.value, st.at) : setPlacing({ kind: "named", at: [0, 0] }))} />
+                  <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} promise={offer?.primaryPromise ?? ""} onReload={onReload} onAdd={(st) => (st ? addValue(st.value, st.at) : setPlacing({ kind: "named", at: [0, 0] }))} />
                 </div>
               ) : layout === "list" ? (
                 <BoardList
@@ -2267,15 +2355,32 @@ export function ProductView({
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
+        {/* ⌘K on a phone: every card, GTM, fact and command, Fork and Ship included. */}
+        <div className="flex shrink-0 items-center border-b border-border px-4 py-2">
+          <button type="button" aria-label="Find" onClick={() => setPalette(true)} className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-full bg-muted px-3.5 text-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-selection">
+            <Search className="size-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">Find a card, a frame or a command</span>
+          </button>
+        </div>
         {/* Every item that waits, the bet too (its Write it goes to the sentence just below), so the
             list's count is the one on the product's tab. */}
         <section aria-label="Waiting on you" className="shrink-0 space-y-2 border-b border-border px-4 py-4">
           <h2 className="px-1 text-sm font-medium text-muted-foreground">Needs you · {queue.length}</h2>
           <Decisions density="narrow" lead full={phoneOpen !== null} label="Waiting on you, most pressing first" product={ws.product} items={phoneQueue} bet={bet} proposal={ws.countProposal} actions={gateActions} onChanged={onReload} onOpen={(t) => setPhoneOpen(phoneOpen === t.id ? null : t.id)} empty="All clear. Nothing waits on you." />
         </section>
-        <div className="border-b border-border px-4 py-3">
-          <BetSentence key={ws.product} product={ws.product} bet={bet} onSaved={onReload} />
-        </div>
+        {(!betWhole || editingBet) && (
+          <div className="border-b border-border px-4 py-3">
+            <BetSentence
+              key={ws.product}
+              product={ws.product}
+              bet={bet}
+              onSaved={(done) => {
+                onReload();
+                if (done) setEditingBet(false);
+              }}
+            />
+          </div>
+        )}
         {/* A bet under test is counted on its card, on a phone too: "Count it" in the deck brings you here. */}
         {bet?.stage === "testing" && bet.says && (
           <div className="border-b border-border px-4 py-4">
@@ -2290,7 +2395,7 @@ export function ProductView({
             </AnimatePresence>
           </div>
         )}
-        {empty ? <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} onAdd={(st) => (st ? addValue(st.value, st.at) : setPlacing({ kind: "named", at: [0, 0] }))} /> : lists}
+        {empty ? <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} promise={offer?.primaryPromise ?? ""} onReload={onReload} onAdd={(st) => (st ? addValue(st.value, st.at) : setPlacing({ kind: "named", at: [0, 0] }))} /> : lists}
       </main>
       <Sheet open={Boolean(current)} onOpenChange={(o) => !o && select([])} title={current ? KIND_WORD[current.node.kind] : ""} className="max-w-md">
         {current && sheetThread(current)}
@@ -2298,6 +2403,8 @@ export function ProductView({
       <Sheet open={Boolean(asset) && !current} onOpenChange={(o) => !o && showAsset(null)} title={asset ? asset.title || KIND_LABEL[asset.kind] : ""} className="max-w-md">
         {asset && <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-3">{assetBody(asset)}</div>}
       </Sheet>
+      <ShipDrawer ws={ws} ship={frameShip} onReload={onReload} onError={setError} onCard={(id) => showCards([id])} onCheck={(frame) => runCheck({ frame }, "Checked the frame")} onCopy={(id) => showAsset(id)} />
+      <CommandPalette open={palette} onOpenChange={setPalette} items={paletteItems} commands={commands} hide={["waiting", "talk"]} />
       {undoDialog}
     </div>
   );

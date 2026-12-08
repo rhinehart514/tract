@@ -2,7 +2,9 @@
 // pulls a few at a time, an agent on one business never reading another's people, agent reads that
 // stay small, and alike decisions across products as one.
 
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { hookInstalled } from "../src/truth/start.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,6 +44,8 @@ beforeEach(async () => {
     cpSync(EXAMPLE, dir, { recursive: true });
     const f = join(dir, "strelva.tract");
     writeFileSync(f, readFileSync(f, "utf8").replace("product: strelva", `product: ${p}`));
+    // Git repos, so each has a commit check to set up.
+    execFileSync("git", ["init", "-q", dir]);
     await gtm.truth.register(dir);
     dirs[p] = dir;
   }
@@ -219,7 +223,10 @@ describe("alike decisions across products", () => {
 
   it("sets up the commit check for the products the person chose, in one step", async () => {
     const { createApp } = await import("../src/server/http.ts");
+    // Clinic's folder stopped being a git repo: it's skipped and named, the rest are done.
+    rmSync(join(dirs.clinic ?? "", ".git"), { recursive: true, force: true });
     const res = await createApp(gtm).request("/api/portfolio/commit-check", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ products: ["bakery", "clinic"] }) });
-    expect(await res.json()).toMatchObject({ done: [], skipped: [{ product: "bakery", why: "not a git repo" }, { product: "clinic", why: "not a git repo" }] });
+    expect(await res.json()).toEqual({ done: ["bakery"], skipped: [{ product: "clinic", why: "its folder isn't the top of a git repo" }] });
+    expect(hookInstalled(dirs.bakery ?? "")).toBe(true);
   });
 });

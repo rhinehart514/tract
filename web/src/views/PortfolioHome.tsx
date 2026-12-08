@@ -30,6 +30,7 @@ import { useMedia } from "@/hooks/useMedia";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { holdDecision, isHeld, saidOf, useHeld } from "@/lib/held";
+import { toast } from "@/components/ui/toast";
 import { keys } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { Decisions, fullOf, mainOf, shortOf, vouches } from "./Decisions";
@@ -125,7 +126,7 @@ function TowardTarget({ r }: { r: PortfolioRow }) {
 // How much of a product's go-to-market something measures: a bar and the steps, so a quiet product
 // never reads as a fine one.
 function Measured({ m }: { m: PortfolioRow["measured"] }) {
-  if (!m?.of) return <p className="text-muted-foreground">No board yet</p>;
+  if (!m?.of) return <p className="text-muted-foreground">{m?.cards ? "Nothing on it to measure yet" : "No board yet"}</p>;
   return (
     <div className="space-y-1.5">
       <span
@@ -237,7 +238,13 @@ export function PortfolioHome({
     if (d.group) {
       // One safe step for every product chosen (setup only); anything else opens to be decided one by one.
       if (d.batch === "commit-check" && chosen(d).length)
-        return run(d.id, () => api.commitCheckMany(chosen(d)));
+        return run(d.id, async () => {
+          const r = await api.commitCheckMany(chosen(d));
+          const name = (id: string) => summaries.find((p) => p.id === id)?.name ?? id;
+          if (r.done.length) toast.show(`Commits are checked in ${r.done.map(name).join(", ")} now`);
+          // What didn't take says so, by product, instead of a success that isn't one.
+          if (r.skipped.length) setError(`Couldn't turn it on for ${r.skipped.map((s) => `${name(s.product)} (${s.why})`).join(", ")}.`);
+        });
       return toggle(d.id);
     }
     const main = mainOf(d, d.product, betOf(d.product));
@@ -302,7 +309,8 @@ export function PortfolioHome({
       />
     );
 
-  const count = flat.length;
+  // One per row: a group ("2 products: check facts on every commit") is one decision, made in one step.
+  const count = decisions.length;
   const productCount = rows.length + broken.length;
 
   const header = (
@@ -323,7 +331,7 @@ export function PortfolioHome({
               onClick={() => setBudgetDraft(String(query.data.budget.daily))}
               className="text-sm text-muted-foreground tabular-nums outline-none hover:text-foreground focus-visible:underline"
             >
-              ${query.data.budget.spent.toFixed(2)} of $
+              Claude: ${query.data.budget.spent.toFixed(2)} of $
               {query.data.budget.daily.toFixed(2)} today
             </button>
           </Tooltip>

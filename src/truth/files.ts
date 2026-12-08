@@ -7,7 +7,7 @@
 import { localDay } from "../core/dates.ts";
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { Document, isMap, isSeq, parse } from "yaml";
 import { z } from "zod";
 import { AREAS, ASSET_KINDS, CHANNELS, CLAIM_KINDS, CONFIDENCES, type ClaimKind, type ClaimVersion, type Confidence, NODE_KINDS, RULE_KINDS, STAGES, SUBJECT_KINDS, type Audience, type Bet, type StrategyRule, type Subject, type SubjectKind } from "../core/types.ts";
@@ -346,8 +346,12 @@ export const newerFormat = (path: string, raw: unknown): void => {
 export const readDoc = (path: string): Tract => {
   let raw: unknown;
   try {
-    raw = parse(readFileSync(path, "utf8"));
+    const text = readFileSync(path, "utf8");
+    // An empty file (touched by hand, or cut short) says so plainly, not as a list of missing fields.
+    if (!text.trim()) throw new TruthError(`${basename(path)} is empty. Delete it and run \`tract init\` here, or put the file back from git.`);
+    raw = parse(text);
   } catch (e) {
+    if (e instanceof TruthError) throw e;
     throw new TruthError(`${path} isn't valid YAML: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
   }
   newerFormat(path, raw);

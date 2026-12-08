@@ -31,11 +31,15 @@ anything itself.
 
 ## Install
 
-You need Node 24.15 or newer.
+You need Node 24.15 or newer (`node --version` says which you have).
 
 ```bash
 npm install -g tract-gtm
+tract setup
 ```
+
+`tract setup` runs once per computer: it adds the tract MCP to Claude Code (and Codex, if you have it), puts
+Tract in Applications on a Mac, and turns on the morning digest. `tract doctor` checks it all later.
 
 And in Claude Code, the plugin (the MCP server plus a skill that tells Claude when to use it):
 
@@ -53,8 +57,9 @@ tract start
 
 Claude reads your code and drafts the file: the name, the promise, who it's for and facts tied to the code. It
 lays out your first board, checks each fact against the code and opens the board. Nothing it wrote counts until
-you've looked at it there. Without Claude Code, `tract start` writes the file from your README and
-`package.json` and tells you how to get Claude's draft.
+you've looked at it there. Without Claude Code, `tract start` writes the file from what your repo
+already says (the README's title and first paragraph, or `package.json`), leaves blank what it can't read, and
+tells you how to get Claude's draft.
 
 ## What's in the file
 

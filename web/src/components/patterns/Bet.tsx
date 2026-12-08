@@ -252,16 +252,13 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
         </header>
 
         <div className="space-y-1">
-          <div className="flex items-end gap-3" aria-label={pace ? paceWords(pace) : undefined} role={pace ? "group" : undefined}>
-            {never ? (
-              <p className="min-w-0 flex-1 text-base font-medium text-foreground">Not counted</p>
-            ) : (
+          <div className={cn("flex items-end gap-3", never && "hidden")} aria-label={pace ? paceWords(pace) : undefined} role={pace ? "group" : undefined}>
+            {never ? null : (
               <p className="min-w-0 flex-1 leading-none">
                 <span className={cn("text-2xl font-medium tracking-tight tabular-nums", dead ? "text-destructive" : "text-foreground")}>{byRef?.currency ? moneyWords(byRef.currency, n) : amount ? n.toLocaleString() : n}</span>
                 <span className="ml-1.5 text-sm text-muted-foreground tabular-nums">{of ? `of ${byRef?.currency ? moneyWords(byRef.currency, of) : of}${weekly ? " a week" : ""}` : weekly ? "a week" : "so far"}</span>
               </p>
             )}
-            {never && <p className="pb-0.5 text-sm text-muted-foreground">Too early</p>}
             {!never && (odds || verdictWord) && (
               <p className="pb-0.5 text-right leading-tight">
                 {odds && <span className="block text-sm font-medium text-foreground tabular-nums">{odds}</span>}
@@ -279,7 +276,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
           {!dead && !picking && (
             <div className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
               {auto && <span className="mt-[7px] size-1.5 shrink-0 animate-pulse rounded-full bg-success" aria-hidden="true" />}
-              <span className="min-w-0 flex-1 pt-1">{sourceWords}</span>
+              <span className="min-w-0 flex-1 pt-1">{never ? "Nothing counted yet." : sourceWords}</span>
               {auto ? (
                 <button type="button" disabled={busy} onClick={() => save({ ...typed, primary: "" })} className="shrink-0 pt-1 outline-none hover:text-foreground focus-visible:underline">
                   Count by hand
@@ -315,23 +312,19 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
                     </form>
                   ) : (
                     <>
-                      {never && (
-                        <button type="button" disabled={busy} onClick={() => save({ ...typed, count: { n: 0, on: todayIso() } })} className="flex h-7 items-center rounded-full px-3 font-medium text-foreground ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">
-                          It's 0 today
-                        </button>
-                      )}
+
                       {n > 0 && oneAtATime && (
                         <button type="button" disabled={busy} onClick={() => save({ ...typed, count: { n: n - 1, on: todayIso() } })} aria-label="One fewer" className="grid size-7 place-items-center rounded-full ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-selection disabled:opacity-45">
                           −
                         </button>
                       )}
-                      {oneAtATime && (
+                      {oneAtATime && !never && (
                         <button type="button" disabled={busy} onClick={() => save({ ...typed, count: { n: n + 1, on: todayIso() } })} className="flex h-7 items-center gap-1 rounded-full bg-muted px-3 font-medium text-foreground outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">
                           + 1 {of && !never ? "more" : ""}
                         </button>
                       )}
-                      <button type="button" disabled={busy} onClick={() => setSetting(never ? "" : String(n))} aria-label={weekly ? "Set this week's count" : "Set the count"} className={cn("h-7 outline-none disabled:opacity-45", oneAtATime ? "px-1 hover:text-foreground focus-visible:underline" : "flex items-center rounded-full bg-muted px-3 font-medium text-foreground hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection")}>
-                        {weekly ? "Set this week" : "Set"}
+                      <button type="button" disabled={busy} onClick={() => setSetting(never ? "" : String(n))} aria-label={weekly ? "Set this week's count" : "Set the count"} className={cn("h-7 outline-none disabled:opacity-45", oneAtATime && !never ? "px-1 hover:text-foreground focus-visible:underline" : "flex items-center rounded-full bg-muted px-3 font-medium text-foreground hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection")}>
+                        {never ? "Add a count" : weekly ? "Set this week" : "Set"}
                       </button>
                     </>
                   )}
@@ -380,9 +373,9 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
           </figure>
         )}
 
-        {(status || checkpoint) && (
+        {((status && !never) || checkpoint) && (
           <div className="space-y-1">
-            {status && (
+            {status && !never && (
               <p role="status" className={cn("text-xs leading-relaxed", odds ? "text-muted-foreground" : paceTone(pace?.verdict))}>
                 {status}
               </p>
@@ -436,7 +429,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
               </button>
             ))}
           </div>
-        ) : (
+        ) : never ? null : (
           <div role="group" aria-label="Your call" className="-mx-2 flex flex-wrap items-center justify-between gap-y-1 text-xs">
             {options.map((o) => (
               <button key={o.id} type="button" disabled={busy} onClick={o.run} aria-keyshortcuts={o.key} className="flex h-7 items-center gap-1.5 rounded-full px-2 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">

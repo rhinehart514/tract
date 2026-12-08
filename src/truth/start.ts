@@ -5,7 +5,7 @@
 // strategy doesn't crowd the code.
 
 import { spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 import { GtmError } from "../shared/errors.ts";
@@ -69,9 +69,28 @@ const settle = (dir: string, file: string): void => {
 // Checks what's being committed. Without tract on PATH it says so instead of passing quietly.
 const HOOK = `if command -v tract >/dev/null 2>&1; then tract check --staged || exit 1; else echo "tract isn't installed, so this commit's facts weren't checked." >&2; fi`;
 const OLD_HOOK = "if command -v tract >/dev/null 2>&1; then tract check || exit 1; fi";
+// Where git looks for this clone's hooks. A worktree or submodule has a .git file, not a folder, so the real
+// place comes from git itself (which also honours core.hooksPath). Null unless dir is the root of a git work tree:
+// a plain folder inside someone else's repo doesn't get that repo's hook.
+export const hooksDir = (dir: string): string | null => {
+  const r = spawnSync("git", ["-C", dir, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-path", "hooks"], { encoding: "utf8" });
+  if (r.status !== 0) return null;
+  const [top, hooks] = r.stdout.trim().split("\n");
+  if (!top || !hooks) return null;
+  const real = (p: string): string => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return p;
+    }
+  };
+  return real(top) === real(dir) ? hooks : null;
+};
+
 export const installHook = (dir: string): "added" | "already" | "no-git" => {
-  const hooks = join(dir, ".git", "hooks");
-  if (!existsSync(hooks) || !statSync(hooks).isDirectory()) return "no-git";
+  const hooks = hooksDir(dir);
+  if (!hooks) return "no-git";
+  if (!existsSync(hooks)) mkdirSync(hooks, { recursive: true });
   const hook = join(hooks, "pre-commit");
   const current = existsSync(hook) ? readFileSync(hook, "utf8") : "";
   // A hook from before --staged is brought up to date in place.
@@ -103,7 +122,9 @@ export const installMergeDriver = (dir: string): "added" | "already" | "no-git" 
 
 // Whether this clone's commits are checked: the pre-commit hook runs tract check.
 export const hookInstalled = (dir: string): boolean => {
-  const hook = join(dir, ".git", "hooks", "pre-commit");
+  const hooks = hooksDir(dir);
+  if (!hooks) return false;
+  const hook = join(hooks, "pre-commit");
   return existsSync(hook) && readFileSync(hook, "utf8").includes("tract check");
 };
 
@@ -205,9 +226,10 @@ export const readRepo = (dir: string): RepoSays => {
   const pkgName = typeof pkg.name === "string" ? pkg.name.replace(/^@[^/]+\//, "").trim() : "";
   if (readme.title) [says.name, says.from.name] = [readme.title, readmeFile ?? "README"];
   else if (pkgName) [says.name, says.from.name] = [pkgName, "package.json"];
+  // The README's own first paragraph is the tagline people read; package.json's description is the fallback.
   const description = typeof pkg.description === "string" ? line(pkg.description) : "";
-  if (description.split(" ").length >= 3) [says.promise, says.from.promise] = [promiseOf(description), "package.json"];
-  else if (readme.paragraph) [says.promise, says.from.promise] = [promiseOf(readme.paragraph), readmeFile ?? "README"];
+  if (readme.paragraph) [says.promise, says.from.promise] = [promiseOf(readme.paragraph), readmeFile ?? "README"];
+  else if (description.split(" ").length >= 3) [says.promise, says.from.promise] = [promiseOf(description), "package.json"];
   return says;
 };
 
@@ -249,9 +271,10 @@ export const startRepo = (dir: string, opts: { slug?: string; name?: string; dra
     tract: 1,
     product: slug,
     name,
-    promise: d ? line(d.promise) : (says?.promise ?? "Replace with the one thing you want every buyer to remember."),
-    buyer: d ? line(d.buyer) : "Who pays, in one line: role, size, situation.",
-    offer: d ? line(d.offer) : "What they get and what it costs.",
+    // What the repo doesn't say stays blank: never a placeholder sentence that reads as the product's own words.
+    promise: d ? line(d.promise) : (says?.promise ?? ""),
+    buyer: d ? line(d.buyer) : "",
+    offer: d ? line(d.offer) : "",
     audiences: d ? d.audiences.map((a) => ({ id: slugOf(a.id), who: line(a.who) })) : [],
     bet: { stage: "testing", says: "", primary: "", log: [] },
     facts: d ? d.claims.map((c) => ({ id: slugOf(c.id), says: line(c.text), proof: c.source.trim() })) : [],
