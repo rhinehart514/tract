@@ -105,6 +105,33 @@ describe("arrange_board", () => {
   });
 });
 
+describe("the thread's view of a change", () => {
+  it("history keeps what a changed card said, for before and after", async () => {
+    const r = await call("comment_on_board", { text: "First words" });
+    const next = structuredClone(await board());
+    next.nodes = next.nodes.map((n) => (n.id === r.comment ? { ...n, label: "Second words" } : n));
+    await gtm.truth.applyByAgent("alpha", next, "claude", "Reworded it");
+    const h = (await gtm.truth.history("alpha"))[0];
+    expect(h?.changed).toEqual([r.comment]);
+    expect(h?.was?.[r.comment]?.label).toBe("First words");
+  });
+
+  it("what an agent is writing streams into its progress, never into its steps", async () => {
+    const q = await gtm.requests.file("alpha", [], "Think", "Think");
+    await gtm.requests.start(q.id, "Claude");
+    await gtm.requests.progress(q.id, "Reading the board");
+    await gtm.requests.say(q.id, "The waitlist has no way");
+    await gtm.requests.say(q.id, "The waitlist has no way to pay yet.");
+    let now = await gtm.requests.get(q.id);
+    expect(now.progress).toBe("The waitlist has no way to pay yet.");
+    expect(now.steps).toEqual(["Reading the board"]);
+    await gtm.requests.resolve(q.id, "Done.");
+    await gtm.requests.say(q.id, "late");
+    now = await gtm.requests.get(q.id);
+    expect(now.progress).not.toBe("late");
+  });
+});
+
 describe("comment_on_board", () => {
   it("puts a note by Claude just right of the card, as a change the person can keep or undo", async () => {
     const home = await card("home");

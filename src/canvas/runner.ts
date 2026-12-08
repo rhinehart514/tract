@@ -601,6 +601,8 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       canUseTool: gate(allowed, onDenied, spec.policy),
       hooks,
       outputFormat: { type: "json_schema", schema: spec.schema },
+      // A board run's words stream into the thread as Claude writes them.
+      includePartialMessages: spec.kind === "board",
       persistSession: false,
     };
   };
@@ -654,7 +656,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
     }
   };
 
-  // Steps from the stream: each tool call said plainly, text as "Thinking".
+  // Steps from the stream: each tool call said plainly (a code change's text as "Thinking").
   const toolUses = (m: SDKMessage): { name: string; id: string }[] =>
     m.type === "assistant" ? m.message.content.flatMap((c) => (c.type === "tool_use" || c.type === "mcp_tool_use" ? [{ name: c.name, id: c.id }] : [])) : [];
   const saidText = (m: SDKMessage): boolean => m.type === "assistant" && m.message.content.some((c) => c.type === "text" && c.text.trim().length > 0);
@@ -674,16 +676,33 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       steps = steps.then(() => requests.progress(request.id, text)).catch(() => undefined);
     };
     const onDenied = (tool: string) => step(`Blocked ${tool.split("__").pop() ?? tool}: not allowed`);
+    // What Claude is writing, a few times a second at most: the thread shows it as it comes.
+    let words = "";
+    let saidAt = 0;
+    const say = (force = false) => {
+      if (!words.trim() || (!force && Date.now() - saidAt < 250)) return;
+      saidAt = Date.now();
+      const said = words;
+      steps = steps.then(() => requests.say(request.id, said)).catch(() => undefined);
+    };
     drive(
       spec,
       abort,
       (m) => {
+        if (m.type === "stream_event") {
+          if (m.event.type === "message_start") words = "";
+          if (m.event.type === "content_block_delta" && m.event.delta.type === "text_delta") {
+            words += m.event.delta.text;
+            say();
+          }
+          return;
+        }
         for (const t of toolUses(m)) {
           step(labelOf(t.name, open));
           if (confirm && t.name === confirm) callId = t.id;
         }
         if (confirm && callId && toolResults(m).some((r) => r.id === callId && !r.error)) step(SAVED_IN_GMAIL);
-        if (saidText(m)) step("Thinking");
+        if (saidText(m)) say(true);
       },
       onDenied,
     )

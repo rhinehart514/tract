@@ -25,7 +25,6 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { toast, Toaster } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
-import { Conversation } from "../AgentThread";
 import { Gate, type GateActions } from "../Gate";
 import { Above, AboveLine } from "../board/Bar";
 import { cardTag } from "../board/lanes";
@@ -35,7 +34,7 @@ import { CardPanel, type CardEdits } from "../story/CardPanel";
 import { nextFor, placeClaims } from "../story/plain";
 import { StoryCard, type Card } from "../story/StoryCard";
 import { BetCard } from "@/components/patterns/Bet";
-import { Thread } from "../board/Thread";
+import { Thread, Turns } from "../board/Thread";
 import { ProofLine, Tracked } from "../things/Live";
 import { assets, bet, claims, drafting, draftWaiting, empty, outUntrue, LONG_LABEL, nodes, requests, unanswered, waiting, ws } from "./fixtures";
 
@@ -337,8 +336,8 @@ export function Gallery() {
             <State label="Bet, 3 of 10 with days left" className="max-w-[360px]">
               <BetCard product="strelva" gtm="Agencies first" bet={{ ...bet, says: "Agency owners pay $49/mo for owner approval", test: { by: "2027-01-05", pass: "10 paying agencies" }, count: { n: 3, on: "2026-12-01" }, tally: [{ on: "2026-11-24", n: 1 }, { on: "2026-12-01", n: 3 }], checkpoints: [{ by: "2026-12-28", atLeast: 5 }] }} onChanged={noop} onEdit={noop} />
             </State>
-            <State label="The thread" className="max-w-[380px] overflow-hidden rounded-panel bg-background">
-              <div className="flex h-[440px] flex-col">
+            <State label="The thread" className="max-w-[380px]">
+              <div className="flex h-[440px] flex-col overflow-hidden rounded-panel bg-background">
                 <Thread
                   requests={[{ id: 1, product: "strelva", branch: "", selection: [], instruction: "Put the rival next to who it competes for", asked: "Put the rival next to who it competes for", status: "done", progress: "", steps: ["Reading the board", "Checking the rivals", "Arranging the board"], agent: "Claude", response: "Moved the rival beside the agencies it competes for.", createdAt: "2026-12-04T10:00:00Z", costUsd: 0.04, durationMs: 38000, model: "" }]}
                   runs={[]}
@@ -420,12 +419,12 @@ export function Gallery() {
             </State>
             <State label="Conversation: done, running, failed">
               <Above id="g-talk" title="Strelva" onClose={noop}>
-                <Conversation requests={requests} arch={ws.architecture} runner={ws.runner} onChanged={noop} onError={noop} />
+                <Turns requests={requests} arch={ws.architecture} runner={ws.runner} onChanged={noop} onError={noop} />
               </Above>
             </State>
             <State label="Conversation: an ask with no agent connected">
               <Above id="g-talk-none" title="Strelva" onClose={noop}>
-                <Conversation requests={[unanswered]} arch={ws.architecture} runner={null} onChanged={noop} onError={noop} />
+                <Turns requests={[unanswered]} arch={ws.architecture} runner={null} onChanged={noop} onError={noop} />
               </Above>
             </State>
           </div>

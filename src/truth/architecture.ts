@@ -186,7 +186,8 @@ export const arrangeByAgent = (file: string, a: Arrangement, by: string, why: st
 
 export const listHistory = (file: string): BoardChange[] =>
   readDoc(file)
-    .history.map((h): BoardChange => ({ at: h.at, by: h.by, why: h.why, added: h.added, changed: h.changed, removed: h.removed, kept: h.kept, ...(h.lines?.length ? { lines: h.lines } : {}), ...(h.moved?.length ? { moved: h.moved } : {}), ...(h.settled ? { settled: true as const } : {}), ...(h.run ? { run: h.run } : {}) }))
+    .history.map((h): BoardChange => ({ at: h.at, by: h.by, why: h.why, added: h.added, changed: h.changed, removed: h.removed, kept: h.kept, ...(h.lines?.length ? { lines: h.lines } : {}), ...(h.moved?.length ? { moved: h.moved } : {}),
+      ...(h.changed.length ? { was: Object.fromEntries((h.board.nodes as ArchNode[]).filter((n) => h.changed.includes(n.id)).map((n) => [n.id, { label: n.label, ...(n.notes ? { notes: n.notes } : {}) }])) } : {}), ...(h.settled ? { settled: true as const } : {}), ...(h.run ? { run: h.run } : {}) }))
     .reverse();
 
 // Keep one of Claude's changes: it stays undoable, but no window marks its cards any more.

@@ -4,7 +4,7 @@
 // bottom: what it is, the next move (run by Claude, live while it works), whether it's working,
 // where it sits on the board, the buyers' own words, the facts that prove it, its copy, what
 // people and agents did to it, and its properties folded at the foot. The conversation with
-// Claude sits below (AgentThread).
+// Claude sits below (Turns and Composer).
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, ChevronRight, CornerDownLeft, Route, X } from "lucide-react";

@@ -18,7 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { agoWords, api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { unquote } from "@core/claimtext.ts";
-import { Cost } from "@/views/AgentThread";
+import { costOf } from "@/views/board/Thread";
 
 export const KIND_LABEL: Record<AssetKind, string> = { hero: "Homepage hero", pricing: "Pricing", page: "Page", post: "Post", email: "Email", changelog: "Changelog" };
 const TITLE_LABEL: Record<AssetKind, string | null> = { hero: "Headline", pricing: "Heading", page: "Title", post: null, email: "Subject", changelog: null };
@@ -745,7 +745,7 @@ function ClaudeCheck({ id, text, requests, onAsk, onVerdict }: { id: string; tex
         <div className="rounded-panel bg-surface p-3.5 text-sm ring-1 ring-border">
           <p className="text-muted-foreground">{wordsIn(done.instruction) !== words ? "Claude read an earlier version:" : "Claude read it against your facts:"}</p>
           <p className="mt-1 whitespace-pre-wrap text-foreground">{done.response}</p>
-          <Cost r={done} />
+          {costOf(done) && <p className="mt-1 text-xs text-muted-foreground tabular-nums">Cost {costOf(done)}</p>}
         </div>
       )}
       {last?.status === "failed" && <p className="text-sm text-destructive">{last.response || "Claude couldn't check it."}</p>}

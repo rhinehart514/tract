@@ -440,18 +440,19 @@ test("an agent's run from any harness lands live: the run, the feed, a number th
     // It shows without a reload: the numbers strip flags the drop (41 to 22 is more than chance) and says which change came before it.
     await expect(page.getByRole("region", { name: "Numbers" }).getByText(/down 46%, after Codex's change/)).toBeVisible({ timeout: 8000 });
     await expect(page.getByRole("button", { name: /^To look at:/ })).toBeVisible();
-    await page.getByRole("tab", { name: /Activity · 1/ }).click();
-    const run = page.getByRole("article", { name: "Run by Codex" });
-    await expect(run.getByText("“make agents the front door”")).toBeVisible();
-    await expect(run.getByText("Added 2")).toBeVisible();
+    // The run is in the thread, as Codex's, with what it did to the board.
+    const run = page.getByRole("list", { name: "Thread" }).getByRole("listitem").filter({ hasText: "Codex" }).filter({ hasText: "make agents the front door" });
+    await expect(run.getByText("Added 2 cards")).toBeVisible();
+    await page.getByRole("tab", { name: "Activity" }).click();
     await expect(page.getByRole("region", { name: "Every write" }).getByText(/added “Change receipt”/)).toBeVisible();
     // Checkpoints aren't in the default panel: ⌘K brings them in.
     await command(page, "Checkpoints");
     await expect(page.getByRole("region", { name: "Checkpoints" }).getByText("Before agents")).toBeVisible();
     // Kept as one: both changes in the run settle.
-    await run.getByRole("button", { name: "Keep the run" }).click();
+    await page.getByRole("tab", { name: "Claude" }).click();
+    await run.getByRole("button", { name: "Keep", exact: true }).click();
     await expect.poll(() => (readFileSync(FILE, "utf8").match(/settled: true/g) ?? []).length, { timeout: 5000 }).toBeGreaterThanOrEqual(2);
-    await expect(run).toBeHidden();
+    await expect(run.getByRole("button", { name: "Keep", exact: true })).toBeHidden();
   } finally {
     for (const t of ["activity", "agent_runs", "checkpoints", "product_settings", "signal_readings"]) await gtm.store.run(`delete from ${t} where product = 'strelva'`);
     await gtm.close();

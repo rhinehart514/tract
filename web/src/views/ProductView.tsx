@@ -7,7 +7,7 @@
 // product, and what it's betting. Below 1024px it stacks into lists.
 
 import { AnimatePresence } from "motion/react";
-import { ArrowUp, ChevronDown, Globe, Handshake, LayoutGrid, Layers, MessageCircle, MousePointerClick, Plus, Radio, Repeat, Search, Shield, Undo2, Users, X } from "lucide-react";
+import { ChevronDown, Globe, Handshake, Layers, MessageCircle, MousePointerClick, Plus, Radio, Repeat, Search, Shield, Undo2, Users, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMedia } from "@/hooks/useMedia";
 import { useKeys } from "@/hooks/useKeys";
@@ -25,7 +25,7 @@ import { awayLongEnough, CatchUp, lastSeen, LOOKED_MS, markSeen, sinceWords, typ
 import { CommandPalette, type PaletteItem } from "./board/CommandPalette";
 import { ActivityPanel, ChecksPanel, ChecksPill, NumbersStrip, ReplayBar, useNotify } from "./board/Watch";
 import { BetCard } from "@/components/patterns/Bet";
-import { Thread, type LocalLine, type Sending, type Suggestion } from "./board/Thread";
+import { Thread, Turns, type LocalLine, type Sending, type Suggestion } from "./board/Thread";
 
 // Each ask sent from this window, counted, so the one just sent can be told from the rest.
 let sent = 0;
@@ -58,7 +58,8 @@ import { api } from "@/lib/api";
 import { amount } from "@/lib/arch";
 import { leadOf } from "@core/noise.ts";
 import { cn, plural } from "@/lib/utils";
-import { AgentThread, Conversation } from "./AgentThread";
+import { AgentThread } from "./AgentThread";
+import { Composer, type Mentionable } from "./board/Composer";
 import { Gate, mainOf } from "./Gate";
 import { ADD_KINDS, AssetChip, AssetPanel, KIND_LABEL, newAssetId } from "./story/AssetPanel";
 import { BetSentence } from "./story/BetSentence";
@@ -846,7 +847,7 @@ export function ProductView({
             {cardBody(current)((i, asked) => void askAbout([current.node.id], i, asked ?? ""), busy)}
             {talk.length > 0 && (
               <section aria-label="Conversation" className="space-y-3 border-t border-border px-4 pt-4">
-                <Conversation requests={talk} arch={prod} runner={ws.runner} onChanged={onReload} onError={setError} />
+                <Turns requests={talk} arch={prod} runner={ws.runner} onChanged={onReload} onError={setError} />
               </section>
             )}
           </div>
@@ -974,7 +975,6 @@ export function ProductView({
     select(here);
     canvas.current?.focus(here[0] ?? "");
   };
-  const waitingRuns = ws.runs.filter((r) => !r.settled && r.changes.length).length;
   const startReplay = () => {
     api.replay(ws.product).then(
       (snaps) => {
@@ -996,10 +996,7 @@ export function ProductView({
   const activityPanel = (
     <ActivityPanel
       ws={ws}
-      busy={undoing || keeping !== null}
       onCard={showCards}
-      onKeepRun={(run) => void api.keepRun(ws.product, run).then(onReload, (e: Error) => setError(e.message))}
-      onUndoRun={(run) => void api.undoRun(ws.product, run).then(onReload, (e: Error) => setError(e.message))}
       checkpoints={checkpointsShown}
       onHistory={() => setHistoryOpen(true)}
       onTrust={(on) => void api.setTrust(ws.product, on).then(onReload, (e: Error) => setError(e.message))}
@@ -1090,15 +1087,16 @@ export function ProductView({
       return [...l, { id: `${at}`, at, text: said }].slice(-20);
     });
   };
-  const onAsk = (text: string) => {
-    const cmd = asset ? null : boardCommand(text, COLUMNS.map((c) => c.title));
-    if (cmd) {
-      runCommand(cmd);
-      return Promise.resolve();
-    }
-    if (asset) return askAbout(asset.card ? [asset.card] : [], `About the copy "${asset.id}" (get_assets): ${text}`, text);
+  // `named`: cards and sections picked with @ (a section names its cards). `stop`: end the run in flight first.
+  const onAsk = async (text: string, named: string[] = [], stop = false) => {
+    const cmd = asset || named.length ? null : boardCommand(text, COLUMNS.map((c) => c.title));
+    if (cmd) return runCommand(cmd);
+    if (stop) await Promise.all(ws.requests.filter((r) => r.status === "running").map((r) => api.cancelRequest(r.id)));
+    const sections = named.flatMap((id) => (id.startsWith("section:") ? sectionNodes(Number(id.slice(8))).map((n) => n.id) : []));
+    const cards = [...new Set([...named.filter((id) => !id.startsWith("section:")), ...sections])];
+    if (asset) return askAbout([...new Set([...(asset.card ? [asset.card] : []), ...cards])], `About the copy "${asset.id}" (get_assets): ${text}`, text);
     if (selection.length !== 1) setPop("talk");
-    return askAbout(selection, text, text);
+    return askAbout([...new Set([...selection, ...cards])], text, text);
   };
 
   const trail = last && !settled && (
@@ -1360,7 +1358,7 @@ export function ProductView({
       requests={scopeOf(ws.requests, [c.node.id])}
       arch={prod}
       selection={[c.node.id]}
-      onClearSelection={() => select([])}
+      candidates={mentionable}
       onChanged={onReload}
       placeholder={c.node.kind === "note" ? "Ask about this note" : `Ask about ${c.node.label}`}
       rundown={cardBody(c)}
@@ -1989,69 +1987,35 @@ export function ProductView({
 
   const suggested = offer ? suggestBet(offer, new Date(now)) : null;
   // The box to ask Claude: at the foot of the Claude tab, and of an open card, which is where you ask about it.
-  // What an ask is about, in the box's foot: the whole board, or what's selected (× asks about the board).
-  const scopeLabel = (id: string): { label: string; area: string | null } => {
-    const n = prod.nodes.find((x) => x.id === id);
-    const a = n ? areaOf(n) : null;
-    if (n) return { label: n.label, area: a ? AREA_BG[a] : null };
-    if (id.startsWith("claim:")) return { label: offer?.claims.find((c) => c.id === id.slice(6))?.text ?? id.slice(6), area: null };
-    if (id.startsWith("asset:")) return { label: ws.assets.find((a) => a.id === id.slice(6))?.title || "Copy", area: null };
-    if (id.startsWith("subject:")) return { label: ws.subjects.find((x) => x.id === id.slice(8))?.name ?? id, area: null };
-    return { label: id, area: null };
-  };
-  const scoped = asset ? [`asset:${asset.id}`] : selection;
+  // What @ can name: every card, and each section by name.
+  const mentionable: Mentionable[] = [
+    ...COLUMNS.map((c, col) => ({ id: `section:${col}`, label: c.title, section: true })),
+    ...prod.nodes.filter((n) => n.label.trim()).map((n) => {
+      const a = areaOf(n);
+      return { id: n.id, label: n.label, dot: a ? AREA_BG[a] : null };
+    }),
+  ];
+  // What an ask is about already, in the box's foot: what's selected, or the copy that's open.
+  const scope: Mentionable[] = asset
+    ? [{ id: `asset:${asset.id}`, label: asset.title || KIND_LABEL[asset.kind] }]
+    : selection.map((id) => mentionable.find((m) => m.id === id) ?? { id, label: id.startsWith("claim:") ? (offer?.claims.find((c) => c.id === id.slice(6))?.text ?? "A sentence") : id });
   const talked = ws.requests.length > 0 || sending.length > 0;
   const composer = (
-    <form
-      className="p-3 pt-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const t = ask.trim();
-        if (!t) return;
+    <Composer
+      id={BAR_INPUT}
+      value={ask}
+      onChange={setAsk}
+      placeholder={selection.length === 0 ? (talked ? "Ask a follow-up, or say “tidy”" : "Ask Claude anything, or say “tidy” or “flow”") : selection.every((id) => id.startsWith("claim:")) ? (selection.length === 1 ? "Ask about this sentence" : `Ask about these ${selection.length} sentences`) : placeholder.replace(", or / for anything", "")}
+      scope={scope}
+      onClearScope={() => (asset ? showAsset(null) : select([]))}
+      candidates={mentionable}
+      busy={busy}
+      onSend={(t, named, stop) => {
         askToNotify();
         setAsk("");
-        void onAsk(t);
+        void onAsk(t, named, stop);
       }}
-    >
-      <div className="rounded-[16px] bg-background shadow-card ring-1 ring-border transition-shadow focus-within:ring-selection/60">
-        <textarea
-          id={BAR_INPUT}
-          value={ask}
-          onChange={(e) => setAsk(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              e.currentTarget.form?.requestSubmit();
-            }
-          }}
-          rows={1}
-          placeholder={selection.length === 0 ? (talked ? "Ask a follow-up, or say “tidy”" : "Ask Claude anything, or say “tidy” or “flow”") : selection.every((id) => id.startsWith("claim:")) ? (selection.length === 1 ? "Ask about this sentence" : `Ask about these ${selection.length} sentences`) : placeholder.replace(", or / for anything", "")}
-          aria-label="Ask Claude"
-          className="field-sizing-content block max-h-40 min-h-[48px] w-full resize-none bg-transparent px-3.5 pt-3 text-[13px] leading-snug text-foreground outline-none placeholder:text-muted-foreground"
-        />
-        <div className="flex items-center gap-2 px-2 pt-1 pb-2">
-          {scoped.length === 0 ? (
-            <span className="flex h-6 items-center gap-1.5 rounded-full px-2 text-[11px] text-muted-foreground ring-1 ring-border">
-              <LayoutGrid className="size-3" aria-hidden="true" />
-              Whole board
-            </span>
-          ) : (
-            <span className="flex h-6 max-w-[60%] min-w-0 items-center gap-1.5 rounded-full bg-selection/10 pr-1 pl-2 text-[11px] text-foreground">
-              {scopeLabel(scoped[0] ?? "").area && <span className={cn("size-1.5 shrink-0 rounded-full", scopeLabel(scoped[0] ?? "").area)} aria-hidden="true" />}
-              <span className="truncate">{scopeLabel(scoped[0] ?? "").label}</span>
-              {scoped.length > 1 && <span className="shrink-0 text-muted-foreground">+{scoped.length - 1}</span>}
-              <button type="button" aria-label="Ask about the whole board" onClick={() => (asset ? showAsset(null) : select([]))} className="grid size-4 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
-                <X className="size-2.5" />
-              </button>
-            </span>
-          )}
-          <span className="ml-auto truncate text-[11px] text-muted-foreground">{busy ? "Claude is working · ↵ queues" : ask.trim() ? "↵ to send" : ""}</span>
-          <Button type="submit" size="icon" disabled={!ask.trim()} className="size-7 shrink-0 rounded-full" aria-label="Send">
-            <ArrowUp />
-          </Button>
-        </div>
-      </div>
-    </form>
+    />
   );
   // Where to start (the Claude tab with nothing selected). Writing the bet has its own section.
   const start = ws.waiting[0] && ws.waiting[0].id !== "bet" ? ws.waiting[0] : null;
@@ -2451,7 +2415,7 @@ export function ProductView({
                 <div role="tablist" aria-label="Right panel" className="flex shrink-0 items-center gap-5 border-b border-border px-4">
                   {tabBtn("claude", "Claude")}
                   {editor && tabBtn("card", asset ? "Copy" : current?.node.kind === "note" ? "Note" : "Card")}
-                  {tabBtn("activity", waitingRuns ? `Activity · ${waitingRuns}` : "Activity")}
+                  {tabBtn("activity", "Activity")}
                 </div>
                 {shownTab === "card" && editor ? (
                   <div className="flex min-h-0 flex-1 flex-col">

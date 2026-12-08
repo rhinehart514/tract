@@ -77,7 +77,10 @@ As of PR #43, December 2026 ([adr 0019](adr/0019-one-board-five-sections.md)):
     what you asked, Claude's steps on a rail and its answer, and what each run did to the board with
     Undo and Keep. Runs from a terminal agent and changes in no run show there too. Your message shows
     the moment you press Enter. With nothing in it, suggestions for where the product is.
-  - The ask box sits at the foot of both Claude and Card, its scope chip saying what it's about.
+  - The ask box (`board/Composer.tsx`) sits at the foot of Claude, Card and a phone's card sheet: @ names
+    a card or a section, its scope chip says what it's about, ⌘↵ stops the run and sends. A board run's
+    words stream into the request's `progress` as Claude writes them (`includePartialMessages`,
+    `requests.say`), and a board change carries `was`, each changed card's old words, for Before and after.
     Short layout commands ("flow", "tidy", "zoom to market", `src/core/boardcommand.ts`) run in the
     app and leave a line in the thread; anything else goes to Claude, which moves cards and sections
     with `arrange_board` (undo puts every card back, the person's too).

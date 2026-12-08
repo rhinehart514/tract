@@ -16,6 +16,8 @@ export interface AgentRequests {
   list(product?: string, status?: AgentRequest["status"]): Promise<AgentRequest[]>;
   start(id: number, agent: string): Promise<AgentRequest>;
   progress(id: number, text: string): Promise<void>;
+  // What the agent is saying right now, as it writes it: its progress line, not a step.
+  say(id: number, text: string): Promise<void>;
   // show_working: what an agent is doing on a request and the cards it's on now, open or running.
   working(id: number, on: string[], doing: string): Promise<AgentRequest>;
   // show_working without a request: a short-lived line per product and agent, and the fresh ones.
@@ -102,6 +104,9 @@ export const createAgentRequests = (db: Sql): AgentRequests => {
         const step = text.slice(0, 200);
         await db.run("update agent_requests set progress = ?, steps = ? where id = ?", step, JSON.stringify(withStep(r.steps, step)), id);
       }),
+    say: async (id, text) => {
+      await db.run("update agent_requests set progress = ? where id = ? and status = 'running'", text.slice(-600), id);
+    },
     // Open or running: an agent over MCP answers an open request without starting it, and its cursor
     // still says where it is. The step goes in the log as progress's does.
     working: (id, on, doing) =>

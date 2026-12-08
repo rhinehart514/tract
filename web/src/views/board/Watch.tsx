@@ -9,7 +9,7 @@
 
 import { Bot, Eye, CircleCheck, CircleX, FileWarning, Pause, Play, TriangleAlert, User, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { ActivityEntry, AgentRequest, AgentRun, ArchNode, Bet, GtmCheck, GtmChecks, Reading, Snapshot, Workspace } from "@core/types.ts";
+import type { ActivityEntry, ArchNode, Bet, GtmCheck, GtmChecks, Reading, Snapshot, Workspace } from "@core/types.ts";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
@@ -229,75 +229,18 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
   );
 }
 
-function RunCard({ run, nodes, onCard, onKeep, onUndo, busy }: { run: AgentRun; nodes: ArchNode[]; onCard: (ids: string[]) => void; onKeep: () => void; onUndo: () => void; busy: boolean }) {
-  const label = (id: string) => nodes.find((n) => n.id === id)?.label ?? id;
-  const rows: [string, string[], string][] = [
-    ["Added", run.added, "text-success"],
-    ["Changed", run.changed, "text-foreground"],
-    ["Removed", run.removed, "text-destructive"],
-  ];
-  return (
-    <article aria-label={`Run by ${run.agent}`} className="space-y-3 rounded-[16px] bg-background p-3.5 shadow-card ring-1 ring-border/60">
-      <header className="flex items-start gap-2">
-        <WhoIcon who={run.agent} />
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-foreground">{run.prompt ? `“${run.prompt}”` : "No prompt named"}</p>
-          <p className="text-xs text-muted-foreground">
-            {run.agent} · {run.changes.length} change{run.changes.length === 1 ? "" : "s"} · {ago(run.lastAt) === "now" ? "just now" : `${ago(run.lastAt)} ago`}
-          </p>
-        </div>
-      </header>
-      <dl className="space-y-1.5">
-        {rows
-          .filter(([, ids]) => ids.length)
-          .map(([what, ids, tone]) => (
-            <div key={what} className="flex gap-2 text-xs">
-              <dt className={cn("w-16 shrink-0", tone)}>
-                {what} {ids.length}
-              </dt>
-              <dd className="flex min-w-0 flex-wrap gap-1">
-                {ids.slice(0, 5).map((id) => (
-                  <button key={id} type="button" onClick={() => onCard([id])} disabled={what === "Removed"} className="max-w-[16ch] truncate rounded-[6px] bg-muted px-1.5 py-0.5 text-foreground outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection disabled:line-through disabled:opacity-70">
-                    {label(id)}
-                  </button>
-                ))}
-                {ids.length > 5 && <span className="text-muted-foreground">+{ids.length - 5}</span>}
-              </dd>
-            </div>
-          ))}
-        {!run.added.length && !run.changed.length && !run.removed.length && <p className="text-xs text-muted-foreground">{run.lines[0]?.said ?? "Nothing left on the board from it."}</p>}
-      </dl>
-      {!run.settled && run.changes.length > 0 && (
-        <div className="flex items-center justify-end gap-1.5">
-          <Button size="sm" variant="ghost" onClick={onUndo} disabled={busy}>
-            Undo the run
-          </Button>
-          <Button size="sm" onClick={onKeep} disabled={busy}>
-            Keep the run
-          </Button>
-        </div>
-      )}
-    </article>
-  );
-}
-
 export function ActivityPanel({
   ws,
   onCard,
-  onKeepRun,
-  onUndoRun,
   checkpoints = false,
   onTrust,
   onSaveCheckpoint,
   onRestoreCheckpoint,
   onAsk,
   onHistory,
-  busy,
 }: {
   ws: Workspace;
   onCard: (ids: string[]) => void;
-  onKeepRun: (run: string) => void;
-  onUndoRun: (run: string) => void;
   // Checkpoints show only when asked for (⌘K: Checkpoints), with the name box ready; replay is ⌘K's too.
   checkpoints?: boolean;
   onTrust: (on: boolean) => void;
@@ -305,17 +248,13 @@ export function ActivityPanel({
   onRestoreCheckpoint: (id: number, name: string) => void;
   onAsk: (cards: string[], instruction: string, asked: string) => void;
   onHistory: () => void;
-  busy: boolean;
 }) {
   const nodes = ws.architecture.nodes;
-  const waiting = ws.runs.filter((r) => !r.settled && r.changes.length);
-  const done = ws.runs.filter((r) => r.settled || !r.changes.length).slice(0, 4);
   // Cards that changed four or more times today: usually a sign the ask behind them is under-specified.
   const hot = Object.entries(ws.heat)
     .filter(([id, n]) => n >= 4 && nodes.some((x) => x.id === id))
     .sort((a, b) => b[1] - a[1])
     .slice(0, 3);
-  const asks = ws.requests.filter((r) => r.status === "open" || r.status === "running");
   const [naming, setNaming] = useState<string | null>(checkpoints ? "" : null);
   return (
     <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
@@ -329,16 +268,6 @@ export function ActivityPanel({
           History
         </Button>
       </div>
-
-      {waiting.length > 0 && (
-        <Section title={`Waiting on you · ${waiting.length} run${waiting.length === 1 ? "" : "s"}`}>
-          <div className="space-y-2.5">
-            {waiting.map((r) => (
-              <RunCard key={r.id} run={r} nodes={nodes} onCard={onCard} onKeep={() => onKeepRun(r.id)} onUndo={() => onUndoRun(r.id)} busy={busy} />
-            ))}
-          </div>
-        </Section>
-      )}
 
       {hot.length > 0 && (
         <Section title="Keeps changing">
@@ -360,20 +289,6 @@ export function ActivityPanel({
                 </li>
               );
             })}
-          </ul>
-        </Section>
-      )}
-
-      {asks.length > 0 && (
-        <Section title={`Asks in flight · ${asks.length}`}>
-          <ul className="space-y-1">
-            {asks.map((r: AgentRequest) => (
-              <li key={r.id} className="flex items-center gap-2 px-2.5 py-1 text-sm">
-                <span className={cn("size-1.5 shrink-0 rounded-full", r.status === "running" ? "animate-pulse bg-selection" : "bg-muted-foreground/40")} aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate text-foreground">{r.asked || r.instruction}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">{r.status === "running" ? "working" : "queued"}</span>
-              </li>
-            ))}
           </ul>
         </Section>
       )}
@@ -416,22 +331,6 @@ export function ActivityPanel({
           </div>
         )}
       </section>
-
-      {done.length > 0 && (
-        <Section title="Earlier runs">
-          <ul className="space-y-1">
-            {done.map((r) => (
-              <li key={r.id} className="flex items-center gap-2 px-2 text-xs text-muted-foreground">
-                <WhoIcon who={r.agent} />
-                <span className="min-w-0 flex-1 truncate">
-                  {r.agent}: {r.prompt ? `“${r.prompt}”` : `${r.lines.length} write${r.lines.length === 1 ? "" : "s"}`}
-                </span>
-                <span>{r.settled && r.changes.length ? "kept" : ""}</span>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
 
       {checkpoints && (
         <Section

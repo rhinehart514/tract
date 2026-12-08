@@ -429,6 +429,8 @@ export interface BoardChange {
   lines?: string[];
   // Cards it moved when asked to arrange the board (arrange_board). Undoing it puts them back.
   moved?: string[];
+  // What each card it changed said before, so the change can show its words before and after.
+  was?: Record<string, { label: string; notes?: string }>;
 }
 
 export interface ArchEdge {
