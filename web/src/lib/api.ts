@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { Verdict } from "@core/checks.ts";
 import type { Decision, DecisionSource } from "@core/decide.ts";
 import type { Relationship } from "@core/relationships.ts";
+import type { ReplyBatch } from "@core/replies.ts";
 import type { Things } from "@core/things.ts";
 import type { Job, ListInfo, ListRow } from "@core/lists.ts";
 import type { Asset, AssetKind, AgentRequest, CodeChange, Bet, Connector, GtmChecks, PortfolioRow, Snapshot, You, Architecture, SurfacePreview, Workspace, Offer, ProductSummary, Proposal, Signal, State, StrategyRule } from "@core/types.ts";
@@ -141,6 +142,12 @@ export const api = {
   // A template, approved once after its sample: every item is checked, and any that fails comes back.
   approveTemplate: (product: string, id: string, seen: { hash: string; sample: string[]; touches: string }): Promise<{ asset: Asset; approved: string[]; held: { key: string; why: string[] }[] }> =>
     call(r.products[":product"].assets[":asset"]["approve-template"].$post({ ...asset(product, id), json: seen })),
+  // One item of a template approved on its own: a first touch.
+  approveItem: (product: string, id: string, item: string, hash: string): Promise<Asset> => call(r.products[":product"].assets[":asset"].items[":item"].approve.$post({ param: { product, asset: id, item }, json: { hash } })),
+  // The replies waiting for a yes: the batch (people already in a conversation) and the first touches.
+  replies: (product: string): Promise<ReplyBatch & { items: Record<string, string[]> }> => call(r.products[":product"].replies.$get({ param: { product } })),
+  approveReplies: (product: string, seen: { ids: string[]; sample: string[]; touches: string; hashes: Record<string, string> }): Promise<{ approved: string[]; held: { id: string; why: string[] }[] }> =>
+    call(r.products[":product"].replies.approve.$post({ param: { product }, json: seen })),
   // Write the file on a new branch and open a pull request through the person's own gh.
   pullRequestAsset: (product: string, id: string): Promise<Asset> => call(r.products[":product"].assets[":asset"]["pull-request"].$post(asset(product, id))),
   // Files the request that puts an approved email in Gmail drafts; watch it in the workspace's requests.

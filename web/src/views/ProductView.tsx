@@ -798,6 +798,8 @@ export function ProductView({
       untrue={untrue.has(a.id)}
       results={ws.results[a.id]?.line ?? null}
       thread={ws.threads[a.id] ?? null}
+      threads={ws.threads}
+      facts={offer?.claims ?? []}
       requests={ws.requests}
       onAsk={(i, asked) => void askAbout(a.card ? [a.card] : [], i, asked)}
       onChanged={onReload}

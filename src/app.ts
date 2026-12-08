@@ -18,7 +18,8 @@ import { daysLeftOf, findDecisions, groupDecisions, rankDecisions, rankItems, re
 import { createAgentRequests, type AgentRequests } from "./canvas/requests.ts";
 import { createBoard, type Board } from "./canvas/board.ts";
 import { channelInfo, outgoing, TOO_LONG_FOR } from "./core/channels.ts";
-import { checkCopy, knownOf, type Verdict } from "./core/checks.ts";
+import { checkCopy, knownOf, onlyUnconfirmed, type Verdict } from "./core/checks.ts";
+import { firstTouchItems, OWN_YES, replyBatch, type ReplyBatch } from "./core/replies.ts";
 import { audienceOf } from "./core/rulecheck.ts";
 import { ASSET_CHANNEL, ASSET_KIND_LABEL, CLAIM_KIND_WORD, isDraftNote, type AgentRequest, type Asset, type AssetItem, type AssetKind, type Claim, type GateItem, type Quote, type CLAIM_STATUSES, type PortfolioRow, type Workspace, type ProductSummary, type Proposal, type Run, type State, type SubjectView, type SurfacePreview } from "./core/types.ts";
 import { domainOf } from "./core/subjects.ts";
@@ -44,7 +45,7 @@ import { proveFacts, type ProveResult } from "./canvas/proving.ts";
 import { checkOffer } from "./truth/check.ts";
 import { parseAnchor, proofLines, readAnchor } from "./truth/anchors.ts";
 import { agentWord } from "./core/text.ts";
-import { approveAsset, approveTemplate, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, itemsMissing, itemValues, listAssets, publishAsPullRequest, publishAsset, saveAsset, settlePullRequests, suggestAsset, type ItemInput } from "./truth/assets.ts";
+import { approveAsset, approveItem, approveTemplate, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, itemsMissing, itemValues, listAssets, publishAsPullRequest, publishAsset, saveAsset, settlePullRequests, suggestAsset, type ItemInput } from "./truth/assets.ts";
 import { freshWorktree, lookWithGh, pullRequestReady, pushAndOpen, runCommand, watchPullRequests, type GhRun, type PullRequestLook } from "./truth/pullrequest.ts";
 import { namedValues, offerLines, offerOn, offerTitle, ownAudiences } from "./core/offers.ts";
 import { createProductTruth, type ProductTruth } from "./truth/index.ts";
@@ -179,6 +180,15 @@ export interface Assets {
   // Human-only: a template approved once, after its sample and what it touches were shown. Every item
   // is checked; any that fails comes back on its own.
   approveTemplate(product: string, id: string, seen: { hash: string; sample: string[]; touches: string }): Promise<{ asset: Asset; approved: string[]; held: { key: string; why: string[] }[] }>;
+  // Human-only: one item of a template, approved on its own (a first touch, which a template's yes leaves out).
+  approveItem(product: string, id: string, key: string, hash: string): Promise<Asset>;
+  // The replies waiting for a yes: the batch (people already in a conversation), its sample and what the
+  // yes touches, and the first touches that each wait for their own yes. With each template's items
+  // that are first touches.
+  replies(product: string): Promise<ReplyBatch & { items: Record<string, string[]> }>;
+  // Human-only: the batch approved once, after its sample and what it touches were shown (docs/adr/0010).
+  // Every reply is still checked; any that fails, or turned into a first touch, comes back on its own.
+  approveReplies(product: string, seen: { ids: string[]; sample: string[]; touches: string; hashes: Record<string, string> }): Promise<{ approved: string[]; held: { id: string; why: string[] }[] }>;
   // Files the request that puts an approved email in Gmail drafts. Tract never sends.
   mail(product: string, id: string): Promise<AgentRequest>;
   // The person sent an approved post or email (or one item of a template): Gmail confirmed the draft, or they copied it.
@@ -432,6 +442,19 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     });
   };
 
+  // Who has been told what, for first touches: every piece of copy, the finds it answers and the people.
+  const touchesIn = async (product: string, copy?: Asset[]) => ({
+    copy: copy ?? (await assetsOf(product)),
+    signals: (await signal.signals({ product })).map((x) => ({ id: x.id, entityId: x.entityId, kind: x.kind })),
+    people: (await signal.entities()).map((e) => ({ id: e.id, email: e.email })),
+  });
+  const batchOf = async (product: string, copy?: Asset[]) => {
+    const t = await touchesIn(product, copy);
+    const b = replyBatch(t.copy.map((a) => ({ ...a, approved: Boolean(a.approved) })), t.signals, t.people);
+    const items = Object.fromEntries(t.copy.flatMap((a) => (a.items.length && !a.delivered ? [[a.id, firstTouchItems(a, t.copy, t.signals, t.people)] as const] : [])).filter(([, keys]) => keys.length));
+    return { ...b, items };
+  };
+
   const assets: Assets = {
     list: assetsOf,
     verdict: async (product, a, item) => verdictWith(await verdictInput(product), a, item),
@@ -479,7 +502,48 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         const blocking = (await verdictWith(input, a, it.key)).blocking;
         if (blocking.length) failing[it.key] = blocking.map((c) => `${c.label} (${c.value})`);
       }
+      // Each first touch keeps its own yes (docs/done.md step 6): the template's yes leaves it out.
+      for (const key of (await batchOf(product)).items[id] ?? []) if (a.items.find((i) => i.key === key)?.state !== "approved") failing[key] = [...(failing[key] ?? []), OWN_YES];
       return approveTemplate(await copyOf(product), id, seen, failing);
+    },
+    async approveItem(product, id, key, hash) {
+      const a = await one(product, id);
+      const it = a.items.find((i) => i.key === key);
+      if (!it) throw new GtmError(`No item "${key}" in this copy.`, 404, "no_item");
+      const blocking = (await verdictWith(await verdictInput(product), a, key)).blocking;
+      return approveItem(await copyOf(product), id, key, hash, blocking.map((c) => `${c.label} (${c.value})`));
+    },
+    replies: (product) => batchOf(product),
+    async approveReplies(product, seen) {
+      const now = await batchOf(product);
+      if (JSON.stringify(seen.sample) !== JSON.stringify(now.sample)) throw new GtmError("Read the sample first: it's what you're approving the rest by.", 409, "sample_unread");
+      if (seen.touches !== now.touches || JSON.stringify([...seen.ids].sort()) !== JSON.stringify([...now.ids].sort())) throw new GtmError("The replies waiting changed since you read them. Read them again.", 409, "changed");
+      const copy = await assetsOf(product);
+      const input = await verdictInput(product);
+      const approved: string[] = [];
+      const held: { id: string; why: string[] }[] = [];
+      for (const rid of now.ids) {
+        const a = copy.find((x) => x.id === rid);
+        if (!a) continue;
+        if (seen.hashes[rid] !== a.hash) {
+          held.push({ id: rid, why: ["The words changed since you read them"] });
+          continue;
+        }
+        // Each one checked as it reads: a failing check, even one a reason could get past alone, holds it back.
+        const blocking = (await verdictWith(input, a)).blocking;
+        if (blocking.length) {
+          held.push({ id: rid, why: blocking.map((c) => `${c.label} (${c.value})`) });
+          continue;
+        }
+        try {
+          await approveAsset(await copyOf(product), rid, a.hash, { facts: [], limits: [] }, undefined, a.reads);
+          approved.push(rid);
+        } catch (e) {
+          held.push({ id: rid, why: [e instanceof Error ? e.message : String(e)] });
+        }
+      }
+      if (approved.length) await activity.record(product, { page: await pageOf(product), who: "you", kind: "copy", said: `Approved ${approved.length === 1 ? "1 reply" : `${approved.length} replies`} together${held.length ? `; ${held.length} came back on ${held.length === 1 ? "its" : "their"} own` : ""}` });
+      return { approved, held };
     },
     publish: async (product, id, replace) => publishAsset(await copyOf(product), await truth.repoOf(product), id, replace),
     async publishPullRequest(product, id, run) {
@@ -881,14 +945,17 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const offer = await truth.offer(product);
     const all = await assetsOf(product);
     const v = await verdictInput(product);
-    const withFailing: (Asset & { failing: string[] })[] = [];
+    const withFailing: (Asset & { failing: string[]; confirm?: string[] })[] = [];
     for (const a of all) {
       const suggested = a.suggested && !a.suggested.stale ? a.suggested : null;
       // New copy has no words of its own until the person accepts some: only the suggestion is checked.
-      const own = suggested && !a.title.trim() && !a.body.trim() ? [] : [...(await verdictWith(v, a)).blocking.map((c) => `${c.label}: ${c.value}`), ...itemLines(a.title, a.body, a.items)];
+      const mine = suggested && !a.title.trim() && !a.body.trim() ? null : await verdictWith(v, a);
+      const own = mine ? [...mine.blocking.map((c) => `${c.label}: ${c.value}`), ...itemLines(a.title, a.body, a.items)] : [];
+      // Red only because a fact it uses waits for a person's yes: name the facts, so the fix is one step.
+      const confirm = mine && !itemLines(a.title, a.body, a.items).length ? (onlyUnconfirmed(mine, offer.claims)?.map((c) => c.id) ?? []) : [];
       // Words waiting for a yes count too: "Checks pass" never sits above a suggestion that fails one.
       const waiting = suggested ? [...(await verdictWith(v, { ...a, title: suggested.title, body: suggested.body })).blocking.map((c) => `${c.label}: ${c.value}`), ...itemLines(suggested.title, suggested.body, a.items)].map((x) => `Suggested words, ${x}`) : [];
-      withFailing.push({ ...a, failing: [...own, ...waiting] });
+      withFailing.push({ ...a, failing: [...own, ...waiting], ...(confirm.length && !waiting.length ? { confirm } : {}) });
     }
     const latest = await readings.latest(product);
     return {
