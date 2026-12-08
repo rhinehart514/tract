@@ -2,6 +2,16 @@
 
 Jacob's own verdicts on rendered screens, newest first. See the design-verdicts skill.
 
+## 2026-12-08 · the board at rest and card verbs, as built (Tract) · accept
+![](../../docs/explorations/ux/shots/2026-12-08-board-at-rest/after-board-rest.png)
+> "yes"
+What he reacted to: PR #80 running. The board at rest draws no links and no empty measure bars, and a selected card draws its own path. Claude at work shows as a pen.dev collaborator cursor: a square-cornered tag saying what it's doing and a dashed outline on the card. Each card's four Claude actions are named for that card (Find 5 to talk to, Draft the listing, Count sign-ups), and the bet asks "What are you betting on?". Merged as 97a402a.
+
+## 2026-12-08 · two moves for the board: quiet at rest, verbs per card (Tract) · accept
+![](../../docs/explorations/ux/shots/2026-12-08-board-at-rest/before-board-rest.png)
+> "as long as we are looking externally on how to build it, we don't have to hand-build it. Hand-building is a last-case scenario but one would be a yes." · then "Move 2, that's cool."
+What he reacted to: the board as it was (thin grey links under nearly every card, "Nothing measured yet" and "0/6 measured" five times, Observe / Explore / Execute / Measure on every card) beside hand-drawn sketches of two moves: links only for the selected card with Claude as a cursor at work (built from pen.dev's canvas), and Claude actions named for each card. Before that he said of the sketches: "The visualizations are not good for me to make a decision here." Show moves through the real outside reference, in the product's own look.
+
 ## 2026-12-07 · the Claude tab as one agent thread (Tract) · reject the first pass, want chat interaction to love
 ![](shots/2026-12-07-agent-thread.png)
 > "should be able to have a proper agent thread, right side is cluttered, and i should not have to worry about updating cards my agents will do that … also should be able to prompt to mess with layout" · then "chat thread is not pretty to look at" · "use 21st dev/mobbin and get me loving the interaction design of talking to the chat"
