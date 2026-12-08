@@ -3,14 +3,14 @@
 // (one notification, a LaunchAgent) brings the person back.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, statSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { dropLease, noteJob, takeLease } from "../src/canvas/schedule.ts";
 import type { Decision } from "../src/core/decide.ts";
-import { digestPlist, digestPlistXml, digestSummary, installDigest, jobsLine, lastDigest, logDigest, uninstallDigest } from "../src/digest.ts";
+import { digestAtStart, digestPlist, digestPlistXml, digestSummary, installDigest, jobsLine, lastDigest, logDigest, uninstallDigest } from "../src/digest.ts";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { startServer } from "../src/server/http.ts";
@@ -167,6 +167,37 @@ describe("the morning digest", () => {
       if (process.platform === "darwin") expect(spawnSync("plutil", ["-lint", r.path], { encoding: "utf8" }).stdout).toContain("OK");
       expect(uninstallDigest()).toBe(true);
       expect(uninstallDigest()).toBe(false);
+    });
+
+    it("tract start turns the digest on once, says so, and leaves it off after tract digest --off", () => {
+      const o = { bin: "/opt/tract/bin/tract.mjs", node: "/usr/local/bin/node" };
+      // Isolated runs and tests: nothing written, and a line that says how to turn it on.
+      expect(digestAtStart(o, "darwin")).toMatch(/^Morning digest: left off \(TRACT_LAUNCHCTL=off\)\. tract digest --on turns it on\.$/);
+      expect(existsSync(digestPlist())).toBe(false);
+      // This HOME isn't the person's own, so launchd is never told; the file is written.
+      Reflect.deleteProperty(process.env, "TRACT_LAUNCHCTL");
+      expect(digestAtStart(o, "linux")).toBeNull();
+      expect(digestAtStart(o, "darwin")).toMatch(/^✓ Morning digest on: at 8:30 each day.*tract digest --off turns it off\.$/);
+      expect(existsSync(digestPlist())).toBe(true);
+      // Already on: nothing more to say.
+      expect(digestAtStart(o, "darwin")).toBeNull();
+      // Turned off by hand: the next start leaves it off; --on clears that.
+      uninstallDigest();
+      expect(digestAtStart(o, "darwin")).toBeNull();
+      expect(existsSync(digestPlist())).toBe(false);
+      installDigest(o);
+      uninstallDigest();
+      installDigest(o);
+      expect(uninstallDigest()).toBe(true);
+      process.env.TRACT_LAUNCHCTL = "off";
+    });
+
+    it("a digest that can't be written says so in one line instead of failing start", () => {
+      Reflect.deleteProperty(process.env, "TRACT_LAUNCHCTL");
+      // ~/Library is a file, so the LaunchAgents folder can't be made.
+      writeFileSync(join(home, "Library"), "");
+      expect(digestAtStart({ bin: "/b", node: "/n" }, "darwin")).toMatch(/^! Couldn't turn on the morning digest: .*tract digest --on tries again\.$/);
+      process.env.TRACT_LAUNCHCTL = "off";
     });
 
     it("keeps one line per run, and doctor reads the last", () => {

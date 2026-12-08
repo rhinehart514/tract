@@ -106,14 +106,15 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     "list_products",
     {
       title: "List products",
-      description: "Every product Tract knows, with its repo folder, how many facts need a person's check, and a link to its board. Call this first to find the product for the current repo.",
+      description: "Every product Tract knows, with its repo folder, how many facts need a person's check, and a link to its board. Call this first to find the product for the current repo. A product whose .tract file can't be read is listed with `problem` saying why, and null promise and claimsToCheck.",
       inputSchema: z.object({}),
     },
     async () => {
       const out = [];
       for (const p of await gtm.truth.list()) {
-        const o = await gtm.truth.offer(p.id);
-        out.push({ id: p.id, name: p.name, dir: p.dir, promise: o.primaryPromise, claimsToCheck: o.claims.filter((c) => c.status !== "verified").length, board: boardLink(p.id) });
+        // One folder without a readable .tract file (moved, deleted, a worktree) doesn't hide the rest.
+        const o = await gtm.truth.offer(p.id).catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
+        out.push(typeof o === "string" ? { id: p.id, name: p.name, dir: p.dir, promise: null, claimsToCheck: null, board: boardLink(p.id), problem: o } : { id: p.id, name: p.name, dir: p.dir, promise: o.primaryPromise, claimsToCheck: o.claims.filter((c) => c.status !== "verified").length, board: boardLink(p.id) });
       }
       return text(out);
     },
