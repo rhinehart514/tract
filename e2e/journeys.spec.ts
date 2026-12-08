@@ -613,3 +613,31 @@ test("a post goes out in one click: approved, opened on X with its ref, then mar
     await gtm.close();
   }
 });
+
+test("a draft red only on a fact the docs back: the fact shows in the copy, one yes confirms it, and the checks go green", async ({ page }) => {
+  const gtm = await createGtm(await storeOf());
+  try {
+    // A fact only the docs back waits for a person; a draft that uses it arrives red.
+    const f = await gtm.truth.addFact("strelva", "Owners act without an account", "DECISIONS.md#Owners take part without signing up");
+    expect(f.status).toBe("unverified");
+    await gtm.assets.save("strelva", "owners-note", { kind: "post", card: "home", title: "Owners note", body: `Your clients approve changes by email. {${f.id}}.` });
+    await page.reload();
+    await page.getByRole("button", { name: /^Owners note/ }).first().click();
+    const copy = page.locator("aside[data-canvas-panel]");
+    const checks = copy.getByRole("region", { name: "Checks" });
+    await expect(checks.getByText("Facts confirmed")).toBeVisible({ timeout: 5000 });
+    await expect(copy.getByRole("button", { name: /^(Yes, )?[Aa]pprove and open X$/ })).toBeDisabled();
+    // The fact is right there: its words, the line that proves it, and the yes.
+    const fact = checks.getByRole("group", { name: "Fact: Owners act without an account" });
+    await expect(fact.getByText("Only your docs say it. Is it true?")).toBeVisible();
+    await expect(fact.getByText(/DECISIONS\.md/)).toBeVisible();
+    await fact.getByRole("button", { name: "It's true" }).click();
+    // Confirmed in the file, and the draft is green without leaving the panel.
+    await expect.poll(async () => (await gtm.truth.offer("strelva")).claims.find((c) => c.id === f.id)?.status, { timeout: 5000 }).toBe("verified");
+    await expect(checks.getByText("Facts confirmed")).toBeHidden({ timeout: 5000 });
+    await expect(copy.getByRole("button", { name: /^(Yes, )?[Aa]pprove and open X$/ })).toBeEnabled();
+  } finally {
+    await gtm.assets.remove("strelva", "owners-note").catch(() => undefined);
+    await gtm.close();
+  }
+});

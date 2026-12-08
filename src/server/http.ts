@@ -434,6 +434,20 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       valid("json", z.object({ hash: z.string().regex(/^[0-9a-f]{16}$/), sample: z.array(z.string().max(60)).max(3), touches: z.string().max(400) })),
       async (c) => c.json(await gtm.assets.approveTemplate(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.valid("json"))),
     )
+    // One item of a template approved on its own: a first touch, which the template's yes leaves out.
+    // Person-only: no MCP tool reaches this.
+    .post("/api/products/:product/assets/:asset/items/:item/approve", valid("json", z.object({ hash: z.string().regex(/^[0-9a-f]{16}$/) })), async (c) =>
+      c.json(await gtm.assets.approveItem(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.param("item").slice(0, 60), c.req.valid("json").hash)),
+    )
+    // The replies waiting for a yes: the batch of people already in a conversation, and the first touches.
+    .get("/api/products/:product/replies", async (c) => c.json(await gtm.assets.replies(c.req.param("product"))))
+    // The batch approved once, after the person read its sample and what the yes touches (docs/adr/0010).
+    // Person-only: no MCP tool reaches this. Every reply is still checked; a failing one comes back on its own.
+    .post(
+      "/api/products/:product/replies/approve",
+      valid("json", z.object({ ids: z.array(z.string().max(80)).max(200), sample: z.array(z.string().max(80)).max(3), touches: z.string().max(400), hashes: z.record(z.string().max(80), z.string().regex(/^[0-9a-f]{16}$/)), reads: z.record(z.string().max(80), z.string().regex(/^[0-9a-f]{16}$/)) })),
+      async (c) => c.json(await gtm.assets.approveReplies(c.req.param("product"), c.req.valid("json"))),
+    )
     // Write the file on a new branch and open a pull request through the person's own gh. Merging is their yes.
     .post("/api/products/:product/assets/:asset/pull-request", async (c) => c.json(await gtm.assets.publishPullRequest(c.req.param("product"), AssetId.parse(c.req.param("asset")))))
     // An approved email goes into the person's Gmail drafts through Claude's Gmail connector. Never sent.
