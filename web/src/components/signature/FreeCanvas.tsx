@@ -204,6 +204,7 @@ export function FreeCanvas({
   editable = true,
   fitTop = 96,
   uses = [],
+  frameExtra,
 }: {
   items: FreeItem[];
   edges: ArchEdge[];
@@ -298,6 +299,9 @@ export function FreeCanvas({
   // Faint "uses" lines, derived and never stored: a value card to each copy card that names it. They
   // light with the cards they touch, like links, and can't be picked or removed.
   uses?: { from: string; to: string }[];
+  // What a frame shows inside itself beyond its name (a race's arms and verdict), in board units.
+  // `ls`: how much to scale a label so it reads at screen size at this zoom.
+  frameExtra?: (f: BoardFrame, ls: number) => ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>({ x: 40, y: 40, k: 1 });
@@ -1065,6 +1069,7 @@ export function FreeCanvas({
                   className={cn("absolute inset-0 border", lane !== null ? "rounded-[40px]" : "rounded-[14px] bg-background/35", on ? "border-selection" : lane !== null ? "border-transparent" : "border-dashed border-(--frame-line)")}
                   style={lane !== null ? { background: `color-mix(in oklab, var(--area-${f.area ?? laneArea?.(lane) ?? "portfolio"}) 16%, var(--canvas, transparent))` } : undefined}
                 />
+                {frameExtra?.(f, ls)}
                 {head?.stats && (
                   // How the section is doing, and how much of it is measured: opens the section.
                   <button

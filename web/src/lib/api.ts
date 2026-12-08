@@ -170,6 +170,10 @@ export const api = {
   startBlank: (dir: string): Promise<{ product: string }> => call(r.start.blank.$post({ json: { dir } })),
   start: (dir: string): Promise<StartState> => call(r.start.$post({ json: { dir } })),
   startState: (dir: string): Promise<StartState> => call(r.start.$get({ query: { dir } })),
+  // Races on the board: fork cards into arms, keep one arm, undo either (the toast's Undo).
+  forkCards: (product: string, cards: string[], name: string): Promise<{ race: string; step: string; said: string }> => call(r.products[":product"].races.fork.$post({ param: { product }, json: { cards, arms: 1, name } })),
+  keepArm: (product: string, race: string, arm: "A" | "B" | "C" | "D"): Promise<{ step: string; said: string }> => call(r.products[":product"].races[":race"].keep.$post({ param: { product, race }, json: { arm } })),
+  undoRace: (product: string, step: string): Promise<{ said: string }> => call(r.products[":product"].races.undo.$post({ param: { product }, json: { step } })),
 };
 
 // "5m ago", or "just now", for a sentence.

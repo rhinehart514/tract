@@ -7,13 +7,16 @@
 //   Live Signal ───SignalsDismissed───────────▶ Product Truth (rule proposal)
 //   Copy delivered (a reply sent) ─────────────▶ Live Signal (the finds it answers, answered)
 
-import { resolveCards } from "./core/cards.ts";
+import { resolveCards, type Arm } from "./core/cards.ts";
 import { pinnedOf } from "./core/boardops.ts";
 import { proposalChanges, ripples, type NamedValueChange, type Ripple } from "./core/ripple.ts";
 import { createPrices, type Prices } from "./signal/prices.ts";
+import { countingFor, racesOf } from "./core/race.ts";
+import { forkCards, keepArm, undoRaceStep, type ForkInput, type ForkResult } from "./truth/races.ts";
+import { createBoardHistory } from "./truth/history.ts";
 import { basename } from "node:path";
 import { checkpointsOf, checkpointWords, chanceShort, nextCheckpoint, paceInput, paceOf, paceWords, perWeek, primaryOf } from "./core/bet.ts";
-import { bindingOf, boundWords, countBet, countsItself, countsProducts, proposeBinding, type BoundCount, type CountProposal } from "./core/binding.ts";
+import { bindingOf, kindsOf, boundWords, countBet, countsItself, countsProducts, proposeBinding, type BoundCount, type CountProposal } from "./core/binding.ts";
 import { codeTools, codeToolsNow } from "./truth/codetools.ts";
 import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
 import { localDay } from "./core/dates.ts";
@@ -168,6 +171,13 @@ export interface Gtm {
   // items in one list, with the portfolio rows, read once.
   home(today?: string): Promise<{ products: PortfolioRow[]; decisions: Decision[] }>;
   close(): Promise<void>;
+  // Races on the board (src/truth/races.ts): fork a group into arms; keeping an arm, and undoing a
+  // person's fork or keep, are the person's alone.
+  races: {
+    fork(product: string, o: ForkInput): Promise<ForkResult>;
+    keep(product: string, race: string, arm: Arm): Promise<{ step: string; said: string }>;
+    undo(product: string, step: string): Promise<{ said: string }>;
+  };
 }
 
 // Every word that goes out, in the .tract file. Agents only suggest; a person approves,
@@ -209,6 +219,8 @@ export const GMAIL_ASKED = "Put it in Gmail drafts";
 // `pullRequests`: how a pull request's state is read (gh pr view).
 export const createGtm = async (db: WorkspaceStore, discover: Discover = discoverWithClaude(), pages: { fetchHtml?: FetchHtml; freshMs?: number; timeoutMs?: number; shoot?: Shoot | null; pullRequests?: PullRequestLook; gh?: GhRun } = {}): Promise<Gtm> => {
   const events = eventBus(db);
+  // The board's undo history (Postgres): a race step an agent takes lands in it like any agent change.
+  const boardHistory = createBoardHistory(db);
   const evidence = createEvidence(db);
   const shots = createShots(db, pages.shoot ?? null);
   const previews = createPreviews(db, evidence, pages.fetchHtml, { ...pages, shots });
@@ -1184,6 +1196,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         heat: await activity.heat(product, new Date(new Date().setHours(0, 0, 0, 0)).toISOString()),
         rev,
         pinned,
+        // Races on the open board: each arm's visits and sign-ups (or the bet's own kind) by ref, and who leads.
+        races: racesOf(architecture, totals, countingFor(kindsOf(bindingOf(offer.bet))), (id) => Boolean(copy.find((a) => a.id === id && (a.published || a.delivered)))),
       };
     },
 
@@ -1241,5 +1255,11 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       return { row: e.row, source: e.source, summary: { id: p.id, name: p.name, dir: p.dir, ...e.summary } };
     },
     close: () => db.close(),
+    races: {
+      // Read the board first, so a file from before the history moved to Postgres gives it up before an agent's fork lands in it.
+      fork: async (product, o) => (await truth.architecture(product), forkCards({ db, product, file: await truth.fileOf(product), history: boardHistory }, o)),
+      keep: async (product, race, arm) => keepArm({ db, product, file: await truth.fileOf(product), history: boardHistory }, race, arm),
+      undo: async (product, step) => undoRaceStep({ db, product, file: await truth.fileOf(product), history: boardHistory }, step),
+    },
   };
 };

@@ -52,6 +52,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { toast } from "@/components/ui/toast";
 import { FlagBadge, FlagsProvider, type FlagsView } from "./board/Flags";
+import { RaceHead, raceNameFor, useRaces } from "./board/Race";
 import { NO_VIEW, type PanelView } from "@/lib/route";
 import { Tooltip } from "@/components/ui/tooltip";
 import { edgeKey, FreeCanvas, type CanvasHandle, type CardFace } from "@/components/signature/FreeCanvas";
@@ -378,6 +379,8 @@ export function ProductView({
   // ---------------------------------------------------------------- your edits, undo and redo
 
   const [error, setError] = useState<string | null>(null);
+  // Races: fork cards into arms side by side, keep one arm (board/Race.tsx).
+  const races = useRaces(ws.product, onReload, setError);
   // The board error you dismissed stays hidden until it clears; the same one coming back after that shows again.
   const [dismissed, setDismissed] = useState<string | null>(null);
   if (dismissed !== null && wsError === null) setDismissed(null);
@@ -1101,6 +1104,7 @@ export function ProductView({
     { id: "keys", label: "Keys", keys: "?", run: () => setKeysOpen(true) },
     ...(selection.length ? [{ id: "frame", label: "Frame the selection", keys: "F", run: () => canvas.current?.frame() }] : []),
     { id: "fit", label: "Fit everything", keys: "⇧1", run: () => canvas.current?.fit() },
+    ...(selection.length ? [{ id: "fork", label: selection.length === 1 ? "Fork: race this card side by side" : `Fork: race these ${selection.length} cards side by side`, run: () => races.fork(selection, raceNameFor(selection, prod.nodes, ws.cards)) }] : []),
     ...(last ? [{ id: "undo-claude", label: "Undo Claude's last change", run: undoClaude }] : []),
     { id: "checks", label: `Checks: ${checks.status === "pass" ? "all pass" : `${checks.checks.length} to look at`}`, run: () => setChecksOpen(true) },
     { id: "activity", label: "Activity: every write, runs, checkpoints", run: () => setTab("activity") },
@@ -1883,6 +1887,7 @@ export function ProductView({
             select([id]);
             setPathFrom(pathFrom === id ? null : id);
           })}
+        {barButton("Fork", null, () => races.fork([id], raceNameFor([id], prod.nodes, ws.cards)))}
         {barButton("Ask", "A", () => {
           select([id]);
           setInboxOpen(null);
@@ -2379,6 +2384,10 @@ export function ProductView({
                   compactCorner={(id) => <FlagsProvider value={flagsView}><FlagBadge card={id} ws={ws} top /></FlagsProvider>}
                   touched={touched}
                   hoverBar={hoverBar}
+                  frameExtra={(f, ls) => {
+                    const r = ws.races?.find((x) => x.race === f.id);
+                    return r ? <RaceHead race={r} frame={f} scale={ls} busy={races.busy} onKeep={(arm) => races.keep(r.race, arm)} /> : null;
+                  }}
                   litPath={route?.links ?? null}
                   bar={(tools) => (
                     <div className="flex flex-col items-center gap-2">

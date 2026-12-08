@@ -38,6 +38,9 @@ import { FlagList, FlagsProvider } from "../board/Flags";
 import type { Flag } from "@core/cards.ts";
 import { BetCard } from "@/components/patterns/Bet";
 import { ChangeReview } from "../board/ChangeReview";
+import { RaceHead } from "../board/Race";
+import { racesOf, type RaceView } from "@core/race.ts";
+import type { Totals } from "@core/outcomes.ts";
 import { ProofLine, Tracked } from "../things/Live";
 import { FramesGallery } from "./Frames";
 import type { BoardCard, FactCard, NumberCard } from "@core/cards.ts";
@@ -83,6 +86,20 @@ const lensFoot = (c: BoardCard) =>
 const GALLERY_FLAGS: [Flag, Flag] = [
   { id: 1, card: "", level: "fail", check: "limit", says: "312 chars where this frame fits 280: 32 chars over.", cites: ["launch-post"], by: "check", run: null, at: "2026-12-07T10:00:00.000Z", clearedAt: null },
   { id: 2, card: "", level: "warn", check: "trail", says: "40%: no fact, number or quote backs it.", cites: ["website-check"], by: "Claude Code", run: null, at: "2026-12-07T10:00:00.000Z", clearedAt: null },
+];
+// A two-arm race of hero copy, its results by ref per arm, for the race head's states.
+const RACE_FRAME = { id: "race-hero", label: "Hero: A / B", at: [0, 0] as [number, number], size: [700, 140] as [number, number] };
+const raceWith = (a: [number, number], b: [number, number]): RaceView => {
+  const totals = (visits: number, signups: number): Totals => ({ n: { visit: visits, signup: signups, payment: 0, reply: 0, install: 0, cancel: 0, booking: 0, call: 0, donation: 0, listing: 0, subscriber: 0, other: 0 }, money: {}, first: null, last: null, outcomes: 2 });
+  const node = (id: string, copy: string, arm: "A" | "B", x: number): ArchNode => ({ id, kind: "copy", label: "", status: "idea", copy, frame: "x-post", at: [x, 76], race: { race: "race-hero", arm, of: "hero" } });
+  const board = { nodes: [node("hero", "hero", "A", 28), node("hero-b", "hero-b", "B", 368)], edges: [], frames: [RACE_FRAME] };
+  return racesOf(board, { hero: totals(a[1], a[0]), "hero-b": totals(b[1], b[0]) })[0] as RaceView;
+};
+const RACES: [string, RaceView][] = [
+  ["Nothing back yet", raceWith([0, 0], [0, 0])],
+  ["Too early", raceWith([3, 40], [6, 72])],
+  ["Close", raceWith([10, 200], [13, 200])],
+  ["B leads", raceWith([8, 400], [40, 400])],
 ];
 
 function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
@@ -504,6 +521,19 @@ export function Gallery() {
           </div>
         </Section>
         <FramesGallery Section={Section} State={State} />
+
+        <Section title="A race" note="Arms side by side in one frame: each arm's letter and number over its column, the verdict beside the frame's name. Keep stays quiet until an arm leads past 95%, then it's the one solid button.">
+          <div className="grid gap-6">
+            {RACES.map(([label, view]) => (
+              <State key={label} label={label} className="max-w-full overflow-x-auto pt-7">
+                <div className="relative h-[140px] w-[700px] shrink-0 rounded-[14px] border border-dashed border-(--frame-line) bg-background/35">
+                  <span className="absolute bottom-full left-0 mb-1.5 text-xs font-medium text-muted-foreground">{view.name}: A / B</span>
+                  <RaceHead race={view} frame={RACE_FRAME} onKeep={noop} />
+                </div>
+              </State>
+            ))}
+          </div>
+        </Section>
       </main>
       <Toaster />
     </div>

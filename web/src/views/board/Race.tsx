@@ -1,0 +1,127 @@
+// A race on the board (docs/explorations/visual-canvas.md, Fork and race): arms of the same cards side
+// by side in one frame, each arm's copy with its own ?ref=. The frame's head says each arm's letter
+// over its column with its number, and the verdict in a few plain words. "Keep B" stays quiet until
+// one arm leads, then it's the one solid button. Forking and keeping both undo from the toast.
+
+import type { BoardCard } from "@core/cards.ts";
+import type { RaceView } from "@core/race.ts";
+import type { ArchNode, BoardFrame } from "@core/types.ts";
+import { useState } from "react";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
+import { toast } from "@/components/ui/toast";
+import { api } from "@/lib/api";
+import { cn } from "@/lib/utils";
+
+type Arm = RaceView["arms"][number]["arm"];
+
+const pct = (r: number | null): string => (r === null ? "–" : `${(r * 100).toFixed(r < 0.1 ? 1 : 0)}%`);
+const KIND_WORD: Record<string, string> = { visit: "visits", signup: "sign-ups", payment: "payments", reply: "replies", install: "installs", booking: "bookings", call: "calls", donation: "donations", listing: "listings", subscriber: "subscribers", other: "results" };
+
+// What a race of these cards is called: the first card's name, or its copy's headline.
+export const raceNameFor = (ids: string[], nodes: ArchNode[], cards: BoardCard[]): string => {
+  const id = ids[0] ?? "";
+  const lens = cards.find((c) => c.id === id);
+  const said = lens?.kind === "copy" ? lens.shown.title || lens.title : (nodes.find((n) => n.id === id)?.label ?? "");
+  const short = said.replace(/\s+/g, " ").trim().split(" ").slice(0, 4).join(" ");
+  return short || "Race";
+};
+
+// Fork, keep and undo, each a person's edit with Undo in its toast.
+export function useRaces(product: string, onReload: () => void, onError: (m: string) => void) {
+  const [busy, setBusy] = useState(false);
+  const undo = (step: string) =>
+    void api.undoRace(product, step).then(
+      (r) => (onReload(), toast.show(r.said)),
+      (e: Error) => onError(e.message),
+    );
+  const fork = (ids: string[], name: string) => {
+    if (!ids.length || busy) return;
+    setBusy(true);
+    api
+      .forkCards(product, ids, name)
+      .then(
+        (r) => (onReload(), toast.show(r.said, { label: "Undo", run: () => undo(r.step) })),
+        (e: Error) => onError(e.message),
+      )
+      .finally(() => setBusy(false));
+  };
+  const keep = (race: string, arm: Arm) => {
+    if (busy) return;
+    setBusy(true);
+    api
+      .keepArm(product, race, arm)
+      .then(
+        (r) => (onReload(), toast.show(r.said, { label: "Undo", run: () => undo(r.step) })),
+        (e: Error) => onError(e.message),
+      )
+      .finally(() => setBusy(false));
+  };
+  return { fork, keep, busy };
+}
+
+// The head of a race frame: each arm's letter and number over its column, inside the frame's top band;
+// the verdict and Keep beside the frame's name. `scale` keeps the words at screen size at any zoom.
+export function RaceHead({ race, frame, onKeep, busy = false, scale = 1 }: { race: RaceView; frame: BoardFrame; onKeep: (arm: Arm) => void; busy?: boolean; scale?: number }) {
+  const leader = race.verdict.says === "leads" ? race.verdict.leader : null;
+  const success = race.success.map((k) => KIND_WORD[k] ?? k).join(" or ");
+  const trials = KIND_WORD[race.trial] ?? race.trial;
+  return (
+    <div role="group" aria-label={`Race ${race.name}: ${race.says}`} className="pointer-events-none absolute inset-0">
+      {race.arms.map((a) => (
+        <div
+          key={a.arm}
+          data-arm={a.arm}
+          className="absolute top-4 flex origin-top-left items-center gap-2 overflow-hidden whitespace-nowrap"
+          style={{ left: a.x[0] - frame.at[0], transform: `scale(${scale})`, maxWidth: `${Math.max(120, a.x[1] - a.x[0] + 40) / scale}px` }}
+        >
+          <span className={cn("grid size-6 shrink-0 place-items-center rounded-full text-[13px] font-medium", a.arm === leader ? "bg-foreground text-background" : "bg-background text-foreground shadow-card")}>{a.arm}</span>
+          {a.of > 0 ? (
+            <>
+              <span className="text-[15px] font-medium text-foreground tabular-nums">{pct(a.rate)}</span>
+              <span className="truncate text-[12px] text-muted-foreground tabular-nums">
+                {a.n} {success} of {a.of} {trials}
+              </span>
+            </>
+          ) : (
+            <span className="text-[12px] text-muted-foreground">No {trials} yet</span>
+          )}
+        </div>
+      ))}
+      <div className="pointer-events-auto absolute right-0 bottom-full mb-1 flex origin-bottom-right items-center gap-1.5" style={{ transform: `scale(${scale})` }}>
+        <span className={cn("text-xs whitespace-nowrap tabular-nums", leader ? "font-medium text-foreground" : "text-muted-foreground")}>{race.says}</span>
+        {leader ? (
+          <button
+            type="button"
+            disabled={busy}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onKeep(leader);
+            }}
+            className="h-6 rounded-[7px] bg-foreground px-2 text-xs font-medium whitespace-nowrap text-background outline-none hover:bg-foreground/90 focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45"
+          >
+            Keep {leader}
+          </button>
+        ) : (
+          <Menu>
+            <MenuTrigger
+              disabled={busy}
+              onPointerDown={(e) => e.stopPropagation()}
+              aria-label={`Keep one arm of ${race.name}`}
+              className="h-6 rounded-[7px] px-1.5 text-xs whitespace-nowrap text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection"
+            >
+              Keep…
+            </MenuTrigger>
+            <MenuContent align="end">
+              {race.arms.map((a) => (
+                <MenuItem key={a.arm} onClick={() => onKeep(a.arm)}>
+                  Keep {a.arm}, drop the rest
+                </MenuItem>
+              ))}
+            </MenuContent>
+          </Menu>
+        )}
+      </div>
+    </div>
+  );
+}

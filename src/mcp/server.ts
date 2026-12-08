@@ -29,6 +29,7 @@ import { registerSubjectTools } from "./subjects.ts";
 import { peopleScope } from "./scope.ts";
 import { registerThinkTools } from "./think.ts";
 import { registerFlagTools } from "./flags.ts";
+import { registerRaceTools } from "./races.ts";
 
 // What get_architecture can return in full; by default the latest few of each.
 const ARCH_DETAIL = ["results", "requests", "history"] as const;
@@ -101,6 +102,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
   registerThinkTools(server, gtm, people, { who, runOf, logRun: run });
   registerPriceTools(server, gtm, (agent) => who(agent));
   registerFlagTools(server, gtm, { who, runOf });
+  registerRaceTools(server, gtm, { who, runOf, logRun: run });
 
   // ------------------------------------------------------------------ start
 

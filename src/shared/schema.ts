@@ -323,6 +323,13 @@ create index canvas_flags_open on canvas_flags (product, page, cleared_at);
 create trigger canvas_flags_changed after insert or update or delete on canvas_flags for each statement execute function tract_changed();
 `;
 
+// Races on the board (src/truth/races.ts): each fork or keep, with the board and the copy as they were,
+// so the person can undo it with its copy, and an undone agent fork takes its copy with it. Not in
+// TABLES: an undo step isn't worth keeping across an import.
+const RACE_STEPS = `
+create table race_steps (product text not null, at text not null, by text not null, race text not null, said text not null default '', before text not null, after text not null, assets text not null default '{}', undone text, primary key (product, at));
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -337,4 +344,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 11, name: "board history", sql: BOARD_HISTORY },
   { version: 12, name: "stripe prices", sql: STRIPE_PRICES },
   { version: 13, name: "canvas flags", sql: FLAGS },
+  { version: 14, name: "race steps", sql: RACE_STEPS },
 ];
