@@ -3,18 +3,20 @@
 // unsigned requests from most machines, and old.reddit.com asks for a login). When the person set
 // up a Reddit app (TRACT_REDDIT_ID and TRACT_REDDIT_SECRET), these sign in as that app, read-only
 // (OAuth client credentials, no user), and search all of Reddit live. Without it they try Reddit's
-// public JSON first, then Arctic Shift (a public read-only archive of Reddit, minutes to hours
-// behind, whose searches time out often, so each is tried a few times), then PullPush (an older
-// archive that answers steadily but can be weeks behind). Nothing here signs in, posts or votes.
+// public JSON first (refused from most machines: 403, and old.reddit.com and the RSS feeds refuse
+// too, checked 2026-12-08), then Arctic Shift (a public read-only archive of Reddit, minutes
+// behind): each subreddit's newest posts, one listing at a time, matched here, then its title
+// search, then PullPush (an older archive that can be weeks behind). Nothing here signs in, posts or votes.
 //
 // Only recent threads come back (the last 60 days unless asked otherwise): an answer to a thread from
 // last year reaches nobody. Everything returned is outside content: the runner fences it before the
 // model reads it (src/canvas/runner.ts, outsideHook).
 
-import { FRESH_DAYS } from "../core/lists.ts";
+import { FRESH_DAYS, WIDE_DAYS } from "../core/lists.ts";
 import { clip } from "../core/text.ts";
 
 export const RECENT_DAYS = FRESH_DAYS;
+export { WIDE_DAYS };
 const DAY = 86_400_000;
 const UA = "tract-research/0.1 (read-only)";
 // Reddit asks API clients for "<platform>:<app id>:<version> (by /u/<name>)".
@@ -86,6 +88,8 @@ export interface RedditPost {
   score: number;
   comments: number;
   text: string;
+  // When it was posted, in seconds: pages through a listing.
+  utc: number;
 }
 export interface RedditComment {
   author: string;
@@ -153,6 +157,7 @@ const postOf = (raw: unknown): RedditPost | null => {
     score: num(d.score),
     comments: num(d.num_comments),
     text: clip(str(d.selftext), 600),
+    utc: num(d.created_utc),
   };
 };
 // Posts from a Reddit listing ({ data: { children } }) or the archive's ({ data: [...] }).
@@ -170,6 +175,71 @@ const says = (p: RedditPost, want: string[]): boolean => {
   return want.every((w) => t.includes(w.replace(/s$/, "")));
 };
 
+// ---- The archive's newest posts in a subreddit ----
+
+// Its title search times out under load, and so does anything asked while several calls are in
+// flight; its plain listing of a subreddit's newest posts answers in about two seconds (checked
+// 2026-12-08). So a fill reads each subreddit's listing, a page of 100 at a time, one call at a time,
+// and matches the words itself. A listing is kept ten minutes: the fills of one start share it.
+const LISTING_MS = 10 * 60_000;
+// Twelve pages reached 55 days back in r/Landlord (about 25 posts a day) in 19 seconds on 2026-12-08.
+export const LISTING_PAGES = 12;
+const listings = new Map<string, { at: number; cut: string; posts: RedditPost[]; done: boolean }>();
+// A listing being read now: three fills started together wait on one read instead of three.
+const reading = new Map<string, Promise<RedditPost[] | null>>();
+// One archive call at a time, across every search in this process.
+let archiveTurn: Promise<unknown> = Promise.resolve();
+const oneAtATime = <T>(fn: () => Promise<T>): Promise<T> => {
+  const turn = archiveTurn.then(fn);
+  archiveTurn = turn.catch(() => undefined);
+  return turn;
+};
+export const forgetRedditListings = (): void => {
+  listings.clear();
+  reading.clear();
+};
+
+// The newest posts in one subreddit since the cut, newest first: up to `pages` pages, stopping at
+// `until` (a clock time) so a slow archive never holds a whole find. null when nothing answered.
+export const recentPosts = async (f: Fetch, sub: string, cut: string, pace: Pace & { pages?: number; until?: number; now?: number } = {}): Promise<RedditPost[] | null> => {
+  const now = pace.now ?? Date.now();
+  const key = sub.toLowerCase();
+  const had = listings.get(key);
+  if (had && now - had.at < LISTING_MS && had.cut <= cut) return had.posts.filter((p) => p.day >= cut);
+  const going = reading.get(`${key} ${cut}`);
+  if (going) return going;
+  const read = readListing(f, sub, cut, pace, now, key);
+  reading.set(`${key} ${cut}`, read);
+  try {
+    return await read;
+  } finally {
+    reading.delete(`${key} ${cut}`);
+  }
+};
+const readListing = async (f: Fetch, sub: string, cut: string, pace: Pace & { pages?: number; until?: number }, now: number, key: string): Promise<RedditPost[] | null> => {
+  const had = listings.get(key);
+  const pages = pace.pages ?? LISTING_PAGES;
+  const posts: RedditPost[] = [];
+  let answered = false;
+  let done = false;
+  for (let page = 0; page < pages && !done; page++) {
+    if (pace.until !== undefined && Date.now() > pace.until) break;
+    // The next page is everything before the oldest post so far.
+    const oldest = posts.length ? Math.min(...posts.map((p) => p.utc)) : 0;
+    const url = `${ARCHIVE}/posts/search?subreddit=${sub}&after=${cut}&limit=100${oldest ? `&before=${oldest}` : ""}`;
+    const got = postsOf(await oneAtATime(() => getJson(f, url, 2, pace)));
+    if (!got) break;
+    answered = true;
+    const fresh = got.filter((p) => !posts.some((x) => x.id === p.id));
+    posts.push(...fresh);
+    done = got.length < 100 || !fresh.length;
+  }
+  if (!answered) return had ? had.posts.filter((p) => p.day >= cut) : null;
+  posts.sort((a, b) => b.utc - a.utc);
+  listings.set(key, { at: now, cut, posts, done });
+  return posts;
+};
+
 // One subreddit's matching threads since the cut, from the first source that answers.
 const searchSub = async (f: Fetch, sub: string, q: string, words: string, cut: string, pace: Pace): Promise<{ posts: RedditPost[]; source: string } | null> => {
   if (pace.app) {
@@ -178,13 +248,13 @@ const searchSub = async (f: Fetch, sub: string, q: string, words: string, cut: s
   }
   const direct = postsOf(await getJson(f, `${REDDIT}/r/${sub}/search.json?q=${q}&restrict_sr=1&sort=new&t=year&limit=50&raw_json=1`));
   if (direct) return { posts: direct, source: "Reddit" };
-  const titled = postsOf(await getJson(f, `${ARCHIVE}/posts/search?subreddit=${sub}&title=${q}&after=${cut}&limit=25`, 3, pace));
-  if (titled?.length) return { posts: titled, source: ARCHIVE_SAYS };
   // The archive's newest posts in the subreddit, matched here: its title search is the part that times out.
   const want = keyWords(words);
-  const recent = postsOf(await getJson(f, `${ARCHIVE}/posts/search?subreddit=${sub}&after=${cut}&limit=100&sort=desc`, 2, pace));
+  const recent = await recentPosts(f, sub, cut, pace);
   const matched = recent?.filter((p) => says(p, want)) ?? [];
   if (matched.length) return { posts: matched, source: ARCHIVE_SAYS };
+  const titled = postsOf(await oneAtATime(() => getJson(f, `${ARCHIVE}/posts/search?subreddit=${sub}&title=${q}&after=${cut}&limit=25`, 2, pace)));
+  if (titled?.length) return { posts: titled, source: ARCHIVE_SAYS };
   const older = postsOf(await getJson(f, `${PULLPUSH}/search/submission/?q=${q}&subreddit=${sub}&after=${Math.floor(Date.parse(`${cut}T00:00:00Z`) / 1000)}&size=25&sort=desc&sort_type=created_utc`, 2, pace));
   if (older?.length) return { posts: older, source: PULLPUSH_SAYS };
   return titled || recent || older ? { posts: [], source: ARCHIVE_SAYS } : null;

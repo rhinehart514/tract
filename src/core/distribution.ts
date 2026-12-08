@@ -451,7 +451,7 @@ export const INDEX: Record<ChannelId, ChannelRecord> = {
 // Read-only: Tract's own code calls these, never the agent's web fetch, and none of them can post.
 // Each says what was seen when it was last checked live, so a source that stops answering is found.
 export interface ListeningSource extends Sourced {
-  id: "hn" | "github" | "bluesky" | "reddit" | "reddit-archive";
+  id: "hn" | "github" | "bluesky" | "reddit" | "reddit-public" | "reddit-archive";
   label: string;
   // What's called, as a template.
   endpoint: string;
@@ -462,6 +462,8 @@ export interface ListeningSource extends Sourced {
 }
 
 const HEARD = "2026-12-07";
+// Re-checked live on 2026-12-08 while measuring how many people a branch fill finds (PR build/people-supply).
+const RECHECKED = "2026-12-08";
 export const LISTENING: ListeningSource[] = [
   {
     id: "hn",
@@ -491,6 +493,15 @@ export const LISTENING: ListeningSource[] = [
     checkedAt: HEARD,
   },
   {
+    id: "reddit-public",
+    label: "Reddit without an account",
+    endpoint: "https://www.reddit.com/r/{sub}/search.json, https://old.reddit.com/r/{sub}/new.json, https://www.reddit.com/r/{sub}/new/.rss",
+    needs: "nothing, but none of these answered this machine; Tract still tries the JSON first and moves on at once",
+    seen: "www.reddit.com JSON answered 403 with an HTML block page, with a descriptive User-Agent too. old.reddit.com JSON redirected (302) to a login page. The RSS feeds answered 429 after one request (x-ratelimit-remaining 0) and then a 404 Atom feed with no entries, search.rss included. Tract doesn't scrape around any of these; it reads the Arctic Shift archive instead.",
+    source: "https://www.redditinc.com/policies/data-api-terms",
+    checkedAt: RECHECKED,
+  },
+  {
     id: "reddit",
     label: "Reddit (the person's app)",
     endpoint: "POST https://www.reddit.com/api/v1/access_token (client_credentials), then https://oauth.reddit.com/search and /r/{sub}/search",
@@ -502,11 +513,11 @@ export const LISTENING: ListeningSource[] = [
   {
     id: "reddit-archive",
     label: "Reddit, from the Arctic Shift archive",
-    endpoint: "https://arctic-shift.photon-reddit.com/api/posts/search?subreddit={sub}&title={words}&after={day}",
+    endpoint: "https://arctic-shift.photon-reddit.com/api/posts/search?subreddit={sub}&after={day}&limit=100, then &before={oldest created_utc} for the next page",
     needs: "nothing, but a subreddit: a search without one is refused (400)",
-    seen: "Answered with posts from the last day; its title search times out under load, so Tract retries and falls back to PullPush.",
+    seen: "The newest 100 posts in a subreddit answered in about 2 seconds, minutes behind Reddit (r/Landlord's 100 newest covered 4 days). Its title search, and any call made while several were in flight, answered 422 \"Timeout. Maybe slow down a bit\", so Tract reads one listing at a time, keeps it ten minutes for the other fills, and matches the words itself.",
     source: "https://github.com/ArthurHeitmann/arctic_shift/blob/master/api/README.md",
-    checkedAt: HEARD,
+    checkedAt: RECHECKED,
   },
 ];
 
