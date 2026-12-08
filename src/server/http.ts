@@ -28,6 +28,7 @@ import { readYou, writeYou } from "../truth/portfolio.ts";
 import { checkStartable, expandHome, hookInstalled, installHook, startRepo } from "../truth/start.ts";
 import { findRepos } from "./repos.ts";
 import { createLive } from "./live.ts";
+import { VIEW_LAYOUTS, VIEW_MODES } from "../canvas/view.ts";
 import { ASSET_KINDS, STAGES, RULE_KINDS } from "../core/types.ts";
 import { ARMS } from "../core/cards.ts";
 import { EVERY } from "../core/lists.ts";
@@ -38,6 +39,15 @@ import type { WorkspaceStore } from "../core/store.ts";
 // Writes that wait on the outside world, so they don't queue behind each other or hold others up.
 const OUTSIDE = /^\/api\/(previews$|portfolio\/connectors$|products\/[^/]+\/(results\/pull|connectors)$)/;
 
+const BoardViewBody = z.object({
+  page: z.string().max(80),
+  mode: z.enum(VIEW_MODES),
+  layout: z.enum(VIEW_LAYOUTS),
+  viewport: z.object({ x: z.number().finite(), y: z.number().finite(), w: z.number().finite().positive(), h: z.number().finite().positive(), zoom: z.number().finite().positive() }).nullable(),
+  screen: z.tuple([z.number().int().min(1).max(10_000), z.number().int().min(1).max(10_000)]).nullable(),
+  selection: z.array(z.string().max(120)).max(200),
+  card: z.string().max(120).nullable(),
+});
 const WEB_DIR = fileURLToPath(new URL("../../dist/web/", import.meta.url));
 const HEARTBEAT_MS = 20_000;
 
@@ -642,6 +652,18 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       const r = await gtm.races.undo(P, c.req.valid("json").step);
       await gtm.observe(P, "you", { lead: r.said });
       return c.json({ said: r.said, workspace: await ws(P) });
+    })
+    // What the person is looking at (get_view reads it), and one run's review sheet (src/canvas/view.ts).
+    .put("/api/products/:product/view", valid("json", BoardViewBody), async (c) => {
+      // Only the app on this machine is pictured: an origin that isn't loopback is kept as none.
+      const origin = new URL(c.req.url).origin;
+      await gtm.views.set(c.req.param("product"), c.req.valid("json"), /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin) ? origin : "");
+      return c.json({ ok: true as const });
+    })
+    .get("/api/products/:product/runs/:run/review", async (c) => {
+      const r = await gtm.reviewRun(c.req.param("product"), c.req.param("run"));
+      if (!r) throw new GtmError("That run is gone, so there's nothing to review.", 404, "no_run");
+      return c.json(r);
     });
 
   // The built web app. Hashed files under /assets never change, so they cache for a year;

@@ -14,6 +14,7 @@ import { createPrices, type Prices } from "./signal/prices.ts";
 import { countingFor, racesOf } from "./core/race.ts";
 import { forkCards, keepArm, undoRaceStep, type ForkInput, type ForkResult } from "./truth/races.ts";
 import { createBoardHistory } from "./truth/history.ts";
+import { createRunReviews, createViews, type BoardViews, type RunReview } from "./canvas/view.ts";
 import { basename } from "node:path";
 import { checkpointsOf, checkpointWords, chanceShort, nextCheckpoint, paceInput, paceOf, paceWords, perWeek, primaryOf } from "./core/bet.ts";
 import { bindingOf, kindsOf, boundWords, countBet, countsItself, countsProducts, proposeBinding, type BoundCount, type CountProposal } from "./core/binding.ts";
@@ -178,6 +179,9 @@ export interface Gtm {
     keep(product: string, race: string, arm: Arm): Promise<{ step: string; said: string }>;
     undo(product: string, step: string): Promise<{ said: string }>;
   };
+  // What the person is looking at in the app, and one run's review (src/canvas/view.ts).
+  views: BoardViews;
+  reviewRun(product: string, run: string): Promise<RunReview | null>;
 }
 
 // Every word that goes out, in the .tract file. Agents only suggest; a person approves,
@@ -1261,5 +1265,15 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       keep: async (product, race, arm) => keepArm({ db, product, file: await truth.fileOf(product), history: boardHistory }, race, arm),
       undo: async (product, step) => undoRaceStep({ db, product, file: await truth.fileOf(product), history: boardHistory }, step),
     },
+    views: createViews(db),
+    reviewRun: (product, run) =>
+      createRunReviews(db, {
+        runs: async (p) => activity.runs(p, await truth.history(p), 40),
+        offer: (p) => truth.offer(p),
+        assets: assetsOf,
+        proposals: (p) => truth.proposals(p),
+        changes: (p) => changes.list(p),
+        board: (p) => truth.architecture(p),
+      }).review(product, run),
   };
 };

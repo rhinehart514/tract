@@ -13,6 +13,9 @@ import type { Flag, FlagCheck } from "@core/cards.ts";
 import type { Job, ListInfo, ListRow } from "@core/lists.ts";
 import type { Asset, AssetKind, AgentRequest, CodeChange, Bet, Connector, GtmChecks, PortfolioRow, Snapshot, You, Architecture, SurfacePreview, Workspace, Offer, ProductSummary, Proposal, Signal, State, StrategyRule } from "@core/types.ts";
 import type { AppType } from "../../../src/server/http.ts";
+import type { BoardView, RunReview } from "../../../src/canvas/view.ts";
+
+export type { BoardView, RunReview };
 
 // What a check found (src/canvas/flags.ts).
 export type CheckResult = { flags: Flag[]; passed: FlagCheck[]; cleared: number; cards: string[] };
@@ -174,6 +177,9 @@ export const api = {
   forkCards: (product: string, cards: string[], name: string): Promise<{ race: string; step: string; said: string }> => call(r.products[":product"].races.fork.$post({ param: { product }, json: { cards, arms: 1, name } })),
   keepArm: (product: string, race: string, arm: "A" | "B" | "C" | "D"): Promise<{ step: string; said: string }> => call(r.products[":product"].races[":race"].keep.$post({ param: { product, race }, json: { arm } })),
   undoRace: (product: string, step: string): Promise<{ said: string }> => call(r.products[":product"].races.undo.$post({ param: { product }, json: { step } })),
+  // What the person is looking at, for get_view; and one run's review sheet (src/canvas/view.ts).
+  setView: (product: string, view: BoardView): Promise<{ ok: true }> => call(r.products[":product"].view.$put({ param: { product }, json: view })),
+  runReview: (product: string, run: string): Promise<RunReview> => call(r.products[":product"].runs[":run"].review.$get({ param: { product, run } })),
 };
 
 // "5m ago", or "just now", for a sentence.

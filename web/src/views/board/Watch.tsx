@@ -18,6 +18,8 @@ import { unquote } from "@core/claimtext.ts";
 import { realDrop } from "@core/noise.ts";
 import { ago } from "@/lib/api";
 import { cn, plural } from "@/lib/utils";
+import { isRefKind } from "@core/types.ts";
+import { lensLabel } from "../story/lens";
 
 const PEOPLE = new Set(["you", "file"]);
 const time = (iso: string) => new Date(iso.includes("T") ? iso : `${iso.replace(" ", "T")}Z`).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
@@ -229,7 +231,7 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
   );
 }
 
-function RunCard({ run, nodes, onCard, onKeep, onUndo, busy }: { run: AgentRun; nodes: ArchNode[]; onCard: (ids: string[]) => void; onKeep: () => void; onUndo: () => void; busy: boolean }) {
+function RunCard({ run, nodes, onCard, onKeep, onUndo, onReview, busy }: { run: AgentRun; nodes: ArchNode[]; onCard: (ids: string[]) => void; onKeep: () => void; onUndo: () => void; onReview?: () => void; busy: boolean }) {
   const label = (id: string) => nodes.find((n) => n.id === id)?.label ?? id;
   const rows: [string, string[], string][] = [
     ["Added", run.added, "text-success"],
@@ -269,6 +271,11 @@ function RunCard({ run, nodes, onCard, onKeep, onUndo, busy }: { run: AgentRun; 
       </dl>
       {!run.settled && run.changes.length > 0 && (
         <div className="flex items-center justify-end gap-1.5">
+          {onReview && (
+            <Button size="sm" variant="ghost" className="mr-auto" onClick={onReview}>
+              Review
+            </Button>
+          )}
           <Button size="sm" variant="ghost" onClick={onUndo} disabled={busy}>
             Undo the run
           </Button>
@@ -293,6 +300,7 @@ export function ActivityPanel({
   onAsk,
   onHistory,
   busy,
+  onReviewRun,
 }: {
   ws: Workspace;
   onCard: (ids: string[]) => void;
@@ -306,8 +314,14 @@ export function ActivityPanel({
   onAsk: (cards: string[], instruction: string, asked: string) => void;
   onHistory: () => void;
   busy: boolean;
+  // Opens one run's review sheet (RunReview.tsx).
+  onReviewRun?: (run: string) => void;
 }) {
-  const nodes = ws.architecture.nodes;
+  // A lens card (value, copy, fact, number) has no words of its own: it's named by what it shows.
+  const nodes = ws.architecture.nodes.map((n) => {
+    const lens = isRefKind(n.kind) ? ws.cards.find((c) => c.id === n.id) : undefined;
+    return lens ? { ...n, label: lensLabel(lens) } : n;
+  });
   const waiting = ws.runs.filter((r) => !r.settled && r.changes.length);
   const done = ws.runs.filter((r) => r.settled || !r.changes.length).slice(0, 4);
   // Cards that changed four or more times today: usually a sign the ask behind them is under-specified.
@@ -334,7 +348,7 @@ export function ActivityPanel({
         <Section title={`Waiting on you · ${waiting.length} run${waiting.length === 1 ? "" : "s"}`}>
           <div className="space-y-2.5">
             {waiting.map((r) => (
-              <RunCard key={r.id} run={r} nodes={nodes} onCard={onCard} onKeep={() => onKeepRun(r.id)} onUndo={() => onUndoRun(r.id)} busy={busy} />
+              <RunCard key={r.id} run={r} nodes={nodes} onCard={onCard} onKeep={() => onKeepRun(r.id)} onUndo={() => onUndoRun(r.id)} onReview={onReviewRun ? () => onReviewRun(r.id) : undefined} busy={busy} />
             ))}
           </div>
         </Section>

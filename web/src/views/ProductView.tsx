@@ -19,6 +19,8 @@ import type { ContextTarget } from "@/components/signature/FreeCanvas";
 import { AddButton, AddCopy, CardEditor, EmptyBoard, NoteEditor } from "./board/parts";
 import { CardLook, InboxList, LayersList, PagesList } from "./board/Panels";
 import { ChangeReview } from "./board/ChangeReview";
+import { RunReviewSheet } from "./board/RunReview";
+import { pictureView, useReportView } from "@/lib/seenview";
 import { InboxDeck } from "./board/InboxDeck";
 import { Compare } from "./board/Compare";
 import { History, type HistoryRow } from "./board/History";
@@ -316,6 +318,11 @@ export function ProductView({
   const [comparing, setComparing] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // What the person is looking at, told to the server for agents (get_view); a picture opens at ?view=.
+  // And the run whose review sheet is open.
+  const [picturing] = useState(() => pictureView());
+  const reportView = useReportView(ws.product, { page: ws.page, mode, layout, selection, card: tab === "card" && selection.length === 1 ? (selection[0] ?? null) : null }, picturing !== null);
+  const [reviewing, setReviewing] = useState<string | null>(null);
   // The card whose list is open as a table, and the section open as a whole.
   const [listOf, setListOf] = useState<string | null>(null);
   const [sectionOpen, setSectionOpen] = useState<number | null>(null);
@@ -1058,6 +1065,7 @@ export function ProductView({
       onUndoRun={(run) => void api.undoRun(ws.product, run).then(onReload, (e: Error) => setError(e.message))}
       checkpoints={checkpointsShown}
       onHistory={() => setHistoryOpen(true)}
+      onReviewRun={setReviewing}
       onTrust={(on) => void api.setTrust(ws.product, on).then(onReload, (e: Error) => setError(e.message))}
       onSaveCheckpoint={(name) => void api.saveCheckpoint(ws.product, name).then(() => (onReload(), toast.show("Checkpoint saved")), (e: Error) => setError(e.message))}
       onRestoreCheckpoint={(id, name) => void api.restoreCheckpoint(ws.product, id).then(() => (onReload(), toast.show(`Back to “${name}”. ⌘Z or History takes it back.`)), (e: Error) => setError(e.message))}
@@ -1720,7 +1728,7 @@ export function ProductView({
       const col = laneOfKind(sectionKind(n))[0];
       return !sectioned.some((f) => sectionOfFrame(f) === col);
     });
-  const unsorted = wide && !replay && !catchingUp && prod.nodes.length > 3 && (sectioned.length === 0 || lacking);
+  const unsorted = wide && !replay && !catchingUp && !picturing && prod.nodes.length > 3 && (sectioned.length === 0 || lacking);
   const layoutKey = sectioned.length ? `tract:sections-filled:${ws.product}` : `tract:laid-out:${ws.product}`;
   useEffect(() => {
     if (!unsorted) return;
@@ -2161,7 +2169,7 @@ export function ProductView({
             </button>
           </div>
         )}
-        {last && !settled && claudeScope.length === 0 && <ChangeReview who={agentLabel} change={last} nodes={prod.nodes} settled={false} busy={undoing} now={now} onSelect={(id) => select([id])} onKeep={keep} onUndo={undoClaude} />}
+        {last && !settled && claudeScope.length === 0 && <ChangeReview who={agentLabel} change={last} nodes={prod.nodes.map((n) => (isRefKind(n.kind) ? { ...n, label: lensName(n.id) ?? n.label } : n))} settled={false} busy={undoing} now={now} onSelect={(id) => select([id])} onKeep={keep} onUndo={undoClaude} />}
         {claudeTalk.length > 0 && <Conversation requests={claudeTalk} arch={prod} runner={ws.runner} onChanged={onReload} onError={setError} />}
       </div>
       {composer}
@@ -2305,6 +2313,8 @@ export function ProductView({
                   handle={canvas}
                   fitKey={`${ws.product}/${ws.page}/${layout}`}
                   fitTop={104}
+                  onView={reportView}
+                  start={picturing}
                   focus={selected ? { id: selected } : null}
                   items={[...(arranged ? [] : widgetItems), ...cards.map((c) => ({ id: c.node.id, label: c.node.label || lensName(c.node.id) || "", kind: sectionKind(c.node), at: arranged?.at[c.node.id] ?? c.node.at ?? [0, 0], ...(isRefKind(c.node.kind) ? { w: cardSize(c.node)[0] } : {}), ...(c.node.pinned ? { pinned: true as const } : {}) }))]}
                   edges={[...prod.edges, ...aboutEdges]}
@@ -2552,6 +2562,24 @@ export function ProductView({
             ].sort((a, b) => b.at - a.at)}
           />
         </Sheet>
+        <RunReviewSheet
+          product={ws.product}
+          run={reviewing}
+          version={`${ws.runs.find((r) => r.id === reviewing)?.lastAt ?? ""}|${ws.runs.find((r) => r.id === reviewing)?.settled ?? ""}|${ws.waiting.length}`}
+          onClose={() => setReviewing(null)}
+          busy={undoing || keeping !== null}
+          onCard={(id) => {
+            setReviewing(null);
+            showCards([id]);
+          }}
+          onInbox={(id) => {
+            setReviewing(null);
+            setTab("claude");
+            openInbox(id);
+          }}
+          onKeep={() => void api.keepRun(ws.product, reviewing ?? "").then(() => (setReviewing(null), onReload()), (e: Error) => setError(e.message))}
+          onUndo={() => void api.undoRun(ws.product, reviewing ?? "").then(() => (setReviewing(null), onReload()), (e: Error) => setError(e.message))}
+        />
         <Sheet open={keysOpen} onOpenChange={setKeysOpen} title="Keys" className="max-w-md">
           <KeysList />
         </Sheet>

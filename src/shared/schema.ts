@@ -330,6 +330,13 @@ const RACE_STEPS = `
 create table race_steps (product text not null, at text not null, by text not null, race text not null, said text not null default '', before text not null, after text not null, assets text not null default '{}', undone text, primary key (product, at));
 `;
 
+// What the person is looking at in the app (src/canvas/view.ts): one short-lived row per product, read by
+// get_view while it's fresh. Not in TABLES and no trigger: the app posts it as it pans, and nothing here
+// is worth keeping across an import or pushing back to the app.
+const BOARD_VIEWS = `
+create table board_views (product text primary key, view text not null, origin text not null default '', at text not null);
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -345,4 +352,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 12, name: "stripe prices", sql: STRIPE_PRICES },
   { version: 13, name: "canvas flags", sql: FLAGS },
   { version: 14, name: "race steps", sql: RACE_STEPS },
+  { version: 15, name: "board views", sql: BOARD_VIEWS },
 ];

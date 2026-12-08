@@ -205,6 +205,8 @@ export function FreeCanvas({
   fitTop = 96,
   uses = [],
   frameExtra,
+  onView,
+  start = null,
 }: {
   items: FreeItem[];
   edges: ArchEdge[];
@@ -302,6 +304,10 @@ export function FreeCanvas({
   // What a frame shows inside itself beyond its name (a race's arms and verdict), in board units.
   // `ls`: how much to scale a label so it reads at screen size at this zoom.
   frameExtra?: (f: BoardFrame, ls: number) => ReactNode;
+  // The part of the board in view, in board units, as it changes (get_view reads it).
+  onView?: (v: { x: number; y: number; w: number; h: number; zoom: number }) => void;
+  // Open at this view (board units and zoom) instead of fitting: a picture of someone's view.
+  start?: { x: number; y: number; zoom: number } | null;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>({ x: 40, y: 40, k: 1 });
@@ -311,6 +317,11 @@ export function FreeCanvas({
   useLayoutEffect(() => {
     viewNow.current = view;
   });
+  useEffect(() => {
+    const el = box.current;
+    if (!onView || !el?.clientWidth) return;
+    onView({ x: -view.x / view.k, y: -view.y / view.k, w: el.clientWidth / view.k, h: el.clientHeight / view.k, zoom: view.k });
+  }, [view, onView]);
   const flight = useRef<AnimationPlaybackControls | null>(null);
   const stopView = () => {
     flight.current?.stop();
@@ -419,9 +430,11 @@ export function FreeCanvas({
 
   // Fit a set of cards in view, never zooming past 100%.
   const fitTo = useCallback(
-    (list: FreeItem[], instant = false) => {
+    (list: FreeItem[], instant = false, at: { x: number; y: number; zoom: number } | null = null) => {
       const el = box.current;
       if (!el || !list.length) return;
+      // A given view (a picture of someone's) instead of everything.
+      if (at) return goTo({ k: at.zoom, x: -at.x * at.zoom, y: -at.y * at.zoom }, instant);
       const xs = list.map((i) => i.at[0]);
       const ys = list.map((i) => i.at[1]);
       const x0 = Math.min(...xs);
@@ -546,8 +559,8 @@ export function FreeCanvas({
     fitted.current = fitKey;
     const it = focus ? items.find((i) => i.id === focus.id) : undefined;
     if (it) goTo({ k: 1, x: el.clientWidth / 2 - it.at[0] - wOf(it) / 2, y: el.clientHeight / 3 - it.at[1] }, true);
-    else fitTo(items, true);
-  }, [fitKey, items, focus, fitTo, goTo]);
+    else fitTo(items, true, start);
+  }, [fitKey, items, focus, fitTo, goTo, start]);
 
   // Cards that move without your hand (Tidy, Claude's board) glide; their links fade out for
   // the trip and come back where the cards land. hand: the cards your last drag or nudge moved.
