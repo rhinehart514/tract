@@ -72,7 +72,7 @@ export const runChecks = (i: ChecksInput): GtmChecks => {
   for (const a of i.assets) {
     if (a.delivered || !a.failing.length) continue;
     const name = a.title.trim() ? quote(a.title.trim()) : `The ${a.kind}`;
-    add({ id: `copy-${a.id}`, level: "fail", title: `${name} fails ${a.failing.length === 1 ? "a check" : `${a.failing.length} checks`}`, detail: a.failing.slice(0, 3).join("; "), card: a.card, asset: a.id });
+    add({ id: `copy-${a.id}`, level: "fail", title: `${name} fails ${a.failing.length === 1 ? "a check" : `${a.failing.length} checks`}`, detail: a.failing.join("; "), card: a.card, asset: a.id });
     failedKind("Copy");
   }
   for (const [n, o] of i.outdated.entries()) {

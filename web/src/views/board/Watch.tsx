@@ -24,13 +24,6 @@ const time = (iso: string) => new Date(iso.includes("T") ? iso : `${iso.replace(
 
 // ---------------------------------------------------------------- checks
 
-const STATUS: Record<GtmChecks["status"], { dot: string; words: (c: GtmChecks) => string }> = {
-  pass: { dot: "bg-success", words: () => "Checks pass" },
-  // It counts checks on the plan, not what waits on you (that's the Inbox), so it says "check".
-  warn: { dot: "bg-warning", words: (c) => plural(c.checks.length, "check") + " to look at" },
-  fail: { dot: "bg-destructive", words: (c) => `${plural(c.checks.filter((x) => x.level === "fail").length, "check")} failing` },
-};
-
 // The one pill in the top bar for what needs a look: what waits on you, then the checks, each
 // counted on its own so its number is the one the Inbox (and the product menu, and the home) shows.
 // It opens right under itself, a short read, not a sheet.
@@ -38,13 +31,13 @@ export const lookWords = (waiting: number, checks: number): string =>
   waiting && checks ? `${waiting} waiting · ${plural(checks, "check")}` : waiting ? `${waiting} waiting on you` : checks ? `${plural(checks, "check")} to look at` : "All clear";
 
 export function ChecksPill({ checks, waiting = 0, open, onOpenChange, children }: { checks: GtmChecks; waiting?: number; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
-  const s = STATUS[checks.status];
   const total = waiting + checks.checks.length;
   const fail = checks.status === "fail";
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
-        aria-label={`To look at: ${plural(waiting, "thing")} waiting, ${s.words(checks)}`}
+        // The same counts the pill shows, then how many of the checks fail.
+        aria-label={`To look at: ${lookWords(waiting, checks.checks.length)}${fail ? `, ${checks.checks.filter((x) => x.level === "fail").length} failing` : ""}`}
         className={cn("flex h-7 items-center gap-2 rounded-full px-2.5 text-xs ring-1 outline-none focus-visible:ring-selection data-popup-open:bg-muted", fail ? "text-destructive ring-destructive/40 hover:bg-destructive/5" : "text-muted-foreground ring-border hover:text-foreground")}
       >
         <span className={cn("size-1.5 rounded-full", fail ? "bg-destructive" : total ? "bg-warning" : "bg-success")} aria-hidden="true" />

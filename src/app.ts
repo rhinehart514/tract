@@ -42,7 +42,7 @@ import { createCodeChanges, type CodeChanges } from "./canvas/changes.ts";
 import { proveFacts, type ProveResult } from "./canvas/proving.ts";
 import { checkOffer } from "./truth/check.ts";
 import { parseAnchor, readAnchor } from "./truth/anchors.ts";
-import { approveAsset, approveTemplate, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, itemValues, listAssets, publishAsPullRequest, publishAsset, saveAsset, settlePullRequests, suggestAsset, type ItemInput } from "./truth/assets.ts";
+import { approveAsset, approveTemplate, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, itemsMissing, itemValues, listAssets, publishAsPullRequest, publishAsset, saveAsset, settlePullRequests, suggestAsset, type ItemInput } from "./truth/assets.ts";
 import { freshWorktree, lookWithGh, pullRequestReady, pushAndOpen, runCommand, watchPullRequests, type GhRun, type PullRequestLook } from "./truth/pullrequest.ts";
 import { namedValues, offerOn, ownAudiences } from "./core/offers.ts";
 import { createProductTruth, type ProductTruth } from "./truth/index.ts";
@@ -358,6 +358,32 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   const verdictInput = async (product: string): Promise<VerdictInput> => ({ offer: await truth.offer(product), buyerWords: (await quotesOf(product)).map((q) => q.quote), board: await truth.architecture(product), boards: await truth.boards(product) });
   const factsOf = (blocking: Verdict["blocking"]) => blocking.filter((c) => c.id.startsWith("claims_")).map((c) => `${c.label} (${c.value})`);
 
+  // Why each name copy left in braces isn't filled, so an agent knows whether to rename it, wait
+  // for the person, or write the words out. `value` is the check's list: "{fast-texts}, {price}".
+  const OFFER_FIELD: Record<string, "price" | "message" | "offer"> = { price: "price", promise: "message", offer: "offer" };
+  const unfilledWhy = async (product: string, value: string): Promise<string[]> => {
+    const offer = await truth.offer(product);
+    const open = (await truth.proposals(product)).filter((p) => p.status === "open");
+    return [...value.matchAll(/\{([^}]+)\}/g)].map((m) => {
+      const name = m[1] ?? "";
+      const id = name.toLowerCase();
+      if (id.startsWith("item.")) return `{${name}} no item fills in`;
+      const [line = "", gtm] = id.split(".");
+      const field = OFFER_FIELD[line];
+      if (field) {
+        if (gtm && !offer.gtms.some((g) => g.id === gtm)) return `{${name}} names no GTM there is`;
+        const waiting = open.find((p) => p.kind === "offer" && p.payload[field] !== undefined && (p.payload.gtm ?? null) === (gtm ?? null));
+        if (waiting) return `{${name}} is empty until the person accepts the offer change waiting on them (#${waiting.id})`;
+        return `{${name}} is empty: the offer has no ${line} yet (propose one with propose_offer_change)`;
+      }
+      const held = offer.held.find((c) => c.id === id);
+      if (held) return `{${name}} is a ${held.kind ?? "belief"}, not a fact, and copy names facts only`;
+      const proposed = open.find((p) => (p.kind === "fact" || p.kind === "claim") && String(p.payload.claim ?? "").toLowerCase() === id);
+      if (proposed) return `{${name}} is a fact waiting on the person (#${proposed.id}): name it once they accept it, or write the words out`;
+      return `{${name}} isn't a fact id (get_offer lists them)`;
+    });
+  };
+
   const assets: Assets = {
     list: assetsOf,
     verdict: async (product, a, item) => verdictWith(await verdictInput(product), a, item),
@@ -369,9 +395,22 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const kind = s.kind ?? was?.kind;
       if (kind) {
         const items = s.items?.length ? s.items.map((i, n) => ({ key: i.key ?? String(n), to: i.to ?? null, with: i.with ?? {} })) : (was?.items ?? []);
+        // Every item, not just the first: one person's words with braces in them never go out.
+        const empty = itemsMissing(`${s.title}\n${s.body}`, items);
+        if (empty.length)
+          throw new GtmError(
+            `Not offered yet: ${empty
+              .slice(0, 5)
+              .map((m) => `item ${m.key} has nothing for ${m.missing.join(", ")}`)
+              .join("; ")}${empty.length > 5 ? `; and ${empty.length - 5} more items` : ""}. Give each item those words in with, or take the name out, and call suggest_asset again.`,
+            422,
+            "fix_first",
+          );
         const v = await assets.verdict(product, { id, kind, card: s.card ?? was?.card ?? null, gtm: was ? was.gtm : await pageOf(product), items, to: s.to ?? was?.to ?? null, replies: s.replies ?? was?.replies ?? [], title: s.title, body: s.body });
         const fix = v.blocking.filter((c) => c.id === "claims_filled" || (LIMIT_IDS.has(c.id) && c.value.includes(TOO_LONG_FOR)));
-        if (fix.length) throw new GtmError(`Not offered yet: ${fix.map((c) => `${c.label} (${c.value})`).join("; ")}. Fix it and call suggest_asset again; the person only sees words that pass.`, 422, "fix_first");
+        const said: string[] = [];
+        for (const c of fix) said.push(c.id === "claims_filled" ? `${c.label}: ${(await unfilledWhy(product, c.value)).join("; ")}` : `${c.label} (${c.value})`);
+        if (fix.length) throw new GtmError(`Not offered yet: ${said.join("; ")}. Fix it and call suggest_asset again; the person only sees words that pass.`, 422, "fix_first");
       }
       return suggestAsset(await copyOf(product), await truth.repoOf(product), id, s);
     },
@@ -761,16 +800,25 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       entity: x.domain ? (companies.get(x.domain) ?? null) : null,
     }));
   };
+  // A template's items still to go out that leave one of its {item.…} names empty. The verdict reads
+  // the first item; this reads the rest.
+  const itemLines = (title: string, body: string, items: Asset["items"]): string[] =>
+    itemsMissing(
+      `${title}\n${body}`,
+      items.slice(1).filter((i) => i.state !== "sent"),
+    ).map((m) => `Item ${m.key} filled in: nothing for ${m.missing.join(", ")}`);
   const checksInput = async (product: string) => {
     const offer = await truth.offer(product);
     const all = await assetsOf(product);
     const v = await verdictInput(product);
     const withFailing: (Asset & { failing: string[] })[] = [];
     for (const a of all) {
-      const failing = (await verdictWith(v, a)).blocking.map((c) => `${c.label}: ${c.value}`);
+      const suggested = a.suggested && !a.suggested.stale ? a.suggested : null;
+      // New copy has no words of its own until the person accepts some: only the suggestion is checked.
+      const own = suggested && !a.title.trim() && !a.body.trim() ? [] : [...(await verdictWith(v, a)).blocking.map((c) => `${c.label}: ${c.value}`), ...itemLines(a.title, a.body, a.items)];
       // Words waiting for a yes count too: "Checks pass" never sits above a suggestion that fails one.
-      const waiting = a.suggested && !a.suggested.stale ? (await verdictWith(v, { ...a, title: a.suggested.title, body: a.suggested.body })).blocking.map((c) => `Suggested words, ${c.label}: ${c.value}`) : [];
-      withFailing.push({ ...a, failing: [...failing, ...waiting] });
+      const waiting = suggested ? [...(await verdictWith(v, { ...a, title: suggested.title, body: suggested.body })).blocking.map((c) => `${c.label}: ${c.value}`), ...itemLines(suggested.title, suggested.body, a.items)].map((x) => `Suggested words, ${x}`) : [];
+      withFailing.push({ ...a, failing: [...own, ...waiting] });
     }
     const latest = await readings.latest(product);
     return {

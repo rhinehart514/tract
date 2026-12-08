@@ -58,6 +58,18 @@ export const valuesOf = (d: Tract): ((gtm: string | null | undefined) => NamedVa
 // A template item's own values: {item.name} from what fills it in, {item.to} from its recipient.
 export const itemValues = (i: { to?: string | null; with: Record<string, string> }): NamedValue[] => [...Object.entries(i.with).map(([k, v]) => ({ id: `item.${k.toLowerCase()}`, text: v })), ...(i.to ? [{ id: "item.to", text: i.to }] : [])];
 
+// Items of a template that leave one of its {item.…} names empty, each with the names it leaves:
+// those words would go out with braces in them for that one person.
+export const itemsMissing = (text: string, items: { key: string; to?: string | null; with: Record<string, string> }[]): { key: string; to: string | null; missing: string[] }[] => {
+  const named = [...new Set([...text.matchAll(/\{(item\.[a-z0-9_-]+)\}/gi)].map((m) => (m[1] ?? "").toLowerCase()))];
+  if (!named.length) return [];
+  return items.flatMap((i) => {
+    const has = new Set(itemValues(i).filter((v) => v.text.trim()).map((v) => v.id));
+    const missing = named.filter((n) => !has.has(n)).map((n) => `{${n}}`);
+    return missing.length ? [{ key: i.key, to: i.to ?? null, missing }] : [];
+  });
+};
+
 const fillIn = (text: string, values: NamedValue[]): string => (/\{[a-z0-9_.-]+\}/i.test(text) ? renderCitations(text, values) : text);
 // A template item's words: its own fill-ins first, then every named value, so a fact or price named
 // inside a fill-in ("… {agents-cant-send}") is filled in too instead of going out in braces.

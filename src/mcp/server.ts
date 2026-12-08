@@ -300,7 +300,12 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       // Who copy goes to is people data: another business's recipients stay out (src/mcp/scope.ts).
       const mine = await people.allows(product, true);
       const out = [];
-      for (const a of await gtm.assets.list(product)) out.push({ ...(mine ? a : { ...a, to: null, items: a.items.map((i) => ({ ...i, to: null, with: {} })) }), failing: (await gtm.assets.verdict(product, a)).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
+      for (const a of await gtm.assets.list(product)) {
+        // New copy has no words until the person accepts some: what's checked is the suggestion.
+        const s = a.suggested && !a.suggested.stale && !a.title.trim() && !a.body.trim() ? a.suggested : null;
+        const failing = (await gtm.assets.verdict(product, s ? { ...a, title: s.title, body: s.body } : a)).checks.filter((c) => !c.ok).map((c) => `${s ? "Suggested words, " : ""}${c.label}: ${c.value}`);
+        out.push({ ...(mine ? a : { ...a, to: null, items: a.items.map((i) => ({ ...i, to: null, with: {} })) }), failing });
+      }
       return text(out);
     },
   );
