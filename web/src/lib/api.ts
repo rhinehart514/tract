@@ -67,6 +67,8 @@ export const api = {
   confirmClaim: (product: string, claim: string): Promise<Offer> => call(r.products[":product"].claims[":claim"].confirm.$post({ param: { product, claim: encodeURIComponent(claim) } })),
   // Drop a fact the product no longer backs.
   dropClaim: (product: string, claim: string): Promise<Offer> => call(r.products[":product"].claims[":claim"].$delete({ param: { product, claim: encodeURIComponent(claim) } })),
+  // A person's new words for a fact (its value card). Agents can only propose them.
+  rewordClaim: (product: string, claim: string, text: string): Promise<Offer> => call(r.products[":product"].claims[":claim"].$put({ param: { product, claim: encodeURIComponent(claim) }, json: { text } })),
   commitRule: (product: string, rule: Pick<StrategyRule, "scope" | "kind" | "value">): Promise<StrategyRule> => call(r.products[":product"].rules.$post({ param: { product }, json: rule })),
   // Say yes to preparing a change to the product's code (a pull request), or let it go.
   startChange: (id: number): Promise<CodeChange> => call(r.changes[":id"].start.$post({ param: { id: String(id) } })),

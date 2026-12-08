@@ -13,6 +13,7 @@ import { slugOf, startRepo } from "../truth/start.ts";
 import { SHIP_STEPS, STATUS_STEPS, THINK_STEPS, startSteps } from "./prompts.ts";
 import { ASSET_KIND_LABEL, ASSET_KINDS, CONFIDENCES, ENTITY_KINDS, RULE_KINDS, SIGNAL_KINDS } from "../core/types.ts";
 import { briefClaimId, FactChange } from "../truth/index.ts";
+import { proposalChanges } from "../core/ripple.ts";
 import { agentName } from "../canvas/activity.ts";
 import { registerChannelTools } from "./channels.ts";
 import { registerPortfolioTools } from "./portfolio.ts";
@@ -528,8 +529,11 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
         "Propose a new primary promise, buyer, offer line or price, with the evidence behind it. Each GTM can have its own offer: pass gtm (a page id from get_offer's gtms) to propose that GTM's own promise, price, offer line or groups of buyers (audiences, as subject ids from get_subjects) without touching the product's. A person accepts or rejects it; accepting rewrites those lines in the product's .tract file.",
       inputSchema: z.object({ product: z.string(), gtm: z.string().optional(), message: z.string().optional(), buyer: z.string().optional(), offer: z.string().optional(), price: z.string().optional(), audiences: z.array(z.string()).optional(), rationale: z.string().max(2000), agent: z.string().default("agent") }),
     },
-    async ({ product, gtm: page, message, buyer, offer, price, audiences, rationale, agent }) =>
-      text(await gtm.truth.propose(product, "offer", Object.fromEntries(Object.entries({ gtm: page, message, buyer, offer, price, audiences }).filter(([, v]) => (Array.isArray(v) ? v.length : v))), rationale, agent)),
+    async ({ product, gtm: page, message, buyer, offer, price, audiences, rationale, agent }) => {
+      const p = await gtm.truth.propose(product, "offer", Object.fromEntries(Object.entries({ gtm: page, message, buyer, offer, price, audiences }).filter(([, v]) => (Array.isArray(v) ? v.length : v))), rationale, agent);
+      // Every piece of copy the change reaches, in its frame, before and after (core/ripple.ts).
+      return text({ ...p, ripple: await gtm.ripples(product, proposalChanges("offer", p.payload)) });
+    },
   );
 
   server.registerTool(

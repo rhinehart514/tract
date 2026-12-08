@@ -467,7 +467,7 @@ export const FRAMES = ["hero-desktop", "hero-mobile", "email-inbox", "email-open
 export type FrameId = (typeof FRAMES)[number];
 export type FrameField = "title" | "subject" | "body" | "bullets" | "title+body";
 
-export interface FrameSpec {
+export interface FrameSpec extends Partial<Sourced> {
   id: FrameId;
   channel: ChannelId;
   // How a person names it: "Homepage, laptop", "Gmail on a phone".
@@ -477,18 +477,41 @@ export interface FrameSpec {
   cuts: { field: FrameField; limit: string }[];
   // Judged by what shows without scrolling.
   fold: boolean;
+  // The screen it's read on, in CSS px: the frame is laid out at this size and scaled onto the board, so
+  // the fold and every cut fall where the real screen puts them. `source` and `checkedAt` cite it. Absent
+  // where no page gives a number (a directory row, a search result, a link card): those draw at their
+  // own cut widths below instead.
+  viewport?: [number, number];
+  // How much of the preheader an inbox row shows after the subject, in characters.
+  preheader?: { chars: number } & Sourced;
+  // The share of viewing time spent above the fold: why the fold line is drawn.
+  aboveFold?: { share: number } & Sourced;
+  // Where a search result cuts its title (and its line under it) on a laptop, in px.
+  cutWidth?: { title: number; body: number } & Sourced;
+  // A link card's picture, width over height.
+  image?: { ratio: number } & Sourced;
 }
 
+// The screens frames are read on: the most common desktop and a common phone, by StatCounter's share.
+// A homepage frame draws at the whole screen; the browser's own bars are not taken off, so the fold is
+// drawn where the screen ends.
+const FRAMES_CHECKED = "2026-12-07";
+const LAPTOP = { viewport: [1920, 1080] as [number, number], source: "https://gs.statcounter.com/screen-resolution-stats/desktop/worldwide", checkedAt: FRAMES_CHECKED };
+const PHONE = { viewport: [390, 844] as [number, number], source: "https://gs.statcounter.com/screen-resolution-stats/mobile/worldwide", checkedAt: FRAMES_CHECKED };
+const ABOVE_FOLD = { aboveFold: { share: 0.57, source: "https://www.nngroup.com/articles/scrolling-and-attention/", checkedAt: FRAMES_CHECKED } };
+// Gmail's app on an iPhone shows 39 characters of preheader (Apple Mail shows 99): the smaller one cuts.
+const PREHEADER = { preheader: { chars: 39, source: "https://www.emailtooltester.com/en/blog/email-subject-lines-character-limit/", checkedAt: FRAMES_CHECKED } };
+
 export const FRAME_SPECS: Record<FrameId, FrameSpec> = {
-  "hero-desktop": { id: "hero-desktop", channel: "hero", label: "Homepage, laptop", fields: ["title", "body", "bullets"], cuts: [{ field: "title", limit: "headline_words" }, { field: "bullets", limit: "props" }, { field: "title+body", limit: "hero_words" }], fold: true },
-  "hero-mobile": { id: "hero-mobile", channel: "hero", label: "Homepage, phone", fields: ["title", "body", "bullets"], cuts: [{ field: "title", limit: "headline_words" }, { field: "bullets", limit: "props" }, { field: "title+body", limit: "hero_words" }], fold: true },
-  "email-inbox": { id: "email-inbox", channel: "email", label: "Inbox on a phone", fields: ["subject", "body"], cuts: [{ field: "subject", limit: "subject_len" }], fold: false },
-  "email-open": { id: "email-open", channel: "email", label: "Email, opened", fields: ["subject", "body"], cuts: [{ field: "subject", limit: "subject_len" }, { field: "body", limit: "body_len" }], fold: false },
-  "x-post": { id: "x-post", channel: "post", label: "Post on X", fields: ["body"], cuts: [{ field: "body", limit: "post_len" }], fold: false },
-  "bluesky-post": { id: "bluesky-post", channel: "post", label: "Post on Bluesky", fields: ["body"], cuts: [{ field: "body", limit: "bluesky_len" }], fold: false },
+  "hero-desktop": { id: "hero-desktop", channel: "hero", label: "Homepage, laptop", fields: ["title", "body", "bullets"], cuts: [{ field: "title", limit: "headline_words" }, { field: "bullets", limit: "props" }, { field: "title+body", limit: "hero_words" }], fold: true, ...LAPTOP, ...ABOVE_FOLD },
+  "hero-mobile": { id: "hero-mobile", channel: "hero", label: "Homepage, phone", fields: ["title", "body", "bullets"], cuts: [{ field: "title", limit: "headline_words" }, { field: "bullets", limit: "props" }, { field: "title+body", limit: "hero_words" }], fold: true, ...PHONE, ...ABOVE_FOLD },
+  "email-inbox": { id: "email-inbox", channel: "email", label: "Inbox on a phone", fields: ["subject", "body"], cuts: [{ field: "subject", limit: "subject_len" }], fold: false, ...PHONE, ...PREHEADER },
+  "email-open": { id: "email-open", channel: "email", label: "Email, opened", fields: ["subject", "body"], cuts: [{ field: "subject", limit: "subject_len" }, { field: "body", limit: "body_len" }], fold: false, ...PHONE },
+  "x-post": { id: "x-post", channel: "post", label: "Post on X", fields: ["body"], cuts: [{ field: "body", limit: "post_len" }], fold: false, ...PHONE },
+  "bluesky-post": { id: "bluesky-post", channel: "post", label: "Post on Bluesky", fields: ["body"], cuts: [{ field: "body", limit: "bluesky_len" }], fold: false, ...PHONE },
   listing: { id: "listing", channel: "listing", label: "Directory listing", fields: ["title", "body"], cuts: [{ field: "body", limit: "listing_len" }], fold: false },
-  "search-result": { id: "search-result", channel: "page", label: "Search result", fields: ["title", "body"], cuts: [{ field: "title", limit: "title_len" }], fold: false },
-  "link-card": { id: "link-card", channel: "page", label: "Shared link", fields: ["title", "body"], cuts: [{ field: "title", limit: "title_len" }], fold: false },
+  "search-result": { id: "search-result", channel: "page", label: "Search result", fields: ["title", "body"], cuts: [{ field: "title", limit: "title_len" }], fold: false, cutWidth: { title: 600, body: 920, source: "https://martech.zone/serp-snippet-preview/", checkedAt: FRAMES_CHECKED } },
+  "link-card": { id: "link-card", channel: "page", label: "Shared link", fields: ["title", "body"], cuts: [{ field: "title", limit: "title_len" }], fold: false, image: { ratio: 1.91, source: "https://developers.facebook.com/docs/sharing/webmasters/images/", checkedAt: FRAMES_CHECKED } },
 };
 
 // The frame a piece of copy is drawn in when nobody chose one.

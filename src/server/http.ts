@@ -175,6 +175,11 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       await gtm.dropClaim(c.req.param("product"), c.req.param("claim").toLowerCase());
       return c.json(await gtm.truth.offer(c.req.param("product")));
     })
+    // A person's new words for a fact, typed on its value card. Agents propose them (propose_claim_change).
+    .put("/api/products/:product/claims/:claim", valid("json", z.object({ text: z.string().trim().min(3).max(300) })), async (c) => {
+      await gtm.truth.rewordClaim(c.req.param("product"), decodeURIComponent(c.req.param("claim")).toLowerCase(), c.req.valid("json").text);
+      return c.json(await gtm.truth.offer(c.req.param("product")));
+    })
     .post("/api/products/:product/rules", valid("json", z.object({ scope: Scope.default("global"), kind: z.enum(RULE_KINDS), value: z.string().min(1).max(300) })), async (c) => {
       const b = c.req.valid("json");
       return c.json(await gtm.truth.commitRule(c.req.param("product"), { scope: b.scope as "global", kind: b.kind, value: b.value }));

@@ -39,6 +39,11 @@ import { Above, AboveLine, BAR_INPUT, type Command } from "./board/Bar";
 import { cardTag, LANE_COPY, laneSlot, PLACEABLE } from "./board/lanes";
 import { rebase } from "@core/architecture.ts";
 import type { AgentRequest, ArchEdge, ArchNode, Architecture, BoardFrame, Asset, AssetKind, BoardChange, GtmChecks, NodeKind, NodeStatus, Offer, Snapshot, Workspace } from "@core/types.ts";
+import { isRefKind } from "@core/types.ts";
+import { sizeOf as cardSize } from "@core/cards.ts";
+import { PlacePanel, type Placed } from "./story/lens/Place";
+import { RippleReview } from "./story/lens/RippleReview";
+import { lensLabel } from "./story/lens";
 import { modalOpen, typing } from "@/components/patterns/FloatPanel";
 import { ConfirmDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -442,6 +447,33 @@ export function ProductView({
     select([id]);
     if (kind === "note") setEditing(id);
   };
+  // A value or copy card (docs/explorations/visual-canvas.md): picked from the offer, the facts or the copy,
+  // then put where the place tool was clicked. New copy is saved first, then the card points at it.
+  const [placing, setPlacing] = useState<{ kind: "named" | "copy"; at: [number, number] } | null>(null);
+  const placeLens = async (p: Placed, at: [number, number]) => {
+    setPlacing(null);
+    let copy = p.kind === "copy" && "copy" in p ? p.copy : "";
+    if (p.kind === "copy" && "draft" in p) {
+      const taken = new Set(ws.assets.map((a) => a.id));
+      const base = slug(p.draft.title || p.draft.body.slice(0, 40)) || p.draft.kind;
+      copy = base;
+      for (let i = 2; taken.has(copy); i++) copy = `${base}-${i}`;
+      try {
+        await api.saveAsset(ws.product, copy, { kind: p.draft.kind, title: p.draft.title, body: p.draft.body });
+      } catch (e) {
+        setError((e as Error).message);
+        return;
+      }
+    }
+    const base = p.kind === "named" ? `value-${p.value.replace(/^fact:/, "")}` : `copy-${copy}`;
+    const taken = new Set(prod.nodes.map((n) => n.id));
+    let id = slug(base);
+    for (let i = 2; taken.has(id); i++) id = `${slug(base)}-${i}`;
+    const node: ArchNode = p.kind === "named" ? { id, kind: "named", label: "", status: "idea", at, value: p.value } : { id, kind: "copy", label: "", status: "idea", at, copy, frame: p.frame };
+    commit({ ...prod, nodes: [...prod.nodes, node] }, p.kind === "named" ? "Added a value card" : "Added a copy card", true);
+    setFresh(id);
+    select([id]);
+  };
   // A starter card, already named, so the first board reads like a sentence.
   const addNamed = (kind: NodeKind, label: string, at: [number, number]) => {
     let id = slug(label);
@@ -629,6 +661,13 @@ export function ProductView({
     const q = ws.said[id]?.[0]?.quote;
     return q ? unquote(q) : null;
   };
+  // A lens card's name zoomed out, from what it shows (its stored label is empty).
+  const lensName = (id: string): string => {
+    const l = ws.cards.find((x) => x.id === id);
+    return l ? lensLabel(l) : "";
+  };
+  // Faint "uses" lines from a value card to the copy cards that name it: derived, never stored.
+  const usesLines = ws.cards.flatMap((v) => (v.kind === "named" ? v.usedBy.flatMap((a) => ws.cards.flatMap((c) => (c.kind === "copy" && c.asset === a ? [{ from: v.id, to: c.id }] : []))) : []));
   const cardView = (c: Card, inList = false) =>
     c.node.kind === "note" && editing === c.node.id ? (
       <NoteEditor
@@ -640,7 +679,7 @@ export function ProductView({
         }}
         onDone={() => setEditing(null)}
       />
-    ) : editing === c.node.id ? (
+    ) : editing === c.node.id && !isRefKind(c.node.kind) ? (
       <CardEditor
         key={c.node.id}
         label={c.node.label}
@@ -1014,6 +1053,8 @@ export function ProductView({
     { id: "link", label: "Link two cards: drag from a card's edge dot", run: () => toast.show("Select a card, then drag from the dot on its right edge to another card.") },
     { id: "count", label: "Count the bet from a connected tool", run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true })) },
     { id: "add-card", label: "Add a card", keys: "C", run: () => canvas.current?.place("audience") },
+    { id: "add-value", label: "Add a value card: the promise, the price, the offer or a fact", run: () => canvas.current?.place("named") },
+    { id: "add-copy", label: "Add a copy card: copy in the place it's read", run: () => canvas.current?.place("copy") },
     { id: "keys", label: "Keys", keys: "?", run: () => setKeysOpen(true) },
     ...(selection.length ? [{ id: "frame", label: "Frame the selection", keys: "F", run: () => canvas.current?.frame() }] : []),
     { id: "fit", label: "Fit everything", keys: "⇧1", run: () => canvas.current?.fit() },
@@ -2211,10 +2252,11 @@ export function ProductView({
                   fitKey={`${ws.product}/${ws.page}/${layout}`}
                   fitTop={104}
                   focus={selected ? { id: selected } : null}
-                  items={[...(arranged ? [] : widgetItems), ...cards.map((c) => ({ id: c.node.id, label: c.node.label, kind: sectionKind(c.node), at: arranged?.at[c.node.id] ?? c.node.at ?? [0, 0] }))]}
+                  items={[...(arranged ? [] : widgetItems), ...cards.map((c) => ({ id: c.node.id, label: c.node.label || lensName(c.node.id), kind: sectionKind(c.node), at: arranged?.at[c.node.id] ?? c.node.at ?? [0, 0], ...(isRefKind(c.node.kind) ? { w: cardSize(c.node)[0] } : {}) }))]}
                   edges={[...prod.edges, ...aboutEdges]}
                   selected={selection}
-                  kinds={PLACEABLE}
+                  kinds={[...PLACEABLE, { kind: "named", label: "Value" }, { kind: "copy", label: "Copy, in the place it's read" }]}
+                  uses={usesLines}
                   renderCard={(id) => {
                     const w = boardWidgets.find((x) => x.id === id);
                     if (w) return w.render(false);
@@ -2239,7 +2281,7 @@ export function ProductView({
                     if (Object.keys(ws2).length) moveWidgets(ws2);
                     if (Object.keys(cs).length) moveTo(cs);
                   }}
-                  onCreate={(kind, at) => add(kind, at)}
+                  onCreate={(kind, at) => (kind === "named" || kind === "copy" ? setPlacing({ kind, at }) : add(kind, at))}
                   onDelete={(ids) => removeMany(ids.filter((id) => !isWidget(id)))}
                   onOpen={(id) => {
                     // Double-click: edit it where it sits.
@@ -2281,7 +2323,7 @@ export function ProductView({
                   onFrames={arranged ? undefined : setFrames}
                   pins={pins}
                   onPin={(id) => openInbox(ws.waiting.find((t) => t.ref?.card === id)?.id ?? null)}
-                  open={null}
+                  open={placing ? { card: null, label: placing.kind === "named" ? "Place a value" : "Place copy", content: <PlacePanel placing={placing} ws={ws} offer={offer} onPlace={(p) => void placeLens(p, placing.at)} onCancel={() => setPlacing(null)} /> } : null}
                   dim={canvasDim}
                   faceOf={faceOf}
                   flags={flags}
@@ -2344,6 +2386,7 @@ export function ProductView({
                 {head("Waiting on you", () => openInbox(null))}
                 <div className="space-y-4 px-4 pb-4">
                   <Gate flat product={ws.product} items={[inboxItem]} bet={bet} onChanged={onReload} actions={gateActions} />
+                  {inboxItem.ripple?.length ? <RippleReview ripples={inboxItem.ripple} /> : null}
                   {inboxItem.ref?.card && prod.nodes.some((n) => n.id === inboxItem.ref?.card) && (
                     <Button
                       size="sm"

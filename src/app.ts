@@ -8,6 +8,7 @@
 //   Copy delivered (a reply sent) ─────────────▶ Live Signal (the finds it answers, answered)
 
 import { resolveCards } from "./core/cards.ts";
+import { proposalChanges, ripples, type NamedValueChange, type Ripple } from "./core/ripple.ts";
 import { basename } from "node:path";
 import { checkpointsOf, checkpointWords, chanceShort, nextCheckpoint, paceInput, paceOf, paceWords, perWeek, primaryOf } from "./core/bet.ts";
 import { bindingOf, boundWords, countBet, countsItself, countsProducts, proposeBinding, type BoundCount, type CountProposal } from "./core/binding.ts";
@@ -128,6 +129,8 @@ export interface Gtm {
 
   // Human use cases that cross contexts.
   confirmClaim(product: string, claimId: string): Promise<void>;
+  // What changing named values would do to every piece of copy that names them (core/ripple.ts).
+  ripples(product: string, changes: NamedValueChange[]): Promise<Ripple[]>;
   // Take a fact out of the .tract file, and any alert about it with it.
   dropClaim(product: string, claimId: string): Promise<void>;
 
@@ -543,6 +546,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       if (a.approved && !a.delivered && !(a.published && a.published.hash === a.hash))
         items.push({ id: `copy-${a.id}`, kind: "copy", title: DELIVERED.has(a.kind) ? `Send ${name}` : `Publish ${name}`, sub: DELIVERED.has(a.kind) ? "Approved" : `Approved · ${a.file ?? "no file chosen"}`, ref: { asset: a.id } });
       else if (a.suggested && !a.suggested.stale) items.push({ id: `copy-${a.id}`, kind: "copy", title: `Read Claude's words for ${name}`, sub: a.suggested.why, ref: { asset: a.id } });
+      // Approved, then a value it names changed (core/ripple.ts): it waits for a fresh read before it counts.
+      else if (a.lapsed.length && !a.delivered) items.push({ id: `copy-${a.id}`, kind: "copy", title: `Read ${name} again`, sub: a.lapsed.map((l) => `{${l.id}} changed from “${l.was}” to “${l.now}” since you approved it.`).join(" "), ref: { asset: a.id } });
     }
     // Claude's suggested fixes to facts sit right under the fact they fix.
     const open = (await truth.proposals(product)).filter((x) => x.status === "open");
@@ -664,13 +669,25 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         const { from = "", into = "" } = pr.payload as { from?: string; into?: string };
         return `“${named.get(from) ?? from}” and “${named.get(into) ?? into}” are the same: keep “${named.get(into) ?? into}”`;
       }
-      return "A new promise or offer line";
+      // Name the line it changes and its new words, so the row says what accepting it does.
+      const o = pr.payload as { message?: string; price?: string; offer?: string };
+      const lines = [o.price && `price “${o.price}”`, o.message && `promise “${o.message}”`, o.offer && `offer line “${o.offer}”`].filter(Boolean);
+      return lines.length ? `A new ${lines.join(", ")}` : "A new promise or offer line";
     };
     for (const pr of open.filter((x) => x.kind !== "fact" && x.kind !== "claim")) items.push({ id: `proposal-${pr.id}`, kind: "proposal", title: title(pr), sub: pr.rationale, ref: { proposal: pr.id } });
     // Setup is a to-do like any other, not a status light: once it's done it's gone.
     if (!hookInstalled(repo)) items.push({ id: "setup-commit-check", kind: "setup", title: "Check facts on every commit", sub: "A commit that makes a fact untrue will stop.", ref: null });
     const brief = (await board.briefs(product))[""];
     if (brief?.next) items.push({ id: brief.adopted ? "advice-taken" : "advice", kind: "advice", title: brief.next, sub: brief.adopted ? "You took this advice" : "Claude's advice", ref: null });
+    // A proposal that changes a named value carries its ripple: every frame it reaches, before and after.
+    const rippling = open.filter((x) => proposalChanges(x.kind, x.payload).length);
+    if (rippling.length) {
+      const input = { offer, assets, board: await truth.architecture(product) };
+      for (const t of items) {
+        const pr = rippling.find((x) => x.id === t.ref?.proposal);
+        if (pr) t.ripple = ripples(input, proposalChanges(pr.kind, pr.payload));
+      }
+    }
     // The same order the portfolio's ranked list puts them in (core/decide.ts).
     return rankItems(items, bet?.stage === "testing" ? daysLeftOf(bet.test?.by, today) : null);
   };
@@ -1042,6 +1059,10 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     runs: runsNow,
 
     waiting,
+
+    async ripples(product, changes) {
+      return ripples({ offer: await truth.offer(product), assets: await assetsOf(product), board: await truth.architecture(product) }, changes);
+    },
 
     async confirmClaim(product, claimId) {
       await truth.confirmClaim(product, claimId);
