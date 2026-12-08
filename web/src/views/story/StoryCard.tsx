@@ -6,7 +6,7 @@
 
 import { Building2, Handshake, Radio, Shield, User, Users } from "lucide-react";
 import type { ReactNode } from "react";
-import { AREA_LABEL, areaOf, faceName, shapeOf } from "@core/shapes.ts";
+import { areaOf, faceName, shapeOf } from "@core/shapes.ts";
 import type { Area, ArchNode, Claim, NodeKind, Workspace } from "@core/types.ts";
 import { Tooltip } from "@/components/ui/tooltip";
 import { amount, Trend } from "@/lib/arch";
@@ -83,13 +83,10 @@ export function SignalLine({ node, ws, proofs }: { node: ArchNode; ws: Workspace
   );
 }
 
-// An area's dot, named for screen readers and on hover.
+// An area's dot: colour only. Its name ("Intelligence", "Revenue") is a word from the file, not one
+// on screen, and it disagreed with the section the card sits in, so screen readers skip it.
 export function AreaDot({ area, className }: { area: Area; className?: string }) {
-  return (
-    <Tooltip label={AREA_LABEL[area]}>
-      <span role="img" className={cn("size-1.5 shrink-0 rounded-full", AREA_BG[area], className)} aria-label={AREA_LABEL[area]} />
-    </Tooltip>
-  );
+  return <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", AREA_BG[area], className)} />;
 }
 
 // The quiet line under a card: its area's dot and one short thing about it.
@@ -154,7 +151,9 @@ export function StoryCard({
   const sketch = think && n.kind !== "note" && n.status === "idea";
   const ring = cn(selected && "ring-2 ring-selection", fresh === "added" && !selected && "outline-1 -outline-offset-1 outline-dashed outline-muted-foreground/60", sketch && !selected && "bg-background/70! shadow-none! outline-[1.5px] -outline-offset-1 outline-dashed outline-muted-foreground/50");
   const wrap = (body: ReactNode, cls: string, label?: string) => (
-    <div id={`card-${n.id}`} className={cn("transition-shadow duration-150 ease-out", cls, ring)}>
+    // Keyboard focus rings the card itself, like a selection: a ring on the button inside was
+    // clipped by the card's face and never showed.
+    <div id={`card-${n.id}`} className={cn("transition-shadow duration-150 ease-out has-[>button:focus-visible]:ring-2 has-[>button:focus-visible]:ring-selection", cls, ring)}>
       <button type="button" onClick={onOpen} aria-pressed={selected} aria-label={label} className={cn(FACE, "rounded-[inherit]")}>
         {body}
       </button>

@@ -1,7 +1,8 @@
 // Where each kind of card lives on the board: the lane Tidy puts it in, what it's called,
 // and which copy belongs at the foot of a lane. Pure; no React.
 
-import type { AssetKind, NodeKind } from "@core/types.ts";
+import { ALSO_HERE, HEAD_GROUP, laneOfKind as kindLane, placeOf as place, sectionOfFrame as frameSection } from "@core/sections.ts";
+import type { ArchNode, AssetKind, BoardFrame, NodeKind } from "@core/types.ts";
 import { COLUMNS } from "../story/plain";
 
 // What the card tool places, by lane, and each card's lane in words.
@@ -23,3 +24,17 @@ export const cardTag = (k: NodeKind): string => {
   const i = col?.groups.findIndex((g) => g.kind === k) ?? 0;
   return i > 0 ? (col?.groups[i]?.label ?? "") : "";
 };
+
+// ---------------------------------------------------------------- a card's section
+// One answer for the wide board, the phone's lanes, Layers and a section's sheet: core/sections.ts
+// with the app's five sections.
+
+export { ALSO_HERE, HEAD_GROUP, ownHostOf, sectionKind } from "@core/sections.ts";
+export const GROWTH = COLUMNS.findIndex((c) => c.title === "Growth");
+export const DISTRIBUTION = COLUMNS.findIndex((c) => c.title === "Distribution");
+export const sectionOfFrame = (f: BoardFrame): number | null => frameSection(COLUMNS, f);
+export const laneOfKind = (k: NodeKind): [number, number] => kindLane(COLUMNS, k);
+export const placeOf = (n: ArchNode, frames: BoardFrame[] | undefined, ownHost: string | null): [number, number] => place(COLUMNS, n, frames, ownHost);
+
+// A group's heading inside a section.
+export const groupTitle = (col: number, group: number): string | null => (group === ALSO_HERE ? "Also here" : group === HEAD_GROUP ? (col === DISTRIBUTION ? "Channels" : col === GROWTH ? "Bet" : null) : (COLUMNS[col]?.groups[group]?.title ?? null));

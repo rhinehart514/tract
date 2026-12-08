@@ -1320,7 +1320,7 @@ export function FreeCanvas({
                   {compact ? (
                     <>
                       {/* The card stays (its size, its button, its name for assistive tech); its face shows at screen size on top. */}
-                      <div className="opacity-0">{renderCard(it.id)}</div>
+                      <div className="peer opacity-0">{renderCard(it.id)}</div>
                       <CompactFace label={it.label} figure={figureOf?.(it.id) ?? null} face={faceOf?.(it.id) ?? null} k={view.k} h={r.h} room={room.get(it.id) ?? null} on={on} />
                     </>
                   ) : (
@@ -1561,7 +1561,8 @@ function CompactFace({ label, figure, face, k, h, room, on }: { label: string; f
     <div
       aria-hidden="true"
       className={cn(
-        "pointer-events-none absolute top-0 left-0 z-raised overflow-hidden bg-background shadow-card",
+        // Keyboard focus is on the card hidden under this face (its peer): the face shows the ring.
+        "pointer-events-none absolute top-0 left-0 z-raised overflow-hidden bg-background shadow-card peer-has-[:focus-visible]:ring-2 peer-has-[:focus-visible]:ring-selection",
         shape === "pill" ? "rounded-[999px]" : shape === "bubble" ? "rounded-[14px_14px_14px_4px]" : shape === "statement" ? "rounded-[6px] border-l-[3px] border-foreground" : "rounded-panel",
         on && "ring-2 ring-selection",
       )}

@@ -30,14 +30,21 @@ const time = (iso: string) => new Date(iso.includes("T") ? iso : `${iso.replace(
 export const lookWords = (waiting: number, checks: number): string =>
   waiting && checks ? `${waiting} waiting · ${plural(checks, "check")}` : waiting ? `${waiting} waiting on you` : checks ? `${plural(checks, "check")} to look at` : "All clear";
 
+// The pill's name for screen readers: its visible words, after "To look at:", and how many of the
+// checks are red when some are (the colour says it on screen). Built from the same counts as the
+// words, so the two never disagree.
+export const lookName = (waiting: number, checks: GtmChecks): string => {
+  const reds = checks.checks.filter((c) => c.level === "fail").length;
+  return `To look at: ${lookWords(waiting, checks.checks.length)}${reds ? `, ${reds} failing` : ""}`;
+};
+
 export function ChecksPill({ checks, waiting = 0, open, onOpenChange, children }: { checks: GtmChecks; waiting?: number; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
   const total = waiting + checks.checks.length;
   const fail = checks.status === "fail";
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
-        // The same counts the pill shows, then how many of the checks fail.
-        aria-label={`To look at: ${lookWords(waiting, checks.checks.length)}${fail ? `, ${checks.checks.filter((x) => x.level === "fail").length} failing` : ""}`}
+        aria-label={lookName(waiting, checks)}
         className={cn("flex h-7 items-center gap-2 rounded-full px-2.5 text-xs ring-1 outline-none focus-visible:ring-selection data-popup-open:bg-muted", fail ? "text-destructive ring-destructive/40 hover:bg-destructive/5" : "text-muted-foreground ring-border hover:text-foreground")}
       >
         <span className={cn("size-1.5 rounded-full", fail ? "bg-destructive" : total ? "bg-warning" : "bg-success")} aria-hidden="true" />

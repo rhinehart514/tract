@@ -60,6 +60,13 @@ export const NEW_LABEL: Record<NodeKind, string> = {
   note: "Note",
 };
 
+// What an open card is, in the same words as Add: "Group of people", not the shape it's drawn as
+// ("Person or company"). A group of buyers is a segment, not a person.
+export const kindWord = (k: NodeKind): string => {
+  const w = NEW_LABEL[k].replace(/^New /, "");
+  return w.charAt(0).toUpperCase() + w.slice(1);
+};
+
 // What the card itself says: your line about it, else what people should think. Never a
 // stock definition of the column; an empty card stays quiet until you write one.
 export const sentence = (n: ArchNode): string => n.notes?.trim() || n.perception?.trim() || "";
