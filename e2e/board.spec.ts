@@ -416,7 +416,7 @@ test("the GTM's name and the replay and checkpoint controls stay out of the way 
   await page.getByRole("tab", { name: /^Claude/ }).click();
 });
 
-test("a board with no frames lays itself out once when it opens, and Undo puts it back", async ({ page }) => {
+test("a board with no frames lays itself out into frames once when it opens, quietly, and ⌘Z puts it back", async ({ page }) => {
   // This test's own first visit: nothing says the board was laid out yet.
   await page.addInitScript(() => {
     if (!sessionStorage.getItem("laid-out-cleared")) {
@@ -432,9 +432,17 @@ test("a board with no frames lays itself out once when it opens, and Undo puts i
     await page.reload();
     await expect.poll(() => readFileSync(FILE, "utf8").includes("layout:"), { timeout: 5000 }).toBe(true);
     const tidied = layout();
-    // One step to undo, like any edit: its toast says what happened, with Undo.
-    await expect(page.getByText("Tidied the board")).toBeVisible();
-    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    // Its cards go into the frames they belong in, the promise first.
+    await expect.poll(() => readFileSync(FILE, "utf8").includes("label: What we promise"), { timeout: 5000 }).toBe(true);
+    expect(readFileSync(FILE, "utf8")).toContain("label: Who buys");
+    // The person didn't do it: no toast, and Activity says Tract did.
+    await expect(page.getByText("Tidied the board")).toHaveCount(0);
+    await page.getByRole("tab", { name: "Activity" }).click();
+    // The newest entry is Tract's, not "You moved 21 cards".
+    await expect(page.getByText(/laid out the board/).first()).toBeVisible();
+    // One step to undo, like any edit.
+    await page.locator('[aria-label^="The board."]').click({ position: { x: 20, y: 400 } });
+    await page.keyboard.press("ControlOrMeta+z");
     await expect.poll(() => layout() !== tidied, { timeout: 5000 }).toBe(true);
     await page.waitForTimeout(1000);
     const undone = layout();
