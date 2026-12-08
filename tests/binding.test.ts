@@ -276,19 +276,19 @@ describe("the binding lives on the bet in the .tract file", () => {
 
   it("is saved, read back, and counts results by it, with ids for who it was", async () => {
     const binding: BetBinding = { what: { kinds: ["visit"] }, how: "returning", per: "week", judge: "latest", from: "PostHog", unit: "returning visitors", on: "2026-12-06" };
-    await gtm.truth.setBet("strelva", { ...bet({ primary: "Returning visitors", test: { by: "2027-01-31", pass: "50 returning visitors a week" } }), binding });
+    await gtm.truth.setBet("strelva", { ...bet({ log: [{ on: "2026-11-17", stage: "testing", why: "" }], primary: "Returning visitors", test: { by: "2027-01-31", pass: "50 returning visitors a week" } }), binding });
     expect((await gtm.truth.offer("strelva")).bet?.binding).toEqual(binding);
     expect(readFileSync(join(dir, "strelva.tract"), "utf8")).toMatch(/binding:\n\s+what:\n\s+kinds:\n\s+- visit\n\s+how: returning/);
     await gtm.assets.save("strelva", "launch-post", { kind: "post", title: "", body: "Out now: https://strelva.com" });
-    for (const [on, key] of [["2026-12-02", "v1"], ["2026-12-03", "v2"], ["2026-12-09", "v1"], ["2026-12-10", "v2"], ["2026-12-10", "v3"]] as const)
+    for (const [on, key] of [["2026-11-18", "v1"], ["2026-11-19", "v2"], ["2026-11-25", "v1"], ["2026-11-26", "v2"], ["2026-11-26", "v3"]] as const)
       await gtm.recordOutcome({ product: "strelva", ref: "launch-post", kind: "visit", value: 1, observedAt: on, source: "PostHog", sourceRef: `ph:${key}:${on}`, key, createdBy: "agent" });
     const r = await gtm.results("strelva");
     expect(r.outcomes[0]).toMatchObject({ key: "v1", event: null });
-    // A later week hasn't ended by today's date in the test, so the judged week is the first full one.
+    // Days already past: a result from a day still to come is refused.
     expect(r.bet).toMatchObject({ binding: { how: "returning" } });
-    await expect(gtm.recordOutcome({ product: "strelva", ref: "launch-post", kind: "visit", value: 1, observedAt: "2026-12-10", source: "PostHog", key: "jo@example.com", createdBy: "agent" })).rejects.toThrow(/email/);
-    await expect(gtm.recordOutcome({ product: "strelva", ref: "launch-post", kind: "booking", value: 5, currency: "USD", observedAt: "2026-12-10", source: "Cal.com", createdBy: "agent" })).rejects.toThrow(/payment or a donation/);
-    await gtm.recordOutcome({ product: "strelva", ref: "launch-post", kind: "donation", value: 25, currency: "USD", observedAt: "2026-12-10", source: "Stripe", createdBy: "agent" });
+    await expect(gtm.recordOutcome({ product: "strelva", ref: "launch-post", kind: "visit", value: 1, observedAt: "2026-11-26", source: "PostHog", key: "jo@example.com", createdBy: "agent" })).rejects.toThrow(/email/);
+    await expect(gtm.recordOutcome({ product: "strelva", ref: "launch-post", kind: "booking", value: 5, currency: "USD", observedAt: "2026-11-26", source: "Cal.com", createdBy: "agent" })).rejects.toThrow(/payment or a donation/);
+    await gtm.recordOutcome({ product: "strelva", ref: "launch-post", kind: "donation", value: 25, currency: "USD", observedAt: "2026-11-26", source: "Stripe", createdBy: "agent" });
   });
 });
 
