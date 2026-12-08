@@ -5,7 +5,8 @@
 //   tract                         open the board
 //   tract status                  what to decide first across every product, then each product: its bet, its test, its number
 //   tract check [--strict] [--web]   fail when a fact's proof changed or is gone (CI and the commit hook); --web reads pages too
-//   tract hooks                   run tract check before every commit in this repo
+//   tract hooks                   run tract check before every commit in this repo, and merge .tract files by card
+//   tract merge <base> <ours> <theirs> [--name branch]   git's merge driver for .tract files (tract init installs it)
 //   tract proof [product]         write PROOF.md and tract-proof.svg here: each fact beside its proof, and the bet's number
 //   tract facts                   each fact and whether its code still proves it
 //   tract facts confirm <id|--all>   confirm facts whose proof you checked
@@ -57,7 +58,8 @@ import { quoted } from "./core/claimtext.ts";
 import { checkOffer, factState, FIX_IN_APP } from "./truth/check.ts";
 import { localDay, shortDay, sinceLine } from "./core/dates.ts";
 import { BADGE_FILE, PAGE_FILE, proofBadge, proofLine, proofPage } from "./core/proof.ts";
-import { checkStartable, expandHome, installHook, MARKETING_NOTES, marketingNotes, startRepo } from "./truth/start.ts";
+import { mergeFiles, otherName } from "./truth/merge.ts";
+import { checkStartable, expandHome, installHook, installMergeDriver, MARKETING_NOTES, marketingNotes, startRepo } from "./truth/start.ts";
 import type { WebProof } from "./truth/anchors.ts";
 import { pageExcerpt, readPageNow } from "./signal/previews.ts";
 import { channelRecord, INDEX_VERSION, resolveChannels, type ChannelRecord } from "./core/distribution.ts";
@@ -511,6 +513,16 @@ switch (cmd) {
     const r = installHook(cwd);
     if (r === "no-git") fail("This isn't the root of a git repo.");
     out(r === "already" ? "✓ tract check already runs before every commit here." : "✓ tract check now runs before every commit here.");
+    if (installMergeDriver(cwd) === "added") out("✓ Two branches that change the .tract file now merge by card (.gitattributes).");
+    break;
+  }
+  case "merge": {
+    // git runs this as `tract merge %O %A %B`: the merged file goes in %A, and it's always valid YAML.
+    const name = args.indexOf("--name");
+    const [base, ours, theirs] = args.filter((a, i) => !a.startsWith("--") && (name < 0 || i !== name + 1));
+    if (!base || !ours || !theirs) fail("Usage: tract merge <base> <ours> <theirs> [--name branch]");
+    const other = name >= 0 && args[name + 1] ? `\`${args[name + 1]}\`` : otherName();
+    if (!mergeFiles(base as string, ours as string, theirs as string, other)) process.exit(1);
     break;
   }
   case "facts":

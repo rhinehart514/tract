@@ -31,7 +31,8 @@ import { useKeys } from "@/hooks/useKeys";
 import { unquote } from "@core/claimtext.ts";
 
 // w: its width on the board, when it isn't the standard card's (a page with its screenshot).
-type FreeItem = { id: string; label: string; kind: NodeKind; at: [number, number]; w?: number };
+// `pinned`: a person put it there by hand, so Tidy leaves it where it is.
+type FreeItem = { id: string; label: string; kind: NodeKind; at: [number, number]; w?: number; pinned?: boolean };
 type Tool = { t: "move" } | { t: "hand" } | { t: "place"; kind: NodeKind };
 
 type View = { x: number; y: number; k: number };
@@ -433,8 +434,9 @@ export function FreeCanvas({
   // that section, whatever its kind; the rest go where their kind belongs. Each region is a loose
   // cluster of its groups, and the regions pack into rows.
   const tidy = () => {
+    // A card a person placed by hand stays where they put it; Tidy arranges the rest.
     const { at, sections } = bento(
-      items.map((it) => {
+      items.filter((it) => !it.pinned).map((it) => {
         const f = frameOf(it.at, frames);
         const own = laneOf(it.kind);
         const held = f ? (sectionOf(f) ?? null) : null;

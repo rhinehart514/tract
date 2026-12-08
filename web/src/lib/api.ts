@@ -8,6 +8,7 @@ import type { Verdict } from "@core/checks.ts";
 import type { Decision, DecisionSource } from "@core/decide.ts";
 import type { Relationship } from "@core/relationships.ts";
 import type { Things } from "@core/things.ts";
+import type { BoardOp, OpResult, Rev } from "@core/boardops.ts";
 import type { Job, ListInfo, ListRow } from "@core/lists.ts";
 import type { Asset, AssetKind, AgentRequest, CodeChange, Bet, Connector, GtmChecks, PortfolioRow, Snapshot, You, Architecture, SurfacePreview, Workspace, Offer, ProductSummary, Proposal, Signal, State, StrategyRule } from "@core/types.ts";
 import type { AppType } from "../../../src/server/http.ts";
@@ -81,6 +82,9 @@ export const api = {
   workspace: (product: string): Promise<Workspace> => call(r.products[":product"].workspace.$get({ param: { product } })),
   // `base` is the board the edit was made on: the server writes only what changed, onto the board as it is now.
   saveArchitecture: (product: string, architecture: Architecture, base?: Architecture): Promise<Workspace> => call(r.products[":product"].architecture.$put({ param: { product }, json: base ? { architecture, base } : { architecture } })),
+  // A person's edit as ops against the revision it was made on (core/boardops.ts): the server replays
+  // them onto the file as it is now. `result.ok` is false only when a card an op names is gone.
+  ops: (product: string, batch: { base: Rev; ops: BoardOp[]; why?: string }): Promise<{ result: OpResult; workspace: Workspace }> => call(r.p[":product"].ops.$post({ param: { product }, json: batch })),
   // The GTMs in the product's file. Each answers with the workspace, now showing the open one.
   // A product that lost its .tract file: bring it back from git, or stop tracking it.
   restore: (product: string): Promise<unknown> => call(r.products[":product"].restore.$post({ param: { product } })),

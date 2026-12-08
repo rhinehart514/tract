@@ -19,7 +19,8 @@ import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import type { AgentRunner } from "../canvas/runner.ts";
 import { pullNow } from "../canvas/schedule.ts";
-import { ArchitectureSchema } from "../truth/architecture.ts";
+import { ArchitectureSchema, OpBatchSchema } from "../truth/architecture.ts";
+import type { BoardOp } from "../core/boardops.ts";
 import { BindingSchema } from "../truth/files.ts";
 import { GtmOfferEdit } from "../truth/index.ts";
 import { restoreLost } from "../truth/lost.ts";
@@ -223,6 +224,17 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       await gtm.truth.saveProduction(c.req.param("product"), b.architecture, b.base);
       await gtm.observe(c.req.param("product"), "you");
       return c.json(await ws(c.req.param("product")));
+    })
+    // A person's edit as ops against the revision it was made on (core/boardops.ts): a drag is a move
+    // that pins the card, a card's words are a words op. Made on an older file, it's replayed onto
+    // this one; the only refusal is a card that's gone, and nothing is written then.
+    .post("/api/p/:product/ops", valid("json", OpBatchSchema), async (c) => {
+      const P = c.req.param("product");
+      const b = c.req.valid("json");
+      await gtm.baseline(P);
+      const result = await gtm.truth.applyOps(P, { base: b.base, ops: b.ops as BoardOp[], by: "you", why: b.why });
+      if (result.ok) await gtm.observe(P, "you");
+      return c.json({ result, workspace: await ws(P) });
     })
     // A product whose .tract file was deleted: put it back from git (working tree only), or stop tracking it.
     .post("/api/products/:product/restore", async (c) => {

@@ -455,7 +455,7 @@ describe("Distribution architecture", () => {
     await expect(gtm.truth.undo("alpha", "never")).rejects.toThrow(/can't be undone/);
   });
 
-  it("keeping Claude's change is saved in the .tract file, for every window, and it stays undoable", async () => {
+  it("keeping Claude's change is saved for every window, outside the .tract file, and it stays undoable", async () => {
     const before = await gtm.truth.architecture("alpha");
     await gtm.truth.applyByAgent("alpha", { ...before, nodes: [...before.nodes, { id: "pod3", kind: "surface", surface: "human", label: "Pod", status: "idea" }] }, "claude", "Add a pod");
     const [change] = await gtm.truth.history("alpha");
@@ -465,7 +465,8 @@ describe("Distribution architecture", () => {
     await gtm.truth.keep("alpha", change?.at ?? "");
     expect((await gtm.truth.history("alpha"))[0]).toMatchObject({ at: change?.at, settled: true, added: ["pod3"] });
     expect((await gtm.workspace("alpha")).history[0]?.settled).toBe(true);
-    expect(readFileSync((await gtm.truth.fileOf("alpha")), "utf8")).toMatch(/settled: true/);
+    // The undo history lives in Postgres: the file keeps what the board is, not how it got there.
+    expect(readFileSync((await gtm.truth.fileOf("alpha")), "utf8")).not.toMatch(/history:|settled/);
     await expect(gtm.truth.keep("alpha", "never")).rejects.toThrow(/nothing to keep/);
 
     // Kept still undoes.

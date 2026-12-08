@@ -192,6 +192,8 @@ export const ws: Workspace = {
   countProposal: null,
   recentResults: [],
   pulls: { last: null, spent: 0, ceiling: 0.25 },
+  rev: "0000000000000000",
+  pinned: [],
 };
 
 export const empty: Workspace = { ...ws, architecture: { nodes: [], edges: [] }, history: [], requests: [], assets: [], waiting: [], said: {}, readings: {}, briefs: {}, bet: null, activity: [], runs: [], checks: { status: "pass", checks: [], passed: ["Bet", "Copy", "Facts", "Links", "Numbers", "Frames"] }, checkpoints: [], heat: {} };

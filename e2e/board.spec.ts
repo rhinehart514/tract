@@ -3,19 +3,25 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { RUN_DIR } from "../playwright.config.ts";
+import { history } from "./history.ts";
 
 const FILE = `${RUN_DIR}strelva/strelva.tract`;
 // A card's face, by its name (its sentence follows in the same button).
 const cardNamed = (page: Page, label: string) => page.getByRole("button", { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( |$)`) });
 
 let original = "";
+let kept: Awaited<ReturnType<typeof history.snapshot>> = [];
 test.beforeAll(async ({ request }) => {
   const r = await request.post("/api/register", { data: { dir: `${RUN_DIR}strelva` } });
   expect(r.ok()).toBe(true);
   original = readFileSync(FILE, "utf8");
+  kept = await history.snapshot();
 });
-// Leave the file as it was found, for the specs that run after this one.
-test.afterAll(() => writeFileSync(FILE, original));
+// Leave the file (and Claude's changes to undo) as they were found, for the specs that run after this one.
+test.afterAll(async () => {
+  writeFileSync(FILE, original);
+  await history.restore(kept);
+});
 
 // Every write the page sends while a test runs.
 const writes = (page: Page): string[] => {
@@ -324,14 +330,15 @@ test("Tab keeps Claude's change: its ghost cards go solid", async ({ page }) => 
   const before = readFileSync(FILE, "utf8");
   try {
     // Mark Claude's last change as not kept yet, the way it lands.
-    writeFileSync(FILE, before.replace(/\n {4}settled: true/g, ""));
+    await history.unsettle();
     await expect(page.getByRole("note").filter({ hasText: "Tab keeps" })).toBeVisible({ timeout: 5000 });
     await page.mouse.click(700, 120);
     await page.keyboard.press("Tab");
     await expect(page.getByRole("note").filter({ hasText: "Tab keeps" })).toBeHidden({ timeout: 5000 });
-    await expect.poll(() => readFileSync(FILE, "utf8").includes("settled: true"), { timeout: 5000 }).toBe(true);
+    await expect.poll(() => history.settled(), { timeout: 5000 }).toBeGreaterThan(0);
   } finally {
     writeFileSync(FILE, before);
+    await history.restore(kept);
   }
 });
 

@@ -437,7 +437,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       const left = change.kept.length ? ` Left ${change.kept.length} of the person's cards as they are: ${change.kept.join(", ")}.` : "";
       if (request_id) await gtm.requests.attach(request_id, `${description} (${did}.)${left}`, named);
       await run(product, named, [], [`board:${change.at || "unchanged"}`]);
-      return text({ ...change, ...(subjects?.length ? { addedSubjects } : {}), summary: `${did}.${left}`, checks: await checkLine(product) });
+      return text({ ...change, ...(subjects?.length ? { addedSubjects } : {}), summary: `${did}.${left}`, rev: await gtm.truth.rev(product), checks: await checkLine(product) });
     },
   );
 

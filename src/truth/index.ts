@@ -12,9 +12,11 @@ import type { EventBus } from "../shared/events.ts";
 import { json, num, str, type Sql } from "../shared/sql.ts";
 import { writtenOnly } from "../core/claimtext.ts";
 import { addressFingerprint, parseAnchor, readAnchor, type WebProof, type WebRead } from "./anchors.ts";
-import { applyByAgent, keepChange, listHistory, readProduction, undoAgent, writeProduction } from "./architecture.ts";
+import { adoptHistory, applyByAgent, applyOpsBy, keepChange, listHistory, readProduction, undoAgent, writeProduction } from "./architecture.ts";
+import { createBoardHistory } from "./history.ts";
+import type { OpBatch, OpResult, Rev } from "../core/boardops.ts";
 import { addPage, listPages, openPage, removePage, renamePage } from "./pages.ts";
-import { addSubjects, claimHistory, dropClaimVersion, findTract, mergeSubjectsIn, readDoc, readSubjects, readTruth, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, applyOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
+import { addSubjects, claimHistory, dropClaimVersion, findTract, mergeSubjectsIn, readDoc, readSubjects, readTruth, revOf, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, applyOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
 import { findSubject } from "../core/subjects.ts";
 import { aSubjectKind, type Subject } from "../core/types.ts";
 
@@ -151,6 +153,10 @@ export interface ProductTruth {
   linkEvidence(product: string, nodeId: string, signalId: number): Promise<void>;
   unlinkEvidence(product: string, nodeId: string, signalId: number): Promise<void>;
   evidence(product: string): Promise<Map<string, number[]>>;
+  // The board's file revision (core/boardops.ts): what an op batch names as its base.
+  rev(product: string): Promise<Rev>;
+  // A batch of ops on the open GTM's board, by a person ("you") or an agent (core/boardops.ts).
+  applyOps(product: string, batch: OpBatch, o?: { settled?: boolean }): Promise<OpResult>;
 }
 
 const toProposal = (r: Record<string, unknown>): Proposal => ({
@@ -191,6 +197,17 @@ const readPages = async (urls: string[], web?: (url: string) => Promise<WebRead>
 const addressLock = (anchor: ReturnType<typeof parseAnchor>, fingerprint: string): boolean => anchor?.kind === "url" && fingerprint === addressFingerprint(anchor.url);
 
 export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts = {}): ProductTruth => {
+  const boardHistory = createBoardHistory(db);
+  // A file whose undo history has been moved to Postgres, as it was then (the same file, size and
+  // time): it isn't read again for history until it changes.
+  const adopted = new Map<string, string>();
+  const boardFile = async (file: string): Promise<string> => {
+    const sig = fileSig(file);
+    if (adopted.get(file) === sig) return file;
+    await adoptHistory(file, boardHistory);
+    adopted.set(file, fileSig(file));
+    return file;
+  };
   const repoOf = async (product: string): Promise<string> => {
     const r = await db.one("select dir from products where id = ?", product);
     if (!r) throw new GtmError(`Unknown product "${product}". Run \`tract init\` in its repo, or /mcp__tract__start.`, 404, "unknown_product");
@@ -310,10 +327,11 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
   // code facts locked) with nothing awaited in between. The first read is used again when the file
   // is just as it was (the same file, size and time), so a read parses it as few times as before.
   const current = async (repo: string): Promise<{ t: TruthFiles; web: WebProof | undefined }> => {
+    await boardFile(findTract(repo));
     const before = fileSig(findTract(repo));
     const first = readTruth(repo);
     const web = await readPages(pagesOf(first), ports.web);
-    adoptVersions(first.dir);
+    await adoptVersions(first.dir);
     const t = fileSig(first.dir) === before ? first : readTruth(repo);
     return { t: lockCodeFacts(t, web), web };
   };
@@ -321,10 +339,10 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
   // Files from before pages hold other plans as versions. Claude's suggestions are applied now,
   // each as one change you can undo; a version a person made becomes a GTM of its own (a page).
   // Then the versions go.
-  const adoptVersions = (file: string): void => {
+  const adoptVersions = async (file: string): Promise<void> => {
     const d = readDoc(file);
     if (!Object.keys(d.versions).length) return;
-    for (const [name, v] of Object.entries(d.versions)) if (v.by !== "you") applyByAgent(file, v.board as Architecture, v.by, v.description || name);
+    for (const [name, v] of Object.entries(d.versions)) if (v.by !== "you") await applyByAgent(file, boardHistory, v.board as Architecture, v.by, v.description || name);
     updateDoc(file, (x) => {
       const mine = Object.entries(x.versions).filter(([, v]) => v.by === "you");
       if (mine.length) {
@@ -368,7 +386,9 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
 
   // Where the file is; what it says is read by whoever reads it next.
   const fileOf = async (product: string): Promise<string> => findTract(await repoOf(product));
-  const architecture: ProductTruth["architecture"] = async (product) => readProduction(await fileOf(product));
+  // The file, its old undo history moved to Postgres first: every board read and write starts here.
+  const boardOf = async (product: string): Promise<string> => boardFile(await fileOf(product));
+  const architecture: ProductTruth["architecture"] = async (product) => readProduction(await boardOf(product));
 
   const evidence: ProductTruth["evidence"] = async (product) => {
     const m = new Map<string, number[]>();
@@ -576,18 +596,25 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
 
     architecture,
     async saveProduction(product, a, base) {
-      writeProduction(await fileOf(product), a, base);
+      writeProduction(await boardOf(product), a, base);
       return architecture(product);
     },
-    applyByAgent: async (product, a, by, why, o) => applyByAgent(await fileOf(product), a, by, why, o),
-    history: async (product) => listHistory(await fileOf(product)),
-    undo: async (product, at) => undoAgent(await fileOf(product), at),
-    keep: async (product, at) => keepChange(await fileOf(product), at),
-    pages: async (product) => listPages(await fileOf(product)),
-    openPage: async (product, id) => openPage(await fileOf(product), id),
-    addPage: async (product, name, copy) => addPage(await fileOf(product), name, copy),
+    applyByAgent: async (product, a, by, why, o) => applyByAgent(await boardOf(product), boardHistory, a, by, why, o),
+    history: async (product) => listHistory(await boardOf(product), boardHistory),
+    undo: async (product, at) => undoAgent(await boardOf(product), boardHistory, at),
+    keep: async (product, at) => keepChange(await boardOf(product), boardHistory, at),
+    rev: async (product) => revOf(await fileOf(product)),
+    applyOps: async (product, batch, o) => applyOpsBy(await boardOf(product), boardHistory, batch, o),
+    pages: async (product) => listPages(await boardOf(product)),
+    openPage: async (product, id) => openPage(await boardOf(product), id),
+    addPage: async (product, name, copy) => addPage(await boardOf(product), name, copy),
     renamePage: async (product, id, name) => renamePage(await fileOf(product), id, name),
-    removePage: async (product, id) => removePage(await fileOf(product), id),
+    async removePage(product, id) {
+      const file = await boardOf(product);
+      removePage(file, id);
+      // A GTM that's gone takes its undo history with it, so a new one with its name starts clean.
+      await boardHistory.drop(readDoc(file).product, id);
+    },
     setGtmOffer: async (product, gtm, fields) => writeOfferFields(readTruth(await repoOf(product)), { ...fields, gtm }),
     async boards(product) {
       const d = readDoc(await fileOf(product));

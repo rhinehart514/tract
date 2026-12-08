@@ -8,7 +8,7 @@ import { localDay } from "../core/dates.ts";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { parse, stringify } from "yaml";
+import { Document, isMap, isSeq, parse } from "yaml";
 import { z } from "zod";
 import { AREAS, ASSET_KINDS, CHANNELS, CLAIM_KINDS, CONFIDENCES, type ClaimKind, type ClaimVersion, type Confidence, NODE_KINDS, isRefKind, SHAPES, NODE_STATUSES, RULE_KINDS, STAGES, SUBJECT_KINDS, SURFACE_TYPES, type Audience, type Bet, type StrategyRule, type Subject } from "../core/types.ts";
 import { cardText, domainOf, findSubject, freeSubjectId, mergeSubjects, SUBJECT_OF_CARD, subjectFromCard } from "../core/subjects.ts";
@@ -17,10 +17,13 @@ import { TruthError } from "../shared/errors.ts";
 import { OUTCOME_KINDS } from "../core/outcomes.ts";
 import { ARMS, NAMED_VALUE, type NamedValueId } from "../core/cards.ts";
 import { FRAMES } from "../core/distribution.ts";
+import { layoutOf, withLayout, type BoardLayout } from "../core/boardops.ts";
+import { layout as placeUnplaced } from "../core/architecture.ts";
+import type { Architecture } from "../core/types.ts";
 
 const Slug = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "use lowercase-with-dashes");
 const Point = z.tuple([z.number(), z.number()]);
-const NumberSourceSchema = z.union([
+export const NumberSourceSchema = z.union([
   z.object({ from: z.literal("results"), asset: Slug, kind: z.enum(OUTCOME_KINDS).optional() }),
   z.object({ from: z.literal("reading"), card: Slug, label: z.string().min(1).max(120) }),
   z.object({ from: z.literal("bet") }),
@@ -59,6 +62,8 @@ export const BoardSchema = z.object({
         claim: z.string().regex(/^[a-z0-9_.-]+$/i).optional(),
         source: NumberSourceSchema.optional(),
         race: z.object({ race: Slug, arm: z.enum(ARMS), of: Slug }).optional(),
+        // In memory only: a person placed it. The file keeps it in the layout block (`you`).
+        pinned: z.literal(true).optional(),
       })
       .refine((n) => n.label.trim() || n.subject || isRefKind(n.kind), { message: "a card needs a label (or a subject to show)", path: ["label"] })
       .refine((n) => (n.kind === "named" ? Boolean(n.value) : n.kind === "copy" ? Boolean(n.copy) : n.kind === "fact" ? Boolean(n.claim) : n.kind === "number" ? Boolean(n.source) : true), {
@@ -82,6 +87,11 @@ export const BindingSchema = z.object({
   unit: z.string().max(120).default(""),
   on: z.string().optional(),
 });
+
+// Where each card sits, one flow-style line per card sorted by id: [x, y], or [x, y, you] when a person
+// put it there (core/boardops.ts). Reading folds it into each card's `at`; writing moves `at` back out
+// here, so a layout change and a wording change land in different hunks of a diff.
+const LayoutSchema = z.record(z.string(), z.union([z.tuple([z.number(), z.number()]), z.tuple([z.number(), z.number(), z.literal("you")])]));
 
 // What a GTM is betting on, the test that decides it, and the one number to watch.
 const BetSchema = z.object({
@@ -230,6 +240,7 @@ const DocSchema = z.object({
     )
     .default([]),
   board: BoardSchema.default({ nodes: [], edges: [] }),
+  layout: LayoutSchema.optional(),
   // Read only to bring old files forward: Claude's suggestion sets from before it edited the board directly.
   versions: z.record(z.string(), z.object({ description: z.string().default(""), by: z.string().default("you"), board: BoardSchema })).default({}),
   // Claude's last changes to the open page's board, each with the board as it was before, so it can be undone.
@@ -238,7 +249,7 @@ const DocSchema = z.object({
   // and Claude's changes to it; the open one's are `board` and `history`.
   page: Slug.default(MAIN_PAGE),
   // A page's `offer` stays on its entry whether or not it's open.
-  pages: z.array(z.object({ id: Slug, name: z.string().min(1), board: BoardSchema.optional(), history: HistorySchema.optional(), bet: BetSchema.optional(), offer: OfferOverrideSchema.optional() })).default([]),
+  pages: z.array(z.object({ id: Slug, name: z.string().min(1), board: BoardSchema.optional(), layout: LayoutSchema.optional(), history: HistorySchema.optional(), bet: BetSchema.optional(), offer: OfferOverrideSchema.optional() })).default([]),
   // Public copy, so every change to it is a diff in git. Agents only ever write `suggested`.
   assets: z
     .record(
@@ -317,9 +328,21 @@ export const readDoc = (path: string): Tract => {
   }
   const r = DocSchema.safeParse(raw ?? {});
   if (!r.success) throw new TruthError(`${path}: ${r.error.issues.map((i) => `${i.path.join(".") || "file"} ${i.message}`).join("; ")}`);
+  foldLayout(r.data);
   withSubjects(r.data);
   READ.set(r.data, shown(r.data));
   return r.data;
+};
+
+// Each board's layout block goes into its cards' positions; a card the block doesn't name keeps the
+// `at` an older file gave it.
+const foldLayout = (d: Tract): void => {
+  d.board = withLayout(d.board as Architecture, d.layout as BoardLayout | undefined) as Tract["board"];
+  delete d.layout;
+  for (const p of d.pages) {
+    if (p.board) p.board = withLayout(p.board as Architecture, p.layout as BoardLayout | undefined) as Tract["board"];
+    delete p.layout;
+  }
 };
 
 // ------------------------------------------------------------------ subjects
@@ -432,7 +455,7 @@ const takeEdits = (d: Tract, before: Shown | undefined): void => {
 
 // A card as the file holds it: a card that shows a subject keeps only the reference.
 const stored = (n: Node): Record<string, unknown> => {
-  const out = Object.fromEntries(Object.entries(n).filter(([, v]) => v !== undefined && v !== ""));
+  const out = Object.fromEntries(Object.entries(n).filter(([k, v]) => v !== undefined && v !== "" && k !== "at" && k !== "pinned"));
   if (n.subject) {
     delete out.label;
     delete out.notes;
@@ -440,7 +463,12 @@ const stored = (n: Node): Record<string, unknown> => {
   }
   return out;
 };
-const storedBoard = (b: Tract["board"]) => ({ ...(b.frames?.length ? { frames: b.frames } : {}), nodes: b.nodes.map(stored), edges: b.edges });
+// Cards sorted by id, so a reorder in memory never shows as a diff; where they sit goes to the layout block.
+// Frames come last, just above the layout block: a Tidy that moves cards and resizes frames is one hunk.
+const storedBoard = (b: Tract["board"]) => ({ nodes: [...b.nodes].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0)).map(stored), edges: b.edges, ...(b.frames?.length ? { frames: b.frames } : {}) });
+// A board's layout block. A card that never had a place gets the one every reader gives it (the
+// board's columns), so the order it's written in can't move it.
+const storedLayout = (b: Tract["board"]): BoardLayout => layoutOf(b.nodes.some((n) => !n.at) ? placeUnplaced(b as Architecture) : (b as Architecture));
 // Only the fields a GTM really sets: blank ones fall back to the product's, so they aren't written.
 const storedOverride = (o: OfferOverride): OfferOverride => Object.fromEntries(ownFields(o).map((f) => [f, f === "audiences" ? o.audiences : o[f]?.trim()]));
 const storedSubject = (s: Subject) => Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined && v !== "" && !(Array.isArray(v) && !v.length)));
@@ -497,18 +525,65 @@ export const writeDoc = (path: string, doc: TractDoc): void => {
   if (d.pages.length) {
     out.page = d.page;
     const offer = (p: Tract["pages"][number]) => (ownFields(p.offer).length ? { offer: storedOverride(p.offer ?? {}) } : {});
-    out.pages = d.pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name, ...offer(p) } : { id: p.id, name: p.name, ...offer(p), ...(p.board ? { board: storedBoard(p.board) } : {}), ...(p.history?.length ? { history: p.history } : {}), ...(p.bet ? { bet: p.bet } : {}) }));
+    const layoutOfPage = (b: Tract["board"]) => {
+      const l = storedLayout(b);
+      return Object.keys(l).length ? { layout: l } : {};
+    };
+    out.pages = d.pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name, ...offer(p) } : { id: p.id, name: p.name, ...offer(p), ...(p.board ? { board: storedBoard(p.board), ...layoutOfPage(p.board) } : {}), ...(p.history?.length ? { history: p.history } : {}), ...(p.bet ? { bet: p.bet } : {}) }));
   }
   out.board = storedBoard(d.board);
+  const layout = storedLayout(d.board);
+  if (Object.keys(layout).length) out.layout = layout;
   if (Object.keys(d.versions).length) out.versions = d.versions;
   if (Object.keys(d.assets).length) out.assets = d.assets;
   if (d.history.length) out.history = d.history;
   if (Object.keys(d.briefs).length) out.briefs = d.briefs;
   // Written beside it and moved into place, so a reader never sees half a file.
   const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, HEADER + stringify(out, { lineWidth: 0 }));
+  writeFileSync(tmp, HEADER + yamlOf(out));
   renameSync(tmp, path);
 };
+
+// YAML as the file keeps it: every layout line in flow style ([x, y]), so one card is one line.
+const yamlOf = (out: Record<string, unknown>): string => {
+  const doc = new Document(out);
+  const flow = (node: unknown): void => {
+    if (!isMap(node)) return;
+    for (const item of node.items) if (isSeq(item.value)) item.value.flow = true;
+  };
+  flow(doc.get("layout"));
+  const pages = doc.get("pages");
+  if (isSeq(pages)) for (const p of pages.items) if (isMap(p)) flow(p.get("layout"));
+  return doc.toString({ lineWidth: 0, flowCollectionPadding: false });
+};
+
+// For the merge driver (./merge.ts): a file as plain YAML, or null when it isn't a YAML map.
+export const readRaw = (path: string): Record<string, unknown> | null => {
+  try {
+    const v: unknown = parse(readFileSync(path, "utf8"));
+    return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+};
+
+// A merged file, written the way every write writes it when it reads as a .tract file; otherwise as
+// plain YAML, so a merge never leaves conflict markers or a file that won't parse.
+export const writeMerged = (path: string, raw: Record<string, unknown>): void => {
+  const r = DocSchema.safeParse(raw);
+  if (r.success) {
+    foldLayout(r.data);
+    writeDoc(path, r.data);
+    return;
+  }
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, HEADER + yamlOf(raw));
+  renameSync(tmp, path);
+};
+
+// The file's revision: the sha256 of its bytes, first 16 hex (core/boardops.ts). An op batch names the
+// one it was made on; every read of the board says which one it read.
+export const revOf = (path: string): string => createHash("sha256").update(readFileSync(path)).digest("hex").slice(0, 16);
 
 // Read, change and write back in one step.
 export const updateDoc = (path: string, change: (d: Tract) => void): Tract => {
