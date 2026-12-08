@@ -24,6 +24,7 @@ import { renderCitations } from "../core/claimtext.ts";
 import { citedValues, namedValues, type NamedValue } from "../core/offers.ts";
 import { tagLinks } from "../core/ref.ts";
 import type { WorkspaceStore } from "../core/store.ts";
+import { slugify } from "../core/text.ts";
 import type { Asset, AssetItem, AssetKind } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { offerParts, readDoc, updateDoc, type Tract } from "./files.ts";
@@ -56,6 +57,18 @@ export const valuesOf = (d: Tract): ((gtm: string | null | undefined) => NamedVa
 
 // A template item's own values: {item.name} from what fills it in, {item.to} from its recipient.
 export const itemValues = (i: { to?: string | null; with: Record<string, string> }): NamedValue[] => [...Object.entries(i.with).map(([k, v]) => ({ id: `item.${k.toLowerCase()}`, text: v })), ...(i.to ? [{ id: "item.to", text: i.to }] : [])];
+
+// Items of a template that leave one of its {item.…} names empty, each with the names it leaves:
+// those words would go out with braces in them for that one person.
+export const itemsMissing = (text: string, items: { key: string; to?: string | null; with: Record<string, string> }[]): { key: string; to: string | null; missing: string[] }[] => {
+  const named = [...new Set([...text.matchAll(/\{(item\.[a-z0-9_-]+)\}/gi)].map((m) => (m[1] ?? "").toLowerCase()))];
+  if (!named.length) return [];
+  return items.flatMap((i) => {
+    const has = new Set(itemValues(i).filter((v) => v.text.trim()).map((v) => v.id));
+    const missing = named.filter((n) => !has.has(n)).map((n) => `{${n}}`);
+    return missing.length ? [{ key: i.key, to: i.to ?? null, missing }] : [];
+  });
+};
 
 const fillIn = (text: string, values: NamedValue[]): string => (/\{[a-z0-9_.-]+\}/i.test(text) ? renderCitations(text, values) : text);
 // A template item's words: its own fill-ins first, then every named value, so a fact or price named
@@ -101,7 +114,7 @@ const toAsset = (id: string, a: Stored, values: NamedValue[], p: People = NOBODY
     file: a.file ?? null,
     approved: approved ? { hash: approved.hash, on: approved.on, ...(approved.override ? { override: approved.override } : {}) } : null,
     published: a.published ?? null,
-    suggested: a.suggested ? { title: a.suggested.title, body: a.suggested.body, why: a.suggested.why, by: a.suggested.by, at: a.suggested.at, stale: a.suggested.base !== hash } : null,
+    suggested: a.suggested ? { title: a.suggested.title, body: a.suggested.body, why: a.suggested.why, by: a.suggested.by, at: a.suggested.at, stale: a.suggested.base !== hash, shown: { title: fillIn(a.suggested.title, values), body: fillIn(a.suggested.body, values) } } : null,
     hash,
     to: p.to ?? null,
     replies: a.replies ?? [],
@@ -129,12 +142,7 @@ const one = (d: Tract, people: Map<string, People>, id: string): Asset => toAsse
 // ------------------------------------------------------------------ people out of the file
 
 // How older files keyed an item: by its recipient, spelled out.
-const oldKeyOf = (to: string): string =>
-  to
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 40);
+const oldKeyOf = (to: string): string => slugify(to);
 // An item's key from its recipient: the same person keeps the same key, and the key doesn't say who.
 const keyOf = (to: string): string => `to-${createHash("sha256").update(to.trim().toLowerCase()).digest("hex").slice(0, 10)}`;
 
@@ -226,12 +234,7 @@ const toItems = (kind: AssetKind, given: ItemInput[], was: Item[] = []): Item[] 
   if (!DELIVERED.has(kind)) throw new GtmError("Only a post or an email can be a template filled in for many.", 400, "not_template");
   const keys = new Set<string>();
   const items = given.map((g, n): Item => {
-    const base =
-      (g.key ?? (g.to?.trim() ? keyOf(g.to) : `item-${n + 1}`))
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "")
-        .slice(0, 40) || `item-${n + 1}`;
+    const base = slugify(g.key ?? (g.to?.trim() ? keyOf(g.to) : `item-${n + 1}`)) || `item-${n + 1}`;
     let key = base;
     for (let i = 2; keys.has(key); i++) key = `${base}-${i}`;
     keys.add(key);

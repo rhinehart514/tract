@@ -209,6 +209,8 @@ export const findDecisions = (finds: OpenFind[], drafts: DraftedReply[], alone =
 // same shape are decided the same way.
 export const shapeOf = (d: GateItem): string => {
   switch (d.kind) {
+    case "bet":
+      return d.title.startsWith("Finish") ? "bet-finish" : "bet";
     case "copy":
       return d.title.startsWith("Read") ? "copy-read" : d.title.startsWith("Send") ? "copy-send" : "copy-publish";
     case "fact":
@@ -232,8 +234,9 @@ export const shapeOf = (d: GateItem): string => {
 const GROUP_TITLE: Record<string, (n: number) => string> = {
   call: (n) => `${n} tests have ended. Keep or kill each one?`,
   bet: (n) => `${n} products have no bet yet`,
+  "bet-finish": (n) => `${n} bets have no stop rule or date yet`,
   count: (n) => `${n} bets have never been counted`,
-  "copy-read": (n) => `${n} drafts from Claude to read`,
+  "copy-read": (n) => `${n} drafts to read`,
   "copy-send": (n) => `${n} approved pieces to send`,
   "copy-publish": (n) => `${n} approved pieces to publish`,
   fact: (n) => `${n} facts to vouch for`,
@@ -244,9 +247,9 @@ const GROUP_TITLE: Record<string, (n: number) => string> = {
   asked: (n) => `${n} groups of people asked for what shipped`,
   finds: (n) => `${n} topics people asked about`,
   find: (n) => `${n} things people said`,
-  "proposal-fact": (n) => `${n} fixes Claude suggests to facts`,
-  "proposal-rule": (n) => `${n} rules Claude suggests`,
-  proposal: (n) => `${n} suggestions from Claude`,
+  "proposal-fact": (n) => `${n} suggested fixes to facts`,
+  "proposal-rule": (n) => `${n} suggested rules`,
+  proposal: (n) => `${n} suggestions to accept or reject`,
   advice: (n) => `Claude has advice for ${n} products`,
   "advice-taken": (n) => `${n} pieces of advice you took`,
   change: (n) => `${n} changes to the product Claude can prepare`,

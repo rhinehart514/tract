@@ -4,13 +4,13 @@
 
 import { Bot, Undo2, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { cn, sinceShort } from "@/lib/utils";
 
 export type HistoryRow = { key: string; who: "you" | "claude"; said: string; at: number; undo: () => void; kept?: boolean };
 
 const ago = (at: number, now: number): string => {
-  const m = Math.max(0, Math.round((now - at) / 60_000));
-  return m < 1 ? "just now" : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`;
+  const s = sinceShort(at, now);
+  return s === "now" ? "just now" : `${s} ago`;
 };
 
 export function History({ rows, now }: { rows: HistoryRow[]; now: number }) {

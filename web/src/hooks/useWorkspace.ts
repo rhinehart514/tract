@@ -16,7 +16,8 @@ let saves = 0;
 const nextSave = () => ++saves;
 const lastSave = () => saves;
 
-type Save = { product: string; architecture: Architecture; base: Architecture };
+// `by: "tract"`: the app made this edit on its own (the first-open layout); Activity credits Tract.
+type Save = { product: string; architecture: Architecture; base: Architecture; by?: "tract" };
 
 export function useWorkspace(product: string | null) {
   const qc = useQueryClient();
@@ -35,17 +36,19 @@ export function useWorkspace(product: string | null) {
   const mutation = useMutation({
     mutationKey: keys.save(product ?? ""),
     // Waits for the save before it; runs even if that one failed.
-    mutationFn: ({ product: p, architecture, base }: Save) => {
+    mutationFn: ({ product: p, architecture, base, by }: Save) => {
       const waiting = next.current;
       if (waiting?.run && waiting.product === p) {
         waiting.architecture = architecture;
+        // Joined with one of yours, it's yours.
+        if (by !== waiting.by) delete waiting.by;
         return waiting.run;
       }
-      const mine: Save & { run?: Promise<Workspace> } = { product: p, architecture, base };
+      const mine: Save & { run?: Promise<Workspace> } = { product: p, architecture, base, ...(by ? { by } : {}) };
       // Once it starts, later edits wait for the next save.
       const go = () => {
         if (next.current === mine) next.current = null;
-        return api.saveArchitecture(mine.product, mine.architecture, mine.base);
+        return api.saveArchitecture(mine.product, mine.architecture, mine.base, mine.by);
       };
       const run = queue.current.then(go, go);
       mine.run = run;
@@ -78,9 +81,9 @@ export function useWorkspace(product: string | null) {
 
   const save = useCallback(
     // `base` is the board the edit was made on. Resolves once the server has it (or refused it).
-    (architecture: Architecture, base: Architecture): Promise<void> => {
+    (architecture: Architecture, base: Architecture, by?: "tract"): Promise<void> => {
       if (!product || !ws) return Promise.resolve();
-      return mutateAsync({ product, architecture, base }).then(
+      return mutateAsync({ product, architecture, base, ...(by ? { by } : {}) }).then(
         () => undefined,
         () => undefined,
       );

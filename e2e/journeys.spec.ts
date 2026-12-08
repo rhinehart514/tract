@@ -63,13 +63,15 @@ test.afterAll(() => writeFileSync(FILE, original));
 
 test("the bet: written in place, counted by hand, tested longer, killed with a reason", async ({ page }) => {
   await page.mouse.click(700, 120);
-  await page.getByLabel("Who will pay").click();
+  // The bet opens when you ask for it: its suggestion in the thread.
+  await page.getByRole("button", { name: "Write the bet" }).first().click();
+  await page.getByLabel("Who", { exact: true }).click();
   await page.keyboard.type("agency owners");
-  await page.getByLabel("What they pay for").click();
+  await page.getByLabel("What", { exact: true }).click();
   await page.keyboard.type("$49/mo for owner approval");
   await page.getByLabel("Decision date").click();
   await page.keyboard.type("Jan 15");
-  await page.getByLabel("How many must pay").click();
+  await page.getByLabel("How many", { exact: true }).click();
   await page.keyboard.type("10 agencies");
   await page.keyboard.press("Tab");
   await expect.poll(() => fileHas("says: Agency owners pay $49/mo for owner approval"), { timeout: 8000 }).toBe(true);
@@ -110,11 +112,11 @@ test("copy: written on a card, approved, published into the repo", async ({ page
   const target = join(REPO, "content", "hero.md");
   rmSync(target, { force: true });
   await cardNamed(page, "Free website check").first().click();
-  const panel = page.getByRole("dialog", { name: /Free website check/ });
+  const panel = page.getByRole("complementary", { name: /Free website check/ });
   await panel.getByRole("button", { name: "Add copy" }).click();
   await page.getByRole("menuitem", { name: "Homepage hero" }).click();
   // The right panel: named after the copy's headline once it has one.
-  const copy = page.locator('aside[role="dialog"]');
+  const copy = page.locator("aside[data-canvas-panel]");
   await expect(copy.getByRole("tab", { name: "Copy" })).toHaveAttribute("aria-selected", "true");
   await copy.getByLabel("Headline").fill("Know when a client site breaks");
   await copy.getByPlaceholder(/Write it here/).fill("Know the moment a client site breaks. One check, one link.");
@@ -185,7 +187,7 @@ test("⌘K finds a card and opens it", async ({ page }) => {
   await expect(palette.getByRole("option", { name: /Guides/ }).first()).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Enter");
   await expect(palette).toBeHidden();
-  await expect(page.getByRole("dialog", { name: /^Guides/ })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: /^Guides/ })).toBeVisible();
 });
 
 test("a number from a connected tool counts the bet by itself", async ({ page, request }) => {
@@ -266,6 +268,9 @@ test("without Claude Code, a repo starts blank and gets its first card", async (
 });
 
 test("coming back after a while: the catch-up pass until you finish it, then the board", async ({ page, context }) => {
+  // Something happened while you were away: a new number. (Claude's changes are in the thread, not the tour.)
+  const db = await storeOf();
+  await createReadings(db).record({ product: "strelva", nodeId: "waitlist", label: "sign-ups", value: 12, period: "this week", source: "Vercel" });
   await context.addInitScript(() => {
     localStorage.setItem("tract:view", "map");
     if (!sessionStorage.getItem("seeded")) {
@@ -280,7 +285,7 @@ test("coming back after a while: the catch-up pass until you finish it, then the
   // Leaving before it's done (a reload here) doesn't count as having looked: it's still there.
   await page.reload();
   await expect(pass).toBeVisible();
-  // It walks what happened while you were away; what waits on you stays in Start here.
+  // It walks what happened while you were away; what waits on you stays in the pill.
   await expect(pass.getByText("Waiting on you")).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(pass).toBeHidden();
@@ -288,6 +293,8 @@ test("coming back after a while: the catch-up pass until you finish it, then the
   await page.reload();
   await expect(cardNamed(page, "Agency owners")).toBeVisible();
   await expect(pass).toBeHidden();
+  await db.run("delete from signal_readings where product = 'strelva'");
+  await db.close();
 });
 
 test("the app opens on the portfolio home: one count, ranked decisions, rows that open products, Back comes home", async ({ page, request }) => {
@@ -541,7 +548,7 @@ test("a change to the product's code an agent proposes waits on the person, who 
     await look(page);
     const inbox = page.getByRole("region", { name: "Inbox" });
     await inbox.getByRole("button", { name: /^Carry \?ref= through signup/ }).click({ timeout: 8000 });
-    const panel = page.getByRole("dialog", { name: "Waiting on you" });
+    const panel = page.getByRole("complementary", { name: "Waiting on you" });
     await expect(panel.getByText(/merging it is your yes/)).toBeVisible();
     // Without Claude Code it says so plainly, and nothing changes.
     await panel.getByRole("button", { name: "Prepare the PR" }).click();
@@ -558,8 +565,8 @@ test("a change to the product's code an agent proposes waits on the person, who 
 });
 
 test("the board reads at a glance: what's wrong sits on its card, a card says what to do with it, a buyer's route lights up, and G keeps only what blocks the bet", async ({ page }) => {
-  // A check pins to the card it's about.
-  await expect(page.getByRole("img", { name: /no number/ }).first()).toBeVisible();
+  // A check about many cards ("7 live cards have no number") stays off any one card's corner.
+  await expect(page.getByRole("img", { name: /live cards have no number/ })).toHaveCount(0);
   // Pointing at a card floats what it's for; its own links come forward.
   await cardNamed(page, "Agency owners").first().hover();
   const quick = page.getByRole("toolbar", { name: "Quick actions: Agency owners" });
@@ -585,7 +592,7 @@ test("a post goes out in one click: approved, opened on X with its ref, then mar
     await context.route(/^https:\/\/(x\.com|bsky\.app)\//, (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<title>compose</title>" }));
     await page.reload();
     await page.getByRole("button", { name: /^Launch note/ }).first().click();
-    const copy = page.locator('aside[role="dialog"]');
+    const copy = page.locator("aside[data-canvas-panel]");
     const open = copy.getByRole("button", { name: /^(Yes, )?[Aa]pprove and open X$/ });
     await expect(open).toBeEnabled({ timeout: 5000 });
     // A check the person vouches for asks once more, in the same button.
@@ -600,7 +607,7 @@ test("a post goes out in one click: approved, opened on X with its ref, then mar
     await expect(out.getByText("Posted it on X?")).toBeVisible();
     await out.getByRole("button", { name: "Yes, it's out" }).click();
     await expect.poll(async () => (await gtm.assets.list("strelva")).find((a) => a.id === "launch-note")?.delivered?.via, { timeout: 5000 }).toBe("copied");
-    await expect(copy.getByText(/^Sent/)).toBeVisible();
+    await expect(copy.getByText(/^(Sent|Posted)/).first()).toBeVisible();
   } finally {
     await gtm.assets.remove("strelva", "launch-note").catch(() => undefined);
     await gtm.close();

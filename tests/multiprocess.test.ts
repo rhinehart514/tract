@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/server";
 import { afterAll, describe, expect, it } from "vitest";
+import { localDay } from "../src/core/dates.ts";
 import { connectStore, socketOf, stopHost } from "../src/shared/storehost.ts";
 
 const BIN = fileURLToPath(new URL("../bin/tract.mjs", import.meta.url));
@@ -125,7 +126,7 @@ describe("several processes on one store", () => {
     const a = await mcp();
     const b = await mcp();
     const N = 6;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDay();
     const writes: Promise<unknown>[] = [];
     for (let i = 0; i < N; i++) {
       writes.push(a.call("tools/call", { name: "record_outcome", arguments: { product: "strelva", ref: "launch", kind: "signup", observed_at: today, source: "Agent A", source_ref: `a:${i}` } }));

@@ -82,7 +82,7 @@ test("copy names {price}, reads filled in, and asks for a fresh look when the pr
     await gtm.truth.setGtmOffer("strelva", "main", { price: "$59 a month" });
     await page.reload();
     await page.getByRole("button", { name: /^One plan/ }).first().click();
-    const copy = page.locator('aside[role="dialog"]');
+    const copy = page.locator("aside[data-canvas-panel]");
     await copy.getByRole("tab", { name: "Copy" }).click();
     const reads = copy.getByRole("region", { name: "As it reads" });
     await expect(reads.getByText("$59 a month per agency.", { exact: false })).toBeVisible();
@@ -115,7 +115,7 @@ test("a template is approved once, after reading its sample, and a failing item 
     });
     await page.reload();
     await page.getByRole("button", { name: /^A yes for/ }).first().click();
-    const copy = page.locator('aside[role="dialog"]');
+    const copy = page.locator("aside[data-canvas-panel]");
     await copy.getByRole("tab", { name: "Copy" }).click();
     const panel = copy.getByRole("region", { name: "Approve the template" });
     await expect(panel.getByRole("heading", { name: "Read these 3 of 5 first" })).toBeVisible();

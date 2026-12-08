@@ -2,7 +2,8 @@
 // the raw material it judges openings, conflicts and drift from. Pure: the caller reads the file,
 // the store and git, and hands the pieces in.
 
-import type { ArchNode, Architecture } from "./types.ts";
+import { clip, slugify } from "./text.ts";
+import type { Area, ArchNode, Architecture, BoardFrame } from "./types.ts";
 
 // A card's footprint on the board, as the app draws it (FreeCanvas: 260 wide). Notes run shorter,
 // but every card gets the same box here so nothing lands on top of anything.
@@ -44,15 +45,53 @@ export const belowNotes = (a: Architecture, ids: string[]): [number, number] => 
   return clearFrom(x, y, a.nodes);
 };
 
+// The board's five sections, in Tidy's order (lane-0 … lane-4), each with the colour (area) that makes
+// a frame that section. The app's columns (web/src/views/story/plain.ts) use the same titles and areas.
+export const SECTIONS = [
+  { title: "Market", area: "intelligence" },
+  { title: "Product", area: "strategy" },
+  { title: "Presence", area: "creative" },
+  { title: "Distribution", area: "distribution" },
+  { title: "Growth", area: "revenue" },
+] as const satisfies readonly { title: string; area: Area }[];
+// Room a section's frame keeps at its top for its heading and its band.
+export const SECTION_HEAD = 190;
+
+// Which section a frame is, the way the app reads it: one Tidy made (lane-0 … lane-4), one given a
+// section's colour, or one named for it. Null for any other frame.
+export const sectionOfFrame = (f: BoardFrame): number | null => {
+  const lane = f.id.startsWith("lane-") ? Number(f.id.slice(5)) : -1;
+  if (Number.isInteger(lane) && lane >= 0 && lane < SECTIONS.length) return lane;
+  const byArea = f.area ? SECTIONS.findIndex((s) => s.area === f.area) : -1;
+  if (byArea >= 0) return byArea;
+  const byName = SECTIONS.findIndex((s) => s.title.toLowerCase() === f.label.trim().toLowerCase());
+  return byName >= 0 ? byName : null;
+};
+
+// A section's frame on a board that has none for it yet: in open space to the right of everything,
+// named and coloured the way Tidy names it, so the app's first Tidy keeps what's put in it there.
+export const newSectionFrame = (a: Architecture, col: number): BoardFrame => {
+  const s = SECTIONS[col] ?? SECTIONS[0];
+  const [x, y] = openSpace(a);
+  return { id: `lane-${col}`, label: s.title, at: [Math.round(x), Math.round(y)], size: [CARD_W * 2 + GAP * 5, SECTION_HEAD + (CARD_H + GAP) * 3 + GAP * 2], area: s.area };
+};
+
+// The first clear spot inside a frame, row by row from its top left; below it when it's full.
+// `others` are the cards to keep clear of (the ones not moving). A section's frame keeps its top
+// for its heading and band, so cards go below that.
+export const intoFrame = (frame: BoardFrame | { at: [number, number]; size: [number, number] }, others: ArchNode[]): [number, number] => {
+  const [fx, fy] = frame.at;
+  const [fw, fh] = frame.size;
+  const pad = GAP * 2;
+  const head = "id" in frame && sectionOfFrame(frame) !== null ? SECTION_HEAD : 0;
+  for (let y = fy + pad + GAP + head; y + CARD_H <= fy + fh; y += CARD_H + GAP)
+    for (let x = fx + pad; x + CARD_W <= fx + fw; x += CARD_W + GAP) if (!overlaps(x, y, others)) return [Math.round(x), Math.round(y)];
+  return clearFrom(fx + pad, fy + fh + GAP, others);
+};
+
 // A card id from words: lowercase-with-dashes, not taken yet.
 export const freeId = (a: Architecture, base: string): string => {
-  const slug =
-    base
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 40)
-      .replace(/-+$/, "") || "note";
+  const slug = slugify(base).replace(/-$/, "") || "note";
   const taken = new Set(a.nodes.map((n) => n.id));
   if (!taken.has(slug)) return slug;
   for (let i = 2; ; i++) if (!taken.has(`${slug}-${i}`)) return `${slug}-${i}`;
@@ -146,15 +185,10 @@ export interface BriefInput {
   openings: Openings;
 }
 
-const clip = (s: string, n: number): string => {
-  const one = s.replace(/\s+/g, " ").trim();
-  return one.length > n ? `${one.slice(0, n - 1).replace(/\s+\S*$/, "")}…` : one;
-};
-
 // What `tract context` prints at the start of a coding session: what the product is going for, the
 // board's notes, and the top of get_openings. Plain text, at most `max` lines.
 export const sessionBrief = (b: BriefInput, max = 40): string => {
-  const lines: string[] = [`Tract: ${b.name}. ${clip(b.promise, 160)}`];
+  const lines: string[] = [`Tract: ${b.name}.${b.promise.trim() ? ` ${clip(b.promise, 160)}` : ""}`];
   if (b.buyer.trim()) lines.push(`Buyer: ${clip(b.buyer, 160)}`);
   if (b.bet?.says.trim()) {
     const test = [b.bet.pass && `pass: ${b.bet.pass}`, b.bet.by && `by ${b.bet.by}`, b.bet.n !== null && `${b.bet.n} so far`].filter(Boolean).join(", ");

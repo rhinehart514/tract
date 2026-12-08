@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { CATCH_UP_ASKED, catchUpAsk } from "@core/asks.ts";
 import { api, type Repo } from "@/lib/api";
 import { keys } from "@/lib/queries";
-import { cn } from "@/lib/utils";
+import { cn, tildeDir } from "@/lib/utils";
 
 const since = (ms: number): string => {
   const m = Math.round((Date.now() - ms) / 60000);
@@ -23,7 +23,6 @@ const since = (ms: number): string => {
   const h = Math.round(m / 60);
   return h < 48 ? `${h}h` : `${Math.round(h / 24)}d`;
 };
-const short = (dir: string): string => dir.replace(/^\/Users\/[^/]+/, "~");
 
 // Where the person is with go-to-market. Already selling: once the product exists, Claude also reads
 // what's out there (the live site, where it has gone, who's asking, rivals, numbers from connected
@@ -153,7 +152,7 @@ export function StartView({ first, onStarted: opened }: { first: boolean; onStar
         <p className="flex items-center gap-2 rounded-panel bg-surface px-4 py-3 text-sm text-foreground ring-1 ring-border" aria-live="polite">
           <Loader2 className="size-4 shrink-0 animate-spin" />
           <span className="min-w-0 flex-1 truncate">
-            {run.run.step} in {short(run.run.dir)}…
+            {run.run.step} in {tildeDir(run.run.dir)}…
           </span>
           <span className="shrink-0 text-muted-foreground">a minute or two</span>
         </p>
@@ -224,7 +223,7 @@ export function StartView({ first, onStarted: opened }: { first: boolean; onStar
                       <button type="button" onClick={() => choose(r)} disabled={running || busyDir === r.dir} aria-label={`${label(r)} ${r.name}`} className={cn("flex w-full items-center gap-3 px-4 py-2.5 text-left outline-none transition-colors duration-150 focus-visible:bg-muted", i === at && "bg-muted/60")}>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-medium text-foreground">{r.name}</span>
-                          <span className="block truncate text-xs text-muted-foreground">{short(r.dir)}</span>
+                          <span className="block truncate text-xs text-muted-foreground">{tildeDir(r.dir)}</span>
                         </span>
                         {i === at ? (
                           <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-foreground">

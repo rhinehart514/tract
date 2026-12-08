@@ -12,10 +12,11 @@ import type { EventBus } from "../shared/events.ts";
 import { json, num, str, type Sql } from "../shared/sql.ts";
 import { writtenOnly } from "../core/claimtext.ts";
 import { addressFingerprint, parseAnchor, readAnchor, type WebProof, type WebRead } from "./anchors.ts";
-import { applyByAgent, keepChange, listHistory, readProduction, undoAgent, writeProduction } from "./architecture.ts";
-import { addPage, listPages, openPage, removePage, renamePage } from "./pages.ts";
+import { applyByAgent, arrangeByAgent, keepChange, type Arrangement, listAllHistory, listHistory, readProduction, undoAgent, writeProduction } from "./architecture.ts";
+import { addPage, listPages, openPage, removePage, renamePage, undoOnPage } from "./pages.ts";
 import { addSubjects, claimHistory, dropClaimVersion, findTract, mergeSubjectsIn, readDoc, readSubjects, readTruth, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, applyOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
 import { findSubject } from "../core/subjects.ts";
+import { slugify } from "../core/text.ts";
 import { aSubjectKind, type Subject } from "../core/types.ts";
 
 // One change to a claim, of any kind: new words, new proof, new evidence, a new number, a new
@@ -105,6 +106,11 @@ export interface ProductTruth {
   forget(product: string): Promise<void>;
   // Human-only commands.
   confirmClaim(product: string, claimId: string): Promise<Claim>;
+  // A person writes a fact themselves (`tract facts add`): its words and the place in the code that
+  // proves it, which must be there now. Their writing it is their yes. Returns the new fact's id.
+  addFact(product: string, text: string, proof: string): Promise<Claim>;
+  // A person points a fact at a new place (`tract facts move`): a path alone keeps its words.
+  moveProof(product: string, claimId: string, to: string): Promise<Claim>;
   // Take a fact out of the .tract file: its current version ends; its history stays.
   dropClaim(product: string, claimId: string, by?: string): Promise<void>;
   // Every version a claim has had, oldest first (the current one last, with until null).
@@ -128,9 +134,15 @@ export interface ProductTruth {
   architecture(product: string): Promise<Architecture>;
   saveProduction(product: string, a: Architecture, base?: Architecture): Promise<Architecture>;
   applyByAgent(product: string, a: Architecture, by: string, why: string, o?: { run?: string; settled?: boolean }): Promise<BoardChange>;
+  // Claude moving cards and frames because the person asked; any card, words untouched.
+  arrangeByAgent(product: string, a: Arrangement, by: string, why: string, o?: { run?: string }): Promise<BoardChange>;
   history(product: string): Promise<BoardChange[]>;
+  // Every GTM's changes, newest first, each with its page: what a run did across a fork.
+  histories(product: string): Promise<BoardChange[]>;
   undo(product: string, at: string): Promise<Architecture>;
-  // Keep one of Claude's changes: it stops being marked, in every window.
+  // Undo a change on any GTM, open or not; the open one stays open.
+  undoOn(product: string, page: string, at: string): Promise<void>;
+  // Keep one of Claude's changes, on any GTM: it stops being marked, in every window.
   keep(product: string, at: string): Promise<void>;
   // The GTMs in the product's file (its pages) and the one that's open. The board is the open one's.
   pages(product: string): Promise<{ pages: PageInfo[]; page: string }>;
@@ -214,6 +226,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     ...(c.unit ? { unit: c.unit } : {}),
     ...(c.subject ? { subject: c.subject } : {}),
     versions: c.versions,
+    ...(c.reworded ? { reworded: true as const } : {}),
   });
 
   // Beliefs and assumptions aren't checked against anything; a decision is verified while the
@@ -267,7 +280,8 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
   // pages were read (it held only the address).
   const lockCodeFacts = (t: TruthFiles, web: WebProof | undefined): TruthFiles => {
     const fresh = t.claims.flatMap((c) => {
-      if (c.kind !== "fact") return [];
+      // New words on an old proof wait for a person: finding the proof says nothing about the words.
+      if (c.kind !== "fact" || c.reworded) return [];
       const anchor = parseAnchor(c.source);
       const lock = t.lock[c.id];
       if ((lock && !addressLock(anchor, lock.fingerprint)) || !anchor || writtenOnly({ anchor })) return [];
@@ -331,7 +345,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
         const pages = x.pages.length ? x.pages : [{ id: x.page, name: "Main" }];
         const taken = new Set(pages.map((p) => p.id));
         for (const [name, v] of mine) {
-          let id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "gtm";
+          let id = slugify(name, Infinity) || "gtm";
           while (taken.has(id)) id = `${id}-2`;
           taken.add(id);
           pages.push({ id, name: v.description.split(/[.:]/)[0]?.trim() || name, board: v.board });
@@ -383,19 +397,33 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
   };
 
   // A new proof must point at words that are really there, or nothing changes.
-  const proofFound = (t: TruthFiles, proof: string): void => {
+  // The agent proposing hears what to do itself; the person accepting is told to ask the agent.
+  const proofFound = (t: TruthFiles, proof: string, proposing: boolean): void => {
     const anchor = parseAnchor(proof);
     const now = anchor ? readAnchor(t.repo, anchor) : { found: false as const, why: "no proof" };
-    if (!now.found) throw new GtmError(`The new proof isn't in the code (${proof}: ${now.why}). Ask Claude to look again.`, 422, "anchor_missing");
+    if (!now.found) throw new GtmError(`The new proof isn't in the code (${proof}: ${now.why}). ${proposing ? "Give path#phrase with words that are in that file, read from the code." : "Ask Claude to look again."}`, 422, "anchor_missing");
+  };
+
+  // A person's own proof, said to them: what isn't where they pointed.
+  const yoursFound = (t: TruthFiles, proof: string): void => {
+    const a = parseAnchor(proof);
+    if (!a || a.kind === "url") return;
+    const now = readAnchor(t.repo, a);
+    if (now.found) return;
+    const why = a.kind === "phrase" && now.why === "phrase not found" ? `"${a.phrase}" isn't in ${a.path}. Use words that appear in that file, as they're written there.` : `${a.raw}: ${now.why}.`;
+    throw new GtmError(why, 422, "anchor_missing");
   };
 
   // A change is checked when it's proposed and again when it's accepted (the file may have moved
   // on): the claim is there (or it's new, with what its kind needs), and its proof is real.
   // `missing`: evidence ids the store doesn't have (missingEvidence, looked up before the file is read).
-  const checkChange = (t: TruthFiles, c: ClaimChange, missing: number[]): void => {
+  // `waiting`: when proposing, the open proposal that would add this claim, if one does.
+  const checkChange = (t: TruthFiles, c: ClaimChange, missing: number[], o: { proposing: boolean; waiting?: number } = { proposing: false }): void => {
     const was = t.claims.find((x) => x.id === c.claim);
     const kind = c.kind ?? was?.kind;
     if (!was) {
+      if (o.waiting !== undefined && (!c.kind || c.drop)) throw new GtmError(`“${c.claim}” isn't in the .tract file yet: it's waiting on the person (proposal #${o.waiting}). Change it after they decide.`, 409, "claim_waiting");
+      if (!c.kind && !c.drop && o.proposing) throw new GtmError(`There's no claim “${c.claim}”. A new claim needs its kind (fact, belief, assumption or decision); to change one, use its id from get_offer.`, 422, "claim_incomplete");
       // With no kind, an id that isn't there is a fact that went.
       if (!c.kind || c.drop) rawClaim(t, c.claim);
       if (!c.text) throw new GtmError(`A new ${c.kind} needs its words (text).`, 422, "claim_incomplete");
@@ -412,7 +440,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       need(kind !== "belief" || !!c.evidence?.length, "A new belief needs evidence ids from get_evidence.");
       need(kind !== "assumption" || (c.value !== undefined && c.unit !== undefined), "A new assumption needs a value and a unit.");
     }
-    if (c.proof !== undefined) proofFound(t, c.proof);
+    if (c.proof !== undefined) proofFound(t, c.proof, o.proposing);
     if (c.subject !== undefined) {
       const subjects = readSubjects(t.dir);
       need(!!findSubject(subjects, c.subject), `No subject "${c.subject}". Subjects: ${subjects.map((x) => x.id).join(", ") || "none yet"} (get_subjects).`);
@@ -491,6 +519,12 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     return left;
   };
 
+  const factNow = async (product: string, id: string): Promise<Claim> => {
+    const c = (await offer(product)).claims.find((x) => x.id === id);
+    if (!c) throw new GtmError("The fact vanished while it was written.", 500);
+    return c;
+  };
+
   // Re-read every time: edits in the repo show up at once.
   // A read: no registering. Bringing old suggestion sets forward and checking facts the code
   // proves happen once, the first time a file has them; after that a read writes nothing.
@@ -540,6 +574,31 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       return claim;
     },
 
+    async addFact(product, text, proof) {
+      const t = readTruth(await repoOf(product));
+      const base = slugify(text.split(/\s+/).slice(0, 5).join(" "), 40).replace(/-$/, "") || "fact";
+      const taken = new Set(t.claims.map((c) => c.id));
+      let id = base;
+      for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+      const c = ClaimChange.safeParse({ claim: id, kind: "fact", text, proof });
+      if (!c.success) throw new GtmError(c.error.issues.map((i) => i.message).join(" "), 422, "invalid");
+      yoursFound(t, proof);
+      await applyClaim(product, c.data, 0, "you");
+      return factNow(product, id);
+    },
+    async moveProof(product, claimId, to) {
+      const t = readTruth(await repoOf(product));
+      const was = rawClaim(t, claimId.toLowerCase());
+      if (was.kind !== "fact") throw new GtmError(`"${was.id}" is a ${was.kind}: only a fact has proof in the code.`, 422, "not_a_fact");
+      const old = parseAnchor(was.source);
+      const target = to.trim();
+      // A path alone keeps what the proof pointed at in the old file.
+      const proof = target.includes("#") || target.includes(":") || !old || old.kind === "url" || old.kind === "file" ? target : old.kind === "phrase" ? `${target}#${old.phrase}` : `${target}:${old.from}${old.to !== old.from ? `-${old.to}` : ""}`;
+      if (/^https?:/i.test(proof)) throw new GtmError("Give the proof as a file in the repo: path#words.", 422, "invalid");
+      yoursFound(t, proof);
+      await applyClaim(product, { claim: was.id, proof }, 0, "you");
+      return factNow(product, was.id);
+    },
     dropClaim: (product, claimId, by) => dropClaim(product, claimId, 0, by),
     claimHistory: async (product, claimId) => claimHistory(await fileOf(product), claimId),
     async recordBelief(product, claimId, text, by, confidence) {
@@ -557,7 +616,10 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       // Checked now, so an agent hears at once about a claim that isn't there, a proof that isn't in
       // the code, or a proposal missing what it needs. A fact change is a claim change.
       const claimChange = kind === "fact" || kind === "claim" ? ClaimChange.parse(payload) : null;
-      if (claimChange) checkChange(readTruth(repo), claimChange, await missingEvidence(claimChange));
+      if (claimChange) {
+        const waiting = await db.one("select id from truth_proposals where product = ? and kind in ('fact', 'claim') and status = 'open' and payload::jsonb ->> 'claim' = ? order by id limit 1", product, claimChange.claim);
+        checkChange(readTruth(repo), claimChange, await missingEvidence(claimChange), { proposing: true, ...(waiting ? { waiting: num(waiting.id) } : {}) });
+      }
       const merge = kind === "subject" ? SubjectMerge.parse(payload) : null;
       if (merge) {
         const { from, into } = await checkMerge(product, merge);
@@ -568,8 +630,16 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       // A GTM or group of buyers that isn't there is refused now, not when a person accepts it.
       if (offerChange?.gtm) applyOfferFields(structuredClone(readDoc(findTract(repo))), offerChange);
       const body = claimChange ?? merge ?? offerChange ?? RuleChange.parse(payload);
-      const made = await db.one("insert into truth_proposals (product, kind, payload, rationale, proposed_by) values (?, ?, ?, ?, ?) returning *", product, kind, JSON.stringify(body), rationale, by);
-      return toProposal(made as Record<string, unknown>);
+      // The same proposal again (an agent's retry, a second pass) replaces the one still open: one
+      // decision, with the newest reason, never two of the same.
+      const same = await db.one("select id from truth_proposals where product = ? and kind = ? and status = 'open' and payload::jsonb = ?::jsonb order by id limit 1", product, kind, JSON.stringify(body));
+      if (same) {
+        const again = await db.one("update truth_proposals set rationale = ?, proposed_by = ? where id = ? returning *", rationale, by, Number(same.id));
+        return toProposal(again as Record<string, unknown>);
+      }
+      const made = toProposal((await db.one("insert into truth_proposals (product, kind, payload, rationale, proposed_by) values (?, ?, ?, ?, ?) returning *", product, kind, JSON.stringify(body), rationale, by)) as Record<string, unknown>);
+      await events.emit({ type: "ProposalMade", product, proposal: made.id });
+      return made;
     },
 
     proposals: async (product) => (product ? await db.all("select * from truth_proposals where product = ? order by id desc", product) : await db.all("select * from truth_proposals order by id desc")).map((r) => toProposal(r)),
@@ -580,7 +650,10 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       return architecture(product);
     },
     applyByAgent: async (product, a, by, why, o) => applyByAgent(await fileOf(product), a, by, why, o),
+    arrangeByAgent: async (product, a, by, why, o) => arrangeByAgent(await fileOf(product), a, by, why, o),
     history: async (product) => listHistory(await fileOf(product)),
+    histories: async (product) => listAllHistory(await fileOf(product)),
+    undoOn: async (product, page, at) => undoOnPage(await fileOf(product), page, at),
     undo: async (product, at) => undoAgent(await fileOf(product), at),
     keep: async (product, at) => keepChange(await fileOf(product), at),
     pages: async (product) => listPages(await fileOf(product)),
@@ -611,6 +684,9 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       if (!r) throw new GtmError(`No proposal ${id}.`, 404);
       const p = toProposal(r);
       if (p.status !== "open") throw new GtmError("Already decided.", 409, "decided");
+      // What the fact said before this decision, so Activity can say what changed.
+      const claimId = p.kind === "fact" || p.kind === "claim" ? String((p.payload as { claim?: string }).claim ?? "") : "";
+      const was = claimId ? readTruth(await repoOf(p.product)).claims.find((c) => c.id === claimId)?.text : undefined;
       if (decision === "accepted") {
         if (p.kind === "rule") {
           const { scope, kind, value } = p.payload as { scope?: RuleScope; kind?: RuleKind; value?: string };
@@ -626,6 +702,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
         }
       }
       await db.run("update truth_proposals set status = ?, decided_at = tract_now() where id = ?", decision, id);
+      await events.emit({ type: "ProposalDecided", product: p.product, proposal: p.id, decision, ...(was !== undefined ? { was } : {}) });
       return { ...p, status: decision };
     },
   };

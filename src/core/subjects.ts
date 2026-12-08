@@ -2,11 +2,11 @@
 // channel, a market), each kept once with a stable id (docs/adr/0012). Cards, rule scopes, claims and
 // copy reference them by id; none of them owns the thing. Pure, so the web app can use it too.
 
-import { aSubjectKind, CHANNELS, type ArchNode, type ChannelId, type NodeKind, type Subject, type SubjectKind } from "./types.ts";
+import { slugify } from "./text.ts";
+import { aSubjectKind, type ArchNode, type NodeKind, type Subject, type SubjectKind } from "./types.ts";
 
 // The cards that show a subject, and the kind of subject each shows.
 export const SUBJECT_OF_CARD: Partial<Record<NodeKind, SubjectKind>> = { audience: "audience", competitor: "rival", partner: "partner" };
-export const showsSubject = (k: NodeKind): boolean => k in SUBJECT_OF_CARD;
 
 // A site's domain without "www.", lowercase: the external id two records of one company share.
 export const domainOf = (url: string | null | undefined): string | null => {
@@ -19,13 +19,7 @@ export const domainOf = (url: string | null | undefined): string | null => {
   }
 };
 
-export const slugOf = (s: string): string =>
-  s
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40)
-    .replace(/-+$/, "") || "subject";
+export const slugOf = (s: string): string => slugify(s).replace(/-$/, "") || "subject";
 
 const norm = (s: string): string => s.trim().toLowerCase().replace(/\s+/g, " ");
 
@@ -43,8 +37,6 @@ export const freeSubjectId = (subjects: readonly Subject[], base: string): strin
   if (!taken.has(root)) return root;
   for (let n = 2; ; n++) if (!taken.has(`${root}-${n}`)) return `${root}-${n}`;
 };
-
-export const isChannelId = (s: string | undefined): s is ChannelId => !!s && (CHANNELS as readonly string[]).includes(s);
 
 // What a card shows of its subject: its name, line and address.
 export const cardText = (s: Subject): Pick<ArchNode, "label" | "notes" | "url"> => ({ label: s.name, notes: s.about, url: s.url });

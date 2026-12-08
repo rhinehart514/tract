@@ -18,6 +18,16 @@ const label = (a: Asset): string => (a.title.trim() ? `“${a.title.trim()}”` 
 export const coherence = (offer: Offer, assets: Asset[]): Finding[] => {
   const broken = new Map<string, Claim>(offer.claims.filter((c) => c.status === "stale" || c.status === "removed").map((c) => [c.id, c]));
   const out: Finding[] = [];
+  // A fact whose proof changed or went, read now: the same proof check get_checks and `tract check` use,
+  // so it's open even when nothing has watched the code since.
+  for (const c of broken.values())
+    out.push({
+      kind: "claim_changed",
+      key: `claim:${offer.product}:${c.id}`,
+      severity: "block",
+      message: `${quoted(c.text)}: ${c.status === "removed" ? "its proof is gone from the code" : "its proof changed in the code"}. Check it still holds and confirm it, or fix its proof.`,
+      refs: [`claim:${c.id}`],
+    });
   // Promise vs product: copy states a fact the code no longer backs. Copy already out is worse.
   for (const a of assets) {
     for (const use of claimsUsed(`${a.title}\n${a.body}`, offer.claims)) {

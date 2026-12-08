@@ -6,7 +6,8 @@
 import { countShort } from "./lists.ts";
 import { leadOf } from "./noise.ts";
 import { kindWords, OUTCOME_KINDS, type OutcomeKind } from "./outcomes.ts";
-import type { ArchNode, Workspace } from "./types.ts";
+import { frameOf } from "./shapes.ts";
+import type { Area, ArchNode, BoardFrame, NodeKind, Workspace } from "./types.ts";
 
 // One number for the whole section: a label's latest values added up across its cards.
 export interface SectionNumber {
@@ -93,3 +94,63 @@ export function statsWords(s: SectionStats): string {
   if (!s.cards) return "Empty";
   return s.measured ? `${s.measured} of ${s.cards} measured` : "Nothing measured yet";
 }
+
+// ---------------------------------------------------------------- which section a card sits in
+// One answer for the wide board, the phone's lanes, Layers and a section's sheet. The sections
+// themselves (their titles, colours and kinds) are the app's; they come in as `cols`.
+
+export interface SectionCol {
+  title: string;
+  area?: Area;
+  groups: { kind: NodeKind }[];
+}
+
+// A group inside a section that isn't one of its stored kinds: the channels or the bet at its head,
+// and cards that sit in the section's region though their kind belongs elsewhere.
+export const HEAD_GROUP = -1;
+export const ALSO_HERE = 99;
+
+// Which section a frame is: one Tidy made (lane-N), one given a section's colour, or one named for it.
+// A frame is a region; the cards inside it are that section's, whatever their kind.
+export const sectionOfFrame = (cols: SectionCol[], f: BoardFrame): number | null => {
+  const byArea = f.area ? cols.findIndex((c) => c.area === f.area) : -1;
+  if (byArea >= 0) return byArea;
+  // Only a lane that is one of the sections: an older board's "lane-5" was its Notes, not a section.
+  const lane = f.id.startsWith("lane-") ? Number(f.id.slice(5)) : -1;
+  if (Number.isInteger(lane) && lane >= 0 && lane < cols.length) return lane;
+  const byName = cols.findIndex((c) => c.title.toLowerCase() === f.label.trim().toLowerCase());
+  return byName >= 0 ? byName : null;
+};
+
+export const hostOf = (url: string | undefined): string | null => (url ? (/^https?:\/\/(?:www\.)?([^/:?#]+)/i.exec(url)?.[1]?.toLowerCase() ?? null) : null);
+
+// The product's own site: the host most of its pages share.
+export const ownHostOf = (nodes: ArchNode[]): string | null => {
+  const count = new Map<string, number>();
+  for (const n of nodes) {
+    const h = n.kind === "surface" ? hostOf(n.url) : null;
+    if (h) count.set(h, (count.get(h) ?? 0) + 1);
+  }
+  return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+};
+
+// What a card is for placing it: a page on the product's own site is a page (Presence); a place
+// elsewhere (a newsletter, a group, another site) is a channel (Distribution).
+export const sectionKind = (n: ArchNode, ownHost: string | null): NodeKind => (n.kind === "surface" && (!n.url || hostOf(n.url) !== ownHost) ? ("channel" as NodeKind) : n.kind);
+
+// Which section and group a kind belongs in, by kind alone. Widgets head Growth; channels head Distribution.
+export const laneOfKind = (cols: SectionCol[], k: NodeKind): [number, number] => {
+  if (k === ("widget" as NodeKind)) return [cols.findIndex((c) => c.title === "Growth"), HEAD_GROUP];
+  if (k === ("channel" as NodeKind)) return [cols.findIndex((c) => c.title === "Distribution"), HEAD_GROUP];
+  const col = cols.findIndex((c) => c.groups.some((g) => g.kind === k));
+  return col < 0 ? [cols.length, 0] : [col, cols[col]?.groups.findIndex((g) => g.kind === k) ?? 0];
+};
+
+// A card's section and group: the section region it sits in, else where its kind belongs. A card
+// in another section's region is grouped under "Also here".
+export const slotOf = (own: [number, number], held: number | null): [number, number] => (held === null || held === own[0] ? own : [held, ALSO_HERE]);
+
+export const placeOf = (cols: SectionCol[], n: ArchNode, frames: BoardFrame[] | undefined, ownHost: string | null): [number, number] => {
+  const f = frameOf(n.at, (frames ?? []).filter((x) => sectionOfFrame(cols, x) !== null));
+  return slotOf(laneOfKind(cols, sectionKind(n, ownHost)), f ? sectionOfFrame(cols, f) : null);
+};

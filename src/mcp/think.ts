@@ -7,8 +7,8 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
-import { belowNotes, besideCard, freeId, openSpace } from "../core/think.ts";
-import { LINE_KINDS, NODE_KINDS, SURFACE_TYPES, type ArchEdge, type ArchNode, type Architecture } from "../core/types.ts";
+import { belowNotes, besideCard, freeId, intoFrame, newSectionFrame, openSpace, sectionOfFrame, SECTIONS } from "../core/think.ts";
+import { AREAS, LINE_KINDS, NODE_KINDS, SURFACE_TYPES, type ArchEdge, type ArchNode, type Architecture, type BoardFrame } from "../core/types.ts";
 import { UNTRUSTED_NOTE } from "../core/evidence.ts";
 import { GtmError } from "../shared/errors.ts";
 import type { PeopleScope } from "./scope.ts";
@@ -111,7 +111,7 @@ export const registerThinkTools = (server: McpServer, gtm: Gtm, people: PeopleSc
     {
       title: "Draw a line that means something",
       description:
-        "Draw a line between two cards that says how they relate, or rewrite one you drew. kind: backs (a note, quote or fact backs an idea), because (a piece of work serves an intent), conflicts (two things disagree: copy against code, the promise against what buyers say, the bet against the numbers; drawn red), opening (people asked for it, it's already true, nobody has said so; drawn green). says is the words on the line: what disagrees, or why it's an opening, in one short plain sentence. Two cards hold one link each way round: a link the person drew (finds, tries, pays) stays as it is, and your line runs the other way round instead. It lands as your change: the person keeps or undoes it.",
+        "Draw a line between two cards that says how they relate, or rewrite one you drew. kind: backs (a note, quote or fact backs an idea), because (a piece of work serves an intent), conflicts (two things disagree: copy against code, the promise against what buyers say, the bet against the numbers; drawn red), opening (people asked for it, it's already true, nobody has said so; drawn green). says is the words on the line: what disagrees, or why it's an opening, in one short plain sentence. Two cards hold one link each way round: any other link (finds, tries, pays) stays as it is, and your line runs the other way round instead (reversed says so); a line of one of these kinds already there is replaced, and replaced says what it was. It lands as your change: the person keeps or undoes it.",
       inputSchema: z.object({
         product: z.string(),
         from: z.string().max(80),
@@ -136,7 +136,115 @@ export const registerThinkTools = (server: McpServer, gtm: Gtm, people: PeopleSc
       const was = board.edges.find((e) => e.from === a && e.to === b);
       const line: ArchEdge = { from: a, to: b, label: kind, ...(says?.trim() ? { says: says.trim() } : {}) };
       const change = await write(product, agent, request_id, `${was ? "Redrew" : "Drew"} a ${kind} line between ${from} and ${to}`, (x) => ({ ...x, edges: [...x.edges.filter((e) => !(e.from === a && e.to === b)), line] }));
-      return text({ line, ...(a !== from ? { reversed: "A link of the person's already runs that way, so the line runs the other way round." } : {}), drawn: Boolean(change.lines?.length) });
+      // Edges don't say who drew them, so the link is named by what it says, never by whose it is.
+      const replaced = was && isLine(was) && (was.label !== line.label || (was.says ?? "") !== (line.says ?? "")) ? { kind: was.label, says: was.says ?? null } : null;
+      return text({
+        line,
+        ...(a !== from ? { reversed: `A “${ahead?.label || "link"}” link already runs from ${from} to ${to}, so the line runs the other way round.` } : {}),
+        ...(replaced ? { replaced, note: `It took the place of the ${replaced.kind} line between these cards: two cards hold one line each way round.` } : {}),
+        drawn: Boolean(change.lines?.length),
+      });
+    },
+  );
+
+  server.registerTool(
+    "arrange_board",
+    {
+      title: "Arrange the board",
+      description:
+        "Move cards and sections when the person asks you to change the layout (\"put rivals next to Market\", \"make a section for partners\", \"pull the notes together\"). Words never change, so you can move any card, the person's too. moves: each card (id from get_architecture) goes to a point (at: [x, y], board units; a card is 260 wide and about 120 tall), beside another card (to its right, lower down when taken), or into a frame (its id or label, or a section name such as Market): the first clear spot inside it. frames: frames to add, move, resize, rename or remove (remove: true); one you leave out stays as it is. A frame's area makes it a section's region. It's kept as it lands and the person can undo it in one click, which puts every card back. Say in why what you arranged, in one plain sentence. Only arrange when asked; to change what a card says, use propose_architecture.",
+      inputSchema: z.object({
+        product: z.string(),
+        moves: z
+          .array(
+            z.object({
+              card: z.string().max(80),
+              at: z.tuple([z.number(), z.number()]).optional(),
+              beside: z.string().max(80).optional().describe("A card id: placed just right of it."),
+              into: z.string().max(80).optional().describe("A frame's id or label, or a section's name."),
+            }),
+          )
+          .max(80)
+          .default([]),
+        frames: z
+          .array(
+            z.object({
+              id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "use lowercase-with-dashes").max(60),
+              label: z.string().min(1).max(60).optional(),
+              at: z.tuple([z.number(), z.number()]).optional(),
+              size: z.tuple([z.number().min(200), z.number().min(160)]).optional(),
+              area: z.enum(AREAS).optional(),
+              remove: z.boolean().optional(),
+            }),
+          )
+          .max(20)
+          .optional(),
+        why: z.string().min(1).max(200),
+        agent: z.string().default("agent"),
+        request_id: z.number().int().optional(),
+      }),
+    },
+    async ({ product, moves = [], frames: frameOps, why, agent: named, request_id }) => {
+      const board = structuredClone(await gtm.truth.architecture(product));
+      // Frames first, so a card can move into a frame made in the same call.
+      let frames = board.frames ?? [];
+      for (const f of frameOps ?? []) {
+        const was = frames.find((x) => x.id === f.id);
+        if (f.remove) {
+          if (!was) throw new GtmError(`No frame "${f.id}" to remove.`, 400, "no_frame");
+          frames = frames.filter((x) => x.id !== f.id);
+          continue;
+        }
+        if (!was && (!f.label || !f.at || !f.size)) throw new GtmError(`A new frame ("${f.id}") needs a label, at and size.`, 400, "frame_incomplete");
+        const next: BoardFrame = { id: f.id, label: f.label ?? was?.label ?? f.id, at: f.at ?? was?.at ?? [0, 0], size: f.size ?? was?.size ?? [600, 400], ...((f.area ?? was?.area) ? { area: f.area ?? was?.area } : {}) };
+        frames = was ? frames.map((x) => (x.id === f.id ? next : x)) : [...frames, next];
+      }
+      // A section is found the way the app finds it (Tidy's frame, its colour, its name). A section with
+      // no frame yet gets one now, so moving into Market works before the app has ever tidied the board.
+      let madeFrames = false;
+      const frameOf = (name: string) => {
+        const t = name.trim().toLowerCase();
+        const named = frames.find((f) => f.id === t || f.label.toLowerCase() === t);
+        if (named) return named;
+        const col = SECTIONS.findIndex((s) => s.title.toLowerCase() === t);
+        if (col >= 0) {
+          const held = frames.find((f) => sectionOfFrame(f) === col);
+          if (held) return held;
+          const made = newSectionFrame({ ...board, frames }, col);
+          frames = [...frames, made];
+          madeFrames = true;
+          return made;
+        }
+        return frames.find((f) => f.label.toLowerCase().startsWith(t));
+      };
+      const moving = new Set(moves.map((m) => m.card));
+      // Placed one by one, each clear of the cards staying put and the ones already placed.
+      const placed: ArchNode[] = board.nodes.filter((n) => !moving.has(n.id));
+      const out: { card: string; at: [number, number] }[] = [];
+      for (const m of moves) {
+        const card = board.nodes.find((n) => n.id === m.card);
+        if (!card) throw noCard(m.card);
+        let at: [number, number];
+        if (m.at) at = m.at;
+        else if (m.beside) {
+          if (!board.nodes.some((n) => n.id === m.beside)) throw noCard(m.beside);
+          at = besideCard({ ...board, nodes: placed }, m.beside);
+        } else if (m.into) {
+          const f = frameOf(m.into);
+          if (!f) throw new GtmError(`No frame or section "${m.into}". Frames: ${frames.map((x) => x.label).join(", ") || "none yet"}. Sections: ${SECTIONS.map((x) => x.title).join(", ")}.`, 400, "no_frame");
+          at = intoFrame(f, placed);
+        } else throw new GtmError(`Say where "${m.card}" goes: at, beside or into.`, 400, "no_place");
+        placed.push({ ...card, at });
+        out.push({ card: m.card, at });
+      }
+      const agent = d.who(named);
+      const runId = await d.runOf(product, agent, request_id);
+      await gtm.baseline(product);
+      const change = await gtm.truth.arrangeByAgent(product, { moves: out, ...(frameOps?.length || madeFrames ? { frames } : {}) }, named, why.trim(), { run: runId });
+      await gtm.observe(product, agent, { run: runId });
+      if (request_id) await gtm.requests.attach(request_id, why.trim(), named);
+      await d.logRun(product, named, [], [`board:${change.at || "unchanged"}`]);
+      return text({ moved: change.moved ?? [], frames: frames.map((f) => ({ id: f.id, label: f.label, at: f.at, size: f.size })), changed: Boolean(change.at) });
     },
   );
 

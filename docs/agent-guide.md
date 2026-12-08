@@ -37,9 +37,9 @@ it's going), [product-map.md](product-map.md) (the sections and their status), t
 | `src/server/http.ts` | The Hono API the app talks to (`/api/...`) and the live event stream. |
 | `src/app.ts` | Wires the three contexts together through ports. `createGtm(store)` is the whole backend in one object. |
 | `web/src/App.tsx` | Shell and routing: `#/` home, `#/p/<product>[/b/<card>]`, an optional `/s/settings` or `/s/start` sheet (`lib/route.ts`). |
-| `web/src/views/ProductView.tsx` | A product's one view, about 2,100 lines. Search for its `// ----` section markers: edits and undo, Claude, copy, what a card shows when open, the bar, watching it change, keys, narrow screens, the wide layout (pen.dev), discoverability, how a card reads at a glance. |
+| `web/src/views/ProductView.tsx` | A product's one view, about 2,500 lines. Search for its `// ----` section markers: edits and undo, Claude, copy, what a card shows when open, the bar, watching it change, keys, narrow screens, the wide layout (pen.dev), the board's own widgets, discoverability, how a card reads at a glance. |
 | `web/src/components/signature/FreeCanvas.tsx` | The canvas: pan and zoom, frames, links, ghost cards, flashes, hover bar, overview. |
-| `web/src/views/story/` | `StoryCard` (a card in one of nine shapes), `CardPanel` (the inspector), `BetSentence`, `plain.tsx` (the plain words and the lanes). |
+| `web/src/views/story/` | `StoryCard` (a card in one of ten shapes), `CardPanel` (the inspector), `BetSentence`, `plain.tsx` (the plain words and the lanes). |
 | `web/src/views/board/` | Parts around the canvas: `Panels` (GTMs, Inbox, Layers, CardLook), `Watch` (look pill, checks, numbers, Activity, replay), `ChangeReview`, `CommandPalette`, `Compare`. |
 | `web/src/views/things/Live.tsx` | What Tract reads from a card's real page: the page's picture, facts and proof, a rival's changes. Its glance is on the card; `PageDetail` and `RivalDetail` are its detail in the card's panel. |
 | `web/src/views/board/Widgets.tsx`, `StartHere.tsx` | The board's own widgets (the bet in Growth; sources, facts, shipped, drafts from ⌘K) and the Claude tab's Start here. |
@@ -72,14 +72,21 @@ As of PR #43, December 2026 ([adr 0019](adr/0019-one-board-five-sections.md)):
   the board from the toolbar (remembered in `localStorage` under `tract:layers`).
 - **Four capabilities on every card:** Observe, Explore, Execute, Measure, in its hover bar and its panel
   (`powersFor` in `plain.tsx`); each is an ask about that card.
-- **Right panel:**
-  - with a card open: the Card tab (the inspector, with the ask box at its foot);
-  - with none open: the Claude tab (Start here: what waits on you, in order; the bet's detail when you
-    open it from its widget or By hand; Claude's last change; the conversation);
-  - Activity, either way.
+- **Right panel:** three tabs, Claude, Card (while one is open) and Activity.
+  - Claude is the product's one thread (`views/board/Thread.tsx`), in time order like an agent chat:
+    what you asked, Claude's steps on a rail and its answer, and what each run did to the board with
+    Undo and Keep. Runs from a terminal agent and changes in no run show there too. Your message shows
+    the moment you press Enter. With nothing in it, suggestions for where the product is.
+  - The ask box sits at the foot of both Claude and Card, its scope chip saying what it's about.
+    Short layout commands ("flow", "tidy", "zoom to market", `src/core/boardcommand.ts`) run in the
+    app and leave a line in the thread; anything else goes to Claude, which moves cards and sections
+    with `arrange_board` (undo puts every card back, the person's too).
+  - The bet's sentence opens only when asked (its suggestion, the Inbox's Write it); a written bet's
+    detail opens from its widget.
 - **Inspector** (`CardPanel`): the same sections in the same order on every card. Claude (the four
-  capabilities, and Claude's advice when it gave some), Live (the page with its facts and proof, or a
-  rival's changes), Result, On the board, Their words, Proof, Copy, Changes, then Properties folded at the foot. A section with nothing
+  capabilities, and Claude's advice when it gave some), List, Live (the page with its facts and proof, or a
+  rival's changes), Result, On the board, Their words, Proof, Live page (a card with a link and no Live),
+  Copy, Changes, then Properties folded at the foot. A section with nothing
   in it is hidden.
 - **Layouts and modes** (docs/intent.md): Map, Flow, Tree and List in the top bar, and Think or Run
   (`web/src/lib/boardview.ts`, `views/board/BoardList.tsx`). Flow and Tree place cards for the view only.
@@ -138,10 +145,12 @@ screenshot. The `design-verdicts` skill does this.
 - **The fixture board has no sections**, so opening it would lay it out (and write the file) once.
   `playwright.config.ts` marks it laid out already through `storageState`; a test that wants the
   first-open layout clears `tract:laid-out:strelva` itself (see `board.spec.ts`).
-- **Date tests fail after 7pm US Eastern**, because UTC has rolled over to the next day. They fail on main too.
-  Run the gate as `TZ=UTC pnpm check`.
-- **Timing tests flake when the machine is busy** (`import.test.ts`, `live.test.ts`). Rerun the file alone
-  before you believe a failure.
+- **"Today" is the local day** (`localDay` in `src/core/dates.ts`), never the UTC one. A test that needs
+  today's date uses `localDay()` too; `new Date().toISOString().slice(0, 10)` is tomorrow in the evening
+  west of Greenwich, and the test fails only then.
+- **Tests wait on conditions, not on the clock.** Many start a PGlite store or run git, so the per-test
+  limit is 30s (`vitest.config.ts`). Wait for what you expect to see (`until` in `live.test.ts`), never a
+  fixed sleep that guesses how long a busy machine takes.
 - **On the canvas, motion's `animate` scale overrides a `style` transform.** To keep a label the same size
   at any zoom, put `scale(1/k)` on an inner element.
 - **`ProductView` builds card lists eagerly.** A helper they call (such as `pictureOf` or `quoteOf`) must be
@@ -168,7 +177,7 @@ screenshot. The `design-verdicts` skill does this.
   - a post's send buttons are `Approve and open X` (then `Yes, approve and open X` when a check needs vouching),
     and the `Did it go out` group with `Yes, it's out`; tests route x.com and bsky.app to an empty page;
   - decisions in the Inbox are held 6 seconds with Undo in the toast before they're sent: poll the file
-    with a longer timeout, or check the toast's words ("Dropped", "Accepted").
+    with a longer timeout, or check the toast's words ("Dropping…" then "Dropped", "Accepting…" then "Accepted").
 
 ## Where to put new knowledge
 

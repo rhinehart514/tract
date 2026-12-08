@@ -72,6 +72,36 @@ export const ownAudiences = (o: Offer, gtm: string | null | undefined): string[]
   return g?.own.includes("audiences") ? g.audiences.map((a) => a.id) : [];
 };
 
+// What an offer proposal changes, line by line: each as it reads now (on the GTM it names, the base
+// filled in) and as accepting would make it. `named`: groups of buyers by subject id.
+export const offerLines = (
+  change: { gtm?: string; message?: string; buyer?: string; offer?: string; price?: string; audiences?: string[] },
+  o: Pick<Offer, "primaryPromise" | "offer" | "price" | "audiences" | "gtms">,
+  named: ReadonlyMap<string, string> = new Map(),
+): { label: string; was: string; now: string }[] => {
+  const g = change.gtm ? o.gtms.find((x) => x.id === change.gtm) : undefined;
+  const lines: { label: string; was: string; now: string }[] = [];
+  if (change.message) lines.push({ label: "Promise", was: g?.promise ?? o.primaryPromise, now: change.message });
+  if (change.buyer) lines.push({ label: "Buyer", was: o.audiences.find((a) => a.id === "default")?.who ?? "", now: change.buyer });
+  if (change.offer) lines.push({ label: "Offer line", was: g?.offer ?? o.offer, now: change.offer });
+  if (change.price) lines.push({ label: "Price", was: g?.price ?? o.price, now: change.price });
+  if (change.audiences?.length) lines.push({ label: "Groups of buyers", was: (g?.audiences ?? []).map((a) => a.who).join(", "), now: change.audiences.map((a) => named.get(a) ?? a).join(", ") });
+  return lines;
+};
+
+// An offer proposal in a few words, saying what it changes: "New price: $49 a month", "New promise and
+// price", "On “PTA-first”: new price: $99". The lines themselves show before and after beside it.
+export const offerTitle = (lines: { label: string; now: string }[], gtm: string | null): string => {
+  const names = lines.map((l) => l.label.toLowerCase());
+  const what = !lines.length
+    ? "a change to the offer"
+    : lines.length === 1
+      ? `new ${names[0]}: ${lines[0]?.now ?? ""}`
+      : `new ${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  const said = gtm ? `On “${gtm}”: ${what}` : what;
+  return said.charAt(0).toUpperCase() + said.slice(1);
+};
+
 // ------------------------------------------------------------------ named values
 
 export interface NamedValue {

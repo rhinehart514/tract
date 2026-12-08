@@ -211,6 +211,23 @@ describe("the outcome store", () => {
     expect(await gtm.outcomes.list("alpha")).toHaveLength(3);
     // A ref that names no copy is kept, unattached.
     expect((await gtm.recordOutcome({ product: "alpha", ref: "nope", kind: "visit", observedAt: "2026-12-06", source: "Vercel", createdBy: "claude" })).outcome.asset).toBeNull();
+    // A ref a letter or a word off a copy's id is a typo, refused with the id it likely meant.
+    for (const ref of ["launch-pots", "launch-post-typo", "launch"]) await expect(gtm.recordOutcome({ product: "alpha", ref, kind: "visit", observedAt: "2026-12-06", source: "you", createdBy: "you" })).rejects.toThrow(/Did you mean "launch-post"/);
+  });
+
+  it("reads a payment's amount with no currency in the price's currency, and refuses it when the price says none", async () => {
+    await approved("launch-post", "post", "Kits are out: https://strelva.dev/kits");
+    const pay = { product: "alpha", ref: "launch-post", kind: "payment" as const, value: 4, observedAt: "2026-12-06", source: "Stripe", createdBy: "claude" };
+    await expect(gtm.recordOutcome(pay)).rejects.toThrow(/give its currency/);
+    // One payment with no amount is still one payment.
+    expect((await gtm.recordOutcome({ ...pay, value: 1 })).outcome.currency).toBeNull();
+    await gtm.truth.setGtmOffer("alpha", (await gtm.truth.pages("alpha")).page, { price: "$49 a month" });
+    expect((await gtm.recordOutcome(pay)).outcome).toMatchObject({ currency: "USD", value: 4 });
+    const t = (await gtm.results("alpha")).byAsset["launch-post"];
+    expect(t?.n.payment).toBe(2);
+    expect(t?.money).toEqual({ USD: 4 });
+    // What hasn't happened yet isn't a result.
+    await expect(gtm.recordOutcome({ ...pay, observedAt: "2099-01-01" })).rejects.toThrow(/hasn't happened yet/);
   });
 
   it("refuses anything about a person, and values that don't make sense", async () => {

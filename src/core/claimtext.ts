@@ -79,10 +79,13 @@ const plainWords = (s: string): string => s.toLowerCase().replace(/[^a-z0-9$%]+/
 // doesn't. Words can't prove a contradiction; this only asks a person to look.
 const NEGATION = /\b(never|no|not|without|none|nobody|nothing|cannot|can't|don't|doesn't|won't|isn't|aren't)\b/i;
 // `ignore`: words every sentence shares, like the product's name; they don't make two sentences about the same thing.
-export const mayContradict = (text: string, claims: Claim[], ignore: string[] = []): { claim: Claim; sentence: string }[] => {
+// `own`: what the product already says it is (its promise, its offer); a sentence of it said again is yours, not a contradiction.
+export const mayContradict = (text: string, claims: Claim[], ignore: string[] = [], own: string[] = []): { claim: Claim; sentence: string }[] => {
   const skip = new Set(ignore.flatMap((x) => [...words(x)]));
-  // A sentence that states one of your facts word for word is that fact, not a contradiction.
-  const stated = (s: string) => claims.some((c) => plainWords(c.text).length > 0 && plainWords(s).includes(plainWords(c.text)));
+  const mine = own.map(plainWords).filter(Boolean);
+  // A sentence that states one of your facts word for word is that fact, not a contradiction; one that's
+  // part of your own promise or offer is what you already stand behind.
+  const stated = (s: string) => claims.some((c) => plainWords(c.text).length > 0 && plainWords(s).includes(plainWords(c.text))) || (plainWords(s).length > 0 && mine.some((m) => ` ${m} `.includes(` ${plainWords(s)} `)));
   const sentences = text.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter((s) => s && !stated(s));
   return claims.flatMap((c) => {
     const want = new Set([...words(c.text)].filter((w) => !skip.has(w)));
@@ -139,6 +142,8 @@ const NOT_CLAIMS = [
   // A list's own numbering, at the start of a line: "1.", "2)", "(3)", "#4", "Step 5:".
   /^[ \t>*-]*(?:\(?\d{1,3}[.)](?!\d)|#\d{1,3}\b|step\s+\d{1,3}\b\s*[:.)-]?)/gim,
   /\b[a-z]+\d[\w]*\b/gi,
+  // A name that starts with digits: 10DLC, 2FA, 3DS. Units stay figures: 10GB, 5K, 200MS.
+  /\b\d+(?!(?:[KMGTP]B|MS|HZ|[KMG]HZ|KG|KM|KW|MW|HRS?|MINS?|X)\b)[A-Z]{2,}\d*\b/g,
   /\b\d+(?:st|nd|rd|th)\b/gi,
   /\b(?:week|day|step|stage|phase|part|round|no\.?|#)\s*\d+\b/gi,
   /\b\d{1,2}(?::\d{2})?\s?(?:am|pm)\b/gi,
@@ -167,8 +172,6 @@ const hasFigure = (text: string, figure: string): boolean => {
   const f = bare(figure).replace(/^\$/, "").replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
   return new RegExp(`(?<![\\w.,])\\$?${f}(?![\\w%])`).test(bare(text));
 };
-
-export const unknownCitations = (text: string, claims: Pick<Claim, "id">[]): string[] => citedIds(text).filter((id) => !claims.some((c) => c.id === id));
 
 // Words without the quote marks around them, so wrapping them in new ones never doubles up:
 // a quote card labelled "Who's hiring?" reads “Who's hiring?”, not “"Who's hiring?"”.

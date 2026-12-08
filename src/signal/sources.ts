@@ -10,6 +10,7 @@
 // machine.
 
 import { execFile } from "node:child_process";
+import { clip } from "../core/text.ts";
 import { readThread, RECENT_DAYS, REDDIT_SETUP, searchReddit, subOf, threadWords, type Fetch, type Pace, type RedditApp } from "./reddit.ts";
 
 export const SOURCES = ["hn", "github", "bluesky", "reddit"] as const;
@@ -57,10 +58,6 @@ export const plain = (html: string): string =>
     .replace(/&#x([0-9a-f]+);/gi, (_, h: string) => String.fromCodePoint(parseInt(h, 16)))
     .replace(/&#(\d+);/g, (_, d: string) => String.fromCodePoint(Number(d)))
     .replace(/&([a-z]+);/gi, (m, n: string) => ENTITIES[n.toLowerCase()] ?? m);
-const clip = (s: string, n: number): string => {
-  const t = s.replace(/\s+/g, " ").trim();
-  return t.length <= n ? t : `${t.slice(0, n - 1).replace(/\s+\S*$/, "")}…`;
-};
 const dayOf = (iso: string): string => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10) : "");
 // Accounts that aren't a person: GitHub apps and bots, deleted users.
 const BOT = /\[bot\]$|^(?:github-actions|dependabot|renovate|ghost|automoderator)$/i;

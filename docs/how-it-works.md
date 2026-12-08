@@ -64,8 +64,8 @@ The npm package ships compiled JavaScript (`pnpm build:node`, from `scripts/buil
 built app (`dist/web`), because Node won't run TypeScript from inside `node_modules`. `bin/tract.mjs` runs the
 sources when they're there and the compiled files otherwise.
 
-Open **Tract** from Applications (or Spotlight). It opens on the product with the most waiting on you. The product
-menu at the top left switches products, starts another one and opens Settings.
+Open **Tract** from Applications (or Spotlight). It opens on the portfolio home: what to decide first across every
+product, over a table of them. The product menu at the top left switches products, starts another one and opens Settings.
 
 In Claude Code, inside any product repo:
 
@@ -86,7 +86,12 @@ tract status          # every product: bet, test, number, and what waits on you 
 tract check           # fails when a fact's proof changed or is gone; --strict also fails on warnings; --web also reads pages facts rest on
 tract hooks           # before every commit, check the facts against what's being committed
 tract facts           # each fact: proven by code, you said it's true, waiting on you, proof gone, changed since you checked
-tract facts confirm --all
+tract facts confirm --all   # shows each fact beside its proof's line (was / now), then asks y/N; --yes skips the question
+tract facts --history <id>   # every version a fact (or belief, number, decision) has had, and who made each
+tract facts prove     # look in the code for proof of facts only your docs back (Haiku, $0.10 cap)
+tract proof           # write PROOF.md and tract-proof.svg: each fact beside its proof, and the bet's number
+tract change "<what>" # Claude prepares a pull request that changes the product ($2 cap); tract changes lists them
+tract context         # a short brief for a coding session (the plugin's SessionStart hook)
 tract                 # the board at http://127.0.0.1:4317 (--no-open: don't open a window)
 tract register [dir]  # add a repo with a .tract file to Tract (~/ works, here and in the app)
 tract mcp             # the agent interface over stdio
@@ -94,6 +99,10 @@ tract connect         # what to paste to add the MCP to Codex, T3 Code, Cursor, 
 tract watch           # every write to this product as it lands, in plain words, with the run it belongs to
 tract ci              # the GTM's checks (bet, copy, facts, links, numbers, frames); exits 1 on a red, GitHub annotations in Actions
 tract channels [id]   # how each channel works today: limits, rules, APIs, each with its source
+tract outcomes        # what came back by ref: totals per piece of copy and the bet's count; outcomes add logs one by hand
+tract results pull    # read the tools you granted for results by ref since the last pull (Haiku, $0.10 cap)
+tract share <a> <b>   # these products are one business: their agents may read each other's people (--off <p> undoes)
+tract budget [dollars]   # the daily budget for agent work across every product, and what's spent today
 tract people          # where each person or company stands (asked, told, tried, paid, left, quiet), with the evidence; stays on this machine
 tract subjects        # the real things the GTM is about (audiences, rivals, partners, channels, markets), each kept once
 tract subjects merge <a> <b>   # a and b are one thing: every card, rule and claim on a moves to b; a's id stays in b's history
@@ -127,9 +136,10 @@ settings) works the same board, and Tract shows who did what:
 - Keep agents' board changes as they land: a switch in the Activity tab, off until you turn it on. Copy, publishing
   and sending always wait for you. No agent tool can turn it on.
 
-Agents (added by `tract setup`): `{ "tract": { "command": "node", "args": ["<tract>/bin/tract.mjs", "mcp"] } }`. Start: `list_products`, `get_portfolio`, `start_product`, `open_board`, and the prompts `start`, `ship` and `status`. Read: `get_offer`, `get_signals`, `get_coherence_alerts`,
-`get_architecture`, `get_assets`, `get_channels`, `get_channel` (the distribution index, typed output), `get_subjects` (audiences, rivals, partners, channels and markets, each once, with the cards, rules and claims on it; typed). Safe writes: `add_signal` (something seen that matters), `suggest_asset` (copy, including replies, waiting for a yes),
-`propose_offer_change`, `propose_rule`, `propose_same_subject` (two subjects are one thing; a person folds them), `propose_fact_change` (new words, a new proof or dropping a fact the code moved; a person accepts it), `propose_architecture` (changes the board; undoable, never a person's cards; answers with the checks it left), `link_evidence`, `record_reading`, `write_brief`, `resolve_agent_request`.
+Agents (added by `tract setup`): `{ "tract": { "command": "node", "args": ["<tract>/bin/tract.mjs", "mcp"] } }`. Start: `list_products`, `get_portfolio`, `start_product`, `open_board`, and the prompts `start`, `ship`, `status` and `think`. Read: `get_offer`, `get_signals`, `get_coherence_alerts`,
+`get_architecture`, `get_assets`, `get_channels`, `get_channel` (the distribution index, typed output), `get_subjects` (audiences, rivals, partners, channels and markets, each once, with the cards, rules and claims on it; typed), `get_evidence`, `get_outcomes`, `get_relationships`, `get_shipped`, `get_openings`. Safe writes: `add_signal` (something seen that matters), `suggest_asset` (copy, including replies, waiting for a yes),
+`propose_offer_change`, `propose_rule`, `propose_same_subject` (two subjects are one thing; a person folds them), `propose_fact_change` (new words, a new proof or dropping a fact the code moved; a person accepts it), `propose_architecture` (changes the board; undoable, never a person's cards; answers with the checks it left), `propose_claim_change`, `propose_code_change` (a person starts it; their merge is the yes), `link_evidence`, `record_reading`, `record_outcome`, `write_brief`, `resolve_agent_request`.
+On the board with the person: `comment_on_board`, `draw_line`, `group_notes`, `show_working`.
 Working fast: `begin_run`, `get_activity` (since an id), `get_runs`, `get_checks`, `save_checkpoint`, `list_checkpoints`, `restore_checkpoint` (agents' cards only), `fork_gtm`. The server's instructions tell every harness this loop.
 Never exposed: approve, override, commit, confirm, send.
 
@@ -144,14 +154,15 @@ file holds pages: Landlords at $295, Pest pros in packs of 40, each with its own
   button in the tool bar, remembered open or closed.
 - Canvas: cards drawn as what they are (a person or company, a quote, a page, a number, a bet, a statement,
   stages, a channel, a group, a note), one pastel dot for the part of the go-to-market they're in. Draw frames
-  (F frames the selection, Tidy draws one per lane). Things waiting on you pin onto the card they're about.
+  (F frames the selection; Tidy lays the board out as one region per section). Things waiting on you pin onto the card they're about.
   The floating bar holds only the tools: select (V), card (C), note (N) and the zoom.
-- Right: the Card tab, an inspector like pen.dev's for the open card (its name and line, then fixed sections: next,
-  result, where it sits on the board, their words, proof, the live page, copy, what changed, and its properties
-  folded at the foot; a section with nothing in it stays out of the way), with the ask box at its foot: an open
-  card is where you ask about it. With no card open, the Claude tab: the bet card (ring, stop rule, + 1
-  when a sale lands, Keep and scale / Test longer / Kill it), Claude's last change edit by edit, and the
-  conversation, with the ask box under it. Activity is the other tab.
+- Right: the Card tab, an inspector like pen.dev's for the open card (its name and line, then fixed sections:
+  Claude with the four capabilities, its list, what Tract read from its page, result, where it sits on the board,
+  their words, proof, the live page, copy, what changed, and its properties folded at the foot; a section with
+  nothing in it stays out of the way), with the ask box at its foot: an open card is where you ask about it. With
+  no card open, the Claude tab: Start here (what waits on you, in order), the bet's detail when you open it from
+  its widget in Growth, Claude's last change edit by edit, and the conversation, with the ask box under it.
+  Activity is the other tab.
 - ⌘K (or /) finds any card, GTM, fact or command, with a preview.
 
 How it feels to use:
@@ -194,19 +205,19 @@ one. Settings (tools Claude may read, you, rules) and starting a product open as
 can still start with a blank board. A product whose `.tract` file went missing offers to bring it back from git.
 Below 1024px: GTM chips, what waits on you as a deck you swipe (the bet is asked for once, in its sentence), the bet, then the cards by lane.
 
-If the Claude Code CLI is installed, the app starts it headless for each request, with Tract's read and propose
-tools and read-only access to the repo: no shell, no edits, no web. Otherwise any agent on `tract mcp` picks it up.
+If the Claude Code CLI is installed, the app runs Claude through the Claude Agent SDK for each request, with Tract's
+read and propose tools, read-only access to the repo, and web search and fetch: no shell, no edits. Otherwise any agent on `tract mcp` picks it up.
 Your click is the only way anything goes out.
 
 Tools: Tract builds no integrations. Connect tools in Claude (claude.ai/settings/connectors: Vercel, Gmail, Stripe,
 HubSpot and the rest), then turn on what Claude may read for each product in Settings.
 Agents get only tools whose names read (get, list, search…) and never ones that could change, send or expose secrets; a
-tool that can't be limited that way (one catch-all `exec`) can't be turned on. Runs use Claude Code's restricted mode,
+catch-all tool (PostHog's one `exec`) can be turned on only where a read policy lists which of its commands only read
+(`READ_POLICIES` in `src/core/readpolicy.ts`, docs/adr/0018). Runs use Claude Code's restricted mode,
 so your own Claude settings and allow rules never apply, and anything Tract didn't name is denied. Numbers land on cards
 as readings; notable things land as finds. Only a person turns a tool on: no MCP tool can.
 
-Try it: copy `tests/fixtures/strelva` somewhere and run `tract` there. (`examples/strelva` still has the old `gtm/`
-folder; `tract migrate` brings a repo like it forward.)
+Try it: copy `tests/fixtures/strelva` somewhere and run `tract` there.
 
 ## Finding people
 

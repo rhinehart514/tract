@@ -10,7 +10,9 @@ for (const [name, width, height] of [["phone", 390, 844], ["laptop", 1440, 900],
     await page.goto("/#/dev");
     await page.waitForLoadState("networkidle");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    await expect(page).toHaveScreenshot(`gallery-${name}.png`, { fullPage: true });
+    // The shots are made on macOS; Linux draws type a few pixels differently, so CI checks the
+    // gallery for errors and overflow and leaves the pixels to a Mac.
+    if (process.platform === "darwin") await expect(page).toHaveScreenshot(`gallery-${name}.png`, { fullPage: true });
     expect(errors).toEqual([]);
   });
 }

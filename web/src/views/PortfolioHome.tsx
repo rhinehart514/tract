@@ -5,13 +5,13 @@
 // person-only action, run here when it needs nothing else, or opened on its product's board.
 // Until a bet has its first count, its row leads with its next decision, never a made-up number.
 
-import { localDay } from "@core/dates.ts";
+import { oddsWords } from "@core/chance.ts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileX, Plus, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
 import { flatDecisions, type Decision } from "@core/decide.ts";
 import type { PortfolioRow, ProductSummary } from "@core/types.ts";
-import { chanceShort, paceInput, paceOf, perOf, startOf, targetOf } from "@core/bet.ts";
+import { perOf, startOf, targetOf } from "@core/bet.ts";
 import { BetLine, daysTo } from "@/components/patterns/Bet";
 import { ErrorState } from "@/components/patterns/ErrorState";
 import { modalOpen, typing } from "@/components/patterns/FloatPanel";
@@ -24,7 +24,7 @@ import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { holdDecision, isHeld, saidOf, useHeld } from "@/lib/held";
 import { keys } from "@/lib/queries";
-import { cn } from "@/lib/utils";
+import { cn, monthDay, plural } from "@/lib/utils";
 import { fullOf, mainOf, shortOf, vouches } from "./Gate";
 import { PeopleSheet } from "./People";
 
@@ -32,8 +32,6 @@ import { PeopleSheet } from "./People";
 const SHOWN_WIDE = 5;
 const SHOWN_PHONE = 3;
 
-const dayOf = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // The chance of passing in a word or two, or what stands in for it. Never a number nothing counted.
 const chanceOf = (r: PortfolioRow): string => {
@@ -47,9 +45,8 @@ const chanceOf = (r: PortfolioRow): string => {
   if (r.pace.verdict === "passed") return "Passed";
   if (r.pace.verdict === "over") return "Ended";
   if (r.pace.verdict === "early" || r.pace.chance === null) return "Too early";
-  const n = r.primary?.value ?? r.counted?.n ?? b.count?.n ?? 0;
-  const p = paceOf(paceInput(b, n), localDay());
-  return chanceShort(p) ?? "Too early";
+  // The row's own chance, counted the way the bet card counts it (results by ref, weeks for a rate).
+  return `${oddsWords(r.pace.chance).replace(/^about /, "")} chance`;
 };
 
 // The count the row stands at, when anything counted it.
@@ -61,7 +58,7 @@ const endsWords = (r: PortfolioRow): string => {
   if (!by) return "no date";
   // Counted the way the product's own bet card counts it, so both say the same number of days.
   const d = daysTo(by);
-  return `ends ${dayOf(by)}${d === null ? "" : d < 0 ? ` · ${-d} days over` : d === 0 ? " · today" : ` · ${plural(d, "day")}`}`;
+  return `ends ${monthDay(by)}${d === null ? "" : d < 0 ? ` · ${-d} days over` : d === 0 ? " · today" : ` · ${plural(d, "day")}`}`;
 };
 
 // The bet's own line toward its target: flat with no dot until something counts it.
@@ -103,7 +100,7 @@ function Measured({ m }: { m: PortfolioRow["measured"] }) {
 }
 
 const resultsOf = (r: PortfolioRow): { line: string; sub: string | null } =>
-  r.results ? { line: r.results, sub: r.pulled ? `Pulled ${dayOf(r.pulled)}` : "By ref" } : r.pulled ? { line: "Nothing came back", sub: `Pulled ${dayOf(r.pulled)}` } : { line: "Not pulled yet", sub: null };
+  r.results ? { line: r.results, sub: r.pulled ? `Pulled ${monthDay(r.pulled)}` : "By ref" } : r.pulled ? { line: "Nothing came back", sub: `Pulled ${monthDay(r.pulled)}` } : { line: "Not pulled yet", sub: null };
 
 export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings }: { products: ProductSummary[]; onOpen: (product: string, act?: string) => void; onStart: () => void; onSettings: () => void }) {
   const wide = useMedia("(min-width: 768px)");
@@ -141,6 +138,8 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
   // Products Tract can't read (file gone or broken) aren't in the table's numbers; they still get a row.
   const broken = summaries.filter((p) => p.problem);
   const betOf = (product: string) => rows.find((r) => r.product === product)?.bet ?? null;
+  // No agent can pick up an ask here: a step that only asks Claude opens the item in its Inbox instead.
+  const noAgent = query.data?.runner === null;
   // A decision in a few words, the same words its product's Inbox and Start here use; a group keeps its own.
   const titleOf = (d: Decision) => (d.group ? d.title : shortOf(d, betOf(d.product)));
   // What waits on you in one product: the same items its Inbox lists and its pill counts.
@@ -167,7 +166,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
       if (d.batch === "commit-check" && chosen(d).length) return run(d.id, () => api.commitCheckMany(chosen(d)));
       return toggle(d.id);
     }
-    const main = mainOf(d, d.product, betOf(d.product));
+    const main = mainOf(d, d.product, betOf(d.product), noAgent);
     if (!main?.run) return onOpen(d.product, d.id);
     setError(null);
     if (main.hold) return holdDecision(d.product, d.id, saidOf(main.label), main.run, refresh, (e) => setError(e.message));
@@ -285,7 +284,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
       {count > 0 && (
         <ol aria-label="Decisions, first things first" className={wide ? "divide-y divide-border overflow-hidden rounded-panel bg-background ring-1 ring-border" : "space-y-3"}>
           {shown.map((d, i) => {
-            const main = d.group ? null : mainOf(d, d.product, betOf(d.product));
+            const main = d.group ? null : mainOf(d, d.product, betOf(d.product), noAgent);
             const on = i === cursor;
             const isOpen = opened.has(d.id);
             const label = d.group ? (d.batch ? (chosen(d).length === new Set(d.group.map((m) => m.product)).size ? "Set it up for all" : `Set it up for ${plural(chosen(d).length, "product")}`) : isOpen ? "Hide them" : `Show the ${d.group.length}`) : (main?.label ?? "Open");
@@ -328,7 +327,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
             ) : d.group && isOpen ? (
               <ul aria-label={`Inside: ${d.title}`} className={cn("divide-y divide-border", wide ? "col-span-3 -mx-5 -mb-3.5 mt-1 border-t border-border bg-surface" : "rounded-tile ring-1 ring-border")}>
                 {d.group.map((m) => {
-                  const mm = mainOf(m, m.product, betOf(m.product));
+                  const mm = mainOf(m, m.product, betOf(m.product), noAgent);
                   const key = `${d.id}/${m.product}`;
                   return (
                     <li key={`${m.product}/${m.id}`} className={cn("flex items-center gap-3 py-2.5", wide ? "px-5" : "px-3")}>
@@ -488,7 +487,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
             <span className="min-w-0 flex-1">
               <span className="block truncate text-base text-foreground">{r.name}</span>
               {waitingIn(r.product) > 0 && <span className="block text-xs text-muted-foreground tabular-nums">{waitingIn(r.product)} waiting on you</span>}
-              <span className="block truncate text-sm text-muted-foreground">{r.bet?.test?.pass ? `${r.bet.test.pass}${r.bet.test.by ? ` by ${dayOf(r.bet.test.by)}` : ""}` : r.bet?.says || "No bet yet"}</span>
+              <span className="block truncate text-sm text-muted-foreground">{r.bet?.test?.pass ? `${r.bet.test.pass}${r.bet.test.by ? ` by ${monthDay(r.bet.test.by)}` : ""}` : r.bet?.says || "No bet yet"}</span>
             </span>
             <span className="shrink-0 text-sm text-foreground">{chanceOf(r)}</span>
           </button>

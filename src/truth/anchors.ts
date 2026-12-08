@@ -84,3 +84,65 @@ export const readAnchor = (repo: string, a: Anchor, web?: WebProof): Read => {
   if (!line) return { found: false, why: "phrase not found" };
   return { found: true, fingerprint: sha(line.trim()), excerpt: line.trim().slice(0, 200) };
 };
+
+// The line a phrase proof sits on now (1-based), so a page can link to exactly what's watched.
+export const phraseLine = (repo: string, a: Anchor): number | undefined => {
+  if (a.kind !== "phrase") return undefined;
+  const full = resolve(repo, a.path);
+  const rel = relative(repo, full);
+  if (rel.startsWith("..") || isAbsolute(rel)) return undefined;
+  const text = textAt(repo, rel, full);
+  const at = text?.split("\n").findIndex((l) => l.includes(a.phrase)) ?? -1;
+  return at >= 0 ? at + 1 : undefined;
+};
+
+// Where git says a proof's file went: a rename being committed, or one in recent history (a chain
+// of them followed to the end). Only when the proof's words are still there, so a fact whose file
+// moved without its code changing can be pointed at the new path instead of looking gone.
+export const movedTo = (repo: string, a: Anchor): string | null => {
+  if (a.kind === "url") return null;
+  const renames = (args: string[]): [string, string][] => {
+    const r = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+    if (r.status !== 0) return [];
+    return r.stdout.split("\n").flatMap((l) => {
+      const [kind, from, to] = l.split("\t");
+      return kind?.startsWith("R") && from && to ? [[from, to] as [string, string]] : [];
+    });
+  };
+  // Newest first: what's being committed, then the history.
+  const all = [...renames(["diff", "--cached", "-M", "--name-status", "--diff-filter=R"]), ...renames(["log", "-M", "--diff-filter=R", "--name-status", "--format=", "-n", "500"])];
+  let path = relative(repo, resolve(repo, a.path)).split(sep).join("/");
+  const seen = new Set([path]);
+  for (;;) {
+    const next = all.find(([from]) => from === path)?.[1];
+    if (!next || seen.has(next)) break;
+    seen.add(next);
+    path = next;
+  }
+  if (seen.size === 1) return null;
+  return readAnchor(repo, { ...a, path }).found ? path : null;
+};
+
+// The lines a proof points at, with a line on each side, numbered: what a person reads before
+// accepting code as proof, so a TODO comment that happens to hold the phrase can't pass for it.
+// Null for a page, a file outside the repo, or a phrase that isn't there.
+export const proofLines = (repo: string, a: Anchor, around = 1): { path: string; from: number; lines: string[]; at: number[] } | null => {
+  if (a.kind === "url") return null;
+  const full = resolve(repo, a.path);
+  const rel = relative(repo, full);
+  if (rel.startsWith("..") || isAbsolute(rel)) return null;
+  const text = textAt(repo, rel, full);
+  if (text === null) return null;
+  const all = text.split("\n");
+  const hit =
+    a.kind === "phrase"
+      ? [all.findIndex((l) => l.includes(a.phrase))]
+      : a.kind === "lines"
+        ? Array.from({ length: Math.max(0, Math.min(a.to, all.length) - a.from + 1) }, (_, i) => a.from - 1 + i).slice(0, 8)
+        : [all.findIndex((l) => l.trim())];
+  const top = hit[0] ?? -1;
+  if (top < 0) return null;
+  const first = Math.max(0, top - around);
+  const last = Math.min(all.length - 1, (hit.at(-1) ?? top) + around);
+  return { path: rel.split(sep).join("/"), from: first + 1, lines: all.slice(first, last + 1).map((l) => l.slice(0, 200)), at: hit.map((i) => i + 1) };
+};

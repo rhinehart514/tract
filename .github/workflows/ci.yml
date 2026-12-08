@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Tests make throwaway git repos and commit in them.
+      - run: git config --global user.name "Tract CI" && git config --global user.email "ci@users.noreply.github.com" && git config --global init.defaultBranch main
+      - run: pnpm exec playwright install --with-deps chromium
+      # The gate: typecheck, lint, unit tests, build, browser tests.
+      - run: pnpm check
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: test-results/
+          retention-days: 7

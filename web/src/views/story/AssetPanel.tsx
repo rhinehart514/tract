@@ -11,13 +11,16 @@ import { removedPhrases, swappedPhrases } from "@core/edits.ts";
 import type { AgentRequest, Asset, AssetItem, AssetKind } from "@core/types.ts";
 import { gmailComposeUrl } from "@core/compose.ts";
 import { isWebUrl, tagLinks } from "@core/ref.ts";
-import { CHANNEL_DEFS, type Delivery } from "@core/channels.ts";
+import { CHANNEL_DEFS, copyOut, type Delivery } from "@core/channels.ts";
+import { placesNamed } from "@core/distribution.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { agoWords, api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { findWords } from "@/lib/words";
 import { unquote } from "@core/claimtext.ts";
+import { agentWord, slugify as slug } from "@core/text.ts";
 import { Cost } from "@/views/AgentThread";
 
 export const KIND_LABEL: Record<AssetKind, string> = { hero: "Homepage hero", pricing: "Pricing", page: "Page", post: "Post", email: "Email", changelog: "Changelog" };
@@ -27,10 +30,11 @@ const VOUCH: Record<string, string> = { names_known: "the names in it", claims_r
 
 // Posts and emails are sent by the person; everything else publishes into a repo file.
 const SENT: ReadonlySet<AssetKind> = new Set(["post", "email"]);
+// Checks whose value lists the words at fault (an unbacked "$5", an unknown "Caddy"): each gets a Change.
+const NAMES_WORDS: ReadonlySet<string> = new Set(["claims_backed", "names_known"]);
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 // Where publishing writes it when no file is named yet: a value you can change.
-const slug = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
 export const defaultFile = (a: Pick<Asset, "kind" | "title" | "file">): string =>
   a.file ?? (a.kind === "changelog" ? "CHANGELOG.md" : a.kind === "page" ? `content/${slug(a.title) || "page"}.md` : `content/${a.kind}.md`);
 
@@ -43,15 +47,15 @@ export const assetState = (a: Asset, untrue = false): { text: string; tone: "qui
     : a.items.length
     ? { text: templateState(a.items), tone: a.items.some((i) => i.state === "held") ? "warn" : a.items.every((i) => i.state === "sent") ? "ok" : "quiet" }
     : a.delivered
-    ? { text: a.delivered.via === "gmail" ? "Sent through Gmail drafts" : "Sent", tone: "ok" }
+    ? { text: a.delivered.via === "gmail" ? "Sent through Gmail drafts" : a.kind === "post" ? "Posted" : "Sent", tone: "ok" }
     : a.suggested
-    ? { text: "Claude suggests new words", tone: "warn" }
+    ? { text: `${agentWord(a.suggested.by)} suggests new words`, tone: "warn" }
     : a.published && (a.published.hash !== a.hash || (a.published.reads && a.published.reads !== a.reads))
       ? { text: "Changed since you published", tone: "warn" }
       : a.published
         ? { text: `Published to ${a.published.file}`, tone: "ok" }
         : a.approved
-          ? { text: SENT.has(a.kind) ? "Approved, not sent" : "Approved, not published", tone: "ok" }
+          ? { text: a.kind === "post" ? "Approved, not posted" : SENT.has(a.kind) ? "Approved, not sent" : "Approved, not published", tone: "ok" }
           : !a.body.trim()
             ? { text: "Empty", tone: "quiet" }
             : { text: "Draft", tone: "quiet" };
@@ -136,6 +140,17 @@ export function AssetPanel({
   const [confirm, setConfirm] = useState<"approve" | "publish" | "delete" | null>(null);
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | undefined>(undefined);
+  // A check that names words ("$5") can take you straight to them, selected, to change or cut.
+  const titleField = useRef<HTMLInputElement>(null);
+  const bodyField = useRef<HTMLTextAreaElement>(null);
+  const goTo = (what: string) => {
+    const at = findWords({ title, body }, what);
+    const el = at?.field === "title" ? titleField.current : at ? bodyField.current : null;
+    if (!el || !at) return;
+    el.focus();
+    el.setSelectionRange(at.from, at.to);
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+  };
   // The words as last saved, to see what you cut or swapped since.
   const [baseline, setBaseline] = useState(asset.body);
 
@@ -240,8 +255,9 @@ export function AssetPanel({
   const backedNow = meaning?.backed && meaning.for === body.slice(0, 1600);
   const vouch = failing.filter((c) => !c.hard && VOUCH[c.id]).map((c) => VOUCH[c.id] ?? "");
   const st = assetState(saved, untrue);
-  const titleLabel = TITLE_LABEL[asset.kind];
   const cardLabel = cards.find((c) => c.id === saved.card)?.label;
+  // A post for Hacker News goes out with its title as the headline, so the title is one of its fields.
+  const titleLabel = TITLE_LABEL[asset.kind] ?? (asset.kind === "post" && placesNamed("post", [asset.id, title, cardLabel ?? ""]).includes("Hacker News") ? "Title" : null);
 
   const approve = () => {
     // A fresh "All backed." from Claude covers what the word checks can't read.
@@ -317,12 +333,12 @@ export function AssetPanel({
     if (confirm !== "delete") return setConfirm("delete");
     api.deleteAsset(product, asset.id).then(onDeleted, (e: Error) => setError(e.message));
   };
-  // Approved words leave with their ref on every link, so what comes back lands here.
-  const out = (text: string) => (approved ? tagLinks(text, asset.id) : text);
+  // Words leave with their ref on every link, approved or not, so what comes back lands here.
+  const out = (text: string) => tagLinks(text, asset.id);
   // The words as they read: every named value ({price}) filled in from this copy's GTM.
   const reads = dirty ? { title, body } : saved.shown;
   const copy = () =>
-    navigator.clipboard.writeText(out([reads.title, reads.body].filter((x) => x.trim()).join("\n\n"))).then(
+    navigator.clipboard.writeText(copyOut(reads, asset.id)).then(
       () => setCopied(true),
       (e: Error) => setError(`Couldn't copy: ${e.message}`),
     );
@@ -330,7 +346,10 @@ export function AssetPanel({
   // in, links carrying the ref (src/core/channels.ts). The window opens inside the click, before the
   // approval lands, so no popup blocker stops it; if the approval fails it closes again. The person
   // still presses Post there: Tract never sends.
-  const deliveries: Delivery[] = asset.kind === "post" && !sent ? CHANNEL_DEFS.post.deliveries({ to: "", subject: "", title: "", body: tagLinks(reads.body, asset.id) }, thread) : [];
+  // Where it's meant for comes from what it's called, as the server's checks read it: a "Show HN" opens
+  // Hacker News with its headline, a Facebook group post opens your groups, a text is copied.
+  const meant = placesNamed("post", [asset.id, reads.title, cardLabel ?? ""]);
+  const deliveries: Delivery[] = asset.kind === "post" && !sent ? CHANNEL_DEFS.post.deliveries({ to: "", subject: "", title: reads.title, body: tagLinks(reads.body, asset.id) }, thread, meant) : [];
   const [posting, setPosting] = useState<string | null>(null);
   const canApprove = !dirty && Boolean(body.trim()) && !factsBlock && !(needsReason && !reason.trim()) && Boolean(verdict);
   const openTo = (d: Delivery) => {
@@ -338,8 +357,8 @@ export function AssetPanel({
     if (!approved && vouch.length && !backedNow && confirm !== "approve") return setConfirm("approve");
     setConfirm(null);
     const text = tagLinks(reads.body, asset.id);
-    // A reply is pasted into the thread: the words go on the clipboard in the same click.
-    if (d.url === thread) void navigator.clipboard?.writeText(text).catch(() => undefined);
+    // A reply, a group post or a story's text is pasted there: the words go on the clipboard in the same click.
+    if (d.paste) void navigator.clipboard?.writeText(text).catch(() => undefined);
     const w = window.open("", "_blank");
     const go = () => {
       if (w) {
@@ -388,13 +407,13 @@ export function AssetPanel({
       {results && <p className="-mt-4 text-sm text-foreground tabular-nums">{results}</p>}
 
       {saved.suggested && (
-        <section aria-label="Claude's suggestion" className="space-y-3 rounded-panel bg-surface p-4 ring-1 ring-border">
+        <section aria-label={`${agentWord(saved.suggested.by)}'s suggestion`} className="space-y-3 rounded-panel bg-surface p-4 ring-1 ring-border">
           <p className="text-sm font-medium text-foreground">Suggested edit</p>
           {saved.suggested.why && <p className="max-w-[65ch] text-sm text-muted-foreground">{saved.suggested.why}</p>}
           {saved.suggested.stale && <p className="text-sm text-warning">Written before your last edit. Accepting replaces your newer words.</p>}
           <div className="space-y-1 border-l-2 border-border pl-3 text-sm whitespace-pre-wrap text-foreground">
-            {saved.suggested.title && <p className="font-medium">{saved.suggested.title}</p>}
-            <p>{saved.suggested.body}</p>
+            {(saved.suggested.shown?.title ?? saved.suggested.title) && <p className="font-medium">{saved.suggested.shown?.title ?? saved.suggested.title}</p>}
+            <p>{saved.suggested.shown?.body ?? saved.suggested.body}</p>
           </div>
           <div className="flex gap-1.5">
             <Button size="sm" variant="outline" onClick={() => void decide(true)}>
@@ -428,6 +447,7 @@ export function AssetPanel({
           <label className="block space-y-1.5">
             <span className="text-sm text-muted-foreground">{titleLabel}</span>
             <Input
+              ref={titleField}
               value={title}
               maxLength={300}
               disabled={sent}
@@ -441,6 +461,7 @@ export function AssetPanel({
         <label className="block space-y-1.5">
           <span className="text-sm text-muted-foreground">{asset.kind === "email" ? "Body" : "Words"}</span>
           <Textarea
+            ref={bodyField}
             value={body}
             disabled={sent}
             className="min-h-48"
@@ -509,7 +530,10 @@ export function AssetPanel({
 
       <section aria-label="Checks" className="space-y-2">
         <h3 className="text-sm font-medium">Before it goes out</h3>
-        {!verdict ? (
+        {!body.trim() ? (
+          // Empty words aren't too short for X: nothing is wrong yet, there's just nothing to check.
+          <p className="text-sm text-muted-foreground">Nothing written yet, so nothing to check.</p>
+        ) : !verdict ? (
           <p className="text-sm text-muted-foreground">Checking…</p>
         ) : failing.length === 0 ? (
           <p className="text-sm text-muted-foreground">Passes the word checks.</p>
@@ -522,6 +546,20 @@ export function AssetPanel({
                   {" "}
                   · {c.value}. {c.hint}
                 </span>
+                {/* The way out is in the words: take the person to each one, selected, so a tap and a
+                    keystroke change or cut it (on a phone the field may be far above). */}
+                {!sent && NAMES_WORDS.has(c.id) && (
+                  <span className="mt-1 flex flex-wrap gap-1">
+                    {c.value
+                      .split(", ")
+                      .filter((w) => findWords({ title, body }, w))
+                      .map((w) => (
+                        <Button key={w} size="sm" variant="outline" className="h-7" onClick={() => goTo(w)}>
+                          Change {w}
+                        </Button>
+                      ))}
+                  </span>
+                )}
               </li>
             ))}
           </ul>

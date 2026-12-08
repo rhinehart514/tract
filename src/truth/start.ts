@@ -7,6 +7,8 @@
 import { appendFileSync, chmodSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { oneLine as line } from "../core/text.ts";
 import { GtmError } from "../shared/errors.ts";
 import { parseAnchor, readAnchor } from "./anchors.ts";
 import { writeDoc, type TractDoc } from "./files.ts";
@@ -29,7 +31,6 @@ export const slugOf = (s: string): string =>
     .replace(/^-|-$/g, "") || "product";
 
 // One line of text: no line breaks, trimmed.
-const line = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 const hasTract = (dir: string): boolean => readdirSync(dir).some((f) => f.endsWith(".tract"));
 
@@ -65,21 +66,32 @@ const settle = (dir: string, file: string): void => {
 
 // Run tract check before every commit, so a change that makes a fact untrue can't slip in.
 // Local to this clone (git doesn't commit hooks); an existing hook keeps its own steps.
-// Checks what's being committed. Without tract on PATH it says so instead of passing quietly.
-const HOOK = `if command -v tract >/dev/null 2>&1; then tract check --staged || exit 1; else echo "tract isn't installed, so this commit's facts weren't checked." >&2; fi`;
-const OLD_HOOK = "if command -v tract >/dev/null 2>&1; then tract check || exit 1; fi";
+// Checks what's being committed, with the install that wrote the hook (another `tract` on PATH may
+// be a different build with different data); after a Node upgrade, that install with the node on
+// PATH; when the install is gone, whatever `tract` is on PATH; with none it says so instead of
+// passing quietly.
+const BIN = fileURLToPath(new URL("../../bin/tract.mjs", import.meta.url));
+const sh = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
+export const hookLine = (node = process.execPath, bin = BIN): string =>
+  `if [ -x ${sh(node)} ] && [ -f ${sh(bin)} ]; then ${sh(node)} ${sh(bin)} check --staged || exit 1; elif [ -f ${sh(bin)} ] && command -v node >/dev/null 2>&1; then node ${sh(bin)} check --staged || exit 1; elif command -v tract >/dev/null 2>&1; then tract check --staged || exit 1; else echo "tract isn't installed, so this commit's facts weren't checked." >&2; fi`;
+// Lines earlier versions (or another install) wrote: brought up to date in place.
+const OLD_HOOKS = ["if command -v tract >/dev/null 2>&1; then tract check || exit 1; fi", `if command -v tract >/dev/null 2>&1; then tract check --staged || exit 1; else echo "tract isn't installed, so this commit's facts weren't checked." >&2; fi`];
+const ours = (l: string): boolean => OLD_HOOKS.includes(l) || (l.startsWith("if [ -x ") && l.includes(" check --staged || exit 1; elif command -v tract "));
 export const installHook = (dir: string): "added" | "already" | "no-git" => {
   const hooks = join(dir, ".git", "hooks");
   if (!existsSync(hooks) || !statSync(hooks).isDirectory()) return "no-git";
   const hook = join(hooks, "pre-commit");
   const current = existsSync(hook) ? readFileSync(hook, "utf8") : "";
-  // A hook from before --staged is brought up to date in place.
-  if (current.includes(OLD_HOOK)) {
-    writeFileSync(hook, current.replace(OLD_HOOK, HOOK));
+  const line = hookLine();
+  const lines = current.split("\n");
+  if (lines.includes(line)) return "already";
+  if (lines.some(ours)) {
+    writeFileSync(hook, lines.map((l) => (ours(l) ? line : l)).join("\n"));
     return "added";
   }
+  // A hook of the person's own that already runs tract check is left alone.
   if (current.includes("tract check")) return "already";
-  writeFileSync(hook, `${current ? current.trimEnd() : "#!/bin/sh"}\n\n# Tract: block commits that make a fact untrue.\n${HOOK}\n`);
+  writeFileSync(hook, `${current ? current.trimEnd() : "#!/bin/sh"}\n\n# Tract: block commits that make a fact untrue.\n${line}\n`);
   chmodSync(hook, 0o755);
   return "added";
 };
@@ -96,8 +108,11 @@ export const hookInstalled = (dir: string): boolean => {
 export interface RepoSays {
   name: string | null;
   promise: string | null;
+  // A price the README states ("$4/month") and the sentence it's in, as a draft offer.
+  price?: string;
+  offer?: string;
   // Where each came from, in words for the person ("README.md", "package.json").
-  from: { name: string | null; promise: string | null };
+  from: { name: string | null; promise: string | null; offer?: string };
 }
 
 const readText = (path: string): string | null => {
@@ -166,6 +181,27 @@ export const readmeSays = (text: string): { title: string | null; paragraph: str
   return { title: title && title.length <= 80 ? title : null, paragraph };
 };
 
+// A price with its period ("$4/month", "$12 per seat a month", "$99/year") and the sentence that
+// states it, the first one outside code. A bare "$5" could be anything, so it needs its period.
+const PRICE = /\$\s?\d[\d,]*(?:\.\d{1,2})?\s*(?:\/\s*|a\s+|an\s+|per\s+)(?:month|mo|year|yr|week|seat|user|family|team)\b(?:\s*(?:\/\s*|a\s+|per\s+)(?:month|mo|year|yr|family|seat|user|team)\b)?/i;
+export const readmePrice = (text: string): { price: string; sentence: string } | null => {
+  let fenced = false;
+  for (const l of text.replace(/\r\n?/g, "\n").split("\n")) {
+    const t = l.trim();
+    if (/^(```|~~~)/.test(t)) {
+      fenced = !fenced;
+      continue;
+    }
+    if (fenced || t.startsWith("#") || t.startsWith("<")) continue;
+    const words = plainMarkdown(t.replace(/^([-*+]|\d+\.)\s+/, ""));
+    const m = PRICE.exec(words);
+    if (!m) continue;
+    const sentence = words.split(/(?<=[.!?])\s+/).find((x) => PRICE.test(x)) ?? words;
+    return { price: m[0].replace(/\s+/g, " ").trim(), sentence: promiseOf(sentence) };
+  }
+  return null;
+};
+
 // The first sentence or two of a paragraph, short enough to be a promise.
 const promiseOf = (s: string): string => {
   const one = line(s);
@@ -191,6 +227,10 @@ export const readRepo = (dir: string): RepoSays => {
   const description = typeof pkg.description === "string" ? line(pkg.description) : "";
   if (description.split(" ").length >= 3) [says.promise, says.from.promise] = [promiseOf(description), "package.json"];
   else if (readme.paragraph) [says.promise, says.from.promise] = [promiseOf(readme.paragraph), readmeFile ?? "README"];
+  const priced = readmeFile ? readmePrice(readText(join(dir, readmeFile)) ?? "") : null;
+  // The sentence is the offer only when it says more than the price ("$4/month per family." is just the price).
+  const more = priced ? priced.sentence.replace(priced.price, " ").replace(/[^\p{L}\p{N}+]+/gu, " ").trim().split(" ").filter(Boolean).length >= 3 : false;
+  if (priced) Object.assign(says, { price: priced.price, ...(more ? { offer: priced.sentence } : {}), from: { ...says.from, offer: readmeFile ?? "README" } });
   return says;
 };
 
@@ -232,9 +272,12 @@ export const startRepo = (dir: string, opts: { slug?: string; name?: string; dra
     tract: 1,
     product: slug,
     name,
-    promise: d ? line(d.promise) : (says?.promise ?? "Replace with the one thing you want every buyer to remember."),
-    buyer: d ? line(d.buyer) : "Who pays, in one line: role, size, situation.",
-    offer: d ? line(d.offer) : "What they get and what it costs.",
+    // What the repo doesn't say stays empty: hints belong in the app's empty fields, never in the
+    // file, where agents and `tract context` would read them as the product's words.
+    promise: d ? line(d.promise) : (says?.promise ?? ""),
+    buyer: d ? line(d.buyer) : "",
+    offer: d ? line(d.offer) : (says?.offer ?? ""),
+    ...(says?.price ? { price: says.price } : {}),
     audiences: d ? d.audiences.map((a) => ({ id: slugOf(a.id), who: line(a.who) })) : [],
     bet: { stage: "testing", says: "", primary: "", log: [] },
     facts: d ? d.claims.map((c) => ({ id: slugOf(c.id), says: line(c.text), proof: c.source.trim() })) : [],

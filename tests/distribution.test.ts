@@ -1,8 +1,8 @@
 import { InMemoryTransport, LATEST_PROTOCOL_VERSION, McpServer, type JSONRPCMessage } from "@modelcontextprotocol/server";
 import { describe, expect, it } from "vitest";
-import { CHANNEL_DEFS } from "../src/core/channels.ts";
+import { CHANNEL_DEFS, copyOut, textLength } from "../src/core/channels.ts";
 import { checkCopy } from "../src/core/checks.ts";
-import { channelRecord, channelRecords, graphemes, INDEX, resolveChannels, xLength } from "../src/core/distribution.ts";
+import { channelRecord, channelRecords, graphemes, INDEX, placesNamed, resolveChannels, xLength } from "../src/core/distribution.ts";
 import { CHANNELS } from "../src/core/types.ts";
 import { ChannelRecordSchema, registerChannelTools } from "../src/mcp/channels.ts";
 
@@ -68,6 +68,53 @@ describe("the distribution index", () => {
     expect(resolveChannels("zebra")).toEqual([]);
     expect(channelRecord("post")?.label).toBe("Post");
     expect(channelRecord("nope")).toBeNull();
+    expect(resolveChannels("facebook group")[0]?.id).toBe("post");
+    expect(resolveChannels("sms text message")[0]?.id).toBe("post");
+  });
+
+  it("sends a Show HN to Hacker News with its headline, not to X", () => {
+    const meant = placesNamed("post", ["show-hn-2", "Show HN: Canalside – deploy a static site to your own box", ""]);
+    expect(meant).toEqual(["Hacker News"]);
+    const t = { ...blank, title: "Show HN: Canalside – deploy a static site to your own box", body: "I built it. Try it at https://canalside.dev/?ref=show-hn-2." };
+    const d = CHANNEL_DEFS.post.deliveries(t, null, meant);
+    expect(d.map((x) => x.label)).toEqual(["Open Hacker News"]);
+    const u = new URL(d[0]?.url ?? "");
+    expect(u.origin + u.pathname).toBe("https://news.ycombinator.com/submitlink");
+    expect(u.searchParams.get("t")).toBe(t.title);
+    expect(u.searchParams.get("u")).toBe("https://canalside.dev/?ref=show-hn-2");
+    expect(d[0]?.paste).toBe(true);
+    // Its title has to fit HN's 80, and X's 280 isn't its business.
+    const long = checkCopy({ ...t, body: "I built it. Try it.", title: `Show HN: ${"a".repeat(80)}` }, { channel: "post", audience: "default", claims: [], rules: [], evidence: [], firstTouch: false, meant });
+    expect(long.blocking.map((c) => c.id)).toEqual(["hn_title_len"]);
+    expect(long.checks.some((c) => c.id === "post_len")).toBe(false);
+    // "HN" names where it goes; it isn't a name you'd have to vouch for.
+    const named = checkCopy({ ...blank, body: "Posting this on HN and Bluesky today." }, { channel: "post", audience: "default", claims: [], rules: [], evidence: [], firstTouch: false });
+    expect(named.checks.find((c) => c.id === "names_known")?.ok).toBe(true);
+  });
+
+  it("knows a Facebook group post and a text", () => {
+    const fb = placesNamed("post", ["fb-post-first-storm", "Snow day alerts", "WNY parents Facebook groups"]);
+    expect(fb).toEqual(["Facebook group"]);
+    expect(CHANNEL_DEFS.post.deliveries({ ...blank, body: "Snow day? Know at 5am." }, null, fb).map((d) => d.label)).toEqual(["Open your Facebook groups"]);
+    const sms = placesNamed("post", ["pta-text", "Text message to the PTA list", ""]);
+    expect(sms).toEqual(["Text message"]);
+    expect(CHANNEL_DEFS.post.deliveries({ ...blank, body: "Hi" }, null, sms)).toEqual([]);
+    // 160 plain characters fit one text; one emoji makes it 70; over is a cost, never a block.
+    const ctx = { channel: "post" as const, audience: "default", claims: [], rules: [], evidence: [], firstTouch: false, meant: sms };
+    expect(checkCopy({ ...blank, body: "a".repeat(160) }, ctx).checks.find((c) => c.id === "sms_len")?.ok).toBe(true);
+    const two = checkCopy({ ...blank, body: "a".repeat(200) }, ctx);
+    expect(two.checks.find((c) => c.id === "sms_len")).toMatchObject({ ok: false, hard: false, value: "200/160 chars · 2 texts" });
+    expect(two.blocking).toEqual([]);
+    expect(checkCopy({ ...blank, body: `${"a".repeat(70)}👍` }, ctx).checks.find((c) => c.id === "sms_unicode_len")?.ok).toBe(false);
+    expect(textLength("a{b}")).toMatchObject({ n: 6, gsm: true, parts: 1 });
+    // A post named for nowhere in particular still opens X and Bluesky.
+    expect(placesNamed("post", ["launch", "Texting is broken", ""])).toEqual([]);
+  });
+
+  it("copies every link with its ref, approved or not", () => {
+    expect(copyOut({ title: "Show HN: Canalside", body: "See https://canalside.dev and https://github.com/buffalo/canalside." }, "show-hn-2")).toBe(
+      "Show HN: Canalside\n\nSee https://canalside.dev/?ref=show-hn-2 and https://github.com/buffalo/canalside?ref=show-hn-2.",
+    );
   });
 });
 

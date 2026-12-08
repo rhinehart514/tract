@@ -39,6 +39,39 @@ export interface Outcome {
 // Kinds that can carry an amount of money.
 export const MONEY_KINDS: readonly OutcomeKind[] = ["payment", "donation"];
 
+// The currency a price is written in ("$49 a month" is USD), or null when it doesn't say.
+const CURRENCY_SIGN: [RegExp, string][] = [
+  [/CA\$|C\$/, "CAD"],
+  [/A\$|AU\$/, "AUD"],
+  [/\$/, "USD"],
+  [/€/, "EUR"],
+  [/£/, "GBP"],
+  [/¥/, "JPY"],
+];
+export const currencyOf = (price: string): string | null => {
+  const code = /\b(USD|EUR|GBP|CAD|AUD|JPY|CHF|SEK|NOK|DKK|NZD|INR|BRL|MXN)\b/i.exec(price)?.[1];
+  if (code) return code.toUpperCase();
+  return CURRENCY_SIGN.find(([re]) => re.test(price))?.[1] ?? null;
+};
+
+// The copy id a mistyped ref most likely meant: one or two letters off, or the same id with a
+// word added or left off at the end ("show-hn-typo" for "show-hn"). Null when none is that close.
+export const nearRef = (ref: string, ids: string[]): string | null => {
+  const r = ref.toLowerCase();
+  const off = (a: string, b: string): number => {
+    if (Math.abs(a.length - b.length) > 2) return 3;
+    let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const row = [i];
+      for (let j = 1; j <= b.length; j++) row[j] = Math.min((prev[j] ?? 0) + 1, (row[j - 1] ?? 0) + 1, (prev[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = row;
+    }
+    return prev[b.length] ?? 3;
+  };
+  const word = (a: string, b: string) => a.startsWith(`${b}-`) || a.startsWith(`${b}_`);
+  return ids.find((id) => off(r, id.toLowerCase()) <= 2 && Math.min(r.length, id.length) > 3) ?? ids.find((id) => word(r, id.toLowerCase()) || word(id.toLowerCase(), r)) ?? null;
+};
+
 // How many of something one outcome is: a payment with an amount is one payment.
 export const countOf = (o: Pick<Outcome, "value" | "currency">): number => (o.currency ? 1 : o.value);
 

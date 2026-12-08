@@ -2,6 +2,11 @@
 
 Jacob's own verdicts on rendered screens, newest first. See the design-verdicts skill.
 
+## 2026-12-07 · the Claude tab as one agent thread (Tract) · reject the first pass, want chat interaction to love
+![](shots/2026-12-07-agent-thread.png)
+> "should be able to have a proper agent thread, right side is cluttered, and i should not have to worry about updating cards my agents will do that … also should be able to prompt to mess with layout" · then "chat thread is not pretty to look at" · "use 21st dev/mobbin and get me loving the interaction design of talking to the chat"
+What he reacted to: a right panel stacking the bet sentence, Start here, Claude's change card and a conversation, then a first thread with boxes inside boxes, a header on every message, the same run three times and a large grey "connect an agent" callout. Shipped as an agent log after 21st.dev's tool-call timelines: your words in a soft block, Claude on a thin rail with its steps as a timeline ("5 steps · 38s"), the board change as one row with Undo and Keep, your message shown the moment you send it, layout said in plain words ("flow", "tidy", or "put rivals next to Market" for Claude).
+
 ## 2026-12-07 · sections are regions, laid out as a bento (Tract) · direction
 ![](shots/2026-12-07-bento-sections.png)
 > "The sections are too rigid, like they're by columns … if I pull over a certain area, that should be considered the entire market … not just properly in order … like bubbles within a certain area, like a bento bubble"

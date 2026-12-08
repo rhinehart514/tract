@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
+import { localDay } from "../src/core/dates.ts";
 import { scoreOf } from "../src/core/decide.ts";
 import { answeredAsks, answersTheme, askedAssetId, countsOf, peopleLine, QUIET_DAYS, relationshipsOf, stageOf, type RelationshipInput, type Shipped } from "../src/core/relationships.ts";
 import type { GateItem } from "../src/core/types.ts";
@@ -157,7 +158,7 @@ const PEOPLE = [
   { name: "Ben Ode", email: "ben@agency.test" },
   { name: "Cyrus Vale", email: "cyrus.vale@studio.test" },
 ];
-const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+const daysAgo = (n: number) => localDay(Date.now() - n * 86_400_000);
 
 type Tool = { handler: (args: unknown) => Promise<{ structuredContent: Record<string, unknown> }>; outputSchema?: unknown };
 let gtm: Gtm;

@@ -7,11 +7,12 @@ import { writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { RUN_DIR } from "../playwright.config.ts";
 import { createGtm } from "../src/app.ts";
+import { localDay } from "../src/core/dates.ts";
 import { connectStore } from "../src/shared/storehost.ts";
 
 const REPO = `${RUN_DIR}strelva`;
 const storeOf = () => connectStore(`${RUN_DIR}tract.pg`, { sqlite: `${RUN_DIR}tract.db` });
-const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+const daysAgo = (n: number) => localDay(Date.now() - n * 86_400_000);
 const git = (...a: string[]) => execFileSync("git", ["-C", REPO, ...a], { stdio: "ignore", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" } });
 
 test.beforeAll(async ({ request }) => {

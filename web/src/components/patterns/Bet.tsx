@@ -11,7 +11,7 @@ import { checkpointsOf, checkpointWords, isAmount, momentsOf, nextCheckpoint, pa
 import { bindingOf, bindingWords, countsItself, howWords, kindsOf, type CountProposal } from "@core/binding.ts";
 import { moneyWords } from "@core/outcomes.ts";
 import { api } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { cn, monthDay } from "@/lib/utils";
 import { useKeys } from "@/hooks/useKeys";
 
 const todayIso = () => localDay();
@@ -25,7 +25,6 @@ export const dueWords = (days: number | null): string => (days === null ? "" : d
 
 export { targetOf };
 
-const dayOf = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
 // The tone a pace verdict reads in: behind warns, passed and ahead go green, the rest stay quiet.
 export const paceTone = (v: PaceVerdict | undefined): string => (v === "behind" || v === "over" ? "text-warning" : v === "passed" || v === "ahead" ? "text-success" : "text-muted-foreground");
@@ -93,7 +92,7 @@ export function Moments({ moments }: { moments: Moment[] }) {
         {shown.map((m, i) => (
           <li key={`${m.kind}-${m.on}-${i}`} className="relative text-xs leading-relaxed">
             <span className={cn("absolute top-1.5 -left-[15.5px] size-1.5 rounded-full", m.kind === "count" ? (m.n > m.was ? "bg-foreground" : "bg-warning") : m.kind === "call" ? (m.stage === "killed" ? "bg-destructive" : "bg-success") : "bg-border")} aria-hidden="true" />
-            <span className="mr-1.5 text-muted-foreground tabular-nums">{dayOf(m.on)}</span>
+            <span className="mr-1.5 text-muted-foreground tabular-nums">{monthDay(m.on)}</span>
             {m.kind === "count" && (
               <>
                 <span className="font-medium text-foreground tabular-nums">
@@ -225,8 +224,8 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
   const status = pace ? (odds ? detail : pace.verdict === "unknown" || pace.verdict === "over" || pace.verdict === "early" || pace.amount || pace.daysLeft === 0 ? paceWords(pace) : detail) : null;
   // A bet that counts itself (Tract's own results, a granted tool) stands at 0 instead.
   const self = countsItself(proposal, typed.binding);
-  const sourceWords = auto ? `Counting ${auto.label.toLowerCase()} from ${auto.source}, live` : byRef ? byRef.says : bet.count?.on ? `You counted it ${dayOf(bet.count.on)}` : self ? "Counting itself. Nothing has come back yet" : proposal && !bet.binding ? "Or by hand:" : "Nothing counts it yet";
-  const stop = bet.test?.pass ? `Stop if fewer than ${bet.test.pass}${bet.test.by ? ` by ${dayOf(bet.test.by)}` : ""}.` : "No stop rule yet. Click to write one.";
+  const sourceWords = auto ? `Counting ${auto.label.toLowerCase()} from ${auto.source}, live` : byRef ? byRef.says : bet.count?.on ? `You counted it ${monthDay(bet.count.on)}` : self ? "Counting itself. Nothing has come back yet" : proposal && !bet.binding ? "Or by hand:" : "Nothing counts it yet";
+  const stop = bet.test?.pass ? `Stop if fewer than ${bet.test.pass}${bet.test.by ? ` by ${monthDay(bet.test.by)}` : ""}.` : "No stop rule yet. Write one.";
   // Nothing has ever counted it: no number to lead with, no line to draw, no chance to give.
   const never = !dead && !auto && !byRef && !bet.count && !bet.tally?.length && !self;
   const lineShown = Boolean(of && bet.test?.by && !dead && !never);
@@ -369,12 +368,12 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
         {!dead && !auto && <Binding bet={typed} proposal={proposal} counted={Boolean(byRef)} busy={busy} onSave={save} />}
 
         {lineShown && of && bet.test?.by && (
-          <figure aria-label={`The count so far, on its way to ${of} by ${dayOf(bet.test.by)}`} className="space-y-1">
+          <figure aria-label={`The count so far, on its way to ${of} by ${monthDay(bet.test.by)}`} className="space-y-1">
             <BetLine tally={bet.tally ?? []} n={n} of={of} start={start} by={bet.test.by} likely={pace?.likely ?? null} checkpoint={checkpoint && checkpoint.state !== "met" ? { by: checkpoint.by, atLeast: checkpoint.atLeast, missed: checkpoint.state === "missed" } : null} height={56} />
             <figcaption className="flex justify-between text-xs text-muted-foreground tabular-nums">
-              <span>{start ? dayOf(start) : ""}</span>
+              <span>{start ? monthDay(start) : ""}</span>
               <span>
-                {of} by {dayOf(bet.test.by)}
+                {of} by {monthDay(bet.test.by)}
               </span>
             </figcaption>
           </figure>
@@ -432,7 +431,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
                   <span className="block text-sm font-medium">{o.label}</span>
                   <span className={cn("block text-xs", i === 0 && due ? "text-background/65" : "text-muted-foreground")}>{o.sub}</span>
                 </span>
-                <kbd className={cn("grid size-5 place-items-center rounded-[5px] font-mono text-xs ring-1", i === 0 && due ? "text-background/70 ring-background/30" : "text-muted-foreground ring-border")}>{o.key}</kbd>
+                <kbd className={cn("grid size-5 place-items-center rounded-[5px] font-mono text-xs ring-1 max-lg:hidden", i === 0 && due ? "text-background/70 ring-background/30" : "text-muted-foreground ring-border")}>{o.key}</kbd>
               </button>
             ))}
           </div>
@@ -441,7 +440,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
             {options.map((o) => (
               <button key={o.id} type="button" disabled={busy} onClick={o.run} aria-keyshortcuts={o.key} className="flex h-7 items-center gap-1.5 rounded-full px-2 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">
                 {o.label}
-                <kbd className="font-mono text-muted-foreground">{o.key}</kbd>
+                <kbd className="font-mono text-muted-foreground max-lg:hidden">{o.key}</kbd>
               </button>
             ))}
           </div>
@@ -476,6 +475,9 @@ function Binding({ bet, proposal, counted, busy, onSave }: { bet: Bet; proposal:
     );
   }
   if (!proposal) return null;
+  // Results by ref already count it (the line above says from where): no step to start counting,
+  // and no "count by hand for now".
+  if (counted && proposal.step) return null;
   const p = proposal.binding;
   const products = "products" in p.what;
   const where = products ? "from every product's results by ref" : p.from === "you" ? "counted by hand" : p.from ? `from ${p.from}` : "from any tool that reports it";

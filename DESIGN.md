@@ -11,7 +11,7 @@ and three statuses. It replaced the near-black libraries.dev look on 2026-12-04.
 - **Areas:** nine pastels (`--area-*`), one per part of the go-to-market. They appear only as a card's dot, a tag, or the picked area in the card panel; never as a fill or a border on a card.
 - **Fonts:** Geist for everything people read; Geist Mono only for paths and code. Users read mono labels as machine output.
 - **Density:** balanced on lists and forms; compact on the product page's cards.
-- **Signature:** the product page (`views/ProductView.tsx`, `views/board/Panels.tsx`, `views/story/`), laid out like a design tool: one top bar (product, the open GTM whose name opens the GTMs and the file, its numbers, one pill for what needs a look: the Inbox and the checks), the canvas the full width (waiting items pin onto their cards; the layers float over its corner on request), and the right panel, always there: the Card tab for the open card (the inspector, the ask box at its foot) or, with none open, the Claude tab (Claude's last change edit by edit, the bet card, the conversation, the ask box), and Activity. ⌘K finds anything. The floating bar holds only the tools. The bar floats at the foot of the canvas; the bet floats top left. Cards are drawn as one of nine shapes (`StoryCard`), sitting in frames you draw.
+- **Signature:** the product page (`views/ProductView.tsx`, `views/board/Panels.tsx`, `views/story/`), laid out like a design tool: one top bar (product, the open GTM whose name opens the GTMs and the file, its numbers, one pill for what needs a look: the Inbox and the checks), the canvas the full width (waiting items pin onto their cards; the layers float over its corner on request), and the right panel, always there: the Card tab for the open card (the inspector, the ask box at its foot) and the Claude tab beside it, always: the product's one thread with Claude (what you asked, its steps, its answer, what it did to the board with Undo), the ask box at its foot; and Activity. ⌘K finds anything. The floating bar holds only the tools. The bar floats at the foot of the canvas; the bet floats top left. Cards are drawn as one of nine shapes (`StoryCard`), sitting in frames you draw.
 
 ## Tokens (`web/src/styles.css`, the only place colors live)
 
@@ -35,8 +35,7 @@ Buttons and status chips are pills. Cards on the canvas sit on the card shadow (
 design canvas; menus, tooltips, the command list, sheets, dialogs, toasts and the floating bar get the float shadow.
 Nothing in the panels has a shadow.
 
-Stacking by name, bottom to top: canvas, card-selected, card-drag, editor, chrome (the product menu),
-bar, overlay, sheet, popover, toast. Inside a component, `z-raised`. Never a raw z number.
+Stacking by name, bottom to top: canvas, card-selected, card-drag, editor, bar, overlay, sheet, popover, toast. Inside a component, `z-raised`. Never a raw z number.
 
 Motion means something or it doesn't happen: cards glide when they move without your hand (Tidy,
 Claude's board), panels grow from where they open, the inbox deck slides between cards, a count pops, deleted cards fade.
@@ -53,8 +52,6 @@ sentence over the canvas), `text-base` (panel titles), `text-2xl` (one page titl
 
 | Pattern | Slots and caps |
 |---|---|
-| `Frame` | Optional label and one aside link; one panel. Never nest frames. |
-| `ListRow` + `IconTile` | 40px tile, title, one quiet line, up to 2 meta, 1 action. |
 | `EmptyState`, `ErrorState`, `Skeleton`, `SectionLabel` | Required states. |
 
 ## Interaction rules

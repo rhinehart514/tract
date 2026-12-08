@@ -8,6 +8,8 @@
 // them is stored except which person a result was (src/signal/outcomes.ts). People data: it stays in
 // Postgres on this machine and never goes into a .tract file (docs/adr/0002, 0011).
 
+import { localDay } from "./dates.ts";
+import { slugify } from "./text.ts";
 import type { Entity, EntityKind, Signal } from "./types.ts";
 
 export const RELATIONSHIP_STAGES = ["asked", "told", "tried", "paid", "left"] as const;
@@ -58,7 +60,12 @@ export interface RelationshipInput {
   today: string;
 }
 
-const day = (iso: string) => iso.slice(0, 10);
+// The local day of a stored day or timestamp: a delivery at 00:30Z is still yesterday evening west of
+// Greenwich, the same day as a payment typed in as today (localDay, src/core/dates.ts).
+const day = (iso: string) => {
+  const t = iso.length > 10 ? Date.parse(iso) : Number.NaN;
+  return Number.isNaN(t) ? iso.slice(0, 10) : localDay(t);
+};
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(day(to)) - Date.parse(day(from))) / 86_400_000);
 // The address in "Jane <jane@acme.com>" or "jane@acme.com", lower case.
 export const addressOf = (s: string | null | undefined): string | null => {
@@ -256,4 +263,4 @@ export const answeredAsks = (rs: Relationship[], shipped: Shipped[]): AnsweredAs
 };
 
 // The copy id the replies to one group are drafted under: asked-csv-export.
-export const askedAssetId = (theme: string): string => `asked-${theme.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50) || "theme"}`;
+export const askedAssetId = (theme: string): string => `asked-${slugify(theme, 50) || "theme"}`;

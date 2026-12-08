@@ -13,7 +13,7 @@ import { slugOf, startRepo } from "../truth/start.ts";
 import { SHIP_STEPS, STATUS_STEPS, THINK_STEPS, startSteps } from "./prompts.ts";
 import { ASSET_KIND_LABEL, ASSET_KINDS, CONFIDENCES, ENTITY_KINDS, RULE_KINDS, SIGNAL_KINDS } from "../core/types.ts";
 import { briefClaimId, FactChange } from "../truth/index.ts";
-import { agentName } from "../canvas/activity.ts";
+import { agentName, diffBoards, sayDiff } from "../canvas/activity.ts";
 import { registerChannelTools } from "./channels.ts";
 import { registerPortfolioTools } from "./portfolio.ts";
 import { registerEvidenceTools } from "./evidence.ts";
@@ -46,6 +46,7 @@ Thinking on the board with the person:
 - Place an opening with draw_line kind opening and comment_on_board with an act; flag a conflict with draw_line kind conflicts, its says naming the disagreement; ask about drift with comment_on_board ("new intent, or a detour?").
 - When several of the person's notes are one idea, group_notes. Answer a note with comment_on_board on it.
 - While you work, show_working says on the board what you're doing and where.
+- When the person asks to change the layout (move cards, make or move a section), arrange_board moves any card or frame; undo puts them back.
 You never approve copy, confirm facts, keep your own changes or send anything; the person does that in the app.`;
 
 const text = (v: unknown) => ({ content: [{ type: "text" as const, text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });
@@ -123,7 +124,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     {
       title: "Start a product",
       description:
-        "Write the .tract file for a repo that doesn't have one, drafted from what you read in its code: the product's name, one promise sentence a buyer would remember, who pays, what they get and what it costs, 1-3 audiences, and 3-6 claims. Each claim is a fact the product really does, with a source that points at the code: a path, path:line, or path#phrase where the phrase appears in that file. Every claim starts unconfirmed; a person confirms them in the app. Refuses a repo that already has a .tract file. Then propose the first board with propose_architecture on production and give the person open_board's link.",
+        "Write the .tract file for a repo that doesn't have one, drafted from what you read in its code: the product's name, one promise sentence a buyer would remember, who pays, what they get and what it costs, 1-3 audiences, and 3-6 claims. Each claim is a fact the product really does, with a source that points at the code: a path, path:line, or path#phrase where the phrase appears in that file. Every claim starts unconfirmed; a person confirms them in the app. Refuses a repo that already has a .tract file. Then propose the first board with propose_architecture and give the person open_board's link.",
       inputSchema: z.object({
         dir: z.string().optional().describe("The repo's full path. Defaults to the current directory."),
         name: z.string().min(1).max(80),
@@ -240,7 +241,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     "get_coherence_alerts",
     {
       title: "Get coherence alerts",
-      description: "Open alerts: a fact whose proof changed in the code, and copy that states a fact the code no longer backs.",
+      description: "Open alerts, read now: a fact whose proof changed or is gone from the code, and copy that states a fact the code no longer backs. get_checks lists these too, with the rest of the checks.",
       inputSchema: z.object({ product: z.string() }),
     },
     async ({ product }) => text(await gtm.canvas.alerts(product)),
@@ -299,7 +300,12 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       // Who copy goes to is people data: another business's recipients stay out (src/mcp/scope.ts).
       const mine = await people.allows(product, true);
       const out = [];
-      for (const a of await gtm.assets.list(product)) out.push({ ...(mine ? a : { ...a, to: null, items: a.items.map((i) => ({ ...i, to: null, with: {} })) }), failing: (await gtm.assets.verdict(product, a)).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
+      for (const a of await gtm.assets.list(product)) {
+        // New copy has no words until the person accepts some: what's checked is the suggestion.
+        const s = a.suggested && !a.suggested.stale && !a.title.trim() && !a.body.trim() ? a.suggested : null;
+        const failing = (await gtm.assets.verdict(product, s ? { ...a, title: s.title, body: s.body } : a)).checks.filter((c) => !c.ok).map((c) => `${s ? "Suggested words, " : ""}${c.label}: ${c.value}`);
+        out.push({ ...(mine ? a : { ...a, to: null, items: a.items.map((i) => ({ ...i, to: null, with: {} })) }), failing });
+      }
       return text(out);
     },
   );
@@ -346,7 +352,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     async (a) => {
       for (const id of a.replies ?? []) if ((await gtm.signal.signal(id)).product !== a.product) throw new Error(`Signal ${id} belongs to another product.`);
       // Named values stay references: they're filled in when the words are read, published or sent.
-      const asset = await gtm.assets.suggest(a.product, a.asset_id, { kind: a.kind, card: a.card ?? null, file: a.file ?? null, to: a.to ?? null, replies: a.replies, items: a.items, title: a.title, body: a.body, why: a.why, by: a.agent });
+      const asset = await gtm.assets.suggest(a.product, a.asset_id, { kind: a.kind, card: a.card ?? null, file: a.file ?? null, to: a.to ?? null, replies: a.replies, items: a.items, title: a.title, body: a.body, why: a.why, by: who(a.agent) });
       if (a.request_id) await gtm.requests.attach(a.request_id, `Suggested new words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}: ${a.why}`, a.agent);
       await run(a.product, a.agent, [], [`asset:${a.asset_id}`]);
       const agent = who(a.agent);
@@ -460,7 +466,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     {
       title: "Record a number on the map",
       description:
-        "Store a number from a connected tool (Vercel, PostHog, Stripe, Search Console…) that measures one node in production: visits to a page, signups from a listing, revenue from a loop. The map shows the latest per label next to the one before. Never invent numbers.",
+        "Store a number from a connected tool (Vercel, PostHog, Stripe, Search Console…) that measures one node in production: visits to a page, signups from a listing, revenue from a loop. The board shows the latest per label next to the one before. Never invent numbers.",
       inputSchema: z.object({
         product: z.string(),
         node_id: z.string(),
@@ -528,8 +534,12 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
         "Propose a new primary promise, buyer, offer line or price, with the evidence behind it. Each GTM can have its own offer: pass gtm (a page id from get_offer's gtms) to propose that GTM's own promise, price, offer line or groups of buyers (audiences, as subject ids from get_subjects) without touching the product's. A person accepts or rejects it; accepting rewrites those lines in the product's .tract file.",
       inputSchema: z.object({ product: z.string(), gtm: z.string().optional(), message: z.string().optional(), buyer: z.string().optional(), offer: z.string().optional(), price: z.string().optional(), audiences: z.array(z.string()).optional(), rationale: z.string().max(2000), agent: z.string().default("agent") }),
     },
-    async ({ product, gtm: page, message, buyer, offer, price, audiences, rationale, agent }) =>
-      text(await gtm.truth.propose(product, "offer", Object.fromEntries(Object.entries({ gtm: page, message, buyer, offer, price, audiences }).filter(([, v]) => (Array.isArray(v) ? v.length : v))), rationale, agent)),
+    async ({ product, gtm: page, message, buyer, offer, price, audiences, rationale, agent }) => {
+      // Proposing joins the agent's run, so a run that only proposes still shows in the thread and Activity.
+      const p = await gtm.truth.propose(product, "offer", Object.fromEntries(Object.entries({ gtm: page, message, buyer, offer, price, audiences }).filter(([, v]) => (Array.isArray(v) ? v.length : v))), rationale, who(agent));
+      await run(product, agent, [], [`proposal:${p.id}`]);
+      return text(p);
+    },
   );
 
   server.registerTool(
@@ -539,7 +549,11 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       description: "Propose a rule (avoid a phrase, a word or item budget, or a note for agents) for a scope. Only a person can accept it; then it's added to the rules in the product's .tract file.",
       inputSchema: z.object({ product: z.string(), scope, kind: z.enum(RULE_KINDS), value: z.string().max(300), rationale: z.string().max(1000), agent: z.string().default("agent") }),
     },
-    async ({ product, scope: sc, kind, value, rationale, agent }) => text(await gtm.truth.propose(product, "rule", { scope: sc, kind, value }, rationale, agent)),
+    async ({ product, scope: sc, kind, value, rationale, agent }) => {
+      const p = await gtm.truth.propose(product, "rule", { scope: sc, kind, value }, rationale, who(agent));
+      await run(product, agent, [], [`proposal:${p.id}`]);
+      return text(p);
+    },
   );
 
   server.registerTool(
@@ -565,7 +579,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       // The same check the proposal itself gets, so a bad one is refused here, in plain words. A fact
       // change is a claim change (propose_claim_change): accepting it supersedes the fact.
       const change = FactChange.parse({ claim, text: words, proof, drop });
-      const p = await gtm.truth.propose(product, "fact", change, rationale, agent);
+      const p = await gtm.truth.propose(product, "fact", change, rationale, who(agent));
       if (request_id) await gtm.requests.attach(request_id, drop ? `Suggested dropping the fact: ${rationale}` : `Suggested a fix to the fact: ${rationale}`, agent);
       await run(product, agent, [`claim:${change.claim}`], [`proposal:${p.id}`]);
       return text({ proposed: p, next: "A person accepts or rejects it in the app." });
@@ -635,7 +649,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       description: "The latest runs on this product, one per prompt: who, what was asked, what it did to the board in the end (added, changed, removed), and whether the person kept it.",
       inputSchema: z.object({ product: z.string() }),
     },
-    async ({ product }) => text((await gtm.activity.runs(product, await gtm.truth.history(product))).map(({ lines, ...r }) => ({ ...r, lines: lines.slice(0, 10).map((l) => l.said) }))),
+    async ({ product }) => text((await gtm.activity.runs(product, await gtm.truth.histories(product))).map(({ lines, ...r }) => ({ ...r, lines: lines.slice(0, 10).map((l) => l.said) }))),
   );
 
   server.registerTool(
@@ -656,7 +670,10 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       description: "Save the open GTM's board under a name before a big or risky pass, so you (or the person) can go back to it.",
       inputSchema: z.object({ product: z.string(), name: z.string().min(1).max(80), agent: z.string().default("agent") }),
     },
-    async ({ product, name, agent }) => text(await gtm.activity.saveCheckpoint(product, await pageOf(product), name, who(agent), await gtm.truth.architecture(product))),
+    async ({ product, name, agent }) => {
+      const c = await gtm.activity.saveCheckpoint(product, await pageOf(product), name, who(agent), await gtm.truth.architecture(product));
+      return text({ ...c, ...(c.name !== name.trim() ? { note: `A checkpoint is already called “${name.trim()}”, so this one is “${c.name}”.` } : {}) });
+    },
   );
 
   server.registerTool(
@@ -675,8 +692,11 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     },
     async ({ product, checkpoint, agent }) => {
       const as = who(agent);
-      await gtm.restoreCheckpoint(product, checkpoint, as, { run: await runOf(product, as) });
-      return text({ ok: true, checks: await checkLine(product) });
+      const before = await gtm.truth.architecture(product);
+      const after = await gtm.restoreCheckpoint(product, checkpoint, as, { run: await runOf(product, as) });
+      const d = diffBoards(before, after);
+      const changed = d.added.length + d.changed.length + d.removed.length + d.moved.length + d.linked.length + d.unlinked.length + d.framesAdded.length + d.framesRemoved.length + d.framesRenamed.length > 0;
+      return text({ ok: true, restored: changed ? sayDiff(d, before, after) : "Nothing to change: the board already matched it.", added: d.added, changed: d.changed, removed: d.removed, checks: await checkLine(product) });
     },
   );
 

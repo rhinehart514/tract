@@ -1,14 +1,14 @@
 // Claims with time and authorship (docs/adr/0012, architecture step 4): every claim has a kind,
 // since when it has said this and who made it; a change supersedes, never overwrites.
 
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { createGtm, type Gtm } from "../src/app.ts";
-import { shortDay, sinceLine } from "../src/core/dates.ts";
+import { localDay, shortDay, sinceLine } from "../src/core/dates.ts";
 import { OfferSchema } from "../src/mcp/claims.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { memoryStore } from "../src/shared/store.ts";
@@ -16,7 +16,8 @@ import { findTract, readDoc, readTruth, updateDoc, writeDoc } from "../src/truth
 
 const STRELVA = fileURLToPath(new URL("./fixtures/strelva", import.meta.url));
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const today = new Date().toISOString().slice(0, 10);
+// The local day, as the file writes it (src/core/dates.ts), not the UTC one.
+const today = localDay();
 
 const copyOf = (from: string, slug: string): string => {
   const dir = mkdtempSync(join(tmpdir(), `claims-${slug}-`));
@@ -72,6 +73,17 @@ describe("older files load unchanged", () => {
     expect(written.dropped).toBeUndefined();
   });
 
+  it("registering a file that needs nothing writes nothing", async () => {
+    const before = readFileSync(file(), "utf8");
+    const { mtimeMs } = statSync(file());
+    await gtm.truth.register(dir);
+    await gtm.truth.offer("alpha");
+    // A write that changes nothing leaves the file alone.
+    writeDoc(file(), readDoc(file()));
+    expect(readFileSync(file(), "utf8")).toBe(before);
+    expect(statSync(file()).mtimeMs).toBe(mtimeMs);
+  });
+
   it("a fact with no confirmation is since the file's date", async () => {
     updateDoc(file(), (d) => {
       d.facts.push({ id: "new-one", says: "A fact nobody checked yet", proof: "NOPE.md#nothing" });
@@ -110,6 +122,41 @@ describe("supersede, never overwrite", () => {
       ["Second wording of it", "Codex", today, true],
       ["Back again", "you", null, false],
     ]);
+  });
+
+  // A fact the code proves, locked the first time Tract finds its proof.
+  const codeFact = async (): Promise<string> => {
+    writeFileSync(join(dir, "release.js"), "export const KEEP_RELEASES = 5;\n");
+    updateDoc(file(), (d) => {
+      d.facts.push({ id: "keeps-five", says: "Keeps your last 5 releases so you can roll back", proof: "release.js#KEEP_RELEASES = 5" });
+    });
+    expect((await claim("keeps-five"))?.status).toBe("verified");
+    return "keeps-five";
+  };
+
+  it("new words on the old proof wait for a person, and stay waiting until one confirms them", async () => {
+    const c = await codeFact();
+    // Words the proof doesn't back: the proof line is unchanged, so finding it again says nothing about them.
+    await gtm.truth.decide((await gtm.truth.propose("alpha", "claim", { claim: c, text: "Keeps your last 50 releases forever" }, "x", "Codex")).id, "accepted");
+    expect(await claim(c)).toMatchObject({ status: "unverified", reworded: true });
+    expect(readDoc(file()).facts.find((x) => x.id === c)).toMatchObject({ reworded: true });
+    expect(readDoc(file()).facts.find((x) => x.id === c)?.confirmed).toBeUndefined();
+    // Reading it again (as every read does) doesn't quietly lock it to the proof.
+    await gtm.truth.register(dir);
+    expect((await claim(c))?.status).toBe("unverified");
+    // A person's yes covers the new words.
+    await gtm.confirmClaim("alpha", c);
+    expect(await claim(c)).toMatchObject({ status: "verified" });
+    expect((await claim(c))?.reworded).toBeUndefined();
+    expect(readDoc(file()).facts.find((x) => x.id === c)?.reworded).toBeUndefined();
+  });
+
+  it("new words with a new proof are checked like a new fact", async () => {
+    const c = await codeFact();
+    writeFileSync(join(dir, "release.js"), "export const KEEP_RELEASES = 5;\nexport const KEEP_FOREVER = true;\n");
+    await gtm.truth.decide((await gtm.truth.propose("alpha", "claim", { claim: c, text: "Keeps your releases forever", proof: "release.js#KEEP_FOREVER = true" }, "x", "Codex")).id, "accepted");
+    expect(await claim(c)).toMatchObject({ status: "verified" });
+    expect((await claim(c))?.reworded).toBeUndefined();
   });
 
   it("the same words again change nothing", async () => {
@@ -180,7 +227,7 @@ describe("kinds of claim", () => {
 
   it("the gate names a suggested new claim in plain words", async () => {
     await gtm.truth.propose("alpha", "claim", { claim: "close-rate", kind: "assumption", text: "One in ten demos closes", value: 0.1, unit: "of demos" }, "From last month.", "Codex");
-    expect((await gtm.waiting("alpha")).find((i) => i.kind === "proposal")?.title).toBe("Claude suggests a new number to plan with: “One in ten demos closes”");
+    expect((await gtm.waiting("alpha")).find((i) => i.kind === "proposal")?.title).toBe("Codex suggests a new number to plan with: “One in ten demos closes”");
   });
 });
 
@@ -193,6 +240,15 @@ describe("over MCP", () => {
     expect(await claim("close-rate")).toBeUndefined();
     await gtm.truth.decide(p.id, "accepted");
     expect(await claim("close-rate")).toMatchObject({ by: "Claude Code" });
+  });
+
+  it("says a new claim needs its kind, and that a claim still proposed waits on the person", async () => {
+    const t = tools(gtm);
+    await expect(t.propose_claim_change?.handler({ product: "alpha", claim: "no-kind", text: "A new claim", rationale: "x", agent: "claude" })).rejects.toThrow(/A new claim needs its kind/);
+    const out = await t.propose_claim_change?.handler({ product: "alpha", claim: "close-rate", kind: "assumption", text: "One in ten demos closes", value: 0.1, unit: "of demos", rationale: "x", agent: "claude" });
+    const id = (JSON.parse(out?.content[0]?.text ?? "{}") as { proposed: { id: number } }).proposed.id;
+    await expect(t.propose_claim_change?.handler({ product: "alpha", claim: "close-rate", text: "One in eight", rationale: "x", agent: "claude" })).rejects.toThrow(new RegExp(`waiting on the person \\(proposal #${id}\\)`));
+    await expect(t.propose_claim_change?.handler({ product: "alpha", claim: "close-rate-2", kind: "fact", text: "Closes fast", proof: "nope.ts#nothing", rationale: "x", agent: "claude" })).rejects.toThrow(/read from the code\.$/);
   });
 
   it("get_offer returns each claim's kind, since and by, matching its schema", async () => {

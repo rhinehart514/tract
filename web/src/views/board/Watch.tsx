@@ -24,27 +24,27 @@ const time = (iso: string) => new Date(iso.includes("T") ? iso : `${iso.replace(
 
 // ---------------------------------------------------------------- checks
 
-const STATUS: Record<GtmChecks["status"], { dot: string; words: (c: GtmChecks) => string }> = {
-  pass: { dot: "bg-success", words: () => "Checks pass" },
-  // It counts checks on the plan, not what waits on you (that's the Inbox), so it says "check".
-  warn: { dot: "bg-warning", words: (c) => plural(c.checks.length, "check") + " to look at" },
-  fail: { dot: "bg-destructive", words: (c) => `${plural(c.checks.filter((x) => x.level === "fail").length, "check")} failing` },
-};
-
 // The one pill in the top bar for what needs a look: what waits on you, then the checks, each
 // counted on its own so its number is the one the Inbox (and the product menu, and the home) shows.
 // It opens right under itself, a short read, not a sheet.
 export const lookWords = (waiting: number, checks: number): string =>
   waiting && checks ? `${waiting} waiting · ${plural(checks, "check")}` : waiting ? `${waiting} waiting on you` : checks ? `${plural(checks, "check")} to look at` : "All clear";
 
+// The pill's name for screen readers: its visible words, after "To look at:", and how many of the
+// checks are red when some are (the colour says it on screen). Built from the same counts as the
+// words, so the two never disagree.
+export const lookName = (waiting: number, checks: GtmChecks): string => {
+  const reds = checks.checks.filter((c) => c.level === "fail").length;
+  return `To look at: ${lookWords(waiting, checks.checks.length)}${reds ? `, ${reds} failing` : ""}`;
+};
+
 export function ChecksPill({ checks, waiting = 0, open, onOpenChange, children }: { checks: GtmChecks; waiting?: number; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
-  const s = STATUS[checks.status];
   const total = waiting + checks.checks.length;
   const fail = checks.status === "fail";
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
-        aria-label={`To look at: ${plural(waiting, "thing")} waiting, ${s.words(checks)}`}
+        aria-label={lookName(waiting, checks)}
         className={cn("flex h-7 items-center gap-2 rounded-full px-2.5 text-xs ring-1 outline-none focus-visible:ring-selection data-popup-open:bg-muted", fail ? "text-destructive ring-destructive/40 hover:bg-destructive/5" : "text-muted-foreground ring-border hover:text-foreground")}
       >
         <span className={cn("size-1.5 rounded-full", fail ? "bg-destructive" : total ? "bg-warning" : "bg-success")} aria-hidden="true" />
@@ -73,13 +73,16 @@ export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix }: { chec
         </p>
       ) : (
         <ul className="space-y-1" aria-label="What to fix">
-          {checks.checks.map((c) => (
+          {checks.checks.map((c) => {
+            // A check on the bet opens the bet, where it's fixed.
+            const opens = Boolean(c.card || c.asset || c.id.startsWith("bet"));
+            return (
             <li key={c.id}>
               <div className="flex items-start gap-1 rounded-tile hover:bg-muted">
-                <button type="button" onClick={() => onOpen(c)} disabled={!c.card && !c.asset} className="flex min-w-0 flex-1 items-start gap-2.5 rounded-tile px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection">
+                <button type="button" onClick={() => onOpen(c)} disabled={!opens} className="flex min-w-0 flex-1 items-start gap-2.5 rounded-tile px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection">
                   <CheckIcon c={c} />
                   <span className="min-w-0 flex-1 text-sm text-foreground">{c.title}</span>
-                  {(c.card || c.asset) && <span className="shrink-0 text-xs text-muted-foreground">Show</span>}
+                  {opens && <span className="shrink-0 text-xs text-muted-foreground">Show</span>}
                 </button>
                 {c.detail?.trim() && (
                   <button type="button" aria-expanded={open === c.id} onClick={() => setOpen(open === c.id ? null : c.id)} className="shrink-0 rounded-tile px-2 py-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
@@ -89,7 +92,8 @@ export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix }: { chec
               </div>
               {open === c.id && c.detail?.trim() && <p className="px-9 pb-2 text-xs whitespace-pre-wrap text-muted-foreground">{c.detail}</p>}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
       {checks.passed.length > 0 && (

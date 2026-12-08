@@ -5,11 +5,12 @@ import { describe, expect, it } from "vitest";
 import { createLive, type LiveEvent } from "../src/server/live.ts";
 import { connectStore, host } from "../src/shared/storehost.ts";
 
-const until = async (check: () => boolean, ms = 10_000) => {
+const until = async (check: () => boolean, ms = 20_000, each?: () => Promise<void>) => {
   const end = Date.now() + ms;
   while (!check()) {
     if (Date.now() > end) throw new Error("timed out");
-    await new Promise((r) => setTimeout(r, 20));
+    await each?.();
+    await new Promise((r) => setTimeout(r, 50));
   }
 };
 
@@ -26,8 +27,12 @@ describe("live changes", () => {
     const live = createLive({ products: async () => [{ id: "alpha", dir }], store, starting: () => run, every: 50 });
     const got: LiveEvent[] = [];
     const off = live.subscribe((e) => got.push(e));
-    // Listening has begun once the first comparison is in.
-    await new Promise((r) => setTimeout(r, 300));
+    // Listening has begun once a write is heard: write a setting until one is, rather than guess
+    // how long the listener takes to start on a busy machine. Its baseline read the requests first.
+    let probe = 0;
+    await until(() => got.some((e) => e.kind === "activity"), 20_000, async () => {
+      await writer.run(`insert into product_settings values ('alpha', 'probe', '${++probe}') on conflict (product, key) do update set value = excluded.value`);
+    });
 
     await writer.run("insert into agent_requests (product, branch, instruction) values ('alpha', 'main', 'Draft the launch post')");
     await until(() => got.some((e) => e.kind === "requests" && e.product === "alpha"));

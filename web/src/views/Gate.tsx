@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { holdDecision, saidOf } from "@/lib/held";
+import { cn } from "@/lib/utils";
 
 export type GateActions = {
   // Put the cursor in the bet's first blank.
@@ -60,15 +61,18 @@ const proofAsk = (claim: string): string =>
 // home. `run` acts right where you are, through the same person-only calls the Inbox makes; an
 // action without it needs the product's board (the bet, the copy, Claude), so `open` takes it there.
 // `hold`: a decision that waits a few seconds with Undo in the toast before it's sent (lib/held.ts);
-// starting work or opening a page goes at once.
+// starting work or opening a page goes at once. An action with neither `run` nor `open` opens the item
+// in its product's Inbox, where every way to settle it sits.
+// `noAgent`: nothing can pick up an ask right now, so an action that only asks Claude would dead-end;
+// it opens the item instead. Leave it out where the item is already open (the Inbox's own rows).
 export type MainAction = { label: string; run?: () => Promise<unknown>; open?: (a: GateActions) => void; hold?: boolean };
-export const mainOf = (t: GateItem, product: string, bet: Bet | null): MainAction | null => {
+export const mainOf = (t: GateItem, product: string, bet: Bet | null, noAgent = false): MainAction | null => {
   const claim = t.ref?.claim ?? "";
   switch (t.kind) {
     case "call":
       return bet?.stage === "killed" ? { label: "Bring it back", open: (a) => a.count() } : { label: "Keep or kill", open: (a) => a.count() };
     case "bet":
-      return { label: "Write it", open: (a) => a.bet() };
+      return { label: t.title.startsWith("Finish") ? "Finish it" : "Write it", open: (a) => a.bet() };
     case "count": {
       // The change to the product's code that makes the bet countable stands in for the count.
       const change = t.ref?.change;
@@ -82,7 +86,8 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null): MainActio
     }
     case "fact":
       if (!claim) return null;
-      return t.id.startsWith("fact-lost-") ? { label: "Ask Claude to fix it", open: (a) => a.ask(proofAsk(claim), "Fix this fact") } : { label: "It's true", run: () => api.confirmClaim(product, claim), hold: true };
+      if (t.id.startsWith("fact-lost-")) return noAgent ? { label: "Fix or drop it" } : { label: "Ask Claude to fix it", open: (a) => a.ask(proofAsk(claim), "Fix this fact") };
+      return { label: "It's true", run: () => api.confirmClaim(product, claim), hold: true };
     case "ship":
       return { label: "Write it up", open: (a) => a.ship() };
     case "asked": {
@@ -141,7 +146,7 @@ export const shortOf = (t: GateItem, bet: Bet | null): string => {
     case "count":
       return t.ref?.change !== undefined ? (after("Change the product: ") ?? t.title) : bet?.primary ? `Count ${bet.primary.toLowerCase()}` : "Count the bet";
     case "copy":
-      return t.title.replace("Read Claude's words for ", "Read ");
+      return t.title.replace(/^Read .+?'s words for /, "Read ");
     case "fact":
       return after("Is this true? ") ? `True? ${faceName(after("Is this true? ") ?? "")}` : t.title;
     case "proposal": {
@@ -159,6 +164,46 @@ export const shortOf = (t: GateItem, bet: Bet | null): string => {
       return t.title;
   }
 };
+
+// What accepting a proposal changes, read before the click: each line as it is and as it would be,
+// and the code a new proof points at, its named lines marked.
+export function Proposed({ item }: { item: GateItem }) {
+  if (!item.diff?.length && !item.code?.length) return null;
+  return (
+    <div className="space-y-2.5">
+      {item.diff?.map((d) => (
+        <dl key={d.label} className="space-y-0.5 text-[13px]">
+          <dt className="text-xs text-muted-foreground">{d.label}</dt>
+          {d.was.trim() ? (
+            <dd className="break-words text-muted-foreground line-through decoration-muted-foreground/50">{d.was}</dd>
+          ) : (
+            <dd className="text-xs text-muted-foreground">Nothing yet</dd>
+          )}
+          <dd className="break-words text-foreground">{d.now}</dd>
+        </dl>
+      ))}
+      {item.code?.map((c) => (
+        <figure key={`${c.path}:${c.from}`} className="overflow-hidden rounded-tile ring-1 ring-border">
+          <figcaption className="truncate border-b border-border bg-surface px-2.5 py-1 font-mono text-[11px] text-muted-foreground">
+            {c.path}:{c.at[0] ?? c.from}
+          </figcaption>
+          <pre className="overflow-x-auto py-1 font-mono text-[11.5px] leading-[1.55]">
+            {c.lines.map((l, i) => {
+              const n = c.from + i;
+              const hit = c.at.includes(n);
+              return (
+                <div key={n} className={cn("flex gap-2.5 px-2.5", hit ? "bg-muted text-foreground" : "text-muted-foreground")}>
+                  <span className="w-6 shrink-0 text-right tabular-nums opacity-60 select-none">{n}</span>
+                  <span className="whitespace-pre">{l || " "}</span>
+                </div>
+              );
+            })}
+          </pre>
+        </figure>
+      ))}
+    </div>
+  );
+}
 
 // flat: one item inside the bar's queue, without its own frame.
 export function Gate({ product, items, bet, actions, onChanged, flat = false }: { product: string; items: GateItem[]; bet: Bet | null; actions: GateActions; onChanged: () => void; flat?: boolean }) {
@@ -203,6 +248,7 @@ export function Gate({ product, items, bet, actions, onChanged, flat = false }: 
                 <p className={flat ? "text-base font-medium break-words text-foreground" : "text-sm font-medium break-words text-foreground"}>{t.title}</p>
                 {t.sub && <p className="line-clamp-2 text-xs text-muted-foreground">{t.sub}</p>}
               </div>
+              <Proposed item={t} />
               <div className="flex flex-wrap gap-1.5">
                 {t.kind === "call" ? (
                   bet?.stage === "killed" ? (

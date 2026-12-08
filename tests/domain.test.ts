@@ -22,8 +22,8 @@ import { GtmError } from "../src/shared/errors.ts";
 import { readPreview } from "../src/signal/previews.ts";
 import { discoverWithSdk, fromInit, isReadOnly, type StatusQueryFn } from "../src/signal/connectors.ts";
 import { findTract, readDoc, updateDoc } from "../src/truth/files.ts";
-import { expandHome, hookInstalled, installHook } from "../src/truth/start.ts";
-import { parseAnchor, readAnchor } from "../src/truth/anchors.ts";
+import { expandHome, hookInstalled, hookLine, installHook, startRepo } from "../src/truth/start.ts";
+import { movedTo, parseAnchor, readAnchor } from "../src/truth/anchors.ts";
 import { unannounced } from "../src/truth/shipped.ts";
 import { execFileSync } from "node:child_process";
 import { findRepos } from "../src/server/repos.ts";
@@ -193,6 +193,15 @@ describe("Approving words that go out", () => {
     const quoted = checkCopy({ to: "", subject: "", title: "", body: "Good news: the agent never handles a client's credentials." }, ctx);
     expect(quoted.checks.find((c) => c.id === "claims_contradict")?.ok).toBe(true);
     expect(quoted.checks.find((c) => c.id === "claims_reworded")?.ok).toBe(true);
+  });
+
+  it("never calls the product's own promise a contradiction of its facts", () => {
+    const claims = [{ id: "no-creds", text: "The agent never handles a client's credentials.", status: "verified" }] as never;
+    const promise = "Your agent can build each client exactly what they need. Strelva lets you sell it to the next fifty, safely.";
+    const ctx = { channel: "post" as const, audience: "default", claims, rules: [], evidence: [], firstTouch: false, known: ["Strelva", promise, "An agent that builds for each client"] };
+    expect(checkCopy({ to: "", subject: "", title: "", body: promise }, ctx).checks.find((c) => c.id === "claims_contradict")?.ok).toBe(true);
+    // Other words still get a look.
+    expect(checkCopy({ to: "", subject: "", title: "", body: "Your agent can log in with each client's password." }, ctx).checks.find((c) => c.id === "claims_contradict")?.ok).toBe(false);
   });
 
   it("prints a cited fact once, and asks a person to check a reworded one", async () => {
@@ -775,6 +784,44 @@ describe("The .tract file", () => {
     expect(checkOffer((await gtm.truth.offer("alpha")), "2026-02-01").some((f) => /test ended on 2026-01-05/.test(f.what))).toBe(true);
   });
 
+  it("a person adds a fact from the terminal, and a renamed file says where its proof went", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "gtm-facts-"));
+    const git = (...a: string[]) => execFileSync("git", ["-C", repo, ...a], { stdio: "ignore", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" } });
+    git("init", "-q");
+    mkdirSync(join(repo, "src"));
+    writeFileSync(join(repo, "src", "deploy.js"), "// swap\nexec('mv -T /srv/next /srv/current');\n");
+    startRepo(repo, { name: "Canal" });
+    git("add", "-A");
+    git("commit", "-q", "-m", "first");
+    const { product } = await gtm.truth.register(repo);
+    expect((await gtm.truth.offer(product)).claims).toEqual([]);
+    // The proof must be in the code now.
+    await expect(gtm.truth.addFact(product, "Swaps releases atomically", "src/deploy.js#ln -s")).rejects.toThrow(`"ln -s" isn't in src/deploy.js. Use words that appear in that file`);
+    await expect(gtm.truth.addFact(product, "Swaps releases atomically", "src/deploy.js")).rejects.toThrow(/path#phrase/);
+    const added = await gtm.truth.addFact(product, "Swaps releases atomically", "src/deploy.js#mv -T /srv/next");
+    expect(added).toMatchObject({ id: "swaps-releases-atomically", status: "verified", currentExcerpt: "exec('mv -T /srv/next /srv/current');" });
+    expect((await gtm.truth.addFact(product, "Swaps releases atomically, again", "src/deploy.js#swap")).id).toBe("swaps-releases-atomically-again");
+    await gtm.truth.dropClaim(product, "swaps-releases-atomically-again");
+
+    // A pure rename: the words are still there, so the check says where they went and the fix.
+    git("mv", "src/deploy.js", "src/release.js");
+    const gone = await gtm.truth.inspect(repo);
+    expect(gone.claims[0]?.status).toBe("removed");
+    expect(movedTo(repo, gone.claims[0]?.anchor ?? { kind: "url", raw: "", url: "" })).toBe("src/release.js");
+    const found = checkOffer(gone, undefined, (c) => (c.anchor ? movedTo(repo, c.anchor) : null));
+    expect(found.filter((f) => f.level === "fail").map((f) => f.what)).toEqual([`“Swaps releases atomically”: src/deploy.js was renamed to src/release.js, and the proof is still there. Point the fact at it: tract facts move swaps-releases-atomically src/release.js`]);
+    // Without a rename the fail still says what to run.
+    expect(checkOffer(gone)[0]?.what).toMatch(/tract facts move swaps-releases-atomically <file>#<words>.*tract facts drop swaps-releases-atomically/);
+    const moved = await gtm.moveProof(product, "swaps-releases-atomically", "src/release.js");
+    expect(moved).toMatchObject({ status: "verified", anchor: { raw: "src/release.js#mv -T /srv/next" } });
+    expect(checkOffer(await gtm.truth.offer(product)).filter((f) => f.level === "fail")).toEqual([]);
+  });
+
+  it("an empty promise is a warning, not a placeholder", async () => {
+    const o = await gtm.truth.offer("alpha");
+    expect(checkOffer({ ...o, primaryPromise: "" }).map((f) => f.what)).toContain("No promise written yet: the one thing every buyer should remember.");
+  });
+
   it("the portfolio shows each product's bet, days left, its number and the one thing due", async () => {
     await gtm.truth.setBet("alpha", { stage: "testing", says: "Agencies pay", test: { by: "2026-12-20", pass: "3 paying" }, primary: "Sign-ups per week", log: [] });
     const node = (await gtm.truth.architecture("alpha")).nodes[0]?.id ?? "";
@@ -845,6 +892,13 @@ describe("Draft checks catch what a draft really says", () => {
 });
 
 describe("Facts and their warnings agree", () => {
+  it("a fact whose proof went is an alert on the first read, before anything else looked, and only once", async () => {
+    editDecisions("Owners take part without signing up", "Owners sign up");
+    const changed = async () => (await gtm.canvas.alerts("alpha")).filter((a) => a.kind === "claim_changed");
+    expect(await changed()).toHaveLength(1);
+    expect((await changed())[0]?.message).toMatch(/its proof (is gone from|changed in) the code/);
+  });
+
   it("a warning about a fact goes away once its proof matches again", async () => {
     editDecisions("Owners take part without signing up", "Owners sign up");
     await gtm.truth.offer("alpha");
@@ -1049,6 +1103,24 @@ describe("The commit gate", () => {
       delete process.env.TRACT_STAGED;
     }
   });
+
+  it("reads the .tract file as it's being committed too: a confirmation left unstaged isn't in the commit", async () => {
+    const repo = copyProduct("gate");
+    const git = (...a: string[]) => execFileSync("git", ["-C", repo, ...a], { stdio: "ignore", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" } });
+    git("init", "-q");
+    git("add", ".");
+    git("commit", "-q", "-m", "first");
+    const p = findTract(repo);
+    const staged = readFileSync(p, "utf8");
+    writeFileSync(p, staged.replace(/^name: .*/m, "name: Changed on disk"));
+    expect(readDoc(p).name).toBe("Changed on disk");
+    process.env.TRACT_STAGED = "1";
+    try {
+      expect(readDoc(p).name).toBe("Strelva");
+    } finally {
+      delete process.env.TRACT_STAGED;
+    }
+  });
 });
 
 describe("What you shipped", () => {
@@ -1056,11 +1128,18 @@ describe("What you shipped", () => {
     const repo = mkdtempSync(join(tmpdir(), "tract-git-"));
     const git = (...a: string[]) => execFileSync("git", ["-C", repo, ...a], { stdio: "ignore", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" } });
     git("init", "-q");
+    writeFileSync(join(repo, "shop.tract"), "product: shop\n");
+    git("add", ".");
+    git("commit", "-q", "-m", "Start following");
     for (const m of ["Add receipts for every change", "chore: bump deps", "test: cover receipts", "Let owners undo a change"]) {
       writeFileSync(join(repo, "f.txt"), m);
       git("add", ".");
       git("commit", "-q", "-m", m);
     }
+    // Saving the go-to-market itself (the .tract file alone) is not shipped work.
+    writeFileSync(join(repo, "shop.tract"), "product: shop\nbet: x\n");
+    git("add", ".");
+    git("commit", "-q", "-m", "after first open");
     const r = unannounced(repo, null);
     expect(r.problem).toBeNull();
     expect(r.commits.map((c) => c.subject)).toEqual(["Let owners undo a change", "Add receipts for every change"]);
@@ -1120,6 +1199,17 @@ describe("Delivering over HTTP", () => {
     expect((await gtm.assets.list("alpha")).find((a) => a.id === "h")?.delivered?.via).toBe("copied");
   });
 
+  it("credits the app's own first-open layout to Tract, and your edits to you", async () => {
+    const app = createApp(gtm);
+    const board = await gtm.truth.architecture("alpha");
+    const tidied = { ...board, frames: [{ id: "lane-0", label: "Market", at: [0, 0] as [number, number], size: [400, 300] as [number, number] }] };
+    expect((await call(app, "PUT", "/api/products/alpha/architecture", { architecture: tidied, base: board, by: "tract" })).status).toBe(200);
+    expect((await gtm.workspace("alpha")).activity[0]?.who).toBe("Tract");
+    const moved = { ...tidied, frames: [...tidied.frames, { id: "frame-2", label: "Mine", at: [900, 0] as [number, number], size: [200, 200] as [number, number] }] };
+    expect((await call(app, "PUT", "/api/products/alpha/architecture", { architecture: moved, base: tidied })).status).toBe(200);
+    expect((await gtm.workspace("alpha")).activity[0]?.who).toBe("you");
+  });
+
   it("drops the routes for sending, batches, accounts, results, keyword finds and drafts", async () => {
     const app = createApp(gtm);
     for (const [method, path] of [
@@ -1153,6 +1243,23 @@ describe("the inspector's proof and the top bar's commit check", () => {
     expect(hookInstalled(dir)).toBe(false);
     installHook(dir);
     expect(hookInstalled(dir)).toBe(true);
+  });
+
+  it("runs the install that wrote the hook, falls back to tract on PATH, and brings an older hook up to date", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "tract-gate-"));
+    mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
+    const hook = join(dir, ".git", "hooks", "pre-commit");
+    writeFileSync(hook, `#!/bin/sh\necho mine\n\n# Tract: block commits that make a fact untrue.\nif command -v tract >/dev/null 2>&1; then tract check --staged || exit 1; else echo "tract isn't installed, so this commit's facts weren't checked." >&2; fi\n`);
+    expect(installHook(dir)).toBe("added");
+    const text = readFileSync(hook, "utf8");
+    expect(text).toContain("echo mine");
+    expect(text).toContain(hookLine());
+    const bin = fileURLToPath(new URL("../bin/tract.mjs", import.meta.url));
+    expect(text).toContain(`'${process.execPath}' '${bin}' check --staged || exit 1; elif [ -f '${bin}' ] && command -v node >/dev/null 2>&1; then node '${bin}' check --staged || exit 1; elif command -v tract`);
+    expect(text.match(/check --staged/g)).toHaveLength(3);
+    expect(installHook(dir)).toBe("already");
+    // A path with a quote in it stays one word to the shell.
+    expect(hookLine("/x/no'de", "/b/tract.mjs")).toContain(`'/x/no'\\''de'`);
   });
 });
 

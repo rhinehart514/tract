@@ -217,11 +217,12 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     })
     // A person's edit: cards they change become theirs, and Claude leaves those alone.
     // With `base`, the board the edit was made on, only what the edit changed is written.
-    .put("/api/products/:product/architecture", valid("json", z.object({ architecture: ArchitectureSchema, base: ArchitectureSchema.optional() })), async (c) => {
+    // `by: "tract"`: the app did it on its own (the first-open layout), so Activity credits Tract.
+    .put("/api/products/:product/architecture", valid("json", z.object({ architecture: ArchitectureSchema, base: ArchitectureSchema.optional(), by: z.literal("tract").optional() })), async (c) => {
       const b = c.req.valid("json");
       await gtm.baseline(c.req.param("product"));
       await gtm.truth.saveProduction(c.req.param("product"), b.architecture, b.base);
-      await gtm.observe(c.req.param("product"), "you");
+      await gtm.observe(c.req.param("product"), b.by === "tract" ? "Tract" : "you");
       return c.json(await ws(c.req.param("product")));
     })
     // A product whose .tract file was deleted: put it back from git (working tree only), or stop tracking it.
@@ -350,7 +351,8 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       return c.json(await gtm.connectors.grant(P, await gtm.truth.repoOf(P), b.name, b.on));
     })
     // The portfolio: you across every product, and where each one stands.
-    .get("/api/portfolio", async (c) => c.json({ you: readYou(), ...(await gtm.home()), budget: await gtm.budget.today() }))
+    // `runner`: the agent Tract can start here, or null when only an agent on tract mcp answers asks.
+    .get("/api/portfolio", async (c) => c.json({ you: readYou(), ...(await gtm.home()), budget: await gtm.budget.today(), runner: runner?.name ?? null }))
     // One product's row, its decisions and its menu line: what the home reads again when only it changed.
     .get("/api/portfolio/:product", async (c) => c.json(await gtm.portfolioRow(c.req.param("product"))))
     // Setup for many products in one step, for the products the person chose.
@@ -611,7 +613,9 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
 
 export type AppType = ReturnType<typeof createApp>;
 
+// Rejects when the port can't be had (EADDRINUSE: another program, or Tract already running there).
 export const startServer = (gtm: Gtm, port: number, runner: AgentRunner | null = null): Promise<string> =>
-  new Promise((resolve) => {
-    serve({ fetch: createApp(gtm, runner, gtm.store).fetch, hostname: "127.0.0.1", port }, (info) => resolve(`http://127.0.0.1:${info.port}`));
+  new Promise((resolve, reject) => {
+    const server = serve({ fetch: createApp(gtm, runner, gtm.store).fetch, hostname: "127.0.0.1", port }, (info) => resolve(`http://127.0.0.1:${info.port}`));
+    server.once("error", reject);
   });

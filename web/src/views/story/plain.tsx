@@ -8,6 +8,7 @@ import type { Area, ArchNode, Bet, Claim, NodeKind, NodeStatus, Reading, Workspa
 import { cameBackWords, dayWords, OUTCOME_KINDS, shortLine, type Totals } from "@core/outcomes.ts";
 import { leadOf } from "@core/noise.ts";
 import { countShort } from "@core/lists.ts";
+import { SECTIONS } from "@core/think.ts";
 
 // A group: the kind of card it holds, its tag on a card ("Demand"), and its heading in the section.
 export type Group = { kind: NodeKind; label: string | null; title: string };
@@ -20,12 +21,13 @@ export type Column = { title: string; question: string; area: Area; groups: Grou
 // The stored kinds don't change; this is only how they're laid out. Tidy frames each section, so
 // a person can rename, merge or split them like any frame. Two groups aren't stored kinds: places
 // off the product's own site are Distribution's Channels, and the bet heads Growth (ProductView).
+// Titles and colours come from the board's sections in core, so arrange_board finds the same ones.
 export const COLUMNS: Column[] = [
-  { title: "Market", question: "Where can we win?", area: "intelligence", groups: [{ kind: "audience", label: null, title: "People" }, { kind: "intent", label: "Demand", title: "Demand" }, { kind: "competitor", label: "Rival", title: "Rivals" }] },
-  { title: "Product", question: "Why choose us?", area: "strategy", groups: [{ kind: "value", label: null, title: "Promises" }] },
-  { title: "Presence", question: "How the world meets us", area: "creative", groups: [{ kind: "surface", label: null, title: "Pages" }] },
-  { title: "Distribution", question: "How we reach people", area: "distribution", groups: [{ kind: "partner", label: null, title: "Partners" }, { kind: "loop", label: "Loop", title: "Loops" }] },
-  { title: "Growth", question: "Is it growing?", area: "revenue", groups: [{ kind: "conversion", label: null, title: "Steps" }] },
+  { ...SECTIONS[0], question: "Where can we win?", groups: [{ kind: "audience", label: null, title: "People" }, { kind: "intent", label: "Demand", title: "Demand" }, { kind: "competitor", label: "Rival", title: "Rivals" }] },
+  { ...SECTIONS[1], question: "Why choose us?", groups: [{ kind: "value", label: null, title: "Promises" }] },
+  { ...SECTIONS[2], question: "How the world meets us", groups: [{ kind: "surface", label: null, title: "Pages" }] },
+  { ...SECTIONS[3], question: "How we reach people", groups: [{ kind: "partner", label: null, title: "Partners" }, { kind: "loop", label: "Loop", title: "Loops" }] },
+  { ...SECTIONS[4], question: "Is it growing?", groups: [{ kind: "conversion", label: null, title: "Steps" }] },
 ];
 
 // Only things you build have a build status. People, needs and promises don't.
@@ -56,6 +58,13 @@ export const NEW_LABEL: Record<NodeKind, string> = {
   conversion: "New sign-up step",
   loop: "New way people spread it",
   note: "Note",
+};
+
+// What an open card is, in the same words as Add: "Group of people", not the shape it's drawn as
+// ("Person or company"). A group of buyers is a segment, not a person.
+export const kindWord = (k: NodeKind): string => {
+  const w = NEW_LABEL[k].replace(/^New /, "");
+  return w.charAt(0).toUpperCase() + w.slice(1);
 };
 
 // What the card itself says: your line about it, else what people should think. Never a
@@ -369,6 +378,5 @@ function guessNext(n: ArchNode, ws: Workspace, bet: Bet | null, proofs: Claim[])
 // What Claude is told to announce what shipped: in the shared kernel, so a test holds it under the cap.
 export { shipAsk } from "@core/asks.ts";
 
-// What Claude is told when an empty board asks it to draft one.
-export const DRAFT_BOARD =
-  "Draft our go-to-market board: read the code, the offer and the connected tools, then propose who we're for, what they need, where they'd find us, our promise and how they sign up. Keep it small and plain.";
+// What Claude is told when an empty board asks it to draft one (`tract start` asks the same).
+export { DRAFT_BOARD } from "@core/asks.ts";

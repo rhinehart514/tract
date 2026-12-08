@@ -38,7 +38,8 @@ describe("a post leaves in one click", () => {
   });
   it("goes to the thread first when it's a reply", () => {
     const d = CHANNEL_DEFS.post.deliveries({ to: "", subject: "", title: "", body }, "https://bsky.app/profile/x/post/1");
-    expect(d[0]).toEqual({ label: "Open the thread to reply", url: "https://bsky.app/profile/x/post/1" });
+    // Its words go on the clipboard in the same click, to paste into the reply.
+    expect(d[0]).toEqual({ label: "Open the thread to reply", url: "https://bsky.app/profile/x/post/1", paste: true });
   });
 });
 
@@ -62,6 +63,13 @@ describe("the proof page and badge", () => {
     expect(md).toContain("| Agents never send | none yet | not proven yet |");
     expect(md).toContain("0 so far, against 3 products by 2027-02-01.");
     expect(md).toContain("at abc1234");
+  });
+  it("links a phrase proof to the line it watches, and says only that line is watched", () => {
+    const keep = { text: "Keeps your last 5 releases", status: "verified" as const, anchor: { kind: "phrase" as const, raw: "src/release.js#KEEP_RELEASES = 5", path: "src/release.js", phrase: "KEEP_RELEASES = 5" }, line: 12 };
+    const md = proofPage({ name: "Canalside", facts: [keep], bet: null, commit: null, today: "2026-12-07" });
+    expect(md).toContain("| Keeps your last 5 releases | [src/release.js:12](src/release.js#L12) | ✓ |");
+    expect(md).not.toContain("stops a commit that makes one of these untrue");
+    expect(md).toContain("it doesn't read the code around it");
   });
 });
 
