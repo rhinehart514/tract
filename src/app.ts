@@ -14,7 +14,7 @@ import { bindingOf, boundWords, countBet, countsItself, countsProducts, proposeB
 import { codeTools, codeToolsNow } from "./truth/codetools.ts";
 import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
 import { localDay } from "./core/dates.ts";
-import { communityOfCopy, firstTouchChecks, firstTouchesOn, isFirstTouch, isPauseKind, pausesInForce, remoteCommunity, type Pause } from "./core/firsttouch.ts";
+import { communityOfCopy, firstTouchChecks, GUARDRAILS, firstTouchesOn, isFirstTouch, isPauseKind, pausesInForce, remoteCommunity, type Pause } from "./core/firsttouch.ts";
 import { createCommunities, type Communities } from "./signal/communities.ts";
 import { daysLeftOf, findDecisions, groupDecisions, rankDecisions, rankItems, reconfirmDue, reconfirmItem, type Decision, type DecisionSource } from "./core/decide.ts";
 import { createAgentRequests, type AgentRequests } from "./canvas/requests.ts";
@@ -464,7 +464,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     // A changelog or post may have no title, and a changelog isn't an article: its length and
     // a page title's length don't apply.
     const skip = new Set([...(a.title.trim() || a.kind === "page" || a.kind === "hero" ? [] : ["title_len"]), ...(a.kind === "changelog" ? ["depth"] : [])]);
-    const touch = touchChecks(i.touch, a, own(a.body), [offer.name]);
+    // Checked as it will read: named values ({offer}, {price}) and facts filled in, so a link or a pitch
+    // inside one can't slip past.
+    const touch = touchChecks(i.touch, a, renderCitations(own(a.body), [...values, ...offer.claims.map((c) => ({ id: c.id, text: c.text }))]), [offer.name]);
     if (!skip.size && !touch.length) return v;
     const checks = [...v.checks.filter((c) => !skip.has(c.id)), ...touch];
     return { ...v, checks, blocking: checks.filter((c) => c.hard && !c.ok) };
@@ -596,6 +598,10 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const a = await one(product, id);
     if (a.delivered) throw new GtmError("Already sent.", 409, "delivered");
     if (!a.approved) throw new GtmError("Approve it first. Editing takes the approval back.", 409, "not_approved");
+    // An approval doesn't outlast the guardrails: today's cap, a pause recorded since, the community's
+    // rules. They're read again at the moment it goes.
+    const guard = (await verdictWith(await verdictInput(product), a)).checks.filter((c) => GUARDRAILS.has(c.id) && !c.ok);
+    if (guard.length) throw new GtmError(guard.map((c) => c.value).join("; "), 409, "guardrail");
     return a;
   };
   // The one thing the Gmail run is told: make this single draft, never send.

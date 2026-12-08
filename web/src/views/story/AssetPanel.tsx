@@ -13,6 +13,7 @@ import { gmailComposeUrl } from "@core/compose.ts";
 import { isWebUrl, tagLinks } from "@core/ref.ts";
 import { CHANNEL_DEFS, copyOut, type Delivery } from "@core/channels.ts";
 import { placesNamed } from "@core/distribution.ts";
+import { GUARDRAILS } from "@core/firsttouch.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -365,6 +366,9 @@ export function AssetPanel({
   const canApprove = !dirty && Boolean(body.trim()) && !factsBlock && !(needsReason && !reason.trim()) && Boolean(verdict);
   const openTo = (d: Delivery) => {
     if (!d.url || !isWebUrl(d.url)) return setError("That link isn't a web address, so Tract won't open it.");
+    // An approval doesn't outlast the guardrails: a pause or today's cap since it was approved stops it here too.
+    const held = verdict?.checks.find((c) => GUARDRAILS.has(c.id) && !c.ok);
+    if (held) return setError(held.value);
     if (!approved && vouch.length && !backedNow && confirm !== "approve") return setConfirm("approve");
     setConfirm(null);
     const text = tagLinks(reads.body, asset.id);

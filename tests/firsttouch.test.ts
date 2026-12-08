@@ -229,6 +229,13 @@ describe("first touches, end to end", () => {
     expect((await checksOf("re-hn")).filter((c) => !c.ok).map((c) => c.id)).not.toContain("first_touch_cap");
   });
 
+  it("checks a first touch as it will read: a link inside a named value doesn't slip past", async () => {
+    await tool("record_community_rule").handler({ community: "r/selfhosted", quote: "No spam or excessive self-promotion.", source: "https://www.reddit.com/r/selfhosted/about/rules", read_on: localDay(), agent: "claude" });
+    await gtm.truth.setGtmOffer(P, (await gtm.truth.pages(P)).page, { offer: "Try it free at https://strelva.app" });
+    // The words say {offer}; as they read, that's a link.
+    await expect(draft("re-offer", [await find(1)], `${GOOD} {offer}`)).rejects.toThrow(/it has a link/);
+  });
+
   it("leaves a reply filled in for many alone: those are approved as a batch, not as first touches", async () => {
     const s1 = await find(1);
     await gtm.assets.suggest(P, "asked-friday", { kind: "email", replies: [s1], items: [{ to: "ana@agency.test", with: { name: "Ana" } }], title: "It shipped", body: "Hi {item.name}, the export is in now: https://strelva.app", why: "They asked.", by: "claude" });
@@ -270,6 +277,14 @@ describe("first touches, end to end", () => {
     expect(tools().some((t) => /resume|unpause/.test(t))).toBe(false);
     await gtm.resumeCommunity(P, "r/selfhosted");
     expect((await checksOf("re-2")).some((c) => c.id === "community_paused")).toBe(false);
+
     await expect(gtm.resumeCommunity(P, "r/selfhosted")).rejects.toThrow(/isn't paused/);
+    // An approval doesn't outlast a pause recorded after it: it's read again when it goes.
+    const two = (await gtm.assets.list(P)).find((x) => x.id === "re-2");
+    await gtm.assets.approve(P, "re-2", two?.hash as string, undefined, two?.reads);
+    // Recorded times are to the second: the flag lands after the resume.
+    await new Promise((r) => setTimeout(r, 1100));
+    await gtm.recordOutcome({ product: P, ref: "re-1", kind: "flagged", observedAt: localDay(), source: "you", createdBy: "you" });
+    await expect(gtm.assets.deliver(P, "re-2", "copied")).rejects.toThrow(/Paused: a post was flagged/);
   });
 });

@@ -866,7 +866,7 @@ switch (cmd) {
     const here = known.find((p) => p.dir === cwd)?.id;
     const at = args.indexOf("--product");
     const named = at >= 0 ? args[at + 1] : undefined;
-    const plain = args.filter((a, i) => !a.startsWith("--") && i !== at + 1);
+    const plain = args.filter((a, i) => !a.startsWith("--") && (at < 0 || i !== at + 1));
     if (plain[0] === "resume") {
       const community = plain.slice(1).join(" ");
       const P = named ?? here;
