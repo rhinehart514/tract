@@ -263,9 +263,13 @@ describe("an ask to a pull request to 'it shipped', end to end", () => {
     expect(items.some((t) => /It shipped/.test(t.title))).toBe(false);
     expect((await gtm.assets.list(P)).some((a) => a.id.startsWith("asked-"))).toBe(false);
     expect((await gtm.changes.list(P)).length).toBe(0);
-    // Not yet: the suggestion goes, until something newer names the theme.
+    // The home has read it (and cached its row) before the person answers.
+    const homeAsks = async () => JSON.stringify((await gtm.home()).decisions).includes("maybe-shipped-slack-alerts");
+    expect(await homeAsks()).toBe(true);
+    // Not yet: the suggestion goes, until something newer names the theme, from the home too.
     expect(await gtm.settleShipped(P, "slack alerts", false)).toBeNull();
     expect((await gtm.waiting(P)).some((t) => t.kind === "asked")).toBe(false);
+    expect(await homeAsks()).toBe(false);
     await expect(gtm.settleShipped(P, "slack alerts", true)).rejects.toThrow(/Nothing suggests/);
     commit("Send Slack alerts when a sensor trips");
     expect((await gtm.waiting(P)).find((t) => t.kind === "asked")?.id).toBe("maybe-shipped-slack-alerts");
