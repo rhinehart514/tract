@@ -263,6 +263,7 @@ export const createActivity = (db: Sql): Activity => {
           removed: [...removed],
           changes: mine.map((h) => h.at),
           settled: mine.every((h) => h.settled),
+          ...(new Set(mine.flatMap((h) => (h.page ? [h.page] : []))).size > 1 ? { pages: [...new Set(mine.flatMap((h) => (h.page ? [h.page] : [])))] } : {}),
           lines: (await db.all("select * from activity where product = ? and run = ? order by id desc limit 40", product, id)).map(toEntry),
         };
         if (run.lines.length || run.changes.length) out.push(run);

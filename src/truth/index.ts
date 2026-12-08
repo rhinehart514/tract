@@ -12,8 +12,8 @@ import type { EventBus } from "../shared/events.ts";
 import { json, num, str, type Sql } from "../shared/sql.ts";
 import { writtenOnly } from "../core/claimtext.ts";
 import { addressFingerprint, parseAnchor, readAnchor, type WebProof, type WebRead } from "./anchors.ts";
-import { applyByAgent, arrangeByAgent, keepChange, type Arrangement, listHistory, readProduction, undoAgent, writeProduction } from "./architecture.ts";
-import { addPage, listPages, openPage, removePage, renamePage } from "./pages.ts";
+import { applyByAgent, arrangeByAgent, keepChange, type Arrangement, listAllHistory, listHistory, readProduction, undoAgent, writeProduction } from "./architecture.ts";
+import { addPage, listPages, openPage, removePage, renamePage, undoOnPage } from "./pages.ts";
 import { addSubjects, claimHistory, dropClaimVersion, findTract, mergeSubjectsIn, readDoc, readSubjects, readTruth, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, applyOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
 import { findSubject } from "../core/subjects.ts";
 import { slugify } from "../core/text.ts";
@@ -132,8 +132,12 @@ export interface ProductTruth {
   // Claude moving cards and frames because the person asked; any card, words untouched.
   arrangeByAgent(product: string, a: Arrangement, by: string, why: string, o?: { run?: string }): Promise<BoardChange>;
   history(product: string): Promise<BoardChange[]>;
+  // Every GTM's changes, newest first, each with its page: what a run did across a fork.
+  histories(product: string): Promise<BoardChange[]>;
   undo(product: string, at: string): Promise<Architecture>;
-  // Keep one of Claude's changes: it stops being marked, in every window.
+  // Undo a change on any GTM, open or not; the open one stays open.
+  undoOn(product: string, page: string, at: string): Promise<void>;
+  // Keep one of Claude's changes, on any GTM: it stops being marked, in every window.
   keep(product: string, at: string): Promise<void>;
   // The GTMs in the product's file (its pages) and the one that's open. The board is the open one's.
   pages(product: string): Promise<{ pages: PageInfo[]; page: string }>;
@@ -592,6 +596,8 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     applyByAgent: async (product, a, by, why, o) => applyByAgent(await fileOf(product), a, by, why, o),
     arrangeByAgent: async (product, a, by, why, o) => arrangeByAgent(await fileOf(product), a, by, why, o),
     history: async (product) => listHistory(await fileOf(product)),
+    histories: async (product) => listAllHistory(await fileOf(product)),
+    undoOn: async (product, page, at) => undoOnPage(await fileOf(product), page, at),
     undo: async (product, at) => undoAgent(await fileOf(product), at),
     keep: async (product, at) => keepChange(await fileOf(product), at),
     pages: async (product) => listPages(await fileOf(product)),

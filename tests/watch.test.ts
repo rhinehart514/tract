@@ -151,6 +151,37 @@ describe("checkpoints", () => {
     expect(ids).not.toContain("b1");
   });
 
+  it("a run that forks part way through is one run: get_runs shows both GTMs' work, keep and undo take all of it", async () => {
+    const mcp = session();
+    await mcp("begin_run", { product: P, prompt: "try a PTA-first GTM", agent: "Codex" });
+    await mcp("propose_architecture", { product: P, description: "on main", architecture: await withCards(card("m1", "On main")), agent: "Codex" });
+    await mcp("fork_gtm", { product: P, name: "PTA first", agent: "Codex" });
+    await mcp("propose_architecture", { product: P, description: "on the fork", architecture: await withCards(card("f1", "On the fork")), agent: "Codex" });
+    const runs = (await mcp("get_runs", { product: P })) as unknown as { prompt: string; added: string[]; settled: boolean; pages?: string[]; id: string }[];
+    const run = runs.find((r) => r.prompt === "try a PTA-first GTM");
+    expect(run?.added).toEqual(expect.arrayContaining(["m1", "f1"]));
+    expect(run?.pages).toHaveLength(2);
+    expect(run?.settled).toBe(false);
+    // Undo takes the run back on both GTMs, and leaves the fork open.
+    const fork = (await gtm.truth.pages(P)).page;
+    await gtm.undoRun(P, run?.id ?? "");
+    expect((await gtm.truth.pages(P)).page).toBe(fork);
+    expect((await gtm.truth.architecture(P)).nodes.some((n) => n.id === "f1")).toBe(false);
+    await gtm.truth.openPage(P, "main");
+    expect((await gtm.truth.architecture(P)).nodes.some((n) => n.id === "m1")).toBe(false);
+  });
+
+  it("keeping a run that forked keeps its changes on both GTMs", async () => {
+    const mcp = session();
+    await mcp("begin_run", { product: P, prompt: "fork and keep", agent: "Codex" });
+    await mcp("propose_architecture", { product: P, description: "on main", architecture: await withCards(card("m2", "On main")), agent: "Codex" });
+    await mcp("fork_gtm", { product: P, name: "Keepers", agent: "Codex" });
+    await mcp("propose_architecture", { product: P, description: "on the fork", architecture: await withCards(card("f2", "On the fork")), agent: "Codex" });
+    const id = ((await mcp("get_runs", { product: P })) as unknown as { id: string; prompt: string }[]).find((r) => r.prompt === "fork and keep")?.id ?? "";
+    await gtm.keepRun(P, id);
+    expect(((await mcp("get_runs", { product: P })) as unknown as { id: string; settled: boolean }[]).find((r) => r.id === id)?.settled).toBe(true);
+  });
+
   it("gives a second checkpoint of the same name its own name, so going back by name is never a guess", async () => {
     const mcp = session();
     const a = await mcp("save_checkpoint", { product: P, name: "First draft", agent: "Codex" });

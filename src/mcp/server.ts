@@ -641,7 +641,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       description: "The latest runs on this product, one per prompt: who, what was asked, what it did to the board in the end (added, changed, removed), and whether the person kept it.",
       inputSchema: z.object({ product: z.string() }),
     },
-    async ({ product }) => text((await gtm.activity.runs(product, await gtm.truth.history(product))).map(({ lines, ...r }) => ({ ...r, lines: lines.slice(0, 10).map((l) => l.said) }))),
+    async ({ product }) => text((await gtm.activity.runs(product, await gtm.truth.histories(product))).map(({ lines, ...r }) => ({ ...r, lines: lines.slice(0, 10).map((l) => l.said) }))),
   );
 
   server.registerTool(

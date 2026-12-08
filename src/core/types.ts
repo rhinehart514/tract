@@ -428,6 +428,8 @@ export interface BoardChange {
   lines?: string[];
   // Cards it moved when asked to arrange the board (arrange_board). Undoing it puts them back.
   moved?: string[];
+  // The GTM (page id) it was made on, when read across every GTM.
+  page?: string;
 }
 
 export interface ArchEdge {
@@ -808,6 +810,8 @@ export interface AgentRun {
   // Its changes in the file's history (by `at`), oldest first, and whether a person kept them all.
   changes: string[];
   settled: boolean;
+  // The GTMs (page ids) it changed, when it changed more than one (it forked part way through).
+  pages?: string[];
   // Every line it wrote, newest first.
   lines: ActivityEntry[];
 }

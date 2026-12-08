@@ -948,7 +948,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   // Whether anything has ever counted the bet: a tool's reading it names, a result by ref, or a count by hand.
   const everCounted = async (product: string, bet: NonNullable<Offer["bet"]>): Promise<boolean> =>
     Boolean(bet.count || bet.tally?.length || primaryOf(bet.primary, Object.values(await readings.latest(product)).flat()) || (await betCount(product, bet)));
-  const runChanges = async (product: string, run: string) => (await truth.history(product)).filter((h) => h.run === run);
+  // A run's changes on every GTM: one that forked part way through is still one run.
+  const runChanges = async (product: string, run: string) => (await truth.histories(product)).filter((h) => h.run === run);
   const runsNow = async (): Promise<Run[]> =>
     (await db.all("select * from runs order by id desc limit 300")).map((r) => ({
       id: num(r.id),
@@ -1032,15 +1033,22 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const mine = (await runChanges(product, run)).filter((h) => !h.settled);
       if (!mine.length) throw new GtmError("Nothing in that run is waiting to be kept.", 404, "no_change");
       for (const h of mine) await truth.keep(product, h.at);
-      const agent = (await activity.runs(product, await truth.history(product), 40)).find((r) => r.id === run)?.agent ?? "an agent";
+      const agent = (await activity.runs(product, await truth.histories(product), 40)).find((r) => r.id === run)?.agent ?? "an agent";
       await activity.record(product, { page: await pageOf(product), who: "you", kind: "keep", said: `Kept ${mine.length === 1 ? "a change" : `${mine.length} changes`} from ${agent}`, run });
     },
     async undoRun(product, run) {
       // History is newest first: the run's oldest change is the last of its entries. Undoing it takes every later change with it.
-      const oldest = (await runChanges(product, run)).at(-1);
-      if (!oldest) throw new GtmError("That run's changes can't be undone any more.", 404, "no_change");
-      await truth.undo(product, oldest.at);
-      await activity.observe(product, await pageOf(product), "you", await truth.architecture(product), { lead: "Undid a run", run });
+      // A run that forked part way through is undone on every GTM it changed; the open one stays open.
+      const mine = await runChanges(product, run);
+      if (!mine.length) throw new GtmError("That run's changes can't be undone any more.", 404, "no_change");
+      const open = await pageOf(product);
+      for (const page of new Set(mine.map((h) => h.page ?? open))) {
+        const oldest = mine.filter((h) => (h.page ?? open) === page).at(-1);
+        if (!oldest) continue;
+        if (page === open) await truth.undo(product, oldest.at);
+        else await truth.undoOn(product, page, oldest.at);
+      }
+      await activity.observe(product, open, "you", await truth.architecture(product), { lead: "Undid a run", run });
     },
     trusted: async (product) => (await activity.setting(product, "trust")) === "on",
     async setTrusted(product, on) {
@@ -1173,7 +1181,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         commitCheck: hookInstalled(repo),
         waiting: await waiting(product),
         activity: await activity.list(product, { limit: 80 }),
-        runs: await activity.runs(product, history),
+        runs: await activity.runs(product, await truth.histories(product)),
         checks: await checks(product),
         checkpoints: (await activity.checkpoints(product)).filter((c) => c.page === page),
         trusted: (await activity.setting(product, "trust")) === "on",
