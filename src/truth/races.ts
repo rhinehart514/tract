@@ -190,3 +190,6 @@ export const sweepRaces = async (p: RacePlace): Promise<void> => {
   const left = readDoc(p.file).assets;
   for (const s of made) if (s.ids.length && s.ids.every((id) => !left[id])) await p.db.run("update race_steps set undone = ? where product = ? and at = ?", new Date().toISOString(), p.product, s.at);
 };
+
+// A frame's fork (./ship.ts) is kept as a step here too, so the same undo takes it back, copy included.
+export { record as recordStep, stamp as stepStamp };
