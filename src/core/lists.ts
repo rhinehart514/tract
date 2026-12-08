@@ -78,11 +78,21 @@ export const FIND_SERVER = "tract_find";
 export const FIND_PEOPLE = `mcp__${FIND_SERVER}__people`;
 export const FIND_READ = `mcp__${FIND_SERVER}__read`;
 export const FRESH_DAYS = 60;
+// How many people a fill keeps looking for before it stops (docs/done.md step 4: at least 5 a branch).
+export const FIND_WANT = 8;
+// How far back a find looks when the last FRESH_DAYS came back short of people. Measured on three
+// small products on 2026-12-08 (a rent reminder for landlords, an agency tool, a CLI for indie game
+// devs): going from 60 to 90 days found about 31% more matching posts on Hacker News and 12% more on
+// GitHub, while 90 to 120 added under 5%. Three months also keeps a reply timely: Reddit locks a
+// thread at six months, and someone who posted about a problem this quarter likely still has it.
+export const WIDE_DAYS = 90;
 
 // What Claude is told. Prompt strings stay in backticks (an apostrophe broke a build twice).
 export const fillInstruction = (n: Pick<ArchNode, "id" | "label" | "find">, have: number): string =>
   `${fillPrefix(n.id)} "${n.label}". What belongs on it: ${n.find ?? n.label}. It has ${have} already. ` +
-  `When they are people or what people wrote, search with ${FIND_PEOPLE} first: phrases the way they would say it, from the card and the board's audience, promise and rivals. It returns fresh posts from Hacker News, GitHub, Bluesky and Reddit with links, and leaves out the ones already saved. Read a post with ${FIND_READ} before you save it, and prefer the last ${FRESH_DAYS} days. For anything else, search the web and read the pages. ` +
+  `When they are people or what people wrote, search with ${FIND_PEOPLE} first: four to six phrases, each a way someone with the problem would post it in the first person ("my tenant paid late again"), from the card and the board's audience, promise and rivals, plus two to five subreddits where they ask. It searches Hacker News, GitHub, Bluesky and Reddit at once, returns fresh posts with links, and leaves out the ones already saved. Save a person straight from the search when their words show the problem; read the post with ${FIND_READ} only when they don't. Prefer the last ${FRESH_DAYS} days. ` +
+  `Save everyone whose own words show the problem the product solves, even when the card's narrower detail (a unit count, a price, a feature) isn't in their post: say in why_now what you couldn't confirm, and the person drops rows that don't fit. A post marked "saved already" was found for another card; when it fits this one, save it again with this card and it is pinned here too. ` +
+  `Keep going until ${FIND_WANT} people are on this card or three searches in a row bring no one who fits: each new search tries phrasings you haven't used, other subreddits, or a rival's name. For anything else, search the web and read the pages. ` +
   `Save each new one with add_signal, card "${n.id}", with its source_url, so one already saved comes back as a duplicate instead of twice. For a person, use kind person, quote their own words in evidence (a line or two), and pass entity with their name or handle and their profile url, so they count as someone on the list. ` +
   `Add at most ${FILL_MAX}, only ones that match, and skip anything you can't link to. Never contact anyone. Answer with how many you added and where you looked; if a source said it couldn't be reached, say which and how to turn it on.`;
 

@@ -402,13 +402,16 @@ switch (cmd) {
     const branches = (await g.branches(product).catch(() => [])).filter((b) => !b.main);
     out(`✓ Main drafted in ${secs < 90 ? `${secs}s` : `${Math.round(secs / 60)} min`}${branches.length ? ` · ${branches.length} ${branches.length === 1 ? "branch" : "branches"}: ${branches.map((b) => b.name).join(", ")}` : ""}`);
     if (end?.step) out(`  ${end.step}`);
-    // People for each branch, found by the app's server so they keep arriving after this exits.
-    if (branches.length) out(await fillOnServer(product, branches.length));
+    // Proof first, in this process, then the fills in the app's server. Each process keeps its own
+    // reservations of the day's budget, so the one that runs second sees what the first spent instead
+    // of both granting the same money at once.
     if (process.env.TRACT_PROVE !== "off") {
       out("… Looking in the code for proof of each fact");
       const r = await g.proveFacts(product, runner).catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }) as const);
       out("checked" in r ? `${r.error ? "!" : "✓"} ${proveLine(r)}` : `! Couldn't prove the facts: ${r.error}`);
     }
+    // People for each branch, found by the app's server so they keep arriving after this exits.
+    if (branches.length) out(await fillOnServer(product, branches.length));
     out("Every fact waits on your check; nothing goes out without your yes.");
     await show(product);
     break;

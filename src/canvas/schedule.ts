@@ -339,13 +339,18 @@ export const fillBranches = async (gtm: Gtm, runner: AgentRunner, product: strin
   const out: BranchFill[] = [];
   const repo = await gtm.truth.repoOf(product);
   for (const { page, card } of unfilled(await gtm.branches(product))) {
-    if ((await gtm.budget.today(now)).left < SMALLEST_RUN_USD) {
+    // Each fill reserves its share of the day before it starts (one take at a time), so three fills
+    // started together can't all pass a check of what's left and then spend past it.
+    const grant = await gtm.budget.take(product, "board", BUDGETS_USD.board, now);
+    if (grant.cap < SMALLEST_RUN_USD) {
+      await grant.done(null);
       out.push({ page, card, did: "over_budget" });
       await noteJob(gtm, product, `list:${card}`, `Today's budget for agent work is spent, so finding people for ${card} waits until tomorrow.`, now);
       continue;
     }
     const r = await gtm.fillRequest(product, card);
-    if (r.status === "open") await runner.run(r, repo);
+    if (r.status === "open") await runner.run(r, repo, grant);
+    else await grant.done(null);
     out.push({ page, card, did: "filling" });
   }
   return out;

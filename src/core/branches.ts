@@ -134,14 +134,17 @@ export const branchesOf = (input: BranchInput): Branch[] => {
     }
   }
   const cardPage = cardPages(input);
-  const signalPage = signalPages(input);
+  // A find pinned to the own cards of several branches counts on each: someone who said they have the
+  // problem belongs to every branch looking for them, not only the one whose fill saved them first.
+  const findPages = new Map<number, Set<string>>();
+  for (const [card, page] of cardPage) for (const s of input.evidence.get(card) ?? []) findPages.set(s, (findPages.get(s) ?? new Set()).add(page));
   const outcomePage = new Map(input.outcomes.flatMap((o) => (o.asset !== null && copyPage.has(o.asset) ? [[o.id, copyPage.get(o.asset) as string] as const] : [])));
 
   return input.pages.map((p): Branch => {
     // A person is on the branch when a find of theirs is pinned to its cards, or its copy reached them.
     // Their stage here comes only from what happened on this branch: paying through main's copy
     // doesn't make them a payer on a branch that only found them.
-    const here = (st: Rel["steps"][number]) => (st.ref.signal !== undefined && signalPage.get(st.ref.signal) === p.id) || (st.ref.asset !== undefined && copyPage.get(st.ref.asset) === p.id) || (st.ref.outcome !== undefined && outcomePage.get(st.ref.outcome) === p.id);
+    const here = (st: Rel["steps"][number]) => (st.ref.signal !== undefined && (findPages.get(st.ref.signal)?.has(p.id) ?? false)) || (st.ref.asset !== undefined && copyPage.get(st.ref.asset) === p.id) || (st.ref.outcome !== undefined && outcomePage.get(st.ref.outcome) === p.id);
     const local = input.relationships.flatMap((r) => {
       const steps = r.steps.filter(here);
       const stage = stageOf(steps);

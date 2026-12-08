@@ -51,6 +51,8 @@ export interface Budget {
 export const createBudget = (db: WorkspaceStore): Budget => {
   // Caps held by runs going now, in this process (only the app's server runs agents).
   let held = 0;
+  // Takes waiting their turn (see take).
+  let taking: Promise<unknown> = Promise.resolve();
   const daily = async (): Promise<number> => {
     const r = await db.one("select value from product_settings where product = '' and key = ?", KEY);
     const v = r ? Number(r.value) : NaN;
@@ -72,17 +74,28 @@ export const createBudget = (db: WorkspaceStore): Budget => {
     },
     today,
     async take(product, kind, want, now = Date.now()) {
-      const { left } = await today(now);
-      const cap = left < SMALLEST_RUN_USD ? 0 : Math.round(Math.min(want, left) * 10_000) / 10_000;
-      held += cap;
+      // One take at a time: reading what's left awaits the store, so without the queue three fills
+      // started together all read the same balance before any of them held its cap.
+      const turn = taking.then(async () => {
+        const { left } = await today(now);
+        const c = left < SMALLEST_RUN_USD ? 0 : Math.round(Math.min(want, left) * 10_000) / 10_000;
+        held += c;
+        return c;
+      });
+      taking = turn.catch(() => undefined);
+      const cap = await turn;
       let given = false;
       return {
         cap,
         async done(costUsd) {
           if (given) return;
           given = true;
-          held = Math.max(0, held - cap);
-          if (costUsd !== null && costUsd > 0) await db.run("insert into agent_spend (product, kind, cost_usd) values (?, ?, ?)", product, kind, costUsd);
+          // Kept as spent before the hold is let go, so a take in between never sees neither.
+          try {
+            if (costUsd !== null && costUsd > 0) await db.run("insert into agent_spend (product, kind, cost_usd) values (?, ?, ?)", product, kind, costUsd);
+          } finally {
+            held = Math.max(0, held - cap);
+          }
         },
       };
     },
