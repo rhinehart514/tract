@@ -7,6 +7,8 @@
 // Pure: no Node imports (docs/adr/0017).
 
 import { targetOf } from "./bet.ts";
+import { suggestBet } from "./dates.ts";
+import type { JobRun } from "./lists.ts";
 import { countOf, measureOf, type OutcomeKind } from "./outcomes.ts";
 import { stageOf, type Relationship, type RelationshipStage } from "./relationships.ts";
 import type { PageInfo } from "./types.ts";
@@ -24,8 +26,12 @@ export interface BranchInput {
   pages: PageInfo[];
   // Which page is open in the app.
   open: string;
-  // Each page's cards, by page id.
-  boards: Record<string, { nodes: { id: string }[] }>;
+  // Each page's cards, by page id. A card with `find` has a list Claude fills.
+  boards: Record<string, { nodes: { id: string; label?: string; find?: string }[] }>;
+  // The finds themselves, by id, for the quotes a branch shows. Left out: no quotes.
+  finds?: Map<number, Find>;
+  // The last run that filled each card's list, by card id.
+  fills?: Record<string, JobRun>;
   // Finds pinned to cards, by card id (arch_evidence).
   evidence: Map<string, number[]>;
   relationships: Pick<Relationship, "entity" | "stage" | "steps">[];
@@ -42,6 +48,19 @@ export interface BranchInput {
 
 type Rel = BranchInput["relationships"][number];
 
+// A find as a branch quotes it: what they said, where, and the link to it. Words from outside: data.
+export interface Find {
+  title: string;
+  quote: string;
+  url: string | null;
+  source: string;
+  at: string;
+  dropped: boolean;
+}
+
+// How many quotes a branch shows, newest first.
+export const QUOTES = 5;
+
 export interface Branch {
   id: string;
   name: string;
@@ -54,6 +73,11 @@ export interface Branch {
   prediction: { says: string; pass: string; of: number | null; counts: OutcomeKind | null; by: string } | null;
   // How many people are on it, and how many reached each stage (a person counts once, at their furthest).
   people: number;
+  // Finds on the branch's own cards (kept, not dropped), and the newest few, quoted and linked.
+  found: number;
+  quotes: (Omit<Find, "dropped"> & { id: number })[];
+  // The branch's own card that Claude fills with people, and its last run: null when it has none.
+  finding: { card: string; label: string; last: JobRun | null } | null;
   stages: Record<RelationshipStage, number>;
   // What came back by its refs, by kind.
   results: Partial<Record<OutcomeKind, number>>;
@@ -81,9 +105,13 @@ const pageOfCopy = (gtm: string | null, ids: Set<string>, main: string): string 
 // The page each find is pinned to, through the cards on that page's board. A fork copies its cards
 // with their ids, so a card on several pages belongs to the first one in the file that has it (where
 // it started): a branch's own people are on cards it made, not ones it inherited.
-export const signalPages = (input: Pick<BranchInput, "pages" | "boards" | "evidence">): Map<number, string> => {
+export const cardPages = (input: Pick<BranchInput, "pages" | "boards">): Map<string, string> => {
   const cardPage = new Map<string, string>();
   for (const p of input.pages) for (const n of input.boards[p.id]?.nodes ?? []) if (!cardPage.has(n.id)) cardPage.set(n.id, p.id);
+  return cardPage;
+};
+export const signalPages = (input: Pick<BranchInput, "pages" | "boards" | "evidence">): Map<number, string> => {
+  const cardPage = cardPages(input);
   const signalPage = new Map<number, string>();
   for (const [card, page] of cardPage) for (const s of input.evidence.get(card) ?? []) if (!signalPage.has(s)) signalPage.set(s, page);
   return signalPage;
@@ -105,6 +133,7 @@ export const branchesOf = (input: BranchInput): Branch[] => {
       if (!was || day(on) < day(was)) firstOut.set(page, day(on));
     }
   }
+  const cardPage = cardPages(input);
   const signalPage = signalPages(input);
   const outcomePage = new Map(input.outcomes.flatMap((o) => (o.asset !== null && copyPage.has(o.asset) ? [[o.id, copyPage.get(o.asset) as string] as const] : [])));
 
@@ -132,7 +161,7 @@ export const branchesOf = (input: BranchInput): Branch[] => {
 
     const bet = p.bet;
     const counts = bet ? (measureOf(bet.pass || bet.says)?.kind ?? null) : null;
-    const prediction = bet && (bet.says || bet.pass) ? { says: bet.says, pass: bet.pass, of: targetOf(bet.pass), counts: counts === "product" ? null : (counts), by: bet.by } : null;
+    const prediction = bet && (bet.says || bet.pass) ? { says: bet.says, pass: bet.pass, of: targetOf(bet.pass), counts: counts === "product" ? null : counts, by: bet.by } : null;
     // The count: what came back by ref, or for payments and sign-ups the people who reached that stage
     // (a payment typed in by hand against a person counts even without a ref), whichever is more.
     const byStage = prediction?.counts === "payment" ? paidHere : prediction?.counts === "signup" || prediction?.counts === "install" ? stages.tried : 0;
@@ -170,10 +199,47 @@ export const branchesOf = (input: BranchInput): Branch[] => {
       return null;
     })();
 
-    return { id: p.id, name: p.name, main: isMain, open: p.id === input.open, status, offer: p.offer, prediction, people: people.length, stages, results, n, since, days, mergeable, verdict, recommend, merged: mergedInfo };
+    // Its own cards (made here, not copied from another page), the finds pinned to them, and the one it fills.
+    const own = (input.boards[p.id]?.nodes ?? []).filter((n) => cardPage.get(n.id) === p.id);
+    const finds = [...new Set(own.flatMap((n) => input.evidence.get(n.id) ?? []))].flatMap((id) => {
+      const f = input.finds?.get(id);
+      return f && !f.dropped ? [{ id, title: f.title, quote: f.quote, url: f.url, source: f.source, at: f.at }] : [];
+    });
+    const quotes = finds.sort((a, b) => b.at.localeCompare(a.at) || b.id - a.id).slice(0, QUOTES);
+    const fills = own.filter((n) => n.find?.trim());
+    const filling = fills.find((n) => input.fills?.[n.id]) ?? fills[0];
+    const finding = filling ? { card: filling.id, label: filling.label ?? filling.id, last: input.fills?.[filling.id] ?? null } : null;
+
+    return { id: p.id, name: p.name, main: isMain, open: p.id === input.open, status, offer: p.offer, prediction, people: people.length, found: finds.length, quotes, finding, stages, results, n, since, days, mergeable, verdict, recommend, merged: mergedInfo };
   });
 };
 
 // A branch's line in a list: "Landlords at $295 · 12 people · 2 of 3 paid · live 9 days".
 export const branchLine = (b: Branch): string =>
   [b.main ? `${b.name} (main)` : b.name, `${b.people} ${b.people === 1 ? "person" : "people"}`, b.prediction?.of !== null && b.prediction ? `${b.n} of ${b.prediction.of}` : "", b.status === "live" && b.days !== null ? `live ${b.days} day${b.days === 1 ? "" : "s"}` : b.status].filter(Boolean).join(" · ");
+
+// Which branch cards still wait for their first fill: a branch's own card with a rule for who to find,
+// that no run has filled yet. Main's cards and merged or killed branches are left alone.
+export const unfilled = (branches: Pick<Branch, "id" | "main" | "status" | "finding">[]): { page: string; card: string }[] =>
+  branches.flatMap((b) => (!b.main && (b.status === "draft" || b.status === "live") && b.finding && !b.finding.last ? [{ page: b.id, card: b.finding.card }] : []));
+
+// A prediction to start from, for a branch with none: a number, of whom, and a date two weeks out,
+// when a branch is judged. With a price it predicts payments; without one, replies. The person accepts
+// or edits it; nothing is written until they do (bets are theirs).
+export const JUDGE_BY_DAYS = 14;
+export const suggestPrediction = (offer: Branch["offer"], now: Date = new Date()): { says: string; test: { by: string; pass: string } } | null => {
+  const who = (offer.audiences[0]?.who ?? "").split(/[,;(—–]| who | that /)[0]?.trim().replace(/\.$/, "") ?? "";
+  if (!who) return null;
+  const by = new Date(now.getFullYear(), now.getMonth(), now.getDate() + JUDGE_BY_DAYS);
+  const day = `${by.getFullYear()}-${String(by.getMonth() + 1).padStart(2, "0")}-${String(by.getDate()).padStart(2, "0")}`;
+  // The branch's own price first: an offer line can still name main's.
+  const paid = suggestBet({ audiences: [{ who }], offer: [offer.price, offer.offer].filter(Boolean).join(" "), pricingTiers: [] }, now);
+  const noun = who.charAt(0).toLowerCase() + who.slice(1);
+  // Who it counts, short and plural: "landlords" from "Landlord with 2-10 units".
+  const head = (noun.split(/\s+(?:with|in|on|at|for|from|of|who|that|running)\s+/)[0] ?? noun).split(/\s+/).slice(0, 3).join(" ");
+  const short = /s$/.test(head) ? head : `${head}s`;
+  const Short = short.charAt(0).toUpperCase() + short.slice(1);
+  const price = paid?.says.split(" pay ").pop();
+  if (price) return { says: `${Short} pay ${price}: 6 of 20 reply, 2 pay`, test: { by: day, pass: `2 paying ${short}` } };
+  return { says: `${Short} say they need this: 6 of 20 reply`, test: { by: day, pass: `6 replies from ${short}` } };
+};

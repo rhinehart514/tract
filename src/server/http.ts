@@ -18,7 +18,7 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import type { AgentRunner } from "../canvas/runner.ts";
-import { pullNow } from "../canvas/schedule.ts";
+import { fillBranches, pullNow } from "../canvas/schedule.ts";
 import { ArchitectureSchema } from "../truth/architecture.ts";
 import { BindingSchema } from "../truth/files.ts";
 import { GtmOfferEdit } from "../truth/index.ts";
@@ -434,6 +434,20 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       valid("json", z.object({ hash: z.string().regex(/^[0-9a-f]{16}$/), sample: z.array(z.string().max(60)).max(3), touches: z.string().max(400) })),
       async (c) => c.json(await gtm.assets.approveTemplate(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.valid("json"))),
     )
+    // One item of a template approved on its own: a first touch, which the template's yes leaves out.
+    // Person-only: no MCP tool reaches this.
+    .post("/api/products/:product/assets/:asset/items/:item/approve", valid("json", z.object({ hash: z.string().regex(/^[0-9a-f]{16}$/) })), async (c) =>
+      c.json(await gtm.assets.approveItem(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.param("item").slice(0, 60), c.req.valid("json").hash)),
+    )
+    // The replies waiting for a yes: the batch of people already in a conversation, and the first touches.
+    .get("/api/products/:product/replies", async (c) => c.json(await gtm.assets.replies(c.req.param("product"))))
+    // The batch approved once, after the person read its sample and what the yes touches (docs/adr/0010).
+    // Person-only: no MCP tool reaches this. Every reply is still checked; a failing one comes back on its own.
+    .post(
+      "/api/products/:product/replies/approve",
+      valid("json", z.object({ ids: z.array(z.string().max(80)).max(200), sample: z.array(z.string().max(80)).max(3), touches: z.string().max(400), hashes: z.record(z.string().max(80), z.string().regex(/^[0-9a-f]{16}$/)), reads: z.record(z.string().max(80), z.string().regex(/^[0-9a-f]{16}$/)) })),
+      async (c) => c.json(await gtm.assets.approveReplies(c.req.param("product"), c.req.valid("json"))),
+    )
     // Write the file on a new branch and open a pull request through the person's own gh. Merging is their yes.
     .post("/api/products/:product/assets/:asset/pull-request", async (c) => c.json(await gtm.assets.publishPullRequest(c.req.param("product"), AssetId.parse(c.req.param("asset")))))
     // An approved email goes into the person's Gmail drafts through Claude's Gmail connector. Never sent.
@@ -487,6 +501,25 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     // Main and its branches: each GTM page with its people, its prediction against what came back,
     // and what Tract would do (adr 0023).
     .get("/api/products/:product/branches", async (c) => c.json({ branches: await gtm.branches(c.req.param("product")) }))
+    // The person writes a branch's prediction (its bet), here from Compare's suggestion. Never over MCP.
+    .put(
+      "/api/products/:product/branches/:page/prediction",
+      valid("json", z.object({ says: Line.refine((x) => x.trim().length > 0, "Say what you expect."), test: z.object({ by: z.string().regex(DATE, "Use a date like 2027-01-05."), pass: z.string().trim().min(1).max(200) }) })),
+      async (c) => {
+        const P = c.req.param("product");
+        const id = c.req.param("page");
+        await gtm.truth.writePrediction(P, id, c.req.valid("json"));
+        await gtm.activity.record(P, { page: id, who: "you", kind: "bet", said: "Wrote the prediction" });
+        return c.json({ branches: await gtm.branches(P) });
+      },
+    )
+    // Find people for each new branch's own card now, once, within the day's budget. Tract only finds
+    // and saves; nothing is sent. `tract start` asks for it once the board answers.
+    .post("/api/products/:product/branches/fill", async (c) => {
+      const P = c.req.param("product");
+      if (!runner) throw new GtmError("Finding people needs Claude Code on this computer.", 409, "no_runner");
+      return c.json({ fills: await fillBranches(gtm, runner, P) });
+    })
     // A person's call: merge a branch someone paid on into main. Never over MCP (adr 0001).
     .post("/api/products/:product/branches/:page/merge", valid("json", z.object({ why: z.string().max(300).default("") })), async (c) => {
       const P = c.req.param("product");
@@ -555,7 +588,11 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
         const { dir } = c.req.valid("json");
         if (!runner) throw new GtmError("Starting from the app needs Claude Code on this computer. Or run `tract init` in the repo.", 409, "no_runner");
         checkStartable(dir);
-        runner.start(dir);
+        // Once main and its branches are drafted, each branch starts finding its people.
+        runner.start(dir, async (s) => {
+          const product = s.status === "done" ? (await gtm.truth.list()).find((p) => p.dir === dir)?.id : undefined;
+          if (product) await fillBranches(gtm, runner, product).catch(() => undefined);
+        });
         live.track(dir);
         return c.json(await startOf(dir));
       },

@@ -274,7 +274,8 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       }),
     },
     async (a) => {
-      if (a.card && !(await gtm.truth.architecture(a.product)).nodes.some((n) => n.id === a.card)) throw new GtmError(`No card "${a.card}" on the board. get_architecture lists the cards.`, 400, "no_card");
+      // A card on any GTM: a branch's own card fills while main stays open.
+      if (a.card && !Object.values(await gtm.truth.boards(a.product)).some((b) => b.nodes.some((n) => n.id === a.card))) throw new GtmError(`No card "${a.card}" on the board. get_architecture lists the cards.`, 400, "no_card");
       const r = await gtm.signal.addSignal({
         product: a.product,
         kind: a.kind,
@@ -334,7 +335,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     {
       title: "Read main and its branches",
       description:
-        "Tract is git for your market: main is what's proven (the product's offer), and each other GTM is a branch, a bet on a buyer, a promise and a path with a prediction the person writes. Read-only. Each branch has its people (how many reached asked, told, tried, paid), what came back by its refs, its prediction against that, and what Tract would recommend: keep, kill or merge. Only the person kills or merges. To start a branch, fork_gtm, then propose_offer_change with gtm for its buyer, promise and price, and a card whose find says who to look for.",
+        "Tract is git for your market: main is what's proven (the product's offer), and each other GTM is a branch, a bet on a buyer, a promise and a path with a prediction the person writes. Read-only. Each branch has its people (how many reached asked, told, tried, paid), what came back by its refs, its prediction against that, and what Tract would recommend: keep, kill or merge. Only the person kills or merges. To start a branch, branch_from_main with the one thing it changes (buyer, promise or price) and who to look for.",
       inputSchema: z.object({ product: z.string() }),
     },
     async ({ product }) => {
@@ -741,6 +742,34 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       await gtm.activity.record(product, { page: id, who: who(agent), kind: "page", said: `Forked “${from}” into “${name.trim()}”`, run: runId });
       await gtm.observe(product, who(agent));
       return text({ page: id, from, next: "Your changes now land on the fork." });
+    },
+  );
+
+  server.registerTool(
+    "branch_from_main",
+    {
+      title: "Start a branch from main",
+      description:
+        "Draft a branch from main: a new GTM that copies main's board and changes one thing, its buyer, its promise or its price (give exactly one), with one card of its own whose find says who to look for, in the buyer's own words. Main stays open and stays the product's offer. The branch has no prediction: the person writes it. Tract finds people for the new card right away; nothing is sent and no one is contacted.",
+      inputSchema: z.object({
+        product: z.string(),
+        name: z.string().min(1).max(60).describe("A short name a person would say: who or what it bets on, like \"Landlords\" or \"At $19\"."),
+        buyer: z.string().min(3).max(120).optional().describe("A different group of buyers, in plain words."),
+        promise: z.string().min(10).max(200).optional().describe("A different promise to the same buyer."),
+        price: z.string().min(1).max(80).optional().describe("A different price for the same offer."),
+        find: z.string().min(10).max(300).describe("Who to look for: people who said they have the problem, in the words they'd use."),
+        agent: z.string().default("agent"),
+      }),
+    },
+    async ({ product, agent, ...draft }) => {
+      const b = await gtm.truth.startBranch(product, draft);
+      const as = who(agent);
+      await gtm.activity.record(product, { page: b.page, who: as, kind: "page", said: `Branched “${draft.name.trim()}” from main: its own ${b.changes}`, run: await runOf(product, as) });
+      await gtm.observe(product, as);
+      // Its card's list fills every day from now on: the half-hourly pass picks it up right away (it has
+      // never run), and a day whose budget is spent just tries again the next.
+      await gtm.setJob(product, b.card, { on: true, every: "day" });
+      return text({ page: b.page, card: b.card, changes: b.changes, next: "Main stays open. People for the card are found next; the person writes the branch's prediction." });
     },
   );
 

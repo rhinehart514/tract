@@ -202,13 +202,15 @@ describe("an ask to a pull request to 'it shipped', end to end", () => {
     expect(chain.asks[0]).toMatchObject({ people: 3, change: { status: "merged", url: "https://github.com/example/kitshop/pull/12" }, replies: [{ id: mainId, state: "drafted" }, { id: branchId, state: "drafted", branch }] });
     expect(JSON.stringify(chain)).not.toMatch(/agency\.test|Ana Ruiz/);
 
-    // The person reads one, says yes to all, sends each.
+    // The person reads one and says yes to the batch. Anyone Tract found who never heard from them is a
+    // first touch, so the batch leaves them out and each gets its own yes (docs/done.md step 6). Then each is sent.
     for (const id of [mainId, branchId]) {
       const a = (await gtm.assets.list(P)).find((x) => x.id === id);
       if (!a?.template) throw new Error("not a template");
-      const ok = await gtm.assets.approveTemplate(P, id, { hash: a.hash, sample: a.template.sample, touches: a.template.touches });
-      expect(ok.held).toEqual([]);
-      for (const i of ok.asset.items) await gtm.assets.deliver(P, id, "copied", i.key);
+      await gtm.assets.approveTemplate(P, id, { hash: a.hash, sample: a.template.sample, touches: a.template.touches }).catch((e: Error) => expect(e.message).toMatch(/first touch/));
+      const now = (await gtm.assets.list(P)).find((x) => x.id === id);
+      for (const i of now?.items ?? []) if (i.state !== "approved") await gtm.assets.approveItem(P, id, i.key, i.hash);
+      for (const i of (await gtm.assets.list(P)).find((x) => x.id === id)?.items ?? []) await gtm.assets.deliver(P, id, "copied", i.key);
     }
     expect((await gtm.waiting(P)).some((t) => t.kind === "asked")).toBe(false);
     const stages = new Map((await gtm.relationships(P)).map((r) => [r.entity.name, r.stage]));

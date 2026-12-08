@@ -52,8 +52,9 @@ export const RESULTS_TOOLS = ["record_outcome", "get_outcomes"];
 // The read and propose tools an agent needs for the board. Nothing that sends. begin_run only
 // names the run the agent's writes are grouped under.
 const TOOLS = ["begin_run", "get_architecture", "get_offer", "get_signals", "get_coherence_alerts", "propose_architecture", "link_evidence", "add_signal", "record_reading", "write_brief", "get_assets", "get_shipped", "suggest_asset", "propose_fact_change", "propose_code_change", "resolve_agent_request", "get_openings", "comment_on_board", "group_notes", "draw_line", "arrange_board", "show_working"];
-// The only tools a start needs: read the repo, write the draft, propose the board.
-const START_TOOLS = ["list_products", "get_portfolio", "start_product", "get_architecture", "propose_architecture"];
+// The only tools a start needs: read the repo, write the draft, propose the board, branch from main.
+// Branching writes drafts only: a branch's prediction, and anything that reaches a person, stay the person's.
+export const START_TOOLS = ["list_products", "get_portfolio", "start_product", "get_architecture", "propose_architecture", "branch_from_main"];
 const READERS = ["Read", "Grep", "Glob"];
 // Board runs, research included, can look outside: search the web and read a page. Both only read,
 // and their output passes through the untrusted-content hook (outsideHook) before the model sees it.
@@ -474,7 +475,17 @@ export interface StartRun {
   status: "running" | "done" | "failed";
   step: string;
   error: string;
+  // Branches drafted from main so far, counted from the run's own calls.
+  branches: number;
 }
+
+// What a start is doing, in a few words: the board first, then main drafted and its branches.
+export const startStep = (tool: string, branches: number): string => {
+  if (tool.endsWith("start_product")) return "Writing the .tract file";
+  if (tool.endsWith("propose_architecture")) return "Drafting main";
+  if (tool.endsWith("branch_from_main")) return `Main drafted · ${branches} ${branches === 1 ? "branch" : "branches"}`;
+  return tool.startsWith("mcp__") ? "Reading the board" : "Reading the repo";
+};
 
 // The step a Gmail run records once Gmail itself confirmed the draft.
 export const SAVED_IN_GMAIL = "Draft saved in Gmail";
@@ -508,7 +519,8 @@ export interface AgentRunner {
   // Resolves once the request is taken (it throws if someone already is on it); the run goes on.
   run(request: AgentRequest, repo: string): Promise<void>;
   stop(id: number): void;
-  start(dir: string): StartRun;
+  // `then`: once the start ends (done or failed), with its run, e.g. to find people for its branches.
+  start(dir: string, then?: (s: StartRun) => unknown): StartRun;
   starting(dir: string): StartRun | null;
   // Puts an approved email in Gmail Drafts: the run may use Gmail's create-draft tool and nothing else.
   mail(request: AgentRequest, repo: string): Promise<void>;
@@ -880,15 +892,15 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       stopped.add(id);
       running.get(id)?.abort();
     },
-    start(dir) {
+    start(dir, then) {
       const was = starts.get(dir);
       if (was?.status === "running") return was;
-      const s: StartRun = { dir, status: "running", step: "Reading the repo", error: "" };
+      const s: StartRun = { dir, status: "running", step: "Reading the repo", error: "", branches: 0 };
       starts.set(dir, s);
       const spec: Spec = {
         kind: "start",
         product: "",
-        prompt: `${startSteps(dir)}\nWhen the board is proposed, stop: the person is already looking at the app, so skip open_board. Give your structured answer: \`answer\` in one line, \`changed\` listing what you wrote.${notesFor(dir)}`,
+        prompt: `${startSteps(dir)}\nWhen the branches are started (or the board is proposed, if there's nothing to branch), stop: the person is already looking at the app, so skip open_board. Give your structured answer: \`answer\` in one line, \`changed\` listing what you wrote.${notesFor(dir)}`,
         cwd: dir,
         builtins: READERS,
         policy: readPolicy(dir),
@@ -901,7 +913,12 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
         spec,
         new AbortController(),
         (m) => {
-          for (const t of toolUses(m)) s.step = t.name.endsWith("start_product") ? "Writing the .tract file" : t.name.endsWith("propose_architecture") ? "Drafting the board" : t.name.startsWith("mcp__") ? "Reading the board" : "Reading the repo";
+          for (const t of toolUses(m)) {
+            if (t.name.endsWith("branch_from_main")) s.branches++;
+            // Once main is drafted, reading again doesn't take the line back to "Reading".
+            const next = startStep(t.name, s.branches);
+            if (!(s.branches > 0 && !t.name.endsWith("branch_from_main"))) s.step = next;
+          }
         },
         () => undefined,
       ).then((o) => {
@@ -912,6 +929,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
           s.status = "done";
           s.step = answerOf(o)?.slice(0, 300) || "Ready";
         }
+        return then?.(s);
       }).catch(() => undefined);
       return s;
     },

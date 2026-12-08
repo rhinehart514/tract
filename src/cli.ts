@@ -195,6 +195,24 @@ const writeApp = (): void => {
 const budgetedRunner = (g: Gtm) => createAgentRunner(g.requests, g.connectors, { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, { bin: process.env.TRACT_CLAUDE ?? "claude", budget: g.budget, ...(process.env.TRACT_BUDGET ? { budgetUsd: Number(process.env.TRACT_BUDGET) } : {}) });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// A start's branches find their people on the app's server, which outlives this command. One line
+// for what happened: people arriving, or why not yet.
+const fillOnServer = async (product: string, n: number): Promise<string> => {
+  const many = `${n} ${n === 1 ? "branch" : "branches"}`;
+  try {
+    const url = await ensureApp();
+    const r = await fetch(`${url}/api/products/${encodeURIComponent(product)}/branches/fill`, { method: "POST" });
+    const body = (await r.json().catch(() => null)) as { fills?: { did: string }[]; error?: string } | null;
+    if (!r.ok) return `! Couldn't start finding people: ${body?.error ?? r.statusText}`;
+    const going = (body?.fills ?? []).filter((f) => f.did === "filling").length;
+    const waiting = (body?.fills ?? []).length - going;
+    if (!going && waiting) return "! Today's budget for agent work is spent, so finding people waits until tomorrow.";
+    return `… People arriving on ${going === n ? many : `${going} of ${many}`}: real posts, quoted and linked, in about 10 minutes. Nobody is contacted.`;
+  } catch (e) {
+    return `! Couldn't start finding people: ${e instanceof Error ? e.message : String(e)}`;
+  }
+};
+
 // A .tract file from what the repo says about itself, registered: `tract init`, and `tract start` without an agent.
 const initHere = async (g: Gtm, o: { slug?: string; name?: string } = {}): Promise<string> => {
   const { slug, name, file, hook, says } = await attempt(() => startRepo(cwd, o));
@@ -377,7 +395,11 @@ switch (cmd) {
       process.exitCode = 1;
       break;
     }
-    out(`✓ Drafted in ${secs < 90 ? `${secs}s` : `${Math.round(secs / 60)} min`}: ${end?.step ?? "Ready"}`);
+    const branches = (await g.branches(product).catch(() => [])).filter((b) => !b.main);
+    out(`✓ Main drafted in ${secs < 90 ? `${secs}s` : `${Math.round(secs / 60)} min`}${branches.length ? ` · ${branches.length} ${branches.length === 1 ? "branch" : "branches"}: ${branches.map((b) => b.name).join(", ")}` : ""}`);
+    if (end?.step) out(`  ${end.step}`);
+    // People for each branch, found by the app's server so they keep arriving after this exits.
+    if (branches.length) out(await fillOnServer(product, branches.length));
     if (process.env.TRACT_PROVE !== "off") {
       out("… Looking in the code for proof of each fact");
       const r = await g.proveFacts(product, runner).catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }) as const);
@@ -993,7 +1015,7 @@ switch (cmd) {
     const known = await g.truth.list();
     const here = known.find((p) => p.dir === cwd)?.id;
     const words = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--why");
-    const P = (cmd === "merge" ? (words.length > 1 ? words[0] : here) : (words[0] ?? here));
+    const P = cmd === "merge" ? (words.length > 1 ? words[0] : here) : (words[0] ?? here);
     if (!P) fail(`Run this in a product's repo, or name one: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
     const product = P as string;
     await attempt(() => g.truth.repoOf(product));
