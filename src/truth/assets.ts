@@ -318,6 +318,21 @@ export const suggestAsset = async (c: CopyPlace, repo: string, id: string, s: { 
   return one(d, people, id);
 };
 
+// Tract's own draft of new copy, words in place (not a suggestion): the "it shipped" replies drafted
+// the moment a change merges (src/core/ship.ts). For a GTM page other than the open one, so what comes
+// back by its ref counts on that branch. Never over copy that exists: a draft never replaces words.
+export const draftAsset = async (c: CopyPlace, id: string, s: { kind: AssetKind; gtm: string; title: string; body: string; replies: number[]; items: ItemInput[] }): Promise<Asset> => {
+  const { people } = await state(c);
+  const fresh: People = { items: s.items.length ? toItems(s.kind, s.items) : [] };
+  const d = updateDoc(c.file, (doc) => {
+    if (doc.assets[id]) throw new GtmError(`"${id}" is already drafted.`, 409, "exists");
+    doc.assets[id] = { kind: s.kind, title: s.title, body: s.body, ...(s.replies.length ? { replies: s.replies } : {}), gtm: s.gtm };
+  });
+  await setPeople(c.db, c.product, id, fresh);
+  people.set(id, fresh);
+  return one(d, people, id);
+};
+
 export const decideSuggestion = async (c: CopyPlace, id: string, accept: boolean): Promise<Asset> => {
   const { people } = await state(c);
   const d = updateDoc(c.file, (doc) => {

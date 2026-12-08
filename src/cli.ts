@@ -30,7 +30,8 @@
 //   tract communities [product]   communities first touches go into: their rules as read, and which are paused
 //   tract communities resume <community> [--product p]   let first touches go into a paused community again
 //   tract results pull [product]  read the tools you granted for results by ref since the last pull (Haiku, $0.10 cap)
-//   tract people [product] [--json]     where each person or company stands: asked, told, tried, paid, left, quiet
+//   tract people [product] [--json]     where each person or company stands: asked, told, tried, paid, left, quiet; and what they asked for
+//   tract build "<theme>"         build what people asked for: Claude prepares the pull request, and merging it drafts "it shipped" to each of them
 //   tract branches [product] [--json]   main and its branches: people, the prediction against what came back, keep, kill or merge
 //   tract merge [product] <branch> [--why "..."]   fold a branch someone paid on into main (your call, never an agent's)
 //   tract share <product> <product>...  these products are one business: their agents may read each other's people
@@ -78,6 +79,7 @@ import { pullNow, runJobsOnce, startCodeSchedule, startListSchedule, startResult
 import { proveLine } from "./canvas/proving.ts";
 import { likelySame } from "./core/subjects.ts";
 import { countsOf, peopleLine, RELATIONSHIP_STAGES } from "./core/relationships.ts";
+import { peopleCount } from "./core/ship.ts";
 import { SUBJECT_KIND_WORDS, SUBJECT_KINDS } from "./core/types.ts";
 import { sessionBrief } from "./core/think.ts";
 import { DRAFT_ASKED, DRAFT_BOARD } from "./core/asks.ts";
@@ -830,6 +832,28 @@ switch (cmd) {
     }
     break;
   }
+  case "build": {
+    // Build what people asked for: the change remembers who, and its merge drafts "it shipped" to them.
+    const g = await gtm();
+    const product = hasTract(cwd) ? (await attempt(() => g.truth.register(cwd))).product : fail("Run this in a repo with a .tract file.");
+    const theme = args.filter((a) => !a.startsWith("--")).join(" ").trim();
+    if (!theme) {
+      const asks = await g.asks(product);
+      fail(asks.length ? `Say which: ${asks.slice(0, 5).map((t) => `tract build "${t.theme}"`).join(", ")}.` : "Nobody has asked for anything yet. tract people shows what they asked.");
+    }
+    const runner = localRunner(g);
+    const c = await attempt(() => g.buildAsk(product, theme, runner));
+    if (c.status === "waiting") {
+      out(`✓ Already built. Waiting on your merge: ${c.pr?.url ?? ""}`);
+      break;
+    }
+    out(`… Claude is building “${c.title}” in a fresh copy of the repo (cap $2)`);
+    await g.changes.settled(c.id);
+    const done = await g.changes.get(c.id);
+    if (done.status === "waiting") out(`✓ Waiting on your merge: ${done.pr?.url ?? ""}. When it merges, "it shipped" is drafted to everyone who asked, for your yes.`);
+    else fail(done.error || "It didn't finish.");
+    break;
+  }
   case "change":
   case "changes": {
     const g = await gtm();
@@ -1040,6 +1064,29 @@ switch (cmd) {
       break;
     }
     out(`${P}: ${peopleLine(countsOf(rels)) ?? ""}`);
+    // What they asked for, and where each ask has got: build it, merge it, then "it shipped" to them.
+    const asks = await g.asks(P);
+    if (asks.length) {
+      out(`\nAsked for (${asks.length})`);
+      for (const t of asks) {
+        const c = t.change;
+        const waiting = t.replies.reduce((n, r) => n + (r.state === "sent" ? 0 : r.waiting), 0);
+        const state = !c
+          ? `tract build "${t.theme}"`
+          : c.status === "merged"
+            ? t.replies.length
+              ? waiting
+                ? `shipped · ${waiting} "it shipped" ${waiting === 1 ? "reply waits" : "replies wait"} for your yes in the app`
+                : "shipped · everyone's told"
+              : "shipped"
+            : c.status === "waiting"
+              ? `waiting on your merge: ${c.url ?? ""}`
+              : c.status === "running"
+                ? "Claude is building it"
+                : `${c.status === "proposed" ? "proposed" : c.status === "failed" ? "couldn't build it" : "closed unmerged"} · tract build "${t.theme}"`;
+        out(`  ${`${t.theme} · ${peopleCount(t.askers.length)}`.slice(0, 44).padEnd(46)} ${state}`);
+      }
+    }
     for (const stage of RELATIONSHIP_STAGES) {
       const here = rels.filter((r) => r.stage === stage);
       if (!here.length) continue;
@@ -1187,5 +1234,5 @@ switch (cmd) {
     break;
   }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, start, init, open, status, digest, check, ci, watch, hooks, proof, facts, change, changes, context, mcp, connect, register, channels, outcomes, results, people, branches, merge, share, budget, subjects, store, doctor.`);
+    fail(`Unknown command "${cmd}". Try: setup, start, init, open, status, digest, check, ci, watch, hooks, proof, facts, build, change, changes, context, mcp, connect, register, channels, outcomes, results, people, branches, merge, share, budget, subjects, store, doctor.`);
 }

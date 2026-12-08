@@ -18,6 +18,7 @@ import { registerChannelTools } from "./channels.ts";
 import { registerPortfolioTools } from "./portfolio.ts";
 import { registerEvidenceTools } from "./evidence.ts";
 import { UNTRUSTED_NOTE } from "../core/evidence.ts";
+import { themeKey } from "../core/ship.ts";
 import { GtmError } from "../shared/errors.ts";
 import { serial } from "../shared/serial.ts";
 import { registerOutcomeTools } from "./outcomes.ts";
@@ -612,20 +613,24 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     {
       title: "Propose a change to the product's code",
       description:
-        "When the lever for the bet is the product's own code (a ?ref= dropped before checkout, a signup only reachable from one page, an email offered in the wrong place), propose the change here instead of describing it on a card. The person decides whether to start it; Claude then prepares a pull request in the product's repo, in a fresh copy, never their working copy or the default branch, and their merge is the yes. title is short and imperative. change says what to change and in which files. why names the bet it serves and the evidence. card is the board card it serves (get_architecture), if any. Agents can't start or merge it.",
+        "When the lever for the bet is the product's own code (a ?ref= dropped before checkout, a signup only reachable from one page, an email offered in the wrong place), propose the change here instead of describing it on a card. The person decides whether to start it; Claude then prepares a pull request in the product's repo, in a fresh copy, never their working copy or the default branch, and their merge is the yes. title is short and imperative. change says what to change and in which files. why names the bet it serves and the evidence. card is the board card it serves (get_architecture), if any. theme: when it builds what people asked for, the theme from get_asks; the change then remembers exactly who asked, and when the person merges it Tract drafts \"it shipped\" to each of them for the person's yes. Agents can't start or merge it, or send the replies.",
       inputSchema: z.object({
         product: z.string(),
         title: z.string().min(3).max(120),
         change: z.string().min(10).max(4000),
         why: z.string().min(1).max(2000),
         card: z.string().max(80).optional(),
+        theme: z.string().max(80).optional(),
         agent: z.string().default("agent"),
         request_id: z.number().int().optional(),
       }),
     },
-    async ({ product, title, change, why, card, agent, request_id }) => {
+    async ({ product, title, change, why, card, theme, agent, request_id }) => {
       if (card && !(await gtm.truth.architecture(product)).nodes.some((n) => n.id === card)) throw new GtmError(`No card "${card}" on the board. Use an id from get_architecture, or leave card out.`, 422, "unknown_card");
-      const made = await gtm.changes.propose(product, { title, change, why, card, by: who(agent) });
+      // The theme ties the change to exactly the people who asked, not to words that happen to overlap.
+      const asked = theme ? (await gtm.asks(product)).find((t) => t.theme === themeKey(theme)) : undefined;
+      if (theme && !asked) throw new GtmError(`Nobody asked for "${theme}". Use a theme from get_asks, or leave theme out.`, 422, "unknown_ask");
+      const made = await gtm.changes.propose(product, { title, change, why, card, by: who(agent), ...(asked ? { theme: asked.theme, answers: asked.signals } : {}) });
       await run(product, agent, [...(card ? [card] : []), ...(request_id ? [`request:${request_id}`] : [])], [`change:${made.id}`]);
       return text({ proposed: { id: made.id, title: made.title, status: made.status }, next: "The person decides whether Claude prepares it as a pull request; their merge is the yes." });
     },

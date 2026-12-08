@@ -214,7 +214,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     .get("/api/products/:product/people", async (c) => {
       const product = c.req.param("product");
       await gtm.truth.repoOf(product);
-      return c.json({ product, relationships: await gtm.relationships(product) });
+      return c.json({ product, relationships: await gtm.relationships(product), asks: await gtm.asks(product) });
     })
     // A person's edit: cards they change become theirs, and Claude leaves those alone.
     // With `base`, the board the edit was made on, only what the edit changed is written.
@@ -628,6 +628,9 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
         return c.json(await gtm.changes.start(made.id, runner));
       },
     )
+    // Build what people asked for: the person's yes starts a change that remembers who asked, and its
+    // merge drafts "it shipped" to them (docs/done.md step 10).
+    .post("/api/products/:product/asks/build", valid("json", z.object({ theme: z.string().min(1).max(80) })), async (c) => c.json(await gtm.buildAsk(c.req.param("product"), c.req.valid("json").theme, runner)))
     .post("/api/changes/:id/start", async (c) => c.json(await gtm.changes.start(id(c.req.param("id")), runner)))
     .delete("/api/changes/:id", async (c) => c.json(await gtm.changes.dismiss(id(c.req.param("id")))))
     .delete("/api/requests/:id", async (c) => {

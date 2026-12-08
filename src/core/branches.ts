@@ -102,9 +102,27 @@ const daysBetween = (from: string, to: string): number => Math.round((Date.parse
 // The page a piece of copy belongs to: its own, or main for copy from before pages.
 const pageOfCopy = (gtm: string | null, ids: Set<string>, main: string): string => (gtm && ids.has(gtm) ? gtm : main);
 
+// The page each find is pinned to, through the cards on that page's board. A fork copies its cards
+// with their ids, so a card on several pages belongs to the first one in the file that has it (where
+// it started): a branch's own people are on cards it made, not ones it inherited.
+export const cardPages = (input: Pick<BranchInput, "pages" | "boards">): Map<string, string> => {
+  const cardPage = new Map<string, string>();
+  for (const p of input.pages) for (const n of input.boards[p.id]?.nodes ?? []) if (!cardPage.has(n.id)) cardPage.set(n.id, p.id);
+  return cardPage;
+};
+export const signalPages = (input: Pick<BranchInput, "pages" | "boards" | "evidence">): Map<number, string> => {
+  const cardPage = cardPages(input);
+  const signalPage = new Map<number, string>();
+  for (const [card, page] of cardPage) for (const s of input.evidence.get(card) ?? []) if (!signalPage.has(s)) signalPage.set(s, page);
+  return signalPage;
+};
+
+// Main's id among the pages: "main" when there is one, else the first.
+export const mainOf = (pages: { id: string }[]): string => (pages.some((p) => p.id === MAIN_BRANCH) ? MAIN_BRANCH : (pages[0]?.id ?? MAIN_BRANCH));
+
 export const branchesOf = (input: BranchInput): Branch[] => {
   const ids = new Set(input.pages.map((p) => p.id));
-  const main = ids.has(MAIN_BRANCH) ? MAIN_BRANCH : (input.pages[0]?.id ?? MAIN_BRANCH);
+  const main = mainOf(input.pages);
   // The page each copy id is for, and the first day anything it carried went out.
   const copyPage = new Map(input.copy.map((c) => [c.id, pageOfCopy(c.gtm, ids, main)]));
   const firstOut = new Map<string, string>();
@@ -115,13 +133,8 @@ export const branchesOf = (input: BranchInput): Branch[] => {
       if (!was || day(on) < day(was)) firstOut.set(page, day(on));
     }
   }
-  // The page each find is pinned to, through the cards on that page's board. A fork copies its cards
-  // with their ids, so a card on several pages belongs to the first one in the file that has it (where
-  // it started): a branch's own people are on cards it made, not ones it inherited.
-  const cardPage = new Map<string, string>();
-  for (const p of input.pages) for (const n of input.boards[p.id]?.nodes ?? []) if (!cardPage.has(n.id)) cardPage.set(n.id, p.id);
-  const signalPage = new Map<number, string>();
-  for (const [card, page] of cardPage) for (const s of input.evidence.get(card) ?? []) if (!signalPage.has(s)) signalPage.set(s, page);
+  const cardPage = cardPages(input);
+  const signalPage = signalPages(input);
   const outcomePage = new Map(input.outcomes.flatMap((o) => (o.asset !== null && copyPage.has(o.asset) ? [[o.id, copyPage.get(o.asset) as string] as const] : [])));
 
   return input.pages.map((p): Branch => {

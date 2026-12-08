@@ -300,6 +300,12 @@ export function Gate({ product, items, bet, actions, onChanged, flat = false }: 
                     Drop it
                   </Button>
                 )}
+                {t.kind === "find" && t.ref?.theme && t.ref.change === undefined && (
+                  // Build what they asked for: its merge drafts "it shipped" to exactly these people.
+                  <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.buildAsk(product, t.ref?.theme ?? ""))}>
+                    Build it
+                  </Button>
+                )}
                 {t.kind === "find" && (t.ref?.signal !== undefined || t.ref?.signals) && (
                   <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.dismiss(t.ref?.signals ?? [t.ref?.signal ?? 0], "Not for us"), saidOf("Not for us"))}>
                     Not for us
