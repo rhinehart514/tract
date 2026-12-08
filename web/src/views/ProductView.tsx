@@ -1514,7 +1514,7 @@ export function ProductView({
         group: "Copy",
         label: a.title.trim() || KIND_LABEL[a.kind],
         meta: `${KIND_LABEL[a.kind]} · ${st.text}`,
-        terms: `copy draft ${a.id} ${a.body}`,
+        terms: `copy drafts ${a.id} ${a.body}`,
         icon: "copy",
         preview: (
           <div className="w-full max-w-[300px] space-y-2">

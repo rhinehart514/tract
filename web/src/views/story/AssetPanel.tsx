@@ -241,8 +241,9 @@ export function AssetPanel({
   const backedNow = meaning?.backed && meaning.for === body.slice(0, 1600);
   const vouch = failing.filter((c) => !c.hard && VOUCH[c.id]).map((c) => VOUCH[c.id] ?? "");
   const st = assetState(saved, untrue);
-  const titleLabel = TITLE_LABEL[asset.kind];
   const cardLabel = cards.find((c) => c.id === saved.card)?.label;
+  // A post for Hacker News goes out with its title as the headline, so the title is one of its fields.
+  const titleLabel = TITLE_LABEL[asset.kind] ?? (asset.kind === "post" && placesNamed("post", [asset.id, title, cardLabel ?? ""]).includes("Hacker News") ? "Title" : null);
 
   const approve = () => {
     // A fresh "All backed." from Claude covers what the word checks can't read.
