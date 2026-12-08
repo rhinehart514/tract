@@ -22,7 +22,7 @@ export type { BoardView, RunReview };
 export type CheckResult = { flags: Flag[]; passed: FlagCheck[]; cleared: number; cards: string[] };
 
 export type Spend = { daily: number; spent: number; held: number; left: number };
-export type Portfolio = { you: You; products: PortfolioRow[]; decisions: Decision[]; budget: Spend };
+export type Portfolio = { you: You; products: PortfolioRow[]; decisions: Decision[]; budget: Spend; progress?: { n: number; of: number; says: string } };
 
 export type Repo = { dir: string; name: string; active: number; tract: boolean; product: string | null };
 
@@ -170,7 +170,14 @@ export const api = {
   startState: (dir: string): Promise<StartState> => call(r.start.$get({ query: { dir } })),
   // Races on the board: fork cards into arms, keep one arm, undo either (the toast's Undo).
   forkCards: (product: string, cards: string[], name: string): Promise<{ race: string; step: string; said: string }> => call(r.products[":product"].races.fork.$post({ param: { product }, json: { cards, arms: 1, name } })),
-  keepArm: (product: string, race: string, arm: "A" | "B" | "C" | "D"): Promise<{ step: string; said: string }> => call(r.products[":product"].races[":race"].keep.$post({ param: { product, race }, json: { arm } })),
+  // `called`: kept from the race's call (home, the Inbox), where every version is live by design.
+  keepArm: (product: string, race: string, arm: "A" | "B" | "C" | "D", called = false): Promise<{ step: string; said: string }> => call(r.products[":product"].races[":race"].keep.$post({ param: { product, race }, json: { arm, ...(called ? { called } : {}) } })),
+  // "Not yet" on a race's call: it waits a week.
+  keepLater: (product: string, race: string): Promise<{ until: string }> => call(r.products[":product"].races[":race"].later.$post({ param: { product, race } })),
+  // Going live (core/live.ts): the person says the copy is out; `ask` the first time anything is.
+  goLive: (product: string, id: string): Promise<{ since: string | null; ask: boolean }> => call(r.products[":product"].copy[":asset"].live.$post(asset(product, id))),
+  undoLive: (product: string, id: string): Promise<{ ok: boolean }> => call(r.products[":product"].copy[":asset"].live.$delete(asset(product, id))),
+  askedWhere: (product: string): Promise<{ ok: boolean }> => call(r.products[":product"].results.asked.$post({ param: { product } })),
   undoRace: (product: string, step: string): Promise<{ said: string }> => call(r.products[":product"].races.undo.$post({ param: { product }, json: { step } })),
   // A frame forked with one value changed, and shipped through the diff the person read (core/ship.ts).
   forkFrame: (product: string, frame: string, base: Rev, value: { id: FrameValue; to: string } | null): Promise<{ fork: FrameFork; said: string; workspace: Workspace }> =>

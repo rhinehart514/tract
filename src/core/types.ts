@@ -204,6 +204,10 @@ export interface PortfolioRow {
   uncounted: boolean;
   // Everything that came back by ref, in a line ("31 visits · $98"), or null when nothing has.
   results: string | null;
+  // What came back in the last seven days, in one line ("31 visits · 4 sign-ups this week"), or null.
+  week?: string | null;
+  // Some result came back tied to one of its links (a ref that names its copy).
+  tied?: boolean;
   // When results were last pulled for it, or null when they never have been.
   pulled: string | null;
   // How many decisions wait on you here, and the first of them: the same list the Inbox shows.
@@ -651,6 +655,13 @@ export interface Workspace {
   cards: import("./cards.ts").BoardCard[];
   // The lines the board draws, derived from what the cards point at (wiresOf in core/cards.ts).
   wires: import("./cards.ts").Wire[];
+  // When each piece of copy went live, by id (core/live.ts liveSince); copy shipped as a pull request that
+  // goes live when it merges; which post or channel brought sign-ups; and whether to ask, once, where
+  // results show up (something is live and the person hasn't been asked).
+  live?: Record<string, string>;
+  merging?: string[];
+  channels?: import("./live.ts").ChannelComparison;
+  askWhere?: boolean;
   // Races on the open board (core/race.ts): each arm's cards and numbers, and the verdict in plain words.
   races?: import("./race.ts").RaceView[];
   // Results recorded in the last 30 days, newest last (no people in them): what came back since you last looked.
@@ -755,7 +766,7 @@ export interface ProductSummary {
 // One thing waiting on the person, most pressing first: a call to make, words to send or
 // publish, a fact to vouch for, something someone said. `ref` names what it's about.
 // "asked": people asked for something, it shipped, and they haven't heard (src/core/relationships.ts).
-export const GATE_KINDS = ["call", "bet", "count", "copy", "fact", "alert", "ship", "asked", "find", "proposal", "change", "advice", "setup"] as const;
+export const GATE_KINDS = ["call", "keep", "bet", "count", "copy", "fact", "alert", "ship", "asked", "find", "proposal", "change", "advice", "setup"] as const;
 export type GateKind = (typeof GATE_KINDS)[number];
 export interface GateItem {
   id: string;
@@ -765,7 +776,7 @@ export interface GateItem {
   // An "asked" item's: the signals it answers and their theme (and `asset`, once the replies are drafted).
   // A change to the product's code: its id, and its pull request once there is one. Several proofs
   // accepted with one yes: their proposals.
-  ref: { asset?: string; claim?: string; signal?: number; signals?: number[]; theme?: string; proposal?: number; proposals?: number[]; card?: string; change?: number; url?: string } | null;
+  ref: { asset?: string; claim?: string; signal?: number; signals?: number[]; theme?: string; proposal?: number; proposals?: number[]; card?: string; change?: number; url?: string; race?: string; arm?: string } | null;
   // A fact's: how many pieces of copy state it, so one said in many places ranks higher.
   places?: number;
   // A proposal that changes a named value: every piece of copy it reaches, before and after (core/ripple.ts).

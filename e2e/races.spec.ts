@@ -62,7 +62,7 @@ test("fork a copy card, race A against B by ref, keep B, and undo brings A back"
   await expect(page.getByRole("button", { name: /^Frame Check any site: A \/ B/ })).toBeVisible();
   await expect(race.locator('[data-arm="A"]')).toContainText("No visits yet");
   await expect(race.locator('[data-arm="B"]')).toContainText("No visits yet");
-  await expect(race).toContainText("Too early: 0 of 100 visits");
+  await expect(race).toContainText("Too few visits to call: 0 of 100 visits");
   await expect(race.getByRole("button", { name: /^Keep one arm/ })).toBeVisible();
   const b = (await gtm.truth.architecture("strelva")).nodes.find((n) => n.race?.arm === "B" && n.kind === "copy");
   expect(b?.copy).toBe("race-hero-b");
@@ -77,7 +77,7 @@ test("fork a copy card, race A against B by ref, keep B, and undo brings A back"
   await rec("race-hero", "visit", 40);
   await rec("race-hero-b", "visit", 60);
   await page.goto(`/#/p/strelva/b/${b?.id}`);
-  await expect(race).toContainText("Too early: 40 of 100 visits");
+  await expect(race).toContainText("Too few visits to call: 40 of 100 visits");
   await shoot(page, "canvas-races-too-early");
 
   await gtm.recordOutcome({ product: "strelva", ref: "race-hero", kind: "visit", value: 360, observedAt: "2026-12-07", source: "Vercel", sourceRef: "race-hero-visit-more", createdBy: "claude" });

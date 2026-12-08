@@ -1,6 +1,6 @@
 // Outcomes: results that came back from the world by ref (docs/adr/0005, 0014). Agents with a
 // person's read-only tools, or the person by hand, record them; the same result from the same
-// tool is kept once. Storing what happened isn't sending. No people: never a name or an email.
+// tool is kept once (a day's count read again while the day runs takes the bigger count). Storing what happened isn't sending. No people: never a name or an email.
 
 import { MONEY_KINDS, OUTCOME_KINDS, type Outcome, type OutcomeKind } from "../core/outcomes.ts";
 import { isRef } from "../core/ref.ts";
@@ -104,6 +104,12 @@ export const createOutcomes = (db: Sql): Outcomes => ({
     return db.tx(async () => {
       if (o.sourceRef) {
         const dup = await db.one("select * from signal_outcomes where product = ? and source = ? and source_ref = ?", o.product, o.source, o.sourceRef);
+        // A count read again later the same day (the hourly reads after something goes live) grows:
+        // the bigger count replaces it. Money and anything else pulled twice is kept once, as it was.
+        if (dup && !o.currency && dup.currency === null && num(dup.value) < o.value && str(dup.kind) === o.kind && str(dup.ref) === o.ref) {
+          const grown = await db.one("update signal_outcomes set value = ? where id = ? returning *", o.value, num(dup.id));
+          return { outcome: toOutcome((grown ?? dup) as Row), duplicate: true };
+        }
         if (dup) return { outcome: toOutcome(dup), duplicate: true };
       }
       const made = await db.one(

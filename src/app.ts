@@ -13,6 +13,8 @@ import { pinnedOf } from "./core/boardops.ts";
 import { proposalChanges, ripples, type NamedValueChange, type Ripple } from "./core/ripple.ts";
 import { createPrices, type Prices } from "./signal/prices.ts";
 import { countingFor, racesOf } from "./core/race.ts";
+import { compareChannels, keepCallOf, keepItem, liveSince, newestLive, weekLine, type ChannelComparison } from "./core/live.ts";
+import { createLive, type LiveStore } from "./canvas/live.ts";
 import { forkCards, keepArm, undoRaceStep, type ForkInput, type ForkResult } from "./truth/races.ts";
 import { dryRun, forkFrame, shipFrame, undoShip } from "./truth/ship.ts";
 import type { FrameFork, ShipDiff, ShipHow, ShipInput, ShipResult } from "./core/ship.ts";
@@ -26,7 +28,7 @@ import { bindingOf, kindsOf, boundWords, countBet, countsItself, countsProducts,
 import { codeTools, codeToolsNow } from "./truth/codetools.ts";
 import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
 import { localDay } from "./core/dates.ts";
-import { daysLeftOf, findDecisions, groupDecisions, rankDecisions, rankItems, reconfirmDue, reconfirmItem, type Decision, type DecisionSource } from "./core/decide.ts";
+import { daysLeftOf, progressOf, findDecisions, groupDecisions, rankDecisions, rankItems, reconfirmDue, reconfirmItem, type Decision, type DecisionSource } from "./core/decide.ts";
 import { createAgentRequests, type AgentRequests } from "./canvas/requests.ts";
 import { createBoard, type Board } from "./canvas/board.ts";
 import { channelInfo, outgoing, TOO_LONG_FOR } from "./core/channels.ts";
@@ -168,14 +170,23 @@ export interface Gtm {
   portfolio(today?: string): Promise<PortfolioRow[]>;
   // What to decide first across every product, ranked (core/decide.ts): each product's waiting
   // items in one list, with the portfolio rows, read once.
-  home(today?: string): Promise<{ products: PortfolioRow[]; decisions: Decision[] }>;
+  home(today?: string): Promise<{ products: PortfolioRow[]; decisions: Decision[]; progress: { n: number; of: number; says: string } }>;
   close(): Promise<void>;
   // Races on the board (src/truth/races.ts): fork a group into arms; keeping an arm, and undoing a
   // person's fork or keep, are the person's alone.
   races: {
     fork(product: string, o: ForkInput): Promise<ForkResult>;
-    keep(product: string, race: string, arm: Arm): Promise<{ step: string; said: string }>;
+    keep(product: string, race: string, arm: Arm, o?: { out?: boolean }): Promise<{ step: string; said: string }>;
     undo(product: string, step: string): Promise<{ said: string }>;
+  };
+  // When copy went live (core/live.ts, src/canvas/live.ts): "It's live" and its undo are the person's alone;
+  // a frame shipped as a pull request goes live when it merges. `since`: each live copy's start, by id.
+  live: LiveStore & {
+    since(product: string): Promise<Record<string, string>>;
+    // The newest live time among a product's copy: the first 48 hours after it are read every hour.
+    newest(product: string): Promise<number | null>;
+    // Which post or channel brought sign-ups (or the bet's own kind), by ref.
+    channels(product: string): Promise<ChannelComparison>;
   };
   // A frame forked with one value changed, and shipped through a diff (src/truth/ship.ts). The person's
   // alone: no MCP tool reaches these (docs/adr/0001).
@@ -255,6 +266,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   const requests = createAgentRequests(db);
   const readings = createReadings(db);
   const outcomes = createOutcomes(db);
+  const liveStore = createLive(db);
   const connectors = createConnectors(db, discover);
   const board = createBoard((p) => truth.fileOf(p));
   const activity = createActivity(db);
@@ -285,6 +297,52 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const copy = await copyOf(product);
     await settlePullRequests(copy, await truth.repoOf(product), prLook).catch(() => false);
     return listAssets(copy);
+  };
+
+  // When each piece of copy went live: a person's "It's live", a merged pull request (Tract's own for the
+  // copy, or a shipped frame's, read through the same cached gh look), or a post marked as sent.
+  const liveSinceOf = async (product: string, copy?: Asset[]): Promise<Record<string, string>> => {
+    const repo = await truth.repoOf(product);
+    await liveStore.settle(product, (url) => prLook(url, repo)).catch(() => []);
+    const stamps = new Map((await liveStore.stamps(product)).map((x) => [x.asset, x]));
+    const out: Record<string, string> = {};
+    for (const a of copy ?? (await assetsOf(product))) {
+      const since = liveSince(a, stamps.get(a.id));
+      if (since) out[a.id] = since;
+    }
+    return out;
+  };
+  // What counts as a race's success: the bet's own kinds, sign-ups by default.
+  const countingOf = async (product: string) => countingFor(kindsOf(bindingOf((await truth.offer(product)).bet)));
+  // Races whose every version is live, with the call due on each (core/live.ts keepCallOf), less any put off.
+  const raceCalls = async (product: string, now = Date.now()): Promise<GateItem[]> => {
+    const board = await truth.architecture(product);
+    if (!(board.frames ?? []).some((f) => board.nodes.some((n) => n.race?.race === f.id))) return [];
+    const copy = await assetsOf(product);
+    const since = await liveSinceOf(product, copy);
+    const totals = totalsByAsset(await outcomes.list(product));
+    const items: GateItem[] = [];
+    for (const r of racesOf(board, totals, await countingOf(product))) {
+      // Each version's first live copy; the race runs from when the last of them went out.
+      const starts = r.arms.map((a) => a.copy.map((c) => since[c]).filter((x): x is string => Boolean(x)).sort()[0] ?? null);
+      if (starts.some((x) => x === null)) continue;
+      const from = (starts as string[]).sort().at(-1) ?? null;
+      const call = keepCallOf(r, from, now);
+      if (call && !(await liveStore.later(product, r.race, now))) items.push(keepItem(call));
+    }
+    return items;
+  };
+  const channelsOf = async (product: string): Promise<ChannelComparison> => {
+    const copy = await assetsOf(product);
+    const since = await liveSinceOf(product, copy);
+    const board = await truth.architecture(product);
+    const frameOf = new Map(board.nodes.flatMap((n) => (n.kind === "copy" && n.copy && n.frame ? [[n.copy, n.frame] as const] : [])));
+    const success = (await countingOf(product)).success[0] ?? "signup";
+    return compareChannels(
+      copy.map((a) => ({ asset: a.id, title: a.title.trim() || ASSET_KIND_LABEL[a.kind], kind: a.kind, frame: frameOf.get(a.id) ?? null, live: Boolean(since[a.id]) })),
+      totalsByAsset(await outcomes.list(product)),
+      success,
+    );
   };
 
   const logRun: Gtm["logRun"] = async (product, agent, inputs, outputs) => {
@@ -588,6 +646,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     if (bet?.stage === "killed") return [];
     if (bet?.stage === "testing" && bet.test?.by && bet.test.by < today)
       items.push({ id: "call", kind: "call", title: `The test ended ${day(bet.test.by)}. Keep it or kill it?`, sub: bet.count || (await betCount(product, bet)) ? `${await countNow(product, bet)} so far${bet.test.pass ? `, against ${bet.test.pass}` : ""}.` : `Nothing counted${bet.test.pass ? ` against ${bet.test.pass}` : ""}.`, ref: null });
+    // A race that's been called (one version clearly ahead, or two weeks live): keep one?
+    items.push(...(await raceCalls(product).catch(() => [])));
     if (!bet?.says) items.push({ id: "bet", kind: "bet", title: "Write the bet", sub: "", ref: null });
     // A bet under test that nothing has ever counted shows no line and no chance: count it once.
     else if (bet.stage === "testing" && bet.test?.by && bet.test.by >= today && !(await everCounted(product, bet))) {
@@ -600,10 +660,12 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     }
     // Words ready to go out, then words Claude wrote for you to read.
     const assets = await assetsOf(product);
+    // Copy the person said is live is out: nothing asks to publish or send it again.
+    const isLive = await liveSinceOf(product, assets).catch((): Record<string, string> => ({}));
     for (const a of assets) {
       // Its title, else what kind it is: "Send the post". Never its id.
       const name = a.title.trim() ? quoted(a.title) : `the ${ASSET_KIND_LABEL[a.kind].toLowerCase()}`;
-      if (a.approved && !a.delivered && !(a.published && a.published.hash === a.hash))
+      if (a.approved && !a.delivered && !isLive[a.id] && !(a.published && a.published.hash === a.hash))
         items.push({ id: `copy-${a.id}`, kind: "copy", title: DELIVERED.has(a.kind) ? `Send ${name}` : `Publish ${name}`, sub: DELIVERED.has(a.kind) ? "Approved" : `Approved · ${a.file ?? "no file chosen"}`, ref: { asset: a.id } });
       else if (a.suggested && !a.suggested.stale) items.push({ id: `copy-${a.id}`, kind: "copy", title: `Read Claude's words for ${name}`, sub: a.suggested.why, ref: { asset: a.id } });
       // Approved, then a value it names changed (core/ripple.ts): it waits for a fresh read before it counts.
@@ -959,7 +1021,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const pinnedTo = await truth.evidence(p.id);
     const measured = { n: steps.filter((x) => (numbered[x.id]?.length ?? 0) > 0 || (pinnedTo.get(x.id)?.length ?? 0) > 0).length, of: steps.length };
     return {
-      row: { people, measured, uncounted, results: shortLine(totalsOf(all)), pulled: pulled?.at ?? null, waiting: items.length, next: items[0]?.title ?? null, product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : self ? { n: 0, says: "Counting itself" } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due },
+      row: { people, measured, uncounted, results: shortLine(totalsOf(all)), week: weekLine(all, Date.parse(`${today}T12:00:00Z`)), tied: all.some((x) => x.asset !== null), pulled: pulled?.at ?? null, waiting: items.length, next: items[0]?.title ?? null, product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : self ? { n: 0, says: "Counting itself" } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due },
       source: { product: p.id, name: p.name, daysLeft: b?.stage === "testing" ? daysLeft : null, items },
       summary: { truthVersion: o.version, open: (await signal.signals({ product: p.id, status: "open" })).length, claims: claimCounts, waiting: items.length },
       watch: [...new Set(anchors.flatMap((a) => (a.kind === "url" || a.kind === "stripe" || a.kind === "event" ? [] : a.kind === "route" ? (a.file ? [a.file] : []) : [a.path])))],
@@ -970,10 +1032,12 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   const rows = createRows(db, entryOf);
   // Every product as the weekly review sees it, and what waits on you across all of them, ranked,
   // with alike decisions across products folded into one.
-  const homeOf = async (today: string): Promise<{ products: PortfolioRow[]; decisions: Decision[] }> => {
+  const homeOf = async (today: string): Promise<{ products: PortfolioRow[]; decisions: Decision[]; progress: { n: number; of: number; says: string } }> => {
     const entries = await rows.all(await truth.list(), today);
     const kept = [...entries.values()];
-    return { products: kept.flatMap((e) => (e.row ? [e.row] : [])), decisions: groupDecisions(rankDecisions(kept.flatMap((e) => (e.source ? [e.source] : [])))) };
+    const products = kept.flatMap((e) => (e.row ? [e.row] : []));
+    // Progress on Tract's own bet, in plain words: how many products have results tied to their links.
+    return { products, decisions: groupDecisions(rankDecisions(kept.flatMap((e) => (e.source ? [e.source] : [])))), progress: progressOf(products) };
   };
 
   // Whether anything has ever counted the bet: a tool's reading it names, a result by ref, or a count by hand.
@@ -1214,6 +1278,13 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         heat: await activity.heat(product, new Date(new Date().setHours(0, 0, 0, 0)).toISOString()),
         rev,
         pinned,
+        // When each piece of copy went live, what waits on a merge to, which post or channel brought
+        // sign-ups, and whether to ask (once) where results show up.
+        ...(await (async () => {
+          const live = await liveSinceOf(product, copy);
+          const merging = (await liveStore.stamps(product)).filter((x) => !x.since && x.pr).map((x) => x.asset);
+          return { live, merging, channels: await channelsOf(product), askWhere: Object.keys(live).length > 0 && !(await liveStore.asked(product)) };
+        })()),
         // Races on the open board: each arm's visits and sign-ups (or the bet's own kind) by ref, and who leads.
         races: racesOf(architecture, totals, countingFor(kindsOf(bindingOf(offer.bet))), (id) => Boolean(copy.find((a) => a.id === id && (a.published || a.delivered)))),
       };
@@ -1255,14 +1326,25 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     races: {
       // Read the board first, so a file from before the history moved to Postgres gives it up before an agent's fork lands in it.
       fork: async (product, o) => (await truth.architecture(product), forkCards({ db, product, file: await truth.fileOf(product), history: boardHistory }, o)),
-      keep: async (product, race, arm) => keepArm({ db, product, file: await truth.fileOf(product), history: boardHistory }, race, arm),
+      keep: async (product, race, arm, o) => keepArm({ db, product, file: await truth.fileOf(product), history: boardHistory }, race, arm, o),
       undo: async (product, step) => undoRaceStep({ db, product, file: await truth.fileOf(product), history: boardHistory }, step),
     },
     frames: {
       fork: async (product, frame, o) => (await truth.architecture(product), forkFrame(await shipPlace(product), frame, o)),
       diff: async (product, frame, seen) => dryRun(await shipPlace(product), await shipInput(product, frame, seen)),
-      ship: async (product, frame, o) => shipFrame(await shipPlace(product), await shipInput(product, frame, o.base), o),
+      ship: async (product, frame, o) => {
+        const r = await shipFrame(await shipPlace(product), await shipInput(product, frame, o.base), o);
+        // Shipped as a pull request: its copy goes live by itself when the pull request merges.
+        if (r.ok && r.how === "pr" && r.pr) await liveStore.onMerge(product, r.live, r.pr);
+        return r;
+      },
       undo: async (product, step) => undoShip({ product, file: await truth.fileOf(product) }, step),
+    },
+    live: {
+      ...liveStore,
+      since: (product) => liveSinceOf(product),
+      newest: async (product) => newestLive(Object.values(await liveSinceOf(product))),
+      channels: (product) => channelsOf(product),
     },
     views: createViews(db),
     reviewRun: (product, run) =>

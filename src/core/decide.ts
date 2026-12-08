@@ -13,6 +13,7 @@
 // list is stable as you work through it.
 
 import { writtenOnly } from "./claimtext.ts";
+import { progressWords } from "./live.ts";
 import type { Claim, GateItem } from "./types.ts";
 
 export interface DecisionSource {
@@ -77,6 +78,9 @@ const unblocks = (t: GateItem): number => {
   switch (t.kind) {
     case "call":
       return 100;
+    case "keep":
+      // A race that's been called: one yes ends it and keeps what works.
+      return 97;
     case "bet":
       return 95;
     case "count":
@@ -231,6 +235,7 @@ export const shapeOf = (d: GateItem): string => {
 // What a group of each shape says, with how many there are.
 const GROUP_TITLE: Record<string, (n: number) => string> = {
   call: (n) => `${n} tests have ended. Keep or kill each one?`,
+  keep: (n) => `${n} races have been called. Keep the winner of each?`,
   bet: (n) => `${n} products have no bet yet`,
   count: (n) => `${n} bets have never been counted`,
   "copy-read": (n) => `${n} drafts from Claude to read`,
@@ -310,11 +315,18 @@ export const flatDecisions = (ds: Decision[]): Decision[] => ds.flatMap((d) => d
 // The home after one product changed: its row and its decisions swapped for new ones, every other
 // product's left as it was, then ranked and grouped again the same way. What the app does with one
 // product's answer instead of reading the whole portfolio again.
-export const withProduct = <R extends { product: string; name: string; daysLeft: number | null; bet: { stage: string } | null }>(home: { products: R[]; decisions: Decision[] }, product: string, row: R | null, source: DecisionSource | null): { products: R[]; decisions: Decision[] } => {
+export const withProduct = <R extends { product: string; name: string; daysLeft: number | null; bet: { stage: string } | null; tied?: boolean }>(home: { products: R[]; decisions: Decision[]; progress?: Progress }, product: string, row: R | null, source: DecisionSource | null): { products: R[]; decisions: Decision[]; progress?: Progress } => {
   const products = row ? home.products.map((r) => (r.product === product ? row : r)) : home.products.filter((r) => r.product !== product);
   const flat = flatDecisions(home.decisions);
   const sources: DecisionSource[] = products.map((r) =>
     r.product === product && source ? source : { product: r.product, name: r.name, daysLeft: r.bet?.stage === "testing" ? r.daysLeft : null, items: flat.filter((d) => d.product === r.product) },
   );
-  return { products, decisions: groupDecisions(rankDecisions(sources)) };
+  return { products, decisions: groupDecisions(rankDecisions(sources)), ...(home.progress ? { progress: progressOf(products) } : {}) };
+};
+
+// Progress on Tract's own bet: how many products have results tied to their links (core/live.ts).
+export type Progress = { n: number; of: number; says: string };
+export const progressOf = (products: { tied?: boolean }[]): Progress => {
+  const n = products.filter((r) => r.tied).length;
+  return { n, of: products.length, says: progressWords(n, products.length) };
 };

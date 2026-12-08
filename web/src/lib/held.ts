@@ -100,4 +100,5 @@ export const saidOf = (label: string): string =>
     Done: "Done",
     "Take it": "Taken",
     "Turn it on": "Turned on",
-  })[label] ?? label;
+    "Not yet": "Asks again in a week",
+  })[label] ?? (/^Keep [A-D]$/.test(label) ? `Kept ${label.slice(5)}` : label);

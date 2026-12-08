@@ -361,6 +361,14 @@ alter table stripe_prices add column if not exists amount_decimal text;
 alter table stripe_prices add column if not exists metered integer not null default 0;
 `;
 
+// When each piece of copy went live (src/canvas/live.ts): a person's "It's live", or a shipped pull request
+// waiting to merge (since stays null until it does). Results count from it, and the first two days after it
+// are read every hour. Not in TABLES: a re-import starts the clock again, which only costs a faster read.
+const COPY_LIVE = `
+create table if not exists canvas_live (product text not null, asset text not null, since text, by text not null default 'you', pr text, at text not null default ${NOW}, primary key (product, asset));
+create or replace trigger canvas_live_changed after insert or update or delete on canvas_live for each statement execute function tract_changed();
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -379,4 +387,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 15, name: "board views", sql: BOARD_VIEWS },
   { version: 16, name: "run ids", sql: RUN_IDS },
   { version: 17, name: "stripe price scheme", sql: STRIPE_PRICE_SCHEME },
+  { version: 18, name: "copy live", sql: COPY_LIVE },
 ];

@@ -288,11 +288,36 @@ export const compareArms = (arms: ArmIn[], o: { minSample?: number } = {}): Comp
 };
 
 const pct = (p: number): string => `${Math.min(99, Math.floor(p * 100))}%`;
-// The verdict in a few plain words: "Too early: 40 of 100 visits", "B leads, 97%", "Close: B 71%".
+
+// About how many more visits, across two versions, before a 95% call could be made at the rates seen so far
+// (two proportions, 95% confidence, 80% power: 2% against 3% needs about 3,800 a version, 7,600 in all).
+// Null when the two read the same, or nothing has a rate yet: there's no gap to size.
+export const visitsNeeded = (a: { n: number; of: number }, b: { n: number; of: number }): number | null => {
+  if (a.of <= 0 || b.of <= 0) return null;
+  const p1 = Math.min(a.n, a.of) / a.of;
+  const p2 = Math.min(b.n, b.of) / b.of;
+  if (p1 === p2) return null;
+  const per = Math.ceil((7.84 * (p1 * (1 - p1) + p2 * (1 - p2))) / (p1 - p2) ** 2);
+  return Math.max(0, per - a.of) + Math.max(0, per - b.of);
+};
+
+// A rough count as a person says it, to two figures: 7,636 is "7,600". More precision would claim what
+// a handful of sign-ups can't know.
+export const roughly = (n: number): string => {
+  if (n < 100) return String(Math.max(1, Math.round(n / 10) * 10));
+  const p = 10 ** (Math.floor(Math.log10(n)) - 1);
+  return (Math.round(n / p) * p).toLocaleString("en-US");
+};
+
+// The verdict in a few plain words: "B leads, 97%", or, when it can't be called, what it would take:
+// "Too few visits to call: about 7,600 more needed" (or "40 of 100 visits" before anything has a rate).
 export const verdictWords = (c: Comparison, trials = "visits"): string => {
   const v = c.verdict;
-  if (v.says === "too early") return `Too early: ${v.short} of ${c.minSample} ${trials}`;
   if (v.says === "leads") return `${v.leader} leads, ${pct(c.arms.find((x) => x.arm === v.leader)?.best ?? 0)}`;
+  const [top, next] = [...c.arms].sort((p, q) => q.best - p.best);
+  const more = top && next ? visitsNeeded(top, next) : null;
+  if (more !== null && more > 0) return `Too few ${trials} to call: about ${roughly(more)} more needed`;
+  if (v.says === "too early") return `Too few ${trials} to call: ${v.short} of ${c.minSample} ${trials}`;
   const ahead = v.ahead ? c.arms.find((x) => x.arm === v.ahead) : null;
   return ahead ? `Close: ${ahead.arm} ${pct(ahead.best)}` : "Close: no arm ahead";
 };

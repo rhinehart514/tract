@@ -143,9 +143,11 @@ a change aimed at a frame ripples only that frame's copy.
 
 Fork and race (`src/core/race.ts`). `fork_cards` or the hover bar wraps up to 12 cards in a race frame
 ("Hero: A / B") and copies it per arm, up to four. Each arm's copy is its own, with its own `?ref=`. The
-verdict is beta-binomial on visits against the bet's success kinds: "Too early" under 100 visits, "B leads,
-97%" once one arm is 95% likely best, otherwise "Close". It shortens to "Too early" or "B leads" when the
-frame is narrow, so Keep always shows. Keep drops the other arms; ⌘Z or the toast undoes it.
+verdict is beta-binomial on visits against the bet's success kinds: "B leads, 97%" once one arm is 95% likely
+best. Until then it's honest about small traffic: "Too few visits to call: about 7,600 more needed" (two
+proportions at 95% and 80% power, from the rates so far, to two figures), or "Too few visits to call: 40 of
+100 visits" before the arms differ. It shortens to "Too few visits" or "B leads" when the frame is narrow, so
+Keep always shows. Keep drops the other arms; ⌘Z or the toast undoes it.
 
 Fork a frame. A frame's hover head or right-click offers Fork and Fork with a different price, promise or
 offer. The frame is copied beside itself with its own copy, and the new value is focused to type in place.
@@ -184,6 +186,37 @@ the app runs. "Open a pull request" merges the same change by card into origin's
 and opens it through the person's own `gh`; nothing changes locally and merging is their yes. Both wait
 while anything holds it, and a ship made on an out-of-date diff is refused with the new one. No MCP tool
 ships, forks or opens a pull request.
+
+Results come back on their own (`src/core/live.ts`, `src/canvas/live.ts`, `board/GoLive.tsx`;
+docs/explorations/next-results-and-first-board.md, part 1):
+
+- **Going live.** After Ship the drawer turns into "Put it out": each piece of copy with where it goes (by its
+  frame: the homepage, a post on X, an email), each link with its ref already on (`tagUrl`, so a Stripe
+  Payment Link carries `client_reference_id` too), and It's live, which stamps the time (`canvas_live`,
+  migration 18; Undo in the toast). A copy card's inspector and the copy panel show the same once it's
+  approved. Copy is also live when a pull request Tract opened for it merges, when a frame shipped as a pull
+  request merges (`onMerge`, settled through the same cached `gh pr view`), or when a post or email is marked
+  sent. Whichever came first is when its results count from; copy that's live never asks to be published.
+- **Where results come from, once.** The first time anything goes live, one sheet asks "Where do sign-ups and
+  payments show up?", listing the read tools already connected to Claude (Vercel, PostHog, Stripe and other
+  analytics). Ticking one grants it for the product, read-only under the existing read rules.
+- **Faster at first.** Results are read every hour for the 48 hours after the newest copy went live, then
+  daily (`readDue`). Those reads include today's counts so far; a day's count read again under the same
+  source id keeps the bigger count. Every read still goes through `pullNow`, so the product's daily ceiling
+  and the portfolio's daily budget hold.
+- **The call.** When every version of a race is live and one is 95% likely the better one, or 14 days pass
+  with no clear winner, the product's Inbox and home get one decision, kind `keep`: "B got 2.1× the sign-ups
+  per visit. Keep B?" with its numbers, or "14 days and no clear winner. Keep B?" with what calling it would
+  take. Keep (person-only, `POST races/:race/keep` with `called`) keeps B even though A's copy is out; A's
+  copy stays in the file and wherever it went. Not yet puts it away for a week. The morning digest leads with
+  it. There's no MCP tool for any of this.
+- **Which post or channel brought sign-ups** (`compareChannels`). Headline races rarely finish on indie
+  traffic (2% against 3% needs about 7,600 visits, `.product/audit/market.md`). Posts and channels differ
+  far more, often 10×, so results by ref are also compared across copy grouped by channel (its frame, else its
+  kind) with the same model: "Posts on X brought 31 sign-ups, 10× posts on bluesky's 3 · Posts on X ahead,
+  99%". It shows under the going-live list and is on the workspace as `channels`.
+- **Progress on the bet.** Home opens with "1 of 3 products has results tied to its links" (results whose
+  ref names a piece of copy), and each product's row says what came back in the last seven days.
 
 Approval. Agents never approve, confirm, keep, ship or send (adr 0001). Everything an agent does lands in a
 run; the run review shows its cards, copy and proposals with the ripple of each, and the person keeps or

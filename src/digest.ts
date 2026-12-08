@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
-import type { Decision } from "./core/decide.ts";
+import { flatDecisions, type Decision } from "./core/decide.ts";
 import type { JobsReport } from "./canvas/schedule.ts";
 import { appUrl, boardLink, nodeLauncher, stateDir, trimLog } from "./server/launch.ts";
 
@@ -30,9 +30,10 @@ export interface DigestSummary {
 // "Count weekly visitors" reads as "count weekly visitors" mid-sentence; "Stripe…" or "AI…" stays.
 const midSentence = (s: string): string => (/^[A-Z][a-z]/.test(s) ? `${s[0]?.toLowerCase()}${s.slice(1)}` : s);
 
-// The notification: how many things wait, then the first one, by product. Null when nothing waits.
+// The notification: how many things wait, then the first one, by product. A race that's been called
+// ("B got 2.1× the sign-ups per visit. Keep B?") leads it, whatever else waits. Null when nothing waits.
 export const digestSummary = (decisions: Decision[]): DigestSummary | null => {
-  const first = decisions[0];
+  const first = flatDecisions(decisions).find((d) => d.kind === "keep") ?? decisions[0];
   if (!first) return null;
   const n = decisions.length;
   const count = `${n} ${n === 1 ? "thing waits" : "things wait"} on you`;

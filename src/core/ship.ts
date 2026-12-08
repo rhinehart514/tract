@@ -95,7 +95,8 @@ export interface ShipDiff {
 
 export type ShipResult =
   // `step`: what takes an applied ship back (null for a pull request: closing it is the undo).
-  | { ok: true; rev: Rev; how: ShipHow; pr: string | null; step: string | null }
+  // `live`: the copy the ship puts out (what a person then puts live, or what goes live when the pull request merges).
+  | { ok: true; rev: Rev; how: ShipHow; pr: string | null; step: string | null; live: string[] }
   | { ok: false; reason: "held" | "stale" | "changed"; diff: ShipDiff };
 
 export interface FrameFork {

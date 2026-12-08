@@ -121,6 +121,119 @@ describe("the daily schedule", () => {
   });
 });
 
+describe("faster at first: every hour for two days after something goes live, then daily", () => {
+  it("reads every hour after It's live, within the same daily ceiling, then once a day", async () => {
+    await grant();
+    await gtm.assets.save("alpha", "hero", { kind: "hero", title: "Check any site", body: "Strelva reads your site the way a buyer does. https://strelva.com" });
+    const now = Date.now();
+    await gtm.live.mark("alpha", "hero", new Date(now).toISOString());
+    expect(await gtm.live.newest("alpha")).toBe(now);
+    expect(await tickOnce(gtm, runner, now)).toMatchObject([{ did: "pulled" }]);
+    // Within the hour: not yet. An hour on: again, today's counts so far asked for.
+    expect(await tickOnce(gtm, runner, now + HOUR / 2)).toEqual([{ product: "alpha", did: "not_due" }]);
+    expect(await tickOnce(gtm, runner, now + HOUR)).toMatchObject([{ did: "pulled" }]);
+    expect(runs).toHaveLength(2);
+    expect(JSON.stringify(runs[1])).not.toContain("up to yesterday");
+    // Hourly reads still stop at the day's ceiling ($0.25): the seventh may spend only the cent left, the
+    // eighth is refused.
+    for (let h = 2; h <= 6; h++) await tickOnce(gtm, runner, now + h * HOUR);
+    expect(runs).toHaveLength(7);
+    expect(runs.at(-1)?.maxBudgetUsd).toBe(0.01);
+    const eighth = await tickOnce(gtm, runner, now + 7 * HOUR);
+    expect(eighth).toMatchObject([{ did: "pulled", result: { ok: false } }]);
+    expect(runs).toHaveLength(7);
+  });
+
+  it("goes back to once a day 48 hours after the newest thing went live", async () => {
+    await grant();
+    await gtm.assets.save("alpha", "hero", { kind: "hero", title: "Check any site", body: "https://strelva.com" });
+    const now = Date.now();
+    await gtm.live.mark("alpha", "hero", new Date(now - 49 * HOUR).toISOString());
+    expect(await tickOnce(gtm, runner, now)).toMatchObject([{ did: "pulled" }]);
+    expect(await tickOnce(gtm, runner, now + HOUR)).toEqual([{ product: "alpha", did: "not_due" }]);
+    expect(runs).toHaveLength(1);
+  });
+
+  it("keeps the bigger count when the same day is read again", async () => {
+    const rec = (value: number) => gtm.recordOutcome({ product: "alpha", ref: "hero", kind: "visit", value, observedAt: "2026-12-08", source: "Vercel", sourceRef: "Vercel:visit:hero:2026-12-08", createdBy: "claude" });
+    await rec(12);
+    await rec(31);
+    await rec(20);
+    expect((await gtm.outcomes.list("alpha")).map((o) => o.value)).toEqual([31]);
+  });
+});
+
+describe("the race's call on home", () => {
+  const setUp = async () => {
+    await gtm.assets.save("alpha", "hero", { kind: "hero", title: "Check any site", body: "Strelva reads your site the way a buyer does. https://strelva.com" });
+    const base = await gtm.truth.architecture("alpha");
+    const next = structuredClone(base);
+    next.nodes.push({ id: "hero-card", kind: "copy", label: "", copy: "hero", frame: "hero-desktop", at: [Math.max(...base.nodes.map((n) => (n.at?.[0] ?? 0) + 300)), 0] });
+    await gtm.truth.saveProduction("alpha", next, base);
+    const r = await gtm.races.fork("alpha", { what: { cards: ["hero-card"] }, arms: 1, name: "Hero", by: "you", why: "" });
+    const b = (await gtm.truth.architecture("alpha")).nodes.find((n) => n.race?.arm === "B" && n.copy)?.copy ?? "";
+    const observedAt = new Date(Date.now() - 2 * DAY_MS).toISOString().slice(0, 10);
+    const rec = (ref: string, kind: "visit" | "signup", value: number) => gtm.recordOutcome({ product: "alpha", ref, kind, value, observedAt, source: "Vercel", sourceRef: `${ref}-${kind}`, createdBy: "claude" });
+    return { race: r.race, b, rec };
+  };
+
+  it("asks nothing until every version is live, then asks to keep the one clearly ahead", async () => {
+    const { race, b, rec } = await setUp();
+    await rec("hero", "visit", 400);
+    await rec(b, "visit", 400);
+    await rec("hero", "signup", 12);
+    await rec(b, "signup", 25);
+    expect((await gtm.waiting("alpha")).some((t) => t.kind === "keep")).toBe(false);
+    const day = new Date(Date.now() - 2 * DAY_MS).toISOString();
+    await gtm.live.mark("alpha", "hero", day);
+    expect((await gtm.waiting("alpha")).some((t) => t.kind === "keep")).toBe(false);
+    await gtm.live.mark("alpha", b, day);
+    const call = (await gtm.waiting("alpha")).find((t) => t.kind === "keep");
+    expect(call).toMatchObject({ id: `keep-${race}`, title: "B got 2.1× the sign-ups per visit. Keep B?", ref: { race, arm: "B" } });
+    // It's the first thing on home, and the bet's progress counts the product.
+    const home = await gtm.home();
+    expect(home.decisions[0]).toMatchObject({ kind: "keep", product: "alpha" });
+    expect(home.progress.says).toBe("1 of 1 product has results tied to its links");
+    expect(home.products[0]?.week).toBe("800 visits · 37 sign-ups this week");
+    // Not yet: it waits a week.
+    await gtm.live.putOff("alpha", race);
+    expect((await gtm.waiting("alpha")).some((t) => t.kind === "keep")).toBe(false);
+    expect((await gtm.home()).decisions.some((d) => d.kind === "keep")).toBe(false);
+    // Keep, from the call: B stays, though A's copy is out, and A's copy stays in the file.
+    await gtm.races.keep("alpha", race, "B", { out: true });
+    expect((await gtm.truth.architecture("alpha")).nodes.some((n) => n.race)).toBe(false);
+  });
+
+  it("asks after 14 days live with no clear winner, and says what calling it would take", async () => {
+    const { b, rec } = await setUp();
+    await rec("hero", "visit", 200);
+    await rec(b, "visit", 200);
+    await rec("hero", "signup", 10);
+    await rec(b, "signup", 12);
+    const day = (d: number) => new Date(Date.now() - d * DAY_MS).toISOString();
+    await gtm.live.mark("alpha", "hero", day(10));
+    await gtm.live.mark("alpha", b, day(10));
+    expect((await gtm.waiting("alpha")).some((t) => t.kind === "keep")).toBe(false);
+    await gtm.live.unmark("alpha", "hero");
+    await gtm.live.unmark("alpha", b);
+    await gtm.live.mark("alpha", "hero", day(15));
+    await gtm.live.mark("alpha", b, day(14.5));
+    const call = (await gtm.waiting("alpha")).find((t) => t.kind === "keep");
+    expect(call?.title).toBe("14 days and no clear winner. Keep B?");
+    expect(call?.sub).toContain("Calling it would take about 16,000 more visits.");
+  });
+
+  it("goes live by itself when a shipped pull request merges", async () => {
+    await gtm.assets.save("alpha", "hero", { kind: "hero", title: "Check any site", body: "https://strelva.com" });
+    await gtm.live.onMerge("alpha", ["hero"], "https://github.com/x/y/pull/1");
+    expect(await gtm.live.since("alpha")).toEqual({});
+    expect((await gtm.workspace("alpha")).merging).toEqual(["hero"]);
+    expect(await gtm.live.settle("alpha", () => Promise.resolve({ state: "open", at: null }))).toEqual([]);
+    expect(await gtm.live.settle("alpha", () => Promise.resolve({ state: "merged", at: "2026-12-07T10:00:00Z" }))).toEqual(["hero"]);
+    expect(await gtm.live.since("alpha")).toEqual({ hero: "2026-12-07T10:00:00Z" });
+  });
+});
+
 describe("results in plain words", () => {
   const t = totalsOf([
     { kind: "visit", value: 31, currency: null, observedAt: "2026-12-04" },

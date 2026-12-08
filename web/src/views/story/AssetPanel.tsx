@@ -5,7 +5,7 @@
 // by hand can become a rule, so the next draft makes it too.
 
 import { Check, Copy, ExternalLink, FileText, GitPullRequest, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Verdict } from "@core/checks.ts";
 import { removedPhrases, swappedPhrases } from "@core/edits.ts";
 import type { AgentRequest, Asset, AssetItem, AssetKind } from "@core/types.ts";
@@ -103,6 +103,7 @@ export function AssetPanel({
   onAsk,
   onChanged,
   onDeleted,
+  footer = null,
 }: {
   product: string;
   asset: Asset;
@@ -122,6 +123,8 @@ export function AssetPanel({
   onAsk: (instruction: string, asked: string) => void;
   onChanged: () => void;
   onDeleted: () => void;
+  // Going live (board/GoLive.tsx): where it goes, its link with the ref on, and It's live.
+  footer?: ReactNode;
 }) {
   const [title, setTitle] = useState(asset.title);
   const [body, setBody] = useState(asset.body);
@@ -697,6 +700,8 @@ export function AssetPanel({
           {error}
         </p>
       )}
+
+      {footer}
 
       <Button variant="ghost" size="sm" className={cn("-ml-3 text-destructive hover:text-destructive", sent && "hidden")} onClick={remove} onBlur={() => confirm === "delete" && setConfirm(null)}>
         <Trash2 /> {confirm === "delete" ? "Yes, delete this copy" : "Delete this copy"}
