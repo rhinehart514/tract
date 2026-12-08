@@ -259,7 +259,8 @@ file.
 8. **Components and named values;** an offer per GTM. Built 2026-12-06: each GTM page can set its own
    promise, groups of buyers (subject ids), price and offer line over the product's (`pages[].offer`, a
    base `price`; `src/core/offers.ts`), copy on a GTM is checked against that GTM's offer and its groups'
-   rules, `fork_gtm` takes the offer with it, and Compare shows and edits each GTM's. Copy names facts and
+   rules, `fork_gtm` takes the offer with it, and Compare shows and edits each GTM's. (Cut in adr 0024: pages
+   fold into frames with their own values, and `{price.<gtm>}`, `fork_gtm` and Compare are gone.) Copy names facts and
    offer lines as named values (`{fact-id}`, `{price}`, `{price.<gtm>}`) that stay references and render
    when read, checked, published or sent; an approval keeps what each said, so a change asks for a fresh
    look. A template is approved once after a sample, with every item still checked; and copy can publish as

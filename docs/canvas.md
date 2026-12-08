@@ -69,8 +69,8 @@ layout:             # one line per card; `you` means a person placed it (pinned)
 
 ### Older files fold on read
 
-`foldBoard` (`src/core/fold.ts`) runs on every board read, including pages, checkpoints and boards stored in
-Postgres; the first save writes the new shape. Ids are kept, so readings and evidence still attach.
+`foldBoard` (`src/core/fold.ts`) runs on every board read, including boards stored in Postgres; the first
+save writes the new shape. Ids are kept, so readings and evidence still attach.
 
 - An audience, rival or partner card becomes a `subject:` value card.
 - A conversion or loop card becomes a number card reading that same card's readings.
@@ -78,6 +78,10 @@ Postgres; the first save writes the new shape. Ids are kept, so readings and evi
 - A loose note becomes a comment on its frame, else the nearest card, else a "From the old board" frame.
 - A hand-drawn line with words becomes a comment on its first card; a line without words is dropped.
 - Old section regions stay as plain frames. Section bands, sheets and lists are gone (adr 0023).
+- GTM pages fold into frames (`foldPages`, `src/core/foldpages.ts`, adr 0024): the open page is the board;
+  every other page with something on it becomes a frame right of it, its cards inside with their ids (a
+  clash gets the page's id after it), carrying the lines it read differently as frame values; its own
+  buyers and its bet become comments on the frame. The first save writes no `pages`.
 
 ## The card union
 
@@ -95,7 +99,7 @@ NumberCard { source, label, value, before, history, period }
 MissingCard{ was, says }   // the object it pointed at is gone; it says so instead of guessing
 ```
 
-Copy inside a frame that sets its own values reads those values instead of the GTM's (`offerIn`).
+Copy inside a frame that sets its own values reads those values instead of the product's (`offerIn`).
 
 ## Frames for copy
 
@@ -178,7 +182,7 @@ drawer with the dry run:
 - the price against Stripe, read-only;
 - the exact `.tract` file as a unified diff.
 
-"Apply to the GTM" makes the frame's values the open GTM's own, puts each forked piece of copy's words on
+"Apply to the GTM" makes the frame's values the product's own, puts each forked piece of copy's words on
 the copy it came from (unless that copy was sent), and clears the frame's values; the toast has Undo while
 the app runs. "Open a pull request" merges the same change by card into origin's copy on a `tract/` branch
 and opens it through the person's own `gh`; nothing changes locally and merging is their yes. Both wait
@@ -191,7 +195,8 @@ undoes it.
 
 ## MCP
 
-Every tool name from before the fold is kept. For the canvas:
+Seven names went in adr 0024 (`draw_line`, `fork_gtm`, `get_coherence_alerts`, `propose_fact_change`,
+`save_checkpoint`, `list_checkpoints`, `restore_checkpoint`); 44 remain. For the canvas:
 
 | Tool | Does |
 |---|---|
@@ -202,10 +207,10 @@ Every tool name from before the fold is kept. For the canvas:
 | `check_board` | Runs the checks over a scope and pins what fails |
 | `flag_cards` / `clear_flag` | Pins or takes back the agent's own judgment, with citations |
 | `record_price` | Records the Price object a read-only Stripe tool returned, and says which facts disagree |
-| `draw_line` | `conflicts` files a coherence flag on `from` citing both; other kinds leave a comment on `from` |
 | `comment_on_board` | A comment on a card or frame (required) |
 | `group_notes` | Merges comments on one target; the person's stay |
-| `get_architecture`, `propose_architecture` | The five primitives and frames; return `cards` and `wires` |
+| `propose_claim_change` | A fact's new words or proof, a new fact, or dropping one; the person accepts |
+| `get_architecture`, `propose_architecture` | The five primitives and frames; return `cards` and `wires`. Board runs in the app don't get `propose_architecture`; a start drafts the first board with it |
 
 ## HTTP
 
@@ -221,13 +226,17 @@ All under `/api/products/:product`:
 - `PUT view`
 - `GET runs/:run/review`
 - `PUT claims/:claim`
+- `PUT offer { message?, offer?, price? }`: the person's own edit of a value card
 
-The whole-board `PUT architecture` is deleted.
+The whole-board `PUT architecture` is deleted, and so are the GTM pages routes, `PUT pages/:page/offer`,
+the checkpoint routes, `PUT things/layout` and `POST /api/signals/:id/reopen` (adr 0024).
 
 ## Storage
 
 Migrations 11–17 in `src/shared/schema.ts`: board history, Stripe prices, canvas flags, race steps, board
-views, run ids, and the Stripe price scheme (tiered, metered, archived). All through the storehost.
+views, run ids, and the Stripe price scheme (tiered, metered, archived). Migration 18 drops `checkpoints`,
+`canvas_alerts`, `runs` and `embeddings`, and the widgets' dragged spots (adr 0024): copy that's out and
+says a fact's old words is a flag Tract pins in `canvas_flags` (by `tract`). All through the storehost.
 
 ## In the app
 

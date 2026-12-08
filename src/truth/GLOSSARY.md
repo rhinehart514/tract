@@ -5,15 +5,15 @@ What you sell and who it's for, read from the product repo's committed `.tract` 
 ## Language
 
 **Offer**:
-What a product sells, to whom, for how much, with exactly one primary promise per GTM. The product has a base offer (promise, buyer, offer line, price); each GTM can set its own promise, groups of buyers (subject ids), price and offer line over it, and takes the base for the rest (docs/adr/0013). Copy on a GTM is checked against that GTM's offer.
+What a product sells, to whom, for how much, with exactly one primary promise: its promise, buyer, offer line and price. A frame on the board can set its own promise, price or offer line for the copy inside it (docs/adr/0023); the per-GTM offer of docs/adr/0013 folded into that (docs/adr/0024). Copy is checked against the offer it reads.
 _Avoid_: positioning doc, brand book
 
 **Primary promise**:
-The one sentence all copy for a GTM's offer must be consistent with. One per GTM: the product's, unless the GTM sets its own.
+The one sentence all copy must be consistent with: the product's, unless the frame the copy sits in sets its own.
 _Avoid_: tagline, value prop, message
 
 **Named value**:
-A fact or an offer line that copy refers to by name instead of copying its words: `{fact-id}`, `{price}`, `{promise}`, `{offer}` for the copy's own GTM, `{price.<gtm>}` for another GTM's, and `{item.name}` for a template's item. It stays a reference in the `.tract` file and is filled in when the copy is read, checked, published or sent, so a change reaches every word that names it. An approval keeps what each named value said; when one changes, the copy needs a fresh look before it counts as approved again.
+A fact or an offer line that copy refers to by name instead of copying its words: `{fact-id}`, `{price}`, `{promise}`, `{offer}` (a frame's own, for copy inside it), and `{item.name}` for a template's item. It stays a reference in the `.tract` file and is filled in when the copy is read, checked, published or sent, so a change reaches every word that names it. An approval keeps what each named value said; when one changes, the copy needs a fresh look before it counts as approved again.
 _Avoid_: variable, placeholder, token
 
 **Subject**:

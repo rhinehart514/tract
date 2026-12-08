@@ -100,7 +100,7 @@ send (adr 0001); the test on tool names still holds.
 | Draw meaning | Link labels | Typed lines: because, evidence, conflict, opening |
 | Arrange | Tidy in the app | Choose a layout, make a frame, place and tidy a region, as an agent does in pen.dev |
 | Show itself | "Claude is working" | Its cursor and a short line on what it's doing, where it's doing it |
-| Notice | `get_coherence_alerts`, `get_checks` | Openings and drift next to conflicts, ranked, each with its fix |
+| Notice | `check_board`, `get_checks` | Openings and drift next to conflicts, ranked, each with its fix |
 | Read your work | `get_shipped` | Commits and coding sessions read as intent: "you seem to be building X" |
 | Ask you | Agent requests | A question pinned on the board; your answer comes back as a note |
 | Remember | Activity, the bet log | Why each intent changed, readable when new evidence arrives |
@@ -114,8 +114,8 @@ Landed in #50 (stacked on #48):
 
 - Notes anywhere, Claude's margin comments with one act, and grouping notes into an idea (`comment_on_board`,
   `group_notes`; Make one idea on a selection).
-- Lines that mean something (`draw_line`): conflicts, openings, backs, because. A meaning line between two
-  cards already linked goes the other way round.
+- Lines are derived from what cards point at; a conflict is a flag on the card (`flag_cards`), anything else
+  a comment (`comment_on_board`) (adr 0023, 0024).
 - The raw material for openings, conflicts and drift (`get_openings`: unsaid facts, recent asks, loose notes,
   the last 14 days of commits). Claude judges; Think with me (⌘K) runs the pass in that order.
 - Claude's cursor (`show_working`), its unkept cards and lines faded until kept.

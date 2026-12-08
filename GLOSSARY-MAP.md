@@ -10,8 +10,8 @@ Tract is go-to-market as code: each product's strategy in a `.tract` file next t
 
 ## Relationships
 
-- **Product Truth → Strategy Canvas**: `CodeClaimChanged` raises an alert; copy that uses the claim can't be approved
-- **Product Truth → Strategy Canvas**: `ClaimRevised` (a person changed a fact's words or proof, or dropped it) resolves that fact's alert, and flags copy already out that still says the old words until it goes out again
+- **Product Truth → Strategy Canvas**: `CodeClaimChanged` marks the claim changed; copy that uses it can't be approved, and `check_board` flags the cards that show it
+- **Product Truth → Strategy Canvas**: `ClaimRevised` (a person changed a fact's words or proof, or dropped it) pins a flag (by `tract`) on copy already out that still says the old words, until it goes out again
 - **Live Signal → Product Truth**: `SignalsDismissed` (the same reason three times) becomes a rule proposal
 - **Copy → Live Signal**: sending a reply marks the signals it answers
 - **Live Signal + Product Truth → relationships**: a person's stage (asked, told, tried, paid, left, quiet) is derived in `src/core/relationships.ts` from their signals, the copy that went to them and the results tied to them, joined in `src/app.ts` when read; nothing about it is stored or typed
@@ -20,8 +20,8 @@ Tract is go-to-market as code: each product's strategy in a `.tract` file next t
 
 ## Words people see
 
-The app uses plain words for someone new to GTM: a Signal is a **find**, an Asset is **copy**, dismissing is **not for us**, a claim is a **fact**, a claim's anchor is its **proof**, the gate is **waiting on you**, and a claim that is verified is **backed**, an audience subject is a **group of buyers**, and a rival is an **alternative**. Relationships are **people**, listed by stage (**asked**, **told**, **tried it**, **paid**, **left**, **quiet**); a shipped change that answers asks is **N people asked for X. It shipped**.
+The app uses plain words for someone new to GTM: a Signal is a **find**, an Asset is **copy**, dismissing is **not for us**, a claim is a **fact**, a claim's anchor is its **proof**, the gate is **waiting on you** (one list, `Decisions`, wide or narrow), and a claim that is verified is **backed**, an audience subject is a **group of buyers**, and a rival is an **alternative**. Relationships are **people**, listed by stage (**asked**, **told**, **tried it**, **paid**, **left**, **quiet**); a shipped change that answers asks is **N people asked for X. It shipped**.
 
-On the board, after a design file: the product's file holds **GTMs** (pages; one is open), each with **frames** (named regions you draw) holding cards. A card is a **value** (the promise, the price, the offer, a fact or a group of buyers), a **fact**, **copy** drawn in its real frame, or a **number**; a note is a **comment** on a card or a frame. The lines between cards are drawn from what they point at (a value **used** by copy, a fact that **proves** it, a number that **counts** it).
+On the board, after a design file: a product has one board, with **frames** (named regions you draw) holding cards; a frame can set its own promise, price or offer for the copy inside it (an older file's GTM pages fold into such frames, adr 0024). A card is a **value** (the promise, the price, the offer, a fact or a group of buyers), a **fact**, **copy** drawn in its real frame, or a **number**; a note is a **comment** on a card or a frame. The lines between cards are drawn from what they point at (a value **used** by copy, a fact that **proves** it, a number that **counts** it).
 
-Each GTM has its own **offer** (its promise, price, offer line and who it sells to, or the product's). In copy, a named value reads as **{price}** in the words and is shown filled in under **As it reads**; a template is copy **filled in for many**, approved with **Approve the template** after **Read these first**; a pull request is **Open a pull request**.
+The product has one **offer** (its promise, price, offer line and who it sells to). In copy, a named value reads as **{price}** in the words and is shown filled in under **As it reads**; a template is copy **filled in for many**, approved with **Approve the template** after **Read these first**; a pull request is **Open a pull request**.
