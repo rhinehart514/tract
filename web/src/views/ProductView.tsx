@@ -748,8 +748,9 @@ export function ProductView({
     );
 
   // A comment: its words, and one button that hands them to Claude.
+  // Its own gutter, like the inspector's sections: the panel runs edge to edge.
   const noteBody = (n: ArchNode) => (ask: (instruction: string, asked?: string) => void, working: boolean) => (
-    <div className="space-y-3">
+    <div className="space-y-3 px-4">
       <p className={cn("text-sm whitespace-pre-wrap", n.label === NEW_LABEL.note ? "text-muted-foreground" : "text-foreground")}>{n.label === NEW_LABEL.note ? "Empty comment" : n.label}</p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" disabled={working || n.label === NEW_LABEL.note} onClick={() => ask(`A comment on "${labelOf(n.on ?? "")}" says: "${n.label}". Do what it asks, or answer it, using the board, the facts and the code. Change the board or suggest copy if that's what it takes.`, n.label)}>
@@ -1764,7 +1765,8 @@ export function ProductView({
     );
   };
 
-  const canvasDim = dim;
+  // Thinking quiets the numbers: number cards fade back so comments and values lead. A lens (G) wins.
+  const canvasDim = dim ?? (think ? new Set(prod.nodes.filter((n) => n.kind !== "number").map((n) => n.id).concat(widgetItems.map((w) => w.id))) : null);
 
   // What floats over the selection: the actions you'd otherwise have to know the keys for.
   const selectionBar = (ids: string[]) => {

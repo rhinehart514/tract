@@ -433,19 +433,50 @@ export function FreeCanvas({
   };
 
   // Frame what's selected: a new frame around it, named so you can rename it.
+  // When the selected cards are spread out with other cards between them, the frame would take those in
+  // too: the selected cards are gathered into a new frame of their own, right of the board, instead.
   const frameSelection = () => {
     const list = items.filter((i) => sel.has(i.id));
     if (!list.length || !onFrames) return;
     const rs = list.map(rect);
-    const x0 = Math.min(...rs.map((r) => r.x)) - FRAME_PAD;
-    const y0 = Math.min(...rs.map((r) => r.y)) - FRAME_PAD;
-    const x1 = Math.max(...rs.map((r) => r.x + r.w)) + FRAME_PAD;
-    const y1 = Math.max(...rs.map((r) => r.y + r.h)) + FRAME_PAD;
+    let x0 = Math.min(...rs.map((r) => r.x)) - FRAME_PAD;
+    let y0 = Math.min(...rs.map((r) => r.y)) - FRAME_PAD;
+    let x1 = Math.max(...rs.map((r) => r.x + r.w)) + FRAME_PAD;
+    let y1 = Math.max(...rs.map((r) => r.y + r.h)) + FRAME_PAD;
+    const others = items.filter((i) => !sel.has(i.id)).map(rect);
+    const moves: Record<string, [number, number]> = {};
+    if (others.some((r) => r.x < x1 && r.x + r.w > x0 && r.y < y1 && r.y + r.h > y0)) {
+      const gap = 28;
+      const right = Math.max(...items.map((i) => rect(i)).map((r) => r.x + r.w), ...frames.map((f) => f.at[0] + f.size[0]));
+      x0 = Math.round(right + 120);
+      y0 = Math.round(Math.min(...rs.map((r) => r.y)) - FRAME_PAD);
+      const across = Math.min(3, list.length);
+      let x = x0 + FRAME_PAD;
+      let y = y0 + FRAME_PAD;
+      let rowH = 0;
+      x1 = x;
+      list.forEach((it, i) => {
+        const r = rect(it);
+        if (i > 0 && i % across === 0) {
+          x = x0 + FRAME_PAD;
+          y += rowH + gap;
+          rowH = 0;
+        }
+        moves[it.id] = [Math.round(x), Math.round(y)];
+        x += r.w + gap;
+        x1 = Math.max(x1, x - gap);
+        rowH = Math.max(rowH, r.h);
+      });
+      x1 += FRAME_PAD;
+      y1 = y + rowH + FRAME_PAD;
+    }
     let n = frames.length + 1;
     while (frames.some((f) => f.id === `frame-${n}`)) n++;
     const id = `frame-${n}`;
-    onFrames([...frames, { id, label: `Frame ${n}`, at: [Math.round(x0), Math.round(y0)], size: [Math.round(x1 - x0), Math.round(y1 - y0)] }], {});
+    onFrames([...frames, { id, label: `Frame ${n}`, at: [Math.round(x0), Math.round(y0)], size: [Math.round(x1 - x0), Math.round(y1 - y0)] }], moves);
     setRenaming(id);
+    // Gathered somewhere new: follow them there once the frame is on the board.
+    if (Object.keys(moves).length) setFollow(id);
   };
 
   // Bring one card to the middle at full size (the catch-up pass walks the board this way).
@@ -455,6 +486,18 @@ export function FreeCanvas({
     if (!el || !it) return;
     goTo({ k: 1, x: el.clientWidth / 2 - it.at[0] - wOf(it) / 2, y: el.clientHeight / 2.6 - it.at[1] });
   };
+  // A frame to bring into view as soon as it's on the board (cards just gathered into it).
+  const [follow, setFollow] = useState<string | null>(null);
+  useEffect(() => {
+    if (!follow) return;
+    const f = frames.find((x) => x.id === follow);
+    const el = box.current;
+    if (!f || !el) return;
+    const room = el.clientHeight - fitTop - barRoom;
+    const k = clampK(Math.min(1, (el.clientWidth - 160) / f.size[0], (room - 60) / (f.size[1] + 40)));
+    goTo({ k, x: (el.clientWidth - f.size[0] * k) / 2 - f.at[0] * k, y: fitTop + Math.max(30, (room - f.size[1] * k) / 2) - f.at[1] * k });
+    setFollow(null);
+  }, [follow, frames, fitTop, barRoom, goTo]);
   // Bring a frame into the middle of the view, as big as fits (never past 100%), and select it. False
   // when the frame isn't on the board yet (a fork that's still landing).
   const focusFrame = (id: string): boolean => {
@@ -915,12 +958,40 @@ export function FreeCanvas({
   const linked = new Set(far || g ? [] : wires.filter(litOf).flatMap((w) => [w.from, w.to]));
   const compact = faces && view.k < READABLE;
   // Where Claude's cursor sits: on the first card it's working on, else the middle of the view.
+  // A card's box as drawn: zoomed out, its face is drawn at screen size and can run wider than its box.
+  const drawn = (i: FreeItem) => {
+    const r = rect(i);
+    return faces && view.k < READABLE ? { ...r, w: Math.max(r.w, (FACE_W + 34) / view.k) } : r;
+  };
+  // Whether a bar over [x, x + w) sitting on top of `top` would cover a card that isn't one of `mine`.
+  const barBlocked = (x: number, top: number, w: number, mine: ReadonlySet<string>): boolean => {
+    const h = 48 / view.k;
+    return items.some((i) => {
+      if (mine.has(i.id)) return false;
+      const r = drawn(i);
+      return r.x < x + w && r.x + r.w > x && r.y < top && r.y + r.h > top - h;
+    });
+  };
+  // The hover bar goes under its card when a card sits just above it.
+  const hovered = pointerOn ? byId.get(pointerOn) : undefined;
+  // Above the card when that's clear, else beside it on the right, else below.
+  const hoverPlace: "above" | "side" | "below" = hovered
+    ? (() => {
+        const r = drawn(hovered);
+        const mine = new Set([hovered.id]);
+        if (!barBlocked(r.x + r.w / 2 - 90 / view.k, r.y, 180 / view.k, mine)) return "above";
+        if (!barBlocked(r.x + r.w + 8 / view.k, r.y + 44 / view.k, 180 / view.k, mine)) return "side";
+        return "below";
+      })()
+    : "above";
   const claudeAt = (() => {
     if (!claude) return null;
     const it = claude.on.map((id) => byId.get(id)).find(Boolean);
     if (it) {
+      // Outside the card's top left corner, pointing at it, its name tag to the left: never over its words,
+      // however wide the card draws when zoomed out.
       const r = rect(it);
-      return { x: r.x + r.w - 18, y: r.y + 22 };
+      return { x: r.x + 2, y: r.y + 2 };
     }
     return { x: (size.w / 2 - view.x) / view.k, y: (size.h / 2.5 - view.y) / view.k };
   })();
@@ -1188,7 +1259,7 @@ export function FreeCanvas({
                     <>
                       {/* The card stays (its size, its button, its name for assistive tech); its face shows at screen size on top. */}
                       <div className="opacity-0">{renderCard(it.id)}</div>
-                      <CompactFace label={it.label} figure={figureOf?.(it.id) ?? null} face={faceOf?.(it.id) ?? null} k={view.k} w={r.w} h={r.h} room={room.get(it.id) ?? null} on={on} />
+                      <CompactFace label={it.label} figure={figureOf?.(it.id) ?? null} face={faceOf?.(it.id) ?? null} k={view.k} w={r.w} h={r.h} room={room.get(it.id) ?? null} on={on} note={it.kind === "note"} />
                       {compactCorner?.(it.id)}
                     </>
                   ) : (
@@ -1263,11 +1334,11 @@ export function FreeCanvas({
               >
                 {/* Screen size at any zoom: the counter-scale sits on its own layer, because the
                     motion above owns this element's scale for the pop in and out. */}
-                <span className="flex origin-top-left items-start" style={{ transform: `scale(${1 / Math.max(view.k, 0.3)})` }}>
-                  <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" className="drop-shadow-sm">
+                <span className="flex origin-top-left flex-row-reverse items-end" style={{ transform: `scale(${1 / Math.max(view.k, 0.3)}) translate(-100%, -100%)` }}>
+                  <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" className="rotate-180 drop-shadow-sm">
                     <path d="M2 1.5 L15 8 L9 9.5 L6.5 16 Z" className="stroke-background" style={{ fill: claude.color ?? "var(--claude)" }} strokeWidth="1.5" strokeLinejoin="round" />
                   </svg>
-                  <span className="mt-3 -ml-1 rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-background shadow-card" style={{ background: claude.color ?? "var(--claude)" }}>{claude.label}</span>
+                  <span className="mb-3 -mr-1 rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-background shadow-card" style={{ background: claude.color ?? "var(--claude)" }}>{claude.label}</span>
                 </span>
               </motion.div>
             )}
@@ -1285,8 +1356,16 @@ export function FreeCanvas({
             // Above the selection; when a frame's name sits just above it, above the name instead.
             const under = frames.filter((f) => f.at[0] < right && f.at[0] + f.size[0] > left && f.at[1] <= y && y - f.at[1] < 56 / view.k);
             const top = under.length ? Math.min(y, ...under.map((f) => f.at[1] - 26)) : y;
+            // A card just above would sit under the bar: then beside the selection on the right, else below it.
+            const bottom = Math.max(...rs.map((r) => r.y + r.h));
+            const drawnRight = Math.max(...items.filter((i) => sel.has(i.id)).map((i) => drawn(i)).map((r) => r.x + r.w));
+            const at = !barBlocked(x - half, top, half * 2, sel) ? "above" : !barBlocked(drawnRight + 12 / view.k, y + 44 / view.k, half * 2, sel) ? "side" : "below";
+            const style =
+              at === "side"
+                ? { left: drawnRight, top: y, transform: `translate(${12 / view.k}px, 0) scale(${1 / view.k})`, transformOrigin: "0% 0%" }
+                : { left: x, top: at === "below" ? bottom : top, transform: at === "below" ? `translate(-50%, ${12 / view.k}px) scale(${1 / view.k})` : `translate(-50%, calc(-100% - ${12 / view.k}px)) scale(${1 / view.k})`, transformOrigin: at === "below" ? "50% 0%" : "50% 100%" };
             return (
-              <div ref={measureBar} data-bar className="absolute z-card-drag" style={{ left: x, top, transform: `translate(-50%, calc(-100% - ${12 / view.k}px)) scale(${1 / view.k})`, transformOrigin: "50% 100%" }} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+              <div ref={measureBar} data-bar className="absolute z-card-drag" style={style} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
                 {selectionBar(selected)}
               </div>
             );
@@ -1298,11 +1377,16 @@ export function FreeCanvas({
             const r = rect(it);
             const content = hoverBar(pointerOn);
             if (!content) return null;
+            const at = hoverPlace;
             return (
               <div
                 data-bar
                 className="absolute z-card-drag"
-                style={{ left: r.x + r.w / 2, top: r.y, transform: `translate(-50%, calc(-100% - ${6 / view.k}px)) scale(${1 / view.k})`, transformOrigin: "50% 100%" }}
+                style={
+                  at === "side"
+                    ? { left: drawn(it).x + drawn(it).w, top: r.y, transform: `translate(${8 / view.k}px, 0) scale(${1 / view.k})`, transformOrigin: "0% 0%" }
+                    : { left: r.x + r.w / 2, top: at === "below" ? r.y + r.h : r.y, transform: at === "below" ? `translate(-50%, ${6 / view.k}px) scale(${1 / view.k})` : `translate(-50%, calc(-100% - ${6 / view.k}px)) scale(${1 / view.k})`, transformOrigin: at === "below" ? "50% 0%" : "50% 100%" }
+                }
                 onPointerEnter={() => enterCard(pointerOn)}
                 onPointerLeave={leaveCard}
                 onPointerDown={(e) => e.stopPropagation()}
@@ -1363,7 +1447,8 @@ function CardShell({ id, x, y, w, held, className, face, onPointerDown, onPointe
 // set at screen size so the text stays legible however far out. The face may grow past the card's
 // own box into the empty board beside and under it (never onto the next card), so a short name
 // reads whole and a longer one wraps to two lines.
-function CompactFace({ label, figure, face, k, w, h, room, on }: { label: string; figure: string | null; face: CardFace | null; k: number; w: number; h: number; room: { w: number; h: number } | null; on: boolean }) {
+// `note`: a person's comment keeps its warm paper at every zoom, as it has up close.
+function CompactFace({ label, figure, face, k, w, h, room, on, note = false }: { label: string; figure: string | null; face: CardFace | null; k: number; w: number; h: number; room: { w: number; h: number } | null; on: boolean; note?: boolean }) {
   // On screen: at least the card's own box (a copy card is as wide as its frame, so its badge stays on its corner); at most a readable width and three 16px lines, within
   // the room it has. In between, as big as the name needs. A picture or logo sits to the left.
   const pic = face?.image ?? face?.logo ?? null;
@@ -1380,8 +1465,9 @@ function CompactFace({ label, figure, face, k, w, h, room, on }: { label: string
     <div
       aria-hidden="true"
       className={cn(
-        "pointer-events-none absolute top-0 left-0 z-raised overflow-hidden bg-background shadow-card",
-        shape === "pill" ? "rounded-[999px]" : shape === "bubble" ? "rounded-[14px_14px_14px_4px]" : shape === "statement" ? "rounded-[6px] border-l-[3px] border-foreground" : "rounded-panel",
+        "pointer-events-none absolute top-0 left-0 z-raised overflow-hidden shadow-card",
+        note ? "bg-(--note) text-(--note-ink)" : "bg-background",
+        note ? "rounded-[4px_4px_4px_14px]" : shape === "pill" ? "rounded-[999px]" : shape === "bubble" ? "rounded-[14px_14px_14px_4px]" : shape === "statement" ? "rounded-[6px] border-l-[3px] border-foreground" : "rounded-panel",
         on && "ring-2 ring-selection",
       )}
     >
