@@ -2,7 +2,7 @@
 // when a person says yes.
 
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +10,9 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { createApp } from "../src/server/http.ts";
+import { buildServer } from "../src/mcp/server.ts";
+import { readPolicy } from "../src/canvas/runner.ts";
+import { ORIGIN_WORDS, originOf, PULLED_BY } from "../src/core/outcomes.ts";
 import { memoryStore } from "../src/shared/store.ts";
 import { stopHost } from "../src/shared/storehost.ts";
 import { confirmAtKeyboard, NO_KEYBOARD } from "../src/shared/keyboard.ts";
@@ -255,5 +258,82 @@ describe("undoing one agent change", () => {
     await gtm.undoRun("strelva", "run-e");
     await gtm.undoRun("strelva", "run-d");
     expect((await board()).nodes.some((n) => n.id === "pod-d")).toBe(false);
+  });
+});
+
+describe("results a person can say aren't real", () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const signup = (by: string, ref: string) => gtm.recordOutcome({ product: "strelva", ref, kind: "signup", value: 1, currency: null, observedAt: today, source: "PostHog", sourceRef: `${by}:${ref}:${Math.random()}`, key: null, event: null, createdBy: by });
+
+  it("says where each came from, and the bet's count says how many an agent recorded", async () => {
+    await gtm.assets.save("strelva", "launch", { kind: "post", title: "Launch", body: "We launched." });
+    await gtm.truth.setBet("strelva", { stage: "testing", says: "Agencies sign up", test: { by: "2027-06-01", pass: "30 sign-ups" }, primary: "Sign-ups", count: null, log: [{ on: today, stage: "testing", why: "" }] });
+    await signup(PULLED_BY, "launch");
+    await signup("Claude Code", "launch");
+    await signup("you", "launch");
+    const r = await gtm.results("strelva");
+    expect(r.outcomes.map((o) => ORIGIN_WORDS[originOf(o)])).toEqual(["pulled from a tool", "recorded by an agent", "added by a person"]);
+    const ws = await gtm.workspace("strelva");
+    expect(ws.betCount?.n).toBe(3);
+    expect(ws.betCount?.agents).toBe(1);
+  });
+
+  it("Not real takes one out of every count, over HTTP only, and Real puts it back", async () => {
+    await gtm.assets.save("strelva", "launch", { kind: "post", title: "Launch", body: "We launched." });
+    const forged = (await signup("Some Agent", "launch")).outcome;
+    await signup(PULLED_BY, "launch");
+    expect((await gtm.results("strelva")).byAsset.launch?.outcomes).toBe(2);
+    const app = createApp(gtm, null, null, { key: KEY, port: PORT });
+    const post = (path: string) => app.request(`${BASE}${path}`, { method: "POST", headers: { "x-tract-key": KEY } });
+    expect((await post(`/api/products/strelva/results/${forged.id}/not-real`)).status).toBe(200);
+    expect((await gtm.results("strelva")).byAsset.launch?.outcomes).toBe(1);
+    expect((await gtm.workspace("strelva")).recentResults.some((o) => o.id === forged.id)).toBe(false);
+    expect((await gtm.outcomes.list("strelva", { removed: true })).find((o) => o.id === forged.id)?.removedAt).toBeTruthy();
+    expect((await gtm.truth.yeses.list("strelva", "outcome")).map((y) => [y.subject, y.print, y.by])).toEqual([[String(forged.id), "not_real", "app"]]);
+    expect((await post(`/api/products/strelva/results/${forged.id}/real`)).status).toBe(200);
+    expect((await gtm.results("strelva")).byAsset.launch?.outcomes).toBe(2);
+  });
+
+  it("an agent can't record a result as a person's or as Tract's own pull", async () => {
+    const server = buildServer(gtm) as unknown as { _registeredTools: Record<string, { handler: (a: Record<string, unknown>) => Promise<{ structuredContent?: { outcome: { createdBy: string } } }> }> };
+    const record = (agent: string, ref: string) => server._registeredTools.record_outcome?.handler({ product: "strelva", ref, kind: "signup", value: 1, observed_at: today, source: "PostHog", source_ref: `x:${ref}`, agent });
+    expect((await record("you", "a"))?.structuredContent?.outcome.createdBy).toBe("an agent");
+    expect((await record(PULLED_BY, "b"))?.structuredContent?.outcome.createdBy).toBe("an agent");
+    process.env.TRACT_MCP_RUN = "results";
+    try {
+      expect((await record("claude", "c"))?.structuredContent?.outcome.createdBy).toBe(PULLED_BY);
+    } finally {
+      delete process.env.TRACT_MCP_RUN;
+    }
+    // And no MCP tool removes one.
+    expect(Object.keys(server._registeredTools).filter((n) => /remove|not_real|delete/.test(n) && /outcome|result/.test(n))).toEqual([]);
+  });
+});
+
+describe("what a board run may read", () => {
+  const home = mkdtempSync(join(tmpdir(), "tract-home-"));
+  const repo = join(home, "code", "app");
+  mkdirSync(repo, { recursive: true });
+  const policy = readPolicy(repo, home);
+
+  it("reads the product's repo, its code and docs", () => {
+    expect(policy("Read", { file_path: join(repo, "src/index.ts") })).toBeNull();
+    expect(policy("Read", { file_path: "README.md" })).toBeNull();
+    expect(policy("Grep", { pattern: "price", path: repo })).toBeNull();
+    expect(policy("Glob", { pattern: "**/*.md" })).toBeNull();
+  });
+
+  it("never reads outside the repo, the home folder, ~/.ssh or a secret inside the repo", () => {
+    expect(policy("Read", { file_path: join(home, ".ssh", "id_ed25519") })).toMatch(/outside the product's repo/);
+    expect(policy("Read", { file_path: "../../.zshrc" })).toMatch(/outside/);
+    expect(policy("Grep", { pattern: "x", path: home })).toMatch(/outside/);
+    expect(policy("Read", { file_path: join(repo, ".env") })).toMatch(/secret/);
+    expect(policy("Read", { file_path: join(repo, ".env.local") })).toMatch(/secret/);
+    expect(policy("Read", { file_path: join(repo, "certs", "server.pem") })).toMatch(/secret/);
+    expect(policy("Read", { file_path: join(repo, ".aws", "credentials") })).toMatch(/secret/);
+    expect(policy("Glob", { pattern: "**/.env*" })).toMatch(/secrets/);
+    expect(policy("Grep", { pattern: "KEY", glob: "*.pem" })).toMatch(/secrets/);
+    // A repo that is the home folder reads nothing.
+    expect(readPolicy(home, home)("Read", { file_path: join(home, "notes.md") })).toMatch(/home folder/);
   });
 });
