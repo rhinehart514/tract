@@ -38,6 +38,8 @@ import { Above, AboveLine, BAR_INPUT, type Command } from "./board/Bar";
 import { rebase } from "@core/architecture.ts";
 import type { AgentRequest, ArchNode, Architecture, BoardFrame, Asset, AssetKind, BoardChange, GtmChecks, NodeKind, Offer, Snapshot, Workspace } from "@core/types.ts";
 import { FRAME_VALUES, isRefKind } from "@core/types.ts";
+import { firstLayout } from "@core/layout.ts";
+import { FIRST_LAYOUT } from "@core/boardops.ts";
 import { PlacePanel, type Placed } from "./story/lens/Place";
 import { RippleReview } from "./story/lens/RippleReview";
 import { lensLabel } from "./story/lens";
@@ -175,7 +177,7 @@ export function ProductView({
   view?: PanelView;
   onView?: (v: PanelView) => void;
   // The edited board, and the board it was made on.
-  onChange: (a: Architecture, base: Architecture) => Promise<void>;
+  onChange: (a: Architecture, base: Architecture, why?: string) => Promise<void>;
   // The board's own trouble (a refused save, a .tract file that won't load), shown on the
   // same line as this view's errors.
   wsError: string | null;
@@ -238,10 +240,12 @@ export function ProductView({
   // The bet's detail (its card in the Claude tab), opened from the bet's widget or "By hand", and
   // open once you've just written one.
   const [betOpen, setBetOpen] = useState(false);
-  const [hadBet, setHadBet] = useState(Boolean(ws.bet?.says));
-  if (Boolean(ws.bet?.says) !== hadBet) {
-    setHadBet(Boolean(ws.bet?.says));
-    if (ws.bet?.says) setBetOpen(true);
+  // A bet is whole once it has its words, its date and its stop number; until then the sentence stays open.
+  const betWhole = Boolean(ws.bet?.says && ws.bet.test?.by && ws.bet.test.pass);
+  const [hadBet, setHadBet] = useState(betWhole);
+  if (betWhole !== hadBet) {
+    setHadBet(betWhole);
+    if (betWhole) setBetOpen(true);
   }
 
   // What's selected on the canvas: one card (its id is in the address) or several.
@@ -344,7 +348,16 @@ export function ProductView({
   };
   const races = useRaces(ws.product, onReload, setError, serverStep);
   // A frame forked with one value changed (its step undoes like a race's), and shipped through its drawer.
-  const frameShip = useFrameShip({ ws, onReload, onError: setError, onStep: serverStep, onFocus: (id) => canvas.current?.focus(id) });
+  // A fork's new frame, waiting to be on the board so it can be brought into view and selected.
+  const [frameToShow, setFrameToShow] = useState<string | null>(null);
+  const frameShip = useFrameShip({ ws, onReload, onError: setError, onStep: serverStep, onFocusFrame: setFrameToShow });
+  useEffect(() => {
+    if (!frameToShow) return;
+    const t = window.setTimeout(() => {
+      if (canvas.current?.focusFrame(frameToShow)) setFrameToShow(null);
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [frameToShow, ws.architecture.frames]);
   // A toast says what changed, with Undo; a quiet edit (a move, a rename) takes any toast
   // away, so an Undo button only ever undoes the latest edit.
   // `from`: the board this edit replaces, when it isn't the one on screen (going back from a replay).
@@ -509,6 +522,19 @@ export function ProductView({
     commit({ ...prod, ...(frames.length ? { frames } : {}), nodes: prod.nodes.map((n) => (cards[n.id] ? { ...n, at: cards[n.id] } : n)) }, "Tidied the board");
     const widgetMoves = Object.fromEntries(Object.entries(moves).filter(([id]) => isWidget(id)));
     if (Object.keys(widgetMoves).length) moveWidgets(widgetMoves);
+  };
+
+  // The first time a board with no frames opens: its cards go into the frames they belong in, the promise
+  // first (core/layout.ts firstLayout). It's quiet: no toast, since the person didn't do it, and Activity
+  // credits Tract. ⌘Z still takes it back as one step.
+  const firstLayoutNow = () => {
+    const kinds = new Map(ws.subjects.map((x) => [x.id, x.kind]));
+    const r = firstLayout(prod, (id) => kinds.get(id), { promise: Boolean(offer?.primaryPromise.trim()) });
+    const next: Architecture = { ...prod, frames: r.frames, nodes: [...r.added, ...prod.nodes.map((n) => (r.at[n.id] ? { ...n, at: r.at[n.id] } : n))] };
+    setHistory((h) => ({ undos: [...h.undos.slice(-49), { id: nextEntry(), before: prod, after: next, said: "Laid out the board", at: clock() }], redos: [] }));
+    // Board widgets nobody has placed sit right of the board, so they follow the new frames on their own.
+    void onChange(next, prod, FIRST_LAYOUT);
+    requestAnimationFrame(() => requestAnimationFrame(() => canvas.current?.fit()));
   };
 
   // Claude's last change: keep it (the marks go solid), or undo it in one click; your own
@@ -1036,6 +1062,11 @@ export function ProductView({
     { id: "talk", label: "Conversation", run: () => setPop("talk") },
     { id: "note", label: "New comment", keys: "N", run: () => canvas.current?.place("note") },
     { id: "tidy", label: "Tidy into frames", run: () => canvas.current?.tidy() },
+    // Fork and Ship, by frame: the same as the controls over each frame's name.
+    ...(prod.frames ?? []).flatMap((f) => [
+      { id: `fork-frame-${f.id}`, label: `Fork the frame “${f.label}”: a copy beside it to try a different promise, price or offer`, run: () => frameShip.fork(f.id) },
+      { id: `ship-frame-${f.id}`, label: `Ship the frame “${f.label}”: save it to the file or open a pull request`, run: () => frameShip.setOpen(f.id) },
+    ]),
     ...(ws.pages.length > 1 ? [{ id: "compare", label: "Compare GTMs", run: () => setComparing(true) }] : []),
     { id: "history", label: "History: undo to any point", run: () => setHistoryOpen(true) },
     { id: "overview", label: "Overview: zoom out to each frame's totals", keys: "⌘−", run: () => canvas.current?.overview() },
@@ -1577,6 +1608,11 @@ export function ProductView({
   // frames" does it by hand.
   const unsorted = wide && !replay && !catchingUp && !picturing && prod.nodes.length > 3 && !(prod.frames ?? []).length;
   const layoutKey = `tract:laid-out:${ws.product}`;
+  // The newest firstLayoutNow, for the timer below (it reads the board as it is when it fires).
+  const laysOut = useRef(firstLayoutNow);
+  useEffect(() => {
+    laysOut.current = firstLayoutNow;
+  });
   useEffect(() => {
     if (!unsorted) return;
     const key = layoutKey;
@@ -1596,7 +1632,7 @@ export function ProductView({
       } catch {
         return;
       }
-      canvas.current.tidy();
+      laysOut.current();
     }, 400);
     return () => window.clearTimeout(t);
   }, [unsorted, layoutKey]);
@@ -1913,7 +1949,7 @@ export function ProductView({
             bet is its own start, below. */}
         {claudeScope.length === 0 && !editingBet && start && <StartHere product={ws.product} items={ws.waiting} bet={bet} proposal={ws.countProposal} actions={gateActions} onChanged={onReload} onOpen={openInbox} onInbox={() => setChecksOpen(true)} />}
         {claudeScope.length === 0 &&
-          (bet && !editingBet && (bet.says || bet.test?.pass) ? (
+          (bet && !editingBet && betWhole ? (
             // The bet's glance is its widget on the board; its detail opens here on demand, once.
             betOpen ? (
               <section aria-label="Bet detail" className="space-y-1.5">
@@ -1945,7 +1981,15 @@ export function ProductView({
                   <p className="text-xs text-muted-foreground">Or write your own below.</p>
                 </div>
               )}
-              <BetSentence key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} onSaved={onReload} />
+              <BetSentence
+                key={`${ws.product}/${ws.page}`}
+                product={ws.product}
+                bet={bet}
+                onSaved={(done) => {
+                  onReload();
+                  if (done) setEditingBet(false);
+                }}
+              />
               {editingBet && (
                 <Button size="sm" variant="ghost" onClick={() => setEditingBet(false)}>
                   Done
@@ -2356,7 +2400,7 @@ export function ProductView({
           <InboxDeck product={ws.product} items={queue} bet={bet} onChanged={onReload} actions={gateActions} />
         </section>
         <div className="border-b border-border px-4 py-3">
-          <BetSentence key={ws.product} product={ws.product} bet={bet} onSaved={onReload} />
+          <BetSentence key={ws.product} product={ws.product} bet={bet} onSaved={() => onReload()} />
         </div>
         {/* A bet under test is counted on its card, on a phone too: "Count it" in the deck brings you here. */}
         {bet?.stage === "testing" && bet.says && (

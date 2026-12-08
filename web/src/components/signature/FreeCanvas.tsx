@@ -53,7 +53,7 @@ type Gesture =
 
 const CARD_W = 260;
 // What the page can ask the canvas to do from its bar or its commands.
-export type CanvasHandle = { tidy: () => void; fit: () => void; place: (kind: NodeKind) => void; frame: () => void; focus: (id: string) => void; overview: () => void; zoom: () => number; renameFrame: (id: string) => void };
+export type CanvasHandle = { tidy: () => void; fit: () => void; place: (kind: NodeKind) => void; frame: () => void; focus: (id: string) => void; focusFrame: (id: string) => boolean; overview: () => void; zoom: () => number; renameFrame: (id: string) => void };
 // What was right-clicked: a card, a frame, or the empty board at a point.
 export type ContextTarget = { kind: "card"; id: string } | { kind: "frame"; id: string } | { kind: "board"; at: [number, number] };
 // One plain, calm line per kind of wire: a value to the copy that uses it (solid), a fact to what it
@@ -455,6 +455,18 @@ export function FreeCanvas({
     if (!el || !it) return;
     goTo({ k: 1, x: el.clientWidth / 2 - it.at[0] - wOf(it) / 2, y: el.clientHeight / 2.6 - it.at[1] });
   };
+  // Bring a frame into the middle of the view, as big as fits (never past 100%), and select it. False
+  // when the frame isn't on the board yet (a fork that's still landing).
+  const focusFrame = (id: string): boolean => {
+    const el = box.current;
+    const f = frames.find((x) => x.id === id);
+    if (!el || !f) return false;
+    const room = el.clientHeight - fitTop - barRoom;
+    const k = clampK(Math.min(1, (el.clientWidth - 160) / f.size[0], (room - 60) / (f.size[1] + 40)));
+    goTo({ k, x: (el.clientWidth - f.size[0] * k) / 2 - f.at[0] * k, y: fitTop + Math.max(30, (room - f.size[1] * k) / 2) - f.at[1] * k });
+    setPickedFrame(id);
+    return true;
+  };
   // The overview: zoomed out far enough that each frame reads as its totals.
   const overview = () => {
     const el = box.current;
@@ -466,7 +478,7 @@ export function FreeCanvas({
     const k = clampK(Math.min(FAR - 0.05, (el.clientWidth - 96) / (x1 - x0), (el.clientHeight - 200) / (y1 - y0)));
     goTo({ k, x: (el.clientWidth - (x1 - x0) * k) / 2 - x0 * k, y: Math.max(80, (el.clientHeight - (y1 - y0) * k) / 2) - y0 * k });
   };
-  useImperativeHandle(handle, () => ({ tidy, fit: () => fitTo(items), place: (kind) => setTool({ t: "place", kind }), frame: frameSelection, focus: focusCard, overview, zoom: () => viewNow.current.k, renameFrame: (id) => setRenaming(id) }));
+  useImperativeHandle(handle, () => ({ tidy, fit: () => fitTo(items), place: (kind) => setTool({ t: "place", kind }), frame: frameSelection, focus: focusCard, focusFrame, overview, zoom: () => viewNow.current.k, renameFrame: (id) => setRenaming(id) }));
   const lastK = useRef(view.k);
   useEffect(() => {
     if ((lastK.current < FAR) !== (view.k < FAR)) onZoomChange?.(view.k);
@@ -1003,7 +1015,9 @@ export function FreeCanvas({
                       if (e.key === "Enter") e.currentTarget.blur();
                       if (e.key === "Escape") setRenaming(null);
                     }}
-                    className="absolute -top-6 left-0 h-5 w-56 rounded-[4px] bg-background px-1 text-xs text-foreground ring-1 ring-selection outline-none"
+                    // Reads at screen size however far out you are, like the name it replaces.
+                    style={{ transform: `scale(${ls})` }}
+                    className="absolute bottom-full left-0 mb-1.5 h-8 w-72 origin-bottom-left rounded-item bg-background px-2 text-sm text-foreground shadow-float ring-2 ring-selection outline-none"
                   />
                 ) : (
                   <button

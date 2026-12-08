@@ -18,8 +18,8 @@ let saves = 0;
 const nextSave = () => ++saves;
 const lastSave = () => saves;
 
-type Save = { product: string; architecture: Architecture; base: Architecture; rev: string };
-type Batch = { product: string; rev: string; ops: BoardOp[]; run?: Promise<Workspace> };
+type Save = { product: string; architecture: Architecture; base: Architecture; rev: string; why?: string };
+type Batch = { product: string; rev: string; ops: BoardOp[]; why?: string; run?: Promise<Workspace> };
 
 export function useWorkspace(product: string | null) {
   const qc = useQueryClient();
@@ -38,19 +38,19 @@ export function useWorkspace(product: string | null) {
   const mutation = useMutation({
     mutationKey: keys.save(product ?? ""),
     // Waits for the save before it; runs even if that one failed.
-    mutationFn: ({ product: p, architecture, base, rev }: Save) => {
+    mutationFn: ({ product: p, architecture, base, rev, why }: Save) => {
       const ops = diffOps(base, architecture);
       const waiting = next.current;
       if (waiting?.run && waiting.product === p) {
         waiting.ops.push(...ops);
         return waiting.run;
       }
-      const mine: Batch = { product: p, rev, ops };
+      const mine: Batch = { product: p, rev, ops, ...(why ? { why } : {}) };
       // Once it starts, later edits wait for the next save.
       const go = async (): Promise<Workspace> => {
         if (next.current === mine) next.current = null;
         if (!mine.ops.length) return api.workspace(mine.product);
-        const { result } = await api.ops(mine.product, { base: mine.rev, ops: mine.ops });
+        const { result } = await api.ops(mine.product, { base: mine.rev, ops: mine.ops, ...(mine.why ? { why: mine.why } : {}) });
         if (!result.ok) throw new Error(result.cards.length === 1 ? "That card was deleted meanwhile, so the edit didn't land." : `${result.cards.length} of those cards were deleted meanwhile, so the edit didn't land.`);
         return api.workspace(mine.product);
       };
@@ -85,9 +85,10 @@ export function useWorkspace(product: string | null) {
 
   const save = useCallback(
     // `base` is the board the edit was made on. Resolves once the server has it (or refused it).
-    (architecture: Architecture, base: Architecture): Promise<void> => {
+    // `why`: FIRST_LAYOUT for the board laying itself out on first open, which Activity credits to Tract.
+    (architecture: Architecture, base: Architecture, why?: string): Promise<void> => {
       if (!product || !ws) return Promise.resolve();
-      return mutateAsync({ product, architecture, base, rev: ws.rev }).then(
+      return mutateAsync({ product, architecture, base, rev: ws.rev, ...(why ? { why } : {}) }).then(
         () => undefined,
         () => undefined,
       );

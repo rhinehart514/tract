@@ -135,3 +135,67 @@ export const tidy = (board: Architecture, pinned: ReadonlySet<string> = new Set(
   }
   return { at, frames };
 };
+
+// A board's first look (a file with no frames yet): every card goes in the frame it belongs in, by what it
+// points at, so the board reads as the go-to-market at a glance instead of a pile. The promise leads, then
+// who buys, then the rest; a comment goes where what it's on goes. With a promise in the file and no card
+// for it, a promise card is added first in its frame. Frames sit side by side; tidy then packs each one.
+// `kindOf` is a subject's kind (audience, rival...), from the file. Pure.
+export interface FirstLayout extends Tidied {
+  // A card to add (the promise), already placed in its frame.
+  added: ArchNode[];
+}
+const GROUPS: { id: string; label: string }[] = [
+  { id: "promise", label: "What we promise" },
+  { id: "buyers", label: "Who buys" },
+  { id: "around", label: "Alternatives and partners" },
+  { id: "facts", label: "What's true" },
+  { id: "copy", label: "What we say" },
+  { id: "numbers", label: "What we count" },
+];
+export const firstLayout = (board: Architecture, kindOf: (subject: string) => string | undefined, o: { promise: boolean } = { promise: false }): FirstLayout => {
+  const byId = new Map(board.nodes.map((n) => [n.id, n]));
+  const groupOf = (n: ArchNode, seen = new Set<string>()): string => {
+    if (n.kind === "note" && n.on && !seen.has(n.id)) {
+      const t = byId.get(n.on);
+      if (t) return groupOf(t, seen.add(n.id));
+    }
+    if (n.kind === "named") {
+      const v = n.value ?? "";
+      if (v === "promise" || v === "price" || v === "offer") return "promise";
+      if (v.startsWith("fact:")) return "facts";
+      if (v.startsWith("subject:")) return kindOf(v.slice(8)) === "audience" ? "buyers" : "around";
+      return "promise";
+    }
+    if (n.kind === "fact") return "facts";
+    if (n.kind === "copy") return "copy";
+    if (n.kind === "number") return "numbers";
+    return "around";
+  };
+  const hasPromise = board.nodes.some((n) => n.kind === "named" && n.value === "promise");
+  const added: ArchNode[] = o.promise && !hasPromise ? [{ id: board.nodes.some((n) => n.id === "promise") ? "the-promise" : "promise", kind: "named", label: "", value: "promise" }] : [];
+  const nodes = [...added, ...board.nodes];
+  const groups = GROUPS.map((g) => ({ ...g, cards: nodes.filter((n) => groupOf(n) === g.id) })).filter((g) => g.cards.length);
+  // Each frame as wide as about three cards a row (fewer when it holds fewer), side by side.
+  const gap = 80;
+  // A frame's id never collides with a card's.
+  const taken = new Set(nodes.map((n) => n.id));
+  let x = 0;
+  const frames: BoardFrame[] = [];
+  const placed: ArchNode[] = [];
+  for (const g of groups) {
+    const widest = Math.max(...g.cards.map((n) => sizeOf(n)[0]));
+    const across = Math.min(3, Math.max(1, Math.ceil(Math.sqrt(g.cards.length))));
+    const w = Math.max(320, Math.round(across * widest + (across - 1) * DEFAULTS.gap + DEFAULTS.pad * 2));
+    frames.push({ id: taken.has(g.id) ? `${g.id}-frame` : g.id, label: g.label, at: [x, 0], size: [w, 160] });
+    // Every card starts at its frame's corner, unpinned; tidy packs them by their real size.
+    for (const n of g.cards) {
+      const card: ArchNode = { ...n, at: [x + DEFAULTS.pad, DEFAULTS.head] };
+      delete card.pinned;
+      placed.push(card);
+    }
+    x += w + gap;
+  }
+  const t = tidy({ ...board, frames, nodes: placed });
+  return { at: t.at, frames: t.frames, added: added.map((n) => ({ ...n, at: t.at[n.id] })) };
+};
