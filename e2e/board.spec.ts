@@ -295,7 +295,7 @@ test("a fact that lost its proof: ask Claude to fix it, or drop it", async ({ pa
     // Dropped, never deleted: it leaves the facts and keeps its history under `dropped`.
     const live = () => readFileSync(FILE, "utf8").split(/^dropped:/m);
     // Held a few seconds with Undo in the toast before it's sent.
-    await expect(page.getByText("Dropped", { exact: true })).toBeVisible();
+    await expect(page.getByText(/^Dropp(ing…|ed)$/)).toBeVisible();
     await expect.poll(() => fact.test(live()[0] ?? ""), { timeout: 12000 }).toBe(false);
     expect(fact.test(live()[1] ?? "")).toBe(true);
     await expect(row).toHaveCount(0, { timeout: 5000 });

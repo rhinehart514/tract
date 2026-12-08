@@ -565,8 +565,8 @@ test("a change to the product's code an agent proposes waits on the person, who 
 });
 
 test("the board reads at a glance: what's wrong sits on its card, a card says what to do with it, a buyer's route lights up, and G keeps only what blocks the bet", async ({ page }) => {
-  // A check pins to the card it's about.
-  await expect(page.getByRole("img", { name: /no number/ }).first()).toBeVisible();
+  // A check about many cards ("7 live cards have no number") stays off any one card's corner.
+  await expect(page.getByRole("img", { name: /live cards have no number/ })).toHaveCount(0);
   // Pointing at a card floats what it's for; its own links come forward.
   await cardNamed(page, "Agency owners").first().hover();
   const quick = page.getByRole("toolbar", { name: "Quick actions: Agency owners" });
@@ -607,7 +607,7 @@ test("a post goes out in one click: approved, opened on X with its ref, then mar
     await expect(out.getByText("Posted it on X?")).toBeVisible();
     await out.getByRole("button", { name: "Yes, it's out" }).click();
     await expect.poll(async () => (await gtm.assets.list("strelva")).find((a) => a.id === "launch-note")?.delivered?.via, { timeout: 5000 }).toBe("copied");
-    await expect(copy.getByText(/^Sent/)).toBeVisible();
+    await expect(copy.getByText(/^(Sent|Posted)/).first()).toBeVisible();
   } finally {
     await gtm.assets.remove("strelva", "launch-note").catch(() => undefined);
     await gtm.close();

@@ -177,7 +177,7 @@ screenshot. The `design-verdicts` skill does this.
   - a post's send buttons are `Approve and open X` (then `Yes, approve and open X` when a check needs vouching),
     and the `Did it go out` group with `Yes, it's out`; tests route x.com and bsky.app to an empty page;
   - decisions in the Inbox are held 6 seconds with Undo in the toast before they're sent: poll the file
-    with a longer timeout, or check the toast's words ("Dropped", "Accepted").
+    with a longer timeout, or check the toast's words ("Dropping…" then "Dropped", "Accepting…" then "Accepted").
 
 ## Where to put new knowledge
 
