@@ -281,6 +281,13 @@ create table agent_presence (product text not null, who text not null, cards tex
 create trigger agent_presence_changed after insert or update or delete on agent_presence for each statement execute function tract_changed();
 `;
 
+// Races on the board (src/truth/races.ts): each fork or keep, with the board and the copy as they were,
+// so the person can undo it with its copy, and an undone agent fork takes its copy with it. Not in
+// TABLES: an undo step isn't worth keeping across an import.
+const RACE_STEPS = `
+create table race_steps (product text not null, at text not null, by text not null, race text not null, said text not null default '', before text not null, after text not null, assets text not null default '{}', undone text, primary key (product, at));
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -292,4 +299,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 8, name: "portfolio rows", sql: PORTFOLIO_ROWS },
   { version: 9, name: "agent spend", sql: AGENT_SPEND },
   { version: 10, name: "agent presence", sql: PRESENCE },
+  { version: 11, name: "race steps", sql: RACE_STEPS },
 ];

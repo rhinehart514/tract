@@ -14,6 +14,7 @@ import { writtenOnly } from "../core/claimtext.ts";
 import { addressFingerprint, parseAnchor, readAnchor, type WebProof, type WebRead } from "./anchors.ts";
 import { applyByAgent, keepChange, listHistory, readProduction, undoAgent, writeProduction } from "./architecture.ts";
 import { addPage, listPages, openPage, removePage, renamePage } from "./pages.ts";
+import { sweepRaces } from "./races.ts";
 import { addSubjects, claimHistory, dropClaimVersion, findTract, mergeSubjectsIn, readDoc, readSubjects, readTruth, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, applyOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
 import { findSubject } from "../core/subjects.ts";
 import { aSubjectKind, type Subject } from "../core/types.ts";
@@ -581,7 +582,13 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     },
     applyByAgent: async (product, a, by, why, o) => applyByAgent(await fileOf(product), a, by, why, o),
     history: async (product) => listHistory(await fileOf(product)),
-    undo: async (product, at) => undoAgent(await fileOf(product), at),
+    async undo(product, at) {
+      const file = await fileOf(product);
+      undoAgent(file, at);
+      // A fork undone with its run takes the copy it made, and its race marks, with it.
+      await sweepRaces({ db, product, file });
+      return readProduction(file);
+    },
     keep: async (product, at) => keepChange(await fileOf(product), at),
     pages: async (product) => listPages(await fileOf(product)),
     openPage: async (product, id) => openPage(await fileOf(product), id),

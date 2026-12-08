@@ -28,6 +28,7 @@ import { checkStartable, expandHome, hookInstalled, installHook, startRepo } fro
 import { findRepos } from "./repos.ts";
 import { createLive } from "./live.ts";
 import { ASSET_KINDS, STAGES, RULE_KINDS } from "../core/types.ts";
+import { ARMS } from "../core/cards.ts";
 import { EVERY } from "../core/lists.ts";
 import { GtmError } from "../shared/errors.ts";
 import { serial } from "../shared/serial.ts";
@@ -584,7 +585,36 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       const b = c.req.valid("json");
       return c.json(await gtm.signal.dismiss(b.signalIds, b.reason));
     })
-    .post("/api/signals/:id/reopen", async (c) => c.json(await gtm.signal.reopen(id(c.req.param("id")))));
+    .post("/api/signals/:id/reopen", async (c) => c.json(await gtm.signal.reopen(id(c.req.param("id")))))
+
+    // Races on the board (src/truth/races.ts). The person forks a card or a group into arms beside it,
+    // keeps one arm (only here: no agent tool keeps an arm), and undoes either from the toast.
+    .post(
+      "/api/products/:product/races/fork",
+      valid("json", z.object({ cards: z.array(z.string().max(80)).min(1).max(12).optional(), frame: z.string().max(80).optional(), arms: z.number().int().min(1).max(3).default(1), name: z.string().max(60).default("") })),
+      async (c) => {
+        const P = c.req.param("product");
+        const b = c.req.valid("json");
+        if (!b.cards && !b.frame) throw new GtmError("Pick the cards to fork, or a frame.", 400, "nothing_to_fork");
+        await gtm.baseline(P);
+        const r = await gtm.races.fork(P, { what: b.cards ? { cards: b.cards } : { frame: b.frame ?? "" }, arms: b.arms, name: b.name, by: "you", why: "" });
+        await gtm.observe(P, "you", { lead: `Forked ${r.name}` });
+        return c.json({ race: r.race, step: r.step, said: `Forked ${r.name} into ${r.arms.map((a) => a.arm).join(", ")}`, workspace: await ws(P) });
+      },
+    )
+    .post("/api/products/:product/races/:race/keep", valid("json", z.object({ arm: z.enum(ARMS) })), async (c) => {
+      const P = c.req.param("product");
+      await gtm.baseline(P);
+      const r = await gtm.races.keep(P, c.req.param("race"), c.req.valid("json").arm);
+      await gtm.observe(P, "you", { lead: r.said });
+      return c.json({ step: r.step, said: r.said, workspace: await ws(P) });
+    })
+    .post("/api/products/:product/races/undo", valid("json", z.object({ step: z.string().max(40) })), async (c) => {
+      const P = c.req.param("product");
+      const r = await gtm.races.undo(P, c.req.valid("json").step);
+      await gtm.observe(P, "you", { lead: r.said });
+      return c.json({ said: r.said, workspace: await ws(P) });
+    });
 
   // The built web app. Hashed files under /assets never change, so they cache for a year;
   // index.html always revalidates so a new build shows on the next load. Any other path

@@ -7,10 +7,12 @@
 //   Live Signal ───SignalsDismissed───────────▶ Product Truth (rule proposal)
 //   Copy delivered (a reply sent) ─────────────▶ Live Signal (the finds it answers, answered)
 
-import { resolveCards } from "./core/cards.ts";
+import { resolveCards, type Arm } from "./core/cards.ts";
+import { countingFor, racesOf } from "./core/race.ts";
+import { forkCards, keepArm, undoRaceStep, type ForkInput, type ForkResult } from "./truth/races.ts";
 import { basename } from "node:path";
 import { checkpointsOf, checkpointWords, chanceShort, nextCheckpoint, paceInput, paceOf, paceWords, perWeek, primaryOf } from "./core/bet.ts";
-import { bindingOf, boundWords, countBet, countsItself, countsProducts, proposeBinding, type BoundCount, type CountProposal } from "./core/binding.ts";
+import { bindingOf, kindsOf, boundWords, countBet, countsItself, countsProducts, proposeBinding, type BoundCount, type CountProposal } from "./core/binding.ts";
 import { codeTools, codeToolsNow } from "./truth/codetools.ts";
 import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
 import { localDay } from "./core/dates.ts";
@@ -158,6 +160,13 @@ export interface Gtm {
   // items in one list, with the portfolio rows, read once.
   home(today?: string): Promise<{ products: PortfolioRow[]; decisions: Decision[] }>;
   close(): Promise<void>;
+  // Races on the board (src/truth/races.ts): fork a group into arms; keeping an arm, and undoing a
+  // person's fork or keep, are the person's alone.
+  races: {
+    fork(product: string, o: ForkInput): Promise<ForkResult>;
+    keep(product: string, race: string, arm: Arm): Promise<{ step: string; said: string }>;
+    undo(product: string, step: string): Promise<{ said: string }>;
+  };
 }
 
 // Every word that goes out, in the .tract file. Agents only suggest; a person approves,
@@ -1122,6 +1131,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         // How often each card changed today (since local midnight; Tract runs on the person's machine):
         // the cards that keep changing are the ones under-specified.
         heat: await activity.heat(product, new Date(new Date().setHours(0, 0, 0, 0)).toISOString()),
+        // Races on the open board: each arm's visits and sign-ups (or the bet's own kind) by ref, and who leads.
+        races: racesOf(architecture, totals, countingFor(kindsOf(bindingOf(offer.bet))), (id) => Boolean(copy.find((a) => a.id === id && (a.published || a.delivered)))),
       };
     },
 
@@ -1179,5 +1190,10 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       return { row: e.row, source: e.source, summary: { id: p.id, name: p.name, dir: p.dir, ...e.summary } };
     },
     close: () => db.close(),
+    races: {
+      fork: async (product, o) => forkCards({ db, product, file: await truth.fileOf(product) }, o),
+      keep: async (product, race, arm) => keepArm({ db, product, file: await truth.fileOf(product) }, race, arm),
+      undo: async (product, step) => undoRaceStep({ db, product, file: await truth.fileOf(product) }, step),
+    },
   };
 };

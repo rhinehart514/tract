@@ -657,6 +657,8 @@ export interface Workspace {
   // Every card on the open board as the read model resolves it (core/cards.ts): lens cards with their
   // object's words, copy with its frame's fit, numbers with their values.
   cards: import("./cards.ts").BoardCard[];
+  // Races on the open board (core/race.ts): each arm's cards and numbers, and the verdict in plain words.
+  races?: import("./race.ts").RaceView[];
   // Results recorded in the last 30 days, newest last (no people in them): what came back since you last looked.
   recentResults: import("./outcomes.ts").Outcome[];
   // The last pull of results, and what pulls spent in the last 24 hours against the daily ceiling.
