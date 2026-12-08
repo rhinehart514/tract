@@ -180,14 +180,19 @@ const ItemSchema = z.object({
   delivered: z.object({ via: z.enum(["gmail", "copied"]), on: z.string(), hash: z.string() }).optional(),
 });
 
+// The hint text older `tract init` runs wrote as the promise, buyer and offer. It reads as empty, so
+// no agent, brief or menu takes it for the product's words, and the next write clears it.
+const INIT_HINTS = new Set(["Replace with the one thing you want every buyer to remember.", "Who pays, in one line: role, size, situation.", "What they get and what it costs."]);
+const unhint = (s: string): string => (INIT_HINTS.has(s.trim()) ? "" : s);
+
 const DocSchema = z.object({
   tract: z.literal(1, { error: "tract: 1 is the only version so far" }),
   product: Slug,
   name: z.string().min(1),
   // The invariant: one primary promise per GTM. This is the product's; a GTM can set its own.
-  promise: z.string({ error: "promise must be one sentence: each GTM has exactly one promise" }),
-  buyer: z.string().default(""),
-  offer: z.string().default(""),
+  promise: z.string({ error: "promise must be one sentence: each GTM has exactly one promise" }).transform(unhint),
+  buyer: z.string().default("").transform(unhint),
+  offer: z.string().default("").transform(unhint),
   // What it costs, in words. Older files have none.
   price: z.string().default(""),
   // Read only to bring old files forward: the offer's audiences became subjects of kind audience, same ids.

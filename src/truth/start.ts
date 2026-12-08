@@ -96,8 +96,11 @@ export const hookInstalled = (dir: string): boolean => {
 export interface RepoSays {
   name: string | null;
   promise: string | null;
+  // A price the README states ("$4/month") and the sentence it's in, as a draft offer.
+  price?: string;
+  offer?: string;
   // Where each came from, in words for the person ("README.md", "package.json").
-  from: { name: string | null; promise: string | null };
+  from: { name: string | null; promise: string | null; offer?: string };
 }
 
 const readText = (path: string): string | null => {
@@ -166,6 +169,27 @@ export const readmeSays = (text: string): { title: string | null; paragraph: str
   return { title: title && title.length <= 80 ? title : null, paragraph };
 };
 
+// A price with its period ("$4/month", "$12 per seat a month", "$99/year") and the sentence that
+// states it, the first one outside code. A bare "$5" could be anything, so it needs its period.
+const PRICE = /\$\s?\d[\d,]*(?:\.\d{1,2})?\s*(?:\/\s*|a\s+|an\s+|per\s+)(?:month|mo|year|yr|week|seat|user|family|team)\b(?:\s*(?:\/\s*|a\s+|per\s+)(?:month|mo|year|yr|family|seat|user|team)\b)?/i;
+export const readmePrice = (text: string): { price: string; sentence: string } | null => {
+  let fenced = false;
+  for (const l of text.replace(/\r\n?/g, "\n").split("\n")) {
+    const t = l.trim();
+    if (/^(```|~~~)/.test(t)) {
+      fenced = !fenced;
+      continue;
+    }
+    if (fenced || t.startsWith("#") || t.startsWith("<")) continue;
+    const words = plainMarkdown(t.replace(/^([-*+]|\d+\.)\s+/, ""));
+    const m = PRICE.exec(words);
+    if (!m) continue;
+    const sentence = words.split(/(?<=[.!?])\s+/).find((x) => PRICE.test(x)) ?? words;
+    return { price: m[0].replace(/\s+/g, " ").trim(), sentence: promiseOf(sentence) };
+  }
+  return null;
+};
+
 // The first sentence or two of a paragraph, short enough to be a promise.
 const promiseOf = (s: string): string => {
   const one = line(s);
@@ -191,6 +215,8 @@ export const readRepo = (dir: string): RepoSays => {
   const description = typeof pkg.description === "string" ? line(pkg.description) : "";
   if (description.split(" ").length >= 3) [says.promise, says.from.promise] = [promiseOf(description), "package.json"];
   else if (readme.paragraph) [says.promise, says.from.promise] = [promiseOf(readme.paragraph), readmeFile ?? "README"];
+  const priced = readmeFile ? readmePrice(readText(join(dir, readmeFile)) ?? "") : null;
+  if (priced) Object.assign(says, { price: priced.price, offer: priced.sentence, from: { ...says.from, offer: readmeFile ?? "README" } });
   return says;
 };
 
@@ -232,9 +258,12 @@ export const startRepo = (dir: string, opts: { slug?: string; name?: string; dra
     tract: 1,
     product: slug,
     name,
-    promise: d ? line(d.promise) : (says?.promise ?? "Replace with the one thing you want every buyer to remember."),
-    buyer: d ? line(d.buyer) : "Who pays, in one line: role, size, situation.",
-    offer: d ? line(d.offer) : "What they get and what it costs.",
+    // What the repo doesn't say stays empty: hints belong in the app's empty fields, never in the
+    // file, where agents and `tract context` would read them as the product's words.
+    promise: d ? line(d.promise) : (says?.promise ?? ""),
+    buyer: d ? line(d.buyer) : "",
+    offer: d ? line(d.offer) : (says?.offer ?? ""),
+    ...(says?.price ? { price: says.price } : {}),
     audiences: d ? d.audiences.map((a) => ({ id: slugOf(a.id), who: line(a.who) })) : [],
     bet: { stage: "testing", says: "", primary: "", log: [] },
     facts: d ? d.claims.map((c) => ({ id: slugOf(c.id), says: line(c.text), proof: c.source.trim() })) : [],

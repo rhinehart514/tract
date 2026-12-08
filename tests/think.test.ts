@@ -278,4 +278,10 @@ describe("tract context", () => {
     expect(lines.length).toBeLessThanOrEqual(40);
     expect(lines.at(-1)).toMatch(/get_openings/);
   });
+
+  it("leaves out what the file doesn't say yet", () => {
+    const text = sessionBrief({ name: "Snowday", promise: "", buyer: "", bet: null, gtm: "Main", notes: [], openings: { unsaid: [], asks: [], loose: [], work: [] } });
+    expect(text.split("\n")[0]).toBe("Tract: Snowday.");
+    expect(text).not.toMatch(/Buyer|Bet:/);
+  });
 });

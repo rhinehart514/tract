@@ -11,10 +11,14 @@ import { createGtm, type Gtm } from "../src/app.ts";
 import { dropLease, noteJob, takeLease } from "../src/canvas/schedule.ts";
 import type { Decision } from "../src/core/decide.ts";
 import { digestPlist, digestPlistXml, digestSummary, installDigest, jobsLine, lastDigest, logDigest, uninstallDigest } from "../src/digest.ts";
-import { nodeLauncher, trimLog } from "../src/server/launch.ts";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { startServer } from "../src/server/http.ts";
+import { nodeLauncher, tractAt, trimLog } from "../src/server/launch.ts";
 import { memoryStore } from "../src/shared/store.ts";
 import { unannounced } from "../src/truth/shipped.ts";
-import { marketingNotes, readmeSays, readRepo, startRepo } from "../src/truth/start.ts";
+import { marketingNotes, readmePrice, readmeSays, readRepo, startRepo } from "../src/truth/start.ts";
+import { readDoc } from "../src/truth/files.ts";
 
 const temp = (name: string) => mkdtempSync(join(tmpdir(), `tract-${name}-`));
 
@@ -45,7 +49,30 @@ describe("tract init reads the repo", () => {
     const dir = temp("silent");
     expect(readRepo(dir)).toEqual({ name: null, promise: null, from: { name: null, promise: null } });
     const r = startRepo(dir);
-    expect(readFileSync(join(dir, r.file), "utf8")).toContain("Replace with the one thing");
+    // No hint text written as the product's words: what the repo doesn't say stays empty.
+    const file = readFileSync(join(dir, r.file), "utf8");
+    expect(file).not.toMatch(/Replace with|Who pays, in one line|What they get and what it costs/);
+    expect(readDoc(join(dir, r.file))).toMatchObject({ promise: "", buyer: "", offer: "" });
+  });
+
+  it("drafts the offer from a price the README states, and leaves the buyer empty", () => {
+    expect(readmePrice("# Snowday\n\n```\nPRICE=$9/month\n```\n\nTexts when school closes.\n\n## Pricing\n\n- **$4/month** per family. Cancel any time.\n")).toEqual({ price: "$4/month per family", sentence: "$4/month per family." });
+    expect(readmePrice("Save $5 on your first order.")).toBeNull();
+    expect(readmePrice("Plans start at $12 per seat a month, billed yearly.")?.price).toBe("$12 per seat a month");
+    const dir = temp("priced");
+    writeFileSync(join(dir, "README.md"), "# Snowday\n\nA text the minute your kid's school calls a snow day.\n\nIt costs $4/month per family, across 40+ districts.\n");
+    const r = startRepo(dir);
+    expect(r.says).toMatchObject({ price: "$4/month per family", offer: "It costs $4/month per family, across 40+ districts.", from: { offer: "README.md" } });
+    expect(readDoc(join(dir, r.file))).toMatchObject({ buyer: "", offer: "It costs $4/month per family, across 40+ districts.", price: "$4/month per family" });
+  });
+
+  it("reads the hint text older inits wrote as empty", () => {
+    const dir = temp("old-init");
+    const r = startRepo(dir);
+    const path = join(dir, r.file);
+    writeFileSync(path, readFileSync(path, "utf8").replace('buyer: ""', 'buyer: "Who pays, in one line: role, size, situation."').replace('offer: ""', "offer: What they get and what it costs."));
+    expect(readFileSync(path, "utf8")).toContain("Who pays, in one line");
+    expect(readDoc(path)).toMatchObject({ buyer: "", offer: "" });
   });
 
   it("reads the marketingskills notes for a start, as data", () => {
@@ -195,5 +222,23 @@ describe("two processes, one job", () => {
       ["Tract", line],
       ["Tract", line],
     ]);
+  });
+});
+
+describe("tract open on a port that's taken", () => {
+  it("rejects with EADDRINUSE instead of crashing, and knows another program isn't Tract", async () => {
+    const other = createServer((_, res) => {
+      res.writeHead(426);
+      res.end();
+    });
+    await new Promise<void>((r) => other.listen(0, "127.0.0.1", r));
+    const port = (other.address() as AddressInfo).port;
+    try {
+      expect(await tractAt(`http://127.0.0.1:${port}`)).toBe(false);
+      const g = await createGtm(await memoryStore());
+      await expect(startServer(g, port)).rejects.toMatchObject({ code: "EADDRINUSE" });
+    } finally {
+      other.close();
+    }
   });
 });
