@@ -33,7 +33,7 @@ it's going), [product-map.md](product-map.md) (the sections and their status), t
 | Where | What |
 |---|---|
 | `src/core/` | Pure shared kernel: types, bet math, checks, channels, dates. No Node imports, because the web app imports it too. |
-| `src/truth/` | Product Truth: the `.tract` file (`files.ts` is its only reader and writer), claims anchored to code, assets, pages (GTMs). |
+| `src/truth/` | Product Truth: the `.tract` file (`files.ts` is its only reader and writer), claims anchored to code, assets. One board per product: older GTM pages fold into frames (`src/core/foldpages.ts`). |
 | `src/signal/` | Live Signal: readings (numbers from tools), finds, evidence, page snapshots and pictures, connectors. |
 | `src/canvas/` | Strategy Canvas: the gate (what waits on you), board changes, agent requests and runs, checks, results by ref. |
 | `src/shared/` | Store host (PGlite behind one background process), schema migrations, domain events. |
@@ -44,9 +44,10 @@ it's going), [product-map.md](product-map.md) (the sections and their status), t
 | `web/src/views/ProductView.tsx` | A product's one view, about 2,100 lines. Search for its `// ----` section markers: edits and undo, Claude, copy, what a card shows when open, the bar, watching it change, keys, narrow screens, the wide layout (pen.dev), discoverability, how a card reads at a glance. |
 | `web/src/components/signature/FreeCanvas.tsx` | The canvas: pan and zoom, frames, wires, ghost cards, flashes, hover bar, overview. |
 | `web/src/views/story/` | `StoryCard` (a card on the board), `CardPanel` (the inspector), `BetSentence`, `plain.tsx` (the plain words). |
-| `web/src/views/board/` | Parts around the canvas: `Panels` (GTMs, Inbox, Layers, CardLook), `Watch` (look pill, checks, numbers, Activity, replay), `ChangeReview`, `CommandPalette`, `Compare`. |
+| `web/src/views/board/` | Parts around the canvas: `Panels` (Layers), `Watch` (look pill, checks, numbers, Activity, replay), `ChangeReview`, `CommandPalette`. |
+| `web/src/views/Decisions.tsx` | What waits on you, the one list in two densities (wide, narrow) everywhere it shows: Start here, the Inbox, an opened item, the phone, the home. A new kind of decision is one entry in its `KINDS` (adr 0024). |
 | `web/src/views/things/Live.tsx` | What Tract reads from a card's real page: the page's picture, facts and proof, a rival's changes. Its glance is on the card; `PageDetail` and `RivalDetail` are its detail in the card's panel. |
-| `web/src/views/board/Widgets.tsx`, `StartHere.tsx` | The board's own widgets (the bet; sources, facts, shipped, drafts from ⌘K) and the Claude tab's Start here. |
+| `web/src/views/board/Widgets.tsx` | The board's own widgets (the bet; sources, facts, shipped, drafts from ⌘K), laid out right of the board. |
 | `src/core/boardops.ts`, `src/truth/history.ts`, `src/truth/merge.ts` | Every board write as ops against the file's revision (`applyOps`; the app diffs its edits with `diffOps`, `propose_architecture` diffs the wanted board on the server); the undo history in Postgres; the `tract merge` git driver. Removing a card or frame removes the comments on it. |
 | `src/core/cards.ts`, `web/src/views/story/lens/` | The five primitives ([adr 0023](adr/0023-five-primitives.md), [spec](canvas.md)): value, copy (drawn in its real frame, `lens/frames/`), fact and number cards, resolved from what they point at, and comments on them. `sizeOf` is how big each draws on the board; placement, forks and `get_view` all measure by it. `wiresOf` derives the lines the board draws (uses, proves, counts; `Workspace.wires`). `priceTrouble` is the {price}-against-Stripe check. |
 | `src/core/fold.ts` | How an older board (map cards, loose notes, hand-drawn lines) folds into the five on read (`foldBoard`). `src/truth/files.ts` runs it on every board it reads, and Postgres readers of stored boards (activity, history, races) run it too. |
@@ -67,17 +68,17 @@ The board holds five things ([adr 0023](adr/0023-five-primitives.md); the living
 value cards (`named`: `{promise}`, `{price}`, `{offer}`, a fact, or a subject such as the buyer), fact cards (a
 claim and its proof), copy cards (copy drawn in its real frame), number cards, and frames. A card stores only its
 pointer. A note is a comment, always on a card or a frame. The lines are derived (`wires`), never drawn by hand:
-`draw_line` files a flag (`conflicts`) or leaves a comment. Older files fold on read and are written in the new
+a disagreement is a flag (`flag_cards`), anything else a comment (`comment_on_board`). Older files fold on read and are written in the new
 shape on their first save.
 
-- **One top bar:** the product menu; the open GTM's name (GTMs list, Compare, the file); the numbers; "Claude is
+- **One top bar:** the product menu; the numbers; "Claude is
   working"; one pill that counts what needs a look and opens the Inbox and the checks; ⌘K.
 - **One board, no left panel.** The canvas takes the full width. Tidy (⌘K) packs each frame's cards inside it
   (`src/core/layout.ts`). Layers float over the board from the toolbar (remembered in `localStorage` under
   `tract:layers`).
 - **Right panel:** with a card open, the Card tab (the inspector, with the ask box at its foot); with none open,
   the Claude tab (Start here, Claude's last change, the conversation); Activity, either way.
-- **Narrow screens, below 1024px:** GTM chips, the Inbox deck, the bet sentence, and cards open as sheets.
+- **Narrow screens, below 1024px:** what waits on you (the one list, narrow), the bet sentence, and cards open as sheets.
 
 ## Seeing a change running
 
@@ -182,12 +183,12 @@ screenshot. The `design-verdicts` skill does this.
   - `To look at:` (the look pill; its text is "N waiting · N checks", the first number the Inbox's);
   - `Capabilities` (the four buttons in a card's panel) and `What Tract read from it` (its Live section);
   - `[data-card="w:bet"]` opens the bet's detail (the `The bet` region); board widget ids start with `w:`;
-  - `GTM:` (the GTM menu, in the top bar only with two or more GTMs; with one, the ⌘K command `GTMs:` opens it);
-  - `Find` (the ⌘K button; its `combobox`, then an `option` by name runs a command). Compare GTMs, Replay
-    today and Checkpoints are ⌘K commands now, not buttons;
+  - `Find` (the ⌘K button; its `combobox`, then an `option` by name runs a command). Replay today is a ⌘K
+    command, not a button. There's no GTM menu, Compare or Checkpoints any more (adr 0024);
   - `Layers`;
-  - the `Inbox`, `Checks`, `GTMs`, `Every write` and `Waiting for an agent` regions
-    (`Checkpoints` only after the ⌘K command);
+  - the `Inbox`, `Checks`, `Every write`, `Waiting for an agent` and `Start here` regions; on a phone the
+    `Waiting on you` region, whose list is `Waiting on you, most pressing first`; the home's list is
+    `Decisions, first things first`;
   - a post's send buttons are `Approve and open X` (then `Yes, approve and open X` when a check needs vouching),
     and the `Did it go out` group with `Yes, it's out`; tests route x.com and bsky.app to an empty page;
   - a run waiting in Activity is the `Run by <agent>` article; its `Review` button opens the `Review the run` dialog,

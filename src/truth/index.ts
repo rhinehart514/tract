@@ -6,18 +6,18 @@ import { z } from "zod";
 import { withHistory } from "../core/bet.ts";
 import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
-import { CLAIM_KINDS, CONFIDENCES, RULE_KINDS, type Architecture, type Bet, type PageInfo, type BoardChange, type Claim, type ClaimStatus, type ClaimVersion, type Confidence, type Offer, type Proposal, type RuleKind, type RuleScope, type StrategyRule } from "../core/types.ts";
+import { CLAIM_KINDS, CONFIDENCES, RULE_KINDS, type Architecture, type Bet, type BoardChange, type Claim, type ClaimStatus, type ClaimVersion, type Confidence, type Offer, type Proposal, type RuleKind, type RuleScope, type StrategyRule } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import type { EventBus } from "../shared/events.ts";
 import { json, num, str, type Sql } from "../shared/sql.ts";
 import { writtenOnly } from "../core/claimtext.ts";
 import { addressFingerprint, parseAnchor, readAnchor, type StripeProof, type StripeRead, type WebProof, type WebRead } from "./anchors.ts";
+import { foldPages } from "../core/foldpages.ts";
 import { adoptHistory, applyByAgent, applyOpsBy, keepChange, listHistory, readProduction, undoAgent, writeProduction } from "./architecture.ts";
 import { createBoardHistory } from "./history.ts";
 import type { OpBatch, OpResult, Rev } from "../core/boardops.ts";
-import { addPage, listPages, openPage, removePage, renamePage } from "./pages.ts";
 import { sweepRaces } from "./races.ts";
-import { addSubjects, claimHistory, dropClaimVersion, findTract, mergeSubjectsIn, readDoc, readSubjects, readTruth, revOf, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, applyOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
+import { addSubjects, claimHistory, dropClaimVersion, findTract, mergeSubjectsIn, readDoc, readSubjects, readTruth, revOf, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
 import { findSubject, moveSubject } from "../core/subjects.ts";
 import { createYeses, fileYeses, unexplained, type FileYes, type PersonBy, type Yeses, type YesBy } from "./yeses.ts";
 import type { LockEntry } from "./files.ts";
@@ -56,7 +56,8 @@ export const ClaimChange = z
   .refine((c) => c.drop || [c.text, c.proof, c.evidence, c.value, c.unit, c.confidence, c.subject].some((v) => v !== undefined), "Give new words, a new proof, evidence, a value, a confidence, a subject, or drop: true.")
   .refine((c) => !(c.drop && [c.text, c.proof, c.evidence, c.value, c.unit, c.confidence, c.kind, c.subject].some((v) => v !== undefined)), "Dropping a claim takes nothing else.");
 export type ClaimChange = z.output<typeof ClaimChange>;
-// The older, narrower form (propose_fact_change): a fact's new words, new proof, or dropping it.
+// The older, narrower form (kind fact, from before propose_claim_change): a fact's new words, new
+// proof, or dropping it. Proposals of this kind may still be open, so they still validate.
 // Every fact change is also a claim change.
 export const FactChange = z
   .object({ claim: z.string().trim().min(1).max(80).transform((s) => s.toLowerCase()), text: z.string().trim().min(3).max(300).optional(), proof: z.string().trim().max(300).optional(), drop: z.literal(true).optional() })
@@ -65,28 +66,20 @@ export const FactChange = z
   .pipe(ClaimChange);
 export type FactChange = ClaimChange;
 
-// What an offer proposal carries: a new promise, buyer, offer line, price or groups of buyers; with
-// `gtm`, for that GTM alone (docs/adr/0013).
+// What an offer proposal carries: a new promise, buyer, offer line or price.
 export const OfferChange = z
   .object({
     message: z.string().trim().min(1).max(600).optional(),
     buyer: z.string().trim().min(1).max(600).optional(),
     offer: z.string().trim().min(1).max(600).optional(),
     price: z.string().trim().min(1).max(200).optional(),
-    audiences: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]*$/)).min(1).max(12).optional(),
-    gtm: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).optional(),
   })
-  .refine((o) => o.message || o.buyer || o.offer || o.price || o.audiences, "Give a new promise, buyer, offer line, price or groups of buyers.")
-  .refine((o) => !(o.gtm && o.buyer), "The buyer is the product's. A GTM picks its own groups of buyers (audiences) instead.")
-  .refine((o) => o.gtm || !o.audiences, "Groups of buyers are set per GTM: name the gtm.");
+  .refine((o) => o.message || o.buyer || o.offer || o.price, "Give a new promise, buyer, offer line or price.");
 
-// A person setting a GTM's own offer: an empty value takes that field back to the product's.
-export const GtmOfferEdit = z.object({
-  message: z.string().trim().max(600).optional(),
-  offer: z.string().trim().max(600).optional(),
-  price: z.string().trim().max(200).optional(),
-  audiences: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]*$/)).max(12).optional(),
-});
+// A person setting the product's promise, offer line or price straight from the board (a value card).
+export const OfferEdit = z
+  .object({ message: z.string().trim().min(1).max(600).optional(), offer: z.string().trim().min(1).max(600).optional(), price: z.string().trim().max(200).optional() })
+  .refine((o) => o.message !== undefined || o.offer !== undefined || o.price !== undefined, "Give a new promise, offer line or price.");
 
 // Two subjects that are one thing: accepting folds `from` into `into` (references move, history kept).
 export const SubjectMerge = z.object({ from: z.string().trim().min(1).max(40), into: z.string().trim().min(1).max(40) }).refine((m) => m.from !== m.into, "Name two different subjects.");
@@ -149,16 +142,8 @@ export interface ProductTruth {
   unexplained(repo: string): Promise<{ yes: FileYes; says: string }[] | null>;
   // A person at the keyboard says those were theirs (tract check --adopt).
   adopt(repo: string, by: PersonBy): Promise<FileYes[]>;
-  // The GTMs in the product's file (its pages) and the one that's open. The board is the open one's.
-  pages(product: string): Promise<{ pages: PageInfo[]; page: string }>;
-  openPage(product: string, id: string): Promise<void>;
-  addPage(product: string, name: string, copy: boolean): Promise<string>;
-  renamePage(product: string, id: string, name: string): Promise<void>;
-  removePage(product: string, id: string): Promise<void>;
-  // Human-only: a GTM's own promise, price, offer line or groups of buyers. Empty takes one back.
-  setGtmOffer(product: string, gtm: string, fields: z.output<typeof GtmOfferEdit>): Promise<void>;
-  // Every GTM's board by page id: copy on a GTM finds its card there.
-  boards(product: string): Promise<Record<string, Architecture>>;
+  // Human-only: the product's promise, offer line or price, set from a value card on the board.
+  setOffer(product: string, fields: z.output<typeof OfferEdit>): Promise<void>;
   // The real things this product's GTM is about (audiences, rivals, partners, channels, markets).
   subjects(product: string): Promise<Subject[]>;
   // A person's call: fold one subject into another. Every reference moves; the history is kept.
@@ -170,7 +155,7 @@ export interface ProductTruth {
   evidence(product: string): Promise<Map<string, number[]>>;
   // The board's file revision (core/boardops.ts): what an op batch names as its base.
   rev(product: string): Promise<Rev>;
-  // A batch of ops on the open GTM's board, by a person ("you") or an agent (core/boardops.ts).
+  // A batch of ops on the board, by a person ("you") or an agent (core/boardops.ts).
   applyOps(product: string, batch: OpBatch, o?: { settled?: boolean }): Promise<OpResult>;
 }
 
@@ -351,7 +336,6 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       audiences: t.audiences,
       offer: t.offer,
       price: t.price,
-      gtms: t.gtms,
       disqualifiers: t.disqualifiers,
       claims,
       pricingTiers: claims.filter((c) => c.id.startsWith("price.")),
@@ -390,8 +374,8 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
   };
 
   // Files from before pages hold other plans as versions. Claude's suggestions are applied now,
-  // each as one change you can undo; a version a person made becomes a GTM of its own (a page).
-  // Then the versions go.
+  // each as one change you can undo; a version a person made becomes a frame of its own beside the
+  // board, as an older file's GTM pages do (core/foldpages.ts). Then the versions go.
   const adoptVersions = async (file: string): Promise<void> => {
     const d = readDoc(file);
     if (!Object.keys(d.versions).length) return;
@@ -399,15 +383,8 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     updateDoc(file, (x) => {
       const mine = Object.entries(x.versions).filter(([, v]) => v.by === "you");
       if (mine.length) {
-        const pages = x.pages.length ? x.pages : [{ id: x.page, name: "Main" }];
-        const taken = new Set(pages.map((p) => p.id));
-        for (const [name, v] of mine) {
-          let id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "gtm";
-          while (taken.has(id)) id = `${id}-2`;
-          taken.add(id);
-          pages.push({ id, name: v.description.split(/[.:]/)[0]?.trim() || name, board: v.board });
-        }
-        x.pages = pages;
+        const pages = mine.map(([name, v]) => ({ id: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "version", name: v.description.split(/[.:]/)[0]?.trim() || name, board: v.board }));
+        x.board = foldPages({ board: x.board, page: "", pages, lines: { promise: x.promise, price: x.price, offer: x.offer }, groups: [] }).board;
       }
       x.versions = {};
     });
@@ -650,8 +627,6 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
         merge.into = into.id;
       }
       const offerChange = kind === "offer" ? OfferChange.parse(payload) : null;
-      // A GTM or group of buyers that isn't there is refused now, not when a person accepts it.
-      if (offerChange?.gtm) applyOfferFields(structuredClone(readDoc(findTract(repo))), offerChange);
       const body = claimChange ?? merge ?? offerChange ?? RuleChange.parse(payload);
       const made = await db.one("insert into truth_proposals (product, kind, payload, rationale, proposed_by, run) values (?, ?, ?, ?, ?, ?) returning *", product, kind, JSON.stringify(body), rationale, by, o?.run ?? null);
       return toProposal(made as Record<string, unknown>);
@@ -692,23 +667,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     },
     rev: async (product) => revOf(await fileOf(product)),
     applyOps: async (product, batch, o) => applyOpsBy(await boardOf(product), boardHistory, batch, o),
-    pages: async (product) => listPages(await boardOf(product)),
-    openPage: async (product, id) => openPage(await boardOf(product), id),
-    addPage: async (product, name, copy) => addPage(await boardOf(product), name, copy),
-    renamePage: async (product, id, name) => renamePage(await fileOf(product), id, name),
-    async removePage(product, id) {
-      const file = await boardOf(product);
-      removePage(file, id);
-      // A GTM that's gone takes its undo history with it, so a new one with its name starts clean.
-      await boardHistory.drop(readDoc(file).product, id);
-    },
-    setGtmOffer: async (product, gtm, fields) => writeOfferFields(readTruth(await repoOf(product)), { ...fields, gtm }),
-    async boards(product) {
-      const d = readDoc(await fileOf(product));
-      const out: Record<string, Architecture> = { [d.page]: d.board };
-      for (const p of d.pages) if (p.id !== d.page) out[p.id] = p.board ?? { nodes: [] };
-      return out;
-    },
+    setOffer: async (product, fields) => writeOfferFields(readTruth(await repoOf(product)), fields),
     subjects: async (product) => readSubjects(await fileOf(product)),
     mergeSubjects: (product, a, b) => mergeSubjects(product, a, b),
     addSubjects: async (product, add) => addSubjects(await fileOf(product), add),

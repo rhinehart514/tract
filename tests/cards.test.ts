@@ -36,7 +36,7 @@ board:
 `;
 
 const asset = (over: Partial<Asset>): Asset => ({
-  id: "hero-v1", kind: "hero", card: null, title: "Undo anything", body: "From {price}.\n- one\n- two", file: null, approved: null, published: null, suggested: null, hash: "h", to: null, replies: [], delivered: null, gtm: null,
+  id: "hero-v1", kind: "hero", card: null, title: "Undo anything", body: "From {price}.\n- one\n- two", file: null, approved: null, published: null, suggested: null, hash: "h", to: null, replies: [], delivered: null,
   shown: { title: "Undo anything", body: "From $19 a month.\n- one\n- two" }, reads: "r", values: [], lapsed: [], items: [], template: null, pr: null, ...over,
 });
 const claim: Claim = { id: "undo", text: "Every change undoes in one click", anchor: { kind: "file", raw: "src/a.ts", path: "src/a.ts" }, status: "verified", confirmedExcerpt: "x", currentExcerpt: "undo()" };
@@ -68,7 +68,7 @@ describe("lens cards", () => {
     const board = readDoc(path).board;
     const input: CardsInput = {
       board: { nodes: board.nodes },
-      offer: { id: "main", name: "Main", promise: "Ship it with a yes", offer: "", price: "$19 a month", audiences: [], own: [] },
+      offer: { promise: "Ship it with a yes", offer: "", price: "$19 a month", audiences: [] },
       claims: [claim],
       assets: [asset({})],
       readings: {},

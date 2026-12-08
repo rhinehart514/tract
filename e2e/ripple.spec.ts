@@ -39,7 +39,7 @@ test.afterAll(() => writeFileSync(FILE, original));
 const seed = async () => {
   const gtm = await createGtm(await storeOf());
   try {
-    await gtm.truth.setGtmOffer("strelva", "main", { price: "$49 a month" });
+    await gtm.truth.setOffer("strelva", { price: "$49 a month" });
     for (const c of COPY) {
       await gtm.assets.save("strelva", c.id, { kind: c.kind, title: c.title, body: c.body, ...(c.kind === "email" ? { to: "ana@northpeak.test" } : {}) });
       const a = (await gtm.assets.list("strelva")).find((x) => x.id === c.id);
@@ -100,7 +100,7 @@ test("a proposed price shows its ripple in the Inbox before anyone accepts it", 
   await seed();
   const gtm = await createGtm(await storeOf());
   try {
-    await gtm.truth.propose("strelva", "offer", { gtm: "main", price: "$39 a month" }, "Three agencies said $49 was the line they hesitated at.", "Claude");
+    await gtm.truth.propose("strelva", "offer", { price: "$39 a month" }, "Three agencies said $49 was the line they hesitated at.", "Claude");
   } finally {
     await gtm.close();
   }

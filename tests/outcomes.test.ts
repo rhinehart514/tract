@@ -277,7 +277,6 @@ describe("the loop, end to end on a copy of the fixture", () => {
     const ws = await gtm.workspace("alpha");
     expect(ws.results["kit-post"]?.line).toBe(got.byAsset["kit-post"]?.line);
     expect(ws.betCount?.n).toBe(2);
-    expect(ws.pages.find((p) => p.id === ws.page)?.bet?.n).toBe(2);
     expect((await gtm.portfolio("2026-12-06")).find((r) => r.product === "alpha")?.counted).toEqual({ n: 2, says: "From 2 payments that came back by ref" });
 
     // A person's +1 still works and wins today; tomorrow's payments add to it.

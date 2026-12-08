@@ -126,13 +126,10 @@ describe("the store", () => {
     await off();
   });
 
-  it("has pgvector, and an embeddings table nearest-neighbour search works on", async () => {
-    await store.run("insert into embeddings (kind, ref, model, embedding) values ('claim', 'a', 'test', '[1,0,0]'), ('claim', 'b', 'test', '[0,1,0]'), ('claim', 'c', 'test', '[0.9,0.1,0]')");
-    const near = await store.all("select ref, round((embedding <-> ?::vector)::numeric, 3) d from embeddings order by embedding <-> ?::vector limit 2", "[1,0,0]", "[1,0,0]");
-    expect(near).toEqual([
-      { ref: "a", d: 0 },
-      { ref: "c", d: 0.141 },
-    ]);
+  it("has pgvector, and none of the tables migration 20 dropped (embeddings, checkpoints, canvas_alerts, runs)", async () => {
+    const left = await store.all("select table_name from information_schema.tables where table_name in ('embeddings', 'checkpoints', 'canvas_alerts', 'runs')");
+    expect(left).toEqual([]);
+    expect(await store.one("select '[1,0,0]'::vector <-> '[0.9,0.1,0]'::vector d")).toBeTruthy();
     expect((await store.one("select extversion from pg_extension where extname = 'vector'"))?.extversion).toBeTruthy();
   });
 

@@ -77,7 +77,6 @@ export const registerPriceTools = (server: McpServer, gtm: Gtm, who: (agent: str
       // Reading the offer checks every fact against it now, so a moved price is noticed once, here.
       const offer = await gtm.truth.offer(a.product);
       const facts = offer.claims.filter((c) => c.anchor?.kind === "stripe" && c.anchor.price === a.price).map((c) => ({ claim: c.id, text: c.text, status: c.status, mismatch: priceMismatch(c.text, p) }));
-      await gtm.logRun(a.product, a.agent, ["source:Stripe"], [`price:${a.price}`]);
       const moved = facts.filter((f) => f.status === "stale");
       return structured({
         price: a.price,

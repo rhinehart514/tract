@@ -12,7 +12,6 @@ import { Document, isMap, isSeq, parse } from "yaml";
 import { z } from "zod";
 import { AREAS, ASSET_KINDS, CHANNELS, CLAIM_KINDS, CONFIDENCES, type ClaimKind, type ClaimVersion, type Confidence, NODE_KINDS, RULE_KINDS, STAGES, SUBJECT_KINDS, type Audience, type Bet, type StrategyRule, type Subject, type SubjectKind } from "../core/types.ts";
 import { domainOf, findSubject, freeSubjectId, mergeSubjects, subjectFromCard } from "../core/subjects.ts";
-import { ownFields, resolveGtm, type BaseOffer, type GtmOffer, type OfferOverride } from "../core/offers.ts";
 import { TruthError } from "../shared/errors.ts";
 import { OUTCOME_KINDS } from "../core/outcomes.ts";
 import { ARMS, NAMED_VALUE, type NamedValueId } from "../core/cards.ts";
@@ -20,6 +19,7 @@ import { FRAMES } from "../core/distribution.ts";
 import { layoutOf, withLayout, type BoardLayout } from "../core/boardops.ts";
 import { layout as placeUnplaced, problems } from "../core/architecture.ts";
 import { foldBoard, LEGACY_KINDS, type LegacyBoard } from "../core/fold.ts";
+import { foldPages } from "../core/foldpages.ts";
 import type { ArchNode, Architecture } from "../core/types.ts";
 
 const Slug = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "use lowercase-with-dashes");
@@ -191,10 +191,7 @@ const SubjectSchema = z.object({
   mergedFrom: z.array(z.object({ id: Slug, name: z.string(), on: z.string() })).optional(),
 });
 
-// The page that's open has no board here: it's the file's `board`.
-export const MAIN_PAGE = "main";
-
-// What a GTM sets of the offer for itself (docs/adr/0013); the rest comes from the product's.
+// Read only to bring old files forward: what a GTM page set of the offer for itself (docs/adr/0013).
 const OfferOverrideSchema = z.object({
   promise: z.string().optional(),
   audiences: z.array(Slug).optional(),
@@ -221,7 +218,7 @@ const DocSchema = z.object({
   format: z.number().int().min(1).optional(),
   product: Slug,
   name: z.string().min(1),
-  // The invariant: one primary promise per GTM. This is the product's; a GTM can set its own.
+  // The invariant: one primary promise. A frame can set its own for the copy inside it.
   promise: z.string({ error: "promise must be one sentence: each GTM has exactly one promise" }),
   buyer: z.string().default(""),
   offer: z.string().default(""),
@@ -232,7 +229,7 @@ const DocSchema = z.object({
   subjects: z.array(SubjectSchema).default([]),
   pillars: z.array(z.string()).max(3).default([]),
   disqualifiers: z.array(z.string()).default([]),
-  // What the open GTM is betting on, the test that decides it, and the one number to watch.
+  // What the product is betting on, the test that decides it, and the one number to watch.
   bet: BetSchema.optional(),
   // Every claim: facts, and beliefs, assumptions and decisions (`kind`; unset is a fact).
   facts: z.array(FactSchema).default([]),
@@ -254,12 +251,11 @@ const DocSchema = z.object({
   layout: LayoutSchema.optional(),
   // Read only to bring old files forward: Claude's suggestion sets from before it edited the board directly.
   versions: z.record(z.string(), z.object({ description: z.string().default(""), by: z.string().default("you"), board: BoardSchema })).default({}),
-  // Claude's last changes to the open page's board, each with the board as it was before, so it can be undone.
+  // Claude's last changes to the board, each with the board as it was before, so it can be undone.
   history: HistorySchema,
-  // The GTMs in this file, in order, and which one is open. Each closed page keeps its own board
-  // and Claude's changes to it; the open one's are `board` and `history`.
-  page: Slug.default(MAIN_PAGE),
-  // A page's `offer` stays on its entry whether or not it's open.
+  // Read only to bring old files forward: the GTMs an older file held as pages, and the open one. They
+  // fold into frames on the one board when read (core/foldpages.ts, docs/adr/0024).
+  page: Slug.optional(),
   pages: z.array(z.object({ id: Slug, name: z.string().min(1), board: BoardSchema.optional(), layout: LayoutSchema.optional(), history: HistorySchema.optional(), bet: BetSchema.optional(), offer: OfferOverrideSchema.optional() })).default([]),
   // Public copy, so every change to it is a diff in git. Agents only ever write `suggested`.
   assets: z
@@ -294,7 +290,7 @@ const DocSchema = z.object({
         replies: z.array(z.number().int()).optional(),
         // A post or email the person sent themselves, and the words they sent.
         delivered: z.object({ via: z.enum(["gmail", "copied"]), on: z.string(), hash: z.string() }).optional(),
-        // The GTM it's for, by page id.
+        // Read only to bring old files forward: the GTM page it was for.
         gtm: Slug.optional(),
         // Read only to bring old files forward: a template's items, in Postgres now.
         items: z.array(ItemSchema).optional(),
@@ -322,14 +318,13 @@ const DocSchema = z.object({
 export type TractDoc = z.input<typeof DocSchema>;
 // The file as parsed, before its boards fold into the five primitives.
 type RawTract = z.output<typeof DocSchema>;
-type RawPage = RawTract["pages"][number];
 type RawHistory = RawTract["history"][number];
-// The file in memory: every board (the open GTM's, each page's, every snapshot) in today's shape.
+type RawAsset = RawTract["assets"][string];
+// The file in memory: the board and every snapshot in today's shape, one board for the product.
 export type HistoryEntry = Omit<RawHistory, "board"> & { board: Architecture };
-export type PageEntry = Omit<RawPage, "board" | "layout" | "history"> & { board?: Architecture; history?: HistoryEntry[] };
-export type Tract = Omit<RawTract, "board" | "layout" | "pages" | "history" | "versions"> & {
+export type Tract = Omit<RawTract, "board" | "layout" | "page" | "pages" | "history" | "versions" | "assets"> & {
   board: Architecture;
-  pages: PageEntry[];
+  assets: Record<string, Omit<RawAsset, "gtm">>;
   history: HistoryEntry[];
   versions: Record<string, Omit<RawTract["versions"][string], "board"> & { board: Architecture }>;
 };
@@ -429,15 +424,25 @@ const broughtForward = (r: RawTract, repair = true): Tract => {
   r.board = placed(r.board, r.layout as BoardLayout | undefined);
   for (const p of r.pages) if (p.board) p.board = placed(p.board, p.layout as BoardLayout | undefined);
   withSubjects(r);
-  const { layout: _layout, ...rest } = r;
+  const { layout: _layout, page: _page, pages: _pages, assets, ...rest } = r;
   void _layout;
+  void _page;
+  void _pages;
+  let board = fold(r.board);
+  const lines = { promise: r.promise, price: r.price, offer: r.offer };
+  // An older file's GTM pages become frames on the one board (core/foldpages.ts).
+  if (r.pages.length) {
+    const groups = (r.subjects as Subject[]).filter((s) => s.kind === "audience").map((s) => ({ id: s.id, name: s.name }));
+    const pages = r.pages.map((p) => ({ id: p.id, name: p.name, ...(p.board ? { board: fold(p.board) } : {}), ...(p.offer ? { offer: p.offer } : {}), ...(p.bet ? { bet: p.bet } : {}) }));
+    const f = foldPages({ board, page: r.page ?? r.pages[0]?.id ?? "", pages, lines, groups });
+    board = f.board;
+    Object.assign(lines, f.lines);
+  }
   return {
     ...rest,
-    board: fold(r.board),
-    pages: r.pages.map(({ layout: _l, ...p }) => {
-      void _l;
-      return { ...p, ...(p.board ? { board: fold(p.board) } : {}), ...(p.history ? { history: p.history.map((h) => ({ ...h, board: folded(h.board) })) } : {}) } as PageEntry;
-    }),
+    ...lines,
+    board,
+    assets: Object.fromEntries(Object.entries(assets).map(([id, { gtm: _gtm, ...a }]) => (void _gtm, [id, a]))),
     history: r.history.map((h) => ({ ...h, board: folded(h.board) })),
     versions: Object.fromEntries(Object.entries(r.versions).map(([k, v]) => [k, { ...v, board: folded(v.board) }])),
   };
@@ -446,7 +451,6 @@ const broughtForward = (r: RawTract, repair = true): Tract => {
 // What's wrong with a board about to be written: a comment on nothing, a lens card without its pointer.
 const boardProblems = (where: string, b: Architecture): string[] => problems(b).map((p) => `${where}: ${p}`);
 
-const boardsOf = (d: Tract): Architecture[] => [d.board, ...d.pages.flatMap((p) => (p.board ? [p.board] : []))];
 
 // A card as the file holds it: its kind, its pointer or its words, and who wrote it; where it sits goes
 // to the layout block.
@@ -462,24 +466,19 @@ const storedBoard = (b: Architecture) => ({ nodes: [...b.nodes].sort((x, y) => (
 const storedLayout = (b: Architecture): BoardLayout => layoutOf(b.nodes.some((n) => !n.at) ? placeUnplaced(b) : b);
 // A snapshot of a board (history, versions): the board itself, positions on its cards.
 const storedSnapshot = (b: Architecture) => ({ nodes: b.nodes.map((n) => Object.fromEntries(Object.entries(n).filter(([k, v]) => kept(n, k, v)))), ...(b.frames?.length ? { frames: b.frames } : {}) });
-// Only the fields a GTM really sets: blank ones fall back to the product's, so they aren't written.
-const storedOverride = (o: OfferOverride): OfferOverride => Object.fromEntries(ownFields(o).map((f) => [f, f === "audiences" ? o.audiences : o[f]?.trim()]));
 const storedSubject = (s: Subject) => Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined && v !== "" && !(Array.isArray(v) && !v.length)));
 
-// Fold one subject into another everywhere in the file: value cards on every GTM and in Claude's
+// Fold one subject into another everywhere in the file: value cards on the board and in Claude's
 // history, rule scopes and claims. Returns the subject that's left.
 export const mergeSubjectsIn = (path: string, from: string, into: string, on = today()): Subject => {
   let left: Subject | undefined;
   updateDoc(path, (d) => {
-    const histories = [d.history, ...d.pages.map((p) => p.history ?? [])].flat().map((h) => h.board);
-    const boards = [...boardsOf(d), ...histories];
+    const boards = [d.board, ...d.history.map((h) => h.board)];
     const w = mergeSubjects({ subjects: d.subjects as Subject[], boards, rules: d.rules, claims: d.facts }, from, into, on);
     d.subjects = w.subjects;
     boards.forEach((b, i) => (b.nodes = w.boards[i]?.nodes ?? b.nodes));
     d.rules = w.rules;
     d.facts = w.claims;
-    // A GTM's own groups of buyers name the one that's left.
-    for (const p of d.pages) if (p.offer?.audiences) p.offer.audiences = [...new Set(p.offer.audiences.map((a) => (a === from ? into : a)))];
     left = w.subjects.find((s) => s.id === into);
   });
   return left as Subject;
@@ -509,21 +508,12 @@ export const writeDoc = (path: string, doc: TractDoc | Tract): void => {
   // A comment written on nothing is refused, not folded: only an older file's loose notes fold.
   const bare = (where: string, b: RawBoard): string[] => b.nodes.filter((n) => n.kind === "note" && !n.on).map((n) => `${where}: Comment "${n.id}" isn't on anything: a comment needs \`on\`, a card or a frame.`);
   const d = broughtForward(raw, false);
-  const bad = [...bare("board", raw.board), ...boardProblems("board", d.board), ...d.pages.flatMap((p) => (p.board && p.id !== d.page ? boardProblems(`pages.${p.id}.board`, p.board) : []))];
+  const bad = [...bare("board", raw.board), ...boardProblems("board", d.board)];
   if (bad.length) throw new TruthError(`Not written: ${bad.join(" ")}`);
   const out: Record<string, unknown> = { tract: 1, format: FORMAT, product: d.product, name: d.name, promise: d.promise, buyer: d.buyer, offer: d.offer, ...(d.price.trim() ? { price: d.price } : {}) };
   if (d.bet) out.bet = d.bet;
   if (d.subjects.length) out.subjects = (d.subjects as Subject[]).map(storedSubject);
   for (const k of ["pillars", "disqualifiers", "facts", "dropped", "rules"] as const) if (d[k].length) out[k] = d[k];
-  if (d.pages.length) {
-    out.page = d.page;
-    const offer = (p: PageEntry) => (ownFields(p.offer).length ? { offer: storedOverride(p.offer ?? {}) } : {});
-    const layoutOfPage = (b: Architecture) => {
-      const l = storedLayout(b);
-      return Object.keys(l).length ? { layout: l } : {};
-    };
-    out.pages = d.pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name, ...offer(p) } : { id: p.id, name: p.name, ...offer(p), ...(p.board ? { board: storedBoard(p.board), ...layoutOfPage(p.board) } : {}), ...(p.history?.length ? { history: p.history.map(storedHistory) } : {}), ...(p.bet ? { bet: p.bet } : {}) }));
-  }
   out.board = storedBoard(d.board);
   const layout = storedLayout(d.board);
   if (Object.keys(layout).length) out.layout = layout;
@@ -547,8 +537,6 @@ const yamlOf = (out: Record<string, unknown>): string => {
     for (const item of node.items) if (isSeq(item.value)) item.value.flow = true;
   };
   flow(doc.get("layout"));
-  const pages = doc.get("pages");
-  if (isSeq(pages)) for (const p of pages.items) if (isMap(p)) flow(p.get("layout"));
   return doc.toString({ lineWidth: 0, flowCollectionPadding: false });
 };
 
@@ -716,8 +704,6 @@ export interface TruthFiles {
   disqualifiers: string[];
   offer: string;
   price: string;
-  // Each GTM's offer, with the product's filled in where it sets nothing.
-  gtms: GtmOffer[];
   claims: RawClaim[];
   lock: Record<string, LockEntry>;
   rules: StrategyRule[];
@@ -732,10 +718,8 @@ export const readTruth = (repo: string): TruthFiles => {
   // The version covers what a person says to the market, not confirmations or the
   // board: confirming a fact must not make every open find look old.
   const audiences = d.subjects.filter((s) => s.kind === "audience" && s.id !== "default").map((s): Audience => ({ id: s.id, who: s.name }));
-  const { gtms } = offerParts(d);
-  const own = gtms.filter((g) => g.own.length);
-  // A price or a GTM's own offer joins what's said only when there is one, so older files keep their version.
-  const said = JSON.stringify([d.product, d.name, d.promise, d.buyer, d.offer, audiences, d.pillars, d.disqualifiers, d.facts.filter((f) => !f.kind || f.kind === "fact").map((f) => [f.id, f.says, f.proof]), d.rules, ...(d.price || own.length ? [d.price, own] : [])]);
+  // A price joins what's said only when there is one, so older files keep their version.
+  const said = JSON.stringify([d.product, d.name, d.promise, d.buyer, d.offer, audiences, d.pillars, d.disqualifiers, d.facts.filter((f) => !f.kind || f.kind === "fact").map((f) => [f.id, f.says, f.proof]), d.rules, ...(d.price ? [d.price, []] : [])]);
   return {
     dir: path,
     repo,
@@ -747,7 +731,6 @@ export const readTruth = (repo: string): TruthFiles => {
     disqualifiers: d.disqualifiers,
     offer: d.offer,
     price: d.price,
-    gtms,
     claims: d.facts.map((f) => toRaw(f, fileDay)),
     lock: Object.fromEntries(d.facts.flatMap((f) => (f.confirmed ? [[f.id.toLowerCase(), { fingerprint: f.confirmed.print, excerpt: f.confirmed.excerpt, confirmedAt: f.confirmed.on }]] : []))),
     rules: d.rules as StrategyRule[],
@@ -769,47 +752,20 @@ export const writeRules = (t: TruthFiles, rules: StrategyRule[]): void =>
     d.rules = rules.map((r) => ({ ...r }));
   });
 
-// The product's offer and each GTM's, as the file says now. A file from before pages has one GTM.
-export const offerParts = (d: Tract): { base: BaseOffer; gtms: GtmOffer[] } => {
-  const groups = d.subjects.filter((s) => s.kind === "audience");
-  const audiences = [{ id: "default", who: d.buyer }, ...groups.filter((s) => s.id !== "default").map((s): Audience => ({ id: s.id, who: s.name }))];
-  const base: BaseOffer = { promise: d.promise, offer: d.offer, price: d.price, audiences };
-  const pages = d.pages.length ? d.pages : [{ id: d.page || MAIN_PAGE, name: "Main" }];
-  return { base, gtms: pages.map((p) => resolveGtm(base, p, groups)) };
-};
-
-// An accepted offer change rewrites only the named fields: the product's, or with `gtm`, that GTM's own.
-// On a GTM, an empty value takes its own back, so it follows the product's again.
+// An accepted offer change rewrites only the named fields.
 export interface OfferFields {
   message?: string;
   buyer?: string;
   offer?: string;
   price?: string;
-  audiences?: string[];
-  gtm?: string;
 }
 export const writeOfferFields = (t: TruthFiles, fields: OfferFields): void => void updateDoc(t.dir, (d) => applyOfferFields(d, fields));
 
 export const applyOfferFields = (d: Tract, fields: OfferFields): void => {
-  if (!fields.gtm) {
-    if (fields.message?.trim()) d.promise = fields.message.trim();
-    if (fields.buyer?.trim()) d.buyer = fields.buyer.trim();
-    if (fields.offer?.trim()) d.offer = fields.offer.trim();
-    if (fields.price !== undefined) d.price = fields.price.trim();
-    return;
-  }
-  if (!d.pages.length) d.pages = [{ id: d.page || MAIN_PAGE, name: "Main" }];
-  const p = d.pages.find((x) => x.id === fields.gtm);
-  if (!p) throw new TruthError(`No GTM "${fields.gtm}" in this file.`);
-  const groups = new Set(d.subjects.filter((s) => s.kind === "audience").map((s) => s.id));
-  const unknown = (fields.audiences ?? []).filter((a) => !groups.has(a));
-  if (unknown.length) throw new TruthError(`No group of buyers called ${unknown.map((a) => `"${a}"`).join(", ")}. Add it first (get_subjects lists them).`);
-  const o: OfferOverride = { ...p.offer };
-  if (fields.message !== undefined) o.promise = fields.message.trim() || undefined;
-  if (fields.offer !== undefined) o.offer = fields.offer.trim() || undefined;
-  if (fields.price !== undefined) o.price = fields.price.trim() || undefined;
-  if (fields.audiences !== undefined) o.audiences = fields.audiences.length ? [...new Set(fields.audiences)] : undefined;
-  p.offer = ownFields(o).length ? storedOverride(o) : undefined;
+  if (fields.message?.trim()) d.promise = fields.message.trim();
+  if (fields.buyer?.trim()) d.buyer = fields.buyer.trim();
+  if (fields.offer?.trim()) d.offer = fields.offer.trim();
+  if (fields.price !== undefined) d.price = fields.price.trim();
 };
 
 export const writeBet = (t: TruthFiles, bet: Bet | null): void =>

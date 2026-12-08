@@ -35,7 +35,7 @@ export const thinkAsk = (): string =>
   [
     `Think with me on this board. Work on the board itself, the way an agent works in a pen.dev file: show_working while you work, so I can see where you are.`,
     `1. Call get_openings. Openings first: people asked for something the code already does and nothing says. For each real one, comment_on_board on the card or frame where it should be said, with one act (for example "Make the listing" or "Say it on the README").`,
-    `2. Conflicts: copy or a promise that the code, the market or the numbers disagree with. draw_line kind conflicts from the card that's wrong to the one it disagrees with, with says naming the disagreement in a few words: it files a flag on the card.`,
+    `2. Conflicts: copy or a promise that the code, the market or the numbers disagree with. flag_cards on the card that's wrong, citing it and the one it disagrees with, saying the disagreement in a few words.`,
     `3. My comments: where two or more on one card say the same thing, group_notes merges them into one. Where a comment is a question you can answer from the board, the facts or the code, answer it in a comment on it.`,
     `4. Drift: recent work that serves nothing on the board. comment_on_board on the nearest card or frame asking whether it's new work for the bet or a detour, with act "Make it a value".`,
     `At most six comments in all, the most valuable first. Never change or remove a card I wrote. Answer in three short lines: openings, conflicts, drift.`,
@@ -43,7 +43,7 @@ export const thinkAsk = (): string =>
 
 // One comment's offer, taken up: Claude does the one thing it offered.
 export const actAsk = (comment: string, act: string): string =>
-  `On the board you commented: "${comment}" and offered to "${act}". Do it now with the board tools (group_notes, draw_line, comment_on_board, propose_architecture) or suggest_asset for copy. Nothing goes out; drafts wait for my yes. Answer in one line.`;
+  `On the board you commented: "${comment}" and offered to "${act}". Do it now with the board tools (place_cards, bind_card, comment_on_board, group_notes, flag_cards) or suggest_asset for copy. Nothing goes out; drafts wait for my yes. Answer in one line.`;
 
 // Several comments picked together: one comment from them, if they say one thing.
 export const groupAsk = (notes: string[]): string =>

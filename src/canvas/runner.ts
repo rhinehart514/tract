@@ -48,9 +48,38 @@ const CHANGE_LIMIT_MS = 12 * 60 * 1000;
 // The only Tract tools a results pull gets: store a result by ref, and read what's stored.
 export const RESULTS_TOOLS = ["record_outcome", "get_outcomes"];
 
-// The read and propose tools an agent needs for the board. Nothing that sends. begin_run only
-// names the run the agent's writes are grouped under.
-const TOOLS = ["begin_run", "get_architecture", "get_offer", "get_signals", "get_coherence_alerts", "propose_architecture", "link_evidence", "add_signal", "record_reading", "write_brief", "get_assets", "get_shipped", "suggest_asset", "propose_fact_change", "propose_code_change", "resolve_agent_request", "get_openings", "comment_on_board", "group_notes", "draw_line", "show_working"];
+// The read and propose tools an agent needs for the board: the canvas tools any outside agent gets
+// (get_view, place_cards, bind_card, comment_on_board, the checks and flags, fork_cards), never a
+// whole-board replace. Nothing that sends. begin_run only names the run its writes are grouped under.
+const TOOLS = [
+  "begin_run",
+  "get_architecture",
+  "get_view",
+  "get_offer",
+  "get_subjects",
+  "get_signals",
+  "get_assets",
+  "get_shipped",
+  "get_openings",
+  "get_checks",
+  "place_cards",
+  "bind_card",
+  "comment_on_board",
+  "group_notes",
+  "show_working",
+  "check_board",
+  "flag_cards",
+  "clear_flag",
+  "fork_cards",
+  "link_evidence",
+  "add_signal",
+  "record_reading",
+  "write_brief",
+  "suggest_asset",
+  "propose_claim_change",
+  "propose_code_change",
+  "resolve_agent_request",
+];
 // The only tools a start needs: read the repo, write the draft, propose the board.
 const START_TOOLS = ["list_products", "get_portfolio", "start_product", "get_architecture", "propose_architecture"];
 const READERS = ["Read", "Grep", "Glob"];
@@ -80,7 +109,15 @@ const SAYS: Record<string, string> = {
   get_architecture: "Reading the board",
   get_offer: "Reading the offer and claims",
   get_signals: "Looking at finds",
-  get_coherence_alerts: "Checking alerts",
+  get_view: "Looking at what you see",
+  get_subjects: "Reading who it's for",
+  get_checks: "Running the checks",
+  place_cards: "Placing cards",
+  bind_card: "Pointing a card",
+  check_board: "Checking the board",
+  flag_cards: "Flagging a card",
+  clear_flag: "Clearing a flag",
+  fork_cards: "Forking cards to race",
   ToolSearch: "Getting ready",
   StructuredOutput: "Writing the answer",
   propose_architecture: "Writing suggestions",
@@ -94,7 +131,6 @@ const SAYS: Record<string, string> = {
   get_openings: "Looking for openings",
   comment_on_board: "Leaving a comment",
   group_notes: "Grouping notes into an idea",
-  draw_line: "Drawing a line",
   show_working: "Working",
   [`mcp__${REDDIT_SERVER}__search`]: "Searching Reddit",
   [`mcp__${REDDIT_SERVER}__thread`]: "Reading a Reddit thread",
@@ -103,7 +139,7 @@ const SAYS: Record<string, string> = {
   WebSearch: "Searching the web",
   WebFetch: "Reading a page",
   suggest_asset: "Suggesting new words",
-  propose_fact_change: "Suggesting a fix to the fact",
+  propose_claim_change: "Suggesting a change to a fact",
   propose_code_change: "Suggesting a change to the product",
   Edit: "Changing the code",
   Write: "Writing a file",
@@ -216,17 +252,16 @@ export const promptFor = (r: AgentRequest, earlier: AgentRequest[], open: Discov
     "For the changelog, a launch post or anything about what shipped, call get_shipped first: it lists every commit nobody has been told about, with what each changed and the files it touched. Write from that, never from commit titles alone.",
     "After each suggest_asset, read what it says fails and fix it in this run: a post meant for X must fit 280 characters, and every {name} must be a real fact or offer line. Suggest again with the fixed words before you finish.",
     ...toolsNote(open),
-    "To change the board, call propose_architecture once with the whole changed board and a one-sentence description in plain words.",
-    `For a smaller move, comment_on_board leaves a comment beside one card (with an act, the one thing you offer to do), group_notes turns notes that are one idea into an idea card, and draw_line draws a line that means something (opening, conflicts, backs, because). get_openings has what to look for: openings first, then conflicts, then drift. Pass request_id ${r.id} and agent "claude".`,
-    `Pass request_id ${r.id} and agent "claude". Keep every node you didn't mean to change exactly as it was, including its "at". Leave "at" out on new nodes. Mark anything that doesn't exist yet as status "idea".`,
+    "To add to the board, get_view first, then place_cards puts new cards where the person is looking without landing on anything; bind_card points one of your cards at a value, copy, fact or number. You never move, change or remove the person's cards.",
+    `comment_on_board leaves a comment on one card or frame (with an act, the one thing you offer to do); group_notes merges comments that say one thing. get_openings has what to look for: openings first, then conflicts, then drift. A conflict is flag_cards on the card, citing both sides. To try a different angle, fork_cards races it side by side. After a batch, get_checks and check_board; fix the reds you can. Pass request_id ${r.id} and agent "claude".`,
     "If they asked a question, or only to pull data, just answer it and don't change the board.",
     'If they asked why something matters or to explain the strategy, also save your read with write_brief (the node id, or "" for the whole product): at most three plain sentences on why it matters now and what is weakest.',
     'Only when they asked what to do (next, first, or whether to do something), also call write_brief with `next`: one sentence starting with a verb, on the card they asked about and on "" for the whole product. The app shows it as their next step, so it must agree with your answer. Never set `next` when they asked you to write or draft something.',
     "Public copy (homepage hero, pricing, a page, a launch post, an onboarding email, the changelog) goes in with suggest_asset: call get_assets first and suggest on the existing asset when there is one, with the card it belongs to. A reply to someone goes in the same way: suggest_asset with kind post or email, replies set to the signal ids it answers, and for an email their address as to. Never put copy into a card's description or perception.",
     "In anything the person reads, say board (not map), card (not node or block), and suggestion (not branch). Never show ids: name a card by its label, in quotes.",
-    "Put each card in the column it belongs to: who (audience, or competitor for who they'd pick instead), what they want (intent), where they find you (surface, or partner for who could send them), why you (value), how they sign up (conversion, or loop for what brings the next one). A task you'd do, like calls or emails, is not a card: say it in your answer.",
+    "A task you'd do, like calls or emails, is not a card: say it in your answer.",
     `When the lever for the bet is the product's own code (a parameter dropped before checkout, a feature only reachable from one page, a missing signup path), don't describe the change in a card: call propose_code_change with a short title, the change (what to change and in which files), why (the bet it serves and the evidence), and the card it serves. Pass request_id ${r.id} and agent "claude". The person starts it; Claude then prepares a pull request they merge.`,
-    `When a fact's proof changed or is gone from the code, find where the code says it now and call propose_fact_change with the fact's id, the new proof as path#phrase (words that appear in that file exactly), new wording if the code now says something different, or drop: true if the product no longer does it. Pass request_id ${r.id} and agent "claude". The person accepts it in the app. Pick a phrase that names what the code does and survives small edits: a function, constant or route name, a string the user sees, or a comment. Never a slice of a regular expression or punctuation.`,
+    `When a fact's proof changed or is gone from the code, find where the code says it now and call propose_claim_change with the fact's id, the new proof as path#phrase (words that appear in that file exactly), new wording if the code now says something different, or drop: true if the product no longer does it. Pass request_id ${r.id} and agent "claude". The person accepts it in the app. Pick a phrase that names what the code does and survives small edits: a function, constant or route name, a string the user sees, or a comment. Never a slice of a regular expression or punctuation.`,
     "If you link proof, use link_evidence with real signal ids from get_signals. Never invent facts, numbers or customers.",
     "Finish with your structured answer: `answer` is what the person reads (plain words, at most three short sentences, the answer first; if no board change fits, say why in one sentence), and `changed` lists each change you made, or is empty.",
   ].join("\n");

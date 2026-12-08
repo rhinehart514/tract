@@ -9,6 +9,7 @@
 
 import { FLAG_CHECKS, type Flag, type FlagCheck } from "../core/cards.ts";
 import { boardChecks, flagKey, scopeCards, type FlagInput, type FlagScope, type NewFlag } from "../core/flagchecks.ts";
+import { MAIN_PAGE } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { json, num, str, strOrNull, type Row, type Sql } from "../shared/sql.ts";
 import type { Activity } from "./activity.ts";
@@ -19,7 +20,7 @@ export const MAX_FILED = 8;
 export const PERSON = "you";
 
 export interface FlagPorts {
-  // The open GTM and what the checks read: the board resolved, its copy, facts and offer.
+  // What the checks read: the board resolved, its copy, facts and offer.
   input(product: string): Promise<{ page: string; input: FlagInput }>;
   // An id a flag may cite: a card on the open board, a fact, a piece of copy, or evidence.
   resolves(product: string, id: string): Promise<boolean>;
@@ -37,7 +38,7 @@ export interface CheckResult {
 }
 
 export interface Flags {
-  // Open flags on the open GTM (or `page`), oldest first.
+  // Open flags on the board (or `page`), oldest first.
   open(product: string, page?: string): Promise<Flag[]>;
   get(id: number): Promise<Flag & { product: string; page: string }>;
   // Run the deterministic checks over a scope and pin what fails. `by`: the person ("you") or the agent.
@@ -46,7 +47,16 @@ export interface Flags {
   file(product: string, flags: NewFlag[], o: { by: string; run?: string | null }): Promise<Flag[]>;
   // "Not a problem": the person clears any flag; an agent only its own.
   clear(product: string, id: number, who: string): Promise<Flag>;
+  // Tract's own flag, from an event no check can see again later (a fact's words changed under copy
+  // that's already out). Pinned once, by "tract", on whatever it's about (a card, or copy or a fact by
+  // id); no check clears it, only the person.
+  pin(product: string, f: NewFlag): Promise<void>;
+  // Tract's open flags of one check on this product, whatever they're pinned to.
+  pinned(product: string, check: FlagCheck): Promise<Flag[]>;
 }
+
+// Who pins a flag from an event.
+export const TRACT = "tract";
 
 const toFlag = (r: Row): Flag => ({
   id: num(r.id),
@@ -177,5 +187,14 @@ export const createFlags = (db: Sql, activity: Activity, ports: FlagPorts): Flag
         await activity.record(product, { page: str(r.page), who, kind: "flag", said: `${who === PERSON ? "Not a problem" : "Cleared a flag"}: ${f.says}`, cards: [f.card] });
         return { ...f, clearedAt: at };
       }),
+
+    pin: (product, f) =>
+      db.tx(async () => {
+        const open = (await db.all('select * from canvas_flags where product = ? and by = ? and card = ? and "check" = ? and cleared_at is null', product, TRACT, f.card, f.check)).map(toFlag);
+        if (open.some((x) => flagKey(x) === flagKey(f))) return;
+        await insert(product, MAIN_PAGE, f, TRACT, null);
+      }),
+
+    pinned: async (product, check) => (await db.all('select * from canvas_flags where product = ? and by = ? and "check" = ? and cleared_at is null order by id', product, TRACT, check)).map(toFlag),
   };
 };

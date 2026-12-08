@@ -114,35 +114,27 @@ export const api = {
   // A person's edit as ops against the revision it was made on (core/boardops.ts): the server replays
   // them onto the file as it is now. `result.ok` is false only when a card an op names is gone.
   ops: (product: string, batch: { base: Rev; ops: BoardOp[]; why?: string }): Promise<{ result: OpResult; workspace: Workspace }> => call(r.products[":product"].ops.$post({ param: { product }, json: batch })),
-  // The GTMs in the product's file. Each answers with the workspace, now showing the open one.
   // A product that lost its .tract file: bring it back from git, or stop tracking it.
   restore: (product: string): Promise<unknown> => call(r.products[":product"].restore.$post({ param: { product } })),
   forget: (product: string): Promise<unknown> => call(r.products[":product"].$delete({ param: { product } })),
-  addPage: (product: string, name: string, copy: boolean): Promise<Workspace> => call(r.products[":product"].pages.$post({ param: { product }, json: { name, copy } })),
-  openPage: (product: string, page: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].open.$post({ param: { product, page } })),
-  // A GTM's own offer. An empty value takes that field back to the product's.
-  setGtmOffer: (product: string, page: string, fields: { message?: string; offer?: string; price?: string; audiences?: string[] }): Promise<Workspace> => call(r.products[":product"].pages[":page"].offer.$put({ param: { product, page }, json: fields })),
-  renamePage: (product: string, page: string, name: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].$patch({ param: { product, page }, json: { name } })),
-  removePage: (product: string, page: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].$delete({ param: { product, page } })),
+  // The product's promise, offer line or price, set by the person from a value card.
+  setOffer: (product: string, fields: { message?: string; offer?: string; price?: string }): Promise<Workspace> => call(r.products[":product"].offer.$put({ param: { product }, json: fields })),
   commitCheck: (product: string): Promise<Workspace> => call(r.products[":product"]["commit-check"].$post({ param: { product } })),
   // Undo one of Claude's changes to the board, and only that one.
   undo: (product: string, at: string): Promise<Workspace> => call(r.products[":product"].history.undo.$post({ param: { product }, json: { at } })),
   // Keep one of Claude's changes: its cards stop being marked, in every window.
   keepChange: (product: string, at: string): Promise<Workspace> => call(r.products[":product"].history.keep.$post({ param: { product }, json: { at } })),
-  // Watching it change: the checks (links checked now), runs kept or undone as one, the trust switch, checkpoints, replay.
+  // Watching it change: the checks (links checked now), runs kept or undone as one, the trust switch, replay.
   checks: (product: string): Promise<GtmChecks> => call(r.products[":product"].checks.$get({ param: { product } })),
   keepRun: (product: string, run: string): Promise<Workspace> => call(r.products[":product"].runs[":run"].keep.$post({ param: { product, run } })),
   undoRun: (product: string, run: string): Promise<Workspace> => call(r.products[":product"].runs[":run"].undo.$post({ param: { product, run } })),
   setTrust: (product: string, on: boolean): Promise<Workspace> => call(r.products[":product"].trust.$put({ param: { product }, json: { on } })),
-  saveCheckpoint: (product: string, name: string): Promise<Workspace> => call(r.products[":product"].checkpoints.$post({ param: { product }, json: { name } })),
-  restoreCheckpoint: (product: string, id: number): Promise<Workspace> => call(r.products[":product"].checkpoints[":id"].restore.$post({ param: { product, id: String(id) } })),
   // The opt-in reality check: run the board's checks over a selection, a frame or the board; say a flag isn't a problem.
   checkBoard: (product: string, scope: { cards: string[] } | { frame: string } | { board: true }): Promise<{ check: CheckResult; workspace: Workspace }> => call(r.products[":product"].check.$post({ param: { product }, json: { scope } })),
   clearFlag: (product: string, id: number): Promise<Workspace> => call(r.products[":product"].flags[":id"].clear.$post({ param: { product, id: String(id) } })),
   // Today's boards: from the start of the person's own day, not the last 24 hours.
   replay: (product: string, since: Date = startOfDay()): Promise<Snapshot[]> => call(r.products[":product"].replay.$get({ param: { product }, query: { since: since.toISOString() } })),
   things: (product: string): Promise<Things> => call(r.products[":product"].things.$get({ param: { product } })),
-  setThingsLayout: (product: string, moves: Record<string, [number, number]>): Promise<{ layout: Things["layout"] }> => call(r.products[":product"].things.layout.$put({ param: { product }, json: { moves } })),
   // A page's picture, as an image address.
   shotUrl: (id: number): string => `/api/shots/${id}`,
   preview: (url: string): Promise<SurfacePreview> => call(r.previews.$post({ json: { url } })),

@@ -2,8 +2,6 @@
 // so the server, the MCP and the web app all speak exactly the same shapes.
 // See GLOSSARY.md for what each term means.
 
-import type { GtmOffer, OfferField } from "./offers.ts";
-
 // ---------------------------------------------------------------- Product Truth
 
 export const CLAIM_STATUSES = ["verified", "stale", "removed", "unverified"] as const;
@@ -230,8 +228,6 @@ export interface Offer {
   // What it costs, in words ("$295 a year"). Blank when the product hasn't said.
   price: string;
   disqualifiers: string[];
-  // Each GTM's offer (docs/adr/0013), with the base filled in where it sets nothing.
-  gtms: GtmOffer[];
   // Facts only: what copy may say. Beliefs, assumptions and decisions are in `held`.
   claims: Claim[];
   pricingTiers: Claim[];
@@ -323,19 +319,9 @@ export interface ClaimUse {
   how: "cited" | "matched" | "paraphrased";
 }
 
-export const ALERT_KINDS = ["claim_changed", "promise_vs_product"] as const;
-export type AlertKind = (typeof ALERT_KINDS)[number];
-
-export interface CoherenceAlert {
-  id: number;
-  product: string;
-  kind: AlertKind;
-  severity: "info" | "warn" | "block";
-  message: string;
-  refs: string[];
-  at: string;
-  resolvedAt: string | null;
-}
+// The one board a product's file holds. Rows in Postgres that once named a GTM page (activity, flags,
+// undo history) name this one now (docs/adr/0024).
+export const MAIN_PAGE = "main";
 
 // ------------------------------------------------------- Distribution architecture
 // How the product reaches people, as a graph committed in gtm/architecture.yaml.
@@ -385,10 +371,6 @@ export interface ArchNode {
   pinned?: true;
 }
 
-// What draw_line still takes (docs/adr/0023): `conflicts` files a flag on the first card, the others
-// leave a comment on it. Lines on the board are derived from pointers (`Wire` in core/cards.ts).
-export const LINE_KINDS = ["backs", "because", "conflicts", "opening"] as const;
-export type LineKind = (typeof LINE_KINDS)[number];
 
 // How a card looks: nine shapes cover every kind of thing a go-to-market touches, plus the sticky note.
 export const SHAPES = ["entity", "quote", "page", "metric", "bet", "statement", "stage", "channel", "container", "note"] as const;
@@ -405,7 +387,7 @@ export interface BoardFrame {
   at: [number, number];
   size: [number, number];
   area?: Area;
-  // Values this frame sets for the copy inside it, instead of the GTM's ({price} reads "$29" here only):
+  // Values this frame sets for the copy inside it, instead of the product's ({price} reads "$29" here only):
   // how a fork changes one value (docs/adr/0023). Keyed by value: promise, price, offer.
   values?: Partial<Record<FrameValue, string>>;
   // The frame it was forked from.
@@ -414,19 +396,6 @@ export interface BoardFrame {
 // The values a frame can set for itself.
 export const FRAME_VALUES = ["promise", "price", "offer"] as const;
 export type FrameValue = (typeof FRAME_VALUES)[number];
-
-// One page of a product's file: a GTM of its own, with its own board.
-export interface PageInfo {
-  id: string;
-  name: string;
-  cards: number;
-  // Its bet, short: what it says, its stage, how far the test has got (n of `of`), and the date that decides it.
-  // `tally` and `start` let the list and Compare show its pace and its line.
-  bet: { says: string; stage: Stage; n: number | null; of: number | null; by: string; pass: string; tally: { on: string; n: number }[]; start: string | null; per?: "week" | null } | null;
-  // Its offer: its own promise, price, offer line and groups of buyers, the product's where it sets none.
-  // `own`: the fields it sets itself.
-  offer: { promise: string; price: string; offer: string; audiences: { id: string; who: string }[]; own: OfferField[] };
-}
 
 // One change Claude made to the board, by card id: what it added, changed and removed, and the
 // cards of yours it would have changed but left alone.
@@ -564,9 +533,6 @@ export interface Asset {
   replies: number[];
   // A post or email the person sent themselves: through Gmail drafts, or copied and posted.
   delivered: { via: "gmail" | "copied"; on: string; hash: string } | null;
-  // The GTM it's for (a page id): it's checked against that GTM's offer. Null: copy from before GTMs had
-  // their own offers, checked against the product's.
-  gtm: string | null;
   // The words as they read, with every named value ({price}, {fact-id}) filled in, and their hash.
   shown: { title: string; body: string };
   reads: string;
@@ -601,9 +567,6 @@ export interface AssetItem {
 
 export interface Workspace {
   product: string;
-  // The GTMs in this product's file, and the one that's open: its board is `architecture`.
-  pages: PageInfo[];
-  page: string;
   // The .tract file's name, as it sits in the repo.
   file: string;
   architecture: Architecture;
@@ -637,7 +600,6 @@ export interface Workspace {
   activity: ActivityEntry[];
   runs: AgentRun[];
   checks: GtmChecks;
-  checkpoints: Checkpoint[];
   // The person's switch: agents' board changes are kept as they land.
   trusted: boolean;
   // How many writes touched each card in the last day.
@@ -679,7 +641,7 @@ export interface Workspace {
 
 // A subject as readers see it: where it's referenced, and the local company record it matches by domain.
 export interface SubjectView extends Subject {
-  // Card ids that show it, on the open GTM.
+  // Card ids that show it, on the board.
   cards: string[];
   // Rule ids scoped to it.
   rules: string[];
@@ -797,21 +759,10 @@ export interface State {
   products: ProductSummary[];
   signals: Signal[];
   entities: Entity[];
-  alerts: CoherenceAlert[];
   proposals: Proposal[];
-  runs: Run[];
   channels: ChannelInfo[];
 }
 
-export interface Run {
-  id: number;
-  product: string;
-  agent: string;
-  inputs: string[];
-  outputs: string[];
-  truthVersion: string;
-  createdAt: string;
-}
 
 // ------------------------------------------------------------------ watching it happen
 
@@ -844,15 +795,6 @@ export interface AgentRun {
   settled: boolean;
   // Every line it wrote, newest first.
   lines: ActivityEntry[];
-}
-
-export interface Checkpoint {
-  id: number;
-  page: string;
-  name: string;
-  by: string;
-  at: string;
-  cards: number;
 }
 
 export interface Snapshot {

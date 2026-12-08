@@ -37,7 +37,7 @@ describe("the count's history", () => {
     expect(after.log.at(-1)).toMatchObject({ stage: "killed", n: 4 });
   });
 
-  it("survives a save through the file, and a page's bet carries its line to the list", async () => {
+  it("survives a save through the file", async () => {
     const dir = mkdtempSync(join(tmpdir(), "tract-bet-"));
     cpSync(EXAMPLE, dir, { recursive: true });
     const gtm = await createGtm(await memoryStore());
@@ -48,7 +48,6 @@ describe("the count's history", () => {
     const saved = (await gtm.truth.offer("strelva")).bet;
     expect(saved?.tally).toEqual([{ on: "2027-01-02", n: 1 }, { on: "2027-01-06", n: 3 }]);
     expect(saved?.log.at(-1)).toMatchObject({ stage: "scaling", n: 3 });
-    expect((await gtm.truth.pages("strelva")).pages[0]?.bet).toMatchObject({ n: 3, of: 10, start: "2027-01-01", tally: saved?.tally });
     await gtm.close();
   });
 });

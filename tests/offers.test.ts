@@ -1,4 +1,4 @@
-// Step 8: an offer per GTM, named values in copy, a template approved once after its sample, and
+// Step 8: the product's offer, named values in copy, a template approved once after its sample, and
 // publishing as a pull request through the person's own gh.
 
 import { execFileSync } from "node:child_process";
@@ -42,113 +42,56 @@ const failing = async (id: string) => {
   return (await gtm.assets.verdict(P, a)).checks.filter((c) => !c.ok);
 };
 
-// A second GTM, "Solo developers", that sells to freelancers at its own price.
-const soloGtm = async (): Promise<string> => {
-  const id = await gtm.truth.addPage(P, "Solo developers", false);
-  await gtm.truth.setGtmOffer(P, id, { message: "Ship client changes safely on your own.", price: "$49 a month", audiences: ["freelancer"] });
-  return id;
-};
+// The product's offer, as a person sets it from a value card.
+const soloOffer = () => gtm.truth.setOffer(P, { message: "Ship client changes safely on your own.", price: "$49 a month" });
 
-describe("an offer per GTM", () => {
-  it("leaves an older file as it was: no price and no GTM offers appear", async () => {
+describe("the product's offer", () => {
+  it("leaves an older file as it was: no price appears", async () => {
     const before = readFileSync(file(), "utf8");
-    const pages = await gtm.truth.pages(P);
-    expect(pages.pages[0]?.offer.own).toEqual([]);
     expect(readFileSync(file(), "utf8")).not.toMatch(/^price:|\n\s+offer:\n/m);
     expect((await gtm.truth.offer(P)).price).toBe("");
     // Reading changed nothing a person says.
     expect(before.includes("promise:")).toBe(true);
   });
 
-  it("lets each GTM set its own promise, price and groups, leaving the product's alone", async () => {
-    const base = await gtm.truth.offer(P);
-    const id = await soloGtm();
+  it("a person sets the promise and price from the board; an empty price takes it away", async () => {
+    await soloOffer();
     const o = await gtm.truth.offer(P);
-    expect(o.primaryPromise).toBe(base.primaryPromise);
-    const solo = o.gtms.find((g) => g.id === id);
-    expect(solo).toMatchObject({ promise: "Ship client changes safely on your own.", price: "$49 a month", audiences: [{ id: "freelancer" }], own: ["promise", "audiences", "price"] });
-    // The offer line it didn't set is the product's.
-    expect(solo?.offer).toBe(base.offer);
-    expect(o.gtms.find((g) => g.id === "main")?.own).toEqual([]);
-    // It's written on the GTM's own entry, open or not.
-    await gtm.truth.openPage(P, "main");
-    expect(readDoc(file()).pages.find((p) => p.id === id)?.offer).toEqual({ promise: "Ship client changes safely on your own.", audiences: ["freelancer"], price: "$49 a month" });
-    // Compare shows each GTM's offer.
-    const listed = (await gtm.truth.pages(P)).pages;
-    expect(listed.find((p) => p.id === id)?.offer).toMatchObject({ price: "$49 a month", own: ["promise", "audiences", "price"] });
-    // An empty value takes it back to the product's.
-    await gtm.truth.setGtmOffer(P, id, { price: "" });
-    expect((await gtm.truth.offer(P)).gtms.find((g) => g.id === id)?.own).toEqual(["promise", "audiences"]);
+    expect(o).toMatchObject({ primaryPromise: "Ship client changes safely on your own.", price: "$49 a month" });
+    expect(readDoc(file())).toMatchObject({ promise: "Ship client changes safely on your own.", price: "$49 a month" });
+    await gtm.truth.setOffer(P, { price: "" });
+    expect((await gtm.truth.offer(P)).price).toBe("");
   });
 
-  it("refuses a group of buyers that isn't there", async () => {
-    const id = await gtm.truth.addPage(P, "Nobody", false);
-    await expect(gtm.truth.setGtmOffer(P, id, { audiences: ["landlords"] })).rejects.toThrow(/No group of buyers called "landlords"/);
-  });
-
-  it("forks a GTM with its own offer, through the app and through fork_gtm", async () => {
-    await soloGtm();
-    const copy = await gtm.truth.addPage(P, "Solo, take two", true);
-    expect((await gtm.truth.offer(P)).gtms.find((g) => g.id === copy)).toMatchObject({ price: "$49 a month", own: ["promise", "audiences", "price"] });
+  it("lets an agent propose a new price, which a person accepts; there's no GTM to name any more", async () => {
     const t = tools(gtm);
-    const r = await t.fork_gtm?.handler({ product: P, name: "Solo, take three", agent: "claude" });
-    const id = JSON.parse(r?.content[0]?.text ?? "{}").page as string;
-    expect((await gtm.truth.offer(P)).gtms.find((g) => g.id === id)?.price).toBe("$49 a month");
-  });
-
-  it("checks copy against its own GTM's offer: a price only that GTM charges is backed only there", async () => {
-    await gtm.assets.save(P, "main-post", { kind: "post", body: "Agencies, it's $49 a month to try it." });
-    const id = await soloGtm();
-    await gtm.assets.save(P, "solo-post", { kind: "post", body: "Agencies, it's $49 a month to try it." });
-    expect((await gtm.assets.list(P)).find((a) => a.id === "solo-post")?.gtm).toBe(id);
-    expect((await failing("main-post")).map((c) => c.id)).toContain("claims_backed");
-    expect((await failing("solo-post")).map((c) => c.id)).not.toContain("claims_backed");
-  });
-
-  it("applies a GTM's audience rule only on that GTM", async () => {
-    await gtm.truth.commitRule(P, { scope: "audience:freelancer", kind: "avoid", value: "cheap" });
-    await gtm.assets.save(P, "main-post", { kind: "post", body: "A cheap way to let owners say yes." });
-    await soloGtm();
-    await gtm.assets.save(P, "solo-post", { kind: "post", body: "A cheap way to let owners say yes." });
-    const rule = (checks: { id: string; label: string }[]) => checks.filter((c) => /cheap/i.test(c.label) || c.id.startsWith("rule"));
-    expect(rule(await failing("main-post"))).toEqual([]);
-    expect(rule(await failing("solo-post")).length).toBeGreaterThan(0);
-  });
-
-  it("lets an agent propose a GTM's own offer, which a person accepts", async () => {
-    const id = await gtm.truth.addPage(P, "Solo developers", false);
-    const t = tools(gtm);
-    const r = await t.propose_offer_change?.handler({ product: P, gtm: id, price: "$39 a month", audiences: ["freelancer"], rationale: "Freelancers balk at agency pricing.", agent: "claude" });
+    const r = await t.propose_offer_change?.handler({ product: P, price: "$39 a month", rationale: "Freelancers balk at agency pricing.", agent: "claude" });
     const p = JSON.parse(r?.content[0]?.text ?? "{}") as { id: number };
-    expect((await gtm.truth.offer(P)).gtms.find((g) => g.id === id)?.price).toBe("");
+    expect((await gtm.truth.offer(P)).price).toBe("");
     await gtm.truth.decide(p.id, "accepted");
-    expect((await gtm.truth.offer(P)).gtms.find((g) => g.id === id)).toMatchObject({ price: "$39 a month", own: ["audiences", "price"] });
-    await expect(t.propose_offer_change?.handler({ product: P, gtm: "nope", price: "$1", rationale: "x" })).rejects.toThrow(/No GTM "nope"/);
+    expect((await gtm.truth.offer(P)).price).toBe("$39 a month");
   });
 });
 
 describe("named values", () => {
   it("keeps references in the file and fills them in when the words are read", async () => {
-    const id = await soloGtm();
+    await soloOffer();
     await gtm.assets.save(P, "hero", { kind: "hero", title: "Start for {price}", body: "{promise} Nothing goes live without the owner's yes. {approval}" });
     const a = (await gtm.assets.list(P)).find((x) => x.id === "hero");
     expect(readDoc(file()).assets.hero?.title).toBe("Start for {price}");
     expect(a?.shown.title).toBe("Start for $49 a month");
     expect(a?.shown.body).toContain("Ship client changes safely on your own.");
     expect(a?.values.map((v) => v.id)).toEqual(["price", "promise", "approval"]);
-    // Another GTM's price by name.
-    await gtm.assets.save(P, "hero", { title: `Or {price.${id}}` });
-    expect((await gtm.assets.list(P)).find((x) => x.id === "hero")?.shown.title).toBe("Or $49 a month");
   });
 
   it("re-renders copy when a price changes and asks for a fresh look at approved copy", async () => {
-    const id = await soloGtm();
+    await soloOffer();
     await gtm.assets.save(P, "pricing", { kind: "pricing", title: "Pricing", body: "One plan: {price}. Cancel any time.", file: "content/pricing.md" });
     let a = (await gtm.assets.list(P)).find((x) => x.id === "pricing");
     if (!a) throw new Error("no pricing");
     a = await gtm.assets.approve(P, "pricing", a.hash, "short on purpose", a.reads);
     expect(a.approved).not.toBeNull();
-    await gtm.truth.setGtmOffer(P, id, { price: "$59 a month" });
+    await gtm.truth.setOffer(P, { price: "$59 a month" });
     a = (await gtm.assets.list(P)).find((x) => x.id === "pricing");
     expect(a?.shown.body).toBe("One plan: $59 a month. Cancel any time.");
     expect(a?.approved).toBeNull();
@@ -160,13 +103,13 @@ describe("named values", () => {
     expect((await gtm.assets.publish(P, "pricing")).published?.file).toBe("content/pricing.md");
     expect(readFileSync(join(dir, "content/pricing.md"), "utf8")).toContain("One plan: $59 a month.");
     // A change after publishing shows on the copy: what's out no longer reads as it does now.
-    await gtm.truth.setGtmOffer(P, id, { price: "$69 a month" });
+    await gtm.truth.setOffer(P, { price: "$69 a month" });
     a = (await gtm.assets.list(P)).find((x) => x.id === "pricing");
     expect(a?.published?.reads).not.toBe(a?.reads);
   });
 
   it("suggest_asset keeps references instead of rendering them", async () => {
-    await soloGtm();
+    await soloOffer();
     const t = tools(gtm);
     await t.suggest_asset?.handler({ product: P, asset_id: "launch", kind: "post", title: "", body: "Now {price} for solo developers.", why: "Names the price by reference.", agent: "claude" });
     const stored = readDoc(file()).assets.launch;
@@ -282,7 +225,7 @@ describe("a template approved once after a sample", () => {
     };
     writeFileSync(file(), stringify(raw));
     // A write that isn't about copy leaves them where they are: nothing is dropped before it's moved.
-    await gtm.truth.setGtmOffer(P, "main", { price: "$59 a month" });
+    await gtm.truth.setOffer(P, { price: "$59 a month" });
     expect(readFileSync(file(), "utf8")).toContain("ana@agency.test");
     const all = await gtm.assets.list(P);
     const text = readFileSync(file(), "utf8");

@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { countedFit, type CopyCard, type NamedCard } from "@core/cards.ts";
 import { FRAME_SPECS, FRAMES, type FrameId } from "@core/distribution.ts";
 import { ripple, type RippleInput } from "@core/ripple.ts";
-import type { GtmOffer } from "@core/offers.ts";
+import type { OfferLines } from "@core/offers.ts";
 import { CopyFace } from "../story/lens/Copy";
 import { NamedFace } from "../story/lens/Named";
 import { RippleReview } from "../story/lens/RippleReview";
@@ -43,17 +43,17 @@ const OVER: Record<FrameId, Words> = {
 
 const copyCard = (frame: FrameId, shown: Words, over: boolean, state: CopyCard["state"] = "approved"): CopyCard => ({ id: `g-${frame}-${over ? "over" : "within"}`, at: [0, 0], pinned: false, by: "you", flags: [], kind: "copy", asset: `g-${frame}`, frame, title: shown.title, shown, fit: countedFit(frame, shown), state });
 
-const main: GtmOffer = { id: "main", name: "Agencies first", promise: "Your agent builds it. Your client says yes.", offer: "The owner's yes, the live check and undo on every change.", price: "$49 a month per agency", audiences: [], own: [] };
-const offer: RippleInput["offer"] = { name: "Strelva", primaryPromise: main.promise, offer: main.offer, price: main.price, pillars: [], audiences: [], gtms: [main], claims: [], rules: [], bet: null };
+const main: OfferLines = { promise: "Your agent builds it. Your client says yes.", offer: "The owner's yes, the live check and undo on every change.", price: "$49 a month per agency", audiences: [] };
+const offer: RippleInput["offer"] = { name: "Strelva", primaryPromise: main.promise, offer: main.offer, price: main.price, pillars: [], audiences: [], claims: [], rules: [], bet: null };
 const priced = [
-  { id: "g-hero", kind: "hero" as const, title: "Your agent builds it. Your client says yes.", body: "{price}, every client site included.\n- The owner's yes\n- The live check\n- Undo on every change", gtm: "main", approved: { hash: "h", on: "2026-12-01" } },
-  { id: "g-inbox", kind: "email" as const, title: "{price}, every site included", body: "Nothing goes live without the owner's yes.", gtm: "main", approved: { hash: "h", on: "2026-12-01" } },
-  { id: "g-post", kind: "post" as const, title: "", body: "Strelva is {price}. The owner says yes to the exact version, and every change keeps an undo.", gtm: "main", approved: null },
+  { id: "g-hero", kind: "hero" as const, title: "Your agent builds it. Your client says yes.", body: "{price}, every client site included.\n- The owner's yes\n- The live check\n- Undo on every change", approved: { hash: "h", on: "2026-12-01" } },
+  { id: "g-inbox", kind: "email" as const, title: "{price}, every site included", body: "Nothing goes live without the owner's yes.", approved: { hash: "h", on: "2026-12-01" } },
+  { id: "g-post", kind: "post" as const, title: "", body: "Strelva is {price}. The owner says yes to the exact version, and every change keeps an undo.", approved: null },
 ];
 const board = { nodes: [{ id: "g-hero-card", kind: "copy" as const, label: "", status: "idea" as const, copy: "g-hero", frame: "hero-mobile" as const }, { id: "g-inbox-card", kind: "copy" as const, label: "", status: "idea" as const, copy: "g-inbox", frame: "email-inbox" as const }, { id: "g-post-card", kind: "copy" as const, label: "", status: "idea" as const, copy: "g-post", frame: "x-post" as const }] };
 const fill = (t: string) => t.replaceAll("{price}", main.price);
-const priceCard: NamedCard = { id: "g-price", at: [0, 0], pinned: false, by: "you", flags: [], kind: "named", value: "price", label: "Price", reads: main.price, own: false, usedBy: priced.map((a) => a.id), proof: null };
-const live = ripple({ offer, assets: priced, board }, { value: "price", to: "$59 a month per agency", gtm: "main" });
+const priceCard: NamedCard = { id: "g-price", at: [0, 0], pinned: false, by: "you", flags: [], kind: "named", value: "price", label: "Price", reads: main.price, usedBy: priced.map((a) => a.id), proof: null };
+const live = ripple({ offer, assets: priced, board }, { value: "price", to: "$59 a month per agency" });
 const proposal = ripple({ offer, assets: priced, board }, { value: "price", to: "$39 a month per agency" });
 const base: RippleState = { brand: "Strelva", handle: "@strelva", draft: null, setDraft: () => {}, live: null, proposed: new Map(), save: async () => {} };
 

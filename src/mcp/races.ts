@@ -13,7 +13,6 @@ const text = (v: unknown) => ({ content: [{ type: "text" as const, text: typeof 
 export interface RaceDeps {
   who: (agent: string) => string;
   runOf: (product: string, agent: string, request?: number) => Promise<string>;
-  logRun: (product: string, agent: string, inputs: string[], outputs: string[]) => Promise<void>;
 }
 
 export const registerRaceTools = (server: McpServer, gtm: Gtm, d: RaceDeps): void => {
@@ -40,7 +39,6 @@ export const registerRaceTools = (server: McpServer, gtm: Gtm, d: RaceDeps): voi
       const r = await gtm.races.fork(product, { what: Array.isArray(cards) ? { cards } : cards, arms: arms ?? 1, name, by: named, why, run, settled: await gtm.trusted(product) });
       await gtm.observe(product, agent, { run });
       if (request_id) await gtm.requests.attach(request_id, why || `Raced ${r.name}`, named);
-      await d.logRun(product, named, [], [`race:${r.race}`, ...r.arms.flatMap((a) => Object.values(a.copy).map((c) => `asset:${c}`))]);
       return text({
         race: r.race,
         arms: r.arms.map((a) => ({ arm: a.arm, cards: a.cards, copy: a.copy })),

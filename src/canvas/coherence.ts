@@ -2,10 +2,10 @@
 // the same offer and copy always give the same findings, worked out when read.
 
 import { claimsUsed, quoted } from "../core/claimtext.ts";
-import { ASSET_KIND_LABEL, type AlertKind, type Asset, type Claim, type Offer } from "../core/types.ts";
+import { ASSET_KIND_LABEL, type Asset, type Claim, type Offer } from "../core/types.ts";
 
 export interface Finding {
-  kind: AlertKind;
+  kind: "promise_vs_product";
   key: string;
   severity: "info" | "warn" | "block";
   message: string;

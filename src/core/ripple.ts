@@ -3,26 +3,23 @@
 // frame, whether its approval lapses, and the checks it fails with the new words. Pure, so the app runs it
 // on every keystroke in a value card and the MCP returns the same thing with an agent's proposal.
 //
-// It mirrors how the server fills copy in (src/truth/assets.ts): the values copy on a GTM can name come
-// from `namedValues`, a GTM's own offer line replaces the product's (`resolveGtm`), and an approval keeps
+// It mirrors how the server fills copy in (src/truth/assets.ts): the values copy can name come from
+// `namedValues`, a frame's own value replaces the product's for the copy inside it, and an approval keeps
 // what each value said, so a value that reads differently afterwards lapses it.
 
 import { countedFit, frameOf as regionOf, type FrameFit, type NamedValueId } from "./cards.ts";
 import { knownOf, checkCopy } from "./checks.ts";
 import { renderCitations } from "./claimtext.ts";
 import { DEFAULT_FRAME, type FrameId } from "./distribution.ts";
-import { citedValues, namedValues, offerOn, type GtmOffer, type NamedValue, type OfferField } from "./offers.ts";
+import { citedValues, namedValues, type NamedValue, type OfferLines } from "./offers.ts";
 import { ASSET_CHANNEL, FRAME_VALUES, type Architecture, type Asset, type BoardFrame, type Offer } from "./types.ts";
 
-// One change to one named value. `gtm`: the GTM whose own offer line it sets (a person's edit on a value
-// card, as Compare writes it); null or absent changes the product's, which every GTM that sets nothing
-// of its own follows. A fact (`fact:<id>`) is the product's, whatever the GTM.
+// One change to one named value: the product's promise, price or offer line, or a fact (`fact:<id>`).
 // `frame`: a board frame whose own value it sets instead (a fork's one change, docs/adr/0023): only copy
-// inside that frame reads it, and the GTM's offer stays as it is.
+// inside that frame reads it, and the product's offer stays as it is.
 export interface NamedValueChange {
   value: NamedValueId;
   to: string;
-  gtm?: string | null;
   frame?: string | null;
 }
 
@@ -51,21 +48,18 @@ export interface Ripple {
   checks: { asset: string; fails: string[]; newly: string[] }[];
 }
 
-// What ripple reads: the product's offer (base lines, each GTM's, the facts and rules), its copy, and the
-// open board, so each piece of copy names the card it's drawn on.
+// What ripple reads: the product's offer (its lines, the facts and rules), its copy, and the board, so
+// each piece of copy names the card it's drawn on.
 export interface RippleInput {
-  offer: Pick<Offer, "name" | "primaryPromise" | "offer" | "price" | "pillars" | "audiences" | "gtms" | "claims" | "rules" | "bet">;
-  assets: Pick<Asset, "id" | "kind" | "title" | "body" | "gtm" | "approved">[];
-  // Copy inside a frame that sets its own values reads those instead of the GTM's (core/cards.ts offerIn).
+  offer: Pick<Offer, "name" | "primaryPromise" | "offer" | "price" | "pillars" | "audiences" | "claims" | "rules" | "bet">;
+  assets: Pick<Asset, "id" | "kind" | "title" | "body" | "approved">[];
+  // Copy inside a frame that sets its own values reads those instead of the product's (core/cards.ts offerIn).
   board?: Pick<Architecture, "nodes" | "frames"> | null;
 }
 
 const LINE: Record<"promise" | "price" | "offer", "primaryPromise" | "price" | "offer"> = { promise: "primaryPromise", price: "price", offer: "offer" };
-const FIELD: Record<"promise" | "price" | "offer", OfferField> = { promise: "promise", price: "price", offer: "offer" };
-const own = (g: GtmOffer, f: OfferField): boolean => g.own.includes(f);
 
-// The offer as it would read after the change. A GTM's own line set to nothing follows the product's
-// again, as applyOfferFields writes it; the product's line reaches every GTM that doesn't set its own.
+// The offer as it would read after the change, as applyOfferFields writes it.
 export const applyChange = <O extends RippleInput["offer"]>(o: O, c: NamedValueChange): O => {
   const to = c.to.trim();
   if (c.value.startsWith("fact:")) {
@@ -73,25 +67,13 @@ export const applyChange = <O extends RippleInput["offer"]>(o: O, c: NamedValueC
     return { ...o, claims: o.claims.map((x) => (x.id.toLowerCase() === id ? { ...x, text: to } : x)) };
   }
   const k = c.value as "promise" | "price" | "offer";
-  const f = FIELD[k];
-  const base = o[LINE[k]];
-  if (!c.gtm) return { ...o, [LINE[k]]: to, gtms: o.gtms.map((g) => (own(g, f) ? g : { ...g, [k]: to })) };
-  return {
-    ...o,
-    gtms: o.gtms.map((g) => {
-      if (g.id !== c.gtm) return g;
-      const owns = Boolean(to);
-      return { ...g, [k]: owns ? to : base, own: owns ? [...new Set([...g.own, f])] : g.own.filter((x) => x !== f) };
-    }),
-  };
+  return { ...o, [LINE[k]]: to };
 };
 
-// What a named value reads now, on a GTM: its own line, else the product's; a fact by its id.
-export const valueNow = (o: RippleInput["offer"], v: NamedValueId, gtm?: string | null): string => {
+// What a named value reads now: the product's line; a fact by its id.
+export const valueNow = (o: RippleInput["offer"], v: NamedValueId): string => {
   if (v.startsWith("fact:")) return o.claims.find((c) => c.id.toLowerCase() === v.slice(5).toLowerCase())?.text ?? "";
-  const k = v as "promise" | "price" | "offer";
-  const g = gtm ? o.gtms.find((x) => x.id === gtm) : undefined;
-  return g ? g[k] : o[LINE[k]];
+  return o[LINE[v as "promise" | "price" | "offer"]];
 };
 
 // Facts by lowercase id, as the file's values give them (src/truth/assets.ts valuesOf).
@@ -102,7 +84,7 @@ const frameOf = (a: RippleInput["assets"][number]): FrameId => DEFAULT_FRAME[ASS
 // The checks the server runs on copy (app.ts verdictWith), without the buyer's words, which live in the
 // store: what a value change alone can break.
 const failing = (o: RippleInput["offer"], a: RippleInput["assets"][number], values: NamedValue[]): { hard: string[]; all: string[] } => {
-  const on = offerOn(o as Offer, a.gtm);
+  const on = o as Offer;
   const email = a.kind === "email";
   const v = checkCopy(
     { to: "", subject: email ? a.title : "", title: email ? "" : a.title, body: a.body },
@@ -114,7 +96,7 @@ const failing = (o: RippleInput["offer"], a: RippleInput["assets"][number], valu
   return { hard: bad.filter((c) => c.hard).map(said), all: bad.map(said) };
 };
 
-// The values as copy inside a frame reads them: the frame's own promise, price and offer over the GTM's.
+// The values as copy inside a frame reads them: the frame's own promise, price and offer over the product's.
 const inRegion = (values: NamedValue[], own: BoardFrame["values"] | undefined): NamedValue[] => {
   if (!own) return values;
   return values.map((v) => {
@@ -128,7 +110,7 @@ const FRAME_VALUE = new Set<string>(FRAME_VALUES);
 export const ripple = (input: RippleInput, change: NamedValueChange): Ripple => {
   const before = input.offer;
   const onFrame = change.frame && FRAME_VALUE.has(change.value) ? ((input.board?.frames ?? []).find((f) => f.id === change.frame) ?? null) : null;
-  // A frame's own value leaves the GTM's offer as it is.
+  // A frame's own value leaves the product's offer as it is.
   const after = onFrame ? before : applyChange(before, change);
   const ownAfter = (f: BoardFrame | null): BoardFrame["values"] | undefined => (onFrame && f?.id === onFrame.id ? { ...f.values, [change.value]: change.to.trim() } : f?.values);
   const sb = source(before);
@@ -136,8 +118,8 @@ export const ripple = (input: RippleInput, change: NamedValueChange): Ripple => 
   const copy: RippleCopy[] = [];
   const checks: Ripple["checks"] = [];
   for (const a of input.assets) {
-    const gb = namedValues(sb, a.gtm);
-    const ga = namedValues(sa, a.gtm);
+    const gb = namedValues(sb);
+    const ga = namedValues(sa);
     const raw = `${a.title}\n${a.body}`;
     const read = (vs: NamedValue[], id: string) => vs.find((v) => v.id === id)?.text ?? "";
     const lapses = Boolean(a.approved);
@@ -146,7 +128,7 @@ export const ripple = (input: RippleInput, change: NamedValueChange): Ripple => 
     const places = shownOn.length
       ? shownOn.map((n) => ({ card: n.id as string | null, frame: n.frame ?? frameOf(a), region: board && n.at ? regionOf(board, n.at) : null }))
       : [{ card: null, frame: frameOf(a), region: null }];
-    // Each card reads the values of the frame it sits in: a fork's own price isn't moved by the GTM's.
+    // Each card reads the values of the frame it sits in: a fork's own price isn't moved by the product's.
     let hit: { vb: NamedValue[]; va: NamedValue[] } | null = null;
     for (const p of places) {
       const vb = inRegion(gb, p.region?.values);
@@ -164,8 +146,8 @@ export const ripple = (input: RippleInput, change: NamedValueChange): Ripple => 
     if (fa.all.length) checks.push({ asset: a.id, fails: fa.hard, newly: fa.all.filter((x) => !fb.all.includes(x)) });
   }
   const facts = change.value.startsWith("fact:") ? [{ claim: change.value.slice(5), was: valueNow(before, change.value), now: change.to.trim() }] : [];
-  const was = onFrame ? (onFrame.values?.[change.value as keyof NonNullable<BoardFrame["values"]>] ?? valueNow(before, change.value, change.gtm)) : valueNow(before, change.value, change.gtm);
-  return { value: change.value, was, now: onFrame ? change.to.trim() : valueNow(after, change.value, change.gtm), copy, facts, checks };
+  const was = onFrame ? (onFrame.values?.[change.value as keyof NonNullable<BoardFrame["values"]>] ?? valueNow(before, change.value)) : valueNow(before, change.value);
+  return { value: change.value, was, now: onFrame ? change.to.trim() : valueNow(after, change.value), copy, facts, checks };
 };
 
 // ------------------------------------------------------------------ hard-coded values
@@ -190,7 +172,7 @@ const inToken = (text: string, at: number): boolean => {
   return open >= 0 && text.lastIndexOf("}", at) < open && text.indexOf("}", at) > at;
 };
 
-export const hardcodedValues = (text: string, offer: Pick<GtmOffer, "promise" | "price" | "offer">, facts: { id: string; text: string }[] = []): HardcodedValue[] => {
+export const hardcodedValues = (text: string, offer: Pick<OfferLines, "promise" | "price" | "offer">, facts: { id: string; text: string }[] = []): HardcodedValue[] => {
   const out: HardcodedValue[] = [];
   const taken: [number, number][] = [];
   const find = (value: NamedValueId, token: string, words: string, partial: boolean, min: number) => {
@@ -237,7 +219,7 @@ export const ripples = (input: RippleInput, changes: NamedValueChange[]): Ripple
   let offer = input.offer;
   for (const c of changes) {
     out.push(ripple({ ...input, offer }, c));
-    // A frame's own value never moves the GTM's offer.
+    // A frame's own value never moves the product's offer.
     if (!c.frame) offer = applyChange(offer, c);
   }
   return out;

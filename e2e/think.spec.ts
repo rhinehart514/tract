@@ -18,7 +18,7 @@ test.beforeAll(async () => {
   const tools = (buildServer(gtm) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools;
   const call = (name: string, args: Record<string, unknown>) => (tools[name] as Tool).handler({ product: "strelva", agent: "Claude", ...args });
   // Claude thinking on the board through its own tools, as an agent over MCP does.
-  await call("draw_line", { from: "agents", to: "mcp-registry", kind: "opening", says: "asked · already true · not said" });
+  await call("comment_on_board", { text: "An opening for “MCP registry”: asked · already true · not said", on: "agents" });
   await call("comment_on_board", { text: "4 agencies asked if it works with Codex. It does, and no page says so.", on: "mcp-registry", act: "Make the listing" });
   await call("comment_on_board", { text: "Nothing on the board asks for Slack. New work for the bet, or a detour?", on: "agency-owners" });
 });
