@@ -8,6 +8,7 @@ import type { Verdict } from "@core/checks.ts";
 import type { Decision, DecisionSource } from "@core/decide.ts";
 import type { Relationship } from "@core/relationships.ts";
 import type { Branch } from "@core/branches.ts";
+import type { SaidChoice } from "@core/said.ts";
 import type { Things } from "@core/things.ts";
 import type { Job, ListInfo, ListRow } from "@core/lists.ts";
 import type { Asset, AssetKind, AgentRequest, CodeChange, Bet, Connector, GtmChecks, PortfolioRow, Snapshot, You, Architecture, SurfacePreview, Workspace, Offer, ProductSummary, Proposal, Signal, State, StrategyRule } from "@core/types.ts";
@@ -79,6 +80,8 @@ export const api = {
 
   // Where each person or company stands with a product: people data, read from this machine only.
   people: (product: string): Promise<{ product: string; relationships: Relationship[] }> => call(r.products[":product"].people.$get({ param: { product } })),
+  // A result in one sentence: recorded and tied to the person, or a question back with its choices.
+  said: (product: string, sentence: string, choice: SaidChoice = {}) => call(r.products[":product"].results.said.$post({ param: { product }, json: { sentence, ...choice } })),
   workspace: (product: string): Promise<Workspace> => call(r.products[":product"].workspace.$get({ param: { product } })),
   // `base` is the board the edit was made on: the server writes only what changed, onto the board as it is now.
   // `by: "tract"`: a change the app made on its own, credited to Tract in Activity.

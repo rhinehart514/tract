@@ -10,6 +10,7 @@ import { ENTITY_KINDS } from "../core/types.ts";
 import type { PeopleScope } from "./scope.ts";
 
 const Stage = z.enum(RELATIONSHIP_STAGES);
+const Ref = z.object({ signal: z.number().int().optional(), asset: z.string().optional(), item: z.string().optional(), outcome: z.number().int().optional() });
 const RelationshipSchema = z.object({
   entity: z.object({ id: z.number().int(), kind: z.enum(ENTITY_KINDS), name: z.string(), email: z.string().nullable(), org: z.string().nullable(), url: z.string().nullable() }),
   product: z.string(),
@@ -17,8 +18,16 @@ const RelationshipSchema = z.object({
   quiet: z.boolean().describe("Nothing new for 30 days."),
   since: z.string().describe("When they reached this stage."),
   last: z.string().describe("The latest evidence of any kind."),
-  steps: z.array(z.object({ stage: Stage, on: z.string(), what: z.string(), ref: z.object({ signal: z.number().int().optional(), asset: z.string().optional(), item: z.string().optional(), outcome: z.number().int().optional() }) })).describe("The evidence behind each stage, oldest first."),
+  steps: z.array(z.object({ stage: Stage, on: z.string(), what: z.string(), ref: Ref })).describe("The evidence behind each stage, oldest first."),
   asks: z.array(z.object({ signal: z.number().int(), on: z.string(), themes: z.array(z.string()) })),
+  thread: z
+    .array(z.object({ side: z.enum(["said", "sent", "back"]), on: z.string(), what: z.string(), link: z.string().nullable(), ref: Ref }))
+    .describe("Their one thread across every channel, oldest first: said (what they said, a find, with its link), sent (copy that went to them), back (a result tied to them: a reply, a call, a payment)."),
+  promises: z.array(z.object({ says: z.string(), due: z.string(), made: z.string(), late: z.boolean(), ref: z.object({ asset: z.string(), item: z.string().optional() }) })).describe("What copy that went to them promised, with the day it's due, while nothing else has gone to them since."),
+  waiting: z
+    .object({ on: z.enum(["you", "them"]), since: z.string() })
+    .nullable()
+    .describe("Who the thread waits on: you (they answered and nobody answered them yet) or them (no answer in 24 hours or more)."),
 }) satisfies z.ZodType<Relationship>;
 
 const Counts = z.object({ asked: z.number(), told: z.number(), tried: z.number(), paid: z.number(), left: z.number(), quiet: z.number() });

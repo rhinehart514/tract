@@ -36,6 +36,7 @@ import { claimSentences, pageChanges, type ThingRival, type Things, type ThingSh
 import { createReadings, type Readings } from "./signal/readings.ts";
 import { createOutcomes, type OutcomeInput, type Outcomes } from "./signal/outcomes.ts";
 import type { EntityInput } from "./signal/entities.ts";
+import { readSaid, type SaidAsk, type SaidChoice, type SaidKind } from "./core/said.ts";
 import { answeredAsks, askedAssetId, countsOf, peopleLine, relationshipsOf, type Relationship, type Shipped } from "./core/relationships.ts";
 import { atMs, countWords, currencyOf, MONEY_KINDS, nearRef, PULL_CEILING_USD, shortLine, spentInDay, totalsByAsset, totalsLine, totalsOf, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
 import { SAVED_IN_GMAIL, type AgentRunner } from "./canvas/runner.ts";
@@ -101,6 +102,9 @@ export interface Gtm {
   branches(product: string, today?: string): Promise<Branch[]>;
   // A person's call: fold a branch someone paid on into main. Refused when nobody has paid.
   mergeBranch(product: string, id: string, why: string): Promise<Branch[]>;
+  // A result in one plain sentence ("Dee replied", "Sam paid $49"): read in core/said.ts, recorded by
+  // hand and tied to the person. A question with its choices when any part is unclear; never a guess.
+  said(product: string, sentence: string, choice?: SaidChoice): Promise<{ ask: SaidAsk } | { recorded: { outcome: Outcome; kind: SaidKind; who: { id: number; name: string } } }>;
   // What came back for a product: every outcome, totals per copy, and the bet's count from them.
   results(product: string, o?: { ref?: string }): Promise<{ outcomes: Outcome[]; byAsset: Record<string, Totals>; bet: (BetCount & { says: string }) | null }>;
 
@@ -576,7 +580,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       today,
       entities: await signal.entities(),
       signals: await signal.signals({ product }),
-      copy: (given ?? (await assetsOf(product))).map((a) => ({ id: a.id, title: a.title, to: a.to, replies: a.replies, delivered: a.delivered, items: a.items.map((i) => ({ key: i.key, to: i.to, delivered: i.delivered })) })),
+      ...(today === localDay() ? { now: Date.now() } : {}),
+      copy: (given ?? (await assetsOf(product))).map((a) => ({ id: a.id, title: a.title, body: a.body, to: a.to, replies: a.replies, delivered: a.delivered, items: a.items.map((i) => ({ key: i.key, to: i.to, delivered: i.delivered })) })),
       outcomes: (await outcomes.list(product)).flatMap((o) => (whose.has(o.id) ? [{ ...o, entityId: whose.get(o.id) ?? null }] : [])),
     });
   };
@@ -779,6 +784,14 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const grouped = findDecisions(finds, replies);
     for (let i = items.length - 1; i >= 0; i -= 1) if (items[i]?.kind === "copy" && grouped.inside.has(items[i]?.ref?.asset ?? "") && !items[i]?.sub.startsWith("Approved")) items.splice(i, 1);
     items.push(...grouped.items);
+    // People whose thread waits on you: they replied, or said something, after your last word to them.
+    // A find already listed above stands for itself.
+    const listed = new Set(items.flatMap((t) => [...(t.ref?.signal !== undefined ? [t.ref.signal] : []), ...(t.ref?.signals ?? [])]));
+    for (const r of await relationshipsFor(product, today, assets)) {
+      const last = r.thread.filter((t) => t.side !== "sent").at(-1);
+      if (r.waiting?.on !== "you" || !last || (last.ref.signal !== undefined && listed.has(last.ref.signal))) continue;
+      items.push({ id: `person-${r.entity.id}`, kind: "person", title: `${r.entity.name} is waiting on you`, sub: `${last.what} · ${day(last.on)}`, ref: { entity: r.entity.id, ...(last.ref.signal !== undefined ? { signal: last.ref.signal } : {}) } });
+    }
     const named = new Map((await truth.subjects(product)).map((x) => [x.id, x.name]));
     const title = (pr: Proposal): string => {
       if (pr.kind === "rule") return `New rule: ${String((pr.payload as { value?: string }).value ?? "")}`;
@@ -1082,6 +1095,34 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     setSetting: (p: string, key: string, value: string) => activity.setSetting(p, key, value),
   };
 
+  const recordOne: Gtm["recordOutcome"] = async (o, who) => {
+    // The ref is the copy's id: the result lands on that copy when there is one.
+    const ids = (await assetsOf(o.product)).map((a) => a.id);
+    const asset = ids.includes(o.ref.trim()) ? o.ref.trim() : null;
+    // A ref a letter or a word off a copy's id is a typo, not new copy: it would count nowhere.
+    const near = asset ? null : nearRef(o.ref.trim(), ids);
+    if (near) throw new GtmError(`No copy is called "${o.ref.trim()}". Did you mean "${near}"? Record it on that ref. If it's copy you haven't written yet, suggest it first, then record.`, 422, "unknown_ref");
+    // A payment or donation of more than one with no currency is an amount, not that many payments:
+    // it's in the offer's currency when the price says one, and refused when it doesn't.
+    let currency = o.currency?.trim() ? o.currency : null;
+    const value = o.value ?? 1;
+    if (!currency && MONEY_KINDS.includes(o.kind) && value !== 1) {
+      // The product's price, else the open GTM's, else any GTM's that says one.
+      const offer = await truth.offer(o.product);
+      const open = await pageOf(o.product);
+      currency = [offer.price, ...[...offer.gtms].sort((a, b) => Number(b.id === open) - Number(a.id === open)).map((g) => g.price)].map(currencyOf).find(Boolean) ?? null;
+      if (!currency) throw new GtmError(`Is that ${value} ${o.kind}s or an amount of ${value}? For an amount, give its currency (USD). For a count, record each ${o.kind} on its own with value 1.`, 400, "no_currency");
+    }
+    const r = await outcomes.record({ ...o, currency, asset });
+    // Who it was, matched to an entity by email or profile URL (a new one when nobody matches).
+    let entity: number | null = null;
+    if (who && (who.email?.trim() || who.url?.trim())) {
+      entity = await signal.resolveEntity({ ...who, name: who.name?.trim() || who.email?.trim() || who.url?.trim() || "" }, o.product);
+      await outcomes.tie(r.outcome.id, entity);
+    }
+    return { ...r, entity };
+  };
+
   return {
     store: db,
     activity,
@@ -1169,32 +1210,19 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     outcomes,
     connectors,
     budget: createBudget(db),
-    async recordOutcome(o, who) {
-      // The ref is the copy's id: the result lands on that copy when there is one.
-      const ids = (await assetsOf(o.product)).map((a) => a.id);
-      const asset = ids.includes(o.ref.trim()) ? o.ref.trim() : null;
-      // A ref a letter or a word off a copy's id is a typo, not new copy: it would count nowhere.
-      const near = asset ? null : nearRef(o.ref.trim(), ids);
-      if (near) throw new GtmError(`No copy is called "${o.ref.trim()}". Did you mean "${near}"? Record it on that ref. If it's copy you haven't written yet, suggest it first, then record.`, 422, "unknown_ref");
-      // A payment or donation of more than one with no currency is an amount, not that many payments:
-      // it's in the offer's currency when the price says one, and refused when it doesn't.
-      let currency = o.currency?.trim() ? o.currency : null;
-      const value = o.value ?? 1;
-      if (!currency && MONEY_KINDS.includes(o.kind) && value !== 1) {
-        // The product's price, else the open GTM's, else any GTM's that says one.
-        const offer = await truth.offer(o.product);
-        const open = await pageOf(o.product);
-        currency = [offer.price, ...[...offer.gtms].sort((a, b) => Number(b.id === open) - Number(a.id === open)).map((g) => g.price)].map(currencyOf).find(Boolean) ?? null;
-        if (!currency) throw new GtmError(`Is that ${value} ${o.kind}s or an amount of ${value}? For an amount, give its currency (USD). For a count, record each ${o.kind} on its own with value 1.`, 400, "no_currency");
-      }
-      const r = await outcomes.record({ ...o, currency, asset });
-      // Who it was, matched to an entity by email or profile URL (a new one when nobody matches).
-      let entity: number | null = null;
-      if (who && (who.email?.trim() || who.url?.trim())) {
-        entity = await signal.resolveEntity({ ...who, name: who.name?.trim() || who.email?.trim() || who.url?.trim() || "" }, o.product);
-        await outcomes.tie(r.outcome.id, entity);
-      }
-      return { ...r, entity };
+    recordOutcome: recordOne,
+    async said(product, sentence, choice = {}) {
+      const today = localDay();
+      const rels = await relationshipsFor(product, today);
+      // Copy that went out, the latest first: the choices when the sentence names none and nothing went to them.
+      const sentOn = (a: Asset) => [a.delivered?.on ?? "", ...a.items.map((i) => i.delivered?.on ?? "")].sort().at(-1) ?? "";
+      const out = (await assetsOf(product)).filter((a) => sentOn(a)).sort((a, b) => sentOn(b).localeCompare(sentOn(a)));
+      const people = rels.map((r) => ({ id: r.entity.id, name: r.entity.name, email: r.entity.email, last: r.thread.filter((t) => t.side === "sent").at(-1)?.ref.asset ?? null }));
+      const read = readSaid(sentence, { people, copy: out.map((a) => ({ id: a.id, title: a.title })), refs: (await assetsOf(product)).map((a) => a.id), today }, choice);
+      if (!read.ok) return { ask: read.ask };
+      const r = await recordOne({ product, ref: read.ref, kind: read.kind === "no" ? "reply" : read.kind, value: read.value, currency: read.currency, observedAt: read.on, source: "you", sourceRef: null, event: read.kind === "no" ? "no" : null, createdBy: "you" });
+      await outcomes.tie(r.outcome.id, read.who.id);
+      return { recorded: { outcome: r.outcome, kind: read.kind, who: { id: read.who.id, name: read.who.name } } };
     },
     relationships: (product, today) => relationshipsFor(product, today),
     branches: (product, today) => branchesFor(product, today),

@@ -746,17 +746,18 @@ export interface ProductSummary {
 // One thing waiting on the person, most pressing first: a call to make, words to send or
 // publish, a fact to vouch for, something someone said. `ref` names what it's about.
 // "asked": people asked for something, it shipped, and they haven't heard (src/core/relationships.ts).
-export const GATE_KINDS = ["call", "bet", "count", "copy", "fact", "alert", "ship", "asked", "find", "proposal", "change", "advice", "setup"] as const;
+export const GATE_KINDS = ["call", "bet", "count", "copy", "fact", "alert", "ship", "asked", "find", "proposal", "change", "advice", "setup", "person"] as const;
 export type GateKind = (typeof GATE_KINDS)[number];
 export interface GateItem {
   id: string;
   kind: GateKind;
   title: string;
   sub: string;
+  // A "person" item's: who waits on you (`entity`), and what they said when it was a find (`signal`).
   // An "asked" item's: the signals it answers and their theme (and `asset`, once the replies are drafted).
   // A change to the product's code: its id, and its pull request once there is one. Several proofs
   // accepted with one yes: their proposals.
-  ref: { asset?: string; claim?: string; signal?: number; signals?: number[]; theme?: string; proposal?: number; proposals?: number[]; card?: string; change?: number; url?: string } | null;
+  ref: { asset?: string; claim?: string; signal?: number; entity?: number; signals?: number[]; theme?: string; proposal?: number; proposals?: number[]; card?: string; change?: number; url?: string } | null;
   // A fact's: how many pieces of copy state it, so one said in many places ranks higher.
   places?: number;
   // A proposal's: what accepting it changes, each line as it reads now and as it would read.
