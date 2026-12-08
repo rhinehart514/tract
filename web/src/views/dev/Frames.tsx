@@ -23,6 +23,8 @@ const WITHIN: Record<FrameId, Words> = {
   listing: { title: "Strelva", body: "The owner's yes for every change your agent makes\nStrelva sits between your agent and each client's tools: the owner's yes, the live check and undo on every change." },
   "search-result": { title: "Strelva: the owner's yes for every agent change", body: "Strelva sits between your agent and each client's tools: the owner's yes, the live check and undo on every change." },
   "link-card": { title: "Strelva: the owner's yes for every agent change", body: "The owner's yes, the live check and undo on every change." },
+  onboarding: { title: "Connect your first client site", body: "Strelva checks it in a minute.\n- Add the site\n- Connect your agent\n- Send the owner a yes" },
+  "ai-answer": { title: "Strelva", body: "Strelva sits between your agent and each client's tools: the owner says yes to the exact version, it checks the change is live, and keeps an undo." },
 };
 const LONG = "Strelva sits between your agent and each client's tools, so the owner says yes to the exact version, Strelva checks it is live on the real site, and every change keeps an undo you can use any time, from any device, for any client you run on a monthly care plan, without handing anyone your keys or passwords.";
 const OVER: Record<FrameId, Words> = {
@@ -35,6 +37,8 @@ const OVER: Record<FrameId, Words> = {
   listing: { title: "Strelva", body: `The owner's yes for every change your agent makes\n${LONG} ${LONG}` },
   "search-result": { title: "Strelva: the owner's yes, the live check and undo for every change your agent makes", body: `${LONG} ${LONG}` },
   "link-card": { title: "Strelva: the owner's yes, the live check and undo for every change your agent makes", body: LONG },
+  onboarding: { title: "Connect your first client site and send the owner a yes for every change your agent makes", body: `${LONG}\n- Add the site\n- Connect your agent` },
+  "ai-answer": { title: "Strelva", body: `${LONG} ${LONG}` },
 };
 
 const copyCard = (frame: FrameId, shown: Words, over: boolean, state: CopyCard["state"] = "approved"): CopyCard => ({ id: `g-${frame}-${over ? "over" : "within"}`, at: [0, 0], pinned: false, by: "you", flags: [], kind: "copy", asset: `g-${frame}`, frame, title: shown.title, shown, fit: countedFit(frame, shown), state });

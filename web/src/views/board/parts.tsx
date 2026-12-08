@@ -12,7 +12,7 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { KIND_LABEL } from "../story/AssetPanel";
-import { COLUMNS, DRAFT_BOARD } from "../story/plain";
+import { DRAFT_BOARD } from "../story/plain";
 
 // Writing a sticky note right on the canvas: it saves as you pause and when you leave it.
 export function NoteEditor({ text, onSave, onDone }: { text: string; onSave: (text: string) => void; onDone: () => void }) {
@@ -41,41 +41,6 @@ export function NoteEditor({ text, onSave, onDone }: { text: string; onSave: (te
         if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) e.currentTarget.blur();
       }}
     />
-  );
-}
-
-// A card edited where it sits: its name, then its one line. Enter (or leaving) saves; Esc keeps
-// what was there.
-export function CardEditor({ label, line, onSave, onDone }: { label: string; line: string; onSave: (label: string, line: string) => void; onDone: () => void }) {
-  const [name, setName] = useState(label);
-  const [about, setAbout] = useState(line);
-  const box = useRef<HTMLDivElement>(null);
-  const cancelled = useRef(false);
-  const done = () => {
-    if (!cancelled.current && name.trim() && (name.trim() !== label || about.trim() !== line)) onSave(name.trim(), about.trim());
-    onDone();
-  };
-  return (
-    <div
-      ref={box}
-      className="space-y-1 rounded-[14px] bg-background p-3 shadow-card ring-2 ring-selection"
-      onBlur={(e) => {
-        if (!box.current?.contains(e.relatedTarget as Node)) done();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          cancelled.current = true;
-          (e.target as HTMLElement).blur();
-        }
-        if (e.key === "Enter" && !e.shiftKey) {
-          e.preventDefault();
-          (e.target as HTMLElement).blur();
-        }
-      }}
-    >
-      <input autoFocus aria-label="Card name" value={name} onChange={(e) => setName(e.target.value)} onFocus={(e) => e.currentTarget.select()} className="block w-full bg-transparent text-sm font-medium text-foreground outline-none" />
-      <input aria-label="One line about it" value={about} placeholder="One line about it" onChange={(e) => setAbout(e.target.value)} className="block w-full bg-transparent text-xs text-muted-foreground outline-none placeholder:text-muted-foreground/60" />
-    </div>
   );
 }
 
@@ -110,16 +75,18 @@ export const draftingRequest = (requests: AgentRequest[]): AgentRequest | null =
   requests.find((r) => ((r.status === "open" || r.status === "running") && r.instruction.trim() === DRAFT_BOARD.trim()) || (r.status === "running" && r.selection.length === 0)) ?? null;
 
 // Where a board usually starts, as three cards you can place in one click and rename.
-const STARTERS: { kind: "audience" | "surface" | "conversion"; label: string; at: [number, number] }[] = [
-  { kind: "audience", label: "Who you sell to", at: [0, 0] },
-  { kind: "surface", label: "Where they find you", at: [330, 0] },
-  { kind: "conversion", label: "What they pay", at: [660, 0] },
+// A first card: one of the GTM's own values, which copy then names.
+export type Starter = { value: "promise" | "price" | "offer"; label: string; at: [number, number] };
+const STARTERS: Starter[] = [
+  { value: "promise", label: "Your promise", at: [0, 0] },
+  { value: "offer", label: "Your offer", at: [260, 0] },
+  { value: "price", label: "Your price", at: [520, 0] },
 ];
 
 // No agent can pick up an ask yet: the one thing to type to connect one, to copy.
 export const DRAFT_COMMAND = "/mcp__tract__start";
 
-export function EmptyBoard({ product, runner, requests, onReload, onAdd }: { product: string; runner: string | null; requests: AgentRequest[]; onReload: () => void; onAdd?: (starter?: { kind: "audience" | "surface" | "conversion"; label: string; at: [number, number] }) => void }) {
+export function EmptyBoard({ product, runner, requests, onReload, onAdd }: { product: string; runner: string | null; requests: AgentRequest[]; onReload: () => void; onAdd?: (starter?: Starter) => void }) {
   const [state, setState] = useState<{ s: "idle" } | { s: "asking" } | { s: "cancelling" } | { s: "error"; message: string }>({ s: "idle" });
   const drafting = draftingRequest(requests);
   const draft = () => {
@@ -225,7 +192,7 @@ export function EmptyBoard({ product, runner, requests, onReload, onAdd }: { pro
   );
 }
 
-// The page's shape while the workspace loads: the canvas with a few cards in their lanes, the
+// The page's shape while the workspace loads: the canvas with a few cards, the
 // product menu and bet top left, and the bar at the foot. No side panel: the editor opens
 // beside a card. Below 1024px it's the stacked lists.
 export function ProductViewSkeleton() {
@@ -238,8 +205,8 @@ export function ProductViewSkeleton() {
           <Skeleton className="h-5 w-full" />
         </div>
         <div className="absolute inset-x-0 top-40 flex justify-center gap-[72px] px-8">
-          {COLUMNS.map((c, col) => (
-            <div key={c.title} className="w-[260px] space-y-3.5">
+          {[0, 1, 2, 3].map((col) => (
+            <div key={col} className="w-[260px] space-y-3.5">
               {[0, 1, 2].slice(0, 3 - (col % 2)).map((i) => (
                 <Skeleton key={i} className="h-20 w-full rounded-panel" />
               ))}
@@ -258,8 +225,8 @@ export function ProductViewSkeleton() {
       <div className="space-y-6 p-4 lg:hidden">
         <Skeleton className="h-16 w-full rounded-panel" />
         <Skeleton className="h-5 w-3/4" />
-        {COLUMNS.map((c) => (
-          <div key={c.title} className="space-y-2">
+        {[0, 1, 2].map((c) => (
+          <div key={c} className="space-y-2">
             <Skeleton className="h-4 w-24" />
             <Skeleton className="h-20 w-full rounded-panel" />
           </div>

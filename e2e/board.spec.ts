@@ -1,13 +1,27 @@
 // The board, end to end, against the Strelva fixture: what a person does on the canvas and what
 // they see when the .tract file changes underneath them (as when Claude edits it over MCP).
 import { readFileSync, writeFileSync } from "node:fs";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { RUN_DIR } from "../playwright.config.ts";
 import { history } from "./history.ts";
 
 const FILE = `${RUN_DIR}strelva/strelva.tract`;
 // A card's face, by its name (its sentence follows in the same button).
 const cardNamed = (page: Page, label: string) => page.getByRole("button", { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( |$)`) });
+
+// Writes through the ops API, the way the app sends them (core/boardops.ts), against the file's revision.
+type Op = Record<string, unknown>;
+const ops = async (request: APIRequestContext, list: Op[]) => {
+  const ws = (await (await request.get("/api/products/strelva/workspace")).json()) as { rev: string };
+  const r = await request.post("/api/products/strelva/ops", { data: { base: ws.rev, ops: list, why: "" } });
+  expect(r.ok(), await r.text()).toBe(true);
+};
+const emptyBoard = async (request: APIRequestContext) => {
+  const ws = (await (await request.get("/api/products/strelva/workspace")).json()) as { architecture: { nodes: { id: string }[] } };
+  await ops(request, ws.architecture.nodes.map((n) => ({ op: "remove", card: n.id })));
+};
+// A person's comment on the board (an old board's page or intent folds into one), by its words.
+const comment = (page: Page, words: string) => page.getByRole("button", { name: new RegExp(`^Note: ${words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) }).first();
 
 let original = "";
 let kept: Awaited<ReturnType<typeof history.snapshot>> = [];
@@ -138,34 +152,32 @@ test("a broken .tract file says so, keeps the board, and recovers when fixed", a
 });
 
 test("sixty cards stay quick to open and move between", async ({ page, request }) => {
+  const before = readFileSync(FILE, "utf8");
   const ws = await (await request.get("/api/products/strelva/workspace")).json();
-  const original = ws.architecture;
-  const extra = Array.from({ length: 60 }, (_, i) => ({ id: `bulk-${i}`, kind: "surface", label: `Bulk page ${i} with a longer name that wraps onto two lines`, status: "idea", surface: "owned", at: [1400 + (i % 6) * 300, (Math.floor(i / 6)) * 140] }));
+  const extra = Array.from({ length: 60 }, (_, i) => ({ op: "add", card: { id: `bulk-${i}`, kind: "note", label: `Bulk page ${i} with a longer name that wraps onto two lines`, on: "agency-owners" }, place: { at: [1400 + (i % 6) * 300, Math.floor(i / 6) * 140] } }));
   try {
-    const put = await request.put("/api/products/strelva/architecture", { data: { architecture: { ...original, nodes: [...original.nodes, ...extra] } } });
-    expect(put.ok()).toBe(true);
+    await ops(request, extra);
     // The board's own widgets (the bet) aren't cards.
-    await expect(page.locator('[data-card]:not([data-card^="w:"])')).toHaveCount(original.nodes.length + 60, { timeout: 5000 });
+    await expect(page.locator('[data-card]:not([data-card^="w:"])')).toHaveCount(ws.architecture.nodes.length + 60, { timeout: 5000 });
     const t0 = Date.now();
     await page.keyboard.press("Shift+1");
-    await cardNamed(page, "Bulk page 59").click();
-    await expect(page.getByRole("dialog", { name: /Bulk page 59/ })).toBeVisible();
+    await comment(page, "Bulk page 59").click();
+    await expect(page.getByRole("dialog", { name: "Comment" })).toBeVisible();
     expect(Date.now() - t0).toBeLessThan(1500);
     await page.keyboard.press("Escape");
   } finally {
-    await request.put("/api/products/strelva/architecture", { data: { architecture: original } });
+    writeFileSync(FILE, before);
   }
 });
 
 test("an empty board offers one thing: draft it from the code", async ({ page, request }) => {
-  const ws = await (await request.get("/api/products/strelva/workspace")).json();
-  const original = ws.architecture;
+  const before = readFileSync(FILE, "utf8");
   try {
-    await request.put("/api/products/strelva/architecture", { data: { architecture: { nodes: [], edges: [] } } });
+    await emptyBoard(request);
     await expect(page.getByRole("button", { name: "Draft from the code" })).toBeVisible({ timeout: 5000 });
-    await expect(page.locator("[data-card]")).toHaveCount(0);
+    await expect(page.locator('[data-card]:not([data-card^="w:"])')).toHaveCount(0);
   } finally {
-    await request.put("/api/products/strelva/architecture", { data: { architecture: original } });
+    writeFileSync(FILE, before);
   }
   await expect(cardNamed(page, "Agency owners")).toBeVisible({ timeout: 5000 });
 });
@@ -177,31 +189,30 @@ const fileHas = (text: string) => readFileSync(FILE, "utf8").includes(text);
 test("undo takes back your edit and keeps Claude's change made after it", async ({ page }) => {
   const before = readFileSync(FILE, "utf8");
   try {
-    await cardNamed(page, "Agency owners").click();
-    const name = page.getByRole("dialog", { name: /Agency owners/ }).getByLabel("Name");
-    await name.fill("Agency owners U1");
-    await name.press("Enter");
-    // A group of buyers lives once, as a subject: the card's new name is the subject's.
-    await expect.poll(() => fileHas("name: Agency owners U1")).toBe(true);
+    await comment(page, "Guides").dblclick();
+    const note = page.getByLabel("The note");
+    await note.fill("Guides U1");
+    await note.press("Escape");
+    await expect.poll(() => fileHas("label: Guides U1")).toBe(true);
     writeFileSync(FILE, readFileSync(FILE, "utf8").replace("name: Coding agents\n", "name: Coding agents by Claude\n"));
     await expect(cardNamed(page, "Coding agents by Claude")).toBeVisible({ timeout: 5000 });
     await page.keyboard.press("Escape");
     await page.keyboard.press("ControlOrMeta+z");
-    await expect.poll(() => fileHas("name: Agency owners\n")).toBe(true);
+    await expect.poll(() => fileHas("label: Guides. These people know client work.")).toBe(true);
     expect(fileHas("name: Coding agents by Claude")).toBe(true);
   } finally {
     writeFileSync(FILE, before);
   }
 });
 
-test("a save from a board that missed a change writes only its own edit", async ({ request }) => {
+test("a batch made on an older file writes only its own edit", async ({ request }) => {
   const before = readFileSync(FILE, "utf8");
   try {
-    const stale = (await (await request.get("/api/products/strelva/workspace")).json()).architecture;
+    const stale = ((await (await request.get("/api/products/strelva/workspace")).json()) as { rev: string }).rev;
     writeFileSync(FILE, before.replace(/(label|name): Coding agents\n/, "$1: Coding agents by Claude\n"));
-    const mine = { ...stale, nodes: stale.nodes.map((n: { label: string }) => (n.label === "Freelance developers" ? { ...n, label: "Freelancers S1" } : n)) };
-    expect((await request.put("/api/products/strelva/architecture", { data: { architecture: mine, base: stale } })).ok()).toBe(true);
-    expect(fileHas("name: Freelancers S1")).toBe(true);
+    const r = await request.post("/api/products/strelva/ops", { data: { base: stale, ops: [{ op: "words", card: "guides", label: "Guides S1" }], why: "" } });
+    expect(r.ok()).toBe(true);
+    expect(fileHas("label: Guides S1")).toBe(true);
     expect(fileHas("name: Coding agents by Claude")).toBe(true);
   } finally {
     writeFileSync(FILE, before);
@@ -211,17 +222,16 @@ test("a save from a board that missed a change writes only its own edit", async 
 test("fast edits land in order: the last one wins", async ({ page }) => {
   const before = readFileSync(FILE, "utf8");
   try {
-    await cardNamed(page, "Agency owners").click();
-    const name = page.getByRole("dialog", { name: /Agency owners/ }).getByLabel("Name");
+    await comment(page, "Guides").dblclick();
+    const note = page.getByLabel("The note");
     for (let i = 1; i <= 6; i++) {
-      await name.fill(`Agency owners R${i}`);
-      await name.press("Enter");
-      await name.focus();
+      await note.fill(`Guides R${i}`);
+      await page.waitForTimeout(i % 2 ? 700 : 50);
     }
-    await expect.poll(() => fileHas("name: Agency owners R6"), { timeout: 5000 }).toBe(true);
+    await note.press("Escape");
+    await expect.poll(() => fileHas("label: Guides R6"), { timeout: 5000 }).toBe(true);
     await page.waitForTimeout(1500);
-    expect(fileHas("name: Agency owners R6")).toBe(true);
-    await expect(name).toHaveValue("Agency owners R6");
+    expect(fileHas("label: Guides R6")).toBe(true);
   } finally {
     writeFileSync(FILE, before);
   }
@@ -231,7 +241,7 @@ test("fast arrow nudges all count, and undo takes the burst back in one go", asy
   const before = readFileSync(FILE, "utf8");
   const xOf = async () => {
     const w = await (await page.request.get("/api/products/strelva/workspace")).json();
-    return (w.architecture.nodes as { label: string; at?: [number, number] }[]).find((n) => n.label === "Coding agents")?.at?.[0];
+    return (w.architecture.nodes as { id: string; at?: [number, number] }[]).find((n) => n.id === "agents")?.at?.[0];
   };
   try {
     const x0 = await xOf();
@@ -255,11 +265,10 @@ test("fast arrow nudges all count, and undo takes the burst back in one go", asy
 // First run: an empty board while Claude drafts it, and a fact whose proof left the code.
 
 test("while Claude drafts an empty board, it says so, offers no second draft, keeps the board yours, and Cancel takes it back", async ({ page, request }) => {
-  const ws = await (await request.get("/api/products/strelva/workspace")).json();
-  const original = ws.architecture;
+  const before = readFileSync(FILE, "utf8");
   const draft = page.getByRole("button", { name: "Draft from the code" });
   try {
-    await request.put("/api/products/strelva/architecture", { data: { architecture: { nodes: [], edges: [] } } });
+    await emptyBoard(request);
     await draft.click();
     // Running (Claude Code installed here) or open (waiting for an agent on tract mcp): either way it says so.
     const drafting = page.getByRole("status").filter({ hasText: /Claude (is reading your code|is starting to read your code|will draft your board)/ });
@@ -272,7 +281,7 @@ test("while Claude drafts an empty board, it says so, offers no second draft, ke
     const waiting = page.getByRole("region", { name: "Waiting for an agent" });
     await expect(waiting.getByText("/mcp__tract__start")).toBeVisible();
     await expect(page.getByRole("button", { name: "Add the first card" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Who you sell to" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Your promise" })).toBeVisible();
     await waiting.getByRole("button", { name: "Cancel" }).click();
     await expect(draft).toBeVisible({ timeout: 5000 });
     await page.reload();
@@ -280,7 +289,7 @@ test("while Claude drafts an empty board, it says so, offers no second draft, ke
   } finally {
     const now = await (await request.get("/api/products/strelva/workspace")).json();
     for (const r of now.requests as { id: number; asked: string; status: string }[]) if (r.asked === "Draft from the code" && (r.status === "open" || r.status === "running")) await request.delete(`/api/requests/${r.id}`);
-    await request.put("/api/products/strelva/architecture", { data: { architecture: original } });
+    writeFileSync(FILE, before);
   }
   await expect(cardNamed(page, "Agency owners")).toBeVisible({ timeout: 5000 });
 });
@@ -312,14 +321,14 @@ test("a fact that lost its proof: ask Claude to fix it, or drop it", async ({ pa
 
 // The interaction layer: keys, in-place edits, Claude's ghosts, and the board zoomed out.
 
-test("double-click edits a card where it sits; Enter saves it", async ({ page }) => {
+test("double-click edits a comment where it sits", async ({ page }) => {
   const before = readFileSync(FILE, "utf8");
   try {
-    await cardNamed(page, "Guides").first().dblclick();
-    const name = page.getByLabel("Card name");
-    await expect(name).toBeFocused();
-    await name.fill("Guides for agency owners");
-    await name.press("Enter");
+    await comment(page, "Guides").dblclick();
+    const note = page.getByLabel("The note");
+    await expect(note).toBeFocused();
+    await note.fill("Guides for agency owners");
+    await note.press("ControlOrMeta+Enter");
     await expect.poll(() => readFileSync(FILE, "utf8").includes("label: Guides for agency owners"), { timeout: 5000 }).toBe(true);
   } finally {
     writeFileSync(FILE, before);
@@ -342,27 +351,32 @@ test("Tab keeps Claude's change: its ghost cards go solid", async ({ page }) => 
   }
 });
 
-test("zoomed out, frames read as their totals; ? lists the keys", async ({ page }) => {
-  await page.keyboard.press("/");
-  await page.keyboard.type("Tidy");
-  await page.keyboard.press("Enter");
-  await expect(page.getByRole("dialog", { name: "Find anything" })).toBeHidden();
-  // Tidy fits the new layout in view, easing; let it land before zooming.
-  await page.waitForTimeout(800);
-  // Focus the board itself: a click could land on a section, which opens it.
-  const board = page.getByLabel(/^The board\./);
-  await board.focus();
-  for (let i = 0; i < 10; i++) await page.keyboard.press("ControlOrMeta+Minus");
-  await expect(page.getByText(/^\d+ cards?$/).first()).toBeVisible({ timeout: 5000 });
-  await page.keyboard.press("Shift+Digit1");
-  await board.focus();
-  await page.keyboard.press("?");
-  await expect(page.getByRole("dialog", { name: "Keys" })).toBeVisible();
+test("zoomed out, frames read as their totals; ? lists the keys", async ({ page, request }) => {
+  const before = readFileSync(FILE, "utf8");
+  try {
+    await ops(request, [{ op: "frame", frame: { id: "market", label: "Market", at: [-400, -400], size: [5000, 4000] } }]);
+    await page.keyboard.press("/");
+    await page.keyboard.type("Tidy");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog", { name: "Find anything" })).toBeHidden();
+    // Tidy fits the new layout in view, easing; let it land before zooming.
+    await page.waitForTimeout(800);
+    const board = page.getByLabel(/^The board\./);
+    await board.focus();
+    for (let i = 0; i < 10; i++) await page.keyboard.press("ControlOrMeta+Minus");
+    await expect(page.getByText(/^\d+ cards?$/).first()).toBeVisible({ timeout: 5000 });
+    await page.keyboard.press("Shift+Digit1");
+    await board.focus();
+    await page.keyboard.press("?");
+    await expect(page.getByRole("dialog", { name: "Keys" })).toBeVisible();
+  } finally {
+    writeFileSync(FILE, before);
+  }
 });
 
-test("⌘K finds a card by what it is, not only its name: price finds the paid step", async ({ page }) => {
+test("⌘K finds a card by what it is, not only its name: reading finds the numbers", async ({ page }) => {
   await page.getByRole("button", { name: "Find", exact: true }).click();
-  await page.getByRole("combobox").fill("price");
+  await page.getByRole("combobox").fill("reading");
   await expect(page.getByRole("option", { name: /^Paid workspace/ })).toBeVisible();
   await expect(page.getByText(/Nothing matches/)).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -402,7 +416,7 @@ test("the GTM's name and the replay and checkpoint controls stay out of the way 
   await page.getByRole("tab", { name: /^Claude/ }).click();
 });
 
-test("a board never sorted into sections lays itself out once when it opens, and Undo puts it back", async ({ page }) => {
+test("a board with no frames lays itself out once when it opens, and Undo puts it back", async ({ page }) => {
   // This test's own first visit: nothing says the board was laid out yet.
   await page.addInitScript(() => {
     if (!sessionStorage.getItem("laid-out-cleared")) {
@@ -411,32 +425,24 @@ test("a board never sorted into sections lays itself out once when it opens, and
     }
   });
   const before = readFileSync(FILE, "utf8");
+  const layout = () => readFileSync(FILE, "utf8").split(/^layout:/m)[1] ?? "";
   try {
-    // The fixture as shipped: no sections yet (tests before this one may have tidied it).
+    // The fixture as shipped (tests before this one may have tidied it).
     writeFileSync(FILE, original);
     await page.reload();
-    await expect.poll(() => readFileSync(FILE, "utf8").includes("lane-"), { timeout: 5000 }).toBe(true);
+    await expect.poll(() => readFileSync(FILE, "utf8").includes("layout:"), { timeout: 5000 }).toBe(true);
+    const tidied = layout();
     // One step to undo, like any edit: its toast says what happened, with Undo.
-    await expect(page.getByText("Laid out by section")).toBeVisible();
+    await expect(page.getByText("Tidied the board")).toBeVisible();
     await page.getByRole("button", { name: "Undo", exact: true }).click();
-    await expect.poll(() => readFileSync(FILE, "utf8").includes("lane-"), { timeout: 5000 }).toBe(false);
+    await expect.poll(() => layout() !== tidied, { timeout: 5000 }).toBe(true);
+    await page.waitForTimeout(1000);
+    const undone = layout();
     // Once tried, never again on its own.
     await page.reload();
     await expect(cardNamed(page, "Agency owners")).toBeVisible();
     await page.waitForTimeout(800);
-    expect(readFileSync(FILE, "utf8").includes("lane-")).toBe(false);
-  } finally {
-    writeFileSync(FILE, before);
-  }
-});
-
-test("a section still named for the old Map shows its section's name, so its name and question agree", async ({ page }) => {
-  const before = readFileSync(FILE, "utf8");
-  try {
-    writeFileSync(FILE, before.replace(/^board:\n/m, "board:\n  frames:\n    - id: lane-0\n      label: Who\n      at: [-4000, -4000]\n      size: [12000, 12000]\n      area: intelligence\n"));
-    await expect(page.getByText("Where can we win?").first()).toBeVisible({ timeout: 5000 });
-    await expect(page.getByText("Market", { exact: true }).first()).toBeVisible();
-    await expect(page.getByText("Who", { exact: true })).toHaveCount(0);
+    expect(layout()).toBe(undone);
   } finally {
     writeFileSync(FILE, before);
   }

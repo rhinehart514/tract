@@ -1,6 +1,5 @@
-// Thinking on the board: Claude's comments in the margin with the one thing they offer, lines that
-// say what two cards mean to each other, and the same board as a Map, a Flow, a Tree and a List,
-// in Think or Run (docs/intent.md).
+// Thinking on the board: Claude's comments on a card or frame with the one thing they offer, and the
+// same board as a Map and a List, in Think or Run (docs/intent.md, docs/adr/0023).
 import { readFileSync, writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { RUN_DIR } from "../playwright.config.ts";
@@ -14,13 +13,14 @@ let before = "";
 test.beforeAll(async () => {
   before = readFileSync(FILE, "utf8");
   const gtm = await createGtm(await connectStore(`${RUN_DIR}tract.pg`, { sqlite: `${RUN_DIR}tract.db` }));
+  await gtm.truth.register(`${RUN_DIR}strelva`);
   type Tool = { handler: (a: unknown) => Promise<unknown> };
   const tools = (buildServer(gtm) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools;
   const call = (name: string, args: Record<string, unknown>) => (tools[name] as Tool).handler({ product: "strelva", agent: "Claude", ...args });
   // Claude thinking on the board through its own tools, as an agent over MCP does.
   await call("draw_line", { from: "agents", to: "mcp-registry", kind: "opening", says: "asked · already true · not said" });
   await call("comment_on_board", { text: "4 agencies asked if it works with Codex. It does, and no page says so.", on: "mcp-registry", act: "Make the listing" });
-  await call("comment_on_board", { text: "Nothing on the board asks for Slack. New intent, or a detour?" });
+  await call("comment_on_board", { text: "Nothing on the board asks for Slack. New work for the bet, or a detour?", on: "agency-owners" });
 });
 
 test.afterAll(() => writeFileSync(FILE, before));
@@ -32,30 +32,28 @@ test.afterEach(async ({ page }) => {
   });
 });
 
-test("Claude's comments lead the List, openings first, and Not now clears one", async ({ page }) => {
+test("Claude's comments lead the List, an opening says it's one, and Clear clears one", async ({ page }) => {
   await page.goto("/#/p/strelva");
   await page.getByRole("radiogroup", { name: "Layout" }).getByRole("radio", { name: "List" }).click();
   const raised = page.getByRole("region", { name: "Claude raised" });
   await expect(raised).toBeVisible();
-  // The opening is ranked first and says it's one.
-  await expect(raised.getByRole("button").first()).toContainText("Opening");
+  // The opening says it's one.
+  await expect(raised.getByRole("button", { name: /An opening for/ })).toBeVisible();
   await expect(raised.getByRole("button", { name: "Make the listing" })).toBeVisible();
-  await raised.getByRole("button", { name: "Clear" }).click();
+  await raised.locator("div").filter({ hasText: "asks for Slack" }).getByRole("button", { name: "Clear" }).click();
   await expect.poll(() => readFileSync(FILE, "utf8").includes("asks for Slack"), { timeout: 10_000 }).toBe(false);
-  await expect(page.getByRole("region", { name: "Notes" }).or(page.getByRole("region", { name: "Ideas" })).first()).toBeVisible();
+  await expect(page.getByRole("region", { name: "Comments" })).toBeVisible();
 });
 
-test("Think quiets the numbers; Flow and Tree place the same cards and remember the choice", async ({ page }) => {
+test("Think quiets the numbers; the layout is remembered", async ({ page }) => {
   await page.goto("/#/p/strelva");
   const mode = page.getByRole("radiogroup", { name: "Mode" });
   await mode.getByRole("radio", { name: "Think" }).click();
   await expect(mode.getByRole("radio", { name: "Think" })).toHaveAttribute("aria-checked", "true");
-  const layout = page.getByRole("radiogroup", { name: "Layout" });
-  await layout.getByRole("radio", { name: "Flow" }).click();
   // The comment hangs on the board, as Claude talking, with its one offer.
   await expect(page.getByRole("group", { name: /^Claude: 4 agencies asked/ })).toBeVisible();
-  await layout.getByRole("radio", { name: "Tree" }).click();
-  await expect(page.locator("#card-mcp-registry")).toBeVisible();
+  const layout = page.getByRole("radiogroup", { name: "Layout" });
+  await layout.getByRole("radio", { name: "List" }).click();
   await page.reload();
-  await expect(page.getByRole("radiogroup", { name: "Layout" }).getByRole("radio", { name: "Tree" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("radiogroup", { name: "Layout" }).getByRole("radio", { name: "List" })).toHaveAttribute("aria-checked", "true");
 });

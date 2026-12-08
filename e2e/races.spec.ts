@@ -35,7 +35,7 @@ test.beforeAll(async ({ request }) => {
   const next = structuredClone(base);
   const right = Math.max(...base.nodes.map((n) => (n.at?.[0] ?? 0) + 300), ...(base.frames ?? []).map((f) => f.at[0] + f.size[0]));
   const top = Math.min(...base.nodes.map((n) => n.at?.[1] ?? 0));
-  next.nodes.push({ id: "race-hero-card", kind: "copy", label: "", status: "idea", copy: "race-hero", frame: "hero-desktop", at: [right + 200, top + 120] });
+  next.nodes.push({ id: "race-hero-card", kind: "copy", label: "", copy: "race-hero", frame: "hero-desktop", at: [right + 200, top + 120] });
   await gtm.truth.saveProduction("strelva", next, base);
 });
 

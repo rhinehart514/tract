@@ -75,7 +75,7 @@ test("an agent places ten cards over MCP while the person drags: the drags stay,
 
     // The agent writes the board it read (where "guides" was somewhere else) plus ten new cards, five
     // of them right where the person just dropped "guides"; the person drags a second card meanwhile.
-    const ideas: ArchNode[] = Array.from({ length: 10 }, (_, i) => ({ id: `angle-${i}`, kind: "value", label: `Angle ${i + 1}`, status: "idea", at: i < 5 ? at : [at[0] + 900, at[1] + i * 150] }));
+    const ideas: ArchNode[] = Array.from({ length: 10 }, (_, i) => ({ id: `angle-${i}`, kind: "note", label: `Angle ${i + 1}`, on: "agency-owners", at: i < 5 ? at : [at[0] + 900, at[1] + i * 150] }));
     const agent = tools.propose_architecture?.handler({ product: "strelva", agent: "Codex", description: "Ten angles for the hero", architecture: { ...read, nodes: [...read.nodes, ...ideas] } });
     await drag(page, "llms-txt", -200, 180);
     const out = JSON.parse((await agent)?.content[0]?.text ?? "{}") as { added: string[] };

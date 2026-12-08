@@ -4,6 +4,7 @@
 // breaks the gallery's build, not silently its look.
 
 import { DRAFT_BOARD } from "../story/plain";
+import { resolveCards, wiresOf } from "@core/cards.ts";
 import type { AgentRequest, ArchNode, Asset, Bet, BoardChange, Claim, GateItem, Workspace } from "@core/types.ts";
 
 const AT = "2026-12-01 22:06:34";
@@ -11,17 +12,15 @@ const AT = "2026-12-01 22:06:34";
 export const LONG_LABEL = "Agency owners who run fifty client sites on care plans and answer personally for every change";
 
 export const nodes: ArchNode[] = [
-  { id: "agency-owners", kind: "audience", label: "Agency owners", status: "live", notes: "Run 5-50 client sites and answer for every change.", at: [0, 0] },
-  { id: "freelancers", kind: "audience", label: "Freelance developers", status: "live", at: [0, 110] },
-  { id: "agents", kind: "audience", label: "Coding agents", status: "building", notes: "Claude Code", at: [0, 200], by: "claude" },
-  { id: "is-my-site-ok", kind: "intent", label: "Is my client's site broken?", status: "live", at: [0, 320] },
-  { id: "website-check", kind: "surface", label: "Free website check", status: "live", url: "https://strelva.com/website-check", audience: "agency-owners", perception: "It found real problems on my client's site in a minute.", agentReadable: true, at: [332, 0] },
-  { id: "mcp-registry", kind: "surface", label: "MCP registry listing", status: "idea", at: [332, 140], by: "claude" },
-  { id: "owner-approval", kind: "value", label: "Every change approved by its owner", status: "live", at: [664, 0] },
-  { id: "waitlist", kind: "conversion", label: "Waitlist", status: "live", at: [996, 0] },
-  { id: "via-referral", kind: "loop", label: "?via= referral", status: "live", notes: "Every approval link a client opens carries the agency's code.", at: [996, 110] },
-  { id: "long", kind: "audience", label: LONG_LABEL, status: "idea", notes: "They lose a client the day an agent pushes something the owner never saw, and they know it, so today nothing ships without a call.", at: [0, 440] },
-  { id: "note-1", kind: "note", label: "Ask Claude: is the website check what brings agencies, or the guides?", status: "idea", at: [1300, 0] },
+  { id: "promise", kind: "named", label: "", value: "promise", at: [0, 0] },
+  { id: "price", kind: "named", label: "", value: "price", at: [0, 140] },
+  { id: "approval", kind: "fact", label: "", claim: "approval", at: [300, 0] },
+  { id: "check", kind: "fact", label: "", claim: "check", at: [300, 220], by: "claude" },
+  { id: "hero-card", kind: "copy", label: "", copy: "hero", frame: "link-card", at: [620, 0] },
+  { id: "visits", kind: "number", label: "", source: { from: "reading", card: "visits" }, at: [1000, 0] },
+  { id: "note-1", kind: "note", label: "Ask Claude: is the website check what brings agencies, or the guides?", on: "promise", at: [0, 300] },
+  { id: "claude-1", kind: "note", label: "This fact's proof moved since you checked it.", on: "check", act: "Fix the wording", by: "claude", at: [300, 440] },
+  { id: "long", kind: "note", label: LONG_LABEL, on: "promise", at: [0, 460] },
 ];
 
 export const claims: Claim[] = [
@@ -133,35 +132,26 @@ export const ws: Workspace = {
   page: "main",
   file: "strelva.tract",
   subjects: [],
-  architecture: {
-    nodes,
-    edges: [
-      { from: "agency-owners", to: "is-my-site-ok" },
-      { from: "is-my-site-ok", to: "website-check" },
-      { from: "website-check", to: "owner-approval" },
-      { from: "owner-approval", to: "waitlist" },
-      { from: "via-referral", to: "agency-owners" },
-    ],
-  },
+  architecture: { nodes },
+  wires: [],
   history,
   evidence: {},
-  lists: {},
   previews: [{ url: "https://strelva.com/website-check", title: "Free website check · Strelva", description: "Find what's broken on a client's site in a minute: links, forms, speed and what changed since last week.", image: null, fetchedAt: AT }],
   requests,
-  readings: { "website-check": [{ nodeId: "website-check", label: "Visits", value: 412, period: "last 7 days", source: "Vercel", at: AT, before: 351, history: [180, 220, 205, 260, 300, 351, 412] }] },
+  readings: { visits: [{ nodeId: "visits", label: "Visits", value: 412, period: "last 7 days", source: "Vercel", at: AT, before: 351, history: [180, 220, 205, 260, 300, 351, 412] }] },
   runner: "claude",
-  briefs: { "website-check": { nodeId: "website-check", text: "It's the only place owners meet Strelva before an agency tells them about it.", agent: "Claude Code", at: AT } },
+  briefs: { "hero-card": { nodeId: "hero-card", text: "It's the only place owners meet Strelva before an agency tells them about it.", agent: "Claude Code", at: AT } },
   bet,
   assets,
   threads: {},
-  said: { "agency-owners": [{ id: 1, quote: "I answer for every change on 30 sites. I can't have an agent push something my client never saw.", source: "A call with Dana, Northwind Studio", url: null }] },
+  said: { promise: [{ id: 1, quote: "I answer for every change on 30 sites. I can't have an agent push something my client never saw.", source: "A call with Dana, Northwind Studio", url: null }] },
   unshipped: { commits: [{ sha: "a1b2c3d", subject: "Approval links carry the agency's referral code", at: AT }], problem: null },
   commitCheck: true,
   waiting,
   activity: [
     { id: 6, page: "main", at: AT, who: "Codex", kind: "board", said: "Added 3 cards to Where", cards: ["mcp-registry", "vercel-directory", "client-approval"], run: "r1" },
-    { id: 5, page: "main", at: AT, who: "Vercel", kind: "number", said: "visits: 592 this week, up from 410", cards: ["website-check"], run: null },
-    { id: 4, page: "main", at: AT, who: "you", kind: "board", said: "Changed “Agency owners”", cards: ["agency-owners"], run: null },
+    { id: 5, page: "main", at: AT, who: "Vercel", kind: "number", said: "visits: 592 this week, up from 410", cards: ["visits"], run: null },
+    { id: 4, page: "main", at: AT, who: "you", kind: "board", said: "Changed the promise", cards: ["promise"], run: null },
     { id: 3, page: "main", at: AT, who: "file", kind: "board", said: "The file changed outside Tract: moved 2 cards", cards: [], run: null },
   ],
   runs: [
@@ -181,12 +171,12 @@ export const ws: Workspace = {
   ],
   checks: {
     status: "warn",
-    checks: [{ id: "numbers", level: "warn", title: "2 live cards have no number", detail: "“Waitlist”, “?via= referral”. Connect a tool that counts them.", card: "waitlist", asset: null }],
+    checks: [{ id: "numbers", level: "warn", title: "1 number has nothing measuring it", detail: "“Sign-ups”. Connect a tool that counts it.", card: "visits", asset: null }],
     passed: ["Bet", "Copy", "Facts", "Links", "Frames"],
   },
   checkpoints: [{ id: 1, page: "main", name: "Before the pricing blitz", by: "you", at: AT, cards: 22 }],
   trusted: false,
-  heat: { "website-check": 5, "agency-owners": 2 },
+  heat: { "hero-card": 5, promise: 2 },
   results: {},
   betCount: null,
   countProposal: null,
@@ -196,4 +186,9 @@ export const ws: Workspace = {
   pinned: [],
 };
 
-export const empty: Workspace = { ...ws, architecture: { nodes: [], edges: [] }, history: [], requests: [], assets: [], waiting: [], said: {}, readings: {}, briefs: {}, bet: null, activity: [], runs: [], checks: { status: "pass", checks: [], passed: ["Bet", "Copy", "Facts", "Links", "Numbers", "Frames"] }, checkpoints: [], heat: {} };
+export const empty: Workspace = { ...ws, cards: [], wires: [], architecture: { nodes: [] }, history: [], requests: [], assets: [], waiting: [], said: {}, readings: {}, briefs: {}, bet: null, activity: [], runs: [], checks: { status: "pass", checks: [], passed: ["Bet", "Copy", "Facts", "Links", "Numbers", "Frames"] }, checkpoints: [], heat: {} };
+
+// Every card resolved and wired the way the server does it (core/cards.ts).
+const OFFER = ws.pages[0]?.offer;
+ws.cards = resolveCards({ board: ws.architecture, offer: { id: "main", name: "Agencies first", promise: OFFER?.promise ?? "", price: OFFER?.price ?? "", offer: OFFER?.offer ?? "", audiences: [], own: [] }, claims, assets, readings: ws.readings, results: {}, bet: null });
+ws.wires = wiresOf(ws.cards, { hero: ["approval"] });

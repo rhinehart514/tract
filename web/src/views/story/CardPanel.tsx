@@ -1,45 +1,42 @@
 // What opens when you click a card: an inspector, after pen.dev's and Figma's. Fixed sections in
 // the same order on every card, each a short label over property rows (a muted name on the left,
-// the value on the right, edited where it sits); an empty value reads as its action. Top to
-// bottom: what it is, the next move (run by Claude, live while it works), whether it's working,
-// where it sits on the board, the buyers' own words, the facts that prove it, its copy, what
-// people and agents did to it, and its properties folded at the foot. The conversation with
-// Claude sits below (AgentThread).
+// the value on the right). Top to bottom: what it is, what Claude can do with it (live while it
+// works), its number, what it's wired to and the comments on it, the buyers' own words, the facts
+// that prove it, its copy, what people and agents did to it, and Delete folded at the foot. A card's
+// words come from what it points at; only a comment's words are its own, edited in place.
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, ChevronRight, CornerDownLeft, Route, X } from "lucide-react";
-import type { ActivityEntry, Area, Claim, NodeStatus, Quote, Workspace } from "@core/types.ts";
-import { Tooltip } from "@/components/ui/tooltip";
+import { ArrowUpRight, ChevronRight, CornerDownLeft, X } from "lucide-react";
+import type { ActivityEntry, Claim, Quote, Workspace } from "@core/types.ts";
 import { agentColor } from "@/lib/faces";
 import { ago } from "@/lib/api";
-import { AREA_BG } from "./StoryCard";
 import { unquote } from "@core/claimtext.ts";
 import { sinceLine } from "@core/dates.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { SegmentedControl } from "@/components/ui/segmented-control";
 import { amount, Sparkline, Trend } from "@/lib/arch";
 import { leadOf } from "@core/noise.ts";
+import { shortLine } from "@core/outcomes.ts";
 import { cn } from "@/lib/utils";
-import { CAPABILITIES, cardResults, excerpt, hasStatus, isActivity, isWorking, powersFor, proofWord, sourceOf, STATUS_IN_WORDS, writtenOnly, type NextStep } from "./plain";
+import { CAPABILITIES, cardResults, excerpt, isActivity, powersFor, proofWord, sourceOf, writtenOnly, type NextStep } from "./plain";
 import type { Card } from "./StoryCard";
 
 export type CardEdits = {
+  // A comment's words.
   rename: (label: string) => void;
-  // The page or place this card is, live. null takes the link away.
-  setLink: (url: string | null) => void;
-  checkLive: (url: string) => Promise<void>;
   // Their exact words, pinned to this card.
   addSaid: (quote: string, source: string) => Promise<void>;
   removeSaid: (id: number) => Promise<void>;
-  describe: (notes: string) => void;
-  setStatus: (s: NodeStatus) => void;
   remove: () => void;
 };
 
+// A card on one side of this one: a wire it's on, or a comment on it.
+export type FlowCard = { id: string; label: string; kind: string | null };
+
 export function CardPanel({
   card,
+  name,
   ws,
   proofs,
   next,
@@ -47,20 +44,19 @@ export function CardPanel({
   busy,
   fresh,
   edits,
-  onTools,
   onConfirm,
   copy,
-  look,
   flow = { into: [], out: [] },
+  comments = [],
   history = [],
   working = null,
   onOpenCard,
-  onFollow,
   live = null,
-  list = null,
   onShowNumber,
 }: {
   card: Card;
+  // The card's name as the board shows it.
+  name: string;
   ws: Workspace;
   proofs: Claim[];
   next: NextStep;
@@ -68,26 +64,20 @@ export function CardPanel({
   busy: boolean;
   fresh: boolean;
   edits: CardEdits;
-  onTools: () => void;
   onConfirm: (claim: string) => Promise<void>;
   // The card's public copy, listed in its panel.
   copy?: React.ReactNode;
-  // How the card looks (shape, area, picture), folded at the foot above Delete.
-  look?: React.ReactNode;
-  // Where it sits: the cards that lead into it and the ones it leads to, each with what the link
-  // is and the share that got through.
+  // The wires into it and out of it (core/cards.ts wiresOf), each with what it says.
   flow?: { into: FlowCard[]; out: FlowCard[] };
+  // The comments on it.
+  comments?: FlowCard[];
   // What people and agents did to it, newest first.
   history?: ActivityEntry[];
   // What Claude is doing on it right now, in a few words.
   working?: string | null;
   onOpenCard?: (id: string) => void;
-  // Light this buyer's route to what they pay (audiences only).
-  onFollow?: () => void;
   // What Tract read from its real page: the page with its facts, or a rival's changes.
   live?: React.ReactNode;
-  // Its list: how many, what belongs on it, and whether Claude fills it (views/board/List.tsx).
-  list?: React.ReactNode;
   // Put its number on the board beside it (a number card), when something on it is countable.
   onShowNumber?: () => void;
 }) {
@@ -97,11 +87,11 @@ export function CardPanel({
   const r0 = leadOf(ws.readings[n.id]);
   const others = (ws.readings[n.id] ?? []).filter((x) => x !== r0);
   const results = cardResults(n, ws);
-  const saidKinds = n.kind === "audience" || n.kind === "intent" || n.kind === "competitor" || n.kind === "value";
+  const named = { ...n, label: name };
   return (
     <div className="pb-2">
       <div className="space-y-1.5 px-4 pb-3">
-        <Title card={card} fresh={fresh} edits={edits} />
+        {n.kind === "note" ? <Title card={card} fresh={fresh} edits={edits} /> : <h2 className="text-base font-medium text-foreground">{name}</h2>}
         {brief?.text && <p className="max-w-[65ch] text-xs whitespace-pre-wrap text-muted-foreground">Claude's read: {brief.text}</p>}
       </div>
 
@@ -130,7 +120,7 @@ export function CardPanel({
         )}
         <div role="group" aria-label="Capabilities" className="grid grid-cols-4 gap-1">
           {CAPABILITIES.map((c) => {
-            const p = powersFor(n)[c.id];
+            const p = powersFor(named)[c.id];
             return (
               <Button key={c.id} size="sm" variant="secondary" disabled={busy} onClick={() => ask(p.ask, p.label)} className="px-0">
                 {c.label}
@@ -140,20 +130,13 @@ export function CardPanel({
         </div>
       </Section>
 
-      {list && (
-        <Section title="List" label="Its list">
-          {list}
-        </Section>
-      )}
-
       {live && (
         <Section title="Live" label="What Tract read from it">
           {live}
         </Section>
       )}
 
-      {/* Sections with nothing in them stay out of the way; an empty one that has a next step says it. */}
-      {(r0 || (!results && n.status === "live" && (n.kind === "surface" || n.kind === "conversion" || n.kind === "loop")) || isWorking(n, ws, proofs)) && (
+      {(r0 || results) && (
         <Section title="Result" label="Is it working?">
           {r0 ? (
             <>
@@ -183,44 +166,30 @@ export function CardPanel({
                 </Row>
               ))}
             </>
-          ) : (
-            <Row name="Number">
-              {!results && n.status === "live" && (n.kind === "surface" || n.kind === "conversion" || n.kind === "loop") ? (
-                <Action onClick={onTools}>Connect a tool that counts it</Action>
-              ) : (
-                <span className="text-xs text-muted-foreground">{working0(n, ws, proofs)}</span>
-              )}
+          ) : results ? (
+            <Row name="By ref">
+              <span className="text-xs text-muted-foreground">{shortLine(results)}</span>
             </Row>
+          ) : null}
+        </Section>
+      )}
+
+      {(flow.into.length > 0 || flow.out.length > 0 || comments.length > 0 || onShowNumber) && (
+        <Section title="On the board" label="Where it sits">
+          {flow.into.length > 0 && <Row name="Comes from"><FlowList cards={flow.into} onOpen={onOpenCard} /></Row>}
+          {flow.out.length > 0 && <Row name="Leads to"><FlowList cards={flow.out} onOpen={onOpenCard} /></Row>}
+          {comments.length > 0 && <Row name="Comments"><FlowList cards={comments} onOpen={onOpenCard} /></Row>}
+          {onShowNumber && (
+            <div className="pt-1.5">
+              <Action onClick={onShowNumber}>Show its number</Action>
+            </div>
           )}
         </Section>
       )}
 
-      <Section
-        title="On the board"
-        label="Where it sits"
-        aside={
-          onFollow && n.kind === "audience" ? (
-            <Tooltip label="Light their route to what they pay" keys="P">
-              <button type="button" onClick={onFollow} className="flex items-center gap-1 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
-                <Route className="size-3.5" aria-hidden="true" /> Follow
-              </button>
-            </Tooltip>
-          ) : null
-        }
-      >
-        {flow.into.length > 0 && <Row name="Comes from"><FlowList cards={flow.into} onOpen={onOpenCard} /></Row>}
-        {flow.out.length > 0 && <Row name="Leads to"><FlowList cards={flow.out} onOpen={onOpenCard} /></Row>}
-        {!flow.into.length && !flow.out.length && <p className="text-xs text-muted-foreground">Not linked yet: drag from its edge dot to another card.</p>}
-        {onShowNumber && (
-          <div className="pt-1.5">
-            <Action onClick={onShowNumber}>Show its number</Action>
-          </div>
-        )}
-      </Section>
+      {n.kind === "named" && n.value?.startsWith("subject:") && <Said quotes={ws.said[n.id] ?? []} edits={edits} />}
 
-      {saidKinds && <Said quotes={ws.said[n.id] ?? []} edits={edits} />}
-
-      {(n.kind === "value" || n.kind === "fact") && proofs.length > 0 && (
+      {(n.kind === "named" || n.kind === "fact") && proofs.length > 0 && (
         <Section title="Proof" label="What proves it">
           <div className="space-y-3">
             {proofs.map((c) => (
@@ -229,8 +198,6 @@ export function CardPanel({
           </div>
         </Section>
       )}
-
-      {n.url && !live && <LivePage url={n.url} ws={ws} onCheck={edits.checkLive} />}
 
       {copy && (
         <Section title="Copy" label="Copy for this card">
@@ -254,15 +221,10 @@ export function CardPanel({
         </Section>
       )}
 
-      <Fields card={card} edits={edits} look={look} />
+      <Fields edits={edits} />
     </div>
   );
 }
-
-// What "is it working" says when there's no number: the plain line, or that nothing counts it.
-const working0 = (n: Card["node"], ws: Workspace, proofs: Claim[]): string => isWorking(n, ws, proofs) || "Nothing counts it yet";
-
-export type FlowCard = { id: string; label: string; area: Area | null; kind: string | null; share: string | null };
 
 // One section of the inspector: a quiet label, an optional aside, its rows. Same order on every card.
 function Section({ title, label, aside, children }: { title: string; label?: string; aside?: React.ReactNode; children: React.ReactNode }) {
@@ -304,10 +266,9 @@ function FlowList({ cards, onOpen }: { cards: FlowCard[]; onOpen?: (id: string) 
       {cards.slice(0, 4).map((c) => (
         <li key={c.id}>
           <button type="button" onClick={() => onOpen?.(c.id)} className="-mx-1.5 flex w-[calc(100%+0.75rem)] items-center gap-2 rounded-item px-1.5 py-1 text-left text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection">
-            <span className={cn("size-1.5 shrink-0 rounded-full", c.area ? AREA_BG[c.area] : "bg-border")} aria-hidden="true" />
+            <span className="size-1.5 shrink-0 rounded-full bg-border" aria-hidden="true" />
             <span className="min-w-0 flex-1 truncate text-foreground">{c.label}</span>
             {c.kind && <span className="shrink-0 text-muted-foreground">{c.kind}</span>}
-            {c.share && <span className="shrink-0 font-medium text-selection tabular-nums">{c.share}</span>}
           </button>
         </li>
       ))}
@@ -375,100 +336,53 @@ function useSynced(ref: React.RefObject<HTMLInputElement | HTMLTextAreaElement |
   }, [ref, value]);
 }
 
+// A comment's words, edited where they sit.
 function Title({ card, fresh, edits }: { card: Card; fresh: boolean; edits: CardEdits }) {
   const n = card.node;
-  const name = useRef<HTMLInputElement>(null);
+  const name = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (!fresh) return;
     name.current?.focus();
     name.current?.select();
   }, [fresh]);
-
-  const commit = (el: HTMLInputElement | HTMLTextAreaElement, was: string, save: (v: string) => void, required: boolean) => {
-    const v = el.value.trim();
-    if (required && !v) {
-      el.value = was;
-      return;
-    }
-    if (v !== was) save(v);
-  };
-  // Enter keeps what you typed (saving on the way out); Escape puts back what was there. Both leave the field.
-  const keys = (was: string) => (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    if (e.key === "Escape") e.currentTarget.value = was;
-    if (e.key === "Enter" || e.key === "Escape") {
-      // One line: Enter never adds a second.
-      e.preventDefault();
-      e.stopPropagation();
-      e.currentTarget.blur();
-    }
-  };
-  const notes = useRef<HTMLTextAreaElement>(null);
-  // A change from elsewhere (Claude, another window) shows in a field you aren't typing in;
-  // what you're typing is never replaced.
+  // A change from elsewhere (Claude, another window) shows in a field you aren't typing in.
   useSynced(name, n.label);
-  useSynced(notes, n.notes ?? n.perception ?? "");
-
   return (
-    <div className="space-y-0.5">
-      <input
-        key={`name:${n.id}`}
-        ref={name}
-        aria-label="Name"
-        defaultValue={n.label}
-        maxLength={80}
-        onBlur={(e) => commit(e.currentTarget, n.label, edits.rename, true)}
-        onKeyDown={keys(n.label)}
-        className="-mx-2 block w-[calc(100%+1rem)] rounded-item bg-transparent px-2 py-1 text-base font-medium text-foreground outline-none hover:bg-muted/60 focus:bg-surface focus:ring-1 focus:ring-selection"
-      />
-      <textarea
-        key={`notes:${n.id}`}
-        ref={notes}
-        rows={1}
-        aria-label="One line about it"
-        defaultValue={n.notes ?? n.perception ?? ""}
-        maxLength={200}
-        placeholder="Who it's for, or what it does"
-        onBlur={(e) => commit(e.currentTarget, n.notes ?? n.perception ?? "", edits.describe, false)}
-        onKeyDown={keys(n.notes ?? n.perception ?? "")}
-        className="-mx-2 block w-[calc(100%+1rem)] resize-none rounded-item bg-transparent px-2 py-1 text-sm text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground hover:bg-muted/60 focus:bg-surface focus:ring-1 focus:ring-selection"
-      />
-    </div>
+    <textarea
+      key={`name:${n.id}`}
+      ref={name}
+      rows={1}
+      aria-label="Comment"
+      defaultValue={n.label}
+      maxLength={2000}
+      onBlur={(e) => {
+        const v = e.currentTarget.value.trim();
+        if (!v) e.currentTarget.value = n.label;
+        else if (v !== n.label) edits.rename(v);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") e.currentTarget.value = n.label;
+        if ((e.key === "Enter" && !e.shiftKey) || e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          e.currentTarget.blur();
+        }
+      }}
+      className="-mx-2 block w-[calc(100%+1rem)] resize-none rounded-item bg-transparent px-2 py-1 text-base text-foreground outline-none [field-sizing:content] hover:bg-muted/60 focus:bg-surface focus:ring-1 focus:ring-selection"
+    />
   );
 }
 
-function Fields({ card, edits, look }: { card: Card; edits: CardEdits; look?: React.ReactNode }) {
-  const n = card.node;
-  // Enter keeps what you typed (saving on the way out); Escape puts back what was there. Both leave the field.
-  const keys = (was: string) => (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Escape") e.currentTarget.value = was;
-    if (e.key === "Enter" || e.key === "Escape") {
-      e.stopPropagation();
-      e.currentTarget.blur();
-    }
-  };
-  // Set once and left alone, so folded at the foot like a design tool's less-used properties.
+// Delete, folded at the foot: rarely what you came for.
+function Fields({ edits }: { edits: CardEdits }) {
   return (
     <section className="border-t border-border px-4 pt-2.5 pb-3" aria-label="Edit this card">
       <details className="group/props">
         <summary className="flex h-6 cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection [&::-webkit-details-marker]:hidden">
           <ChevronRight className="size-3.5 transition-transform duration-150 group-open/props:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
           Properties
-          <span className="truncate font-normal">· {[n.url ? "link" : null, hasStatus(n.kind) ? STATUS_IN_WORDS[n.kind][n.status].toLowerCase() : null, "look"].filter(Boolean).join(", ")}</span>
         </summary>
         <div className="space-y-3 pt-2.5">
-          {(n.kind === "surface" || n.kind === "conversion" || n.kind === "loop") && <LinkField key={`url:${n.id}:${n.url ?? ""}`} url={n.url ?? ""} onSave={edits.setLink} onEnter={keys(n.url ?? "")} />}
-          {hasStatus(n.kind) && (
-            <div className="grid grid-cols-[84px_minmax(0,1fr)] items-center gap-2">
-              <span className="text-xs text-muted-foreground">Status</span>
-              <SegmentedControl
-                label="Status"
-                value={n.status}
-                onValueChange={edits.setStatus}
-                options={(["live", "building", "idea"] as const).map((s) => ({ value: s, label: STATUS_IN_WORDS[n.kind][s] }))}
-              />
-            </div>
-          )}
-          {look}
           <Button variant="ghost" size="sm" className="-ml-3 text-destructive hover:text-destructive" onClick={edits.remove}>
             Delete this card
           </Button>
@@ -540,93 +454,6 @@ function Said({ quotes, edits }: { quotes: Quote[]; edits: CardEdits }) {
       {state.s === "error" && (
         <p role="alert" className="pt-1 text-xs text-destructive">
           {state.message}
-        </p>
-      )}
-    </Section>
-  );
-}
-
-// Where the card lives on the web. A bare domain gets https://; anything that isn't a web
-// address is refused in place instead of being saved.
-function LinkField({ url, onSave, onEnter }: { url: string; onSave: (u: string | null) => void; onEnter: (e: React.KeyboardEvent<HTMLInputElement>) => void }) {
-  const [error, setError] = useState<string | null>(null);
-  return (
-    <label className="grid grid-cols-[84px_minmax(0,1fr)] items-center gap-2">
-      <span className="text-xs text-muted-foreground">Link</span>
-      <Input
-        aria-label="Link to it, live"
-        className="h-8 font-mono text-xs"
-        defaultValue={url}
-        inputMode="url"
-        placeholder="https://yoursite.com/pricing"
-        aria-invalid={Boolean(error) || undefined}
-        onKeyDown={onEnter}
-        onBlur={(e) => {
-          const raw = e.currentTarget.value.trim();
-          if (raw === url) return setError(null);
-          if (!raw) return (setError(null), onSave(null));
-          const v = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
-          try {
-            const u = new URL(v);
-            // A real host: letters, digits, dots and dashes, with a dot somewhere.
-            if (!/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(u.hostname) || /\s/.test(raw)) throw new Error("not a host");
-            setError(null);
-            onSave(u.toString());
-          } catch {
-            setError("That isn't a web address. Try yoursite.com/pricing.");
-          }
-        }}
-      />
-      {error && (
-        <span role="alert" className="col-start-2 block text-xs text-destructive">
-          {error}
-        </span>
-      )}
-    </label>
-  );
-}
-
-// What the live page says right now: its title, description and share image, as anyone
-// who meets the link sees them. Copy that promises more than this is ahead of the product.
-function LivePage({ url, ws, onCheck }: { url: string; ws: Workspace; onCheck: (url: string) => Promise<void> }) {
-  const [state, setState] = useState<{ s: "idle" } | { s: "checking" } | { s: "error"; message: string }>({ s: "idle" });
-  const p = ws.previews.find((x) => x.url === url) ?? null;
-  const check = () => {
-    setState({ s: "checking" });
-    onCheck(url).then(
-      () => setState({ s: "idle" }),
-      (e: Error) => setState({ s: "error", message: e.message }),
-    );
-  };
-  return (
-    <Section
-      title="Live page"
-      label="The live page"
-      aside={
-        <button type="button" disabled={state.s === "checking"} onClick={check} className="text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:underline disabled:opacity-60">
-          {state.s === "checking" ? "Checking…" : p ? "Check again" : "Check the live page"}
-        </button>
-      }
-    >
-      <Row name="Address">
-        <a href={url} target="_blank" rel="noreferrer" className="block truncate font-mono text-xs text-foreground underline-offset-4 hover:underline">
-          {url.replace(/^https?:\/\/(www\.)?/, "")}
-        </a>
-      </Row>
-      {p && (
-        <>
-          <Row name="Title">
-            <span className="block truncate text-xs text-foreground">{p.title || "No title"}</span>
-          </Row>
-          <Row name="Says">
-            <span className="line-clamp-2 block text-xs text-muted-foreground">{p.description || "No description: links to it show no summary."}</span>
-          </Row>
-          {p.image && <img src={p.image} alt="The page's share image" className="mt-2 aspect-video w-full rounded-tile object-cover object-top ring-1 ring-border" />}
-        </>
-      )}
-      {state.s === "error" && (
-        <p role="alert" className="pt-1 text-xs text-destructive">
-          Couldn't reach it: {state.message}
         </p>
       )}
     </Section>

@@ -23,6 +23,8 @@ const openBet = async (page: Page) => {
   await page.locator('[data-card="w:bet"]').click();
   return page.getByRole("region", { name: /^The bet/ });
 };
+// A person's comment (an old board's page or intent folds into one), by its words.
+const comment = (page: Page, words: string) => page.getByRole("button", { name: new RegExp(`^Note: ${words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) }).first();
 const cardNamed = (page: Page, label: string) => page.getByRole("button", { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( |$)`) });
 // The GTMs open from the GTM's name in the top bar; what needs a look, from the one pill beside Find.
 // A ⌘K command, run by name: Compare, Replay, checkpoints and (with one GTM) the GTMs list live there.
@@ -116,8 +118,8 @@ test("the bet: written in place, counted by hand, tested longer, killed with a r
 test("copy: written on a card, approved, published into the repo", async ({ page }) => {
   const target = join(REPO, "content", "hero.md");
   rmSync(target, { force: true });
-  await cardNamed(page, "Free website check").first().click();
-  const panel = page.getByRole("dialog", { name: /Free website check/ });
+  await cardNamed(page, "Agency owners").first().click();
+  const panel = page.getByRole("dialog", { name: /Agency owners/ });
   await panel.getByRole("button", { name: "Add copy" }).click();
   await page.getByRole("menuitem", { name: "Homepage hero" }).click();
   // The right panel: named after the copy's headline once it has one.
@@ -178,7 +180,8 @@ test("frames: draw one around a selection, name it, remove it", async ({ page })
   // The layers float over the Map when you ask for them.
   await page.getByRole("button", { name: "Layers", exact: true }).click();
   await expect(page.getByRole("region", { name: "Layers" }).getByText("Buyers")).toBeVisible();
-  await page.getByRole("button", { name: /^Frame Buyers/ }).click();
+  await page.getByRole("button", { name: "Layers", exact: true }).click();
+  await page.getByRole("button", { name: /^Frame Buyers/ }).first().click();
   await page.keyboard.press("Backspace");
   await expect.poll(() => fileHas("label: Buyers"), { timeout: 5000 }).toBe(false);
 });
@@ -188,11 +191,11 @@ test("⌘K finds a card and opens it", async ({ page }) => {
   await page.keyboard.press("ControlOrMeta+k");
   const palette = page.getByRole("dialog", { name: "Find anything" });
   await expect(palette).toBeVisible();
-  await page.keyboard.type("guides");
-  await expect(palette.getByRole("option", { name: /Guides/ }).first()).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.type("freelance");
+  await expect(palette.getByRole("option", { name: /Freelance developers/ }).first()).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Enter");
   await expect(palette).toBeHidden();
-  await expect(page.getByRole("dialog", { name: /^Guides/ })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: /^Freelance developers/ })).toBeVisible();
 });
 
 test("a number from a connected tool counts the bet by itself", async ({ page, request }) => {
@@ -263,12 +266,10 @@ test("without Claude Code, a repo starts blank and gets its first card", async (
   await page.getByRole("button", { name: "Start", exact: true }).click();
   await page.getByRole("button", { name: "Start blank" }).click();
   await expect(page.getByRole("button", { name: "Add the first card" })).toBeVisible({ timeout: 8000 });
-  // Or start from one of three cards most GTMs begin with.
-  await page.getByRole("button", { name: "Who you sell to" }).click();
-  await expect(page.locator("[data-card]")).toHaveCount(1, { timeout: 5000 });
-  // It opens named and ready to rename; Enter keeps the name.
-  await page.keyboard.press("Enter");
-  await expect(cardNamed(page, "Who you sell to")).toBeVisible();
+  // Or start from one of three values most GTMs begin with.
+  await page.getByRole("button", { name: "Your promise" }).click();
+  await expect(page.locator('[data-card]:not([data-card^="w:"])')).toHaveCount(1, { timeout: 5000 });
+  await expect(page.locator("#card-promise")).toBeVisible();
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -336,7 +337,7 @@ test("the app opens on the portfolio home: one count, ranked decisions, rows tha
 
 test("deep links still open a product and its card, not the home", async ({ page }) => {
   await page.goto("/#/p/strelva/b/agency-owners");
-  await expect(cardNamed(page, "Agency owners")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("dialog", { name: /Agency owners/ })).toBeVisible();
   await expect(page).toHaveURL(/#\/p\/strelva\/b\/agency-owners$/);
 });
 
@@ -362,29 +363,29 @@ test("on a phone: what waits on you is a deck, and See all shows the list", asyn
 });
 
 test("the selection bar says what a selected card can do, and right-click says the rest", async ({ page }) => {
-  await cardNamed(page, "Vercel partner directory").first().click();
+  await comment(page, "Vercel partner directory").click();
   const bar = page.getByRole("toolbar", { name: "Selection" });
   await expect(bar).toBeVisible();
   await bar.getByRole("button", { name: /Ask Claude/ }).click();
   await expect(page.locator("#bar-ask")).toBeFocused();
-  await cardNamed(page, "Vercel partner directory").first().click({ button: "right" });
+  await comment(page, "Vercel partner directory").click({ button: "right" });
   const menu = page.getByRole("menu", { name: "Vercel partner directory" });
   await expect(menu).toBeVisible();
   const saved = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/ops"));
   await menu.getByRole("menuitem", { name: /^Delete/ }).click();
   await expect(menu).toBeHidden();
-  await expect(cardNamed(page, "Vercel partner directory")).toHaveCount(0);
+  await expect(comment(page, "Vercel partner directory")).toHaveCount(0);
   // Saved: gone after a reload too (the file keeps it only in history, for undo).
   await saved;
   await page.reload();
   await expect(cardNamed(page, "Agency owners")).toBeVisible();
-  await expect(cardNamed(page, "Vercel partner directory")).toHaveCount(0);
+  await expect(comment(page, "Vercel partner directory")).toHaveCount(0);
 });
 
 test("a card from Claude offers Keep and Undo over it, and the hint says the keys", async ({ page }) => {
   await history.unsettle();
   await expect(page.getByRole("note").filter({ hasText: "Tab keeps" })).toBeVisible({ timeout: 5000 });
-  await cardNamed(page, "Change receipt").first().click();
+  await page.getByRole("group", { name: /^Claude: Change receipt/ }).getByRole("button").first().click();
   const bar = page.getByRole("toolbar", { name: "Selection" });
   await expect(bar.getByText("From Claude")).toBeVisible();
   await bar.getByRole("button", { name: /^Keep/ }).click();
@@ -392,11 +393,14 @@ test("a card from Claude offers Keep and Undo over it, and the hint says the key
   await expect(page.getByRole("note").filter({ hasText: "Tab keeps" })).toBeHidden();
 });
 
-test("the board's own menu tidies it into frames, then shows each frame's totals", async ({ page }) => {
+test("the board's own menu tidies it into frames, then shows each frame's totals", async ({ page, request }) => {
+  const ws = (await (await request.get("/api/products/strelva/workspace")).json()) as { rev: string };
+  const framed = await request.post("/api/products/strelva/ops", { data: { base: ws.rev, why: "", ops: [{ op: "frame", frame: { id: "market", label: "Market", at: [-400, -400], size: [5000, 4000] } }] } });
+  expect(framed.ok()).toBe(true);
   await page.mouse.click(1000, 800, { button: "right" });
   const menu = page.getByRole("menu", { name: "The board" });
   await menu.getByRole("menuitem", { name: "Tidy into frames" }).click();
-  await expect.poll(() => fileHas("frames:"), { timeout: 5000 }).toBe(true);
+  await expect(page.getByText("Tidied the board")).toBeVisible();
   await page.mouse.click(1000, 800, { button: "right" });
   await page.getByRole("menuitem", { name: /Overview/ }).click();
   await expect(page.getByText(/^\d+ cards?$/).first()).toBeVisible({ timeout: 5000 });
@@ -423,7 +427,7 @@ test("an agent's run from any harness lands live: the run, the feed, a number th
   type Tool = { handler: (a: unknown) => Promise<{ content: { text: string }[] }> };
   const tools = (buildServer(gtm) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools;
   const call = async (name: string, args: Record<string, unknown>) => (tools[name] as Tool).handler(args);
-  const surface = (id: string, label: string, y: number): ArchNode => ({ id, kind: "surface", surface: "machine", label, status: "idea", at: [700, y] });
+  const surface = (id: string, label: string, y: number): ArchNode => ({ id, kind: "note", label, on: "agency-owners", at: [700, y] });
   const plus = async (...n: ArchNode[]): Promise<Architecture> => {
     const a = await gtm.truth.architecture("strelva");
     return { ...a, nodes: [...a.nodes, ...n] };
@@ -464,12 +468,12 @@ test("replay steps through the day read-only; checks list what to fix; the trust
   await page.keyboard.press("Escape");
   // Two edits of yours make a day to replay.
   await page.mouse.click(700, 120);
-  await cardNamed(page, "Guides").first().click();
+  await comment(page, "Guides").click();
   await page.keyboard.press("ArrowRight");
   // A nudge is the person's placement: its line in the layout block is pinned (`you`).
   await expect.poll(() => fileHas(/^ {2}guides: \[-?\d+, -?\d+, you\]$/m), { timeout: 5000 }).toBe(true);
   await page.getByRole("tab", { name: /^Activity/ }).click();
-  await expect(page.getByRole("region", { name: "Every write" }).getByText(/moved “Guides”/)).toBeVisible({ timeout: 5000 });
+  await expect(page.getByRole("region", { name: "Every write" }).getByText(/moved “Guides/)).toBeVisible({ timeout: 5000 });
   await command(page, "Replay today");
   const replay = page.getByRole("region", { name: "Replay" });
   await expect(replay).toBeVisible();
@@ -522,7 +526,7 @@ test("results come back by ref: on the copy's chip, in the catch-up, and a pull 
     const pass = page.getByRole("region", { name: "Catch up" });
     await expect(pass).toBeVisible();
     for (let i = 0; i < 10 && !(await pass.getByText("Results came back").isVisible()); i++) await page.keyboard.press("ArrowRight");
-    await expect(pass.getByText(/2 payments \(\$98\) · 31 visits came back on strelva\.com since/)).toBeVisible();
+    await expect(pass.getByText(/2 payments \(\$98\) · 31 visits came back on strelva\.com/)).toBeVisible();
     await page.keyboard.press("Escape");
 
     // The copy's chip says it in one quiet line; the bet counts the payments.
@@ -565,18 +569,11 @@ test("a change to the product's code an agent proposes waits on the person, who 
   }
 });
 
-test("the board reads at a glance: what's wrong sits on its card, a card says what to do with it, a buyer's route lights up, and G keeps only what blocks the bet", async ({ page }) => {
-  // A check pins to the card it's about.
-  await expect(page.getByRole("img", { name: /no number/ }).first()).toBeVisible();
-  // Pointing at a card floats what it's for; its own links come forward.
+test("the board reads at a glance: a card says what to do with it, and G keeps only what blocks the bet", async ({ page }) => {
+  // Pointing at a card floats what it's for.
   await cardNamed(page, "Agency owners").first().hover();
   const quick = page.getByRole("toolbar", { name: "Quick actions: Agency owners" });
   await expect(quick).toBeVisible();
-  await quick.getByRole("button", { name: /^Follow/ }).click();
-  const following = page.getByRole("status").filter({ hasText: "Following Agency owners" });
-  await expect(following).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(following).toBeHidden();
   // The lens: only what blocks the bet stays bright, listed with why.
   await page.keyboard.press("Escape");
   await page.keyboard.press("g");

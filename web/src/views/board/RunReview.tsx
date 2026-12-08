@@ -5,7 +5,7 @@
 // merging stay where they are: each row links there.
 
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, ExternalLink } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import type { ReactNode } from "react";
 import type { CopyCard } from "@core/cards.ts";
 import { FRAME_SIZE } from "@core/cards.ts";
@@ -84,7 +84,7 @@ const VERB = { added: ["Added", "bg-success"], changed: ["Changed", "bg-selectio
 function Board({ review, onCard }: { review: RunReview; onCard: (id: string) => void }) {
   const b = review.board;
   const rows = (["added", "changed", "removed"] as const).flatMap((k) => b[k].map((c) => ({ k, c })));
-  const count = rows.length + b.moved.length + b.lines.length;
+  const count = rows.length + b.moved.length;
   return (
     <Part title="On the board" count={count}>
       <ul className="divide-y divide-border rounded-tile ring-1 ring-border">
@@ -114,22 +114,6 @@ function Board({ review, onCard }: { review: RunReview; onCard: (id: string) => 
             {b.moved.length > 4 && <span>+{b.moved.length - 4}</span>}
           </li>
         )}
-        {b.lines.map((l) => (
-          <li key={`${l.from}-${l.to}-${l.drawn}`} className="space-y-1 px-3 py-2.5">
-            <div className="flex min-w-0 items-center gap-1.5 text-xs">
-              <span className={cn("size-1.5 shrink-0 rounded-full", l.drawn ? (l.label === "conflicts" ? "bg-destructive" : l.label === "opening" ? "bg-success" : "bg-selection") : "bg-muted-foreground/40")} aria-hidden="true" />
-              <span className="text-muted-foreground">{l.drawn ? (l.label ? `Line, ${l.label}` : "Link") : "Took away a line"}</span>
-              <button type="button" onClick={() => onCard(l.from)} className="min-w-0 truncate text-foreground outline-none hover:underline focus-visible:underline">
-                {l.fromLabel}
-              </button>
-              <ArrowRight className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <button type="button" onClick={() => onCard(l.to)} className="min-w-0 truncate text-foreground outline-none hover:underline focus-visible:underline">
-                {l.toLabel}
-              </button>
-            </div>
-            {l.says && <p className="text-[13px] text-foreground">“{l.says}”</p>}
-          </li>
-        ))}
       </ul>
     </Part>
   );
@@ -238,7 +222,7 @@ function Code({ review, onInbox }: { review: RunReview; onInbox: (id: string) =>
 // The sheet's body, given the review: the gallery shows it with a fixture.
 export function RunReviewBody({ review, onCard, onInbox, onKeep, onUndo, busy, now }: { review: RunReview; now?: number } & Actions) {
   const r = review.run;
-  const empty = !review.board.added.length && !review.board.changed.length && !review.board.removed.length && !review.board.moved.length && !review.board.lines.length && !review.proposals.length && !review.copy.length && !review.code.length;
+  const empty = !review.board.added.length && !review.board.changed.length && !review.board.removed.length && !review.board.moved.length && !review.proposals.length && !review.copy.length && !review.code.length;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 pt-1 pb-6">

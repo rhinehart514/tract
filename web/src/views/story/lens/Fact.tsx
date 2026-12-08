@@ -20,6 +20,8 @@ export const proofShort = (a: Anchor): string => {
       return a.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
     case "lines":
       return `${tail(a.path)}:${a.from}${a.to !== a.from ? `-${a.to}` : ""}`;
+    case "event":
+      return a.file ? `${a.event} · ${tail(a.file)}` : `event ${a.event}`;
     default:
       return tail(a.path);
   }

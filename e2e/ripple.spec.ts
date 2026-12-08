@@ -49,8 +49,8 @@ const seed = async () => {
     await gtm.close();
   }
   updateDoc(FILE, (d) => {
-    d.board.nodes.push({ id: "value-price", kind: "named", label: "", status: "idea", value: "price", at: [3000, 3000] } as (typeof d.board.nodes)[number]);
-    COPY.forEach((c, i) => d.board.nodes.push({ id: c.card, kind: "copy", label: "", status: "idea", copy: c.id, frame: c.frame, at: [3280 + i * 400, 3000] } as (typeof d.board.nodes)[number]));
+    d.board.nodes.push({ id: "value-price", kind: "named", label: "", value: "price", at: [3000, 3000] } as (typeof d.board.nodes)[number]);
+    COPY.forEach((c, i) => d.board.nodes.push({ id: c.card, kind: "copy", label: "", copy: c.id, frame: c.frame, at: [3280 + i * 400, 3000] } as (typeof d.board.nodes)[number]));
   });
 };
 
@@ -63,12 +63,17 @@ test("changing the price on a value card re-reads every copy card live, then lap
   for (const c of cards) await expect(c).toContainText("$49 a month");
   for (const c of cards) await expect(c).toContainText("Approved");
   // The faint "uses" lines run from the value to each copy card that names it.
-  for (const c of COPY) await expect(page.locator(`[data-uses="value-price->${c.card}"]`)).toHaveCount(1);
+  for (const c of COPY) await expect(page.locator(`[data-wire="uses"][data-line="value-price->${c.card}"]`)).toHaveCount(1);
 
   await value.getByRole("button", { name: /^Change price/ }).click();
   const field = value.getByRole("textbox", { name: "Price, its words" });
   await field.fill("");
+  // The emptied field settles (the board re-reads the empty price) before the first key lands.
+  await expect(field).toHaveValue("");
+  await expect(field).toBeFocused();
+  await page.waitForTimeout(150);
   await field.pressSequentially("$59 a month");
+  await expect(field).toHaveValue("$59 a month");
   // Live, before anything is saved: every frame reads the new price, and says its approval would lapse.
   for (const c of cards) await expect(c).toContainText("$59 a month");
   for (const c of cards) await expect(c.getByText("Saving this takes its approval back until you read it again")).toBeVisible();

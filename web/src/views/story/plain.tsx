@@ -1,74 +1,40 @@
-// The product page in plain words: which column a card sits in, its one sentence,
-// its one data-backed signal and what to ask Claude about it.
+// The board in plain words: each card's name, what to ask Claude about it, and its next step.
 // Pure functions over the workspace, the offer and the bet; no React state.
 
-import { hasStatus } from "@core/architecture.ts";
 import { excerpt, unquote, writtenOnly } from "@core/claimtext.ts";
-import type { Area, ArchNode, Bet, Claim, NodeKind, NodeStatus, Reading, Workspace } from "@core/types.ts";
-import { cameBackWords, dayWords, OUTCOME_KINDS, shortLine, type Totals } from "@core/outcomes.ts";
-import { leadOf } from "@core/noise.ts";
-import { countShort } from "@core/lists.ts";
+import type { BoardCard } from "@core/cards.ts";
+import type { ArchNode, Bet, Claim, NodeKind, Reading, Workspace } from "@core/types.ts";
+import { OUTCOME_KINDS, type Totals } from "@core/outcomes.ts";
 
-// A group: the kind of card it holds, its tag on a card ("Demand"), and its heading in the section.
-export type Group = { kind: NodeKind; label: string | null; title: string };
-// A section: its name, the question it answers, its pastel and its groups.
-export type Column = { title: string; question: string; area: Area; groups: Group[] };
-
-// Five sections, left to right, that cover a business and its market: where it can win (Market),
-// why someone would choose it (Product), how the world meets it (Presence), how it reaches people
-// (Distribution) and whether it's growing (Growth). A section's first group is what "+ Add" makes.
-// The stored kinds don't change; this is only how they're laid out. Tidy frames each section, so
-// a person can rename, merge or split them like any frame. Two groups aren't stored kinds: places
-// off the product's own site are Distribution's Channels, and the bet heads Growth (ProductView).
-export const COLUMNS: Column[] = [
-  { title: "Market", question: "Where can we win?", area: "intelligence", groups: [{ kind: "audience", label: null, title: "People" }, { kind: "intent", label: "Demand", title: "Demand" }, { kind: "competitor", label: "Rival", title: "Rivals" }] },
-  { title: "Product", question: "Why choose us?", area: "strategy", groups: [{ kind: "value", label: null, title: "Promises" }] },
-  { title: "Presence", question: "How the world meets us", area: "creative", groups: [{ kind: "surface", label: null, title: "Pages" }] },
-  { title: "Distribution", question: "How we reach people", area: "distribution", groups: [{ kind: "partner", label: null, title: "Partners" }, { kind: "loop", label: "Loop", title: "Loops" }] },
-  { title: "Growth", question: "Is it growing?", area: "revenue", groups: [{ kind: "conversion", label: null, title: "Steps" }] },
-];
-
-// Only things you build have a build status. People, needs and promises don't.
-export const isBuilt = (k: NodeKind): boolean => k === "surface" || k === "conversion" || k === "loop";
-
-export const BUILD_WORDS: Record<NodeStatus, string> = { live: "Live", building: "Being built", idea: "Idea" };
-
-// What a status means on each kind, for reading Claude's suggested changes.
-export const STATUS_IN_WORDS: Record<NodeKind, Record<NodeStatus, string>> = {
-  audience: { idea: "Not reaching them yet", building: "Starting to reach them", live: "Reaching them" },
-  competitor: { idea: "An alternative", building: "An alternative", live: "An alternative" },
-  intent: { idea: "Not answered yet", building: "Partly answered", live: "Answered" },
-  partner: { idea: "Not contacted", building: "Talking", live: "Working together" },
-  value: { idea: "Not true yet", building: "Being made true", live: "True today" },
-  surface: BUILD_WORDS,
-  conversion: BUILD_WORDS,
-  loop: BUILD_WORDS,
-  note: { idea: "", building: "", live: "" },
-  named: { idea: "", building: "", live: "" },
-  copy: { idea: "Draft", building: "Waiting on you", live: "Out" },
-  fact: { idea: "", building: "", live: "" },
-  number: { idea: "", building: "", live: "" },
-};
-
+// What placing a card of each kind makes, in the place tool and the empty board.
 export const NEW_LABEL: Record<NodeKind, string> = {
-  audience: "New group of people",
-  competitor: "New alternative",
-  intent: "New need",
-  surface: "New place",
-  partner: "New partner",
-  value: "New promise",
-  conversion: "New sign-up step",
-  loop: "New way people spread it",
-  note: "Note",
+  note: "Comment",
   named: "New value",
   copy: "New copy",
   fact: "New fact",
   number: "New number",
 };
 
-// What the card itself says: your line about it, else what people should think. Never a
-// stock definition of the column; an empty card stays quiet until you write one.
-export const sentence = (n: ArchNode): string => n.notes?.trim() || n.perception?.trim() || "";
+// A card's name as the board shows it: a comment's own words, else what it points at says.
+export const cardName = (n: Pick<ArchNode, "id" | "kind" | "label">, cards: readonly BoardCard[]): string => {
+  if (n.kind === "note") return n.label;
+  const c = cards.find((x) => x.id === n.id);
+  if (!c) return n.label || n.id;
+  switch (c.kind) {
+    case "named":
+      return c.label;
+    case "copy":
+      return c.title || c.shown.title || c.shown.body.split("\n")[0] || "Copy";
+    case "fact":
+      return c.text;
+    case "number":
+      return c.label;
+    case "missing":
+      return c.says;
+    case "note":
+      return c.text;
+  }
+};
 
 export const lowerFirst = (s: string): string => (/^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 export const upperFirst = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
@@ -78,37 +44,20 @@ export const dateOf = (iso: string, year = false): string =>
 // A reading that counts your own work (deploys, commits) says you're shipping, not that anyone came.
 export const isActivity = (r: Reading): boolean => /deploy|commit|build|release|push|merge/i.test(r.label);
 
-export { hasStatus };
-
 // ------------------------------------------------------------------ facts as proof
 
-const STOP = new Set(["the", "and", "for", "with", "its", "their", "your", "every", "never", "only", "when", "that", "this", "they", "them", "what", "exact", "version", "saw"]);
-const words = (s: string) =>
-  new Set(
-    s
-      .toLowerCase()
-      .replace(/[^a-z\s]/g, " ")
-      .split(/\s+/)
-      .filter((w) => w.length >= 4 && !STOP.has(w))
-      .map((w) => w.slice(0, 5)),
-  );
-
-// Each fact sits on the promise it proves; the rest stay loose.
+// The facts each card rests on: a fact card its own fact, a value that shows a fact that fact.
 export function placeClaims(claims: Claim[], nodes: ArchNode[]): { byNode: Map<string, Claim[]>; loose: Claim[] } {
-  const values = nodes.filter((n) => n.kind === "value");
   const byNode = new Map<string, Claim[]>();
-  const loose: Claim[] = [];
-  for (const c of claims) {
-    const cw = words(c.text);
-    let best: { id: string; score: number } | null = null;
-    for (const n of values) {
-      const score = [...words(`${n.label} ${n.notes ?? ""}`)].filter((w) => cw.has(w)).length;
-      if (score >= 2 && (!best || score > best.score)) best = { id: n.id, score };
-    }
-    if (best) byNode.set(best.id, [...(byNode.get(best.id) ?? []), c]);
-    else loose.push(c);
+  const used = new Set<string>();
+  for (const n of nodes) {
+    const id = n.kind === "fact" ? n.claim : n.kind === "named" && n.value?.startsWith("fact:") ? n.value.slice(5) : undefined;
+    const c = id ? claims.find((x) => x.id === id) : undefined;
+    if (!c) continue;
+    byNode.set(n.id, [c]);
+    used.add(c.id);
   }
-  return { byNode, loose };
+  return { byNode, loose: claims.filter((c) => !used.has(c.id)) };
 }
 
 export const sourceOf = (c: Claim): string => {
@@ -122,6 +71,7 @@ export const sourceOf = (c: Claim): string => {
   }
   if (c.anchor.kind === "stripe") return "Stripe";
   if (c.anchor.kind === "route") return c.anchor.route;
+  if (c.anchor.kind === "event") return `the ${c.anchor.event} event`;
   return c.anchor.path.split("/").pop() ?? c.anchor.path;
 };
 
@@ -129,9 +79,8 @@ export { excerpt, writtenOnly };
 export const proofWord = (c: Claim): string => (writtenOnly(c) ? "Only written in" : "Proven by");
 
 
-// ------------------------------------------------------------------ the card's one signal
 
-export type Signal = { kind: "number"; r: Reading; activity: boolean } | { kind: "text"; text: string; warn: boolean };
+// ------------------------------------------------------------------ results by ref
 
 // What came back by ref on the links in a card's copy, added up across its pieces; null when nothing did.
 export function cardResults(n: Pick<ArchNode, "id">, ws: Pick<Workspace, "assets" | "results">): Totals | null {
@@ -149,73 +98,6 @@ export function cardResults(n: Pick<ArchNode, "id">, ws: Pick<Workspace, "assets
     t.outcomes += x.outcomes;
   }
   return t;
-}
-
-export function signalOf(n: ArchNode, ws: Workspace, proofs: Claim[]): Signal | null {
-  const r = leadOf(ws.readings[n.id]);
-  if (r) return { kind: "number", r, activity: isActivity(r) };
-  // Results that came back on the links in its copy count it as well as a tool's reading.
-  const back = cardResults(n, ws);
-  if (back) return { kind: "text", text: `${shortLine(back)} from its copy`, warn: false };
-  if (isBuilt(n.kind) && n.status !== "live") {
-    const where = n.status === "building" ? "Being built" : "Idea, not built yet";
-    if (n.kind === "conversion") return { kind: "text", text: `${where}. Nobody can sign up yet.`, warn: true };
-    return { kind: "text", text: where, warn: false };
-  }
-  if (n.kind === "value") {
-    if (proofs.some((c) => c.status !== "verified")) return { kind: "text", text: "Changed since you checked", warn: true };
-    const first = proofs[0];
-    return { kind: "text", text: first ? `${proofWord(first)} ${sourceOf(first)}` : "Nothing on file proves it yet", warn: false };
-  }
-  const saved = ws.evidence[n.id]?.length ?? 0;
-  if (saved) return { kind: "text", text: `${countShort(saved)} on its list`, warn: false };
-  if (n.kind === "surface") return { kind: "text", text: "Nothing counts visits yet", warn: false };
-  if (n.kind === "conversion") return { kind: "text", text: "Nothing counts sign-ups yet", warn: false };
-  if (n.kind === "loop") return { kind: "text", text: "Nothing counts who it brings", warn: false };
-  return null;
-}
-
-// ------------------------------------------------------------------ "Is it working?"
-
-export function isWorking(n: ArchNode, ws: Workspace, proofs: Claim[]): string {
-  const r = leadOf(ws.readings[n.id]);
-  if (r) {
-    if (isActivity(r)) return `Counts your own ${r.label.toLowerCase()}, not people.`;
-    if (r.before === null) return "Measured once. Nothing earlier to compare with.";
-    return r.value > r.before ? `Up from ${r.before} the period before.` : r.value < r.before ? `Down from ${r.before} the period before.` : "Flat since the period before.";
-  }
-  const back = cardResults(n, ws);
-  if (back) return `${n.status === "live" ? "Live. " : ""}${cameBackWords(back)} came back on the links in its copy${back.first ? ` since ${dayWords(back.first)}` : ""}.`;
-  if (isBuilt(n.kind) && n.status !== "live") {
-    const base = n.status === "idea" ? "Not yet. It isn't built." : "Not yet. It's still being built.";
-    return n.kind === "conversion" ? `${base} Nobody can sign up or pay through it.` : base;
-  }
-  if (n.kind === "value") {
-    if (proofs.some((c) => c.status !== "verified")) return "Its proof changed since you checked.";
-    if (proofs.length && proofs.every(writtenOnly)) return "Only your docs say it. No code shows it.";
-    return proofs.length ? "True today. The quote below is what proves it." : "Can't tell. Nothing on file proves it yet.";
-  }
-  const saved = ws.evidence[n.id]?.length ?? 0;
-  if (saved) return `${countShort(saved)} on its list. Nothing counts what they do yet.`;
-  switch (n.kind) {
-    case "audience":
-      // "What they said" sits right under it and says so itself.
-      return "";
-    case "intent":
-      return "Nothing shows how often people ask this.";
-    case "surface":
-      return "Live. Nothing counts visits.";
-    case "conversion":
-      return "Open. Nothing counts sign-ups.";
-    case "loop":
-      return "Nothing counts who it brings in.";
-    case "partner":
-      return "Nothing to measure until you work with them.";
-    case "competitor":
-      return "An alternative buyers have.";
-    default:
-      return "Not measured.";
-  }
 }
 
 // ------------------------------------------------------------------ asks, by what the card needs now
@@ -239,30 +121,25 @@ export const CAPABILITIES: { id: Capability; label: string }[] = [
   { id: "measure", label: "Measure" },
 ];
 
-export function powersFor(n: ArchNode): Record<Capability, Ask> {
+export function powersFor(n: Pick<ArchNode, "id" | "kind" | "label">): Record<Capability, Ask> {
   const l = unquote(n.label);
-  const url = n.url && /^https?:\/\//.test(n.url) ? n.url : null;
   const observe = ((): string => {
     switch (n.kind) {
-      case "audience":
-        return `Find where ${lowerFirst(l)} are and what they say about this problem, in their own words. For each real quote, call add_signal with the exact words, where it came from as source_name and source_url, then link_evidence to the card "${n.id}". Add the places they gather as cards linked to this one. Never your own summary.`;
-      case "intent":
-        return `Find where and how often people ask "${l}" (search, forums, communities). Put what you find on this card in short lines with links.`;
-      case "competitor":
-        return `Read ${l}${url ? ` (${url})` : ""} as a buyer would: what they promise, their price, what changed lately. Put three short lines on this card, with links.`;
-      case "value":
-        return `Check "${l}" against the code and our facts. Is it true today? Say what backs it, file and line.`;
-      case "surface":
-        return url ? `Read ${url} as a first-time visitor: what it says, what it promises, what's missing. Three short lines on this card.` : `Find where "${l}" lives and who is there. Put the link and one line on this card.`;
-      case "partner":
-        return `Find out who ${l} reaches and what they care about. Two short lines on this card, with links.`;
+      case "named":
+        return `Check what "${l}" says against the code, our facts and what buyers say. Is it true today, and do they say it that way? Two short lines, with links.`;
+      case "fact":
+        return `Check the fact "${l}" against the code. Is it still true? Say what proves it, file and line.`;
+      case "copy":
+        return `Read the copy "${l}" as a first-time reader would, in the place it appears: what it says, what it promises, what's missing. Three short lines.`;
+      case "number":
+        return `Read what "${l}" counts and where the number comes from. Is it moving, and what moved it? Two short lines.`;
       default:
-        return `Look at what's real about "${l}" today, from the code, the live pages and the connected tools. Three short lines on this card.`;
+        return `Look at what's real about "${l}" today, from the code, the live pages and the connected tools. Three short lines.`;
     }
   })();
   return {
     observe: { label: "Observe", ask: observe },
-    explore: { label: "Explore", ask: `List three different ways to win with "${l}" that we aren't trying, one line each, ranked by how much each would move the bet. Add the best one as an idea card linked to "${n.id}".` },
+    explore: { label: "Explore", ask: `List three different ways to win with "${l}" that we aren't trying, one line each, ranked by how much each would move the bet. Leave the best one as a comment on "${n.id}".` },
     execute: { label: "Execute", ask: `Make the one most useful change for "${l}" now: a change to the board, a draft (${NOSEND}), or a change to the product's code with propose_code_change, whichever fits. Say in one line what you did. Never send or publish anything.` },
     measure: { label: "Measure", ask: `Put a number on "${l}": find what measures it in the connected tools or the code and record it on this card. Visits, sign-ups, replies or revenue, never deploys. If nothing measures it, say exactly what would.` },
   };
@@ -282,95 +159,20 @@ export function nextFor(n: ArchNode, ws: Workspace, bet: Bet | null, proofs: Cla
   };
 }
 
-function guessNext(n: ArchNode, ws: Workspace, bet: Bet | null, proofs: Claim[]): NextStep {
+function guessNext(n: ArchNode, _ws: Workspace, bet: Bet | null, proofs: Claim[]): NextStep {
   const l = unquote(n.label);
-  const pass = bet?.test?.pass;
   const by = bet?.test?.by ? dateOf(bet.test.by) : null;
-  const measured = Boolean(ws.readings[n.id]?.length);
-
-  // A sign-up or payment step that isn't live: the first few can go through you by hand.
-  const byHand: Ask = { label: "Take the first payments by hand?", ask: `Instead of building "${l}" now, how could I take the first sign-ups or payments by hand (a payment link, an invoice, a form)? Say exactly what to send and to whom, and whether that's enough until ${by ?? "the bet's deadline"}.` };
-  if (isBuilt(n.kind) && n.status === "idea") {
-    const write: Ask = { label: "Write this for me", ask: `Write a first version of "${l}": read the code and the offer, then write what it should say or do, ready for me to ship. ${NOSEND} Then save one line on what you wrote as the brief for this card.` };
-    return {
-      text: n.kind === "conversion" ? `“${l}” isn't built. Nobody can get through it${pass ? `, and your bet needs ${pass}` : ""}.` : `“${l}” isn't built yet. Claude can write a first version for you to ship.`,
-      primary: write,
-      more: [...(n.kind === "conversion" ? [byHand] : []), { label: "Is it worth building?", ask: `Is "${l}" worth building before ${by ?? "the bet's deadline"}? Weigh it against what's on the board, and say yes or no in one line, then why.` }],
-    };
-  }
-  if (isBuilt(n.kind) && n.status === "building") {
-    return {
-      text: n.kind === "conversion" ? `Nobody can get through “${l}” yet${pass ? `, and your bet needs ${pass}${by ? ` by ${by}` : ""}` : ""}. Build it, or handle the first few by hand.` : `Finish “${l}” and put it live.`,
-      primary: { label: "What's left to finish?", ask: `Read the code behind "${l}" and list the smallest steps left to put it live, in order. Save it as the brief for this card.` },
-      more: [...(n.kind === "conversion" ? [byHand] : []), { label: "Write the copy for me", ask: `Write the words for "${l}" (headline, one paragraph, the button), grounded in what the product really does. ${NOSEND}` }],
-    };
-  }
   switch (n.kind) {
-    case "surface":
-      return measured
-        ? {
-            text: `See whether people who reach “${l}” go on to sign up.`,
-            primary: { label: "Is it working?", ask: `Pull the latest numbers for "${l}" from the connected tools and tell me in one line if it's bringing people who sign up. Visits and sign-ups only, not deploys.` },
-            more: [{ label: "What would get more sign-ups here?", ask: `Read the code behind "${l}" and suggest the one change most likely to get more sign-ups. Say what to change and where.` }],
-          }
-        : {
-            text: `Find out if anyone actually uses “${l}”.`,
-            primary: { label: "Is it working?", ask: `Find out if anyone uses "${l}": check the connected tools for visits, and our finds for mentions. Put any number you find on this card.` },
-            more: [{ label: "What's broken here?", ask: `Look for errors or dead ends on "${l}" in the connected tools. Save each real problem as a find.` }],
-          };
-    case "conversion":
-      return {
-        text: `Find where people drop off before “${l}”.`,
-        primary: { label: "Where do people drop off?", ask: `Where do people drop off before or at "${l}"? Use the connected tools and the code, and put numbers on this card.` },
-        more: [],
-      };
-    case "loop":
-      return {
-        text: `Check whether “${l}” brings anyone in.`,
-        primary: { label: "Is it bringing anyone in?", ask: `Is "${l}" bringing new people in? Use the numbers we have and say what's missing to tell.` },
-        more: [],
-      };
-    case "audience":
-      return {
-        text: `Talk to five people in “${l}” this week and write down their exact words.`,
-        primary: { label: "Find five to talk to", ask: `Find five real ${lowerFirst(l)} (or the places they talk) I could reach this week, from our finds and connected tools. Save each as a find. ${NOSEND}` },
-        more: [
-          {
-            label: "What do they say, in their words?",
-            ask: `Find what ${lowerFirst(l)} actually say about this problem, in their own words: from our finds, the connected tools (support inbox, email, notes) and public threads you judge relevant. For each real quote, call add_signal with the exact words as evidence, where it came from as source_name and source_url, then link_evidence to the card "${n.id}". Save only words a real person wrote or said, word for word: never your own summary, a count of emails, or a note about what you found. If nobody has said anything yet, save nothing and tell me where their words would come from. Then tell me in two lines what they keep saying.`,
-          },
-        ],
-      };
-    case "intent":
-      return {
-        text: `Make sure one page answers “${l}” in those words.`,
-        primary: { label: "Do we answer this?", ask: `Do we have a page or place that answers "${l}" today? If not, say which page should, and what it should say.` },
-        more: [{ label: "Who else answers it?", ask: `Who else answers "${l}" for the same people? Add the ones that matter as alternatives.` }],
-      };
-    case "value":
-      return proofs.length
-        ? {
-            text: `Check “${l}” is still true in the product.`,
-            primary: { label: "Is it still true?", ask: `Check the promise "${l}" against the code and our facts. Is it still true? Say what backs it.` },
-            more: [],
-          }
-        : {
-            text: `Nothing on file proves “${l}”. Find the line in your code or docs that does.`,
-            primary: { label: "Find proof", ask: `Find where the code or docs prove "${l}", and propose it as a fact with the file it comes from.` },
-            more: [],
-          };
-    case "competitor":
-      return {
-        text: `Write one line on why someone picks you over ${l}.`,
-        primary: { label: "How are we different?", ask: `How are we different from ${l}, in one line a buyer would repeat? Ground it in what our product really does.` },
-        more: [],
-      };
-    case "partner":
-      return {
-        text: `Write down why ${l} would care about you.`,
-        primary: { label: "Write the first message for me", ask: `Write the first message I'd send ${l} to work together: why they'd care, in their terms, and what I'd ask for. ${NOSEND}` },
-        more: [],
-      };
+    case "fact":
+      return proofs.some((c) => c.status !== "verified")
+        ? { text: `“${l}” changed since you checked.`, primary: { label: "Is it still true?", ask: `Check the fact "${l}" against the code. Is it still true? Say what proves it, file and line, and propose new words if it changed.` }, more: [] }
+        : { text: `Say “${l}” where buyers will read it.`, primary: { label: "Where should we say it?", ask: `Where should "${l}" be said that it isn't yet? Name the copy, and draft the line. ${NOSEND}` }, more: [] };
+    case "copy":
+      return { text: `Make “${l}” do more for the bet.`, primary: { label: "Sharpen it", ask: `Sharpen the copy "${l}" so it moves the bet${by ? ` before ${by}` : ""}: name its values and facts as {tokens} where they fit. ${NOSEND}` }, more: [] };
+    case "number":
+      return { text: `Find out what moves “${l}”.`, primary: { label: "What moves it?", ask: `What moves "${l}"? Use the connected tools and the code, and say in two lines what would raise it.` }, more: [] };
+    case "named":
+      return { text: `Check “${l}” still holds.`, primary: { label: "Does it still hold?", ask: `Does "${l}" still hold, against the code, our facts and what buyers say? Say yes or no in one line, then why.` }, more: [] };
     default:
       return { text: "", primary: { label: "What should I do here?", ask: `What should I do next about "${l}"?` }, more: [] };
   }
@@ -381,4 +183,4 @@ export { shipAsk } from "@core/asks.ts";
 
 // What Claude is told when an empty board asks it to draft one.
 export const DRAFT_BOARD =
-  "Draft our go-to-market board: read the code, the offer and the connected tools, then propose who we're for, what they need, where they'd find us, our promise and how they sign up. Keep it small and plain.";
+  "Draft our go-to-market board: read the code, the offer and the connected tools, then propose the values copy uses (the promise, the price, the offer, who it's for), the facts that prove them, the copy in the places buyers read it, and the numbers that count it. Keep it small and plain.";

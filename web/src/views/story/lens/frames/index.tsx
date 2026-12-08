@@ -17,5 +17,9 @@ export const FRAME_VIEW: Record<FrameId, ComponentType<FrameProps>> = {
   listing: Listing,
   "search-result": SearchResult,
   "link-card": LinkCard,
+  // Placeholders until the frames track draws them: the product's first screen reads like its hero,
+  // an assistant's answer like a result about it.
+  onboarding: HeroDesktop,
+  "ai-answer": SearchResult,
 };
 export type { FrameProps } from "./parts";

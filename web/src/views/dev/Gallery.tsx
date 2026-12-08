@@ -28,11 +28,10 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { Conversation } from "../AgentThread";
 import { Gate, type GateActions } from "../Gate";
 import { Above, AboveLine } from "../board/Bar";
-import { cardTag } from "../board/lanes";
 import { EmptyBoard, ProductViewSkeleton } from "../board/parts";
 import { AssetChip } from "../story/AssetPanel";
 import { CardPanel, type CardEdits } from "../story/CardPanel";
-import { nextFor, placeClaims } from "../story/plain";
+import { cardName, nextFor, placeClaims } from "../story/plain";
 import { StoryCard, type Card } from "../story/StoryCard";
 import { FlagList, FlagsProvider } from "../board/Flags";
 import type { Flag } from "@core/cards.ts";
@@ -61,10 +60,9 @@ const runReview: RunReview = {
     added: [
       { id: "hero-owners", kind: "copy", label: "Sell your agent's work to the next fifty clients", was: null, now: "Sell your agent's work to the next fifty clients\nThe owner says yes to the exact version." },
     ],
-    changed: [{ id: "price-card", kind: "named", label: "Price: Pilot pricing, set with you", was: "Try annual", now: "Price: Pilot pricing, set with you" }, { id: "agents", kind: "audience", label: "Agents", was: "Agents\nClaude Code and Codex users", now: "Agents\nClaude Code, Codex and Cursor users" }],
+    changed: [{ id: "price-card", kind: "named", label: "Price: Pilot pricing, set with you", was: "Try annual", now: "Price: Pilot pricing, set with you" }, { id: "agents-note", kind: "note", label: "Agents are the front door", was: "Agents are a channel", now: "Agents are the front door" }],
     removed: [{ id: "old-idea", kind: "note", label: "Try a webinar", was: "Try a webinar", now: null }],
     moved: [{ id: "home", label: "Home page", from: [0, 0], to: [320, 0] }],
-    lines: [{ from: "approval", to: "hero-owners", fromLabel: "Owner approval", toLabel: "Sell your agent's work to the next fifty clients", label: "backs", says: "The hero leads with the owner's yes", drawn: true }],
   },
   proposals: [
     {
@@ -98,9 +96,9 @@ const runReview: RunReview = {
 };
 const later = () => Promise.resolve();
 const actions: GateActions = { bet: noop, openAsset: noop, ask: noop, ship: noop, count: noop };
-const edits: CardEdits = { rename: noop, setLink: noop, checkLive: later, addSaid: later, removeSaid: later, describe: noop, setStatus: noop, remove: noop };
+const edits: CardEdits = { rename: noop, addSaid: later, removeSaid: later, remove: noop };
 const proofs = placeClaims(claims, nodes);
-const node = (id: string): ArchNode => nodes.find((n) => n.id === id) ?? { id, kind: "note", label: id, status: "idea" };
+const node = (id: string): ArchNode => nodes.find((n) => n.id === id) ?? { id, kind: "note", label: id, on: "promise" };
 const item = (id: string): GateItem[] => waiting.filter((w) => w.id === id);
 const RADII = { item: "rounded-item", tile: "rounded-tile", panel: "rounded-panel", frame: "rounded-frame", full: "rounded-full" } as const;
 const card = (id: string, fresh: Card["fresh"] = null): Card => ({ node: node(id), fresh });
@@ -123,7 +121,7 @@ const LENS: [string, BoardCard][] = [
   ["Fact, Stripe not connected", fact("price.team", { text: "Team is $49 a month", proof: stripe, status: "unverified", excerpt: null, was: null, unchecked: "Stripe hasn't been read for this price yet: grant Stripe to this product in Tract's settings, then pull results" })],
 ];
 const lensWs = { ...ws, cards: LENS.map(([, c]) => c) };
-const lensNode = (c: BoardCard): ArchNode => ({ id: c.id, kind: c.kind === "missing" ? "note" : (c.kind as ArchNode["kind"]), label: "", status: "live" });
+const lensNode = (c: BoardCard): ArchNode => ({ id: c.id, kind: c.kind === "missing" ? "note" : (c.kind as ArchNode["kind"]), label: "" });
 const lensFoot = (c: BoardCard) =>
   c.kind === "fact" ? <FactActions card={c} product="strelva" onFix={noop} onChanged={noop} /> : c.kind === "number" ? <NumberMeasure card={c} node={lensNode(c)} onAsk={noop} /> : null;
 // Two flags as a check pins them: a frame that cuts the copy, a number with nothing behind it.
@@ -135,8 +133,8 @@ const GALLERY_FLAGS: [Flag, Flag] = [
 const RACE_FRAME = { id: "race-hero", label: "Hero: A / B", at: [0, 0] as [number, number], size: [700, 140] as [number, number] };
 const raceWith = (a: [number, number], b: [number, number]): RaceView => {
   const totals = (visits: number, signups: number): Totals => ({ n: { visit: visits, signup: signups, payment: 0, reply: 0, install: 0, cancel: 0, booking: 0, call: 0, donation: 0, listing: 0, subscriber: 0, other: 0 }, money: {}, first: null, last: null, outcomes: 2 });
-  const node = (id: string, copy: string, arm: "A" | "B", x: number): ArchNode => ({ id, kind: "copy", label: "", status: "idea", copy, frame: "x-post", at: [x, 76], race: { race: "race-hero", arm, of: "hero" } });
-  const board = { nodes: [node("hero", "hero", "A", 28), node("hero-b", "hero-b", "B", 368)], edges: [], frames: [RACE_FRAME] };
+  const node = (id: string, copy: string, arm: "A" | "B", x: number): ArchNode => ({ id, kind: "copy", label: "", copy, frame: "x-post", at: [x, 76], race: { race: "race-hero", arm, of: "hero" } });
+  const board = { nodes: [node("hero", "hero", "A", 28), node("hero-b", "hero-b", "B", 368)], frames: [RACE_FRAME] };
   return racesOf(board, { hero: totals(a[1], a[0]), "hero-b": totals(b[1], b[0]) })[0] as RaceView;
 };
 const RACES: [string, RaceView][] = [
@@ -178,7 +176,7 @@ function EditorShell({ c, title }: { c: Card; title: string }) {
         </Button>
       </header>
       <div className="space-y-6 px-4 pb-4">
-        <CardPanel card={c} ws={ws} proofs={mine} next={nextFor(c.node, ws, bet, mine)} ask={noop} busy={false} fresh={false} edits={edits} onTools={noop} onConfirm={later} />
+        <CardPanel card={c} name={cardName(c.node, ws.cards)} ws={ws} proofs={mine} next={nextFor({ ...c.node, label: cardName(c.node, ws.cards) }, ws, bet, mine)} ask={noop} busy={false} fresh={false} edits={edits} onConfirm={later} />
       </div>
     </FloatPanel>
   );
@@ -380,22 +378,22 @@ export function Gallery() {
           </div>
         </Section>
 
-        <Section title="Cards on the board" note="Drawn by shape on a soft shadow; selected in the selection blue; Claude's new cards are dashed, changed ones say so.">
+        <Section title="Cards on the board" note="Each card drawn as what it points at, on a soft shadow; selected in the selection blue; Claude's new cards are dashed. Comments are the only cards with their own words.">
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {(
               [
-                ["Default", card("agency-owners"), false],
-                ["With a number", card("website-check"), false],
-                ["Selected", card("via-referral"), true],
-                ["Claude added", card("mcp-registry", "added"), false],
-                ["Claude changed", card("agents", "changed"), false],
-                ["Long text", card("long"), false],
-                ["Note", card("note-1"), false],
-                ["Empty", { node: { ...node("waitlist"), label: "New sign-up step", notes: undefined }, fresh: null }, false],
+                ["Value", card("promise"), false],
+                ["Fact", card("approval"), false],
+                ["Selected", card("price"), true],
+                ["Claude added", card("check", "added"), false],
+                ["A number", card("visits"), false],
+                ["Long comment", card("long"), false],
+                ["Comment", card("note-1"), false],
+                ["Claude's comment", card("claude-1"), false],
               ] as [string, Card, boolean][]
             ).map(([label, c, selected]) => (
               <State key={label} label={label} className="w-[260px] space-y-2">
-                <StoryCard card={c} ws={ws} proofs={proofs.byNode.get(c.node.id) ?? []} lane={cardTag(c.node.kind)} selected={selected} onOpen={noop} />
+                <StoryCard card={c} ws={ws} selected={selected} onOpen={noop} onDismiss={noop} onAct={noop} />
               </State>
             ))}
           </div>
@@ -411,7 +409,7 @@ export function Gallery() {
           <div className="grid gap-6 rounded-frame bg-canvas p-6 sm:grid-cols-2 lg:grid-cols-4">
             {LENS.map(([label, c]) => (
               <State key={label} label={label} className="w-[260px] space-y-2">
-                <StoryCard card={{ node: lensNode(c), fresh: null }} ws={lensWs} proofs={[]} lane="" selected={false} onOpen={noop} foot={lensFoot} />
+                <StoryCard card={{ node: lensNode(c), fresh: null }} ws={lensWs} selected={false} onOpen={noop} foot={lensFoot} />
               </State>
             ))}
           </div>
@@ -421,15 +419,15 @@ export function Gallery() {
           <div className="grid gap-6 rounded-frame bg-canvas p-6 sm:grid-cols-2 lg:grid-cols-4">
             {(
               [
-                ["Think, before a check", "website-check", []],
-                ["One flag", "website-check", [GALLERY_FLAGS[1]]],
-                ["Two, worst first", "agency-owners", GALLERY_FLAGS],
-                ["Long words", "via-referral", [{ ...GALLERY_FLAGS[0], says: `${GALLERY_FLAGS[0].says} ${GALLERY_FLAGS[0].says}` }]],
+                ["Think, before a check", "approval", []],
+                ["One flag", "approval", [GALLERY_FLAGS[1]]],
+                ["Two, worst first", "promise", GALLERY_FLAGS],
+                ["Long words", "price", [{ ...GALLERY_FLAGS[0], says: `${GALLERY_FLAGS[0].says} ${GALLERY_FLAGS[0].says}` }]],
               ] as [string, string, Flag[]][]
             ).map(([label, id, flags]) => (
               <State key={label} label={label} className="w-[260px] space-y-2 pb-3">
                 <FlagsProvider value={{ visible: () => true, onClear: noop }}>
-                  <StoryCard card={card(id)} ws={{ ...ws, cards: [{ id, kind: "value", node: node(id), at: [0, 0], pinned: false, by: "you", flags } as BoardCard] }} proofs={proofs.byNode.get(id) ?? []} lane={cardTag(node(id).kind)} selected={false} onOpen={noop} />
+                  <StoryCard card={card(id)} ws={{ ...ws, cards: ws.cards.map((c) => (c.id === id ? { ...c, flags } : c)) }} selected={false} onOpen={noop} />
                 </FlagsProvider>
               </State>
             ))}
@@ -441,37 +439,15 @@ export function Gallery() {
           </State>
         </Section>
 
-        <Section title="Nine shapes" note="What the thing is decides its shape; which part of the go-to-market it's in is the dot. Set either in the card's panel, or leave both on auto.">
-          <div className="grid gap-6 rounded-frame bg-canvas p-6 sm:grid-cols-2 lg:grid-cols-3">
-            {(
-              [
-                ["Person or company", { id: "s-entity", kind: "audience", label: "Orkin franchise, Tulsa", status: "idea", notes: "2 calls", area: "revenue" }],
-                ["Quote", { id: "s-quote", kind: "intent", label: "“Send me pricing for 40 sites”", status: "idea", notes: "Ops lead · call 2" }],
-                ["Page", { id: "s-page", kind: "surface", surface: "owned", label: "Free website check", status: "live", url: "https://strelva.com/website-check", area: "creative" }],
-                ["Number", { id: "s-metric", kind: "conversion", label: "$11.8k pilot, 40 sites", status: "building" }],
-                ["Bet", { id: "s-bet", kind: "value", label: "Agencies pay for owner approval", status: "building", shape: "bet", area: "experiments" }],
-                ["Statement", { id: "s-statement", kind: "value", label: "Every change approved by its owner.", status: "idea", notes: "Positioning" }],
-                ["Stages", { id: "s-stage", kind: "loop", label: "Pipeline", status: "building" }],
-                ["Channel", { id: "s-channel", kind: "partner", label: "Vercel directory", status: "idea", shape: "channel", notes: "Listing" }],
-                ["Group", { id: "s-group", kind: "audience", label: "Small agencies segment", status: "idea", shape: "container", area: "portfolio", notes: "14 cards" }],
-              ] as [string, ArchNode][]
-            ).map(([label, n]) => (
-              <State key={label} label={label} className="w-[260px] space-y-2">
-                <StoryCard card={{ node: n, fresh: null }} ws={ws} proofs={[]} lane="" selected={false} onOpen={noop} />
-              </State>
-            ))}
-          </div>
-        </Section>
-
         <Section title="The bet and Claude's change" note="The bet card in the Claude tab when nothing is selected; Claude's last change above it, edit by edit, until you keep or undo it.">
-          <div className="grid gap-6 rounded-frame bg-canvas p-6 md:grid-cols-2">
-            <State label="Bet, 3 of 10 with days left" className="max-w-[360px]">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-6 rounded-frame bg-canvas p-6 md:grid-cols-2">
+            <State label="Bet, 3 of 10 with days left" className="max-w-[360px] min-w-0">
               <BetCard product="strelva" gtm="Agencies first" bet={{ ...bet, says: "Agency owners pay $49/mo for owner approval", test: { by: "2027-01-05", pass: "10 paying agencies" }, count: { n: 3, on: "2026-12-01" }, tally: [{ on: "2026-11-24", n: 1 }, { on: "2026-12-01", n: 3 }], checkpoints: [{ by: "2026-12-28", atLeast: 5 }] }} onChanged={noop} onEdit={noop} />
             </State>
-            <State label="Claude's change" className="max-w-[360px]">
-              <ChangeReview change={{ at: "2026-12-04T10:00:00Z", by: "claude", why: "Make agents the front door.", added: ["mcp-registry"], changed: ["agents"], removed: [], kept: ["agency-owners"] }} nodes={ws.architecture.nodes} settled={false} busy={false} now={Date.parse("2026-12-04T10:05:00Z")} onSelect={noop} onKeep={noop} onUndo={noop} />
+            <State label="Claude's change" className="max-w-[360px] min-w-0">
+              <ChangeReview change={{ at: "2026-12-04T10:00:00Z", by: "claude", why: "Make agents the front door.", added: ["check"], changed: ["note-1"], removed: [], kept: ["promise"] }} nodes={ws.architecture.nodes} settled={false} busy={false} now={Date.parse("2026-12-04T10:05:00Z")} onSelect={noop} onKeep={noop} onUndo={noop} />
             </State>
-            <State label="Bet that missed a checkpoint" className="max-w-[360px]">
+            <State label="Bet that missed a checkpoint" className="max-w-[360px] min-w-0">
               <BetCard product="strelva" gtm="Freelancers" bet={{ ...bet, says: "Freelancers pay $19/mo for client approvals", test: { by: "2027-01-05", pass: "10 paying freelancers" }, count: { n: 1, on: "2026-11-28" }, tally: [{ on: "2026-11-28", n: 1 }], checkpoints: [{ by: "2026-12-01", atLeast: 3 }] }} onChanged={noop} onEdit={noop} />
             </State>
           </div>
@@ -557,7 +533,7 @@ export function Gallery() {
 
         <Section title="The editor" note="Opens beside its card; here, shown in place. A card with a live page and a number; a long card with nothing yet.">
           <div className="flex flex-wrap items-start gap-6">
-            <EditorShell c={card("website-check")} title="Free website check" />
+            <EditorShell c={card("approval")} title="Nothing goes live without the owner's yes" />
             <EditorShell c={card("long")} title={LONG_LABEL} />
           </div>
         </Section>

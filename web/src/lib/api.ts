@@ -10,8 +10,7 @@ import type { Relationship } from "@core/relationships.ts";
 import type { Things } from "@core/things.ts";
 import type { BoardOp, OpResult, Rev } from "@core/boardops.ts";
 import type { Flag, FlagCheck } from "@core/cards.ts";
-import type { Job, ListInfo, ListRow } from "@core/lists.ts";
-import type { Asset, AssetKind, AgentRequest, CodeChange, Bet, Connector, GtmChecks, PortfolioRow, Snapshot, You, Architecture, SurfacePreview, Workspace, Offer, ProductSummary, Proposal, Signal, State, StrategyRule } from "@core/types.ts";
+import type { Asset, AssetKind, AgentRequest, CodeChange, Bet, Connector, GtmChecks, PortfolioRow, Snapshot, You, SurfacePreview, Workspace, Offer, ProductSummary, Proposal, Signal, State, StrategyRule } from "@core/types.ts";
 import type { AppType } from "../../../src/server/http.ts";
 import type { BoardView, RunReview } from "../../../src/canvas/view.ts";
 
@@ -89,8 +88,6 @@ export const api = {
   // Where each person or company stands with a product: people data, read from this machine only.
   people: (product: string): Promise<{ product: string; relationships: Relationship[] }> => call(r.products[":product"].people.$get({ param: { product } })),
   workspace: (product: string): Promise<Workspace> => call(r.products[":product"].workspace.$get({ param: { product } })),
-  // `base` is the board the edit was made on: the server writes only what changed, onto the board as it is now.
-  saveArchitecture: (product: string, architecture: Architecture, base?: Architecture): Promise<Workspace> => call(r.products[":product"].architecture.$put({ param: { product }, json: base ? { architecture, base } : { architecture } })),
   // A person's edit as ops against the revision it was made on (core/boardops.ts): the server replays
   // them onto the file as it is now. `result.ok` is false only when a card an op names is gone.
   ops: (product: string, batch: { base: Rev; ops: BoardOp[]; why?: string }): Promise<{ result: OpResult; workspace: Workspace }> => call(r.products[":product"].ops.$post({ param: { product }, json: batch })),
@@ -121,10 +118,6 @@ export const api = {
   clearFlag: (product: string, id: number): Promise<Workspace> => call(r.products[":product"].flags[":id"].clear.$post({ param: { product, id: String(id) } })),
   // Today's boards: from the start of the person's own day, not the last 24 hours.
   replay: (product: string, since: Date = startOfDay()): Promise<Snapshot[]> => call(r.products[":product"].replay.$get({ param: { product }, query: { since: since.toISOString() } })),
-  // A card's list: its rows, its job's switch, and a run now.
-  listRows: (product: string, card: string): Promise<ListRow[]> => call(r.products[":product"].lists[":card"].$get({ param: { product, card } })),
-  setJob: (product: string, card: string, job: Job | null): Promise<Record<string, ListInfo>> => call(r.products[":product"].lists[":card"].job.$post({ param: { product, card }, json: job })),
-  fill: (product: string, card: string): Promise<AgentRequest> => call(r.products[":product"].lists[":card"].fill.$post({ param: { product, card } })),
   things: (product: string): Promise<Things> => call(r.products[":product"].things.$get({ param: { product } })),
   setThingsLayout: (product: string, moves: Record<string, [number, number]>): Promise<{ layout: Things["layout"] }> => call(r.products[":product"].things.layout.$put({ param: { product }, json: { moves } })),
   // A page's picture, as an image address.

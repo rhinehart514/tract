@@ -5,7 +5,7 @@
 
 import { localDay } from "@core/dates.ts";
 import { unquote } from "@core/claimtext.ts";
-import { faceName } from "@core/shapes.ts";
+import { faceName } from "@core/facename.ts";
 import { useState } from "react";
 import type { Bet, GateItem, Stage } from "@core/types.ts";
 import { Button } from "@/components/ui/button";

@@ -1,5 +1,5 @@
-// A product: the canvas and one bar, like a design tool. Cards and sticky notes go anywhere;
-// select many, move, link, delete, tidy them back into lanes (who, where, proof, pay). A card
+// A product: the canvas and one bar, like a design tool. Cards and comments go anywhere; select
+// many, move, delete, tidy each frame's cards into it. A card
 // opens its editor right beside it, never in another place. The bar at the foot holds the
 // tools, a box that asks Claude about what's selected (or runs a command after "/"), and
 // what waits on you, one at a time. Claude edits the board directly: its new cards arrive
@@ -7,17 +7,16 @@
 // product, and what it's betting. Below 1024px it stacks into lists.
 
 import { AnimatePresence } from "motion/react";
-import { ArrowUp, ChevronDown, Globe, Handshake, Layers, MessageCircle, MousePointerClick, Plus, Radio, Repeat, Search, Shield, Undo2, Users, X } from "lucide-react";
+import { ArrowUp, ChevronDown, Layers, Search, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMedia } from "@/hooks/useMedia";
 import { useKeys } from "@/hooks/useKeys";
 import { ContextMenu, type MenuAction } from "@/components/patterns/ContextMenu";
 import { hintLearned, hintUsed } from "@/lib/hints";
-import { BOARD_LAYOUTS, BOARD_MODES, flowLayout, LAYOUT_LABEL, readPref, treeLayout, writePref, type BoardLayout, type BoardMode } from "@/lib/boardview";
-import { frameOf } from "@core/shapes.ts";
+import { BOARD_LAYOUTS, BOARD_MODES, LAYOUT_LABEL, readPref, writePref, type BoardLayout, type BoardMode } from "@/lib/boardview";
 import type { ContextTarget } from "@/components/signature/FreeCanvas";
-import { AddButton, AddCopy, CardEditor, EmptyBoard, NoteEditor } from "./board/parts";
-import { CardLook, InboxList, LayersList, PagesList } from "./board/Panels";
+import { AddButton, AddCopy, EmptyBoard, NoteEditor } from "./board/parts";
+import { InboxList, LayersList, PagesList } from "./board/Panels";
 import { ChangeReview } from "./board/ChangeReview";
 import { RunReviewSheet } from "./board/RunReview";
 import { pictureView, useReportView } from "@/lib/seenview";
@@ -31,16 +30,13 @@ import { BetCard } from "@/components/patterns/Bet";
 import { StartHere } from "./board/StartHere";
 import { ResultsPull } from "@/components/patterns/ResultsPull";
 import { atMs, cameBackWords, shortLine, totalsOf } from "@core/outcomes.ts";
-import { AREA_BG } from "./story/StoryCard";
 import { BoardList } from "./board/BoardList";
-import { areaOf, SHAPE_LABEL, shapeOf } from "@core/shapes.ts";
 import { sinceLine, suggestBet } from "@core/dates.ts";
 import { realDrop } from "@core/noise.ts";
 import { countsItself } from "@core/binding.ts";
 import { Above, AboveLine, BAR_INPUT, type Command } from "./board/Bar";
-import { cardTag, LANE_COPY, laneSlot, PLACEABLE } from "./board/lanes";
 import { rebase } from "@core/architecture.ts";
-import type { AgentRequest, ArchEdge, ArchNode, Architecture, BoardFrame, Asset, AssetKind, BoardChange, GtmChecks, NodeKind, NodeStatus, Offer, Snapshot, Workspace } from "@core/types.ts";
+import type { AgentRequest, ArchNode, Architecture, BoardFrame, Asset, AssetKind, BoardChange, GtmChecks, NodeKind, Offer, Snapshot, Workspace } from "@core/types.ts";
 import { isRefKind } from "@core/types.ts";
 import { PlacePanel, type Placed } from "./story/lens/Place";
 import { RippleReview } from "./story/lens/RippleReview";
@@ -48,7 +44,6 @@ import { lensLabel } from "./story/lens";
 import { modalOpen, typing } from "@/components/patterns/FloatPanel";
 import { ConfirmDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet } from "@/components/ui/sheet";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -57,9 +52,9 @@ import { FlagBadge, FlagsProvider, type FlagsView } from "./board/Flags";
 import { RaceHead, raceNameFor, useRaces } from "./board/Race";
 import { NO_VIEW, type PanelView } from "@/lib/route";
 import { Tooltip } from "@/components/ui/tooltip";
-import { edgeKey, FreeCanvas, type CanvasHandle, type CardFace } from "@/components/signature/FreeCanvas";
+import { FreeCanvas, type CanvasHandle, type CardFace } from "@/components/signature/FreeCanvas";
 import { useQuery } from "@tanstack/react-query";
-import { agentColor, logoFor } from "@/lib/faces";
+import { agentColor } from "@/lib/faces";
 import { api } from "@/lib/api";
 import { amount } from "@/lib/arch";
 import { leadOf } from "@core/noise.ts";
@@ -69,18 +64,14 @@ import { Gate, mainOf } from "./Gate";
 import { ADD_KINDS, AssetChip, AssetPanel, KIND_LABEL, newAssetId } from "./story/AssetPanel";
 import { BetSentence } from "./story/BetSentence";
 import { CardPanel, type CardEdits } from "./story/CardPanel";
-import { CAPABILITIES, COLUMNS, NEW_LABEL, nextFor, placeClaims, powersFor, shipAsk, writtenOnly } from "./story/plain";
+import { CAPABILITIES, cardName, NEW_LABEL, nextFor, placeClaims, powersFor, shipAsk, writtenOnly } from "./story/plain";
 import { StoryCard, type Card } from "./story/StoryCard";
 import { FactActions, factStatusWord } from "./story/lens/Fact";
 import { NumberMeasure, numberSourceOf } from "./story/lens/Number";
-import { sizeOf as cardSize, type BoardCard } from "@core/cards.ts";
-import { ListSection, ListSheet, listWords } from "./board/List";
-import { SectionSheet } from "./board/SectionSheet";
-import { sectionStats, statsWords } from "@core/sections.ts";
-import { actAsk, CATCH_UP_ASKED, catchUpAsk, groupAsk, sectionAsk, THINK_ASKED, thinkAsk } from "@core/asks.ts";
-import { countShort } from "@core/lists.ts";
+import { frameOf, sizeOf as cardSize, type BoardCard, type WireKind } from "@core/cards.ts";
+import { actAsk, CATCH_UP_ASKED, catchUpAsk, groupAsk, THINK_ASKED, thinkAsk } from "@core/asks.ts";
 import { unquote } from "@core/claimtext.ts";
-import { PageDetail, RivalDetail, factsOn, useThings } from "./things/Live";
+import { PageDetail, RivalDetail, useThings } from "./things/Live";
 import { BetWidget, DraftsWidget, FactsWidget, ShippedWidget, SourcesWidget, WIDGET, isWidget, type Verb } from "./board/Widgets";
 
 const slug = (s: string) =>
@@ -122,10 +113,10 @@ type Pop = "queue" | "talk" | "copy" | "facts" | "blocking" | null;
 
 // Every key the board answers to, grouped the way you'd reach for them. "?" opens it.
 const KEYS: [string, [string, string][]][] = [
-  ["Find and ask", [["Right-click", "Every action for what's under the pointer, with its key"], ["⌘K or /", "Find a card, GTM, fact or command (History, Compare, Keys too)"], ["A", "Ask Claude about what's selected"], ["B", "The bet (then K, T or X to make the call)"], ["G", "Only what blocks the bet stays bright"], ["P", "Follow the selected buyer's route through the board"], ["?", "These keys"]]],
+  ["Find and ask", [["Right-click", "Every action for what's under the pointer, with its key"], ["⌘K or /", "Find a card, GTM, fact or command (History, Compare, Keys too)"], ["A", "Ask Claude about what's selected"], ["B", "The bet (then K, T or X to make the call)"], ["G", "Only what blocks the bet stays bright"], ["?", "These keys"]]],
   ["Claude's change", [["Tab or K", "Keep it"], ["U", "Undo it"], ["⌘Z", "Undo your last edit, then Claude's change"]]],
   ["Cards", [["Click, Shift-click", "Select, add to the selection"], ["Double-click", "Edit it where it sits"], ["Enter", "Open it in the Card tab"], ["Alt + arrows", "Jump to the next card that way"], ["Arrows", "Nudge (Shift for 10)"], ["⌫", "Delete"]]],
-  ["Board", [["V, H, C, N", "Select, pan, card, note"], ["F", "Frame the selection"], ["⇧1, ⇧2", "Fit everything, fit the selection"], ["⌘ + / ⌘ −", "Zoom; zoomed out, frames show their totals (or Overview in the zoom menu)"], ["L", "Step through the selection's links"]]],
+  ["Board", [["V, H, C, N", "Select, pan, card, comment"], ["F", "Frame the selection"], ["⇧1, ⇧2", "Fit everything, fit the selection"], ["⌘ + / ⌘ −", "Zoom; zoomed out, frames show their totals (or Overview in the zoom menu)"]]],
 ];
 
 function KeysList() {
@@ -148,62 +139,16 @@ function KeysList() {
   );
 }
 
-// The board's widgets sit in Growth: the section that asks whether the business is growing.
-const GROWTH = COLUMNS.findIndex((c) => c.title === "Growth");
-const DISTRIBUTION = COLUMNS.findIndex((c) => c.title === "Distribution");
-// How each kind reads zoomed out, before its name is read: its shape and its icon. A channel is a
-// place off the product's own site (sectionKind), so it's Distribution's, drawn as a pill.
-const FACE_OF_KIND: Partial<Record<string, Pick<CardFace, "shape" | "icon">>> = {
-  audience: { shape: "pill", icon: Users },
-  intent: { shape: "bubble", icon: MessageCircle },
-  competitor: { shape: null, icon: Shield },
-  value: { shape: "statement", icon: null },
-  surface: { shape: "page", icon: Globe },
-  channel: { shape: "pill", icon: Radio },
-  partner: { shape: "pill", icon: Handshake },
-  loop: { shape: null, icon: Repeat },
-  conversion: { shape: null, icon: MousePointerClick },
+// What a card is, in the plain words its panel's header uses.
+const KIND_WORD: Record<NodeKind, string> = { named: "Value", fact: "Fact", copy: "Copy", number: "Number", note: "Comment" };
+// The words ⌘K finds a card by besides its name: the plain words for its kind.
+const KIND_TERMS: Record<NodeKind, string> = {
+  named: "value promise price offer buyer rival partner",
+  fact: "fact proof true code",
+  copy: "copy words page post email hero",
+  number: "number result count reading",
+  note: "note comment",
 };
-// The groups a section holds that aren't a stored kind: Distribution's channels and Growth's bet,
-// at the head of their section.
-const groupTitle = (col: number, group: number): string | null => (group === 99 ? "Also here" : group < 0 ? (col === DISTRIBUTION ? "Channels" : col === GROWTH ? "Bet" : null) : (COLUMNS[col]?.groups[group]?.title ?? null));
-// Which section a frame is: one Tidy made (lane-N), one given a section's colour, or one named for it.
-// A frame is a region; the cards inside it are that section's, whatever their kind.
-const sectionOfFrame = (f: BoardFrame): number | null => {
-  const byArea = f.area ? COLUMNS.findIndex((c) => c.area === f.area) : -1;
-  if (byArea >= 0) return byArea;
-  // Only a lane that is one of the five: an older board's "lane-5" was its Notes, not a section.
-  const lane = f.id.startsWith("lane-") ? Number(f.id.slice(5)) : -1;
-  if (Number.isInteger(lane) && lane >= 0 && lane < COLUMNS.length) return lane;
-  const byName = COLUMNS.findIndex((c) => c.title.toLowerCase() === f.label.trim().toLowerCase());
-  return byName >= 0 ? byName : null;
-};
-// The lane names boards had before the five sections (the Map's Who / Where / Proof / Pay). A
-// section still wearing one shows, and is saved with, its section's own name, so its name and its
-// question agree. A name you gave it yourself stays.
-const OLD_LANE_NAMES = new Set(["who", "where", "proof", "pay"]);
-const namedForSection = (f: BoardFrame): BoardFrame => {
-  const col = sectionOfFrame(f);
-  const c = col === null ? undefined : COLUMNS[col];
-  return c && OLD_LANE_NAMES.has(f.label.trim().toLowerCase()) ? { ...f, label: c.title } : f;
-};
-const hostOf = (url: string | undefined): string | null => (url ? (/^https?:\/\/(?:www\.)?([^/:?#]+)/i.exec(url)?.[1]?.toLowerCase() ?? null) : null);
-// A section's width on the canvas (FreeCanvas lays sections out at this pitch).
-const LANE_W = 388;
-// The words ⌘K finds a card by besides its name: its line, its address, what goes on its list,
-// its section, and the plain words for its kind ("price" finds a pay step).
-const KIND_TERMS: Record<string, string> = {
-  audience: "people buyers customers who audience group",
-  intent: "demand need ask want",
-  competitor: "rival alternative competitor",
-  value: "promise value why",
-  surface: "page site place landing presence",
-  partner: "partner",
-  loop: "loop referral spread share",
-  conversion: "step pay paid price pricing plan checkout buy sign-up signup trial upgrade revenue",
-  note: "note",
-};
-const searchTerms = (n: ArchNode): string => [n.notes, n.perception, n.url, n.find, KIND_TERMS[n.kind], COLUMNS.find((c) => c.groups.some((g) => g.kind === n.kind))?.title].filter(Boolean).join(" ");
 
 export function ProductView({
   ws,
@@ -323,9 +268,6 @@ export function ProductView({
   const [picturing] = useState(() => pictureView());
   const reportView = useReportView(ws.product, { page: ws.page, mode, layout, selection, card: tab === "card" && selection.length === 1 ? (selection[0] ?? null) : null }, picturing !== null);
   const [reviewing, setReviewing] = useState<string | null>(null);
-  // The card whose list is open as a table, and the section open as a whole.
-  const [listOf, setListOf] = useState<string | null>(null);
-  const [sectionOpen, setSectionOpen] = useState<number | null>(null);
   const [menu, setMenu] = useState<{ target: ContextTarget; x: number; y: number } | null>(null);
   const [zoomedOut, setZoomedOut] = useState(false);
   // Back after a while: a catch-up pass through what happened, before the board. The first visit
@@ -359,8 +301,6 @@ export function ProductView({
   const [ask, setAsk] = useState("");
   const [editingBet, setEditingBet] = useState(false);
   const [now] = useState(() => Date.now());
-  // A buyer whose route through the board is lit (P on an audience; Esc ends it).
-  const [pathFrom, setPathFrom] = useState<string | null>(null);
   // The clock the agent glow fades by: moved on only while a glow is showing.
   const [clockNow, setClockNow] = useState(now);
   // On wide screens the queue and the conversation live in the panels, not above the bar.
@@ -458,7 +398,12 @@ export function ProductView({
     return () => window.removeEventListener(UNDO_EVENT, on);
   });
 
-  const labelOf = (id: string) => prod.nodes.find((n) => n.id === id)?.label ?? id;
+  // A card's name as the board shows it: a comment's words, else what it points at says.
+  const nameOf = (n: Pick<ArchNode, "id" | "kind" | "label">) => cardName(n, ws.cards);
+  const labelOf = (id: string) => {
+    const n = prod.nodes.find((x) => x.id === id);
+    return n ? nameOf(n) : id;
+  };
   const patch = (id: string, change: Partial<ArchNode>, said: string) => commit({ ...prod, nodes: prod.nodes.map((n) => (n.id === id ? { ...n, ...change } : n)) }, said, true);
   const select = (ids: string[]) => {
     setSelection(ids);
@@ -466,16 +411,27 @@ export function ProductView({
     if (ids.length) setOpenAsset(null);
     if (ids.length && pop === "talk") setPop(null);
   };
-  // A new card or note where you put it (or at the foot of its lane, from the lists).
+  // A new comment where you put it, on what's there: the frame it's in, else the nearest card, else
+  // the card that's selected. A comment is always on something (docs/adr/0023).
   const add = (kind: NodeKind, at?: [number, number]) => {
-    const label = NEW_LABEL[kind];
-    let id = slug(label);
+    if (kind !== "note") return;
+    const near = (p: [number, number]) =>
+      prod.nodes
+        .filter((n) => n.at && n.kind !== "note")
+        .sort((a, b) => Math.hypot((a.at?.[0] ?? 0) - p[0], (a.at?.[1] ?? 0) - p[1]) - Math.hypot((b.at?.[0] ?? 0) - p[0], (b.at?.[1] ?? 0) - p[1]))[0]?.id;
+    const on = (at ? (frameOf({ frames: prod.frames ?? [] }, at)?.id ?? near(at)) : undefined) ?? selection[0] ?? prod.nodes.find((n) => n.kind !== "note")?.id;
+    if (!on) {
+      toast.show("A comment goes on a card or a frame. Place a value or copy first.");
+      return;
+    }
+    const label = NEW_LABEL.note;
+    let id = slug(`comment-${on}`);
     const taken = new Set(prod.nodes.map((n) => n.id));
-    for (let i = 2; taken.has(id); i++) id = `${slug(label)}-${i}`;
-    commit({ ...prod, nodes: [...prod.nodes, { id, kind, label, status: "idea", ...(at ? { at } : {}), ...(kind === "surface" ? { surface: "owned" as const } : {}) }] }, `Added “${unquote(label)}”`, true);
+    for (let i = 2; taken.has(id); i++) id = `${slug(`comment-${on}`)}-${i}`;
+    commit({ ...prod, nodes: [...prod.nodes, { id, kind, label, on, ...(at ? { at } : {}) }] }, "Added a comment", true);
     setFresh(id);
     select([id]);
-    if (kind === "note") setEditing(id);
+    setEditing(id);
   };
   // A value or copy card (docs/explorations/visual-canvas.md): picked from the offer, the facts or the copy,
   // then put where the place tool was clicked. New copy is saved first, then the card points at it.
@@ -499,23 +455,31 @@ export function ProductView({
     const taken = new Set(prod.nodes.map((n) => n.id));
     let id = slug(base);
     for (let i = 2; taken.has(id); i++) id = `${slug(base)}-${i}`;
-    const node: ArchNode = p.kind === "named" ? { id, kind: "named", label: "", status: "idea", at, value: p.value } : { id, kind: "copy", label: "", status: "idea", at, copy, frame: p.frame };
+    const node: ArchNode = p.kind === "named" ? { id, kind: "named", label: "", at, value: p.value } : { id, kind: "copy", label: "", at, copy, frame: p.frame };
     commit({ ...prod, nodes: [...prod.nodes, node] }, p.kind === "named" ? "Added a value card" : "Added a copy card", true);
     setFresh(id);
     select([id]);
   };
-  // A starter card, already named, so the first board reads like a sentence.
-  const addNamed = (kind: NodeKind, label: string, at: [number, number]) => {
-    let id = slug(label);
+  // A starter card: one of the GTM's own values, so the first board starts from what copy will name.
+  const addValue = (value: "promise" | "price" | "offer", at: [number, number]) => {
+    let id: string = value;
     const taken = new Set(prod.nodes.map((n) => n.id));
-    for (let i = 2; taken.has(id); i++) id = `${slug(label)}-${i}`;
-    commit({ ...prod, nodes: [...prod.nodes, { id, kind, label, status: "idea", at, ...(kind === "surface" ? { surface: "owned" as const } : {}) }] }, `Added “${unquote(label)}”`, true);
+    for (let i = 2; taken.has(id); i++) id = `${value}-${i}`;
+    commit({ ...prod, nodes: [...prod.nodes, { id, kind: "named", label: "", value, at }] }, `Added the ${value}`, true);
     select([id]);
-    setEditing(id);
   };
   const removeMany = (ids: string[]) => {
     const gone = new Set(ids);
-    commit({ ...prod, nodes: prod.nodes.filter((m) => !gone.has(m.id)), edges: prod.edges.filter((e) => !gone.has(e.from) && !gone.has(e.to)) }, ids.length === 1 ? `Deleted “${unquote(labelOf(ids[0] ?? ""))}”` : `Deleted ${plural(ids.length, "card")}`);
+    // Comments on a card that goes go with it.
+    for (let more = true; more; ) {
+      more = false;
+      for (const m of prod.nodes)
+        if (m.kind === "note" && m.on && gone.has(m.on) && !gone.has(m.id)) {
+          gone.add(m.id);
+          more = true;
+        }
+    }
+    commit({ ...prod, nodes: prod.nodes.filter((m) => !gone.has(m.id)) }, ids.length === 1 ? `Deleted “${unquote(labelOf(ids[0] ?? ""))}”` : `Deleted ${plural(ids.length, "card")}`);
     select([]);
   };
   const remove = (n: ArchNode) => removeMany([n.id]);
@@ -524,14 +488,24 @@ export function ProductView({
   // Frames change as one list, with any cards that moved along (a frame dragged with its cards, Tidy).
   const setFrames = (frames: BoardFrame[], moves: Record<string, [number, number]>) => {
     const was = prod.frames ?? [];
-    const said = Object.keys(moves).length && frames.length >= was.length ? (frames.some((f) => f.id.startsWith("lane-")) && !was.some((f) => f.id.startsWith("lane-")) ? "Laid out by section" : "Moved a frame") : frames.length > was.length ? "Added a frame" : frames.length < was.length ? "Removed a frame" : "Changed a frame";
-    commit({ ...prod, frames, nodes: prod.nodes.map((n) => (moves[n.id] ? { ...n, at: moves[n.id] } : n)) }, said, said === "Moved a frame" || said === "Changed a frame");
+    const said = Object.keys(moves).length && frames.length >= was.length ? "Moved a frame" : frames.length > was.length ? "Added a frame" : frames.length < was.length ? "Removed a frame" : "Changed a frame";
+    // A frame that goes takes the comments on it.
+    const kept = new Set(frames.map((f) => f.id));
+    const goneFrames = new Set(was.filter((f) => !kept.has(f.id)).map((f) => f.id));
+    const nodes = prod.nodes.filter((n) => !(n.kind === "note" && n.on && goneFrames.has(n.on))).map((n) => (moves[n.id] ? { ...n, at: moves[n.id] } : n));
+    commit({ ...prod, frames, nodes }, said, said === "Moved a frame" || said === "Changed a frame");
     // The board's widgets move with Tidy and with their frame too; where they sit is kept apart.
     const widgetMoves = Object.fromEntries(Object.entries(moves).filter(([id]) => isWidget(id)));
     if (Object.keys(widgetMoves).length) moveWidgets(widgetMoves);
   };
-  const link = (from: string, to: string) => commit({ ...prod, edges: [...prod.edges, { from, to }] }, `Linked “${unquote(labelOf(from))}” to “${unquote(labelOf(to))}”`);
-  const unlink = (e: { from: string; to: string }) => commit({ ...prod, edges: prod.edges.filter((x) => !(x.from === e.from && x.to === e.to)) }, `Removed the link from “${unquote(labelOf(e.from))}” to “${unquote(labelOf(e.to))}”`);
+
+  // Tidy: one step with Undo. Cards it moves aren't pinned (a person didn't place them); frames may grow.
+  const tidied = (frames: BoardFrame[], moves: Record<string, [number, number]>) => {
+    const cards = Object.fromEntries(Object.entries(moves).filter(([id]) => !isWidget(id)));
+    commit({ ...prod, ...(frames.length ? { frames } : {}), nodes: prod.nodes.map((n) => (cards[n.id] ? { ...n, at: cards[n.id] } : n)) }, "Tidied the board");
+    const widgetMoves = Object.fromEntries(Object.entries(moves).filter(([id]) => isWidget(id)));
+    if (Object.keys(widgetMoves).length) moveWidgets(widgetMoves);
+  };
 
   // Claude's last change: keep it (the marks go solid), or undo it in one click; your own
   // cards stay. Undoing a big change asks first, in a dialog that says how much goes.
@@ -595,7 +569,7 @@ export function ProductView({
     const taken = new Set(prod.nodes.map((x) => x.id));
     for (let i = 2; taken.has(id); i++) id = `${n.id}-number-${i}`;
     const at: [number, number] = [(n.at?.[0] ?? 0) + cardSize(n)[0] + 24, n.at?.[1] ?? 0];
-    commit({ ...prod, nodes: [...prod.nodes, { id, kind: "number", label: "", status: "live", source, at, ...(n.area ? { area: n.area } : {}) }] }, `Showed the number of “${unquote(n.label || n.id)}”`, true);
+    commit({ ...prod, nodes: [...prod.nodes, { id, kind: "number", label: "", source, at }] }, `Showed the number of “${unquote(nameOf(n))}”`, true);
     select([id]);
   };
 
@@ -697,30 +671,7 @@ export function ProductView({
     const rival = rivalOfCard(id);
     return rival?.url ? <RivalDetail ws={ws} rival={rival} /> : null;
   };
-  // A card's glance from what Tract read: a page's facts, a rival's changes.
-  const statsOf = (id: string): string | null => {
-    const page = pageOfCard(id);
-    if (page) {
-      const f = factsOn(page, offer?.claims ?? []);
-      return f.all ? [`${f.all} ${f.all === 1 ? "fact" : "facts"}`, f.open ? `${f.open} to check` : `${f.proven} proven`].join(" · ") : page.error ? "Couldn't read it" : null;
-    }
-    const rival = rivalOfCard(id);
-    if (rival?.changed) {
-      const n = rival.changed.added.length + rival.changed.removed.length;
-      return n ? `${n} ${n === 1 ? "change" : "changes"}` : null;
-    }
-    return listWords(ws.lists[id]);
-  };
-  // How big a step of the workflow is: its number from a tool, else how many are on its list.
-  const sizeOf = (id: string): number | null => leadOf(ws.readings[id])?.value ?? (ws.lists[id]?.total || null);
-  const pictureOf = (n: ArchNode): string | null => n.image ?? shotOf.get(n.id) ?? (n.url ? (ws.previews.find((p) => p.url === n.url)?.image ?? null) : null);
-  // What a buyer in this card said, word for word: the first quote saved on it.
-  const quoteOf = (id: string): string | null => {
-    const q = ws.said[id]?.[0]?.quote;
-    return q ? unquote(q) : null;
-  };
-  // Faint "uses" lines from a value card to the copy cards that name it: derived, never stored.
-  const usesLines = ws.cards.flatMap((v) => (v.kind === "named" ? v.usedBy.flatMap((a) => ws.cards.flatMap((c) => (c.kind === "copy" && c.asset === a ? [{ from: v.id, to: c.id }] : []))) : []));
+  const pictureOf = (n: ArchNode): string | null => shotOf.get(n.id) ?? null;
   const flagsView: FlagsView = {
     visible: (f) => !think || flagsShown.has(f.id),
     onClear: (f) => void api.clearFlag(ws.product, f.id).then(() => (onReload(), toast.show("Not a problem: cleared")), (e: Error) => setError(e.message)),
@@ -733,7 +684,7 @@ export function ProductView({
       const on = new Set(check.flags.map((f) => f.card)).size;
       toast.show(check.flags.length ? `${what}: ${plural(check.flags.length, "thing")} to look at on ${plural(on, "card")}` : `${what}: nothing to fix${check.cleared ? `, ${plural(check.cleared, "flag")} cleared` : ""}`);
     }, (e: Error) => setError(e.message));
-  const cardView = (c: Card, inList = false) =>
+  const cardView = (c: Card) =>
     c.node.kind === "note" && editing === c.node.id ? (
       <NoteEditor
         key={c.node.id}
@@ -744,17 +695,9 @@ export function ProductView({
         }}
         onDone={() => setEditing(null)}
       />
-    ) : editing === c.node.id && !isRefKind(c.node.kind) ? (
-      <CardEditor
-        key={c.node.id}
-        label={c.node.label}
-        line={c.node.notes ?? ""}
-        onSave={(label, line) => patch(c.node.id, { label, notes: line || undefined }, `Edited “${unquote(label)}”`)}
-        onDone={() => setEditing(null)}
-      />
     ) : (
       <>
-        <FlagsProvider value={flagsView}><StoryCard card={c} ws={ws} proofs={proofs.byNode.get(c.node.id) ?? []} lane={inList ? "" : cardTag(c.node.kind)} selected={selection.includes(c.node.id)} onOpen={() => select([c.node.id])} picture={pictureOf(c.node)} logo={logoFor(c.node.label, c.node.url)} quote={(c.node.kind === "audience" || c.node.kind === "competitor") && !ws.lists[c.node.id]?.total ? quoteOf(c.node.id) : null} stats={think ? null : statsOf(c.node.id)} think={think} onAct={c.node.act ? () => { const n = c.node; void askAbout(n.on ? [n.on] : [], actAsk(n.label, n.act ?? ""), n.act ?? "").then(() => remove(n)); } : undefined} onDismiss={c.node.kind === "note" && c.node.by === "claude" ? () => remove(c.node) : undefined} foot={lensFoot} /></FlagsProvider>
+        <FlagsProvider value={flagsView}><StoryCard card={c} ws={ws} selected={selection.includes(c.node.id)} onOpen={() => select([c.node.id])} onAct={c.node.act ? () => { const n = c.node; void askAbout(n.on ? [n.on] : [], actAsk(n.label, n.act ?? ""), n.act ?? "").then(() => remove(n)); } : undefined} onDismiss={c.node.kind === "note" && c.node.by === "claude" ? () => remove(c.node) : undefined} foot={lensFoot} /></FlagsProvider>
         {chips(ws.assets.filter((a) => a.card === c.node.id))}
         {replay && (ws.heat[c.node.id] ?? 0) >= 2 && (
           // How often this card changed today: the warmer, the more it was rewritten.
@@ -765,12 +708,12 @@ export function ProductView({
       </>
     );
 
-  // A sticky note: its words, and one button that hands them to Claude.
+  // A comment: its words, and one button that hands them to Claude.
   const noteBody = (n: ArchNode) => (ask: (instruction: string, asked?: string) => void, working: boolean) => (
     <div className="space-y-3">
-      <p className={cn("text-sm whitespace-pre-wrap", n.label === NEW_LABEL.note ? "text-muted-foreground" : "text-foreground")}>{n.label === NEW_LABEL.note ? "Empty note" : n.label}</p>
+      <p className={cn("text-sm whitespace-pre-wrap", n.label === NEW_LABEL.note ? "text-muted-foreground" : "text-foreground")}>{n.label === NEW_LABEL.note ? "Empty comment" : n.label}</p>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={working || n.label === NEW_LABEL.note} onClick={() => ask(`A note on the board says: "${n.label}". Do what it asks, or answer it, using the board, the facts and the code. Change the board or suggest copy if that's what it takes.`, n.label)}>
+        <Button size="sm" disabled={working || n.label === NEW_LABEL.note} onClick={() => ask(`A comment on "${labelOf(n.on ?? "")}" says: "${n.label}". Do what it asks, or answer it, using the board, the facts and the code. Change the board or suggest copy if that's what it takes.`, n.label)}>
           Send to Claude
         </Button>
         <Button size="sm" variant="ghost" onClick={() => setEditing(n.id)}>
@@ -782,65 +725,44 @@ export function ProductView({
       </div>
     </div>
   );
-  // Where a card sits: what leads into it and what it leads to, with the share that got through.
+  // Where a card sits: the wires into it and out of it, and the comments on it.
+  const WIRE_WORD: Record<WireKind, string> = { uses: "uses", proves: "proves", counts: "counts" };
   const flowOf = (id: string) => {
-    const share = (a: string, b: string) => {
-      const x = leadOf(ws.readings[a]);
-      const y = leadOf(ws.readings[b]);
-      return x && y && x.value > 0 ? `${((y.value / x.value) * 100).toFixed(y.value / x.value < 0.1 ? 1 : 0)}%` : null;
-    };
-    const card = (other: string, kind: string | undefined, s: string | null) => {
+    const card = (other: string, kind: WireKind) => {
       const o = prod.nodes.find((x) => x.id === other);
-      return o ? [{ id: o.id, label: o.label, area: areaOf(o), kind: kind ?? null, share: s }] : [];
+      return o ? [{ id: o.id, label: nameOf(o), kind: WIRE_WORD[kind] }] : [];
     };
     return {
-      into: prod.edges.filter((e) => e.to === id).flatMap((e) => card(e.from, e.label, share(e.from, id))),
-      out: prod.edges.filter((e) => e.from === id).flatMap((e) => card(e.to, e.label, share(id, e.to))),
+      into: ws.wires.filter((w) => w.to === id).flatMap((w) => card(w.from, w.kind)),
+      out: ws.wires.filter((w) => w.from === id).flatMap((w) => card(w.to, w.kind)),
     };
   };
+  const commentsOn = (id: string) => prod.nodes.filter((n) => n.kind === "note" && n.on === id).map((n) => ({ id: n.id, label: n.label, kind: n.by === "claude" ? "Claude" : null }));
   const cardBody = (c: Card) => (ask: (instruction: string, asked?: string) => void, working: boolean) => {
     const n = c.node;
     if (n.kind === "note") return noteBody(n)(ask, working);
     // A fact card's proof is its own claim.
     const mine = n.kind === "fact" ? facts.filter((x) => x.id === n.claim) : (proofs.byNode.get(n.id) ?? []);
+    const name = nameOf(n);
     const edits: CardEdits = {
-      rename: (label) => patch(n.id, { label }, `Renamed “${unquote(n.label)}”`),
-      setLink: (url) => {
-        patch(n.id, url ? { url } : { url: undefined }, url ? `Linked “${unquote(n.label)}” to its page` : `Took the link off “${unquote(n.label)}”`);
-        if (url) api.preview(url).then(onReload, (e: Error) => setError(`Saved the link, but couldn't reach the page: ${e.message}`));
-      },
-      checkLive: (url) => api.preview(url).then(onReload),
+      rename: (label) => patch(n.id, { label }, "Edited a comment"),
       addSaid: (quote, source) => api.addSaid(ws.product, n.id, quote, source).then(onReload),
       removeSaid: (id) => api.removeSaid(ws.product, id, n.id).then(onReload),
-      describe: (notes) => patch(n.id, notes ? { notes } : { notes: undefined }, `Edited “${unquote(n.label)}”`),
-      setStatus: (status: NodeStatus) => patch(n.id, { status }, `Status of “${unquote(n.label)}”`),
       remove: () => remove(n),
     };
     return (
       <CardPanel
         card={c}
+        name={name}
         ws={ws}
         proofs={mine}
-        next={nextFor(n, ws, bet, mine)}
+        next={nextFor({ ...n, label: name }, ws, bet, mine)}
         ask={ask}
         busy={working}
         fresh={fresh === n.id}
         edits={edits}
-        onTools={onTools}
         onConfirm={(claim) => api.confirmClaim(ws.product, claim).then(onReload)}
         live={liveOf(n.id)}
-        list={
-          <ListSection
-            product={ws.product}
-            node={n}
-            list={ws.lists[n.id]}
-            measured={Boolean(leadOf(ws.readings[n.id]))}
-            onRule={(find) => patch(n.id, find ? { find } : { find: undefined }, `What belongs on “${unquote(n.label)}”`)}
-            onOpen={() => setListOf(n.id)}
-            onChanged={onReload}
-          />
-        }
-        look={<CardLook node={n} onChange={(change, said) => patch(n.id, change, said)} />}
         copy={
           <div className="space-y-2">
             {chips(ws.assets.filter((a) => a.card === n.id), false)}
@@ -848,13 +770,13 @@ export function ProductView({
           </div>
         }
         flow={flowOf(n.id)}
+        comments={commentsOn(n.id)}
         history={ws.activity.filter((a) => a.cards.includes(n.id))}
         working={(() => {
           const r = ws.requests.find((x) => x.status === "running" && x.selection.includes(n.id));
           return r ? r.progress || r.steps.at(-1) || "Claude is reading" : null;
         })()}
         onOpenCard={(id) => select([id])}
-        onFollow={n.kind === "audience" ? () => setPathFrom(pathFrom === n.id ? null : n.id) : undefined}
         onShowNumber={n.kind !== "number" && numberSourceOf(n, ws) ? () => showNumber(n) : undefined}
       />
     );
@@ -864,13 +786,9 @@ export function ProductView({
       key={a.id}
       product={ws.product}
       asset={a}
-      cards={prod.nodes.map((n) => ({ id: n.id, label: n.label }))}
+      cards={prod.nodes.map((n) => ({ id: n.id, label: nameOf(n) }))}
       asking={ws.requests.some((r) => (r.status === "running" || r.status === "open") && r.instruction.includes(`"${a.id}"`))}
-      live={(() => {
-        const url = prod.nodes.find((n) => n.id === a.card)?.url;
-        const pv = url ? ws.previews.find((x) => x.url === url) : undefined;
-        return url && pv ? { url, title: pv.title, description: pv.description } : null;
-      })()}
+      live={null}
       untrue={untrue.has(a.id)}
       results={ws.results[a.id]?.line ?? null}
       thread={ws.threads[a.id] ?? null}
@@ -913,11 +831,11 @@ export function ProductView({
     const talk = scopeOf(ws.requests, [current.node.id]);
     return {
       card: current.node.id,
-      label: current.node.kind === "note" ? "Note" : current.node.label,
+      label: current.node.kind === "note" ? "Comment" : nameOf(current.node),
       content: (
         <>
           {/* The name is edited at the top of the card itself, so the header says what kind of thing it is. */}
-          {head(current.node.kind === "note" ? "Note" : SHAPE_LABEL[shapeOf(current.node)], () => select([]))}
+          {head(KIND_WORD[current.node.kind], () => select([]))}
           {/* What the card proves and what to do next lead; how it looks waits, folded, above Delete. */}
           {/* The inspector's sections run edge to edge, each with its own gutter. */}
           <div className="pb-4">
@@ -1093,11 +1011,10 @@ export function ProductView({
   );
 
   const commands: Command[] = [
-    ...COLUMNS.map((c, col) => ({ id: `section-${col}`, label: `Section: ${c.title}, ${c.question.toLowerCase()}`, run: () => setSectionOpen(col) })),
     { id: "think", label: `${THINK_ASKED}: Claude brings openings, conflicts and drift onto the board`, run: () => void askAbout([], thinkAsk(), THINK_ASKED).then(() => toast.show("Claude is thinking on the board")) },
     ...BOARD_LAYOUTS.map((l) => ({ id: `layout-${l}`, label: `Layout: ${LAYOUT_LABEL[l]}`, run: () => setLayout(l) })),
     { id: "check-board", label: "Check the board: proof, drift, limits, two frames saying it two ways, craft, numbers with no trail", run: () => runCheck({ board: true }, "Checked the board") },
-    { id: "mode", label: think ? "Run the board: numbers and status back" : "Think: quiet the numbers, bring notes and ideas forward", run: () => setMode(think ? "run" : "think") },
+    { id: "mode", label: think ? "Run the board: numbers back" : "Think: quiet the numbers, bring comments forward", run: () => setMode(think ? "run" : "think") },
     { id: "catch-up", label: `${CATCH_UP_ASKED}: Claude reads the site, the web and your tools onto the board`, run: () => void askAbout([], catchUpAsk(), CATCH_UP_ASKED) },
     ...([
       [WIDGET.sources, "Sources"],
@@ -1110,7 +1027,7 @@ export function ProductView({
     { id: "blocking", label: "What blocks the bet: only the cards with a red, amber or a decision", keys: "G", run: () => setPop(pop === "blocking" ? null : "blocking") },
     { id: "waiting", label: "Waiting on you", run: () => setPop("queue") },
     { id: "talk", label: "Conversation", run: () => setPop("talk") },
-    { id: "note", label: "New note", keys: "N", run: () => canvas.current?.place("note") },
+    { id: "note", label: "New comment", keys: "N", run: () => canvas.current?.place("note") },
     { id: "tidy", label: "Tidy into frames", run: () => canvas.current?.tidy() },
     ...(ws.pages.length > 1 ? [{ id: "compare", label: "Compare GTMs", run: () => setComparing(true) }] : []),
     { id: "history", label: "History: undo to any point", run: () => setHistoryOpen(true) },
@@ -1119,9 +1036,7 @@ export function ProductView({
     { id: "bet", label: "The bet: keep, test longer, or kill it", keys: "B", run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true })) },
     ...(selection.length === 1 ? [{ id: "edit", label: "Edit the selected card here", keys: "2×click", run: () => editCard(selection[0] ?? "") }] : []),
     ...(last && !settled && last.added.length ? [{ id: "keep", label: "Keep Claude's change", keys: "Tab", run: keep }, { id: "undo-ghost", label: "Undo Claude's change", keys: "U", run: undoClaude }] : []),
-    { id: "link", label: "Link two cards: drag from a card's edge dot", run: () => toast.show("Select a card, then drag from the dot on its right edge to another card.") },
     { id: "count", label: "Count the bet from a connected tool", run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true })) },
-    { id: "add-card", label: "Add a card", keys: "C", run: () => canvas.current?.place("audience") },
     { id: "add-value", label: "Add a value card: the promise, the price, the offer or a fact", run: () => canvas.current?.place("named") },
     { id: "add-copy", label: "Add a copy card: copy in the place it's read", run: () => canvas.current?.place("copy") },
     { id: "keys", label: "Keys", keys: "?", run: () => setKeysOpen(true) },
@@ -1303,10 +1218,6 @@ export function ProductView({
         // G: only what blocks the bet stays bright.
         e.preventDefault();
         setPop(pop === "blocking" ? null : "blocking");
-      } else if (wide && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "p" && (pathFrom || (selection.length === 1 && prod.nodes.find((n) => n.id === selection[0])?.kind === "audience"))) {
-        // P: follow the selected buyer's route through the board; again to stop.
-        e.preventDefault();
-        setPathFrom(pathFrom ? null : (selection[0] ?? null));
       } else if (wide && e.key === "Enter" && selection.length === 1 && !e.metaKey) {
         e.preventDefault();
         setInboxOpen(null);
@@ -1315,8 +1226,7 @@ export function ProductView({
         e.preventDefault();
         setKeysOpen(true);
       } else if (e.key === "Escape") {
-        if (pathFrom) setPathFrom(null);
-        else if (pop) setPop(null);
+        if (pop) setPop(null);
         else {
           select([]);
           setOpenAsset(null);
@@ -1330,78 +1240,47 @@ export function ProductView({
 
   // ---------------------------------------------------------------- narrow screens: lists
 
-  const laneFooter = (title: string) => {
-    if (title === "Product") return facts.length > 0 ? factList : null;
-    const kinds = LANE_COPY[title];
-    if (!kinds) return null;
-    const loose = ws.assets.filter((a) => (!a.card || !prod.nodes.some((n) => n.id === a.card)) && kinds.includes(a.kind));
-    return (
-      <div className="space-y-2 pt-3">
-        <h3 className="px-1 text-sm text-muted-foreground">Copy</h3>
-        {chips(loose, false)}
-        <AddCopy kinds={kinds} onAdd={(k) => startCopy(k, null)} />
-      </div>
-    );
-  };
+  // The cards by what they are, then the copy no card shows, then the facts.
+  const LIST_GROUPS: [NodeKind, string][] = [
+    ["named", "Values"],
+    ["fact", "Facts"],
+    ["copy", "Copy"],
+    ["number", "Numbers"],
+    ["note", "Comments"],
+  ];
+  const looseCopy = ws.assets.filter((a) => !a.card || !prod.nodes.some((n) => n.id === a.card));
   const lists = (
     <ol className="grid gap-y-8 px-4 pt-5 pb-20">
-      {COLUMNS.map((col) => (
-        <li key={col.title} className="min-w-0 space-y-3">
-          <h2 className="flex items-baseline gap-2 px-1 text-sm font-medium text-foreground">
-            <span className={cn("size-2 shrink-0 self-center rounded-full", AREA_BG[col.area])} aria-hidden="true" />
-            {col.title}
-            <span className="text-xs font-normal text-muted-foreground">{col.question}</span>
-          </h2>
-          {col.groups.map((g, gi) => {
-            const here = cards.filter((c) => c.node.kind === g.kind);
-            if (gi > 0 && here.length === 0) return null;
-            return (
-              <div key={g.kind} className={cn("space-y-2", gi > 0 && "pt-3")}>
-                {col.groups.length > 1 && <h3 className="px-1 text-sm text-muted-foreground">{g.title}</h3>}
-                {here.length > 0 && (
-                  <ul className="space-y-2">
-                    {/* Under its group's heading a card doesn't need the group's name again. */}
-                    {here.map((c) => (
-                      <li key={c.node.id}>{cardView(c, true)}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            );
-          })}
-          {/* One Add per lane; a lane with more than one kind asks which. */}
-          {col.groups.length === 1 ? (
-            <AddButton column={col.title} onAdd={() => add(col.groups[0]?.kind ?? "audience")} />
-          ) : (
-            <Menu>
-              <MenuTrigger render={<Button variant="ghost" size="sm" className="-ml-1" aria-label={`Add to ${col.title}`} />}>
-                <Plus aria-hidden="true" /> Add
-              </MenuTrigger>
-              <MenuContent>
-                {col.groups.map((g) => (
-                  <MenuItem key={g.kind} onClick={() => add(g.kind)}>
-                    {g.title}
-                  </MenuItem>
+      {LIST_GROUPS.map(([kind, title]) => {
+        const here = cards.filter((c) => c.node.kind === kind);
+        if (!here.length && kind !== "note") return null;
+        return (
+          <li key={kind} className="min-w-0 space-y-3">
+            <h2 className="flex items-baseline gap-2 px-1 text-sm font-medium text-foreground">
+              {title} <span className="text-xs font-normal text-muted-foreground tabular-nums">{here.length}</span>
+            </h2>
+            {here.length > 0 && (
+              <ul className="space-y-2">
+                {here.map((c) => (
+                  <li key={c.node.id}>{cardView(c)}</li>
                 ))}
-              </MenuContent>
-            </Menu>
-          )}
-          {laneFooter(col.title)}
-        </li>
-      ))}
+              </ul>
+            )}
+            {kind === "note" && prod.nodes.some((n) => n.kind !== "note") && <AddButton column="Comments" onAdd={() => add("note")} />}
+          </li>
+        );
+      })}
       <li className="min-w-0 space-y-3">
-        <h2 className="px-1 text-sm font-medium text-foreground">Notes</h2>
-        {cards.some((c) => c.node.kind === "note") && (
-          <ul className="space-y-2">
-            {cards
-              .filter((c) => c.node.kind === "note")
-              .map((c) => (
-                <li key={c.node.id}>{cardView(c)}</li>
-              ))}
-          </ul>
-        )}
-        <AddButton column="Notes" onAdd={() => add("note")} />
+        <h2 className="px-1 text-sm font-medium text-foreground">Copy on no card</h2>
+        {chips(looseCopy, false)}
+        <AddCopy kinds={ADD_KINDS} onAdd={(k) => startCopy(k, null)} />
       </li>
+      {facts.length > 0 && (
+        <li className="min-w-0 space-y-3">
+          <h2 className="px-1 text-sm font-medium text-foreground">Every fact</h2>
+          {factList}
+        </li>
+      )}
     </ol>
   );
   // On a phone a card opens as a sheet, with its own box to ask Claude.
@@ -1415,7 +1294,7 @@ export function ProductView({
       selection={[c.node.id]}
       onClearSelection={() => select([])}
       onChanged={onReload}
-      placeholder={c.node.kind === "note" ? "Ask about this note" : `Ask about ${c.node.label}`}
+      placeholder={c.node.kind === "note" ? "Ask about this comment" : `Ask about ${nameOf(c.node)}`}
       rundown={cardBody(c)}
     />
   );
@@ -1437,31 +1316,7 @@ export function ProductView({
 
   // ---------------------------------------------------------------- the board's own widgets
 
-  // Which section a card belongs in. A page on the product's own site is Presence; a place
-  // elsewhere (a newsletter, a group, another site) is a channel, so it's Distribution.
-  const ownHost = (() => {
-    const hosts = prod.nodes.filter((n) => n.kind === "surface").flatMap((n) => hostOf(n.url) ?? []);
-    const count = new Map<string, number>();
-    for (const h of hosts) count.set(h, (count.get(h) ?? 0) + 1);
-    return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-  })();
-  const sectionKind = (n: ArchNode): NodeKind => (n.kind === "surface" && (!n.url || hostOf(n.url) !== ownHost) ? ("channel" as NodeKind) : n.kind);
-  // Which section and group a kind sits in; a section's cards, by where their kind belongs.
-  const laneOfKind = (k: NodeKind): [number, number] => (k === ("widget" as NodeKind) ? [GROWTH, -1] : k === ("channel" as NodeKind) ? [DISTRIBUTION, -1] : laneSlot(k));
-  // A step picked in a section's sheet: the sheet closes on that card, centred on the board.
-  const openFromSection = (id: string) => {
-    setSectionOpen(null);
-    select([id]);
-    canvas.current?.focus(id);
-  };
-  // A card's section is the region it sits in; a card outside every region goes by its kind.
-  const sectionAt = (n: ArchNode): number => {
-    const f = frameOf(n.at, (prod.frames ?? []).filter((x) => sectionOfFrame(x) !== null));
-    return f ? (sectionOfFrame(f) ?? laneOfKind(sectionKind(n))[0]) : laneOfKind(sectionKind(n))[0];
-  };
-  const sectionNodes = (col: number) => prod.nodes.filter((n) => n.kind !== "note" && sectionAt(n) === col);
-
-  // Beside the cards, left of the first lane: the bet, the sources Tract reads, the facts, what
+  // Beside the cards, right of the board: the bet, the sources Tract reads, the facts, what
   // shipped, the drafts. A glance each, Claude's verbs on it, and a click does its main thing.
   const things = thingsQuery.data;
   const claimsNow = offer?.claims ?? [];
@@ -1514,20 +1369,11 @@ export function ProductView({
     const first = draftsNow[0].id;
     boardWidgets.push({ id: WIDGET.drafts, label: "Drafts", open: () => showAsset(first), render: (on) => <DraftsWidget ws={ws} selected={on} verbs={[{ label: "Read", run: () => showAsset(first) }]} /> });
   }
-  // Where each sits: where you put it, else at the top of Growth, top down (Tidy puts it there too).
+  // Where each sits: where you put it, else right of the board, top down.
   const cardYs = prod.nodes.map((n) => n.at?.[1] ?? 0);
-  const widgetX = GROWTH * LANE_W;
+  const widgetX = Math.max(0, ...prod.nodes.map((n) => (n.at?.[0] ?? 0) + cardSize(n)[0]), ...(prod.frames ?? []).map((f) => f.at[0] + f.size[0])) + 80;
   const widgetY0 = cardYs.length ? Math.min(...cardYs) : 0;
   const WIDGET_Y = [0, 210, 400, 560, 700];
-  // Flow and Tree place the same cards by rule, for this view only: nothing moves in the file.
-  const arranged = useMemo(() => {
-    if (layout === "flow") return { ...flowLayout(prod.nodes, prod.edges, sectionAt, COLUMNS.length, (c) => COLUMNS[c]?.title ?? ""), loose: [] as string[] };
-    if (layout === "tree") return { ...treeLayout(prod.nodes, prod.edges), frames: [] as BoardFrame[] };
-    return null;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layout, prod]);
-  // Each comment of Claude's hangs off the card it's about by a faint line, drawn only, never saved.
-  const aboutEdges: ArchEdge[] = prod.nodes.filter((n) => n.kind === "note" && n.by === "claude" && n.on && prod.nodes.some((m) => m.id === n.on)).map((n) => ({ from: n.on ?? "", to: n.id, label: "about" }));
   const widgetItems = boardWidgets.map((w, i) => ({ id: w.id, label: w.label, kind: "widget" as NodeKind, at: widgetAt[w.id] ?? things?.layout[w.id] ?? ([widgetX, widgetY0 + (WIDGET_Y[i] ?? i * 180)] as [number, number]), w: 240 }));
   const moveWidgets = (to: Record<string, [number, number]>) => {
     setWidgetAt((m) => ({ ...m, ...to }));
@@ -1539,14 +1385,13 @@ export function ProductView({
     ...cards
       .filter((c) => c.node.kind !== "note")
       .map((c): PaletteItem => {
-        const a = areaOf(c.node);
         return {
           id: `card-${c.node.id}`,
           group: "Cards",
-          label: lensName(c.node.id) ?? c.node.label,
-          meta: cardTag(c.node.kind) || undefined,
-          terms: searchTerms(c.node),
-          dot: a ? AREA_BG[a] : "bg-border",
+          label: lensName(c.node.id) ?? nameOf(c.node),
+          meta: KIND_WORD[c.node.kind],
+          terms: KIND_TERMS[c.node.kind],
+          dot: "bg-border",
           preview: <div className="w-[260px]">{cardView(c)}</div>,
           run: () => {
             openInbox(null);
@@ -1621,9 +1466,6 @@ export function ProductView({
     ),
   ];
 
-  const setLinkKind = (e: { from: string; to: string }, kind: string | null) =>
-    commit({ ...prod, edges: prod.edges.map((x) => (x.from === e.from && x.to === e.to ? { from: x.from, to: x.to, ...(kind ? { label: kind } : {}) } : x)) }, kind ? `Marked the link “${kind}”` : "Cleared the link's kind", true);
-
   // Claude's unkept change: its new cards are ghosts until you keep them (Tab or K), and its cursor
   // sits on them. While Claude works, the cursor sits on what it's working on.
   const ghosts = last && !settled ? new Set(last.added) : null;
@@ -1638,14 +1480,7 @@ export function ProductView({
       : ghosts?.size
       ? { on: last?.added ?? [], label: agentLabel === "Claude Code" ? "Claude" : agentLabel, color: agentColor(agentLabel) }
       : null;
-  // A link between two cards that each have a number carries the share that got through.
   const latest = (id: string) => leadOf(ws.readings[id]);
-  // A list's count is a size too: 1,042 found, 180 of them fit, so the link says 17%.
-  const linkNote = (e: { from: string; to: string }) => {
-    const a = sizeOf(e.from);
-    const b = sizeOf(e.to);
-    return a && b && b <= a ? `${countShort(b)} · ${((b / a) * 100).toFixed(b / a < 0.1 ? 1 : 0)}%` : null;
-  };
   // Every number a connected tool reports, once per label: what a bet can count itself from.
   const counters = [...new Map(Object.values(ws.readings).flat().map((r) => [r.label.toLowerCase(), { label: r.label, value: r.value, source: r.source }])).values()];
   // A frame's totals when zoomed out: each number its cards carry, added up by label.
@@ -1730,21 +1565,11 @@ export function ProductView({
     canvas.current?.focus(id);
   }, []);
   const catchingUp = wide && catchUpFor === ws.product && catchUpSteps.length > 0 && !empty;
-  // A board never sorted into the five sections lays itself out once, the first time it opens here
-  // (adr 0022): a card already inside a section's region stays in it, and the toast's Undo puts every
-  // card back where it was. Once tried, never again on its own; ⌘K "Tidy into frames" does it by hand.
-  // A board sorted before it had all five (an older board with no Distribution) does the same once,
-  // so cards of a section with no region get one instead of sitting in Notes.
-  const sectioned = (prod.frames ?? []).filter((f) => sectionOfFrame(f) !== null);
-  const lacking =
-    sectioned.length > 0 &&
-    prod.nodes.some((n) => {
-      if (n.kind === "note" || frameOf(n.at, sectioned)) return false;
-      const col = laneOfKind(sectionKind(n))[0];
-      return !sectioned.some((f) => sectionOfFrame(f) === col);
-    });
-  const unsorted = wide && !replay && !catchingUp && !picturing && prod.nodes.length > 3 && (sectioned.length === 0 || lacking);
-  const layoutKey = sectioned.length ? `tract:sections-filled:${ws.product}` : `tract:laid-out:${ws.product}`;
+  // A board with no frames lays itself out once, the first time it opens here (core/layout.ts), and the
+  // toast's Undo puts every card back where it was. Once tried, never again on its own; ⌘K "Tidy into
+  // frames" does it by hand.
+  const unsorted = wide && !replay && !catchingUp && !picturing && prod.nodes.length > 3 && !(prod.frames ?? []).length;
+  const layoutKey = `tract:laid-out:${ws.product}`;
   useEffect(() => {
     if (!unsorted) return;
     const key = layoutKey;
@@ -1836,15 +1661,13 @@ export function ProductView({
     if (n.kind === "note") return { shape: n.by === "claude" ? "bubble" : null, logo: null, image: null, line: null, quote: null };
     const r = latest(id);
     return {
-      ...FACE_OF_KIND[sectionKind(n)],
+      shape: n.kind === "named" ? "statement" : n.kind === "copy" ? "page" : null,
       image: pictureOf(n),
-      logo: logoFor(n.label, n.url),
-      line: r ? `${amount(r.value)} ${r.label}` : listWords(ws.lists[id]),
-      running: Boolean(ws.lists[id]?.job?.on),
+      logo: null,
+      line: r ? `${amount(r.value)} ${r.label}` : null,
       spark: r?.history ?? null,
       down: r ? realDrop(r.before, r.value) !== null : false,
-      // A list's size says more than one quote from it.
-      quote: r || ws.lists[id]?.total ? null : quoteOf(id),
+      quote: null,
     };
   };
   // What's wrong with a card, on its corner: the worst of its checks.
@@ -1864,52 +1687,20 @@ export function ProductView({
     const t = window.setTimeout(() => setClockNow(Date.now()), 15_000);
     return () => window.clearTimeout(t);
   }, [glowing, clockNow]);
-  // A buyer's route: from the selected audience along the links to what they pay, the last lane.
-  // Only cards that are on the way there light up; side branches that lead nowhere stay back.
-  const route = (() => {
-    if (!pathFrom || !prod.nodes.some((n) => n.id === pathFrom)) return null;
-    const reach = (start: string[], next: (e: (typeof prod.edges)[number]) => [string, string]) => {
-      const seen = new Set(start);
-      const queue = [...start];
-      while (queue.length) {
-        const id = queue.shift() ?? "";
-        for (const e of prod.edges) {
-          const [a, b] = next(e);
-          if (a === id && !seen.has(b)) {
-            seen.add(b);
-            queue.push(b);
-          }
-        }
-      }
-      return seen;
-    };
-    const ahead = reach([pathFrom], (e) => [e.from, e.to]);
-    const lastLane = Math.max(...prod.nodes.filter((n) => n.kind !== "note").map((n) => laneSlot(n.kind)[0]));
-    const ends = [...ahead].filter((id) => laneSlot(prod.nodes.find((n) => n.id === id)?.kind ?? "note")[0] === lastLane);
-    // Nothing reaches the last lane: show everything ahead of them instead.
-    const cards = ends.length ? new Set([...reach(ends, (e) => [e.to, e.from])].filter((id) => ahead.has(id))) : ahead;
-    const links = new Set(prod.edges.filter((e) => cards.has(e.from) && cards.has(e.to)).map(edgeKey));
-    return { cards, links };
-  })();
   // What the pointer is on can be done from there: Claude's four capabilities on it, and asking.
-  // An audience also lights its path (P).
   const hoverBar = (id: string) => {
     const n = prod.nodes.find((x) => x.id === id);
     if (!n || n.kind === "note") return null;
-    const powers = powersFor(n);
+    const name = nameOf(n);
+    const powers = powersFor({ ...n, label: name });
     return (
-      <div role="toolbar" aria-label={`Quick actions: ${n.label}`} className="flex items-center gap-0.5 rounded-[10px] bg-background p-0.5 shadow-float ring-1 ring-border">
+      <div role="toolbar" aria-label={`Quick actions: ${name}`} className="flex items-center gap-0.5 rounded-[10px] bg-background p-0.5 shadow-float ring-1 ring-border">
         {CAPABILITIES.map((c) =>
           barButton(c.label, null, () => {
             setTab("claude");
-            void askAbout([id], powers[c.id].ask, c.label).then(() => toast.show(`Claude: ${c.label.toLowerCase()} ${unquote(n.label)}`));
+            void askAbout([id], powers[c.id].ask, c.label).then(() => toast.show(`Claude: ${c.label.toLowerCase()} ${unquote(name)}`));
           }),
         )}
-        {n.kind === "audience" &&
-          barButton(pathFrom === id ? "Stop following" : "Follow", "P", () => {
-            select([id]);
-            setPathFrom(pathFrom === id ? null : id);
-          })}
         {barButton("Fork", null, () => races.fork([id], raceNameFor([id], prod.nodes, ws.cards)))}
         {barButton("Ask", "A", () => {
           select([id]);
@@ -1921,8 +1712,7 @@ export function ProductView({
     );
   };
 
-  // A lit route outranks a lens; either dims what isn't in it.
-  const canvasDim = route ? route.cards : dim;
+  const canvasDim = dim;
 
   // What floats over the selection: the actions you'd otherwise have to know the keys for.
   const selectionBar = (ids: string[]) => {
@@ -1946,7 +1736,6 @@ export function ProductView({
             {/* Selecting a card already opens it in the right panel, so there's no Open here; editing in
                 place (double-click) and framing (F) sit under More with the rest. */}
             {barButton("Ask Claude", "A", askAboutSelection)}
-            {prod.nodes.find((n) => n.id === ids[0])?.kind === "audience" && barButton(pathFrom === ids[0] ? "Stop following" : "Follow path", "P", () => setPathFrom(pathFrom === ids[0] ? null : (ids[0] ?? null)))}
             {barButton("More", null, () => {
               const el = document.querySelector<HTMLElement>(`[data-card="${ids[0]}"]`)?.getBoundingClientRect();
               setMenu({ target: { kind: "card", id: ids[0] ?? "" }, x: (el?.right ?? 400) - 40, y: (el?.top ?? 200) - 4 });
@@ -1956,7 +1745,7 @@ export function ProductView({
           <>
             <span className="px-1.5 text-xs text-muted-foreground">{ids.length} selected</span>
             {(() => {
-              // Two or more notes picked together: Claude makes them one idea, if they are one.
+              // Two or more comments picked together: Claude makes them one, if they are one.
               const notes = prod.nodes.filter((n) => ids.includes(n.id) && n.kind === "note" && n.by !== "claude");
               return notes.length >= 2 ? barButton("Make one idea", "I", () => void askAbout(notes.map((n) => n.id), groupAsk(notes.map((n) => n.label)), "Make these one idea").then(() => toast.show("Claude: making them one idea")), "solid") : null;
             })()}
@@ -1979,7 +1768,7 @@ export function ProductView({
           actions: [{ label: "Frame them", keys: "F", run: frameIt }, { label: "Ask Claude about them", keys: "A", run: askAboutSelection }, { label: "Check these", run: () => runCheck({ cards: selection }, `Checked ${plural(selection.length, "card")}`) }, "-", { label: `Delete ${selection.length}`, keys: "⌫", danger: true, run: () => removeMany(selection) }],
         };
       return {
-        title: n?.label ?? "Card",
+        title: n ? nameOf(n) : "Card",
         actions: [
           ...(ghosts?.has(t.id) ? ([{ label: "Keep Claude's change", keys: "Tab", run: keep }, { label: "Undo Claude's change", keys: "U", run: undoClaude }, "-"] as MenuAction[]) : []),
           { label: "Edit here", keys: "2×click", run: () => editCard(t.id) },
@@ -1993,33 +1782,14 @@ export function ProductView({
         ],
       };
     }
-    if (t.kind === "link") {
-      const e = t.edge;
-      return {
-        title: `${labelOf(e.from)} to ${labelOf(e.to)}`,
-        actions: [
-          ...(["finds", "tries", "pays"] as const).map((k) => ({ label: e.label === k ? `Is “${k}” (clear it)` : `Mark it “${k}”`, run: () => setLinkKind(e, e.label === k ? null : k) })),
-          "-",
-          { label: "Remove the link", keys: "⌫", danger: true, run: () => unlink(e) },
-        ],
-      };
-    }
     if (t.kind === "frame") {
       const f = (prod.frames ?? []).find((x) => x.id === t.id);
-      const inside = prod.nodes.filter((n) => frameOf(n.at, prod.frames)?.id === t.id).map((n) => n.id);
+      const inside = prod.nodes.filter((n) => n.at && frameOf({ frames: prod.frames ?? [] }, n.at)?.id === t.id).map((n) => n.id);
       return {
         title: f?.label ?? "Frame",
         actions: [
           { label: "Rename", keys: "2×click", run: () => canvas.current?.renameFrame(t.id) },
           { label: `Select its ${plural(inside.length, "card")}`, disabled: !inside.length, run: () => select(inside) },
-          "-",
-          // Any area of the board can be a section: what's inside it is that section's.
-          ...COLUMNS.map((c) => ({
-            label: f && sectionOfFrame(f) === COLUMNS.indexOf(c) ? `It's the ${c.title}` : `Make it the ${c.title}`,
-            disabled: f ? sectionOfFrame(f) === COLUMNS.indexOf(c) : true,
-            run: () => setFrames((prod.frames ?? []).map((x) => (x.id === t.id ? { ...x, area: c.area, label: /^Frame \d+$/.test(x.label) || sectionOfFrame(x) !== null ? c.title : x.label } : x)), {}),
-          })),
-          ...(f && sectionOfFrame(f) !== null && !f.id.startsWith("lane-") ? [{ label: "Not a section", run: () => setFrames((prod.frames ?? []).map((x) => (x.id === t.id ? { ...x, area: undefined } : x)), {}) }] : []),
           "-",
           { label: "Ask Claude about it", disabled: !inside.length, run: () => {
             select(inside);
@@ -2027,15 +1797,15 @@ export function ProductView({
           } },
           { label: "Check this frame", disabled: !inside.length, run: () => runCheck({ frame: t.id }, `Checked ${f?.label ?? "the frame"}`) },
           "-",
-          { label: "Remove the frame (cards stay)", danger: true, run: () => setFrames((prod.frames ?? []).filter((x) => x.id !== t.id), {}) },
+          { label: "Remove the frame (cards stay, its comments go)", danger: true, run: () => setFrames((prod.frames ?? []).filter((x) => x.id !== t.id), {}) },
         ],
       };
     }
     return {
       title: "The board",
       actions: [
-        { label: "Add a card here", keys: "C", run: () => add("audience", t.at) },
-        { label: "Add a note here", keys: "N", run: () => add("note", t.at) },
+        { label: "Add a value here", keys: "C", run: () => setPlacing({ kind: "named", at: t.at }) },
+        { label: "Add a comment here", keys: "N", run: () => add("note", t.at) },
         "-",
         { label: "Tidy into frames", run: () => canvas.current?.tidy() },
         { label: "Fit everything", keys: "⇧1", run: () => canvas.current?.fit() },
@@ -2116,12 +1886,11 @@ export function ProductView({
       <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-4 py-2.5 text-xs text-muted-foreground">
         <span>About</span>
         {claudeScope.slice(0, 3).map((id) => {
-            const n = prod.nodes.find((x) => x.id === id) ?? (id.startsWith("claim:") ? { label: offer?.claims.find((c) => c.id === id.slice(6))?.text ?? id.slice(6), kind: "value" as const, id } : id.startsWith("asset:") ? { label: ws.assets.find((a) => a.id === id.slice(6))?.title || "Copy", kind: "value" as const, id } : id.startsWith("subject:") ? { label: ws.subjects.find((x) => x.id === id.slice(8))?.name ?? id, kind: "audience" as const, id } : undefined);
-            const a = n ? areaOf(n) : null;
+            const node = prod.nodes.find((x) => x.id === id);
+            const label = node ? nameOf(node) : id.startsWith("claim:") ? (offer?.claims.find((c) => c.id === id.slice(6))?.text ?? id.slice(6)) : id.startsWith("asset:") ? ws.assets.find((a) => a.id === id.slice(6))?.title || "Copy" : id.startsWith("subject:") ? (ws.subjects.find((x) => x.id === id.slice(8))?.name ?? id) : id;
             return (
               <span key={id} className="flex max-w-[150px] items-center gap-1.5 rounded-[6px] bg-selection/10 px-2 py-0.5 text-foreground">
-                {a && <span className={cn("size-1.5 shrink-0 rounded-full", AREA_BG[a])} aria-hidden="true" />}
-                <span className="truncate">{n?.label ?? id}</span>
+                <span className="truncate">{label}</span>
               </span>
             );
           })}
@@ -2307,13 +2076,13 @@ export function ProductView({
             <div className="absolute inset-0">
               {empty ? (
                 <div className="canvas-fill grid h-full place-items-center p-6">
-                  <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} onAdd={(st) => (st ? addNamed(st.kind, st.label, st.at) : add("audience", [0, 0]))} />
+                  <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} onAdd={(st) => (st ? addValue(st.value, st.at) : setPlacing({ kind: "named", at: [0, 0] }))} />
                 </div>
               ) : layout === "list" ? (
                 <BoardList
                   nodes={prod.nodes}
-                  edges={prod.edges}
-                  sectionOf={(n) => COLUMNS[sectionAt(n)]?.title ?? "Loose"}
+                  nameOf={nameOf}
+                  sectionOf={(n) => (n.at ? (frameOf({ frames: prod.frames ?? [] }, n.at)?.label ?? "") : "")}
                   selected={selection}
                   think={think}
                   onOpen={(id) => {
@@ -2331,11 +2100,10 @@ export function ProductView({
                   onView={reportView}
                   start={picturing}
                   focus={selected ? { id: selected } : null}
-                  items={[...(arranged ? [] : widgetItems), ...cards.map((c) => ({ id: c.node.id, label: c.node.label || lensName(c.node.id) || "", kind: sectionKind(c.node), at: arranged?.at[c.node.id] ?? c.node.at ?? [0, 0], ...(isRefKind(c.node.kind) ? { w: cardSize(c.node)[0] } : {}), ...(c.node.pinned ? { pinned: true as const } : {}) }))]}
-                  edges={[...prod.edges, ...aboutEdges]}
+                  items={[...widgetItems, ...cards.map((c) => ({ id: c.node.id, label: lensName(c.node.id) || nameOf(c.node), kind: c.node.kind, at: c.node.at ?? [0, 0], ...(isRefKind(c.node.kind) ? { w: cardSize(c.node)[0] } : {}), ...(c.node.pinned ? { pinned: true as const } : {}), ...(c.node.frame ? { frame: c.node.frame } : {}), ...(c.node.on ? { on: c.node.on } : {}) }))]}
+                  wires={ws.wires}
                   selected={selection}
-                  kinds={[...PLACEABLE, { kind: "named", label: "Value" }, { kind: "copy", label: "Copy, in the place it's read" }]}
-                  uses={usesLines}
+                  kinds={[{ kind: "named", label: "Value" }, { kind: "copy", label: "Copy, in the place it's read" }]}
                   renderCard={(id) => {
                     const w = boardWidgets.find((x) => x.id === id);
                     if (w) return w.render(false);
@@ -2355,8 +2123,6 @@ export function ProductView({
                   onMove={(to) => {
                     const ws2 = Object.fromEntries(Object.entries(to).filter(([id]) => isWidget(id)));
                     const cs = Object.fromEntries(Object.entries(to).filter(([id]) => !isWidget(id)));
-                    // Flow and Tree are placed by rule: a card dragged there settles back.
-                    if (arranged) return toast.show(`Cards move on the Map. ${LAYOUT_LABEL[layout]} places them by their links.`);
                     if (Object.keys(ws2).length) moveWidgets(ws2);
                     if (Object.keys(cs).length) moveTo(cs);
                   }}
@@ -2368,24 +2134,8 @@ export function ProductView({
                     select([id]);
                     setEditing(id);
                   }}
-                  onLink={(from, to) => !isWidget(from) && !isWidget(to) && link(from, to)}
-                  onUnlink={(e) => e.label !== "about" && unlink(e)}
-                  laneOf={laneOfKind}
-                  laneTitle={(col) => COLUMNS[col]?.title ?? "Notes"}
-                  laneHead={(col) => {
-                    const c = COLUMNS[col];
-                    if (!c) return null;
-                    const s = sectionStats(ws, sectionNodes(col));
-                    return { question: c.question, dot: AREA_BG[c.area], stats: statsWords(s), measured: [s.measured, s.cards], onOpen: () => setSectionOpen(col) };
-                  }}
-                  groupTitle={groupTitle}
-                  sectionOf={sectionOfFrame}
-                  laneArea={(col) => COLUMNS[col]?.area}
                   ghosts={ghosts}
-                  ghostLines={last && !settled && last.lines?.length ? new Set(last.lines) : null}
                   claude={claudeCursor}
-                  linkNote={linkNote}
-                  onLinkKind={setLinkKind}
                   selectionBar={selectionBar}
                   onContext={(target, x, y) => setMenu({ target, x, y })}
                   onZoomChange={(k) => {
@@ -2398,8 +2148,9 @@ export function ProductView({
                     return r ? `${amount(r.value)} ${r.label}` : null;
                   }}
                   flashes={flashes}
-                  frames={(arranged ? arranged.frames : (prod.frames ?? [])).map(namedForSection)}
-                  onFrames={arranged ? undefined : setFrames}
+                  frames={prod.frames ?? []}
+                  onFrames={setFrames}
+                  onTidy={tidied}
                   pins={pins}
                   onPin={(id) => openInbox(ws.waiting.find((t) => t.ref?.card === id)?.id ?? null)}
                   open={placing ? { card: null, label: placing.kind === "named" ? "Place a value" : "Place copy", content: <PlacePanel placing={placing} ws={ws} offer={offer} onPlace={(p) => void placeLens(p, placing.at)} onCancel={() => setPlacing(null)} /> } : null}
@@ -2413,7 +2164,6 @@ export function ProductView({
                     const r = ws.races?.find((x) => x.race === f.id);
                     return r ? <RaceHead race={r} frame={f} scale={ls} busy={races.busy} onKeep={(arm) => races.keep(r.race, arm)} /> : null;
                   }}
-                  litPath={route?.links ?? null}
                   bar={(tools) => (
                     <div className="flex flex-col items-center gap-2">
                       {catchingUp && (
@@ -2429,12 +2179,7 @@ export function ProductView({
                       )}
                       <AnimatePresence initial={false}>{[errorLine, popped].filter(Boolean)}</AnimatePresence>
                       {replay && <ReplayBar snaps={replay.snaps} i={replay.i} onIndex={replayTo} onExit={() => setReplay(null)} onRestore={restoreReplay} />}
-                      {route && (
-                        <p role="status" className="pointer-events-none rounded-full bg-selection px-3 py-1 text-xs font-medium text-background shadow-card">
-                          Following {prod.nodes.find((n) => n.id === pathFrom)?.label ?? "this buyer"} · P or Esc stops
-                        </p>
-                      )}
-                      {hint && !catchingUp && !replay && !route && (
+                      {hint && !catchingUp && !replay && (
                         <p key={hint.id} role="note" className="pointer-events-none rounded-full bg-background/85 px-3 py-1 text-xs text-muted-foreground shadow-card backdrop-blur-sm">
                           {hint.text}
                         </p>
@@ -2460,7 +2205,7 @@ export function ProductView({
             {/* The layers float over the Map's corner when you want them, as in pen.dev; ⌘K finds a card too. */}
             {!empty && layersOpen && (
               <div className="absolute top-3 bottom-20 left-3 z-raised w-60 overflow-y-auto overscroll-contain rounded-panel bg-background shadow-float ring-1 ring-border">
-                <LayersList arch={prod} selected={selection} onSelect={select} />
+                <LayersList arch={prod} nameOf={nameOf} selected={selection} onSelect={select} />
               </div>
             )}
           </main>
@@ -2524,43 +2269,6 @@ export function ProductView({
           const m = menuActions(menu.target);
           return <ContextMenu x={menu.x} y={menu.y} title={m.title} actions={m.actions} onClose={() => setMenu(null)} />;
         })()}
-        {sectionOpen !== null &&
-          (() => {
-            const c = COLUMNS[sectionOpen];
-            if (!c) return null;
-            const nodes = sectionNodes(sectionOpen);
-            return (
-              <SectionSheet
-                open
-                onOpenChange={(o) => !o && setSectionOpen(null)}
-                title={c.title}
-                question={c.question}
-                dot={AREA_BG[c.area]}
-                ws={ws}
-                nodes={nodes}
-                stats={sectionStats(ws, nodes)}
-                asks={sectionAsk(c.title, c.question, nodes.map((n) => n.label))}
-                busy={busy}
-                onAsk={(sel, instruction, asked) => {
-                  void askAbout(sel, instruction, asked);
-                  toast.show(`Asked Claude: ${asked}`);
-                }}
-                onOpenCard={openFromSection}
-                onTools={onTools}
-                onCatchUp={() => {
-                  void askAbout([], catchUpAsk(), CATCH_UP_ASKED);
-                  toast.show(`Asked Claude: ${CATCH_UP_ASKED}`);
-                }}
-              />
-            );
-          })()}
-        <ListSheet
-          product={ws.product}
-          node={prod.nodes.find((x) => x.id === listOf) ?? null}
-          open={listOf !== null}
-          onOpenChange={(o) => !o && setListOf(null)}
-          running={listOf !== null && ws.lists[listOf]?.last?.status === "running"}
-        />
         <Sheet open={historyOpen} onOpenChange={setHistoryOpen} title="History" className="max-w-md">
           <History
             now={now}
@@ -2644,9 +2352,9 @@ export function ProductView({
             </AnimatePresence>
           </div>
         )}
-        {empty ? <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} onAdd={(st) => (st ? addNamed(st.kind, st.label, st.at) : add("audience", [0, 0]))} /> : lists}
+        {empty ? <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} onAdd={(st) => (st ? addValue(st.value, st.at) : setPlacing({ kind: "named", at: [0, 0] }))} /> : lists}
       </main>
-      <Sheet open={Boolean(current)} onOpenChange={(o) => !o && select([])} title={current ? (current.node.kind === "note" ? "Note" : SHAPE_LABEL[shapeOf(current.node)]) : ""} className="max-w-md">
+      <Sheet open={Boolean(current)} onOpenChange={(o) => !o && select([])} title={current ? KIND_WORD[current.node.kind] : ""} className="max-w-md">
         {current && sheetThread(current)}
       </Sheet>
       <Sheet open={Boolean(asset) && !current} onOpenChange={(o) => !o && showAsset(null)} title={asset ? asset.title || KIND_LABEL[asset.kind] : ""} className="max-w-md">

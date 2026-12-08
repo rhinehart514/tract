@@ -5,8 +5,6 @@
 import { Check, Minus, Plus, Shuffle } from "lucide-react";
 import { useState } from "react";
 import type { ArchNode, BoardChange } from "@core/types.ts";
-import { AREA_BG } from "@/views/story/StoryCard";
-import { areaOf } from "@core/shapes.ts";
 import { cn } from "@/lib/utils";
 
 const ago = (at: string, now: number): string => {
@@ -58,7 +56,6 @@ export function ChangeReview({
       <ul className="max-h-72 divide-y divide-border overflow-y-auto">
         {shown.map((r) => {
           const n = byId.get(r.id);
-          const area = n ? areaOf(n) : null;
           const Icon = r.tone === "add" ? Plus : r.tone === "remove" ? Minus : r.tone === "change" ? Shuffle : Check;
           return (
             <li key={`${r.tone}-${r.id}`}>
@@ -73,8 +70,7 @@ export function ChangeReview({
                 </span>
                 <span className="sr-only">{r.verb}: </span>
                 <span className={cn("flex min-w-0 flex-1 items-center gap-1.5 text-[13px] text-foreground", r.tone === "remove" && "text-muted-foreground line-through")}>
-                  {area && <span className={cn("size-1.5 shrink-0 rounded-full", AREA_BG[area])} aria-hidden="true" />}
-                  <span className="min-w-0 truncate">{n?.label ?? words(r.id)}</span>
+                  <span className="min-w-0 truncate">{n?.label || words(r.id)}</span>
                 </span>
               </button>
             </li>

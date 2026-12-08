@@ -41,7 +41,7 @@ test("a fact on a route is backed by its page, and says its proof is gone when t
   const gtm = await createGtm(await storeOf());
   try {
     const board = await gtm.truth.architecture("strelva");
-    await gtm.truth.saveProduction("strelva", { ...board, nodes: [...board.nodes, { id: "pricing-fact", kind: "fact", label: "", status: "live", claim: "pricing-page" }] });
+    await gtm.truth.saveProduction("strelva", { ...board, nodes: [...board.nodes, { id: "pricing-fact", kind: "fact", label: "", claim: "pricing-page" }] });
   } finally {
     await gtm.close();
   }
@@ -65,7 +65,7 @@ test("a fact on a route is backed by its page, and says its proof is gone when t
   await expect(actions.getByRole("button", { name: "It's true" })).toHaveCount(0);
 });
 
-test("a card's panel shows its number beside it, from what came back by ref and from a tool's reading", async ({ page }) => {
+test("a number card shows what came back by ref and a tool's reading", async ({ page }) => {
   const gtm = await createGtm(await storeOf());
   try {
     await gtm.assets.save("strelva", COPY.id, { kind: COPY.kind, card: COPY.card, title: COPY.title, body: COPY.body });
@@ -76,23 +76,32 @@ test("a card's panel shows its number beside it, from what came back by ref and 
     if (!rising) throw new Error("no reading");
     for (const value of rising.values) await gtm.readings.record({ product: "strelva", nodeId: rising.nodeId, label: rising.label, value, period: rising.period, source: rising.source });
 
-    await page.goto("/#/p/strelva");
-    // From the copy on strelva.com: 145 visits and 9 sign-ups came back for it.
-    await cardNamed(page, "strelva.com").first().click();
-    await page.getByRole("button", { name: "Show its number" }).click();
-    const results = page.getByRole("button", { name: /^results: 154/ });
-    await expect(results).toBeVisible();
-    await expect(results).toContainText("since it went out");
-    await expect.poll(() => /from: results\s+asset: launch-post/.test(readFileSync(FILE, "utf8")), { timeout: 8000 }).toBe(true);
+    // Two number cards: one reads what came back by ref for the copy, one a tool's reading.
+    const ws = await gtm.workspace("strelva");
+    const added = await gtm.truth.applyOps("strelva", {
+      base: ws.rev,
+      by: "you",
+      why: "",
+      ops: [
+        { op: "add", card: { id: "n-results", kind: "number", label: "", source: { from: "results", asset: COPY.id } }, place: { at: [4000, 0] } },
+        { op: "add", card: { id: "n-visits", kind: "number", label: "", source: { from: "reading", card: rising.nodeId } }, place: { at: [4000, 200] } },
+      ],
+    });
+    expect(added.ok).toBe(true);
 
-    // From the website check's own reading: the last value, large, and which way it moved.
-    await cardNamed(page, "Free website check").first().click();
-    await page.getByRole("button", { name: "Show its number" }).click();
-    const visits = page.getByRole("button", { name: /^visits: 344/ });
-    await expect(visits).toBeVisible();
+    await page.goto("/#/p/strelva");
+    // From the launch post: 145 visits and 9 sign-ups came back for it.
+    const results = page.locator("#card-n-results");
+    await expect(results).toContainText("154");
+    await expect(results).toContainText("since it went out");
+    // From the website check's own reading: the last value, and which way it moved.
+    const visits = page.locator("#card-n-visits");
+    await expect(visits).toContainText("344");
     await expect(visits).toContainText("14%");
     await expect(visits).toContainText("this week");
   } finally {
+    const now = await gtm.workspace("strelva");
+    await gtm.truth.applyOps("strelva", { base: now.rev, by: "you", why: "", ops: [{ op: "remove", card: "n-results" }, { op: "remove", card: "n-visits" }] });
     for (const t of ["signal_outcomes", "signal_readings", "activity"]) await gtm.store.run(`delete from ${t} where product = 'strelva'`);
     await gtm.assets.remove("strelva", COPY.id).catch(() => undefined);
     await gtm.close();

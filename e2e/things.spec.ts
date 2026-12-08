@@ -9,6 +9,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
+import { parse, stringify } from "yaml";
 import { RUN_DIR } from "../playwright.config.ts";
 import { createGtm } from "../src/app.ts";
 import { connectStore } from "../src/shared/storehost.ts";
@@ -42,12 +43,16 @@ test.beforeAll(async ({ request }) => {
   original = readFileSync(FILE, "utf8");
 });
 test.beforeEach(async ({ request }) => {
-  // The product's pages are this test's, and the rival has an address.
-  writeFileSync(FILE, original.replaceAll("https://strelva.com", base));
-  // The rival gets an address the way a person gives it one on the Map: an edit to its card.
-  const ws = (await (await request.get("/api/products/strelva/workspace")).json()) as { architecture: { nodes: { id: string; url?: string }[] } };
-  const architecture = { ...ws.architecture, nodes: ws.architecture.nodes.map((n) => (n.id === "webflow-agencies" ? { ...n, url: `${base}/rival` } : n)) };
-  expect((await request.put("/api/products/strelva/architecture", { data: { architecture, base: ws.architecture } })).ok()).toBe(true);
+  // The product's pages are this test's: a fact rests on its home page, and a fact card shows it. The
+  // rival subject has an address.
+  type Doc = { facts?: object[]; subjects?: ({ id: string } & Record<string, unknown>)[]; board?: { nodes?: ({ id: string } & Record<string, unknown>)[] } };
+  const d = parse(original.replaceAll("https://strelva.com", base)) as Doc;
+  d.facts = [...(d.facts ?? []), { id: "home-page", says: "Twenty small client changes a month", proof: `${base}/` }];
+  d.subjects = [...(d.subjects ?? []).filter((x) => x.id !== "webflow-agencies"), { id: "webflow-agencies", kind: "rival", name: "Agency site builders", url: `${base}/rival` }];
+  d.board = { ...d.board, nodes: [...(d.board?.nodes ?? []), { id: "home-page", kind: "fact", claim: "home-page" }] };
+  writeFileSync(FILE, stringify(d));
+  const wsr = await request.get("/api/products/strelva/workspace");
+  expect(wsr.ok(), await wsr.text()).toBe(true);
   rival = "<h1>Agency builder</h1><p>Plans from $259 a month for every agency.</p>";
   for (const u of [`${base}/`, `${base}/website-check`, `${base}/rival`]) expect((await request.post("/api/previews", { data: { url: u } })).ok()).toBe(true);
   rival = "<h1>Agency builder</h1><p>Plans from $199 a month, with a free trial for every agency.</p>";
@@ -58,26 +63,24 @@ test.afterAll(async () => {
   await new Promise((r) => server.close(r));
 });
 
-const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const cardNamed = (page: Page, label: string) => page.getByRole("button", { name: new RegExp(`^${esc(label)}( |$)`) });
+// A card on the board by its id: its own face button.
+const card = (page: Page, id: string) => page.locator(`#card-${id}`).getByRole("button").first();
 // What Tract read from a card's real page, in its panel.
 const live = (page: Page) => page.getByRole("region", { name: "What Tract read from it" });
-// The board has its pictures and has stopped fitting itself: cards sit still under the mouse.
+// The board is up and has stopped fitting itself: cards sit still under the mouse.
 const settled = async (page: Page) => {
-  await expect(page.locator('img[src^="/api/shots/"]').first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator("#card-home-page")).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(400);
 };
 
-test("one board: a page's card says its facts at a glance, and its panel shows the page with the proof under every sentence", async ({ page }) => {
+test("one board: the card of a fact a page proves opens the page with the proof under every sentence", async ({ page }) => {
   await page.goto("/#/p/strelva");
-  // No second view to pick: the board is the product's one canvas, in five sections.
+  // No second view to pick: the board is the product's one canvas.
   await expect(page.getByRole("radio", { name: "Things" })).toHaveCount(0);
   await settled(page);
-  // The card leads with what Tract read from its page, not a sentence.
-  await expect(cardNamed(page, "strelva.com").first()).toContainText(/\d+ facts? · \d+ (to check|proven)/);
   await shot(page, "1-strelva-board");
 
-  await cardNamed(page, "strelva.com").first().click();
+  await card(page, "home-page").click();
   const said = live(page).getByRole("button", { name: /^Strelva gets the owner's yes/ });
   await expect(said).toContainText("DECISIONS.md");
   await expect(said).toContainText("only your docs say it");
@@ -86,7 +89,7 @@ test("one board: a page's card says its facts at a glance, and its panel shows t
 test("a rival's panel shows what changed on its page", async ({ page }) => {
   await page.goto("/#/p/strelva");
   await settled(page);
-  await cardNamed(page, "Agency site builders").first().click();
+  await card(page, "webflow-agencies").click();
   await expect(live(page)).toContainText(/Changed since/);
   await expect(live(page)).toContainText("Plans from $199 a month, with a free trial for every agency.");
 });
@@ -94,7 +97,7 @@ test("a rival's panel shows what changed on its page", async ({ page }) => {
 test("every card has Claude's four capabilities, and each asks about that card", async ({ page }) => {
   await page.goto("/#/p/strelva");
   await settled(page);
-  await cardNamed(page, "Agency owners").first().click();
+  await card(page, "agency-owners").click();
   const caps = page.getByRole("group", { name: "Capabilities" });
   for (const c of ["Observe", "Explore", "Execute", "Measure"]) await expect(caps.getByRole("button", { name: c })).toBeVisible();
   const sent = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/products/strelva/requests"));
@@ -109,7 +112,7 @@ test("picking a sentence in the panel shows its proof; Claude's new words show a
   await g.truth.propose("strelva", "claim", { claim: "check", text: "A change counts as done only once Strelva has seen it live on the client's site" }, "Say where Strelva looks, in the words the home page uses.", "claude");
   await page.goto("/#/p/strelva");
   await settled(page);
-  await cardNamed(page, "strelva.com").first().click();
+  await card(page, "home-page").click();
   await live(page).getByRole("button", { name: /^Only work Strelva saw live counts/ }).click();
   await expect(live(page)).toContainText("DECISIONS.md");
   await expect(live(page)).toContainText("Claude suggests new words");

@@ -30,7 +30,7 @@ test.beforeAll(async ({ request }) => {
   const base = await gtm.truth.architecture("strelva");
   const right = Math.max(...base.nodes.map((n) => n.at?.[0] ?? 0)) + 400;
   const next = structuredClone(base);
-  next.nodes.push({ id: "launch-card", kind: "copy", label: "", status: "idea", copy: "launch-post", frame: "x-post", at: [right, 0] });
+  next.nodes.push({ id: "launch-card", kind: "copy", label: "", copy: "launch-post", frame: "x-post", at: [right, 0] });
   await gtm.truth.saveProduction("strelva", next, base);
   // An agent checked it earlier, over MCP: one open flag on the post.
   type Tool = { handler: (a: unknown) => Promise<unknown> };
