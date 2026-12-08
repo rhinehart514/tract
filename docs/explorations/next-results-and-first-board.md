@@ -31,21 +31,27 @@ keep it?" and you didn't ask for anything. Today the parts exist, but you still 
 
 ### What to build
 
-1. **Going live.** After Ship, each piece of copy shows where it goes (the homepage, an email, a post) and
+1. [x] **Going live.** After Ship, each piece of copy shows where it goes (the homepage, an email, a post) and
    the link to use, with the tag already on it. Copy it, put it out, and press "It's live". That stamps
    the start time, and the card says "live since Tuesday". For a pull request, it goes live by itself when
    the pull request is merged; Tract already watches that.
-2. **Where results come from, in one step.** The first time something goes live, the board asks once:
+2. [x] **Where results come from, in one step.** The first time something goes live, the board asks once:
    "Where do sign-ups and payments show up?" It lists the tools already connected in Claude Code (Vercel,
    PostHog, Stripe), you tick them, and you're done. These reads are read-only and use the existing read
    rules.
-3. **Faster at first.** Read results every hour for the first 48 hours after anything goes live, then
+3. [x] **Faster at first.** Read results every hour for the first 48 hours after anything goes live, then
    once a day. The existing daily spend limit stays.
-4. **The call, when it's made.** When one version is clearly ahead (95% likely), or after 14 days without
+4. [x] **The call, when it's made.** When one version is clearly ahead (95% likely), or after 14 days without
    a clear winner, the home page gets one decision: "B got 2.1× the sign-ups. Keep B?" with Keep and Not
    yet. The morning summary on your machine says it too. Nothing is sent anywhere.
-5. **Progress on the bet.** At the top of home: "1 of 3 products has results tied to its links." Each
+5. [x] **Progress on the bet.** At the top of home: "1 of 3 products has results tied to its links." Each
    product row says what came back this week, in one line.
+
+Built on `results/loop` (2026-12-08; docs/canvas.md, "Results come back on their own"). Also reframed for
+small traffic: race copy says what calling it would take ("Too few visits to call: about 7,600 more needed"),
+and results are compared by post and channel, where gaps are often 10×. Both "needs a yes" items were
+approved; the homepage read at start belongs to part 2. Not done yet: the Strelva run for real (below), which
+needs Strelva's own Vercel and Stripe granted on the founder's machine.
 
 ### Done means
 
