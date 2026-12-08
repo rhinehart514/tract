@@ -7,7 +7,7 @@
 // product, and what it's betting. Below 1024px it stacks into lists.
 
 import { AnimatePresence } from "motion/react";
-import { ArrowUp, ChevronDown, Globe, Handshake, LayoutGrid, Layers, MessageCircle, MousePointerClick, Plus, Radio, Repeat, Search, Shield, Undo2, Users, X } from "lucide-react";
+import { ArrowUp, ChevronDown, ChevronRight, Globe, History as HistoryIcon, Handshake, LayoutGrid, Layers, MessageCircle, MousePointerClick, Plus, Radio, Repeat, Search, Shield, Undo2, Users, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMedia } from "@/hooks/useMedia";
 import { useKeys } from "@/hooks/useKeys";
@@ -285,13 +285,9 @@ export function ProductView({
   const [pop, setPop] = useState<Pop>(null);
   // Wide layout: the right panel's tab, the waiting item it shows, ⌘K, the ask box, and the bet editor.
   const [tab, setTabState] = useState<"card" | "claude" | "activity">(() => view.tab ?? "claude");
-  // The thread stays a click away with a card open: choosing Claude over the open card is remembered
-  // for that card (or copy) only, so opening another one shows its inspector again.
-  const [claudeOver, setClaudeOver] = useState<string | null>(null);
-  const setTab = (t: "card" | "claude" | "activity") => {
-    setTabState(t);
-    setClaudeOver(t === "claude" ? (openAsset ?? (selection.length === 1 ? (selection[0] ?? null) : null)) : null);
-  };
+  // One rail: the thread, with the picked card docked above the box. "card" is its full inspector,
+  // opened on purpose (Details, a list row, ⌘K); "activity" is the rail's history.
+  const setTab = (t: "card" | "claude" | "activity") => setTabState(t);
   const [inboxOpen, setInboxOpen] = useState<string | null>(() => view.inbox);
   const [palette, setPalette] = useState(false);
   const [comparing, setComparing] = useState(false);
@@ -819,7 +815,7 @@ export function ProductView({
         label: asset.title || KIND_LABEL[asset.kind],
         content: (
           <>
-            {head(asset.title || KIND_LABEL[asset.kind], () => showAsset(null))}
+            {head(asset.title || KIND_LABEL[asset.kind], () => (showAsset(null), setTab("claude")))}
             <div className="px-4 pb-4">{assetBody(asset)}</div>
           </>
         ),
@@ -833,7 +829,7 @@ export function ProductView({
       content: (
         <>
           {/* The name is edited at the top of the card itself, so the header says what kind of thing it is. */}
-          {head(kindWord(current.node.kind), () => select([]), current.node.kind === "note" ? undefined : current.node.label)}
+          {head(kindWord(current.node.kind), () => (select([]), setTab("claude")), current.node.kind === "note" ? undefined : current.node.label)}
           {/* What the card proves and what to do next lead; how it looks waits, folded, above Delete. */}
           {/* The inspector's sections run edge to edge, each with its own gutter. */}
           <div className="pb-4">
@@ -848,6 +844,9 @@ export function ProductView({
       ),
     };
   })();
+
+  // Nothing left to inspect (Escape, a delete): the rail goes back to the thread, so the next pick docks.
+  if (tab === "card" && !current && !asset) setTabState("claude");
 
   // ---------------------------------------------------------------- the bar
 
@@ -2023,6 +2022,9 @@ export function ProductView({
   };
   const scoped = asset ? [`asset:${asset.id}`] : selection;
   const talked = ws.requests.length > 0 || sending.length > 0;
+  // The picked card when it docks above the box (a note has nothing to dock).
+  const docked = selection.length === 1 && !asset ? prod.nodes.find((n) => n.id === selection[0] && n.kind !== "note") : undefined;
+  // Docked, the card is named once, above the box, not again as a chip in it.
   const composer = (
     <form
       className="p-3 pt-2"
@@ -2052,7 +2054,7 @@ export function ProductView({
           className="field-sizing-content block max-h-40 min-h-[48px] w-full resize-none bg-transparent px-3.5 pt-3 text-[13px] leading-snug text-foreground outline-none placeholder:text-muted-foreground"
         />
         <div className="flex items-center gap-2 px-2 pt-1 pb-2">
-          {scoped.length === 0 ? (
+          {docked ? null : scoped.length === 0 ? (
             <span className="flex h-6 items-center gap-1.5 rounded-full px-2 text-[11px] text-muted-foreground ring-1 ring-border">
               <LayoutGrid className="size-3" aria-hidden="true" />
               Whole board
@@ -2075,6 +2077,39 @@ export function ProductView({
       </div>
     </form>
   );
+  // The picked card, docked above the box: what it is, Claude's four moves on it, and its full inspector.
+  const dock = docked
+    ? (() => {
+        const powers = powersFor(docked, sectionKind(docked) === ("channel" as NodeKind));
+        const area = areaOf(docked);
+        return (
+          <section aria-label={`Picked: ${docked.label}`} className="mx-3 mt-1 rounded-[14px] bg-muted/50 p-1.5">
+            <div className="flex items-center gap-2 px-1.5 pt-0.5 pb-1">
+              <span className={cn("size-2 shrink-0 rounded-full", area ? AREA_BG[area] : "bg-border")} aria-hidden="true" />
+              <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-foreground">{docked.label}</span>
+              {cardTag(docked.kind) && <span className="shrink-0 text-[11px] text-muted-foreground">{cardTag(docked.kind)}</span>}
+              <button type="button" onClick={() => setTab("card")} className="-mr-0.5 flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-[11px] text-muted-foreground outline-none hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
+                Details
+                <ChevronRight className="size-3" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1">
+              {CAPABILITIES.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void askAbout([docked.id], powers[c.id].ask, powers[c.id].label)}
+                  className="truncate rounded-[9px] bg-background px-2.5 py-1.5 text-left text-[12px] text-foreground ring-1 ring-border/70 outline-none hover:ring-border focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-50"
+                >
+                  {powers[c.id].label}
+                </button>
+              ))}
+            </div>
+          </section>
+        );
+      })()
+    : null;
   // Where to start (the Claude tab with nothing selected). Writing the bet has its own section.
   const start = ws.waiting[0] && ws.waiting[0].id !== "bet" ? ws.waiting[0] : null;
   const betCard = (proposal: typeof ws.countProposal) =>
@@ -2152,6 +2187,7 @@ export function ProductView({
   const claudePanel = (
     <div className="flex min-h-0 flex-1 flex-col">
       <Thread
+        waiting={ws.waiting.length > 0 ? <InboxList items={ws.waiting} bet={bet} open={inboxOpen} onOpen={(t) => openInbox(inboxOpen === t.id ? null : t.id)} /> : null}
         requests={ws.requests}
         runs={ws.runs}
         history={ws.history}
@@ -2167,7 +2203,7 @@ export function ProductView({
         busy={undoing || keeping !== null}
         onCard={(ids) => {
           showCards(ids);
-          setClaudeOver(ids.length === 1 ? (ids[0] ?? null) : null);
+          setTab("claude");
         }}
         onKeepRun={keepRuns}
         onUndoRun={undoRuns}
@@ -2177,6 +2213,7 @@ export function ProductView({
         onChanged={onReload}
         onError={setError}
       />
+      {dock}
       {composer}
     </div>
   );
@@ -2188,15 +2225,11 @@ export function ProductView({
     const rest = checks.checks.filter((c) => c.id !== "bet-none" && c.id !== "bet-stop" && c.id !== "bet-date");
     return { ...checks, checks: rest, status: rest.some((c) => c.level === "fail") ? "fail" : rest.length ? "warn" : "pass" };
   })();
-  // An open card is its own Claude tab: you ask about it at its foot. With none open, the Claude tab.
-  const shownTab = tab === "activity" ? "activity" : editor && claudeOver !== (openAsset ?? selection[0] ?? null) ? "card" : "claude";
+  // Picking a card docks it above the box; its full inspector opens only when asked for.
+  // Copy has nothing to dock: it opens straight into its editor.
+  const shownTab = tab === "activity" ? "activity" : (tab === "card" || asset) && editor ? "card" : "claude";
   // Opened from the keyboard, what the right panel shows takes focus; closed, focus goes back.
   usePanelFocus(inboxItem ? `inbox:${inboxItem.id}` : shownTab === "card" && editor ? `open:${openAsset ?? selection[0] ?? ""}` : null, panelRef);
-  const tabBtn = (id: "card" | "claude" | "activity", label: string) => (
-    <button type="button" role="tab" aria-selected={shownTab === id} onClick={() => setTab(id)} className={cn("relative -mx-1 h-11 rounded-item px-1 text-[13px] outline-none focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-selection focus-visible:ring-inset", shownTab === id ? "font-medium text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-foreground" : "text-muted-foreground hover:text-foreground")}>
-      {label}
-    </button>
-  );
 
   if (wide)
     return (
@@ -2255,16 +2288,7 @@ export function ProductView({
                 <span className="truncate">Claude is working{running[0]?.selection.length ? ` on ${running[0].selection.length} card${running[0].selection.length === 1 ? "" : "s"}` : ""}</span>
               </button>
             )}
-            <ChecksPill checks={lookChecks} waiting={ws.waiting.length} open={checksOpen} onOpenChange={setChecksOpen}>
-              <InboxList
-                items={ws.waiting}
-                bet={bet}
-                open={inboxOpen}
-                onOpen={(t) => {
-                  setChecksOpen(false);
-                  openInbox(inboxOpen === t.id ? null : t.id);
-                }}
-              />
+            <ChecksPill checks={lookChecks} open={checksOpen} onOpenChange={setChecksOpen}>
               <ChecksPanel
                 checks={lookChecks}
                 checking={checking}
@@ -2337,10 +2361,8 @@ export function ProductView({
                     // The board's widgets act on a click; they're never a selection.
                     const ids = picked.filter((id) => !isWidget(id));
                     select(ids);
-                    if (ids.length) {
-                      openInbox(null);
-                      setTab(ids.length === 1 ? "card" : "claude");
-                    }
+                    // An open inspector follows the pick; otherwise the card docks above the box.
+                    if (ids.length) openInbox(null);
                   }}
                   onTap={(id) => boardWidgets.find((w) => w.id === id)?.open()}
                   onMove={(to) => {
@@ -2479,11 +2501,31 @@ export function ProductView({
               </div>
             ) : (
               <>
-                <div role="tablist" aria-label="Right panel" className="flex shrink-0 items-center gap-5 border-b border-border px-4">
-                  {tabBtn("claude", "Claude")}
-                  {editor && tabBtn("card", asset ? "Copy" : current?.node.kind === "note" ? "Note" : "Card")}
-                  {tabBtn("activity", waitingRuns ? `Activity · ${waitingRuns}` : "Activity")}
-                </div>
+                {shownTab !== "card" && (
+                  // One rail, no tabs: who's on the other end, and the history behind one icon.
+                  <div className="flex h-11 shrink-0 items-center gap-2 px-4">
+                    {shownTab === "activity" ? (
+                      <button type="button" aria-label="Back to Claude" onClick={() => setTab("claude")} className="-ml-1 flex h-7 items-center gap-1 rounded-full px-1 text-[13px] font-medium text-foreground outline-none hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-selection">
+                        <ChevronRight className="size-3.5 rotate-180" aria-hidden="true" />
+                        Activity
+                      </button>
+                    ) : (
+                      <>
+                        <span className="text-[13px] font-medium text-foreground">Claude</span>
+                        <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                          <span className={cn("size-1.5 rounded-full", ws.runner ? "bg-success" : "bg-border")} aria-hidden="true" />
+                          {ws.runner ? "Connected" : "No agent connected"}
+                        </span>
+                      </>
+                    )}
+                    <Tooltip label={waitingRuns ? `Activity · ${waitingRuns} waiting for Keep` : "Activity: every change, runs, checkpoints"}>
+                      <button type="button" aria-label={waitingRuns ? `Activity · ${waitingRuns}` : "Activity"} aria-pressed={shownTab === "activity"} onClick={() => setTab(shownTab === "activity" ? "claude" : "activity")} className={cn("relative ml-auto grid size-7 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-selection", shownTab === "activity" ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground")}>
+                        <HistoryIcon className="size-4" aria-hidden="true" />
+                        {waitingRuns > 0 && <span className="absolute -top-0.5 -right-0.5 grid size-3.5 place-items-center rounded-full bg-claude text-[9px] font-medium text-background tabular-nums">{waitingRuns}</span>}
+                      </button>
+                    </Tooltip>
+                  </div>
+                )}
                 {shownTab === "card" && editor ? (
                   <div className="flex min-h-0 flex-1 flex-col">
                     <div className="min-h-0 flex-1 overflow-y-auto">{editor.content}</div>

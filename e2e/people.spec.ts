@@ -78,8 +78,7 @@ test("the portfolio row says where people stand, and opens the list with each on
 
     // The person says so, where the question is: "it shipped" is drafted to the three of them.
     await page.goto("/#/p/strelva");
-    await page.getByRole("button", { name: /^To look at:/ }).click();
-    const inbox = page.getByRole("region", { name: "Inbox" });
+    const inbox = page.getByRole("region", { name: "Waiting on you" });
     await inbox.getByRole("button", { name: "Looks like csv export may have shipped: say so?" }).click();
     const item = page.getByRole("complementary", { name: "Waiting on you" });
     await expect(item.getByRole("button", { name: "Not yet" })).toBeVisible();
@@ -117,10 +116,9 @@ test("an ask is built from the People list, and its merge drafts 'it shipped' to
     for (const [i, s] of said.entries())
       await gtm.signal.addSignal({ product: "strelva", kind: "inbound", title: "Asks for Slack alerts", evidence: s, sourceName: "Gmail", themes: ["slack alerts"], observedAt: daysAgo(3 - i), entity: { kind: "person", name: ["Gil Hart", "Ivy Moe"][i] ?? "", email: ["gil@agency.test", "ivy@agency.test"][i] ?? "" } });
 
-    // Where asks show: the product's Inbox offers Build it on the ask.
+    // Where asks show: the rail's waiting list offers Build it on the ask.
     await page.goto("/#/p/strelva");
-    await page.getByRole("button", { name: /^To look at:/ }).click();
-    await page.getByRole("region", { name: "Inbox" }).getByRole("button", { name: "2 people asked about slack alerts" }).click();
+    await page.getByRole("region", { name: "Waiting on you" }).getByRole("button", { name: "2 people asked about slack alerts" }).click();
     await expect(page.getByRole("button", { name: "Build it" })).toBeVisible();
     await page.getByRole("button", { name: "Build it" }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: "e2e/.run/ask-inbox.png" });

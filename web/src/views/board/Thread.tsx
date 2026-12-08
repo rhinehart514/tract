@@ -16,6 +16,8 @@ import { ago, api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { costOf } from "../AgentThread";
 import { DRAFT_BOARD } from "../story/plain";
+import { AREA_BG } from "../story/StoryCard";
+import { areaOf } from "@core/shapes.ts";
 
 // Something worth asking right now, in a few words. Picking it sends it to Claude or does it in the app.
 export interface Suggestion {
@@ -244,14 +246,24 @@ function Receipt({ did, arch, busy, onCard, onKeep, onUndo }: { did: Did; arch: 
         </span>
       </div>
       {shown.length > 0 && (
-        <div className="flex flex-wrap gap-1 pl-7">
-          {shown.slice(0, 6).map((id) => (
-            <button key={id} type="button" onClick={() => onCard([id])} className={cn("max-w-[22ch] truncate rounded-[6px] px-1.5 py-0.5 text-[11px] ring-1 outline-none focus-visible:ring-2 focus-visible:ring-selection", did.settled ? "text-muted-foreground ring-border hover:text-foreground" : "text-foreground ring-claude/30 hover:bg-muted")}>
-              {label(id)}
-            </button>
-          ))}
-          {shown.length > 6 && <span className="px-1 text-[11px] text-muted-foreground">+{shown.length - 6}</span>}
-        </div>
+        // Each card it touched is a row: what it is, what happened to it, and a click shows it on the board.
+        <ul className="space-y-px pl-5">
+          {shown.slice(0, 6).map((id) => {
+            const node = arch.nodes.find((x) => x.id === id);
+            const area = node ? areaOf(node) : null;
+            const what = did.added.includes(id) ? "added" : did.changed.includes(id) ? "changed" : "moved";
+            return (
+              <li key={id}>
+                <button type="button" onClick={() => onCard([id])} className="flex w-full items-center gap-2 rounded-[8px] px-2 py-1 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-selection">
+                  <span className={cn("size-1.5 shrink-0 rounded-full", area ? AREA_BG[area] : "bg-border")} aria-hidden="true" />
+                  <span className={cn("min-w-0 flex-1 truncate text-[12px]", did.settled ? "text-muted-foreground" : "text-foreground")}>{label(id)}</span>
+                  <span className="shrink-0 text-[11px] text-muted-foreground">{what}</span>
+                </button>
+              </li>
+            );
+          })}
+          {shown.length > 6 && <li className="px-2 text-[11px] text-muted-foreground">and {shown.length - 6} more</li>}
+        </ul>
       )}
     </div>
   );
@@ -270,6 +282,7 @@ export function Thread({
   onSuggest,
   now,
   pinned,
+  waiting,
   busy,
   onCard,
   onKeepRun,
@@ -293,6 +306,8 @@ export function Thread({
   now: number;
   // Something you opened on purpose that sits above the thread (the bet while you write it).
   pinned?: React.ReactNode;
+  // What waits on you: it leads the thread, right above the conversation, never across an empty gap.
+  waiting?: React.ReactNode;
   busy: boolean;
   onCard: (ids: string[]) => void;
   // Every run a receipt stands for, oldest first.
@@ -400,6 +415,7 @@ export function Thread({
   return (
     <div ref={box} className="min-h-0 flex-1 overflow-y-auto">
       <div className="flex min-h-full flex-col justify-end gap-6 px-4 pt-4 pb-3">
+        {waiting && <div className="-mx-4 -mb-2">{waiting}</div>}
         {pinned}
         {entries.length + sending.length > 0 && (
           <ol aria-label="Thread" className="space-y-6">

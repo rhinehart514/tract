@@ -64,7 +64,8 @@ test.afterAll(() => writeFileSync(FILE, original));
 test("the bet: written in place, counted by hand, tested longer, killed with a reason", async ({ page }) => {
   await page.mouse.click(700, 120);
   // The bet opens when you ask for it: its suggestion in the thread.
-  await page.getByRole("button", { name: "Write the bet" }).first().click();
+  // The thread's suggestion, under the waiting list's row of the same name.
+  await page.getByRole("button", { name: "Write the bet" }).last().click();
   await page.getByLabel("Who", { exact: true }).click();
   await page.keyboard.type("agency owners");
   await page.getByLabel("What", { exact: true }).click();
@@ -112,12 +113,13 @@ test("copy: written on a card, approved, published into the repo", async ({ page
   const target = join(REPO, "content", "hero.md");
   rmSync(target, { force: true });
   await cardNamed(page, "Free website check").first().click();
+  await page.getByRole("region", { name: "Picked: Free website check" }).getByRole("button", { name: "Details" }).click();
   const panel = page.getByRole("complementary", { name: /Free website check/ });
   await panel.getByRole("button", { name: "Add copy" }).click();
   await page.getByRole("menuitem", { name: "Homepage hero" }).click();
   // The right panel: named after the copy's headline once it has one.
   const copy = page.locator("aside[data-canvas-panel]");
-  await expect(copy.getByRole("tab", { name: "Copy" })).toHaveAttribute("aria-selected", "true");
+  await expect(copy.getByLabel("Headline")).toBeVisible();
   await copy.getByLabel("Headline").fill("Know when a client site breaks");
   await copy.getByPlaceholder(/Write it here/).fill("Know the moment a client site breaks. One check, one link.");
   await expect.poll(() => fileHas("Know the moment a client site breaks."), { timeout: 5000 }).toBe(true);
@@ -402,11 +404,10 @@ test("the board's own menu tidies it into frames, then shows each frame's totals
   await expect(page.getByText(/^\d+ cards?$/).first()).toBeVisible({ timeout: 5000 });
 });
 
-test("what waits on you reads in a few words: one row a line in the Inbox, no second checklist", async ({ page }) => {
-  await look(page);
-  const inbox = page.getByRole("region", { name: "Inbox" });
+test("what waits on you reads in a few words: one row a line in the rail, no second checklist", async ({ page }) => {
+  const inbox = page.getByRole("region", { name: "Waiting on you" });
   await expect(inbox).toBeVisible();
-  // Start here owns the first steps: the look pill holds the Inbox and the checks, nothing else.
+  // Start here owns the first steps: the rail leads with what waits, nothing else.
   await expect(page.getByRole("region", { name: "Getting started" })).toBeHidden();
   // Every row is a short label, never a quoted fact or a file path.
   const rows = await inbox.getByRole("listitem").allInnerTexts();
@@ -440,7 +441,7 @@ test("an agent's run from any harness lands live: the run, the feed, a number th
     // It shows without a reload: the numbers strip flags the drop (41 to 22 is more than chance) and says which change came before it.
     await expect(page.getByRole("region", { name: "Numbers" }).getByText(/down 46%, after Codex's change/)).toBeVisible({ timeout: 8000 });
     await expect(page.getByRole("button", { name: /^To look at:/ })).toBeVisible();
-    await page.getByRole("tab", { name: /Activity · 1/ }).click();
+    await page.getByRole("button", { name: /Activity · 1/ }).click();
     const run = page.getByRole("article", { name: "Run by Codex" });
     await expect(run.getByText("“make agents the front door”")).toBeVisible();
     await expect(run.getByText("Added 2")).toBeVisible();
@@ -467,7 +468,7 @@ test("replay steps through the day read-only; checks list what to fix; the trust
   await cardNamed(page, "Guides").first().click();
   await page.keyboard.press("ArrowRight");
   await expect.poll(() => fileHas(/id: guides[\s\S]*?at:\n\s+- \d+/), { timeout: 5000 }).toBe(true);
-  await page.getByRole("tab", { name: /^Activity/ }).click();
+  await page.getByRole("button", { name: /^Activity/ }).click();
   await expect(page.getByRole("region", { name: "Every write" }).getByText(/moved “Guides”/)).toBeVisible({ timeout: 5000 });
   await command(page, "Replay today");
   const replay = page.getByRole("region", { name: "Replay" });
@@ -480,10 +481,12 @@ test("replay steps through the day read-only; checks list what to fix; the trust
   await look(page);
   const checks = page.getByRole("dialog", { name: "To look at" });
   await expect(checks.getByRole("region", { name: "Checks" })).toBeVisible();
-  // The missing bet is said once, as what waits on you, not again as a check.
-  await expect(checks.getByRole("region", { name: "Inbox" }).getByText("Write the bet")).toBeVisible();
+  // The missing bet is said once, as what waits on you in the rail, not again as a check.
   await expect(checks.getByText("No bet written")).toBeHidden();
   await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Back to Claude" }).click();
+  await expect(page.getByRole("region", { name: "Waiting on you" }).getByText("Write the bet")).toBeVisible();
+  await page.getByRole("button", { name: /^Activity/ }).click();
 
   const trust = page.getByRole("switch", { name: "Keep agents' board changes as they land" });
   await expect(trust).not.toBeChecked();
@@ -545,8 +548,7 @@ test("a change to the product's code an agent proposes waits on the person, who 
   try {
     await (tools.propose_code_change as Tool).handler({ product: "strelva", title: "Carry ?ref= through signup", change: "Keep the landing page's ref through the signup form into the account record.", why: "No signup can be traced to a reply today. The bet counts signups.", agent: "claude" });
     // It lands live in the Inbox, and opens as one decision with the person's two choices.
-    await look(page);
-    const inbox = page.getByRole("region", { name: "Inbox" });
+    const inbox = page.getByRole("region", { name: "Waiting on you" });
     await inbox.getByRole("button", { name: /^Carry \?ref= through signup/ }).click({ timeout: 8000 });
     const panel = page.getByRole("complementary", { name: "Waiting on you" });
     await expect(panel.getByText(/merging it is your yes/)).toBeVisible();
@@ -555,7 +557,6 @@ test("a change to the product's code an agent proposes waits on the person, who 
     await expect(panel.getByRole("alert")).toHaveText("Changing the product needs Claude Code on this computer.");
     await panel.getByRole("button", { name: "Let it go" }).click();
     await expect(panel).toBeHidden({ timeout: 5000 });
-    await look(page);
     await expect(inbox.getByRole("button", { name: /Change the product/ })).toBeHidden();
   } finally {
     await gtm.store.run("delete from code_changes where product = 'strelva'");

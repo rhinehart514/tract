@@ -104,7 +104,6 @@ test("copy names {price}, reads filled in, and asks for a fresh look when the pr
     await page.reload();
     await page.getByRole("button", { name: /^One plan/ }).first().click();
     const copy = page.locator("aside[data-canvas-panel]");
-    await copy.getByRole("tab", { name: "Copy" }).click();
     const reads = copy.getByRole("region", { name: "As it reads" });
     await expect(reads.getByText("$59 a month per agency.", { exact: false })).toBeVisible();
     await expect(copy.getByText(/\{price\} changed from “\$49 a month” to “\$59 a month” since you approved it/)).toBeVisible();
@@ -137,7 +136,6 @@ test("a template is approved once, after reading its sample, and a failing item 
     await page.reload();
     await page.getByRole("button", { name: /^A yes for/ }).first().click();
     const copy = page.locator("aside[data-canvas-panel]");
-    await copy.getByRole("tab", { name: "Copy" }).click();
     const panel = copy.getByRole("region", { name: "Approve the template" });
     await expect(panel.getByRole("heading", { name: "Read these 3 of 5 first" })).toBeVisible();
     await expect(panel.getByText("This approves 5 emails to 5 people, each sent from your own account. Sends can't be undone.")).toBeVisible();
