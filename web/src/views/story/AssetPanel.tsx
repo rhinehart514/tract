@@ -11,7 +11,8 @@ import { removedPhrases, swappedPhrases } from "@core/edits.ts";
 import type { AgentRequest, Asset, AssetItem, AssetKind } from "@core/types.ts";
 import { gmailComposeUrl } from "@core/compose.ts";
 import { isWebUrl, tagLinks } from "@core/ref.ts";
-import { CHANNEL_DEFS, type Delivery } from "@core/channels.ts";
+import { CHANNEL_DEFS, copyOut, type Delivery } from "@core/channels.ts";
+import { placesNamed } from "@core/distribution.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -43,7 +44,7 @@ export const assetState = (a: Asset, untrue = false): { text: string; tone: "qui
     : a.items.length
     ? { text: templateState(a.items), tone: a.items.some((i) => i.state === "held") ? "warn" : a.items.every((i) => i.state === "sent") ? "ok" : "quiet" }
     : a.delivered
-    ? { text: a.delivered.via === "gmail" ? "Sent through Gmail drafts" : "Sent", tone: "ok" }
+    ? { text: a.delivered.via === "gmail" ? "Sent through Gmail drafts" : a.kind === "post" ? "Posted" : "Sent", tone: "ok" }
     : a.suggested
     ? { text: "Claude suggests new words", tone: "warn" }
     : a.published && (a.published.hash !== a.hash || (a.published.reads && a.published.reads !== a.reads))
@@ -51,7 +52,7 @@ export const assetState = (a: Asset, untrue = false): { text: string; tone: "qui
       : a.published
         ? { text: `Published to ${a.published.file}`, tone: "ok" }
         : a.approved
-          ? { text: SENT.has(a.kind) ? "Approved, not sent" : "Approved, not published", tone: "ok" }
+          ? { text: a.kind === "post" ? "Approved, not posted" : SENT.has(a.kind) ? "Approved, not sent" : "Approved, not published", tone: "ok" }
           : !a.body.trim()
             ? { text: "Empty", tone: "quiet" }
             : { text: "Draft", tone: "quiet" };
@@ -317,12 +318,12 @@ export function AssetPanel({
     if (confirm !== "delete") return setConfirm("delete");
     api.deleteAsset(product, asset.id).then(onDeleted, (e: Error) => setError(e.message));
   };
-  // Approved words leave with their ref on every link, so what comes back lands here.
-  const out = (text: string) => (approved ? tagLinks(text, asset.id) : text);
+  // Words leave with their ref on every link, approved or not, so what comes back lands here.
+  const out = (text: string) => tagLinks(text, asset.id);
   // The words as they read: every named value ({price}) filled in from this copy's GTM.
   const reads = dirty ? { title, body } : saved.shown;
   const copy = () =>
-    navigator.clipboard.writeText(out([reads.title, reads.body].filter((x) => x.trim()).join("\n\n"))).then(
+    navigator.clipboard.writeText(copyOut(reads, asset.id)).then(
       () => setCopied(true),
       (e: Error) => setError(`Couldn't copy: ${e.message}`),
     );
@@ -330,7 +331,10 @@ export function AssetPanel({
   // in, links carrying the ref (src/core/channels.ts). The window opens inside the click, before the
   // approval lands, so no popup blocker stops it; if the approval fails it closes again. The person
   // still presses Post there: Tract never sends.
-  const deliveries: Delivery[] = asset.kind === "post" && !sent ? CHANNEL_DEFS.post.deliveries({ to: "", subject: "", title: "", body: tagLinks(reads.body, asset.id) }, thread) : [];
+  // Where it's meant for comes from what it's called, as the server's checks read it: a "Show HN" opens
+  // Hacker News with its headline, a Facebook group post opens your groups, a text is copied.
+  const meant = placesNamed("post", [asset.id, reads.title, cardLabel ?? ""]);
+  const deliveries: Delivery[] = asset.kind === "post" && !sent ? CHANNEL_DEFS.post.deliveries({ to: "", subject: "", title: reads.title, body: tagLinks(reads.body, asset.id) }, thread, meant) : [];
   const [posting, setPosting] = useState<string | null>(null);
   const canApprove = !dirty && Boolean(body.trim()) && !factsBlock && !(needsReason && !reason.trim()) && Boolean(verdict);
   const openTo = (d: Delivery) => {
@@ -338,8 +342,8 @@ export function AssetPanel({
     if (!approved && vouch.length && !backedNow && confirm !== "approve") return setConfirm("approve");
     setConfirm(null);
     const text = tagLinks(reads.body, asset.id);
-    // A reply is pasted into the thread: the words go on the clipboard in the same click.
-    if (d.url === thread) void navigator.clipboard?.writeText(text).catch(() => undefined);
+    // A reply, a group post or a story's text is pasted there: the words go on the clipboard in the same click.
+    if (d.paste) void navigator.clipboard?.writeText(text).catch(() => undefined);
     const w = window.open("", "_blank");
     const go = () => {
       if (w) {

@@ -6,7 +6,7 @@
 import type { ChannelId } from "./types.ts";
 
 // Bumped whenever any record changes. A record's own version counts its edits.
-export const INDEX_VERSION = "2026-12-06";
+export const INDEX_VERSION = "2026-12-07";
 
 export interface Sourced {
   // Where the fact can be checked, and the day it was.
@@ -76,6 +76,13 @@ const CHECKED = "2026-12-06";
 const BSKY_LEXICON = "https://github.com/bluesky-social/atproto/blob/main/lexicons/app/bsky/feed/post.json";
 const X_COUNTING = "https://docs.x.com/fundamentals/counting-characters";
 const NNG_READING = "https://www.nngroup.com/articles/how-users-read-on-the-web/";
+// Checked this day: Hacker News, Facebook groups and text messages.
+const LOOKED = "2026-12-07";
+const HN_SHOW = "https://news.ycombinator.com/showhn.html";
+const HN_GUIDELINES = "https://news.ycombinator.com/newsguidelines.html";
+// HN's own submit form sits behind a login; its published Arc source (kept as Anarki) sets the limit.
+const HN_TITLE = "https://github.com/arclanguage/anarki/blob/master/apps/news/news.arc#L1563";
+const SMS_LIMIT = "https://www.twilio.com/docs/glossary/what-sms-character-limit";
 
 export const INDEX: Record<ChannelId, ChannelRecord> = {
   email: {
@@ -143,10 +150,10 @@ export const INDEX: Record<ChannelId, ChannelRecord> = {
   },
   post: {
     id: "post",
-    version: 3,
+    version: 4,
     label: "Post",
-    summary: "A public post or reply: X, Bluesky, Hacker News, LinkedIn or Reddit. Short ones open ready to post.",
-    aka: ["x", "twitter", "tweet", "bluesky", "bsky", "skeet", "hacker news", "hn", "linkedin", "reddit", "reply", "thread", "social"],
+    summary: "A public post, a reply, or words people pass along: X, Bluesky, Hacker News, LinkedIn, Reddit, a Facebook group or a text message. Short ones open ready to post.",
+    aka: ["x", "twitter", "tweet", "bluesky", "bsky", "skeet", "hacker news", "hn", "show hn", "linkedin", "reddit", "facebook", "facebook group", "fb", "sms", "text message", "group text", "reply", "thread", "social"],
     formats: ["plain text", "one link at most"],
     limits: [
       {
@@ -177,11 +184,71 @@ export const INDEX: Record<ChannelId, ChannelRecord> = {
         source: BSKY_LEXICON,
         checkedAt: CHECKED,
       },
+      {
+        id: "hn_title_len",
+        label: "Fits a Hacker News title",
+        measures: "title",
+        max: 80,
+        unit: "chars",
+        basis: "platform",
+        hard: false,
+        where: "Hacker News",
+        names: ["hn", "hacker news", "hackernews", "show hn"],
+        hint: "Hacker News refuses a title over 80 characters.",
+        source: HN_TITLE,
+        checkedAt: LOOKED,
+      },
+      {
+        id: "facebook_len",
+        label: "Fits Facebook",
+        measures: "body",
+        max: 63206,
+        unit: "chars",
+        basis: "platform",
+        hard: false,
+        where: "Facebook group",
+        names: ["facebook", "fb", "facebook group"],
+        hint: "A Facebook post stops at 63,206 characters.",
+        source: "https://www.ayrshare.com/docs/help-center/technical-support/character_limits.md",
+        checkedAt: LOOKED,
+      },
+      {
+        id: "sms_len",
+        label: "Fits one text",
+        measures: "body",
+        max: 160,
+        unit: "chars",
+        basis: "platform",
+        hard: false,
+        where: "Text message",
+        names: ["sms", "text message", "group text", "imessage"],
+        hint: "One text holds 160 plain characters; a longer one goes as several parts of 153.",
+        source: SMS_LIMIT,
+        checkedAt: LOOKED,
+      },
+      {
+        id: "sms_unicode_len",
+        label: "Fits one text",
+        measures: "body",
+        max: 70,
+        unit: "chars",
+        basis: "platform",
+        hard: false,
+        hint: "An emoji, a curly quote or any character outside plain text drops one text to 70 characters, and parts of 67.",
+        source: SMS_LIMIT,
+        checkedAt: LOOKED,
+      },
     ],
     delivery: [
       { label: "Open the thread to reply", link: null },
       { label: "Open X", link: "https://x.com/intent/post?text={text}", fitsLimit: "post_len", source: "https://docs.x.com/x-for-websites/post-button/guides/web-intent", checkedAt: CHECKED },
       { label: "Open Bluesky", link: "https://bsky.app/intent/compose?text={text}", fitsLimit: "bluesky_len", source: "https://docs.bsky.app/docs/advanced-guides/intent-links", checkedAt: CHECKED },
+      // Fills the title and the link; the words go on the clipboard in the same click.
+      { label: "Open Hacker News", link: "https://news.ycombinator.com/submitlink?u={url}&t={title}", fitsLimit: "hn_title_len", source: "https://news.ycombinator.com/bookmarklet.html", checkedAt: LOOKED },
+      // Facebook has no link that fills a group post: the words go on the clipboard and your groups open.
+      { label: "Open your Facebook groups", link: "https://www.facebook.com/groups/feed/", source: "https://www.facebook.com/groups/feed/", checkedAt: LOOKED },
+      // A text goes from your own phone: copy it.
+      { label: "Copy it for a text", link: null },
     ],
     rules: [
       {
@@ -204,6 +271,41 @@ export const INDEX: Record<ChannelId, ChannelRecord> = {
         basis: "platform",
         source: "https://docs.bsky.app/docs/advanced-guides/intent-links",
         checkedAt: CHECKED,
+      },
+      {
+        id: "show-hn",
+        text: "A Show HN is a story whose title begins with \"Show HN\": something you made that people can try now, ideally without a sign-up. Landing pages, sign-up pages and blog posts aren't Show HNs.",
+        basis: "platform",
+        source: HN_SHOW,
+        checkedAt: LOOKED,
+      },
+      {
+        id: "hn-no-asking",
+        text: "On Hacker News, don't ask friends to upvote or comment, and don't dress up a title with capitals, exclamation points or praise.",
+        basis: "platform",
+        source: HN_GUIDELINES,
+        checkedAt: LOOKED,
+      },
+      {
+        id: "facebook-group-approval",
+        text: "A Facebook group's admins can hold every post for approval before members see it, and remove one that breaks a group rule. Read the group's rules before posting.",
+        basis: "platform",
+        source: "https://research.facebook.com/blog/2022/7/post-approvals-in-online-communities/",
+        checkedAt: LOOKED,
+      },
+      {
+        id: "sms-encoding",
+        text: "A text of plain characters holds 160; one emoji or curly quote switches it to 70. A longer text is split into parts of 153 or 67, each sent and billed on its own.",
+        basis: "platform",
+        source: SMS_LIMIT,
+        checkedAt: LOOKED,
+      },
+      {
+        id: "sms-stop",
+        text: "Business texting in the US has to honor STOP (and END, CANCEL, UNSUBSCRIBE, QUIT) and answer HELP; say how to opt out, like \"Reply STOP to opt out\", in the first text.",
+        basis: "platform",
+        source: "https://www.infobip.com/docs/essentials/usa-and-canada-compliance/usa-messaging-content-requirements",
+        checkedAt: LOOKED,
       },
     ],
     bindings: [
@@ -455,7 +557,12 @@ export const xLength = (t: string): number => {
 
 // The places a piece of copy is meant for, from what it's called: its id, title and the card it's on.
 // "launch-x", "Post for X" or a card labelled "Twitter" mean X. Only whole words count.
+// A name of several words ("show hn", "text message") counts when those words come together.
 export const placesNamed = (channel: ChannelId, said: string[]): string[] => {
-  const words = new Set(said.join(" ").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
-  return INDEX[channel].limits.flatMap((l) => (l.where && l.names?.some((n) => words.has(n)) ? [l.where] : []));
+  const flat = ` ${said.join(" ").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).join(" ")} `;
+  return [...new Set(INDEX[channel].limits.flatMap((l) => (l.where && l.names?.some((n) => flat.includes(` ${n} `)) ? [l.where] : [])))];
 };
+
+// Every name a channel or a place goes by ("HN", "Bluesky", "Facebook"): saying where you post
+// isn't a claim about anyone.
+export const channelNames = (): string[] => channelRecords().flatMap((r) => [r.label, ...r.aka, ...r.limits.flatMap((l) => (l.where ? [l.where] : []))]);
