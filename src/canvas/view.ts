@@ -1,6 +1,6 @@
 // What the person is looking at, and one run's review.
 //
-// The view: the app posts its viewport (in board units), selection, mode, layout, page and open card as
+// The view: the app posts its viewport (in board units), selection, mode, layout and open card as
 // they change. The latest per product is kept in Postgres with when it came, so an agent on tract mcp,
 // which runs in its own process, can read it through get_view. Like an agent's presence it's short-lived:
 // older than two minutes means the app isn't open. Nothing here is worth keeping across an import.
@@ -14,7 +14,7 @@ import { foldBoard, type LegacyBoard } from "../core/fold.ts";
 import { countedFit, names, resolveCard, type BoardCard, type CardsInput, type FrameFit, type FrameId, type NamedValueId } from "../core/cards.ts";
 import { renderCitations } from "../core/claimtext.ts";
 import { DEFAULT_FRAME, FRAME_SPECS } from "../core/distribution.ts";
-import { namedValues, type NamedValue } from "../core/offers.ts";
+import { linesOf, namedValues, type NamedValue } from "../core/offers.ts";
 import { ASSET_CHANNEL, isRefKind, type AgentRun, type ArchNode, type Architecture, type Asset, type AssetKind, type CodeChange, type NodeKind, type Offer, type Proposal } from "../core/types.ts";
 import { json, str, type Sql } from "../shared/sql.ts";
 import { diffBoards } from "./activity.ts";
@@ -27,7 +27,6 @@ export const VIEW_LAYOUTS = ["map", "flow", "tree", "list"] as const;
 export const VIEW_FRESH_MS = 2 * 60_000;
 
 export interface BoardView {
-  page: string;
   mode: (typeof VIEW_MODES)[number];
   layout: (typeof VIEW_LAYOUTS)[number];
   // The part of the board in view, in board units, and the zoom it's drawn at.
@@ -181,23 +180,20 @@ const fillIn = (text: string, values: NamedValue[]): string => (/\{[a-z0-9_.-]+\
 export const kindForFrame = (frame: FrameId): AssetKind => (Object.entries(ASSET_CHANNEL).find(([, c]) => c === FRAME_SPECS[frame].channel)?.[0] as AssetKind | undefined) ?? "page";
 export const frameForAsset = (a: Pick<Asset, "kind">, board: Architecture, id: string): FrameId => board.nodes.find((n) => n.kind === "copy" && n.copy === id && n.frame)?.frame ?? DEFAULT_FRAME[ASSET_CHANNEL[a.kind]];
 
-// The offer with one value changed: the product's line, or one GTM's own.
-const withValue = (o: Offer, value: NamedValueId, to: string, gtm: string | null): Offer => {
+// The offer with one value changed.
+const withValue = (o: Offer, value: NamedValueId, to: string): Offer => {
   if (value.startsWith("fact:")) return { ...o, claims: o.claims.map((c) => (c.id === value.slice(5) ? { ...c, text: to } : c)) };
   const key = value as "promise" | "price" | "offer";
-  if (gtm) return { ...o, gtms: o.gtms.map((g) => (g.id === gtm ? { ...g, [key]: to, own: g.own.includes(key) ? g.own : [...g.own, key] } : g)) };
   return key === "promise" ? { ...o, primaryPromise: to } : { ...o, [key]: to };
 };
 
 // Every piece of copy that names the value, read as it is and as it would read after the change.
-export const rippleOf = (o: Offer, assets: Asset[], board: Architecture, value: NamedValueId, to: string, gtm: string | null): Ripple => {
-  const next = withValue(o, value, to, gtm);
+export const rippleOf = (o: Offer, assets: Asset[], board: Architecture, value: NamedValueId, to: string): Ripple => {
+  const next = withValue(o, value, to);
   const copy = assets.flatMap((a) => {
     const raw = `${a.title}\n${a.body}`;
-    const token = value.startsWith("fact:") ? value.slice(5) : value;
-    const hit = gtm ? raw.includes(`{${token}.${gtm}}`) || (names(raw, value) && a.gtm === gtm) : names(raw, value) && !raw.match(new RegExp(`\\{${token}\\.`, "i"));
-    if (!hit) return [];
-    const values = namedValues(next, a.gtm);
+    if (!names(raw, value)) return [];
+    const values = namedValues(next);
     const now = { title: fillIn(a.title, values), body: fillIn(a.body, values) };
     const was = `${a.shown.title}\n${a.shown.body}`.trim();
     const is = `${now.title}\n${now.body}`.trim();
@@ -221,14 +217,12 @@ export const reviewProposal = (p: Proposal, o: Offer, assets: Asset[], board: Ar
   const base = { id: p.id, kind: p.kind, rationale: p.rationale, status: p.status, inbox: `proposal-${p.id}` };
   const carried = isRipple(p.payload.ripple) ? p.payload.ripple : null;
   if (p.kind === "offer") {
-    const gtm = typeof p.payload.gtm === "string" ? p.payload.gtm : null;
-    const here = gtm ? o.gtms.find((g) => g.id === gtm) : null;
-    const current = (k: string): string => (k === "message" ? (here?.promise ?? o.primaryPromise) : k === "price" ? (here?.price ?? o.price) : k === "offer" ? (here?.offer ?? o.offer) : "");
+    const current = (k: string): string => (k === "message" ? o.primaryPromise : k === "price" ? o.price : k === "offer" ? o.offer : "");
     const fields = OFFER_FIELDS.filter((f) => typeof p.payload[f.key] === "string");
     const changes = fields.map((f) => ({ what: f.what, was: current(f.key), now: String(p.payload[f.key]) }));
     const merged: Ripple = { copy: [], facts: [], checks: [] };
-    for (const f of fields) if (f.value) merged.copy.push(...rippleOf(o, assets, board, f.value, String(p.payload[f.key]), gtm).copy);
-    const title = changes.map((c) => `${c.what}${gtm ? ` (${here?.name ?? gtm})` : ""}`).join(", ") || "The offer";
+    for (const f of fields) if (f.value) merged.copy.push(...rippleOf(o, assets, board, f.value, String(p.payload[f.key])).copy);
+    const title = changes.map((c) => c.what).join(", ") || "The offer";
     return { ...base, title, changes, ripple: carried ?? (merged.copy.length ? merged : null) };
   }
   if (p.kind === "claim" || p.kind === "fact") {
@@ -236,7 +230,7 @@ export const reviewProposal = (p: Proposal, o: Offer, assets: Asset[], board: Ar
     const c = [...o.claims, ...o.held].find((x) => x.id === id);
     const text = typeof p.payload.text === "string" ? p.payload.text : null;
     const changes = p.payload.drop ? [{ what: "Fact", was: c?.text ?? id, now: "Dropped" }] : [...(text !== null ? [{ what: "Fact", was: c?.text ?? "", now: text }] : []), ...(typeof p.payload.proof === "string" ? [{ what: "Proof", was: c?.anchor?.raw ?? "", now: p.payload.proof }] : [])];
-    const ripple = carried ?? (text !== null && c ? rippleOf(o, assets, board, `fact:${id}`, text, null) : null);
+    const ripple = carried ?? (text !== null && c ? rippleOf(o, assets, board, `fact:${id}`, text) : null);
     return { ...base, title: c ? `The fact “${c.id}”` : `A new fact, “${id}”`, changes, ripple: ripple && (ripple.copy.length || ripple.facts.length) ? ripple : null };
   }
   if (p.kind === "rule") {
@@ -275,9 +269,8 @@ export const createRunReviews = (db: Sql, ports: ReviewPorts): RunReviews => ({
     const before = priorBoard ? foldBoard(priorBoard) : null;
     const [offer, assets, proposals, changes, now] = await Promise.all([ports.offer(product), ports.assets(product), ports.proposals(product), ports.changes(product), ports.board(product)]);
     // A lens card reads as what it shows; copy that's only a suggestion so far reads as the suggestion.
-    const page = first ? str(first.page) : "";
-    const gtmOffer = offer.gtms.find((g) => g.id === page) ?? { id: page, name: page, promise: offer.primaryPromise, offer: offer.offer, price: offer.price, audiences: offer.audiences, own: [] };
-    const shownAssets = assets.map((a) => (a.shown.title || a.shown.body || !a.suggested ? a : { ...a, shown: { title: fillIn(a.suggested.title, namedValues(offer, a.gtm)), body: fillIn(a.suggested.body, namedValues(offer, a.gtm)) } }));
+    const gtmOffer = linesOf(offer);
+    const shownAssets = assets.map((a) => (a.shown.title || a.shown.body || !a.suggested ? a : { ...a, shown: { title: fillIn(a.suggested.title, namedValues(offer)), body: fillIn(a.suggested.body, namedValues(offer)) } }));
     const lensInput = (b: Architecture): CardsInput => ({ board: b, offer: gtmOffer, claims: [...offer.claims, ...offer.pricingTiers, ...offer.held], assets: shownAssets, readings: {}, results: {}, bet: null });
     const said = (n: ArchNode, b: Architecture): string => (isRefKind(n.kind) ? lensWords(resolveCard(n, lensInput(b))) : wordsOf(n));
     const named = (n: ArchNode | undefined, b: Architecture | null, id: string): string => (n && b && isRefKind(n.kind) ? said(n, b).split("\n")[0] || id : labelOf(n, id));
@@ -309,7 +302,7 @@ export const createRunReviews = (db: Sql, ports: ReviewPorts): RunReviews => ({
     const copy = assets.flatMap((a): ReviewCopy[] => {
       const s = a.suggested;
       if (!s || !ours(s)) return [];
-      const values = namedValues(offer, a.gtm);
+      const values = namedValues(offer);
       const shown = { title: fillIn(s.title, values), body: fillIn(s.body, values) };
       const frame = frameForAsset(a, now, a.id);
       const card = now.nodes.find((n) => n.kind === "copy" && n.copy === a.id)?.id ?? a.card ?? null;

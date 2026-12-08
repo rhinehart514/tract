@@ -9,7 +9,7 @@ import type { StripePrice } from "./stripe.ts";
 import { CHANNEL_DEFS } from "./channels.ts";
 import { citedIds, claimsUsed, mayContradict, untracedFigures } from "./claimtext.ts";
 import { knownOf } from "./checks.ts";
-import { namedValues, type GtmOffer } from "./offers.ts";
+import { namedValues, type OfferLines } from "./offers.ts";
 import { hardcodedValues } from "./ripple.ts";
 import { audienceOf, ruleChecks } from "./rulecheck.ts";
 import { ASSET_CHANNEL, type Architecture, type Asset, type Claim, type Offer } from "./types.ts";
@@ -27,10 +27,10 @@ export interface FlagInput {
   assets: Asset[];
   // Every claim: facts and the held ones.
   claims: Claim[];
-  // The product's offer: its rules, its name, every GTM's lines.
+  // The product's offer: its rules, its name, its lines.
   offer: Offer;
-  // The open GTM's offer.
-  gtm: GtmOffer;
+  // Its lines as copy reads them.
+  gtm: OfferLines;
   // What else backs a figure besides the facts and the offer: readings, results, what buyers said.
   trail?: string[];
   // The cards in the person's view, when the app has said; without it a view check covers the board.
@@ -39,7 +39,7 @@ export interface FlagInput {
   // worked out by the caller. Passed through for the cards in scope.
   priceChecks?: NewFlag[];
   // What Stripe last returned for each price fact (`stripe:price_…`), by the fact's id: the price check
-  // reads the open GTM's {price} against it.
+  // reads the product's {price} against it.
   stripe?: Record<string, StripePrice>;
 }
 
@@ -81,7 +81,6 @@ export const scopeCards = (i: Pick<FlagInput, "board" | "inView">, scope: FlagSc
   return all;
 };
 
-const NAMED_GTM_VALUE = /\{(price|promise|offer)\.([a-z0-9-]+)\}/gi;
 
 // Words on a product's first screen that promise the person gets somewhere: "in 2 minutes", "your first
 // report". Each should rest on an event the product sends when they get there (an `event:` fact), or the
@@ -101,7 +100,6 @@ export const activationPromise = (text: string): string | null => {
 // What a fact's proof failing means, in words: an event says the code stopped sending it.
 const lostWords = (a: Claim["anchor"] | null | undefined, status: "stale" | "removed"): string =>
   a?.kind === "event" ? (status === "stale" ? `the line that sends ${a.event} changed` : `no code sends ${a.event} any more`) : status === "stale" ? "proof changed in the code" : "proof is gone from the code";
-const LINE_WORD = { price: "price", promise: "promise", offer: "offer line" } as const;
 
 export const boardChecks = (i: FlagInput, scope: FlagScope, only: readonly FlagCheck[] = FLAG_CHECKS): NewFlag[] => {
   const want = new Set(only);
@@ -153,13 +151,6 @@ export const boardChecks = (i: FlagInput, scope: FlagScope, only: readonly FlagC
     // -------------------------------------------------------------- coherence
     for (const x of mayContradict(shown, i.claims, [i.offer.name]))
       add({ card: c.id, level: "warn", check: "coherence", says: `${quoted(x.sentence)} may say the opposite of the fact ${quoted(x.claim.text)}.`, cites: [c.id, x.claim.id, a.id] });
-    for (const m of raw.matchAll(NAMED_GTM_VALUE)) {
-      const [token, line = "price", gtm = ""] = m;
-      const mine = a.gtm ?? i.gtm.id;
-      if (gtm === mine || !i.offer.gtms.some((g) => g.id === gtm)) continue;
-      const name = i.offer.gtms.find((g) => g.id === gtm)?.name ?? gtm;
-      add({ card: c.id, level: "warn", check: "coherence", says: `Names ${token}, the ${LINE_WORD[line.toLowerCase() as keyof typeof LINE_WORD]} of the ${name} GTM, not this one's.`, cites: [c.id, a.id] });
-    }
     for (const l of a.lapsed)
       add({ card: c.id, level: "warn", check: "coherence", says: `Approved when {${l.id}} read ${quoted(l.was, 40)}; it reads ${quoted(l.now, 40)} now.`, cites: [c.id, a.id] });
 
@@ -181,9 +172,9 @@ export const boardChecks = (i: FlagInput, scope: FlagScope, only: readonly FlagC
       add({ card: c.id, level: "warn", check: "trail", says: `${quoted(promise, 40)} promises a step, and no event fact backs it: cite the event the product sends when it happens.`, cites: [c.id, a.id] });
   }
 
-  // Two copy cards that read the same value differently: a GTM's own price beside the product's, or a
-  // piece of copy for another GTM. The card that isn't reading the open GTM's value is the one flagged.
-  const here = new Map(namedValues({ ...i.offer, claims: i.claims }, i.gtm.id).map((v) => [v.id, v.text]));
+  // Two copy cards that read the same value differently: a frame's own price beside the product's. The
+  // card that isn't reading the product's value is the one flagged.
+  const here = new Map(namedValues({ ...i.offer, claims: i.claims }).map((v) => [v.id, v.text]));
   const readings = new Map<string, Map<string, CopyCard[]>>();
   for (const c of copyCards)
     for (const v of assetOf(c)?.values ?? []) {
@@ -214,7 +205,7 @@ export const boardChecks = (i: FlagInput, scope: FlagScope, only: readonly FlagC
 
   // ---------------------------------------------------------------- price
   for (const f of i.priceChecks ?? []) add({ ...f, check: "price" });
-  // The open GTM's {price} against the Stripe price its fact rests on: the price card, and every copy card
+  // The product's {price} against the Stripe price its fact rests on: the price card, and every copy card
   // whose words name {price}, carry it.
   const trouble = priceTrouble(i.gtm.price, i.claims, i.stripe ?? {});
   if (trouble) {

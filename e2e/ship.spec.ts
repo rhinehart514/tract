@@ -26,9 +26,7 @@ const stripe = async (cents: number) => {
   if (!r || r.isError) throw new Error(r?.content[0]?.text ?? "no record_price");
 };
 const price = async () => {
-  const o = await gtm.truth.offer(P);
-  const { page } = await gtm.truth.pages(P);
-  return o.gtms.find((g) => g.id === page)?.price;
+  return (await gtm.truth.offer(P)).price;
 };
 const hero = async () => (await gtm.assets.list(P)).find((a) => a.id === "ship-hero");
 

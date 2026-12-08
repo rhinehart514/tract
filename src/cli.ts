@@ -689,7 +689,6 @@ switch (cmd) {
       const row = (await g.portfolioRow(product).catch(() => null))?.row ?? null;
       const n = row?.primary?.value ?? row?.counted?.n ?? row?.bet?.count?.n ?? offer.bet?.count?.n ?? null;
       const board = await g.truth.architecture(product);
-      const { pages, page } = await g.truth.pages(product);
       const label = (id: string | undefined) => board.nodes.find((x) => x.id === id)?.label || id || null;
       out(
         sessionBrief({
@@ -697,7 +696,6 @@ switch (cmd) {
           promise: offer.primaryPromise,
           buyer: offer.audiences.find((a) => a.id === "default")?.who ?? offer.audiences[0]?.who ?? "",
           bet: offer.bet ? { says: offer.bet.says, pass: offer.bet.test?.pass || null, by: offer.bet.test?.by || null, n: row?.uncounted ? null : n } : null,
-          gtm: pages.find((p) => p.id === page)?.name ?? page,
           notes: board.nodes.filter((x) => x.kind === "note").map((x) => ({ label: x.label, by: x.by === "claude" ? "claude" : "you", on: x.on ? label(x.on) : null, act: x.act ?? null })),
           openings: await g.openings(product),
         }),

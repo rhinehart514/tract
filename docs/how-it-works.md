@@ -117,8 +117,8 @@ settings) works the same board, and Tract shows who did what:
   its checks or is out saying something no longer true, facts without proof, links that don't load, live cards with
   no number, empty frames. Agents get the reds back after every board change and from `get_checks`; Ask Claude to
   fix the reds files one ask.
-- Checkpoints and forks. Save the board before a big pass (you, or an agent with `save_checkpoint`) and go back in
-  one click; an agent going back only takes back agents' cards. Fork the GTM to try something wild, then Compare.
+- Going back and forking. Every agent pass is a run you keep or undo as one (adr 0024 cut checkpoints). Fork a
+  frame or race cards side by side to try something wild; Ship the arm that wins.
 - Replay today. Scrub through the day's boards; cards that changed most glow. "Keeps changing" in the Activity tab
   lists cards rewritten four or more times, with Ask why.
 - Numbers under the top bar. Every connected number with its line; a drop of a fifth or more turns red and names
@@ -127,10 +127,10 @@ settings) works the same board, and Tract shows who did what:
 - Keep agents' board changes as they land: a switch in the Activity tab, off until you turn it on. Copy, publishing
   and sending always wait for you. No agent tool can turn it on.
 
-Agents (added by `tract setup`): `{ "tract": { "command": "node", "args": ["<tract>/bin/tract.mjs", "mcp"] } }`. Start: `list_products`, `get_portfolio`, `start_product`, `open_board`, and the prompts `start`, `ship` and `status`. Read: `get_offer`, `get_signals`, `get_coherence_alerts`,
+Agents (added by `tract setup`): `{ "tract": { "command": "node", "args": ["<tract>/bin/tract.mjs", "mcp"] } }`. Start: `list_products`, `get_portfolio`, `start_product`, `open_board`, and the prompts `start`, `ship` and `status`. Read: `get_offer`, `get_signals`,
 `get_architecture`, `get_assets`, `get_channels`, `get_channel` (the distribution index, typed output), `get_subjects` (audiences, rivals, partners, channels and markets, each once, with the cards, rules and claims on it; typed). Safe writes: `add_signal` (something seen that matters), `suggest_asset` (copy, including replies, waiting for a yes),
-`propose_offer_change`, `propose_rule`, `propose_same_subject` (two subjects are one thing; a person folds them), `propose_fact_change` (new words, a new proof or dropping a fact the code moved; a person accepts it), `propose_architecture` (changes the board; undoable, never a person's cards; answers with the checks it left), `link_evidence`, `record_reading`, `write_brief`, `resolve_agent_request`.
-Working fast: `begin_run`, `get_activity` (since an id), `get_runs`, `get_checks`, `save_checkpoint`, `list_checkpoints`, `restore_checkpoint` (agents' cards only), `fork_gtm`. The server's instructions tell every harness this loop.
+`propose_offer_change`, `propose_rule`, `propose_same_subject` (two subjects are one thing; a person folds them), `propose_claim_change` (new words, a new proof, a new fact or dropping one; a person accepts it), `propose_architecture` (changes the board; undoable, never a person's cards; answers with the checks it left), `link_evidence`, `record_reading`, `write_brief`, `resolve_agent_request`.
+Working fast: `begin_run`, `get_activity` (since an id), `get_runs`, `get_checks`, `get_view`, `place_cards`, `bind_card`, `fork_cards`, `check_board`, `flag_cards`. The server's instructions tell every harness this loop.
 Never exposed: approve, override, commit, confirm, send.
 
 The app works like a design tool (pen.dev, Figma). A product's `.tract` file holds its GTMs the way a design

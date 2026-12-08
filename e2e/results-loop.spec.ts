@@ -168,13 +168,13 @@ test("ship a new promise, put it live, race B against it, read hourly, and keep 
 
   // At 390px, the same decision with both ways out.
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(call.getByRole("button", { name: "Keep B" })).toBeVisible();
+  await expect(call.getByRole("button", { name: "Keep B", exact: true })).toBeVisible();
   await expect(call.getByRole("button", { name: "Not yet" })).toBeVisible();
   await shoot(page, "results-home-keep-b-phone");
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // Keep B: held a moment with Undo, then the race ends with B kept.
-  await call.getByRole("button", { name: "Keep B" }).click();
+  await call.getByRole("button", { name: "Keep B", exact: true }).click();
   await expect.poll(async () => (await gtm.truth.architecture(P)).nodes.some((n) => n.race?.race === race), { timeout: 15_000 }).toBe(false);
   expect((await gtm.assets.list(P)).some((a) => a.id === "loop-hero-b")).toBe(true);
 });

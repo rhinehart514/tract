@@ -14,7 +14,9 @@ export interface Migration {
 
 // The tables whose rows a person or agent wrote. The SQLite import copies exactly these, in this
 // order (referenced tables first), and the export writes them back.
-const FIRST = [
+// Migration 1's tables, as it shipped: its change triggers are made for each. Some were dropped later
+// (migration 20), so they're no longer in TABLES.
+const MIGRATION_1 = [
   "meta",
   "products",
   "truth_claims_seen",
@@ -40,6 +42,29 @@ const FIRST = [
   "checkpoints",
   "product_settings",
 ] as const;
+const FIRST = [
+  "meta",
+  "products",
+  "truth_claims_seen",
+  "truth_proposals",
+  "arch_evidence",
+  "entities",
+  "evidence",
+  "evidence_seen",
+  "signals",
+  "signal_readings",
+  "connector_grants",
+  "signal_outcomes",
+  "signal_pulls",
+  "page_checks",
+  "surface_previews",
+  "agent_requests",
+  "domain_events",
+  "clicks",
+  "activity",
+  "agent_runs",
+  "product_settings",
+] as const;
 // Moved into the store later, so not part of migration 1's change triggers (their own migration adds
 // theirs). The import and export copy these after the rest.
 const LATER = ["board_history"] as const;
@@ -56,13 +81,10 @@ export const IDENTITY: readonly Table[] = [
   "signal_readings",
   "signal_outcomes",
   "signal_pulls",
-  "canvas_alerts",
   "agent_requests",
   "domain_events",
-  "runs",
   "clicks",
   "activity",
-  "checkpoints",
   "board_history",
 ];
 
@@ -179,7 +201,7 @@ create table product_settings (product text not null, key text not null, value t
 -- Every commit that changes a table says which one, so the app's live feed never polls.
 create function tract_changed() returns trigger language plpgsql as $$ begin perform pg_notify('tract_changes', TG_TABLE_NAME); return null; end $$;
 do $$ declare t text; begin
-  foreach t in array array[${FIRST.map((t) => `'${t}'`).join(", ")}] loop
+  foreach t in array array[${MIGRATION_1.map((t) => `'${t}'`).join(", ")}] loop
     execute format('create trigger %I after insert or update or delete on %I for each statement execute function tract_changed()', t || '_changed', t);
   end loop;
 end $$;
@@ -382,6 +404,18 @@ alter table signal_outcomes add column if not exists removed_by text;
 alter table board_history add column if not exists frames text not null default '[]';
 `;
 
+// The cuts of docs/adr/0024: board checkpoints (runs and undo go back), stored alerts (flags hold what
+// a check found; copy out that says a fact's old words is a flag Tract pins), the old log of agent runs
+// (agent_runs and board_history are what get_runs reads), embeddings, which nothing ever used, and
+// where board widgets were dragged to (they lay out beside the board now).
+const CUTS = `
+drop table if exists checkpoints;
+drop table if exists canvas_alerts;
+drop table if exists runs;
+drop table if exists embeddings;
+delete from product_settings where key = 'things-layout';
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -402,4 +436,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 17, name: "stripe price scheme", sql: STRIPE_PRICE_SCHEME },
   { version: 18, name: "copy live", sql: COPY_LIVE },
   { version: 19, name: "trust", sql: TRUST },
+  { version: 20, name: "cuts", sql: CUTS },
 ];

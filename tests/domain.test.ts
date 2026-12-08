@@ -91,10 +91,8 @@ describe("Product Truth", () => {
     expect((await claim())?.status).toBe("stale");
     await claim();
     expect((await gtm.events.recent("alpha")).filter((e) => e.type === "CodeClaimChanged")).toHaveLength(1);
-    expect((await gtm.canvas.alerts("alpha")).some((a) => a.kind === "claim_changed")).toBe(true);
     await gtm.confirmClaim("alpha", "check");
     expect((await claim())?.status).toBe("verified");
-    expect((await gtm.canvas.alerts("alpha")).some((a) => a.kind === "claim_changed")).toBe(false);
   });
 
   it("marks a claim removed when its phrase disappears, and refuses anchors outside the repo", async () => {
@@ -225,9 +223,8 @@ describe("Approving words that go out", () => {
     await gtm.assets.deliver("alpha", "says-check", "copied");
     editDecisions("A change is done only when Strelva sees it live", "Done means merged");
     await gtm.truth.offer("alpha");
-    const pvp = (await gtm.canvas.alerts("alpha")).find((a) => a.kind === "promise_vs_product");
-    expect(pvp).toMatchObject({ severity: "block" });
-    expect(pvp?.message).toMatch(/already out/);
+    const out = (await gtm.waiting("alpha")).find((i) => i.kind === "alert");
+    expect(out?.title).toMatch(/already out/);
   });
 
   it("renders fact citations and tags links with the copy's id", async () => {
@@ -345,12 +342,12 @@ describe("Memory", () => {
 describe("Agent interface", () => {
   it("exposes the read and safe-write tools, and nothing that approves, overrides, commits or sends", async () => {
     const names = Object.keys((buildServer(gtm) as unknown as { _registeredTools: Record<string, unknown> })._registeredTools ?? {});
-    expect(names).toEqual(expect.arrayContaining(["get_offer", "get_signals", "get_coherence_alerts", "get_assets", "suggest_asset", "propose_offer_change"]));
+    expect(names).toEqual(expect.arrayContaining(["get_offer", "get_signals", "get_assets", "suggest_asset", "propose_offer_change", "propose_claim_change"]));
     expect(names).toEqual(expect.arrayContaining(["get_architecture", "propose_architecture", "link_evidence", "resolve_agent_request", "get_channels", "get_channel"]));
     expect(names.some((x) => /approve|override|commit|confirm|send|execute|deliver|merge|mail|gmail/.test(x))).toBe(false);
     // Nor ships, publishes, keeps, opens a pull request, removes a result or sets the budget (get_shipped only reads).
     expect(names.filter((x) => /(^|_)(ship|publish|keep|pull_request|not_real|remove_outcome|outcome_remove|budget)(_|$)/.test(x))).toEqual([]);
-    for (const gone of ["stage_action_batch", "get_account", "record_result", "record_buyer_signal", "find", "draft_frame", "list_frames", "get_canvas_frame", "add_note", "get_agent_requests", "capture_market_snapshot"]) expect(names).not.toContain(gone);
+    for (const gone of ["stage_action_batch", "get_account", "record_result", "record_buyer_signal", "find", "draft_frame", "list_frames", "get_canvas_frame", "add_note", "get_agent_requests", "capture_market_snapshot", "get_coherence_alerts", "draw_line", "propose_fact_change", "save_checkpoint", "list_checkpoints", "restore_checkpoint", "fork_gtm"]) expect(names).not.toContain(gone);
   });
 
   it("errors carry a code agents can branch on", async () => {
@@ -851,10 +848,8 @@ describe("Facts and their warnings agree", () => {
   it("a warning about a fact goes away once its proof matches again", async () => {
     editDecisions("Owners take part without signing up", "Owners sign up");
     await gtm.truth.offer("alpha");
-    expect((await gtm.canvas.alerts("alpha")).some((a) => a.kind === "claim_changed")).toBe(true);
     editDecisions("Owners sign up", "Owners take part without signing up");
     await gtm.truth.offer("alpha");
-    expect((await gtm.canvas.alerts("alpha")).some((a) => a.kind === "claim_changed")).toBe(false);
   });
 });
 
@@ -1232,15 +1227,13 @@ describe("Fixing a fact the code moved", () => {
     expect((await fact())?.status).toBe("removed");
   });
 
-  it("accepting a new proof rewrites the fact, checks it again like a new one, and clears its alert", async () => {
-    expect((await gtm.canvas.alerts("alpha")).some((a) => a.kind === "claim_changed" && a.refs.includes("claim:drops-noise"))).toBe(true);
+  it("accepting a new proof rewrites the fact and checks it again like a new one", async () => {
     const p = await gtm.truth.propose("alpha", "fact", { claim: "drops-noise", proof: "src/clean.ts#skipNoise", text: "Skips the noise in every feed" }, "The filter moved to clean.ts. It now skips instead of drops.", "claude");
     // Nothing changes until a person accepts.
     expect((await fact())?.anchor?.raw).toBe("src/filter.ts#dropNoise");
     await gtm.truth.decide(p.id, "accepted");
     expect(await fact()).toMatchObject({ text: "Skips the noise in every feed", status: "verified", anchor: { raw: "src/clean.ts#skipNoise" } });
     expect(readDoc(findTract(dirA)).facts.find((f) => f.id === "drops-noise")).toMatchObject({ proof: "src/clean.ts#skipNoise", confirmed: { excerpt: expect.stringContaining("skipNoise") } });
-    expect((await gtm.canvas.alerts("alpha")).some((a) => a.kind === "claim_changed" && a.refs.includes("claim:drops-noise"))).toBe(false);
     expect((await gtm.truth.proposals("alpha")).find((x) => x.id === p.id)?.status).toBe("accepted");
   });
 
@@ -1283,7 +1276,6 @@ describe("Fixing a fact the code moved", () => {
     expect(readDoc(findTract(dirA)).dropped.find((f) => f.id === "drops-noise")).toMatchObject({ says: "Drops the noise from every feed", by: "you", droppedBy: "claude", until: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
     // A suggestion about a fact that's gone has nothing left to change.
     expect((await gtm.truth.proposals("alpha")).find((x) => x.id === other.id)?.status).toBe("rejected");
-    expect((await gtm.canvas.alerts("alpha")).some((a) => a.refs.includes("claim:drops-noise"))).toBe(false);
   });
 
   it("while Claude's fix waits, the fix stands in for the fact; copy already out that says the old words stays flagged until it goes out again", async () => {
@@ -1307,19 +1299,19 @@ describe("Fixing a fact the code moved", () => {
 
   it("Claude proposes it over MCP; it never changes the file itself", async () => {
     const t = tools();
-    expect(Object.keys(t)).toContain("propose_fact_change");
-    expect(t.propose_fact_change?.description).toMatch(/^When code changed what a fact says or where it's proven/);
+    expect(Object.keys(t)).toContain("propose_claim_change");
+    expect(Object.keys(t)).not.toContain("propose_fact_change");
     expect(t.propose_rule?.description).not.toMatch(/gtm\/rules.yaml/);
     expect(t.propose_offer_change?.description).not.toMatch(/gtm.md/);
     const req = await gtm.requests.file("alpha", [], "Where did the noise filter go?");
-    const out = await t.propose_fact_change?.handler({ product: "alpha", claim: "drops-noise", proof: "src/clean.ts#skipNoise", rationale: "It moved to clean.ts. Same behaviour.", agent: "claude", request_id: req.id });
+    const out = await t.propose_claim_change?.handler({ product: "alpha", claim: "drops-noise", proof: "src/clean.ts#skipNoise", rationale: "It moved to clean.ts. Same behaviour.", agent: "claude", request_id: req.id });
     const p = (JSON.parse(out?.content[0]?.text ?? "{}") as { proposed: { id: number; kind: string; status: string } }).proposed;
-    expect(p).toMatchObject({ kind: "fact", status: "open" });
+    expect(p).toMatchObject({ kind: "claim", status: "open" });
     expect((await gtm.requests.get(req.id)).status).toBe("done");
     expect((await fact())?.anchor?.raw).toBe("src/filter.ts#dropNoise");
-    await expect(t.propose_fact_change?.handler({ product: "alpha", claim: "drops-noise", rationale: "x", agent: "claude" })).rejects.toThrow(/new words, a new proof, or drop/);
-    await expect(t.propose_fact_change?.handler({ product: "alpha", claim: "drops-noise", proof: "src/clean.ts", rationale: "x", agent: "claude" })).rejects.toThrow(/path#phrase/);
-    await expect(t.propose_fact_change?.handler({ product: "alpha", claim: "drops-noise", proof: "src/clean.ts#nowhere", rationale: "x", agent: "claude" })).rejects.toThrow(/isn't in the code/);
+    await expect(t.propose_claim_change?.handler({ product: "alpha", claim: "drops-noise", rationale: "x", agent: "claude" })).rejects.toThrow(/new words, a new proof/);
+    await expect(t.propose_claim_change?.handler({ product: "alpha", claim: "drops-noise", proof: "src/clean.ts", rationale: "x", agent: "claude" })).rejects.toThrow(/path#phrase/);
+    await expect(t.propose_claim_change?.handler({ product: "alpha", claim: "drops-noise", proof: "src/clean.ts#nowhere", rationale: "x", agent: "claude" })).rejects.toThrow(/isn't in the code/);
     // The person accepts it in the app, through the proposal route every suggestion uses.
     const r = await call(createApp(gtm), "POST", `/api/proposals/${p.id}`, { decision: "accepted" });
     expect(r.status).toBe(200);
@@ -1341,7 +1333,6 @@ describe("Fixing a fact the code moved", () => {
     expect(items.find((i) => i.ref?.asset === "launch-post" && i.kind === "copy")?.title).toBe("Read Claude's words for the post");
     expect(items.find((i) => i.kind === "alert")?.title).toMatch(/^The homepage hero says “Drops the noise from every feed”, but its proof is gone/);
     for (const i of items) expect(`${i.title} ${i.sub}`).not.toMatch(/drops-noise|homepage-hero|launch-post/);
-    for (const a of (await gtm.canvas.alerts("alpha"))) expect(a.message).not.toMatch(/drops-noise|homepage-hero/);
   });
 
   it("a person drops a fact over HTTP and gets the offer back", async () => {

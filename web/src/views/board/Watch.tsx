@@ -2,8 +2,8 @@
 //   ChecksPill / ChecksPanel  the GTM's checks, like CI: one status, each red saying what and where
 //   NumbersStrip              every connected number under the top bar, a real drop flagged with the change before it
 //   ActivityPanel             the Activity tab: runs waiting on you (keep or undo each as one), cards
-//                             that keep changing, asks in flight, every write as it lands, checkpoints,
-//                             and the trust switch
+//                             that keep changing, asks in flight, every write as it lands, and the
+//                             trust switch
 //   ReplayBar                 scrub through the day's boards
 //   useNotify                 a system notification when an ask finishes or something new waits, while you're away
 
@@ -293,10 +293,7 @@ export function ActivityPanel({
   onCard,
   onKeepRun,
   onUndoRun,
-  checkpoints = false,
   onTrust,
-  onSaveCheckpoint,
-  onRestoreCheckpoint,
   onAsk,
   onHistory,
   busy,
@@ -306,11 +303,7 @@ export function ActivityPanel({
   onCard: (ids: string[]) => void;
   onKeepRun: (run: string) => void;
   onUndoRun: (run: string) => void;
-  // Checkpoints show only when asked for (⌘K: Checkpoints), with the name box ready; replay is ⌘K's too.
-  checkpoints?: boolean;
   onTrust: (on: boolean) => void;
-  onSaveCheckpoint: (name: string) => void;
-  onRestoreCheckpoint: (id: number, name: string) => void;
   onAsk: (cards: string[], instruction: string, asked: string) => void;
   onHistory: () => void;
   busy: boolean;
@@ -330,7 +323,6 @@ export function ActivityPanel({
     .sort((a, b) => b[1] - a[1])
     .slice(0, 3);
   const asks = ws.requests.filter((r) => r.status === "open" || r.status === "running");
-  const [naming, setNaming] = useState<string | null>(checkpoints ? "" : null);
   return (
     <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
       <div className="flex items-center gap-2">
@@ -441,52 +433,6 @@ export function ActivityPanel({
                   {r.agent}: {r.prompt ? `“${r.prompt}”` : `${r.lines.length} write${r.lines.length === 1 ? "" : "s"}`}
                 </span>
                 <span>{r.settled && r.changes.length ? "kept" : ""}</span>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
-
-      {checkpoints && (
-        <Section
-          title="Checkpoints"
-          aside={
-            naming === null && (
-              <button type="button" onClick={() => setNaming("")} className="text-xs font-medium text-foreground outline-none hover:underline focus-visible:underline">
-                Save one
-              </button>
-            )
-          }
-        >
-          {ws.checkpoints.length === 0 && naming === null && <p className="text-sm text-muted-foreground">None yet. A checkpoint is the board as it is, to come back to in one click.</p>}
-          {naming !== null && (
-            <form
-              className="flex items-center gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                onSaveCheckpoint(naming);
-                setNaming(null);
-              }}
-            >
-              <input autoFocus value={naming} onChange={(e) => setNaming(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setNaming(null)} placeholder="Before the pricing blitz" aria-label="Checkpoint name" className="h-8 min-w-0 flex-1 rounded-tile bg-background px-2.5 text-sm ring-1 ring-border outline-none focus:ring-selection" />
-              <Button size="sm" type="submit">
-                Save
-              </Button>
-            </form>
-          )}
-          <ul className="space-y-px">
-            {ws.checkpoints.map((c) => (
-              <li key={c.id} className="flex items-center gap-2 rounded-item px-2 py-1.5 text-sm hover:bg-muted">
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-foreground">{c.name}</span>
-                  <span className="block text-xs text-muted-foreground">
-                    {c.by === "you" ? "" : `${c.by} · `}
-                    {plural(c.cards, "card")} · {time(c.at)}
-                  </span>
-                </span>
-                <button type="button" onClick={() => onRestoreCheckpoint(c.id, c.name)} className="shrink-0 text-xs font-medium text-foreground outline-none hover:underline focus-visible:underline">
-                  Go back
-                </button>
               </li>
             ))}
           </ul>

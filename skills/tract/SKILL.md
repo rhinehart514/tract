@@ -36,4 +36,4 @@ drafting everything. If you can't run the prompt, do the same by hand:
 You propose; the person decides. You can't approve copy, confirm facts, set the bet or send anything,
 and Tract never sends: copy waits for the person's yes in the app. Don't edit the `.tract` file by hand;
 change it through the tract tools. If a commit is blocked by `tract check`, a fact's proof changed:
-tell the person which fact, and propose new words or a new proof with `propose_fact_change`.
+tell the person which fact, and propose new words or a new proof with `propose_claim_change`.

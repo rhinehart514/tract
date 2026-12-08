@@ -11,7 +11,7 @@ import { countedFit, resolveCards } from "../src/core/cards.ts";
 import { CHANNEL_DEFS } from "../src/core/channels.ts";
 import { FRAME_SPECS, FRAMES, INDEX } from "../src/core/distribution.ts";
 import { activationPromise, boardChecks, type FlagInput } from "../src/core/flagchecks.ts";
-import type { GtmOffer } from "../src/core/offers.ts";
+import type { OfferLines } from "../src/core/offers.ts";
 import { proofPage } from "../src/core/proof.ts";
 import type { Anchor, ArchNode, Architecture, Asset, Claim, Offer } from "../src/core/types.ts";
 import { memoryStore } from "../src/shared/store.ts";
@@ -145,12 +145,12 @@ describe("the proof page says where an event is sent", () => {
 // ------------------------------------------------------------------ checks
 
 const asset = (over: Partial<Asset> & { id: string }): Asset => ({
-  kind: "hero", card: null, title: "", body: "", file: null, approved: null, published: null, suggested: null, hash: "h", to: null, replies: [], delivered: null, gtm: null,
+  kind: "hero", card: null, title: "", body: "", file: null, approved: null, published: null, suggested: null, hash: "h", to: null, replies: [], delivered: null,
   shown: { title: over.title ?? "", body: over.body ?? "" }, reads: "r", values: [], lapsed: [], items: [], template: null, pr: null, ...over,
 });
 const eventClaim = (id: string, status: Claim["status"], file = "src/app/onboarding.tsx:2"): Claim => ({ id, text: "People connect their first site", anchor: { kind: "event", raw: `event:${id}`, event: "site_connected", file }, status, confirmedExcerpt: "x", currentExcerpt: "x" });
-const gtm0: GtmOffer = { id: "production", name: "Main", promise: "Undo any change your agent makes", offer: "One plan", price: "$19 a month", audiences: [], own: [] };
-const offer: Offer = { product: "alpha", name: "Alpha", primaryPromise: gtm0.promise, pillars: [], audiences: [], offer: gtm0.offer, price: gtm0.price, disqualifiers: [], gtms: [gtm0], claims: [], pricingTiers: [], held: [], rules: [], bet: null, version: "v", dir: "/x" };
+const gtm0: OfferLines = { promise: "Undo any change your agent makes", offer: "One plan", price: "$19 a month", audiences: [] };
+const offer: Offer = { product: "alpha", name: "Alpha", primaryPromise: gtm0.promise, pillars: [], audiences: [], offer: gtm0.offer, price: gtm0.price, disqualifiers: [], claims: [], pricingTiers: [], held: [], rules: [], bet: null, version: "v", dir: "/x" };
 const node = (id: string, over: Partial<ArchNode>): ArchNode => ({ id, kind: "note", label: id, on: "f1", at: [0, 0], ...over });
 const inputOf = (nodes: ArchNode[], assets: Asset[], claims: Claim[]): FlagInput => {
   const board: Architecture = { nodes, frames: [{ id: "f1", label: "Seam", at: [-10, -10], size: [900, 900] }] };

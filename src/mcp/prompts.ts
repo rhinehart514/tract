@@ -35,7 +35,7 @@ export const THINK_STEPS = [
   "Think with me on this product's board.",
   "1. Call list_products to find the product for this repo, then begin_run with \"Think on the board\", get_architecture and get_openings.",
   "2. Openings first: an ask in get_openings that an unsaid fact already answers. For each (at most three), comment_on_board on the card or frame where it should be said, saying the opening in one short sentence, with an act like \"Say it on the homepage\".",
-  "3. Then conflicts: copy against a fact, the promise against what people ask, the bet against the numbers. draw_line kind conflicts with says naming the disagreement: it files a flag on the card. At most three.",
+  "3. Then conflicts: copy against a fact, the promise against what people ask, the bet against the numbers. flag_cards on the card, citing both sides, saying the disagreement. At most three.",
   "4. Then drift: commits in work that serve nothing on the board or the bet. comment_on_board on the nearest card or frame asking whether it's new work for the bet or a detour, with act \"Make it a value\" or \"Park it\". At most two.",
   "5. My comments in loose: when several on one card say one thing, group_notes; otherwise answer one with comment_on_board on it.",
   "Call show_working as you move between steps so I see where you are. Never invent asks, facts or numbers.",

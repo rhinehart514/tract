@@ -7,7 +7,7 @@
 // same agent within a while of each other fall into the same run when nobody named one. A run is
 // judged, kept or undone as one.
 
-import type { ActivityEntry, ActivityKind, AgentRun, Architecture, ArchNode, BoardChange, Checkpoint, Snapshot } from "../core/types.ts";
+import type { ActivityEntry, ActivityKind, AgentRun, Architecture, ArchNode, BoardChange, Snapshot } from "../core/types.ts";
 import { json, num, str, type Row, type Sql } from "../shared/sql.ts";
 import { unquote } from "../core/claimtext.ts";
 import { foldBoard, type LegacyBoard } from "../core/fold.ts";
@@ -124,9 +124,6 @@ export interface Activity {
   beginRun(product: string, agent: string, prompt: string): Promise<string>;
   run(product: string, agent: string, current: string | null): Promise<string>;
   runs(product: string, history: BoardChange[], limit?: number): Promise<AgentRun[]>;
-  saveCheckpoint(product: string, page: string, name: string, by: string, board: Architecture): Promise<Checkpoint>;
-  checkpoints(product: string): Promise<Checkpoint[]>;
-  checkpoint(product: string, idOrName: number | string): Promise<Checkpoint & { board: Architecture }>;
   setting(product: string, key: string): Promise<string | null>;
   // Every setting whose key starts with `prefix`, in one read.
   settings(product: string, prefix: string): Promise<Map<string, string>>;
@@ -170,11 +167,6 @@ export const createActivity = (db: Sql): Activity => {
       if (id % 50 === 0) await db.run("delete from activity where product = ? and id <= (select id from activity where product = ? order by id desc limit 1 offset ?)", product, product, KEEP_ROWS);
       return { id, page: e.page ?? "", at, who: e.who, kind: e.kind, said: e.said, cards: e.cards ?? [], run: e.run ?? null };
     });
-
-  const checkpointOf = (r: Row): Checkpoint & { board: Architecture } => {
-    const board = foldBoard(json<LegacyBoard>(r.board, { nodes: [] }));
-    return { id: num(r.id), page: str(r.page), name: str(r.name), by: str(r.by), at: str(r.at), cards: board.nodes.length, board };
-  };
 
   const beginRun: Activity["beginRun"] = async (product, agent, prompt) => {
     const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -262,23 +254,6 @@ export const createActivity = (db: Sql): Activity => {
         if (run.lines.length || run.changes.length) out.push(run);
       }
       return out;
-    },
-    async saveCheckpoint(product, page, name, by, board) {
-      const at = now();
-      const n = name.trim() || `Checkpoint ${new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
-      const made = await db.one("insert into checkpoints (product, page, name, by, at, board) values (?, ?, ?, ?, ?, ?) returning id", product, page, n, by, at, JSON.stringify(board));
-      await record(product, { page, who: by, kind: "checkpoint", said: `Saved a checkpoint, “${n}”` });
-      return { id: num(made?.id), page, name: n, by, at, cards: board.nodes.length };
-    },
-    checkpoints: async (product) =>
-      (await db.all("select * from checkpoints where product = ? order by id desc limit 50", product)).map((r) => {
-        const c = checkpointOf(r);
-        return { id: c.id, page: c.page, name: c.name, by: c.by, at: c.at, cards: c.cards };
-      }),
-    async checkpoint(product, idOrName) {
-      const r = typeof idOrName === "number" ? await db.one("select * from checkpoints where product = ? and id = ?", product, idOrName) : await db.one("select * from checkpoints where product = ? and lower(name) = lower(?) order by id desc limit 1", product, idOrName);
-      if (!r) throw new Error(`No checkpoint ${typeof idOrName === "number" ? `#${idOrName}` : `“${idOrName}”`}. list_checkpoints says which there are.`);
-      return checkpointOf(r);
     },
     settings: async (product, prefix) => new Map((await db.all("select key, value from product_settings where product = ? and key like ?", product, `${prefix}%`)).map((r) => [str(r.key), str(r.value)])),
     setting: async (product, key) => {

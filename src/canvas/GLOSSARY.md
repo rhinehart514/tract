@@ -11,8 +11,9 @@ _Avoid_: frame, draft (as a thing), move, campaign
 **Override**:
 A person's recorded reason for approving copy past a word or length limit. A fact the code doesn't back can never be overridden.
 
-**Coherence alert**:
-A finding that something said no longer agrees: a fact whose proof changed in the code, or copy that states a fact the code no longer backs.
+**Flag**:
+What a check found, or an agent's judgment, pinned to the card (or copy) it's about: a fact whose proof moved, copy that states a fact the code no longer backs, two frames saying one value two ways. Stored alerts folded into flags (docs/adr/0024).
+_Avoid_: alert, coherence alert
 
 **Gate**:
 Everything that waits on a person for one product, most pressing first: a call on the bet, the bet itself, copy to read, send or publish, a fact nothing proves, something someone said, a rule Claude proposes, Claude's advice. Nothing outside the gate asks for a click.

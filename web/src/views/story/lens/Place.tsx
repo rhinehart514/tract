@@ -27,8 +27,8 @@ function Row({ name, line, onPick, label }: { name: string; line: string; onPick
   );
 }
 
-export function PlaceValue({ ws, offer, onPlace }: { ws: Workspace; offer: Offer | null; onPlace: (p: Placed) => void }) {
-  const page = ws.pages.find((p) => p.id === ws.page)?.offer;
+export function PlaceValue({ offer, onPlace }: { offer: Offer | null; onPlace: (p: Placed) => void }) {
+  const page = offer ? { promise: offer.primaryPromise, price: offer.price, offer: offer.offer } : null;
   const lines: { v: NamedValueId; name: string }[] = [
     { v: "promise", name: "Promise" },
     { v: "price", name: "Price" },
@@ -125,7 +125,7 @@ export function PlacePanel({ placing, ws, offer, onPlace, onCancel }: { placing:
         onCancel();
       }}
     >
-      {placing.kind === "named" ? <PlaceValue ws={ws} offer={offer} onPlace={onPlace} /> : <PlaceCopy ws={ws} onPlace={onPlace} />}
+      {placing.kind === "named" ? <PlaceValue offer={offer} onPlace={onPlace} /> : <PlaceCopy ws={ws} onPlace={onPlace} />}
     </div>
   );
 }

@@ -119,14 +119,6 @@ describe("supersede, never overwrite", () => {
     expect(readDoc(file()).facts.find((x) => x.id === c)?.was).toBeUndefined();
   });
 
-  it("propose_fact_change still works and supersedes too", async () => {
-    const c = id();
-    const out = await tools(gtm).propose_fact_change?.handler({ product: "alpha", claim: c, text: "Owners say yes before anything goes live", rationale: "Plainer.", agent: "claude" });
-    const p = (JSON.parse(out?.content[0]?.text ?? "{}") as { proposed: { id: number; kind: string } }).proposed;
-    expect(p.kind).toBe("fact");
-    await gtm.truth.decide(p.id, "accepted");
-    expect(readDoc(file()).facts.find((x) => x.id === c)?.was).toHaveLength(1);
-  });
 });
 
 describe("kinds of claim", () => {

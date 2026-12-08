@@ -26,7 +26,7 @@ import { tagLinks } from "../core/ref.ts";
 import type { WorkspaceStore } from "../core/store.ts";
 import type { Asset, AssetItem, AssetKind } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
-import { offerParts, readDoc, updateDoc, type Tract } from "./files.ts";
+import { readDoc, updateDoc, type Tract } from "./files.ts";
 import { openPullRequest, type GhRun, type PullRequestLook } from "./pullrequest.ts";
 import { NOBODY, peopleOf, setPeople, type Item, type People } from "./recipients.ts";
 
@@ -46,13 +46,9 @@ export const assetHash = (title: string, body: string, to?: string): string =>
 export const DELIVERED: ReadonlySet<AssetKind> = new Set(["post", "email"]);
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
-// The named values copy on each GTM can use, read from the file: the facts by id and the offer lines
-// ({price}, {promise}, {offer}, and each GTM's as {price.<gtm>}).
-export const valuesOf = (d: Tract): ((gtm: string | null | undefined) => NamedValue[]) => {
-  const { base, gtms } = offerParts(d);
-  const src = { claims: d.facts.filter((f) => !f.kind || f.kind === "fact").map((f) => ({ id: f.id.toLowerCase(), text: f.says })), primaryPromise: base.promise, offer: base.offer, price: base.price, gtms };
-  return (gtm) => namedValues(src, gtm);
-};
+// The named values copy can use, read from the file: the facts by id and the offer lines ({price},
+// {promise}, {offer}).
+export const valuesOf = (d: Tract): NamedValue[] => namedValues({ claims: d.facts.filter((f) => !f.kind || f.kind === "fact").map((f) => ({ id: f.id.toLowerCase(), text: f.says })), primaryPromise: d.promise, offer: d.offer, price: d.price });
 
 // A template item's own values: {item.name} from what fills it in, {item.to} from its recipient.
 export const itemValues = (i: { to?: string | null; with: Record<string, string> }): NamedValue[] => [...Object.entries(i.with).map(([k, v]) => ({ id: `item.${k.toLowerCase()}`, text: v })), ...(i.to ? [{ id: "item.to", text: i.to }] : [])];
@@ -106,7 +102,6 @@ const toAsset = (id: string, a: Stored, values: NamedValue[], p: People = NOBODY
     to: p.to ?? null,
     replies: a.replies ?? [],
     delivered: a.delivered ?? null,
-    gtm: a.gtm ?? null,
     shown,
     reads: assetHash(shown.title, shown.body, p.to),
     values: used.map((v) => ({ id: v.id, text: v.text })),
@@ -123,8 +118,8 @@ const get = (d: Tract, id: string): Stored => {
   return a;
 };
 
-// One piece of copy, filled in with the values of its own GTM.
-const one = (d: Tract, people: Map<string, People>, id: string): Asset => toAsset(id, get(d, id), valuesOf(d)(get(d, id).gtm), people.get(id));
+// One piece of copy, filled in with the product's values.
+const one = (d: Tract, people: Map<string, People>, id: string): Asset => toAsset(id, get(d, id), valuesOf(d), people.get(id));
 
 // ------------------------------------------------------------------ people out of the file
 
@@ -216,7 +211,7 @@ export const checkTarget = (repo: string, file: string): string => {
 export const listAssets = async (c: CopyPlace): Promise<Asset[]> => {
   const { doc, people } = await state(c);
   const values = valuesOf(doc);
-  return Object.entries(doc.assets).map(([id, a]) => toAsset(id, a, values(a.gtm), people.get(id)));
+  return Object.entries(doc.assets).map(([id, a]) => toAsset(id, a, values, people.get(id)));
 };
 
 // A template's items as a person or agent gives them: keys unique, recipients real addresses for email.
@@ -270,8 +265,6 @@ export const saveAsset = async (c: CopyPlace, repo: string, id: string, patch: {
       title: patch.title ?? was?.title ?? "",
       body: patch.body ?? was?.body ?? "",
       ...(patch.card === undefined ? {} : { card: patch.card ?? undefined }),
-      // New copy is for the GTM that's open: it's checked against that GTM's offer.
-      ...(was ? {} : { gtm: doc.page }),
       file,
     };
   });
@@ -304,7 +297,6 @@ export const suggestAsset = async (c: CopyPlace, repo: string, id: string, s: { 
       ...(s.card ? { card: s.card } : {}),
       ...(s.file ? { file: checkTarget(repo, s.file) } : s.kind === "changelog" ? { file: "CHANGELOG.md" } : {}),
       ...(s.replies?.length ? { replies: s.replies } : {}),
-      gtm: doc.page,
     };
     doc.assets[id] = { ...base, suggested: { title, body, why: s.why.trim(), by: s.by, at: new Date().toISOString(), base: assetHash(base.title, base.body, (fresh ?? people.get(id))?.to), ...(s.run ? { run: s.run } : {}) } };
   });

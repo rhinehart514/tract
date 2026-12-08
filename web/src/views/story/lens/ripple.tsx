@@ -51,8 +51,8 @@ export function RippleProvider({ ws, offer, onSaved, children }: { ws: Workspace
   const [draft, setDraft] = useState<Draft | null>(null);
   const live = useMemo(() => {
     if (!draft || !offer) return null;
-    return ripple({ offer, assets: ws.assets, board: ws.architecture }, { value: draft.value, to: draft.to, gtm: draft.value.startsWith("fact:") ? null : ws.page });
-  }, [draft, offer, ws.assets, ws.architecture, ws.page]);
+    return ripple({ offer, assets: ws.assets, board: ws.architecture }, { value: draft.value, to: draft.to });
+  }, [draft, offer, ws.assets, ws.architecture]);
   const proposed = useMemo(() => {
     const out = new Map<string, { copy: RippleCopy; by: string }>();
     for (const t of ws.waiting) for (const r of t.ripple ?? []) for (const c of r.copy) if (!out.has(c.asset)) out.set(c.asset, { copy: c, by: t.title });
@@ -69,11 +69,11 @@ export function RippleProvider({ ws, offer, onSaved, children }: { ws: Workspace
       proposed,
       save: async (v, to) => {
         if (v.startsWith("fact:")) await api.rewordClaim(ws.product, v.slice(5), to);
-        else await api.setGtmOffer(ws.product, ws.page, v === "promise" ? { message: to } : v === "price" ? { price: to } : { offer: to });
+        else await api.setOffer(ws.product, v === "promise" ? { message: to } : v === "price" ? { price: to } : { offer: to });
         onSaved();
       },
     }),
-    [brand, draft, live, proposed, ws.product, ws.page, onSaved],
+    [brand, draft, live, proposed, ws.product, onSaved],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

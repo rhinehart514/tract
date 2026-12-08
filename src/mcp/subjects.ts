@@ -17,7 +17,7 @@ export const SubjectSchema = z.object({
   domain: z.string().optional().describe("A rival's or partner's domain: its id outside Tract."),
   channel: z.enum(CHANNELS).optional().describe("A channel subject's id in the distribution index (get_channel)."),
   mergedFrom: z.array(z.object({ id: z.string(), name: z.string(), on: z.string() })).optional().describe("Subjects folded into this one; their ids still resolve to it."),
-  cards: z.array(z.string()).describe("Card ids on the open GTM that show it."),
+  cards: z.array(z.string()).describe("Card ids on the board that show it."),
   rules: z.array(z.string()).describe("Rule ids scoped to it."),
   claims: z.array(z.string()).describe("Claim ids about it."),
   entity: z.number().int().nullable().describe("The company record (get_signals entities) with the same domain, by id."),
@@ -31,7 +31,7 @@ const SubjectsOut = z.object({
 
 const structured = <T extends object>(v: T) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }], structuredContent: v as unknown as Record<string, unknown> });
 
-export const registerSubjectTools = (server: McpServer, gtm: Gtm, o: { who: (agent: string) => string; logRun: (product: string, agent: string, inputs: string[], outputs: string[]) => Promise<void>; runOf?: (product: string, agent: string, request?: number) => Promise<string> }): void => {
+export const registerSubjectTools = (server: McpServer, gtm: Gtm, o: { who: (agent: string) => string; runOf?: (product: string, agent: string, request?: number) => Promise<string> }): void => {
   server.registerTool(
     "get_subjects",
     {
@@ -67,7 +67,6 @@ export const registerSubjectTools = (server: McpServer, gtm: Gtm, o: { who: (age
     async ({ product, from, into, rationale, agent, request_id }) => {
       const p = await gtm.truth.propose(product, "subject", { from, into }, rationale, o.who(agent), o.runOf ? { run: await o.runOf(product, o.who(agent), request_id) } : {});
       if (request_id) await gtm.requests.attach(request_id, `Suggested “${from}” and “${into}” are the same: ${rationale}`, agent);
-      await o.logRun(product, agent, [`subject:${from}`, `subject:${into}`], [`proposal:${p.id}`]);
       return { content: [{ type: "text" as const, text: JSON.stringify({ proposed: p, next: "A person accepts or rejects it in the app, or runs tract subjects merge." }, null, 2) }] };
     },
   );

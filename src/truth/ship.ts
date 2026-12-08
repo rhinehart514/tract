@@ -38,13 +38,13 @@ export const forkFrame = async (p: ShipPlace, frame: string, o: { base: Rev; val
   } catch (e) {
     throw new GtmError(e instanceof Error ? e.message : String(e), /^No frame/.test(String(e instanceof Error ? e.message : e)) ? 404 : 400, "bad_fork");
   }
-  // Each piece of copy gets new copy with the same words for the same GTM: never its approval, its file,
+  // Each piece of copy gets new copy with the same words: never its approval, its file,
   // or who it went to (as a race's fork, src/truth/races.ts).
   const copies: Record<string, Stored> = {};
   for (const [from, to] of Object.entries(plan.copy)) {
     const was = doc.assets[from];
     if (!was) throw new GtmError(`The copy "${from}" is gone, so there's nothing to fork from it.`, 404, "no_asset");
-    copies[to] = { kind: was.kind, title: was.title, body: was.body, ...(was.card ? { card: was.card } : {}), gtm: was.gtm ?? doc.page };
+    copies[to] = { kind: was.kind, title: was.title, body: was.body, ...(was.card ? { card: was.card } : {}) };
   }
   const label = plan.frame.label.replace(/ \(fork\)$/, "");
   const said = o.value ? `Forked ${label} with a different ${o.value.id}` : `Forked ${label}`;
@@ -90,7 +90,7 @@ const writeShip = async (file: string, history: BoardHistory, plan: ShipPlan): P
   }
   updateDoc(file, (d) => {
     if (plan.values.length) {
-      const fields: OfferFields = { gtm: d.page };
+      const fields: OfferFields = {};
       for (const v of plan.values) {
         if (v.id === "promise") fields.message = v.now;
         else fields[v.id] = v.now;

@@ -59,19 +59,6 @@ export const OfferSchema = z.object({
   offer: z.string(),
   price: z.string().describe("What it costs, in words. Copy names it as {price}."),
   disqualifiers: z.array(z.string()),
-  gtms: z
-    .array(
-      z.object({
-        id: z.string(),
-        name: z.string(),
-        promise: z.string(),
-        offer: z.string(),
-        price: z.string(),
-        audiences: z.array(z.object({ id: z.string(), who: z.string() })),
-        own: z.array(z.enum(["promise", "audiences", "price", "offer"])),
-      }),
-    )
-    .describe("Each GTM's offer, the product's filled in where it sets nothing (`own`: what it sets itself). Copy on a GTM is checked against its offer; name another GTM's line as {price.<id>}."),
   claims: z.array(ClaimSchema).describe("Facts: what copy may say. Only verified ones can ship."),
   pricingTiers: z.array(ClaimSchema),
   held: z.array(ClaimSchema).describe("Beliefs about buyers, numbers to plan with, and decisions."),
@@ -89,7 +76,7 @@ const typed = (o: Offer): z.output<typeof OfferSchema> => {
   return { ...o, claims: o.claims.map(fill), pricingTiers: o.pricingTiers.map(fill), held: o.held.map(fill) };
 };
 
-export const registerClaimTools = (server: McpServer, gtm: Gtm, o: { who: (agent: string) => string; logRun: (product: string, agent: string, inputs: string[], outputs: string[]) => Promise<void>; runOf?: (product: string, agent: string, request?: number) => Promise<string> }): void => {
+export const registerClaimTools = (server: McpServer, gtm: Gtm, o: { who: (agent: string) => string; runOf?: (product: string, agent: string, request?: number) => Promise<string> }): void => {
   server.registerTool(
     "get_offer",
     {
@@ -131,7 +118,6 @@ export const registerClaimTools = (server: McpServer, gtm: Gtm, o: { who: (agent
       const by = o.who(agent);
       const p = await gtm.truth.propose(product, "claim", change, rationale, by, o.runOf ? { run: await o.runOf(product, by, request_id) } : {});
       if (request_id) await gtm.requests.attach(request_id, drop ? `Suggested dropping it: ${rationale}` : `Suggested a change: ${rationale}`, agent);
-      await o.logRun(product, agent, [`claim:${change.claim}`], [`proposal:${p.id}`]);
       const ripple = await gtm.ripples(product, proposalChanges("claim", p.payload));
       return { content: [{ type: "text" as const, text: JSON.stringify({ proposed: p, ripple, next: "A person accepts or rejects it in the app." }, null, 2) }] };
     },

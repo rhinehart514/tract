@@ -11,7 +11,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { countedFit, FRAME_SIZE } from "@core/cards.ts";
 import { FRAME_SPECS } from "@core/distribution.ts";
 import { diffHunks, shipChanges, type ShipCopyDiff, type ShipDiff, type ShipFileDiff, type ShipHold, type ShipHow } from "@core/ship.ts";
-import { FRAME_VALUES, type BoardFrame, type FrameValue, type Workspace } from "@core/types.ts";
+import { FRAME_VALUES, type BoardFrame, type FrameValue, type Offer, type Workspace } from "@core/types.ts";
 import { ErrorState } from "@/components/patterns/ErrorState";
 import { Skeleton } from "@/components/patterns/Skeleton";
 import { Button } from "@/components/ui/button";
@@ -31,13 +31,13 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 // `onStep`: a fork landed; the page puts it on its undo stack (⌘Z and the toast's Undo take it back,
 // copy included) and returns what the toast's Undo runs.
-export function useFrameShip(o: { ws: Workspace; onReload: () => void; onError: (m: string) => void; onStep: (step: string, said: string) => () => void; onFocus: (card: string) => void }) {
+export function useFrameShip(o: { ws: Workspace; offer: Offer | null; onReload: () => void; onError: (m: string) => void; onStep: (step: string, said: string) => () => void; onFocus: (card: string) => void }) {
   const { ws } = o;
   const [open, setOpen] = useState<string | null>(null);
   // A fork's value to type, right after it lands: the frame head focuses it.
   const [typing, setTyping] = useState<{ frame: string; id: FrameValue } | null>(null);
   const [busy, setBusy] = useState(false);
-  const lines = ws.pages.find((p) => p.id === ws.page)?.offer;
+  const lines = o.offer ? { promise: o.offer.primaryPromise, price: o.offer.price, offer: o.offer.offer } : null;
   const fork = (frame: string, value: FrameValue | null = null) => {
     if (busy) return;
     setBusy(true);

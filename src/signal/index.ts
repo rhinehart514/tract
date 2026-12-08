@@ -21,7 +21,6 @@ export interface LiveSignal {
   signal(id: number): Promise<Signal>;
   signals(filter?: { product?: string; status?: SignalStatus }): Promise<Signal[]>;
   dismiss(ids: number[], reason: string): Promise<Signal[]>;
-  reopen(id: number): Promise<Signal>;
   setStatus(ids: number[], status: SignalStatus): Promise<void>;
 
   entity(id: number): Promise<Entity | null>;
@@ -133,10 +132,6 @@ export const createLiveSignal = (db: Sql, events: EventBus, ports: SignalPorts, 
       const product = out[0]?.product;
       if (product && after >= 3 && before < 3) await events.emit({ type: "SignalsDismissed", product, reason, count: after });
       return out;
-    },
-    async reopen(id) {
-      await db.run("update signals set status = 'open' where id = ?", id);
-      return signal(id);
     },
     async setStatus(ids, status) {
       for (const id of ids) await db.run("update signals set status = ? where id = ? and status = 'open'", status, id);

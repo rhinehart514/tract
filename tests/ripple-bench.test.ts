@@ -3,7 +3,7 @@
 // frame: under 16ms median over 50 runs. Prints its numbers so the PR can report them.
 import { describe, expect, it } from "vitest";
 import type { FrameId } from "../src/core/distribution.ts";
-import type { GtmOffer } from "../src/core/offers.ts";
+import type { OfferLines } from "../src/core/offers.ts";
 import { ripple, type RippleInput } from "../src/core/ripple.ts";
 import type { ArchNode, AssetKind, Claim } from "../src/core/types.ts";
 
@@ -19,10 +19,9 @@ const FRAMES: [FrameId, AssetKind][] = [
   ["link-card", "page"],
 ];
 
-const main: GtmOffer = { id: "main", name: "Main", promise: "Ship it with a yes", offer: "Undo on every change", price: "$19 a month", audiences: [], own: [] };
-const solo: GtmOffer = { id: "solo", name: "Solo", promise: "Ship alone, safely", offer: "Undo on every change", price: "$9 a month", audiences: [], own: ["price"] };
+const main: OfferLines = { promise: "Ship it with a yes", offer: "Undo on every change", price: "$19 a month", audiences: [] };
 const facts: Claim[] = Array.from({ length: 12 }, (_, i) => ({ id: `fact-${i}`, text: `Every change undoes in ${i + 1} clicks`, anchor: { kind: "file", raw: "src/a.ts", path: "src/a.ts" }, status: "verified", confirmedExcerpt: "x", currentExcerpt: "undo()" }));
-const offer: RippleInput["offer"] = { name: "Alpha", primaryPromise: main.promise, offer: main.offer, price: main.price, pillars: ["Undo", "Review"], audiences: [], gtms: [main, solo], claims: facts, rules: [], bet: null };
+const offer: RippleInput["offer"] = { name: "Alpha", primaryPromise: main.promise, offer: main.offer, price: main.price, pillars: ["Undo", "Review"], audiences: [], claims: facts, rules: [], bet: null };
 
 const BODY = [
   "Undo any change your agent makes. From {price}. {fact-1}.",
@@ -37,11 +36,11 @@ const boardOf30 = (): RippleInput => {
   for (let i = 0; i < 30; i++) {
     const [frame] = FRAMES[i % FRAMES.length] as [FrameId, AssetKind];
     const id = `copy-${i}`;
-    assets.push({ id, kind: KIND_OF[frame], title: i % 3 ? `Alpha for {price}` : "Undo anything", body: BODY[i % BODY.length] ?? "", gtm: i % 7 === 0 ? "solo" : "main", approved: i % 2 ? { hash: "h", on: "2026-12-01" } : null });
+    assets.push({ id, kind: KIND_OF[frame], title: i % 3 ? `Alpha for {price}` : "Undo anything", body: BODY[i % BODY.length] ?? "", approved: i % 2 ? { hash: "h", on: "2026-12-01" } : null });
     nodes.push({ id: `card-${i}`, kind: "copy", label: "", copy: id, frame, at: [i * 40, i * 30] });
   }
   // Copy that names no value rides along, as it does on a real board.
-  for (let i = 0; i < 10; i++) assets.push({ id: `plain-${i}`, kind: "post", title: "", body: "Nothing to fill in here.", gtm: "main", approved: null });
+  for (let i = 0; i < 10; i++) assets.push({ id: `plain-${i}`, kind: "post", title: "", body: "Nothing to fill in here.", approved: null });
   nodes.push({ id: "price-card", kind: "named", label: "", value: "price", at: [0, 0] });
   return { offer, assets, board: { nodes } };
 };
@@ -56,8 +55,7 @@ describe("ripple at 30 copy cards", () => {
   it("reaches every piece of copy that names {price}, in its own frame", () => {
     const input = boardOf30();
     const r = ripple(input, { value: "price", to: "$24 a month" });
-    // Copy on the solo GTM keeps its own price; everything else that names {price} moves.
-    const reached = input.assets.filter((a) => a.gtm === "main" && /\{price\}/.test(`${a.title}${a.body}`));
+    const reached = input.assets.filter((a) => /\{price\}/.test(`${a.title}${a.body}`));
     expect(r.copy.map((c) => c.asset).sort()).toEqual(reached.map((a) => a.id).sort());
     expect(new Set(r.copy.map((c) => c.frame)).size).toBe(FRAMES.length);
   });
