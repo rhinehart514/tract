@@ -133,6 +133,24 @@ describe("a result in one sentence", () => {
     expect(read("Sam Ortiz replied", { ref: "launch-post" })).toMatchObject({ ok: true, ref: "launch-post" });
   });
 
+  it("never records a payment that a sentence only mentions, and reads every supported currency", () => {
+    expect(read("Sam Lee replied, wants a call about the $49 paid plan")).toMatchObject({ ok: true, kind: "reply" });
+    expect(read("Sam Lee has not paid $49")).toMatchObject({ ok: false, ask: { field: "kind" } });
+    expect(read("Dee never signed up")).toMatchObject({ ok: false, ask: { field: "kind" } });
+    expect(read("Sam Lee paid 120 CHF")).toMatchObject({ ok: true, value: 120, currency: "CHF" });
+    expect(read("Sam Lee paid 120 XYZ")).toMatchObject({ ok: false, ask: { field: "kind", options: [] } });
+    expect(read("Sam Lee paid")).toMatchObject({ ok: true, value: 1, currency: null });
+  });
+
+  it("records today's result at the time it was said, so a later answer the same day clears it", () => {
+    const now = "2026-12-08T15:00:00.000Z";
+    expect(readSaid("Dee replied", { people, copy, today: "2026-12-08", now })).toMatchObject({ ok: true, on: now });
+    expect(readSaid("Dee replied yesterday", { people, copy, today: "2026-12-08", now })).toMatchObject({ ok: true, on: "2026-12-07" });
+    const sent = (on: string) => ({ side: "sent" as const, on });
+    const back = { side: "back" as const, on: now };
+    expect(waitingOf({ sent: [sent("2026-12-08T09:00:00Z"), sent("2026-12-08T16:00:00Z")], answers: [back], heard: [back], repliedTo: true, now: Date.parse("2026-12-08T17:00:00Z") })).toBeNull();
+  });
+
   it("never reads a common word as a name", () => {
     expect(read("Dee will reply tomorrow, she replied")).toMatchObject({ ok: true, who: { id: 1 } });
   });

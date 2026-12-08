@@ -1330,7 +1330,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const sentOn = (a: Asset) => [a.delivered?.on ?? "", ...a.items.map((i) => i.delivered?.on ?? "")].sort().at(-1) ?? "";
       const out = (await assetsOf(product)).filter((a) => sentOn(a)).sort((a, b) => sentOn(b).localeCompare(sentOn(a)));
       const people = rels.map((r) => ({ id: r.entity.id, name: r.entity.name, email: r.entity.email, last: r.thread.filter((t) => t.side === "sent").at(-1)?.ref.asset ?? null }));
-      const read = readSaid(sentence, { people, copy: out.map((a) => ({ id: a.id, title: a.title })), refs: (await assetsOf(product)).map((a) => a.id), today }, choice);
+      const read = readSaid(sentence, { people, copy: out.map((a) => ({ id: a.id, title: a.title })), refs: (await assetsOf(product)).map((a) => a.id), today, now: new Date().toISOString() }, choice);
       if (!read.ok) return { ask: read.ask };
       const r = await recordOne({ product, ref: read.ref, kind: read.kind === "no" ? "reply" : read.kind, value: read.value, currency: read.currency, observedAt: read.on, source: "you", sourceRef: null, event: read.kind === "no" ? "no" : null, createdBy: "you" });
       await outcomes.tie(r.outcome.id, read.who.id);

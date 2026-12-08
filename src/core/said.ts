@@ -38,7 +38,8 @@ export const SAID_WORDS: Record<SaidKind, string> = { reply: "A reply", call: "A
 
 // What came back, by its words. The first that matches wins, so a payment beats the reply it came in.
 const KINDS: [SaidKind, RegExp][] = [
-  ["payment", /\b(paid|pays|bought|buys|purchased|subscribed|upgraded|payment|checked out|converted)\b/i],
+  // "Paid" naming a plan or a tier ("the $49 paid plan") is a mention, not a payment.
+  ["payment", /\b(paid|pays|bought|buys|purchased|subscribed|upgraded|payment|checked out|converted)\b(?!\s+(?:plan|plans|tier|tiers|version|account|accounts|user|users|seat|seats|option|options|feature|features|customer|customers))/i],
   ["no", /\b(said no|says no|not interested|no thanks|no thank you|declined|passed|pass(?:es)? on it|unsubscribed|isn't interested|is not interested|not a fit|turned (?:it|us) down)\b/i],
   ["booking", /\b(booked|scheduled|set up a call|put a call|on the calendar|calendly)\b/i],
   ["call", /\b(had a call|hopped on a call|got on a call|jumped on a call|we talked|talked to|spoke with|spoke to|on a call|demoed|had a demo)\b/i],
@@ -46,7 +47,8 @@ const KINDS: [SaidKind, RegExp][] = [
   ["reply", /\b(replied|replies|wrote back|answered|responded|got back|emailed back|dm'?d|messaged|reached out|said|says|asked|wants|loves|liked)\b/i],
 ];
 
-const MONEY = /(?:(CA\$|C\$|A\$|AU\$|\$|€|£|¥)\s?(\d[\d,]*(?:\.\d{1,2})?)|(\d[\d,]*(?:\.\d{1,2})?)\s?(usd|eur|gbp|cad|aud|jpy|dollars|bucks|euros|pounds)\b)/i;
+// Every currency code results can carry (currencyOf, src/core/outcomes.ts), and a few words for them.
+const MONEY = /(?:(CA\$|C\$|A\$|AU\$|\$|€|£|¥)\s?(\d[\d,]*(?:\.\d{1,2})?)|(\d[\d,]*(?:\.\d{1,2})?)\s?(usd|eur|gbp|cad|aud|jpy|chf|sek|nok|dkk|nzd|inr|brl|mxn|dollars|bucks|euros|pounds)\b)/i;
 const amountOf = (s: string): { value: number; currency: string | null } | null => {
   const m = MONEY.exec(s);
   if (!m) return null;
@@ -86,7 +88,8 @@ const dayBefore = (today: string) => {
 
 // `copy`: what went out, latest first (the choices when nothing went to them). `refs`: every copy id,
 // so a sentence can name copy that went out by hand or by link.
-export const readSaid = (sentence: string, ctx: { people: SaidPerson[]; copy: { id: string; title: string }[]; refs?: string[]; today: string }, choice: SaidChoice = {}): SaidRead => {
+// `now`: the full time it was said, so a reply told today sorts before an answer you send later today.
+export const readSaid = (sentence: string, ctx: { people: SaidPerson[]; copy: { id: string; title: string }[]; refs?: string[]; today: string; now?: string }, choice: SaidChoice = {}): SaidRead => {
   const s = sentence.replace(/\s+/g, " ").trim();
   // Who.
   let who: SaidPerson | undefined;
@@ -106,10 +109,17 @@ export const readSaid = (sentence: string, ctx: { people: SaidPerson[]; copy: { 
   if (!who) return { ok: false, ask: { field: "who", question: "Who was it?", options: [] } };
 
   // What came back.
-  const kind = choice.kind ?? KINDS.find(([, re]) => re.test(s))?.[0];
+  // A word for what came back with a "not" before it ("hasn't paid", "never signed up") says nothing
+  // came back: ask, never record the opposite.
+  const hit = choice.kind ? null : KINDS.map(([k, re]) => ({ k, m: re.exec(s) })).find((x) => x.m);
+  const negated = hit?.m ? /\b(not|never|no|hasn't|hasnt|hasn’t|didn't|didnt|didn’t|won't|wont|won’t|isn't|isn’t|yet to)\s+(?:\w+\s+){0,2}$/i.test(s.slice(0, hit.m.index)) && hit.k !== "no" : false;
+  const kind = choice.kind ?? (negated ? undefined : hit?.k);
   const first = who.name.trim().split(/\s+/)[0] || who.name;
   if (!kind) return { ok: false, ask: { field: "kind", question: `What came back from ${first}?`, options: SAID_KINDS.map((k) => ({ label: SAID_WORDS[k], value: k })) } };
   const money = kind === "payment" ? amountOf(s) : null;
+  // A payment with a number Tract can't read as an amount is asked about, never recorded as one payment.
+  if (kind === "payment" && !money && /\d/.test(s.replace(/\b(?:19|20)\d{2}-\d{2}-\d{2}\b/g, "")))
+    return { ok: false, ask: { field: "kind", question: `How much did ${first} pay? Write it with its currency: "$49" or "49 EUR".`, options: [] } };
 
   // Which copy: named ("via launch-post", or a known id in the words), else the latest that went to them.
   // "via" or "ref" names a ref even when no copy has that id yet; recording catches a typo.
@@ -124,5 +134,5 @@ export const readSaid = (sentence: string, ctx: { people: SaidPerson[]; copy: { 
       ask: { field: "ref", question: `Nothing went to ${first} yet. Which copy did this come back through?`, options: ctx.copy.slice(0, 6).map((c) => ({ label: c.title.trim() || c.id, value: c.id })) },
     };
 
-  return { ok: true, who, kind, value: money?.value ?? 1, currency: money?.currency ?? null, ref, on: /\byesterday\b/i.test(s) ? dayBefore(ctx.today) : ctx.today };
+  return { ok: true, who, kind, value: money?.value ?? 1, currency: money?.currency ?? null, ref, on: /\byesterday\b/i.test(s) ? dayBefore(ctx.today) : (ctx.now ?? ctx.today) };
 };
