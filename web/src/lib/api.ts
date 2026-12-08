@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { Verdict } from "@core/checks.ts";
 import type { Decision, DecisionSource } from "@core/decide.ts";
 import type { Relationship } from "@core/relationships.ts";
+import type { AskChain } from "@core/ship.ts";
 import type { Branch } from "@core/branches.ts";
 import type { Things } from "@core/things.ts";
 import type { Job, ListInfo, ListRow } from "@core/lists.ts";
@@ -99,7 +100,9 @@ export const api = {
   reopen: (id: number): Promise<Signal> => call(r.signals[":id"].reopen.$post({ param: { id: String(id) } })),
 
   // Where each person or company stands with a product: people data, read from this machine only.
-  people: (product: string): Promise<{ product: string; relationships: Relationship[] }> => call(r.products[":product"].people.$get({ param: { product } })),
+  people: (product: string): Promise<{ product: string; relationships: Relationship[]; asks: AskChain[] }> => call(r.products[":product"].people.$get({ param: { product } })),
+  // The person's yes to build what people asked for (docs/done.md step 10).
+  buildAsk: (product: string, theme: string): Promise<CodeChange> => call(r.products[":product"].asks.build.$post({ param: { product }, json: { theme } })),
   workspace: (product: string): Promise<Workspace> => call(r.products[":product"].workspace.$get({ param: { product } })),
   // `base` is the board the edit was made on: the server writes only what changed, onto the board as it is now.
   // `by: "tract"`: a change the app made on its own, credited to Tract in Activity.

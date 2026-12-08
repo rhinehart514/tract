@@ -49,6 +49,8 @@ const afterSaves = (qc: QueryClient, product: string) => {
 // read, not the whole portfolio's. A burst of changes to one product is one read, plus one after.
 const reading = new WeakMap<QueryClient, Map<string, boolean>>();
 export const refreshProduct = (qc: QueryClient, product: string, readRow: ReadRow): void => {
+  // An open People list follows along (an ask being built, its replies drafted); a closed one waits.
+  void qc.invalidateQueries({ queryKey: keys.people(product) });
   const mine = reading.get(qc) ?? new Map<string, boolean>();
   reading.set(qc, mine);
   if (mine.has(product)) return void mine.set(product, true);
