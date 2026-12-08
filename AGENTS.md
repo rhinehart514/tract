@@ -9,7 +9,7 @@ New here? Read [docs/agent-guide.md](docs/agent-guide.md) first: what Tract is, 
 - New channels go in `src/core/distribution.ts` (limits, rules and bindings, each with a source and the date it was checked) and `src/core/channels.ts` (the checks and the links a person delivers them with). Tract never sends.
 - `src/core` can't import Node or the shell; lint enforces it (docs/adr/0017).
 - Use GLOSSARY-MAP.md words in code; the UI uses the plain words listed there.
-- Gate: `TZ=UTC pnpm check` (date tests fail after 7pm US Eastern without it). A UI change also needs a look at it running; see the guide.
+- Gate: `pnpm check`. A UI change also needs a look at it running; see the guide.
 - Before any UI work, read `design/verdicts/log.md`, then `DESIGN.md` and `COMPONENTS.md`.
 - Stage and commit by explicit path; other sessions may have work in the tree.
 - The target architecture is `docs/architecture.md`. ADRs 0009–0015 are decided; the steps that have landed are marked there. Until each step lands, today's rules above still describe the code.

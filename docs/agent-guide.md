@@ -145,10 +145,12 @@ screenshot. The `design-verdicts` skill does this.
 - **The fixture board has no sections**, so opening it would lay it out (and write the file) once.
   `playwright.config.ts` marks it laid out already through `storageState`; a test that wants the
   first-open layout clears `tract:laid-out:strelva` itself (see `board.spec.ts`).
-- **Date tests fail after 7pm US Eastern**, because UTC has rolled over to the next day. They fail on main too.
-  Run the gate as `TZ=UTC pnpm check`.
-- **Timing tests flake when the machine is busy** (`import.test.ts`, `live.test.ts`). Rerun the file alone
-  before you believe a failure.
+- **"Today" is the local day** (`localDay` in `src/core/dates.ts`), never the UTC one. A test that needs
+  today's date uses `localDay()` too; `new Date().toISOString().slice(0, 10)` is tomorrow in the evening
+  west of Greenwich, and the test fails only then.
+- **Tests wait on conditions, not on the clock.** Many start a PGlite store or run git, so the per-test
+  limit is 30s (`vitest.config.ts`). Wait for what you expect to see (`until` in `live.test.ts`), never a
+  fixed sleep that guesses how long a busy machine takes.
 - **On the canvas, motion's `animate` scale overrides a `style` transform.** To keep a label the same size
   at any zoom, put `scale(1/k)` on an inner element.
 - **`ProductView` builds card lists eagerly.** A helper they call (such as `pictureOf` or `quoteOf`) must be
