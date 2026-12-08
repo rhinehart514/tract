@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { agoWords, api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { findWords } from "@/lib/words";
 import { unquote } from "@core/claimtext.ts";
 import { slugify as slug } from "@core/text.ts";
 import { Cost } from "@/views/AgentThread";
@@ -28,6 +29,8 @@ const VOUCH: Record<string, string> = { names_known: "the names in it", claims_r
 
 // Posts and emails are sent by the person; everything else publishes into a repo file.
 const SENT: ReadonlySet<AssetKind> = new Set(["post", "email"]);
+// Checks whose value lists the words at fault (an unbacked "$5", an unknown "Caddy"): each gets a Change.
+const NAMES_WORDS: ReadonlySet<string> = new Set(["claims_backed", "names_known"]);
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 // Where publishing writes it when no file is named yet: a value you can change.
@@ -136,6 +139,17 @@ export function AssetPanel({
   const [confirm, setConfirm] = useState<"approve" | "publish" | "delete" | null>(null);
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | undefined>(undefined);
+  // A check that names words ("$5") can take you straight to them, selected, to change or cut.
+  const titleField = useRef<HTMLInputElement>(null);
+  const bodyField = useRef<HTMLTextAreaElement>(null);
+  const goTo = (what: string) => {
+    const at = findWords({ title, body }, what);
+    const el = at?.field === "title" ? titleField.current : at ? bodyField.current : null;
+    if (!el || !at) return;
+    el.focus();
+    el.setSelectionRange(at.from, at.to);
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+  };
   // The words as last saved, to see what you cut or swapped since.
   const [baseline, setBaseline] = useState(asset.body);
 
@@ -428,6 +442,7 @@ export function AssetPanel({
           <label className="block space-y-1.5">
             <span className="text-sm text-muted-foreground">{titleLabel}</span>
             <Input
+              ref={titleField}
               value={title}
               maxLength={300}
               disabled={sent}
@@ -441,6 +456,7 @@ export function AssetPanel({
         <label className="block space-y-1.5">
           <span className="text-sm text-muted-foreground">{asset.kind === "email" ? "Body" : "Words"}</span>
           <Textarea
+            ref={bodyField}
             value={body}
             disabled={sent}
             className="min-h-48"
@@ -525,6 +541,20 @@ export function AssetPanel({
                   {" "}
                   · {c.value}. {c.hint}
                 </span>
+                {/* The way out is in the words: take the person to each one, selected, so a tap and a
+                    keystroke change or cut it (on a phone the field may be far above). */}
+                {!sent && NAMES_WORDS.has(c.id) && (
+                  <span className="mt-1 flex flex-wrap gap-1">
+                    {c.value
+                      .split(", ")
+                      .filter((w) => findWords({ title, body }, w))
+                      .map((w) => (
+                        <Button key={w} size="sm" variant="outline" className="h-7" onClick={() => goTo(w)}>
+                          Change {w}
+                        </Button>
+                      ))}
+                  </span>
+                )}
               </li>
             ))}
           </ul>
