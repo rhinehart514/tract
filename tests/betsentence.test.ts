@@ -95,8 +95,8 @@ describe("the chance once results count the bet", () => {
     const gtm = await createGtm(await memoryStore());
     await gtm.truth.register(dir);
     await gtm.truth.setBet("strelva", { stage: "testing", says: "Agencies pay $49/mo", test: { by: "2027-03-01", pass: "10 paying" }, primary: "", log: [] });
-    for (const on of ["2027-01-02", "2027-01-09"]) await gtm.recordOutcome({ product: "strelva", ref: "launch-post", kind: "payment", value: 49, currency: "USD", observedAt: on, source: "you", createdBy: "person" });
-    const row = (await gtm.portfolio("2027-01-20")).find((r) => r.product === "strelva");
+    for (const on of ["2026-11-02", "2026-11-09"]) await gtm.recordOutcome({ product: "strelva", ref: "launch-post", kind: "payment", value: 49, currency: "USD", observedAt: on, source: "you", createdBy: "person" });
+    const row = (await gtm.portfolio("2026-11-20")).find((r) => r.product === "strelva");
     expect(row?.counted?.n).toBe(2);
     expect(row?.pace?.says).not.toMatch(/Count once/);
     await gtm.close();
