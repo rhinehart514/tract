@@ -386,19 +386,23 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
   };
 
   // A new proof must point at words that are really there, or nothing changes.
-  const proofFound = (t: TruthFiles, proof: string): void => {
+  // The agent proposing hears what to do itself; the person accepting is told to ask the agent.
+  const proofFound = (t: TruthFiles, proof: string, proposing: boolean): void => {
     const anchor = parseAnchor(proof);
     const now = anchor ? readAnchor(t.repo, anchor) : { found: false as const, why: "no proof" };
-    if (!now.found) throw new GtmError(`The new proof isn't in the code (${proof}: ${now.why}). Ask Claude to look again.`, 422, "anchor_missing");
+    if (!now.found) throw new GtmError(`The new proof isn't in the code (${proof}: ${now.why}). ${proposing ? "Give path#phrase with words that are in that file, read from the code." : "Ask Claude to look again."}`, 422, "anchor_missing");
   };
 
   // A change is checked when it's proposed and again when it's accepted (the file may have moved
   // on): the claim is there (or it's new, with what its kind needs), and its proof is real.
   // `missing`: evidence ids the store doesn't have (missingEvidence, looked up before the file is read).
-  const checkChange = (t: TruthFiles, c: ClaimChange, missing: number[]): void => {
+  // `waiting`: when proposing, the open proposal that would add this claim, if one does.
+  const checkChange = (t: TruthFiles, c: ClaimChange, missing: number[], o: { proposing: boolean; waiting?: number } = { proposing: false }): void => {
     const was = t.claims.find((x) => x.id === c.claim);
     const kind = c.kind ?? was?.kind;
     if (!was) {
+      if (o.waiting !== undefined && (!c.kind || c.drop)) throw new GtmError(`“${c.claim}” isn't in the .tract file yet: it's waiting on the person (proposal #${o.waiting}). Change it after they decide.`, 409, "claim_waiting");
+      if (!c.kind && !c.drop && o.proposing) throw new GtmError(`There's no claim “${c.claim}”. A new claim needs its kind (fact, belief, assumption or decision); to change one, use its id from get_offer.`, 422, "claim_incomplete");
       // With no kind, an id that isn't there is a fact that went.
       if (!c.kind || c.drop) rawClaim(t, c.claim);
       if (!c.text) throw new GtmError(`A new ${c.kind} needs its words (text).`, 422, "claim_incomplete");
@@ -415,7 +419,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       need(kind !== "belief" || !!c.evidence?.length, "A new belief needs evidence ids from get_evidence.");
       need(kind !== "assumption" || (c.value !== undefined && c.unit !== undefined), "A new assumption needs a value and a unit.");
     }
-    if (c.proof !== undefined) proofFound(t, c.proof);
+    if (c.proof !== undefined) proofFound(t, c.proof, o.proposing);
     if (c.subject !== undefined) {
       const subjects = readSubjects(t.dir);
       need(!!findSubject(subjects, c.subject), `No subject "${c.subject}". Subjects: ${subjects.map((x) => x.id).join(", ") || "none yet"} (get_subjects).`);
@@ -560,7 +564,10 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       // Checked now, so an agent hears at once about a claim that isn't there, a proof that isn't in
       // the code, or a proposal missing what it needs. A fact change is a claim change.
       const claimChange = kind === "fact" || kind === "claim" ? ClaimChange.parse(payload) : null;
-      if (claimChange) checkChange(readTruth(repo), claimChange, await missingEvidence(claimChange));
+      if (claimChange) {
+        const waiting = await db.one("select id from truth_proposals where product = ? and kind in ('fact', 'claim') and status = 'open' and payload::jsonb ->> 'claim' = ? order by id limit 1", product, claimChange.claim);
+        checkChange(readTruth(repo), claimChange, await missingEvidence(claimChange), { proposing: true, ...(waiting ? { waiting: num(waiting.id) } : {}) });
+      }
       const merge = kind === "subject" ? SubjectMerge.parse(payload) : null;
       if (merge) {
         const { from, into } = await checkMerge(product, merge);

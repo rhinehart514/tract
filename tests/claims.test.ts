@@ -196,6 +196,15 @@ describe("over MCP", () => {
     expect(await claim("close-rate")).toMatchObject({ by: "Claude Code" });
   });
 
+  it("says a new claim needs its kind, and that a claim still proposed waits on the person", async () => {
+    const t = tools(gtm);
+    await expect(t.propose_claim_change?.handler({ product: "alpha", claim: "no-kind", text: "A new claim", rationale: "x", agent: "claude" })).rejects.toThrow(/A new claim needs its kind/);
+    const out = await t.propose_claim_change?.handler({ product: "alpha", claim: "close-rate", kind: "assumption", text: "One in ten demos closes", value: 0.1, unit: "of demos", rationale: "x", agent: "claude" });
+    const id = (JSON.parse(out?.content[0]?.text ?? "{}") as { proposed: { id: number } }).proposed.id;
+    await expect(t.propose_claim_change?.handler({ product: "alpha", claim: "close-rate", text: "One in eight", rationale: "x", agent: "claude" })).rejects.toThrow(new RegExp(`waiting on the person \\(proposal #${id}\\)`));
+    await expect(t.propose_claim_change?.handler({ product: "alpha", claim: "close-rate-2", kind: "fact", text: "Closes fast", proof: "nope.ts#nothing", rationale: "x", agent: "claude" })).rejects.toThrow(/read from the code\.$/);
+  });
+
   it("get_offer returns each claim's kind, since and by, matching its schema", async () => {
     const out = await tools(gtm).get_offer?.handler({ product: "alpha" });
     const o = OfferSchema.parse(out?.structuredContent);
