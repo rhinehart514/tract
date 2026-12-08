@@ -190,7 +190,16 @@ export function StoryCard({
   // A card that shows a kernel object: its face comes from the object (core/cards.ts).
   if (isRefKind(n.kind)) {
     const lens = ws.cards.find((c) => c.id === n.id);
+    // A value card edits its words in place, so its face holds its own buttons and field, not one button.
+    if (lens?.kind === "named")
+      return (
+        <div id={`card-${n.id}`} role="group" aria-label={lensLabel(lens)} className={cn("rounded-xl bg-background shadow-card transition-shadow duration-150 ease-out", ring)}>
+          <LensFace card={lens} onOpen={onOpen} />
+        </div>
+      );
     if (lens) return wrap(<LensFace card={lens} />, "rounded-xl bg-background shadow-card", lensLabel(lens));
+    // Just placed: the board has the pointer, and the words arrive with the next read.
+    return wrap(<span className="block px-3.5 py-3 text-[13px] text-muted-foreground">Reading it…</span>, "rounded-xl bg-background shadow-card", "A card being placed");
   }
 
   // A sticky note is just its words, on warm paper.

@@ -202,7 +202,8 @@ export interface CardsInput {
   pinned?: ReadonlySet<string>;
 }
 
-const copyState = (a: Asset): CopyCard["state"] => (a.delivered || a.published ? "out" : a.approved ? (a.lapsed.length ? "lapsed" : "approved") : a.suggested ? "suggested" : "draft");
+// A lapsed approval comes back with `approved` null (src/truth/assets.ts), so `lapsed` is read first.
+const copyState = (a: Asset): CopyCard["state"] => (a.delivered || a.published ? "out" : a.lapsed.length ? "lapsed" : a.approved ? "approved" : a.suggested ? "suggested" : "draft");
 
 export const resolveCard = (n: ArchNode, i: CardsInput): BoardCard => {
   const base: CardBase = { id: n.id, at: n.at ?? [0, 0], pinned: i.pinned?.has(n.id) ?? false, by: n.by ?? "you", ...(n.area ? { area: n.area } : {}), ...(n.race ? { race: n.race } : {}), flags: (i.flags ?? []).filter((f) => f.card === n.id && !f.clearedAt) };

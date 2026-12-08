@@ -4,6 +4,7 @@
 // product open as sheets. Everything has an address (#/, #/p/<product>[/b/<card>], each with an
 // optional /s/settings|start), so Back works and links from Claude open the exact card.
 
+import { RippleProvider } from "./views/story/lens/ripple";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, FileX, LayoutList, Plus, Settings } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -253,7 +254,9 @@ export function App() {
       ) : (
         // A board that throws while drawing says so here and leaves the shell working.
         <ErrorBoundary resetKey={ws.product}>
-          <ProductView ws={ws} offer={offer} selected={selected} onSelect={setSelected} view={view} onView={onView} onChange={save} wsError={wsError} onReload={reloadAll} onTools={() => setSheet("settings")} onStart={() => setSheet("start")} switcher={switcher} act={act && ws.product === act.product ? act.id : null} onActed={() => setAct(null)} />
+          <RippleProvider ws={ws} offer={offer} onSaved={reloadAll}>
+            <ProductView ws={ws} offer={offer} selected={selected} onSelect={setSelected} view={view} onView={onView} onChange={save} wsError={wsError} onReload={reloadAll} onTools={() => setSheet("settings")} onStart={() => setSheet("start")} switcher={switcher} act={act && ws.product === act.product ? act.id : null} onActed={() => setAct(null)} />
+          </RippleProvider>
         </ErrorBoundary>
       )}
 

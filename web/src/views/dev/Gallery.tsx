@@ -37,6 +37,7 @@ import { StoryCard, type Card } from "../story/StoryCard";
 import { BetCard } from "@/components/patterns/Bet";
 import { ChangeReview } from "../board/ChangeReview";
 import { ProofLine, Tracked } from "../things/Live";
+import { FramesGallery } from "./Frames";
 import { assets, bet, claims, drafting, draftWaiting, empty, outUntrue, LONG_LABEL, nodes, requests, unanswered, waiting, ws } from "./fixtures";
 
 const noop = () => undefined;
@@ -433,6 +434,7 @@ export function Gallery() {
             <EmptyBoard product={empty.product} runner={null} requests={[draftWaiting]} onReload={noop} onAdd={noop} />
           </div>
         </Section>
+        <FramesGallery Section={Section} State={State} />
       </main>
       <Toaster />
     </div>

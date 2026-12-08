@@ -109,6 +109,9 @@ export interface ProductTruth {
   confirmClaim(product: string, claimId: string): Promise<Claim>;
   // Take a fact out of the .tract file: its current version ends; its history stays.
   dropClaim(product: string, claimId: string, by?: string): Promise<void>;
+  // A person's new words for a fact, typed on its value card: the same supersede an accepted claim
+  // change makes, by "you", checked again from scratch. Human-only, like confirmClaim.
+  rewordClaim(product: string, claimId: string, text: string): Promise<void>;
   // Every version a claim has had, oldest first (the current one last, with until null).
   claimHistory(product: string, claimId: string): Promise<ClaimVersion[]>;
   // An agent's own read, kept as a belief by that agent (Claude's brief on a card). A new one
@@ -535,6 +538,8 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     async forget(product) {
       await db.run("delete from products where id = ?", product);
     },
+
+    rewordClaim: (product, claimId, text) => applyClaim(product, ClaimChange.parse({ claim: claimId, text }), 0, "you"),
 
     async confirmClaim(product, claimId) {
       const repo = await repoOf(product);

@@ -202,6 +202,7 @@ export function FreeCanvas({
   faces = true,
   editable = true,
   fitTop = 96,
+  uses = [],
 }: {
   items: FreeItem[];
   edges: ArchEdge[];
@@ -291,6 +292,9 @@ export function FreeCanvas({
   editable?: boolean;
   // Room fit leaves at the top for what floats there.
   fitTop?: number;
+  // Faint "uses" lines, derived and never stored: a value card to each copy card that names it. They
+  // light with the cards they touch, like links, and can't be picked or removed.
+  uses?: { from: string; to: string }[];
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>({ x: 40, y: 40, k: 1 });
@@ -1186,6 +1190,12 @@ export function FreeCanvas({
                   />
                 </g>
               );
+            })}
+            {uses.map((u) => {
+              const p = path({ from: u.from, to: u.to });
+              if (!p) return null;
+              const lit = sel.has(u.from) || sel.has(u.to) || (pointerOn !== null && !g && (u.from === pointerOn || u.to === pointerOn));
+              return <path key={`uses-${u.from}->${u.to}`} data-uses={`${u.from}->${u.to}`} d={p.d} fill="none" strokeWidth={(lit ? 1.5 : 1) / Math.max(view.k, 0.5)} strokeDasharray="1 5" strokeLinecap="round" className={cn("transition-[stroke] duration-150", far && "hidden", lit ? "stroke-selection/70" : "stroke-muted-foreground/30")} />;
             })}
             {linking && g?.kind === "link" && <path d={`M${rect(linking).x + rect(linking).w},${rect(linking).y + 28} L${g.x},${g.y}`} fill="none" strokeWidth={1.5} strokeDasharray="5 4" className="stroke-foreground" />}
             {/* A result just landed: a dot runs in along each link that leads to its card. */}

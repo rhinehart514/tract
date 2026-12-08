@@ -11,10 +11,10 @@ import { NumberFace } from "./Number";
 export const lensLabel = (c: BoardCard): string =>
   c.kind === "named" ? `${c.label}: ${c.reads}` : c.kind === "copy" ? `Copy: ${c.title || c.shown.title || c.shown.body.slice(0, 60)}` : c.kind === "fact" ? `Fact: ${c.text}` : c.kind === "number" ? `${c.label}: ${c.value ?? "not measured yet"}` : c.kind === "missing" ? c.says : c.id;
 
-export function LensFace({ card }: { card: BoardCard }) {
+export function LensFace({ card, onOpen = () => {} }: { card: BoardCard; onOpen?: () => void }) {
   switch (card.kind) {
     case "named":
-      return <NamedFace card={card} />;
+      return <NamedFace card={card} onOpen={onOpen} />;
     case "copy":
       return <CopyFace card={card} />;
     case "fact":

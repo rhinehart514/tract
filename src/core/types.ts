@@ -777,6 +777,8 @@ export interface GateItem {
   ref: { asset?: string; claim?: string; signal?: number; signals?: number[]; theme?: string; proposal?: number; proposals?: number[]; card?: string; change?: number; url?: string } | null;
   // A fact's: how many pieces of copy state it, so one said in many places ranks higher.
   places?: number;
+  // A proposal that changes a named value: every piece of copy it reaches, before and after (core/ripple.ts).
+  ripple?: import("./ripple.ts").Ripple[];
 }
 
 export interface ChannelInfo {
