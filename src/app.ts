@@ -546,9 +546,15 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     return end ? t.slice(0, end.index + 1) : t;
   };
 
+  // The open board's cards, then any other GTM's not already there, once each by id.
+  const allCards = (open: ArchNode[], boards: Record<string, Pick<Architecture, "nodes">>): ArchNode[] => {
+    const seen = new Set(open.map((n) => n.id));
+    return [...open, ...Object.values(boards).flatMap((b) => b.nodes.filter((n) => !seen.has(n.id) && (seen.add(n.id), true)))];
+  };
   // Each card's list: the finds pinned to it, its job's switch, and the last run its job filed.
   const listsOf = async (product: string, now = Date.now()): Promise<Record<string, ListInfo>> => {
-    const arch = await truth.architecture(product);
+    // Every GTM's cards, the open one's first: a branch's own card keeps its list while main is open.
+    const arch = { nodes: allCards((await truth.architecture(product)).nodes, await truth.boards(product)) };
     const pinned = new Map(await truth.evidence(product));
     const jobs = await activity.settings(product, jobKey(""));
     // Most boards have no lists yet: nothing more to read.
@@ -1327,7 +1333,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         .map((s): ListRow => ({ id: s.id, title: s.title, source: s.sourceName, url: s.sourceUrl, strength: s.strength, at: s.createdAt, dropped: s.status === "dismissed" }));
     },
     async setJob(product, card, job) {
-      const n = (await truth.architecture(product)).nodes.find((x) => x.id === card);
+      const n = allCards((await truth.architecture(product)).nodes, await truth.boards(product)).find((x) => x.id === card);
       if (!n) throw new GtmError(`No card "${card}" on the board.`, 404, "no_card");
       if (job?.on && !n.find?.trim()) throw new GtmError("Say what belongs on the list first, so Claude knows what to look for.", 400, "no_rule");
       await activity.setSetting(product, jobKey(card), job ? JSON.stringify(job) : null);

@@ -146,6 +146,13 @@ describe("branching from main in the .tract file", () => {
     expect((boards.freelancers?.nodes.find((n) => n.id === "freelancers-people") as { find?: string }).find).toBe(BRANCHES[0]?.find);
     // Main's own offer is untouched.
     expect((await gtm.truth.offer(product)).primaryPromise).toBe(DRAFT.promise);
+    // Main and any other GTM keep selling to who they did: the branch's buyer is the branch's alone.
+    const mainBuyers = (await gtm.truth.pages(product)).pages.find((p) => p.id === "main")?.offer.audiences.map((x) => x.who) ?? [];
+    expect(mainBuyers).not.toContain("Freelance web developers with a few client sites");
+    expect(mainBuyers).toContain("Agency owners running client sites");
+    // The branch's card fills every day from now on, though main is open: a branch made over MCP gets its
+    // people, and a day whose budget is spent tries again the next.
+    expect((await gtm.lists(product))["freelancers-people"]).toMatchObject({ job: { on: true, every: "day" }, last: null });
     await expect(call(gtm, "branch_from_main", { product, name: "Two at once", buyer: "Landlords who rent", price: "$9", find: "landlords chasing rent each month" })).rejects.toThrow(/one thing/);
   });
 
@@ -211,8 +218,12 @@ describe("a start with the agent stubbed", () => {
     expect(page).toBe("main");
     expect(pages.map((p) => p.id)).toEqual(["main", "freelancers", "fix-it-for-you", "at-19"]);
     expect(pages.find((p) => p.id === "freelancers")?.offer.own).toEqual(["audiences"]);
-    expect(pages.find((p) => p.id === "fix-it-for-you")?.offer).toMatchObject({ own: ["promise"], promise: BRANCHES[1]?.promise });
-    expect(pages.find((p) => p.id === "at-19")?.offer).toMatchObject({ own: ["price"], price: "$19 a month" });
+    expect(pages.find((p) => p.id === "fix-it-for-you")?.offer).toMatchObject({ own: expect.arrayContaining(["promise"]), promise: BRANCHES[1]?.promise });
+    expect(pages.find((p) => p.id === "at-19")?.offer).toMatchObject({ own: expect.arrayContaining(["price"]), price: "$19 a month" });
+    // One thing changes per branch: the promise and price branches sell to main's buyers, not the buyer branch's.
+    const whoOf = (id: string) => pages.find((p) => p.id === id)?.offer.audiences.map((a) => a.who).sort();
+    expect(whoOf("fix-it-for-you")).toEqual(whoOf("main"));
+    expect(whoOf("at-19")).toEqual(whoOf("main"));
     expect(pages.every((p) => p.bet === null)).toBe(true);
 
     // Each branch's card was filled once, right away, and the people landed on that branch.

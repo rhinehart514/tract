@@ -758,6 +758,9 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       const as = who(agent);
       await gtm.activity.record(product, { page: b.page, who: as, kind: "page", said: `Branched “${draft.name.trim()}” from main: its own ${b.changes}`, run: await runOf(product, as) });
       await gtm.observe(product, as);
+      // Its card's list fills every day from now on: the half-hourly pass picks it up right away (it has
+      // never run), and a day whose budget is spent just tries again the next.
+      await gtm.setJob(product, b.card, { on: true, every: "day" });
       return text({ page: b.page, card: b.card, changes: b.changes, next: "Main stays open. People for the card are found next; the person writes the branch's prediction." });
     },
   );
