@@ -224,7 +224,13 @@ export const undoIn = (d: Tract, at: string): void => {
   // Cards of yours that Claude moved in this change or a later one go back where they were.
   const movedYours = new Set(d.history.slice(i).flatMap((x) => x.moved ?? []));
   const was = new Map((h.board.nodes as ArchNode[]).map((n) => [n.id, n.at]));
-  const nodes = [...back, ...yours.map((n) => (movedYours.has(n.id) && was.get(n.id) ? { ...n, at: was.get(n.id) } : n))];
+  // A card that had no place stored before goes back to having none, so the board places it again.
+  const unplaced = (n: ArchNode): ArchNode => {
+    const rest = { ...n };
+    delete rest.at;
+    return rest;
+  };
+  const nodes = [...back, ...yours.map((n) => (!movedYours.has(n.id) || !was.has(n.id) ? n : was.get(n.id) ? { ...n, at: was.get(n.id) } : unplaced(n)))];
   const ids = new Set(nodes.map((n) => n.id));
   // Lines Claude drew or rewrote in this change or a later one go back to how they were before it;
   // links drawn any other way since stay.

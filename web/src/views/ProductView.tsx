@@ -492,6 +492,13 @@ export function ProductView({
       setError(e.message);
     });
   };
+  // A thread receipt can stand for several runs begun with the same words: keep each, oldest first,
+  // and undo newest first, so undoing an earlier one never finds its later ones already gone.
+  const settleRuns = async (runs: string[], act: (run: string) => Promise<unknown>) => {
+    for (const run of runs) await act(run);
+  };
+  const keepRuns = (runs: string[]) => void settleRuns(runs, (run) => api.keepRun(ws.product, run)).then(onReload, (e: Error) => setError(e.message));
+  const undoRuns = (runs: string[]) => void settleRuns([...runs].reverse(), (run) => api.undoRun(ws.product, run)).then(onReload, (e: Error) => setError(e.message));
   const undoClaude = () => {
     if (!last) return;
     if (big && !sure) return setSure(true);
@@ -1000,8 +1007,8 @@ export function ProductView({
       ws={ws}
       busy={undoing || keeping !== null}
       onCard={showCards}
-      onKeepRun={(run) => void api.keepRun(ws.product, run).then(onReload, (e: Error) => setError(e.message))}
-      onUndoRun={(run) => void api.undoRun(ws.product, run).then(onReload, (e: Error) => setError(e.message))}
+      onKeepRun={(run) => keepRuns([run])}
+      onUndoRun={(run) => undoRuns([run])}
       checkpoints={checkpointsShown}
       onHistory={() => setHistoryOpen(true)}
       onTrust={(on) => void api.setTrust(ws.product, on).then(onReload, (e: Error) => setError(e.message))}
@@ -2170,8 +2177,8 @@ export function ProductView({
           showCards(ids);
           setClaudeOver(ids.length === 1 ? (ids[0] ?? null) : null);
         }}
-        onKeepRun={(run) => void api.keepRun(ws.product, run).then(onReload, (e: Error) => setError(e.message))}
-        onUndoRun={(run) => void api.undoRun(ws.product, run).then(onReload, (e: Error) => setError(e.message))}
+        onKeepRun={keepRuns}
+        onUndoRun={undoRuns}
         onKeepChange={(at) => void api.keepChange(ws.product, at).then(onReload, (e: Error) => setError(e.message))}
         onUndoChange={(at) => void api.undo(ws.product, at).then(onReload, (e: Error) => setError(e.message))}
         onTrust={() => void api.setTrust(ws.product, true).then(() => (onReload(), toast.show("Agents' board changes are kept as they land. Undo still works.")), (e: Error) => setError(e.message))}

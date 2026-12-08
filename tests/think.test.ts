@@ -12,6 +12,7 @@ import { besideCard, CARD_W, intoFrame, isSaid, looseNotes, SECTION_HEAD, sessio
 import type { ArchNode, Architecture } from "../src/core/types.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { memoryStore } from "../src/shared/store.ts";
+import { readDoc, updateDoc } from "../src/truth/files.ts";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/strelva", import.meta.url));
 
@@ -88,6 +89,21 @@ describe("arrange_board", () => {
     const back = await board();
     for (const id of ["n1", "n2", "home"]) expect(back.nodes.find((n) => n.id === id)?.at).toEqual(was(id));
     expect(back.frames?.some((f) => f.id === "partners") ?? false).toBe(false);
+  });
+
+  it("undo puts back a card that had no stored place, so the board places it again", async () => {
+    // Registering stores every card's place; take home's away, as an older or hand-written file has it.
+    updateDoc(join(dir, "strelva.tract"), (d) => {
+      d.board.nodes = (d.board.nodes as ArchNode[]).map((n) => (n.id === "home" ? { ...n, at: undefined } : n)) as typeof d.board.nodes;
+    });
+    const was = (await card("home"))?.at;
+    await call("arrange_board", { moves: [{ card: "home", at: [7000, 900] }], why: "Move the site out of the way" });
+    expect((await card("home"))?.at).toEqual([7000, 900]);
+    const last = (await gtm.truth.history("alpha"))[0];
+    await gtm.truth.undo("alpha", last?.at ?? "");
+    const stored = readDoc(join(dir, "strelva.tract")).board.nodes as ArchNode[];
+    expect(stored.find((n) => n.id === "home")?.at).toBeUndefined();
+    expect((await card("home"))?.at).toEqual(was);
   });
 
   it("moves a card into a section before the app ever tidied the board, below the section's heading", async () => {

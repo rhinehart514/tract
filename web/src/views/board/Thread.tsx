@@ -68,18 +68,20 @@ const didOfRun = (run: AgentRun, history: BoardChange[]): Did => ({
 });
 const didOfChange = (h: BoardChange): Did => ({ added: h.added, changed: h.changed, removed: h.removed, moved: h.moved ?? [], settled: h.settled === true, fallback: h.why || "Changed the board" });
 
-// Runs an agent began with the same words, one after another, read as one.
-const mergeRuns = (runs: AgentRun[]): AgentRun[] => {
-  const out = new Map<string, AgentRun>();
+// Runs an agent began with the same words, one after another, read as one. `ids` keeps every run
+// in it, oldest first, so Keep and Undo settle all of them, not only the first.
+type ThreadRun = AgentRun & { ids: string[] };
+const mergeRuns = (runs: AgentRun[]): ThreadRun[] => {
+  const out = new Map<string, ThreadRun>();
   for (const r of [...runs].sort((a, b) => sqlMs(a.startedAt) - sqlMs(b.startedAt))) {
     const k = `${r.agent}|${r.prompt.trim()}`;
     const was = out.get(k);
     if (!was || !r.prompt.trim()) {
-      out.set(was ? `${k}|${r.id}` : k, r);
+      out.set(was ? `${k}|${r.id}` : k, { ...r, ids: [r.id] });
       continue;
     }
     const u = (a: string[], b: string[]) => [...new Set([...a, ...b])];
-    out.set(k, { ...was, lastAt: r.lastAt, added: u(was.added, r.added), changed: u(was.changed, r.changed), removed: u(was.removed, r.removed), changes: [...was.changes, ...r.changes], settled: was.settled && r.settled, lines: [...r.lines, ...was.lines] });
+    out.set(k, { ...was, lastAt: r.lastAt, added: u(was.added, r.added), changed: u(was.changed, r.changed), removed: u(was.removed, r.removed), changes: [...was.changes, ...r.changes], settled: was.settled && r.settled, lines: [...r.lines, ...was.lines], ids: [...was.ids, r.id] });
   }
   return [...out.values()];
 };
@@ -293,8 +295,9 @@ export function Thread({
   pinned?: React.ReactNode;
   busy: boolean;
   onCard: (ids: string[]) => void;
-  onKeepRun: (run: string) => void;
-  onUndoRun: (run: string) => void;
+  // Every run a receipt stands for, oldest first.
+  onKeepRun: (runs: string[]) => void;
+  onUndoRun: (runs: string[]) => void;
   onKeepChange: (at: string) => void;
   onUndoChange: (at: string) => void;
   onTrust: () => void;
@@ -335,7 +338,7 @@ export function Thread({
     return () => el.removeEventListener("scroll", on);
   }, []);
 
-  const receiptOfRun = (run: AgentRun) => (run.changes.length ? <Receipt did={didOfRun(run, history)} arch={arch} busy={busy} onCard={onCard} onKeep={() => onKeepRun(run.id)} onUndo={() => onUndoRun(run.id)} /> : null);
+  const receiptOfRun = (run: AgentRun) => (run.changes.length ? <Receipt did={didOfRun(run, history)} arch={arch} busy={busy} onCard={onCard} onKeep={() => onKeepRun("ids" in run ? (run as ThreadRun).ids : [run.id])} onUndo={() => onUndoRun("ids" in run ? (run as ThreadRun).ids : [run.id])} /> : null);
   const fail = (x: Error) => onError(x.message);
   const cancel = (r: AgentRequest) => <Act onClick={() => void api.cancelRequest(r.id).then(onChanged)}>Cancel</Act>;
 
