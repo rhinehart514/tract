@@ -6,7 +6,7 @@
 import { renderCitations } from "./claimtext.ts";
 import { gmailComposeUrl } from "./compose.ts";
 import { emailCraft } from "./lint.ts";
-import { graphemes, limitOf, xLength } from "./distribution.ts";
+import { graphemes, limitLabel, limitOf, xLength } from "./distribution.ts";
 import { tagLinks } from "./ref.ts";
 import type { ChannelId, ChannelInfo, Check, Claim } from "./types.ts";
 
@@ -39,7 +39,7 @@ export const TOO_LONG_FOR = ": too long for ";
 const limit = (channel: ChannelId, id: string, n: number, meant: string[] = []): Check => {
   const l = limitOf(channel, id);
   const forThere = Boolean(l.where && meant.includes(l.where));
-  return { id, label: l.label, value: `${n}/${l.max} ${l.unit === "graphemes" ? "chars" : l.unit}${forThere && n > l.max ? `${TOO_LONG_FOR}${l.where ?? ""}` : ""}`, ok: n > 0 && n <= l.max, hint: l.hint, hard: l.hard || forThere };
+  return { id, label: limitLabel(l, n), value: `${n}/${l.max} ${l.unit === "graphemes" ? "chars" : l.unit}${forThere && n > l.max ? `${TOO_LONG_FOR}${l.where ?? ""}` : ""}`, ok: n > 0 && n <= l.max, hint: l.hint, hard: l.hard || forThere };
 };
 const fits = (channel: ChannelId, id: string, n: number): boolean => n <= limitOf(channel, id).max;
 

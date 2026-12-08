@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { NamedCard } from "@core/cards.ts";
+import { tokenOf, type NamedCard } from "@core/cards.ts";
 import { cn } from "@/lib/utils";
 import { useRipple } from "./ripple";
 
@@ -9,7 +9,24 @@ const PROOF: Record<NonNullable<NamedCard["proof"]>, string> = { verified: "Back
 // One named value: its name small, what it says now large. Click the words to change them in place: every
 // copy card that names it re-reads as you type (the ripple), and it saves once, on Enter or when you
 // leave the field. A person's edit is a direct change, as in Compare; an agent's waits in the Inbox.
+// A subject (the buyer, a rival, a partner) as a value: its name large, the token copy names it by, and
+// its one line. Not edited here: its words live on the subject, not in the offer.
+function SubjectFace({ card, onOpen }: { card: NamedCard; onOpen: () => void }) {
+  return (
+    <button type="button" onClick={onOpen} aria-label={card.reads ? `${card.label} · ${card.reads}` : card.label} className="block w-full px-3.5 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection">
+      <span className="block truncate font-mono text-[11px] text-muted-foreground">{`{${tokenOf(card.value)}}`}</span>
+      <span className="mt-1 line-clamp-2 block text-[15px] leading-snug font-medium text-foreground">{card.label}</span>
+      {card.reads && <span className="mt-0.5 line-clamp-2 block text-[12px] leading-snug text-muted-foreground">{card.reads}</span>}
+    </button>
+  );
+}
+
 export function NamedFace({ card, onOpen }: { card: NamedCard; onOpen: () => void }) {
+  if (card.value.startsWith("subject:")) return <SubjectFace card={card} onOpen={onOpen} />;
+  return <ValueFace card={card} onOpen={onOpen} />;
+}
+
+function ValueFace({ card, onOpen }: { card: NamedCard; onOpen: () => void }) {
   const r = useRipple();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(card.reads);

@@ -448,6 +448,14 @@ export const limitOf = (channel: ChannelId, id: string): ChannelLimit => {
   return l;
 };
 
+// A limit's label as it reads for one count: a "Fits X" limit the words are over says "Doesn't fit X", and
+// says only the count, since the label already names the place ("Doesn't fit X: 304/280").
+export const limitLabel = (l: Pick<ChannelLimit, "label" | "max">, n: number): string => (n > l.max ? l.label.replace(/^Fits\b/, "Doesn't fit").replace(/\bfits\b/, "doesn't fit") : l.label);
+export const limitSays = (l: Pick<ChannelLimit, "label" | "unit" | "max">, n: number): string => {
+  const unit = /\bfits\b/i.test(l.label) || l.unit === "items" ? "" : ` ${l.unit === "graphemes" ? "chars" : l.unit}`;
+  return `${limitLabel(l, n)}: ${n}/${l.max}${unit}`;
+};
+
 // Find channels the way Context7 finds a library: by name, other names, then any word in
 // the record. Best match first; an empty query returns every channel.
 export const resolveChannels = (query: string): ChannelRecord[] => {
@@ -539,7 +547,9 @@ export const FRAME_SPECS: Record<FrameId, FrameSpec> = {
   "hero-mobile": { id: "hero-mobile", channel: "hero", label: "Homepage, phone", fields: ["title", "body", "bullets"], cuts: [{ field: "title", limit: "headline_words" }, { field: "bullets", limit: "props" }, { field: "title+body", limit: "hero_words" }], fold: true, ...PHONE, ...ABOVE_FOLD },
   "email-inbox": { id: "email-inbox", channel: "email", label: "Inbox on a phone", fields: ["subject", "body"], cuts: [{ field: "subject", limit: "subject_len" }], fold: false, ...PHONE, ...PREHEADER },
   "email-open": { id: "email-open", channel: "email", label: "Email, opened", fields: ["subject", "body"], cuts: [{ field: "subject", limit: "subject_len" }, { field: "body", limit: "body_len" }], fold: false, ...PHONE },
-  "x-post": { id: "x-post", channel: "post", label: "Post on X", fields: ["body"], cuts: [{ field: "body", limit: "post_len" }], fold: false, ...PHONE },
+  // A post with a link shows X's large-image card under it. X's card docs give its image as 2:1 (the page
+  // answered 402 to an automated read on 2026-12-08; the ratio is from its published text).
+  "x-post": { id: "x-post", channel: "post", label: "Post on X", fields: ["body"], cuts: [{ field: "body", limit: "post_len" }], fold: false, ...PHONE, image: { ratio: 2, source: "https://developer.x.com/en/docs/x-for-websites/cards/overview/summary-card-with-large-image", checkedAt: "2026-12-08" } },
   "bluesky-post": { id: "bluesky-post", channel: "post", label: "Post on Bluesky", fields: ["body"], cuts: [{ field: "body", limit: "bluesky_len" }], fold: false, ...PHONE },
   listing: { id: "listing", channel: "listing", label: "Directory listing", fields: ["title", "body"], cuts: [{ field: "body", limit: "listing_len" }], fold: false },
   "search-result": { id: "search-result", channel: "page", label: "Search result", fields: ["title", "body"], cuts: [{ field: "title", limit: "title_len" }], fold: false, cutWidth: { title: 600, body: 920, source: "https://martech.zone/serp-snippet-preview/", checkedAt: FRAMES_CHECKED } },

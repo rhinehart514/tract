@@ -782,6 +782,9 @@ export function ProductView({
         })()}
         onOpenCard={(id) => select([id])}
         onShowNumber={n.kind !== "number" && numberSourceOf(n, ws) ? () => showNumber(n) : undefined}
+        claims={facts}
+        dir={offer?.dir ?? ""}
+        onChanged={onReload}
       />
     );
   };

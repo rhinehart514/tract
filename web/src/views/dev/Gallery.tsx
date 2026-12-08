@@ -44,7 +44,7 @@ import { RunReviewBody } from "../board/RunReview";
 import type { RunReview } from "@/lib/api";
 import { ProofLine, Tracked } from "../things/Live";
 import { FramesGallery } from "./Frames";
-import type { BoardCard, FactCard, NumberCard } from "@core/cards.ts";
+import { countedFit, type BoardCard, type CopyCard, type FactCard, type NumberCard } from "@core/cards.ts";
 import { priceWords } from "@core/stripe.ts";
 import type { Anchor } from "@core/types.ts";
 import { FactActions } from "../story/lens/Fact";
@@ -110,12 +110,19 @@ const [rising, falling, flat] = READINGS;
 const route: Anchor = { kind: "route", raw: "route:/pricing", route: "/pricing", file: PRICING_PAGE.file };
 const stripe: Anchor = { kind: "stripe", raw: `stripe:${PRICE.price}`, price: PRICE.price };
 const fact = (id: string, over: Partial<FactCard>): FactCard => ({ ...lensBase, id, at: [0, 0], kind: "fact", claim: id, text: "Pilot pricing, set with you", status: "verified", proof: route, excerpt: "return <h1>Pilot pricing, set with you</h1>;", was: "return <h1>Pilot pricing, set with you</h1>;", unchecked: null, ...over });
+const xPost = (body: string): CopyCard => {
+  const shown = { title: "", body };
+  return { ...lensBase, id: `x-${body.length}`, at: [0, 0], kind: "copy", asset: `x-${body.length}`, frame: "x-post", title: "", shown, fit: countedFit("x-post", shown), state: "draft" };
+};
 const LENS: [string, BoardCard][] = [
   ["Number, nothing measures it", { ...lensBase, id: "n-empty", at: [0, 0], kind: "number", source: { from: "results", asset: COPY.id, kind: "payment" }, label: "payments", value: null, before: null, history: [], period: "since it went out" }],
   ...(rising ? [["Number, rising", numberOf("n-up", rising)] as [string, BoardCard]] : []),
   ...(falling ? [["Number, falling", numberOf("n-down", falling)] as [string, BoardCard]] : []),
   ...(flat ? [["Number, flat", numberOf("n-flat", flat)] as [string, BoardCard]] : []),
   ["Fact, backed", fact("pricing-page", {})],
+  ["Fact, its proof a markdown paragraph: one plain line", fact("approval", { text: "Nothing goes live without the owner's yes on the exact version they saw", proof: { kind: "phrase", raw: "DECISIONS.md#Nothing goes live without it", path: "DECISIONS.md", phrase: "Nothing goes live without it" }, excerpt: "- **The owner's yes is on the exact version they saw.** Nothing goes live without it, or without a recorded yes from an agency with `Full control`, which is shown as the agency's" })],
+  ["Post on X with a link: X's card under it", xPost("We checked 40 agency client sites last week. 31 had something broken. Check yours in a minute: https://strelva.com/website-check?ref=launch-post")],
+  ["Post on X over its limit", xPost(`${"Strelva sits between your agent and each client's tools: the owner's yes, the live check and undo on every change. ".repeat(3)}`.trim())],
   ["Fact, price changed: before and after", fact("price.pilot", { text: "Pilot is $49 a month", proof: stripe, status: "stale", was: priceWords(PRICE), excerpt: priceWords({ ...PRICE, amount: 5900 }) })],
   ["Fact, proof gone", fact("pricing-gone", { status: "removed", excerpt: null })],
   ["Fact, Stripe not connected", fact("price.team", { text: "Team is $49 a month", proof: stripe, status: "unverified", excerpt: null, was: null, unchecked: "Stripe hasn't been read for this price yet: grant Stripe to this product in Tract's settings, then pull results" })],
@@ -129,19 +136,27 @@ const GALLERY_FLAGS: [Flag, Flag] = [
   { id: 1, card: "", level: "fail", check: "limit", says: "312 chars where this frame fits 280: 32 chars over.", cites: ["launch-post"], by: "check", run: null, at: "2026-12-07T10:00:00.000Z", clearedAt: null },
   { id: 2, card: "", level: "warn", check: "trail", says: "40%: no fact, number or quote backs it.", cites: ["website-check"], by: "Claude Code", run: null, at: "2026-12-07T10:00:00.000Z", clearedAt: null },
 ];
-// A two-arm race of hero copy, its results by ref per arm, for the race head's states.
+// Races of copy, their results by ref per arm, for the race head's states: two arms, four arms, and a
+// two-arm frame seen far out (the head at screen size over a frame drawn small).
 const RACE_FRAME = { id: "race-hero", label: "Hero: A / B", at: [0, 0] as [number, number], size: [700, 140] as [number, number] };
-const raceWith = (a: [number, number], b: [number, number]): RaceView => {
+const RACE_FRAME_4 = { id: "race-hero", label: "Hero: A / B / C / D", at: [0, 0] as [number, number], size: [1000, 140] as [number, number] };
+const RACE_FRAME_FAR = { id: "race-hero", label: "Launch post: A / B", at: [0, 0] as [number, number], size: [700, 140] as [number, number] };
+const raceWith = (...arms: [number, number][]): RaceView => {
   const totals = (visits: number, signups: number): Totals => ({ n: { visit: visits, signup: signups, payment: 0, reply: 0, install: 0, cancel: 0, booking: 0, call: 0, donation: 0, listing: 0, subscriber: 0, other: 0 }, money: {}, first: null, last: null, outcomes: 2 });
-  const node = (id: string, copy: string, arm: "A" | "B", x: number): ArchNode => ({ id, kind: "copy", label: "", copy, frame: "x-post", at: [x, 76], race: { race: "race-hero", arm, of: "hero" } });
-  const board = { nodes: [node("hero", "hero", "A", 28), node("hero-b", "hero-b", "B", 368)], frames: [RACE_FRAME] };
-  return racesOf(board, { hero: totals(a[1], a[0]), "hero-b": totals(b[1], b[0]) })[0] as RaceView;
+  const letters = ["A", "B", "C", "D"] as const;
+  const step = arms.length > 2 ? 245 : 340;
+  const node = (i: number): ArchNode => ({ id: i ? `hero-${i}` : "hero", kind: "copy", label: "", copy: i ? `hero-${i}` : "hero", frame: "x-post", at: [28 + i * step, 76], race: { race: "race-hero", arm: letters[i] ?? "A", of: "hero" } });
+  const frame = arms.length > 2 ? RACE_FRAME_4 : RACE_FRAME;
+  const board = { nodes: arms.map((_, i) => node(i)), frames: [frame] };
+  return racesOf(board, Object.fromEntries(arms.map(([s, v], i) => [i ? `hero-${i}` : "hero", totals(v, s)])))[0] as RaceView;
 };
-const RACES: [string, RaceView][] = [
-  ["Nothing back yet", raceWith([0, 0], [0, 0])],
-  ["Too early", raceWith([3, 40], [6, 72])],
-  ["Close", raceWith([10, 200], [13, 200])],
-  ["B leads", raceWith([8, 400], [40, 400])],
+const RACES: [string, RaceView, typeof RACE_FRAME, number][] = [
+  ["Nothing back yet", raceWith([0, 0], [0, 0]), RACE_FRAME, 1],
+  ["Too early", raceWith([3, 40], [6, 72]), RACE_FRAME, 1],
+  ["Close", raceWith([10, 200], [13, 200]), RACE_FRAME, 1],
+  ["B leads", raceWith([8, 400], [40, 400]), RACE_FRAME, 1],
+  ["Four arms, close", raceWith([10, 200], [13, 200], [9, 210], [12, 190]), RACE_FRAME_4, 1],
+  ["Seen far out: the verdict shortens, Keep stays whole", { ...raceWith([3, 40], [6, 72]), name: "Launch post" }, RACE_FRAME_FAR, 2.2],
 ];
 
 function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
@@ -405,7 +420,7 @@ export function Gallery() {
           </State>
         </Section>
 
-        <Section title="Numbers and facts" note="A number beside what produced it: the value, which way it moved, its last twelve as a line; with none, what would measure it and Measure. A fact with its proof as it reads now; changed, what it said then against now, with It's true, Fix the wording and Drop it.">
+        <Section title="Numbers, facts and copy" note="Copy in its frame: a post on X with the card X draws for its link, and one over its limit. A number beside what produced it: the value, which way it moved, its last twelve as a line; with none, what would measure it and Measure. A fact with its proof as it reads now; changed, what it said then against now, with It's true, Fix the wording and Drop it.">
           <div className="grid gap-6 rounded-frame bg-canvas p-6 sm:grid-cols-2 lg:grid-cols-4">
             {LENS.map(([label, c]) => (
               <State key={label} label={label} className="w-[260px] space-y-2">
@@ -531,9 +546,11 @@ export function Gallery() {
           </div>
         </Section>
 
-        <Section title="The editor" note="Opens beside its card; here, shown in place. A card with a live page and a number; a long card with nothing yet.">
+        <Section title="The editor" note="Opens beside its card; here, shown in place. A fact: its status, where its proof is, the whole excerpt (what changed, when it did) and the copy that cites it. A value, changed in place, with the copy that uses it. A comment with nothing yet.">
           <div className="flex flex-wrap items-start gap-6">
             <EditorShell c={card("approval")} title="Nothing goes live without the owner's yes" />
+            <EditorShell c={card("check")} title="A change counts as done only when Strelva sees it live" />
+            <EditorShell c={card("promise")} title="Promise" />
             <EditorShell c={card("long")} title={LONG_LABEL} />
           </div>
         </Section>
@@ -559,11 +576,14 @@ export function Gallery() {
 
         <Section title="A race" note="Arms side by side in one frame: each arm's letter and number over its column, the verdict beside the frame's name. Keep stays quiet until an arm leads past 95%, then it's the one solid button.">
           <div className="grid gap-6">
-            {RACES.map(([label, view]) => (
+            {RACES.map(([label, view, frame, far]) => (
               <State key={label} label={label} className="max-w-full overflow-x-auto">
-                <div className="relative mt-10 h-[140px] w-[700px] shrink-0 rounded-[14px] border border-dashed border-(--frame-line) bg-background/35">
-                  <span className="absolute bottom-full left-0 mb-1.5 text-xs font-medium text-muted-foreground">{view.name}: A / B</span>
-                  <RaceHead race={view} frame={RACE_FRAME} onKeep={noop} />
+                {/* Far out, the frame draws at 1/far of its size and its head stays at screen size. */}
+                <div className="relative mt-10 h-[140px] shrink-0 rounded-[14px] border border-dashed border-(--frame-line) bg-background/35" style={{ width: frame.size[0] / far }}>
+                  <span className="absolute bottom-full left-0 mb-1.5 text-xs font-medium whitespace-nowrap text-muted-foreground">{frame.label}</span>
+                  <div className="absolute top-0 left-0 origin-top-left" style={{ width: frame.size[0], height: 140, transform: `scale(${1 / far})` }}>
+                    <RaceHead race={view} frame={frame} scale={far} onKeep={noop} />
+                  </div>
                 </div>
               </State>
             ))}

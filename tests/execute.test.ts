@@ -136,7 +136,7 @@ describe("A post meant for X", () => {
   it("isn't offered until it fits: the agent is told what to fix in the same run", async () => {
     const t = tools(gtm);
     // The MCP server turns this into an error result the agent reads.
-    await expect(t.suggest_asset?.handler({ product: P, asset_id: "launch-x", kind: "post", title: "", body: long, why: "Launch post.", agent: "claude" })).rejects.toThrow(/Not offered yet: Fits X \(\d+\/280 chars: too long for X\)/);
+    await expect(t.suggest_asset?.handler({ product: P, asset_id: "launch-x", kind: "post", title: "", body: long, why: "Launch post.", agent: "claude" })).rejects.toThrow(/Not offered yet: Doesn't fit X \(\d+\/280 chars: too long for X\)/);
     expect((await gtm.assets.list(P)).some((a) => a.id === "launch-x")).toBe(false);
     // Shortened, it's offered.
     const ok = await t.suggest_asset?.handler({ product: P, asset_id: "launch-x", kind: "post", title: "", body: long.slice(0, 200), why: "Launch post.", agent: "claude" });

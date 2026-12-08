@@ -56,12 +56,14 @@ const CARD_W = 260;
 export type CanvasHandle = { tidy: () => void; fit: () => void; place: (kind: NodeKind) => void; frame: () => void; focus: (id: string) => void; overview: () => void; zoom: () => number; renameFrame: (id: string) => void };
 // What was right-clicked: a card, a frame, or the empty board at a point.
 export type ContextTarget = { kind: "card"; id: string } | { kind: "frame"; id: string } | { kind: "board"; at: [number, number] };
-// One plain, calm line per kind of wire: a value to the copy that uses it, a fact to what it proves
-// (dashed), copy to the number that counts it (dotted). A comment hangs off what it's on by a faint line.
-const WIRE_STYLE: Record<WireKind, { stroke: string; dash?: string }> = {
-  uses: { stroke: "stroke-muted-foreground/40" },
-  proves: { stroke: "stroke-muted-foreground/40", dash: "5 4" },
-  counts: { stroke: "stroke-muted-foreground/40", dash: "1.5 3.5" },
+// One plain, calm line per kind of wire: a value to the copy that uses it (solid), a fact to what it
+// proves (dashed), copy to the number that counts it (dotted). Each starts at a small dot and ends at a
+// small arrow, so which way it reads needs no legend; hovering a wire says its kind in a word and rings
+// both its cards. A comment hangs off what it's on by a faint line.
+const WIRE_STYLE: Record<WireKind, { stroke: string; fill: string; dash?: string; says: string }> = {
+  uses: { stroke: "stroke-muted-foreground/45", fill: "fill-muted-foreground/45", says: "uses" },
+  proves: { stroke: "stroke-muted-foreground/45", fill: "fill-muted-foreground/45", dash: "5 4", says: "proves" },
+  counts: { stroke: "stroke-muted-foreground/55", fill: "fill-muted-foreground/55", dash: "0.5 4", says: "counts" },
 };
 const wireKey = (w: Wire) => `${w.kind}:${w.from}->${w.to}`;
 // Below this zoom the board reads as its frames: each one's totals, and thick arrows between them.
@@ -329,6 +331,8 @@ export function FreeCanvas({
   }, [items, heights, frames]);
   // The card under the pointer: its wires come forward and its hover bar shows.
   const [pointerOn, setPointerOn] = useState<string | null>(null);
+  // The wire under the pointer: it comes forward, says its kind, and rings the cards at both ends.
+  const [wireOn, setWireOn] = useState<string | null>(null);
   const leaving = useRef<number | null>(null);
   const enterCard = (id: string) => {
     if (leaving.current) window.clearTimeout(leaving.current);
@@ -815,7 +819,8 @@ export function FreeCanvas({
 
   // Wires leave a card's right edge and enter the next one's left edge; backwards ones arc over.
   const byId = new Map(items.map((i) => [i.id, i]));
-  const path = (e: { from: string; to: string }): { d: string; mx: number; my: number } | null => {
+  type WirePath = { d: string; mx: number; my: number; a: [number, number]; b: [number, number]; dir: "left" | "right" | "down" };
+  const path = (e: { from: string; to: string }): WirePath | null => {
     const ai = byId.get(e.from);
     const bi = byId.get(e.to);
     if (!ai || !bi) return null;
@@ -827,17 +832,17 @@ export function FreeCanvas({
     if (Math.abs(b.x - a.x) < a.w) {
       const sx = Math.max(a.x, b.x) + a.w;
       const out = 28 + Math.min(40, Math.abs(by - ay) / 8);
-      return { d: `M${a.x + a.w},${ay} C${sx + out},${ay} ${sx + out},${by} ${b.x + b.w},${by}`, mx: sx + out * 0.75, my: (ay + by) / 2 };
+      return { d: `M${a.x + a.w},${ay} C${sx + out},${ay} ${sx + out},${by} ${b.x + b.w},${by}`, mx: sx + out * 0.75, my: (ay + by) / 2, a: [a.x + a.w, ay], b: [b.x + b.w, by], dir: "left" };
     }
     if (b.x >= a.x + a.w) {
       const sx = a.x + a.w;
       const dx = Math.max(40, (b.x - sx) / 2);
-      return { d: `M${sx},${ay} C${sx + dx},${ay} ${b.x - dx},${by} ${b.x},${by}`, mx: (sx + b.x) / 2, my: (ay + by) / 2 };
+      return { d: `M${sx},${ay} C${sx + dx},${ay} ${b.x - dx},${by} ${b.x},${by}`, mx: (sx + b.x) / 2, my: (ay + by) / 2, a: [sx, ay], b: [b.x, by], dir: "right" };
     }
     const sx = a.x + a.w / 2;
     const tx = b.x + b.w / 2;
     const top = Math.min(a.y, b.y) - 48;
-    return { d: `M${sx},${a.y} C${sx},${top} ${tx},${top} ${tx},${b.y}`, mx: (sx + tx) / 2, my: top + 12 };
+    return { d: `M${sx},${a.y} C${sx},${top} ${tx},${top} ${tx},${b.y}`, mx: (sx + tx) / 2, my: top + 12, a: [sx, a.y], b: [tx, b.y], dir: "down" };
   };
   const marquee = g?.kind === "box" ? { x: Math.min(g.x0, g.x1), y: Math.min(g.y0, g.y1), w: Math.abs(g.x1 - g.x0), h: Math.abs(g.y1 - g.y0) } : null;
   const toolKind = tool.t === "place" ? tool.kind : null;
@@ -893,7 +898,9 @@ export function FreeCanvas({
 
   const far = view.k < FAR && frames.length > 0;
   const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  const litOf = (e: { from: string; to: string }) => sel.has(e.from) || sel.has(e.to) || (pointerOn !== null && !g && (e.from === pointerOn || e.to === pointerOn));
+  const litOf = (e: Wire) => wireOn === wireKey(e) || sel.has(e.from) || sel.has(e.to) || (pointerOn !== null && !g && (e.from === pointerOn || e.to === pointerOn));
+  // The cards at the other end of every wire that's lit: ringed softly, so both ends read as one.
+  const linked = new Set(far || g ? [] : wires.filter(litOf).flatMap((w) => [w.from, w.to]));
   const compact = faces && view.k < READABLE;
   // Where Claude's cursor sits: on the first card it's working on, else the middle of the view.
   const claudeAt = (() => {
@@ -1034,10 +1041,27 @@ export function FreeCanvas({
             {wires.map((w) => {
               const p = path(w);
               if (!p) return null;
+              const key = wireKey(w);
               const lit = litOf(w);
               const st = WIRE_STYLE[w.kind];
-              // Every wire is a hairline until a card it touches is selected or under the pointer.
-              return <path key={wireKey(w)} data-wire={w.kind} data-line={`${w.from}->${w.to}`} d={p.d} fill="none" strokeWidth={(lit ? 1.5 : 1) / Math.max(view.k, 0.5)} strokeDasharray={st.dash} strokeLinecap="round" className={cn("transition-[stroke] duration-150", far && "hidden", lit ? "stroke-selection/70" : st.stroke)} />;
+              // Line widths, dots and arrows keep their size on screen at any zoom.
+              const u = 1 / Math.max(view.k, 0.5);
+              const sw = (w.kind === "counts" ? 1.75 : 1) * (lit ? 1.4 : 1) * u;
+              const [bx, by] = p.b;
+              const h = 5 * u;
+              // The arrow points along the way the wire enters its card.
+              const arrow = p.dir === "right" ? `M${bx - h},${by - h * 0.6} L${bx},${by} L${bx - h},${by + h * 0.6}` : p.dir === "left" ? `M${bx + h},${by - h * 0.6} L${bx},${by} L${bx + h},${by + h * 0.6}` : `M${bx - h * 0.6},${by - h} L${bx},${by} L${bx + h * 0.6},${by - h}`;
+              const ink = lit ? "stroke-selection/75" : st.stroke;
+              // Every wire is a hairline until a card it touches, or the wire itself, is under the pointer or selected.
+              return (
+                <g key={key} data-wire={w.kind} data-line={`${w.from}->${w.to}`} data-lit={lit || undefined} className={cn(far && "hidden")}>
+                  <path d={p.d} fill="none" strokeWidth={sw} strokeDasharray={st.dash?.split(" ").map((n) => Number(n) * (w.kind === "counts" ? 1 : u)).join(" ")} strokeLinecap="round" className={cn("transition-[stroke] duration-150", ink)} />
+                  <circle cx={p.a[0]} cy={p.a[1]} r={2.25 * u} className={cn("transition-[fill] duration-150", lit ? "fill-selection/75" : st.fill)} />
+                  <path d={arrow} fill="none" strokeWidth={sw * 1.1} strokeLinecap="round" strokeLinejoin="round" className={cn("transition-[stroke] duration-150", ink)} />
+                  {/* A wide, unseen line to hover: the wire itself lights up and says what it is. */}
+                  {!g && <path d={p.d} fill="none" stroke="transparent" strokeWidth={12 * u} style={{ pointerEvents: "stroke" }} onPointerEnter={() => setWireOn(key)} onPointerLeave={() => setWireOn((was) => (was === key ? null : was))} />}
+                </g>
+              );
             })}
             {/* A comment hangs off what it's on by a faint line. */}
             {items.map((it) => {
@@ -1061,6 +1085,19 @@ export function FreeCanvas({
                 );
               })}
           </svg>
+          {/* The hovered wire says its kind in one word at its middle, at screen size. */}
+          {!far &&
+            !g &&
+            (() => {
+              const w = wires.find((x) => wireKey(x) === wireOn);
+              const p = w ? path(w) : null;
+              if (!w || !p) return null;
+              return (
+                <span role="status" className="pointer-events-none absolute z-card-drag rounded-full bg-background px-1.5 py-0.5 text-[11px] whitespace-nowrap text-muted-foreground shadow-card" style={{ left: p.mx, top: p.my, transform: `translate(-50%, -50%) scale(${1 / view.k})` }}>
+                  {WIRE_STYLE[w.kind].says}
+                </span>
+              );
+            })()}
           {/* Each frame's corner, above the links so a link running past never takes the grab. Pull
               it to make the frame hold more of the board, or less. */}
           {editable &&
@@ -1143,6 +1180,7 @@ export function FreeCanvas({
                   ) : (
                     renderCard(it.id)
                   )}
+                  {linked.has(it.id) && !on && <span aria-hidden="true" data-linked className="pointer-events-none absolute -inset-[3px] rounded-[17px] ring-1 ring-selection/45" />}
                   {touched[it.id] && (
                     // An agent touched this a moment ago: its colour, faintly, and its name.
                     <span aria-hidden="true" className="pointer-events-none absolute -inset-1 rounded-[22px] ring-2" style={{ ["--tw-ring-color" as string]: `color-mix(in oklch, ${touched[it.id]?.color} 55%, transparent)`, boxShadow: `0 0 24px color-mix(in oklch, ${touched[it.id]?.color} 30%, transparent)` }}>
