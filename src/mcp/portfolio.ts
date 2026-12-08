@@ -90,7 +90,8 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 const rowKeysMatch: Same<keyof PortfolioRow, keyof z.infer<typeof RowSchema>> = true;
 const refKeysMatch: Same<keyof NonNullable<GateItem["ref"]>, keyof NonNullable<z.infer<typeof RefSchema>>> = true;
 const decisionKeysMatch: Same<Exclude<keyof Decision, "group">, Exclude<keyof z.infer<typeof DecisionSchema>, "rank" | "link" | "size" | "members">> = true;
-void [rowKeysMatch, refKeysMatch, decisionKeysMatch];
+// Kept so the checks above count as used.
+export const shapesMatch: readonly true[] = [rowKeysMatch, refKeysMatch, decisionKeysMatch];
 
 export const PortfolioOut = z.object({
   you: YouSchema,
