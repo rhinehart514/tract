@@ -103,6 +103,9 @@ const unblocks = (t: GateItem): number => {
     case "asked":
       // People who asked for what shipped: replies drafted for all of them weigh more than one piece of copy.
       return t.ref?.asset ? 66 : 58;
+    case "person":
+      // Someone answered you and waits for your word back: as pressing as copy waiting to be read.
+      return 60;
     case "ship":
       return 40;
     case "setup":
@@ -225,6 +228,8 @@ export const shapeOf = (d: GateItem): string => {
       return d.ref?.signals ? "finds" : "find";
     case "advice":
       return d.id === "advice-taken" ? "advice-taken" : "advice";
+    case "person":
+      return "person";
     case "setup":
       return d.id;
     case "change":

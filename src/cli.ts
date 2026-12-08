@@ -30,7 +30,10 @@
 //   tract communities [product]   communities first touches go into: their rules as read, and which are paused
 //   tract communities resume <community> [--product p]   let first touches go into a paused community again
 //   tract results pull [product]  read the tools you granted for results by ref since the last pull (Haiku, $0.10 cap)
-//   tract people [product] [--json]     where each person or company stands: asked, told, tried, paid, left, quiet; and what they asked for
+//   tract people [product] [--json]     where each person or company stands: asked, told, tried, paid, left, quiet,
+//                                 who waits on you, who hasn't answered in 24 hours, and what you promised them
+//   tract said "<sentence>" [--product p] [--who id] [--kind reply|call|booking|payment|signup|no] [--ref copy]
+//                                 a result in one sentence: "Dee replied, wants a call Thursday", "Sam paid $49"
 //   tract build "<theme>"         build what people asked for: Claude prepares the pull request, and merging it drafts "it shipped" to each of them
 //   tract branches [product] [--json]   main and its branches: people, the prediction against what came back, keep, kill or merge
 //   tract merge [product] <branch> [--why "..."]   fold a branch someone paid on into main (your call, never an agent's)
@@ -79,6 +82,7 @@ import { pullNow, runJobsOnce, startCodeSchedule, startListSchedule, startResult
 import { proveLine } from "./canvas/proving.ts";
 import { likelySame } from "./core/subjects.ts";
 import { countsOf, peopleLine, RELATIONSHIP_STAGES } from "./core/relationships.ts";
+import { SAID_KINDS, type SaidChoice, type SaidKind } from "./core/said.ts";
 import { peopleCount } from "./core/ship.ts";
 import { SUBJECT_KIND_WORDS, SUBJECT_KINDS } from "./core/types.ts";
 import { sessionBrief } from "./core/think.ts";
@@ -1095,7 +1099,59 @@ switch (cmd) {
         const who = `${r.entity.name}${r.entity.email ? ` <${r.entity.email}>` : ""}`;
         const latest = r.steps.at(-1);
         out(`  ${who.slice(0, 44).padEnd(46)} ${shortDay(r.last)}${r.quiet ? " · quiet" : ""}  ${latest?.what ?? ""}`);
+        const flag = r.waiting?.on === "you" ? `waiting on you since ${shortDay(r.waiting.since)}` : r.waiting?.on === "them" ? `no answer yet, sent ${shortDay(r.waiting.since)}` : null;
+        if (flag) out(`  ${"".padEnd(46)} ! ${flag}`);
+        for (const p of r.promises) out(`  ${"".padEnd(46)} ${p.late ? "! late" : "· due"} ${shortDay(p.due)}: “${p.says}”`);
       }
+    }
+    break;
+  }
+  case "said": {
+    // A result in one plain sentence, matched to a person (core/said.ts). Unclear: one question with
+    // its choices, asked here when there's a terminal, else named in the error with the flag that answers it.
+    const g = await gtm();
+    if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
+    const known = await g.truth.list();
+    const flag = (name: string): string | undefined => {
+      const i = args.indexOf(`--${name}`);
+      return i >= 0 ? args[i + 1] : undefined;
+    };
+    const flagged = new Set(["--product", "--who", "--kind", "--ref"]);
+    const sentence = args.filter((a, i) => !a.startsWith("--") && !flagged.has(args[i - 1] ?? "")).join(" ").trim();
+    if (!sentence) fail(`Say what came back in a sentence: tract said "Dee replied, wants a call Thursday", or tract said "Sam paid $49".`);
+    const product = flag("product") ?? known.find((p) => p.dir === cwd)?.id;
+    if (!product) fail(`Run this in a product's repo, or name one with --product: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
+    const P = product as string;
+    await attempt(() => g.truth.repoOf(P));
+    const kind = flag("kind");
+    if (kind && !(SAID_KINDS as readonly string[]).includes(kind)) fail(`--kind is one of ${SAID_KINDS.join(", ")}.`);
+    const choice: SaidChoice = { ...(flag("who") ? { who: Number(flag("who")) } : {}), ...(kind ? { kind: kind as SaidKind } : {}), ...(flag("ref") ? { ref: flag("ref") } : {}) };
+    for (;;) {
+      const r = await attempt(() => g.said(P, sentence, choice));
+      if ("recorded" in r) {
+        const o = r.recorded.outcome;
+        const what = r.recorded.kind === "no" ? "a no" : o.currency ? moneyWords(o.currency, o.value) : kindWords(o.kind, o.value);
+        out(`Recorded ${what} from ${r.recorded.who.name}, on ${o.ref}${o.asset ? "" : ` (no copy is called "${o.ref}" yet)`}.`);
+        break;
+      }
+      const { field, question, options } = r.ask;
+      const hint = field === "who" ? "--who <id>" : field === "kind" ? "--kind <kind>" : "--ref <copy>";
+      if (!options.length) fail(question);
+      if (!process.stdin.isTTY) fail(`${question}\n${options.map((o) => `  ${o.value.padEnd(10)} ${o.label}`).join("\n")}\nRun it again with ${hint}.`);
+      out(question);
+      options.forEach((o, i) => out(`  ${i + 1}. ${o.label}`));
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      // Ctrl-C or Ctrl-D records nothing.
+      const said = await rl.question("Number: ").catch(() => "");
+      rl.close();
+      const pick = options[Number(said.trim()) - 1];
+      if (!pick) {
+        out("Nothing recorded.");
+        break;
+      }
+      if (field === "who") choice.who = Number(pick.value);
+      else if (field === "kind") choice.kind = pick.value as SaidKind;
+      else choice.ref = pick.value;
     }
     break;
   }
@@ -1234,5 +1290,5 @@ switch (cmd) {
     break;
   }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, start, init, open, status, digest, check, ci, watch, hooks, proof, facts, build, change, changes, context, mcp, connect, register, channels, outcomes, results, people, branches, merge, share, budget, subjects, store, doctor.`);
+    fail(`Unknown command "${cmd}". Try: setup, start, init, open, status, digest, check, ci, watch, hooks, proof, facts, build, change, changes, context, mcp, connect, register, channels, outcomes, results, people, said, branches, merge, share, budget, subjects, store, doctor.`);
 }
