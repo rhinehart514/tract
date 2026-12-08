@@ -6,13 +6,14 @@
 
 import { Check, Copy, ExternalLink, FileText, GitPullRequest, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { Verdict } from "@core/checks.ts";
+import { fixFirst, type Verdict } from "@core/checks.ts";
 import { removedPhrases, swappedPhrases } from "@core/edits.ts";
 import type { AgentRequest, Asset, AssetItem, AssetKind } from "@core/types.ts";
 import { gmailComposeUrl } from "@core/compose.ts";
 import { isWebUrl, tagLinks } from "@core/ref.ts";
 import { CHANNEL_DEFS, copyOut, type Delivery } from "@core/channels.ts";
 import { placesNamed } from "@core/distribution.ts";
+import { GUARDRAILS } from "@core/firsttouch.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -248,8 +249,19 @@ export function AssetPanel({
   const sends = SENT.has(asset.kind);
   const failing = verdict?.checks.filter((c) => !c.ok) ?? [];
   const hard = failing.filter((c) => c.hard);
-  // A fact the code doesn't back can't be approved past; a word or length limit can, with a reason.
-  const factsBlock = hard.some((c) => c.id.startsWith("claims_"));
+  // A fact the code doesn't back, or a first touch's guardrail, can't be approved past; a word or length
+  // limit can, with a reason.
+  const factsBlock = hard.some((c) => fixFirst(c.id));
+  // A first touch into a community shows that community's rule, as read, even when it passes.
+  const communityRule = verdict?.checks.find((c) => c.id === "community_rules" && c.ok);
+  const resume = (community: string) =>
+    api.resumeCommunity(product, community).then(
+      () => {
+        onChanged();
+        void loadVerdict();
+      },
+      (e: Error) => setError(e.message),
+    );
   const needsReason = hard.length > 0 && !factsBlock && body.trim() !== "";
   const [meaning, setMeaning] = useState<{ backed: boolean; for: string } | null>(null);
   const backedNow = meaning?.backed && meaning.for === body.slice(0, 1600);
@@ -354,6 +366,9 @@ export function AssetPanel({
   const canApprove = !dirty && Boolean(body.trim()) && !factsBlock && !(needsReason && !reason.trim()) && Boolean(verdict);
   const openTo = (d: Delivery) => {
     if (!d.url || !isWebUrl(d.url)) return setError("That link isn't a web address, so Tract won't open it.");
+    // An approval doesn't outlast the guardrails: a pause or today's cap since it was approved stops it here too.
+    const held = verdict?.checks.find((c) => GUARDRAILS.has(c.id) && !c.ok);
+    if (held) return setError(held.value);
     if (!approved && vouch.length && !backedNow && confirm !== "approve") return setConfirm("approve");
     setConfirm(null);
     const text = tagLinks(reads.body, asset.id);
@@ -548,6 +563,14 @@ export function AssetPanel({
                 </span>
                 {/* The way out is in the words: take the person to each one, selected, so a tap and a
                     keystroke change or cut it (on a phone the field may be far above). */}
+                {/* Resuming is the person's call, here or with tract communities resume: never an agent's. */}
+                {!sent && c.id === "community_paused" && c.community && (
+                  <span className="mt-1 flex">
+                    <Button size="sm" variant="outline" className="h-7" onClick={() => void resume(c.community ?? "")}>
+                      Resume first touches there
+                    </Button>
+                  </span>
+                )}
                 {!sent && NAMES_WORDS.has(c.id) && (
                   <span className="mt-1 flex flex-wrap gap-1">
                     {c.value
@@ -563,6 +586,14 @@ export function AssetPanel({
               </li>
             ))}
           </ul>
+        )}
+        {communityRule && (
+          <p className="text-xs text-muted-foreground">
+            {communityRule.label}, {communityRule.value}{" "}
+            <a href={communityRule.hint} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+              Source
+            </a>
+          </p>
         )}
         {!sent && body.trim() && <ClaudeCheck id={asset.id} text={body} requests={requests} onAsk={onAsk} onVerdict={setMeaning} />}
       </section>
