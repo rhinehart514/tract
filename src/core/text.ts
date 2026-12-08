@@ -1,5 +1,16 @@
 // Small string helpers the server, the CLI and the web app share. Pure: no Node.
 
+// Who did something, as a person reads it: the agent's own name ("Codex"), Claude for Claude Code or
+// an agent that never named itself, Tract for Tract's own work, and You for the person.
+export const agentWord = (by: string | null | undefined): string => {
+  const b = (by ?? "").trim();
+  const k = b.toLowerCase();
+  if (!k || k === "agent" || k === "claude" || k === "claude code") return "Claude";
+  if (k === "gtm" || k === "tract") return "Tract";
+  if (k === "you" || k === "human") return "You";
+  return b;
+};
+
 // One line of text: no line breaks, runs of space as one, trimmed.
 export const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
 

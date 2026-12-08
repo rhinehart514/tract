@@ -347,7 +347,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     async (a) => {
       for (const id of a.replies ?? []) if ((await gtm.signal.signal(id)).product !== a.product) throw new Error(`Signal ${id} belongs to another product.`);
       // Named values stay references: they're filled in when the words are read, published or sent.
-      const asset = await gtm.assets.suggest(a.product, a.asset_id, { kind: a.kind, card: a.card ?? null, file: a.file ?? null, to: a.to ?? null, replies: a.replies, items: a.items, title: a.title, body: a.body, why: a.why, by: a.agent });
+      const asset = await gtm.assets.suggest(a.product, a.asset_id, { kind: a.kind, card: a.card ?? null, file: a.file ?? null, to: a.to ?? null, replies: a.replies, items: a.items, title: a.title, body: a.body, why: a.why, by: who(a.agent) });
       if (a.request_id) await gtm.requests.attach(a.request_id, `Suggested new words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}: ${a.why}`, a.agent);
       await run(a.product, a.agent, [], [`asset:${a.asset_id}`]);
       const agent = who(a.agent);
@@ -529,8 +529,12 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
         "Propose a new primary promise, buyer, offer line or price, with the evidence behind it. Each GTM can have its own offer: pass gtm (a page id from get_offer's gtms) to propose that GTM's own promise, price, offer line or groups of buyers (audiences, as subject ids from get_subjects) without touching the product's. A person accepts or rejects it; accepting rewrites those lines in the product's .tract file.",
       inputSchema: z.object({ product: z.string(), gtm: z.string().optional(), message: z.string().optional(), buyer: z.string().optional(), offer: z.string().optional(), price: z.string().optional(), audiences: z.array(z.string()).optional(), rationale: z.string().max(2000), agent: z.string().default("agent") }),
     },
-    async ({ product, gtm: page, message, buyer, offer, price, audiences, rationale, agent }) =>
-      text(await gtm.truth.propose(product, "offer", Object.fromEntries(Object.entries({ gtm: page, message, buyer, offer, price, audiences }).filter(([, v]) => (Array.isArray(v) ? v.length : v))), rationale, agent)),
+    async ({ product, gtm: page, message, buyer, offer, price, audiences, rationale, agent }) => {
+      // Proposing joins the agent's run, so a run that only proposes still shows in the thread and Activity.
+      const p = await gtm.truth.propose(product, "offer", Object.fromEntries(Object.entries({ gtm: page, message, buyer, offer, price, audiences }).filter(([, v]) => (Array.isArray(v) ? v.length : v))), rationale, who(agent));
+      await run(product, agent, [], [`proposal:${p.id}`]);
+      return text(p);
+    },
   );
 
   server.registerTool(
@@ -540,7 +544,11 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       description: "Propose a rule (avoid a phrase, a word or item budget, or a note for agents) for a scope. Only a person can accept it; then it's added to the rules in the product's .tract file.",
       inputSchema: z.object({ product: z.string(), scope, kind: z.enum(RULE_KINDS), value: z.string().max(300), rationale: z.string().max(1000), agent: z.string().default("agent") }),
     },
-    async ({ product, scope: sc, kind, value, rationale, agent }) => text(await gtm.truth.propose(product, "rule", { scope: sc, kind, value }, rationale, agent)),
+    async ({ product, scope: sc, kind, value, rationale, agent }) => {
+      const p = await gtm.truth.propose(product, "rule", { scope: sc, kind, value }, rationale, who(agent));
+      await run(product, agent, [], [`proposal:${p.id}`]);
+      return text(p);
+    },
   );
 
   server.registerTool(
@@ -566,7 +574,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
       // The same check the proposal itself gets, so a bad one is refused here, in plain words. A fact
       // change is a claim change (propose_claim_change): accepting it supersedes the fact.
       const change = FactChange.parse({ claim, text: words, proof, drop });
-      const p = await gtm.truth.propose(product, "fact", change, rationale, agent);
+      const p = await gtm.truth.propose(product, "fact", change, rationale, who(agent));
       if (request_id) await gtm.requests.attach(request_id, drop ? `Suggested dropping the fact: ${rationale}` : `Suggested a fix to the fact: ${rationale}`, agent);
       await run(product, agent, [`claim:${change.claim}`], [`proposal:${p.id}`]);
       return text({ proposed: p, next: "A person accepts or rejects it in the app." });

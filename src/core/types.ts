@@ -540,8 +540,9 @@ export interface Asset {
   // `override`: the reason a person gave to approve past a word or length limit. Facts are never overridden.
   approved: { hash: string; on: string; override?: string } | null;
   published: { hash: string; reads?: string; on: string; file: string; print?: string } | null;
-  // Claude's version waiting for your yes. `stale`: written against text you've changed since.
-  suggested: { title: string; body: string; why: string; by: string; at: string; stale: boolean } | null;
+  // An agent's version waiting for your yes. `stale`: written against text you've changed since.
+  // `shown`: its words as they'd read, every named value filled in.
+  suggested: { title: string; body: string; why: string; by: string; at: string; stale: boolean; shown?: { title: string; body: string } } | null;
   hash: string;
   // An email's recipient and subject (the title is its subject).
   to: string | null;
@@ -713,7 +714,10 @@ export type DomainEvent =
   // `was` is what the fact said before, so copy already out that still says it can be found.
   | { type: "ClaimRevised"; product: string; claimId: string; dropped: boolean; was: string }
   | { type: "HumanRuleUpdated"; product: string; ruleId: string; version: number }
-  | { type: "SignalsDismissed"; product: string; reason: string; count: number };
+  | { type: "SignalsDismissed"; product: string; reason: string; count: number }
+  // An agent (or Tract) proposed a change to the truth; a person accepted or rejected one.
+  | { type: "ProposalMade"; product: string; proposal: number }
+  | { type: "ProposalDecided"; product: string; proposal: number; decision: "accepted" | "rejected"; was?: string };
 
 // ----------------------------------------------------------------- Read models
 
@@ -750,6 +754,11 @@ export interface GateItem {
   ref: { asset?: string; claim?: string; signal?: number; signals?: number[]; theme?: string; proposal?: number; proposals?: number[]; card?: string; change?: number; url?: string } | null;
   // A fact's: how many pieces of copy state it, so one said in many places ranks higher.
   places?: number;
+  // A proposal's: what accepting it changes, each line as it reads now and as it would read.
+  diff?: { label: string; was: string; now: string }[];
+  // A proposal that names code as proof: the lines it points at (numbered from `from`; `at` the ones
+  // the proof names), so a person reads the code before vouching for it.
+  code?: { path: string; from: number; lines: string[]; at: number[] }[];
 }
 
 export interface ChannelInfo {
@@ -781,7 +790,7 @@ export interface Run {
 
 // ------------------------------------------------------------------ watching it happen
 
-export type ActivityKind = "board" | "copy" | "number" | "advice" | "bet" | "page" | "checkpoint" | "keep" | "undo";
+export type ActivityKind = "board" | "copy" | "number" | "advice" | "bet" | "page" | "checkpoint" | "keep" | "undo" | "proposal" | "fact";
 
 export interface ActivityEntry {
   id: number;

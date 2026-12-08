@@ -181,7 +181,7 @@ describe("kinds of claim", () => {
 
   it("the gate names a suggested new claim in plain words", async () => {
     await gtm.truth.propose("alpha", "claim", { claim: "close-rate", kind: "assumption", text: "One in ten demos closes", value: 0.1, unit: "of demos" }, "From last month.", "Codex");
-    expect((await gtm.waiting("alpha")).find((i) => i.kind === "proposal")?.title).toBe("Claude suggests a new number to plan with: “One in ten demos closes”");
+    expect((await gtm.waiting("alpha")).find((i) => i.kind === "proposal")?.title).toBe("Codex suggests a new number to plan with: “One in ten demos closes”");
   });
 });
 
