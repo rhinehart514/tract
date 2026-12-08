@@ -379,7 +379,6 @@ export interface ArchNode {
 //   conflicts: two things that disagree (drawn red)
 //   opening: people asked for it, it's already true, nobody's said so (drawn green, dashed)
 export const LINE_KINDS = ["backs", "because", "conflicts", "opening"] as const;
-export type LineKind = (typeof LINE_KINDS)[number];
 
 // How a card looks: nine shapes cover every kind of thing a go-to-market touches, plus the sticky note.
 export const SHAPES = ["entity", "quote", "page", "metric", "bet", "statement", "stage", "channel", "container", "note"] as const;

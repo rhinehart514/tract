@@ -152,11 +152,4 @@ export const memoryStore = async (): Promise<WorkspaceStore> => {
   return pgliteStore(pg, "memory");
 };
 
-// The store for a folder this process will own: opened, migrated, ready.
-export const ownStore = async (dir: string): Promise<{ pg: PGlite; store: WorkspaceStore }> => {
-  const pg = await createPGlite(dir);
-  await migrate(pg);
-  return { pg, store: pgliteStore(pg, dir) };
-};
-
 export const storeExists = (dir: string): boolean => existsSync(join(dir, "PG_VERSION"));
