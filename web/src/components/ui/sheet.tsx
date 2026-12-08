@@ -4,11 +4,11 @@ import { Dialog } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
 import type * as React from "react";
 import { useEffect, useRef } from "react";
+import { nextStop, stillThere, tabbables, useOpener } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 
 // Tab and Shift+Tab wrap around inside the sheet. Base UI's own trap lets focus slip
 // out through its guard after the last control, onto the page behind.
-const TABBABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"])';
 // Listens on the document, so it also catches focus that started outside the sheet
 // (a sheet opened from a link).
 function useFocusInside(open: boolean, popup: React.RefObject<HTMLDivElement | null>) {
@@ -22,12 +22,12 @@ function useFocusInside(open: boolean, popup: React.RefObject<HTMLDivElement | n
       if (dialogs[dialogs.length - 1] !== box || document.activeElement?.closest('[role="menu"]')) return;
       // Every Tab is moved here, in document order, so nothing outside (Base UI's focus
       // guards included) can take focus while the sheet is open.
-      const all = [...box.querySelectorAll<HTMLElement>(TABBABLE)].filter((el) => el.getClientRects().length > 0 && !el.matches(":disabled") && !el.hasAttribute("data-base-ui-focus-guard") && !el.closest("[inert]"));
+      // A switch's hidden checkbox (tabindex -1, aria-hidden, 1px) isn't a stop: landing on it
+      // left focus where it was, so Tab never got past the first switch.
+      const all = tabbables(box);
       if (!all.length) return;
       e.preventDefault();
-      const at = all.indexOf(document.activeElement as HTMLElement);
-      const next = at === -1 ? (e.shiftKey ? all.length - 1 : 0) : (at + (e.shiftKey ? -1 : 1) + all.length) % all.length;
-      all[next]?.focus();
+      all[nextStop(all.length, all.indexOf(document.activeElement as HTMLElement), e.shiftKey)]?.focus();
     };
     document.addEventListener("keydown", on);
     return () => document.removeEventListener("keydown", on);
@@ -49,12 +49,16 @@ export function Sheet({
 }) {
   const popup = useRef<HTMLDivElement>(null);
   useFocusInside(open, popup);
+  // Opened from a key or a link rather than a trigger, Base UI has nowhere to send focus back to
+  // and it drops onto the page: remember what had it.
+  const opener = useOpener(open);
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-overlay bg-foreground/20 transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <Dialog.Popup
           ref={popup}
+          finalFocus={() => stillThere(opener.current) ?? true}
           className={cn(
             "fixed inset-y-0 right-0 z-sheet flex w-full max-w-4xl flex-col bg-background shadow-float ring-1 ring-border outline-none transition-transform duration-200 ease-out data-ending-style:translate-x-8 data-ending-style:opacity-0 data-starting-style:translate-x-8 data-starting-style:opacity-0",
             className,

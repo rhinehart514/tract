@@ -5,6 +5,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { CornerDownLeft, FileText, Hash, MessageCircle, Search, Variable } from "lucide-react";
 import { useMemo, useRef, useState, type ReactNode } from "react";
+import { stillThere, useOpener } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 
 export type PaletteItem = {
@@ -54,6 +55,9 @@ export function CommandPalette({ open, onOpenChange, items: given, commands = []
   const [q, setQ] = useState("");
   const [cursor, setCursor] = useState(0);
   const list = useRef<HTMLDivElement>(null);
+  // Esc puts focus back where it was; a row that ran moves it where it goes itself.
+  const opener = useOpener(open);
+  const ran = useRef(false);
   const shown = useMemo(() => {
     const query = q.trim().toLowerCase();
     // Every word typed has to be somewhere in the row: its name, its meta, or the words it answers to.
@@ -83,6 +87,7 @@ export function CommandPalette({ open, onOpenChange, items: given, commands = []
     if (!i) return;
     // Let go of the search box first: while the palette fades out it would still count as typing.
     (document.activeElement as HTMLElement | null)?.blur();
+    ran.current = true;
     close();
     (ask && i.ask ? i.ask : i.run)();
   };
@@ -98,6 +103,11 @@ export function CommandPalette({ open, onOpenChange, items: given, commands = []
         <Dialog.Backdrop className="fixed inset-0 z-overlay bg-foreground/10 backdrop-blur-[2px] transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <Dialog.Popup
           data-palette
+          finalFocus={() => {
+            const back = ran.current ? false : (stillThere(opener.current) ?? true);
+            ran.current = false;
+            return back;
+          }}
           aria-label="Find anything"
           className="fixed top-[12vh] left-1/2 z-popover flex w-[min(800px,calc(100vw-2rem))] -translate-x-1/2 flex-col overflow-hidden rounded-[18px] bg-background shadow-float ring-1 ring-border outline-none transition duration-150 ease-out data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-starting-style:scale-[0.98] data-starting-style:opacity-0"
         >
@@ -117,6 +127,11 @@ export function CommandPalette({ open, onOpenChange, items: given, commands = []
                 } else if (e.key === "ArrowUp") {
                   e.preventDefault();
                   move(-1);
+                } else if (e.key === "Tab") {
+                  // The search box keeps focus, like the arrows: Tab walks the results instead of
+                  // leaving through Base UI's guard onto the page.
+                  e.preventDefault();
+                  move(e.shiftKey ? -1 : 1);
                 } else if (e.key === "Enter") {
                   e.preventDefault();
                   run(current, e.metaKey || e.ctrlKey);
@@ -132,7 +147,7 @@ export function CommandPalette({ open, onOpenChange, items: given, commands = []
             <kbd className="rounded-[5px] px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground ring-1 ring-border">esc</kbd>
           </div>
           <div className="flex h-[min(360px,60vh)]">
-            <div ref={list} id="palette-list" role="listbox" aria-label="Results" className="w-[54%] shrink-0 overflow-y-auto border-r border-border p-2">
+            <div ref={list} id="palette-list" role="listbox" aria-label="Results" tabIndex={-1} className="w-[54%] shrink-0 overflow-y-auto border-r border-border p-2">
               {shown.length === 0 && <p className="px-3 py-6 text-sm text-muted-foreground">Nothing matches “{q}”.</p>}
               {GROUPS.map((g) => {
                 const rows = shown.map((i, idx) => ({ i, idx })).filter((x) => x.i.group === g);
