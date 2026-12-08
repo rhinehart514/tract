@@ -58,7 +58,8 @@ const slug = (s: string): string =>
     .replace(/-+$/, "") || "note";
 
 // A map card's words as one comment: its label, its notes, what it should make people believe, its address.
-const wordsOf = (n: LegacyNode): string => [n.label.trim(), n.notes?.trim(), n.perception?.trim(), n.url].filter((x): x is string => Boolean(x)).join(". ");
+// Each part's own closing full stop goes, so the joins never read "change.. https://".
+const wordsOf = (n: LegacyNode): string => [n.label.trim(), n.notes?.trim(), n.perception?.trim(), n.url].filter((x): x is string => Boolean(x)).map((x, i, all) => (i < all.length - 1 ? x.replace(/\.+$/, "") : x)).join(". ");
 
 // A card that already is one of the primitives, without the fields the fold drops.
 const primitive = (n: LegacyNode, kind: NodeKind): ArchNode => {
