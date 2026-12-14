@@ -13,11 +13,13 @@ import { useMedia } from "@/hooks/useMedia";
 import { useKeys } from "@/hooks/useKeys";
 import { ContextMenu, type MenuAction } from "@/components/patterns/ContextMenu";
 import { hintLearned, hintUsed } from "@/lib/hints";
-import { BOARD_LAYOUTS, BOARD_MODES, flowLayout, LAYOUT_LABEL, readPref, treeLayout, writePref, type BoardLayout, type BoardMode } from "@/lib/boardview";
+import { BOARD_LAYOUTS, BOARD_MODES, BRANCH_VIEWS, flowLayout, LAYOUT_LABEL, readPref, treeLayout, writePref, type BoardLayout, type BoardMode, type BranchView } from "@/lib/boardview";
 import { frameOf } from "@core/shapes.ts";
 import type { ContextTarget } from "@/components/signature/FreeCanvas";
 import { AddButton, AddCopy, CardEditor, EmptyBoard, NoteEditor } from "./board/parts";
 import { CardLook, InboxList, LayersList, PagesList } from "./board/Panels";
+import { PipelineStrip, TodayView, useToday } from "./board/Today";
+import { mainOf as mainPageOf } from "@core/branches.ts";
 import { InboxDeck } from "./board/InboxDeck";
 import { Compare } from "./board/Compare";
 import { History, type HistoryRow } from "./board/History";
@@ -224,6 +226,16 @@ export function ProductView({
   const [mode, setModeState] = useState<BoardMode>(() => readPref("tract:mode", BOARD_MODES, "run"));
   const setLayout = (l: BoardLayout) => (setLayoutState(l), writePref("tract:layout", l));
   const setMode = (m: BoardMode) => (setModeState(m), writePref("tract:mode", m));
+  // A branch opens on Today: where its pipeline stands and the first touches waiting on your yes.
+  // Board is the canvas. Main has no Today of its own: it's what's proven.
+  const onBranch = ws.page !== mainPageOf(ws.pages);
+  const [branchView, setViewState] = useState<BranchView>(() => readPref("tract:view", BRANCH_VIEWS, "today"));
+  const setBranchView = (v: BranchView) => (setViewState(v), writePref("tract:view", v));
+  const todayAt = `${ws.page}:${ws.activity[0]?.id ?? 0}:${ws.requests.filter((r) => r.status !== "done").length}:${ws.assets.filter((a) => a.delivered).length}`;
+  const { today, reload: reloadToday } = useToday(ws.product, onBranch ? ws.page : null, todayAt);
+  // Today leads only when something on the branch waits on the person; otherwise the board is the view.
+  const todayHas = today !== null && (today.drafts.length > 0 || today.blockers.length > 0);
+  const showToday = onBranch && branchView === "today" && todayHas;
   // Replaying the day: the board as it was after one write, read-only, until Esc.
   const [replay, setReplay] = useState<{ snaps: Snapshot[]; i: number } | null>(null);
   const shown = replay ? (replay.snaps[replay.i]?.board ?? ws.architecture) : ws.architecture;
@@ -1378,6 +1390,16 @@ export function ProductView({
 
   const page = ws.pages.find((p) => p.id === ws.page) ?? null;
   const gtmName = page?.name ?? "Main";
+  // The chips: main, the open GTM, and every branch with cards, a bet or a pipeline; the rest are empty.
+  const mainId = mainPageOf(ws.pages);
+  const gtmChips = ws.pages.filter((p) => p.id === mainId || p.id === ws.page || p.cards > 0 || p.bet || p.pipeline).slice(0, 5);
+  const folded = ws.pages.length - gtmChips.length;
+  const openGtm = (id: string) =>
+    void api.openPage(ws.product, id).then(() => {
+      select([]);
+      openInbox(null);
+      onReload();
+    }, (e: Error) => setError(e.message));
   const running = ws.requests.filter((r) => r.status === "running");
   // The waiting item open in the right panel (from the Inbox or a pin on a card).
   const inboxItem = ws.waiting.find((t) => t.id === inboxOpen) ?? null;
@@ -2245,10 +2267,27 @@ export function ProductView({
             <span className="text-sm text-border" aria-hidden="true">
               /
             </span>
+            {/* Main and the branches with something on them as chips, the open one picked; a live dot on
+                one that runs by itself. Empty GTMs fold into the list behind the chevron. */}
+            {gtmChips.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                aria-pressed={p.id === ws.page}
+                onClick={() => p.id !== ws.page && openGtm(p.id)}
+                className={cn(
+                  "flex h-7 max-w-[22ch] shrink-0 items-center gap-1.5 rounded-full px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-selection",
+                  p.id === ws.page ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                )}
+              >
+                {p.pipeline && <span className="size-1.5 shrink-0 rounded-full bg-success" aria-hidden="true" />}
+                <span className="truncate">{p.name}</span>
+              </button>
+            ))}
             <Popover open={gtmOpen} onOpenChange={setGtmOpen}>
-              <PopoverTrigger aria-label={`GTM: ${gtmName}`} className="flex h-7 shrink-0 items-center gap-1 rounded-item px-1.5 text-sm font-medium text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection data-popup-open:bg-muted">
-                <span className="max-w-[18ch] truncate">{gtmName}</span>
-                <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              <PopoverTrigger aria-label={`GTM: ${gtmName}`} className="flex h-7 shrink-0 items-center gap-1 rounded-full px-2 text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection data-popup-open:bg-muted">
+                {folded > 0 && <span>+{folded} empty</span>}
+                <ChevronDown className="size-3.5" aria-hidden="true" />
               </PopoverTrigger>
               <PopoverContent title="GTMs" hideTitle align="start" className="w-72">
                 <PagesList
@@ -2276,10 +2315,12 @@ export function ProductView({
               </>
             )}
           </div>
-          {/* The same board four ways, and whether you're thinking on it or running it (once there's an idea or note to think with). */}
+          {/* A branch as Today or its Board. The other ways to see the board live in ⌘K. */}
           <div className="flex items-center gap-2">
-            <SegmentedControl label="Layout" value={layout} options={BOARD_LAYOUTS.map((l) => ({ value: l, label: LAYOUT_LABEL[l] }))} onValueChange={setLayout} />
-            {thinkable && <SegmentedControl<BoardMode> label="Mode" value={think ? "think" : "run"} options={[{ value: "think", label: "Think" }, { value: "run", label: "Run" }]} onValueChange={setMode} />}
+            {onBranch && today && todayHas && <SegmentedControl<BranchView> label="View" value={showToday ? "today" : "board"} options={[{ value: "today", label: today.counts.waiting ? `Today · ${today.counts.waiting}` : "Today" }, { value: "board", label: "Board" }]} onValueChange={setBranchView} />}
+            {/* Flow, Tree, List and Think are in ⌘K; once picked, a chip says so and takes you back. */}
+            {!showToday && layout !== "map" && <ViewChip label={LAYOUT_LABEL[layout]} back="Back to the Map" onClear={() => setLayout("map")} />}
+            {!showToday && think && <ViewChip label="Think" back="Back to running the board" onClear={() => setMode("run")} />}
           </div>
           <div className="flex min-w-0 items-center justify-end gap-1.5">
             {running.length > 0 && (
@@ -2320,8 +2361,16 @@ export function ProductView({
             </Tooltip>
           </div>
         </header>
+        {onBranch && today && <PipelineStrip today={today} />}
         <div className="flex min-h-0 min-w-0 flex-1">
           <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+            {showToday && today ? (
+              <TodayView product={ws.product} today={today} offer={page?.offer ?? null} onReload={() => {
+                  onReload();
+                  return reloadToday();
+                }} />
+            ) : (
+              <>
             <div className="absolute inset-0">
               {empty ? (
                 <div className="canvas-fill grid h-full place-items-center p-6">
@@ -2475,8 +2524,11 @@ export function ProductView({
                 <LayersList arch={prod} selected={selection} onSelect={select} />
               </div>
             )}
+              </>
+            )}
           </main>
-          {/* Always on screen, so a region beside the board (complementary), not a dialog that never closes. */}
+          {/* Always on screen beside the board, so a region (complementary), not a dialog that never closes. Today has its own side. */}
+          {!showToday && (
           <aside ref={panelRef} tabIndex={-1} aria-label={inboxItem ? "Waiting on you" : shownTab === "card" && editor ? editor.label : "Claude"} data-canvas-panel className={cn("flex shrink-0 flex-col border-l border-border bg-background outline-none transition-[width] duration-200", "w-[380px] 2xl:w-[420px]")}>
             {inboxItem ? (
               <div className="min-h-0 flex-1 overflow-y-auto">
@@ -2539,6 +2591,7 @@ export function ProductView({
               </>
             )}
           </aside>
+          )}
         </div>
         <Sheet open={comparing} onOpenChange={setComparing} title={`Compare main and ${plural(ws.pages.length - 1, "branch", "branches")}`} className="max-w-3xl">
           <Compare
@@ -2623,7 +2676,7 @@ export function ProductView({
       <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
         {ws.pages.length > 1 && (
           <nav aria-label="GTMs" className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-border px-4 py-2.5">
-            {ws.pages.map((p) => (
+            {gtmChips.map((p) => (
               <button
                 key={p.id}
                 type="button"
@@ -2631,25 +2684,52 @@ export function ProductView({
                 onClick={() => p.id !== ws.page && void api.openPage(ws.product, p.id).then(onReload, (e: Error) => setError(e.message))}
                 className={cn("flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-selection", p.id === ws.page ? "bg-foreground font-medium text-background" : "bg-muted text-foreground")}
               >
+                {p.pipeline && <span className={cn("size-1.5 rounded-full", p.id === ws.page ? "bg-background" : "bg-success")} aria-hidden="true" />}
                 {p.name}
                 {p.bet?.of && (p.bet.n !== null || p.bet.tally.length > 0) ? <span className={cn("text-[11px] tabular-nums", p.id === ws.page ? "text-background/70" : "text-muted-foreground")}>{p.bet.n ?? 0}/{p.bet.of}</span> : null}
               </button>
             ))}
           </nav>
         )}
+        {onBranch && today && <PipelineStrip compact today={today} />}
+        {showToday && today ? (
+          <>
+            <TodayView
+              narrow
+              product={ws.product}
+              today={today}
+              offer={page?.offer ?? null}
+              onReload={() => {
+                onReload();
+                return reloadToday();
+              }}
+            />
+            <Button variant="ghost" className="mx-auto mb-24" onClick={() => setBranchView("board")}>
+              Show the board
+            </Button>
+          </>
+        ) : (
+          <>
+            {onBranch && today && todayHas && (
+              <Button variant="ghost" className="mx-4 mt-2 self-start" onClick={() => setBranchView("today")}>
+                Back to today{today.counts.waiting ? ` · ${today.counts.waiting} wait on you` : ""}
+              </Button>
+            )}
         {/* Every item that waits, the bet too (its Write it goes to the sentence just below), so the
-            deck's count is the one on the product's tab. */}
-        <section aria-label="Waiting on you" className="shrink-0 space-y-2 border-b border-border px-4 py-4">
-          <InboxDeck product={ws.product} items={queue} bet={bet} onChanged={onReload} actions={gateActions} />
-        </section>
-        <div className="border-b border-border px-4 py-3">
-          <BetSentence key={ws.product} product={ws.product} bet={bet} onSaved={onReload} />
-        </div>
-        {/* A bet under test is counted on its card, on a phone too: "Count it" in the deck brings you here. */}
-        {bet?.stage === "testing" && bet.says && (
-          <div className="border-b border-border px-4 py-4">
-            <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} byRef={ws.betCount} proposal={ws.countProposal} />
-          </div>
+                deck's count is the one on the product's tab. */}
+            <section aria-label="Waiting on you" className="shrink-0 space-y-2 border-b border-border px-4 py-4">
+              <InboxDeck product={ws.product} items={queue} bet={bet} onChanged={onReload} actions={gateActions} />
+            </section>
+            <div className="border-b border-border px-4 py-3">
+              <BetSentence key={ws.product} product={ws.product} bet={bet} onSaved={onReload} />
+            </div>
+            {/* A bet under test is counted on its card, on a phone too: "Count it" in the deck brings you here. */}
+            {bet?.stage === "testing" && bet.says && (
+              <div className="border-b border-border px-4 py-4">
+                <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} byRef={ws.betCount} proposal={ws.countProposal} />
+              </div>
+            )}
+          </>
         )}
         {(errorLine || trail) && (
           <div className="flex flex-col gap-2 px-4 pt-3">
@@ -2659,10 +2739,10 @@ export function ProductView({
             </AnimatePresence>
           </div>
         )}
-        {empty ? <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} onAdd={(st) => (st ? addNamed(st.kind, st.label, st.at) : add("audience", [0, 0]))} /> : lists}
+        {showToday ? null : empty ? <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} onAdd={(st) => (st ? addNamed(st.kind, st.label, st.at) : add("audience", [0, 0]))} /> : lists}
         {/* Copy lives at the foot of its section, and a board with no cards has no sections: the
             copy you accepted (and still have to fix or approve) stays reachable here. */}
-        {empty && ws.assets.length > 0 && (
+        {!showToday && empty && ws.assets.length > 0 && (
           <section aria-label="Copy" className="space-y-2 px-4 pt-2 pb-20">
             <h2 className="px-1 text-sm font-medium text-foreground">Copy</h2>
             {chips(ws.assets, false)}
@@ -2719,5 +2799,19 @@ function PanelHead({ title, name, onClose }: { title: string; name?: string; onC
         </div>
       )}
     </>
+  );
+}
+
+// A way of seeing the board picked from ⌘K (Flow, Tree, List, Think): it says so, and × goes back.
+function ViewChip({ label, back, onClear }: { label: string; back: string; onClear: () => void }) {
+  return (
+    <span className="flex h-7 items-center gap-1 rounded-full bg-muted pr-1 pl-3 text-xs text-foreground">
+      {label}
+      <Tooltip label={back}>
+        <button type="button" aria-label={back} onClick={onClear} className="flex size-5 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
+          <X className="size-3" aria-hidden="true" />
+        </button>
+      </Tooltip>
+    </span>
   );
 }

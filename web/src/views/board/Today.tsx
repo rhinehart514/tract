@@ -1,0 +1,462 @@
+// Today on a branch: where its pipeline stands (people found to paid), then the first touches
+// waiting on your yes, one at a time with their words above your reply, and what stands before them
+// ranked by how many drafts each frees. Y says yes (the words are copied and their thread opens: you
+// post it there; Tract never sends), E edits, S skips, X sets the person aside.
+
+import { Check, ExternalLink } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { suggestPrediction } from "@core/branches.ts";
+import { CHANNEL_DEFS } from "@core/channels.ts";
+import { isWebUrl, tagLinks } from "@core/ref.ts";
+import { readyOf, type Today, type TodayBlocker, type TodayDraft } from "@core/today.ts";
+import type { PageInfo } from "@core/types.ts";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { toast } from "@/components/ui/toast";
+import { useKeys } from "@/hooks/useKeys";
+import { agoWords, api } from "@/lib/api";
+import { holdDecision } from "@/lib/held";
+import { cn } from "@/lib/utils";
+
+// The pipeline as one strip, CI-run style: each stage's count, the one waiting on you marked.
+export function PipelineStrip({ today, compact = false }: { today: Today; compact?: boolean }) {
+  const c = today.counts;
+  const stages: { label: string; n: number; of?: string; bar?: number; wait?: boolean }[] = [
+    { label: "Found", n: c.found, ...(c.want ? { of: `/ ${c.want}`, bar: c.found / c.want } : {}) },
+    { label: "Drafted", n: c.drafted, ...(c.found ? { bar: c.drafted / c.found } : {}) },
+    { label: compact ? "Wait on you" : "Waiting on your yes", n: c.waiting, wait: c.waiting > 0 },
+    { label: "Sent", n: c.sent },
+    { label: "Replied", n: c.replied, ...(today.prediction?.of && /repl/i.test(today.prediction.says) ? { of: `/ ${predictedReplies(today.prediction.says) ?? today.prediction.of}` } : {}) },
+    { label: "Paid", n: c.paid },
+  ];
+  return (
+    <section aria-label="Where this branch is" className={cn("flex shrink-0 items-stretch border-b border-border bg-background", compact ? "gap-4 px-4 py-3" : "px-4 py-2.5")}>
+      {stages.map((s, i) => (
+        <div key={s.label} className={cn("min-w-0", compact ? "" : "flex-1 px-3.5 py-1", !compact && i > 0 && "border-l border-border")}>
+          <p className={cn("flex items-center gap-1.5 text-xs text-muted-foreground", compact && "order-2")}>
+            {s.wait && <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" />}
+            {s.label}
+          </p>
+          <p className={cn("text-base font-medium tabular-nums", s.wait && "text-warning")}>
+            {s.n}
+            {s.of && <span className="ml-1 text-xs font-normal text-muted-foreground">{s.of}</span>}
+          </p>
+          {!compact && (
+            <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted">
+              <div className="h-full rounded-full bg-foreground" style={{ width: `${Math.min(100, Math.round((s.bar ?? 0) * 100))}%` }} />
+            </div>
+          )}
+        </div>
+      ))}
+      {!compact && today.runs && (
+        <div className="min-w-0 flex-[1.4] border-l border-border px-3.5 py-1">
+          <p className="text-xs text-muted-foreground">Runs by itself, hourly</p>
+          <p className="line-clamp-2 text-xs">{today.runs.replace(/ Every first touch waits on your yes\.?$/, "")}</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+// "6 of 20 reply" → 6.
+const predictedReplies = (says: string): number | null => {
+  const m = /(\d+)\s+of\s+\d+\s+repl/i.exec(says);
+  return m ? Number(m[1]) : null;
+};
+
+const typing = (e: KeyboardEvent) => {
+  const t = e.target as HTMLElement | null;
+  return Boolean(t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable));
+};
+
+export function useToday(product: string, page: string | null, refresh: unknown) {
+  const [today, setToday] = useState<Today | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => {
+    if (!page) return Promise.resolve();
+    return api.today(product, page).then(
+      (t) => {
+        setToday(t);
+        setError(null);
+      },
+      (e: Error) => setError(e.message),
+    );
+  }, [product, page]);
+  useEffect(() => {
+    void load();
+  }, [load, refresh]);
+  return { today: today && today.page === page ? today : null, error, reload: load };
+}
+
+export function TodayView({ product, today, offer, narrow = false, onReload }: { product: string; today: Today; offer: PageInfo["offer"] | null; narrow?: boolean; onReload: () => Promise<unknown> }) {
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const order = [...today.drafts.filter((d) => !skipped.includes(d.id)), ...skipped.flatMap((id) => today.drafts.filter((d) => d.id === id))];
+  const [at, setAt] = useState<string | null>(null);
+  const current = order.find((d) => d.id === at) ?? order[0] ?? null;
+  const index = current ? order.indexOf(current) : -1;
+  const ready = readyOf(today.drafts);
+  const next = () => {
+    const n = order[index + 1] ?? order.find((d) => d.id !== current?.id) ?? null;
+    setAt(n?.id ?? null);
+  };
+  const skip = () => {
+    if (!current) return;
+    setSkipped((s) => [...s.filter((x) => x !== current.id), current.id]);
+    next();
+  };
+
+  const deck = current ? (
+    <DraftCard key={current.id} product={product} draft={current} index={index} total={order.length} narrow={narrow} onSkip={skip} onDone={() => (next(), void onReload())} />
+  ) : (
+    <div className="rounded-panel bg-background p-6 shadow-card">
+      <p className="text-base font-medium">Nothing waits on your yes</p>
+      <p className="mt-1 text-sm text-muted-foreground">{today.runs ?? "This branch runs nothing by itself yet."}</p>
+    </div>
+  );
+
+  const blockers = today.blockers.length > 0 && <Blockers product={product} page={today.page} blockers={today.blockers} prediction={today.prediction} offer={offer} narrow={narrow} onDone={onReload} />;
+
+  if (narrow)
+    return (
+      <div className="space-y-3 px-4 pt-3 pb-28">
+        {blockers}
+        {deck}
+        {order.length > 1 && <p className="text-center text-xs text-muted-foreground">{order.length - index - 1} more after this</p>}
+      </div>
+    );
+
+  return (
+    <div className="canvas-fill h-full overflow-y-auto">
+      <div className="mx-auto flex max-w-[1080px] items-start gap-5 px-6 py-6">
+        <div className="min-w-0 flex-1">
+          {deck}
+          {order.length > 1 && (
+            <div className="mt-4 flex flex-col items-center gap-2">
+              <div className="flex gap-1.5" aria-hidden="true">
+                {order.map((d) => (
+                  <span key={d.id} className={cn("h-1.5 w-6 rounded-full", d.id === current?.id ? "bg-foreground" : d.held.length ? "bg-warning/30" : "bg-border")} />
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {ready} ready{ready < order.length ? ` · ${order.length - ready} wait on what's at the right` : ""}
+              </p>
+            </div>
+          )}
+        </div>
+        <aside className="w-80 shrink-0 space-y-3">
+          {blockers}
+          {today.lately.length > 0 && (
+            <section aria-label="Lately" className="rounded-panel bg-background p-4 shadow-card">
+              <p className="mb-2 text-sm font-medium">Lately</p>
+              <ul className="space-y-1.5">
+                {today.lately.map((l) => (
+                  <li key={l.at} className="flex items-baseline gap-2 text-sm">
+                    <span className="w-16 shrink-0 text-xs text-muted-foreground">{agoWords(l.at)}</span>
+                    <span className="min-w-0 flex-1">{l.status === "failed" ? `${l.did}: didn't finish` : l.status === "done" ? l.did : `${l.did}…`}</span>
+                    {l.status === "done" && <span className="tabular-nums text-muted-foreground">{l.n ? `+${l.n}` : "none new"}</span>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function DraftCard({ product, draft: d, index, total, narrow, onSkip, onDone }: { product: string; draft: TodayDraft; index: number; total: number; narrow: boolean; onSkip: () => void; onDone: () => void }) {
+  const [body, setBody] = useState(d.body);
+  const [opened, setOpened] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const dirty = body !== d.body;
+  const held = d.held[0] ?? null;
+  const fail = (e: Error) => (setBusy(false), setError(e.message));
+
+  // The words go on the clipboard and their thread opens inside the click, before the yes lands,
+  // so no popup blocker stops it; if the yes fails it closes again. They press Post there.
+  const yes = () => {
+    if (held || busy || !body.trim()) return;
+    const url = CHANNEL_DEFS.post.deliveries({ to: "", subject: "", title: "", body: tagLinks(body, d.id) }, d.url)[0]?.url ?? d.url;
+    if (!url || !isWebUrl(url)) return setError("Their post has no web link, so there's nowhere to open.");
+    void navigator.clipboard?.writeText(tagLinks(body, d.id)).catch(() => undefined);
+    const w = window.open("", "_blank");
+    setBusy(true);
+    setError(null);
+    const words = d.suggested ? api.decideAsset(product, d.id, true) : null;
+    const saved = (words ?? Promise.resolve(null)).then((a) => (dirty || !a ? api.saveAsset(product, d.id, { body }) : a));
+    saved
+      .then((a) => (d.approved && !dirty ? a : api.approveAsset(product, d.id, a.hash, undefined, a.reads)))
+      .then(
+        () => {
+          if (w) {
+            w.opener = null;
+            w.location.href = url;
+          }
+          setBusy(false);
+          setOpened(true);
+        },
+        (e: Error) => (w?.close(), fail(e)),
+      );
+  };
+  const out = () => {
+    setBusy(true);
+    api.deliverAsset(product, d.id, "copied").then(() => (toast.show("Marked as out. Replies come back to this branch."), onDone()), fail);
+  };
+  const wrong = () =>
+    holdDecision(
+      product,
+      `wrong:${d.id}`,
+      "Set aside",
+      () => Promise.all([api.dismiss([d.signal], "Not the right person"), d.suggested ? api.decideAsset(product, d.id, false) : Promise.resolve(null)]),
+      onDone,
+      (e) => setError(e.message),
+    );
+
+  useKeys((e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || typing(e) || document.querySelector("[role=dialog]")) return;
+    const k = e.key.toLowerCase();
+    const whenOpened: Record<string, () => void> = { enter: out, y: out, n: onDone, s: onDone };
+    const before: Record<string, () => void> = { y: yes, e: () => field.current?.focus(), s: onSkip, x: wrong };
+    const act = (opened ? whenOpened : before)[k];
+    if (!act) return;
+    e.preventDefault();
+    act();
+  });
+
+  const quoted = firstQuote(body);
+  return (
+    <article aria-label={`First touch ${index + 1} of ${total}`} className={cn("rounded-panel bg-background shadow-card", narrow ? "p-4" : "p-6")}>
+      <header className="flex items-center gap-2 text-xs text-muted-foreground">
+        <span className="min-w-0 flex-1 truncate">
+          {[d.who, d.where, d.said && `found ${agoWords(d.said)}`].filter(Boolean).join(" · ")}
+        </span>
+        <span className="tabular-nums">
+          {index + 1} of {total}
+        </span>
+      </header>
+      <blockquote className="mt-3 text-lede leading-snug">
+        {d.url ? (
+          <a href={d.url} target="_blank" rel="noreferrer" className="outline-none hover:underline focus-visible:ring-2 focus-visible:ring-selection">
+            “{d.quote.trim().slice(0, 320)}{d.quote.length > 320 ? "…" : ""}”
+          </a>
+        ) : (
+          `“${d.quote.trim().slice(0, 320)}”`
+        )}
+      </blockquote>
+      <p className="mt-4 mb-1.5 text-xs text-muted-foreground">{opened ? "What you're posting" : narrow ? "Your reply · tap to edit" : "Your reply · E to edit"}</p>
+      <Textarea ref={field} aria-label="Your reply" value={body} readOnly={opened} rows={narrow ? 5 : 3} onChange={(e) => setBody(e.target.value)} className="min-h-0 bg-surface text-sm leading-relaxed" />
+      {quoted && !quotesThem(quoted, d.quote) && <p className="mt-1 text-xs text-warning">The words in quotes aren't theirs word for word.</p>}
+      <ul aria-label="Checks" className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
+        {d.checks.map((c) => (
+          <li key={c.id + (c.community ?? "")} className={cn("flex items-center gap-1.5 text-xs", c.ok ? "text-muted-foreground" : "text-warning")}>
+            <span className={cn("flex size-3.5 items-center justify-center rounded-full text-background", c.ok ? "bg-success" : "bg-warning")} aria-hidden="true">
+              {c.ok ? <Check className="size-2.5" strokeWidth={3} /> : "!"}
+            </span>
+            {checkWords(c)}
+          </li>
+        ))}
+      </ul>
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      {opened ? (
+        <div className="mt-5 space-y-2">
+          <p className="text-sm">Their thread is open with your words copied. Paste and post it there. Did it go out?</p>
+          <div className={cn("flex gap-2", narrow && "fixed inset-x-0 bottom-0 z-sheet border-t border-border bg-background px-4 pt-3 pb-6")}>
+            <Button className={cn(narrow && "flex-1")} onClick={out} disabled={busy}>
+              Yes, it's out {!narrow && <Kbd>↵</Kbd>}
+            </Button>
+            <Button className={cn(narrow && "flex-1")} variant="secondary" onClick={onDone}>
+              Not yet
+            </Button>
+          </div>
+        </div>
+      ) : held ? (
+        <div className="mt-5 flex flex-wrap items-center gap-2">
+          <p className="min-w-0 flex-1 text-sm text-muted-foreground">Can't go yet: {heldWords(held)}</p>
+          <Button variant="secondary" onClick={onSkip}>
+            Next {!narrow && <Kbd>S</Kbd>}
+          </Button>
+        </div>
+      ) : (
+        <div className={cn("mt-5 flex items-center gap-2", narrow && "fixed inset-x-0 bottom-0 z-sheet border-t border-border bg-background px-4 pt-3 pb-6")}>
+          {narrow ? (
+            <>
+              <Button className="flex-1" variant="secondary" onClick={onSkip}>
+                Skip
+              </Button>
+              <Button className="flex-[2]" onClick={yes} disabled={busy}>
+                <ExternalLink /> Yes, copy and open
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button onClick={yes} disabled={busy}>
+                <ExternalLink /> Yes, copy and open {d.where || "their post"} <Kbd>Y</Kbd>
+              </Button>
+              <Button variant="secondary" onClick={() => field.current?.focus()}>
+                Edit <Kbd>E</Kbd>
+              </Button>
+              <Button variant="secondary" onClick={onSkip}>
+                Skip <Kbd>S</Kbd>
+              </Button>
+              <Button variant="ghost" onClick={wrong}>
+                Wrong person <Kbd>X</Kbd>
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
+const Kbd = ({ children }: { children: string }) => <kbd className="ml-1 rounded-[5px] px-1 font-sans text-[11px] opacity-60 ring-1 ring-current/30">{children}</kbd>;
+
+const firstQuote = (s: string): string | null => /["“]([^"”]{6,})["”]/.exec(s)?.[1] ?? null;
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const quotesThem = (q: string, theirs: string) => norm(theirs).includes(norm(q));
+
+const CHECK_WORDS: Record<string, string> = {
+  first_touch: "Their words, one question, no link",
+  branch_prediction: "Prediction",
+  first_touch_cap: "Today's cap",
+  own_community: "Not your own community",
+  community_paused: "Community not paused",
+};
+const checkWords = (c: { id: string; label: string; ok: boolean; value: string }) => (c.id === "community_rules" ? c.label : c.ok && c.id === "first_touch" ? CHECK_WORDS.first_touch : (CHECK_WORDS[c.id] ?? c.label));
+const heldWords = (c: { id: string; label: string; value: string }) =>
+  c.id === "branch_prediction" ? "write the prediction first." : c.id === "community_rules" ? `${c.label.replace(/'s rules$/, "")}'s rules aren't recorded yet.` : `${c.label}: ${c.value}`;
+
+// What stands before the drafts, most freed first: the prediction (pre-filled, Enter keeps it), then
+// each community whose rule nobody has recorded (open it, paste it, Enter).
+function Blockers({ product, page, blockers, prediction, offer, narrow, onDone }: { product: string; page: string; blockers: TodayBlocker[]; prediction: Today["prediction"]; offer: PageInfo["offer"] | null; narrow: boolean; onDone: () => Promise<unknown> }) {
+  return (
+    <section aria-label="Before these can go" className={cn("rounded-panel bg-background shadow-card", narrow ? "p-4" : "p-4")}>
+      <p className="mb-3 text-sm font-medium">Before these can go</p>
+      <ol className="space-y-4">
+        {blockers.map((b, i) => (
+          <li key={b.kind === "rules" ? b.community : b.kind} className="flex gap-2.5">
+            <span className={cn("mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full text-[11px]", i === 0 ? "bg-foreground text-background" : "bg-muted text-muted-foreground")} aria-hidden="true">
+              {i + 1}
+            </span>
+            <div className="min-w-0 flex-1">
+              {b.kind === "prediction" ? <PredictionStep product={product} page={page} offer={offer} prediction={prediction} drafts={b.drafts} first={i === 0 && !narrow} onDone={onDone} /> : <RuleStep product={product} blocker={b} onDone={onDone} />}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+const frees = (n: number) => <span className="text-xs font-medium text-success">Frees {n === 1 ? "1 draft" : `${n} drafts`}</span>;
+
+function PredictionStep({ product, page, offer, drafts, first, onDone }: { product: string; page: string; offer: PageInfo["offer"] | null; prediction: Today["prediction"]; drafts: number; first: boolean; onDone: () => Promise<unknown> }) {
+  const [start] = useState(() => (offer ? suggestPrediction(offer, new Date()) : null));
+  const [says, setSays] = useState(start?.says ?? "");
+  const [pass, setPass] = useState(start?.test.pass ?? "");
+  const [by, setBy] = useState(start?.test.by ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = () => {
+    if (!says.trim() || !pass.trim() || !by) return setError("Say what you expect, what counts as passing, and by when.");
+    setBusy(true);
+    api.writePrediction(product, page, { says: says.trim(), test: { by, pass: pass.trim() } }).then(
+      () => (setBusy(false), toast.show("Prediction kept. Replies are checked against it."), void onDone()),
+      (e: Error) => (setBusy(false), setError(e.message)),
+    );
+  };
+  return (
+    <form
+      aria-label="Your prediction"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+      className="space-y-1.5"
+    >
+      <p className="text-sm">Your prediction</p>
+      <Input aria-label="What you expect" autoFocus={first} value={says} maxLength={200} placeholder="6 of 20 reply, 1 pays" onChange={(e) => setSays(e.target.value)} />
+      <div className="flex gap-1.5">
+        <Input aria-label="Passes if" value={pass} maxLength={200} placeholder="1 paying homeowner" onChange={(e) => setPass(e.target.value)} />
+        <Input aria-label="By" type="date" value={by} className="w-36 shrink-0" onChange={(e) => setBy(e.target.value)} />
+      </div>
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+      <div className="flex items-center justify-between">
+        {frees(drafts)}
+        <Button size="sm" variant="secondary" type="submit" disabled={busy}>
+          Keep it <Kbd>↵</Kbd>
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function RuleStep({ product, blocker: b, onDone }: { product: string; blocker: Extract<TodayBlocker, { kind: "rules" }>; onDone: () => Promise<unknown> }) {
+  const [quote, setQuote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = () => {
+    if (quote.trim().length < 10) return setError("Paste the rule as they wrote it.");
+    setBusy(true);
+    api.recordRule(product, { community: b.community, quote: quote.trim(), source: b.rules }).then(
+      () => (setBusy(false), toast.show(`${b.label}'s rule recorded.`), void onDone()),
+      (e: Error) => (setBusy(false), setError(e.message)),
+    );
+  };
+  return (
+    <form
+      aria-label={`${b.label}'s rule`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+      className="space-y-1.5"
+    >
+      <p className="text-sm">{b.label}'s rule on self-promotion</p>
+      <div className="flex gap-1.5">
+        <a href={b.rules} target="_blank" rel="noreferrer" className="flex h-9 shrink-0 items-center gap-1 rounded-full bg-muted px-3 text-sm outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection">
+          Open rules <ExternalLink className="size-3.5" aria-hidden="true" />
+        </a>
+        <Input
+          aria-label={`Paste ${b.label}'s rule`}
+          value={quote}
+          placeholder="Paste the rule"
+          onChange={(e) => setQuote(e.target.value)}
+          onPaste={(e) => {
+            // A paste is usually the whole rule: keep it in one go.
+            const t = e.clipboardData.getData("text");
+            if (t.trim().length >= 10) {
+              e.preventDefault();
+              setQuote(t.trim().slice(0, 2000));
+            }
+          }}
+        />
+      </div>
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+      <div className="flex items-center justify-between">
+        {frees(b.drafts)}
+        {quote.trim() && (
+          <Button size="sm" variant="secondary" type="submit" disabled={busy}>
+            Record it <Kbd>↵</Kbd>
+          </Button>
+        )}
+      </div>
+    </form>
+  );
+}

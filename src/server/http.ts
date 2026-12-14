@@ -469,6 +469,15 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     .post("/api/products/:product/assets/:asset/delivered", valid("json", z.object({ via: z.enum(["gmail", "copied"]), item: z.string().max(60).optional() })), async (c) =>
       c.json(await gtm.assets.deliver(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.valid("json").via, c.req.valid("json").item)),
     )
+    // A person pastes a community's rule on self-promotion, read where it's written. Sends nothing.
+    .post(
+      "/api/products/:product/communities/rule",
+      valid("json", z.object({ community: z.string().min(3).max(300), quote: z.string().max(2000), source: z.string().max(500) })),
+      async (c) => {
+        await gtm.recordRule(c.req.param("product"), c.req.valid("json"));
+        return c.json({ ok: true as const });
+      },
+    )
     // A person resumes a community a removal, flag or "is this a bot?" paused. Never over MCP.
     .post("/api/products/:product/communities/resume", valid("json", z.object({ community: z.string().min(3).max(300) })), async (c) => {
       await gtm.resumeCommunity(c.req.param("product"), c.req.valid("json").community);
@@ -509,6 +518,8 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     })
     // Main and its branches: each GTM page with its people, its prediction against what came back,
     // and what Tract would do (adr 0023).
+    // Today on a branch: its pipeline's counts, the first touches waiting on a yes, and what holds them.
+    .get("/api/products/:product/pages/:page/today", async (c) => c.json(await gtm.today(c.req.param("product"), c.req.param("page"))))
     .get("/api/products/:product/branches", async (c) => c.json({ branches: await gtm.branches(c.req.param("product")) }))
     // The person writes a branch's prediction (its bet), here from Compare's suggestion. Never over MCP.
     .put(

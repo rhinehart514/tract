@@ -9,6 +9,10 @@ export const LAYOUT_LABEL: Record<BoardLayout, string> = { map: "Map", flow: "Fl
 export const BOARD_MODES = ["think", "run"] as const;
 export type BoardMode = (typeof BOARD_MODES)[number];
 
+// A branch shown as Today (its pipeline and the drafts waiting on your yes) or as its Board.
+export const BRANCH_VIEWS = ["today", "board"] as const;
+export type BranchView = (typeof BRANCH_VIEWS)[number];
+
 export const readPref = <T extends string>(key: string, allowed: readonly T[], fallback: T): T => {
   try {
     const v = localStorage.getItem(key);

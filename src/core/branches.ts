@@ -240,7 +240,8 @@ export const suggestPrediction = (offer: Branch["offer"], now: Date = new Date()
   const noun = who.charAt(0).toLowerCase() + who.slice(1);
   // Who it counts, short and plural: "landlords" from "Landlord with 2-10 units".
   const head = (noun.split(/\s+(?:with|in|on|at|for|from|of|who|that|running)\s+/)[0] ?? noun).split(/\s+/).slice(0, 3).join(" ");
-  const short = /s$/.test(head) ? head : `${head}s`;
+  // Already plural: "homeowners", or an irregular one like "mice" or "people".
+  const short = /(s|mice|people|men|children|staff)$/i.test(head) ? head : `${head}s`;
   const Short = short.charAt(0).toUpperCase() + short.slice(1);
   const price = paid?.says.split(" pay ").pop();
   if (price) return { says: `${Short} pay ${price}: 6 of 20 reply, 2 pay`, test: { by: day, pass: `2 paying ${short}` } };

@@ -61,6 +61,7 @@ import { claimsUsed, quoted, renderCitations, writtenOnly } from "./core/claimte
 import { INDEX, placesNamed } from "./core/distribution.ts";
 import { fillInstruction, fillPrefix, jobKey, listCounts, parseJob, type Job, type JobRun, type ListInfo, type ListRow } from "./core/lists.ts";
 import { isWebUrl } from "./core/ref.ts";
+import { blockersOf, type Today, type TodayDraft } from "./core/today.ts";
 import { DRAFT_MAX, draftInstruction, draftPrefix, dueStages, pipelineLine, type BranchPipelineState, type PipelineStage } from "./core/pipeline.ts";
 import { branchesOf, mainOf, signalPages, type Branch } from "./core/branches.ts";
 import { askThemes, buildOf, peopleCount, shippedDrafts, themeKey, type AskChain } from "./core/ship.ts";
@@ -200,6 +201,11 @@ export interface Gtm {
   // the stages due now, and the request a draft stage answers (the caller starts the runner).
   pipelines(product: string, now?: number): Promise<BranchPipeline[]>;
   draftRequest(product: string, page: string): Promise<AgentRequest>;
+  // Today on a branch (core/today.ts): its pipeline's counts, the first touches waiting on the
+  // person's yes with the words they answer, and what holds them, ranked by how many each frees.
+  today(product: string, page: string): Promise<Today>;
+  // A person pastes a community's self-promotion rule, read where it's written. Sends nothing.
+  recordRule(product: string, r: { community: string; quote: string; source: string }): Promise<void>;
   // The product's real things: its pages with proof under each sentence that states a fact, its
   // rivals' pages and what changed on them, and where you put each on the canvas.
   things(product: string): Promise<Things>;
@@ -1798,6 +1804,72 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       if (going) return going;
       if (!b.undrafted.length) throw new GtmError(`Everyone found on “${b.name}” has a draft already.`, 409, "nothing_to_draft");
       return requests.file(product, [b.card], draftInstruction({ page, name: b.name, card: b.card, people: b.undrafted.slice(0, DRAFT_MAX) }), `First touches for “${b.name}”`);
+    },
+    async today(product, page) {
+      const [branches, pipes, all, asked, vi] = await Promise.all([branchesFor(product), pipelinesOf(product), assetsOf(product), requests.list(product), verdictInput(product)]);
+      const b = branches.find((x) => x.id === page && !x.main);
+      if (!b) throw new GtmError(`No branch "${page}": main has no first touches of its own to go through.`, 404, "no_page");
+      const pipe = pipes.find((x) => x.page === page) ?? null;
+      const mine = all.filter((a) => a.gtm === page && a.replies.length > 0 && !a.items.length);
+      const drafts: TodayDraft[] = [];
+      for (const a of mine.filter((x) => !x.delivered)) {
+        const suggested = !a.body.trim() && Boolean(a.suggested?.body.trim());
+        const words = suggested && a.suggested ? { ...a, title: a.suggested.title, body: a.suggested.body } : a;
+        if (!words.body.trim()) continue;
+        const v = await verdictWith(vi, words);
+        const sig = await signal.signal(a.replies[0] ?? 0).catch(() => null);
+        if (!sig || sig.status === "dismissed") continue;
+        const touch = v.checks.filter((c) => GUARDRAILS.has(c.id) || c.id === "first_touch");
+        drafts.push({
+          id: a.id,
+          body: words.body,
+          suggested,
+          hash: a.hash,
+          reads: a.reads,
+          approved: Boolean(a.approved) && !suggested,
+          signal: sig.id,
+          quote: sig.evidence || sig.title,
+          who: /\/(?:profile|user|u)\/([^/?#]+)/.exec(sig.sourceUrl ?? "")?.[1] ?? "",
+          where: sig.sourceName,
+          url: sig.sourceUrl,
+          said: sig.observedAt || sig.createdAt,
+          checks: touch,
+          held: v.blocking,
+        });
+      }
+      // Ready ones first, then the ones a single paste frees, newest said first within each.
+      drafts.sort((x, y) => x.held.length - y.held.length || y.said.localeCompare(x.said));
+      const runs = asked.filter((r) => r.instruction.startsWith(draftPrefix(page)) || (pipe && r.instruction.startsWith(fillPrefix(pipe.card)))).sort((x, y) => y.createdAt.localeCompare(x.createdAt));
+      const sigs = pipe ? (await truth.evidence(product)).get(pipe.card) ?? [] : [];
+      const finds = await Promise.all(sigs.map((id) => signal.signal(id).catch(() => null)));
+      // Request times are SQL ("2026-12-14 21:41:00", UTC), suggestion times ISO: compare as instants.
+      const ms = (t: string) => Date.parse(t.includes("T") ? t : `${t.replace(" ", "T")}Z`);
+      const lately = runs.slice(0, 4).map((r, i) => {
+        const draft = r.instruction.startsWith(draftPrefix(page));
+        const from = ms(r.createdAt);
+        const until = i === 0 ? Infinity : ms(runs[i - 1]?.createdAt ?? "");
+        const inRun = (at: string | undefined) => {
+          const t = at ? ms(at) : Number.NaN;
+          return t >= from && t < until;
+        };
+        const n = draft ? mine.filter((a) => inRun(a.suggested?.at)).length : finds.filter((f) => f && inRun(f.createdAt)).length;
+        return { at: r.createdAt, did: draft ? "Drafted first touches" : "Found people", n, status: r.status };
+      });
+      const sent = mine.filter((a) => a.delivered).length;
+      return {
+        page,
+        name: b.name,
+        counts: { found: b.found, want: pipe?.state.pipeline?.find?.want ?? 0, drafted: drafts.length + sent, waiting: drafts.length, sent, replied: b.results.reply ?? 0, paid: b.stages.paid },
+        prediction: b.prediction ? { says: b.prediction.says, pass: b.prediction.pass, of: b.prediction.of, by: b.prediction.by } : null,
+        runs: pipe?.state.pipeline ? pipe.line : null,
+        drafts,
+        blockers: blockersOf(drafts),
+        lately,
+      };
+    },
+    async recordRule(product, r) {
+      await communities.recordRule({ ...r, readOn: localDay(), by: "you" });
+      await activity.record(product, { who: "you", kind: "copy", said: `Recorded ${r.community}'s rule on self-promotion` });
     },
     async fillRequest(product, card, want) {
       // The open board's card, else a card on another GTM (a branch's own card fills while main is open).

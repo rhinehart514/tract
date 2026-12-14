@@ -194,12 +194,12 @@ test("steps 5 to 7: a first touch is a quote and a question, inside the communit
       return id;
     };
 
-    // Step 5: a pitch with a link never reaches the person; neither does a first touch into a community
-    // whose rules nobody read. The agent is told how to fix each in its own run.
+    // Step 5: a pitch with a link never reaches the person; the agent is told how to fix it in its own run.
     await expect(draft(1, "I built Strelva for this: https://strelva.app What do you think?")).rejects.toThrow(/it has a link; it pitches/);
-    await expect(draft(1)).rejects.toThrow(/Tract hasn't read r\/selfhosted's rules yet: read its rule on self-promotion and call record_community_rule/);
-    await call("record_community_rule", { community: "reddit.com/r/selfhosted", quote: "No spam or excessive self-promotion.", source: "https://www.reddit.com/r/selfhosted/about/rules", read_on: localDay(), agent: "Claude" });
+    // A first touch into a community whose rules nobody read is drafted, but it can't go until they're read.
     const first = await draft(1);
+    expect((await copyOf(request, first)).verdict.checks.find((c) => c.id === "community_rules")).toMatchObject({ ok: false });
+    await call("record_community_rule", { community: "reddit.com/r/selfhosted", quote: "No spam or excessive self-promotion.", source: "https://www.reddit.com/r/selfhosted/about/rules", read_on: localDay(), agent: "Claude" });
     const checks = (await copyOf(request, first)).verdict.checks;
     expect(checks.find((c) => c.id === "first_touch")).toMatchObject({ ok: true });
     expect(checks.find((c) => c.id === "community_rules")).toMatchObject({ ok: true, value: expect.stringMatching(/^read .*“No spam or excessive self-promotion\.”$/) });
