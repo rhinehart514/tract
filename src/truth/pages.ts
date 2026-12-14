@@ -7,6 +7,7 @@ import { perOf, startOf, targetOf } from "../core/bet.ts";
 import type { GtmOffer } from "../core/offers.ts";
 import { freeSubjectId } from "../core/subjects.ts";
 import { slugify } from "../core/text.ts";
+import { DEFAULT_PIPELINE, type Pipeline } from "../core/pipeline.ts";
 import type { PageInfo, Subject } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { undoIn } from "./architecture.ts";
@@ -34,7 +35,7 @@ export const listPages = (file: string): { pages: PageInfo[]; page: string } => 
   };
   return {
     page,
-    pages: pages.map((p) => (p.id === page ? { id: p.id, name: p.name, cards: d.board.nodes.length, bet: betInfo(d.bet), offer: offerOf(p.id) } : { id: p.id, name: p.name, cards: p.board?.nodes.length ?? 0, bet: betInfo(p.bet), offer: offerOf(p.id) })),
+    pages: pages.map((p) => ({ ...(p.id === page ? { id: p.id, name: p.name, cards: d.board.nodes.length, bet: betInfo(d.bet), offer: offerOf(p.id) } : { id: p.id, name: p.name, cards: p.board?.nodes.length ?? 0, bet: betInfo(p.bet), offer: offerOf(p.id) }), pipeline: p.pipeline ?? null })),
   };
 };
 
@@ -46,7 +47,7 @@ const swap = (d: Tract, id: string): void => {
   if (id === d.page) return;
   // Each GTM keeps its own board, Claude's changes to it, and its own bet.
   // A page's own offer stays on its entry, open or not.
-  const own = (p: Tract["pages"][number]) => ({ ...(p.offer ? { offer: p.offer } : {}), ...(p.merged ? { merged: p.merged } : {}) });
+  const own = (p: Tract["pages"][number]) => ({ ...(p.offer ? { offer: p.offer } : {}), ...(p.merged ? { merged: p.merged } : {}), ...(p.pipeline ? { pipeline: p.pipeline } : {}) });
   d.pages = pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name, ...own(p), board: d.board, history: d.history, ...(d.bet ? { bet: d.bet } : {}) } : p.id === id ? { id: p.id, name: p.name, ...own(p) } : p));
   d.board = to.board ?? { nodes: [], edges: [] };
   d.history = to.history ?? [];
@@ -133,7 +134,8 @@ export const startBranch = (file: string, draft: BranchDraft): { page: string; c
     if (draft.price?.trim()) offer.price = draft.price.trim();
     const board = structuredClone(d.board);
     board.nodes.push({ id: card, kind: "audience", label: subjects.find((s) => s.id === who)?.name ?? "Who to find", status: "idea", by: "claude", find: draft.find.trim().slice(0, 300), ...(who ? { subject: who } : {}) });
-    d.pages = [...withPages(d), { id: page, name: draft.name.trim() || "Branch", board, offer }];
+    // It runs by itself from the start: people found daily, first touches drafted for each (adr 0026).
+    d.pages = [...withPages(d), { id: page, name: draft.name.trim() || "Branch", board, offer, pipeline: structuredClone(DEFAULT_PIPELINE) }];
     if (back !== main) swap(d, back);
   });
   return { page, card, changes: (BRANCH_FIELDS.find((f) => draft[f]?.trim()) ?? "buyer") };
@@ -150,6 +152,23 @@ export const writePrediction = (file: string, id: string, p: { says: string; tes
     const bet = { ...(was ?? { stage: "testing" as const, primary: "", log: [] }), says: p.says.trim(), test: { by: p.test.by, pass: p.test.pass.trim() } };
     if (id === d.page) d.bet = bet;
     else d.pages = pages.map((x) => (x.id === id ? { ...x, bet } : x));
+  });
+
+// What a branch runs by itself: agents and people write it (adr 0026). Null runs nothing. Main has none:
+// it's what's proven, and people are found and written to on a branch.
+export const setPipeline = (file: string, id: string, pipeline: Pipeline | null): void =>
+  void updateDoc(file, (d) => {
+    const pages = withPages(d);
+    const page = pages.find((x) => x.id === id);
+    if (!page) throw new GtmError(`No GTM "${id}" in this file.`, 404, "no_page");
+    if (id === MAIN_PAGE || id === pages[0]?.id) throw new GtmError("Main runs nothing by itself: give a branch its pipeline.", 422, "main");
+    d.pages = pages.map((x) => {
+      if (x.id !== id) return x;
+      const next = { ...x };
+      if (pipeline) next.pipeline = pipeline;
+      else delete next.pipeline;
+      return next;
+    });
   });
 
 // Which pages were merged into main, and when.

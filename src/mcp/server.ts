@@ -19,6 +19,8 @@ import { registerPortfolioTools } from "./portfolio.ts";
 import { registerEvidenceTools } from "./evidence.ts";
 import { UNTRUSTED_NOTE } from "../core/evidence.ts";
 import { themeKey } from "../core/ship.ts";
+import { EVERY } from "../core/lists.ts";
+import { WANT } from "../core/pipeline.ts";
 import { GtmError } from "../shared/errors.ts";
 import { serial } from "../shared/serial.ts";
 import { registerOutcomeTools } from "./outcomes.ts";
@@ -344,10 +346,39 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
       inputSchema: z.object({ product: z.string() }),
     },
     async ({ product }) => {
-      const bs = await gtm.branches(product);
+      const [bs, pipes] = await Promise.all([gtm.branches(product), gtm.pipelines(product)]);
+      const pipeOf = new Map(pipes.map((p) => [p.page, p]));
       return text({
-        branches: bs.map((b) => ({ id: b.id, name: b.name, main: b.main, open: b.open, status: b.status, promise: b.offer.promise, price: b.offer.price, buyers: b.offer.audiences.map((a) => a.who), prediction: b.prediction, people: b.people, stages: b.stages, results: b.results, n: b.n, since: b.since, verdict: b.verdict.says, directional: b.verdict.directional, mergeable: b.mergeable, recommend: b.recommend })),
+        branches: bs.map((b) => {
+          const p = pipeOf.get(b.id);
+          return { id: b.id, name: b.name, main: b.main, open: b.open, status: b.status, promise: b.offer.promise, price: b.offer.price, buyers: b.offer.audiences.map((a) => a.who), prediction: b.prediction, people: b.people, stages: b.stages, results: b.results, n: b.n, since: b.since, verdict: b.verdict.says, directional: b.verdict.directional, mergeable: b.mergeable, recommend: b.recommend, ...(p ? { pipeline: { runs: p.state.pipeline, says: p.line, due: p.due, found: p.state.found, undrafted: p.state.undrafted } } : {}) };
+        }),
       });
+    },
+  );
+
+  server.registerTool(
+    "set_pipeline",
+    {
+      title: "Set what a branch runs by itself",
+      description:
+        "A branch's pipeline, kept in the .tract file: what Tract runs on it by itself, on this machine, within the day's budget for agent work. find: Claude fills the branch's own card with people who said they have the problem, every day or week, until want people are on it. draft: Claude drafts a first touch (their words and one question, no link) for each person found who has nothing written to them yet. Every first touch waits on the person's yes; nothing is ever sent. Give the whole pipeline; leave a stage out to stop it, or pass neither to stop both. New branches start with find daily until 20 and draft daily. get_branches shows each branch's pipeline and what's due.",
+      inputSchema: z.object({
+        product: z.string(),
+        branch: z.string().describe("The branch's id, from get_branches. Main runs nothing by itself."),
+        find: z.object({ every: z.enum(EVERY).default("day"), want: z.number().int().min(1).max(500).default(WANT) }).optional(),
+        draft: z.object({ every: z.enum(EVERY).default("day") }).optional(),
+        agent: z.string().default("agent"),
+      }),
+    },
+    async ({ product, branch, find, draft, agent }) => {
+      const pipeline = find || draft ? { ...(find ? { find } : {}), ...(draft ? { draft } : {}) } : null;
+      await gtm.truth.setPipeline(product, branch, pipeline);
+      const as = who(agent);
+      const p = (await gtm.pipelines(product)).find((x) => x.page === branch);
+      await gtm.activity.record(product, { page: branch, who: as, kind: "page", said: pipeline ? `Set what “${p?.name ?? branch}” runs by itself: ${p?.line ?? ""}` : `Stopped “${p?.name ?? branch}” running by itself`, run: await runOf(product, as) });
+      await gtm.observe(product, as);
+      return text({ branch, says: p?.line ?? "Runs nothing by itself.", due: p?.due ?? [] });
     },
   );
 

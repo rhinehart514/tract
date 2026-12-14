@@ -51,7 +51,7 @@ export const RESULTS_TOOLS = ["record_outcome", "get_outcomes"];
 
 // The read and propose tools an agent needs for the board. Nothing that sends. begin_run only
 // names the run the agent's writes are grouped under.
-const TOOLS = ["begin_run", "get_architecture", "get_offer", "get_signals", "get_coherence_alerts", "propose_architecture", "link_evidence", "add_signal", "record_reading", "write_brief", "get_assets", "get_shipped", "suggest_asset", "propose_fact_change", "propose_code_change", "resolve_agent_request", "get_openings", "comment_on_board", "group_notes", "draw_line", "arrange_board", "show_working"];
+const TOOLS = ["begin_run", "get_architecture", "get_offer", "get_signals", "get_coherence_alerts", "propose_architecture", "link_evidence", "add_signal", "record_reading", "write_brief", "get_assets", "get_shipped", "suggest_asset", "propose_fact_change", "propose_code_change", "resolve_agent_request", "get_openings", "comment_on_board", "group_notes", "draw_line", "arrange_board", "show_working", "get_communities", "record_community_rule"];
 // The only tools a start needs: read the repo, write the draft, propose the board, branch from main.
 // Branching writes drafts only: a branch's prediction, and anything that reaches a person, stay the person's.
 export const START_TOOLS = ["list_products", "get_portfolio", "start_product", "get_architecture", "propose_architecture", "branch_from_main"];

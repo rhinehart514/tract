@@ -16,6 +16,7 @@ import { cardText, domainOf, findSubject, freeSubjectId, mergeSubjects, SUBJECT_
 import { ownFields, resolveGtm, type BaseOffer, type GtmOffer, type OfferOverride } from "../core/offers.ts";
 import { TruthError } from "../shared/errors.ts";
 import { OUTCOME_KINDS } from "../core/outcomes.ts";
+import { EVERY } from "../core/lists.ts";
 
 const Slug = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "use lowercase-with-dashes");
 const Point = z.tuple([z.number(), z.number()]);
@@ -86,6 +87,12 @@ const BetSchema = z.object({
 });
 
 // One of Claude's changes, with the board as it was before, so it can be undone.
+// A branch's pipeline: what Tract runs on it by itself (src/core/pipeline.ts, docs/adr/0026).
+const PipelineSchema = z.object({
+  find: z.object({ every: z.enum(EVERY).default("day"), want: z.number().int().min(1).max(500).default(20) }).optional(),
+  draft: z.object({ every: z.enum(EVERY).default("day") }).optional(),
+});
+
 const HistorySchema = z
   .array(
     z.object({
@@ -232,7 +239,7 @@ const DocSchema = z.object({
   page: Slug.default(MAIN_PAGE),
   // A page's `offer` stays on its entry whether or not it's open.
   // `merged`: a person folded this branch into the product's offer (main) after someone paid (adr 0023).
-  pages: z.array(z.object({ id: Slug, name: z.string().min(1), board: BoardSchema.optional(), history: HistorySchema.optional(), bet: BetSchema.optional(), offer: OfferOverrideSchema.optional(), merged: z.object({ on: z.string(), why: z.string().default("") }).optional() })).default([]),
+  pages: z.array(z.object({ id: Slug, name: z.string().min(1), board: BoardSchema.optional(), history: HistorySchema.optional(), bet: BetSchema.optional(), offer: OfferOverrideSchema.optional(), merged: z.object({ on: z.string(), why: z.string().default("") }).optional(), pipeline: PipelineSchema.optional() })).default([]),
   // Public copy, so every change to it is a diff in git. Agents only ever write `suggested`.
   assets: z
     .record(
@@ -501,7 +508,7 @@ export const writeDoc = (path: string, doc: TractDoc): void => {
   for (const k of ["pillars", "disqualifiers", "facts", "dropped", "rules"] as const) if (d[k].length) out[k] = d[k];
   if (d.pages.length) {
     out.page = d.page;
-    const offer = (p: Tract["pages"][number]) => ({ ...(ownFields(p.offer).length ? { offer: storedOverride(p.offer ?? {}) } : {}), ...(p.merged ? { merged: p.merged } : {}) });
+    const offer = (p: Tract["pages"][number]) => ({ ...(ownFields(p.offer).length ? { offer: storedOverride(p.offer ?? {}) } : {}), ...(p.merged ? { merged: p.merged } : {}), ...(p.pipeline ? { pipeline: p.pipeline } : {}) });
     out.pages = d.pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name, ...offer(p) } : { id: p.id, name: p.name, ...offer(p), ...(p.board ? { board: storedBoard(p.board) } : {}), ...(p.history?.length ? { history: p.history } : {}), ...(p.bet ? { bet: p.bet } : {}) }));
   }
   out.board = storedBoard(d.board);

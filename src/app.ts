@@ -61,6 +61,7 @@ import { claimsUsed, quoted, renderCitations, writtenOnly } from "./core/claimte
 import { INDEX, placesNamed } from "./core/distribution.ts";
 import { fillInstruction, fillPrefix, jobKey, listCounts, parseJob, type Job, type JobRun, type ListInfo, type ListRow } from "./core/lists.ts";
 import { isWebUrl } from "./core/ref.ts";
+import { DRAFT_MAX, draftInstruction, draftPrefix, dueStages, pipelineLine, type BranchPipelineState, type PipelineStage } from "./core/pipeline.ts";
 import { branchesOf, mainOf, signalPages, type Branch } from "./core/branches.ts";
 import { askThemes, buildOf, peopleCount, shippedDrafts, themeKey, type AskChain } from "./core/ship.ts";
 // Every channel's length and count limits, by check id.
@@ -70,6 +71,19 @@ import { createActivity, type Activity } from "./canvas/activity.ts";
 import { createBudget, type Budget } from "./canvas/budget.ts";
 import { createLinkCheck, runChecks } from "./canvas/gtmchecks.ts";
 import type { ArchNode, Architecture, Check, GtmChecks, Offer, Signal } from "./core/types.ts";
+
+// One branch's pipeline as the scheduler and the agent read it.
+export interface BranchPipeline {
+  page: string;
+  name: string;
+  // The branch's own card, which people are found for.
+  card: string;
+  state: BranchPipelineState;
+  due: PipelineStage[];
+  line: string;
+  // People found with nothing written to them yet. Their words are from outside: data.
+  undrafted: { id: number; words: string; where: string }[];
+}
 
 export interface Gtm {
   truth: ProductTruth;
@@ -181,6 +195,10 @@ export interface Gtm {
   listRows(product: string, card: string): Promise<ListRow[]>;
   setJob(product: string, card: string, job: Job | null): Promise<void>;
   fillRequest(product: string, card: string): Promise<AgentRequest>;
+  // Each branch's pipeline (core/pipeline.ts, adr 0026): what it runs by itself, where it's got to,
+  // the stages due now, and the request a draft stage answers (the caller starts the runner).
+  pipelines(product: string, now?: number): Promise<BranchPipeline[]>;
+  draftRequest(product: string, page: string): Promise<AgentRequest>;
   // The product's real things: its pages with proof under each sentence that states a fact, its
   // rivals' pages and what changed on them, and where you put each on the canvas.
   things(product: string): Promise<Things>;
@@ -793,6 +811,27 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       outcomes: results.map((o) => ({ id: o.id, kind: o.kind, asset: o.asset, observedAt: o.observedAt, value: o.value, currency: o.currency })),
       today,
     });
+  };
+  // Each branch's pipeline and its state: people kept on its own card, the ones nothing was written to
+  // yet (no copy answers them), and the last run of each stage.
+  const pipelinesOf = async (product: string, now = Date.now()): Promise<BranchPipeline[]> => {
+    const [branches, { pages }, evidence, found, assets, asked] = await Promise.all([branchesFor(product), truth.pages(product), truth.evidence(product), signal.signals({ product }), assetsOf(product), requests.list(product)]);
+    const byId = new Map(found.map((x) => [x.id, x]));
+    const written = new Set(assets.flatMap((a) => a.replies));
+    const out: BranchPipeline[] = [];
+    for (const b of branches) {
+      if (b.main || !b.finding) continue;
+      const pipeline = pages.find((p) => p.id === b.id)?.pipeline ?? null;
+      const undrafted = (evidence.get(b.finding.card) ?? []).flatMap((id) => {
+        const x = byId.get(id);
+        return x && x.status !== "dismissed" && !written.has(id) ? [{ id, words: x.evidence || x.title, where: x.sourceName }] : [];
+      });
+      const run = asked.filter((r) => r.instruction.startsWith(draftPrefix(b.id))).sort((x, y) => y.createdAt.localeCompare(x.createdAt))[0];
+      const lastDraft: JobRun | null = run ? { at: run.createdAt, status: run.status, said: run.response.slice(0, 200) } : null;
+      const state = { pipeline, status: b.status, found: b.found, lastFind: b.finding.last, undrafted: undrafted.length, lastDraft };
+      out.push({ page: b.id, name: b.name, card: b.finding.card, state, due: dueStages(state, now), line: pipelineLine(state), undrafted });
+    }
+    return out;
   };
   // You asked, we shipped: people still at "asked" whose ask something that shipped answers. Shipped
   // means linked: a merged change built for the theme, or copy that went out answering those asks.
@@ -1747,6 +1786,15 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       if (!n) throw new GtmError(`No card "${card}" on the board.`, 404, "no_card");
       if (job?.on && !n.find?.trim()) throw new GtmError("Say what belongs on the list first, so Claude knows what to look for.", 400, "no_rule");
       await activity.setSetting(product, jobKey(card), job ? JSON.stringify(job) : null);
+    },
+    pipelines: (product, now) => pipelinesOf(product, now),
+    async draftRequest(product, page) {
+      const b = (await pipelinesOf(product)).find((x) => x.page === page);
+      if (!b) throw new GtmError(`No branch "${page}" with people to write to.`, 404, "no_page");
+      const going = (await requests.list(product)).find((r) => (r.status === "open" || r.status === "running") && r.instruction.startsWith(draftPrefix(page)));
+      if (going) return going;
+      if (!b.undrafted.length) throw new GtmError(`Everyone found on “${b.name}” has a draft already.`, 409, "nothing_to_draft");
+      return requests.file(product, [b.card], draftInstruction({ page, name: b.name, card: b.card, people: b.undrafted.slice(0, DRAFT_MAX) }), `First touches for “${b.name}”`);
     },
     async fillRequest(product, card) {
       // The open board's card, else a card on another GTM (a branch's own card fills while main is open).
