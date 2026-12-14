@@ -7,13 +7,16 @@
 // same agent within a while of each other fall into the same run when nobody named one. A run is
 // judged, kept or undone as one.
 
-import type { ActivityEntry, ActivityKind, AgentRun, Architecture, ArchNode, BoardChange, Checkpoint, Snapshot } from "../core/types.ts";
+import type { ActivityEntry, ActivityKind, AgentRun, OpenRun, Architecture, ArchNode, BoardChange, Checkpoint, Snapshot } from "../core/types.ts";
 import { json, num, str, type Row, type Sql } from "../shared/sql.ts";
 import { unquote } from "../core/claimtext.ts";
 
 
 // How long an agent's unnamed writes keep falling into the same run.
 const RUN_GAP_MS = 20 * 60_000;
+// How long an open run holds its branch after its last write: a thread that stopped without
+// end_run lets go on its own.
+export const HOLD_MS = 2 * 60 * 60_000;
 // How much of each product's activity is kept.
 const KEEP_ROWS = 800;
 
@@ -127,9 +130,14 @@ export interface Activity {
   snapshots(product: string, page: string, sinceIso: string): Promise<Snapshot[]>;
   // How many writes touched each card since then.
   heat(product: string, sinceIso: string): Promise<Record<string, number>>;
-  // A new run for one prompt; `run` keeps an agent's writes together when it didn't name one.
-  beginRun(product: string, agent: string, prompt: string): Promise<string>;
-  run(product: string, agent: string, current: string | null): Promise<string>;
+  // A new run for one prompt; `run` keeps an agent's writes together when it didn't name one, within
+  // one thread: two threads of the same agent never share a run.
+  beginRun(product: string, agent: string, prompt: string, o?: { thread?: string; branch?: string }): Promise<string>;
+  run(product: string, agent: string, current: string | null, thread?: string): Promise<string>;
+  // Says a run is done, which lets go of its branch.
+  endRun(id: string): Promise<void>;
+  // Runs still open on the product, newest first.
+  open(product: string): Promise<OpenRun[]>;
   runs(product: string, history: BoardChange[], limit?: number): Promise<AgentRun[]>;
   saveCheckpoint(product: string, page: string, name: string, by: string, board: Architecture): Promise<Checkpoint>;
   checkpoints(product: string): Promise<Checkpoint[]>;
@@ -182,10 +190,20 @@ export const createActivity = (db: Sql): Activity => {
     return { id: num(r.id), page: str(r.page), name: str(r.name), by: str(r.by), at: str(r.at), cards: board.nodes.length, board };
   };
 
-  const beginRun: Activity["beginRun"] = async (product, agent, prompt) => {
+  const beginRun: Activity["beginRun"] = async (product, agent, prompt, o = {}) => {
     const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const at = now();
-    await db.run("insert into agent_runs (id, product, agent, prompt, started_at, last_at) values (?, ?, ?, ?, ?, ?)", id, product, agent, prompt.trim().slice(0, 300), at, at);
+    await db.run(
+      "insert into agent_runs (id, product, agent, prompt, started_at, last_at, thread, branch) values (?, ?, ?, ?, ?, ?, ?, ?)",
+      id,
+      product,
+      agent,
+      prompt.trim().slice(0, 300),
+      at,
+      at,
+      o.thread ?? "",
+      o.branch ?? "",
+    );
     return id;
   };
 
@@ -221,17 +239,30 @@ export const createActivity = (db: Sql): Activity => {
       return out;
     },
     beginRun,
-    run: (product, agent, current) =>
+    run: (product, agent, current, thread = "") =>
       db.tx(async () => {
         if (current) {
           const r = await db.one("select product from agent_runs where id = ?", current);
           if (r && str(r.product) === product) return current;
         }
-        // The same agent writing again soon after is still the same piece of work.
-        const last = await db.one("select id, last_at from agent_runs where product = ? and agent = ? order by last_at desc limit 1", product, agent);
+        // The same agent writing again soon after, from the same thread, is still the same piece of work.
+        const last = await db.one("select id, last_at from agent_runs where product = ? and agent = ? and thread = ? and ended_at is null order by last_at desc limit 1", product, agent, thread);
         if (last && Date.now() - Date.parse(str(last.last_at)) < RUN_GAP_MS) return str(last.id);
-        return beginRun(product, agent, "");
+        return beginRun(product, agent, "", { thread });
       }),
+    async endRun(id) {
+      await db.run("update agent_runs set ended_at = ? where id = ? and ended_at is null", now(), id);
+    },
+    open: async (product) =>
+      (await db.all("select * from agent_runs where product = ? and ended_at is null and last_at >= ? order by last_at desc", product, new Date(Date.now() - HOLD_MS).toISOString())).map((r) => ({
+        id: str(r.id),
+        agent: str(r.agent),
+        prompt: str(r.prompt),
+        thread: str(r.thread),
+        branch: str(r.branch),
+        startedAt: str(r.started_at),
+        lastAt: str(r.last_at),
+      })),
     async runs(product, history, limit = 12) {
       const out: AgentRun[] = [];
       for (const r of await db.all("select * from agent_runs where product = ? order by last_at desc limit ?", product, limit)) {
@@ -258,6 +289,9 @@ export const createActivity = (db: Sql): Activity => {
           prompt: str(r.prompt),
           startedAt: str(r.started_at),
           lastAt: str(r.last_at),
+          thread: str(r.thread),
+          branch: str(r.branch),
+          endedAt: r.ended_at == null ? null : str(r.ended_at),
           added: [...added],
           changed: [...changed],
           removed: [...removed],

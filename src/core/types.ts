@@ -826,6 +826,12 @@ export interface AgentRun {
   prompt: string;
   startedAt: string;
   lastAt: string;
+  // The thread it came from ("t3:<id>", "claude:<id>"; empty when the harness didn't say) and the
+  // branch (page id) it said it works on; empty for none.
+  thread: string;
+  branch: string;
+  // When it said it was done; null while open.
+  endedAt: string | null;
   // What the run did to the board in the end: a card added then changed is added; added then removed is nothing.
   added: string[];
   changed: string[];
@@ -837,6 +843,17 @@ export interface AgentRun {
   pages?: string[];
   // Every line it wrote, newest first.
   lines: ActivityEntry[];
+}
+
+// A run still open: begun and not ended, with a write in the last HOLD_MS (src/canvas/activity.ts).
+export interface OpenRun {
+  id: string;
+  agent: string;
+  prompt: string;
+  thread: string;
+  branch: string;
+  startedAt: string;
+  lastAt: string;
 }
 
 export interface Checkpoint {
