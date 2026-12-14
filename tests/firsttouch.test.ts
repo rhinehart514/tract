@@ -201,8 +201,12 @@ describe("first touches, end to end", () => {
     const s1 = await find(1);
     // A pitch with a link never reaches the person: the agent fixes it in its own run.
     await expect(draft("re-1", [s1], `${GOOD} I built Strelva for this: https://strelva.app`)).rejects.toThrow(/it has a link; it pitches/);
-    // Nobody read r/selfhosted's rules: the agent is told to, and how to write them down.
-    await expect(draft("re-1", [s1])).rejects.toThrow(/Tract hasn't read r\/selfhosted's rules yet: read its rule on self-promotion and call record_community_rule with community reddit.com\/r\/selfhosted/);
+    // Nobody read r/selfhosted's rules: the draft still reaches the person (an agent can't always open
+    // them), but its check is red and no reason gets a yes past it until the rule is recorded.
+    await draft("re-1", [s1]);
+    expect((await checksOf("re-1")).find((c) => c.id === "community_rules")).toMatchObject({ ok: false, hard: true, value: "Tract hasn't read r/selfhosted's rules yet" });
+    const unread = (await gtm.assets.list(P)).find((x) => x.id === "re-1");
+    await expect(gtm.assets.approve(P, "re-1", unread?.hash as string, "I read them", unread?.reads)).rejects.toThrow(/rules/);
     const rec = await tool("record_community_rule").handler({ community: "reddit.com/r/selfhosted", quote: "No spam or excessive self-promotion.", source: "https://www.reddit.com/r/selfhosted/about/rules", read_on: localDay(), agent: "claude" });
     expect(rec.structuredContent).toMatchObject({ rule: { community: "reddit.com/r/selfhosted", quote: "No spam or excessive self-promotion." } });
     await draft("re-1", [s1]);

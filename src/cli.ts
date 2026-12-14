@@ -1099,6 +1099,7 @@ switch (cmd) {
       break;
     }
     const bs = await g.branches(product);
+    const pipes = new Map((await g.pipelines(product)).map((p) => [p.page, p]));
     if (args.includes("--json")) {
       out(JSON.stringify(bs, null, 2));
       break;
@@ -1106,6 +1107,8 @@ switch (cmd) {
     for (const b of bs) {
       out(`${b.open ? "*" : " "} ${branchLine(b)}`);
       out(`    ${b.verdict.says}`);
+      const pipe = pipes.get(b.id);
+      if (pipe?.state.pipeline) out(`    Runs by itself: ${pipe.line}`);
       if (b.recommend) out(`    Tract would ${b.recommend.act}: ${b.recommend.why}`);
     }
     if (bs.length < 2) out("\nOnly main so far. Try a buyer, promise or price without touching it: in the app, Branch; or ask your agent to fork_gtm.");

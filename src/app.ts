@@ -599,8 +599,10 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
             "fix_first",
           );
         const v = await assets.verdict(product, { id, kind, card: s.card ?? was?.card ?? null, gtm: was ? was.gtm : await pageOf(product), items, to: s.to ?? was?.to ?? null, replies: s.replies ?? was?.replies ?? [], title: s.title, body: s.body });
-        // A first touch that isn't one yet, or into a community whose rules nobody read, is the agent's to fix too.
-        const fix = v.blocking.filter((c) => c.id === "claims_filled" || c.id === "first_touch" || c.id === "community_rules" || (LIMIT_IDS.has(c.id) && c.value.includes(TOO_LONG_FOR)));
+        // A first touch that isn't one yet is the agent's to fix. A community whose rules nobody read yet
+        // doesn't stop the draft: the agent may not be able to open them (Reddit refuses unsigned reads),
+        // and the person can't say yes until they're recorded (community_rules can't be overridden).
+        const fix = v.blocking.filter((c) => c.id === "claims_filled" || c.id === "first_touch" || (LIMIT_IDS.has(c.id) && c.value.includes(TOO_LONG_FOR)));
         const said: string[] = [];
         for (const c of fix)
           said.push(
