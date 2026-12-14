@@ -83,6 +83,8 @@ describe("a branch's pipeline", () => {
     };
     const ticks = await pipelineTickOnce(gtm, runner, Date.now(), { pollMs: 5 });
     expect(ticks.map((t) => t.stage)).toEqual(["find", "draft"]);
+    // The find is told the branch's own number, not the usual batch.
+    expect(started[0]?.instruction).toContain("Keep going until 20 people are on this card");
     const draft = started.find((r) => r.instruction.startsWith(draftPrefix(b.page)));
     // The draft names each person found, by signal id, and how a first touch reads.
     for (const id of ids) expect(draft?.instruction).toContain(`signal ${id} (r/pestcontrol)`);

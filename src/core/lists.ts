@@ -88,11 +88,12 @@ export const FIND_WANT = 8;
 export const WIDE_DAYS = 90;
 
 // What Claude is told. Prompt strings stay in backticks (an apostrophe broke a build twice).
-export const fillInstruction = (n: Pick<ArchNode, "id" | "label" | "find">, have: number): string =>
+// `want`: how many the card should hold, from its branch's pipeline (src/core/pipeline.ts); FIND_WANT otherwise.
+export const fillInstruction = (n: Pick<ArchNode, "id" | "label" | "find">, have: number, want = FIND_WANT): string =>
   `${fillPrefix(n.id)} "${n.label}". What belongs on it: ${n.find ?? n.label}. It has ${have} already. ` +
   `When they are people or what people wrote, search with ${FIND_PEOPLE} first: four to six phrases, each a way someone with the problem would post it in the first person ("my tenant paid late again"), from the card and the board's audience, promise and rivals, plus two to five subreddits where they ask. It searches Hacker News, GitHub, Bluesky and Reddit at once, returns fresh posts with links, and leaves out the ones already saved. Save a person straight from the search when their words show the problem; read the post with ${FIND_READ} only when they don't. Prefer the last ${FRESH_DAYS} days. ` +
   `Save everyone whose own words show the problem the product solves, even when the card's narrower detail (a unit count, a price, a feature) isn't in their post: say in why_now what you couldn't confirm, and the person drops rows that don't fit. A post marked "saved already" was found for another card; when it fits this one, save it again with this card and it is pinned here too. ` +
-  `Keep going until ${FIND_WANT} people are on this card or three searches in a row bring no one who fits: each new search tries phrasings you haven't used, other subreddits, or a rival's name. For anything else, search the web and read the pages. ` +
+  `Keep going until ${Math.max(want, have + 1)} people are on this card or three searches in a row bring no one who fits: each new search tries phrasings you haven't used, other subreddits, or a rival's name. For anything else, search the web and read the pages. ` +
   `Save each new one with add_signal, card "${n.id}", with its source_url, so one already saved comes back as a duplicate instead of twice. For a person, use kind person, quote their own words in evidence (a line or two), and pass entity with their name or handle and their profile url, so they count as someone on the list. ` +
   `Add at most ${FILL_MAX}, only ones that match, and skip anything you can't link to. Never contact anyone. Answer with how many you added and where you looked; if a source said it couldn't be reached, say which and how to turn it on.`;
 

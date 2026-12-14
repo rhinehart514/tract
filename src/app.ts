@@ -194,7 +194,8 @@ export interface Gtm {
   lists(product: string, now?: number): Promise<Record<string, ListInfo>>;
   listRows(product: string, card: string): Promise<ListRow[]>;
   setJob(product: string, card: string, job: Job | null): Promise<void>;
-  fillRequest(product: string, card: string): Promise<AgentRequest>;
+  // `want`: how many the card should hold (a branch's pipeline says); the usual batch otherwise.
+  fillRequest(product: string, card: string, want?: number): Promise<AgentRequest>;
   // Each branch's pipeline (core/pipeline.ts, adr 0026): what it runs by itself, where it's got to,
   // the stages due now, and the request a draft stage answers (the caller starts the runner).
   pipelines(product: string, now?: number): Promise<BranchPipeline[]>;
@@ -1798,13 +1799,13 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       if (!b.undrafted.length) throw new GtmError(`Everyone found on “${b.name}” has a draft already.`, 409, "nothing_to_draft");
       return requests.file(product, [b.card], draftInstruction({ page, name: b.name, card: b.card, people: b.undrafted.slice(0, DRAFT_MAX) }), `First touches for “${b.name}”`);
     },
-    async fillRequest(product, card) {
+    async fillRequest(product, card, want) {
       // The open board's card, else a card on another GTM (a branch's own card fills while main is open).
       const n = (await truth.architecture(product)).nodes.find((x) => x.id === card) ?? Object.values(await truth.boards(product)).flatMap((b) => b.nodes).find((x) => x.id === card);
       if (!n) throw new GtmError(`No card "${card}" on the board.`, 404, "no_card");
       const have = (await listsOf(product))[card]?.total ?? (await truth.evidence(product)).get(card)?.length ?? 0;
       const going = (await requests.list(product)).find((r) => (r.status === "open" || r.status === "running") && r.instruction.startsWith(fillPrefix(card)));
-      return going ?? requests.file(product, [card], fillInstruction(n, have), `Fill “${n.label}”`);
+      return going ?? requests.file(product, [card], fillInstruction(n, have, want), `Fill “${n.label}”`);
     },
     things: (product) => thingsOf(product),
     async setThingsLayout(product, moves) {

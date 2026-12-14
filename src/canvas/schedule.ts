@@ -399,7 +399,7 @@ export const pipelineTickOnce = async (gtm: Gtm, runner: AgentRunner, now = Date
             if (o.wait) for (const r of started) await ended(r);
             return out;
           }
-          const r = stage === "find" ? await gtm.fillRequest(id, b.card) : await gtm.draftRequest(id, b.page);
+          const r = stage === "find" ? await gtm.fillRequest(id, b.card, b.state.pipeline?.find?.want) : await gtm.draftRequest(id, b.page);
           if (r.status === "open") {
             await runner.run(r, await gtm.truth.repoOf(id), grant);
             started.push(r.id);
