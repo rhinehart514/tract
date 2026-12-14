@@ -94,6 +94,16 @@ describe("a branch's pipeline", () => {
     expect(await listTickOnce(gtm, runner, Date.now() + DAY * 2, { pollMs: 5 })).toEqual([]);
   });
 
+  it("puts a first touch drafted for the branch's card on the branch, though main is open", async () => {
+    const b = await gtm.truth.startBranch(P, { name: "Mice now", buyer: "Homeowners hearing mice right now", find: "people who hear mice in their walls" });
+    const id = await save(b.card, "Dee");
+    expect((await gtm.truth.pages(P)).page).toBe("main");
+    const a = await gtm.assets.suggest(P, "ft-dee", { kind: "post", card: b.card, replies: [id], title: "", body: "“mice in the walls again”: did you ever find where they come in?", why: "First touch", by: "claude" });
+    expect(a.gtm).toBe(b.page);
+    // Dee has words written to her now: the branch has no one left to draft for.
+    expect((await gtm.pipelines(P)).find((x) => x.page === b.page)?.state.undrafted).toBe(0);
+  });
+
   it("can be changed or stopped over MCP, never on main", async () => {
     const b = await gtm.truth.startBranch(P, { name: "Mice now", buyer: "Homeowners hearing mice right now", find: "people who hear mice in their walls" });
     const server = buildServer(gtm, { product: P }) as unknown as { _registeredTools: Record<string, { handler: (a: unknown) => Promise<{ content: { text: string }[]; isError?: boolean }> }> };
