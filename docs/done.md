@@ -20,6 +20,12 @@ The global bar applies too (`~/.agents/PRODUCT.md`):
 - An agent can do the same job over MCP.
 - Each step names its distribution surface and the next manual step it removes.
 
+## Now: Jacob's first check, on RodentRadar (adr 0024)
+
+Before any stranger: one RodentRadar branch with the prediction "6 of 20 reply, 1 pays by 2027-01-10",
+20 real people found and quoted, first touches approved and sent by Jacob, and the replies showing up
+against the prediction. Work that doesn't move this waits.
+
 ## v1 is done when a stranger's branch gets its first merge
 
 One person who isn't Jacob installs Tract from npm and runs it on their own repo. Without help, they:
