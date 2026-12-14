@@ -25,7 +25,14 @@ and three statuses. It replaced the near-black libraries.dev look on 2026-12-04.
 | selection `#3d7bf7` | What's selected: a card's ring, a frame, the box you drag |
 | area pastels | One dot or tag per card or frame, never a fill on a card. A section's region is the one exception: a faint tint (16%) so the board reads as areas (adr 0022) |
 | primary = foreground | The one solid pill per screen |
-| success / warning / destructive | Desaturated; dots and short labels only |
+| success / warning / destructive | Desaturated; dots and fills. As text, the `-ink` step (`text-warning-ink`, `text-success-ink`, `text-selection-ink`): same hue, 4.5:1 or more on every surface, the area tints included |
+| muted-foreground `#5f636a` | Secondary text; 4.5:1 on white, surface, muted, canvas and the area tints |
+| control-edge `#7c8087` | The edge of a field or a switch you type in or flip (3:1 on white, at 70% on fields) |
+
+Colour never says a thing alone: a check flag carries its icon (× fails, triangle to look at), a GTM that runs by
+itself carries the repeat mark and its name says so to a screen reader. Everything eases on one curve (`ease-out`,
+0.23 1 0.32 1); keyboard actions (⌘K, zoom steps, nudges, Today's keys) don't animate. Reduced motion stops every
+movement and keeps short fades; forced colours draw a real edge where a ring was.
 
 Radius by role, one rule (tokens in `styles.css`): what you can pick up or that floats is `panel`
 (18px: a card on the board, the bar, the editor, a panel above the bar); what sits inside one is `tile`

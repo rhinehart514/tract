@@ -41,7 +41,7 @@ export function ListSection({ product, node, list, measured, onRule, onOpen, onC
     <div className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm text-foreground tabular-nums">{words ?? "Empty"}</span>
-        <span className={cn("rounded-full px-2 py-px text-[11px] ring-1", stage === "running" ? "text-claude ring-claude/40" : "text-muted-foreground ring-border")}>{STAGE_WORDS[stage]}</span>
+        <span className={cn("rounded-full px-2 py-px text-xs ring-1", stage === "running" ? "text-claude ring-claude/40" : "text-muted-foreground ring-border")}>{STAGE_WORDS[stage]}</span>
       </div>
       <label className="block space-y-1">
         <span className="text-xs text-muted-foreground">What belongs on it</span>
@@ -79,9 +79,10 @@ export function ListSection({ product, node, list, measured, onRule, onOpen, onC
         </div>
       )}
       {last && (
-        <p className={cn("text-xs", last.status === "failed" ? "text-destructive" : "text-muted-foreground")}>
+        <p className={cn("text-xs text-pretty", last.status === "failed" ? "text-destructive" : "text-muted-foreground")}>
           {RUN_WORDS[last.status]} {last.status === "done" || last.status === "failed" ? agoWords(last.at) : ""}
           {last.said && last.status !== "running" ? `: ${last.said}` : ""}
+          {last.status === "failed" ? `${last.said ? "" : ", and Claude didn't say why"}${/[.!?]$/.test(last.said ?? "") ? " " : ". "}${ruled ? "Fill it now to try again." : "Say what belongs on it, then fill it again."}` : ""}
         </p>
       )}
       {(Boolean(list?.total) || ruled) && (
@@ -149,7 +150,7 @@ export function ListSheet({ product, node, open, onOpenChange, running }: { prod
           </span>
         )}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 scroll-pt-9 overflow-y-auto overscroll-contain">
         {rows.isPending ? (
           <p className="px-4 py-6 text-sm text-muted-foreground">Reading the list…</p>
         ) : hits.length === 0 ? (

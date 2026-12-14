@@ -2,6 +2,7 @@
 // then the rest), then your notes, then ideas, then what's being built and what's live. The same
 // cards as the Map; a row opens its card.
 import type { ArchEdge, ArchNode } from "@core/types.ts";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 type Row = { node: ArchNode; section: string };
@@ -65,19 +66,20 @@ export function BoardList({
             <h3 className="px-3 text-xs font-medium text-muted-foreground">Claude raised</h3>
             {comments.map((n) => (
               <div key={n.id} className="rounded-[14px_14px_14px_4px] bg-background px-3.5 py-3 shadow-card ring-1 ring-claude/30">
-                <button type="button" onClick={() => onOpen(n.on ?? n.id)} className="block w-full text-left text-[13px] leading-snug text-foreground outline-none focus-visible:ring-2 focus-visible:ring-selection">
-                  <span className={cn("font-medium", rank(n) === 0 ? "text-success" : rank(n) === 1 ? "text-destructive" : "text-claude")}>{rank(n) === 0 ? "Opening" : rank(n) === 1 ? "Conflict" : "Claude"}</span> · {n.label}
+                <button type="button" onClick={() => onOpen(n.on ?? n.id)} className="block w-full text-left text-sm leading-snug text-foreground outline-none focus-visible:ring-2 focus-visible:ring-selection">
+                  <span className={cn("font-medium", rank(n) === 0 ? "text-success-ink" : rank(n) === 1 ? "text-destructive" : "text-claude")}>{rank(n) === 0 ? "Opening" : rank(n) === 1 ? "Conflict" : "Claude"}</span> · {n.label}
                   {n.on && <span className="text-muted-foreground"> · on {labelOf(nodes, n.on)}</span>}
                 </button>
                 <span className="mt-2 flex gap-1.5">
+                  {/* Quiet pills: one solid button per screen, and it isn't one of these. */}
                   {n.act && (
-                    <button type="button" onClick={() => onAct(n)} className="rounded-md bg-foreground px-2 py-1 text-[12px] font-medium text-background hover:bg-foreground/85">
+                    <Button size="sm" variant="outline" onClick={() => onAct(n)} className="h-7 px-3 text-xs">
                       {n.act}
-                    </button>
+                    </Button>
                   )}
-                  <button type="button" onClick={() => onDismiss(n)} className="rounded-md px-2 py-1 text-[12px] text-muted-foreground ring-1 ring-border hover:text-foreground">
+                  <Button size="sm" variant="ghost" onClick={() => onDismiss(n)} className="h-7 px-3 text-xs">
                     {n.act ? "Not now" : "Clear"}
-                  </button>
+                  </Button>
                 </span>
               </div>
             ))}

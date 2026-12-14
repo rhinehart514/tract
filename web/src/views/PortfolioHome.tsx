@@ -30,6 +30,12 @@ import { PeopleSheet } from "./People";
 
 // How many decisions show before "more": five on a wide screen, three on a phone.
 const SHOWN_WIDE = 5;
+// A group's open button says what it opens, in the group's own words: "48 products: check facts…"
+// shows "Show the 48 products", "2 bets have never been counted" shows "Show the 2 bets".
+const showWords = (d: Decision): string => {
+  const m = /^(\d+) (.+?)(?=:| have| has| to | with| say| shipped| asked| may| waiting| closed| Claude| people| you)/.exec(d.title);
+  return m ? `Show the ${m[1]} ${m[2]}` : `Show all ${d.group?.length ?? ""}`.trim();
+};
 const SHOWN_PHONE = 3;
 
 
@@ -201,20 +207,21 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
   const productCount = rows.length + broken.length;
 
   const header = (
-    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-background px-4 sm:px-6">
+    <header className="flex min-h-14 shrink-0 items-center gap-3 border-b border-border bg-background px-4 py-2 sm:px-6">
       <div className="min-w-0 flex-1">
-        <h1 className="text-sm font-medium text-foreground">Portfolio</h1>
+        <h1 className="truncate text-sm font-medium text-foreground">Portfolio</h1>
         {!wide && query.data && (
-          <p className="text-xs text-muted-foreground tabular-nums">
-            {count} to decide · {plural(productCount, "product")}
+          <p className="text-xs text-pretty text-muted-foreground tabular-nums">
+            {count} waiting on you<span className="hidden min-[380px]:inline"> · {plural(productCount, "product")}</span>
           </p>
         )}
       </div>
       {query.data?.budget &&
         (budgetDraft === null ? (
           <Tooltip label="One daily budget for every agent run across every product. Click to change it.">
-            <button type="button" onClick={() => setBudgetDraft(String(query.data.budget.daily))} className="text-sm text-muted-foreground tabular-nums outline-none hover:text-foreground focus-visible:underline">
-              ${query.data.budget.spent.toFixed(2)} of ${query.data.budget.daily.toFixed(2)} today
+            <button type="button" onClick={() => setBudgetDraft(String(query.data.budget.daily))} className="shrink-0 text-sm whitespace-nowrap text-muted-foreground tabular-nums outline-none hover:text-foreground focus-visible:underline">
+              ${query.data.budget.spent.toFixed(2)} of ${query.data.budget.daily.toFixed(2)}
+              <span className="hidden sm:inline"> today</span>
             </button>
           </Tooltip>
         ) : (
@@ -270,7 +277,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
       {wide && (
         <div className="space-y-1">
           <h2 id="decide-title" className="text-2xl font-medium tracking-tight text-foreground tabular-nums">
-            {count ? `${plural(count, "thing")} to decide` : "Nothing to decide"}
+            {count ? `${plural(count, "thing")} waiting on you` : "Nothing waits on you"}
           </h2>
           {/* First things first is the order itself; J, K and Enter work without being told. */}
           {!count && <p className="text-sm text-muted-foreground">Every product is clear. New things land here first.</p>}
@@ -278,7 +285,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
       )}
       {!wide && (
         <h2 id="decide-title" className="sr-only">
-          {count} to decide
+          {count} waiting on you
         </h2>
       )}
       {count > 0 && (
@@ -287,7 +294,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
             const main = d.group ? null : mainOf(d, d.product, betOf(d.product), noAgent);
             const on = i === cursor;
             const isOpen = opened.has(d.id);
-            const label = d.group ? (d.batch ? (chosen(d).length === new Set(d.group.map((m) => m.product)).size ? "Set it up for all" : `Set it up for ${plural(chosen(d).length, "product")}`) : isOpen ? "Hide them" : `Show the ${d.group.length}`) : (main?.label ?? "Open");
+            const label = d.group ? (d.batch ? (chosen(d).length === new Set(d.group.map((m) => m.product)).size ? "Set it up for all" : `Set it up for ${plural(chosen(d).length, "product")}`) : isOpen ? "Hide them" : showWords(d)) : (main?.label ?? "Open");
             const button = (
               <Button
                 size={wide ? "sm" : "default"}
@@ -470,7 +477,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
               </th>
               <td colSpan={4} className="px-3 py-4 text-muted-foreground">
                 <span className="inline-flex items-center gap-1.5">
-                  <FileX className="size-3.5 text-warning" aria-hidden="true" />
+                  <FileX className="size-3.5 text-warning-ink" aria-hidden="true" />
                   {p.missing ? "Its .tract file is gone. Open it to bring it back." : `Can't read its file: ${p.problem ?? ""}`}
                 </span>
               </td>
@@ -505,7 +512,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
               <span className="block truncate text-base text-foreground">{p.name}</span>
               <span className="block truncate text-sm text-muted-foreground">{p.missing ? "Its file is gone" : "Can't read its file"}</span>
             </span>
-            <FileX className="size-4 shrink-0 text-warning" aria-label="Lost its file" />
+            <FileX className="size-4 shrink-0 text-warning-ink" aria-label="Lost its file" />
           </button>
         </li>
       ))}

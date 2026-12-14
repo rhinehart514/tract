@@ -51,7 +51,18 @@ const keyed = (init?: RequestInit): RequestInit => {
   if (KEY) headers.set("x-tract-key", KEY);
   return { ...init, headers, ...(leaving ? { keepalive: true } : {}) };
 };
-const client = hc<AppType>("/", { fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, keyed(init)) });
+// No answer at all (the server stopped, the network dropped): say so and what to do, not "Failed to fetch".
+// A request that was called off stays an AbortError, so whoever stopped it can tell.
+const OFFLINE = "Tract isn't answering. Check `tract` is still running, then try again.";
+const send = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  try {
+    return await fetch(input, keyed(init));
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") throw e;
+    throw new ApiError(OFFLINE, "offline", e instanceof Error ? e.message : String(e));
+  }
+};
+const client = hc<AppType>("/", { fetch: send });
 const r = client.api;
 
 const Failure = z.object({ error: z.string().optional(), code: z.string().optional(), detail: z.string().optional() });
@@ -78,7 +89,10 @@ const call = async <T,>(req: Promise<{ ok: boolean; status: number; json(): Prom
   if (res.status === 403 && d.success && d.data.code === "no_key") reloadForKey();
   // Kept for whoever opens the console; the screen shows the plain line.
   if (detail) console.error(`Tract: ${detail}`);
-  throw new ApiError((d.success ? d.data.error : undefined) ?? `The server answered ${res.status}.`, (d.success ? d.data.code : undefined) ?? "unknown", detail);
+  // The server's own words when it gave some; otherwise what happened and what to try.
+  const said = d.success ? d.data.error : undefined;
+  const fallback = res.status >= 500 ? `Tract hit an error (${res.status}). Try again; if it keeps happening, restart \`tract\`.` : `Tract couldn't do that (${res.status}). Reload the page and try again.`;
+  throw new ApiError(said ?? fallback, (d.success ? d.data.code : undefined) ?? "unknown", detail);
 };
 
 // Midnight where the person is: "today" in Replay today and "changed today" start here.

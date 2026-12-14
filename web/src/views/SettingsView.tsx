@@ -29,7 +29,7 @@ export function SettingsView({ product: given, products, onChanged }: { product:
   const offer = useQuery({ queryKey: keys.offer(product ?? ""), queryFn: () => api.offer(product ?? ""), enabled: product !== null });
   const rules: StrategyRule[] = offer.data?.product === product ? (offer.data?.rules ?? []) : [];
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
       {product && (
         <section aria-label="Tools" className="border-b border-border">
           {given === null && products.length > 1 ? (

@@ -27,15 +27,15 @@ export function Recovery({ product, onDone, onDraft }: { product: ProductSummary
   };
   return (
     <main className="canvas-fill grid min-h-0 flex-1 place-items-center p-6">
-      <section aria-labelledby="lost-title" className="w-full max-w-[520px] space-y-5 rounded-[18px] bg-background p-7 shadow-float ring-1 ring-border/60">
+      <section aria-labelledby="lost-title" className="w-full max-w-[520px] space-y-5 rounded-panel bg-background p-7 shadow-float ring-1 ring-border/60">
         <span className="grid size-10 place-items-center rounded-tile bg-muted">
           <FileX className="size-5 text-foreground" aria-hidden="true" />
         </span>
         <div className="space-y-2">
-          <h1 id="lost-title" className="text-[22px] font-medium tracking-tight">
+          <h1 id="lost-title" className="text-2xl font-medium tracking-tight text-balance">
             {product.name} lost its .tract file
           </h1>
-          <p className="text-sm leading-relaxed text-muted-foreground">
+          <p className="text-sm leading-relaxed text-pretty text-muted-foreground">
             Tract kept it in {tildeDir(product.dir)} and it isn't there any more. Your other products are fine.
           </p>
         </div>
@@ -44,7 +44,7 @@ export function Recovery({ product, onDone, onDraft }: { product: ProductSummary
             <GitCommitHorizontal className="size-4.5 shrink-0 text-foreground" aria-hidden="true" />
             <div className="min-w-0">
               <p className="text-sm font-medium">
-                Deleted {ago(lost.at)} in <span className="font-mono text-[13px]">{lost.sha}</span>
+                Deleted {ago(lost.at)} in <span className="font-mono text-sm">{lost.sha}</span>
               </p>
               <p className="truncate text-xs text-muted-foreground">
                 “{lost.subject}” · {plural(lost.cards, "card")} on its open GTM

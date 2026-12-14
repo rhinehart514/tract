@@ -124,11 +124,11 @@ export function FactsWidget({ claims, selected, verbs }: { claims: Claim[]; sele
     <Widget tag="Facts" warn={open > 0} selected={selected} verbs={verbs}>
       <Big n={claims.length} unit={claims.length === 1 ? "fact" : "facts"} />
       <p className="flex gap-2.5 text-sm tabular-nums">
-        <span className="text-success">
+        <span className="text-success-ink">
           {proven} <span className="text-muted-foreground">proven</span>
         </span>
         {open > 0 && (
-          <span className="text-warning">
+          <span className="text-warning-ink">
             {open} <span className="text-muted-foreground">to check</span>
           </span>
         )}

@@ -8,6 +8,7 @@ import { Building2, Handshake, Radio, Shield, User, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { areaOf, faceName, shapeOf } from "@core/shapes.ts";
 import type { Area, ArchNode, Claim, NodeKind, Workspace } from "@core/types.ts";
+import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { amount, Trend } from "@/lib/arch";
 import { cn } from "@/lib/utils";
@@ -153,7 +154,7 @@ export function StoryCard({
   const wrap = (body: ReactNode, cls: string, label?: string) => (
     // Keyboard focus rings the card itself, like a selection: a ring on the button inside was
     // clipped by the card's face and never showed.
-    <div id={`card-${n.id}`} className={cn("transition-shadow duration-150 ease-out has-[>button:focus-visible]:ring-2 has-[>button:focus-visible]:ring-selection", cls, ring)}>
+    <div id={`card-${n.id}`} className={cn("has-[>button:focus-visible]:ring-2 has-[>button:focus-visible]:ring-selection", cls, ring)}>
       <button type="button" onClick={onOpen} aria-pressed={selected} aria-label={label} className={cn(FACE, "rounded-[inherit]")}>
         {body}
       </button>
@@ -165,20 +166,21 @@ export function StoryCard({
   if (n.kind === "note" && n.by === "claude")
     return (
       <div id={`card-${n.id}`} role="group" aria-label={`Claude: ${n.label}`} className={cn("rounded-[14px_14px_14px_4px] bg-background px-3 py-2.5 shadow-card ring-1 ring-claude/30", ring)}>
-        <button type="button" onClick={onOpen} aria-pressed={selected} className={cn(FACE, "text-[13px] leading-snug text-foreground")}>
+        <button type="button" onClick={onOpen} aria-pressed={selected} className={cn(FACE, "text-sm leading-snug text-foreground")}>
           <span className="font-medium text-claude">Claude</span> · {n.label}
         </button>
         {(n.act || onDismiss) && (
           <span className="mt-2 flex flex-wrap items-center gap-1.5">
+            {/* Quiet pills: the screen's one solid button is elsewhere. */}
             {n.act && onAct && (
-              <button type="button" onClick={onAct} className="rounded-md bg-foreground px-2 py-1 text-[12px] font-medium text-background hover:bg-foreground/85">
+              <Button size="sm" variant="outline" data-inner onClick={onAct} className="h-7 px-3 text-xs">
                 {n.act}
-              </button>
+              </Button>
             )}
             {onDismiss && (
-              <button type="button" onClick={onDismiss} className="rounded-md px-2 py-1 text-[12px] text-muted-foreground ring-1 ring-border hover:text-foreground">
+              <Button size="sm" variant="ghost" data-inner onClick={onDismiss} className="h-7 px-3 text-xs">
                 {n.act ? "Not now" : "Clear"}
-              </button>
+              </Button>
             )}
           </span>
         )}
@@ -194,7 +196,7 @@ export function StoryCard({
       <span className="block">
         <span className="flex items-center gap-2.5 py-1.5 pr-4 pl-1.5">
           <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-muted text-muted-foreground">
-            {pic ? <img src={pic} alt="" className="size-full object-cover object-top" /> : logo ? <img src={logo} alt="" className="size-4.5" /> : <Glyph node={n} className="size-4" />}
+            {pic ? <img src={pic} alt="" className="size-full rounded-full object-cover object-top outline-1 -outline-offset-1 outline-black/10" /> : logo ? <img src={logo} alt="" className="size-4.5" /> : <Glyph node={n} className="size-4" />}
           </span>
           <span className="min-w-0 flex-1 space-y-0.5">
             <span className="block text-sm leading-snug font-medium text-foreground"><FaceText label={n.label} /></span>
@@ -202,9 +204,9 @@ export function StoryCard({
           </span>
         </span>
         {/* What someone in it said, word for word: the card leads with their voice. */}
-        {quote && <span className="mx-2 mb-2 line-clamp-3 block rounded-[14px_14px_14px_4px] bg-muted px-3 py-2 text-[13px] leading-snug text-foreground">“{quote}”</span>}
+        {quote && <span className="mx-2 mb-2 line-clamp-3 block rounded-[14px_14px_14px_4px] bg-muted px-3 py-2 text-sm leading-snug text-foreground">“{quote}”</span>}
       </span>,
-      quote ? "rounded-[20px] bg-background shadow-card" : "rounded-[26px] bg-background shadow-card",
+      quote ? "rounded-panel bg-background shadow-card" : "rounded-full bg-background shadow-card",
     );
   }
 
@@ -212,7 +214,7 @@ export function StoryCard({
     return (
       <div id={`card-${n.id}`} className="space-y-1.5">
         <div className={cn("rounded-[18px_18px_18px_5px] bg-background shadow-card", ring)}>
-          <button type="button" onClick={onOpen} aria-pressed={selected} className={cn(FACE, "rounded-[inherit] px-4 py-3 text-[15px] leading-snug text-foreground")}>
+          <button type="button" onClick={onOpen} aria-pressed={selected} className={cn(FACE, "rounded-[inherit] px-4 py-3 text-lede leading-snug text-foreground")}>
             <FaceText label={n.label} />
           </button>
         </div>
@@ -234,17 +236,17 @@ export function StoryCard({
             {[0, 1, 2].map((i) => (
               <span key={i} className="size-1.5 rounded-full bg-border" aria-hidden="true" />
             ))}
-            <span className="ml-1.5 min-w-0 truncate font-mono text-[10px] text-muted-foreground">{shortUrl(n.url)}</span>
+            <span className="ml-1.5 min-w-0 truncate font-mono text-xs text-muted-foreground">{shortUrl(n.url)}</span>
           </span>
         )}
-        {img && <img src={img} alt="" className="block h-28 w-full object-cover" />}
+        {img && <img src={img} alt="" className="block h-28 w-full object-cover outline-1 -outline-offset-1 outline-black/10" />}
         <span className={cn("block space-y-1 px-3 pb-3", n.url ? "pt-2" : "pt-3")}>
           <span className="block text-sm font-medium text-foreground"><FaceText label={n.label} /></span>
           <Meta area={area} text={meta} changed={changed} />
           {signal}
         </span>
       </span>,
-      "rounded-xl bg-background shadow-card",
+      "rounded-panel bg-background shadow-card",
     );
   }
 
@@ -252,11 +254,11 @@ export function StoryCard({
     const [num, rest] = splitNumber(n.label);
     return wrap(
       <span className="block space-y-1.5 px-4 py-3.5">
-        <span className="block text-[34px] leading-none font-medium tracking-[-0.04em] text-foreground tabular-nums">{num}</span>
+        <span className="block text-2xl leading-none font-medium tracking-tight text-foreground tabular-nums">{num}</span>
         <Meta area={area} text={rest || meta} changed={changed} />
         {signal}
       </span>,
-      "rounded-[14px] bg-background shadow-card",
+      "rounded-panel bg-background shadow-card",
     );
   }
 
@@ -277,18 +279,18 @@ export function StoryCard({
         </span>
         <Meta area={area} text={meta} changed={changed} />
       </span>,
-      "rounded-[14px] bg-background shadow-card",
+      "rounded-panel bg-background shadow-card",
     );
   }
 
   if (shape === "statement")
     return wrap(
       <span className="block space-y-2 px-4 py-3.5">
-        <span className="line-clamp-3 block text-[17px] leading-snug font-medium tracking-[-0.01em] text-foreground"><FaceText label={n.label} /></span>
+        <span className="line-clamp-3 block text-base leading-snug font-medium tracking-[-0.01em] text-foreground"><FaceText label={n.label} /></span>
         <Meta area={area} text={meta} changed={changed} />
         {signal}
       </span>,
-      "rounded-[14px] bg-background shadow-card",
+      "rounded-panel bg-background shadow-card",
     );
 
   // Stages: where it's got to, as three steps; the one it's at is filled. Set it in the card's panel.
@@ -298,7 +300,7 @@ export function StoryCard({
       <span className="block space-y-2 px-3.5 py-3">
         <span className="flex items-center gap-2">
           <span className="min-w-0 flex-1 text-sm font-medium text-foreground"><FaceText label={n.label} /></span>
-          <span className="text-[11px] font-medium text-foreground">{BUILD_WORDS[n.status]}</span>
+          <span className="text-xs font-medium text-foreground">{BUILD_WORDS[n.status]}</span>
         </span>
         <span className="flex gap-1" aria-label={`Stage: ${BUILD_WORDS[n.status]}`}>
           {[0, 1, 2].map((i) => (
@@ -308,7 +310,7 @@ export function StoryCard({
         <Meta area={area} text={meta} changed={changed} />
         {signal}
       </span>,
-      "rounded-[14px] bg-background shadow-card",
+      "rounded-panel bg-background shadow-card",
     );
   }
 
@@ -317,7 +319,7 @@ export function StoryCard({
       <div id={`card-${n.id}`} className="flex flex-col items-center gap-2">
         <div className={cn("rounded-full", ring)}>
           <button type="button" onClick={onOpen} aria-pressed={selected} aria-label={n.label} className={cn(FACE, "grid size-16 place-items-center overflow-hidden rounded-full bg-background text-muted-foreground shadow-card")}>
-            {n.image ? <img src={n.image} alt="" className="size-full object-cover" /> : logo ? <img src={logo} alt="" className="size-7" /> : <Glyph node={n} className="size-6" />}
+            {n.image ? <img src={n.image} alt="" className="size-full rounded-full object-cover outline-1 -outline-offset-1 outline-black/10" /> : logo ? <img src={logo} alt="" className="size-7" /> : <Glyph node={n} className="size-6" />}
           </button>
         </div>
         <span className="max-w-full text-center text-sm font-medium text-foreground"><FaceText label={n.label} /></span>
@@ -332,6 +334,6 @@ export function StoryCard({
       <Meta area={area} text={meta} changed={changed} />
       {signal}
     </span>,
-    "rounded-[14px] border border-dashed border-(--frame-line) bg-background/40",
+    "rounded-panel border border-dashed border-(--frame-line) bg-background/40",
   );
 }

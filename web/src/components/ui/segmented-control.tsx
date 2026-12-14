@@ -65,8 +65,8 @@ export function SegmentedControl<T extends string = string>({
       {thumb && (
         <span
           aria-hidden="true"
-          className="absolute top-0.5 bottom-0.5 rounded-full bg-background ring-1 ring-border transition-all duration-200 ease-out"
-          style={{ left: thumb.left, width: thumb.width }}
+          className="absolute top-0.5 bottom-0.5 left-0 rounded-full bg-background ring-1 ring-border transition-[translate,width] duration-150 ease-out"
+          style={{ translate: `${thumb.left}px 0`, width: thumb.width }}
         />
       )}
       {options.map((o, i) => {

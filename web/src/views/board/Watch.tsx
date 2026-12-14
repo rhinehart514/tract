@@ -57,7 +57,7 @@ export function ChecksPill({ checks, waiting = 0, open, onOpenChange, children }
   );
 }
 
-const CheckIcon = ({ c }: { c: GtmCheck }) => (c.level === "fail" ? <CircleX className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" /> : <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />);
+const CheckIcon = ({ c }: { c: GtmCheck }) => (c.level === "fail" ? <CircleX className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" /> : <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning-ink" aria-hidden="true" />);
 
 export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix }: { checks: GtmChecks; checking: boolean; onCheck: () => void; onOpen: (c: GtmCheck) => void; onFix: (() => void) | null }) {
   const reds = checks.checks.filter((c) => c.level === "fail").length;
@@ -69,7 +69,7 @@ export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix }: { chec
       <h2 className="flex h-8 items-center px-2 text-xs font-medium text-muted-foreground">Checks</h2>
       {checks.checks.length === 0 ? (
         <p className="flex items-center gap-2 px-2 text-sm text-foreground">
-          <CircleCheck className="size-4 text-success" aria-hidden="true" /> Everything passes.
+          <CircleCheck className="size-4 text-success-ink" aria-hidden="true" /> Everything passes.
         </p>
       ) : (
         <ul className="space-y-1" aria-label="What to fix">
@@ -81,7 +81,7 @@ export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix }: { chec
               <div className="flex items-start gap-1 rounded-tile hover:bg-muted">
                 <button type="button" onClick={() => onOpen(c)} disabled={!opens} className="flex min-w-0 flex-1 items-start gap-2.5 rounded-tile px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection">
                   <CheckIcon c={c} />
-                  <span className="min-w-0 flex-1 text-sm text-foreground">{c.title}</span>
+                  <span className="min-w-0 flex-1 text-sm text-pretty text-foreground">{c.title}</span>
                   {opens && <span className="shrink-0 text-xs text-muted-foreground">Show</span>}
                 </button>
                 {c.detail?.trim() && (
@@ -98,14 +98,14 @@ export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix }: { chec
       )}
       {checks.passed.length > 0 && (
         <p className="flex flex-wrap items-center gap-1.5 px-2.5 text-xs text-muted-foreground">
-          <CircleCheck className="size-3.5 text-success" aria-hidden="true" />
+          <CircleCheck className="size-3.5 text-success-ink" aria-hidden="true" />
           {checks.passed.join(" · ")}
         </p>
       )}
       <div className="flex items-center gap-2 px-2 pt-1">
         {onFix && reds > 0 && (
           <Button size="sm" onClick={onFix}>
-            Ask Claude to fix the {reds === 1 ? "red" : `${reds} reds`}
+            Ask Claude to fix the {reds === 1 ? "failing check" : `${reds} failing checks`}
           </Button>
         )}
         <Button size="sm" variant="ghost" onClick={onCheck} disabled={checking}>
@@ -185,9 +185,9 @@ export function NumbersStrip({ readings, nodes, bet, activity, onCard, track = n
 const WhoIcon = ({ who }: { who: string }) => {
   const cls = "size-3.5 shrink-0";
   if (who === "you") return <User className={cn(cls, "text-muted-foreground")} aria-hidden="true" />;
-  if (who === "file") return <FileWarning className={cn(cls, "text-warning")} aria-hidden="true" />;
+  if (who === "file") return <FileWarning className={cn(cls, "text-warning-ink")} aria-hidden="true" />;
   if (who === "Tract") return <Eye className={cn(cls, "text-muted-foreground")} aria-hidden="true" />;
-  return <Bot className={cn(cls, "text-claude")} aria-hidden="true" />;
+  return <Bot className={cn(cls, /claude/i.test(who) ? "text-claude" : "text-muted-foreground")} aria-hidden="true" />;
 };
 // How long ago, while that's the useful word ("now", "4m", "3h"); the clock time after that.
 const when = (iso: string) => {
@@ -236,12 +236,12 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
 function RunCard({ run, nodes, onCard, onKeep, onUndo, busy }: { run: AgentRun; nodes: ArchNode[]; onCard: (ids: string[]) => void; onKeep: () => void; onUndo: () => void; busy: boolean }) {
   const label = (id: string) => nodes.find((n) => n.id === id)?.label ?? id;
   const rows: [string, string[], string][] = [
-    ["Added", run.added, "text-success"],
+    ["Added", run.added, "text-success-ink"],
     ["Changed", run.changed, "text-foreground"],
     ["Removed", run.removed, "text-destructive"],
   ];
   return (
-    <article aria-label={`Run by ${run.agent}`} className="space-y-3 rounded-[16px] bg-background p-3.5 shadow-card ring-1 ring-border/60">
+    <article aria-label={`Run by ${run.agent}`} className="space-y-3 rounded-panel bg-background p-3.5 shadow-card ring-1 ring-border/60">
       <header className="flex items-start gap-2">
         <WhoIcon who={run.agent} />
         <div className="min-w-0 flex-1">
@@ -325,7 +325,7 @@ export function ActivityPanel({
     <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
       <div className="flex items-center gap-2">
         <span className="relative flex size-2" aria-hidden="true">
-          <span className="absolute inline-flex size-full animate-ping rounded-full bg-success/40" />
+          <span className="absolute inline-flex size-full motion-safe:animate-ping rounded-full bg-success/40" />
           <span className="relative inline-flex size-2 rounded-full bg-success" />
         </span>
         <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">Live</p>
@@ -389,7 +389,7 @@ export function ActivityPanel({
           <div className="space-y-3">
             {byDay(ws.activity.slice(0, 40)).map(([day, rows]) => (
               <div key={day} className="space-y-1">
-                <p className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                <p className="flex items-center gap-2 text-xs text-muted-foreground">
                   {day}
                   <span className="h-px flex-1 bg-border" aria-hidden="true" />
                 </p>
@@ -404,10 +404,10 @@ export function ActivityPanel({
                           <span className="grid size-5 shrink-0 place-items-center rounded-full bg-background ring-1 ring-border">
                             <WhoIcon who={a.who} />
                           </span>
-                          <span className="min-w-0 flex-1 text-[13px] leading-snug text-muted-foreground">
+                          <span className="min-w-0 flex-1 text-sm leading-snug text-muted-foreground">
                             <span className="font-medium text-foreground">{whoWords(a.who)}</span> <Said text={a.said.charAt(0).toLowerCase() + a.said.slice(1)} />
                           </span>
-                          <time className="shrink-0 pt-px text-[11px] text-muted-foreground tabular-nums" dateTime={a.at}>
+                          <time className="shrink-0 pt-px text-xs text-muted-foreground tabular-nums" dateTime={a.at}>
                             {when(a.at)}
                           </time>
                         </button>
@@ -513,7 +513,7 @@ export function ReplayBar({ snaps, i, onIndex, onExit, onRestore }: { snaps: Sna
   }, [playing, snaps.length, onIndex]);
   if (!s) return null;
   return (
-    <div role="region" aria-label="Replay" className="pointer-events-auto flex w-[min(640px,calc(100%-2rem))] flex-col gap-2 rounded-[16px] bg-background p-3 shadow-float ring-1 ring-border">
+    <div role="region" aria-label="Replay" className="pointer-events-auto flex w-[min(640px,calc(100%-2rem))] flex-col gap-2 rounded-panel bg-background p-3 shadow-float ring-1 ring-border">
       <div className="flex items-center gap-2">
         <Button size="icon" variant="ghost" className="size-7" aria-label={playing ? "Pause" : "Play"} onClick={() => setPlaying((p) => !p)}>
           {playing ? <Pause /> : <Play />}
@@ -526,7 +526,7 @@ export function ReplayBar({ snaps, i, onIndex, onExit, onRestore }: { snaps: Sna
           <X />
         </Button>
       </div>
-      <div className="flex items-center gap-2 text-[13px]">
+      <div className="flex items-center gap-2 text-sm">
         <WhoIcon who={s.who} />
         <span className="min-w-0 flex-1 truncate">
           <span className="font-medium">{whoWords(s.who)}</span> {s.said.charAt(0).toLowerCase() + s.said.slice(1)}
@@ -538,7 +538,7 @@ export function ReplayBar({ snaps, i, onIndex, onExit, onRestore }: { snaps: Sna
           </button>
         )}
       </div>
-      <p className="text-[11px] text-muted-foreground">← → step · glowing cards changed most today · Esc goes back to now</p>
+      <p className="text-xs text-muted-foreground">← → step · glowing cards changed most today · Esc goes back to now</p>
     </div>
   );
 }

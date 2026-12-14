@@ -71,6 +71,17 @@ export const pipelineLine = (s: BranchPipelineState): string => {
   return parts.length ? `${parts.join("; ")}. Every first touch waits on your yes.` : "Runs nothing by itself.";
 };
 
+// The same in a few words, for the strip over Today: each step and how often, nothing cut.
+export const pipelineShort = (s: BranchPipelineState): string | null => {
+  const p = s.pipeline;
+  if (!p) return null;
+  const often = (e: Every) => (e === "day" ? "daily" : "weekly");
+  const parts: string[] = [];
+  if (p.find) parts.push(s.found >= p.find.want ? `Found all ${p.find.want} people` : `Finds people ${often(p.find.every)}`);
+  if (p.draft) parts.push(`drafts first touches ${often(p.draft.every)}`);
+  return parts.length ? parts.join(" · ").replace(/^./, (c) => c.toUpperCase()) : null;
+};
+
 // A pipeline as the file stores it, read leniently: an unknown cadence is a day, a want out of range is 20.
 export const parsePipeline = (raw: unknown): Pipeline | null => {
   if (!raw || typeof raw !== "object") return null;

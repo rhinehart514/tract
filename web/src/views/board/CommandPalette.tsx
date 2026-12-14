@@ -101,7 +101,7 @@ export function CommandPalette({ open, onOpenChange, items: given, commands = []
   return (
     <Dialog.Root open={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-overlay bg-foreground/10 backdrop-blur-[2px] transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
+        <Dialog.Backdrop className="fixed inset-0 z-overlay bg-foreground/10" />
         <Dialog.Popup
           data-palette
           finalFocus={() => {
@@ -110,7 +110,7 @@ export function CommandPalette({ open, onOpenChange, items: given, commands = []
             return back;
           }}
           aria-label="Find anything"
-          className="fixed top-[12vh] left-1/2 z-popover flex w-[min(800px,calc(100vw-2rem))] -translate-x-1/2 flex-col overflow-hidden rounded-[18px] bg-background shadow-float ring-1 ring-border outline-none transition duration-150 ease-out data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-starting-style:scale-[0.98] data-starting-style:opacity-0"
+          className="fixed top-[12vh] left-1/2 z-popover flex w-[min(800px,calc(100vw-2rem))] -translate-x-1/2 flex-col overflow-hidden rounded-panel bg-background shadow-float ring-1 ring-border outline-none"
         >
           <div className="flex h-14 items-center gap-3 border-b border-border px-4">
             <Search className="size-4.5 text-muted-foreground" aria-hidden="true" />
@@ -143,19 +143,19 @@ export function CommandPalette({ open, onOpenChange, items: given, commands = []
               aria-expanded="true"
               aria-controls="palette-list"
               aria-activedescendant={current ? `palette-${current.id}` : undefined}
-              className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-foreground outline-none placeholder:text-muted-foreground"
+              className="h-full min-w-0 flex-1 bg-transparent text-lede text-foreground outline-none placeholder:text-muted-foreground"
             />
-            <kbd className="rounded-[5px] px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground ring-1 ring-border">esc</kbd>
+            <kbd className="rounded-[5px] px-1.5 py-0.5 font-mono text-xs text-muted-foreground ring-1 ring-border">esc</kbd>
           </div>
           <div className="flex h-[min(360px,60vh)]">
-            <div ref={list} id="palette-list" role="listbox" aria-label="Results" tabIndex={-1} className="w-[54%] shrink-0 overflow-y-auto border-r border-border p-2">
+            <div ref={list} id="palette-list" role="listbox" aria-label="Results" tabIndex={-1} className="w-[54%] shrink-0 overflow-y-auto overscroll-contain border-r border-border p-2">
               {shown.length === 0 && <p className="px-3 py-6 text-sm text-muted-foreground">Nothing matches “{q}”.</p>}
               {GROUPS.map((g) => {
                 const rows = shown.map((i, idx) => ({ i, idx })).filter((x) => x.i.group === g);
                 if (!rows.length) return null;
                 return (
                   <div key={g} role="group" aria-label={g}>
-                    <p className="px-3 pt-2.5 pb-1 text-[11px] font-medium text-muted-foreground">{g}</p>
+                    <p className="px-3 pt-2.5 pb-1 text-xs font-medium text-muted-foreground">{g}</p>
                     {rows.map(({ i, idx }) => (
                       <div
                         key={i.id}
@@ -165,14 +165,14 @@ export function CommandPalette({ open, onOpenChange, items: given, commands = []
                         aria-selected={idx === cursor}
                         onMouseMove={() => idx !== cursor && setCursor(idx)}
                         onClick={() => run(i)}
-                        className={cn("flex h-9 cursor-default items-center gap-2.5 rounded-[10px] px-3 text-[13px] text-foreground", idx === cursor && "bg-muted")}
+                        className={cn("flex min-h-9 cursor-default items-center gap-2.5 rounded-item px-3 py-1.5 text-sm text-foreground", idx === cursor && "bg-muted")}
                       >
                         <RowIcon item={i} />
                         <span className="min-w-0 flex-1 truncate">
                           <Marked text={i.label} q={q.trim()} />
                         </span>
-                        {i.meta && <span className="max-w-[40%] shrink-0 truncate text-[11.5px] text-muted-foreground">{i.meta}</span>}
-                        {i.keys && <kbd className="shrink-0 font-mono text-[11px] text-muted-foreground">{i.keys}</kbd>}
+                        {i.meta && <span className="max-w-[40%] shrink-0 text-right text-xs text-pretty text-muted-foreground tabular-nums">{i.meta}</span>}
+                        {i.keys && <kbd className="shrink-0 font-mono text-xs text-muted-foreground">{i.keys}</kbd>}
                       </div>
                     ))}
                   </div>
@@ -187,7 +187,7 @@ export function CommandPalette({ open, onOpenChange, items: given, commands = []
               <CornerDownLeft className="size-3" aria-hidden="true" /> open
             </span>
             <span>⌘↵ ask Claude</span>
-            <span className="ml-auto">{shown.length} results</span>
+            <span className="ml-auto tabular-nums">{shown.length} results</span>
           </div>
         </Dialog.Popup>
       </Dialog.Portal>

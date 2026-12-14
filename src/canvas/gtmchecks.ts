@@ -10,7 +10,8 @@
 import { checkpointsOf, checkpointWords, type Tally } from "../core/bet.ts";
 import { untracedFigures } from "../core/claimtext.ts";
 import { confirmCommand } from "../core/checks.ts";
-import type { Architecture, Asset, Bet, Claim, GtmCheck, GtmChecks, Reading } from "../core/types.ts";
+import { communityOf } from "../core/firsttouch.ts";
+import { ASSET_KIND_LABEL, type Architecture, type Asset, type Bet, type Claim, type GtmCheck, type GtmChecks, type Reading } from "../core/types.ts";
 
 export interface ChecksInput {
   bet: Bet | null;
@@ -32,11 +33,70 @@ export interface ChecksInput {
   trail?: string[];
   // Where the board's widgets that are on it sit (the bet's, once there is one): a frame holding one isn't empty.
   widgets?: [number, number][];
+  // The finds copy answers, by id, with their links: names who or where a reply goes in its check's title.
+  signals?: { id: number; sourceUrl: string | null; words?: string }[];
 }
 
 export type LinkState = { ok: boolean; status: number | null; at: number };
 
-const quote = (s: string) => `“${s.length > 60 ? `${s.slice(0, 58)}…` : s}”`;
+const quote = (s: string, max = 60) => `“${s.length > max ? `${s.slice(0, max - 2)}…` : s}”`;
+
+// Where a reply goes, by the link of what they said: "Post on r/pestcontrol" into a community,
+// "Reply to thedeletorofall on Bluesky" to a person's own feed.
+const placeOf = (url: string | null | undefined): string | null => {
+  const at = communityOf(url);
+  if (at) return `Post on ${at.label}`;
+  let u: URL;
+  try {
+    u = new URL(url ?? "");
+  } catch {
+    return null;
+  }
+  const host = u.hostname.toLowerCase().replace(/^www\./, "");
+  const parts = u.pathname.split("/").filter(Boolean);
+  if (host === "bsky.app" && parts[0] === "profile" && parts[1]) return `Reply to ${parts[1].replace(/\.bsky\.social$/, "")} on Bluesky`;
+  if ((host === "x.com" || host === "twitter.com") && parts[0] && parts[0] !== "i") return `Reply to @${parts[0]} on X`;
+  if (host === "threads.net" && parts[0]?.startsWith("@")) return `Reply to ${parts[0]} on Threads`;
+  return null;
+};
+
+// One failing check, said short: "needs the prediction", "their rules aren't read yet".
+const reasonOf = (failing: string): string => {
+  const f = failing.replace(/^Suggested words, /, "");
+  const [label = f, value = ""] = f.split(/: (.*)/s);
+  if (/'s rules$/.test(label)) return "their rules aren't read yet";
+  if (/^Paused/.test(value)) return "that community is paused";
+  if (label === "The branch's prediction") return "needs the prediction";
+  if (label.startsWith("First touch")) return "needs their words and one question";
+  if (label === "First touches today") return "today's limit there is reached";
+  if (label === "Not in your own repo") return "that's your own repo";
+  if (label === "Facts confirmed") return "a fact isn't confirmed";
+  if (label === "Numbers backed") return "a number has no backing";
+  if (label === "Every name filled in" || label.startsWith("Item ")) return "a name is left empty";
+  if (label === "In your buyers' words") return "not in your buyers' words";
+  if (label.startsWith("Fits ")) return `too long for ${label.slice(5)}`;
+  return `check “${label}”`;
+};
+
+// A failing copy's check title: which copy, and why. "Reply to thedeletorofall on Bluesky: needs the prediction".
+const copyTitle = (a: ChecksInput["assets"][number], signals: ChecksInput["signals"]): string => {
+  const community = a.failing.map((f) => /^(?:Suggested words, )?(.+)'s rules: /.exec(f)?.[1]).find(Boolean);
+  const replies = a.replies ?? [];
+  const more = a.failing.length > 1 ? ` (+${a.failing.length - 1} more)` : "";
+  const why = reasonOf(a.failing[0] ?? "");
+  const room = 96 - more.length - why.length - 2;
+  // A post into a community names no person, so their own first words tell one reply from the next.
+  const sig = replies.map((id) => signals?.find((s) => s.id === id)).find(Boolean);
+  const where = placeOf(sig?.sourceUrl) ?? (community ? `Post on ${community}` : null);
+  const words = sig?.words?.trim().replace(/\s+/g, " ");
+  const place = where?.startsWith("Post on") && words ? `${where.replace(/^Post on/, "On")}, ${quote(words, Math.max(14, room - where.length - 2))}` : where;
+  const kind = ASSET_KIND_LABEL[a.kind];
+  const what =
+    a.kind === "email" && a.to
+      ? `Email to ${a.to}`
+      : (place ?? (replies.length ? "A reply" : a.title.trim() ? `${kind} ${quote(a.title.trim(), Math.max(12, room - kind.length - 3))}` : kind));
+  return `${what.length > room ? `${what.slice(0, Math.max(12, room - 1))}…` : what}: ${why}${more}`;
+};
 
 export const runChecks = (i: ChecksInput): GtmChecks => {
   const out: GtmCheck[] = [];
@@ -75,10 +135,9 @@ export const runChecks = (i: ChecksInput): GtmChecks => {
   // Copy.
   for (const a of i.assets) {
     if (a.delivered || !a.failing.length) continue;
-    const name = a.title.trim() ? quote(a.title.trim()) : `The ${a.kind}`;
     // Only a person can confirm a fact: say how, in the app or in one command.
     const confirm = a.confirm?.length ? `. Only your yes is missing: "It's true" in the copy, or ${confirmCommand(a.confirm)}` : "";
-    add({ id: `copy-${a.id}`, level: "fail", title: `${name} fails ${a.failing.length === 1 ? "a check" : `${a.failing.length} checks`}`, detail: a.failing.join("; ") + confirm, card: a.card, asset: a.id });
+    add({ id: `copy-${a.id}`, level: "fail", title: copyTitle(a, i.signals), detail: a.failing.join("; ") + confirm, card: a.card, asset: a.id });
     failedKind("Copy");
   }
   for (const [n, o] of i.outdated.entries()) {

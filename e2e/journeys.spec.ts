@@ -305,7 +305,7 @@ test("the app opens on the portfolio home: one count, ranked decisions, rows tha
   await page.goto("/");
   await expect(page).toHaveURL(/#\/$/);
   // One count: the home's heading says what the product menu's numbers add up to.
-  await expect(page.getByRole("heading", { level: 2, name: total ? new RegExp(`^${total} things? to decide$`) : "Nothing to decide" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: total ? new RegExp(`^${total} things? waiting on you$`) : "Nothing waits on you" })).toBeVisible();
   const decisions = page.getByRole("list", { name: "Decisions, first things first" });
   await expect(decisions.getByRole("listitem").first()).toBeVisible();
   // A product's row opens its board; Back comes home.
@@ -345,7 +345,7 @@ test("deep links still open a product and its card, not the home", async ({ page
 test("on a phone the home is the decisions as cards, then the products", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await expect(page.getByText(/^\d+ to decide · \d+ products?$/)).toBeVisible();
+  await expect(page.getByText(/^\d+ waiting on you · \d+ products?$/)).toBeVisible();
   await expect(page.getByRole("list", { name: "Decisions, first things first" }).getByRole("button").first()).toBeVisible();
   await page.getByRole("list", { name: "Products" }).getByRole("button", { name: /Strelva/ }).click();
   await expect(page).toHaveURL(/#\/p\/strelva$/);
@@ -355,9 +355,9 @@ test("on a phone the home is the decisions as cards, then the products", async (
 test("on a phone: what waits on you is a deck, and See all shows the list", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const deck = page.getByRole("region", { name: "Waiting on you" });
-  await expect(deck.getByText(/^Needs you · \d+/)).toBeVisible();
+  await expect(deck.getByText(/^Waiting on you · \d+/)).toBeVisible();
   // The deck's count is the product tab's: one list, one number.
-  const n = Number(/· (\d+)/.exec((await deck.getByText(/^Needs you/).textContent()) ?? "")?.[1] ?? -1);
+  const n = Number(/· (\d+)/.exec((await deck.getByText(/^Waiting on you/).textContent()) ?? "")?.[1] ?? -1);
   await expect(page.getByRole("navigation", { name: "Products" }).getByRole("button", { name: /^Strelva/ }).getByLabel(`${n} waiting on you`)).toBeVisible();
   await deck.getByRole("button", { name: "See all" }).click();
   await expect(deck.getByRole("list", { name: /Waiting on you/ })).toBeVisible();
@@ -553,7 +553,7 @@ test("a change to the product's code an agent proposes waits on the person, who 
     const panel = page.getByRole("complementary", { name: "Waiting on you" });
     await expect(panel.getByText(/merging it is your yes/)).toBeVisible();
     // Without Claude Code it says so plainly, and nothing changes.
-    await panel.getByRole("button", { name: "Prepare the PR" }).click();
+    await panel.getByRole("button", { name: "Prepare the pull request" }).click();
     await expect(panel.getByRole("alert")).toHaveText("Changing the product needs Claude Code on this computer.");
     await panel.getByRole("button", { name: "Let it go" }).click();
     await expect(panel).toBeHidden({ timeout: 5000 });

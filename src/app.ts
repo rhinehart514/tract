@@ -62,7 +62,7 @@ import { INDEX, placesNamed } from "./core/distribution.ts";
 import { fillInstruction, fillPrefix, jobKey, listCounts, parseJob, type Job, type JobRun, type ListInfo, type ListRow } from "./core/lists.ts";
 import { isWebUrl } from "./core/ref.ts";
 import { blockersOf, type Today, type TodayDraft } from "./core/today.ts";
-import { DRAFT_MAX, draftInstruction, draftPrefix, dueStages, pipelineLine, type BranchPipelineState, type PipelineStage } from "./core/pipeline.ts";
+import { DRAFT_MAX, draftInstruction, draftPrefix, dueStages, pipelineLine, pipelineShort, type BranchPipelineState, type PipelineStage } from "./core/pipeline.ts";
 import { branchesOf, mainOf, signalPages, type Branch } from "./core/branches.ts";
 import { askThemes, buildOf, peopleCount, shippedDrafts, themeKey, type AskChain } from "./core/ship.ts";
 // Every channel's length and count limits, by check id.
@@ -1345,6 +1345,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       trail: await trailOf(product),
       // The bet's widget is on the board once there's a bet, wherever Tidy or a drag put it.
       widgets: offer.bet?.says ? [(await layoutOf(product))["w:bet"]].filter((at): at is [number, number] => Boolean(at)) : [],
+      // Who each reply goes to, so a check's title can name them.
+      signals: (await signal.signals({ product })).map((s) => ({ id: s.id, sourceUrl: s.sourceUrl, words: s.evidence || s.title })),
     };
   };
   // What gives a number a trail besides facts and readings: the offer and bet, what buyers said,
@@ -1861,7 +1863,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         name: b.name,
         counts: { found: b.found, want: pipe?.state.pipeline?.find?.want ?? 0, drafted: drafts.length + sent, waiting: drafts.length, sent, replied: b.results.reply ?? 0, paid: b.stages.paid },
         prediction: b.prediction ? { says: b.prediction.says, pass: b.prediction.pass, of: b.prediction.of, by: b.prediction.by } : null,
-        runs: pipe?.state.pipeline ? pipe.line : null,
+        runs: pipe?.state.pipeline ? pipelineShort(pipe.state) : null,
         drafts,
         blockers: blockersOf(drafts),
         lately,

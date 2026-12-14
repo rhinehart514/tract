@@ -12,6 +12,8 @@ import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AgentRequest, AgentRun, Architecture, BoardChange } from "@core/types.ts";
 import { ConnectAgent } from "@/components/patterns/ConnectAgent";
+import { Button } from "@/components/ui/button";
+import { Tooltip } from "@/components/ui/tooltip";
 import { ago, api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { costOf } from "../AgentThread";
@@ -120,8 +122,14 @@ function Act({ onClick, disabled, strong, children }: { onClick: () => void; dis
 // What you said: a soft block on the right, with what it was about.
 function You({ text, on }: { text: string; on: string[] }) {
   return (
-    <div className="ml-auto max-w-[88%] rounded-[14px] rounded-br-[5px] bg-muted px-3 py-2 text-[13px] leading-snug text-foreground">
-      {on.length > 0 && <p className="mb-0.5 truncate text-[11px] text-muted-foreground">On {on.join(", ")}</p>}
+    <div className="ml-auto max-w-[88%] rounded-tile rounded-br-[5px] bg-muted px-3 py-2 text-sm leading-snug text-foreground">
+      {on.length > 0 && (
+        <Tooltip label={`On ${on.join(", ")}`}>
+          <p tabIndex={0} className="mb-0.5 line-clamp-2 rounded-item text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-selection">
+            On {on.join(", ")}
+          </p>
+        </Tooltip>
+      )}
       <p className="whitespace-pre-wrap">{text}</p>
     </div>
   );
@@ -134,13 +142,14 @@ function Agent({ who, at, live, meta, tract, children }: { who: string; at: stri
   return (
     <div className="relative pl-4">
       <span className="absolute top-[17px] bottom-0 left-[3px] w-px bg-border" aria-hidden="true" />
-      <span className={cn("absolute top-[5px] left-0 size-[7px] rounded-full", tract ? "bg-muted-foreground/50" : "bg-claude", live && !tract && "animate-pulse")} aria-hidden="true" />
-      <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+      <span className={cn("absolute top-[5px] left-0 size-[7px] rounded-full", tract ? "bg-muted-foreground/50" : /claude/i.test(who) ? "bg-claude" : "bg-foreground/60", live && !tract && "animate-pulse")} aria-hidden="true" />
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <span className="font-medium text-foreground">{who}</span>
+        {live && !tract && <span className="sr-only">is working now</span>}
         {when && <span className="tabular-nums">{when === "now" ? "just now" : when}</span>}
         {meta && <span className="tabular-nums">· {meta}</span>}
       </p>
-      <div className="mt-1 space-y-1.5 text-[13px] leading-snug text-foreground">{children}</div>
+      <div className="mt-1 space-y-1.5 text-sm leading-snug text-pretty text-foreground">{children}</div>
     </div>
   );
 }
@@ -177,7 +186,7 @@ function Steps({ steps, live, ms }: { steps: string[]; live: boolean; ms: number
   return (
     <div>
       {!live && (
-        <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="-mx-1 flex items-center gap-2 rounded-[8px] px-1 py-0.5 text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
+        <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="-mx-1 flex items-center gap-2 rounded-item px-1 py-0.5 text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
           <Check className="size-3" aria-hidden="true" />
           <span>
             {steps.length} step{steps.length === 1 ? "" : "s"}
@@ -254,15 +263,15 @@ function Receipt({ did, arch, busy, onCard, onKeep, onUndo }: { did: Did; arch: 
             const what = did.added.includes(id) ? "added" : did.changed.includes(id) ? "changed" : "moved";
             return (
               <li key={id}>
-                <button type="button" onClick={() => onCard([id])} className="flex w-full items-center gap-2 rounded-[8px] px-2 py-1 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-selection">
+                <button type="button" onClick={() => onCard([id])} className="flex w-full items-center gap-2 rounded-item px-2 py-1 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-selection">
                   <span className={cn("size-1.5 shrink-0 rounded-full", area ? AREA_BG[area] : "bg-border")} aria-hidden="true" />
-                  <span className={cn("min-w-0 flex-1 truncate text-[12px]", did.settled ? "text-muted-foreground" : "text-foreground")}>{label(id)}</span>
-                  <span className="shrink-0 text-[11px] text-muted-foreground">{what}</span>
+                  <span className={cn("min-w-0 flex-1 truncate text-xs", did.settled ? "text-muted-foreground" : "text-foreground")}>{label(id)}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{what}</span>
                 </button>
               </li>
             );
           })}
-          {shown.length > 6 && <li className="px-2 text-[11px] text-muted-foreground">and {shown.length - 6} more</li>}
+          {shown.length > 6 && <li className="px-2 text-xs text-muted-foreground">and {shown.length - 6} more</li>}
         </ul>
       )}
     </div>
@@ -422,7 +431,7 @@ export function Thread({
             {entries.map((e) => (
               <motion.li key={e.key} initial={calm ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }} className="space-y-2.5">
                 {e.kind === "local" ? (
-                  <p className="flex items-center gap-2 pl-4 text-[11px] text-muted-foreground">
+                  <p className="flex items-center gap-2 pl-4 text-xs text-muted-foreground">
                     <LayoutGrid className="size-3" aria-hidden="true" />
                     {e.line.text}
                   </p>
@@ -452,14 +461,14 @@ export function Thread({
           </ol>
         )}
         {pending && !trusted && (
-          <button type="button" onClick={onTrust} className="self-start pl-4 text-[11px] text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
-            Keep agents' board changes as they land from now on
-          </button>
+          <Button size="sm" variant="ghost" onClick={onTrust} className="ms-2 h-auto min-h-7 self-start rounded-item px-2 py-1 text-start text-xs whitespace-normal text-muted-foreground hover:text-foreground">
+            Keep every agent's board changes as they land, from now on
+          </Button>
         )}
         {entries.length + sending.length === 0 && !pinned && (
           <div className="space-y-1 px-1 pb-1">
-            <p className="text-[15px] font-medium tracking-[-0.01em] text-foreground">What should Claude do?</p>
-            <p className="text-xs text-muted-foreground">It works on the board while you watch. Only what leaves the machine waits for your yes.</p>
+            <p className="text-lede font-medium tracking-[-0.01em] text-balance text-foreground">What should Claude do?</p>
+            <p className="text-xs text-pretty text-muted-foreground">It works on the board while you watch. Only what leaves the machine waits for your yes.</p>
           </div>
         )}
         {suggestions.length > 0 && sending.length === 0 &&
@@ -469,11 +478,11 @@ export function Thread({
                 const Icon = iconOf(s.id);
                 return (
                   <li key={s.id}>
-                    <button type="button" onClick={() => onSuggest(s)} className="flex w-full items-center gap-2.5 rounded-item px-2 py-2 text-left text-[13px] text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection">
+                    <button type="button" onClick={() => onSuggest(s)} className="flex w-full items-center gap-2.5 rounded-item px-2 py-2 text-left text-sm text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection">
                       <span className="grid size-6 shrink-0 place-items-center rounded-[7px] bg-background ring-1 ring-border">
                         <Icon className="size-3.5 text-muted-foreground" aria-hidden="true" />
                       </span>
-                      <span className="min-w-0 flex-1 truncate">{s.label}</span>
+                      <span className="min-w-0 flex-1 text-pretty">{s.label}</span>
                     </button>
                   </li>
                 );
@@ -484,9 +493,9 @@ export function Thread({
               {suggestions.slice(0, 3).map((s) => {
                 const Icon = iconOf(s.id);
                 return (
-                  <button key={s.id} type="button" onClick={() => onSuggest(s)} className="flex h-7 max-w-[24ch] shrink-0 items-center gap-1.5 rounded-full bg-background px-2.5 text-xs text-foreground ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection">
+                  <button key={s.id} type="button" onClick={() => onSuggest(s)} className="flex min-h-7 max-w-full items-center gap-1.5 rounded-full bg-background px-2.5 py-1 text-left text-xs text-foreground ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection">
                     <Icon className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <span className="truncate">{s.label}</span>
+                    <span className="min-w-0">{s.label}</span>
                   </button>
                 );
               })}

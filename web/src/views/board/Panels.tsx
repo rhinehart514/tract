@@ -19,7 +19,7 @@ import { AREA_BG } from "../story/StoryCard";
 import { unquote } from "@core/claimtext.ts";
 import { shortOf } from "../Gate";
 
-const ROW = "flex h-7 w-full items-center gap-2 rounded-item px-2 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-selection";
+const ROW = "flex h-7 w-full items-center gap-2 rounded-item px-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-selection";
 
 function Heading({ children, action }: { children: string; action?: React.ReactNode }) {
   return (
@@ -81,7 +81,7 @@ export function PagesList({ ws, onChanged, onError, onCompare, onOpened }: { ws:
                   defaultValue={p.name}
                   aria-label="GTM name"
                     onFocus={(e) => e.currentTarget.select()}
-                  className="h-7 w-full rounded-item bg-background px-2 text-[13px] ring-1 ring-selection outline-none"
+                  className="h-7 w-full rounded-item bg-background px-2 text-sm ring-1 ring-selection outline-none"
                   onBlur={(e) => {
                     const v = e.currentTarget.value.trim();
                     setRenaming(null);
@@ -103,12 +103,12 @@ export function PagesList({ ws, onChanged, onError, onCompare, onOpened }: { ws:
                     run(api.openPage(ws.product, p.id));
                   }}
                   onDoubleClick={() => setRenaming(p.id)}
-                  className={cn("flex w-full items-center gap-2.5 rounded-[10px] py-2 pr-8 pl-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection", open ? "bg-muted" : "hover:bg-muted/60")}
+                  className={cn("flex w-full items-center gap-2.5 rounded-item py-2 pr-8 pl-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection", open ? "bg-muted" : "hover:bg-muted/60")}
                 >
                   <GtmRing bet={p.bet} />
                   <span className="min-w-0 flex-1">
-                    <span className={cn("block truncate text-[13px]", open ? "font-medium text-foreground" : "text-foreground/80")}>{p.name}</span>
-                    <span className={cn("block truncate text-[11.5px]", soon(p.bet) ? "text-warning" : "text-muted-foreground")}>{betLine(p.bet, p.cards)}</span>
+                    <span className={cn("block truncate text-sm", open ? "font-medium text-foreground" : "text-foreground/80")}>{p.name}</span>
+                    <span className={cn("block truncate text-xs", soon(p.bet) ? "text-warning-ink" : "text-muted-foreground")}>{betLine(p.bet, p.cards)}</span>
                   </span>
                 </button>
               )}
@@ -173,10 +173,10 @@ export function InboxList({ items, bet, open, onOpen }: { items: GateItem[]; bet
             const on = open === t.id;
             return (
               <li key={t.id}>
-                <button type="button" aria-pressed={on} onClick={() => onOpen(t)} className={cn("flex w-full items-start gap-2.5 rounded-[10px] px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection", on ? "bg-selection/10" : "hover:bg-muted/60")}>
-                  <Icon className={cn("mt-0.5 size-3.5 shrink-0", t.kind === "alert" || (t.kind === "fact" && !/^Is this true/.test(t.title)) ? "text-destructive" : t.kind === "call" || t.kind === "fact" ? "text-warning" : "text-muted-foreground")} aria-hidden="true" />
+                <button type="button" aria-pressed={on} onClick={() => onOpen(t)} className={cn("flex w-full items-start gap-2.5 rounded-item px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection", on ? "bg-selection/10" : "hover:bg-muted/60")}>
+                  <Icon className={cn("mt-0.5 size-3.5 shrink-0", t.kind === "alert" || (t.kind === "fact" && !/^Is this true/.test(t.title)) ? "text-destructive" : t.kind === "call" || t.kind === "fact" ? "text-warning-ink" : "text-muted-foreground")} aria-hidden="true" />
                   {/* A few words a row; the full wording and its detail open in the panel. */}
-                  <span className="min-w-0 flex-1 truncate text-[12.5px] leading-snug text-foreground">{shortOf(t, bet)}</span>
+                  <span className="min-w-0 flex-1 truncate text-xs leading-snug text-foreground">{shortOf(t, bet)}</span>
                 </button>
               </li>
             );
@@ -307,7 +307,7 @@ export function CardLook({ node, onChange }: { node: ArchNode; onChange: (change
               if (v !== (node.image ?? "")) onChange({ image: v || undefined }, v ? `Gave “${unquote(node.label)}” a picture` : `Took the picture off “${unquote(node.label)}”`);
             }}
             placeholder="A face, a logo or a screenshot (image link)"
-            className="h-8 w-full rounded-item bg-surface px-2.5 text-[13px] ring-1 ring-border outline-none placeholder:text-muted-foreground focus:ring-selection"
+            className="h-8 w-full rounded-item bg-surface px-2.5 text-sm ring-1 ring-border outline-none placeholder:text-muted-foreground focus:ring-selection"
           />
         </label>
       </section>
@@ -327,11 +327,11 @@ function ShapeMini({ shape, on }: { shape: Shape; on: boolean }) {
     case "page":
       return <span className={cn("h-4 w-6 rounded-[2px] border-[1.5px] border-t-[3px]", line)} />;
     case "metric":
-      return <span className={cn("text-[11px] font-semibold", on ? "text-foreground" : "text-muted-foreground")}>$9</span>;
+      return <span className={cn("text-xs font-semibold", on ? "text-foreground" : "text-muted-foreground")}>$9</span>;
     case "bet":
       return <span className={cn("h-[3px] w-6 rounded-full", ink)} />;
     case "statement":
-      return <span className={cn("text-[11px] font-semibold", on ? "text-foreground" : "text-muted-foreground")}>Aa</span>;
+      return <span className={cn("text-xs font-semibold", on ? "text-foreground" : "text-muted-foreground")}>Aa</span>;
     case "stage":
       return (
         <span className="flex gap-px">

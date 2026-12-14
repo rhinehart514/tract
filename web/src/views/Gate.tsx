@@ -84,7 +84,7 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null, noAgent = 
     case "count": {
       // The change to the product's code that makes the bet countable stands in for the count.
       const change = t.ref?.change;
-      return change !== undefined ? { label: "Prepare the PR", run: () => api.startChange(change) } : { label: "Count it", open: (a) => a.count() };
+      return change !== undefined ? { label: "Prepare the pull request", run: () => api.startChange(change) } : { label: "Count it", open: (a) => a.count() };
     }
     case "copy":
     case "alert": {
@@ -141,7 +141,7 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null, noAgent = 
       // A pull request waiting on your merge opens on GitHub; anything else is a yes to prepare it.
       const url = t.ref?.url;
       if (url && t.title.startsWith("Waiting on your merge")) return { label: "Open the pull request", run: () => Promise.resolve(window.open(url, "_blank", "noopener")) };
-      return { label: t.title.startsWith("Change the product") ? "Prepare the PR" : "Try again", run: () => api.startChange(change) };
+      return { label: t.title.startsWith("Change the product") ? "Prepare the pull request" : "Try again", run: () => api.startChange(change) };
     }
     case "setup":
       return { label: "Turn it on", run: () => api.commitCheck(product), hold: true };
@@ -196,7 +196,7 @@ export function Proposed({ item }: { item: GateItem }) {
   return (
     <div className="space-y-2.5">
       {item.diff?.map((d) => (
-        <dl key={d.label} className="space-y-0.5 text-[13px]">
+        <dl key={d.label} className="space-y-0.5 text-sm">
           <dt className="text-xs text-muted-foreground">{d.label}</dt>
           {d.was.trim() ? (
             <dd className="break-words text-muted-foreground line-through decoration-muted-foreground/50">{d.was}</dd>
@@ -208,10 +208,10 @@ export function Proposed({ item }: { item: GateItem }) {
       ))}
       {item.code?.map((c) => (
         <figure key={`${c.path}:${c.from}`} className="overflow-hidden rounded-tile ring-1 ring-border">
-          <figcaption className="truncate border-b border-border bg-surface px-2.5 py-1 font-mono text-[11px] text-muted-foreground">
+          <figcaption className="truncate border-b border-border bg-surface px-2.5 py-1 font-mono text-xs text-muted-foreground">
             {c.path}:{c.at[0] ?? c.from}
           </figcaption>
-          <pre className="overflow-x-auto py-1 font-mono text-[11.5px] leading-[1.55]">
+          <pre className="overflow-x-auto py-1 font-mono text-xs leading-[1.55]">
             {c.lines.map((l, i) => {
               const n = c.from + i;
               const hit = c.at.includes(n);

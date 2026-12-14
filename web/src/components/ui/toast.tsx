@@ -33,12 +33,12 @@ function List() {
       toast={t}
       swipeDirection={["down", "up"]}
       className={cn(
-        "pointer-events-auto absolute inset-x-0 bottom-0 mx-auto flex w-fit max-w-full items-center gap-3 rounded-full bg-foreground py-1.5 pr-1.5 pl-4 text-sm text-background shadow-float outline-none select-none",
+        "pointer-events-auto absolute inset-x-0 bottom-0 mx-auto flex w-fit max-w-full items-center gap-3 rounded-panel bg-foreground py-1.5 pr-1.5 pl-4 text-sm text-background shadow-float outline-none select-none",
         "translate-y-(--toast-swipe-movement-y) transition-[translate,opacity] duration-200 ease-out focus-visible:ring-2 focus-visible:ring-ring",
         "data-ending-style:translate-y-3 data-ending-style:opacity-0 data-limited:opacity-0 data-starting-style:translate-y-3 data-starting-style:opacity-0",
       )}
     >
-      <Toast.Title className="min-w-0 truncate" />
+      <Toast.Title className="min-w-0 py-0.5 whitespace-normal text-pretty" />
       {t.actionProps ? (
         <Toast.Action className="shrink-0 rounded-full bg-background/15 px-3 py-1 font-medium transition-colors duration-150 outline-none hover:bg-background/25 focus-visible:ring-2 focus-visible:ring-background/60" />
       ) : (

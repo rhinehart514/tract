@@ -302,6 +302,29 @@ describe("checks", () => {
       i.assets = [{ ...(copy as object), delivered: null, failing: ["Numbers backed: 40"] } as never];
       expect(runChecks(i).checks.map((x) => x.id)).toEqual(["copy-post"]);
     });
+
+    it("titles failing copy with which post and why", async () => {
+      const i = base();
+      const reply = (id: string, replies: number[], failing: string[]) => ({ id, kind: "post", card: null, title: "", body: "Hi", shown: { title: "", body: "Hi" }, delivered: null, replies, to: null, failing }) as never;
+      i.signals = [
+        { id: 1, sourceUrl: "https://bsky.app/profile/thedeletorofall.bsky.social/post/3abc" },
+        { id: 2, sourceUrl: "https://www.reddit.com/r/pestcontrol/comments/xyz/mice/" },
+      ];
+      i.assets = [
+        reply("a", [1], ["The branch's prediction: Mice has no prediction yet: write the prediction first"]),
+        reply("b", [2], ["r/pestcontrol's rules: Tract hasn't read r/pestcontrol's rules yet", "Links: 2"]),
+        reply("c", [], ["Suggested words, r/selfhosted's rules: Tract hasn't read r/selfhosted's rules yet"]),
+        { id: "d", kind: "hero", card: null, title: "Know which of your products will sell before you build more", body: "", shown: { title: "", body: "" }, delivered: null, replies: [], to: null, failing: ["Facts confirmed: 1 not confirmed"] } as never,
+      ];
+      const titles = runChecks(i).checks.filter((c) => c.id.startsWith("copy-")).map((c) => c.title);
+      expect(titles).toEqual([
+        "Reply to thedeletorofall on Bluesky: needs the prediction",
+        "Post on r/pestcontrol: their rules aren't read yet (+1 more)",
+        "Post on r/selfhosted: their rules aren't read yet",
+        "Homepage hero “Know which of your products will sell before you build…”: a fact isn't confirmed",
+      ]);
+      for (const t of titles) expect(t.length).toBeLessThanOrEqual(96);
+    });
   });
 
   it("checks a link once in a while, not on every read", async () => {

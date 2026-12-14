@@ -4,7 +4,7 @@
 // post it there; Tract never sends), E edits, S skips, X sets the person aside.
 
 import { Check, ExternalLink } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { suggestPrediction } from "@core/branches.ts";
 import { CHANNEL_DEFS } from "@core/channels.ts";
 import { isWebUrl, tagLinks } from "@core/ref.ts";
@@ -25,22 +25,22 @@ export function PipelineStrip({ today, compact = false }: { today: Today; compac
   const stages: { label: string; n: number; of?: string; bar?: number; wait?: boolean }[] = [
     { label: "Found", n: c.found, ...(c.want ? { of: `/ ${c.want}`, bar: c.found / c.want } : {}) },
     { label: "Drafted", n: c.drafted, ...(c.found ? { bar: c.drafted / c.found } : {}) },
-    { label: compact ? "Wait on you" : "Waiting on your yes", n: c.waiting, wait: c.waiting > 0 },
+    { label: "Waiting on you", n: c.waiting, wait: c.waiting > 0 },
     { label: "Sent", n: c.sent },
     { label: "Replied", n: c.replied, ...(today.prediction?.of && /repl/i.test(today.prediction.says) ? { of: `/ ${predictedReplies(today.prediction.says) ?? today.prediction.of}` } : {}) },
     { label: "Paid", n: c.paid },
   ];
   return (
-    <section aria-label="Where this branch is" className={cn("flex shrink-0 items-stretch border-b border-border bg-background", compact ? "gap-4 px-4 py-3" : "px-4 py-2.5")}>
+    <section aria-label="Where this branch is" className={cn("flex shrink-0 items-stretch border-b border-border bg-background", compact ? "gap-x-4 gap-y-2 overflow-x-auto px-4 py-3" : "px-4 py-2.5")}>
       {stages.map((s, i) => (
-        <div key={s.label} className={cn("min-w-0", compact ? "" : "flex-1 px-3.5 py-1", !compact && i > 0 && "border-l border-border")}>
-          <p className={cn("flex items-center gap-1.5 text-xs text-muted-foreground", compact && "order-2")}>
+        <div key={s.label} className={cn(compact ? "shrink-0" : "min-w-0 flex-1 px-3.5 py-1", !compact && i > 0 && "border-s border-border")}>
+          <p className="flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
             {s.wait && <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" />}
             {s.label}
           </p>
-          <p className={cn("text-base font-medium tabular-nums", s.wait && "text-warning")}>
+          <p className={cn("text-base font-medium whitespace-nowrap tabular-nums", s.wait && "text-warning-ink")}>
             {s.n}
-            {s.of && <span className="ml-1 text-xs font-normal text-muted-foreground">{s.of}</span>}
+            {s.of && <span className="ms-1 text-xs font-normal text-muted-foreground">{s.of}</span>}
           </p>
           {!compact && (
             <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted">
@@ -50,9 +50,9 @@ export function PipelineStrip({ today, compact = false }: { today: Today; compac
         </div>
       ))}
       {!compact && today.runs && (
-        <div className="min-w-0 flex-[1.4] border-l border-border px-3.5 py-1">
-          <p className="text-xs text-muted-foreground">Runs by itself, hourly</p>
-          <p className="line-clamp-2 text-xs">{today.runs.replace(/ Every first touch waits on your yes\.?$/, "")}</p>
+        <div className="min-w-0 flex-[1.4] border-s border-border px-3.5 py-1">
+          <p className="text-xs text-muted-foreground">Runs by itself</p>
+          <p className="text-xs text-pretty">{today.runs}</p>
         </div>
       )}
     </section>
@@ -110,7 +110,7 @@ export function TodayView({ product, today, offer, narrow = false, onReload }: {
     <DraftCard key={current.id} product={product} draft={current} index={index} total={order.length} narrow={narrow} onSkip={skip} onDone={() => (next(), void onReload())} />
   ) : (
     <div className="rounded-panel bg-background p-6 shadow-card">
-      <p className="text-base font-medium">Nothing waits on your yes</p>
+      <p className="text-base font-medium">Nothing waits on you</p>
       <p className="mt-1 text-sm text-muted-foreground">{today.runs ?? "This branch runs nothing by itself yet."}</p>
     </div>
   );
@@ -139,12 +139,12 @@ export function TodayView({ product, today, offer, narrow = false, onReload }: {
                 ))}
               </div>
               <p className="text-xs text-muted-foreground">
-                {ready} ready{ready < order.length ? ` · ${order.length - ready} wait on what's at the right` : ""}
+                {ready} ready{ready < order.length ? ` · ${order.length - ready} wait on the steps beside this` : ""}
               </p>
             </div>
           )}
         </div>
-        <aside className="w-80 shrink-0 space-y-3">
+        <aside className="w-96 shrink-0 space-y-3">
           {blockers}
           {today.lately.length > 0 && (
             <section aria-label="Lately" className="rounded-panel bg-background p-4 shadow-card">
@@ -230,11 +230,11 @@ function DraftCard({ product, draft: d, index, total, narrow, onSkip, onDone }: 
   const quoted = firstQuote(body);
   return (
     <article aria-label={`First touch ${index + 1} of ${total}`} className={cn("rounded-panel bg-background shadow-card", narrow ? "p-4" : "p-6")}>
-      <header className="flex items-center gap-2 text-xs text-muted-foreground">
-        <span className="min-w-0 flex-1 truncate">
+      <header className="flex items-start gap-2 text-xs text-muted-foreground">
+        <span className="min-w-0 flex-1 break-words">
           {[d.who, d.where, d.said && `found ${agoWords(d.said)}`].filter(Boolean).join(" · ")}
         </span>
-        <span className="tabular-nums">
+        <span className="shrink-0 tabular-nums">
           {index + 1} of {total}
         </span>
       </header>
@@ -249,10 +249,10 @@ function DraftCard({ product, draft: d, index, total, narrow, onSkip, onDone }: 
       </blockquote>
       <p className="mt-4 mb-1.5 text-xs text-muted-foreground">{opened ? "What you're posting" : narrow ? "Your reply · tap to edit" : "Your reply · E to edit"}</p>
       <Textarea ref={field} aria-label="Your reply" value={body} readOnly={opened} rows={narrow ? 5 : 3} onChange={(e) => setBody(e.target.value)} className="min-h-0 bg-surface text-sm leading-relaxed" />
-      {quoted && !quotesThem(quoted, d.quote) && <p className="mt-1 text-xs text-warning">The words in quotes aren't theirs word for word.</p>}
+      {quoted && !quotesThem(quoted, d.quote) && <p className="mt-1 text-xs text-warning-ink">The words in quotes aren't theirs word for word.</p>}
       <ul aria-label="Checks" className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
         {d.checks.map((c) => (
-          <li key={c.id + (c.community ?? "")} className={cn("flex items-center gap-1.5 text-xs", c.ok ? "text-muted-foreground" : "text-warning")}>
+          <li key={c.id + (c.community ?? "")} className={cn("flex items-center gap-1.5 text-xs", c.ok ? "text-muted-foreground" : "text-warning-ink")}>
             <span className={cn("flex size-3.5 items-center justify-center rounded-full text-background", c.ok ? "bg-success" : "bg-warning")} aria-hidden="true">
               {c.ok ? <Check className="size-2.5" strokeWidth={3} /> : "!"}
             </span>
@@ -281,7 +281,7 @@ function DraftCard({ product, draft: d, index, total, narrow, onSkip, onDone }: 
         <div className="mt-5 flex flex-wrap items-center gap-2">
           <p className="min-w-0 flex-1 text-sm text-muted-foreground">Can't go yet: {heldWords(held)}</p>
           <Button variant="secondary" onClick={onSkip}>
-            Next {!narrow && <Kbd>S</Kbd>}
+            Skip {!narrow && <Kbd>S</Kbd>}
           </Button>
         </div>
       ) : (
@@ -317,7 +317,7 @@ function DraftCard({ product, draft: d, index, total, narrow, onSkip, onDone }: 
   );
 }
 
-const Kbd = ({ children }: { children: string }) => <kbd className="ml-1 rounded-[5px] px-1 font-sans text-[11px] opacity-60 ring-1 ring-current/30">{children}</kbd>;
+const Kbd = ({ children }: { children: string }) => <kbd className="ms-1 rounded-item px-1 font-sans text-xs opacity-70 ring-1 ring-current/30">{children}</kbd>;
 
 const firstQuote = (s: string): string | null => /["“]([^"”]{6,})["”]/.exec(s)?.[1] ?? null;
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -343,7 +343,7 @@ function Blockers({ product, page, blockers, prediction, offer, narrow, onDone }
       <ol className="space-y-4">
         {blockers.map((b, i) => (
           <li key={b.kind === "rules" ? b.community : b.kind} className="flex gap-2.5">
-            <span className={cn("mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full text-[11px]", i === 0 ? "bg-foreground text-background" : "bg-muted text-muted-foreground")} aria-hidden="true">
+            <span className={cn("mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full text-xs", i === 0 ? "bg-foreground text-background" : "bg-muted text-muted-foreground")} aria-hidden="true">
               {i + 1}
             </span>
             <div className="min-w-0 flex-1">
@@ -356,7 +356,19 @@ function Blockers({ product, page, blockers, prediction, offer, narrow, onDone }
   );
 }
 
-const frees = (n: number) => <span className="text-xs font-medium text-success">Frees {n === 1 ? "1 draft" : `${n} drafts`}</span>;
+// A visible label over its field, so a filled field still says what it holds.
+function Field({ label, id, className, children }: { label: string; id: string; className?: string; children: ReactNode }) {
+  return (
+    <div className={cn("space-y-1", className)}>
+      <label htmlFor={id} className="block text-xs text-muted-foreground">
+        {label}
+      </label>
+      {children}
+    </div>
+  );
+}
+
+const frees = (n: number) => <span className="text-xs text-muted-foreground tabular-nums">Frees {n === 1 ? "1 draft" : `${n} drafts`}</span>;
 
 function PredictionStep({ product, page, offer, drafts, first, onDone }: { product: string; page: string; offer: PageInfo["offer"] | null; prediction: Today["prediction"]; drafts: number; first: boolean; onDone: () => Promise<unknown> }) {
   const [start] = useState(() => (offer ? suggestPrediction(offer, new Date()) : null));
@@ -380,13 +392,35 @@ function PredictionStep({ product, page, offer, drafts, first, onDone }: { produ
         e.preventDefault();
         save();
       }}
-      className="space-y-1.5"
+      className="space-y-2"
     >
       <p className="text-sm">Your prediction</p>
-      <Input aria-label="What you expect" autoFocus={first} value={says} maxLength={200} placeholder="6 of 20 reply, 1 pays" onChange={(e) => setSays(e.target.value)} />
-      <div className="flex gap-1.5">
-        <Input aria-label="Passes if" value={pass} maxLength={200} placeholder="1 paying homeowner" onChange={(e) => setPass(e.target.value)} />
-        <Input aria-label="By" type="date" value={by} className="w-36 shrink-0" onChange={(e) => setBy(e.target.value)} />
+      <Field label="You expect" id={`${page}-says`}>
+        <Textarea
+          id={`${page}-says`}
+          autoFocus={first}
+          value={says}
+          maxLength={200}
+          rows={2}
+          placeholder="6 of 20 reply, 1 pays"
+          onChange={(e) => setSays(e.target.value)}
+          onKeyDown={(e) => {
+            // Enter keeps it, as in a one-line field; Shift+Enter is a new line.
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              save();
+            }
+          }}
+          className="min-h-0 py-2"
+        />
+      </Field>
+      <div className="flex flex-wrap gap-2">
+        <Field label="Passes if" id={`${page}-pass`} className="min-w-40 flex-[3]">
+          <Input id={`${page}-pass`} value={pass} maxLength={200} placeholder="1 paying homeowner" onChange={(e) => setPass(e.target.value)} />
+        </Field>
+        <Field label="By" id={`${page}-by`} className="min-w-36 flex-[2]">
+          <Input id={`${page}-by`} type="date" value={by} onChange={(e) => setBy(e.target.value)} />
+        </Field>
       </div>
       {error && (
         <p role="alert" className="text-xs text-destructive">
@@ -425,14 +459,15 @@ function RuleStep({ product, blocker: b, onDone }: { product: string; blocker: E
       className="space-y-1.5"
     >
       <p className="text-sm">{b.label}'s rule on self-promotion</p>
-      <div className="flex gap-1.5">
+      <div className="flex flex-wrap gap-1.5">
         <a href={b.rules} target="_blank" rel="noreferrer" className="flex h-9 shrink-0 items-center gap-1 rounded-full bg-muted px-3 text-sm outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection">
           Open rules <ExternalLink className="size-3.5" aria-hidden="true" />
         </a>
         <Input
           aria-label={`Paste ${b.label}'s rule`}
           value={quote}
-          placeholder="Paste the rule"
+          placeholder="Paste it here"
+          className="min-w-32 flex-1"
           onChange={(e) => setQuote(e.target.value)}
           onPaste={(e) => {
             // A paste is usually the whole rule: keep it in one go.

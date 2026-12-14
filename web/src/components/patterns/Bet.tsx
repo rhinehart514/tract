@@ -27,7 +27,7 @@ export { targetOf };
 
 
 // The tone a pace verdict reads in: behind warns, passed and ahead go green, the rest stay quiet.
-export const paceTone = (v: PaceVerdict | undefined): string => (v === "behind" || v === "over" ? "text-warning" : v === "passed" || v === "ahead" ? "text-success" : "text-muted-foreground");
+export const paceTone = (v: PaceVerdict | undefined): string => (v === "behind" || v === "over" ? "text-warning-ink" : v === "passed" || v === "ahead" ? "text-success-ink" : "text-muted-foreground");
 
 // The bet's own look: a line toward its target, ending on its date. The count steps up from the
 // test's start to today (ink, ending on a dot); a dashed line shows the straight way to the target;
@@ -130,7 +130,7 @@ export function Ring({ value, size = 28, stroke = 3, tone = "ink", children, lab
     <span className="relative inline-grid shrink-0 place-items-center" style={{ width: size, height: size }} role={label ? "img" : undefined} aria-label={label}>
       <svg width={size} height={size} className="-rotate-90" aria-hidden="true">
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} className="stroke-border" />
-        {v > 0 && <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} strokeLinecap="round" strokeDasharray={`${c * v} ${c}`} className={cn("transition-[stroke-dasharray] duration-500 ease-out", tone === "dead" ? "stroke-destructive" : "stroke-foreground")} />}
+        {v > 0 && <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} strokeLinecap="round" strokeDasharray={`${c * v} ${c}`} className={cn("transition-[stroke-dasharray] duration-200 ease-out", tone === "dead" ? "stroke-destructive" : "stroke-foreground")} />}
       </svg>
       {children && <span className="absolute inset-0 grid place-items-center">{children}</span>}
     </span>
@@ -241,7 +241,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
                 Killed
               </span>
             ) : (
-              days !== null && <span className={cn("tabular-nums", days <= 7 && "font-medium text-warning")}>{dueWords(days)}</span>
+              days !== null && <span className={cn("tabular-nums", days <= 7 && "font-medium text-warning-ink")}>{dueWords(days)}</span>
             )}
           </div>
           <button type="button" onClick={onEdit} className="-mx-1 block w-[calc(100%+0.5rem)] space-y-0.5 rounded-item px-1 py-0.5 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-selection">
@@ -387,7 +387,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
               </p>
             )}
             {checkpoint && (
-              <p className={cn("flex items-start gap-2 text-xs leading-relaxed", checkpoint.state === "missed" ? "text-warning" : "text-muted-foreground")}>
+              <p className={cn("flex items-start gap-2 text-xs leading-relaxed", checkpoint.state === "missed" ? "text-warning-ink" : "text-muted-foreground")}>
                 <span className={cn("mt-[5px] size-1.5 shrink-0 rounded-full", checkpoint.state === "missed" ? "bg-warning" : "ring-1 ring-muted-foreground")} aria-hidden="true" />
                 {checkpointWords(checkpoint)}
               </p>
@@ -470,7 +470,7 @@ function Binding({ bet, proposal, counted, busy, onSave }: { bet: Bet; proposal:
             Change
           </button>
         </p>
-        {waiting && bet.binding.from !== "you" && <p className="font-medium text-warning">To start counting: {waiting}.</p>}
+        {waiting && bet.binding.from !== "you" && <p className="font-medium text-warning-ink">To start counting: {waiting}.</p>}
       </div>
     );
   }

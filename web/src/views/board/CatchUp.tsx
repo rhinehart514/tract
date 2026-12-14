@@ -70,7 +70,7 @@ export function CatchUp({ product, steps, onFocus, onDone }: { product: string; 
   );
   if (!step) return null;
   return (
-    <section aria-label="Catch up" className="pointer-events-auto w-[min(480px,calc(100vw-2rem))] overflow-hidden rounded-[20px] bg-background shadow-float ring-1 ring-border">
+    <section aria-label="Catch up" className="pointer-events-auto w-[min(480px,calc(100vw-2rem))] overflow-hidden rounded-panel bg-background shadow-float ring-1 ring-border">
       <header className="flex items-center gap-2 border-b border-border px-4 py-2.5">
         <h2 className="text-sm font-semibold">{sinceWords(from)}</h2>
         <span className="text-xs text-muted-foreground tabular-nums">
@@ -93,11 +93,11 @@ export function CatchUp({ product, steps, onFocus, onDone }: { product: string; 
       </AnimatePresence>
       <footer className="flex items-center gap-2 border-t border-border px-3 py-2">
         <Button variant="ghost" size="sm" disabled={at === 0} onClick={() => go(-1)}>
-          <ArrowLeft /> Back
+          <ArrowLeft className="rtl:-scale-x-100" /> Back
         </Button>
-        <span className="flex-1 text-center text-[11px] text-muted-foreground">← → to move · Esc to finish</span>
+        <span className="flex-1 text-center text-xs text-muted-foreground">← → to move · Esc to finish</span>
         <Button size="sm" onClick={() => go(1)}>
-          {at + 1 === steps.length ? "Done" : "Next"} <ArrowRight />
+          {at + 1 === steps.length ? "Done" : "Next"} <ArrowRight className="rtl:-scale-x-100" />
         </Button>
       </footer>
     </section>
