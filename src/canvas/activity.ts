@@ -134,6 +134,9 @@ export interface Activity {
   // one thread: two threads of the same agent never share a run.
   beginRun(product: string, agent: string, prompt: string, o?: { thread?: string; branch?: string }): Promise<string>;
   run(product: string, agent: string, current: string | null, thread?: string): Promise<string>;
+  // A new run on a branch, unless a run from another thread holds it: checked and made in one
+  // statement, so two threads asking at once can't both get it.
+  holdBranch(product: string, agent: string, prompt: string, o: { thread: string; branch: string }): Promise<{ run: string } | { held: OpenRun }>;
   // Says a run is done, which lets go of its branch.
   endRun(id: string): Promise<void>;
   // Runs still open on the product, newest first.
@@ -250,6 +253,23 @@ export const createActivity = (db: Sql): Activity => {
         if (last && Date.now() - Date.parse(str(last.last_at)) < RUN_GAP_MS) return str(last.id);
         return beginRun(product, agent, "", { thread });
       }),
+    async holdBranch(product, agent, prompt, o) {
+      const held = "select * from agent_runs where product = ? and branch = ? and thread <> ? and ended_at is null and last_at >= ? order by last_at desc limit 1";
+      // The holder can end between the two statements; then ask again.
+      for (;;) {
+        const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+        const at = now();
+        const since = new Date(Date.now() - HOLD_MS).toISOString();
+        const made = await db.one(
+          `insert into agent_runs (id, product, agent, prompt, started_at, last_at, thread, branch) select ?, ?, ?, ?, ?, ?, ?, ? where not exists (${held.replace("select *", "select 1").replace(" order by last_at desc limit 1", "")}) returning id`,
+          id, product, agent, prompt.trim().slice(0, 300), at, at, o.thread, o.branch,
+          product, o.branch, o.thread, since,
+        );
+        if (made) return { run: id };
+        const r = await db.one(held, product, o.branch, o.thread, since);
+        if (r) return { held: { id: str(r.id), agent: str(r.agent), prompt: str(r.prompt), thread: str(r.thread), branch: str(r.branch), startedAt: str(r.started_at), lastAt: str(r.last_at) } };
+      }
+    },
     async endRun(id) {
       await db.run("update agent_runs set ended_at = ? where id = ? and ended_at is null", now(), id);
     },

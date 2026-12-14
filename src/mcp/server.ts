@@ -103,8 +103,8 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
   registerOutcomeTools(server, gtm, (agent) => who(agent));
   registerCommunityTools(server, gtm, (agent) => who(agent));
   registerRelationshipTools(server, gtm, people);
-  registerClaimTools(server, gtm, { who, logRun: run });
-  registerSubjectTools(server, gtm, { who, logRun: run });
+  registerClaimTools(server, gtm, { who, runOf, logRun: run });
+  registerSubjectTools(server, gtm, { who, runOf, logRun: run });
   registerThinkTools(server, gtm, people, { who, runOf, logRun: run });
 
   // ------------------------------------------------------------------ start
@@ -563,7 +563,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     },
     async ({ product, gtm: page, message, buyer, offer, price, audiences, rationale, agent }) => {
       // Proposing joins the agent's run, so a run that only proposes still shows in the thread and Activity.
-      const p = await gtm.truth.propose(product, "offer", Object.fromEntries(Object.entries({ gtm: page, message, buyer, offer, price, audiences }).filter(([, v]) => (Array.isArray(v) ? v.length : v))), rationale, who(agent));
+      const p = await gtm.truth.propose(product, "offer", Object.fromEntries(Object.entries({ gtm: page, message, buyer, offer, price, audiences }).filter(([, v]) => (Array.isArray(v) ? v.length : v))), rationale, who(agent), { run: await runOf(product, who(agent)) });
       await run(product, agent, [], [`proposal:${p.id}`]);
       return text(p);
     },
@@ -577,7 +577,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
       inputSchema: z.object({ product: z.string(), scope, kind: z.enum(RULE_KINDS), value: z.string().max(300), rationale: z.string().max(1000), agent: z.string().default("agent") }),
     },
     async ({ product, scope: sc, kind, value, rationale, agent }) => {
-      const p = await gtm.truth.propose(product, "rule", { scope: sc, kind, value }, rationale, who(agent));
+      const p = await gtm.truth.propose(product, "rule", { scope: sc, kind, value }, rationale, who(agent), { run: await runOf(product, who(agent)) });
       await run(product, agent, [], [`proposal:${p.id}`]);
       return text(p);
     },
@@ -606,7 +606,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
       // The same check the proposal itself gets, so a bad one is refused here, in plain words. A fact
       // change is a claim change (propose_claim_change): accepting it supersedes the fact.
       const change = FactChange.parse({ claim, text: words, proof, drop });
-      const p = await gtm.truth.propose(product, "fact", change, rationale, who(agent));
+      const p = await gtm.truth.propose(product, "fact", change, rationale, who(agent), { run: await runOf(product, who(agent)) });
       if (request_id) await gtm.requests.attach(request_id, drop ? `Suggested dropping the fact: ${rationale}` : `Suggested a fix to the fact: ${rationale}`, agent);
       await run(product, agent, [`claim:${change.claim}`], [`proposal:${p.id}`]);
       return text({ proposed: p, next: "A person accepts or rejects it in the app." });
@@ -689,19 +689,22 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
         const asked = branch;
         const b = (await gtm.branches(product)).find((x) => x.id === asked || x.name.toLowerCase() === asked.toLowerCase());
         if (!b) throw new Error(`No branch “${asked}” on ${product}. get_in_flight lists them.`);
-        branch = b.id;
         name = b.name;
-        const held = (await gtm.activity.open(product)).find((r) => r.branch === b.id && r.thread !== thread);
-        if (held)
+        const got = await gtm.activity.holdBranch(product, who(agent), prompt, { thread, branch: b.id });
+        if ("held" in got)
           throw new Error(
-            `${held.agent} in ${threadLabel(held.thread)} is working “${b.name}” (asked: “${held.prompt}”, last wrote ${held.lastAt}). Work another branch, or tell the person; it lets go when that run ends or after ${HOLD_MS / 3_600_000} hours without a write.`,
+            `${got.held.agent} in ${threadLabel(got.held.thread)} is working “${b.name}” (asked: “${got.held.prompt}”, last wrote ${got.held.lastAt}). Work another branch, or tell the person; it lets go when that run ends or after ${HOLD_MS / 3_600_000} hours without a write.`,
           );
+        const prior = current.get(product);
+        if (prior) await gtm.activity.endRun(prior);
+        current.set(product, got.run);
+        return text({ run: got.run, as: who(agent), branch: name, next: "Make your changes; get_checks when you're done, then end_run." });
       }
       const prior = current.get(product);
       if (prior) await gtm.activity.endRun(prior);
-      const id = await gtm.activity.beginRun(product, who(agent), prompt, { thread, branch: branch ?? "" });
+      const id = await gtm.activity.beginRun(product, who(agent), prompt, { thread });
       current.set(product, id);
-      return text({ run: id, as: who(agent), ...(name ? { branch: name } : {}), next: "Make your changes; get_checks when you're done, then end_run." });
+      return text({ run: id, as: who(agent), next: "Make your changes; get_checks when you're done, then end_run." });
     },
   );
 

@@ -344,6 +344,25 @@ describe("parallel threads (adr 0025)", () => {
     expect(free.branch).toBe(main.name);
   });
 
+  it("two threads asking for one branch at the same moment: exactly one gets it", async () => {
+    const main = ((await as("t3:x")("get_in_flight", { product: P })) as { branches: { id: string }[] }).branches[0];
+    if (!main) throw new Error("no branch");
+    const tries = await Promise.allSettled(["t3:one", "t3:two", "t3:three"].map((t) => as(t)("begin_run", { product: P, prompt: `go ${t}`, agent: "Claude Code", branch: main.id })));
+    expect(tries.filter((t) => t.status === "fulfilled")).toHaveLength(1);
+    expect((await gtm.activity.open(P)).filter((r) => r.branch === main.id)).toHaveLength(1);
+  });
+
+  it("a proposal lands in the run its thread began, not another thread's", async () => {
+    const a = as("t3:aaa");
+    const b = as("t3:bbb");
+    await a("begin_run", { product: P, prompt: "sharpen the price", agent: "Claude Code" });
+    await b("begin_run", { product: P, prompt: "new rule", agent: "Claude Code" });
+    await a("propose_offer_change", { product: P, price: "$49 a site", rationale: "Per site.", agent: "Claude Code" });
+    const runs = await gtm.activity.runs(P, await gtm.truth.history(P));
+    expect(runs.find((r) => r.prompt === "sharpen the price")?.lines.map((l) => l.said)).toEqual(["Suggested new price: $49 a site"]);
+    expect(runs.find((r) => r.prompt === "new rule")?.lines ?? []).toEqual([]);
+  });
+
   it("two threads of the same agent never share a run", async () => {
     const one = await gtm.activity.run(P, "Claude Code", null, "t3:one");
     const two = await gtm.activity.run(P, "Claude Code", null, "t3:two");

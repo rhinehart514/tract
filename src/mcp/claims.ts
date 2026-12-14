@@ -85,7 +85,7 @@ const typed = (o: Offer): z.output<typeof OfferSchema> => {
   return { ...o, claims: o.claims.map(fill), pricingTiers: o.pricingTiers.map(fill), held: o.held.map(fill) };
 };
 
-export const registerClaimTools = (server: McpServer, gtm: Gtm, o: { who: (agent: string) => string; logRun: (product: string, agent: string, inputs: string[], outputs: string[]) => Promise<void> }): void => {
+export const registerClaimTools = (server: McpServer, gtm: Gtm, o: { who: (agent: string) => string; runOf: (product: string, agent: string) => Promise<string>; logRun: (product: string, agent: string, inputs: string[], outputs: string[]) => Promise<void> }): void => {
   server.registerTool(
     "get_offer",
     {
@@ -125,7 +125,7 @@ export const registerClaimTools = (server: McpServer, gtm: Gtm, o: { who: (agent
     async ({ product, claim, kind, text, proof, evidence, value, unit, confidence, subject, drop, rationale, agent, request_id }) => {
       const change = ClaimChange.parse({ claim, kind, text, proof, evidence, value, unit, confidence, subject, drop });
       const by = o.who(agent);
-      const p = await gtm.truth.propose(product, "claim", change, rationale, by);
+      const p = await gtm.truth.propose(product, "claim", change, rationale, by, { run: await o.runOf(product, by) });
       if (request_id) await gtm.requests.attach(request_id, drop ? `Suggested dropping it: ${rationale}` : `Suggested a change: ${rationale}`, agent);
       await o.logRun(product, agent, [`claim:${change.claim}`], [`proposal:${p.id}`]);
       return { content: [{ type: "text" as const, text: JSON.stringify({ proposed: p, next: "A person accepts or rejects it in the app." }, null, 2) }] };

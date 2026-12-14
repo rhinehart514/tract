@@ -346,7 +346,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     if (!p) return;
     const by = agentWord(p.proposedBy);
     // An agent's proposal joins its run, so a run that only proposes still shows in the thread.
-    const run = by === "Tract" ? null : await activity.run(e.product, p.proposedBy, null);
+    const run = by === "Tract" ? null : (e.run ?? (await activity.run(e.product, p.proposedBy, null)));
     await activity.record(e.product, { page: await pageOf(e.product), who: by === "Tract" ? "Tract" : p.proposedBy, kind: "proposal", said: `Suggested ${await proposalWords(p)}`, run });
   });
   events.on("ProposalDecided", async (e) => {

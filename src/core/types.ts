@@ -729,7 +729,7 @@ export type DomainEvent =
   | { type: "HumanRuleUpdated"; product: string; ruleId: string; version: number }
   | { type: "SignalsDismissed"; product: string; reason: string; count: number }
   // An agent (or Tract) proposed a change to the truth; a person accepted or rejected one.
-  | { type: "ProposalMade"; product: string; proposal: number }
+  | { type: "ProposalMade"; product: string; proposal: number; run?: string }
   | { type: "ProposalDecided"; product: string; proposal: number; decision: "accepted" | "rejected"; was?: string }
   // A pull request Claude prepared was merged by the person: what it built for whom is drafted as "it shipped".
   | { type: "ChangeMerged"; product: string; change: number };

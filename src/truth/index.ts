@@ -121,7 +121,8 @@ export interface ProductTruth {
   commitRule(product: string, rule: { scope: RuleScope; kind: RuleKind; value: string }, source?: StrategyRule["source"]): Promise<StrategyRule>;
   decide(proposalId: number, decision: "accepted" | "rejected"): Promise<Proposal>;
   // Agents and people can propose.
-  propose(product: string, kind: Proposal["kind"], payload: Record<string, unknown>, rationale: string, by: string): Promise<Proposal>;
+  // `run`: the agent run it came from, so it lands in that run and thread (docs/adr/0025).
+  propose(product: string, kind: Proposal["kind"], payload: Record<string, unknown>, rationale: string, by: string, o?: { run?: string }): Promise<Proposal>;
   proposals(product?: string): Promise<Proposal[]>;
   repoOf(product: string): Promise<string>;
   // The product's .tract file.
@@ -618,7 +619,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
 
     commitRule,
 
-    async propose(product, kind, payload, rationale, by) {
+    async propose(product, kind, payload, rationale, by, o = {}) {
       const repo = await repoOf(product);
       // Checked now, so an agent hears at once about a claim that isn't there, a proof that isn't in
       // the code, or a proposal missing what it needs. A fact change is a claim change.
@@ -645,7 +646,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
         return toProposal(again as Record<string, unknown>);
       }
       const made = toProposal((await db.one("insert into truth_proposals (product, kind, payload, rationale, proposed_by) values (?, ?, ?, ?, ?) returning *", product, kind, JSON.stringify(body), rationale, by)) as Record<string, unknown>);
-      await events.emit({ type: "ProposalMade", product, proposal: made.id });
+      await events.emit({ type: "ProposalMade", product, proposal: made.id, ...(o.run ? { run: o.run } : {}) });
       return made;
     },
 

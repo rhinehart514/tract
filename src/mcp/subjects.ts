@@ -31,7 +31,7 @@ const SubjectsOut = z.object({
 
 const structured = (v: object) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }], structuredContent: v as unknown as Record<string, unknown> });
 
-export const registerSubjectTools = (server: McpServer, gtm: Gtm, o: { who: (agent: string) => string; logRun: (product: string, agent: string, inputs: string[], outputs: string[]) => Promise<void> }): void => {
+export const registerSubjectTools = (server: McpServer, gtm: Gtm, o: { who: (agent: string) => string; runOf: (product: string, agent: string) => Promise<string>; logRun: (product: string, agent: string, inputs: string[], outputs: string[]) => Promise<void> }): void => {
   server.registerTool(
     "get_subjects",
     {
@@ -65,7 +65,7 @@ export const registerSubjectTools = (server: McpServer, gtm: Gtm, o: { who: (age
       }),
     },
     async ({ product, from, into, rationale, agent, request_id }) => {
-      const p = await gtm.truth.propose(product, "subject", { from, into }, rationale, o.who(agent));
+      const p = await gtm.truth.propose(product, "subject", { from, into }, rationale, o.who(agent), { run: await o.runOf(product, o.who(agent)) });
       if (request_id) await gtm.requests.attach(request_id, `Suggested “${from}” and “${into}” are the same: ${rationale}`, agent);
       await o.logRun(product, agent, [`subject:${from}`, `subject:${into}`], [`proposal:${p.id}`]);
       return { content: [{ type: "text" as const, text: JSON.stringify({ proposed: p, next: "A person accepts or rejects it in the app, or runs tract subjects merge." }, null, 2) }] };
