@@ -26,9 +26,16 @@ import { fileURLToPath } from "node:url";
 import type { PGlite, Transaction } from "@electric-sql/pglite";
 import type { Row, Value, WorkspaceStore } from "../core/store.ts";
 import { importSqlite, type ImportReport } from "./import.ts";
+import { MIGRATIONS } from "./schema.ts";
 import { createPGlite, defaultSqlitePath, defaultStorePath, migrate, PARSERS, StoreError, storeExists, toPg } from "./store.ts";
 
 const HERE = fileURLToPath(import.meta.url);
+
+// The newest migration this code carries.
+export const SCHEMA = Math.max(...MIGRATIONS.map((m) => m.version));
+// A host older than the client asking: it never ran the client's newest migrations, so the client
+// stops it and the next one it starts runs them. A newer host is fine (an older client's tables are there).
+export const hostBehind = (info: Pick<HostInfo, "schema"> | null | undefined, schema = SCHEMA): boolean => !!info && (info.schema ?? 0) < schema;
 
 // Unix sockets have a short path limit (104 bytes on macOS), so the socket lives in the temp
 // folder under a name made from the store's folder.
@@ -53,6 +60,9 @@ export interface HostInfo {
   pid: number;
   started: string;
   imported: ImportReport | null;
+  // The newest migration the host's code knows, and so has run. A host started before an upgrade
+  // reports an older one (or none), and a client with newer code replaces it (connectStore).
+  schema?: number;
 }
 
 const alive = (pid: number): boolean => {
@@ -194,7 +204,7 @@ export const host = async (dir: string, o: { sqlite?: string; idleMs?: number } 
     rmSync(lock, { force: true });
     throw e;
   }
-  const info: HostInfo = { dir: resolve(dir), pid: process.pid, started: new Date().toISOString(), imported: imported ?? readReport(dir) };
+  const info: HostInfo = { dir: resolve(dir), pid: process.pid, started: new Date().toISOString(), imported: imported ?? readReport(dir), schema: SCHEMA };
   const drift = sqliteChangedAfter(info.imported);
   if (drift) log(dir, `the old SQLite file was written at ${drift}, after the move: an older Tract may still be running, and those writes aren't in Postgres`);
   const path = socketOf(dir);
@@ -433,10 +443,24 @@ export const connectStore = async (dir = defaultStorePath(), o: { sqlite?: strin
     connecting ??= (async () => {
       const deadline = Date.now() + (o.waitMs ?? Number(process.env.TRACT_STORE_WAIT_MS ?? 120_000));
       let spawned = 0;
+      let checked = false;
       for (;;) {
         const s = await tryConnect(path);
         if (s) {
           socket = attach(s);
+          // Once per client: a host started by older code is missing this code's tables or columns.
+          if (!checked) {
+            checked = true;
+            const { info } = await send({ op: "info" });
+            if (hostBehind(info)) {
+              await send({ op: "stop" }).catch(() => undefined);
+              socket = null;
+              s.destroy();
+              const until = Date.now() + 10_000;
+              while (existsSync(lockOf(dir)) && Date.now() < until) await new Promise((r) => setTimeout(r, 25));
+              continue;
+            }
+          }
           return s;
         }
         if (Date.now() > deadline) {
