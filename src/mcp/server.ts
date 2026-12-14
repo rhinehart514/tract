@@ -28,6 +28,8 @@ import { registerClaimTools } from "./claims.ts";
 import { registerSubjectTools } from "./subjects.ts";
 import { peopleScope } from "./scope.ts";
 import { registerThinkTools } from "./think.ts";
+import { threadFromEnv, threadLabel } from "./thread.ts";
+import { HOLD_MS } from "../canvas/activity.ts";
 
 // What get_architecture can return in full; by default the latest few of each.
 const ARCH_DETAIL = ["results", "requests", "history"] as const;
@@ -37,7 +39,8 @@ import { CHANNELS, SUBJECT_KINDS } from "../core/types.ts";
 // What every harness (Claude Code, Codex, Cursor, T3 Code) is told when it connects.
 const INSTRUCTIONS = `Tract holds a product's go-to-market in its .tract file: the bet, the board of cards, copy, facts tied to the code. The person watches every change live in the Tract app.
 Working fast:
-- When the person gives you a go-to-market task, call begin_run first with what they asked, in a few words. Every change you make until the next begin_run is grouped under it, so they keep or undo your work as one run.
+- Start with get_in_flight: which branches other threads are working right now, so you don't work one of them twice.
+- When the person gives you a go-to-market task, call begin_run first with what they asked, in a few words, and the branch it's for. Every change you make until the next begin_run is grouped under it, so they keep or undo your work as one run. While your run is open no other thread works that branch; call end_run when you're done.
 - Before a big or risky pass, save_checkpoint; restore_checkpoint takes your cards back to it (the person's cards are never touched). To try something wild without touching main, fork_gtm first: every GTM other than main is a branch (get_branches), a bet with its own buyer, promise, path and the person's prediction. Real people's replies, asks and payments are its checks; a payment makes it mergeable, and only the person merges.
 - After a batch of changes, call get_checks and fix the reds (a bet with no stop rule, copy that fails its checks, a link that doesn't load).
 - Before writing copy for a channel, get_channels gives its current limits and rules, each with a source and date.
@@ -56,8 +59,10 @@ const text = (v: unknown) => ({ content: [{ type: "text" as const, text: typeof 
 const scope = z.string().regex(/^(global|audience:[a-z0-9-]+|channel:[a-z]+)$/, "global, audience:<id> or channel:<id>");
 
 // `product`: the product this connection works on (an agent run's); `cwd`: where the harness runs.
-// Either binds whose people it may read (src/mcp/scope.ts).
-export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}): McpServer => {
+// Either binds whose people it may read (src/mcp/scope.ts). `thread`: the harness thread this
+// connection belongs to (src/mcp/thread.ts), so parallel threads see each other's runs.
+export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; thread?: string } = {}): McpServer => {
+  const thread = o.thread ?? "";
   const people = peopleScope(gtm, o);
   const server = new McpServer({ name: "tract", version: "0.5.0" }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
   // Tool calls run one at a time, in order (src/shared/serial.ts): an agent's parallel calls can't
@@ -76,11 +81,11 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
   const runOf = async (product: string, agent: string, request?: number): Promise<string> => {
     if (request && !current.has(product)) {
       const r = await gtm.requests.get(request);
-      const named = await gtm.activity.beginRun(product, agent, r.asked || r.instruction.slice(0, 140));
+      const named = await gtm.activity.beginRun(product, agent, r.asked || r.instruction.slice(0, 140), { thread });
       current.set(product, named);
       return named;
     }
-    const id = await gtm.activity.run(product, agent, current.get(product) ?? null);
+    const id = await gtm.activity.run(product, agent, current.get(product) ?? null, thread);
     current.set(product, id);
     return id;
   };
@@ -639,18 +644,80 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
   // ------------------------------------------------------------------ watching and working fast
 
   server.registerTool(
+    "get_in_flight",
+    {
+      title: "What's in flight",
+      description:
+        "Call this when a thread starts work on a product. Every branch (main and each bet), and for each the run working it right now, if any: which agent, from which thread, what it was asked and when it last wrote. Also open runs on no branch. Read-only. A branch someone is on is theirs until their run ends or goes quiet for two hours: work another, or tell the person.",
+      inputSchema: z.object({ product: z.string() }),
+    },
+    async ({ product }) => {
+      const [bs, open] = await Promise.all([gtm.branches(product), gtm.activity.open(product)]);
+      const said = (r: (typeof open)[number]) => ({
+        run: r.id,
+        who: r.agent,
+        thread: threadLabel(r.thread),
+        yours: Boolean(thread) && r.thread === thread,
+        asked: r.prompt,
+        since: r.startedAt,
+        lastWrote: r.lastAt,
+      });
+      const ids = new Set(bs.map((b) => b.id));
+      return text({
+        thread: thread ? threadLabel(thread) : null,
+        branches: bs.map((b) => {
+          const on = open.find((r) => r.branch === b.id);
+          return { id: b.id, name: b.name, main: b.main, status: b.status, workedBy: on ? said(on) : null };
+        }),
+        elsewhere: open.filter((r) => !r.branch || !ids.has(r.branch)).map(said),
+      });
+    },
+  );
+
+  server.registerTool(
     "begin_run",
     {
       title: "Begin a run",
       description:
-        "Call this first when the person gives you a go-to-market task: say what they asked, in a few words. Every change you make to this product until the next begin_run is grouped under it, so the person sees, keeps or undoes your work as one run instead of card by card.",
-      inputSchema: z.object({ product: z.string(), prompt: z.string().min(1).max(300), agent: z.string().default("agent") }),
+        "Call this first when the person gives you a go-to-market task: say what they asked, in a few words, and the branch it's for (an id from get_in_flight or get_branches; leave it out for work on no one branch). Every change you make to this product until the next begin_run is grouped under it, so the person sees, keeps or undoes your work as one run instead of card by card. While it's open no other thread can begin a run on that branch; end_run lets go.",
+      inputSchema: z.object({ product: z.string(), prompt: z.string().min(1).max(300), agent: z.string().default("agent"), branch: z.string().max(120).optional() }),
     },
-    async ({ product, prompt, agent }) => {
+    async ({ product, prompt, agent, branch }) => {
       await gtm.truth.repoOf(product);
-      const id = await gtm.activity.beginRun(product, who(agent), prompt);
+      let name: string | undefined;
+      if (branch) {
+        const asked = branch;
+        const b = (await gtm.branches(product)).find((x) => x.id === asked || x.name.toLowerCase() === asked.toLowerCase());
+        if (!b) throw new Error(`No branch “${asked}” on ${product}. get_in_flight lists them.`);
+        branch = b.id;
+        name = b.name;
+        const held = (await gtm.activity.open(product)).find((r) => r.branch === b.id && r.thread !== thread);
+        if (held)
+          throw new Error(
+            `${held.agent} in ${threadLabel(held.thread)} is working “${b.name}” (asked: “${held.prompt}”, last wrote ${held.lastAt}). Work another branch, or tell the person; it lets go when that run ends or after ${HOLD_MS / 3_600_000} hours without a write.`,
+          );
+      }
+      const prior = current.get(product);
+      if (prior) await gtm.activity.endRun(prior);
+      const id = await gtm.activity.beginRun(product, who(agent), prompt, { thread, branch: branch ?? "" });
       current.set(product, id);
-      return text({ run: id, as: who(agent), next: "Make your changes; get_checks when you're done." });
+      return text({ run: id, as: who(agent), ...(name ? { branch: name } : {}), next: "Make your changes; get_checks when you're done, then end_run." });
+    },
+  );
+
+  server.registerTool(
+    "end_run",
+    {
+      title: "End your run",
+      description: "Say your run on this product is done: it lets go of its branch, so another thread can work it. The person still keeps or undoes what it changed.",
+      inputSchema: z.object({ product: z.string() }),
+    },
+    async ({ product }) => {
+      const id = current.get(product);
+      if (!id) return text({ ended: null, said: "No run open on this product from this connection." });
+      await gtm.activity.endRun(id);
+      current.delete(product);
+      return text({ ended: id });
     },
   );
 
@@ -777,5 +844,5 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
 };
 
 export const startMcp = (gtm: Gtm): void => {
-  serveStdio(() => buildServer(gtm, { product: process.env.TRACT_PRODUCT, cwd: process.cwd() }));
+  serveStdio(() => buildServer(gtm, { product: process.env.TRACT_PRODUCT, cwd: process.cwd(), thread: threadFromEnv(process.env) }));
 };

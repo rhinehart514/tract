@@ -316,3 +316,40 @@ describe("checks", () => {
     expect(calls).toBe(1);
   });
 });
+
+describe("parallel threads (adr 0025)", () => {
+  const as = (thread: string) => {
+    const tools = (buildServer(gtm, { thread }) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools;
+    return async (name: string, args: Record<string, unknown>) => JSON.parse((await (tools[name] as Tool).handler(args)).content[0]?.text ?? "null") as Record<string, unknown>;
+  };
+
+  it("each thread sees what the others are on, and one branch has one thread at a time", async () => {
+    const a = as("t3:aaaaaaaa-1111");
+    const b = as("claude:bbbbbbbb-2222");
+    const flight = (await a("get_in_flight", { product: P })) as { branches: { id: string; name: string; workedBy: unknown }[] };
+    const main = flight.branches[0];
+    if (!main) throw new Error("no branch");
+    expect(main.workedBy).toBeNull();
+
+    await a("begin_run", { product: P, prompt: "find landlords", agent: "Claude Code", branch: main.id });
+    const seen = (await b("get_in_flight", { product: P })) as { branches: { id: string; workedBy: { thread: string; asked: string; yours: boolean } | null }[] };
+    expect(seen.branches.find((x) => x.id === main.id)?.workedBy).toMatchObject({ thread: "T3 Code thread aaaaaaaa", asked: "find landlords", yours: false });
+
+    await expect(b("begin_run", { product: P, prompt: "rewrite the promise", agent: "Claude Code", branch: main.id })).rejects.toThrow(/T3 Code thread aaaaaaaa is working/);
+    // The same thread can begin its next run there.
+    await a("begin_run", { product: P, prompt: "draft first touches", agent: "Claude Code", branch: main.id });
+
+    await a("end_run", { product: P });
+    const free = (await b("begin_run", { product: P, prompt: "rewrite the promise", agent: "Claude Code", branch: main.id })) as { branch: string };
+    expect(free.branch).toBe(main.name);
+  });
+
+  it("two threads of the same agent never share a run", async () => {
+    const one = await gtm.activity.run(P, "Claude Code", null, "t3:one");
+    const two = await gtm.activity.run(P, "Claude Code", null, "t3:two");
+    expect(one).not.toBe(two);
+    expect(await gtm.activity.run(P, "Claude Code", null, "t3:one")).toBe(one);
+    const runs = await gtm.activity.open(P);
+    expect(runs.map((r) => r.thread).sort()).toEqual(["t3:one", "t3:two"]);
+  });
+});

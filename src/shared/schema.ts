@@ -304,6 +304,15 @@ alter table code_changes add column replies text not null default '[]';
 alter table code_changes add column pr_title text not null default '';
 `;
 
+// Which thread an agent's run came from (a T3 Code thread, a Claude Code session) and the branch it
+// works on, so parallel threads see each other and never work one branch at once (docs/adr/0025).
+// A run is open until it ends or goes quiet.
+const RUN_THREADS = `
+alter table agent_runs add column thread text not null default '';
+alter table agent_runs add column branch text not null default '';
+alter table agent_runs add column ended_at text;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -317,4 +326,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 10, name: "agent presence", sql: PRESENCE },
   { version: 11, name: "communities", sql: COMMUNITIES },
   { version: 12, name: "change asks", sql: CHANGE_ASKS },
+  { version: 13, name: "run threads", sql: RUN_THREADS },
 ];
