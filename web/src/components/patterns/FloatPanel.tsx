@@ -98,7 +98,7 @@ export function FloatPanel({
       onDoubleClick={(e) => e.stopPropagation()}
       initial={hidden}
       animate={{ opacity: 1, scale: 1, x: 0, y: 0 }}
-      exit={{ ...hidden, transition: { duration: 0.12, ease: "easeIn" } }}
+      exit={{ ...hidden, transition: { duration: 0.12, ease: [0.23, 1, 0.32, 1] } }}
       transition={SPRING}
       style={{ transformOrigin: from.origin, ...style }}
       className={cn("rounded-panel bg-background shadow-float ring-1 ring-border outline-none", !present && "pointer-events-none", className)}

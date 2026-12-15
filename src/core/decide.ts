@@ -12,7 +12,7 @@
 // Ties keep the order they came in (each product's own order, then the products' order), so the
 // list is stable as you work through it.
 
-import { writtenOnly } from "./claimtext.ts";
+import { unquote, writtenOnly } from "./claimtext.ts";
 import type { Claim, GateItem } from "./types.ts";
 
 export interface DecisionSource {
@@ -156,6 +156,10 @@ export interface DraftedReply {
 
 const themeWords = (t: string): string => t.replace(/[-_]+/g, " ").trim();
 
+// A theme that is itself a phrase someone said ("can't find entry point") reads in quotes after
+// "asked about"; a topic ("csv export") reads as it is.
+const aboutWords = (t: string): string => (/^(can't|cannot|don't|doesn't|won't|isn't|how|why|what|where|when|is|are|do|does|need)\b/i.test(t) ? `“${t}”` : t);
+
 // Finds as decisions. Two or more about the same theme are one decision ("8 people asked about
 // pricing: replies drafted"), with their drafted replies inside, never one "Write a reply" each: a
 // research run can't flood the list. Each find joins the biggest group it belongs to. Anything left
@@ -198,15 +202,15 @@ export const findDecisions = (finds: OpenFind[], drafts: DraftedReply[], alone =
       return {
         id: `finds-${theme.replace(/[^a-z0-9]+/g, "-")}`,
         kind: "find" as const,
-        title: `${ids.length} people asked about ${themeWords(said.get(theme) ?? theme)}${state}`,
-        sub: first ? `“${(first.evidence || first.title).slice(0, 140)}”${first.sourceName ? ` · ${first.sourceName}` : ""}` : "",
+        title: `${ids.length} people asked about ${aboutWords(themeWords(said.get(theme) ?? theme))}${state}`,
+        sub: first ? `“${unquote((first.evidence || first.title).slice(0, 140))}”${first.sourceName ? ` · ${first.sourceName}` : ""}` : "",
         ref: { signals: ids, theme, ...(open ? { asset: open.asset } : {}) },
       };
     });
   // A find with a theme can be built on its own too: its theme rides along.
   for (const f of single.slice(0, alone)) {
     const theme = f.themes.map((x) => x.trim()).find(Boolean);
-    items.push({ id: `find-${f.id}`, kind: "find", title: f.kind === "product" ? f.title : `“${(f.evidence || f.title).slice(0, 160)}”`, sub: f.sourceName, ref: { signal: f.id, ...(theme ? { theme } : {}) } });
+    items.push({ id: `find-${f.id}`, kind: "find", title: f.kind === "product" ? f.title : `“${unquote((f.evidence || f.title).slice(0, 160))}”`, sub: f.sourceName, ref: { signal: f.id, ...(theme ? { theme } : {}) } });
   }
   return { items, inside };
 };
@@ -249,7 +253,7 @@ export const shapeOf = (d: GateItem): string => {
 const GROUP_TITLE: Record<string, (n: number) => string> = {
   call: (n) => `${n} tests have ended. Keep or kill each one?`,
   bet: (n) => `${n} products have no bet yet`,
-  "bet-finish": (n) => `${n} bets have no stop rule or date yet`,
+  "bet-finish": (n) => `${n} bets have no pass mark or date yet`,
   count: (n) => `${n} bets have never been counted`,
   "copy-read": (n) => `${n} drafts to read`,
   "copy-send": (n) => `${n} approved pieces to send`,

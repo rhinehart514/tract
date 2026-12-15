@@ -295,7 +295,10 @@ export const suggestAsset = async (c: CopyPlace, repo: string, id: string, s: { 
   const d = updateDoc(c.file, (doc) => {
     const was = doc.assets[id];
     if (!was && !s.kind) throw new GtmError(`No copy "${id}" yet: give its kind (hero, pricing, page, post, email, changelog) to start it.`, 400, "no_kind");
-    if (s.card && !doc.board.nodes.some((n) => n.id === s.card)) throw new GtmError(`No card "${s.card}" on the board.`, 400, "no_card");
+    // A card on the open board, or on another GTM's: copy for a branch's own card is that branch's (a
+    // first touch drafted by its pipeline while main is open), so its prediction and checks are the branch's.
+    const pageOfCard = !s.card || doc.board.nodes.some((n) => n.id === s.card) ? doc.page : doc.pages.find((p) => p.id !== doc.page && p.board?.nodes.some((n) => n.id === s.card))?.id;
+    if (s.card && !pageOfCard) throw new GtmError(`No card "${s.card}" on any GTM's board.`, 400, "no_card");
     if (was?.delivered) throw new GtmError(`"${id}" is already out. Suggest a new one under a new id.`, 409, "delivered");
     // New copy may name where it publishes (CHANGELOG.md), who an email goes to, the finds it
     // answers, and the items a template is filled in for; the person still reads and approves first.
@@ -307,7 +310,7 @@ export const suggestAsset = async (c: CopyPlace, repo: string, id: string, s: { 
       ...(s.card ? { card: s.card } : {}),
       ...(s.file ? { file: checkTarget(repo, s.file) } : s.kind === "changelog" ? { file: "CHANGELOG.md" } : {}),
       ...(s.replies?.length ? { replies: s.replies } : {}),
-      gtm: doc.page,
+      gtm: pageOfCard ?? doc.page,
     };
     doc.assets[id] = { ...base, suggested: { title, body, why: s.why.trim(), by: s.by, at: new Date().toISOString(), base: assetHash(base.title, base.body, (fresh ?? people.get(id))?.to) } };
   });

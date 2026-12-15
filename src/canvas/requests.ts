@@ -64,7 +64,7 @@ const withStep = (steps: string[], step: string) => (steps.at(-1) === step ? ste
 export const createAgentRequests = (db: Sql): AgentRequests => {
   const get = async (id: number): Promise<AgentRequest> => {
     const r = await db.one("select * from agent_requests where id = ?", id);
-    if (!r) throw new GtmError(`No request ${id}.`, 404, "unknown_request");
+    if (!r) throw new GtmError("That ask is gone. Reload to see the current thread.", 404, "unknown_request");
     return toRequest(r);
   };
   // Each read-then-write is one transaction: two at once (two clicks, the app and an agent) can't

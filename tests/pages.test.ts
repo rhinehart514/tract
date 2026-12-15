@@ -67,6 +67,13 @@ describe("GTMs as pages", () => {
     expect(await gtm.truth.history("strelva")).toHaveLength(had + 1);
   });
 
+  it("names a second new GTM apart from the first", async () => {
+    await gtm.truth.addPage("strelva", "New GTM", false);
+    await gtm.truth.addPage("strelva", "New GTM", false);
+    await gtm.truth.addPage("strelva", "New GTM", false);
+    expect((await gtm.truth.pages("strelva")).pages.map((p) => p.name)).toEqual(["Main", "New GTM", "New GTM 2", "New GTM 3"]);
+  });
+
   it("renames and removes pages, but never the last one", async () => {
     const id = await gtm.truth.addPage("strelva", "Second", false);
     await gtm.truth.renamePage("strelva", id, "Agents first");

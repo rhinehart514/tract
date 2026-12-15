@@ -158,7 +158,7 @@ export function Compare({
               </div>
             )}
             <footer className="mt-auto flex items-center gap-2">
-              <span className={cn("text-xs", days !== null && days <= 7 && !dead ? "text-warning" : "text-muted-foreground")}>{dead ? "Killed" : dueWords(days) || "No date"}</span>
+              <span className={cn("text-xs", days !== null && days <= 7 && !dead ? "text-warning-ink" : "text-muted-foreground")}>{dead ? "Killed" : dueWords(days) || "No date"}</span>
               {/* One solid button on the screen: opening the best chance, when it isn't the one you're on. */}
               <Button size="sm" variant={p.id === best && p.id !== open ? "default" : "outline"} className="ml-auto" onClick={() => onOpen(p.id)}>
                 {p.id === open ? "Back to it" : "Open"}
@@ -292,7 +292,7 @@ const STEPS: [keyof Branch["stages"], string][] = [
 // Who is on a branch and how far they got, its prediction against what came back, and what Tract
 // would do. Merging is the person's call, offered only once someone paid.
 function BranchBlock({ branch: b, onMerge, onPredict }: { branch: Branch; onMerge: () => void; onPredict: (p: { says: string; test: { by: string; pass: string } }) => Promise<void> }) {
-  const tone = b.verdict.tone === "behind" ? "text-warning" : b.verdict.tone === "ahead" ? "text-success" : "text-muted-foreground";
+  const tone = b.verdict.tone === "behind" ? "text-warning-ink" : b.verdict.tone === "ahead" ? "text-success-ink" : "text-muted-foreground";
   // A new branch with no one on it yet: what finding them is doing, not a row of zeros.
   const empty = !b.main && b.people === 0 && b.found === 0;
   return (
@@ -392,7 +392,7 @@ function Prediction({ branch: b, onSave }: { branch: Branch; onSave: (p: { says:
       <p className="text-xs text-muted-foreground">No prediction yet. Write what you expect before anything goes out.</p>
       {editing ? (
         <div className="space-y-1.5">
-          <Input aria-label="What you expect" value={says} maxLength={200} placeholder="6 of 20 reply, 2 pay" onChange={(e) => setSays(e.target.value)} />
+          <Input aria-label="What you expect" value={says} maxLength={200} placeholder="6 of 20 reply" onChange={(e) => setSays(e.target.value)} />
           <div className="flex gap-1.5">
             <Input aria-label="Pass line" value={pass} maxLength={200} placeholder="2 paying landlords" onChange={(e) => setPass(e.target.value)} />
             <Input aria-label="By" type="date" value={by} className="w-36 shrink-0" onChange={(e) => setBy(e.target.value)} />

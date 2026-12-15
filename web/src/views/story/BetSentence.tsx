@@ -178,7 +178,9 @@ export function BetSentence({ product, bet, onSaved }: { product: string; bet: B
           <Blank initial={initial.what} label="What" hint="what" onType={(v) => typed("what", () => saveSays("what", v))} onDone={(v) => left("what", () => saveSays("what", v))} />. I'll decide by{" "}
           <Blank key={by} initial={by ? dateOf(by, true) : ""} label="Decision date" invalid={dateError} onType={() => setDateError(false)} onDone={saveDate} />
           {days !== null && <span className="tabular-nums"> ({days >= 0 ? `${days} ${days === 1 ? "day" : "days"} left` : `${-days} days ago`})</span>}: if fewer than{" "}
-          <Blank initial={initial.pass} label="How many" hint="how many" onType={(v) => typed("pass", () => savePass(v))} onDone={(v) => left("pass", () => savePass(v))} /> {verbShown}, I stop.
+          <Blank initial={initial.pass} label="How many" hint="how many" onType={(v) => typed("pass", () => savePass(v))} onDone={(v) => left("pass", () => savePass(v))} />
+          {/* "10 kits sold" already says what they do: the verb follows a bare number only ("10 pay"). */}
+          {/[a-z]/i.test(initial.pass ?? "") ? "" : ` ${verbShown}`}, I stop.
         </p>
       )}
       <p className="text-sm text-muted-foreground">
@@ -237,9 +239,9 @@ function Blank({ initial, label, hint, invalid, onType, onDone }: { initial: str
       }}
       className={cn(
         // One mark for focus, not three: the line under the blank goes solid and dark, on a faint tint.
-        "rounded-[6px] px-0.5 text-foreground underline decoration-border decoration-2 underline-offset-4 transition-colors duration-150 outline-none hover:bg-muted/60 hover:decoration-muted-foreground focus:bg-muted/70 focus:decoration-foreground",
+        "rounded-item px-0.5 text-foreground underline decoration-border decoration-2 underline-offset-4 transition-colors duration-150 outline-none hover:bg-muted/60 hover:decoration-muted-foreground focus:bg-muted/70 focus:decoration-foreground",
         "blank",
-        empty && "inline-block min-w-16 align-bottom",
+        empty && "inline-block align-bottom",
         invalid && "decoration-destructive",
       )}
     >

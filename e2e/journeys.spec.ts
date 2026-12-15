@@ -34,7 +34,7 @@ const command = async (page: Page, name: string) => {
 const gtms = async (page: Page) => {
   const list = page.getByRole("region", { name: "GTMs" });
   if (await list.isVisible()) return list;
-  const menu = page.getByRole("button", { name: /^GTM:/ });
+  const menu = page.getByRole("button", { name: /GTMs$/ });
   if (await menu.isVisible()) await menu.click();
   else await command(page, "GTMs:");
   return list;
@@ -80,7 +80,7 @@ test("the bet: written in place, counted by hand, tested longer, killed with a r
   // (Its own save, a moment after the words: wait for it the same way.)
   await expect.poll(() => fileHas(/by: "?20(2[6-9]|3\d)-01-15/), { timeout: 8000 }).toBe(true);
   // A checkpoint on the way: fewer than 3 by Jan 5, stop early. The written bet shows as its card; open it to change it.
-  await page.getByRole("region", { name: /^The bet/ }).getByRole("button", { name: /Stop if fewer than/ }).click();
+  await page.getByRole("region", { name: /^The bet/ }).getByRole("button", { name: /fewer, and it stops/ }).click();
   await page.getByLabel("Checkpoint count").click();
   await page.keyboard.type("3");
   await page.getByLabel("Checkpoint date").click();
@@ -150,7 +150,7 @@ test("GTMs: a blank one named as it's made, compared, opened, and removed", asyn
   await expect(cardNamed(page, "Agency owners")).toHaveCount(0);
   await expect.poll(() => fileHas("name: Pest pros, packs of 40"), { timeout: 5000 }).toBe(true);
 
-  await command(page, "Compare branches");
+  await command(page, "Compare GTMs");
   const compare = page.getByRole("dialog", { name: /^Compare main and 1 branch/ });
   await expect(compare.getByRole("region")).toHaveCount(2);
   await compare.getByRole("region", { name: "Main" }).getByRole("button", { name: "Open" }).click();
@@ -159,8 +159,20 @@ test("GTMs: a blank one named as it's made, compared, opened, and removed", asyn
   await gtms(page);
   await page.getByRole("button", { name: "More for Pest pros, packs of 40" }).click();
   await page.getByRole("menuitem", { name: /Delete GTM/ }).click();
+  // Gone from the list at once, held with Undo: Undo brings it back and nothing was deleted.
   await expect(page.getByRole("button", { name: /^Pest pros/ })).toHaveCount(0);
-  await expect.poll(() => fileHas("Pest pros, packs of 40"), { timeout: 5000 }).toBe(false);
+  const notes = page.getByRole("region", { name: "Notifications" });
+  await expect(notes.getByText("Deleted “Pest pros, packs of 40”")).toBeVisible();
+  await notes.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Pest pros/ })).toHaveCount(1);
+  expect(fileHas("Pest pros, packs of 40")).toBe(true);
+  // Deleted for real once the hold ends. (Undo in the toast closed the list: open it again.)
+  await expect(page.getByRole("region", { name: "GTMs" })).toHaveCount(0);
+  await gtms(page);
+  await page.getByRole("button", { name: "More for Pest pros, packs of 40" }).click();
+  await page.getByRole("menuitem", { name: /Delete GTM/ }).click();
+  await expect(page.getByRole("button", { name: /^Pest pros/ })).toHaveCount(0);
+  await expect.poll(() => fileHas("Pest pros, packs of 40"), { timeout: 12000 }).toBe(false);
 });
 
 test("frames: draw one around a selection, name it, remove it", async ({ page }) => {
@@ -305,11 +317,11 @@ test("the app opens on the portfolio home: one count, ranked decisions, rows tha
   await page.goto("/");
   await expect(page).toHaveURL(/#\/$/);
   // One count: the home's heading says what the product menu's numbers add up to.
-  await expect(page.getByRole("heading", { level: 2, name: total ? new RegExp(`^${total} things? to decide$`) : "Nothing to decide" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: total ? new RegExp(`^${total} things? waiting on you$`) : "Nothing waits on you" })).toBeVisible();
   const decisions = page.getByRole("list", { name: "Decisions, first things first" });
   await expect(decisions.getByRole("listitem").first()).toBeVisible();
   // A product's row opens its board; Back comes home.
-  await page.getByRole("table").getByRole("button", { name: "Strelva" }).click();
+  await page.getByRole("table").getByRole("button", { name: "Strelva", exact: true }).click();
   await expect(page).toHaveURL(/#\/p\/strelva$/);
   await expect(cardNamed(page, "Agency owners")).toBeVisible();
   await page.goBack();
@@ -345,7 +357,7 @@ test("deep links still open a product and its card, not the home", async ({ page
 test("on a phone the home is the decisions as cards, then the products", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await expect(page.getByText(/^\d+ to decide · \d+ products?$/)).toBeVisible();
+  await expect(page.getByText(/^\d+ waiting on you · \d+ products?$/)).toBeVisible();
   await expect(page.getByRole("list", { name: "Decisions, first things first" }).getByRole("button").first()).toBeVisible();
   await page.getByRole("list", { name: "Products" }).getByRole("button", { name: /Strelva/ }).click();
   await expect(page).toHaveURL(/#\/p\/strelva$/);
@@ -355,9 +367,9 @@ test("on a phone the home is the decisions as cards, then the products", async (
 test("on a phone: what waits on you is a deck, and See all shows the list", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const deck = page.getByRole("region", { name: "Waiting on you" });
-  await expect(deck.getByText(/^Needs you · \d+/)).toBeVisible();
+  await expect(deck.getByText(/^Waiting on you · \d+/)).toBeVisible();
   // The deck's count is the product tab's: one list, one number.
-  const n = Number(/· (\d+)/.exec((await deck.getByText(/^Needs you/).textContent()) ?? "")?.[1] ?? -1);
+  const n = Number(/· (\d+)/.exec((await deck.getByText(/^Waiting on you/).textContent()) ?? "")?.[1] ?? -1);
   await expect(page.getByRole("navigation", { name: "Products" }).getByRole("button", { name: /^Strelva/ }).getByLabel(`${n} waiting on you`)).toBeVisible();
   await deck.getByRole("button", { name: "See all" }).click();
   await expect(deck.getByRole("list", { name: /Waiting on you/ })).toBeVisible();
@@ -530,7 +542,7 @@ test("results come back by ref: on the copy's chip, in the catch-up, and a pull 
     // The copy's chip says it in one quiet line; the bet counts the payments.
     await expect(page.getByRole("button", { name: /^Agency kit/ }).first()).toContainText("31 visits · $98");
     const bet = await openBet(page);
-    await expect(bet.getByText("From 2 payments that came back by ref")).toBeVisible();
+    await expect(bet.getByText("From 2 payments that came back from your links")).toBeVisible();
     await expect(bet.getByText("Not pulled yet")).toBeVisible();
     // No agent on this server: pulling says so instead of pretending.
     await bet.getByRole("button", { name: "Pull results now" }).click();
@@ -553,7 +565,7 @@ test("a change to the product's code an agent proposes waits on the person, who 
     const panel = page.getByRole("complementary", { name: "Waiting on you" });
     await expect(panel.getByText(/merging it is your yes/)).toBeVisible();
     // Without Claude Code it says so plainly, and nothing changes.
-    await panel.getByRole("button", { name: "Prepare the PR" }).click();
+    await panel.getByRole("button", { name: "Prepare the pull request" }).click();
     await expect(panel.getByRole("alert")).toHaveText("Changing the product needs Claude Code on this computer.");
     await panel.getByRole("button", { name: "Let it go" }).click();
     await expect(panel).toBeHidden({ timeout: 5000 });

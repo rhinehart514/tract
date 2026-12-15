@@ -25,7 +25,7 @@ export const createBoard = (fileOf: (product: string) => Promise<string>): Board
       doc.briefs[nodeId] = { text: text.trim() || was?.text || "", ...(step ? { next: step, ...(adopted ? { adopted } : {}) } : {}), by: agent, at: new Date().toISOString() };
     });
     const b = d.briefs[nodeId];
-    if (!b) throw new GtmError("The brief wasn't saved.", 500);
+    if (!b) throw new GtmError("The brief wasn't saved. Try again.", 500);
     return { nodeId, text: b.text, next: b.next, adopted: b.adopted, agent: b.by, at: b.at };
   },
   async adopt(product, nodeId) {

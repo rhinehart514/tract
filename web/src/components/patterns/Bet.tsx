@@ -27,7 +27,7 @@ export { targetOf };
 
 
 // The tone a pace verdict reads in: behind warns, passed and ahead go green, the rest stay quiet.
-export const paceTone = (v: PaceVerdict | undefined): string => (v === "behind" || v === "over" ? "text-warning" : v === "passed" || v === "ahead" ? "text-success" : "text-muted-foreground");
+export const paceTone = (v: PaceVerdict | undefined): string => (v === "behind" || v === "over" ? "text-warning-ink" : v === "passed" || v === "ahead" ? "text-success-ink" : "text-muted-foreground");
 
 // The bet's own look: a line toward its target, ending on its date. The count steps up from the
 // test's start to today (ink, ending on a dot); a dashed line shows the straight way to the target;
@@ -65,7 +65,7 @@ export function BetLine({ tally, n, of, start, by, likely = null, checkpoint = n
   const ended = !by || by <= today;
   return (
     <div ref={box} className={className}>
-      <svg viewBox={`0 0 ${width} ${height}`} width="100%" height={height} className="block overflow-visible" aria-hidden="true">
+      <svg viewBox={`0 0 ${width} ${height}`} width="100%" height={height} className="block overflow-visible rtl:-scale-x-100" aria-hidden="true">
         <line x1={pad} y1={y(0)} x2={width - pad} y2={y(0)} className="stroke-border" strokeWidth={1} />
         {of && by && <line x1={pad} y1={y(0)} x2={x(by)} y2={y(of)} className="stroke-muted-foreground/35" strokeWidth={1.25} strokeDasharray="3 3" />}
         {likely && by && !ended && <polygon points={`${x(today)},${y(n)} ${x(by)},${y(likely[0])} ${x(by)},${y(likely[1])}`} className="fill-muted-foreground/10" />}
@@ -130,7 +130,7 @@ export function Ring({ value, size = 28, stroke = 3, tone = "ink", children, lab
     <span className="relative inline-grid shrink-0 place-items-center" style={{ width: size, height: size }} role={label ? "img" : undefined} aria-label={label}>
       <svg width={size} height={size} className="-rotate-90" aria-hidden="true">
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} className="stroke-border" />
-        {v > 0 && <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} strokeLinecap="round" strokeDasharray={`${c * v} ${c}`} className={cn("transition-[stroke-dasharray] duration-500 ease-out", tone === "dead" ? "stroke-destructive" : "stroke-foreground")} />}
+        {v > 0 && <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} strokeLinecap="round" strokeDasharray={`${c * v} ${c}`} className={cn("transition-[stroke-dasharray] duration-200 ease-out", tone === "dead" ? "stroke-destructive" : "stroke-foreground")} />}
       </svg>
       {children && <span className="absolute inset-0 grid place-items-center">{children}</span>}
     </span>
@@ -198,7 +198,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
     ? [{ id: "back", label: "Bring it back", sub: "Test it again from today", key: "B", run: () => call("testing", "Brought back.") }]
     : [
         { id: "scale", label: "Keep and scale", sub: "Make this the GTM you push", key: "K", run: () => call("scaling", "Passed the test.") },
-        { id: "longer", label: "Test longer", sub: "Add 14 days, same stop rule", key: "T", run: longer },
+        { id: "longer", label: "Test longer", sub: "Add 14 days, same pass mark", key: "T", run: longer },
         { id: "kill", label: "Kill it", sub: "Say why; the board stays as a record", key: "X", run: () => setKilling(true) },
       ];
   // The test is over short of its number: the stop rule says kill, so that's the one to press.
@@ -225,7 +225,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
   // A bet that counts itself (Tract's own results, a granted tool) stands at 0 instead.
   const self = countsItself(proposal, typed.binding);
   const sourceWords = auto ? `Counting ${auto.label.toLowerCase()} from ${auto.source}, live` : byRef ? byRef.says : bet.count?.on ? `You counted it ${monthDay(bet.count.on)}` : self ? "Counting itself. Nothing has come back yet" : proposal && !bet.binding ? "Or by hand:" : "Nothing counts it yet";
-  const stop = bet.test?.pass ? `Stop if fewer than ${bet.test.pass}${bet.test.by ? ` by ${monthDay(bet.test.by)}` : ""}.` : "No stop rule yet. Write one.";
+  const stop = bet.test?.pass ? `Passes at ${bet.test.pass}${bet.test.by ? ` by ${monthDay(bet.test.by)}` : ""}; fewer, and it stops.` : "No pass mark yet. Write one.";
   // Nothing has ever counted it: no number to lead with, no line to draw, no chance to give.
   const never = !dead && !auto && !byRef && !bet.count && !bet.tally?.length && !self;
   const lineShown = Boolean(of && bet.test?.by && !dead && !never);
@@ -241,7 +241,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
                 Killed
               </span>
             ) : (
-              days !== null && <span className={cn("tabular-nums", days <= 7 && "font-medium text-warning")}>{dueWords(days)}</span>
+              days !== null && <span className={cn("tabular-nums", days <= 7 && "font-medium text-warning-ink")}>{dueWords(days)}</span>
             )}
           </div>
           <button type="button" onClick={onEdit} className="-mx-1 block w-[calc(100%+0.5rem)] space-y-0.5 rounded-item px-1 py-0.5 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-selection">
@@ -387,7 +387,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
               </p>
             )}
             {checkpoint && (
-              <p className={cn("flex items-start gap-2 text-xs leading-relaxed", checkpoint.state === "missed" ? "text-warning" : "text-muted-foreground")}>
+              <p className={cn("flex items-start gap-2 text-xs leading-relaxed", checkpoint.state === "missed" ? "text-warning-ink" : "text-muted-foreground")}>
                 <span className={cn("mt-[5px] size-1.5 shrink-0 rounded-full", checkpoint.state === "missed" ? "bg-warning" : "ring-1 ring-muted-foreground")} aria-hidden="true" />
                 {checkpointWords(checkpoint)}
               </p>
@@ -431,7 +431,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
                   <span className="block text-sm font-medium">{o.label}</span>
                   <span className={cn("block text-xs", i === 0 && due ? "text-background/65" : "text-muted-foreground")}>{o.sub}</span>
                 </span>
-                <kbd className={cn("grid size-5 place-items-center rounded-[5px] font-mono text-xs ring-1 max-lg:hidden", i === 0 && due ? "text-background/70 ring-background/30" : "text-muted-foreground ring-border")}>{o.key}</kbd>
+                <kbd className={cn("grid size-5 place-items-center rounded-item font-mono text-xs ring-1 max-lg:hidden", i === 0 && due ? "text-background/70 ring-background/30" : "text-muted-foreground ring-border")}>{o.key}</kbd>
               </button>
             ))}
           </div>
@@ -470,7 +470,7 @@ function Binding({ bet, proposal, counted, busy, onSave }: { bet: Bet; proposal:
             Change
           </button>
         </p>
-        {waiting && bet.binding.from !== "you" && <p className="font-medium text-warning">To start counting: {waiting}.</p>}
+        {waiting && bet.binding.from !== "you" && <p className="font-medium text-warning-ink">To start counting: {waiting}.</p>}
       </div>
     );
   }
@@ -480,7 +480,7 @@ function Binding({ bet, proposal, counted, busy, onSave }: { bet: Bet; proposal:
   if (counted && proposal.step) return null;
   const p = proposal.binding;
   const products = "products" in p.what;
-  const where = products ? "from every product's results by ref" : p.from === "you" ? "counted by hand" : p.from ? `from ${p.from}` : "from any tool that reports it";
+  const where = products ? "from every product's results, through your links" : p.from === "you" ? "counted by hand" : p.from ? `from ${p.from}` : "from any tool that reports it";
   // Nothing to accept: it already counts itself. Say how, and keep counting by hand one click away.
   if (countsItself(proposal))
     return (

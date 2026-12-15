@@ -17,7 +17,7 @@
   --surface: #f7f8fa;
   --foreground: #111214;
   --muted: #f0f1f4;
-  --muted-foreground: #6b6f76;
+  --muted-foreground: #5f636a;
   --border: #e3e5e9;
   --ring: #3a3d42;
   --primary: #111214;
@@ -33,6 +33,15 @@
   --destructive: oklch(0.55 0.18 25);
   --success: oklch(0.55 0.12 155);
   --warning: oklch(0.62 0.12 70);
+  /* Status and selection colours as text: the same hue, dark enough to read on every surface
+     (4.5:1 or more on white, surface, muted, canvas and the 16% section tints). The plain token
+     stays for dots, fills and rings. Destructive ink also reads on its own 15–25% fill. */
+  --destructive-ink: oklch(0.48 0.18 25);
+  --warning-ink: oklch(0.5 0.12 70);
+  --success-ink: oklch(0.48 0.11 155);
+  --selection-ink: oklch(0.48 0.17 262);
+  /* The edge of a field or switch you type in or flip: 3:1 on white. */
+  --control-edge: #7c8087;
   /* Cards on the canvas sit on a soft shadow, like objects on a design canvas. */
   --lift-card: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 24px -10px rgb(0 0 0 / 0.14);
   /* Menus, sheets and panels that float over the canvas. */
@@ -68,6 +77,15 @@
   --color-destructive: var(--destructive);
   --color-success: var(--success);
   --color-warning: var(--warning);
+  --color-destructive-ink: var(--destructive-ink);
+  --color-warning-ink: var(--warning-ink);
+  --color-success-ink: var(--success-ink);
+  --color-selection-ink: var(--selection-ink);
+  --color-control-edge: var(--control-edge);
+  /* One curve for everything that eases out (menus, popovers, sheets, toasts, fit). */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  /* Every `transition` utility without its own curve uses it too. */
+  --default-transition-timing-function: var(--ease-out);
   --shadow-float: var(--lift-float);
   /* Radius scale, one rule: what you can pick up or that floats (a card on the board, the bar,
      the editor, a panel above the bar, a sheet section) is `panel`; what sits inside one
@@ -100,14 +118,16 @@
   html, body, #root { height: 100%; }
   body { background: var(--background); color: var(--foreground); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
   *, ::before, ::after { border-color: var(--border); }
+  /* Reduced motion: nothing moves, scales, pulses or scrolls smoothly; fades stay, short. */
   @media (prefers-reduced-motion: reduce) {
-    *, ::before, ::after { transition-duration: 0ms !important; }
+    *, ::before, ::after { animation: none !important; scroll-behavior: auto !important; transition-property: opacity, color, background-color, border-color, box-shadow, outline-color, text-decoration-color, fill, stroke !important; transition-duration: 100ms !important; }
+    [data-starting-style], [data-ending-style] { scale: none !important; translate: none !important; transform: none !important; }
   }
   ::selection { background: color-mix(in oklch, var(--primary) 35%, transparent); }
 }
 
 /* An empty blank in a fill-in sentence says what goes there. */
-.blank:empty::before { content: attr(data-placeholder); color: var(--muted-foreground); opacity: 0.6; font-style: italic; }
+.blank:empty::before { content: attr(data-placeholder); color: var(--muted-foreground); font-style: italic; }
 .blank:empty { text-decoration-style: dashed; }
 
 /* The canvas fills the middle pane; a faint dot grid says it can be moved around. */
@@ -115,3 +135,15 @@
 
 /* Motion lives in the components (the motion package): cards glide into lanes, the editor
    grows from its card, the queue slides. Reduced motion turns transforms off there too. */
+
+/* Windows high contrast drops box-shadows and rings, so edges and focus are drawn with real
+   outlines. Unlayered on purpose: `outline-hidden` utilities must not win here (Tailwind's
+   outline-hidden already shows a transparent outline in forced colours; this makes it visible). */
+@media (forced-colors: active) {
+  [class*="ring-1"], [class*="shadow-card"], [class*="shadow-float"], button, input, textarea, select, [role="switch"] { outline: 1px solid CanvasText; outline-offset: -1px; }
+  /* A ring-1 inside a button already sits inside the button's own edge: one line, not two. */
+  button [class*="ring-1"] { outline: none; }
+  :focus-visible { outline: 2px solid Highlight !important; outline-offset: 2px !important; }
+  /* What's picked (Today or Board, the open GTM, a pressed toggle) shows without its fill colour. */
+  [role="radio"][aria-checked="true"], [aria-pressed="true"], [aria-current="page"], [aria-selected="true"] { background: SelectedItem; color: SelectedItemText; forced-color-adjust: none; }
+}

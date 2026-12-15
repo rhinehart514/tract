@@ -81,8 +81,9 @@ export function BetWidget({ ws, selected, verbs }: { ws: Workspace; selected: bo
   const uncounted = ws.waiting.some((x) => x.id === "count") || count === null;
   const left = daysTo(bet.test?.by ?? "");
   const weekly = perOf({ pass: bet.test?.pass, primary: bet.primary, binding: bet.binding }).per === "week";
+  // One status word with the bet's card on the board: "not counted" until a count comes in.
   return (
-    <Widget tag={`Bet · ${bet.stage}`} warn={uncounted} selected={selected} verbs={verbs}>
+    <Widget tag={uncounted ? "Bet · not counted" : `Bet · ${bet.stage === "testing" ? "counting" : bet.stage}`} warn={uncounted} selected={selected} verbs={verbs}>
       <p className="line-clamp-2 text-sm font-medium text-foreground">{bet.says}</p>
       <div className="flex items-baseline gap-2">
         <Big n={uncounted ? "—" : count} unit={of ? `/ ${of}${weekly ? " a week" : ""}` : undefined} />
@@ -124,11 +125,11 @@ export function FactsWidget({ claims, selected, verbs }: { claims: Claim[]; sele
     <Widget tag="Facts" warn={open > 0} selected={selected} verbs={verbs}>
       <Big n={claims.length} unit={claims.length === 1 ? "fact" : "facts"} />
       <p className="flex gap-2.5 text-sm tabular-nums">
-        <span className="text-success">
+        <span className="text-success-ink">
           {proven} <span className="text-muted-foreground">proven</span>
         </span>
         {open > 0 && (
-          <span className="text-warning">
+          <span className="text-warning-ink">
             {open} <span className="text-muted-foreground">to check</span>
           </span>
         )}

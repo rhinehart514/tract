@@ -76,8 +76,8 @@ function Row({ c, busy, onToggle, product, onChanged }: { c: Connector; busy: bo
     <li>
       <div className="flex items-center gap-3 px-4 py-2.5">
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium text-foreground">{c.label}</span>
-          <span className={cn("block truncate text-xs empty:hidden", c.status === "failed" ? "text-destructive" : "text-muted-foreground")}>
+          <span className="block text-sm font-medium break-words text-foreground">{c.label}</span>
+          <span className={cn("block text-xs text-pretty break-words empty:hidden", c.status === "failed" ? "text-destructive" : "text-muted-foreground")}>
             {noteOf(c)}
             {c.on && usable && product && (
               <>
@@ -183,7 +183,7 @@ export function ConnectorsView({ product, productName, onChanged }: { product: s
                 Add a tool <ArrowUpRight />
               </Button>
               <Button size="sm" variant="ghost" className="-mr-2" onClick={() => recheck.mutate()} disabled={loading}>
-                <RotateCw className={cn(loading && "animate-spin")} /> Check again
+                <RotateCw className={cn(loading && "animate-spin")} aria-hidden="true" /> {loading ? "Checking…" : "Check again"}
               </Button>
             </div>
           </>

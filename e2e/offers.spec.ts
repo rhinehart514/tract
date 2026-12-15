@@ -53,7 +53,7 @@ test("Compare shows each GTM's offer, and changes one in place", async ({ page }
   await expect.poll(() => fileHas("name: Solo developers"), { timeout: 5000 }).toBe(true);
 
   if (await page.getByRole("region", { name: "GTMs" }).isVisible()) await page.keyboard.press("Escape");
-  await command(page, "Compare branches");
+  await command(page, "Compare GTMs");
   const compare = page.getByRole("dialog", { name: /^Compare main and 1 branch/ });
   const solo = compare.getByRole("region", { name: "Solo developers" });
   await expect(solo.getByText("The product's offer")).toBeVisible();
@@ -82,7 +82,7 @@ test("a promise branch that pins main's buyers says only its promise is its own"
     await gtm.truth.setGtmOffer("strelva", id, { message: "Know by morning which client site broke.", ...(subjects.length ? { audiences: subjects } : {}) });
     expect((await gtm.truth.pages("strelva")).pages.find((p) => p.id === id)?.offer.own).toEqual(["promise", "audiences"]);
     await page.reload();
-    await command(page, "Compare branches");
+    await command(page, "Compare GTMs");
     const compare = page.getByRole("dialog", { name: /^Compare main and 1 branch/ });
     const branch = compare.getByRole("region", { name: "Know by morning" });
     await expect(branch.getByText("Its own promise", { exact: true })).toBeVisible();

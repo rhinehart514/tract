@@ -51,7 +51,7 @@ export const RESULTS_TOOLS = ["record_outcome", "get_outcomes"];
 
 // The read and propose tools an agent needs for the board. Nothing that sends. begin_run only
 // names the run the agent's writes are grouped under.
-const TOOLS = ["begin_run", "get_architecture", "get_offer", "get_signals", "get_coherence_alerts", "propose_architecture", "link_evidence", "add_signal", "record_reading", "write_brief", "get_assets", "get_shipped", "suggest_asset", "propose_fact_change", "propose_code_change", "resolve_agent_request", "get_openings", "comment_on_board", "group_notes", "draw_line", "arrange_board", "show_working"];
+const TOOLS = ["begin_run", "get_architecture", "get_offer", "get_signals", "get_coherence_alerts", "propose_architecture", "link_evidence", "add_signal", "record_reading", "write_brief", "get_assets", "get_shipped", "suggest_asset", "propose_fact_change", "propose_code_change", "resolve_agent_request", "get_openings", "comment_on_board", "group_notes", "draw_line", "arrange_board", "show_working", "get_communities", "record_community_rule"];
 // The only tools a start needs: read the repo, write the draft, propose the board, branch from main.
 // Branching writes drafts only: a branch's prediction, and anything that reaches a person, stay the person's.
 export const START_TOOLS = ["list_products", "get_portfolio", "start_product", "get_architecture", "propose_architecture", "branch_from_main"];
@@ -197,10 +197,10 @@ const toolsNote = (open: Discovered[]): string[] =>
 
 // How a run finds people: Tract's own readers first, the open web only for what they don't cover.
 export const FIND_STEPS = [
-  `To find people (who's asking, where they talk, what a rival says), start with ${FIND_PEOPLE}: Tract itself searches Hacker News, GitHub issues and discussions, Bluesky and Reddit, and returns posts from the last ${RECENT_DAYS} days with their link, day, author and words, leaving out the ones already saved. Pass phrases: four to six short ones, each a different way someone with the problem would post about it, in the first person and their own words ("my tenant paid late again", "chasing rent every month"), from the board's audience cards and the promise in get_offer, never the product's own words; rivals: the competitor cards' names; subreddits: two to five where they ask (Reddit is only read there unless the person set up a Reddit app). Keep github in sources only for a product developers use: elsewhere it finds people building the product, not buying it. Keep going until you have saved ${FIND_WANT} people or three searches in a row bring no one who fits (a post marked "saved already" that fits counts: save it with your card and it is pinned there too): each new search uses phrasings you haven't tried, other subreddits, or a rival's name.`,
+  `To find people (who's asking, where they talk, what a rival says), start with ${FIND_PEOPLE}: Tract itself searches Hacker News, GitHub issues and discussions, Bluesky and Reddit, and returns posts from the last ${RECENT_DAYS} days with their link, day, author and words, leaving out the ones already saved. Pass phrases: four to six short ones, each a different way someone with the problem would post about it, in the first person and their own words ("my tenant paid late again", "chasing rent every month"), from the board's audience cards and the promise in get_offer, never the product's own words; rivals: the competitor cards' names; subreddits: two to five where they ask (Reddit is only read there unless the person set up a Reddit app). Keep github in sources only for a product developers use: elsewhere it finds people building the product, not buying it. Keep going until you have saved the number the request asks for (${FIND_WANT} when it names none) or three searches in a row bring no one who fits (a post marked "saved already" that fits counts: save it with your card and it is pinned there too): each new search uses phrasings you haven't tried, other subreddits, or a rival's name.`,
   `Read a post with ${FIND_READ} (any of those links) only when its words in the search don't show the problem plainly; when they do, save it straight away. WebFetch can't open reddit.com: use ${FIND_READ}, or mcp__${REDDIT_SERVER}__search to search one subreddit with other words. Use WebSearch and WebFetch for places these don't cover (forums, communities, a rival's page). Never ask the person to paste links.`,
   `Record each real person who has the problem with add_signal, kind person (community for a place), before any draft: their words quoted (one line at most), source_url the post's link, source_name the place (Hacker News, r/name, Bluesky, owner/repo), why_now starting with the post's day and saying what you couldn't confirm, and themes. Save a likely fit even if one detail is unconfirmed: the person drops rows that don't belong. Reuse the same theme words for the same need, so finds about one thing land together. Prefer posts from the last ${RECENT_DAYS} days and skip anything older: an answer to an old thread reaches nobody. Skip bots, companies announcing things, and people selling their own tool.`,
-  "If the search's Sources lines say Reddit couldn't be reached or was read from an archive, or a source was skipped, say so in your answer in one short sentence with how to turn it on.",
+  "If the search's Sources lines say Reddit couldn't be reached or was read from an archive, or a source was skipped, say so in your answer in one short sentence in plain words, like \"Reddit is read from a public archive a few hours behind; the Reddit setup steps in Tract's docs make it live.\" Never name settings files, environment variables or commands in your answer.",
 ];
 
 export const promptFor = (r: AgentRequest, earlier: AgentRequest[], open: Discovered[]): string =>
@@ -222,12 +222,12 @@ export const promptFor = (r: AgentRequest, earlier: AgentRequest[], open: Discov
     "If they asked a question, or only to pull data, just answer it and don't change the board.",
     'If they asked why something matters or to explain the strategy, also save your read with write_brief (the node id, or "" for the whole product): at most three plain sentences on why it matters now and what is weakest.',
     'Only when they asked what to do (next, first, or whether to do something), also call write_brief with `next`: one sentence starting with a verb, on the card they asked about and on "" for the whole product. The app shows it as their next step, so it must agree with your answer. Never set `next` when they asked you to write or draft something.',
-    "Public copy (homepage hero, pricing, a page, a launch post, an onboarding email, the changelog) goes in with suggest_asset: call get_assets first and suggest on the existing asset when there is one, with the card it belongs to. A reply to someone goes in the same way: suggest_asset with kind post or email, replies set to the signal ids it answers, and for an email their address as to. Never put copy into a card's description or perception.",
-    "In anything the person reads, say board (not map), card (not node or block), and suggestion (not branch). Never show ids: name a card by its label, in quotes.",
+    "Public copy (homepage hero, pricing, a page, a launch post, an onboarding email, the changelog) goes in with suggest_asset: call get_assets first and suggest on the existing asset when there is one, with the card it belongs to. A reply to someone goes in the same way: suggest_asset with kind post or email, replies set to the ids of the people it answers, and for an email their address as to. Never put copy into a card's description or perception.",
+    "In anything the person reads, say board (not map), card (not node or block), and suggestion (not branch). Ids are for your tool calls only. Never show ids to the person: name a person by their handle or their words, a card by its label, in quotes.",
     "Put each card in the column it belongs to: who (audience, or competitor for who they'd pick instead), what they want (intent), where they find you (surface, or partner for who could send them), why you (value), how they sign up (conversion, or loop for what brings the next one). A task you'd do, like calls or emails, is not a card: say it in your answer.",
     `When the lever for the bet is the product's own code (a parameter dropped before checkout, a feature only reachable from one page, a missing signup path), don't describe the change in a card: call propose_code_change with a short title, the change (what to change and in which files), why (the bet it serves and the evidence), and the card it serves. Pass request_id ${r.id} and agent "claude". The person starts it; Claude then prepares a pull request they merge.`,
     `When a fact's proof changed or is gone from the code, find where the code says it now and call propose_fact_change with the fact's id, the new proof as path#phrase (words that appear in that file exactly), new wording if the code now says something different, or drop: true if the product no longer does it. Pass request_id ${r.id} and agent "claude". The person accepts it in the app. Pick a phrase that names what the code does and survives small edits: a function, constant or route name, a string the user sees, or a comment. Never a slice of a regular expression or punctuation.`,
-    "If you link proof, use link_evidence with real signal ids from get_signals. Never invent facts, numbers or customers.",
+    "If you link proof, use link_evidence with real ids from get_signals. Never invent facts, numbers or customers.",
     "Finish with your structured answer: `answer` is what the person reads (plain words, at most three short sentences, the answer first; if no board change fits, say why in one sentence), and `changed` lists each change you made, or is empty.",
   ].join("\n");
 
@@ -695,13 +695,13 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
         if (m.subtype === "error_max_turns") return { output: null, error: "It ran out of turns before finishing.", ...spent };
         if (m.subtype === "error_max_structured_output_retries") return { output: null, error: "It couldn't put its answer in the expected shape.", ...spent };
         const said = m.subtype === "success" ? m.result : m.errors.join(" ");
-        return { output: null, error: why("", said, m.subtype), ...spent };
+        return { output: null, error: why("", said), ...spent };
       }
-      return { output: null, error: timedOut ? "The agent took too long and was stopped." : abort.signal.aborted ? "Stopped." : why("", "", "no result"), costUsd: null, durationMs: Date.now() - began, model };
+      return { output: null, error: timedOut ? "The agent took too long and was stopped." : abort.signal.aborted ? "Stopped." : why("", ""), costUsd: null, durationMs: Date.now() - began, model };
     } catch (e) {
       if (timedOut) return { output: null, error: "The agent took too long and was stopped.", costUsd: null, durationMs: Date.now() - began, model };
       if (abort.signal.aborted) return { output: null, error: "Stopped.", costUsd: null, durationMs: Date.now() - began, model };
-      return { output: null, error: why(e instanceof Error ? e.message : String(e), "", "error"), costUsd: null, durationMs: Date.now() - began, model };
+      return { output: null, error: why(e instanceof Error ? e.message : String(e), ""), costUsd: null, durationMs: Date.now() - began, model };
     } finally {
       clearTimeout(timer);
     }
@@ -960,12 +960,12 @@ const notesFor = (dir: string): string => {
 
 // Why an agent run failed, in a line a person can act on: what it said last, else what usually
 // causes that exit, never just a number.
-export const why = (stderr: string, said: string, code: number | string | null): string => {
+export const why = (stderr: string, said: string): string => {
   const last = stderr.trim().split("\n").filter((l) => l.trim()).pop()?.trim() ?? "";
   const line = last || said.trim();
-  if (/api key|unauthori[sz]ed|401|log ?in|authenticat/i.test(line)) return `Claude Code isn't signed in: ${line.slice(0, 200)} Run \`claude\` in a terminal to sign in, then try again.`;
-  if (/credit|quota|rate.?limit|429|overloaded|529/i.test(line)) return `Claude is out of usage or busy: ${line.slice(0, 200)}`;
-  if (/ENOENT|not found|command not found/i.test(line)) return `Claude Code wasn't found: ${line.slice(0, 200)} Run \`tract doctor\`.`;
+  if (/api key|unauthori[sz]ed|401|log ?in|authenticat/i.test(line)) return `Claude Code isn't signed in: ${line.slice(0, 200)} Run claude in a terminal to sign in, then try again.`;
+  if (/credit|quota|rate.?limit|429|overloaded|529/i.test(line)) return `Claude is out of usage or busy: ${line.slice(0, 200)} Try again later.`;
+  if (/ENOENT|not found|command not found/i.test(line)) return `Claude Code wasn't found: ${line.slice(0, 200)} Run tract doctor in a terminal.`;
   if (line) return line.slice(0, 300);
-  return `The agent stopped (exit ${code}) without saying why. Run \`tract doctor\` to check Claude Code and the MCP.`;
+  return "Claude stopped without saying why. Try again. If it stops again, run tract doctor in a terminal.";
 };

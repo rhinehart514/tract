@@ -174,7 +174,7 @@ export const createCodeChanges = (db: Sql, requests: AgentRequests, ports: Chang
   const inFlight = new Map<number, Promise<void>>();
   const get = async (id: number): Promise<CodeChange> => {
     const r = await db.one("select * from code_changes where id = ?", id);
-    if (!r) throw new GtmError(`No change ${id}.`, 404, "unknown_change");
+    if (!r) throw new GtmError("That change is gone. Reload to see the board as it is.", 404, "unknown_change");
     return toChange(r);
   };
   const set = async (id: number, fields: Record<string, Value>): Promise<CodeChange> => {

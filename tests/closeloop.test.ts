@@ -18,7 +18,7 @@ describe("a bet that counts itself", () => {
   });
   it("still asks when a tool has to be granted first", () => {
     const p = proposeBinding({ primary: "Kits sold", test: { by: "2027-02-15", pass: "10 kits sold" } }, ctx([], ["claude.ai Stripe"]));
-    expect(p?.step).toBe("Grant Stripe to Acme");
+    expect(p?.step).toBe("Let Claude read Stripe for Acme");
     expect(countsItself(p)).toBe(false);
   });
   it("defers to a count the person chose", () => {

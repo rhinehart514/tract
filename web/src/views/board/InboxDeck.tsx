@@ -28,7 +28,7 @@ export function InboxDeck({ product, items, bet, actions, onChanged }: { product
     <div className="space-y-3">
       <div className="flex items-center gap-2 px-1">
         <h2 className="flex-1 text-sm font-medium text-muted-foreground">
-          Needs you · {items.length}
+          Waiting on you · {items.length}
         </h2>
         <button type="button" onClick={() => setList((x) => !x)} className="text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
           {list ? "One at a time" : "See all"}
@@ -39,8 +39,8 @@ export function InboxDeck({ product, items, bet, actions, onChanged }: { product
       ) : (
         <>
           <div className="relative">
-            {items.length > 2 && <div aria-hidden="true" className="absolute inset-x-6 -bottom-3 h-8 rounded-[22px] bg-background opacity-50 shadow-card" />}
-            {items.length > 1 && <div aria-hidden="true" className="absolute inset-x-3 -bottom-1.5 h-8 rounded-[22px] bg-background opacity-80 shadow-card" />}
+            {items.length > 2 && <div aria-hidden="true" className="absolute inset-x-6 -bottom-3 h-8 rounded-panel bg-background opacity-50 shadow-card" />}
+            {items.length > 1 && <div aria-hidden="true" className="absolute inset-x-3 -bottom-1.5 h-8 rounded-panel bg-background opacity-80 shadow-card" />}
             <AnimatePresence mode="popLayout" initial={false} custom={dir}>
               <motion.div
                 key={item?.id}
@@ -53,7 +53,7 @@ export function InboxDeck({ product, items, bet, actions, onChanged }: { product
                 animate={{ opacity: 1, x: 0, rotate: 0 }}
                 exit={reduce ? { opacity: 0 } : { opacity: 0, x: -60 * dir, rotate: -3 * dir }}
                 transition={{ type: "spring", stiffness: 420, damping: 36 }}
-                className="relative rounded-[22px] bg-background p-5 shadow-card ring-1 ring-border/60 touch-pan-y"
+                className="relative rounded-panel bg-background p-5 shadow-card ring-1 ring-border/60 touch-pan-y"
               >
                 {item && <Gate flat product={product} items={[item]} bet={bet} onChanged={onChanged} actions={actions} />}
               </motion.div>
@@ -62,13 +62,13 @@ export function InboxDeck({ product, items, bet, actions, onChanged }: { product
           {items.length > 1 && (
             <div className="flex items-center justify-center gap-3 pt-2">
               <Button variant="outline" size="icon" className="size-10" aria-label="Previous" onClick={() => go(-1)}>
-                <ChevronLeft />
+                <ChevronLeft className="rtl:-scale-x-100" />
               </Button>
               <span className="min-w-16 text-center text-sm text-muted-foreground tabular-nums">
                 {i + 1} of {items.length}
               </span>
               <Button variant="outline" size="icon" className="size-10" aria-label="Next" onClick={() => go(1)}>
-                <ChevronRight />
+                <ChevronRight className="rtl:-scale-x-100" />
               </Button>
             </div>
           )}

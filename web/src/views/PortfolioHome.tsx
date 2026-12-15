@@ -25,12 +25,25 @@ import { api } from "@/lib/api";
 import { holdDecision, isHeld, saidOf, useHeld } from "@/lib/held";
 import { keys } from "@/lib/queries";
 import { cn, monthDay, plural } from "@/lib/utils";
+import { unquote } from "@core/claimtext.ts";
 import { fullOf, mainOf, shortOf, vouches } from "./Gate";
 import { PeopleSheet } from "./People";
 
 // How many decisions show before "more": five on a wide screen, three on a phone.
 const SHOWN_WIDE = 5;
+// A group's open button says what it opens, in the group's own words: "48 products: check facts…"
+// shows "Show the 48 products", "2 bets have never been counted" shows "Show the 2 bets".
+const showWords = (d: Decision): string => {
+  const m = /^(\d+) (.+?)(?=:| have| has| to | with| say| shipped| asked| may| waiting| closed| Claude| people| you)/.exec(d.title);
+  return m ? `Show the ${m[1]} ${m[2]}` : `Show all ${d.group?.length ?? ""}`.trim();
+};
 const SHOWN_PHONE = 3;
+
+// A title in quotes whose words already carry their own (“"She found…”) reads in one pair.
+const requote = (t: string): string => {
+  const m = /^\s*[“"](.*?)[”"]?\s*$/s.exec(t);
+  return m && /^\s*[“"]/.test(t) ? `“${unquote(m[1] ?? "")}”` : t;
+};
 
 
 // The chance of passing in a word or two, or what stands in for it. Never a number nothing counted.
@@ -66,7 +79,7 @@ function TowardTarget({ r }: { r: PortfolioRow }) {
   const b = r.bet;
   const of = targetOf(b?.test?.pass);
   const n = countOf(r);
-  if (!b || b.stage === "killed" || !of || !b.test?.by) return <p className="text-xs text-muted-foreground">{b?.stage === "killed" ? "Killed" : !b ? "No bet yet" : "No stop rule yet"}</p>;
+  if (!b || b.stage === "killed" || !of || !b.test?.by) return <p className="text-xs text-muted-foreground">{b?.stage === "killed" ? "Killed" : !b ? "No bet yet" : "No pass mark yet"}</p>;
   return (
     <div className="space-y-1">
       {n === null ? (
@@ -94,13 +107,13 @@ function Measured({ m }: { m: PortfolioRow["measured"] }) {
       <span className="block h-1 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
         <span className="block h-full rounded-full bg-foreground/70" style={{ width: `${(m.n / m.of) * 100}%` }} />
       </span>
-      <p className={cn("text-xs tabular-nums", m.n ? "text-foreground" : "text-muted-foreground")}>{m.n ? `${m.n} of ${m.of} steps` : `None of ${m.of} steps`}</p>
+      <p className={cn("text-xs tabular-nums", m.n ? "text-foreground" : "text-muted-foreground")}>{m.n ? `${m.n} of ${plural(m.of, "step")}` : m.of === 1 ? "Its 1 step isn’t measured yet" : `None of ${m.of} steps`}</p>
     </div>
   );
 }
 
 const resultsOf = (r: PortfolioRow): { line: string; sub: string | null } =>
-  r.results ? { line: r.results, sub: r.pulled ? `Pulled ${monthDay(r.pulled)}` : "By ref" } : r.pulled ? { line: "Nothing came back", sub: `Pulled ${monthDay(r.pulled)}` } : { line: "Not pulled yet", sub: null };
+  r.results ? { line: r.results, sub: r.pulled ? `Pulled ${monthDay(r.pulled)}` : "From your links" } : r.pulled ? { line: "Nothing came back", sub: `Pulled ${monthDay(r.pulled)}` } : { line: "Not pulled yet", sub: null };
 
 export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings }: { products: ProductSummary[]; onOpen: (product: string, act?: string) => void; onStart: () => void; onSettings: () => void }) {
   const wide = useMedia("(min-width: 768px)");
@@ -141,7 +154,11 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
   // No agent can pick up an ask here: a step that only asks Claude opens the item in its Inbox instead.
   const noAgent = query.data?.runner === null;
   // A decision in a few words, the same words its product's Inbox and Start here use; a group keeps its own.
-  const titleOf = (d: Decision) => (d.group ? d.title : shortOf(d, betOf(d.product)));
+  const titleOf = (d: Decision) => requote(d.group ? d.title : shortOf(d, betOf(d.product)));
+  // What shows under the title: an item that vouches for exact words shows them whole, so when the
+  // title already is those words (wrapped, not cut), only its detail follows, never the title twice.
+  const wholeTitle = (d: Decision) => !d.group && vouches(d) && shortOf(d, betOf(d.product)) === d.title;
+  const detailOf = (d: Decision): string | null => (d.group || !vouches(d) ? null : wholeTitle(d) ? d.sub?.trim() || null : fullOf(d));
   // What waits on you in one product: the same items its Inbox lists and its pill counts.
   const waitingIn = (product: string) => flat.filter((d) => d.product === product && !isHeld(held, d.product, d.id)).length;
 
@@ -190,6 +207,9 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
     } else return;
     e.preventDefault();
   });
+  useEffect(() => {
+    document.title = "Portfolio – Tract";
+  }, []);
   // The row under the cursor stays in view as it moves.
   useEffect(() => {
     document.querySelector(`[data-decision="${cursor}"]`)?.scrollIntoView({ block: "nearest" });
@@ -201,20 +221,21 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
   const productCount = rows.length + broken.length;
 
   const header = (
-    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-background px-4 sm:px-6">
+    <header className="flex min-h-14 shrink-0 items-center gap-3 border-b border-border bg-background px-4 py-2 sm:px-6">
       <div className="min-w-0 flex-1">
-        <h1 className="text-sm font-medium text-foreground">Portfolio</h1>
+        <h1 tabIndex={-1} className="truncate text-sm font-medium text-foreground outline-none">Portfolio</h1>
         {!wide && query.data && (
-          <p className="text-xs text-muted-foreground tabular-nums">
-            {count} to decide · {plural(productCount, "product")}
+          <p className="text-xs text-pretty text-muted-foreground tabular-nums">
+            {count} waiting on you<span className="hidden min-[380px]:inline"> · {plural(productCount, "product")}</span>
           </p>
         )}
       </div>
       {query.data?.budget &&
         (budgetDraft === null ? (
           <Tooltip label="One daily budget for every agent run across every product. Click to change it.">
-            <button type="button" onClick={() => setBudgetDraft(String(query.data.budget.daily))} className="text-sm text-muted-foreground tabular-nums outline-none hover:text-foreground focus-visible:underline">
-              ${query.data.budget.spent.toFixed(2)} of ${query.data.budget.daily.toFixed(2)} today
+            <button type="button" onClick={() => setBudgetDraft(String(query.data.budget.daily))} className="shrink-0 text-sm whitespace-nowrap text-muted-foreground tabular-nums outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection rounded-item">
+              ${query.data.budget.spent.toFixed(2)} of ${query.data.budget.daily.toFixed(2)}
+              <span className="hidden sm:inline"> today</span>
             </button>
           </Tooltip>
         ) : (
@@ -270,7 +291,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
       {wide && (
         <div className="space-y-1">
           <h2 id="decide-title" className="text-2xl font-medium tracking-tight text-foreground tabular-nums">
-            {count ? `${plural(count, "thing")} to decide` : "Nothing to decide"}
+            {count ? `${plural(count, "thing")} waiting on you` : "Nothing waits on you"}
           </h2>
           {/* First things first is the order itself; J, K and Enter work without being told. */}
           {!count && <p className="text-sm text-muted-foreground">Every product is clear. New things land here first.</p>}
@@ -278,7 +299,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
       )}
       {!wide && (
         <h2 id="decide-title" className="sr-only">
-          {count} to decide
+          {count} waiting on you
         </h2>
       )}
       {count > 0 && (
@@ -287,7 +308,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
             const main = d.group ? null : mainOf(d, d.product, betOf(d.product), noAgent);
             const on = i === cursor;
             const isOpen = opened.has(d.id);
-            const label = d.group ? (d.batch ? (chosen(d).length === new Set(d.group.map((m) => m.product)).size ? "Set it up for all" : `Set it up for ${plural(chosen(d).length, "product")}`) : isOpen ? "Hide them" : `Show the ${d.group.length}`) : (main?.label ?? "Open");
+            const label = d.group ? (d.batch ? (chosen(d).length === new Set(d.group.map((m) => m.product)).size ? "Set it up for all" : `Set it up for ${plural(chosen(d).length, "product")}`) : isOpen ? "Hide them" : showWords(d)) : (main?.label ?? "Open");
             const button = (
               <Button
                 size={wide ? "sm" : "default"}
@@ -334,10 +355,10 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
                       {d.batch ? (
                         <input type="checkbox" aria-label={`Include ${m.name}`} checked={!leftOut.has(key)} onChange={() => setLeftOut((s) => (s.has(key) ? new Set([...s].filter((x) => x !== key)) : new Set([...s, key])))} className="size-4 accent-foreground" />
                       ) : null}
-                      <button type="button" onClick={() => onOpen(m.product)} className="w-40 shrink-0 truncate text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
+                      <button type="button" onClick={() => onOpen(m.product)} className="w-40 shrink-0 truncate text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection rounded-item">
                         {m.name}
                       </button>
-                      <p className={cn("min-w-0 flex-1 text-sm text-foreground", !vouches(m) && "truncate")}>{vouches(m) ? fullOf(m) : shortOf(m, betOf(m.product))}</p>
+                      <p className={cn("min-w-0 flex-1 text-sm text-foreground", !vouches(m) && "truncate")}>{vouches(m) ? fullOf(m) : requote(shortOf(m, betOf(m.product)))}</p>
                       {!d.batch && (
                         <Button size="sm" variant="ghost" disabled={busy === key} onClick={() => (mm?.run ? (mm.hold ? holdDecision(m.product, m.id, saidOf(mm.label), mm.run, refresh, (e) => setError(e.message)) : run(key, mm.run)) : onOpen(m.product, m.id))}>
                           {mm?.label ?? "Open"}
@@ -355,7 +376,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
               </ul>
             ) : null;
             const showInside = d.batch ? (
-              <button type="button" onClick={() => toggle(d.id)} className="text-sm text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:underline">
+              <button type="button" onClick={() => toggle(d.id)} className="text-sm text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-selection rounded-item">
                 {isOpen ? "Hide the list" : "Choose which"}
               </button>
             ) : null;
@@ -364,13 +385,13 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
                 {d.group ? (
                   <span className="truncate text-sm text-muted-foreground tabular-nums">{d.name}</span>
                 ) : (
-                  <button type="button" onClick={() => onOpen(d.product)} className="truncate text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
+                  <button type="button" onClick={() => onOpen(d.product)} className="truncate text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection rounded-item">
                     {d.name}
                   </button>
                 )}
                 <div className="min-w-0">
-                  <p className="truncate text-base font-medium text-foreground">{titleOf(d)}</p>
-                  {!d.group && vouches(d) && <p className="text-sm text-muted-foreground">{fullOf(d)}</p>}
+                  <p className={cn("text-base font-medium text-foreground", wholeTitle(d) ? "text-pretty break-words" : "truncate")}>{titleOf(d)}</p>
+                  {detailOf(d) && <p className="text-sm text-muted-foreground">{detailOf(d)}</p>}
                   {showInside}
                 </div>
                 {button}
@@ -379,13 +400,13 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
             ) : (
               <li key={`${d.product}/${d.id}`} data-decision={i} aria-current={on ? "true" : undefined} className={cn("space-y-3 rounded-panel bg-background p-4 ring-1", on ? "ring-2 ring-selection" : "ring-border")}>
                 <div className="flex items-baseline gap-2 text-xs text-muted-foreground">
-                  <button type="button" onClick={() => (d.group ? toggle(d.id) : onOpen(d.product))} className="min-w-0 flex-1 truncate text-left outline-none focus-visible:underline">
+                  <button type="button" onClick={() => (d.group ? toggle(d.id) : onOpen(d.product))} className="min-w-0 flex-1 truncate text-left outline-none focus-visible:ring-2 focus-visible:ring-selection rounded-item">
                     {d.name}
                   </button>
                 </div>
                 <div className="space-y-1">
                   <p className="text-base font-medium break-words text-foreground">{titleOf(d)}</p>
-                  {!d.group && vouches(d) && <p className="text-sm text-muted-foreground">{fullOf(d)}</p>}
+                  {detailOf(d) && <p className="text-sm text-muted-foreground">{detailOf(d)}</p>}
                   {showInside}
                 </div>
                 {inside}
@@ -396,7 +417,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
         </ol>
       )}
       {(more > 0 || all) && decisions.length > (wide ? SHOWN_WIDE : SHOWN_PHONE) && (
-        <button type="button" onClick={() => setAll((x) => !x)} className="px-1 text-sm font-medium text-foreground tabular-nums outline-none hover:underline focus-visible:underline">
+        <button type="button" onClick={() => setAll((x) => !x)} className="px-1 text-sm font-medium text-foreground tabular-nums outline-none hover:underline focus-visible:ring-2 focus-visible:ring-selection rounded-item">
           {all ? "Show fewer" : `Show ${more} more`}
         </button>
       )}
@@ -408,6 +429,9 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
     </section>
   );
 
+  // A product whose bet nothing has counted, with no results: its target and results would both be empty.
+  const quiet = (r: PortfolioRow) => (r.uncounted || !r.bet) && !r.results;
+  const anyCounted = rows.some((r) => !quiet(r));
   const table = wide ? (
     <div className="overflow-x-auto rounded-panel bg-background ring-1 ring-border">
       <table className="w-full min-w-4xl text-left text-sm">
@@ -415,9 +439,16 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
           <tr className="border-b border-border">
             <th scope="col" className="px-5 py-3 font-normal">Product</th>
             <th scope="col" className="px-3 py-3 font-normal">Bet</th>
-            <th scope="col" className="px-3 py-3 font-normal">Toward the target</th>
             <th scope="col" className="px-3 py-3 font-normal">Measured</th>
-            <th scope="col" className="px-5 py-3 font-normal">Last results</th>
+            {anyCounted ? (
+              <>
+                {/* Counted rows show how the bet is going; the rest, what's next. */}
+                <th scope="col" className="px-3 py-3 font-normal">Where it stands</th>
+                <th scope="col" className="px-5 py-3 font-normal">Last results</th>
+              </>
+            ) : (
+              <th scope="col" colSpan={2} className="px-3 py-3 font-normal">Next</th>
+            )}
           </tr>
         </thead>
         <tbody className="divide-y divide-border">
@@ -426,21 +457,43 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
             return (
               <tr key={r.product} onClick={() => onOpen(r.product)} className="cursor-pointer align-top transition-colors duration-150 hover:bg-muted/50">
                 <th scope="row" className="px-5 py-4 font-normal whitespace-nowrap">
-                  <button type="button" onClick={(e) => { e.stopPropagation(); onOpen(r.product); }} className="text-left text-sm font-medium text-foreground outline-none hover:underline focus-visible:underline">
+                  <button type="button" onClick={(e) => { e.stopPropagation(); onOpen(r.product); }} className="text-left text-sm font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-selection rounded-item">
                     {r.name}
                   </button>
                   {waitingIn(r.product) > 0 && <span className="block text-xs text-muted-foreground tabular-nums" aria-label={`${waitingIn(r.product)} waiting on you`}>{waitingIn(r.product)} waiting on you</span>}
                   {r.people && (
-                    <button type="button" onClick={(e) => { e.stopPropagation(); setPeople({ product: r.product, name: r.name }); }} className="block text-left text-xs text-muted-foreground tabular-nums outline-none hover:text-foreground hover:underline focus-visible:underline">
+                    <button type="button" onClick={(e) => { e.stopPropagation(); setPeople({ product: r.product, name: r.name }); }} className="block text-left text-xs text-muted-foreground tabular-nums outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-selection rounded-item">
                       {r.people}
                     </button>
                   )}
                 </th>
-                {r.bet ? (
+                {quiet(r) ? (
+                  // Nothing counted yet: the target and the results would each say so. The row says what's next instead.
+                  <>
+                    <td className="max-w-80 px-3 py-4">
+                      <p className={r.bet?.says ? "text-foreground" : "text-muted-foreground"}>{r.bet?.says || "No bet yet"}</p>
+                      {r.bet?.test?.pass && <p className="text-xs text-muted-foreground">Passes at {r.bet.test.pass}</p>}
+                    </td>
+                    <td className="w-40 px-3 py-4">
+                      <Measured m={r.measured} />
+                    </td>
+                    <td colSpan={2} className="px-3 py-4">
+                      <div className="flex items-start gap-3">
+                        <p className="min-w-0 flex-1 text-pretty text-foreground">{r.next ?? (r.bet?.says ? "Nothing has counted the bet yet" : "Write the bet")}</p>
+                        <Button size="sm" variant="secondary" onClick={(e) => { e.stopPropagation(); onOpen(r.product); }} aria-label={`Open ${r.name}`}>
+                          Open
+                        </Button>
+                      </div>
+                    </td>
+                  </>
+                ) : r.bet ? (
                   <>
                     <td className="max-w-80 px-3 py-4">
                       <p className="text-foreground">{r.bet.says || "No bet yet"}</p>
                       {r.bet.test?.pass && <p className="text-xs text-muted-foreground">Passes at {r.bet.test.pass}</p>}
+                    </td>
+                    <td className="w-40 px-3 py-4">
+                      <Measured m={r.measured} />
                     </td>
                     <td className="w-64 px-3 py-4">
                       <TowardTarget r={r} />
@@ -448,29 +501,35 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
                     </td>
                   </>
                 ) : (
-                  // Said once across the columns it would otherwise repeat in.
-                  <td colSpan={2} className="px-3 py-4 text-muted-foreground">No bet yet</td>
+                  <>
+                    <td className="px-3 py-4 text-muted-foreground">No bet yet</td>
+                    <td className="w-40 px-3 py-4">
+                      <Measured m={r.measured} />
+                    </td>
+                    <td className="px-3 py-4" />
+                  </>
                 )}
-                <td className="w-40 px-3 py-4">
-                  <Measured m={r.measured} />
-                </td>
-                <td className="px-5 py-4 whitespace-nowrap">
-                  <p className={res.line === "Not pulled yet" || res.line === "Nothing came back" ? "text-muted-foreground" : "text-foreground"}>{res.line}</p>
-                  {res.sub && <p className="text-xs text-muted-foreground">{res.sub}</p>}
-                </td>
+                {!quiet(r) && (
+                  <>
+                    <td className="px-5 py-4 whitespace-nowrap">
+                      <p className={res.line === "Not pulled yet" || res.line === "Nothing came back" ? "text-muted-foreground" : "text-foreground"}>{res.line}</p>
+                      {res.sub && <p className="text-xs text-muted-foreground">{res.sub}</p>}
+                    </td>
+                  </>
+                )}
               </tr>
             );
           })}
           {broken.map((p) => (
             <tr key={p.id} onClick={() => onOpen(p.id)} className="cursor-pointer align-top hover:bg-muted/50">
               <th scope="row" className="px-5 py-4 font-normal">
-                <button type="button" onClick={(e) => { e.stopPropagation(); onOpen(p.id); }} className="text-left text-sm font-medium text-foreground outline-none hover:underline focus-visible:underline">
+                <button type="button" onClick={(e) => { e.stopPropagation(); onOpen(p.id); }} className="text-left text-sm font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-selection rounded-item">
                   {p.name}
                 </button>
               </th>
               <td colSpan={4} className="px-3 py-4 text-muted-foreground">
                 <span className="inline-flex items-center gap-1.5">
-                  <FileX className="size-3.5 text-warning" aria-hidden="true" />
+                  <FileX className="size-3.5 text-warning-ink" aria-hidden="true" />
                   {p.missing ? "Its .tract file is gone. Open it to bring it back." : `Can't read its file: ${p.problem ?? ""}`}
                 </span>
               </td>
@@ -483,7 +542,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
     <ul aria-label="Products" className="divide-y divide-border overflow-hidden rounded-panel bg-background ring-1 ring-border">
       {rows.map((r) => (
         <li key={r.product}>
-          <button type="button" onClick={() => onOpen(r.product)} className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-muted/50 focus-visible:bg-muted">
+          <button type="button" onClick={() => onOpen(r.product)} className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-muted/50 focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-selection">
             <span className="min-w-0 flex-1">
               <span className="block truncate text-base text-foreground">{r.name}</span>
               {waitingIn(r.product) > 0 && <span className="block text-xs text-muted-foreground tabular-nums">{waitingIn(r.product)} waiting on you</span>}
@@ -492,7 +551,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
             <span className="shrink-0 text-sm text-foreground">{chanceOf(r)}</span>
           </button>
           {r.people && (
-            <button type="button" onClick={() => setPeople({ product: r.product, name: r.name })} className="-mt-2 block w-full px-4 pb-3 text-left text-xs text-muted-foreground tabular-nums outline-none hover:text-foreground focus-visible:bg-muted">
+            <button type="button" onClick={() => setPeople({ product: r.product, name: r.name })} className="-mt-2 block w-full px-4 pb-3 text-left text-xs text-muted-foreground tabular-nums outline-none hover:text-foreground focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-selection">
               {r.people}
             </button>
           )}
@@ -500,12 +559,12 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
       ))}
       {broken.map((p) => (
         <li key={p.id}>
-          <button type="button" onClick={() => onOpen(p.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-muted/50 focus-visible:bg-muted">
+          <button type="button" onClick={() => onOpen(p.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-muted/50 focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-selection">
             <span className="min-w-0 flex-1">
               <span className="block truncate text-base text-foreground">{p.name}</span>
               <span className="block truncate text-sm text-muted-foreground">{p.missing ? "Its file is gone" : "Can't read its file"}</span>
             </span>
-            <FileX className="size-4 shrink-0 text-warning" aria-label="Lost its file" />
+            <FileX className="size-4 shrink-0 text-warning-ink" aria-label="Lost its file" />
           </button>
         </li>
       ))}

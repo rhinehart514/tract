@@ -30,10 +30,10 @@ const offer = (who: string, price: string) => ({ promise: "Every site checked ni
 describe("a branch's prediction to start from", () => {
   const now = new Date(2026, 11, 8);
   it("predicts payments when the branch has a price, judged two weeks out", () => {
-    expect(suggestPrediction(offer("Landlord with 2-10 units, who chase rent", "$19 a month"), now)).toEqual({ says: "Landlords pay $19 a month: 6 of 20 reply, 2 pay", test: { by: "2026-12-22", pass: "2 paying landlords" } });
+    expect(suggestPrediction(offer("Landlord with 2-10 units, who chase rent", "$19 a month"), now)).toEqual({ says: "Landlords pay $19 a month: 6 of 20 reply", test: { by: "2026-12-22", pass: "2 paying landlords" } });
   });
   it("predicts at the branch's own price, not the one main's offer line names", () => {
-    expect(suggestPrediction({ ...offer("Landlords", "$5 a month"), offer: "Reminders for $12 a month" }, now)?.says).toBe("Landlords pay $5 a month: 6 of 20 reply, 2 pay");
+    expect(suggestPrediction({ ...offer("Landlords", "$5 a month"), offer: "Reminders for $12 a month" }, now)?.says).toBe("Landlords pay $5 a month: 6 of 20 reply");
   });
   it("predicts replies without a price, and nothing without a buyer", () => {
     expect(suggestPrediction(offer("Agency owners", "Free"), now)).toEqual({ says: "Agency owners say they need this: 6 of 20 reply", test: { by: "2026-12-22", pass: "6 replies from agency owners" } });
@@ -160,10 +160,10 @@ describe("branching from main in the .tract file", () => {
     const dir = bareRepo();
     const { product } = (await call(gtm, "start_product", { dir, ...DRAFT })) as { product: string };
     await call(gtm, "branch_from_main", { product, ...BRANCHES[2] });
-    await gtm.truth.writePrediction(product, "at-19", { says: "Agencies pay $19 a month: 6 of 20 reply, 2 pay", test: { by: "2026-12-22", pass: "2 paying agencies" } });
+    await gtm.truth.writePrediction(product, "at-19", { says: "Agencies pay $19 a month: 6 of 20 reply", test: { by: "2026-12-22", pass: "2 paying agencies" } });
     const { pages, page } = await gtm.truth.pages(product);
     expect(page).toBe("main");
-    expect(pages.find((p) => p.id === "at-19")?.bet).toMatchObject({ says: "Agencies pay $19 a month: 6 of 20 reply, 2 pay", pass: "2 paying agencies", by: "2026-12-22", stage: "testing" });
+    expect(pages.find((p) => p.id === "at-19")?.bet).toMatchObject({ says: "Agencies pay $19 a month: 6 of 20 reply", pass: "2 paying agencies", by: "2026-12-22", stage: "testing" });
     expect(pages.find((p) => p.id === "main")?.bet).toBeNull();
     expect(readDoc(join(dir, "tidy.tract")).pages.find((p) => p.id === "at-19")?.bet?.test).toEqual({ by: "2026-12-22", pass: "2 paying agencies" });
   });

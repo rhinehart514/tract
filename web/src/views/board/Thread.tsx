@@ -12,6 +12,8 @@ import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AgentRequest, AgentRun, Architecture, BoardChange } from "@core/types.ts";
 import { ConnectAgent } from "@/components/patterns/ConnectAgent";
+import { Button } from "@/components/ui/button";
+import { Tooltip } from "@/components/ui/tooltip";
 import { ago, api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { costOf } from "../AgentThread";
@@ -23,6 +25,28 @@ import { areaOf } from "@core/shapes.ts";
 export interface Suggestion {
   id: string;
   label: string;
+  // The one thing Tract already knows comes next: shown as a step to take, not a question to ask.
+  next?: boolean;
+}
+
+// An answer's first sentence leads, bold: what it did. The rest is how, shown under it on the newest
+// answer and folded behind More on the ones before, so the thread reads as what happened.
+function AnswerText({ text, folded }: { text: string; folded: boolean }) {
+  const [open, setOpen] = useState(false);
+  const m = /^([\s\S]*?[.!?])(\s+[\s\S]+)$/.exec(text.trim());
+  const lead = m?.[1] ?? text.trim();
+  const rest = m?.[2]?.trim() ?? "";
+  return (
+    <div className="max-w-[65ch] space-y-1.5">
+      <p className="font-medium text-pretty whitespace-pre-wrap">{lead}</p>
+      {rest && (!folded || open) && <p className="whitespace-pre-wrap">{rest}</p>}
+      {rest && folded && (
+        <button type="button" aria-expanded={open} aria-label={open ? "Less of this answer" : "More of this answer"} onClick={() => setOpen(!open)} className="rounded-item text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
+          {open ? "Less" : "More"}
+        </button>
+      )}
+    </div>
+  );
 }
 
 // What you just sent, shown the moment you press Enter, before the server has filed it.
@@ -46,8 +70,20 @@ const iconOf = (id: string): LucideIcon => ICONS[id] ?? (id.startsWith("wait:") 
 
 const sqlMs = (s: string) => Date.parse(s.includes("T") ? s : `${s.replace(" ", "T")}Z`);
 const DAY = 24 * 60 * 60 * 1000;
-// The agent's answer, without the "Proposed on branch x:" prefix older answers carry.
-const answerOf = (r: AgentRequest) => r.response.replace(/^Proposed on branch [a-z0-9-]+:\s*/, "");
+// The agent's answer, without the "Proposed on branch x:" prefix older answers carry. Answers from
+// before Claude was told never to show ids still say "signals 34, 37 and 43" and name setup
+// variables: those read as people and as the docs, the way new answers say them.
+const idList = /\bsignals? (\d+(?:,\s*\d+)*(?:,?\s+and\s+\d+)?)/g;
+const setupVars = /(?:(?!\.\s)[^\n])*?\bTRACT_[A-Z_]+(?:(?:,\s*|\s+and\s+)TRACT_[A-Z_]+)*\.?/;
+const answerOf = (r: AgentRequest) =>
+  r.response
+    .replace(/^Proposed on branch [a-z0-9-]+:\s*/, "")
+    .replace(idList, (_m, ids: string) => {
+      const n = ids.split(/,\s*|\s+and\s+/).filter(Boolean).length;
+      return n === 1 ? "one person" : `${n} people`;
+    })
+    .replace(setupVars, (m) => `${/^\s*/.exec(m)?.[0] ?? ""}${/reddit/i.test(m) ? "The Reddit setup steps in Tract's docs make it live." : "Tract's docs say how to set it up."}`)
+    .replace(/\bdraft (\d+(?:,\s*\d+)+,?\s+and\s+\d+)\b/g, (_m, ids: string) => `draft for ${ids.split(/,\s*|\s+and\s+/).length} people`);
 const whoOf = (agent: string) => (!agent || agent === "agent" || agent === "claude" ? "Claude" : agent);
 
 // What a run (or one change with no run) did to the board.
@@ -111,7 +147,7 @@ type Entry = { at: number; key: string } & ({ kind: "ask"; r: AgentRequest; run:
 // A quiet text button, the thread's only kind.
 function Act({ onClick, disabled, strong, children }: { onClick: () => void; disabled?: boolean; strong?: boolean; children: React.ReactNode }) {
   return (
-    <button type="button" disabled={disabled} onClick={onClick} className={cn("-mx-1 flex items-center gap-1 rounded-[6px] px-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-50", strong ? "font-medium text-foreground hover:bg-muted" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
+    <button type="button" disabled={disabled} onClick={onClick} className={cn("-mx-1 flex items-center gap-1 rounded-item px-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-50", strong ? "font-medium text-foreground hover:bg-muted" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
       {children}
     </button>
   );
@@ -120,8 +156,14 @@ function Act({ onClick, disabled, strong, children }: { onClick: () => void; dis
 // What you said: a soft block on the right, with what it was about.
 function You({ text, on }: { text: string; on: string[] }) {
   return (
-    <div className="ml-auto max-w-[88%] rounded-[14px] rounded-br-[5px] bg-muted px-3 py-2 text-[13px] leading-snug text-foreground">
-      {on.length > 0 && <p className="mb-0.5 truncate text-[11px] text-muted-foreground">On {on.join(", ")}</p>}
+    <div className="ml-auto max-w-[88%] rounded-tile rounded-br-[5px] bg-muted px-3 py-2 text-sm leading-snug text-foreground">
+      {on.length > 0 && (
+        <Tooltip label={`On ${on.join(", ")}`}>
+          <p tabIndex={0} className="mb-0.5 line-clamp-2 rounded-item text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-selection">
+            On {on.join(", ")}
+          </p>
+        </Tooltip>
+      )}
       <p className="whitespace-pre-wrap">{text}</p>
     </div>
   );
@@ -134,13 +176,14 @@ function Agent({ who, at, live, meta, tract, children }: { who: string; at: stri
   return (
     <div className="relative pl-4">
       <span className="absolute top-[17px] bottom-0 left-[3px] w-px bg-border" aria-hidden="true" />
-      <span className={cn("absolute top-[5px] left-0 size-[7px] rounded-full", tract ? "bg-muted-foreground/50" : "bg-claude", live && !tract && "animate-pulse")} aria-hidden="true" />
-      <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+      <span className={cn("absolute top-[5px] left-0 size-[7px] rounded-full", tract ? "bg-muted-foreground/50" : /claude/i.test(who) ? "bg-claude" : "bg-foreground/60", live && !tract && "animate-pulse")} aria-hidden="true" />
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <span className="font-medium text-foreground">{who}</span>
+        {live && !tract && <span className="sr-only">is working now</span>}
         {when && <span className="tabular-nums">{when === "now" ? "just now" : when}</span>}
         {meta && <span className="tabular-nums">· {meta}</span>}
       </p>
-      <div className="mt-1 space-y-1.5 text-[13px] leading-snug text-foreground">{children}</div>
+      <div className="mt-1 space-y-1.5 text-sm leading-snug text-pretty text-foreground">{children}</div>
     </div>
   );
 }
@@ -177,7 +220,7 @@ function Steps({ steps, live, ms }: { steps: string[]; live: boolean; ms: number
   return (
     <div>
       {!live && (
-        <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="-mx-1 flex items-center gap-2 rounded-[8px] px-1 py-0.5 text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
+        <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="-mx-1 flex items-center gap-2 rounded-item px-1 py-0.5 text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
           <Check className="size-3" aria-hidden="true" />
           <span>
             {steps.length} step{steps.length === 1 ? "" : "s"}
@@ -227,7 +270,9 @@ function Receipt({ did, arch, busy, onCard, onKeep, onUndo }: { did: Did; arch: 
   const label = (id: string) => arch.nodes.find((n) => n.id === id)?.label ?? null;
   const n = did.added.length + did.changed.length + did.removed.length + did.moved.length;
   const parts = [did.added.length && `added ${did.added.length}`, did.changed.length && `changed ${did.changed.length}`, did.removed.length && `removed ${did.removed.length}`, did.moved.length && `moved ${did.moved.length}`].filter(Boolean) as string[];
-  const said = parts.length ? `${parts.join(", ")} card${n === 1 ? "" : "s"}`.replace(/^./, (c) => c.toUpperCase()) : did.fallback;
+  // One kind of change: "Added 2 cards". Several: "3 cards: 2 added, 1 changed".
+  const one = parts.length === 1 ? parts[0] : null;
+  const said = !parts.length ? did.fallback : one ? `${one} card${n === 1 ? "" : "s"}`.replace(/^./, (c) => c.toUpperCase()) : `${n} cards: ${parts.map((p) => p.replace(/^(\w+) (\d+)$/, "$2 $1")).join(", ")}`;
   const shown = [...did.added, ...did.changed, ...did.moved].filter((id, i, all) => all.indexOf(id) === i && label(id));
   return (
     <div aria-label="What it changed" className="space-y-1.5">
@@ -254,15 +299,15 @@ function Receipt({ did, arch, busy, onCard, onKeep, onUndo }: { did: Did; arch: 
             const what = did.added.includes(id) ? "added" : did.changed.includes(id) ? "changed" : "moved";
             return (
               <li key={id}>
-                <button type="button" onClick={() => onCard([id])} className="flex w-full items-center gap-2 rounded-[8px] px-2 py-1 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-selection">
+                <button type="button" onClick={() => onCard([id])} className="flex w-full items-center gap-2 rounded-item px-2 py-1 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-selection">
                   <span className={cn("size-1.5 shrink-0 rounded-full", area ? AREA_BG[area] : "bg-border")} aria-hidden="true" />
-                  <span className={cn("min-w-0 flex-1 truncate text-[12px]", did.settled ? "text-muted-foreground" : "text-foreground")}>{label(id)}</span>
-                  <span className="shrink-0 text-[11px] text-muted-foreground">{what}</span>
+                  <span className={cn("min-w-0 flex-1 truncate text-xs", did.settled ? "text-muted-foreground" : "text-foreground")}>{label(id)}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{what}</span>
                 </button>
               </li>
             );
           })}
-          {shown.length > 6 && <li className="px-2 text-[11px] text-muted-foreground">and {shown.length - 6} more</li>}
+          {shown.length > 6 && <li className="px-2 text-xs text-muted-foreground">and {shown.length - 6} more</li>}
         </ul>
       )}
     </div>
@@ -333,18 +378,44 @@ export function Thread({
   ].sort((a, b) => a.at - b.at);
   const labels = (ids: string[]) => ids.flatMap((id) => arch.nodes.find((n) => n.id === id)?.label ?? []);
   const calm = useReducedMotion();
+  const newestDone = [...requests].filter((r) => r.status === "done").sort((a, b) => sqlMs(b.createdAt) - sqlMs(a.createdAt))[0]?.id;
   const newestOpen = [...requests].filter((r) => r.status === "open").sort((a, b) => sqlMs(b.createdAt) - sqlMs(a.createdAt))[0]?.id;
   const pending = entries.some((e) => (e.kind === "ask" && e.run && !e.run.settled && e.run.changes.length > 0) || (e.kind === "run" && !e.run.settled && e.run.changes.length > 0) || (e.kind === "change" && !e.h.settled));
 
+  // Said to screen readers, once, when Claude starts on what you asked and when it finishes: the
+  // thread itself changes silently. What was already there when the thread opened isn't re-read.
+  const newest = [...requests].sort((a, b) => sqlMs(b.createdAt) - sqlMs(a.createdAt))[0];
+  const newestState = newest ? `${newest.id}:${newest.status}` : "";
+  const heard = useRef(newestState);
+  const [said, setSaid] = useState("");
+  useEffect(() => {
+    if (!newest || heard.current === newestState) return;
+    heard.current = newestState;
+    const first = answerOf(newest).split("\n").find((l) => l.trim()) ?? "";
+    setSaid(newest.status === "done" ? `Claude finished: ${first}` : newest.status === "failed" ? `Claude stopped: ${newest.response}` : newest.status === "running" ? "Claude is working on it." : "");
+  }, [newest, newestState]);
+
   // A thread reads from the bottom: open there, and follow what's new while you're near it.
   const box = useRef<HTMLDivElement>(null);
+  // The Next card repeats the top waiting item, so it shows only once that list has scrolled away.
+  const inbox = useRef<HTMLDivElement>(null);
+  const [inboxSeen, setInboxSeen] = useState(true);
+  const hasInbox = Boolean(waiting);
+  useEffect(() => {
+    const el = inbox.current;
+    if (!el || !box.current) return setInboxSeen(false);
+    const io = new IntersectionObserver(([e]) => setInboxSeen(e?.isIntersecting ?? false), { root: box.current });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasInbox]);
+  const shown = suggestions.filter((s) => !(s.next && inboxSeen));
   const near = useRef(true);
   const last = entries.at(-1);
   const tail = last?.kind === "ask" ? `${last.r.status}-${last.r.steps.length}-${last.run?.changes.length ?? 0}` : last?.key;
   useLayoutEffect(() => {
     const el = box.current;
     if (el && near.current) el.scrollTop = el.scrollHeight;
-  }, [entries.length, tail, sending.length]);
+  }, [entries.length, tail, sending.length, inboxSeen]);
   useEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -397,7 +468,7 @@ export function Thread({
           {r.status === "done" && (
             <>
               <Steps steps={r.steps} live={false} ms={r.durationMs} />
-              {answerOf(r) && <p className="max-w-[65ch] whitespace-pre-wrap">{answerOf(r)}</p>}
+              {answerOf(r) && <AnswerText text={answerOf(r)} folded={r.id !== newestDone} />}
             </>
           )}
           {r.status === "failed" && (
@@ -414,15 +485,18 @@ export function Thread({
 
   return (
     <div ref={box} className="min-h-0 flex-1 overflow-y-auto">
+      <p role="status" className="sr-only">
+        {said}
+      </p>
       <div className="flex min-h-full flex-col justify-end gap-6 px-4 pt-4 pb-3">
-        {waiting && <div className="-mx-4 -mb-2">{waiting}</div>}
+        {waiting && <div ref={inbox} className="-mx-4 -mb-2">{waiting}</div>}
         {pinned}
         {entries.length + sending.length > 0 && (
           <ol aria-label="Thread" className="space-y-6">
             {entries.map((e) => (
-              <motion.li key={e.key} initial={calm ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }} className="space-y-2.5">
+              <motion.li key={e.key} initial={calm ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }} className="space-y-2.5">
                 {e.kind === "local" ? (
-                  <p className="flex items-center gap-2 pl-4 text-[11px] text-muted-foreground">
+                  <p className="flex items-center gap-2 pl-4 text-xs text-muted-foreground">
                     <LayoutGrid className="size-3" aria-hidden="true" />
                     {e.line.text}
                   </p>
@@ -442,7 +516,7 @@ export function Thread({
               </motion.li>
             ))}
             {sending.map((x) => (
-              <motion.li key={`sending-${x.id}`} initial={calm ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }} className="space-y-2.5">
+              <motion.li key={`sending-${x.id}`} initial={calm ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }} className="space-y-2.5">
                 <You text={x.text} on={labels(x.on)} />
                 <Agent who="Claude" at="" live>
                   <Thinking label="Sending to Claude" />
@@ -452,44 +526,57 @@ export function Thread({
           </ol>
         )}
         {pending && !trusted && (
-          <button type="button" onClick={onTrust} className="self-start pl-4 text-[11px] text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
-            Keep agents' board changes as they land from now on
-          </button>
+          <Button size="sm" variant="ghost" onClick={onTrust} className="ms-2 h-auto min-h-7 self-start rounded-item px-2 py-1 text-start text-xs text-pretty whitespace-normal text-muted-foreground hover:text-foreground">
+            Keep every agent's board changes as they land, from now on
+          </Button>
         )}
         {entries.length + sending.length === 0 && !pinned && (
           <div className="space-y-1 px-1 pb-1">
-            <p className="text-[15px] font-medium tracking-[-0.01em] text-foreground">What should Claude do?</p>
-            <p className="text-xs text-muted-foreground">It works on the board while you watch. Only what leaves the machine waits for your yes.</p>
+            <p className="text-lede font-medium tracking-[-0.01em] text-balance text-foreground">What should Claude do?</p>
+            <p className="text-xs text-pretty text-muted-foreground">It works on the board while you watch. Only what leaves the machine waits for your yes.</p>
           </div>
         )}
-        {suggestions.length > 0 && sending.length === 0 &&
+        {shown.length > 0 && sending.length === 0 &&
           (entries.length === 0 ? (
             <ul aria-label="Suggestions" className="-mx-1 space-y-0.5">
-              {suggestions.slice(0, 4).map((s) => {
+              {shown.slice(0, 4).map((s) => {
                 const Icon = iconOf(s.id);
                 return (
                   <li key={s.id}>
-                    <button type="button" onClick={() => onSuggest(s)} className="flex w-full items-center gap-2.5 rounded-item px-2 py-2 text-left text-[13px] text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection">
-                      <span className="grid size-6 shrink-0 place-items-center rounded-[7px] bg-background ring-1 ring-border">
+                    <button type="button" onClick={() => onSuggest(s)} className="flex w-full items-center gap-2.5 rounded-item px-2 py-2 text-left text-sm text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection">
+                      <span className="grid size-6 shrink-0 place-items-center rounded-item bg-background ring-1 ring-border">
                         <Icon className="size-3.5 text-muted-foreground" aria-hidden="true" />
                       </span>
-                      <span className="min-w-0 flex-1 truncate">{s.label}</span>
+                      <span className="min-w-0 flex-1 text-pretty">{s.label}</span>
                     </button>
                   </li>
                 );
               })}
             </ul>
           ) : (
-            <div aria-label="Suggestions" role="group" className="flex flex-wrap gap-1.5 pt-1">
-              {suggestions.slice(0, 3).map((s) => {
+            <div className="space-y-2 pt-1">
+            {shown.filter((s) => s.next).map((s) => (
+              <div key={s.id} className="flex items-center gap-3 rounded-tile bg-background p-3 ring-1 ring-border">
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs text-muted-foreground">Next</p>
+                  <p className="text-sm font-medium text-pretty text-foreground">{s.label}</p>
+                </div>
+                <Button size="sm" aria-label={`Open: ${s.label}`} onClick={() => onSuggest(s)}>
+                  Open
+                </Button>
+              </div>
+            ))}
+            <div aria-label="Suggestions" role="group" className="flex flex-wrap gap-1.5">
+              {shown.filter((s) => !s.next).slice(0, 3).map((s) => {
                 const Icon = iconOf(s.id);
                 return (
-                  <button key={s.id} type="button" onClick={() => onSuggest(s)} className="flex h-7 max-w-[24ch] shrink-0 items-center gap-1.5 rounded-full bg-background px-2.5 text-xs text-foreground ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection">
+                  <button key={s.id} type="button" onClick={() => onSuggest(s)} className="flex min-h-7 max-w-full items-center gap-1.5 rounded-full bg-background px-2.5 py-1 text-left text-xs text-foreground ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection">
                     <Icon className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <span className="truncate">{s.label}</span>
+                    <span className="min-w-0">{s.label}</span>
                   </button>
                 );
               })}
+            </div>
             </div>
           ))}
       </div>

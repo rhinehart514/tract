@@ -72,7 +72,7 @@ describe("the portfolio home", () => {
     await gtm.recordOutcome({ product: "alpha", ref: "launch-post", kind: "signup", value: 1, observedAt: "2026-12-04", source: "you", createdBy: "you" });
     await gtm.recordOutcome({ product: "beta", ref: "nothing-by-this-name", kind: "visit", value: 4, observedAt: "2026-12-04", source: "you", createdBy: "you" });
     const res = await gtm.results("gamma");
-    expect(res.bet).toMatchObject({ n: 1, products: ["alpha"], says: "1 product with a result by ref" });
+    expect(res.bet).toMatchObject({ n: 1, products: ["alpha"], says: "1 product with a result from your links" });
     expect((await gtm.waiting("gamma", TODAY)).map((i) => i.kind)).not.toContain("count");
     expect((await gtm.portfolio(TODAY)).find((r) => r.product === "gamma")).toMatchObject({ uncounted: false, counted: { n: 1 } });
   });

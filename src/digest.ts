@@ -66,9 +66,12 @@ export const jobsLine = (r: JobsReport): string => {
   const merged = r.code.reduce((a, t) => a + t.merged.length, 0);
   const proved = r.code.filter((t) => t.proved && !t.proved.skipped).length;
   const filled = r.lists.filter((t) => t.did === "filled").length;
-  const waits = r.results.some((t) => t.did === "over_budget") || r.lists.some((t) => t.did === "over_budget");
+  const pipes = r.pipelines ?? [];
+  const found = pipes.filter((t) => t.stage === "find" && t.did === "started").length;
+  const drafted = pipes.filter((t) => t.stage === "draft" && t.did === "started").length;
+  const waits = r.results.some((t) => t.did === "over_budget") || r.lists.some((t) => t.did === "over_budget") || pipes.some((t) => t.did === "over_budget");
   const failed = r.results.filter((t) => t.result && !t.result.ok).length + r.code.filter((t) => t.proved?.error).length;
-  return [pulled && `pulled results for ${pulled}`, merged && `${merged} merged`, proved && `checked facts for ${proved}`, filled && `filled ${filled} ${filled === 1 ? "list" : "lists"}`, failed && `${failed} failed (see the app's Activity)`, waits && "the day's budget is spent"].filter(Boolean).join(", ");
+  return [pulled && `pulled results for ${pulled}`, merged && `${merged} merged`, proved && `checked facts for ${proved}`, filled && `filled ${filled} ${filled === 1 ? "list" : "lists"}`, found && `found people on ${found} ${found === 1 ? "branch" : "branches"}`, drafted && `drafted first touches on ${drafted} ${drafted === 1 ? "branch" : "branches"}`, failed && `${failed} failed (see the app's Activity)`, waits && "the day's budget is spent"].filter(Boolean).join(", ");
 };
 
 // One line per run: when, what it said (or that nothing waits), and what the jobs did.
@@ -114,24 +117,28 @@ const PASSED = ["TRACT_STORE", "TRACT_DB", "TRACT_YOU", "TRACT_CLAUDE", "TRACT_P
 
 // The LaunchAgent: `tract digest` each day at 08:30 local, through a login shell that finds node
 // when it runs (nodeLauncher), so a Node upgrade doesn't silently stop it.
-export const digestPlistXml = (o: { bin: string; node: string; env?: Record<string, string | undefined>; at?: { hour: number; minute: number } }): string => {
+// `every`: seconds between runs instead of a time of day (the jobs' LaunchAgent).
+export const digestPlistXml = (o: { bin: string; node: string; env?: Record<string, string | undefined>; at?: { hour: number; minute: number }; label?: string; args?: string[]; every?: number }): string => {
   const at = o.at ?? DIGEST_AT;
+  const when = o.every
+    ? `  <key>StartInterval</key><integer>${o.every}</integer>`
+    : `  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>${at.hour}</integer><key>Minute</key><integer>${at.minute}</integer></dict>`;
   const env = Object.entries(o.env ?? {}).filter((e): e is [string, string] => PASSED.includes(e[0]) && Boolean(e[1]));
   const out = join(stateDir(), "launchd.log");
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key><string>${DIGEST_LABEL}</string>
+  <key>Label</key><string>${o.label ?? DIGEST_LABEL}</string>
   <key>ProgramArguments</key>
   <array>
     <string>/bin/zsh</string>
     <string>-l</string>
     <string>-c</string>
-    <string>${xml(nodeLauncher(o.bin, ["digest"], o.node))}</string>
+    <string>${xml(nodeLauncher(o.bin, o.args ?? ["digest"], o.node))}</string>
   </array>
-  <key>StartCalendarInterval</key>
-  <dict><key>Hour</key><integer>${at.hour}</integer><key>Minute</key><integer>${at.minute}</integer></dict>
+${when}
   <key>RunAtLoad</key><false/>
   <key>ProcessType</key><string>Background</string>
   <key>StandardOutPath</key><string>${xml(out)}</string>
@@ -174,6 +181,39 @@ export const uninstallDigest = (): boolean => {
 
 export const digestInstalled = (): boolean => existsSync(digestPlist());
 
+// ---- The jobs, every hour ----
+
+// The digest tells the person once a day; the jobs run every hour, so a branch's pipeline (finding
+// people, drafting first touches) and results by ref keep moving with the app closed. Each pass is
+// held to the day's budget for agent work and the same leases as the app's server, and is quiet: no
+// notification, one line in the jobs log.
+export const JOBS_LABEL = "com.tract.jobs";
+export const JOBS_EVERY_S = 3600;
+export const jobsPlist = (): string => join(homedir(), "Library", "LaunchAgents", `${JOBS_LABEL}.plist`);
+export const jobsLog = (): string => join(stateDir(), "jobs.log");
+export const logJobs = (line: string, now = new Date()): void => {
+  mkdirSync(stateDir(), { recursive: true });
+  appendFileSync(jobsLog(), `${now.toISOString()} ${line}\n`);
+  trimLog(jobsLog());
+};
+export const installJobs = (o: { bin: string; node: string }): { path: string; loaded: boolean | null } => {
+  const path = jobsPlist();
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, digestPlistXml({ ...o, env: process.env, label: JOBS_LABEL, args: ["jobs"], every: JOBS_EVERY_S }));
+  if (!loadable()) return { path, loaded: null };
+  spawnSync("launchctl", ["bootout", domain(), path], { stdio: "ignore" });
+  const r = spawnSync("launchctl", ["bootstrap", domain(), path], { stdio: "ignore" });
+  return { path, loaded: r.status === 0 };
+};
+export const uninstallJobs = (): boolean => {
+  const path = jobsPlist();
+  if (!existsSync(path)) return false;
+  if (loadable()) spawnSync("launchctl", ["bootout", domain(), path], { stdio: "ignore" });
+  unlinkSync(path);
+  return true;
+};
+export const jobsInstalled = (): boolean => existsSync(jobsPlist());
+
 // `tract start`: the digest comes on with the first board, so the person hears back tomorrow without
 // another command. Nothing when it's on already or they turned it off; TRACT_LAUNCHCTL=off (tests,
 // isolated runs) writes nothing, since the plist would land in the real ~/Library/LaunchAgents.
@@ -184,7 +224,10 @@ export const digestAtStart = (o: { bin: string; node: string }, platform = proce
   try {
     const d = installDigest(o);
     if (d.loaded === false) return `! Couldn't turn on the morning digest: launchd didn't take ${d.path}. tract digest --on tries again.`;
-    return `✓ Morning digest on: at 8:30 each day, what waits on you across your products${d.loaded === null ? ` (written to ${d.path}, not loaded: this HOME isn't your own)` : ""}. tract digest --off turns it off.`;
+    // The loop comes on with it: each branch's pipeline runs every hour, with the app closed too (adr 0026).
+    const j = jobsInstalled() ? null : installJobs(o);
+    const jobs = j && j.loaded !== false ? " Each branch's pipeline runs every hour (tract jobs --off stops it)." : "";
+    return `✓ Morning digest on: at 8:30 each day, what waits on you across your products${d.loaded === null ? ` (written to ${d.path}, not loaded: this HOME isn't your own)` : ""}.${jobs} tract digest --off turns it off.`;
   } catch (e) {
     return `! Couldn't turn on the morning digest: ${e instanceof Error ? e.message : String(e)}. tract digest --on tries again.`;
   }

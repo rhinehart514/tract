@@ -200,6 +200,107 @@ export const firstTouchFaults = (body: string, theirWords: string[], productName
   return faults;
 };
 
+// ---- Quoting them word for word ----
+
+// A run of their words, as the reply quotes it and as they wrote it, from just before the first word
+// that differs to just after the last. `theirs` is null when nothing they wrote is close.
+export interface QuoteDiff {
+  quoted: string;
+  theirs: string | null;
+}
+
+const wordsOf = (s: string): string[] => s.split(/\s+/).filter((w) => keyOf(w));
+const keyOf = (w: string): string => w.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+// Words changed, added or dropped to turn one run into the other.
+const edits = (a: string[], b: string[]): number => {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (const [i, x] of a.entries()) {
+    const row = [i + 1];
+    for (let j = 0; j < b.length; j++) row.push(Math.min((prev[j + 1] ?? 0) + 1, (row[j] ?? 0) + 1, (prev[j] ?? 0) + (x === b[j] ? 0 : 1)));
+    prev = row;
+  }
+  return prev[b.length] ?? 0;
+};
+// Quotes in the reply long enough to be their words ("the attic" is, "hi" isn't), trimmed of a cut
+// at either end.
+const quotesIn = (body: string): string[] =>
+  [...body.matchAll(/[“"]([^”"\n]{6,})[”"]/g)].map((m) => (m[1] ?? "").replace(/^\s*(…|\.\.\.)\s*|\s*(…|\.\.\.)\s*$/g, "").trim()).filter((q) => wordsOf(q).length >= 2);
+
+// The first quote in the reply that isn't a run of their exact words (cut only at its start or end),
+// with the closest run of what they wrote. Null when every quote is theirs, or there is none.
+export const quoteDiff = (body: string, theirWords: string[]): QuoteDiff | null => {
+  const said = theirWords.filter((w) => w.trim());
+  if (!said.length) return null;
+  const flat = (s: string) => wordsOf(s).map(keyOf).join(" ");
+  for (const q of quotesIn(body)) {
+    if (said.some((t) => ` ${flat(t)} `.includes(` ${flat(q)} `))) continue;
+    const qw = wordsOf(q);
+    const qk = qw.map(keyOf);
+    // The window of their words nearest the quote: fewest words changed, then closest in length.
+    let best: { words: string[]; from: number; to: number; dist: number; skew: number } | null = null;
+    for (const t of said) {
+      const tw = wordsOf(t);
+      const tk = tw.map(keyOf);
+      for (let from = 0; from < tk.length; from++)
+        for (let len = Math.max(1, qk.length - 3); len <= qk.length + 3 && from + len <= tk.length; len++) {
+          const dist = edits(qk, tk.slice(from, from + len));
+          const skew = Math.abs(len - qk.length);
+          if (!best || dist < best.dist || (dist === best.dist && skew < best.skew)) best = { words: tw, from, to: from + len, dist, skew };
+        }
+    }
+    // Most of it changed: it isn't a slip in quoting them, it's words they never wrote.
+    if (!best || best.dist * 2 > qk.length) return { quoted: q, theirs: null };
+    const tw = best.words.slice(best.from, best.to);
+    const tk = tw.map(keyOf);
+    let pre = 0;
+    while (pre < qk.length && pre < tk.length && qk[pre] === tk[pre]) pre++;
+    let suf = 0;
+    while (suf < qk.length - pre && suf < tk.length - pre && qk[qk.length - 1 - suf] === tk[tk.length - 1 - suf]) suf++;
+    // A word of context before what differs, and up to three after.
+    const head = Math.max(0, pre - 1);
+    const tail = Math.max(0, suf - 3);
+    const cut = (w: string[], start: number, end: number, before: boolean, after: boolean) => `${before ? "…" : ""}${w.slice(start, w.length - end).join(" ").replace(/[.,;:!?]+$/, "")}${after ? "…" : ""}`;
+    return {
+      quoted: cut(qw, head, tail, head > 0, tail > 0),
+      theirs: cut(tw, head, tail, head > 0 || best.from > 0, tail > 0 || best.to < best.words.length),
+    };
+  }
+  return null;
+};
+
+// The reply with its first slipped quote put back in their exact words, or null when every quote is
+// theirs, or one is too far from anything they wrote to be a slip. Their run replaces the quote between
+// its marks; a capital it opened with stays.
+export const quoteFix = (body: string, theirWords: string[]): string | null => {
+  const said = theirWords.filter((w) => w.trim());
+  if (!said.length) return null;
+  const flat = (s: string) => wordsOf(s).map(keyOf).join(" ");
+  for (const q of quotesIn(body)) {
+    if (said.some((t) => ` ${flat(t)} `.includes(` ${flat(q)} `))) continue;
+    const qk = wordsOf(q).map(keyOf);
+    let best: { words: string[]; from: number; to: number; dist: number; skew: number } | null = null;
+    for (const t of said) {
+      const tw = wordsOf(t);
+      const tk = tw.map(keyOf);
+      for (let from = 0; from < tk.length; from++)
+        for (let len = Math.max(1, qk.length - 3); len <= qk.length + 3 && from + len <= tk.length; len++) {
+          const dist = edits(qk, tk.slice(from, from + len));
+          const skew = Math.abs(len - qk.length);
+          if (!best || dist < best.dist || (dist === best.dist && skew < best.skew)) best = { words: tw, from, to: from + len, dist, skew };
+        }
+    }
+    if (!best || best.dist * 2 > qk.length) return null;
+    let exact = best.words.slice(best.from, best.to).join(" ").replace(/[.,;:!?]+$/, "");
+    if (/^\p{Lu}/u.test(q)) exact = exact.charAt(0).toUpperCase() + exact.slice(1);
+    const at = body.indexOf(q);
+    return at < 0 ? null : body.slice(0, at) + exact + body.slice(at + q.length);
+  }
+  return null;
+};
+
+// The note beside a reply whose quote isn't theirs word for word, in their words and yours.
+export const quoteDiffWords = (d: QuoteDiff): string => (d.theirs ? `You quoted “${d.quoted}”. They wrote “${d.theirs}”.` : `You quoted “${d.quoted}”, which isn't in what they wrote.`);
+
 export interface FirstTouchContext {
   body: string;
   // What the people it answers said.
@@ -222,14 +323,17 @@ export const ruleFor = (community: string, recorded: CommunityRule[]): Community
 
 export const firstTouchChecks = (c: FirstTouchContext): Check[] => {
   const faults = firstTouchFaults(c.body, c.theirWords, c.productNames);
+  // A quote that isn't their exact words is a warning, not a fault: the person fixes it or keeps it.
+  const off = quoteDiff(c.body, c.theirWords);
+  const said = [...faults, ...(off ? [`the quote isn't word for word. ${quoteDiffWords(off)}`] : [])];
   const checks: Check[] = [
     {
       id: "first_touch",
       label: "First touch: their words and one question",
-      value: faults.length ? faults.join("; ") : "yes",
-      ok: faults.length === 0,
-      hint: "Nobody has told them anything yet. Quote what they said, or point to it, and ask one question. The link and the pitch wait until they answer.",
-      hard: true,
+      value: said.length ? said.join("; ") : "yes",
+      ok: said.length === 0,
+      hint: "Nobody has told them anything yet. Quote what they said, copied exactly, or point to it, and ask one question. The link and the pitch wait until they answer.",
+      hard: faults.length > 0 || !off,
     },
   ];
   if (c.unpredicted)

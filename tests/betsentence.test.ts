@@ -59,7 +59,7 @@ describe("the bet sentence", () => {
 
   it("is written only with words, a stop rule and a date", () => {
     expect(betWritten(bet("Agencies pay $39"))).toBe(false);
-    expect(betMissing(bet("Agencies pay $39"))).toBe("the stop rule and its date");
+    expect(betMissing(bet("Agencies pay $39"))).toBe("the pass mark and its date");
     expect(betMissing(bet("Agencies pay $39", "10 paying"))).toBe("the date you'll decide by");
     expect(betWritten(bet("Agencies pay $39", "10 paying", "2027-03-01"))).toBe(true);
   });
@@ -73,7 +73,7 @@ describe("a half-written bet", () => {
     await gtm.truth.register(dir);
     await gtm.truth.setBet("strelva", bet("Buffalo-area parents pay $4 a month"));
     const items = await gtm.waiting("strelva", "2027-01-15");
-    expect(items.find((t) => t.id === "bet")).toMatchObject({ kind: "bet", title: "Finish the bet", sub: "Add the stop rule and its date." });
+    expect(items.find((t) => t.id === "bet")).toMatchObject({ kind: "bet", title: "Finish the bet", sub: "Add the pass mark and its date." });
     const row = (await gtm.portfolio("2027-01-15")).find((r) => r.product === "strelva");
     expect(row?.due).toBe("Finish the bet");
     await gtm.truth.setBet("strelva", bet("Buffalo-area parents pay $4 a month", "50 paying", "2027-03-01"));
@@ -84,7 +84,7 @@ describe("a half-written bet", () => {
   it("groups apart from products with no bet at all", () => {
     const d = (product: string, title: string) => ({ product, name: product, daysLeft: null, items: [{ id: "bet", kind: "bet" as const, title, sub: "", ref: null }] });
     const groups = groupDecisions(rankDecisions([d("a", "Finish the bet"), d("b", "Finish the bet"), d("c", "Write the bet"), d("e", "Write the bet")]));
-    expect(groups.map((g) => g.title).sort()).toEqual(["2 bets have no stop rule or date yet", "2 products have no bet yet"]);
+    expect(groups.map((g) => g.title).sort()).toEqual(["2 bets have no pass mark or date yet", "2 products have no bet yet"]);
   });
 });
 

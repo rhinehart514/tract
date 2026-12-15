@@ -162,8 +162,8 @@ describe("Results through PostHog", () => {
   it("Count it proposes PostHog when the product's code loads posthog-js; the person still grants it", () => {
     const bet = { primary: "Returning visitors", test: { by: "2027-01-31", pass: "100 returning visitors a week" } };
     const code = { tools: ["PostHog"], site: "buffaloprojects.com" };
-    expect(proposeBinding(bet, { name: "buffalo-projects", granted: [], connected: [], code })).toMatchObject({ binding: { how: "returning", from: "PostHog" }, step: "Grant PostHog to buffalo-projects" });
-    expect(proposeBinding(bet, { name: "buffalo-projects", granted: [], connected: ["claude.ai PostHog"], code })).toMatchObject({ binding: { from: "PostHog" }, step: "Grant PostHog to buffalo-projects" });
+    expect(proposeBinding(bet, { name: "buffalo-projects", granted: [], connected: [], code })).toMatchObject({ binding: { how: "returning", from: "PostHog" }, step: "Connect PostHog" });
+    expect(proposeBinding(bet, { name: "buffalo-projects", granted: [], connected: ["claude.ai PostHog"], code })).toMatchObject({ binding: { from: "PostHog" }, step: "Let Claude read PostHog for buffalo-projects" });
     expect(proposeBinding(bet, { name: "buffalo-projects", granted: ["claude.ai PostHog"], connected: ["claude.ai PostHog"], code })).toMatchObject({ binding: { from: "PostHog" }, step: null });
   });
 });

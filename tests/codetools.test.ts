@@ -80,12 +80,12 @@ describe("Count it on a site, from fixture repos", () => {
 
   it("once the code loads posthog-js: PostHog, granted under its read policy", async () => {
     const dir = repo({ "apphosting.yaml": "runConfig: {}\n", "package.json": JSON.stringify({ dependencies: { "posthog-js": "^1.200.0" } }) });
-    expect(await propose(dir)).toMatchObject({ step: "Grant PostHog to Buffalo Projects", binding: { from: "PostHog" } });
+    expect(await propose(dir)).toMatchObject({ step: "Let Claude read PostHog for Buffalo Projects", binding: { from: "PostHog" } });
     expect(await propose(dir, ["claude.ai PostHog"])).toMatchObject({ step: null, binding: { from: "PostHog" } });
   });
 
   it("a Vercel site with Web Analytics: Vercel", async () => {
     const dir = repo({ "vercel.json": "{}", "package.json": JSON.stringify({ dependencies: { "@vercel/analytics": "^1.0.0" } }) });
-    expect(await propose(dir)).toMatchObject({ step: "Grant Vercel to Buffalo Projects", binding: { from: "Vercel" } });
+    expect(await propose(dir)).toMatchObject({ step: "Let Claude read Vercel for Buffalo Projects", binding: { from: "Vercel" } });
   });
 });

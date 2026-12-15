@@ -15,7 +15,7 @@ export function MenuContent({ className, children, align = "start", side = "bott
       <MenuPrimitive.Positioner sideOffset={6} align={align} side={side} className="z-popover">
         <MenuPrimitive.Popup
           className={cn(
-            "min-w-48 origin-(--transform-origin) rounded-tile bg-background p-1 text-sm shadow-float ring-1 ring-border outline-none transition duration-150 ease-out data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0",
+            "min-w-48 origin-(--transform-origin) rounded-tile bg-background p-1 text-sm shadow-float ring-1 ring-border outline-hidden transition duration-150 ease-out data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0",
             className,
           )}
         >
@@ -29,7 +29,7 @@ export function MenuContent({ className, children, align = "start", side = "bott
 export function MenuItem({ className, ...props }: MenuPrimitive.Item.Props) {
   return (
     <MenuPrimitive.Item
-      className={cn("flex cursor-default items-center gap-2 rounded-item px-2.5 py-1.5 text-foreground outline-none select-none data-highlighted:bg-muted [&_svg]:size-4 [&_svg]:text-muted-foreground", className)}
+      className={cn("flex cursor-default items-center gap-2 rounded-item px-2.5 py-1.5 text-foreground outline-hidden select-none data-highlighted:bg-muted [&_svg]:size-4 [&_svg]:text-muted-foreground", className)}
       {...props}
     />
   );

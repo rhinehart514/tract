@@ -25,7 +25,7 @@ export function NoteEditor({ text, onSave, onDone }: { text: string; onSave: (te
       aria-label="The note"
       value={value}
       placeholder="Write a note"
-      className="field-sizing-content block min-h-20 w-full resize-none rounded-item bg-warning/15 px-3.5 py-3 text-sm text-foreground ring-2 ring-foreground outline-none placeholder:text-muted-foreground"
+      className="field-sizing-content block min-h-20 w-full resize-none rounded-item bg-warning/15 px-3.5 py-3 text-sm text-foreground ring-2 ring-foreground outline-hidden placeholder:text-muted-foreground"
       onChange={(e) => {
         const v = e.target.value;
         setValue(v);
@@ -58,7 +58,7 @@ export function CardEditor({ label, line, onSave, onDone }: { label: string; lin
   return (
     <div
       ref={box}
-      className="space-y-1 rounded-[14px] bg-background p-3 shadow-card ring-2 ring-selection"
+      className="space-y-1 rounded-tile bg-background p-3 shadow-card ring-2 ring-selection"
       onBlur={(e) => {
         if (!box.current?.contains(e.relatedTarget)) done();
       }}
@@ -73,8 +73,8 @@ export function CardEditor({ label, line, onSave, onDone }: { label: string; lin
         }
       }}
     >
-      <input autoFocus aria-label="Card name" value={name} onChange={(e) => setName(e.target.value)} onFocus={(e) => e.currentTarget.select()} className="block w-full bg-transparent text-sm font-medium text-foreground outline-none" />
-      <input aria-label="One line about it" value={about} placeholder="One line about it" onChange={(e) => setAbout(e.target.value)} className="block w-full bg-transparent text-xs text-muted-foreground outline-none placeholder:text-muted-foreground/60" />
+      <input autoFocus aria-label="Card name" value={name} onChange={(e) => setName(e.target.value)} onFocus={(e) => e.currentTarget.select()} className="block w-full bg-transparent text-sm font-medium text-foreground outline-hidden" />
+      <input aria-label="One line about it" value={about} placeholder="One line about it" onChange={(e) => setAbout(e.target.value)} className="block w-full bg-transparent text-xs text-muted-foreground outline-hidden placeholder:text-muted-foreground/60" />
     </div>
   );
 }
@@ -203,7 +203,7 @@ export function EmptyBoard({ product, runner, requests, onReload, onAdd }: { pro
         <div className={cn("mx-auto flex max-w-xl flex-wrap justify-center gap-2 px-6", !waiting && "-mt-2")}>
           <span className="w-full text-center text-xs text-muted-foreground">Or start from one of these:</span>
           {STARTERS.map((st) => (
-            <button key={st.label} type="button" onClick={() => onAdd(st)} className="rounded-[14px] border border-dashed border-(--frame-line) bg-background/60 px-3.5 py-2.5 text-sm text-muted-foreground outline-none hover:border-solid hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
+            <button key={st.label} type="button" onClick={() => onAdd(st)} className="rounded-tile border border-dashed border-(--frame-line) bg-background/60 px-3.5 py-2.5 text-sm text-muted-foreground outline-hidden hover:border-solid hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
               {st.label}
             </button>
           ))}

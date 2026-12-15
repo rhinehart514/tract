@@ -47,6 +47,8 @@
 //   tract store export <file.db>  every row written back into a new SQLite file (a backup, or the way back)
 //   tract digest                  run the background jobs once, then one notification of what waits on you (launchd runs it at 08:30)
 //   tract digest --on | --off     turn the morning digest on or off
+//   tract jobs                    run every job once: each branch's pipeline (find people, draft first touches), results, the code read
+//   tract jobs --on | --off       run them every hour with Tract closed (a LaunchAgent), within the day's budget; nothing is sent
 //   tract doctor                  check the setup
 
 import { execFile, spawnSync } from "node:child_process";
@@ -63,7 +65,7 @@ import { createAgentRunner } from "./canvas/runner.ts";
 import { startMcp } from "./mcp/server.ts";
 import { startServer } from "./server/http.ts";
 import { appUrl, boardLink, ensureApp, nodeLauncher, serverLog, tractAt } from "./server/launch.ts";
-import { digestAtStart, digestInstalled, digestLog, digestSummary, installDigest, jobsLine, lastDigest, logDigest, notify, readSeen, uninstallDigest, writeSeen } from "./digest.ts";
+import { digestAtStart, digestInstalled, digestLog, digestSummary, installDigest, installJobs, jobsLine, logJobs, uninstallJobs, lastDigest, logDigest, notify, readSeen, uninstallDigest, writeSeen } from "./digest.ts";
 import { morningCheck, seenOf, type BranchTally } from "./core/morning.ts";
 import { defaultSqlitePath, defaultStorePath } from "./shared/store.ts";
 import { connectStore, hostInfo, importReportOf, sqliteChangedAfter } from "./shared/storehost.ts";
@@ -80,7 +82,7 @@ import { pageExcerpt, readPageNow } from "./signal/previews.ts";
 import { channelRecord, COMMUNITY_RULES, INDEX_VERSION, resolveChannels, type ChannelRecord } from "./core/distribution.ts";
 import { FIRST_TOUCH_CAP, PAUSE_WORDS } from "./core/firsttouch.ts";
 import { OUTCOME_KINDS, kindWords, moneyWords, totalsLine, type OutcomeKind } from "./core/outcomes.ts";
-import { pullNow, runJobsOnce, startCodeSchedule, startListSchedule, startResultsSchedule } from "./canvas/schedule.ts";
+import { pullNow, runJobsOnce, startCodeSchedule, startListSchedule, startPipelineSchedule, startResultsSchedule } from "./canvas/schedule.ts";
 import { proveLine } from "./canvas/proving.ts";
 import { likelySame } from "./core/subjects.ts";
 import { countsOf, peopleLine, RELATIONSHIP_STAGES } from "./core/relationships.ts";
@@ -418,6 +420,29 @@ switch (cmd) {
     await show(product);
     break;
   }
+  case "jobs": {
+    if (args.includes("--on")) {
+      const d = installJobs({ bin: BIN, node: NODE });
+      out(d.loaded === false ? `! Wrote ${d.path} but launchd didn't take it. Run: launchctl bootstrap gui/$(id -u) ${d.path}` : `✓ The jobs run every hour, with Tract closed too: each branch's pipeline finds people and drafts first touches, and results come back by ref, within the day's budget${d.loaded === null ? ` (written to ${d.path}, not loaded: this HOME isn't your own)` : ""}. Nothing is sent. tract jobs --off stops them.`);
+      break;
+    }
+    if (args.includes("--off")) {
+      out(uninstallJobs() ? "✓ The hourly jobs are off." : "The hourly jobs weren't on.");
+      break;
+    }
+    // One pass of every job, quietly: what each branch ran, in one line, and the same line in the jobs log.
+    const g = await gtm();
+    const r = await runJobsOnce(g, budgetedRunner(g)).catch((e: unknown) => {
+      const why = `the jobs failed: ${e instanceof Error ? e.message : String(e)}`;
+      logJobs(why);
+      throw e;
+    });
+    const line = jobsLine(r) || "nothing was due";
+    logJobs(line);
+    out(`Jobs: ${line}.`);
+    for (const p of await g.truth.list()) for (const b of await g.pipelines(p.id).catch(() => [])) out(`  ${p.name} · ${b.name}: ${b.line}`);
+    break;
+  }
   case "digest": {
     if (args.includes("--on")) {
       const d = installDigest({ bin: BIN, node: NODE });
@@ -503,6 +528,13 @@ switch (cmd) {
       startListSchedule(g, runner, {
         onTick: (ticks) => {
           for (const t of ticks) out(t.did === "filled" ? `✓ ${t.product}: Claude is filling ${t.card}.` : `! ${t.product}: today's budget for agent work is spent, so ${t.card} waits.`);
+        },
+      });
+    // While it runs: each branch's pipeline finds people and drafts first touches (adr 0026).
+    if (runner && process.env.TRACT_PULLS !== "off")
+      startPipelineSchedule(g, runner, {
+        onTick: (ticks) => {
+          for (const t of ticks) out(t.did === "started" ? `✓ ${t.product}: Claude is ${t.stage === "find" ? "finding people for" : "drafting first touches on"} ${t.page}.` : `! ${t.product}: today's budget for agent work is spent, so ${t.page} waits.`);
         },
       });
     if (!args.includes("--no-open")) openWindow(url);
@@ -1067,6 +1099,7 @@ switch (cmd) {
       break;
     }
     const bs = await g.branches(product);
+    const pipes = new Map((await g.pipelines(product)).map((p) => [p.page, p]));
     if (args.includes("--json")) {
       out(JSON.stringify(bs, null, 2));
       break;
@@ -1074,6 +1107,8 @@ switch (cmd) {
     for (const b of bs) {
       out(`${b.open ? "*" : " "} ${branchLine(b)}`);
       out(`    ${b.verdict.says}`);
+      const pipe = pipes.get(b.id);
+      if (pipe?.state.pipeline) out(`    Runs by itself: ${pipe.line}`);
       if (b.recommend) out(`    Tract would ${b.recommend.act}: ${b.recommend.why}`);
     }
     if (bs.length < 2) out("\nOnly main so far. Try a buyer, promise or price without touching it: in the app, Branch; or ask your agent to fork_gtm.");

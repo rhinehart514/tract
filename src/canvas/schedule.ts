@@ -17,6 +17,7 @@
 import { localDay } from "../core/dates.ts";
 import { unfilled } from "../core/branches.ts";
 import { jobDue } from "../core/lists.ts";
+import type { PipelineStage } from "../core/pipeline.ts";
 import type { Gtm } from "../app.ts";
 import { atMs, PULL_CEILING_USD, spentInDay } from "../core/outcomes.ts";
 import { SMALLEST_RUN_USD } from "./budget.ts";
@@ -272,9 +273,11 @@ export const listTickOnce = async (gtm: Gtm, runner: AgentRunner, now = Date.now
     let at = "";
     try {
       const lists = await gtm.lists(id, now);
+      // A branch's own card whose pipeline finds people is run by the pipeline (pipelineTickOnce), which stops at its want.
+      const piped = new Set((await gtm.pipelines(id, now)).filter((b) => b.state.pipeline?.find).map((b) => b.card));
       for (const [card, l] of Object.entries(lists)) {
         at = card;
-        if (!jobDue(l.job, l.last, now)) continue;
+        if (piped.has(card) || !jobDue(l.job, l.last, now)) continue;
         if ((await gtm.budget.today(now)).left < SMALLEST_RUN_USD) {
           out.push({ product: id, card, did: "over_budget" });
           await noteJob(gtm, id, `list:${card}`, `Today's budget for agent work is spent, so filling ${card} waits until tomorrow.`, now);
@@ -356,6 +359,90 @@ export const fillBranches = async (gtm: Gtm, runner: AgentRunner, product: strin
   return out;
 };
 
+// ---- Branches' pipelines ----
+
+// Every half hour while Tract runs, and on each background pass: every branch's pipeline (adr 0026),
+// each stage that's due, one run at a time, until the day's budget for agent work is spent. A find
+// fills the branch's own card; a draft writes first touches for the people found on it. Nothing sends:
+// each first touch waits on the person's yes.
+export interface PipelineTick {
+  product: string;
+  page: string;
+  stage: PipelineStage;
+  did: "started" | "over_budget";
+}
+
+export const pipelineTickOnce = async (gtm: Gtm, runner: AgentRunner, now = Date.now(), o: { wait?: boolean; pollMs?: number } = {}): Promise<PipelineTick[]> => {
+  const out: PipelineTick[] = [];
+  const started: number[] = [];
+  const ended = async (id: number) => {
+    for (;;) {
+      const r = await gtm.requests.get(id).catch(() => null);
+      if (!r || (r.status !== "open" && r.status !== "running")) return;
+      await new Promise((res) => setTimeout(res, o.pollMs ?? 2000));
+    }
+  };
+  for (const { id } of await gtm.truth.list()) {
+    let at = "";
+    try {
+      for (const first of await gtm.pipelines(id, now)) {
+        // Finding before drafting, and the branch read again in between, so the draft writes to whoever the find just saved.
+        for (const stage of ["find", "draft"] as const) {
+          const b = stage === "find" ? first : (await gtm.pipelines(id, Date.now())).find((x) => x.page === first.page);
+          if (!b?.due.includes(stage)) continue;
+          at = `${b.page}:${stage}`;
+          const grant = await gtm.budget.take(id, "board", BUDGETS_USD.board, now);
+          if (grant.cap < SMALLEST_RUN_USD) {
+            await grant.done(null);
+            out.push({ product: id, page: b.page, stage, did: "over_budget" });
+            await noteJob(gtm, id, `pipeline:${b.page}`, `Today's budget for agent work is spent, so “${b.name}” waits until tomorrow to ${stage === "find" ? "find people" : "draft first touches"}.`, now);
+            if (o.wait) for (const r of started) await ended(r);
+            return out;
+          }
+          const r = stage === "find" ? await gtm.fillRequest(id, b.card, b.state.pipeline?.find?.want) : await gtm.draftRequest(id, b.page);
+          if (r.status === "open") {
+            await runner.run(r, await gtm.truth.repoOf(id), grant);
+            started.push(r.id);
+            if (stage === "find" || o.wait) await ended(r.id);
+          } else await grant.done(null);
+          out.push({ product: id, page: b.page, stage, did: "started" });
+        }
+      }
+    } catch (e) {
+      await noteJob(gtm, id, `pipeline:${at}`, `Couldn't run ${at || "a pipeline"}: ${said(e)}`, now).catch(() => undefined);
+    }
+  }
+  if (o.wait) for (const r of started) await ended(r);
+  return out;
+};
+
+export const startPipelineSchedule = (gtm: Gtm, runner: AgentRunner, o: { every?: number; onTick?: (t: PipelineTick[]) => void } = {}): { ready: Promise<PipelineTick[]>; stop(): void } => {
+  let busy: Promise<PipelineTick[]> = Promise.resolve([]);
+  let stopped = false;
+  const pass = () => {
+    busy = busy
+      .then(() => (stopped ? [] : pipelineTickOnce(gtm, runner)))
+      .catch((): PipelineTick[] => [])
+      .then((t) => {
+        o.onTick?.(t);
+        return t;
+      });
+    return busy;
+  };
+  const ready = pass();
+  const timer = setInterval(() => {
+    pass().catch(() => undefined);
+  }, o.every ?? LIST_TICK_MS);
+  timer.unref();
+  return {
+    ready,
+    stop() {
+      stopped = true;
+      clearInterval(timer);
+    },
+  };
+};
+
 // ---- Once, while Tract is closed ----
 
 // Every job the server runs on its ticks, one pass each, for `tract digest`: results pulled, the code
@@ -365,9 +452,12 @@ export interface JobsReport {
   results: Tick[];
   code: CodeTick[];
   lists: ListTick[];
+  // Left out by callers from before pipelines: none ran.
+  pipelines?: PipelineTick[];
 }
 export const runJobsOnce = async (gtm: Gtm, runner: AgentRunner | null, now = Date.now(), o: { pollMs?: number } = {}): Promise<JobsReport> => ({
   results: runner ? await tickOnce(gtm, runner, now) : [],
   code: await codeTickOnce(gtm, runner, now),
   lists: runner ? await listTickOnce(gtm, runner, now, { wait: true, ...o }) : [],
+  pipelines: runner ? await pipelineTickOnce(gtm, runner, now, { wait: true, ...o }) : [],
 });

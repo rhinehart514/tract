@@ -5,21 +5,22 @@
 // selection; arrows nudge it (Shift for 10). Backspace deletes. Tools on the bar (and their
 // keys) place new cards and sticky notes where you click; double-click empty canvas for a
 // note. Pull from a card's edge to another card to link them (the dot shows on hover and on
-// the selected card, for touch); click a link, or L to step through the selection's links,
+// the selected card, for touch), or tap the dot (Enter on it) and pick the other card; click a link, or L to step through the selection's links,
 // then Backspace to remove it. Dragging snaps to other cards' left and top edges and to the
 // lane columns, with a 1px guide; hold Alt to place freely.
 // Cards render as the page renders them (renderCard). The card that's open gets its editor
 // right beside it (open), so nothing opens in another place. The page's bar sits bottom
 // centre and holds the tools (bar); a lens dims every card it doesn't name (dim).
 // Motion: cards glide when they move without your hand (Tidy, Claude's board arriving), new
-// ones rise in, deleted ones fade out, and fit and zoom ease instead of snapping. Reduced
-// motion turns all of that into plain jumps.
+// ones rise in, deleted ones fade out, and fit eases in briefly; ⌘+ and ⌘− zoom at once, and
+// your own drags, frame drags and nudges follow the hand. Reduced motion turns all of that
+// into plain jumps.
 
 import { bento } from "@core/layout.ts";
 import { Toolbar } from "@base-ui/react/toolbar";
 import { animate, AnimatePresence, motion, MotionConfig, useIsPresent, useReducedMotion, type AnimationPlaybackControls } from "motion/react";
-import { MousePointer2, Plus, StickyNote, X } from "lucide-react";
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type PointerEvent as RPointerEvent, type ReactNode, type Ref } from "react";
+import { CircleX, MousePointer2, Plus, StickyNote, TriangleAlert, X } from "lucide-react";
+import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type PointerEvent as RPointerEvent, type ReactNode, type Ref } from "react";
 import { faceName, frameOf } from "@core/shapes.ts";
 import type { Area, ArchEdge, BoardFrame, NodeKind } from "@core/types.ts";
 import { FloatPanel, modalOpen, typing } from "@/components/patterns/FloatPanel";
@@ -28,6 +29,7 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/compo
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn, plural } from "@/lib/utils";
 import { useKeys } from "@/hooks/useKeys";
+import { isSingleKey, singleKeysOn } from "@/lib/boardview";
 import { unquote } from "@core/claimtext.ts";
 
 // w: its width on the board, when it isn't the standard card's (a page with its screenshot).
@@ -41,15 +43,20 @@ type Gesture =
   // gx, gy: the snap guide lines showing while you drag, in board coordinates.
   | { kind: "move"; ids: string[]; sx: number; sy: number; dx: number; dy: number; moved: boolean; additive: boolean; id: string; gx: number | null; gy: number | null }
   | { kind: "box"; x0: number; y0: number; x1: number; y1: number; base: string[] }
-  | { kind: "link"; from: string; x: number; y: number }
+  // x0, y0: where the pull started, so a tap on the dot (no pull) picks the other card next instead.
+  | { kind: "link"; from: string; x: number; y: number; x0: number; y0: number }
   // A frame dragged by its name: it carries the cards inside it.
   | { kind: "frame"; id: string; cards: string[]; sx: number; sy: number; dx: number; dy: number; moved: boolean }
   // A frame pulled wider or taller by its corner: what it holds changes with it.
   | { kind: "resize"; id: string; sx: number; sy: number; dw: number; dh: number };
 
 const CARD_W = 260;
-// What the page can ask the canvas to do from its bar or its commands.
-export type CanvasHandle = { tidy: () => void; fit: () => void; place: (kind: NodeKind) => void; frame: () => void; focus: (id: string) => void; overview: () => void; zoom: () => number; renameFrame: (id: string) => void };
+// What the page can ask the canvas to do from its bar or its commands. link: start linking from a
+// card; the next card clicked, or focused and Entered, is the other end (Esc cancels). false when
+// it can't (no such card, or a board where nothing is linked). pickedFrame: the frame picked by its
+// name (a click, or Enter on it), for the page's commands; selectFrameCards selects what's inside a
+// frame and returns those cards.
+export type CanvasHandle = { tidy: () => void; fit: () => void; place: (kind: NodeKind) => void; frame: () => void; focus: (id: string) => void; overview: () => void; zoom: () => number; renameFrame: (id: string) => void; link: (from: string) => boolean; pickedFrame: () => string | null; selectFrameCards: (id: string) => string[] };
 // What was right-clicked: a card, a link, a frame, or the empty board at a point.
 export type ContextTarget = { kind: "card"; id: string } | { kind: "link"; edge: ArchEdge } | { kind: "frame"; id: string } | { kind: "board"; at: [number, number] };
 // A link's kind: what moves along it. Stored as the link's label.
@@ -65,6 +72,8 @@ const FAR = 0.3;
 // its number, drawn at screen size. Fit goes as far out as it needs to show the whole board.
 const READABLE = 0.75;
 const FIT_MIN = 0.25;
+// The board opens whole only if that keeps cards at least this big; otherwise on one section.
+const OPEN_MIN = 0.5;
 // Room around cards inside a frame, and above it for its name.
 const FRAME_PAD = 20;
 // Room Tidy leaves above a group inside a section for the group's heading, which reads at screen size.
@@ -89,6 +98,8 @@ const NUDGE_REST = 250;
 // Cards glide on a soft spring; your own drags and nudges follow the hand exactly.
 const GLIDE = { type: "spring", stiffness: 260, damping: 30, mass: 0.9 } as const;
 const HAND = { duration: 0 } as const;
+// Fit and focus move the view on a short ease-out; zoom keys and exits use the same curve.
+const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 const wOf = (it: { w?: number } | undefined): number => it?.w ?? CARD_W;
 const clampK = (k: number) => Math.min(2, Math.max(0.25, k));
 export const edgeKey = (e: ArchEdge) => `${e.from}->${e.to}`;
@@ -150,6 +161,8 @@ const roomOf = (items: { id: string; at: [number, number] }[], heights: Record<s
   }
   return out;
 };
+type Box = { x: number; y: number; w: number; h: number };
+const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const lerp = (a: View, b: View, t: number): View => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, k: a.k + (b.k - a.k) * t });
 
 export function FreeCanvas({
@@ -194,6 +207,7 @@ export function FreeCanvas({
   selectionBar,
   onContext,
   onZoomChange,
+  onPickFrame,
   open = null,
   dim = null,
   handle,
@@ -258,7 +272,8 @@ export function FreeCanvas({
   // What a card shows of itself when zoomed out past reading: its picture or logo, its number
   // and line, or the buyer's words. Without it the face is the name and figureOf.
   faceOf?: (id: string) => CardFace | null;
-  // What's wrong with a card, pinned to its corner: a red or amber dot with its words on hover.
+  // What's wrong with a card, pinned to its corner: a crossed circle (failing) or a triangle (to look
+  // at), named with its words, which also show on hover.
   flags?: Record<string, { level: "fail" | "warn"; text: string }>;
   // Cards an agent touched a moment ago, in that agent's colour.
   touched?: Record<string, { who: string; color: string }>;
@@ -275,6 +290,8 @@ export function FreeCanvas({
   onContext?: (target: ContextTarget, x: number, y: number) => void;
   // Zoom moved past the overview line (frames as their totals), for the page's hint.
   onZoomChange?: (k: number) => void;
+  // The frame picked by its name changed (null: none), so the page's commands can act on it.
+  onPickFrame?: (frame: BoardFrame | null) => void;
   // The open editor: beside its card, or docked at the top right when it belongs to no card.
   // label names it for screen readers.
   open?: { card: string | null; label: string; content: ReactNode } | null;
@@ -312,7 +329,7 @@ export function FreeCanvas({
       heading.current = to;
       if (instant || reduce) return setView(to);
       const from = viewNow.current;
-      flight.current = animate(0, 1, { duration: 0.38, ease: [0.2, 0.8, 0.2, 1], onUpdate: (t) => setView(lerp(from, to, t)) });
+      flight.current = animate(0, 1, { duration: 0.22, ease: EASE_OUT, onUpdate: (t) => setView(lerp(from, to, t)) });
     },
     [reduce],
   );
@@ -322,6 +339,21 @@ export function FreeCanvas({
   // The frame picked by its name (Backspace removes it, its cards stay), and the one being renamed.
   const [pickedFrame, setPickedFrame] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  // Picking a card puts the frame down, so the arrow keys move what you picked last.
+  const selKey = selected.join("|");
+  const [lastSel, setLastSel] = useState(selKey);
+  if (selKey !== lastSel) {
+    setLastSel(selKey);
+    if (selected.length) setPickedFrame(null);
+  }
+  // A frame moved by the arrow keys, with its cards: where each is going, from where the burst began.
+  // Sent as one edit once the keys rest, like card nudges.
+  const [frameNudge, setFrameNudge] = useState<{ id: string; at: [number, number]; to: ReadonlyMap<string, [number, number]> } | null>(null);
+  const frameNudging = useRef<{ id: string; base: [number, number]; from: Map<string, [number, number]>; dx: number; dy: number; unsent: boolean; timer: number } | null>(null);
+  const renameDone = useRef<string | null>(null);
+  const pickedOne = pickedFrame ? (frames.find((f) => f.id === pickedFrame) ?? null) : null;
+  useEffect(() => onPickFrame?.(pickedOne), [pickedOne, onPickFrame]);
+  const descId = useId();
   // Arrow nudges, as where each nudged card is going. Every keypress adds to the newest
   // position here, not to a render that may lag behind, so no step is lost. A burst is sent
   // as one move once the keys rest, so it undoes in one go; the cards show here until the
@@ -356,6 +388,11 @@ export function FreeCanvas({
     leaving.current = window.setTimeout(() => setPointerOn(null), 140);
   };
   const [picked, setPicked] = useState<ArchEdge | null>(null);
+  // Linking without a drag: the card a link starts from, waiting for the card it goes to. Started
+  // from the edge dot (Enter, or a tap) or the page's command; the next card picked ends it.
+  const [linkFrom, setLinkFrom] = useState<string | null>(null);
+  // The press that picked the other end: its click must not also open that card.
+  const linkTap = useRef(false);
   const dragged = useRef(false);
   const [size, setSize] = useState({ w: 0, h: 0 });
   // The selection bar's own width, so it can stay inside the visible canvas.
@@ -401,19 +438,20 @@ export function FreeCanvas({
   const offset = (id: string): [number, number] => (g?.kind === "move" && g.moved && g.ids.includes(id) ? [g.dx, g.dy] : g?.kind === "frame" && g.moved && g.cards.includes(id) ? [g.dx, g.dy] : [0, 0]);
   const rect = (it: FreeItem) => {
     const [dx, dy] = offset(it.id);
-    const [x, y] = nudge?.get(it.id) ?? it.at;
+    const [x, y] = nudge?.get(it.id) ?? frameNudge?.to.get(it.id) ?? it.at;
     return { x: x + dx, y: y + dy, w: wOf(it), h: heights[it.id] ?? 72 };
   };
 
-  // Fit a set of cards in view, never zooming past 100%.
+  // Fit a set of cards in view, never zooming past 100%. With `withFrames`, the frames' top and left
+  // edges count too, so a section's name never opens under the top bar or past the left edge; the
+  // zoom is still set by the cards, so the board opens readable rather than shrunk to its frames.
   const fitTo = useCallback(
-    (list: FreeItem[], instant = false) => {
+    (list: FreeItem[], instant = false, withFrames = false) => {
       const el = box.current;
       if (!el || !list.length) return;
-      const xs = list.map((i) => i.at[0]);
-      const ys = list.map((i) => i.at[1]);
-      const x0 = Math.min(...xs);
-      const y0 = Math.min(...ys);
+      const near = withFrames ? frames.filter((f) => list.some((i) => i.at[0] >= f.at[0] && i.at[1] >= f.at[1] && i.at[0] <= f.at[0] + f.size[0] && i.at[1] <= f.at[1] + f.size[1])) : [];
+      const x0 = Math.min(...list.map((i) => i.at[0]), ...near.map((f) => f.at[0]));
+      const y0 = Math.min(...list.map((i) => i.at[1]), ...near.map((f) => f.at[1]));
       const x1 = Math.max(...list.map((i) => i.at[0] + wOf(i)));
       const y1 = Math.max(...list.map((i) => i.at[1] + (heights[i.id] ?? 120)));
       const w = el.clientWidth;
@@ -427,7 +465,7 @@ export function FreeCanvas({
       const k = clampK(Math.max(floor, Math.min(1, (w - 96) / (x1 - x0), room / (y1 - y0))));
       goTo({ k, x: Math.max(24, (w - (x1 - x0) * k) / 2) - x0 * k, y: top + Math.max(0, (room - (y1 - y0) * k) / 2) - y0 * k }, instant);
     },
-    [heights, goTo, barRoom, fitTop, frames.length],
+    [heights, goTo, barRoom, fitTop, frames],
   );
   // Tidy: the board as a bento (core/layout.ts). A card already inside a section's region stays in
   // that section, whatever its kind; the rest go where their kind belongs. Each region is a loose
@@ -492,7 +530,20 @@ export function FreeCanvas({
     const k = clampK(Math.min(FAR - 0.05, (el.clientWidth - 96) / (x1 - x0), (el.clientHeight - 200) / (y1 - y0)));
     goTo({ k, x: (el.clientWidth - (x1 - x0) * k) / 2 - x0 * k, y: Math.max(80, (el.clientHeight - (y1 - y0) * k) / 2) - y0 * k });
   };
-  useImperativeHandle(handle, () => ({ tidy, fit: () => fitTo(items), place: (kind) => setTool({ t: "place", kind }), frame: frameSelection, focus: focusCard, overview, zoom: () => viewNow.current.k, renameFrame: (id) => setRenaming(id) }));
+  useImperativeHandle(handle, () => ({ tidy, fit: () => fitTo(items, false, true), place: (kind) => setTool({ t: "place", kind }), frame: frameSelection, focus: focusCard, overview, zoom: () => viewNow.current.k, renameFrame: (id) => setRenaming(id), link: (from) => {
+    if (!editable || !items.some((i) => i.id === from)) return false;
+    setLinkFrom(from);
+    return true;
+  }, pickedFrame: () => pickedFrame, selectFrameCards: (id) => {
+    const f = frames.find((x) => x.id === id);
+    const ids = f ? items.filter((i) => frameOf(i.at, [f])?.id === id).map((i) => i.id) : [];
+    if (ids.length) onSelect(ids);
+    return ids;
+  } }));
+  const finishLink = (to: string) => {
+    if (linkFrom && to !== linkFrom && !edges.some((x) => x.from === linkFrom && x.to === to)) onLink(linkFrom, to);
+    setLinkFrom(null);
+  };
   const lastK = useRef(view.k);
   useEffect(() => {
     if ((lastK.current < FAR) !== (view.k < FAR)) onZoomChange?.(view.k);
@@ -525,6 +576,22 @@ export function FreeCanvas({
     if (x !== v.x || y !== v.y) goTo({ ...v, x, y });
   }, [openId, goTo]);
 
+  // A board too big to read whole opens on one section, at a zoom where names read: the one with
+  // the most waiting on you, else the first. Shift+1 still fits everything.
+  const opening = useCallback((el: HTMLDivElement) => {
+    if (!frames.length) return items;
+    const x0 = Math.min(...items.map((i) => i.at[0]));
+    const x1 = Math.max(...items.map((i) => i.at[0] + wOf(i)));
+    const y0 = Math.min(...items.map((i) => i.at[1]));
+    const y1 = Math.max(...items.map((i) => i.at[1] + (heights[i.id] ?? 120)));
+    if (Math.min((el.clientWidth - 96) / (x1 - x0), (el.clientHeight - fitTop - barRoom) / (y1 - y0)) >= OPEN_MIN) return items;
+    const inside = (f: (typeof frames)[number]) => items.filter((i) => i.at[0] >= f.at[0] && i.at[1] >= f.at[1] && i.at[0] <= f.at[0] + f.size[0] && i.at[1] <= f.at[1] + f.size[1]);
+    const held = frames.map((f) => ({ f, cards: inside(f) })).filter((x) => x.cards.length > 0);
+    if (!held.length) return items;
+    const waiting = (x: (typeof held)[number]) => x.cards.reduce((n, i) => n + (pins[i.id] ?? 0), 0);
+    const first = [...held].sort((a, b) => waiting(b) - waiting(a) || a.f.at[1] - b.f.at[1] || a.f.at[0] - b.f.at[0])[0];
+    return first?.cards ?? items;
+  }, [frames, items, heights, fitTop, barRoom, pins]);
   // Opening a board fits it all in view, or, from a link to one card, centres that card.
   const fitted = useRef("");
   useLayoutEffect(() => {
@@ -533,8 +600,8 @@ export function FreeCanvas({
     fitted.current = fitKey;
     const it = focus ? items.find((i) => i.id === focus.id) : undefined;
     if (it) goTo({ k: 1, x: el.clientWidth / 2 - it.at[0] - wOf(it) / 2, y: el.clientHeight / 3 - it.at[1] }, true);
-    else fitTo(items, true);
-  }, [fitKey, items, focus, fitTo, goTo]);
+    else fitTo(opening(el), true, true);
+  }, [fitKey, items, focus, fitTo, goTo, opening]);
 
   // Cards that move without your hand (Tidy, Claude's board) glide; their links fade out for
   // the trip and come back where the cards land. hand: the cards your last drag or nudge moved.
@@ -589,6 +656,57 @@ export function FreeCanvas({
     nudging.current = null;
     setNudge(null);
   }, [put]);
+
+  // The arrow keys on a picked frame: it moves with the cards inside it, as a drag by its name does.
+  const framesNow = useRef(frames);
+  useLayoutEffect(() => {
+    framesNow.current = frames;
+  });
+  const sendFrameNudge = () => {
+    const n = frameNudging.current;
+    if (!n?.unsent || !onFrames) return;
+    window.clearTimeout(n.timer);
+    n.unsent = false;
+    setHand(new Set(n.from.keys()));
+    onFrames(
+      framesNow.current.map((f) => (f.id === n.id ? { ...f, at: [n.base[0] + n.dx, n.base[1] + n.dy] } : f)),
+      Object.fromEntries([...n.from].map(([id, [x, y]]) => [id, [x + n.dx, y + n.dy] as [number, number]])),
+    );
+  };
+  const sendFrameNow = useRef(sendFrameNudge);
+  useLayoutEffect(() => {
+    sendFrameNow.current = sendFrameNudge;
+  });
+  const nudgeFrame = (id: string, dx: number, dy: number) => {
+    const f = frames.find((x) => x.id === id);
+    if (!f) return;
+    let n = frameNudging.current;
+    if (n && n.id !== id) {
+      sendFrameNudge();
+      n = null;
+    }
+    if (!n) {
+      const from = new Map(itemsNow.current.filter((i) => frameOf(i.at, [f])?.id === id).map((i) => [i.id, i.at] as const));
+      n = { id, base: f.at, from, dx: 0, dy: 0, unsent: false, timer: 0 };
+      frameNudging.current = n;
+    }
+    n.dx += dx;
+    n.dy += dy;
+    n.unsent = true;
+    window.clearTimeout(n.timer);
+    n.timer = window.setTimeout(() => sendFrameNow.current(), NUDGE_REST);
+    const { base, from } = n;
+    setFrameNudge({ id, at: [base[0] + n.dx, base[1] + n.dy], to: new Map([...from].map(([c, [x, y]]) => [c, [x + n.dx, y + n.dy] as [number, number]])) });
+  };
+  // Where the board put the frames: once they arrive, they take over from the burst.
+  const framesAt = frames.map((f) => `${f.id}@${f.at[0]},${f.at[1]}`).join("|");
+  useEffect(() => {
+    const n = frameNudging.current;
+    if (!n || n.unsent) return;
+    frameNudging.current = null;
+    setFrameNudge(null);
+  }, [framesAt, put]);
+  useEffect(() => () => sendFrameNow.current(), []);
   // Leaving the board sends what's waiting.
   const sendNow = useRef(sendNudges);
   useLayoutEffect(() => {
@@ -619,17 +737,18 @@ export function FreeCanvas({
   }, []);
 
   // Zoom around the middle of the window, easing there.
-  const zoomTo = (target: number) => {
+  const zoomTo = (target: number, instant = false) => {
     const el = box.current;
     if (!el) return;
     const px = el.clientWidth / 2;
     const py = el.clientHeight / 2;
     const v = flight.current ? viewNow.current : view;
     const k = clampK(target);
-    goTo({ k, x: px - ((px - v.x) * k) / v.k, y: py - ((py - v.y) * k) / v.k });
+    goTo({ k, x: px - ((px - v.x) * k) / v.k, y: py - ((py - v.y) * k) / v.k }, instant);
   };
-  // From where the view is going, even mid-ease: quick presses each step further, not the same step again.
-  const zoomBy = (f: number) => zoomTo((heading.current ?? view).k * f);
+  // ⌘+ and ⌘− step at once, the way a design tool's zoom keys do. From where the view is going, even
+  // mid-ease: quick presses each step further, not the same step again.
+  const zoomBy = (f: number) => zoomTo((heading.current ?? view).k * f, true);
 
   const toWorld = (cx: number, cy: number): [number, number] => {
     const r = box.current?.getBoundingClientRect();
@@ -640,8 +759,13 @@ export function FreeCanvas({
   useKeys(
     (e: KeyboardEvent) => {
       if (typing(e.target) || modalOpen()) return;
+      // Single keys (V, N, Shift+1) can be turned off in settings; ⌘ keys, Escape, arrows and space stay.
+      if (e.key !== " " && isSingleKey(e) && !singleKeysOn()) return;
       // Anything but another nudge (an undo, a delete) acts on the board with the nudges in.
-      if (!e.key.startsWith("Arrow")) sendNudges();
+      if (!e.key.startsWith("Arrow")) {
+        sendNudges();
+        sendFrameNudge();
+      }
       const k = e.key.toLowerCase();
       const mod = e.metaKey || e.ctrlKey;
       if (e.key === " " && !space) {
@@ -657,8 +781,9 @@ export function FreeCanvas({
         e.preventDefault();
         zoomBy(1 / 1.2);
       } else if (mod) return;
-      else if (e.shiftKey && e.code === "Digit1") fitTo(items);
-      else if (e.shiftKey && e.code === "Digit2") fitTo(items.filter((i) => sel.has(i.id)));
+      // From the keyboard, fit lands at once; the fit button eases.
+      else if (e.shiftKey && e.code === "Digit1") fitTo(items, true, true);
+      else if (e.shiftKey && e.code === "Digit2") fitTo(items.filter((i) => sel.has(i.id)), true);
       else if (k === "v") setTool({ t: "move" });
       else if (k === "h") setTool({ t: "hand" });
       else if (k === "n" && editable) setTool({ t: "place", kind: "note" });
@@ -714,13 +839,21 @@ export function FreeCanvas({
           const sy = view.y + best.at[1] * view.k;
           if (el && (sx < 40 || sy < 60 || sx > el.clientWidth - 300 || sy > el.clientHeight - 200)) focusCard(best.id);
         }
+      } else if (e.key.startsWith("Arrow") && pickedFrame && onFrames && editable) {
+        // A picked frame moves with its cards, following the hand (Shift for 10).
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 1;
+        const [dx, dy] = e.key === "ArrowLeft" ? [-step, 0] : e.key === "ArrowRight" ? [step, 0] : e.key === "ArrowUp" ? [0, -step] : [0, step];
+        nudgeFrame(pickedFrame, dx, dy);
       } else if (e.key.startsWith("Arrow") && selected.length) {
         e.preventDefault();
         const step = e.shiftKey ? 10 : 1;
         const [dx, dy] = e.key === "ArrowLeft" ? [-step, 0] : e.key === "ArrowRight" ? [step, 0] : e.key === "ArrowUp" ? [0, -step] : [0, step];
         nudgeBy(selected, dx, dy);
       } else if (e.key === "Escape") {
+        setLinkFrom(null);
         setPicked(null);
+        setPickedFrame(null);
         setTool({ t: "move" });
       }
     },
@@ -739,6 +872,8 @@ export function FreeCanvas({
       return;
     }
     if (e.button !== 0 || (e.target as HTMLElement).closest("button, a, input, textarea, [data-card], [data-bar]")) return;
+    // Picking the other end of a link: empty board cancels it.
+    if (linkFrom) return setLinkFrom(null);
     setPicked(null);
     setPickedFrame(null);
     const [x, y] = toWorld(e.clientX, e.clientY);
@@ -755,10 +890,17 @@ export function FreeCanvas({
 
   const onCardDown = (e: RPointerEvent, id: string) => {
     if (panning) return;
+    if (linkFrom && e.button === 0) {
+      e.stopPropagation();
+      linkTap.current = true;
+      finishLink(id);
+      return;
+    }
     const btn = (e.target as HTMLElement).closest("button, a, input, textarea");
     if (e.button !== 0 || (btn && btn !== e.currentTarget.querySelector("button"))) return;
     e.stopPropagation();
     setPicked(null);
+    setPickedFrame(null);
     // Dragging an unselected card moves just it; a selected one moves the whole selection.
     const ids = sel.has(id) ? selected : [id];
     setG({ kind: "move", ids, id, sx: e.clientX, sy: e.clientY, dx: 0, dy: 0, moved: false, additive: e.shiftKey, gx: null, gy: null });
@@ -768,7 +910,7 @@ export function FreeCanvas({
     e.stopPropagation();
     box.current?.setPointerCapture(e.pointerId);
     const [x, y] = toWorld(e.clientX, e.clientY);
-    setG({ kind: "link", from: id, x, y });
+    setG({ kind: "link", from: id, x, y, x0: x, y0: y });
   };
 
   const onMovePtr = (e: RPointerEvent) => {
@@ -836,6 +978,7 @@ export function FreeCanvas({
     if (g?.kind === "frame" && g.moved && onFrames) {
       const dx = Math.round(g.dx);
       const dy = Math.round(g.dy);
+      setHand(new Set(g.cards));
       onFrames(
         frames.map((f) => (f.id === g.id ? { ...f, at: [f.at[0] + dx, f.at[1] + dy] } : f)),
         Object.fromEntries(items.filter((i) => g.cards.includes(i.id)).map((i) => [i.id, [i.at[0] + dx, i.at[1] + dy] as [number, number]])),
@@ -868,6 +1011,13 @@ export function FreeCanvas({
       }
     }
     if (g?.kind === "link" && hover && !edges.some((x) => x.from === g.from && x.to === hover)) onLink(g.from, hover);
+    // A tap on the dot, not a pull: the next card picked is the other end.
+    else if (g?.kind === "link" && !hover && Math.abs(g.x - g.x0) + Math.abs(g.y - g.y0) < 4 / view.k) setLinkFrom(g.from);
+    if (linkTap.current) {
+      linkTap.current = false;
+      dragged.current = true;
+      setTimeout(() => (dragged.current = false), 0);
+    }
     setHover(null);
     setG(null);
   };
@@ -935,7 +1085,7 @@ export function FreeCanvas({
           </Toolbar.Button>
         </Tooltip>
         <MenuContent side="top" align="start">
-          <MenuItem onClick={() => fitTo(items)}>
+          <MenuItem onClick={() => fitTo(items, false, true)}>
             Fit everything <kbd className="ml-auto font-sans text-xs text-muted-foreground">⇧1</kbd>
           </MenuItem>
           <MenuItem disabled={!selected.length} onClick={() => fitTo(items.filter((i) => sel.has(i.id)))}>
@@ -959,6 +1109,34 @@ export function FreeCanvas({
   const litOf = (e: ArchEdge) => sel.has(e.from) || sel.has(e.to) || (pointerOn !== null && !g && (e.from === pointerOn || e.to === pointerOn)) || Boolean(litPath?.has(edgeKey(e)));
   const anyLit = sel.size > 0 || (pointerOn !== null && !g) || Boolean(litPath?.size);
   const compact = faces && view.k < READABLE;
+  // What a card covers on the board as drawn: zoomed out, its face at screen size, within its room.
+  const faceBox = (it: FreeItem): Box => {
+    const r = rect(it);
+    if (!compact) return r;
+    const rm = room.get(it.id);
+    return { x: r.x, y: r.y, w: Math.max(r.w, Math.min((FACE_W + 34) / view.k, rm?.w ?? Infinity)), h: Math.max(r.h, Math.min(FACE_H / view.k, rm?.h ?? Infinity)) };
+  };
+  // A frame as drawn: where it is with a drag or the arrow keys in progress, pulled by its corner, and
+  // grown to hold the cards that belong to it with room to spare, so a card that grew (or was pushed
+  // down by one above it) never spills out of its region. On screen only: the file keeps its size.
+  const drawnFrame = (f: BoardFrame) => {
+    const moving = g?.kind === "frame" && g.id === f.id && g.moved ? [g.dx, g.dy] : [0, 0];
+    const base = frameNudge?.id === f.id ? frameNudge.at : f.at;
+    const x = base[0] + (moving[0] ?? 0);
+    const y = base[1] + (moving[1] ?? 0);
+    const grow = g?.kind === "resize" && g.id === f.id ? [g.dw, g.dh] : [0, 0];
+    let w = Math.max(200, f.size[0] + (grow[0] ?? 0));
+    let h = Math.max(160, f.size[1] + (grow[1] ?? 0));
+    for (const it of stored) {
+      if (frameOf(it.at, [f])?.id !== f.id) continue;
+      const shown = byId.get(it.id);
+      if (!shown) continue;
+      const r = rect(shown);
+      w = Math.max(w, r.x + r.w + 24 - x);
+      h = Math.max(h, r.y + r.h + 24 - y);
+    }
+    return { x, y, w, h };
+  };
   // Where Claude's cursor sits: on the first card it's working on, else the middle of the view.
   const claudeAt = (() => {
     if (!claude) return null;
@@ -1000,6 +1178,45 @@ export function FreeCanvas({
             onContext({ kind: "board", at: [Math.round(x), Math.round(y)] }, e.clientX, e.clientY);
           }
         }}
+        onKeyDownCapture={(e) => {
+          // Tab from the selected card goes to its toolbar (Ask Claude, Follow…), which is drawn after
+          // every card; Tab past the toolbar's last button comes back to the card after it.
+          if (e.key === "Tab" && !e.altKey && !e.metaKey && !e.ctrlKey) {
+            const t = e.target as HTMLElement;
+            const bar = box.current?.querySelector<HTMLElement>("[data-bar]");
+            const inBar = bar?.contains(t);
+            const here = t.closest<HTMLElement>("[data-card]");
+            const stops = (el: Element | null | undefined) => [...(el?.querySelectorAll<HTMLElement>("button:not([disabled]), [href], input, [tabindex]:not([tabindex='-1'])") ?? [])];
+            if (bar && !e.shiftKey && here && here.dataset.card === selected[selected.length - 1] && !t.closest("[data-port]")) {
+              const first = stops(bar)[0];
+              if (first) {
+                e.preventDefault();
+                first.focus();
+                return;
+              }
+            }
+            if (bar && inBar) {
+              const list = stops(bar);
+              const card = box.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(selected[selected.length - 1] ?? "")}"]`);
+              const cards = [...(box.current?.querySelectorAll<HTMLElement>("[data-card]") ?? [])];
+              const after = card ? cards[cards.indexOf(card) + 1] : undefined;
+              const target = e.shiftKey ? (t === list[0] ? stops(card)[0] : null) : t === list[list.length - 1] ? stops(after)[0] : null;
+              if (target) {
+                e.preventDefault();
+                target.focus();
+                return;
+              }
+            }
+          }
+          // Picking the other end of a link from the keyboard: Enter or Space on a card ends it there.
+          if (!linkFrom || (e.key !== "Enter" && e.key !== " ")) return;
+          const t = e.target as HTMLElement;
+          const card = t.closest<HTMLElement>("[data-card]")?.dataset.card;
+          if (!card || t.closest("[data-port], input, textarea")) return;
+          e.preventDefault();
+          e.stopPropagation();
+          finishLink(card);
+        }}
         onPointerMove={onMovePtr}
         onPointerUp={onUp}
         onPointerCancel={onUp}
@@ -1024,18 +1241,13 @@ export function FreeCanvas({
           }
         }}
         aria-label="The board. V to select and move, H or space to pan, N for a note, C for a card, Shift+1 to fit, ⌘A to select all, L to pick a link, Backspace to delete."
-        className={cn("canvas-fill relative z-canvas h-full w-full touch-none overflow-hidden select-none", panning ? (g?.kind === "pan" ? "cursor-grabbing" : "cursor-grab") : toolKind ? "cursor-crosshair" : "cursor-default")}
+        className={cn("canvas-fill relative z-canvas h-full w-full touch-none overflow-hidden select-none", panning ? (g?.kind === "pan" ? "cursor-grabbing" : "cursor-grab") : toolKind || linkFrom ? "cursor-crosshair" : "cursor-default")}
         style={{ backgroundPosition: `${view.x}px ${view.y}px`, backgroundSize: `${16 * view.k}px ${16 * view.k}px` }}
       >
         <div className="absolute top-0 left-0 origin-top-left" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
           {frames.map((f) => {
-            const moving = g?.kind === "frame" && g.id === f.id && g.moved ? [g.dx, g.dy] : [0, 0];
-            const x = f.at[0] + (moving[0] ?? 0);
-            const y = f.at[1] + (moving[1] ?? 0);
+            const { x, y, w: fw, h: fh } = drawnFrame(f);
             const on = pickedFrame === f.id;
-            const grow = g?.kind === "resize" && g.id === f.id ? [g.dw, g.dh] : [0, 0];
-            const fw = Math.max(200, f.size[0] + (grow[0] ?? 0));
-            const fh = Math.max(160, f.size[1] + (grow[1] ?? 0));
             // A section Tidy laid out: its heading says what it answers and how much is in it, and each
             // group in it gets its own heading over its top card.
             const lane = sectionOf(f);
@@ -1057,7 +1269,7 @@ export function FreeCanvas({
                 {/* A section is a soft region, faintly its own colour; any other frame is a dashed outline. */}
                 <div
                   aria-hidden="true"
-                  className={cn("absolute inset-0 border", lane !== null ? "rounded-[40px]" : "rounded-[14px] bg-background/35", on ? "border-selection" : lane !== null ? "border-transparent" : "border-dashed border-(--frame-line)")}
+                  className={cn("absolute inset-0 border", lane !== null ? "rounded-frame" : "rounded-tile bg-background/35", on ? "border-selection" : lane !== null ? "border-transparent" : "border-dashed border-(--frame-line)")}
                   style={lane !== null ? { background: `color-mix(in oklab, var(--area-${f.area ?? laneArea?.(lane) ?? "portfolio"}) 16%, var(--canvas, transparent))` } : undefined}
                 />
                 {head?.stats && (
@@ -1071,13 +1283,13 @@ export function FreeCanvas({
                       head.onOpen?.();
                     }}
                     aria-label={`${f.label}: ${head.stats}. Open the section.`}
-                    className="absolute left-4 origin-top-left rounded-[10px] px-1.5 py-1 text-left outline-none hover:bg-background/60 focus-visible:ring-2 focus-visible:ring-selection"
+                    className="absolute left-4 z-raised origin-top-left rounded-item px-1.5 py-1 text-left outline-none hover:bg-background/60 focus-visible:ring-2 focus-visible:ring-selection"
                     // Under the section's name, inside its region.
                     style={{ top: 16 + 50 * ls, transform: `scale(${ls})`, width: `${(fw - 40) / ls}px` }}
                   >
-                    <span className="block truncate text-[13px] font-medium text-foreground tabular-nums">{head.stats}</span>
+                    <span className="block truncate text-sm font-medium text-foreground tabular-nums">{head.stats}</span>
                     {head.measured && head.measured[0] > 0 && (
-                      <span className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground tabular-nums">
+                      <span className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
                         <span className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
                           <span className="block h-full rounded-full bg-foreground/70" style={{ width: `${(head.measured[0] / head.measured[1]) * 100}%` }} />
                         </span>
@@ -1087,9 +1299,18 @@ export function FreeCanvas({
                   </button>
                 )}
                 {groups.size > 1 &&
-                  [...groups].map(([gi, gp]) => {
+                  (() => {
+                    // Each heading takes its own room above its group's top card. Cards placed by hand
+                    // can leave no room there (another group's card sits on that spot), so a heading
+                    // that would land on a card, or on another heading, isn't drawn.
+                    const taken: Box[] = [];
+                    return [...groups].map(([gi, gp]) => {
                     const title = groupTitle?.(lane ?? 0, gi);
                     if (!title) return null;
+                    const lh = 16 * ls;
+                    const spot = { x: gp.x, y: gp.y - 6 - lh, w: (title.length + String(gp.n).length + 1) * 7 * ls, h: lh };
+                    if (items.some((i) => overlaps(spot, faceBox(i))) || taken.some((b) => overlaps(spot, b))) return null;
+                    taken.push(spot);
                     return (
                       <span
                         key={gi}
@@ -1097,12 +1318,18 @@ export function FreeCanvas({
                         className="pointer-events-none absolute origin-bottom-left text-xs font-medium whitespace-nowrap text-muted-foreground"
                         style={{ left: gp.x - f.at[0], top: gp.y - f.at[1] - 6, transform: `translateY(-100%) scale(${ls})` }}
                       >
-                        {title} <span className="font-normal tabular-nums opacity-70">{gp.n}</span>
+                        {title} <span className="font-normal tabular-nums">{gp.n}</span>
                       </span>
                     );
-                  })}
+                    });
+                  })()}
                 {!items.some((i) => frameOf(i.at, [f])) && (
-                  <span className="pointer-events-none absolute inset-0 grid place-items-center text-xs text-muted-foreground">Drag cards in, or press C here</span>
+                  // Reads at screen size, like the headings, however far out you are.
+                  <span className="pointer-events-none absolute inset-0 grid place-items-center">
+                    <span className="text-xs whitespace-nowrap text-muted-foreground" style={{ transform: `scale(${ls})` }}>
+                      Drag cards in, or press C here
+                    </span>
+                  </span>
                 )}
                 {renaming === f.id ? (
                   <input
@@ -1117,17 +1344,37 @@ export function FreeCanvas({
                       setRenaming(null);
                     }}
                     onKeyDown={(e) => {
+                      // Back to the frame's name afterwards, so the keyboard carries on from there.
+                      if (e.key === "Enter" || e.key === "Escape") renameDone.current = f.id;
                       if (e.key === "Enter") e.currentTarget.blur();
                       if (e.key === "Escape") setRenaming(null);
                     }}
-                    className="absolute -top-6 left-0 h-5 w-56 rounded-[4px] bg-background px-1 text-xs text-foreground ring-1 ring-selection outline-none"
+                    className="absolute -top-6 left-0 h-5 w-56 rounded-item bg-background px-1 text-xs text-foreground ring-1 ring-selection outline-none"
                   />
                 ) : (
                   <button
                     type="button"
                     data-frame={f.id}
                     aria-pressed={on}
-                    aria-label={`Frame ${f.label}. Drag to move it with its cards, double-click to rename.`}
+                    aria-label={`Frame ${f.label}, ${plural(inside.length, "card")}`}
+                    aria-describedby={`${descId}-${f.id}`}
+                    ref={(el) => {
+                      if (el && renameDone.current === f.id) {
+                        renameDone.current = null;
+                        el.focus();
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      // Enter or Space picks it, as a click does; F2, or Enter once it's picked, renames it.
+                      const rename = e.key === "F2" || (e.key === "Enter" && on);
+                      if (!rename && e.key !== "Enter" && e.key !== " ") return;
+                      e.preventDefault();
+                      // The board's own keys (space to pan) don't also take it.
+                      e.stopPropagation();
+                      setPicked(null);
+                      setPickedFrame(f.id);
+                      if (rename && onFrames) setRenaming(f.id);
+                    }}
                     onPointerDown={(e) => {
                       if (panning || e.button !== 0) return;
                       e.stopPropagation();
@@ -1141,22 +1388,26 @@ export function FreeCanvas({
                       setRenaming(f.id);
                     }}
                     className={cn(
-                      "absolute flex cursor-grab flex-wrap items-baseline gap-x-1.5 rounded-[6px] px-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection",
+                      // Above the cards, on its own ground, so a big card never covers a section's name.
+                      "absolute z-raised flex cursor-grab flex-wrap items-baseline gap-x-1.5 rounded-item px-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection",
                       // A section's name sits inside its region, top left; any other frame's sits above it.
                       head ? "top-4 left-5 origin-top-left" : "bottom-full left-0 mb-1.5 origin-bottom-left",
                       !head && "truncate",
                       head ? "text-base" : "text-xs",
-                      on ? "bg-selection text-background" : head ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+                      on ? "bg-selection-ink text-background" : head ? "bg-background/90 text-foreground" : "text-muted-foreground hover:text-foreground",
                     )}
                     // The frame's name reads at screen size however far out you are.
                     style={{ transform: `scale(${ls})`, maxWidth: `${(head ? fw - 40 : f.size[0]) / ls}px` }}
                   >
                     {head && <span aria-hidden="true" className={cn("size-2 shrink-0 self-center rounded-full", head.dot)} />}
                     <span className="font-medium">{f.label}</span>
-                    {head && <span className="tabular-nums text-muted-foreground">{inside.length}</span>}
-                    {head && <span className="basis-full truncate text-[13px] text-muted-foreground">{head.question}</span>}
+                    {head && <span className={cn("tabular-nums", on ? "text-background/80" : "text-muted-foreground")}>{inside.length}</span>}
+                    {head && <span className={cn("basis-full truncate text-sm", on ? "text-background/80" : "text-muted-foreground")}>{head.question}</span>}
                   </button>
                 )}
+                <span id={`${descId}-${f.id}`} hidden>
+                  {[head?.question, onFrames && editable ? "Enter to pick, F2 to rename, arrow keys to move" : "Enter to pick"].filter(Boolean).join(". ")}
+                </span>
               </div>
             );
           })}
@@ -1214,10 +1465,9 @@ export function FreeCanvas({
           {editable &&
             onFrames &&
             frames.map((f) => {
-              const grow = g?.kind === "resize" && g.id === f.id ? [g.dw, g.dh] : [0, 0];
-              const moving = g?.kind === "frame" && g.id === f.id && g.moved ? [g.dx, g.dy] : [0, 0];
-              const right = f.at[0] + (moving[0] ?? 0) + Math.max(200, f.size[0] + (grow[0] ?? 0));
-              const bottom = f.at[1] + (moving[1] ?? 0) + Math.max(160, f.size[1] + (grow[1] ?? 0));
+              const d = drawnFrame(f);
+              const right = d.x + d.w;
+              const bottom = d.y + d.h;
               const hs = 1 / Math.min(1, Math.max(view.k, 0.3));
               return (
                 <span
@@ -1228,7 +1478,7 @@ export function FreeCanvas({
                     e.stopPropagation();
                     setG({ kind: "resize", id: f.id, sx: e.clientX, sy: e.clientY, dw: 0, dh: 0 });
                   }}
-                  className="absolute grid size-6 cursor-nwse-resize place-items-center rounded-full text-muted-foreground/50 hover:bg-foreground/10 hover:text-foreground"
+                  className="absolute grid size-6 cursor-nwse-resize place-items-center rounded-full text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
                   style={{ left: right - 28 * hs, top: bottom - 28 * hs, transform: `scale(${hs})`, transformOrigin: "top left" }}
                 >
                   <svg viewBox="0 0 24 24" className="size-5" aria-hidden="true">
@@ -1252,7 +1502,7 @@ export function FreeCanvas({
               if (!lit && !loud) return null;
               if (e.label === "about") return null;
               return (
-                <span key={`lbl-${edgeKey(e)}`} aria-hidden={!loud} className={cn("pointer-events-none absolute z-card-selected rounded-full bg-background px-2 py-0.5 text-[11px] font-medium whitespace-nowrap shadow-card", e.label === "conflicts" ? "text-destructive" : e.label === "opening" ? "text-success" : "text-selection")} style={{ left: p.mx, top: p.my, transform: `translate(-50%, -50%) scale(${1 / Math.max(view.k, 0.4)})` }}>
+                <span key={`lbl-${edgeKey(e)}`} aria-hidden={!loud} className={cn("pointer-events-none absolute z-card-selected rounded-full bg-background px-2 py-0.5 text-xs font-medium whitespace-nowrap shadow-card", e.label === "conflicts" ? "text-destructive" : e.label === "opening" ? "text-success-ink" : "text-selection-ink")} style={{ left: p.mx, top: p.my, transform: `translate(-50%, -50%) scale(${1 / Math.max(view.k, 0.4)})` }}>
                   {loud ? (e.says ?? (e.label === "conflicts" ? "these disagree" : "an opening")) : [e.label, e.says, note].filter(Boolean).join(" · ")}
                 </span>
               );
@@ -1291,7 +1541,7 @@ export function FreeCanvas({
                   {frames.map((f) => {
                     const ids = items.filter((i) => inFrame.get(i.id) === f.id).map((i) => i.id);
                     return (
-                      <div key={`sum-${f.id}`} className="pointer-events-none absolute flex flex-col items-center justify-center gap-3 rounded-[28px] bg-background/90 p-8 text-center shadow-card" style={{ left: f.at[0], top: f.at[1], width: f.size[0], height: f.size[1] }}>
+                      <div key={`sum-${f.id}`} className="pointer-events-none absolute flex flex-col items-center justify-center gap-3 rounded-frame bg-background/90 p-8 text-center shadow-card" style={{ left: f.at[0], top: f.at[1], width: f.size[0], height: f.size[1] }}>
                         <span className="text-[44px] leading-tight font-semibold tracking-tight text-foreground">{f.label}</span>
                         <span className="text-[28px] text-muted-foreground tabular-nums">{frameSummary?.(ids) || plural(ids.length, "card")}</span>
                       </div>
@@ -1310,7 +1560,8 @@ export function FreeCanvas({
               if (far && frameOf(it.at, frames)) return null;
               const r = rect(it);
               const on = sel.has(it.id);
-              const held = g?.kind === "move" && g.moved && g.ids.includes(it.id);
+              // Your own hand: a drag, a frame dragged with its cards, or the arrow keys. These follow at once.
+              const held = (g?.kind === "move" && g.moved && g.ids.includes(it.id)) || (g?.kind === "frame" && g.moved && g.cards.includes(it.id)) || Boolean(nudge?.has(it.id)) || Boolean(frameNudge?.to.has(it.id));
               return (
                 <CardShell
                   key={it.id}
@@ -1320,7 +1571,7 @@ export function FreeCanvas({
                   w={r.w}
                   held={held}
                   className={cn(held ? "z-card-drag" : on && "z-card-selected")}
-                  face={cn(held && "opacity-90", hover === it.id && "rounded-panel ring-2 ring-selection", dim && !dim.has(it.id) && "opacity-25", ghosts?.has(it.id) && !on && "opacity-55 saturate-50")}
+                  face={cn(held && "opacity-90", (hover === it.id || linkFrom === it.id || (linkFrom && pointerOn === it.id)) && "rounded-panel ring-2 ring-selection", dim && !dim.has(it.id) && "opacity-25", ghosts?.has(it.id) && !on && "opacity-55 saturate-50")}
                   onPointerDown={(e) => onCardDown(e, it.id)}
                   onPointerEnter={() => enterCard(it.id)}
                   onPointerLeave={leaveCard}
@@ -1337,7 +1588,7 @@ export function FreeCanvas({
                   {touched[it.id] && (
                     // An agent touched this a moment ago: its colour, faintly, and its name.
                     <span aria-hidden="true" className="pointer-events-none absolute -inset-1 rounded-[22px] ring-2" style={{ ["--tw-ring-color" as string]: `color-mix(in oklch, ${touched[it.id]?.color} 55%, transparent)`, boxShadow: `0 0 24px color-mix(in oklch, ${touched[it.id]?.color} 30%, transparent)` }}>
-                      <span className="absolute -bottom-2.5 left-3 origin-top-left rounded-full px-1.5 py-px text-[10px] font-medium whitespace-nowrap text-background" style={{ background: touched[it.id]?.color, transform: `scale(${1 / Math.max(view.k, 0.4)})` }}>
+                      <span className="absolute -bottom-2.5 left-3 origin-top-left rounded-full px-1.5 py-px text-xs font-medium whitespace-nowrap text-background" style={{ background: touched[it.id]?.color, transform: `scale(${1 / Math.max(view.k, 0.4)})` }}>
                         {touched[it.id]?.who}
                       </span>
                     </span>
@@ -1345,18 +1596,35 @@ export function FreeCanvas({
                   {!compact && claude?.on.includes(it.id) && (
                     // What an agent is working on, outlined in its colour with a dashed line, as pen.dev
                     // marks the object a collaborator is editing. Inside the card, so it fits any face.
-                    <span aria-hidden="true" className="pointer-events-none absolute -inset-1.5 rounded-[22px] border-[1.5px] border-dashed" style={{ borderColor: claude.color ?? "var(--claude)" }} />
+                    <span aria-hidden="true" className="pointer-events-none absolute -inset-1.5 rounded-frame border-[1.5px] border-dashed" style={{ borderColor: claude.color ?? "var(--claude)" }} />
                   )}
-                  {flags[it.id] && !pins[it.id] && (
-                    <Tooltip label={flags[it.id]?.text ?? ""}>
-                      <span
-                        role="img"
-                        aria-label={flags[it.id]?.text}
-                        className={cn("absolute -top-1.5 -left-1.5 z-raised size-3.5 origin-center rounded-full ring-2 ring-background", flags[it.id]?.level === "fail" ? "bg-destructive" : "bg-warning")}
-                        style={{ transform: `scale(${1 / Math.max(view.k, 0.5)})` }}
-                      />
-                    </Tooltip>
-                  )}
+                  {flags[it.id] && !pins[it.id] && (() => {
+                    // A failing check is a crossed circle, one to look at a warning triangle (as in the
+                    // checks list): told apart by shape, not only by red and amber. Its words are its
+                    // name, and it opens the card, where the checks are.
+                    const fl = flags[it.id];
+                    if (!fl) return null;
+                    const fail = fl.level === "fail";
+                    const Glyph = fail ? CircleX : TriangleAlert;
+                    return (
+                      <Tooltip label={fl.text}>
+                        <button
+                          type="button"
+                          data-inner
+                          aria-label={`${fail ? "Failing check" : "Check to look at"}: ${fl.text}`}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpen(it.id);
+                          }}
+                          className="absolute -top-2 -left-2 z-raised grid size-4 origin-center place-items-center rounded-full bg-background outline-none focus-visible:ring-2 focus-visible:ring-selection"
+                          style={{ transform: `scale(${1 / Math.max(view.k, 0.5)})` }}
+                        >
+                          <Glyph aria-hidden="true" strokeWidth={2.25} className={cn("size-4", fail ? "text-destructive" : "text-warning-ink")} />
+                        </button>
+                      </Tooltip>
+                    );
+                  })()}
                   <AnimatePresence>
                     {flashes[it.id] && (
                       <motion.span
@@ -1365,7 +1633,7 @@ export function FreeCanvas({
                         initial={{ opacity: 0, y: 6, scale: 0.9 }}
                         animate={{ opacity: 1, y: -18, scale: 1 }}
                         exit={{ opacity: 0, y: -30 }}
-                        transition={{ type: "spring", stiffness: 260, damping: 18 }}
+                        transition={{ type: "spring", duration: 0.35, bounce: 0.15 }}
                         className="pointer-events-none absolute -top-3 left-3 z-raised"
                       >
                         {/* Screen size on its own layer: the motion above owns this element's scale. */}
@@ -1384,21 +1652,33 @@ export function FreeCanvas({
                         onPin?.(it.id);
                       }}
                       aria-label={`${pins[it.id]} waiting on you about “${unquote(it.label)}”`}
-                      className="absolute -top-3 -right-3 z-raised grid size-7 place-items-center rounded-[14px_14px_14px_4px] bg-foreground text-xs font-semibold text-background shadow-card outline-none transition-transform duration-150 hover:scale-110 focus-visible:ring-2 focus-visible:ring-selection"
+                      className="absolute -top-3 -right-3 z-raised grid size-7 place-items-center rounded-[14px_14px_14px_4px] bg-foreground text-xs font-semibold text-background shadow-card outline-none transition-transform duration-150 [@media(hover:hover)]:hover:scale-110 focus-visible:ring-2 focus-visible:ring-selection"
                     >
                       {pins[it.id]}
                     </button>
                   ) : null}
-                  {editable && <Tooltip label="Drag to another card to link them">
-                    <span
-                      role="button"
+                  {editable && <Tooltip label="Drag to another card to link them, or press and pick one">
+                    <button
+                      type="button"
+                      data-inner
+                      data-port
+                      // Out of the Tab order: each card would cost two stops. ⌘K "Link two cards" does it by keyboard.
                       tabIndex={-1}
-                      aria-label={`Link “${unquote(it.label)}” to another card`}
+                      aria-label={`Link from “${unquote(it.label)}”`}
+                      aria-pressed={linkFrom === it.id}
                       onPointerDown={(e) => onPortDown(e, it.id)}
+                      onClick={(e) => {
+                        // Enter or Space (a pointer press is the pull, handled above).
+                        e.stopPropagation();
+                        if (e.detail === 0) setLinkFrom(linkFrom === it.id ? null : it.id);
+                      }}
                       className={cn(
-                        "absolute top-5 -right-1.5 size-3 cursor-crosshair rounded-full border-2 border-muted-foreground/60 bg-background transition-opacity duration-150 group-hover:opacity-100 before:absolute before:-inset-2 before:content-[''] hover:border-foreground",
-                        on ? "opacity-100" : "opacity-0",
+                        "absolute top-5 -right-1.5 size-3 cursor-crosshair rounded-full border-2 bg-background outline-none transition-opacity duration-150 group-hover:opacity-100 before:absolute before:-inset-2 before:content-[''] hover:border-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-selection",
+                        linkFrom === it.id ? "border-selection bg-selection opacity-100" : "border-muted-foreground/60",
+                        on || linkFrom === it.id ? "opacity-100" : "opacity-0",
                       )}
+                      // Zoomed out, it keeps a size a finger or pointer can hit, like the check flags.
+                      style={{ transform: `scale(${1 / Math.max(view.k, 0.5)})` }}
                     />
                   </Tooltip>}
                 </CardShell>
@@ -1424,7 +1704,7 @@ export function FreeCanvas({
                     <path d="M2 1.5 L15 8 L9 9.5 L6.5 16 Z" className="stroke-background" style={{ fill: claude.color ?? "var(--claude)" }} strokeWidth="1.5" strokeLinejoin="round" />
                   </svg>
                   {/* pen.dev's collaborator tag: a small square-cornered label at the arrow's tail, saying what it's doing. */}
-                  <span className="mt-3.5 -ml-1.5 rounded-[3px] px-1.5 py-px text-[11px] font-medium whitespace-nowrap text-background shadow-card" style={{ background: claude.color ?? "var(--claude)" }}>{claude.label}</span>
+                  <span className="mt-3.5 -ml-1.5 rounded-[3px] px-1.5 py-px text-xs font-medium whitespace-nowrap text-background shadow-card" style={{ background: claude.color ?? "var(--claude)" }}>{claude.label}</span>
                 </span>
               </motion.div>
             )}
@@ -1531,6 +1811,24 @@ export function FreeCanvas({
 
         {items.length === 0 && <p className="pointer-events-none absolute inset-x-0 top-1/3 text-center text-sm text-muted-foreground">Empty canvas. C for a card, N for a note.</p>}
 
+        {/* Picking the other end of a link: what to do, just above the bar. */}
+        {linkFrom && byId.has(linkFrom) && (
+          <div
+            role="status"
+            data-bar
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute left-1/2 z-bar flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-full bg-background py-1 pr-1 pl-3.5 text-sm text-foreground shadow-float ring-1 ring-border"
+            style={{ bottom: barRoom }}
+          >
+            <span className="min-w-0 truncate">
+              Link “{unquote(faceName(byId.get(linkFrom)?.label ?? ""))}” to: click a card, or Tab to one and press Enter
+            </span>
+            <Button size="sm" variant="ghost" className="h-7 px-2.5" onClick={() => setLinkFrom(null)}>
+              Cancel <kbd className="font-sans text-xs text-muted-foreground">Esc</kbd>
+            </Button>
+          </div>
+        )}
+
         <AnimatePresence>
           {open && (
             <Editor key={open.card ?? "dock"} label={open.label} card={openRect} cardId={open.card} side={editorSide} view={view} size={size} barRoom={barRoom}>
@@ -1561,7 +1859,7 @@ function CardShell({ id, x, y, w, held, className, face, onPointerDown, onPointe
       onPointerLeave={present ? onPointerLeave : undefined}
       initial={{ opacity: 0, scale: 0.98, x, y: y + 8 }}
       animate={{ opacity: 1, scale: 1, x, y }}
-      exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.16, ease: "easeIn" } }}
+      exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.16, ease: EASE_OUT } }}
       transition={held ? HAND : { ...GLIDE, opacity: { duration: 0.2 } }}
       className={cn("group absolute top-0 left-0", !present && "pointer-events-none", className)}
       style={{ width: w }}
@@ -1583,18 +1881,24 @@ function CompactFace({ label, figure, face, k, h, room, on, working = null }: { 
   const maxW = Math.max(min, Math.min(FACE_W + (pic ? 34 : 0), (room?.w ?? COL) * k - 12));
   const maxH = Math.max(h * k, Math.min(FACE_H, (room?.h ?? Infinity) * k - 6));
   const lines = Math.max(1, Math.floor((maxH - 4) / 16));
-  const line = face?.quote ? `“${face.quote}”` : (face?.line ?? figure);
-  const nameLines = line && lines >= 2 ? lines - 1 : lines;
   const shape = face?.shape ?? null;
   const Icon = face?.icon ?? null;
-  const round = shape === "pill" ? "rounded-full" : "rounded-[8px]";
+  const name = shape === "bubble" ? `“${unquote(faceName(label))}”` : faceName(label);
+  // The name comes first: with room for two lines, a name that needs both gets them, and the number
+  // waits for a third. About 6.6px a character at 12px; the picture or icon takes 36px.
+  const oneLine = name.length * 6.6 <= maxW - (pic || Icon ? 52 : 16);
+  const quoteOrFigure = face?.quote ? `“${face.quote}”` : (face?.line ?? figure);
+  const line = quoteOrFigure && (lines >= 3 || (lines === 2 && oneLine)) ? quoteOrFigure : null;
+  const nameLines = line ? lines - 1 : lines;
+  const round = shape === "pill" ? "rounded-full" : "rounded-item";
   return (
     <div
       aria-hidden="true"
       className={cn(
         // Keyboard focus is on the card hidden under this face (its peer): the face shows the ring.
         "pointer-events-none absolute top-0 left-0 z-raised overflow-hidden bg-background shadow-card peer-has-[:focus-visible]:ring-2 peer-has-[:focus-visible]:ring-selection",
-        shape === "pill" ? "rounded-[999px]" : shape === "bubble" ? "rounded-[14px_14px_14px_4px]" : shape === "statement" ? "rounded-[6px] border-l-[3px] border-foreground" : "rounded-panel",
+        // A pill is a pill only while it's one line high; taller, its curve would cut its words.
+        shape === "pill" ? (h * k > 48 ? "rounded-panel" : "rounded-full") : shape === "bubble" ? "rounded-[14px_14px_14px_4px]" : shape === "statement" ? "rounded-item border-l-[3px] border-foreground" : "rounded-panel",
         on && "ring-2 ring-selection",
       )}
       // An agent working on it: a dashed outline in its colour (an outline, so overflow never clips it).
@@ -1603,7 +1907,7 @@ function CompactFace({ label, figure, face, k, h, room, on, working = null }: { 
       {/* zoom, not a transform, so the face's box follows the name at screen size. */}
       <div className={cn("flex w-max items-center gap-2 py-0.5", shape === "pill" ? "pr-3 pl-1" : "px-2")} style={{ zoom: 1 / k, minWidth: min, maxWidth: maxW, minHeight: h * k, maxHeight: maxH }}>
         {face?.image ? (
-          <img src={face.image} alt="" draggable={false} className={cn("size-7 shrink-0 object-cover object-top ring-1 ring-border", shape === "pill" ? "rounded-full" : "rounded-[6px]")} />
+          <img src={face.image} alt="" draggable={false} className={cn("size-7 shrink-0 object-cover object-top outline-1 -outline-offset-1 outline-black/10", shape === "pill" ? "rounded-full" : "rounded-item")} />
         ) : face?.logo ? (
           <span className="grid size-7 shrink-0 place-items-center rounded-full bg-background ring-1 ring-border">
             <img src={face.logo} alt="" draggable={false} className="size-4" />
@@ -1615,8 +1919,9 @@ function CompactFace({ label, figure, face, k, h, room, on, working = null }: { 
         ) : null}
         {face?.running && <span title="Claude fills it" className="absolute top-1 right-1 size-1.5 animate-pulse rounded-full bg-claude" />}
         <span className="flex min-w-0 flex-col justify-center">
-          <span className={cn("block text-xs leading-4 text-foreground", shape === "statement" ? "font-semibold" : shape === "bubble" ? "italic" : "font-medium", nameLines >= 3 ? "line-clamp-3" : nameLines === 2 ? "line-clamp-2" : "truncate")}>{shape === "bubble" ? `“${unquote(faceName(label))}”` : faceName(label)}</span>
-          {line && lines >= 2 && (
+          {/* A long word (a domain) breaks rather than running out of the face, so a cut always ends on "…". */}
+          <span className={cn("block text-xs leading-4 wrap-break-word text-foreground", shape === "statement" ? "font-semibold" : shape === "bubble" ? "italic" : "font-medium", nameLines >= 3 ? "line-clamp-3" : nameLines === 2 ? "line-clamp-2" : "truncate")}>{breakable(name)}</span>
+          {line && (
             <span className={cn("flex items-center gap-1.5 text-xs leading-4 tabular-nums", face?.down ? "text-destructive" : "text-muted-foreground", face?.quote && "italic")}>
               <span className="truncate">{line}</span>
               {face?.spark && face.spark.length > 1 && <Spark values={face.spark} />}
@@ -1699,3 +2004,6 @@ function Editor({
     </FloatPanel>
   );
 }
+
+// A long name like "rodentradar.com home page" may break after a dot or slash, never mid-word.
+const breakable = (name: string) => name.split(/(?<=[./])(?=\w)/).flatMap((part, i) => (i ? [<wbr key={i} />, part] : [part]));

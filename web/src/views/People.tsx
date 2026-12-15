@@ -52,7 +52,7 @@ function Person({ r }: { r: Relationship }) {
   return (
     <li>
       <details className="group">
-        <summary className="flex cursor-pointer list-none items-start gap-3 px-4 py-2.5 outline-none hover:bg-muted/50 focus-visible:bg-muted md:px-5 [&::-webkit-details-marker]:hidden">
+        <summary className="flex cursor-pointer list-none items-start gap-3 px-4 py-2.5 outline-none hover:bg-muted/50 focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-selection md:px-5 [&::-webkit-details-marker]:hidden">
           <ChevronRight aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-open:rotate-90" />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm text-foreground">
@@ -81,7 +81,7 @@ function Person({ r }: { r: Relationship }) {
           ))}
           {r.promises.map((p, i) => (
             <li key={`p${i}`} className="flex gap-3 text-xs">
-              <span className={cn("w-12 shrink-0 tabular-nums", p.late ? "text-warning" : "text-muted-foreground")}>{monthDay(p.due)}</span>
+              <span className={cn("w-12 shrink-0 tabular-nums", p.late ? "text-warning-ink" : "text-muted-foreground")}>{monthDay(p.due)}</span>
               <span className="w-9 shrink-0 text-foreground">{p.late ? "Late" : "Due"}</span>
               <span className="min-w-0 flex-1 break-words text-muted-foreground">“{p.says}”</span>
             </li>
@@ -245,7 +245,7 @@ export function PeopleSheet({ product, name, open, onOpenChange }: { product: st
   const asks = query.data?.asks ?? [];
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title={`People · ${name}`} className="max-w-xl">
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {query.error && !query.data ? (
           <ErrorState message={`Can't read who's here: ${query.error.message}`} onRetry={() => void query.refetch()} />
         ) : !query.data ? (

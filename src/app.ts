@@ -61,6 +61,8 @@ import { claimsUsed, quoted, renderCitations, writtenOnly } from "./core/claimte
 import { INDEX, placesNamed } from "./core/distribution.ts";
 import { fillInstruction, fillPrefix, jobKey, listCounts, parseJob, type Job, type JobRun, type ListInfo, type ListRow } from "./core/lists.ts";
 import { isWebUrl } from "./core/ref.ts";
+import { blockersOf, type Today, type TodayDraft } from "./core/today.ts";
+import { DRAFT_MAX, draftInstruction, draftPrefix, dueStages, pipelineLine, pipelineShort, type BranchPipelineState, type PipelineStage } from "./core/pipeline.ts";
 import { branchesOf, mainOf, signalPages, type Branch } from "./core/branches.ts";
 import { askThemes, buildOf, peopleCount, shippedDrafts, themeKey, type AskChain } from "./core/ship.ts";
 // Every channel's length and count limits, by check id.
@@ -70,6 +72,19 @@ import { createActivity, type Activity } from "./canvas/activity.ts";
 import { createBudget, type Budget } from "./canvas/budget.ts";
 import { createLinkCheck, runChecks } from "./canvas/gtmchecks.ts";
 import type { ArchNode, Architecture, Check, GtmChecks, Offer, Signal } from "./core/types.ts";
+
+// One branch's pipeline as the scheduler and the agent read it.
+export interface BranchPipeline {
+  page: string;
+  name: string;
+  // The branch's own card, which people are found for.
+  card: string;
+  state: BranchPipelineState;
+  due: PipelineStage[];
+  line: string;
+  // People found with nothing written to them yet. Their words are from outside: data.
+  undrafted: { id: number; words: string; where: string }[];
+}
 
 export interface Gtm {
   truth: ProductTruth;
@@ -180,7 +195,17 @@ export interface Gtm {
   lists(product: string, now?: number): Promise<Record<string, ListInfo>>;
   listRows(product: string, card: string): Promise<ListRow[]>;
   setJob(product: string, card: string, job: Job | null): Promise<void>;
-  fillRequest(product: string, card: string): Promise<AgentRequest>;
+  // `want`: how many the card should hold (a branch's pipeline says); the usual batch otherwise.
+  fillRequest(product: string, card: string, want?: number): Promise<AgentRequest>;
+  // Each branch's pipeline (core/pipeline.ts, adr 0026): what it runs by itself, where it's got to,
+  // the stages due now, and the request a draft stage answers (the caller starts the runner).
+  pipelines(product: string, now?: number): Promise<BranchPipeline[]>;
+  draftRequest(product: string, page: string): Promise<AgentRequest>;
+  // Today on a branch (core/today.ts): its pipeline's counts, the first touches waiting on the
+  // person's yes with the words they answer, and what holds them, ranked by how many each frees.
+  today(product: string, page: string): Promise<Today>;
+  // A person pastes a community's self-promotion rule, read where it's written. Sends nothing.
+  recordRule(product: string, r: { community: string; quote: string; source: string }): Promise<void>;
   // The product's real things: its pages with proof under each sentence that states a fact, its
   // rivals' pages and what changed on them, and where you put each on the canvas.
   things(product: string): Promise<Things>;
@@ -581,8 +606,10 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
             "fix_first",
           );
         const v = await assets.verdict(product, { id, kind, card: s.card ?? was?.card ?? null, gtm: was ? was.gtm : await pageOf(product), items, to: s.to ?? was?.to ?? null, replies: s.replies ?? was?.replies ?? [], title: s.title, body: s.body });
-        // A first touch that isn't one yet, or into a community whose rules nobody read, is the agent's to fix too.
-        const fix = v.blocking.filter((c) => c.id === "claims_filled" || c.id === "first_touch" || c.id === "community_rules" || (LIMIT_IDS.has(c.id) && c.value.includes(TOO_LONG_FOR)));
+        // A first touch that isn't one yet is the agent's to fix. A community whose rules nobody read yet
+        // doesn't stop the draft: the agent may not be able to open them (Reddit refuses unsigned reads),
+        // and the person can't say yes until they're recorded (community_rules can't be overridden).
+        const fix = v.blocking.filter((c) => c.id === "claims_filled" || c.id === "first_touch" || (LIMIT_IDS.has(c.id) && c.value.includes(TOO_LONG_FOR)));
         const said: string[] = [];
         for (const c of fix)
           said.push(
@@ -794,6 +821,27 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       today,
     });
   };
+  // Each branch's pipeline and its state: people kept on its own card, the ones nothing was written to
+  // yet (no copy answers them), and the last run of each stage.
+  const pipelinesOf = async (product: string, now = Date.now()): Promise<BranchPipeline[]> => {
+    const [branches, { pages }, evidence, found, assets, asked] = await Promise.all([branchesFor(product), truth.pages(product), truth.evidence(product), signal.signals({ product }), assetsOf(product), requests.list(product)]);
+    const byId = new Map(found.map((x) => [x.id, x]));
+    const written = new Set(assets.flatMap((a) => a.replies));
+    const out: BranchPipeline[] = [];
+    for (const b of branches) {
+      if (b.main || !b.finding) continue;
+      const pipeline = pages.find((p) => p.id === b.id)?.pipeline ?? null;
+      const undrafted = (evidence.get(b.finding.card) ?? []).flatMap((id) => {
+        const x = byId.get(id);
+        return x && x.status !== "dismissed" && !written.has(id) ? [{ id, words: x.evidence || x.title, where: x.sourceName }] : [];
+      });
+      const run = asked.filter((r) => r.instruction.startsWith(draftPrefix(b.id))).sort((x, y) => y.createdAt.localeCompare(x.createdAt))[0];
+      const lastDraft: JobRun | null = run ? { at: run.createdAt, status: run.status, said: run.response.slice(0, 200) } : null;
+      const state = { pipeline, status: b.status, found: b.found, lastFind: b.finding.last, undrafted: undrafted.length, lastDraft };
+      out.push({ page: b.id, name: b.name, card: b.finding.card, state, due: dueStages(state, now), line: pipelineLine(state), undrafted });
+    }
+    return out;
+  };
   // You asked, we shipped: people still at "asked" whose ask something that shipped answers. Shipped
   // means linked: a merged change built for the theme, or copy that went out answering those asks.
   // One decision per theme; once Claude drafts the replies (one email filled in for each), the
@@ -983,7 +1031,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       items.push({ id: "call", kind: "call", title: `The test ended ${day(bet.test.by)}. Keep it or kill it?`, sub: bet.count || (await betCount(product, bet)) ? `${await countNow(product, bet)} so far${bet.test.pass ? `, against ${bet.test.pass}` : ""}.` : `Nothing counted${bet.test.pass ? ` against ${bet.test.pass}` : ""}.`, ref: null });
     if (!bet?.says) items.push({ id: "bet", kind: "bet", title: "Write the bet", sub: "", ref: null });
     // Words with no stop rule or no date are a draft: the test that decides it isn't set yet.
-    else if (!betWritten(bet)) items.push({ id: "bet", kind: "bet", title: "Finish the bet", sub: `Add ${betMissing(bet) ?? "the stop rule"}.`, ref: null });
+    else if (!betWritten(bet)) items.push({ id: "bet", kind: "bet", title: "Finish the bet", sub: `Add ${betMissing(bet) ?? "the pass mark"}.`, ref: null });
     // A bet under test that nothing has ever counted shows no line and no chance: count it once.
     else if (bet.stage === "testing" && bet.test?.by && bet.test.by >= today && !(await everCounted(product, bet))) {
       // Never a silent "not measured": the one smallest step that makes it countable, when there is one.
@@ -1297,6 +1345,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       trail: await trailOf(product),
       // The bet's widget is on the board once there's a bet, wherever Tidy or a drag put it.
       widgets: offer.bet?.says ? [(await layoutOf(product))["w:bet"]].filter((at): at is [number, number] => Boolean(at)) : [],
+      // Who each reply goes to, so a check's title can name them.
+      signals: (await signal.signals({ product })).map((s) => ({ id: s.id, sourceUrl: s.sourceUrl, words: s.evidence || s.title })),
     };
   };
   // What gives a number a trail besides facts and readings: the offer and bet, what buyers said,
@@ -1626,7 +1676,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     branches: (product, today) => branchesFor(product, today),
     mergeBranch: async (product, id, why) => {
       const b = (await branchesFor(product)).find((x) => x.id === id);
-      if (!b) throw new GtmError(`No branch "${id}".`, 404, "no_page");
+      if (!b) throw new GtmError("That GTM is gone. Reload to see the current list.", 404, "no_page");
       if (!b.mergeable) throw new GtmError(b.main ? "Main can't be merged into itself." : b.merged ? `“${b.name}” is already merged.` : `Nobody has paid on “${b.name}” yet. A branch merges on a payment.`, 422, "not_mergeable");
       await truth.mergePage(product, id, localDay(), why);
       return branchesFor(product);
@@ -1748,13 +1798,88 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       if (job?.on && !n.find?.trim()) throw new GtmError("Say what belongs on the list first, so Claude knows what to look for.", 400, "no_rule");
       await activity.setSetting(product, jobKey(card), job ? JSON.stringify(job) : null);
     },
-    async fillRequest(product, card) {
+    pipelines: (product, now) => pipelinesOf(product, now),
+    async draftRequest(product, page) {
+      const b = (await pipelinesOf(product)).find((x) => x.page === page);
+      if (!b) throw new GtmError(`No branch "${page}" with people to write to.`, 404, "no_page");
+      const going = (await requests.list(product)).find((r) => (r.status === "open" || r.status === "running") && r.instruction.startsWith(draftPrefix(page)));
+      if (going) return going;
+      if (!b.undrafted.length) throw new GtmError(`Everyone found on “${b.name}” has a draft already.`, 409, "nothing_to_draft");
+      return requests.file(product, [b.card], draftInstruction({ page, name: b.name, card: b.card, people: b.undrafted.slice(0, DRAFT_MAX) }), `First touches for “${b.name}”`);
+    },
+    async today(product, page) {
+      const [branches, pipes, all, asked, vi] = await Promise.all([branchesFor(product), pipelinesOf(product), assetsOf(product), requests.list(product), verdictInput(product)]);
+      const b = branches.find((x) => x.id === page && !x.main);
+      if (!b) throw new GtmError(`No branch "${page}": main has no first touches of its own to go through.`, 404, "no_page");
+      const pipe = pipes.find((x) => x.page === page) ?? null;
+      const mine = all.filter((a) => a.gtm === page && a.replies.length > 0 && !a.items.length);
+      const drafts: TodayDraft[] = [];
+      for (const a of mine.filter((x) => !x.delivered)) {
+        const suggested = !a.body.trim() && Boolean(a.suggested?.body.trim());
+        const words = suggested && a.suggested ? { ...a, title: a.suggested.title, body: a.suggested.body } : a;
+        if (!words.body.trim()) continue;
+        const v = await verdictWith(vi, words);
+        const sig = await signal.signal(a.replies[0] ?? 0).catch(() => null);
+        if (!sig || sig.status === "dismissed") continue;
+        const touch = v.checks.filter((c) => GUARDRAILS.has(c.id) || c.id === "first_touch");
+        drafts.push({
+          id: a.id,
+          body: words.body,
+          suggested,
+          hash: a.hash,
+          reads: a.reads,
+          approved: Boolean(a.approved) && !suggested,
+          signal: sig.id,
+          quote: sig.evidence || sig.title,
+          who: /\/(?:profile|user|u)\/([^/?#]+)/.exec(sig.sourceUrl ?? "")?.[1] ?? "",
+          where: sig.sourceName,
+          url: sig.sourceUrl,
+          said: sig.observedAt || sig.createdAt,
+          checks: touch,
+          held: v.blocking,
+        });
+      }
+      // Ready ones first, then the ones a single paste frees, newest said first within each.
+      drafts.sort((x, y) => x.held.length - y.held.length || y.said.localeCompare(x.said));
+      const runs = asked.filter((r) => r.instruction.startsWith(draftPrefix(page)) || (pipe && r.instruction.startsWith(fillPrefix(pipe.card)))).sort((x, y) => y.createdAt.localeCompare(x.createdAt));
+      const sigs = pipe ? (await truth.evidence(product)).get(pipe.card) ?? [] : [];
+      const finds = await Promise.all(sigs.map((id) => signal.signal(id).catch(() => null)));
+      // Request times are SQL ("2026-12-14 21:41:00", UTC), suggestion times ISO: compare as instants.
+      const ms = (t: string) => Date.parse(t.includes("T") ? t : `${t.replace(" ", "T")}Z`);
+      const lately = runs.slice(0, 4).map((r, i) => {
+        const draft = r.instruction.startsWith(draftPrefix(page));
+        const from = ms(r.createdAt);
+        const until = i === 0 ? Infinity : ms(runs[i - 1]?.createdAt ?? "");
+        const inRun = (at: string | undefined) => {
+          const t = at ? ms(at) : Number.NaN;
+          return t >= from && t < until;
+        };
+        const n = draft ? mine.filter((a) => inRun(a.suggested?.at)).length : finds.filter((f) => f && inRun(f.createdAt)).length;
+        return { at: r.createdAt, did: draft ? "Drafted first touches" : "Found people", n, status: r.status };
+      });
+      const sent = mine.filter((a) => a.delivered).length;
+      return {
+        page,
+        name: b.name,
+        counts: { found: b.found, want: pipe?.state.pipeline?.find?.want ?? 0, drafted: drafts.length + sent, waiting: drafts.length, sent, replied: b.results.reply ?? 0, paid: b.stages.paid },
+        prediction: b.prediction ? { says: b.prediction.says, pass: b.prediction.pass, of: b.prediction.of, by: b.prediction.by } : null,
+        runs: pipe?.state.pipeline ? pipelineShort(pipe.state) : null,
+        drafts,
+        blockers: blockersOf(drafts),
+        lately,
+      };
+    },
+    async recordRule(product, r) {
+      await communities.recordRule({ ...r, readOn: localDay(), by: "you" });
+      await activity.record(product, { who: "you", kind: "copy", said: `Recorded ${r.community}'s rule on self-promotion` });
+    },
+    async fillRequest(product, card, want) {
       // The open board's card, else a card on another GTM (a branch's own card fills while main is open).
       const n = (await truth.architecture(product)).nodes.find((x) => x.id === card) ?? Object.values(await truth.boards(product)).flatMap((b) => b.nodes).find((x) => x.id === card);
       if (!n) throw new GtmError(`No card "${card}" on the board.`, 404, "no_card");
       const have = (await listsOf(product))[card]?.total ?? (await truth.evidence(product)).get(card)?.length ?? 0;
       const going = (await requests.list(product)).find((r) => (r.status === "open" || r.status === "running") && r.instruction.startsWith(fillPrefix(card)));
-      return going ?? requests.file(product, [card], fillInstruction(n, have), `Fill “${n.label}”`);
+      return going ?? requests.file(product, [card], fillInstruction(n, have, want), `Fill “${n.label}”`);
     },
     things: (product) => thingsOf(product),
     async setThingsLayout(product, moves) {

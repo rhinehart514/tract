@@ -13,7 +13,8 @@ import { json, num, str, type Sql } from "../shared/sql.ts";
 import { writtenOnly } from "../core/claimtext.ts";
 import { addressFingerprint, parseAnchor, readAnchor, type WebProof, type WebRead } from "./anchors.ts";
 import { applyByAgent, arrangeByAgent, keepChange, type Arrangement, listAllHistory, listHistory, readProduction, undoAgent, writeProduction } from "./architecture.ts";
-import { addPage, listPages, mergedPages, mergePage, openPage, removePage, renamePage, startBranch, undoOnPage, writePrediction, type BranchDraft } from "./pages.ts";
+import type { Pipeline } from "../core/pipeline.ts";
+import { addPage, listPages, mergedPages, mergePage, openPage, removePage, renamePage, setPipeline, startBranch, undoOnPage, writePrediction, type BranchDraft } from "./pages.ts";
 import { addSubjects, claimHistory, dropClaimVersion, findTract, mergeSubjectsIn, readDoc, readSubjects, readTruth, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, applyOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
 import { findSubject } from "../core/subjects.ts";
 import { slugify } from "../core/text.ts";
@@ -150,6 +151,8 @@ export interface ProductTruth {
   addPage(product: string, name: string, copy: boolean): Promise<string>;
   // A branch drafted from main with one change and one card of its own to find people for; main stays open.
   startBranch(product: string, draft: BranchDraft): Promise<{ page: string; card: string; changes: "buyer" | "promise" | "price" }>;
+  // What a branch runs by itself (adr 0026): agents and people write it; null runs nothing.
+  setPipeline(product: string, page: string, pipeline: Pipeline | null): Promise<void>;
   // The person writes a branch's prediction, open or not.
   writePrediction(product: string, page: string, p: { says: string; test: { by: string; pass: string } }): Promise<void>;
   renamePage(product: string, id: string, name: string): Promise<void>;
@@ -528,7 +531,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
 
   const factNow = async (product: string, id: string): Promise<Claim> => {
     const c = (await offer(product)).claims.find((x) => x.id === id);
-    if (!c) throw new GtmError("The fact vanished while it was written.", 500);
+    if (!c) throw new GtmError("That fact changed while it was being saved. Reload and try again.", 500);
     return c;
   };
 
@@ -566,7 +569,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       if (raw.kind === "decision") {
         lockDecision(t, claimId);
         const d = (await toOffer(readTruth(t.repo), true, web)).held.find((c) => c.id === claimId);
-        if (!d) throw new GtmError("Claim vanished while locking.", 500);
+        if (!d) throw new GtmError("That fact changed while you were confirming it. Reload and confirm it again.", 500);
         return d;
       }
       if (raw.kind !== "fact") throw new GtmError(`"${claimId}" is a ${raw.kind}: only facts are confirmed and decisions locked.`, 422, "not_a_fact");
@@ -577,7 +580,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       writeLock(t, { ...t.lock, [claimId]: { fingerprint: now.fingerprint, excerpt: now.excerpt, confirmedAt: new Date().toISOString() } });
       await db.run("insert into truth_claims_seen (product, claim_id, fingerprint) values (?, ?, ?) on conflict (product, claim_id) do update set fingerprint = excluded.fingerprint", product, claimId, now.fingerprint);
       const claim = (await toOffer(readTruth(t.repo), true, web)).claims.find((c) => c.id === claimId);
-      if (!claim) throw new GtmError("Claim vanished while confirming.", 500);
+      if (!claim) throw new GtmError("That fact changed while you were confirming it. Reload and confirm it again.", 500);
       return claim;
     },
 
@@ -667,6 +670,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     openPage: async (product, id) => openPage(await fileOf(product), id),
     addPage: async (product, name, copy) => addPage(await fileOf(product), name, copy),
     startBranch: async (product, draft) => startBranch(await fileOf(product), draft),
+    setPipeline: async (product, page, pipeline) => setPipeline(await fileOf(product), page, pipeline),
     writePrediction: async (product, page, p) => writePrediction(await fileOf(product), page, p),
     merged: async (product) => mergedPages(await fileOf(product)),
     mergePage: async (product, id, on, why) => mergePage(await fileOf(product), id, on, why),
@@ -692,7 +696,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
 
     async decide(id, decision) {
       const r = await db.one("select * from truth_proposals where id = ?", id);
-      if (!r) throw new GtmError(`No proposal ${id}.`, 404);
+      if (!r) throw new GtmError("That suggestion is gone. Reload to see the current list.", 404);
       const p = toProposal(r);
       if (p.status !== "open") throw new GtmError("Already decided.", 409, "decided");
       // What the fact said before this decision, so Activity can say what changed.
@@ -701,7 +705,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       if (decision === "accepted") {
         if (p.kind === "rule") {
           const { scope, kind, value } = p.payload as { scope?: RuleScope; kind?: RuleKind; value?: string };
-          if (!scope || !kind || !value) throw new GtmError("This rule proposal is incomplete.", 422);
+          if (!scope || !kind || !value) throw new GtmError("This suggested rule is missing its words. Ask Claude to suggest it again.", 422);
           await commitRule(p.product, { scope, kind, value }, "signal");
         } else if (p.kind === "fact" || p.kind === "claim") {
           await applyClaim(p.product, ClaimChange.parse(p.payload), p.id, p.proposedBy || "you");

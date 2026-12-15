@@ -50,6 +50,33 @@ const textAt = (repo: string, rel: string, full: string): string | null => {
   return existsSync(full) && statSync(full).isFile() ? readFileSync(full, "utf8") : null;
 };
 
+// What a passage says as a person reads it: a line of markup (`<div><strong>Kit</strong><p>Base…`)
+// becomes its text ("Kit. Base…"), entities decoded and whitespace collapsed; anything else is only
+// trimmed. Only HTML tag names count as markup, so `useState<string>()` or `a < b` stays as it is.
+const BLOCK = "address|article|aside|blockquote|br|dd|details|div|dl|dt|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|summary|table|td|th|tr|ul";
+const INLINE = "a|abbr|b|button|code|em|i|img|input|label|mark|small|span|strong|sub|sup|svg|time|u";
+const BLOCK_TAG = new RegExp(`<\\/?(?:${BLOCK})\\b[^<>]*>`, "gi");
+const INLINE_TAG = new RegExp(`<\\/?(?:${INLINE})\\b[^<>]*>`, "gi");
+const ANY_TAG = new RegExp(`<\\/?(?:${BLOCK}|${INLINE})\\b[^<>]*>`, "i");
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", hellip: "…", mdash: "—", ndash: "–", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“" };
+export const readable = (text: string): string => {
+  if (!ANY_TAG.test(text)) return text.trim();
+  return text
+    .replace(INLINE_TAG, "")
+    .split(BLOCK_TAG)
+    .map((piece) =>
+      piece
+        .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (all, e: string) =>
+          e[0] === "#" ? String.fromCodePoint(e[1]?.toLowerCase() === "x" ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : (ENTITIES[e.toLowerCase()] ?? all),
+        )
+        .replace(/\s+/g, " ")
+        .trim(),
+    )
+    .filter(Boolean)
+    .reduce((out, piece) => (!out ? piece : /[.!?:;…]$/.test(out) ? `${out} ${piece}` : `${out}. ${piece}`), "");
+};
+const excerptOf = (text: string): string => readable(text).slice(0, 200);
+
 // Read what an anchor points at, inside the repo only. A page is read through `web` (its snapshots);
 // without it, or before its first snapshot, url proof is unchecked.
 export const readAnchor = (repo: string, a: Anchor, web?: WebProof): Read => {
@@ -69,20 +96,16 @@ export const readAnchor = (repo: string, a: Anchor, web?: WebProof): Read => {
     return {
       found: true,
       fingerprint: sha(text),
-      excerpt:
-        lines
-          .find((l) => l.trim())
-          ?.trim()
-          .slice(0, 200) ?? "",
+      excerpt: excerptOf(lines.find((l) => l.trim()) ?? ""),
     };
   if (a.kind === "lines") {
     if (a.from < 1 || a.to > lines.length || a.from > a.to) return { found: false, why: "lines not found" };
     const part = lines.slice(a.from - 1, a.to).join("\n");
-    return { found: true, fingerprint: sha(part), excerpt: part.trim().slice(0, 200) };
+    return { found: true, fingerprint: sha(part), excerpt: excerptOf(part) };
   }
   const line = lines.find((l) => l.includes(a.phrase));
   if (!line) return { found: false, why: "phrase not found" };
-  return { found: true, fingerprint: sha(line.trim()), excerpt: line.trim().slice(0, 200) };
+  return { found: true, fingerprint: sha(line.trim()), excerpt: excerptOf(line) };
 };
 
 // The line a phrase proof sits on now (1-based), so a page can link to exactly what's watched.

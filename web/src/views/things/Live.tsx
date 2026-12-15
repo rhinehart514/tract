@@ -62,7 +62,7 @@ export function Tracked({ from, to, className }: { from: string; to: string; cla
       {runs.map((r, i) => (
         <span key={i}>
           {i > 0 && " "}
-          {r.op === "del" ? <del className="text-muted-foreground decoration-muted-foreground/70">{r.text}</del> : r.op === "add" ? <ins className="text-selection no-underline">{r.text}</ins> : r.text}
+          {r.op === "del" ? <del className="text-muted-foreground decoration-muted-foreground/70">{r.text}</del> : r.op === "add" ? <ins className="text-selection-ink no-underline">{r.text}</ins> : r.text}
         </span>
       ))}
     </span>
@@ -71,7 +71,7 @@ export function Tracked({ from, to, className }: { from: string; to: string; cla
 
 const RULE: Record<Proof["state"], string> = { code: "border-success", page: "border-success", docs: "border-warning", stale: "border-warning", removed: "border-destructive", unchecked: "border-border", none: "border-border" };
 const DOT: Record<Proof["state"], string> = { code: "bg-success", page: "bg-success", docs: "bg-warning", stale: "bg-warning", removed: "bg-destructive", unchecked: "bg-muted-foreground/50", none: "bg-muted-foreground/50" };
-const TONE: Record<Proof["state"], string> = { code: "text-muted-foreground", page: "text-muted-foreground", docs: "text-warning", stale: "text-warning", removed: "text-destructive", unchecked: "text-muted-foreground", none: "text-muted-foreground" };
+const TONE: Record<Proof["state"], string> = { code: "text-muted-foreground", page: "text-muted-foreground", docs: "text-warning-ink", stale: "text-warning-ink", removed: "text-destructive", unchecked: "text-muted-foreground", none: "text-muted-foreground" };
 
 // The proof under a sentence: where, what it said, and its state.
 export function ProofLine({ claim, compact = false }: { claim: Claim; compact?: boolean }) {
@@ -166,8 +166,17 @@ export function PageDetail({ ws, offer, page, things, onAsk, onReload }: { ws: W
   };
   return (
     <div className="space-y-3">
-      {picture && <img src={picture} alt={`${page.label}, as it looks`} draggable={false} className="block aspect-[16/10] w-full rounded-tile object-cover object-top ring-1 ring-border" />}
-      <p className="text-xs text-muted-foreground">{page.error ? `Couldn't read it${page.checkedAt ? ` ${day(page.checkedAt)}` : ""}` : page.snapshot ? `Read ${day(page.snapshot.at)}` : "Reading…"}</p>
+      {picture && <img src={picture} alt={`${page.label}, as it looks`} draggable={false} className="block aspect-[16/10] w-full rounded-tile object-cover object-top outline-1 -outline-offset-1 outline-black/10" />}
+      {page.error ? (
+        <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+          {`Couldn't read it${page.checkedAt ? ` ${day(page.checkedAt)}` : ""}.`}
+          <Button size="sm" variant="ghost" className="-ml-1.5 h-7 px-2 text-xs" disabled={busy !== null} onClick={() => run("reread", api.preview(page.url), "Read it again")}>
+            {busy === "reread" ? "Checking…" : "Check again"}
+          </Button>
+        </p>
+      ) : (
+        <p className="text-xs text-muted-foreground">{page.snapshot ? `Read ${day(page.snapshot.at)}` : "Reading…"}</p>
+      )}
       {page.sentences.length > 0 ? (
         <ul className="space-y-1">
           {page.sentences.map((s) => {
@@ -196,13 +205,13 @@ export function RivalDetail({ ws, rival }: { ws: Workspace; rival: ThingRival })
   const picture = pictureOfPage(rival, ws);
   return (
     <div className="space-y-3">
-      {picture && <img src={picture} alt={`${rival.name}, as it looks`} draggable={false} className="block aspect-[16/10] w-full rounded-tile object-cover object-top ring-1 ring-border" />}
+      {picture && <img src={picture} alt={`${rival.name}, as it looks`} draggable={false} className="block aspect-[16/10] w-full rounded-tile object-cover object-top outline-1 -outline-offset-1 outline-black/10" />}
       {rival.changed ? (
         <div className="space-y-1 text-sm">
           <p className="text-xs text-muted-foreground">Changed since {day(rival.changed.since)}</p>
           {rival.changed.added.map((l) => (
             <p key={`+${l}`} className="line-clamp-2 text-foreground">
-              <span className="text-success">+ </span>
+              <span className="text-success-ink">+ </span>
               {l}
             </p>
           ))}

@@ -9,6 +9,7 @@ import type { Decision, DecisionSource } from "@core/decide.ts";
 import type { Relationship } from "@core/relationships.ts";
 import type { AskChain } from "@core/ship.ts";
 import type { Branch } from "@core/branches.ts";
+import type { Today } from "@core/today.ts";
 import type { SaidChoice } from "@core/said.ts";
 import type { ReplyBatch } from "@core/replies.ts";
 import type { Things } from "@core/things.ts";
@@ -50,7 +51,18 @@ const keyed = (init?: RequestInit): RequestInit => {
   if (KEY) headers.set("x-tract-key", KEY);
   return { ...init, headers, ...(leaving ? { keepalive: true } : {}) };
 };
-const client = hc<AppType>("/", { fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, keyed(init)) });
+// No answer at all (the server stopped, the network dropped): say so and what to do, not "Failed to fetch".
+// A request that was called off stays an AbortError, so whoever stopped it can tell.
+const OFFLINE = "Tract isn't answering. Check that Tract is still running (the tract command), then try again.";
+const send = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  try {
+    return await fetch(input, keyed(init));
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") throw e;
+    throw new ApiError(OFFLINE, "offline", e instanceof Error ? e.message : String(e));
+  }
+};
+const client = hc<AppType>("/", { fetch: send });
 const r = client.api;
 
 const Failure = z.object({ error: z.string().optional(), code: z.string().optional(), detail: z.string().optional() });
@@ -77,7 +89,10 @@ const call = async <T,>(req: Promise<{ ok: boolean; status: number; json(): Prom
   if (res.status === 403 && d.success && d.data.code === "no_key") reloadForKey();
   // Kept for whoever opens the console; the screen shows the plain line.
   if (detail) console.error(`Tract: ${detail}`);
-  throw new ApiError((d.success ? d.data.error : undefined) ?? `The server answered ${res.status}.`, (d.success ? d.data.code : undefined) ?? "unknown", detail);
+  // The server's own words when it gave some; otherwise what happened and what to try.
+  const said = d.success ? d.data.error : undefined;
+  const fallback = res.status >= 500 ? `Tract hit an error (${res.status}). Try again; if it keeps happening, restart Tract.` : `Tract couldn't do that (${res.status}). Reload the page and try again.`;
+  throw new ApiError(said ?? fallback, (d.success ? d.data.code : undefined) ?? "unknown", detail);
 };
 
 // Midnight where the person is: "today" in Replay today and "changed today" start here.
@@ -122,6 +137,8 @@ export const api = {
   // Main and its branches (adr 0023); merging one someone paid on is a person's call.
   branches: (product: string): Promise<{ branches: Branch[] }> => call(r.products[":product"].branches.$get({ param: { product } })),
   mergeBranch: (product: string, page: string, why = ""): Promise<{ branches: Branch[] }> => call(r.products[":product"].branches[":page"].merge.$post({ param: { product, page }, json: { why } })),
+  // Today on a branch: its counts, the first touches waiting on a yes, and what holds them.
+  today: (product: string, page: string): Promise<Today> => call(r.products[":product"].pages[":page"].today.$get({ param: { product, page } })),
   // The person writes a branch's prediction (its bet); agents never do.
   writePrediction: (product: string, page: string, p: { says: string; test: { by: string; pass: string } }): Promise<{ branches: Branch[] }> => call(r.products[":product"].branches[":page"].prediction.$put({ param: { product, page }, json: p })),
   setGtmOffer: (product: string, page: string, fields: { message?: string; offer?: string; price?: string; audiences?: string[] }): Promise<Workspace> => call(r.products[":product"].pages[":page"].offer.$put({ param: { product, page }, json: fields })),
@@ -188,6 +205,8 @@ export const api = {
   gmailAsset: (product: string, id: string): Promise<AgentRequest> => call(r.products[":product"].assets[":asset"].gmail.$post(asset(product, id))),
   deliverAsset: (product: string, id: string, via: "gmail" | "copied", item?: string): Promise<Asset> => call(r.products[":product"].assets[":asset"].delivered.$post({ ...asset(product, id), json: { via, ...(item ? { item } : {}) } })),
   // A person lets first touches go into a community a removal, flag or "is this a bot?" paused.
+  // A community's rule on self-promotion, pasted by the person from where it's written.
+  recordRule: (product: string, rule: { community: string; quote: string; source: string }): Promise<{ ok: true }> => call(r.products[":product"].communities.rule.$post({ param: { product }, json: rule })),
   resumeCommunity: (product: string, community: string): Promise<{ ok: boolean }> => call(r.products[":product"].communities.resume.$post({ param: { product }, json: { community } })),
   publishAsset: (product: string, id: string, replace = false): Promise<Asset> => call(r.products[":product"].assets[":asset"].publish.$post({ ...asset(product, id), json: { replace } })),
   addSaid: (product: string, card: string, quote: string, source: string, url?: string): Promise<{ id: number }> =>

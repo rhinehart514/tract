@@ -88,7 +88,7 @@ export function AssetChip({ asset, open, untrue = false, results = null, onOpen 
       <FileText aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm text-foreground">{asset.title || asset.body.split("\n")[0] || KIND_LABEL[asset.kind]}</span>
-        <span className={cn("block text-xs", untrue ? "line-clamp-2" : "truncate", st.tone === "warn" ? "text-warning" : st.tone === "ok" ? "text-success" : "text-muted-foreground")}>
+        <span className={cn("block text-xs", untrue ? "line-clamp-2" : "truncate", st.tone === "warn" ? "text-warning-ink" : st.tone === "ok" ? "text-success-ink" : "text-muted-foreground")}>
           {KIND_LABEL[asset.kind]} · {st.text}
           {results && <span className="text-muted-foreground tabular-nums"> · {results}</span>}
         </span>
@@ -158,7 +158,7 @@ export function AssetPanel({
     if (!el || !at) return;
     el.focus();
     el.setSelectionRange(at.from, at.to);
-    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   };
   // The words as last saved, to see what you cut or swapped since.
   const [baseline, setBaseline] = useState(asset.body);
@@ -460,7 +460,7 @@ export function AssetPanel({
       <p className="text-sm text-muted-foreground">
         {KIND_LABEL[asset.kind]}
         {cardLabel ? ` for “${unquote(cardLabel)}”` : ""} ·{" "}
-        <span className={cn(st.tone === "warn" ? "text-warning" : st.tone === "ok" ? "text-success" : undefined)}>{dirty ? "Saving…" : st.text}</span>
+        <span className={cn(st.tone === "warn" ? "text-warning-ink" : st.tone === "ok" ? "text-success-ink" : undefined)}>{dirty ? "Saving…" : st.text}</span>
         {saved.published && <span> · {agoWords(saved.published.on)}</span>}
       </p>
       {results && <p className="-mt-4 text-sm text-foreground tabular-nums">{results}</p>}
@@ -469,7 +469,7 @@ export function AssetPanel({
         <section aria-label={`${agentWord(saved.suggested.by)}'s suggestion`} className="space-y-3 rounded-panel bg-surface p-4 ring-1 ring-border">
           <p className="text-sm font-medium text-foreground">Suggested edit</p>
           {saved.suggested.why && <p className="max-w-[65ch] text-sm text-muted-foreground">{saved.suggested.why}</p>}
-          {saved.suggested.stale && <p className="text-sm text-warning">Written before your last edit. Accepting replaces your newer words.</p>}
+          {saved.suggested.stale && <p className="text-sm text-warning-ink">Written before your last edit. Accepting replaces your newer words.</p>}
           <div className="space-y-1 border-l-2 border-border pl-3 text-sm whitespace-pre-wrap text-foreground">
             {(saved.suggested.shown?.title ?? saved.suggested.title) && <p className="font-medium">{saved.suggested.shown?.title ?? saved.suggested.title}</p>}
             <p>{saved.suggested.shown?.body ?? saved.suggested.body}</p>
@@ -600,7 +600,7 @@ export function AssetPanel({
           <ul className="space-y-2">
             {failing.map((c) => (
               <li key={c.id} className="text-sm">
-                <span className={c.hard ? "text-destructive" : "text-warning"}>{c.label}</span>
+                <span className={c.hard ? "text-destructive" : "text-warning-ink"}>{c.label}</span>
                 <span className="text-muted-foreground">
                   {" "}
                   · {c.value}. {c.hint}
@@ -650,7 +650,7 @@ export function AssetPanel({
       </section>
 
       {saved.lapsed.length > 0 && (
-        <p role="status" className="text-sm text-warning">
+        <p role="status" className="text-sm text-warning-ink">
           {saved.lapsed.map((l) => `{${l.id}} changed from “${l.was}” to “${l.now || "nothing"}”`).join("; ")} since you approved it. Read it as it reads now, then approve again.
         </p>
       )}
@@ -660,7 +660,7 @@ export function AssetPanel({
       {saved.items.length > 0 ? (
         <TemplatePanel product={product} asset={saved} blocked={dirty || factsBlock} own={batch?.items[asset.id] ?? []} onDone={(a) => { setSaved(a); onChanged(); void loadVerdict(); }} onError={setError} />
       ) : sent ? (
-        <p className="flex items-center gap-1.5 text-sm text-success">
+        <p className="flex items-center gap-1.5 text-sm text-success-ink">
           <Check className="size-4" /> {st.text} {saved.delivered && agoWords(saved.delivered.on)}.
         </p>
       ) : (
@@ -725,7 +725,7 @@ export function AssetPanel({
             {confirm === "approve" && <p className="text-sm text-muted-foreground">You're saying you checked: {vouch.join("; ")}.</p>}
           </div>
         ) : (
-          <p className="flex items-center gap-1.5 text-sm text-success">
+          <p className="flex items-center gap-1.5 text-sm text-success-ink">
             <Check className="size-4" /> Approved. Changing a word takes it back.
           </p>
         )}
@@ -990,7 +990,7 @@ function TemplatePanel({ product, asset, blocked, own, onDone, onError }: { prod
           <li key={i.key} className="space-y-1 px-3 py-2 text-sm">
             <div className="flex items-baseline gap-2">
               <span className="min-w-0 flex-1 truncate text-foreground">{i.to ?? Object.values(i.with)[0] ?? i.key}</span>
-              <span className={cn("shrink-0 text-xs", i.state === "approved" || i.state === "sent" ? "text-success" : "text-muted-foreground")}>{i.state === "held" ? "Held back" : i.state === "approved" ? "Approved" : i.state === "sent" ? "Sent" : "Waiting"}</span>
+              <span className={cn("shrink-0 text-xs", i.state === "approved" || i.state === "sent" ? "text-success-ink" : "text-muted-foreground")}>{i.state === "held" ? "Held back" : i.state === "approved" ? "Approved" : i.state === "sent" ? "Sent" : "Waiting"}</span>
             </div>
             {i.state === "held" && !own.includes(i.key) && <p className="text-xs text-destructive">{i.why.join("; ")}</p>}
             {own.includes(i.key) && (i.state === "waiting" || i.state === "held") && (
@@ -1116,10 +1116,10 @@ function RepliesBatch({ product, batch, all, threads, result, onResult, onDone, 
                   <ExternalLink /> {opened.has(a.id) ? "Open again" : "Open"}
                 </Button>
               ) : (
-                <span className="text-xs text-warning">Changed: approve it again</span>
+                <span className="text-xs text-warning-ink">Changed: approve it again</span>
               )}
               {a.delivered ? (
-                <span className="text-xs text-success">Sent</span>
+                <span className="text-xs text-success-ink">Sent</span>
               ) : opened.has(a.id) && (
                 <Button size="sm" variant="ghost" onClick={() => void sentIt(a)}>
                   I sent it

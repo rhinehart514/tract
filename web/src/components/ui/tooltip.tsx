@@ -23,7 +23,7 @@ export function Tooltip({
       <TooltipPrimitive.Trigger render={children} />
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Positioner side="top" sideOffset={8} className="z-popover">
-          <TooltipPrimitive.Popup className="flex max-w-72 origin-(--transform-origin) items-center gap-2 rounded-item bg-foreground px-2 py-1 text-xs text-background transition duration-150 ease-out data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0">
+          <TooltipPrimitive.Popup className="flex max-w-72 origin-(--transform-origin) items-center gap-2 rounded-item bg-foreground px-2 py-1 text-xs text-background transition duration-150 ease-out data-instant:transition-none data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0">
             <span className="min-w-0">{label}</span>
             {keys && <kbd className="shrink-0 font-sans text-background/60">{keys}</kbd>}
           </TooltipPrimitive.Popup>

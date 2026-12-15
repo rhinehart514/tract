@@ -58,7 +58,9 @@ As of PR #43, December 2026 ([adr 0019](adr/0019-one-board-five-sections.md)):
 
 - **One top bar:**
   - the product menu;
-  - the open GTM's name, which opens the GTMs list, Compare and the file;
+  - the GTMs as chips (main, the open one, and up to five that have cards, a bet or a pipeline; a green dot means it
+    runs by itself), then the open GTM's name, which opens the full list, Compare and the file;
+  - on a branch with drafts or something to unblock, Today | Board in the centre (Today is `views/board/Today.tsx`);
   - the numbers;
   - "Claude is working";
   - one pill that counts what needs a look and opens the Inbox and the checks;
@@ -90,7 +92,14 @@ As of PR #43, December 2026 ([adr 0019](adr/0019-one-board-five-sections.md)):
   rival's changes), Result, On the board, Their words, Proof, Live page (a card with a link and no Live),
   Copy, Changes, then Properties folded at the foot. A section with nothing
   in it is hidden.
-- **Layouts and modes** (adr 0019 to 0022, superseded in direction by 0023): Map, Flow, Tree and List in the top bar, and Think or Run
+- **Today** (a branch): the strip under the top bar says where the branch is (found, drafted, waiting on your yes,
+  sent, replied, paid). With something waiting, Today replaces the canvas: one first touch at a time (Y copies and
+  opens the thread, E edits, S skips, X marks the wrong person), and at the right what blocks the rest, ranked by
+  how many drafts each frees (the prediction, each community's rule to paste). Its data is one call,
+  `GET /api/products/:product/pages/:page/today` (`src/core/today.ts`, `today()` in `src/app.ts`).
+- **Layouts and modes** (adr 0019 to 0022, superseded in direction by 0023): Map, Flow, Tree and List are ⌘K
+  commands (`Layout: …`), and so is Think; a chip in the top bar names a layout other than Map, or Think, and its ×
+  goes back. Think or Run
   (`web/src/lib/boardview.ts`, `views/board/BoardList.tsx`). Flow and Tree place cards for the view only.
   Claude's comments are notes with `by: "claude"`, `on` and `act`; lines carry a `LINE_KINDS` label and
   `says`. One edge per pair of cards: a meaning line between two cards already linked goes the other way.

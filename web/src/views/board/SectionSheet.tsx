@@ -21,7 +21,7 @@ function Tile({ label, value, sub, children }: { label: string; value: string; s
   return (
     <div className="min-w-0 space-y-1 rounded-panel bg-background p-3.5 shadow-card ring-1 ring-border/60">
       <p className="truncate text-xs text-muted-foreground">{label}</p>
-      <p className="text-[26px] leading-none font-medium tracking-[-0.03em] text-foreground tabular-nums">{value}</p>
+      <p className="text-2xl leading-none font-medium tracking-[-0.03em] text-foreground tabular-nums">{value}</p>
       <div className="flex min-h-5 items-center justify-between gap-2 text-xs text-muted-foreground">
         <span className="truncate">{sub}</span>
         {children}
@@ -69,7 +69,7 @@ export function SectionSheet({
   const ask = (instruction: string, asked: string) => onAsk(steps.map((n) => n.id), instruction, asked);
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title={title} className="max-w-3xl">
-      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-4">
+      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-5 py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
             <span className={cn("size-2 rounded-full", dot)} aria-hidden="true" />
@@ -97,7 +97,7 @@ export function SectionSheet({
             </Tile>
           ))}
           {back.slice(0, 2).map((k) => (
-            <Tile key={k} label="Came back by ref" value={countShort(stats.results[k] ?? 0)} sub={kindWords(k, stats.results[k] ?? 0).replace(/^[\d,.k]+\s/, "")} />
+            <Tile key={k} label="Came back from your links" value={countShort(stats.results[k] ?? 0)} sub={kindWords(k, stats.results[k] ?? 0).replace(/^[\d,.k]+\s/, "")} />
           ))}
           {stats.found > 0 && <Tile label="On its lists" value={countShort(stats.found)} sub={stats.foundWeek ? `+${countShort(stats.foundWeek)} this week` : "Nothing new this week"} />}
           <Tile label="Measured" value={`${stats.measured}/${stats.cards}`} sub={stats.running ? `Claude fills ${stats.running}` : `${stats.live} live`}>
@@ -120,9 +120,9 @@ export function SectionSheet({
                 const stage = stageOf(n, list, Boolean(r));
                 return (
                   <li key={n.id}>
-                    <button type="button" onClick={() => onOpenCard(n.id)} className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left outline-none hover:bg-muted/40 focus-visible:bg-muted/60">
+                    <button type="button" onClick={() => onOpenCard(n.id)} className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left outline-none hover:bg-muted/40 focus-visible:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-selection">
                       <span className="min-w-0 flex-1 truncate text-sm text-foreground">{n.label}</span>
-                      <span className={cn("hidden shrink-0 rounded-full px-2 py-px text-[11px] ring-1 sm:inline", stage === "running" ? "text-claude ring-claude/40" : stage === "sketch" ? "text-muted-foreground ring-border" : "text-foreground ring-border")}>{STAGE_WORDS[stage]}</span>
+                      <span className={cn("hidden shrink-0 rounded-full px-2 py-px text-xs ring-1 sm:inline", stage === "running" ? "text-claude ring-claude/40" : stage === "sketch" ? "text-muted-foreground ring-border" : "text-foreground ring-border")}>{STAGE_WORDS[stage]}</span>
                       <span className="w-40 shrink-0 truncate text-right text-xs text-muted-foreground tabular-nums">{r ? `${amount(r.value)} ${r.label.toLowerCase()}` : (listWords(list) ?? "Not measured")}</span>
                       <span className="w-14 shrink-0">{r && <Sparkline values={r.history} className="w-14" />}</span>
                     </button>

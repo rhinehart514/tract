@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { fixFirst } from "../src/core/checks.ts";
 import { localDay } from "../src/core/dates.ts";
-import { communityOf, firstTouchChecks, firstTouchFaults, firstTouchesOn, isFirstTouch, pausesInForce, remoteCommunity, type FirstTouchContext, type TouchCopy, type TouchSignal } from "../src/core/firsttouch.ts";
+import { communityOf, firstTouchChecks, firstTouchFaults, firstTouchesOn, isFirstTouch, pausesInForce, quoteDiff, quoteDiffWords, remoteCommunity, type FirstTouchContext, type TouchCopy, type TouchSignal } from "../src/core/firsttouch.ts";
 import { OUTCOME_KINDS } from "../src/core/outcomes.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { resolveCommunity } from "../src/signal/communities.ts";
@@ -112,6 +112,30 @@ describe("what a first touch says", () => {
 const ctx = (o: Partial<FirstTouchContext> = {}): FirstTouchContext => ({ body: GOOD, theirWords: [sig(1).evidence], productNames: ["Strelva"], community: communityOf(sig(1).sourceUrl), rules: [], today: {}, own: null, pauses: new Map(), ...o });
 const byId = (checks: ReturnType<typeof firstTouchChecks>, id: string) => checks.find((c) => c.id === id);
 
+describe("quoting them word for word", () => {
+  const theirs = ["We hear it every night. There's scratching it also the attic now and the kids are scared."];
+  it("passes a run of their exact words, cut only at the start or end", () => {
+    expect(quoteDiff("“There's scratching it also the attic” — since when?", theirs)).toBeNull();
+    expect(quoteDiff("“…scratching it also the attic…” since when?", theirs)).toBeNull();
+    expect(quoteDiff("No quote here. Since when?", theirs)).toBeNull();
+  });
+
+  it("says what differs, in your words and theirs", () => {
+    const d = quoteDiff("“There's scratching, also the attic” — since when?", theirs);
+    expect(d && quoteDiffWords(d)).toBe("You quoted “…scratching, also the attic”. They wrote “…scratching it also the attic…”.");
+    const swapped = quoteDiff("“the kids are terrified” since when?", theirs);
+    expect(swapped && quoteDiffWords(swapped)).toBe("You quoted “…are terrified”. They wrote “…are scared”.");
+    const none = quoteDiff("“my dog loves pizza a lot” since when?", theirs);
+    expect(none && quoteDiffWords(none)).toBe("You quoted “my dog loves pizza a lot”, which isn't in what they wrote.");
+  });
+
+  it("turns the first-touch check amber, not red, on a quote that isn't theirs exactly", () => {
+    const c = firstTouchChecks(ctx({ body: "“Exporting reports to CSV takes an hour every Friday” — what do you do with the file after?", community: null }))[0];
+    expect(c).toMatchObject({ id: "first_touch", ok: false, hard: false, value: "the quote isn't word for word. You quoted “…takes an hour every…”. They wrote “…takes me an hour every…”." });
+    expect(firstTouchChecks(ctx({ community: null }))[0]).toMatchObject({ ok: true, hard: true });
+  });
+});
+
 describe("the guardrails", () => {
   it("needs the community's rule read and quoted with the day, from the index or as recorded", () => {
     expect(byId(firstTouchChecks(ctx()), "community_rules")).toMatchObject({ ok: false, hard: true, value: "Tract hasn't read r/selfhosted's rules yet" });
@@ -201,8 +225,12 @@ describe("first touches, end to end", () => {
     const s1 = await find(1);
     // A pitch with a link never reaches the person: the agent fixes it in its own run.
     await expect(draft("re-1", [s1], `${GOOD} I built Strelva for this: https://strelva.app`)).rejects.toThrow(/it has a link; it pitches/);
-    // Nobody read r/selfhosted's rules: the agent is told to, and how to write them down.
-    await expect(draft("re-1", [s1])).rejects.toThrow(/Tract hasn't read r\/selfhosted's rules yet: read its rule on self-promotion and call record_community_rule with community reddit.com\/r\/selfhosted/);
+    // Nobody read r/selfhosted's rules: the draft still reaches the person (an agent can't always open
+    // them), but its check is red and no reason gets a yes past it until the rule is recorded.
+    await draft("re-1", [s1]);
+    expect((await checksOf("re-1")).find((c) => c.id === "community_rules")).toMatchObject({ ok: false, hard: true, value: "Tract hasn't read r/selfhosted's rules yet" });
+    const unread = (await gtm.assets.list(P)).find((x) => x.id === "re-1");
+    await expect(gtm.assets.approve(P, "re-1", unread?.hash as string, "I read them", unread?.reads)).rejects.toThrow(/rules/);
     const rec = await tool("record_community_rule").handler({ community: "reddit.com/r/selfhosted", quote: "No spam or excessive self-promotion.", source: "https://www.reddit.com/r/selfhosted/about/rules", read_on: localDay(), agent: "claude" });
     expect(rec.structuredContent).toMatchObject({ rule: { community: "reddit.com/r/selfhosted", quote: "No spam or excessive self-promotion." } });
     await draft("re-1", [s1]);

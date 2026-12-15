@@ -3,6 +3,7 @@
 // See GLOSSARY.md for what each term means.
 
 import type { GtmOffer, OfferField } from "./offers.ts";
+import type { Pipeline } from "./pipeline.ts";
 
 // ---------------------------------------------------------------- Product Truth
 
@@ -413,6 +414,8 @@ export interface PageInfo {
   // Its offer: its own promise, price, offer line and groups of buyers, the product's where it sets none.
   // `own`: the fields it sets itself.
   offer: { promise: string; price: string; offer: string; audiences: { id: string; who: string }[]; own: OfferField[] };
+  // What it runs by itself (src/core/pipeline.ts); null runs nothing.
+  pipeline?: Pipeline | null;
 }
 
 // One change Claude made to the board, by card id: what it added, changed and removed, and the
@@ -881,6 +884,11 @@ export interface GtmCheck {
   detail: string;
   card: string | null;
   asset: string | null;
+  // Why a piece of copy fails, said short ("needs the prediction"): copy failing for the same reason
+  // is one thing to do. Absent on checks that aren't about copy.
+  cause?: string;
+  // The copy is a first touch, a reply to someone who said something.
+  touch?: boolean;
 }
 
 export interface GtmChecks {

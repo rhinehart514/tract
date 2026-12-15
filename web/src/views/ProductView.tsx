@@ -13,11 +13,14 @@ import { useMedia } from "@/hooks/useMedia";
 import { useKeys } from "@/hooks/useKeys";
 import { ContextMenu, type MenuAction } from "@/components/patterns/ContextMenu";
 import { hintLearned, hintUsed } from "@/lib/hints";
-import { BOARD_LAYOUTS, BOARD_MODES, flowLayout, LAYOUT_LABEL, readPref, treeLayout, writePref, type BoardLayout, type BoardMode } from "@/lib/boardview";
+import { BOARD_LAYOUTS, BOARD_MODES, BRANCH_VIEWS, flowLayout, isSingleKey, LAYOUT_LABEL, readPref, singleKeysOn, treeLayout, writePref, type BoardLayout, type BoardMode, type BranchView } from "@/lib/boardview";
 import { frameOf } from "@core/shapes.ts";
 import type { ContextTarget } from "@/components/signature/FreeCanvas";
 import { AddButton, AddCopy, CardEditor, EmptyBoard, NoteEditor } from "./board/parts";
 import { CardLook, InboxList, LayersList, PagesList } from "./board/Panels";
+import { PipelineStrip, TodayView, useToday } from "./board/Today";
+import { mainOf as mainPageOf } from "@core/branches.ts";
+import { groupChecks } from "@core/checkgroups.ts";
 import { InboxDeck } from "./board/InboxDeck";
 import { Compare } from "./board/Compare";
 import { History, type HistoryRow } from "./board/History";
@@ -61,6 +64,7 @@ import { amount } from "@/lib/arch";
 import { leadOf } from "@core/noise.ts";
 import { usePanelFocus } from "@/lib/focus";
 import { cn, monthDay, plural } from "@/lib/utils";
+import { undoLatest, useHeld } from "@/lib/held";
 import { AgentThread, Conversation } from "./AgentThread";
 import { Gate, mainOf } from "./Gate";
 import { ADD_KINDS, AssetChip, AssetPanel, KIND_LABEL, assetState, newAssetId } from "./story/AssetPanel";
@@ -224,6 +228,22 @@ export function ProductView({
   const [mode, setModeState] = useState<BoardMode>(() => readPref("tract:mode", BOARD_MODES, "run"));
   const setLayout = (l: BoardLayout) => (setLayoutState(l), writePref("tract:layout", l));
   const setMode = (m: BoardMode) => (setModeState(m), writePref("tract:mode", m));
+  // A branch opens on Today: where its pipeline stands and the first touches waiting on your yes.
+  // Board is the canvas. Main has no Today of its own: it's what's proven.
+  const onBranch = ws.page !== mainPageOf(ws.pages);
+  const [branchView, setViewState] = useState<BranchView>(() => readPref("tract:view", BRANCH_VIEWS, "today"));
+  const setBranchView = (v: BranchView) => (setViewState(v), writePref("tract:view", v));
+  const todayAt = `${ws.page}:${ws.activity[0]?.id ?? 0}:${ws.requests.filter((r) => r.status !== "done").length}:${ws.assets.filter((a) => a.delivered).length}`;
+  const { today, reload: reloadToday } = useToday(ws.product, onBranch ? ws.page : null, todayAt);
+  // Today leads only when something on the branch waits on the person; otherwise the board is the view.
+  const todayHas = today !== null && (today.drafts.length > 0 || today.blockers.length > 0);
+  const showToday = onBranch && branchView === "today" && todayHas;
+  // The tab says where you are: the product, the GTM, and Today or the board.
+  const productName = offer?.name || ws.product;
+  const gtmTitle = ws.pages.find((x) => x.id === ws.page)?.name ?? "Main";
+  useEffect(() => {
+    document.title = `${productName} · ${onBranch ? `${gtmTitle} · ${showToday ? "Today" : "Board"}` : "Main"} – Tract`;
+  }, [productName, gtmTitle, onBranch, showToday]);
   // Replaying the day: the board as it was after one write, read-only, until Esc.
   const [replay, setReplay] = useState<{ snaps: Snapshot[]; i: number } | null>(null);
   const shown = replay ? (replay.snaps[replay.i]?.board ?? ws.architecture) : ws.architecture;
@@ -272,6 +292,11 @@ export function ProductView({
 
   // What's selected on the canvas: one card (its id is in the address) or several.
   const [selection, setSelection] = useState<string[]>(() => (selected ? [selected] : []));
+  // The frame picked on the board, as the board draws it (a laid-out board draws its own frames).
+  const [pickedFrame, setPickedFrame] = useState<BoardFrame | null>(null);
+  // The board hands over a fresh frame each render; keep the old one while it says the same thing.
+  const onPickFrame = useCallback((f: BoardFrame | null) => setPickedFrame((old) => (old?.id === f?.id && old?.label === f?.label && old?.area === f?.area ? old : f)), []);
+  const heldNow = useHeld();
   const [seen, setSeen] = useState(selected);
   if (selected !== seen) {
     setSeen(selected);
@@ -581,11 +606,12 @@ export function ProductView({
         return (
           <li key={f.id} className="space-y-1 rounded-tile px-3 py-2 ring-1 ring-border">
             <p className="text-sm text-foreground">{f.text}</p>
-            <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+            <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
               <span className={cn("size-1.5 shrink-0 rounded-full", dot)} aria-hidden="true" />
               <span className="shrink-0">{word}</span>
               {sinceLine(f) && <span className="shrink-0">· {sinceLine(f)}</span>}
-              {f.anchor?.raw && <span className="min-w-0 truncate font-mono text-[11px]">· {f.anchor.raw}</span>}
+              {/* The code that proves it, in full: on a narrow screen it takes its own line and wraps. */}
+              {f.anchor?.raw && <span className="min-w-[16ch] flex-1 font-mono text-xs break-all">· {f.anchor.raw}</span>}
             </p>
           </li>
         );
@@ -680,8 +706,8 @@ export function ProductView({
         {chips(ws.assets.filter((a) => a.card === c.node.id))}
         {replay && (ws.heat[c.node.id] ?? 0) >= 2 && (
           // How often this card changed today: the warmer, the more it was rewritten.
-          <span aria-label={`Changed ${ws.heat[c.node.id]} times today`} className="pointer-events-none absolute -inset-1 rounded-[18px] ring-2 ring-claude/50" style={{ boxShadow: `0 0 ${Math.min(36, (ws.heat[c.node.id] ?? 0) * 6)}px color-mix(in oklab, var(--claude) 45%, transparent)` }}>
-            <span className="absolute -top-2.5 -right-2 rounded-full bg-claude px-1.5 py-px text-[10px] font-medium text-background">{ws.heat[c.node.id]}×</span>
+          <span aria-label={`Changed ${ws.heat[c.node.id]} times today`} className="pointer-events-none absolute -inset-1 rounded-[22px] ring-2 ring-selection/50" style={{ boxShadow: `0 0 ${Math.min(36, (ws.heat[c.node.id] ?? 0) * 6)}px color-mix(in oklab, var(--selection) 40%, transparent)` }}>
+            <span className="absolute -top-2.5 -right-2 rounded-full bg-foreground px-1.5 py-px text-xs leading-4 font-medium text-background tabular-nums">{ws.heat[c.node.id]}×</span>
           </span>
         )}
       </>
@@ -1032,21 +1058,40 @@ export function ProductView({
     { id: "talk", label: "Conversation", run: () => setPop("talk") },
     { id: "note", label: "New note", keys: "N", run: () => canvas.current?.place("note") },
     { id: "tidy", label: "Tidy into frames", run: () => canvas.current?.tidy() },
-    ...(ws.pages.length > 1 ? [{ id: "compare", label: "Compare branches", run: () => setComparing(true) }] : []),
+    ...(ws.pages.length > 1 ? [{ id: "compare", label: "Compare GTMs", run: () => setComparing(true) }] : []),
     { id: "history", label: "History: undo to any point", run: () => setHistoryOpen(true) },
-    { id: "overview", label: "Overview: zoom out to each frame's totals", keys: "⌘−", run: () => canvas.current?.overview() },
-    { id: "ask", label: "Ask Claude about what's selected", keys: "A", run: () => askAboutSelection() },
+    { id: "overview", label: "Overview: zoom out to each frame’s totals", keys: "⌘−", run: () => canvas.current?.overview() },
+    { id: "ask", label: "Ask Claude about what’s selected", keys: "A", run: () => askAboutSelection() },
     { id: "bet", label: betWritten(bet) ? "The bet: keep, test longer, or kill it" : bet?.says ? "Finish the bet" : "Write the bet", keys: "B", run: openTheBet },
     ...(selection.length === 1 ? [{ id: "edit", label: "Edit the selected card here", keys: "2×click", run: () => editCard(selection[0] ?? "") }] : []),
-    ...(last && !settled && last.added.length ? [{ id: "keep", label: "Keep Claude's change", keys: "Tab", run: keep }, { id: "undo-ghost", label: "Undo Claude's change", keys: "U", run: undoClaude }] : []),
-    { id: "link", label: "Link two cards: drag from a card's edge dot", run: () => toast.show("Select a card, then drag from the dot on its right edge to another card.") },
+    ...(last && !settled && last.added.length ? [{ id: "keep", label: "Keep Claude’s change", keys: "Tab", run: keep }, { id: "undo-ghost", label: "Undo Claude’s change", keys: "U", run: undoClaude }] : []),
+    { id: "link", label: "Link two cards: pick the other card", run: () => { const from = selection[0]; if (!from || isWidget(from) || !canvas.current?.link(from)) toast.show("Select a card first, then pick the card to link it to, or drag from the dot on its right edge."); } },
     ...(betWritten(bet) ? [{ id: "count", label: "Count the bet from a connected tool", run: gateActions.count }] : []),
     { id: "add-card", label: "Add a card", keys: "C", run: () => canvas.current?.place("audience") },
     { id: "keys", label: "Keys", keys: "?", run: () => setKeysOpen(true) },
     ...(selection.length ? [{ id: "frame", label: "Frame the selection", keys: "F", run: () => canvas.current?.frame() }] : []),
     { id: "fit", label: "Fit everything", keys: "⇧1", run: () => canvas.current?.fit() },
-    ...(last ? [{ id: "undo-claude", label: "Undo Claude's last change", run: undoClaude }] : []),
-    { id: "checks", label: `Checks: ${checks.status === "pass" ? "all pass" : `${checks.checks.length} to look at`}`, run: () => setChecksOpen(true) },
+    ...(() => {
+      const f = pickedFrame;
+      if (!f) return [];
+      const own = (prod.frames ?? []).some((x) => x.id === f.id);
+      const inside = prod.nodes.filter((n) => frameOf(n.at, [f])?.id === f.id).map((n) => n.id);
+      return [
+        { id: "frame-rename", label: `Rename “${f.label}”`, keys: "F2", run: () => canvas.current?.renameFrame(f.id) },
+        ...(inside.length ? [{ id: "frame-select", label: `Select the ${plural(inside.length, "card")} in “${f.label}”`, run: () => canvas.current?.selectFrameCards(f.id) }] : []),
+        ...COLUMNS.filter((c) => own && sectionOfFrame(f) !== COLUMNS.indexOf(c)).map((c) => ({
+          id: `frame-section-${c.area}`,
+          label: `Make “${f.label}” the ${c.title}`,
+          run: () => setFrames((prod.frames ?? []).map((x) => (x.id === f.id ? { ...x, area: c.area, label: /^Frame \d+$/.test(x.label) || sectionOfFrame(x) !== null ? c.title : x.label } : x)), {}),
+        })),
+        ...(own && sectionOfFrame(f) !== null && !f.id.startsWith("lane-") ? [{ id: "frame-unsection", label: `“${f.label}” is not a section`, run: () => setFrames((prod.frames ?? []).map((x) => (x.id === f.id ? { ...x, area: undefined } : x)), {}) }] : []),
+        ...(inside.length ? [{ id: "frame-ask", label: `Ask Claude about “${f.label}”`, run: () => { select(inside); askAboutSelection(); } }] : []),
+        ...(own ? [{ id: "frame-remove", label: `Remove the frame “${f.label}” (cards stay)`, run: () => setFrames((prod.frames ?? []).filter((x) => x.id !== f.id), {}) }] : []),
+      ];
+    })(),
+    ...(heldNow.size ? [{ id: "undo-last", label: "Undo your last decision", run: () => { if (!undoLatest()) toast.show("Nothing left to undo: it has already gone through."); } }] : []),
+    ...(last ? [{ id: "undo-claude", label: "Undo Claude’s last change", run: undoClaude }] : []),
+    { id: "checks", label: `Checks: ${checks.status === "pass" ? "all pass" : `${plural(groupChecks(checks.checks).length, "thing")} to look at`}`, run: () => setChecksOpen(true) },
     { id: "activity", label: "Activity: every write, runs, checkpoints", run: () => setTab("activity") },
     { id: "replay", label: "Replay today", run: startReplay },
     { id: "checkpoint", label: "Save a checkpoint", run: () => void api.saveCheckpoint(ws.product, "").then(() => (onReload(), toast.show("Checkpoint saved")), (e: Error) => setError(e.message)) },
@@ -1103,9 +1148,10 @@ export function ProductView({
   };
 
   const trail = last && !settled && (
-    <AboveLine key="trail">
+    <AboveLine key="trail" className="flex-wrap">
       <Tooltip label={last.why || "Claude's last change"} disabled={!last.why}>
-        <span className="min-w-0 truncate">
+        {/* Wraps rather than cuts: you're asked to keep it, so it reads in full. */}
+        <span className="min-w-0 text-pretty">
           Claude {tally(last, ["added # cards", "changed # cards", "removed # cards"])|| "changed the board"}
         </span>
       </Tooltip>
@@ -1197,6 +1243,8 @@ export function ProductView({
       if (document.activeElement?.closest("#bet-card") && !e.metaKey && !e.ctrlKey && e.key !== "Escape") return;
       // A right-click menu that's open owns the keys.
       if (menu) return;
+      // Single-letter shortcuts can be turned off in Settings (speech input types letters too).
+      if (isSingleKey(e) && !singleKeysOn()) return;
       // Replaying: the arrows step through the day, Esc comes back to now.
       if (replay) {
         if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -1378,6 +1426,17 @@ export function ProductView({
 
   const page = ws.pages.find((p) => p.id === ws.page) ?? null;
   const gtmName = page?.name ?? "Main";
+  // The chips: main, the open GTM, and every branch with cards, a bet or a pipeline; the rest are empty.
+  const mainId = mainPageOf(ws.pages);
+  const gtmChips = ws.pages.filter((p) => p.id === mainId || p.id === ws.page || p.cards > 0 || p.bet || p.pipeline).slice(0, 5);
+  const folded = ws.pages.length - gtmChips.length;
+  const narrowHidden = gtmChips.filter((p) => p.id !== ws.page && p.id !== mainId).length;
+  const openGtm = (id: string) =>
+    void api.openPage(ws.product, id).then(() => {
+      select([]);
+      openInbox(null);
+      onReload();
+    }, (e: Error) => setError(e.message));
   const running = ws.requests.filter((r) => r.status === "running");
   // The waiting item open in the right panel (from the Inbox or a pin on a card).
   const inboxItem = ws.waiting.find((t) => t.id === inboxOpen) ?? null;
@@ -1439,7 +1498,7 @@ export function ProductView({
     const verbs: Verb[] = !written ? [{ label: "Finish it", run: gateActions.bet }] : uncounted ? [{ label: "Count it", run: gateActions.count }] : bet?.says ? [claudeDoes("Check pace", `Is the bet "${bet.says}" on pace for ${bet.test?.pass ?? "its target"}? Read the latest count and say yes or no in one line, then the one thing that would move it most.`)] : [{ label: "Write it", run: gateActions.bet }];
     // Its name on the board when zoomed out: the count against the target.
     const n = ws.betCount?.n ?? bet?.count?.n ?? (countsItself(ws.countProposal, bet.binding) ? 0 : null);
-    const label = !bet?.says ? "No bet yet" : uncounted || n === null ? `Bet · not counted · ${bet.test?.pass ?? ""}`.trim() : `Bet · ${n} of ${bet.test?.pass ?? "?"}`;
+    const label = !bet?.says ? "No bet yet" : uncounted || n === null ? (bet.test?.pass ? `Bet · not counted · passes at ${bet.test.pass}` : "Bet · not counted") : `Bet · ${n} of ${bet.test?.pass ?? "?"}`;
     boardWidgets.push({ id: WIDGET.bet, label, open: written ? openBet : gateActions.bet, render: (on) => <BetWidget ws={ws} selected={on} verbs={verbs} /> });
   }
   {
@@ -1486,7 +1545,8 @@ export function ProductView({
         return {
           id: `card-${c.node.id}`,
           group: "Cards",
-          label: c.node.label,
+          // Someone's words read in curly quotes, as on their card.
+          label: /^["“]/.test(c.node.label) ? `“${unquote(c.node.label)}”` : c.node.label,
           meta: cardTag(c.node.kind) || undefined,
           terms: searchTerms(c.node),
           dot: a ? AREA_BG[a] : "bg-border",
@@ -1578,7 +1638,7 @@ export function ProductView({
         preview: (
           <div className="w-full max-w-[300px] space-y-2">
             <p className="text-sm text-foreground">{f.text}</p>
-            <p className="font-mono text-[11px] text-muted-foreground">{f.anchor?.raw ?? "No proof in the code yet"}</p>
+            <p className="font-mono text-xs text-muted-foreground">{f.anchor?.raw ?? "No proof in the code yet"}</p>
           </div>
         ),
         run: () => setPop("facts"),
@@ -1637,7 +1697,7 @@ export function ProductView({
       body: (
         <p className="text-sm">
           <span className="font-medium">{n.label}</span>: {r.value.toLocaleString()} {r.label.toLowerCase()} {r.period}
-          {moved ? <span className={moved > 0 ? "text-success" : "text-destructive"}> ({moved > 0 ? "+" : ""}{moved.toLocaleString()})</span> : null}
+          {moved ? <span className={moved > 0 ? "text-success-ink" : "text-destructive"}> ({moved > 0 ? "+" : ""}{moved.toLocaleString()})</span> : null}
         </p>
       ),
     });
@@ -1766,12 +1826,12 @@ export function ProductView({
       type="button"
       onClick={run}
       className={cn(
-        "flex h-7 items-center gap-1.5 rounded-[8px] px-2 text-xs whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-selection",
+        "flex h-7 items-center gap-1.5 rounded-item px-2 text-xs whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-selection",
         tone === "solid" ? "bg-foreground text-background hover:bg-foreground/90" : tone === "danger" ? "text-destructive hover:bg-destructive/10" : "text-foreground hover:bg-muted",
       )}
     >
       {label}
-      {keys && <kbd className={cn("font-mono text-[10px]", tone === "solid" ? "text-background/60" : "text-muted-foreground")}>{keys}</kbd>}
+      {keys && <kbd className={cn("font-mono text-xs", tone === "solid" ? "text-background/60" : "text-muted-foreground")}>{keys}</kbd>}
     </button>
   );
   // ---------------------------------------------------------------- how a card reads at a glance
@@ -1848,7 +1908,7 @@ export function ProductView({
     if (!n || n.kind === "note") return null;
     const powers = powersFor(n, sectionKind(n) === ("channel" as NodeKind));
     return (
-      <div role="toolbar" aria-label={`Quick actions: ${n.label}`} className="flex items-center gap-0.5 rounded-[10px] bg-background p-0.5 shadow-float ring-1 ring-border">
+      <div role="toolbar" aria-label={`Quick actions: ${n.label}`} className="flex items-center gap-0.5 rounded-item bg-background p-0.5 shadow-float ring-1 ring-border">
         {CAPABILITIES.map((c) =>
           barButton(powers[c.id].label, null, () => {
             setTab("claude");
@@ -1877,7 +1937,7 @@ export function ProductView({
   const selectionBar = (ids: string[]) => {
     const ghost = ids.length === 1 && ghosts?.has(ids[0] ?? "");
     return (
-      <div role="toolbar" aria-label="Selection" className="flex items-center gap-0.5 rounded-[12px] bg-background p-1 shadow-float ring-1 ring-border">
+      <div role="toolbar" aria-label="Selection" className="flex items-center gap-0.5 rounded-tile bg-background p-1 shadow-float ring-1 ring-border">
         {ghost ? (
           <>
             <span className="px-1.5 text-xs text-muted-foreground">From Claude</span>
@@ -1958,7 +2018,7 @@ export function ProductView({
       return {
         title: f?.label ?? "Frame",
         actions: [
-          { label: "Rename", keys: "2×click", run: () => canvas.current?.renameFrame(t.id) },
+          { label: "Rename", keys: "F2", run: () => canvas.current?.renameFrame(t.id) },
           { label: `Select its ${plural(inside.length, "card")}`, disabled: !inside.length, run: () => select(inside) },
           "-",
           // Any area of the board can be a section: what's inside it is that section's.
@@ -2004,7 +2064,7 @@ export function ProductView({
     if (zoomedOut && prod.frames?.length) return pick("far", "Zoom in for cards");
     if (selection.length > 1) return pick("multi", "A asks Claude · F frames");
     if (selection.length === 1) return pick("select", "A asks Claude · double-click edits");
-    if ((prod.frames ?? []).length > 1 && prod.nodes.length > 8) return pick("overview", "⌘ − for totals");
+    if ((prod.frames ?? []).length > 1 && prod.nodes.length > 8) return pick("overview", "Zoom out (⌘ −) for totals");
     return pick("start", "⌘K finds anything · ? keys");
   })();
 
@@ -2037,7 +2097,7 @@ export function ProductView({
         void onAsk(t);
       }}
     >
-      <div className="rounded-[16px] bg-background shadow-card ring-1 ring-border transition-shadow focus-within:ring-selection/60">
+      <div className="rounded-panel bg-background shadow-card ring-1 ring-border transition-shadow focus-within:ring-selection">
         <textarea
           id={BAR_INPUT}
           value={ask}
@@ -2051,16 +2111,16 @@ export function ProductView({
           rows={1}
           placeholder={selection.length === 0 ? (talked ? "Ask a follow-up, or say “tidy”" : "Ask Claude anything, or say “tidy” or “flow”") : selection.every((id) => id.startsWith("claim:")) ? (selection.length === 1 ? "Ask about this sentence" : `Ask about these ${selection.length} sentences`) : placeholder.replace(", or / for anything", "")}
           aria-label="Ask Claude"
-          className="field-sizing-content block max-h-40 min-h-[48px] w-full resize-none bg-transparent px-3.5 pt-3 text-[13px] leading-snug text-foreground outline-none placeholder:text-muted-foreground"
+          className="field-sizing-content block max-h-40 min-h-[48px] w-full resize-none bg-transparent px-3.5 pt-3 text-sm leading-snug text-foreground outline-none placeholder:text-muted-foreground"
         />
         <div className="flex items-center gap-2 px-2 pt-1 pb-2">
           {docked ? null : scoped.length === 0 ? (
-            <span className="flex h-6 items-center gap-1.5 rounded-full px-2 text-[11px] text-muted-foreground ring-1 ring-border">
+            <span className="flex h-6 items-center gap-1.5 rounded-full px-2 text-xs text-muted-foreground ring-1 ring-border">
               <LayoutGrid className="size-3" aria-hidden="true" />
               Whole board
             </span>
           ) : (
-            <span className="flex h-6 max-w-[60%] min-w-0 items-center gap-1.5 rounded-full bg-selection/10 pr-1 pl-2 text-[11px] text-foreground">
+            <span className="flex h-6 max-w-[60%] min-w-0 items-center gap-1.5 rounded-full bg-selection/10 pr-1 pl-2 text-xs text-foreground">
               {scopeLabel(scoped[0] ?? "").area && <span className={cn("size-1.5 shrink-0 rounded-full", scopeLabel(scoped[0] ?? "").area)} aria-hidden="true" />}
               <span className="truncate">{scopeLabel(scoped[0] ?? "").label}</span>
               {scoped.length > 1 && <span className="shrink-0 text-muted-foreground">+{scoped.length - 1}</span>}
@@ -2069,7 +2129,7 @@ export function ProductView({
               </button>
             </span>
           )}
-          <span className="ml-auto truncate text-[11px] text-muted-foreground">{busy ? "Claude is working · ↵ queues" : ask.trim() ? "↵ to send" : ""}</span>
+          <span className="ml-auto truncate text-xs text-muted-foreground">{busy ? "Claude is working · ↵ queues" : ask.trim() ? "↵ to send" : ""}</span>
           <Button type="submit" size="icon" disabled={!ask.trim()} className="size-7 shrink-0 rounded-full" aria-label="Send">
             <ArrowUp />
           </Button>
@@ -2083,12 +2143,12 @@ export function ProductView({
         const powers = powersFor(docked, sectionKind(docked) === ("channel" as NodeKind));
         const area = areaOf(docked);
         return (
-          <section aria-label={`Picked: ${docked.label}`} className="mx-3 mt-1 rounded-[14px] bg-muted/50 p-1.5">
+          <section aria-label={`Picked: ${docked.label}`} className="mx-3 mt-1 rounded-tile bg-muted/50 p-1.5">
             <div className="flex items-center gap-2 px-1.5 pt-0.5 pb-1">
               <span className={cn("size-2 shrink-0 rounded-full", area ? AREA_BG[area] : "bg-border")} aria-hidden="true" />
-              <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-foreground">{docked.label}</span>
-              {cardTag(docked.kind) && <span className="shrink-0 text-[11px] text-muted-foreground">{cardTag(docked.kind)}</span>}
-              <button type="button" onClick={() => setTab("card")} className="-mr-0.5 flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-[11px] text-muted-foreground outline-none hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
+              <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">{docked.label}</span>
+              {cardTag(docked.kind) && <span className="shrink-0 text-xs text-muted-foreground">{cardTag(docked.kind)}</span>}
+              <button type="button" onClick={() => setTab("card")} className="-mr-0.5 flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-xs text-muted-foreground outline-none hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
                 Details
                 <ChevronRight className="size-3" aria-hidden="true" />
               </button>
@@ -2100,7 +2160,7 @@ export function ProductView({
                   type="button"
                   disabled={busy}
                   onClick={() => void askAbout([docked.id], powers[c.id].ask, powers[c.id].label)}
-                  className="truncate rounded-[9px] bg-background px-2.5 py-1.5 text-left text-[12px] text-foreground ring-1 ring-border/70 outline-none hover:ring-border focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-50"
+                  className="truncate rounded-item bg-background px-2.5 py-1.5 text-start text-xs text-foreground ring-1 ring-border/70 outline-none hover:ring-border focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-50"
                 >
                   {powers[c.id].label}
                 </button>
@@ -2134,7 +2194,7 @@ export function ProductView({
         </section>
       ) : null
     ) : editingBet ? (
-      <section aria-label="Write the bet" className="space-y-2 rounded-[18px] bg-background p-4 shadow-card ring-1 ring-border/60">
+      <section aria-label="Write the bet" className="space-y-2 rounded-panel bg-background p-4 shadow-card ring-1 ring-border/60">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold">{betWritten(bet) ? "Change the bet" : bet?.says ? "Finish the bet" : "What are you betting on?"}</h3>
           <Button size="sm" variant="ghost" className="-mr-2 h-7" onClick={() => setEditingBet(false)}>
@@ -2165,15 +2225,18 @@ export function ProductView({
     if (busy || editingBet) return [];
     const out: Suggestion[] = [];
     // An empty board offers its draft on the canvas itself, so it isn't offered twice.
-    if (!betWritten(bet)) out.push({ id: "bet", label: bet?.says ? "Finish the bet" : "Write the bet" });
+    // A branch's bet is its prediction, as Today calls it.
+    const betWord = ws.page !== mainId ? "prediction" : "bet";
+    if (!betWritten(bet)) out.push({ id: "bet", label: bet?.says ? `Finish the ${betWord}` : `Write the ${betWord}` });
+    // What waits on you first is the next step: Tract already knows it, so it isn't asked.
+    const top = ws.waiting.find((t) => t.id !== "bet");
+    if (top) out.unshift({ id: `wait:${top.id}`, label: top.title, next: true });
     if (!empty) {
-      out.push({ id: "next", label: NEXT_ASKED });
+      if (!top) out.push({ id: "next", label: NEXT_ASKED });
       out.push({ id: "think", label: THINK_ASKED });
       if (!Object.keys(ws.readings).length) out.push({ id: "catch-up", label: CATCH_UP_ASKED });
       if (!(prod.frames ?? []).length) out.push({ id: "tidy", label: "Tidy into sections" });
     }
-    const top = ws.waiting.find((t) => t.id !== "bet");
-    if (top) out.push({ id: `wait:${top.id}`, label: top.title });
     return out;
   })();
   const pickSuggestion = (s: Suggestion) => {
@@ -2231,63 +2294,8 @@ export function ProductView({
   // Opened from the keyboard, what the right panel shows takes focus; closed, focus goes back.
   usePanelFocus(inboxItem ? `inbox:${inboxItem.id}` : shownTab === "card" && editor ? `open:${openAsset ?? selection[0] ?? ""}` : null, panelRef);
 
-  if (wide)
-    return (
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {/* The top bar, after pen.dev: which product and GTM with its numbers beside it, the view, and
-            one pill for everything that needs a look. The GTMs and the file open from the GTM's name. */}
-        <header className="grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-border bg-background pr-3 pl-2">
-          <div className="flex min-w-0 items-center gap-1">
-            {switcher}
-            {/* The GTM's name and its list show once there's more than one, or when ⌘K asks for them. */}
-            {(ws.pages.length > 1 || gtmOpen) && (
-              <>
-            <span className="text-sm text-border" aria-hidden="true">
-              /
-            </span>
-            <Popover open={gtmOpen} onOpenChange={setGtmOpen}>
-              <PopoverTrigger aria-label={`GTM: ${gtmName}`} className="flex h-7 shrink-0 items-center gap-1 rounded-item px-1.5 text-sm font-medium text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection data-popup-open:bg-muted">
-                <span className="max-w-[18ch] truncate">{gtmName}</span>
-                <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
-              </PopoverTrigger>
-              <PopoverContent title="GTMs" hideTitle align="start" className="w-72">
-                <PagesList
-                  ws={ws}
-                  onOpened={() => setGtmOpen(false)}
-                  onChanged={() => {
-                    select([]);
-                    openInbox(null);
-                    onReload();
-                  }}
-                  onError={setError}
-                />
-                <p className="flex items-center gap-1.5 border-t border-border px-4 py-2.5 text-[11px] text-muted-foreground">
-                  <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
-                  Saved to <span className="font-mono">{ws.file}</span>, read by your coding agent
-                </p>
-              </PopoverContent>
-            </Popover>
-              </>
-            )}
-            {!think && (
-              <>
-                <span className="mx-1 h-4 w-px shrink-0 bg-border" aria-hidden="true" />
-                <NumbersStrip bare readings={ws.readings} nodes={ws.architecture.nodes} bet={bet} activity={ws.activity} onCard={(id) => showCards([id])} />
-              </>
-            )}
-          </div>
-          {/* The same board four ways, and whether you're thinking on it or running it (once there's an idea or note to think with). */}
-          <div className="flex items-center gap-2">
-            <SegmentedControl label="Layout" value={layout} options={BOARD_LAYOUTS.map((l) => ({ value: l, label: LAYOUT_LABEL[l] }))} onValueChange={setLayout} />
-            {thinkable && <SegmentedControl<BoardMode> label="Mode" value={think ? "think" : "run"} options={[{ value: "think", label: "Think" }, { value: "run", label: "Run" }]} onValueChange={setMode} />}
-          </div>
-          <div className="flex min-w-0 items-center justify-end gap-1.5">
-            {running.length > 0 && (
-              <button type="button" onClick={() => setTab("claude")} className="flex h-7 min-w-0 items-center gap-2 rounded-full bg-muted px-3 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-selection">
-                <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-selection" aria-hidden="true" />
-                <span className="truncate">Claude is working{running[0]?.selection.length ? ` on ${running[0].selection.length} card${running[0].selection.length === 1 ? "" : "s"}` : ""}</span>
-              </button>
-            )}
+  // The checks pill, in the wide top bar and atop the phone view.
+  const checksPill = (
             <ChecksPill checks={lookChecks} open={checksOpen} onOpenChange={setChecksOpen}>
               <ChecksPanel
                 checks={lookChecks}
@@ -2299,6 +2307,21 @@ export function ProductView({
                   if (a) showAsset(a.id);
                   else if (c.card) showCards([c.card]);
                   else if (c.id.startsWith("bet")) openTheBet();
+                }}
+                fixOf={(g) => {
+                  // The prediction and a community's rules are kept on that GTM's Today, where every
+                  // draft they hold up is freed at once.
+                  if (g.cause !== "needs the prediction" && g.cause !== "their rules aren't read yet") return null;
+                  const gtm = ws.assets.find((a) => a.id === g.checks[0]?.asset)?.gtm;
+                  if (!gtm || !ws.pages.some((p) => p.id === gtm)) return null;
+                  return {
+                    label: g.cause === "needs the prediction" ? "Write it on Today" : "Read them on Today",
+                    run: () => {
+                      setChecksOpen(false);
+                      setBranchView("today");
+                      if (gtm !== ws.page) openGtm(gtm);
+                    },
+                  };
                 }}
                 onFix={
                   ws.runner
@@ -2312,6 +2335,96 @@ export function ProductView({
                 }
               />
             </ChecksPill>
+  );
+  if (wide)
+    return (
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {/* The top bar, after pen.dev: which product and GTM with its numbers beside it, the view, and
+            one pill for everything that needs a look. The GTMs and the file open from the GTM's name. */}
+        <h1 className="sr-only">{productName}</h1>
+        {/* The first Tab stop: past the board's cards straight to the ask box. Hidden until focused. */}
+        <button type="button" onClick={() => document.getElementById(BAR_INPUT)?.focus()} className="sr-only focus-visible:not-sr-only focus-visible:fixed focus-visible:top-2 focus-visible:left-2 focus-visible:z-toast focus-visible:rounded-full focus-visible:bg-foreground focus-visible:px-3 focus-visible:py-1.5 focus-visible:text-sm focus-visible:text-background">
+          Skip to Claude
+        </button>
+        <header className="grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 border-b border-border bg-background ps-2 pe-3 xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+          <div className="flex min-w-0 items-center gap-1 overflow-hidden">
+            {switcher}
+            {/* The GTM's name and its list show once there's more than one, or when ⌘K asks for them. */}
+            {(ws.pages.length > 1 || gtmOpen) && (
+              <>
+            <span className="text-sm text-border" aria-hidden="true">
+              /
+            </span>
+            {/* Main and the branches with something on them as chips, the open one picked; a live dot on
+                one that runs by itself. Empty GTMs fold into the list behind the chevron. */}
+            {gtmChips.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                aria-pressed={p.id === ws.page}
+                onClick={() => p.id !== ws.page && openGtm(p.id)}
+                className={cn(
+                  "flex h-7 max-w-[22ch] items-center gap-1.5 rounded-full px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-selection",
+                  p.id === ws.page ? "min-w-0 shrink bg-muted font-medium text-foreground" : "shrink-0 text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                  // Under 1280px only main and the open GTM stay as chips; the rest are in the list.
+                  p.id !== ws.page && p.id !== mainId && "hidden xl:flex",
+                )}
+              >
+                {p.pipeline && <RunsMark />}
+                <span className="truncate">{p.name}</span>
+                {p.pipeline && <span className="sr-only">, runs by itself</span>}
+              </button>
+            ))}
+            <Popover open={gtmOpen} onOpenChange={setGtmOpen}>
+              <PopoverTrigger className="flex h-7 shrink-0 items-center gap-1 rounded-full px-2 text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection data-popup-open:bg-muted">
+                {folded > 0 && <span className="hidden whitespace-nowrap xl:inline">{folded} more</span>}
+                {folded + narrowHidden > 0 && <span className="whitespace-nowrap xl:hidden">{folded + narrowHidden} more</span>}
+                {/* Its name starts with what it shows ("1 more"), so voice control can say it. */}
+                <span className="sr-only">{folded + narrowHidden > 0 ? " GTMs" : "GTMs"}</span>
+                <ChevronDown className="size-3.5" aria-hidden="true" />
+              </PopoverTrigger>
+              <PopoverContent title="GTMs" hideTitle align="start" className="w-72">
+                <PagesList
+                  ws={ws}
+                  onOpened={() => setGtmOpen(false)}
+                  onChanged={() => {
+                    select([]);
+                    openInbox(null);
+                    onReload();
+                  }}
+                  onError={setError}
+                />
+                <p className="border-t border-border px-4 py-2.5 text-xs text-pretty text-muted-foreground">
+                  Saved to <span className="font-mono break-all">{ws.file}</span>, read by your coding agent
+                </p>
+              </PopoverContent>
+            </Popover>
+              </>
+            )}
+            {!think && (
+              <>
+                <span className="mx-1 hidden h-4 w-px shrink-0 bg-border xl:block" aria-hidden="true" />
+                <div className="hidden min-w-0 xl:flex">
+                  <NumbersStrip bare readings={ws.readings} nodes={ws.architecture.nodes} bet={bet} activity={ws.activity} onCard={(id) => showCards([id])} />
+                </div>
+              </>
+            )}
+          </div>
+          {/* A branch as Today or its Board. The other ways to see the board live in ⌘K. */}
+          <div className="flex items-center gap-2">
+            {onBranch && today && todayHas && <SegmentedControl<BranchView> label="View" value={showToday ? "today" : "board"} options={[{ value: "today", label: today.counts.waiting ? `Today · ${today.counts.waiting}` : "Today" }, { value: "board", label: "Board" }]} onValueChange={setBranchView} />}
+            {/* Flow, Tree, List and Think are in ⌘K; once picked, a chip says so and takes you back. */}
+            {!showToday && layout !== "map" && <ViewChip label={LAYOUT_LABEL[layout]} back="Back to the Map" onClear={() => setLayout("map")} />}
+            {!showToday && think && <ViewChip label="Think" back="Back to running the board" onClear={() => setMode("run")} />}
+          </div>
+          <div className="flex min-w-0 items-center justify-end gap-1.5">
+            {running.length > 0 && (
+              <button type="button" onClick={() => setTab("claude")} className="flex h-7 min-w-0 items-center gap-2 rounded-full bg-muted px-3 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-selection">
+                <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-selection" aria-hidden="true" />
+                <span className="truncate">Claude is working{running[0]?.selection.length ? ` on ${running[0].selection.length} card${running[0].selection.length === 1 ? "" : "s"}` : ""}</span>
+              </button>
+            )}
+            {checksPill}
             <Tooltip label="Find cards, GTMs and commands" keys="⌘K">
               <button type="button" aria-label="Find" onClick={() => setPalette(true)} className="flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs text-muted-foreground ring-1 ring-border outline-none hover:text-foreground focus-visible:ring-selection">
                 <Search className="size-3.5" aria-hidden="true" />
@@ -2320,8 +2433,16 @@ export function ProductView({
             </Tooltip>
           </div>
         </header>
+        {onBranch && today && <PipelineStrip today={today} />}
         <div className="flex min-h-0 min-w-0 flex-1">
           <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+            {showToday && today ? (
+              <TodayView product={ws.product} today={today} offer={page?.offer ?? null} onReload={() => {
+                  onReload();
+                  return reloadToday();
+                }} />
+            ) : (
+              <>
             <div className="absolute inset-0">
               {empty ? (
                 <div className="canvas-fill grid h-full place-items-center p-6">
@@ -2343,6 +2464,7 @@ export function ProductView({
                 />
               ) : (
                 <FreeCanvas
+                  onPickFrame={onPickFrame}
                   handle={canvas}
                   fitKey={`${ws.product}/${ws.page}/${layout}`}
                   fitTop={104}
@@ -2442,7 +2564,7 @@ export function ProductView({
                       <AnimatePresence initial={false}>{[errorLine, popped].filter(Boolean)}</AnimatePresence>
                       {replay && <ReplayBar snaps={replay.snaps} i={replay.i} onIndex={replayTo} onExit={() => setReplay(null)} onRestore={restoreReplay} />}
                       {route && (
-                        <p role="status" className="pointer-events-none rounded-full bg-selection px-3 py-1 text-xs font-medium text-background shadow-card">
+                        <p role="status" className="pointer-events-none rounded-full bg-selection-ink px-3 py-1 text-xs font-medium text-background shadow-card">
                           Following {prod.nodes.find((n) => n.id === pathFrom)?.label ?? "this buyer"} · P or Esc stops
                         </p>
                       )}
@@ -2451,7 +2573,7 @@ export function ProductView({
                           {hint.text}
                         </p>
                       )}
-                      <div className="pointer-events-auto flex items-center gap-1 rounded-[14px] bg-background p-1 shadow-float ring-1 ring-border">
+                      <div className="pointer-events-auto flex items-center gap-1 rounded-tile bg-background p-1 shadow-float ring-1 ring-border">
                         <Tooltip label={layersOpen ? "Hide layers" : "Layers"}>
                           <button type="button" aria-label="Layers" aria-pressed={layersOpen} onClick={() => setLayers(!layersOpen)} className={cn("grid size-8 place-items-center rounded-tile outline-none focus-visible:ring-2 focus-visible:ring-selection", layersOpen ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
                             <Layers className="size-4" aria-hidden="true" />
@@ -2475,9 +2597,12 @@ export function ProductView({
                 <LayersList arch={prod} selected={selection} onSelect={select} />
               </div>
             )}
+              </>
+            )}
           </main>
-          {/* Always on screen, so a region beside the board (complementary), not a dialog that never closes. */}
-          <aside ref={panelRef} tabIndex={-1} aria-label={inboxItem ? "Waiting on you" : shownTab === "card" && editor ? editor.label : "Claude"} data-canvas-panel className={cn("flex shrink-0 flex-col border-l border-border bg-background outline-none transition-[width] duration-200", "w-[380px] 2xl:w-[420px]")}>
+          {/* Always on screen beside the board, so a region (complementary), not a dialog that never closes. Today has its own side. */}
+          {!showToday && (
+          <aside ref={panelRef} tabIndex={-1} aria-label={inboxItem ? "Waiting on you" : shownTab === "card" && editor ? editor.label : "Claude"} data-canvas-panel className={cn("flex shrink-0 flex-col border-l border-border bg-background outline-none", "w-[340px] xl:w-[380px] 2xl:w-[420px]")}>
             {inboxItem ? (
               <div className="min-h-0 flex-1 overflow-y-auto">
                 {head("Waiting on you", () => openInbox(null))}
@@ -2505,14 +2630,14 @@ export function ProductView({
                   // One rail, no tabs: who's on the other end, and the history behind one icon.
                   <div className="flex h-11 shrink-0 items-center gap-2 px-4">
                     {shownTab === "activity" ? (
-                      <button type="button" aria-label="Back to Claude" onClick={() => setTab("claude")} className="-ml-1 flex h-7 items-center gap-1 rounded-full px-1 text-[13px] font-medium text-foreground outline-none hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-selection">
+                      <button type="button" aria-label="Back to Claude" onClick={() => setTab("claude")} className="-ml-1 flex h-7 items-center gap-1 rounded-full px-1 text-sm font-medium text-foreground outline-none hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-selection">
                         <ChevronRight className="size-3.5 rotate-180" aria-hidden="true" />
                         Activity
                       </button>
                     ) : (
                       <>
-                        <span className="text-[13px] font-medium text-foreground">Claude</span>
-                        <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                        <span className="text-sm font-medium text-foreground">Claude</span>
+                        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                           <span className={cn("size-1.5 rounded-full", ws.runner ? "bg-success" : "bg-border")} aria-hidden="true" />
                           {ws.runner ? "Connected" : "No agent connected"}
                         </span>
@@ -2521,7 +2646,7 @@ export function ProductView({
                     <Tooltip label={waitingRuns ? `Activity · ${waitingRuns} waiting for Keep` : "Activity: every change, runs, checkpoints"}>
                       <button type="button" aria-label={waitingRuns ? `Activity · ${waitingRuns}` : "Activity"} aria-pressed={shownTab === "activity"} onClick={() => setTab(shownTab === "activity" ? "claude" : "activity")} className={cn("relative ml-auto grid size-7 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-selection", shownTab === "activity" ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground")}>
                         <HistoryIcon className="size-4" aria-hidden="true" />
-                        {waitingRuns > 0 && <span className="absolute -top-0.5 -right-0.5 grid size-3.5 place-items-center rounded-full bg-claude text-[9px] font-medium text-background tabular-nums">{waitingRuns}</span>}
+                        {waitingRuns > 0 && <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-foreground px-1 text-xs leading-none font-medium text-background tabular-nums">{waitingRuns}</span>}
                       </button>
                     </Tooltip>
                   </div>
@@ -2539,6 +2664,7 @@ export function ProductView({
               </>
             )}
           </aside>
+          )}
         </div>
         <Sheet open={comparing} onOpenChange={setComparing} title={`Compare main and ${plural(ws.pages.length - 1, "branch", "branches")}`} className="max-w-3xl">
           <Compare
@@ -2621,35 +2747,65 @@ export function ProductView({
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
+        <h1 className="sr-only">{productName}</h1>
         {ws.pages.length > 1 && (
           <nav aria-label="GTMs" className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-border px-4 py-2.5">
-            {ws.pages.map((p) => (
+            {gtmChips.map((p) => (
               <button
                 key={p.id}
                 type="button"
                 aria-current={p.id === ws.page ? "page" : undefined}
                 onClick={() => p.id !== ws.page && void api.openPage(ws.product, p.id).then(onReload, (e: Error) => setError(e.message))}
-                className={cn("flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-selection", p.id === ws.page ? "bg-foreground font-medium text-background" : "bg-muted text-foreground")}
+                className={cn("flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-selection", p.id === ws.page ? "bg-muted font-medium text-foreground ring-1 ring-foreground/20" : "text-muted-foreground ring-1 ring-border")}
               >
+                {p.pipeline && <RunsMark />}
                 {p.name}
-                {p.bet?.of && (p.bet.n !== null || p.bet.tally.length > 0) ? <span className={cn("text-[11px] tabular-nums", p.id === ws.page ? "text-background/70" : "text-muted-foreground")}>{p.bet.n ?? 0}/{p.bet.of}</span> : null}
+                {p.pipeline && <span className="sr-only">, runs by itself</span>}
+                {p.bet?.of && (p.bet.n !== null || p.bet.tally.length > 0) ? <span className="text-xs text-muted-foreground tabular-nums">{p.bet.n ?? 0}/{p.bet.of}</span> : null}
               </button>
             ))}
           </nav>
         )}
+        {onBranch && today && <PipelineStrip compact today={today} />}
+        <div className="flex justify-end px-4 pt-3">{checksPill}</div>
+        {showToday && today ? (
+          <>
+            <TodayView
+              narrow
+              product={ws.product}
+              today={today}
+              offer={page?.offer ?? null}
+              onReload={() => {
+                onReload();
+                return reloadToday();
+              }}
+            />
+            <Button variant="ghost" className="mx-auto mb-24" onClick={() => setBranchView("board")}>
+              Show the board
+            </Button>
+          </>
+        ) : (
+          <>
+            {onBranch && today && todayHas && (
+              <Button variant="ghost" className="mx-4 mt-2 self-start" onClick={() => setBranchView("today")}>
+                Back to today{today.counts.waiting ? ` · ${today.counts.waiting} wait on you` : ""}
+              </Button>
+            )}
         {/* Every item that waits, the bet too (its Write it goes to the sentence just below), so the
-            deck's count is the one on the product's tab. */}
-        <section aria-label="Waiting on you" className="shrink-0 space-y-2 border-b border-border px-4 py-4">
-          <InboxDeck product={ws.product} items={queue} bet={bet} onChanged={onReload} actions={gateActions} />
-        </section>
-        <div className="border-b border-border px-4 py-3">
-          <BetSentence key={ws.product} product={ws.product} bet={bet} onSaved={onReload} />
-        </div>
-        {/* A bet under test is counted on its card, on a phone too: "Count it" in the deck brings you here. */}
-        {bet?.stage === "testing" && bet.says && (
-          <div className="border-b border-border px-4 py-4">
-            <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} byRef={ws.betCount} proposal={ws.countProposal} />
-          </div>
+                deck's count is the one on the product's tab. */}
+            <section aria-label="Waiting on you" className="shrink-0 space-y-2 border-b border-border px-4 py-4">
+              <InboxDeck product={ws.product} items={queue} bet={bet} onChanged={onReload} actions={gateActions} />
+            </section>
+            <div className="border-b border-border px-4 py-3">
+              <BetSentence key={ws.product} product={ws.product} bet={bet} onSaved={onReload} />
+            </div>
+            {/* A bet under test is counted on its card, on a phone too: "Count it" in the deck brings you here. */}
+            {bet?.stage === "testing" && bet.says && (
+              <div className="border-b border-border px-4 py-4">
+                <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} byRef={ws.betCount} proposal={ws.countProposal} />
+              </div>
+            )}
+          </>
         )}
         {(errorLine || trail) && (
           <div className="flex flex-col gap-2 px-4 pt-3">
@@ -2659,10 +2815,10 @@ export function ProductView({
             </AnimatePresence>
           </div>
         )}
-        {empty ? <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} onAdd={(st) => (st ? addNamed(st.kind, st.label, st.at) : add("audience", [0, 0]))} /> : lists}
+        {showToday ? null : empty ? <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} onAdd={(st) => (st ? addNamed(st.kind, st.label, st.at) : add("audience", [0, 0]))} /> : lists}
         {/* Copy lives at the foot of its section, and a board with no cards has no sections: the
             copy you accepted (and still have to fix or approve) stays reachable here. */}
-        {empty && ws.assets.length > 0 && (
+        {!showToday && empty && ws.assets.length > 0 && (
           <section aria-label="Copy" className="space-y-2 px-4 pt-2 pb-20">
             <h2 className="px-1 text-sm font-medium text-foreground">Copy</h2>
             {chips(ws.assets, false)}
@@ -2691,6 +2847,8 @@ function PanelHead({ title, name, onClose }: { title: string; name?: string; onC
     // Measured against the panel that scrolls, less the header's own height.
     let root: HTMLElement | null = el.parentElement;
     while (root && !/(auto|scroll)/.test(getComputedStyle(root).overflowY)) root = root.parentElement;
+    // A field reached by Tab never lands under this sticky header.
+    if (root) root.style.scrollPaddingTop = "44px";
     const io = new IntersectionObserver(([e]) => setPast(Boolean(e && !e.isIntersecting && e.boundingClientRect.top < (e.rootBounds?.top ?? 0) + 44)), { root, rootMargin: "-44px 0px 0px 0px" });
     io.observe(el);
     return () => io.disconnect();
@@ -2701,7 +2859,7 @@ function PanelHead({ title, name, onClose }: { title: string; name?: string; onC
         <h2 className="flex min-w-0 flex-1 items-baseline gap-1.5 text-xs text-muted-foreground">
           <span className="shrink-0">{title}</span>
           {name && (
-            <span aria-hidden={!past} className={cn("min-w-0 truncate text-[13px] font-medium text-foreground transition-[opacity,translate] duration-150 ease-out", past ? "translate-y-0 opacity-100" : "translate-y-1 opacity-0")}>
+            <span aria-hidden={!past} className={cn("min-w-0 truncate text-sm font-medium text-foreground transition-[opacity,translate] duration-150 ease-out", past ? "translate-y-0 opacity-100" : "translate-y-1 opacity-0")}>
               {name}
             </span>
           )}
@@ -2719,5 +2877,31 @@ function PanelHead({ title, name, onClose }: { title: string; name?: string; onC
         </div>
       )}
     </>
+  );
+}
+
+// A way of seeing the board picked from ⌘K (Flow, Tree, List, Think): it says so, and × goes back.
+// A GTM that runs by itself: a small repeat mark before its name, named on hover. Screen readers
+// hear ", runs by itself" after the name instead (the chip adds it), so the name comes first.
+function RunsMark() {
+  return (
+    <Tooltip label="Runs by itself">
+      <span aria-hidden="true" className="flex shrink-0 items-center text-success-ink">
+        <Repeat className="size-3" />
+      </span>
+    </Tooltip>
+  );
+}
+
+function ViewChip({ label, back, onClear }: { label: string; back: string; onClear: () => void }) {
+  return (
+    <span className="flex h-7 items-center gap-1 rounded-full bg-muted pr-1 pl-3 text-xs text-foreground">
+      {label}
+      <Tooltip label={back}>
+        <button type="button" aria-label={back} onClick={onClear} className="flex size-5 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
+          <X className="size-3" aria-hidden="true" />
+        </button>
+      </Tooltip>
+    </span>
   );
 }

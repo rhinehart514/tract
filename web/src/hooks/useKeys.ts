@@ -3,6 +3,11 @@
 // mid-dispatch swaps the listener out, and the browser never calls the new one for that key.
 
 import { useEffect, useRef } from "react";
+import { isSingleKey, singleKeysOn } from "@/lib/boardview";
+
+// With single-letter shortcuts turned off (Settings), a bare printable key never reaches a handler;
+// Escape, Enter, the arrows, Space and anything with ⌘, Ctrl or Alt still do.
+const off = (e: KeyboardEvent): boolean => e.key !== " " && isSingleKey(e) && !singleKeysOn();
 
 export function useKeys(handler: (e: KeyboardEvent) => void, opts: { capture?: boolean; up?: (e: KeyboardEvent) => void } = {}) {
   const latest = useRef(handler);
@@ -13,8 +18,12 @@ export function useKeys(handler: (e: KeyboardEvent) => void, opts: { capture?: b
   });
   const capture = opts.capture ?? false;
   useEffect(() => {
-    const down = (e: KeyboardEvent) => latest.current(e);
-    const up = (e: KeyboardEvent) => latestUp.current?.(e);
+    const down = (e: KeyboardEvent) => {
+      if (!off(e)) latest.current(e);
+    };
+    const up = (e: KeyboardEvent) => {
+      if (!off(e)) latestUp.current?.(e);
+    };
     window.addEventListener("keydown", down, capture);
     window.addEventListener("keyup", up, capture);
     return () => {

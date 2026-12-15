@@ -35,7 +35,9 @@ export interface RedditApp {
   // Their Reddit name, for the User-Agent Reddit asks for. Optional.
   user?: string;
 }
-export const REDDIT_SETUP = "To read Reddit live, make a free app at https://www.reddit.com/prefs/apps (type \"script\"), then set TRACT_REDDIT_ID and TRACT_REDDIT_SECRET (and TRACT_REDDIT_USER, your Reddit name) and restart Tract.";
+// What a find says about reading Reddit live, in words a person reads in chat. The setup itself (a
+// script app and its TRACT_REDDIT_* variables) is in docs/how-it-works.md, not in the chat.
+export const REDDIT_SETUP = "The Reddit setup steps in Tract's docs make Reddit live.";
 export const redditAppFromEnv = (env: Record<string, string | undefined> = process.env): RedditApp | null => {
   const id = env.TRACT_REDDIT_ID?.trim();
   const secret = env.TRACT_REDDIT_SECRET?.trim();
@@ -276,7 +278,7 @@ export const searchReddit = async (f: Fetch, ask: { words: string; subreddits?: 
     if (direct) {
       all.push(...direct);
       sources.add("Reddit");
-    } else notes.push(`Reddit-wide search isn't reachable from here. Name the subreddits where these people ask (find them with WebSearch, e.g. site:reddit.com plus the words), then search those.${pace.app ? " Reddit refused the app's sign-in: check TRACT_REDDIT_ID and TRACT_REDDIT_SECRET." : ` ${REDDIT_SETUP}`}`);
+    } else notes.push(`Reddit-wide search isn't reachable from here. Name the subreddits where these people ask (find them with WebSearch, e.g. site:reddit.com plus the words), then search those.${pace.app ? " Reddit refused the Reddit app's sign-in: check its id and secret in the Reddit setup." : ` ${REDDIT_SETUP}`}`);
   }
   for (const sub of subs) {
     const got = await searchSub(f, sub, q, ask.words, cut, pace);

@@ -14,7 +14,8 @@ export function PopoverContent({ className, title, hideTitle = false, children, 
   const popup = useRef<HTMLDivElement>(null);
   return (
     <PopoverPrimitive.Portal>
-      <PopoverPrimitive.Positioner sideOffset={8} align={align} side="bottom" collisionPadding={12} className="z-popover">
+      {/* Always under its trigger: a tall list scrolls inside (max-h below) rather than flipping to a side. */}
+      <PopoverPrimitive.Positioner sideOffset={8} align={align} side="bottom" collisionPadding={12} collisionAvoidance={{ fallbackAxisSide: "none" }} className="z-popover">
         <PopoverPrimitive.Popup
           // Something picked in it that opened somewhere else (an Inbox item in the right panel)
           // keeps focus there; only an Esc or a click away sends it back to the pill.
@@ -24,7 +25,7 @@ export function PopoverContent({ className, title, hideTitle = false, children, 
             return !a || a === document.body || Boolean(popup.current?.contains(a));
           }}
           className={cn(
-            "max-h-(--available-height) w-96 origin-(--transform-origin) overflow-y-auto overscroll-contain rounded-panel bg-background text-sm shadow-float ring-1 ring-border outline-none transition duration-150 ease-out data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0",
+            "max-h-(--available-height) w-96 max-w-[calc(100vw-1.5rem)] origin-(--transform-origin) overflow-y-auto overscroll-contain rounded-panel bg-background text-sm shadow-float ring-1 ring-border outline-hidden transition duration-150 ease-out data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0",
             className,
           )}
         >

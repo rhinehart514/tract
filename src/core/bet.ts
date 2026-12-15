@@ -168,7 +168,7 @@ export const paceWords = (p: Pace): string => {
     case "early":
       return `Too early to tell: ${p.daysIn}d in, ${p.n} so far.`;
     case "unknown":
-      return !p.of ? "Write a number in the stop rule to see the chance of passing." : p.daysLeft === null ? "Give the test a date to see the chance of passing." : "Count once to see the chance of passing.";
+      return !p.of ? "Write how many it takes to pass to see the chance of passing." : p.daysLeft === null ? "Give the test a date to see the chance of passing." : "Count once to see the chance of passing.";
     case "ahead":
     case "behind":
     case "on-pace":
@@ -189,7 +189,7 @@ const rateWords = (p: Pace): string => {
       // Weeks have gone by with nothing counted: say what it takes, not "too early".
       return p.daysIn !== null && p.daysIn >= 7 ? "Count a full week to see the chance of passing." : `Too early to tell: no full week yet, ${p.n} so far this week.`;
     case "unknown":
-      return !p.of ? "Write a number in the stop rule to see the chance of passing." : "Give the test a date to see the chance of passing.";
+      return !p.of ? "Write how many it takes to pass to see the chance of passing." : "Give the test a date to see the chance of passing.";
     case "ahead":
     case "behind":
     case "on-pace":

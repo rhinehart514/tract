@@ -270,7 +270,7 @@ export function AgentThread({
       seen.current = true;
       return;
     }
-    end.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+    end.current?.scrollIntoView({ block: "end", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }, [turns.length, last?.status, last?.steps.length]);
 
   // `asked` is what the person sees in the thread; the instruction is what Claude is told.

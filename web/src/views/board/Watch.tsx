@@ -7,13 +7,14 @@
 //   ReplayBar                 scrub through the day's boards
 //   useNotify                 a system notification when an ask finishes or something new waits, while you're away
 
-import { Bot, Eye, CircleCheck, CircleX, FileWarning, Pause, Play, TriangleAlert, User, X } from "lucide-react";
+import { Bot, ChevronDown, Eye, CircleCheck, CircleX, FileWarning, Pause, Play, TriangleAlert, User, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ActivityEntry, AgentRequest, AgentRun, ArchNode, Bet, GtmCheck, GtmChecks, Reading, Snapshot, Workspace } from "@core/types.ts";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { amount, Sparkline } from "@/lib/arch";
+import { groupChecks, type CheckGroup } from "@core/checkgroups.ts";
 import { unquote } from "@core/claimtext.ts";
 import { realDrop } from "@core/noise.ts";
 import { ago } from "@/lib/api";
@@ -24,22 +25,23 @@ const time = (iso: string) => new Date(iso.includes("T") ? iso : `${iso.replace(
 
 // ---------------------------------------------------------------- checks
 
-// The one pill in the top bar for what needs a look: what waits on you, then the checks, each
-// counted on its own so its number is the one the Inbox (and the product menu, and the home) shows.
-// It opens right under itself, a short read, not a sheet.
-export const lookWords = (waiting: number, checks: number): string =>
-  waiting && checks ? `${waiting} waiting · ${plural(checks, "check")}` : waiting ? `${waiting} waiting on you` : checks ? `${plural(checks, "check")} to look at` : "All clear";
+// The one pill in the top bar for what needs a look: what waits on you, then the checks counted as
+// things to do (copy failing for one reason is one thing), so "13 checks" that are really 3
+// decisions reads as 3. The list under it is the same groups, most cleared first.
+export const lookWords = (waiting: number, things: number): string =>
+  waiting && things ? `${waiting} waiting · ${plural(things, "thing")}` : waiting ? `${waiting} waiting on you` : things ? `${plural(things, "thing")} to look at` : "All clear";
 
-// The pill's name for screen readers: its visible words, after "To look at:", and how many of the
-// checks are red when some are (the colour says it on screen). Built from the same counts as the
+// The pill's name for screen readers: its visible words, after "To look at:", then how many checks
+// that is and how many are red (the colour says it on screen). Built from the same counts as the
 // words, so the two never disagree.
 export const lookName = (waiting: number, checks: GtmChecks): string => {
   const reds = checks.checks.filter((c) => c.level === "fail").length;
-  return `To look at: ${lookWords(waiting, checks.checks.length)}${reds ? `, ${reds} failing` : ""}`;
+  const n = checks.checks.length;
+  return `To look at: ${lookWords(waiting, groupChecks(checks.checks).length)}${n ? `, ${plural(n, "check")}` : ""}${reds ? `, ${reds} failing` : ""}`;
 };
 
 export function ChecksPill({ checks, waiting = 0, open, onOpenChange, children }: { checks: GtmChecks; waiting?: number; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
-  const total = waiting + checks.checks.length;
+  const things = groupChecks(checks.checks).length;
   const fail = checks.status === "fail";
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
@@ -47,8 +49,8 @@ export function ChecksPill({ checks, waiting = 0, open, onOpenChange, children }
         aria-label={lookName(waiting, checks)}
         className={cn("flex h-7 items-center gap-2 rounded-full px-2.5 text-xs ring-1 outline-none focus-visible:ring-selection data-popup-open:bg-muted", fail ? "text-destructive ring-destructive/40 hover:bg-destructive/5" : "text-muted-foreground ring-border hover:text-foreground")}
       >
-        <span className={cn("size-1.5 rounded-full", fail ? "bg-destructive" : total ? "bg-warning" : "bg-success")} aria-hidden="true" />
-        {lookWords(waiting, checks.checks.length)}
+        <span className={cn("size-1.5 rounded-full", fail ? "bg-destructive" : waiting + things ? "bg-warning" : "bg-success")} aria-hidden="true" />
+        {lookWords(waiting, things)}
       </PopoverTrigger>
       <PopoverContent title="To look at" hideTitle>
         {children}
@@ -57,55 +59,102 @@ export function ChecksPill({ checks, waiting = 0, open, onOpenChange, children }
   );
 }
 
-const CheckIcon = ({ c }: { c: GtmCheck }) => (c.level === "fail" ? <CircleX className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" /> : <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />);
+const CheckIcon = ({ level }: { level: GtmCheck["level"] }) => (level === "fail" ? <CircleX className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" /> : <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning-ink" aria-hidden="true" />);
+// A check on the bet opens the bet, where it's fixed.
+const opensOf = (c: GtmCheck) => Boolean(c.card || c.asset || c.id.startsWith("bet"));
+const rowCls = "flex min-w-0 flex-1 items-start gap-2.5 rounded-tile px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection";
+const sideCls = "shrink-0 rounded-tile px-2 py-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection";
 
-export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix }: { checks: GtmChecks; checking: boolean; onCheck: () => void; onOpen: (c: GtmCheck) => void; onFix: (() => void) | null }) {
+// One thing to do: a lone check (Show opens where it's fixed, Details unfolds why), or the checks that
+// share a cause under one line (the fix for the cause when there is one, and the checks to unfold).
+function CheckRow({ g, first, fix, onOpen }: { g: CheckGroup; first: boolean; fix: { label: string; run: () => void } | null; onOpen: (c: GtmCheck) => void }) {
+  const [open, setOpen] = useState(false);
+  const lone = g.checks.length === 1 ? g.checks[0] : null;
+  const label = (level: GtmCheck["level"]) => <span className="sr-only">{level === "fail" ? "Failing: " : "To look at: "}</span>;
+  const fixButton = fix && (
+    <Button size="sm" variant={first ? "default" : "secondary"} className="my-1 me-1 shrink-0" onClick={fix.run}>
+      {fix.label}
+    </Button>
+  );
+  if (lone)
+    return (
+      <li>
+        <div className="flex items-start gap-1 rounded-tile hover:bg-muted">
+          <button type="button" onClick={() => onOpen(lone)} disabled={!opensOf(lone)} className={rowCls}>
+            <CheckIcon level={lone.level} />
+            <span className="min-w-0 flex-1 text-sm text-pretty text-foreground">
+              {label(lone.level)}
+              {lone.title}
+            </span>
+            {opensOf(lone) && !fix && <span className="shrink-0 text-xs text-muted-foreground">Show</span>}
+          </button>
+          {fixButton}
+          {lone.detail?.trim() && (
+            <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={sideCls}>
+              {open ? "Hide" : "Details"}
+            </button>
+          )}
+        </div>
+        {open && lone.detail?.trim() && <p className="px-9 pb-2 text-xs whitespace-pre-wrap text-muted-foreground">{lone.detail}</p>}
+      </li>
+    );
+  return (
+    <li>
+      <div className="flex items-start gap-1 rounded-tile hover:bg-muted">
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={rowCls}>
+          <CheckIcon level={g.level} />
+          <span className="min-w-0 flex-1 text-sm font-medium text-pretty text-foreground">
+            {label(g.level)}
+            {g.title}
+          </span>
+          <ChevronDown className={cn("mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform duration-150", open && "rotate-180")} aria-hidden="true" />
+        </button>
+        {fixButton}
+      </div>
+      {open && (
+        <ul className="pb-1 ps-7" aria-label={g.title}>
+          {g.checks.map((c) => (
+            <li key={c.id}>
+              <button type="button" onClick={() => onOpen(c)} disabled={!opensOf(c)} className="flex w-full items-start gap-2 rounded-tile px-2.5 py-1.5 text-left text-xs text-pretty text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
+                <span className="min-w-0 flex-1">{c.title}</span>
+                {opensOf(c) && <span className="shrink-0">Show</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+// `fixOf`: the one move that clears a group, when the app has one ("Keep the prediction" on Today).
+export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix, fixOf }: { checks: GtmChecks; checking: boolean; onCheck: () => void; onOpen: (c: GtmCheck) => void; onFix: (() => void) | null; fixOf?: (g: CheckGroup) => { label: string; run: () => void } | null }) {
   const reds = checks.checks.filter((c) => c.level === "fail").length;
-  // A check's detail folds under it: Show can only open one place, and some checks (several numbers,
-  // facts nobody vouched for) have no one place to open.
-  const [open, setOpen] = useState<string | null>(null);
+  const groups = groupChecks(checks.checks);
   return (
     <section aria-label="Checks" className="space-y-2 border-t border-border px-2 pt-2 pb-3">
-      <h2 className="flex h-8 items-center px-2 text-xs font-medium text-muted-foreground">Checks</h2>
-      {checks.checks.length === 0 ? (
+      <h2 className="flex h-8 items-center px-2 text-xs font-medium text-muted-foreground">{groups.length > 1 ? "Checks · most cleared first" : "Checks"}</h2>
+      {groups.length === 0 ? (
         <p className="flex items-center gap-2 px-2 text-sm text-foreground">
-          <CircleCheck className="size-4 text-success" aria-hidden="true" /> Everything passes.
+          <CircleCheck className="size-4 text-success-ink" aria-hidden="true" /> Everything passes.
         </p>
       ) : (
         <ul className="space-y-1" aria-label="What to fix">
-          {checks.checks.map((c) => {
-            // A check on the bet opens the bet, where it's fixed.
-            const opens = Boolean(c.card || c.asset || c.id.startsWith("bet"));
-            return (
-            <li key={c.id}>
-              <div className="flex items-start gap-1 rounded-tile hover:bg-muted">
-                <button type="button" onClick={() => onOpen(c)} disabled={!opens} className="flex min-w-0 flex-1 items-start gap-2.5 rounded-tile px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection">
-                  <CheckIcon c={c} />
-                  <span className="min-w-0 flex-1 text-sm text-foreground">{c.title}</span>
-                  {opens && <span className="shrink-0 text-xs text-muted-foreground">Show</span>}
-                </button>
-                {c.detail?.trim() && (
-                  <button type="button" aria-expanded={open === c.id} onClick={() => setOpen(open === c.id ? null : c.id)} className="shrink-0 rounded-tile px-2 py-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
-                    {open === c.id ? "Hide" : "Details"}
-                  </button>
-                )}
-              </div>
-              {open === c.id && c.detail?.trim() && <p className="px-9 pb-2 text-xs whitespace-pre-wrap text-muted-foreground">{c.detail}</p>}
-            </li>
-            );
-          })}
+          {groups.map((g, i) => (
+            <CheckRow key={g.id} g={g} first={i === 0} fix={fixOf?.(g) ?? null} onOpen={onOpen} />
+          ))}
         </ul>
       )}
       {checks.passed.length > 0 && (
         <p className="flex flex-wrap items-center gap-1.5 px-2.5 text-xs text-muted-foreground">
-          <CircleCheck className="size-3.5 text-success" aria-hidden="true" />
+          <CircleCheck className="size-3.5 text-success-ink" aria-hidden="true" />
           {checks.passed.join(" · ")}
         </p>
       )}
-      <div className="flex items-center gap-2 px-2 pt-1">
+      <div className="flex flex-wrap items-center gap-2 px-2 pt-1">
         {onFix && reds > 0 && (
-          <Button size="sm" onClick={onFix}>
-            Ask Claude to fix the {reds === 1 ? "red" : `${reds} reds`}
+          <Button size="sm" variant="secondary" onClick={onFix}>
+            Ask Claude to fix the {reds === 1 ? "failing check" : `${reds} failing checks`}
           </Button>
         )}
         <Button size="sm" variant="ghost" onClick={onCheck} disabled={checking}>
@@ -185,9 +234,9 @@ export function NumbersStrip({ readings, nodes, bet, activity, onCard, track = n
 const WhoIcon = ({ who }: { who: string }) => {
   const cls = "size-3.5 shrink-0";
   if (who === "you") return <User className={cn(cls, "text-muted-foreground")} aria-hidden="true" />;
-  if (who === "file") return <FileWarning className={cn(cls, "text-warning")} aria-hidden="true" />;
+  if (who === "file") return <FileWarning className={cn(cls, "text-warning-ink")} aria-hidden="true" />;
   if (who === "Tract") return <Eye className={cn(cls, "text-muted-foreground")} aria-hidden="true" />;
-  return <Bot className={cn(cls, "text-claude")} aria-hidden="true" />;
+  return <Bot className={cn(cls, /claude/i.test(who) ? "text-claude" : "text-muted-foreground")} aria-hidden="true" />;
 };
 // How long ago, while that's the useful word ("now", "4m", "3h"); the clock time after that.
 const when = (iso: string) => {
@@ -236,12 +285,12 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
 function RunCard({ run, nodes, onCard, onKeep, onUndo, busy }: { run: AgentRun; nodes: ArchNode[]; onCard: (ids: string[]) => void; onKeep: () => void; onUndo: () => void; busy: boolean }) {
   const label = (id: string) => nodes.find((n) => n.id === id)?.label ?? id;
   const rows: [string, string[], string][] = [
-    ["Added", run.added, "text-success"],
+    ["Added", run.added, "text-success-ink"],
     ["Changed", run.changed, "text-foreground"],
     ["Removed", run.removed, "text-destructive"],
   ];
   return (
-    <article aria-label={`Run by ${run.agent}`} className="space-y-3 rounded-[16px] bg-background p-3.5 shadow-card ring-1 ring-border/60">
+    <article aria-label={`Run by ${run.agent}`} className="space-y-3 rounded-panel bg-background p-3.5 shadow-card ring-1 ring-border/60">
       <header className="flex items-start gap-2">
         <WhoIcon who={run.agent} />
         <div className="min-w-0 flex-1">
@@ -325,7 +374,7 @@ export function ActivityPanel({
     <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
       <div className="flex items-center gap-2">
         <span className="relative flex size-2" aria-hidden="true">
-          <span className="absolute inline-flex size-full animate-ping rounded-full bg-success/40" />
+          <span className="absolute inline-flex size-full motion-safe:animate-ping rounded-full bg-success/40" />
           <span className="relative inline-flex size-2 rounded-full bg-success" />
         </span>
         <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">Live</p>
@@ -389,7 +438,7 @@ export function ActivityPanel({
           <div className="space-y-3">
             {byDay(ws.activity.slice(0, 40)).map(([day, rows]) => (
               <div key={day} className="space-y-1">
-                <p className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                <p className="flex items-center gap-2 text-xs text-muted-foreground">
                   {day}
                   <span className="h-px flex-1 bg-border" aria-hidden="true" />
                 </p>
@@ -404,10 +453,10 @@ export function ActivityPanel({
                           <span className="grid size-5 shrink-0 place-items-center rounded-full bg-background ring-1 ring-border">
                             <WhoIcon who={a.who} />
                           </span>
-                          <span className="min-w-0 flex-1 text-[13px] leading-snug text-muted-foreground">
+                          <span className="min-w-0 flex-1 text-sm leading-snug text-muted-foreground">
                             <span className="font-medium text-foreground">{whoWords(a.who)}</span> <Said text={a.said.charAt(0).toLowerCase() + a.said.slice(1)} />
                           </span>
-                          <time className="shrink-0 pt-px text-[11px] text-muted-foreground tabular-nums" dateTime={a.at}>
+                          <time className="shrink-0 pt-px text-xs text-muted-foreground tabular-nums" dateTime={a.at}>
                             {when(a.at)}
                           </time>
                         </button>
@@ -513,7 +562,7 @@ export function ReplayBar({ snaps, i, onIndex, onExit, onRestore }: { snaps: Sna
   }, [playing, snaps.length, onIndex]);
   if (!s) return null;
   return (
-    <div role="region" aria-label="Replay" className="pointer-events-auto flex w-[min(640px,calc(100%-2rem))] flex-col gap-2 rounded-[16px] bg-background p-3 shadow-float ring-1 ring-border">
+    <div role="region" aria-label="Replay" className="pointer-events-auto flex w-[min(640px,calc(100%-2rem))] flex-col gap-2 rounded-panel bg-background p-3 shadow-float ring-1 ring-border">
       <div className="flex items-center gap-2">
         <Button size="icon" variant="ghost" className="size-7" aria-label={playing ? "Pause" : "Play"} onClick={() => setPlaying((p) => !p)}>
           {playing ? <Pause /> : <Play />}
@@ -526,7 +575,7 @@ export function ReplayBar({ snaps, i, onIndex, onExit, onRestore }: { snaps: Sna
           <X />
         </Button>
       </div>
-      <div className="flex items-center gap-2 text-[13px]">
+      <div className="flex items-center gap-2 text-sm">
         <WhoIcon who={s.who} />
         <span className="min-w-0 flex-1 truncate">
           <span className="font-medium">{whoWords(s.who)}</span> {s.said.charAt(0).toLowerCase() + s.said.slice(1)}
@@ -538,7 +587,7 @@ export function ReplayBar({ snaps, i, onIndex, onExit, onRestore }: { snaps: Sna
           </button>
         )}
       </div>
-      <p className="text-[11px] text-muted-foreground">← → step · glowing cards changed most today · Esc goes back to now</p>
+      <p className="text-xs text-muted-foreground">← → step · glowing cards changed most today · Esc goes back to now</p>
     </div>
   );
 }
