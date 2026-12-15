@@ -397,13 +397,25 @@ export function Thread({
 
   // A thread reads from the bottom: open there, and follow what's new while you're near it.
   const box = useRef<HTMLDivElement>(null);
+  // The Next card repeats the top waiting item, so it shows only once that list has scrolled away.
+  const inbox = useRef<HTMLDivElement>(null);
+  const [inboxSeen, setInboxSeen] = useState(true);
+  const hasInbox = Boolean(waiting);
+  useEffect(() => {
+    const el = inbox.current;
+    if (!el || !box.current) return setInboxSeen(false);
+    const io = new IntersectionObserver(([e]) => setInboxSeen(e?.isIntersecting ?? false), { root: box.current });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasInbox]);
+  const shown = suggestions.filter((s) => !(s.next && inboxSeen));
   const near = useRef(true);
   const last = entries.at(-1);
   const tail = last?.kind === "ask" ? `${last.r.status}-${last.r.steps.length}-${last.run?.changes.length ?? 0}` : last?.key;
   useLayoutEffect(() => {
     const el = box.current;
     if (el && near.current) el.scrollTop = el.scrollHeight;
-  }, [entries.length, tail, sending.length]);
+  }, [entries.length, tail, sending.length, inboxSeen]);
   useEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -477,7 +489,7 @@ export function Thread({
         {said}
       </p>
       <div className="flex min-h-full flex-col justify-end gap-6 px-4 pt-4 pb-3">
-        {waiting && <div className="-mx-4 -mb-2">{waiting}</div>}
+        {waiting && <div ref={inbox} className="-mx-4 -mb-2">{waiting}</div>}
         {pinned}
         {entries.length + sending.length > 0 && (
           <ol aria-label="Thread" className="space-y-6">
@@ -524,10 +536,10 @@ export function Thread({
             <p className="text-xs text-pretty text-muted-foreground">It works on the board while you watch. Only what leaves the machine waits for your yes.</p>
           </div>
         )}
-        {suggestions.length > 0 && sending.length === 0 &&
+        {shown.length > 0 && sending.length === 0 &&
           (entries.length === 0 ? (
             <ul aria-label="Suggestions" className="-mx-1 space-y-0.5">
-              {suggestions.slice(0, 4).map((s) => {
+              {shown.slice(0, 4).map((s) => {
                 const Icon = iconOf(s.id);
                 return (
                   <li key={s.id}>
@@ -543,7 +555,7 @@ export function Thread({
             </ul>
           ) : (
             <div className="space-y-2 pt-1">
-            {suggestions.filter((s) => s.next).map((s) => (
+            {shown.filter((s) => s.next).map((s) => (
               <div key={s.id} className="flex items-center gap-3 rounded-tile bg-background p-3 ring-1 ring-border">
                 <div className="min-w-0 flex-1">
                   <p className="text-xs text-muted-foreground">Next</p>
@@ -555,7 +567,7 @@ export function Thread({
               </div>
             ))}
             <div aria-label="Suggestions" role="group" className="flex flex-wrap gap-1.5">
-              {suggestions.filter((s) => !s.next).slice(0, 3).map((s) => {
+              {shown.filter((s) => !s.next).slice(0, 3).map((s) => {
                 const Icon = iconOf(s.id);
                 return (
                   <button key={s.id} type="button" onClick={() => onSuggest(s)} className="flex min-h-7 max-w-full items-center gap-1.5 rounded-full bg-background px-2.5 py-1 text-left text-xs text-foreground ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection">

@@ -151,7 +151,7 @@ export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix, fixOf }:
           {checks.passed.join(" · ")}
         </p>
       )}
-      <div className="flex items-center gap-2 px-2 pt-1">
+      <div className="flex flex-wrap items-center gap-2 px-2 pt-1">
         {onFix && reds > 0 && (
           <Button size="sm" variant="secondary" onClick={onFix}>
             Ask Claude to fix the {reds === 1 ? "failing check" : `${reds} failing checks`}

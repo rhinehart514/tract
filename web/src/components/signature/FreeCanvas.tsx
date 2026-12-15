@@ -72,6 +72,8 @@ const FAR = 0.3;
 // its number, drawn at screen size. Fit goes as far out as it needs to show the whole board.
 const READABLE = 0.75;
 const FIT_MIN = 0.25;
+// The board opens whole only if that keeps cards at least this big; otherwise on one section.
+const OPEN_MIN = 0.5;
 // Room around cards inside a frame, and above it for its name.
 const FRAME_PAD = 20;
 // Room Tidy leaves above a group inside a section for the group's heading, which reads at screen size.
@@ -574,6 +576,22 @@ export function FreeCanvas({
     if (x !== v.x || y !== v.y) goTo({ ...v, x, y });
   }, [openId, goTo]);
 
+  // A board too big to read whole opens on one section, at a zoom where names read: the one with
+  // the most waiting on you, else the first. Shift+1 still fits everything.
+  const opening = useCallback((el: HTMLDivElement) => {
+    if (!frames.length) return items;
+    const x0 = Math.min(...items.map((i) => i.at[0]));
+    const x1 = Math.max(...items.map((i) => i.at[0] + wOf(i)));
+    const y0 = Math.min(...items.map((i) => i.at[1]));
+    const y1 = Math.max(...items.map((i) => i.at[1] + (heights[i.id] ?? 120)));
+    if (Math.min((el.clientWidth - 96) / (x1 - x0), (el.clientHeight - fitTop - barRoom) / (y1 - y0)) >= OPEN_MIN) return items;
+    const inside = (f: (typeof frames)[number]) => items.filter((i) => i.at[0] >= f.at[0] && i.at[1] >= f.at[1] && i.at[0] <= f.at[0] + f.size[0] && i.at[1] <= f.at[1] + f.size[1]);
+    const held = frames.map((f) => ({ f, cards: inside(f) })).filter((x) => x.cards.length > 0);
+    if (!held.length) return items;
+    const waiting = (x: (typeof held)[number]) => x.cards.reduce((n, i) => n + (pins[i.id] ?? 0), 0);
+    const first = [...held].sort((a, b) => waiting(b) - waiting(a) || a.f.at[1] - b.f.at[1] || a.f.at[0] - b.f.at[0])[0];
+    return first?.cards ?? items;
+  }, [frames, items, heights, fitTop, barRoom, pins]);
   // Opening a board fits it all in view, or, from a link to one card, centres that card.
   const fitted = useRef("");
   useLayoutEffect(() => {
@@ -582,8 +600,8 @@ export function FreeCanvas({
     fitted.current = fitKey;
     const it = focus ? items.find((i) => i.id === focus.id) : undefined;
     if (it) goTo({ k: 1, x: el.clientWidth / 2 - it.at[0] - wOf(it) / 2, y: el.clientHeight / 3 - it.at[1] }, true);
-    else fitTo(items, true, true);
-  }, [fitKey, items, focus, fitTo, goTo]);
+    else fitTo(opening(el), true, true);
+  }, [fitKey, items, focus, fitTo, goTo, opening]);
 
   // Cards that move without your hand (Tidy, Claude's board) glide; their links fade out for
   // the trip and come back where the cards land. hand: the cards your last drag or nudge moved.

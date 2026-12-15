@@ -2294,6 +2294,48 @@ export function ProductView({
   // Opened from the keyboard, what the right panel shows takes focus; closed, focus goes back.
   usePanelFocus(inboxItem ? `inbox:${inboxItem.id}` : shownTab === "card" && editor ? `open:${openAsset ?? selection[0] ?? ""}` : null, panelRef);
 
+  // The checks pill, in the wide top bar and atop the phone view.
+  const checksPill = (
+            <ChecksPill checks={lookChecks} open={checksOpen} onOpenChange={setChecksOpen}>
+              <ChecksPanel
+                checks={lookChecks}
+                checking={checking}
+                onCheck={checkNow}
+                onOpen={(c) => {
+                  setChecksOpen(false);
+                  const a = c.asset ? ws.assets.find((x) => x.id === c.asset) : null;
+                  if (a) showAsset(a.id);
+                  else if (c.card) showCards([c.card]);
+                  else if (c.id.startsWith("bet")) openTheBet();
+                }}
+                fixOf={(g) => {
+                  // The prediction and a community's rules are kept on that GTM's Today, where every
+                  // draft they hold up is freed at once.
+                  if (g.cause !== "needs the prediction" && g.cause !== "their rules aren't read yet") return null;
+                  const gtm = ws.assets.find((a) => a.id === g.checks[0]?.asset)?.gtm;
+                  if (!gtm || !ws.pages.some((p) => p.id === gtm)) return null;
+                  return {
+                    label: g.cause === "needs the prediction" ? "Write it on Today" : "Read them on Today",
+                    run: () => {
+                      setChecksOpen(false);
+                      setBranchView("today");
+                      if (gtm !== ws.page) openGtm(gtm);
+                    },
+                  };
+                }}
+                onFix={
+                  ws.runner
+                    ? () => {
+                        setChecksOpen(false);
+                        const reds = checks.checks.filter((c) => c.level === "fail");
+                        void askAbout([...new Set(reds.flatMap((c) => (c.card ? [c.card] : [])))], `Fix these red checks on the GTM, then call get_checks to confirm they pass. Say which you couldn't fix and why.\n${reds.map((c) => `- ${c.title}. ${c.detail}`).join("\n")}`, `Fix the ${reds.length === 1 ? "red check" : `${reds.length} red checks`}`);
+                        setTab("claude");
+                      }
+                    : null
+                }
+              />
+            </ChecksPill>
+  );
   if (wide)
     return (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -2382,45 +2424,7 @@ export function ProductView({
                 <span className="truncate">Claude is working{running[0]?.selection.length ? ` on ${running[0].selection.length} card${running[0].selection.length === 1 ? "" : "s"}` : ""}</span>
               </button>
             )}
-            <ChecksPill checks={lookChecks} open={checksOpen} onOpenChange={setChecksOpen}>
-              <ChecksPanel
-                checks={lookChecks}
-                checking={checking}
-                onCheck={checkNow}
-                onOpen={(c) => {
-                  setChecksOpen(false);
-                  const a = c.asset ? ws.assets.find((x) => x.id === c.asset) : null;
-                  if (a) showAsset(a.id);
-                  else if (c.card) showCards([c.card]);
-                  else if (c.id.startsWith("bet")) openTheBet();
-                }}
-                fixOf={(g) => {
-                  // The prediction and a community's rules are kept on that GTM's Today, where every
-                  // draft they hold up is freed at once.
-                  if (g.cause !== "needs the prediction" && g.cause !== "their rules aren't read yet") return null;
-                  const gtm = ws.assets.find((a) => a.id === g.checks[0]?.asset)?.gtm;
-                  if (!gtm || !ws.pages.some((p) => p.id === gtm)) return null;
-                  return {
-                    label: g.cause === "needs the prediction" ? "Write it on Today" : "Read them on Today",
-                    run: () => {
-                      setChecksOpen(false);
-                      setBranchView("today");
-                      if (gtm !== ws.page) openGtm(gtm);
-                    },
-                  };
-                }}
-                onFix={
-                  ws.runner
-                    ? () => {
-                        setChecksOpen(false);
-                        const reds = checks.checks.filter((c) => c.level === "fail");
-                        void askAbout([...new Set(reds.flatMap((c) => (c.card ? [c.card] : [])))], `Fix these red checks on the GTM, then call get_checks to confirm they pass. Say which you couldn't fix and why.\n${reds.map((c) => `- ${c.title}. ${c.detail}`).join("\n")}`, `Fix the ${reds.length === 1 ? "red check" : `${reds.length} red checks`}`);
-                        setTab("claude");
-                      }
-                    : null
-                }
-              />
-            </ChecksPill>
+            {checksPill}
             <Tooltip label="Find cards, GTMs and commands" keys="⌘K">
               <button type="button" aria-label="Find" onClick={() => setPalette(true)} className="flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs text-muted-foreground ring-1 ring-border outline-none hover:text-foreground focus-visible:ring-selection">
                 <Search className="size-3.5" aria-hidden="true" />
@@ -2763,6 +2767,7 @@ export function ProductView({
           </nav>
         )}
         {onBranch && today && <PipelineStrip compact today={today} />}
+        <div className="flex justify-end px-4 pt-3">{checksPill}</div>
         {showToday && today ? (
           <>
             <TodayView

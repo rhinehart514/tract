@@ -95,4 +95,7 @@ sentence over the canvas), `text-base` (panel titles), `text-2xl` (one page titl
   back in their exact words) is made already, said in words, with Undo. One action per need per view: a draft held by
   a blocker carries the blocker's button, and the blocker list hides its copy.
 - Claude's answers lead with what happened in bold; older answers fold behind More. The one next step sits above the
-  ask box as a Next card, not as a fourth chip.
+  ask box as a Next card, not as a fourth chip, and only while the Waiting on you list is out of view: never twice on one
+  screen.
+- A board opens where its names read: whole if that keeps it at 50% or more, else on one section, the one with the most
+  waiting on you (Shift+1 still fits everything).
