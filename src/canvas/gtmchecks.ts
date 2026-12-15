@@ -137,7 +137,7 @@ export const runChecks = (i: ChecksInput): GtmChecks => {
     if (a.delivered || !a.failing.length) continue;
     // Only a person can confirm a fact: say how, in the app or in one command.
     const confirm = a.confirm?.length ? `. Only your yes is missing: "It's true" in the copy, or ${confirmCommand(a.confirm)}` : "";
-    add({ id: `copy-${a.id}`, level: "fail", title: copyTitle(a, i.signals), detail: a.failing.join("; ") + confirm, card: a.card, asset: a.id });
+    add({ id: `copy-${a.id}`, level: "fail", title: copyTitle(a, i.signals), detail: a.failing.join("; ") + confirm, card: a.card, asset: a.id, cause: reasonOf(a.failing[0] ?? ""), touch: (a.replies ?? []).length > 0 });
     failedKind("Copy");
   }
   for (const [n, o] of i.outdated.entries()) {

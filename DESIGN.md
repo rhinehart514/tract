@@ -90,3 +90,9 @@ sentence over the canvas), `text-base` (panel titles), `text-2xl` (one page titl
   its + at the right (pen.dev's Fill, Stroke, Effects), and opens in place.
 - The inspector's header names the kind, and the card's name too once it scrolls away under it (Linear's issue view).
 - Bars over the board never cover a label: the selection bar steps above a section's name and a group's heading.
+- Count things to do, not rows: checks with one cause are one item, named by the fix ("9 first touches need the
+  prediction"), and the fix sits on that row and lands you where it's done. A fix Tract can make itself (a quote put
+  back in their exact words) is made already, said in words, with Undo. One action per need per view: a draft held by
+  a blocker carries the blocker's button, and the blocker list hides its copy.
+- Claude's answers lead with what happened in bold; older answers fold behind More. The one next step sits above the
+  ask box as a Next card, not as a fourth chip.

@@ -321,7 +321,7 @@ test("the app opens on the portfolio home: one count, ranked decisions, rows tha
   const decisions = page.getByRole("list", { name: "Decisions, first things first" });
   await expect(decisions.getByRole("listitem").first()).toBeVisible();
   // A product's row opens its board; Back comes home.
-  await page.getByRole("table").getByRole("button", { name: "Strelva" }).click();
+  await page.getByRole("table").getByRole("button", { name: "Strelva", exact: true }).click();
   await expect(page).toHaveURL(/#\/p\/strelva$/);
   await expect(cardNamed(page, "Agency owners")).toBeVisible();
   await page.goBack();

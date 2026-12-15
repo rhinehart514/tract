@@ -429,6 +429,9 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
     </section>
   );
 
+  // A product whose bet nothing has counted, with no results: its target and results would both be empty.
+  const quiet = (r: PortfolioRow) => (r.uncounted || !r.bet) && !r.results;
+  const anyCounted = rows.some((r) => !quiet(r));
   const table = wide ? (
     <div className="overflow-x-auto rounded-panel bg-background ring-1 ring-border">
       <table className="w-full min-w-4xl text-left text-sm">
@@ -436,9 +439,16 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
           <tr className="border-b border-border">
             <th scope="col" className="px-5 py-3 font-normal">Product</th>
             <th scope="col" className="px-3 py-3 font-normal">Bet</th>
-            <th scope="col" className="px-3 py-3 font-normal">Toward the target</th>
             <th scope="col" className="px-3 py-3 font-normal">Measured</th>
-            <th scope="col" className="px-5 py-3 font-normal">Last results</th>
+            {anyCounted ? (
+              <>
+                {/* Counted rows show how the bet is going; the rest, what's next. */}
+                <th scope="col" className="px-3 py-3 font-normal">Where it stands</th>
+                <th scope="col" className="px-5 py-3 font-normal">Last results</th>
+              </>
+            ) : (
+              <th scope="col" colSpan={2} className="px-3 py-3 font-normal">Next</th>
+            )}
           </tr>
         </thead>
         <tbody className="divide-y divide-border">
@@ -457,11 +467,33 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
                     </button>
                   )}
                 </th>
-                {r.bet ? (
+                {quiet(r) ? (
+                  // Nothing counted yet: the target and the results would each say so. The row says what's next instead.
+                  <>
+                    <td className="max-w-80 px-3 py-4">
+                      <p className={r.bet?.says ? "text-foreground" : "text-muted-foreground"}>{r.bet?.says || "No bet yet"}</p>
+                      {r.bet?.test?.pass && <p className="text-xs text-muted-foreground">Passes at {r.bet.test.pass}</p>}
+                    </td>
+                    <td className="w-40 px-3 py-4">
+                      <Measured m={r.measured} />
+                    </td>
+                    <td colSpan={2} className="px-3 py-4">
+                      <div className="flex items-start gap-3">
+                        <p className="min-w-0 flex-1 text-pretty text-foreground">{r.next ?? (r.bet?.says ? "Nothing has counted the bet yet" : "Write the bet")}</p>
+                        <Button size="sm" variant="secondary" onClick={(e) => { e.stopPropagation(); onOpen(r.product); }} aria-label={`Open ${r.name}`}>
+                          Open
+                        </Button>
+                      </div>
+                    </td>
+                  </>
+                ) : r.bet ? (
                   <>
                     <td className="max-w-80 px-3 py-4">
                       <p className="text-foreground">{r.bet.says || "No bet yet"}</p>
                       {r.bet.test?.pass && <p className="text-xs text-muted-foreground">Passes at {r.bet.test.pass}</p>}
+                    </td>
+                    <td className="w-40 px-3 py-4">
+                      <Measured m={r.measured} />
                     </td>
                     <td className="w-64 px-3 py-4">
                       <TowardTarget r={r} />
@@ -469,16 +501,22 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
                     </td>
                   </>
                 ) : (
-                  // Said once across the columns it would otherwise repeat in.
-                  <td colSpan={2} className="px-3 py-4 text-muted-foreground">No bet yet</td>
+                  <>
+                    <td className="px-3 py-4 text-muted-foreground">No bet yet</td>
+                    <td className="w-40 px-3 py-4">
+                      <Measured m={r.measured} />
+                    </td>
+                    <td className="px-3 py-4" />
+                  </>
                 )}
-                <td className="w-40 px-3 py-4">
-                  <Measured m={r.measured} />
-                </td>
-                <td className="px-5 py-4 whitespace-nowrap">
-                  <p className={res.line === "Not pulled yet" || res.line === "Nothing came back" ? "text-muted-foreground" : "text-foreground"}>{res.line}</p>
-                  {res.sub && <p className="text-xs text-muted-foreground">{res.sub}</p>}
-                </td>
+                {!quiet(r) && (
+                  <>
+                    <td className="px-5 py-4 whitespace-nowrap">
+                      <p className={res.line === "Not pulled yet" || res.line === "Nothing came back" ? "text-muted-foreground" : "text-foreground"}>{res.line}</p>
+                      {res.sub && <p className="text-xs text-muted-foreground">{res.sub}</p>}
+                    </td>
+                  </>
+                )}
               </tr>
             );
           })}

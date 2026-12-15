@@ -20,6 +20,7 @@ import { AddButton, AddCopy, CardEditor, EmptyBoard, NoteEditor } from "./board/
 import { CardLook, InboxList, LayersList, PagesList } from "./board/Panels";
 import { PipelineStrip, TodayView, useToday } from "./board/Today";
 import { mainOf as mainPageOf } from "@core/branches.ts";
+import { groupChecks } from "@core/checkgroups.ts";
 import { InboxDeck } from "./board/InboxDeck";
 import { Compare } from "./board/Compare";
 import { History, type HistoryRow } from "./board/History";
@@ -1090,7 +1091,7 @@ export function ProductView({
     })(),
     ...(heldNow.size ? [{ id: "undo-last", label: "Undo your last decision", run: () => { if (!undoLatest()) toast.show("Nothing left to undo: it has already gone through."); } }] : []),
     ...(last ? [{ id: "undo-claude", label: "Undo Claude’s last change", run: undoClaude }] : []),
-    { id: "checks", label: `Checks: ${checks.status === "pass" ? "all pass" : `${checks.checks.length} to look at`}`, run: () => setChecksOpen(true) },
+    { id: "checks", label: `Checks: ${checks.status === "pass" ? "all pass" : `${plural(groupChecks(checks.checks).length, "thing")} to look at`}`, run: () => setChecksOpen(true) },
     { id: "activity", label: "Activity: every write, runs, checkpoints", run: () => setTab("activity") },
     { id: "replay", label: "Replay today", run: startReplay },
     { id: "checkpoint", label: "Save a checkpoint", run: () => void api.saveCheckpoint(ws.product, "").then(() => (onReload(), toast.show("Checkpoint saved")), (e: Error) => setError(e.message)) },
@@ -2227,14 +2228,15 @@ export function ProductView({
     // A branch's bet is its prediction, as Today calls it.
     const betWord = ws.page !== mainId ? "prediction" : "bet";
     if (!betWritten(bet)) out.push({ id: "bet", label: bet?.says ? `Finish the ${betWord}` : `Write the ${betWord}` });
+    // What waits on you first is the next step: Tract already knows it, so it isn't asked.
+    const top = ws.waiting.find((t) => t.id !== "bet");
+    if (top) out.unshift({ id: `wait:${top.id}`, label: top.title, next: true });
     if (!empty) {
-      out.push({ id: "next", label: NEXT_ASKED });
+      if (!top) out.push({ id: "next", label: NEXT_ASKED });
       out.push({ id: "think", label: THINK_ASKED });
       if (!Object.keys(ws.readings).length) out.push({ id: "catch-up", label: CATCH_UP_ASKED });
       if (!(prod.frames ?? []).length) out.push({ id: "tidy", label: "Tidy into sections" });
     }
-    const top = ws.waiting.find((t) => t.id !== "bet");
-    if (top) out.push({ id: `wait:${top.id}`, label: top.title });
     return out;
   })();
   const pickSuggestion = (s: Suggestion) => {
@@ -2391,6 +2393,21 @@ export function ProductView({
                   if (a) showAsset(a.id);
                   else if (c.card) showCards([c.card]);
                   else if (c.id.startsWith("bet")) openTheBet();
+                }}
+                fixOf={(g) => {
+                  // The prediction and a community's rules are kept on that GTM's Today, where every
+                  // draft they hold up is freed at once.
+                  if (g.cause !== "needs the prediction" && g.cause !== "their rules aren't read yet") return null;
+                  const gtm = ws.assets.find((a) => a.id === g.checks[0]?.asset)?.gtm;
+                  if (!gtm || !ws.pages.some((p) => p.id === gtm)) return null;
+                  return {
+                    label: g.cause === "needs the prediction" ? "Write it on Today" : "Read them on Today",
+                    run: () => {
+                      setChecksOpen(false);
+                      setBranchView("today");
+                      if (gtm !== ws.page) openGtm(gtm);
+                    },
+                  };
                 }}
                 onFix={
                   ws.runner

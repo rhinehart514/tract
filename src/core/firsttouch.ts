@@ -268,6 +268,36 @@ export const quoteDiff = (body: string, theirWords: string[]): QuoteDiff | null 
   return null;
 };
 
+// The reply with its first slipped quote put back in their exact words, or null when every quote is
+// theirs, or one is too far from anything they wrote to be a slip. Their run replaces the quote between
+// its marks; a capital it opened with stays.
+export const quoteFix = (body: string, theirWords: string[]): string | null => {
+  const said = theirWords.filter((w) => w.trim());
+  if (!said.length) return null;
+  const flat = (s: string) => wordsOf(s).map(keyOf).join(" ");
+  for (const q of quotesIn(body)) {
+    if (said.some((t) => ` ${flat(t)} `.includes(` ${flat(q)} `))) continue;
+    const qk = wordsOf(q).map(keyOf);
+    let best: { words: string[]; from: number; to: number; dist: number; skew: number } | null = null;
+    for (const t of said) {
+      const tw = wordsOf(t);
+      const tk = tw.map(keyOf);
+      for (let from = 0; from < tk.length; from++)
+        for (let len = Math.max(1, qk.length - 3); len <= qk.length + 3 && from + len <= tk.length; len++) {
+          const dist = edits(qk, tk.slice(from, from + len));
+          const skew = Math.abs(len - qk.length);
+          if (!best || dist < best.dist || (dist === best.dist && skew < best.skew)) best = { words: tw, from, to: from + len, dist, skew };
+        }
+    }
+    if (!best || best.dist * 2 > qk.length) return null;
+    let exact = best.words.slice(best.from, best.to).join(" ").replace(/[.,;:!?]+$/, "");
+    if (/^\p{Lu}/u.test(q)) exact = exact.charAt(0).toUpperCase() + exact.slice(1);
+    const at = body.indexOf(q);
+    return at < 0 ? null : body.slice(0, at) + exact + body.slice(at + q.length);
+  }
+  return null;
+};
+
 // The note beside a reply whose quote isn't theirs word for word, in their words and yours.
 export const quoteDiffWords = (d: QuoteDiff): string => (d.theirs ? `You quoted “${d.quoted}”. They wrote “${d.theirs}”.` : `You quoted “${d.quoted}”, which isn't in what they wrote.`);
 

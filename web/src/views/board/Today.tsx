@@ -7,7 +7,7 @@ import { Check, ExternalLink } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { suggestPrediction } from "@core/branches.ts";
 import { CHANNEL_DEFS } from "@core/channels.ts";
-import { quoteDiff, quoteDiffWords } from "@core/firsttouch.ts";
+import { quoteDiff, quoteDiffWords, quoteFix } from "@core/firsttouch.ts";
 import { isWebUrl, tagLinks } from "@core/ref.ts";
 import { readyOf, type Today, type TodayBlocker, type TodayDraft } from "@core/today.ts";
 import type { PageInfo } from "@core/types.ts";
@@ -23,14 +23,20 @@ import { cn } from "@/lib/utils";
 // The pipeline as one strip, CI-run style: each stage's count, the one waiting on you marked.
 export function PipelineStrip({ today, compact = false }: { today: Today; compact?: boolean }) {
   const c = today.counts;
+  const sentYet = c.sent + c.replied + c.paid > 0;
   const stages: { label: string; n: number; of?: string; bar?: number; wait?: boolean }[] = [
     // This GTM's own finds: the board's Market section counts main's too, so it can read higher.
     { label: "Found by this GTM", n: c.found, ...(c.want ? { of: `/ ${c.want}`, bar: c.found / c.want } : {}) },
     { label: "Drafted", n: c.drafted, ...(c.found ? { bar: c.drafted / c.found } : {}) },
     { label: "Waiting on you", n: c.waiting, wait: c.waiting > 0 },
-    { label: "Sent", n: c.sent },
-    { label: "Replied", n: c.replied, ...(today.prediction?.of && /repl/i.test(today.prediction.says) ? { of: `/ ${predictedReplies(today.prediction.says) ?? today.prediction.of}` } : {}) },
-    { label: "Paid", n: c.paid },
+    // Before anything is sent, three zeros say nothing: the stages after it wait for the first send.
+    ...(sentYet
+      ? [
+          { label: "Sent", n: c.sent },
+          { label: "Replied", n: c.replied, ...(today.prediction?.of && /repl/i.test(today.prediction.says) ? { of: `/ ${predictedReplies(today.prediction.says) ?? today.prediction.of}` } : {}) },
+          { label: "Paid", n: c.paid },
+        ]
+      : []),
   ];
   return (
     <section aria-label="Where this GTM is" className={cn("flex shrink-0 items-stretch border-b border-border bg-background", compact ? "gap-x-4 gap-y-2 overflow-x-auto px-4 py-3" : "px-4 py-2.5")}>
@@ -51,6 +57,12 @@ export function PipelineStrip({ today, compact = false }: { today: Today; compac
           )}
         </div>
       ))}
+      {!sentYet && (
+        <div className={cn(compact ? "shrink-0" : "min-w-0 flex-[2] border-s border-border px-3.5 py-1")}>
+          <p className="text-xs whitespace-nowrap text-muted-foreground">Sent, replied, paid</p>
+          <p className={cn("text-pretty", compact ? "text-base font-medium" : "text-sm")}>{compact ? "None yet" : today.prediction?.says ? `None yet. You predicted ${today.prediction.says.replace(/^[^:]*:\s*/, "")}.` : "None yet: they count from the first send."}</p>
+        </div>
+      )}
       {!compact && today.runs && (
         <div className="min-w-0 flex-[1.4] border-s border-border px-3.5 py-1">
           <p className="text-xs text-muted-foreground">Runs by itself</p>
@@ -118,7 +130,7 @@ export function TodayView({ product, today, offer, narrow = false, onReload }: {
   };
 
   const deck = <div ref={deckRef}>{current ? (
-    <DraftCard key={current.id} product={product} draft={current} index={index} total={order.length} narrow={narrow} onSkip={skip} onDone={() => (next(), void onReload())} />
+    <DraftCard key={current.id} product={product} page={today.page} draft={current} index={index} total={order.length} narrow={narrow} blocker={blockerOf(current, today.blockers)} onSkip={skip} onDone={() => (next(), void onReload())} />
   ) : (
     <div data-empty tabIndex={-1} className="rounded-panel bg-background p-6 shadow-card outline-hidden focus-visible:ring-2 focus-visible:ring-selection">
       <p className="text-base font-medium">Nothing waits on you</p>
@@ -126,7 +138,7 @@ export function TodayView({ product, today, offer, narrow = false, onReload }: {
     </div>
   )}</div>;
 
-  const blockers = today.blockers.length > 0 && <Blockers product={product} page={today.page} blockers={today.blockers} prediction={today.prediction} offer={offer} narrow={narrow} onDone={onReload} />;
+  const blockers = today.blockers.length > 0 && <Blockers product={product} page={today.page} blockers={today.blockers} prediction={today.prediction} offer={offer} narrow={narrow} covered={!narrow && current !== null && blockerOf(current, today.blockers)?.kind === "prediction"} onDone={onReload} />;
 
   if (narrow)
     return (
@@ -177,8 +189,11 @@ export function TodayView({ product, today, offer, narrow = false, onReload }: {
   );
 }
 
-function DraftCard({ product, draft: d, index, total, narrow, onSkip, onDone }: { product: string; draft: TodayDraft; index: number; total: number; narrow: boolean; onSkip: () => void; onDone: () => void }) {
-  const [body, setBody] = useState(d.body);
+function DraftCard({ product, page, draft: d, index, total, narrow, blocker, onSkip, onDone }: { product: string; page: string; draft: TodayDraft; index: number; total: number; narrow: boolean; blocker: TodayBlocker | null; onSkip: () => void; onDone: () => void }) {
+  // A quote that slipped from their words is put back in them before you read it: you see what
+  // changed and can undo it. Nothing is saved until your yes.
+  const [fixed] = useState(() => quoteFix(d.body, [d.quote]));
+  const [body, setBody] = useState(fixed ?? d.body);
   const [opened, setOpened] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -239,6 +254,7 @@ function DraftCard({ product, draft: d, index, total, narrow, onSkip, onDone }: 
   });
 
   const off = quoteDiff(body, [d.quote]);
+  const was = fixed && body === fixed ? quoteDiff(d.body, [d.quote]) : null;
   return (
     <article tabIndex={-1} aria-label={`First touch ${index + 1} of ${total}`} className={cn("outline-hidden focus-visible:ring-2 focus-visible:ring-selection rounded-panel bg-background shadow-card", narrow ? "p-4" : "p-6")}>
       <header className="flex items-start gap-2 text-xs text-muted-foreground">
@@ -253,8 +269,18 @@ function DraftCard({ product, draft: d, index, total, narrow, onSkip, onDone }: 
       <p className="mt-4 mb-1.5 text-xs text-muted-foreground">{opened ? "What you're posting" : narrow ? "Your reply · tap to edit" : "Your reply · E to edit"}</p>
       <Textarea ref={field} aria-label="Your reply" value={body} readOnly={opened} rows={narrow ? 5 : 3} onChange={(e) => setBody(e.target.value)} className="min-h-0 bg-surface text-sm leading-relaxed" />
       {off && <p className="mt-1 text-xs text-warning-ink">{quoteDiffWords(off)}</p>}
+      {was?.theirs && (
+        <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-xs text-success-ink">
+          <span>
+            Put back in their words: “{was.theirs}” <span className="text-muted-foreground">(was “{was.quoted}”)</span>
+          </span>
+          <button type="button" onClick={() => setBody(d.body)} className="rounded-item text-muted-foreground underline outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
+            Undo
+          </button>
+        </p>
+      )}
       <ul aria-label="Checks" className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
-        {d.checks.map((c) => (
+        {d.checks.map((c) => (c.id === "first_touch" && !c.ok && !c.hard && !off ? { ...c, ok: true } : c)).map((c) => (
           <li key={c.id + (c.community ?? "")} className={cn("flex items-center gap-1.5 text-xs", c.ok ? "text-muted-foreground" : "text-warning-ink")}>
             <span className={cn("flex size-3.5 items-center justify-center rounded-full text-background", c.ok ? "bg-success" : "bg-warning")} aria-hidden="true">
               {c.ok ? <Check className="size-2.5" strokeWidth={3} /> : "!"}
@@ -281,8 +307,19 @@ function DraftCard({ product, draft: d, index, total, narrow, onSkip, onDone }: 
           </div>
         </div>
       ) : held ? (
-        <div className="mt-5 flex flex-wrap items-center gap-2">
-          <p className="min-w-0 flex-1 text-sm text-muted-foreground">Can't go yet: {heldWords(held)}</p>
+        <div className="mt-5 flex flex-wrap items-center gap-2 rounded-tile bg-surface p-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium">{blocker ? "One step before this can go" : "Can't go yet"}</p>
+            <p className="text-xs text-pretty text-muted-foreground">{blocker ? blockerWords(blocker) : heldWords(held)}</p>
+          </div>
+          {blocker?.kind === "prediction" && !narrow ? (
+            // Keeps the prediction as it reads beside the drafts. On a phone the form, just above, has its own.
+            <Button type="submit" form={predictionForm(page)} aria-keyshortcuts="Enter">
+              Keep it {!narrow && <Kbd>↵</Kbd>}
+            </Button>
+          ) : blocker?.kind === "rules" ? (
+            <Button onClick={() => document.getElementById(ruleField(blocker.community))?.focus()}>Paste their rule</Button>
+          ) : null}
           <Button aria-keyshortcuts="S" variant="secondary" onClick={onSkip}>
             Skip {!narrow && <Kbd>S</Kbd>}
           </Button>
@@ -365,12 +402,25 @@ const CHECK_WORDS: Record<string, string> = {
 };
 const checkWords = (c: { id: string; label: string; ok: boolean; hard: boolean; value: string }) =>
   c.id === "community_rules" ? c.label : c.id === "first_touch" && !c.ok && !c.hard ? "Their words, not word for word" : (CHECK_WORDS[c.id] ?? c.label);
+// What one blocker frees, for the draft it holds up: "Keep the prediction: 9 drafts are ready after".
+const blockerWords = (b: TodayBlocker): string =>
+  `${b.kind === "prediction" ? "Keep your prediction" : `Record ${b.label}'s rule on self-promotion`}, and ${b.drafts === 1 ? "this draft is" : `${b.drafts} drafts are`} free to go.`;
+// The blocker that holds a draft up: its first held check, matched to the list beside the drafts.
+const blockerOf = (d: TodayDraft, blockers: TodayBlocker[]): TodayBlocker | null => {
+  const h = d.held[0];
+  if (!h) return null;
+  if (h.id === "branch_prediction") return blockers.find((b) => b.kind === "prediction") ?? null;
+  if (h.id === "community_rules") return blockers.find((b) => b.kind === "rules" && (b.community === h.community || `${b.label}'s rules` === h.label)) ?? null;
+  return null;
+};
+const predictionForm = (page: string) => `${page}-prediction`;
+const ruleField = (community: string) => `rule-${community.replace(/[^a-z0-9]+/gi, "-")}`;
 const heldWords = (c: { id: string; label: string; value: string }) =>
   c.id === "branch_prediction" ? "write the prediction first." : c.id === "community_rules" ? `${c.label.replace(/'s rules$/, "")}'s rules aren't recorded yet.` : `${c.label}: ${c.value}`;
 
 // What stands before the drafts, most freed first: the prediction (pre-filled, Enter keeps it), then
 // each community whose rule nobody has recorded (open it, paste it, Enter).
-function Blockers({ product, page, blockers, prediction, offer, narrow, onDone }: { product: string; page: string; blockers: TodayBlocker[]; prediction: Today["prediction"]; offer: PageInfo["offer"] | null; narrow: boolean; onDone: () => Promise<unknown> }) {
+function Blockers({ product, page, blockers, prediction, offer, narrow, covered, onDone }: { product: string; page: string; blockers: TodayBlocker[]; prediction: Today["prediction"]; offer: PageInfo["offer"] | null; narrow: boolean; covered: boolean; onDone: () => Promise<unknown> }) {
   return (
     <section aria-label="Before these can go" className={cn("rounded-panel bg-background shadow-card", narrow ? "p-4" : "p-4")}>
       <h2 className="mb-3 text-sm font-medium">Before these can go</h2>
@@ -381,7 +431,7 @@ function Blockers({ product, page, blockers, prediction, offer, narrow, onDone }
               {i + 1}
             </span>
             <div className="min-w-0 flex-1">
-              {b.kind === "prediction" ? <PredictionStep product={product} page={page} offer={offer} prediction={prediction} drafts={b.drafts} first={i === 0 && !narrow} onDone={onDone} /> : <RuleStep product={product} blocker={b} onDone={onDone} />}
+              {b.kind === "prediction" ? <PredictionStep product={product} page={page} offer={offer} prediction={prediction} drafts={b.drafts} first={i === 0 && !narrow} covered={covered} onDone={onDone} /> : <RuleStep product={product} blocker={b} onDone={onDone} />}
             </div>
           </li>
         ))}
@@ -404,7 +454,8 @@ function Field({ label, id, className, children }: { label: string; id: string; 
 
 const frees = (n: number) => <span className="text-xs text-muted-foreground tabular-nums">Frees {n === 1 ? "1 draft" : `${n} drafts`}</span>;
 
-function PredictionStep({ product, page, offer, drafts, first, onDone }: { product: string; page: string; offer: PageInfo["offer"] | null; prediction: Today["prediction"]; drafts: number; first: boolean; onDone: () => Promise<unknown> }) {
+// `covered`: the draft beside it carries the Keep it button, so the form doesn't show a second one.
+function PredictionStep({ product, page, offer, drafts, first, covered, onDone }: { product: string; page: string; offer: PageInfo["offer"] | null; prediction: Today["prediction"]; drafts: number; first: boolean; covered: boolean; onDone: () => Promise<unknown> }) {
   const [start] = useState(() => (offer ? suggestPrediction(offer, new Date()) : null));
   const [says, setSays] = useState(start?.says ?? "");
   const [pass, setPass] = useState(start?.test.pass ?? "");
@@ -421,6 +472,7 @@ function PredictionStep({ product, page, offer, drafts, first, onDone }: { produ
   };
   return (
     <form
+      id={predictionForm(page)}
       aria-label="Your prediction"
       onSubmit={(e) => {
         e.preventDefault();
@@ -461,11 +513,13 @@ function PredictionStep({ product, page, offer, drafts, first, onDone }: { produ
           {error}
         </p>
       )}
-      <div className="flex items-center justify-between">
+      <div className="flex min-h-8 items-center justify-between">
         {frees(drafts)}
-        <Button aria-keyshortcuts="Enter" size="sm" variant="secondary" type="submit" disabled={busy}>
-          Keep it <Kbd>↵</Kbd>
-        </Button>
+        {!covered && (
+          <Button aria-keyshortcuts="Enter" size="sm" variant="secondary" type="submit" disabled={busy}>
+            Keep it <Kbd>↵</Kbd>
+          </Button>
+        )}
       </div>
     </form>
   );
@@ -498,6 +552,7 @@ function RuleStep({ product, blocker: b, onDone }: { product: string; blocker: E
           Open rules <ExternalLink className="size-3.5" aria-hidden="true" />
         </a>
         <Input
+          id={ruleField(b.community)}
           aria-label={`Paste ${b.label}'s rule`}
           value={quote}
           placeholder="Paste it here"

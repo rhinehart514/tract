@@ -884,6 +884,11 @@ export interface GtmCheck {
   detail: string;
   card: string | null;
   asset: string | null;
+  // Why a piece of copy fails, said short ("needs the prediction"): copy failing for the same reason
+  // is one thing to do. Absent on checks that aren't about copy.
+  cause?: string;
+  // The copy is a first touch, a reply to someone who said something.
+  touch?: boolean;
 }
 
 export interface GtmChecks {

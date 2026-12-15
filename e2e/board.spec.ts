@@ -93,7 +93,7 @@ test("what waits on you leads the rail, and opens in it", async ({ page }) => {
 
 test("the product menu and the rail's waiting list count one thing, and the pill only the checks", async ({ page }) => {
   // The pill counts the checks; what waits on you is in the rail, so it isn't counted twice.
-  await expect(page.getByRole("button", { name: /^To look at: (\d+ checks? to look at|All clear)(, \d+ failing)?$/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^To look at: (\d+ things? to look at|All clear)(, \d+ checks?)?(, \d+ failing)?$/ })).toBeVisible();
   const waiting = page.getByRole("region", { name: "Waiting on you" });
   const heading = await waiting.getByRole("heading").textContent();
   const inbox = Number(/· (\d+)/.exec(heading ?? "")?.[1] ?? 0);

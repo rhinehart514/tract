@@ -25,6 +25,28 @@ import { areaOf } from "@core/shapes.ts";
 export interface Suggestion {
   id: string;
   label: string;
+  // The one thing Tract already knows comes next: shown as a step to take, not a question to ask.
+  next?: boolean;
+}
+
+// An answer's first sentence leads, bold: what it did. The rest is how, shown under it on the newest
+// answer and folded behind More on the ones before, so the thread reads as what happened.
+function AnswerText({ text, folded }: { text: string; folded: boolean }) {
+  const [open, setOpen] = useState(false);
+  const m = /^([\s\S]*?[.!?])(\s+[\s\S]+)$/.exec(text.trim());
+  const lead = m?.[1] ?? text.trim();
+  const rest = m?.[2]?.trim() ?? "";
+  return (
+    <div className="max-w-[65ch] space-y-1.5">
+      <p className="font-medium text-pretty whitespace-pre-wrap">{lead}</p>
+      {rest && (!folded || open) && <p className="whitespace-pre-wrap">{rest}</p>}
+      {rest && folded && (
+        <button type="button" aria-expanded={open} aria-label={open ? "Less of this answer" : "More of this answer"} onClick={() => setOpen(!open)} className="rounded-item text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
+          {open ? "Less" : "More"}
+        </button>
+      )}
+    </div>
+  );
 }
 
 // What you just sent, shown the moment you press Enter, before the server has filed it.
@@ -356,6 +378,7 @@ export function Thread({
   ].sort((a, b) => a.at - b.at);
   const labels = (ids: string[]) => ids.flatMap((id) => arch.nodes.find((n) => n.id === id)?.label ?? []);
   const calm = useReducedMotion();
+  const newestDone = [...requests].filter((r) => r.status === "done").sort((a, b) => sqlMs(b.createdAt) - sqlMs(a.createdAt))[0]?.id;
   const newestOpen = [...requests].filter((r) => r.status === "open").sort((a, b) => sqlMs(b.createdAt) - sqlMs(a.createdAt))[0]?.id;
   const pending = entries.some((e) => (e.kind === "ask" && e.run && !e.run.settled && e.run.changes.length > 0) || (e.kind === "run" && !e.run.settled && e.run.changes.length > 0) || (e.kind === "change" && !e.h.settled));
 
@@ -433,7 +456,7 @@ export function Thread({
           {r.status === "done" && (
             <>
               <Steps steps={r.steps} live={false} ms={r.durationMs} />
-              {answerOf(r) && <p className="max-w-[65ch] whitespace-pre-wrap">{answerOf(r)}</p>}
+              {answerOf(r) && <AnswerText text={answerOf(r)} folded={r.id !== newestDone} />}
             </>
           )}
           {r.status === "failed" && (
@@ -519,8 +542,20 @@ export function Thread({
               })}
             </ul>
           ) : (
-            <div aria-label="Suggestions" role="group" className="flex flex-wrap gap-1.5 pt-1">
-              {suggestions.slice(0, 3).map((s) => {
+            <div className="space-y-2 pt-1">
+            {suggestions.filter((s) => s.next).map((s) => (
+              <div key={s.id} className="flex items-center gap-3 rounded-tile bg-background p-3 ring-1 ring-border">
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs text-muted-foreground">Next</p>
+                  <p className="text-sm font-medium text-pretty text-foreground">{s.label}</p>
+                </div>
+                <Button size="sm" aria-label={`Open: ${s.label}`} onClick={() => onSuggest(s)}>
+                  Open
+                </Button>
+              </div>
+            ))}
+            <div aria-label="Suggestions" role="group" className="flex flex-wrap gap-1.5">
+              {suggestions.filter((s) => !s.next).slice(0, 3).map((s) => {
                 const Icon = iconOf(s.id);
                 return (
                   <button key={s.id} type="button" onClick={() => onSuggest(s)} className="flex min-h-7 max-w-full items-center gap-1.5 rounded-full bg-background px-2.5 py-1 text-left text-xs text-foreground ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection">
@@ -529,6 +564,7 @@ export function Thread({
                   </button>
                 );
               })}
+            </div>
             </div>
           ))}
       </div>
