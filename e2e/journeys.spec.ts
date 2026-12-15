@@ -159,8 +159,20 @@ test("GTMs: a blank one named as it's made, compared, opened, and removed", asyn
   await gtms(page);
   await page.getByRole("button", { name: "More for Pest pros, packs of 40" }).click();
   await page.getByRole("menuitem", { name: /Delete GTM/ }).click();
+  // Gone from the list at once, held with Undo: Undo brings it back and nothing was deleted.
   await expect(page.getByRole("button", { name: /^Pest pros/ })).toHaveCount(0);
-  await expect.poll(() => fileHas("Pest pros, packs of 40"), { timeout: 5000 }).toBe(false);
+  const notes = page.getByRole("region", { name: "Notifications" });
+  await expect(notes.getByText("Deleted “Pest pros, packs of 40”")).toBeVisible();
+  await notes.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Pest pros/ })).toHaveCount(1);
+  expect(fileHas("Pest pros, packs of 40")).toBe(true);
+  // Deleted for real once the hold ends. (Undo in the toast closed the list: open it again.)
+  await expect(page.getByRole("region", { name: "GTMs" })).toHaveCount(0);
+  await gtms(page);
+  await page.getByRole("button", { name: "More for Pest pros, packs of 40" }).click();
+  await page.getByRole("menuitem", { name: /Delete GTM/ }).click();
+  await expect(page.getByRole("button", { name: /^Pest pros/ })).toHaveCount(0);
+  await expect.poll(() => fileHas("Pest pros, packs of 40"), { timeout: 12000 }).toBe(false);
 });
 
 test("frames: draw one around a selection, name it, remove it", async ({ page }) => {

@@ -113,7 +113,7 @@ type Entry = { at: number; key: string } & ({ kind: "ask"; r: AgentRequest; run:
 // A quiet text button, the thread's only kind.
 function Act({ onClick, disabled, strong, children }: { onClick: () => void; disabled?: boolean; strong?: boolean; children: React.ReactNode }) {
   return (
-    <button type="button" disabled={disabled} onClick={onClick} className={cn("-mx-1 flex items-center gap-1 rounded-[6px] px-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-50", strong ? "font-medium text-foreground hover:bg-muted" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
+    <button type="button" disabled={disabled} onClick={onClick} className={cn("-mx-1 flex items-center gap-1 rounded-item px-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-50", strong ? "font-medium text-foreground hover:bg-muted" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
       {children}
     </button>
   );
@@ -429,7 +429,7 @@ export function Thread({
         {entries.length + sending.length > 0 && (
           <ol aria-label="Thread" className="space-y-6">
             {entries.map((e) => (
-              <motion.li key={e.key} initial={calm ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }} className="space-y-2.5">
+              <motion.li key={e.key} initial={calm ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }} className="space-y-2.5">
                 {e.kind === "local" ? (
                   <p className="flex items-center gap-2 pl-4 text-xs text-muted-foreground">
                     <LayoutGrid className="size-3" aria-hidden="true" />
@@ -451,7 +451,7 @@ export function Thread({
               </motion.li>
             ))}
             {sending.map((x) => (
-              <motion.li key={`sending-${x.id}`} initial={calm ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }} className="space-y-2.5">
+              <motion.li key={`sending-${x.id}`} initial={calm ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }} className="space-y-2.5">
                 <You text={x.text} on={labels(x.on)} />
                 <Agent who="Claude" at="" live>
                   <Thinking label="Sending to Claude" />
@@ -461,7 +461,7 @@ export function Thread({
           </ol>
         )}
         {pending && !trusted && (
-          <Button size="sm" variant="ghost" onClick={onTrust} className="ms-2 h-auto min-h-7 self-start rounded-item px-2 py-1 text-start text-xs whitespace-normal text-muted-foreground hover:text-foreground">
+          <Button size="sm" variant="ghost" onClick={onTrust} className="ms-2 h-auto min-h-7 self-start rounded-item px-2 py-1 text-start text-xs text-pretty whitespace-normal text-muted-foreground hover:text-foreground">
             Keep every agent's board changes as they land, from now on
           </Button>
         )}
@@ -479,7 +479,7 @@ export function Thread({
                 return (
                   <li key={s.id}>
                     <button type="button" onClick={() => onSuggest(s)} className="flex w-full items-center gap-2.5 rounded-item px-2 py-2 text-left text-sm text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection">
-                      <span className="grid size-6 shrink-0 place-items-center rounded-[7px] bg-background ring-1 ring-border">
+                      <span className="grid size-6 shrink-0 place-items-center rounded-item bg-background ring-1 ring-border">
                         <Icon className="size-3.5 text-muted-foreground" aria-hidden="true" />
                       </span>
                       <span className="min-w-0 flex-1 text-pretty">{s.label}</span>

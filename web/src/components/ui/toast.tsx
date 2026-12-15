@@ -7,12 +7,13 @@ import { cn } from "@/lib/utils";
 const manager = Toast.createToastManager();
 
 export const toast = {
-  // Replaces whatever toast is showing, so an Undo never outlives the edit it undoes.
-  show(text: string, action?: { label: string; run: () => void }): string {
+  // Replaces whatever toast is showing, so an Undo never outlives the edit it undoes. `timeout` 0
+  // keeps it until it's replaced or closed: a held decision's Undo stays until the hold ends.
+  show(text: string, action?: { label: string; run: () => void }, timeout = 6000): string {
     toast.clear();
     const id = manager.add({
       title: text,
-      timeout: 6000,
+      timeout,
       ...(action ? { actionProps: { children: action.label, onClick: action.run } } : {}),
     });
     shown.add(id);

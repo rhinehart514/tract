@@ -120,7 +120,7 @@ export function SectionSheet({
                 const stage = stageOf(n, list, Boolean(r));
                 return (
                   <li key={n.id}>
-                    <button type="button" onClick={() => onOpenCard(n.id)} className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left outline-none hover:bg-muted/40 focus-visible:bg-muted/60">
+                    <button type="button" onClick={() => onOpenCard(n.id)} className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left outline-none hover:bg-muted/40 focus-visible:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-selection">
                       <span className="min-w-0 flex-1 truncate text-sm text-foreground">{n.label}</span>
                       <span className={cn("hidden shrink-0 rounded-full px-2 py-px text-xs ring-1 sm:inline", stage === "running" ? "text-claude ring-claude/40" : stage === "sketch" ? "text-muted-foreground ring-border" : "text-foreground ring-border")}>{STAGE_WORDS[stage]}</span>
                       <span className="w-40 shrink-0 truncate text-right text-xs text-muted-foreground tabular-nums">{r ? `${amount(r.value)} ${r.label.toLowerCase()}` : (listWords(list) ?? "Not measured")}</span>

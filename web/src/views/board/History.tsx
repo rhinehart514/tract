@@ -29,7 +29,7 @@ export function History({ rows, now }: { rows: HistoryRow[]; now: number }) {
               {r.kept ? " · kept" : ""}
             </span>
           </span>
-          <Button size="sm" variant="ghost" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={r.undo}>
+          <Button size="sm" variant="ghost" className="focus-visible:opacity-100 group-focus-within:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100" onClick={r.undo}>
             <Undo2 /> {i === 0 ? "Undo" : "Undo to here"}
           </Button>
         </li>

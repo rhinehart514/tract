@@ -22,6 +22,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { amount, Sparkline, Trend } from "@/lib/arch";
 import { leadOf } from "@core/noise.ts";
 import { cn } from "@/lib/utils";
+import { holdRemoval, isRemoving, useHeld } from "@/lib/held";
 import { CAPABILITIES, cardResults, excerpt, hasStatus, isActivity, isWorking, powersFor, proofWord, sourceOf, STATUS_IN_WORDS, writtenOnly, type NextStep, type Ask, type Capability } from "./plain";
 import type { Card } from "./StoryCard";
 
@@ -295,6 +296,13 @@ function Action({ onClick, children }: { onClick: () => void; children: React.Re
   );
 }
 
+// A label in straight quotes reads in curly ones, as the canvas shows it.
+const curly = (label: string): string => {
+  const t = label.trim();
+  const whole = /^["“](.*)["”]$/s.exec(t);
+  return (whole ? `“${whole[1] ?? ""}”` : t).replace(/"([^"]*)"/g, "“$1”");
+};
+
 // The cards on one side of this one, each a row you can open.
 function FlowList({ cards, onOpen }: { cards: FlowCard[]; onOpen?: (id: string) => void }) {
   return (
@@ -303,7 +311,7 @@ function FlowList({ cards, onOpen }: { cards: FlowCard[]; onOpen?: (id: string) 
         <li key={c.id}>
           <button type="button" onClick={() => onOpen?.(c.id)} className="-mx-1.5 flex w-[calc(100%+0.75rem)] items-center gap-2 rounded-item px-1.5 py-1 text-left text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection">
             <span className={cn("size-1.5 shrink-0 rounded-full", c.area ? AREA_BG[c.area] : "bg-border")} aria-hidden="true" />
-            <span className="min-w-0 flex-1 truncate text-foreground">{c.label}</span>
+            <span className="min-w-0 flex-1 truncate text-foreground">{curly(c.label)}</span>
             {c.kind && <span className="shrink-0 text-muted-foreground">{c.kind}</span>}
             {c.share && <span className="shrink-0 font-medium text-selection-ink tabular-nums">{c.share}</span>}
           </button>
@@ -477,7 +485,10 @@ function Fields({ card, edits, look }: { card: Card; edits: CardEdits; look?: Re
 }
 
 // What people said, in their words: the raw material for copy that sounds like them.
-function Said({ quotes, edits }: { quotes: Quote[]; edits: CardEdits }) {
+function Said({ quotes: all, edits }: { quotes: Quote[]; edits: CardEdits }) {
+  // A quote taken off leaves at once; it's only removed when its Undo's hold ends.
+  const held = useHeld();
+  const quotes = all.filter((q) => !isRemoving(held, "said", `quote-${q.id}`));
   const [quote, setQuote] = useState("");
   const [source, setSource] = useState("");
   const [state, setState] = useState<{ s: "idle" } | { s: "saving" } | { s: "error"; message: string }>({ s: "idle" });
@@ -527,7 +538,13 @@ function Said({ quotes, edits }: { quotes: Quote[]; edits: CardEdits }) {
                   )}
                 </span>
               </blockquote>
-              <Button variant="ghost" size="icon" className="size-6 shrink-0 opacity-0 group-hover/q:opacity-100 focus-visible:opacity-100" aria-label="Take this quote off the card" onClick={() => void edits.removeSaid(q.id).catch((e: Error) => setState({ s: "error", message: e.message }))}>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-6 shrink-0 focus-visible:opacity-100 group-focus-within/q:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/q:opacity-100"
+                aria-label="Take this quote off the card"
+                onClick={() => holdRemoval("said", `quote-${q.id}`, unquote(q.quote), () => edits.removeSaid(q.id), () => undefined, (e) => setState({ s: "error", message: e.message }))}
+              >
                 <X className="size-3.5" />
               </Button>
             </li>
@@ -637,7 +654,7 @@ function LivePage({ url, ws, onCheck }: { url: string; ws: Workspace; onCheck: (
           <Row name="Says">
             <span className="line-clamp-2 block text-xs text-muted-foreground">{p.description || "No description: links to it show no summary."}</span>
           </Row>
-          {p.image && <img src={p.image} alt="The page's share image" className="mt-2 aspect-video w-full rounded-tile object-cover object-top ring-1 ring-border" />}
+          {p.image && <img src={p.image} alt="The page's share image" className="mt-2 aspect-video w-full rounded-tile object-cover object-top outline-1 -outline-offset-1 outline-black/10" />}
         </>
       )}
       {state.s === "error" && (

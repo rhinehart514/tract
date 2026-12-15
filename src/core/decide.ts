@@ -12,7 +12,7 @@
 // Ties keep the order they came in (each product's own order, then the products' order), so the
 // list is stable as you work through it.
 
-import { writtenOnly } from "./claimtext.ts";
+import { unquote, writtenOnly } from "./claimtext.ts";
 import type { Claim, GateItem } from "./types.ts";
 
 export interface DecisionSource {
@@ -199,14 +199,14 @@ export const findDecisions = (finds: OpenFind[], drafts: DraftedReply[], alone =
         id: `finds-${theme.replace(/[^a-z0-9]+/g, "-")}`,
         kind: "find" as const,
         title: `${ids.length} people asked about ${themeWords(said.get(theme) ?? theme)}${state}`,
-        sub: first ? `“${(first.evidence || first.title).slice(0, 140)}”${first.sourceName ? ` · ${first.sourceName}` : ""}` : "",
+        sub: first ? `“${unquote((first.evidence || first.title).slice(0, 140))}”${first.sourceName ? ` · ${first.sourceName}` : ""}` : "",
         ref: { signals: ids, theme, ...(open ? { asset: open.asset } : {}) },
       };
     });
   // A find with a theme can be built on its own too: its theme rides along.
   for (const f of single.slice(0, alone)) {
     const theme = f.themes.map((x) => x.trim()).find(Boolean);
-    items.push({ id: `find-${f.id}`, kind: "find", title: f.kind === "product" ? f.title : `“${(f.evidence || f.title).slice(0, 160)}”`, sub: f.sourceName, ref: { signal: f.id, ...(theme ? { theme } : {}) } });
+    items.push({ id: `find-${f.id}`, kind: "find", title: f.kind === "product" ? f.title : `“${unquote((f.evidence || f.title).slice(0, 160))}”`, sub: f.sourceName, ref: { signal: f.id, ...(theme ? { theme } : {}) } });
   }
   return { items, inside };
 };

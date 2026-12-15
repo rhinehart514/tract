@@ -7,6 +7,7 @@ import { Check, ExternalLink } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { suggestPrediction } from "@core/branches.ts";
 import { CHANNEL_DEFS } from "@core/channels.ts";
+import { quoteDiff, quoteDiffWords } from "@core/firsttouch.ts";
 import { isWebUrl, tagLinks } from "@core/ref.ts";
 import { readyOf, type Today, type TodayBlocker, type TodayDraft } from "@core/today.ts";
 import type { PageInfo } from "@core/types.ts";
@@ -139,7 +140,7 @@ export function TodayView({ product, today, offer, narrow = false, onReload }: {
                 ))}
               </div>
               <p className="text-xs text-muted-foreground">
-                {ready} ready{ready < order.length ? ` · ${order.length - ready} wait on the steps beside this` : ""}
+                {ready} ready{ready < order.length ? ` · ${order.length - ready} wait on ${waitWords(today.blockers)}` : ""}
               </p>
             </div>
           )}
@@ -227,7 +228,7 @@ function DraftCard({ product, draft: d, index, total, narrow, onSkip, onDone }: 
     act();
   });
 
-  const quoted = firstQuote(body);
+  const off = quoteDiff(body, [d.quote]);
   return (
     <article aria-label={`First touch ${index + 1} of ${total}`} className={cn("rounded-panel bg-background shadow-card", narrow ? "p-4" : "p-6")}>
       <header className="flex items-start gap-2 text-xs text-muted-foreground">
@@ -238,18 +239,10 @@ function DraftCard({ product, draft: d, index, total, narrow, onSkip, onDone }: 
           {index + 1} of {total}
         </span>
       </header>
-      <blockquote className="mt-3 text-lede leading-snug">
-        {d.url ? (
-          <a href={d.url} target="_blank" rel="noreferrer" className="outline-none hover:underline focus-visible:ring-2 focus-visible:ring-selection">
-            “{d.quote.trim().slice(0, 320)}{d.quote.length > 320 ? "…" : ""}”
-          </a>
-        ) : (
-          `“${d.quote.trim().slice(0, 320)}”`
-        )}
-      </blockquote>
+      <TheirWords quote={d.quote} url={d.url} />
       <p className="mt-4 mb-1.5 text-xs text-muted-foreground">{opened ? "What you're posting" : narrow ? "Your reply · tap to edit" : "Your reply · E to edit"}</p>
       <Textarea ref={field} aria-label="Your reply" value={body} readOnly={opened} rows={narrow ? 5 : 3} onChange={(e) => setBody(e.target.value)} className="min-h-0 bg-surface text-sm leading-relaxed" />
-      {quoted && !quotesThem(quoted, d.quote) && <p className="mt-1 text-xs text-warning-ink">The words in quotes aren't theirs word for word.</p>}
+      {off && <p className="mt-1 text-xs text-warning-ink">{quoteDiffWords(off)}</p>}
       <ul aria-label="Checks" className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
         {d.checks.map((c) => (
           <li key={c.id + (c.community ?? "")} className={cn("flex items-center gap-1.5 text-xs", c.ok ? "text-muted-foreground" : "text-warning-ink")}>
@@ -319,9 +312,38 @@ function DraftCard({ product, draft: d, index, total, narrow, onSkip, onDone }: 
 
 const Kbd = ({ children }: { children: string }) => <kbd className="ms-1 rounded-item px-1 font-sans text-xs opacity-70 ring-1 ring-current/30">{children}</kbd>;
 
-const firstQuote = (s: string): string | null => /["“]([^"”]{6,})["”]/.exec(s)?.[1] ?? null;
-const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-const quotesThem = (q: string, theirs: string) => norm(theirs).includes(norm(q));
+// Their words over your reply: long ones cut at QUOTE_CUT with a way to the rest, and their post a
+// click away when it has a link.
+const QUOTE_CUT = 320;
+function TheirWords({ quote, url }: { quote: string; url: string | null }) {
+  const [all, setAll] = useState(false);
+  const words = quote.trim();
+  const long = words.length > QUOTE_CUT;
+  const shown = `“${long && !all ? `${words.slice(0, QUOTE_CUT).trimEnd()}…` : words}”`;
+  return (
+    <blockquote className="mt-3 text-lede leading-snug">
+      {url ? (
+        <a href={url} target="_blank" rel="noreferrer" className="outline-none hover:underline focus-visible:ring-2 focus-visible:ring-selection">
+          {shown}
+        </a>
+      ) : (
+        shown
+      )}
+      {long && (
+        <button type="button" aria-expanded={all} onClick={() => setAll((x) => !x)} className="ms-2 rounded-item text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
+          {all ? "Show less" : "Show all"}
+        </button>
+      )}
+    </blockquote>
+  );
+}
+
+// What the drafts that can't go yet wait on: "your prediction and 2 community rules".
+const waitWords = (blockers: TodayBlocker[]): string => {
+  const rules = blockers.filter((b) => b.kind === "rules").length;
+  const parts = [...(blockers.some((b) => b.kind === "prediction") ? ["your prediction"] : []), ...(rules ? [`${rules} community ${rules === 1 ? "rule" : "rules"}`] : [])];
+  return parts.join(" and ") || "a check";
+};
 
 const CHECK_WORDS: Record<string, string> = {
   first_touch: "Their words, one question, no link",
@@ -330,7 +352,8 @@ const CHECK_WORDS: Record<string, string> = {
   own_community: "Not your own community",
   community_paused: "Community not paused",
 };
-const checkWords = (c: { id: string; label: string; ok: boolean; value: string }) => (c.id === "community_rules" ? c.label : c.ok && c.id === "first_touch" ? CHECK_WORDS.first_touch : (CHECK_WORDS[c.id] ?? c.label));
+const checkWords = (c: { id: string; label: string; ok: boolean; hard: boolean; value: string }) =>
+  c.id === "community_rules" ? c.label : c.id === "first_touch" && !c.ok && !c.hard ? "Their words, not word for word" : (CHECK_WORDS[c.id] ?? c.label);
 const heldWords = (c: { id: string; label: string; value: string }) =>
   c.id === "branch_prediction" ? "write the prediction first." : c.id === "community_rules" ? `${c.label.replace(/'s rules$/, "")}'s rules aren't recorded yet.` : `${c.label}: ${c.value}`;
 

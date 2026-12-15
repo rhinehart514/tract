@@ -397,7 +397,7 @@ export interface CodeHints {
 
 export interface CountProposal {
   binding: BetBinding;
-  // The one smallest step that makes it countable ("Grant Stripe to RodentRadar"); null when a
+  // The one smallest step that makes it countable ("Connect Stripe", "Let Claude read Stripe for RodentRadar"); null when a
   // granted tool already counts it.
   step: string | null;
   // Why this source, in a line.
@@ -408,8 +408,10 @@ export interface CountProposal {
 const labelOf = (name: string) => name.replace(/^claude\.ai /i, "").trim();
 
 // Tract's proposal: the binding the words describe, and where its number comes from. A granted tool
-// that can see it wins; then one connected to Claude but not granted ("Grant Stripe to RodentRadar");
-// then one the code already uses; then the smallest new step ("Add PostHog to buffaloprojects.com").
+// that can see it wins; then one connected to Claude but not allowed for this product ("Let Claude
+// read Stripe for RodentRadar"); then one the code already uses but isn't connected ("Connect
+// Stripe"); then the smallest new step ("Add PostHog to buffaloprojects.com"). A step reads on with
+// what it counts: "Connect Stripe to count kits sold".
 // What people do on a site is seen only by a tool the site loads: a connected Vercel can't count a site
 // Firebase serves, and a connected PostHog can't count a site without its snippet. PostHog is the step
 // to suggest there because Tract can read it (src/core/readpolicy.ts).
@@ -428,16 +430,16 @@ export const proposeBinding = (bet: Pick<Bet, "primary" | "test">, ctx: { name: 
   const granted = ctx.granted.map(labelOf).find(fits);
   if (granted) return { binding: { ...words, from: granted }, step: null, why: `${granted} is granted and can see ${plural}.` };
   const connected = ctx.connected.map(labelOf).find(fits);
-  if (connected) return { binding: { ...words, from: connected }, step: `Grant ${connected} to ${ctx.name}`, why: `${connected} is connected to Claude but not granted to ${ctx.name}.` };
+  if (connected) return { binding: { ...words, from: connected }, step: `Let Claude read ${connected} for ${ctx.name}`, why: `${connected} is connected to Claude, but Claude can't read it for ${ctx.name} yet.` };
   // Google Analytics has no reader here, so it never counts on its own.
   const inCode = ctx.code.tools.find((t) => r.tools.test(t) && !/google analytics/i.test(t));
-  if (inCode) return { binding: { ...words, from: inCode }, step: `Grant ${inCode} to ${ctx.name}`, why: `${ctx.name}'s code uses ${inCode}, which can count ${plural}.` };
+  if (inCode) return { binding: { ...words, from: inCode }, step: `Connect ${inCode}`, why: `${ctx.name}'s code uses ${inCode}, which can count ${plural}.` };
   if (r.site) {
     const where = ctx.code.site ?? ctx.name;
     const unread = onSite.filter((t) => /google analytics/i.test(t));
     return { binding: { ...words, from: r.say }, step: `Add ${r.say} to ${where}`, why: unread.length ? `${unread.join(" and ")} is on ${where}, but no tool here can read it.` : `Nothing on ${where} counts ${plural} yet.` };
   }
-  return { binding: { ...words, from: r.say }, step: `Grant ${r.say} to ${ctx.name}`, why: `No connected tool can see ${plural} yet.` };
+  return { binding: { ...words, from: r.say }, step: `Connect ${r.say}`, why: `No connected tool can see ${plural} yet.` };
 };
 
 // The proposal counts the bet with nothing left for the person to do: Tract's own results by ref, or a

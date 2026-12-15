@@ -7,6 +7,7 @@
 import { useSyncExternalStore } from "react";
 import { toast } from "@/components/ui/toast";
 import { markLeaving } from "@/lib/api";
+import { quoted } from "@core/claimtext.ts";
 
 export const HOLD_MS = 6000;
 
@@ -56,23 +57,42 @@ const send = (key: string) => {
 };
 
 // Hold a decision: `said` is what the toast says once it lands ("Accepted"); until then it says what's
-// under way ("Accepting…") with Undo. `work` is the call that makes it real.
-export function holdDecision(product: string, id: string, said: string, work: () => Promise<unknown>, done: () => void, failed: (e: Error) => void) {
+// under way ("Accepting…") with Undo, or `going` when given. `work` is the call that makes it real.
+// The toast stays until the hold ends or Undo, so its Undo never goes before the hold does.
+export function holdDecision(product: string, id: string, said: string, work: () => Promise<unknown>, done: () => void, failed: (e: Error) => void, going?: string) {
   for (const k of [...held.keys()]) send(k);
   const key = keyOf(product, id);
   settling.delete(key);
   held.set(key, { work, said, done, failed, timer: window.setTimeout(() => send(key), HOLD_MS) });
   changed();
-  toast.show(goingOf(said), {
-    label: "Undo",
-    run: () => {
-      const h = held.get(key);
-      if (!h) return;
-      window.clearTimeout(h.timer);
-      held.delete(key);
-      changed();
-    },
-  });
+  toast.show(going ?? goingOf(said), { label: "Undo", run: () => cancel(key) }, 0);
+}
+
+// A removal (a GTM, a quote on a card) is held the same way: it leaves its list at once, and only
+// goes to the server when the hold ends; Undo puts it back and nothing was deleted. Its key never
+// counts as something waiting on you.
+export function holdRemoval(product: string, id: string, name: string, work: () => Promise<unknown>, done: () => void, failed: (e: Error) => void) {
+  const said = `Deleted ${quoted(name, 48)}`;
+  holdDecision(product, `${REMOVAL}${id}`, said, work, done, failed, said);
+}
+const REMOVAL = "~";
+export const isRemoving = (set: ReadonlySet<string>, product: string, id: string) => set.has(keyOf(product, `${REMOVAL}${id}`));
+
+const cancel = (key: string): boolean => {
+  const h = held.get(key);
+  if (!h) return false;
+  window.clearTimeout(h.timer);
+  held.delete(key);
+  changed();
+  toast.clear();
+  return true;
+};
+
+// Undo the latest held decision or removal, as its toast's Undo does (⌘K's "Undo last decision").
+// False when nothing is held any more: it went to the server already.
+export function undoLatest(): boolean {
+  const last = [...held.keys()].at(-1);
+  return last === undefined ? false : cancel(last);
 }
 
 // A list read from the server: what's settling and no longer on it has landed, so it stops being
@@ -108,7 +128,7 @@ const subscribe = (l: () => void) => {
 // The decisions held right now, as `product/id` keys.
 export const useHeld = (): ReadonlySet<string> => useSyncExternalStore(subscribe, () => shown);
 export const isHeld = (set: ReadonlySet<string>, product: string, id: string) => set.has(keyOf(product, id));
-export const heldIn = (set: ReadonlySet<string>, product: string) => [...set].filter((k) => k.startsWith(`${product}/`)).length;
+export const heldIn = (set: ReadonlySet<string>, product: string) => [...set].filter((k) => k.startsWith(`${product}/`) && !k.startsWith(`${product}/${REMOVAL}`)).length;
 
 // What the toast says while a decision is held: "Accepted" is "Accepting…" until the server has it.
 const GOING: Record<string, string> = {

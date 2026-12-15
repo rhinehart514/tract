@@ -20,7 +20,7 @@ import { bento } from "@core/layout.ts";
 import { Toolbar } from "@base-ui/react/toolbar";
 import { animate, AnimatePresence, motion, MotionConfig, useIsPresent, useReducedMotion, type AnimationPlaybackControls } from "motion/react";
 import { CircleX, MousePointer2, Plus, StickyNote, TriangleAlert, X } from "lucide-react";
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type PointerEvent as RPointerEvent, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type PointerEvent as RPointerEvent, type ReactNode, type Ref } from "react";
 import { faceName, frameOf } from "@core/shapes.ts";
 import type { Area, ArchEdge, BoardFrame, NodeKind } from "@core/types.ts";
 import { FloatPanel, modalOpen, typing } from "@/components/patterns/FloatPanel";
@@ -29,6 +29,7 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/compo
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn, plural } from "@/lib/utils";
 import { useKeys } from "@/hooks/useKeys";
+import { isSingleKey, singleKeysOn } from "@/lib/boardview";
 import { unquote } from "@core/claimtext.ts";
 
 // w: its width on the board, when it isn't the standard card's (a page with its screenshot).
@@ -52,8 +53,10 @@ type Gesture =
 const CARD_W = 260;
 // What the page can ask the canvas to do from its bar or its commands. link: start linking from a
 // card; the next card clicked, or focused and Entered, is the other end (Esc cancels). false when
-// it can't (no such card, or a board where nothing is linked).
-export type CanvasHandle = { tidy: () => void; fit: () => void; place: (kind: NodeKind) => void; frame: () => void; focus: (id: string) => void; overview: () => void; zoom: () => number; renameFrame: (id: string) => void; link: (from: string) => boolean };
+// it can't (no such card, or a board where nothing is linked). pickedFrame: the frame picked by its
+// name (a click, or Enter on it), for the page's commands; selectFrameCards selects what's inside a
+// frame and returns those cards.
+export type CanvasHandle = { tidy: () => void; fit: () => void; place: (kind: NodeKind) => void; frame: () => void; focus: (id: string) => void; overview: () => void; zoom: () => number; renameFrame: (id: string) => void; link: (from: string) => boolean; pickedFrame: () => string | null; selectFrameCards: (id: string) => string[] };
 // What was right-clicked: a card, a link, a frame, or the empty board at a point.
 export type ContextTarget = { kind: "card"; id: string } | { kind: "link"; edge: ArchEdge } | { kind: "frame"; id: string } | { kind: "board"; at: [number, number] };
 // A link's kind: what moves along it. Stored as the link's label.
@@ -202,6 +205,7 @@ export function FreeCanvas({
   selectionBar,
   onContext,
   onZoomChange,
+  onPickFrame,
   open = null,
   dim = null,
   handle,
@@ -284,6 +288,8 @@ export function FreeCanvas({
   onContext?: (target: ContextTarget, x: number, y: number) => void;
   // Zoom moved past the overview line (frames as their totals), for the page's hint.
   onZoomChange?: (k: number) => void;
+  // The frame picked by its name changed (null: none), so the page's commands can act on it.
+  onPickFrame?: (frame: BoardFrame | null) => void;
   // The open editor: beside its card, or docked at the top right when it belongs to no card.
   // label names it for screen readers.
   open?: { card: string | null; label: string; content: ReactNode } | null;
@@ -331,6 +337,21 @@ export function FreeCanvas({
   // The frame picked by its name (Backspace removes it, its cards stay), and the one being renamed.
   const [pickedFrame, setPickedFrame] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  // Picking a card puts the frame down, so the arrow keys move what you picked last.
+  const selKey = selected.join("|");
+  const [lastSel, setLastSel] = useState(selKey);
+  if (selKey !== lastSel) {
+    setLastSel(selKey);
+    if (selected.length) setPickedFrame(null);
+  }
+  // A frame moved by the arrow keys, with its cards: where each is going, from where the burst began.
+  // Sent as one edit once the keys rest, like card nudges.
+  const [frameNudge, setFrameNudge] = useState<{ id: string; at: [number, number]; to: ReadonlyMap<string, [number, number]> } | null>(null);
+  const frameNudging = useRef<{ id: string; base: [number, number]; from: Map<string, [number, number]>; dx: number; dy: number; unsent: boolean; timer: number } | null>(null);
+  const renameDone = useRef<string | null>(null);
+  const pickedOne = pickedFrame ? (frames.find((f) => f.id === pickedFrame) ?? null) : null;
+  useEffect(() => onPickFrame?.(pickedOne), [pickedOne, onPickFrame]);
+  const descId = useId();
   // Arrow nudges, as where each nudged card is going. Every keypress adds to the newest
   // position here, not to a render that may lag behind, so no step is lost. A burst is sent
   // as one move once the keys rest, so it undoes in one go; the cards show here until the
@@ -415,7 +436,7 @@ export function FreeCanvas({
   const offset = (id: string): [number, number] => (g?.kind === "move" && g.moved && g.ids.includes(id) ? [g.dx, g.dy] : g?.kind === "frame" && g.moved && g.cards.includes(id) ? [g.dx, g.dy] : [0, 0]);
   const rect = (it: FreeItem) => {
     const [dx, dy] = offset(it.id);
-    const [x, y] = nudge?.get(it.id) ?? it.at;
+    const [x, y] = nudge?.get(it.id) ?? frameNudge?.to.get(it.id) ?? it.at;
     return { x: x + dx, y: y + dy, w: wOf(it), h: heights[it.id] ?? 72 };
   };
 
@@ -510,6 +531,11 @@ export function FreeCanvas({
     if (!editable || !items.some((i) => i.id === from)) return false;
     setLinkFrom(from);
     return true;
+  }, pickedFrame: () => pickedFrame, selectFrameCards: (id) => {
+    const f = frames.find((x) => x.id === id);
+    const ids = f ? items.filter((i) => frameOf(i.at, [f])?.id === id).map((i) => i.id) : [];
+    if (ids.length) onSelect(ids);
+    return ids;
   } }));
   const finishLink = (to: string) => {
     if (linkFrom && to !== linkFrom && !edges.some((x) => x.from === linkFrom && x.to === to)) onLink(linkFrom, to);
@@ -611,6 +637,57 @@ export function FreeCanvas({
     nudging.current = null;
     setNudge(null);
   }, [put]);
+
+  // The arrow keys on a picked frame: it moves with the cards inside it, as a drag by its name does.
+  const framesNow = useRef(frames);
+  useLayoutEffect(() => {
+    framesNow.current = frames;
+  });
+  const sendFrameNudge = () => {
+    const n = frameNudging.current;
+    if (!n?.unsent || !onFrames) return;
+    window.clearTimeout(n.timer);
+    n.unsent = false;
+    setHand(new Set(n.from.keys()));
+    onFrames(
+      framesNow.current.map((f) => (f.id === n.id ? { ...f, at: [n.base[0] + n.dx, n.base[1] + n.dy] } : f)),
+      Object.fromEntries([...n.from].map(([id, [x, y]]) => [id, [x + n.dx, y + n.dy] as [number, number]])),
+    );
+  };
+  const sendFrameNow = useRef(sendFrameNudge);
+  useLayoutEffect(() => {
+    sendFrameNow.current = sendFrameNudge;
+  });
+  const nudgeFrame = (id: string, dx: number, dy: number) => {
+    const f = frames.find((x) => x.id === id);
+    if (!f) return;
+    let n = frameNudging.current;
+    if (n && n.id !== id) {
+      sendFrameNudge();
+      n = null;
+    }
+    if (!n) {
+      const from = new Map(itemsNow.current.filter((i) => frameOf(i.at, [f])?.id === id).map((i) => [i.id, i.at] as const));
+      n = { id, base: f.at, from, dx: 0, dy: 0, unsent: false, timer: 0 };
+      frameNudging.current = n;
+    }
+    n.dx += dx;
+    n.dy += dy;
+    n.unsent = true;
+    window.clearTimeout(n.timer);
+    n.timer = window.setTimeout(() => sendFrameNow.current(), NUDGE_REST);
+    const { base, from } = n;
+    setFrameNudge({ id, at: [base[0] + n.dx, base[1] + n.dy], to: new Map([...from].map(([c, [x, y]]) => [c, [x + n.dx, y + n.dy] as [number, number]])) });
+  };
+  // Where the board put the frames: once they arrive, they take over from the burst.
+  const framesAt = frames.map((f) => `${f.id}@${f.at[0]},${f.at[1]}`).join("|");
+  useEffect(() => {
+    const n = frameNudging.current;
+    if (!n || n.unsent) return;
+    frameNudging.current = null;
+    setFrameNudge(null);
+  }, [framesAt, put]);
+  useEffect(() => () => sendFrameNow.current(), []);
   // Leaving the board sends what's waiting.
   const sendNow = useRef(sendNudges);
   useLayoutEffect(() => {
@@ -663,8 +740,13 @@ export function FreeCanvas({
   useKeys(
     (e: KeyboardEvent) => {
       if (typing(e.target) || modalOpen()) return;
+      // Single keys (V, N, Shift+1) can be turned off in settings; ⌘ keys, Escape, arrows and space stay.
+      if (e.key !== " " && isSingleKey(e) && !singleKeysOn()) return;
       // Anything but another nudge (an undo, a delete) acts on the board with the nudges in.
-      if (!e.key.startsWith("Arrow")) sendNudges();
+      if (!e.key.startsWith("Arrow")) {
+        sendNudges();
+        sendFrameNudge();
+      }
       const k = e.key.toLowerCase();
       const mod = e.metaKey || e.ctrlKey;
       if (e.key === " " && !space) {
@@ -680,8 +762,9 @@ export function FreeCanvas({
         e.preventDefault();
         zoomBy(1 / 1.2);
       } else if (mod) return;
-      else if (e.shiftKey && e.code === "Digit1") fitTo(items);
-      else if (e.shiftKey && e.code === "Digit2") fitTo(items.filter((i) => sel.has(i.id)));
+      // From the keyboard, fit lands at once; the fit button eases.
+      else if (e.shiftKey && e.code === "Digit1") fitTo(items, true);
+      else if (e.shiftKey && e.code === "Digit2") fitTo(items.filter((i) => sel.has(i.id)), true);
       else if (k === "v") setTool({ t: "move" });
       else if (k === "h") setTool({ t: "hand" });
       else if (k === "n" && editable) setTool({ t: "place", kind: "note" });
@@ -737,6 +820,12 @@ export function FreeCanvas({
           const sy = view.y + best.at[1] * view.k;
           if (el && (sx < 40 || sy < 60 || sx > el.clientWidth - 300 || sy > el.clientHeight - 200)) focusCard(best.id);
         }
+      } else if (e.key.startsWith("Arrow") && pickedFrame && onFrames && editable) {
+        // A picked frame moves with its cards, following the hand (Shift for 10).
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 1;
+        const [dx, dy] = e.key === "ArrowLeft" ? [-step, 0] : e.key === "ArrowRight" ? [step, 0] : e.key === "ArrowUp" ? [0, -step] : [0, step];
+        nudgeFrame(pickedFrame, dx, dy);
       } else if (e.key.startsWith("Arrow") && selected.length) {
         e.preventDefault();
         const step = e.shiftKey ? 10 : 1;
@@ -745,6 +834,7 @@ export function FreeCanvas({
       } else if (e.key === "Escape") {
         setLinkFrom(null);
         setPicked(null);
+        setPickedFrame(null);
         setTool({ t: "move" });
       }
     },
@@ -791,6 +881,7 @@ export function FreeCanvas({
     if (e.button !== 0 || (btn && btn !== e.currentTarget.querySelector("button"))) return;
     e.stopPropagation();
     setPicked(null);
+    setPickedFrame(null);
     // Dragging an unselected card moves just it; a selected one moves the whole selection.
     const ids = sel.has(id) ? selected : [id];
     setG({ kind: "move", ids, id, sx: e.clientX, sy: e.clientY, dx: 0, dy: 0, moved: false, additive: e.shiftKey, gx: null, gy: null });
@@ -1006,6 +1097,27 @@ export function FreeCanvas({
     const rm = room.get(it.id);
     return { x: r.x, y: r.y, w: Math.max(r.w, Math.min((FACE_W + 34) / view.k, rm?.w ?? Infinity)), h: Math.max(r.h, Math.min(FACE_H / view.k, rm?.h ?? Infinity)) };
   };
+  // A frame as drawn: where it is with a drag or the arrow keys in progress, pulled by its corner, and
+  // grown to hold the cards that belong to it with room to spare, so a card that grew (or was pushed
+  // down by one above it) never spills out of its region. On screen only: the file keeps its size.
+  const drawnFrame = (f: BoardFrame) => {
+    const moving = g?.kind === "frame" && g.id === f.id && g.moved ? [g.dx, g.dy] : [0, 0];
+    const base = frameNudge?.id === f.id ? frameNudge.at : f.at;
+    const x = base[0] + (moving[0] ?? 0);
+    const y = base[1] + (moving[1] ?? 0);
+    const grow = g?.kind === "resize" && g.id === f.id ? [g.dw, g.dh] : [0, 0];
+    let w = Math.max(200, f.size[0] + (grow[0] ?? 0));
+    let h = Math.max(160, f.size[1] + (grow[1] ?? 0));
+    for (const it of stored) {
+      if (frameOf(it.at, [f])?.id !== f.id) continue;
+      const shown = byId.get(it.id);
+      if (!shown) continue;
+      const r = rect(shown);
+      w = Math.max(w, r.x + r.w + 24 - x);
+      h = Math.max(h, r.y + r.h + 24 - y);
+    }
+    return { x, y, w, h };
+  };
   // Where Claude's cursor sits: on the first card it's working on, else the middle of the view.
   const claudeAt = (() => {
     if (!claude) return null;
@@ -1086,13 +1198,8 @@ export function FreeCanvas({
       >
         <div className="absolute top-0 left-0 origin-top-left" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
           {frames.map((f) => {
-            const moving = g?.kind === "frame" && g.id === f.id && g.moved ? [g.dx, g.dy] : [0, 0];
-            const x = f.at[0] + (moving[0] ?? 0);
-            const y = f.at[1] + (moving[1] ?? 0);
+            const { x, y, w: fw, h: fh } = drawnFrame(f);
             const on = pickedFrame === f.id;
-            const grow = g?.kind === "resize" && g.id === f.id ? [g.dw, g.dh] : [0, 0];
-            const fw = Math.max(200, f.size[0] + (grow[0] ?? 0));
-            const fh = Math.max(160, f.size[1] + (grow[1] ?? 0));
             // A section Tidy laid out: its heading says what it answers and how much is in it, and each
             // group in it gets its own heading over its top card.
             const lane = sectionOf(f);
@@ -1114,7 +1221,7 @@ export function FreeCanvas({
                 {/* A section is a soft region, faintly its own colour; any other frame is a dashed outline. */}
                 <div
                   aria-hidden="true"
-                  className={cn("absolute inset-0 border", lane !== null ? "rounded-[40px]" : "rounded-tile bg-background/35", on ? "border-selection" : lane !== null ? "border-transparent" : "border-dashed border-(--frame-line)")}
+                  className={cn("absolute inset-0 border", lane !== null ? "rounded-frame" : "rounded-tile bg-background/35", on ? "border-selection" : lane !== null ? "border-transparent" : "border-dashed border-(--frame-line)")}
                   style={lane !== null ? { background: `color-mix(in oklab, var(--area-${f.area ?? laneArea?.(lane) ?? "portfolio"}) 16%, var(--canvas, transparent))` } : undefined}
                 />
                 {head?.stats && (
@@ -1128,7 +1235,7 @@ export function FreeCanvas({
                       head.onOpen?.();
                     }}
                     aria-label={`${f.label}: ${head.stats}. Open the section.`}
-                    className="absolute left-4 origin-top-left rounded-item px-1.5 py-1 text-left outline-none hover:bg-background/60 focus-visible:ring-2 focus-visible:ring-selection"
+                    className="absolute left-4 z-raised origin-top-left rounded-item px-1.5 py-1 text-left outline-none hover:bg-background/60 focus-visible:ring-2 focus-visible:ring-selection"
                     // Under the section's name, inside its region.
                     style={{ top: 16 + 50 * ls, transform: `scale(${ls})`, width: `${(fw - 40) / ls}px` }}
                   >
@@ -1169,7 +1276,12 @@ export function FreeCanvas({
                     });
                   })()}
                 {!items.some((i) => frameOf(i.at, [f])) && (
-                  <span className="pointer-events-none absolute inset-0 grid place-items-center text-xs text-muted-foreground">Drag cards in, or press C here</span>
+                  // Reads at screen size, like the headings, however far out you are.
+                  <span className="pointer-events-none absolute inset-0 grid place-items-center">
+                    <span className="text-xs whitespace-nowrap text-muted-foreground" style={{ transform: `scale(${ls})` }}>
+                      Drag cards in, or press C here
+                    </span>
+                  </span>
                 )}
                 {renaming === f.id ? (
                   <input
@@ -1184,6 +1296,8 @@ export function FreeCanvas({
                       setRenaming(null);
                     }}
                     onKeyDown={(e) => {
+                      // Back to the frame's name afterwards, so the keyboard carries on from there.
+                      if (e.key === "Enter" || e.key === "Escape") renameDone.current = f.id;
                       if (e.key === "Enter") e.currentTarget.blur();
                       if (e.key === "Escape") setRenaming(null);
                     }}
@@ -1194,7 +1308,25 @@ export function FreeCanvas({
                     type="button"
                     data-frame={f.id}
                     aria-pressed={on}
-                    aria-label={`Frame ${f.label}. Drag to move it with its cards, double-click to rename.`}
+                    aria-label={`Frame ${f.label}, ${plural(inside.length, "card")}`}
+                    aria-describedby={`${descId}-${f.id}`}
+                    ref={(el) => {
+                      if (el && renameDone.current === f.id) {
+                        renameDone.current = null;
+                        el.focus();
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      // Enter or Space picks it, as a click does; F2, or Enter once it's picked, renames it.
+                      const rename = e.key === "F2" || (e.key === "Enter" && on);
+                      if (!rename && e.key !== "Enter" && e.key !== " ") return;
+                      e.preventDefault();
+                      // The board's own keys (space to pan) don't also take it.
+                      e.stopPropagation();
+                      setPicked(null);
+                      setPickedFrame(f.id);
+                      if (rename && onFrames) setRenaming(f.id);
+                    }}
                     onPointerDown={(e) => {
                       if (panning || e.button !== 0) return;
                       e.stopPropagation();
@@ -1208,22 +1340,26 @@ export function FreeCanvas({
                       setRenaming(f.id);
                     }}
                     className={cn(
-                      "absolute flex cursor-grab flex-wrap items-baseline gap-x-1.5 rounded-item px-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection",
+                      // Above the cards, on its own ground, so a big card never covers a section's name.
+                      "absolute z-raised flex cursor-grab flex-wrap items-baseline gap-x-1.5 rounded-item px-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection",
                       // A section's name sits inside its region, top left; any other frame's sits above it.
                       head ? "top-4 left-5 origin-top-left" : "bottom-full left-0 mb-1.5 origin-bottom-left",
                       !head && "truncate",
                       head ? "text-base" : "text-xs",
-                      on ? "bg-selection text-background" : head ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+                      on ? "bg-selection-ink text-background" : head ? "bg-background/90 text-foreground" : "text-muted-foreground hover:text-foreground",
                     )}
                     // The frame's name reads at screen size however far out you are.
                     style={{ transform: `scale(${ls})`, maxWidth: `${(head ? fw - 40 : f.size[0]) / ls}px` }}
                   >
                     {head && <span aria-hidden="true" className={cn("size-2 shrink-0 self-center rounded-full", head.dot)} />}
                     <span className="font-medium">{f.label}</span>
-                    {head && <span className="tabular-nums text-muted-foreground">{inside.length}</span>}
-                    {head && <span className="basis-full truncate text-sm text-muted-foreground">{head.question}</span>}
+                    {head && <span className={cn("tabular-nums", on ? "text-background/80" : "text-muted-foreground")}>{inside.length}</span>}
+                    {head && <span className={cn("basis-full truncate text-sm", on ? "text-background/80" : "text-muted-foreground")}>{head.question}</span>}
                   </button>
                 )}
+                <span id={`${descId}-${f.id}`} hidden>
+                  {[head?.question, onFrames && editable ? "Enter to pick, F2 to rename, arrow keys to move" : "Enter to pick"].filter(Boolean).join(". ")}
+                </span>
               </div>
             );
           })}
@@ -1281,10 +1417,9 @@ export function FreeCanvas({
           {editable &&
             onFrames &&
             frames.map((f) => {
-              const grow = g?.kind === "resize" && g.id === f.id ? [g.dw, g.dh] : [0, 0];
-              const moving = g?.kind === "frame" && g.id === f.id && g.moved ? [g.dx, g.dy] : [0, 0];
-              const right = f.at[0] + (moving[0] ?? 0) + Math.max(200, f.size[0] + (grow[0] ?? 0));
-              const bottom = f.at[1] + (moving[1] ?? 0) + Math.max(160, f.size[1] + (grow[1] ?? 0));
+              const d = drawnFrame(f);
+              const right = d.x + d.w;
+              const bottom = d.y + d.h;
               const hs = 1 / Math.min(1, Math.max(view.k, 0.3));
               return (
                 <span
@@ -1295,7 +1430,7 @@ export function FreeCanvas({
                     e.stopPropagation();
                     setG({ kind: "resize", id: f.id, sx: e.clientX, sy: e.clientY, dw: 0, dh: 0 });
                   }}
-                  className="absolute grid size-6 cursor-nwse-resize place-items-center rounded-full text-muted-foreground/50 hover:bg-foreground/10 hover:text-foreground"
+                  className="absolute grid size-6 cursor-nwse-resize place-items-center rounded-full text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
                   style={{ left: right - 28 * hs, top: bottom - 28 * hs, transform: `scale(${hs})`, transformOrigin: "top left" }}
                 >
                   <svg viewBox="0 0 24 24" className="size-5" aria-hidden="true">
@@ -1378,7 +1513,7 @@ export function FreeCanvas({
               const r = rect(it);
               const on = sel.has(it.id);
               // Your own hand: a drag, a frame dragged with its cards, or the arrow keys. These follow at once.
-              const held = (g?.kind === "move" && g.moved && g.ids.includes(it.id)) || (g?.kind === "frame" && g.moved && g.cards.includes(it.id)) || Boolean(nudge?.has(it.id));
+              const held = (g?.kind === "move" && g.moved && g.ids.includes(it.id)) || (g?.kind === "frame" && g.moved && g.cards.includes(it.id)) || Boolean(nudge?.has(it.id)) || Boolean(frameNudge?.to.has(it.id));
               return (
                 <CardShell
                   key={it.id}
@@ -1450,7 +1585,7 @@ export function FreeCanvas({
                         initial={{ opacity: 0, y: 6, scale: 0.9 }}
                         animate={{ opacity: 1, y: -18, scale: 1 }}
                         exit={{ opacity: 0, y: -30 }}
-                        transition={{ type: "spring", stiffness: 260, damping: 18 }}
+                        transition={{ type: "spring", duration: 0.35, bounce: 0.15 }}
                         className="pointer-events-none absolute -top-3 left-3 z-raised"
                       >
                         {/* Screen size on its own layer: the motion above owns this element's scale. */}

@@ -25,14 +25,18 @@ and three statuses. It replaced the near-black libraries.dev look on 2026-12-04.
 | selection `#3d7bf7` | What's selected: a card's ring, a frame, the box you drag |
 | area pastels | One dot or tag per card or frame, never a fill on a card. A section's region is the one exception: a faint tint (16%) so the board reads as areas (adr 0022) |
 | primary = foreground | The one solid pill per screen |
-| success / warning / destructive | Desaturated; dots and fills. As text, the `-ink` step (`text-warning-ink`, `text-success-ink`, `text-selection-ink`): same hue, 4.5:1 or more on every surface, the area tints included |
-| muted-foreground `#5f636a` | Secondary text; 4.5:1 on white, surface, muted, canvas and the area tints |
-| control-edge `#7c8087` | The edge of a field or a switch you type in or flip (3:1 on white, at 70% on fields) |
+| success / warning / destructive | Desaturated; dots and fills. As text, the `-ink` step (`text-warning-ink`, `text-success-ink`, `text-selection-ink`, `text-destructive-ink`): same hue, 4.5:1 or more on white, surface, muted, canvas and a section's 16% tint (not on a full pastel). White text on blue sits on `selection-ink`, never on `selection` (3.9:1). The destructive button is `destructive-ink` on a 15% fill (5.7:1, 4.9:1 on hover) |
+| muted-foreground `#5f636a` | Secondary text; 4.5:1 on white, surface, muted, canvas and a section's 16% tint |
+| control-edge `#7c8087` | The edge of a field or a switch you type in or flip (3:1 on white and surface, at full strength) |
 
 Colour never says a thing alone: a check flag carries its icon (× fails, triangle to look at), a GTM that runs by
 itself carries the repeat mark and its name says so to a screen reader. Everything eases on one curve (`ease-out`,
 0.23 1 0.32 1); keyboard actions (⌘K, zoom steps, nudges, Today's keys) don't animate. Reduced motion stops every
-movement and keeps short fades; forced colours draw a real edge where a ring was.
+movement and keeps short fades, and nothing centred moves off centre (dialogs and ⌘K centre with margins, not a
+translate). Focus is always drawn: fields and buttons get a 2px `ring` ring, rows a 2px inset `selection` ring;
+forced colours draw a real edge where a ring was and a 2px Highlight outline on focus. Single-letter shortcuts
+can be turned off in Settings; ⌘ shortcuts and Enter, Tab and Escape always work. Deleting a GTM is held with
+Undo in the toast, like every decision on what waits.
 
 Radius by role, one rule (tokens in `styles.css`): what you can pick up or that floats is `panel`
 (18px: a card on the board, the bar, the editor, a panel above the bar); what sits inside one is `tile`

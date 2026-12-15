@@ -209,21 +209,21 @@ describe("Tract proposes the binding and its source", () => {
     expect(p).toMatchObject({ step: "Add PostHog to buffaloprojects.com", why: "Google Analytics is on buffaloprojects.com, but no tool here can read it.", binding: { what: { kinds: ["visit"] }, per: "week", judge: "latest", from: "PostHog", unit: "Weekly visitors" } });
   });
 
-  it("a checkout in the code: grant Stripe", () => {
+  it("a checkout in the code, Stripe not connected: connect it", () => {
     const b = bet({ says: "Landlords pay $19/mo", primary: "Paying landlords", test: { by: "2027-01-31", pass: "10 paying landlords" } });
-    expect(proposeBinding(b, { ...ctx, name: "RodentRadar", code: { tools: ["Stripe", "Supabase"], site: "rodentradar.com" } })).toMatchObject({ step: "Grant Stripe to RodentRadar", binding: { from: "Stripe", how: "people" } });
+    expect(proposeBinding(b, { ...ctx, name: "RodentRadar", code: { tools: ["Stripe", "Supabase"], site: "rodentradar.com" } })).toMatchObject({ step: "Connect Stripe", binding: { from: "Stripe", how: "people" } });
   });
 
-  it("connected to Claude but not granted: grant it; granted: no step", () => {
+  it("connected to Claude but not allowed here: let Claude read it; granted: no step", () => {
     const b = bet({ primary: "MRR", test: { by: "2027-01-31", pass: "$227 MRR" } });
-    expect(proposeBinding(b, { ...ctx, name: "API Mocking", connected: ["Stripe"] })).toMatchObject({ step: "Grant Stripe to API Mocking", binding: { how: "mrr", from: "Stripe" } });
+    expect(proposeBinding(b, { ...ctx, name: "API Mocking", connected: ["Stripe"] })).toMatchObject({ step: "Let Claude read Stripe for API Mocking", binding: { how: "mrr", from: "Stripe" } });
     expect(proposeBinding(b, { ...ctx, name: "API Mocking", granted: ["claude.ai Stripe"], connected: ["Stripe"] })).toMatchObject({ step: null, binding: { how: "mrr", from: "Stripe" }, why: "Stripe is granted and can see MRR." });
   });
 
   it("bookings with nothing connected: the smallest step names the calendar", () => {
     const b = bet({ says: "Yoga students book a class", primary: "Bookings", test: { by: "2027-01-31", pass: "40 bookings" } });
-    expect(proposeBinding(b, { ...ctx, name: "Studio" })).toMatchObject({ step: "Grant Google Calendar to Studio" });
-    expect(proposeBinding(b, { ...ctx, name: "Studio", code: { tools: ["Cal.com"], site: null } })).toMatchObject({ step: "Grant Cal.com to Studio", binding: { from: "Cal.com" } });
+    expect(proposeBinding(b, { ...ctx, name: "Studio" })).toMatchObject({ step: "Connect Google Calendar" });
+    expect(proposeBinding(b, { ...ctx, name: "Studio", code: { tools: ["Cal.com"], site: null } })).toMatchObject({ step: "Connect Cal.com", binding: { from: "Cal.com" } });
   });
 
   it("products with results need no tool", () => {

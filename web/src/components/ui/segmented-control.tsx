@@ -38,6 +38,8 @@ export function SegmentedControl<T extends string = string>({
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const [thumb, setThumb] = useState<{ left: number; width: number } | null>(null);
   const index = options.findIndex((o) => o.value === value);
+  // A move made with the arrow keys lands at once; only a click glides the thumb.
+  const [byKey, setByKey] = useState(false);
 
   // The thumb sits under the selected option and slides when it changes.
   useLayoutEffect(() => {
@@ -56,6 +58,7 @@ export function SegmentedControl<T extends string = string>({
     const next = (i + (event.key === "ArrowRight" ? 1 : -1) + options.length) % options.length;
     const opt = options[next];
     if (!opt) return;
+    setByKey(true);
     onValueChange(opt.value);
     refs.current[next]?.focus();
   };
@@ -65,7 +68,7 @@ export function SegmentedControl<T extends string = string>({
       {thumb && (
         <span
           aria-hidden="true"
-          className="absolute top-0.5 bottom-0.5 left-0 rounded-full bg-background ring-1 ring-border transition-[translate,width] duration-150 ease-out"
+          className={cn("absolute top-0.5 bottom-0.5 left-0 rounded-full bg-background ring-1 ring-border", byKey ? "transition-none" : "transition-[translate,width] duration-150 ease-out")}
           style={{ translate: `${thumb.left}px 0`, width: thumb.width }}
         />
       )}
@@ -81,10 +84,13 @@ export function SegmentedControl<T extends string = string>({
             role="radio"
             aria-checked={selected}
             tabIndex={selected ? 0 : -1}
-            onClick={() => onValueChange(o.value)}
+            onClick={() => {
+              setByKey(false);
+              onValueChange(o.value);
+            }}
             onKeyDown={(e) => move(e, i)}
             className={cn(
-              "relative inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full font-medium transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+              "relative inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full font-medium transition-colors duration-150 outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
               "h-7 px-3 text-sm",
               selected ? "text-foreground" : "text-muted-foreground hover:text-foreground",
             )}

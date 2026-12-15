@@ -80,7 +80,11 @@ export const addPage = (file: string, name: string, copy: boolean): string => {
     const bet = copy && d.bet ? { ...structuredClone(d.bet), count: undefined, log: [] } : undefined;
     // A copy takes the open GTM's own offer with it; a blank one starts from the product's.
     const offer = copy ? pages.find((p) => p.id === d.page)?.offer : undefined;
-    d.pages = [...pages, { id, name: name.trim() || "Untitled GTM", board, ...(bet ? { bet } : {}), ...(offer ? { offer: structuredClone(offer) } : {}) }];
+    // Two GTMs never share a name: a second "New GTM" is "New GTM 2", so the list tells them apart.
+    const want = name.trim() || "Untitled GTM";
+    let named = want;
+    for (let n = 2; pages.some((p) => p.name.trim().toLowerCase() === named.toLowerCase()); n++) named = `${want} ${n}`;
+    d.pages = [...pages, { id, name: named, board, ...(bet ? { bet } : {}), ...(offer ? { offer: structuredClone(offer) } : {}) }];
     swap(d, id);
   });
   return id;

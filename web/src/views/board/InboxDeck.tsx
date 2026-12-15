@@ -39,8 +39,8 @@ export function InboxDeck({ product, items, bet, actions, onChanged }: { product
       ) : (
         <>
           <div className="relative">
-            {items.length > 2 && <div aria-hidden="true" className="absolute inset-x-6 -bottom-3 h-8 rounded-[22px] bg-background opacity-50 shadow-card" />}
-            {items.length > 1 && <div aria-hidden="true" className="absolute inset-x-3 -bottom-1.5 h-8 rounded-[22px] bg-background opacity-80 shadow-card" />}
+            {items.length > 2 && <div aria-hidden="true" className="absolute inset-x-6 -bottom-3 h-8 rounded-panel bg-background opacity-50 shadow-card" />}
+            {items.length > 1 && <div aria-hidden="true" className="absolute inset-x-3 -bottom-1.5 h-8 rounded-panel bg-background opacity-80 shadow-card" />}
             <AnimatePresence mode="popLayout" initial={false} custom={dir}>
               <motion.div
                 key={item?.id}
@@ -53,7 +53,7 @@ export function InboxDeck({ product, items, bet, actions, onChanged }: { product
                 animate={{ opacity: 1, x: 0, rotate: 0 }}
                 exit={reduce ? { opacity: 0 } : { opacity: 0, x: -60 * dir, rotate: -3 * dir }}
                 transition={{ type: "spring", stiffness: 420, damping: 36 }}
-                className="relative rounded-[22px] bg-background p-5 shadow-card ring-1 ring-border/60 touch-pan-y"
+                className="relative rounded-panel bg-background p-5 shadow-card ring-1 ring-border/60 touch-pan-y"
               >
                 {item && <Gate flat product={product} items={[item]} bet={bet} onChanged={onChanged} actions={actions} />}
               </motion.div>

@@ -67,6 +67,14 @@ export function StartView({ first, onStarted: opened }: { first: boolean; onStar
   }, [repos, q]);
   const running = run?.run?.status === "running";
 
+  useEffect(() => {
+    const was = document.title;
+    document.title = "Start a product – Tract";
+    return () => {
+      document.title = was;
+    };
+  }, []);
+
   // Once the product exists, open it.
   useEffect(() => {
     if (run?.product && run.run?.status !== "running") onStarted(run.product, true);
@@ -126,7 +134,7 @@ export function StartView({ first, onStarted: opened }: { first: boolean; onStar
       {/* In the sheet its title already says what this is; the whole screen needs its own. */}
       {first && (
         <div className="space-y-2">
-          <h2 className="text-2xl font-medium tracking-tight text-foreground">What are you working on?</h2>
+          <h1 tabIndex={-1} className="text-2xl font-medium tracking-tight text-foreground outline-none">What are you working on?</h1>
           <p className="max-w-[65ch] text-sm leading-relaxed text-muted-foreground">Say where you are, then pick a repo.</p>
         </div>
       )}
@@ -220,7 +228,7 @@ export function StartView({ first, onStarted: opened }: { first: boolean; onStar
                   {shown.map((r, i) => (
                     <li key={r.dir} role="option" aria-selected={i === at} onMouseEnter={() => setAt(i)}>
                       {/* The whole row picks it; what picking does shows on the row you're on. */}
-                      <button type="button" onClick={() => choose(r)} disabled={running || busyDir === r.dir} aria-label={`${label(r)} ${r.name}`} className={cn("flex w-full items-center gap-3 px-4 py-2.5 text-left outline-none transition-colors duration-150 focus-visible:bg-muted", i === at && "bg-muted/60")}>
+                      <button type="button" onClick={() => choose(r)} disabled={running || busyDir === r.dir} aria-label={`${label(r)} ${r.name}`} className={cn("flex w-full items-center gap-3 px-4 py-2.5 text-left outline-none transition-colors duration-150 focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-selection", i === at && "bg-muted/60")}>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-medium text-foreground">{r.name}</span>
                           <span className="block truncate text-xs text-muted-foreground">{tildeDir(r.dir)}</span>

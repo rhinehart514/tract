@@ -13,7 +13,7 @@ import { useMedia } from "@/hooks/useMedia";
 import { useKeys } from "@/hooks/useKeys";
 import { ContextMenu, type MenuAction } from "@/components/patterns/ContextMenu";
 import { hintLearned, hintUsed } from "@/lib/hints";
-import { BOARD_LAYOUTS, BOARD_MODES, BRANCH_VIEWS, flowLayout, LAYOUT_LABEL, readPref, treeLayout, writePref, type BoardLayout, type BoardMode, type BranchView } from "@/lib/boardview";
+import { BOARD_LAYOUTS, BOARD_MODES, BRANCH_VIEWS, flowLayout, isSingleKey, LAYOUT_LABEL, readPref, singleKeysOn, treeLayout, writePref, type BoardLayout, type BoardMode, type BranchView } from "@/lib/boardview";
 import { frameOf } from "@core/shapes.ts";
 import type { ContextTarget } from "@/components/signature/FreeCanvas";
 import { AddButton, AddCopy, CardEditor, EmptyBoard, NoteEditor } from "./board/parts";
@@ -63,6 +63,7 @@ import { amount } from "@/lib/arch";
 import { leadOf } from "@core/noise.ts";
 import { usePanelFocus } from "@/lib/focus";
 import { cn, monthDay, plural } from "@/lib/utils";
+import { undoLatest, useHeld } from "@/lib/held";
 import { AgentThread, Conversation } from "./AgentThread";
 import { Gate, mainOf } from "./Gate";
 import { ADD_KINDS, AssetChip, AssetPanel, KIND_LABEL, assetState, newAssetId } from "./story/AssetPanel";
@@ -290,6 +291,11 @@ export function ProductView({
 
   // What's selected on the canvas: one card (its id is in the address) or several.
   const [selection, setSelection] = useState<string[]>(() => (selected ? [selected] : []));
+  // The frame picked on the board, as the board draws it (a laid-out board draws its own frames).
+  const [pickedFrame, setPickedFrame] = useState<BoardFrame | null>(null);
+  // The board hands over a fresh frame each render; keep the old one while it says the same thing.
+  const onPickFrame = useCallback((f: BoardFrame | null) => setPickedFrame((old) => (old?.id === f?.id && old?.label === f?.label && old?.area === f?.area ? old : f)), []);
+  const heldNow = useHeld();
   const [seen, setSeen] = useState(selected);
   if (selected !== seen) {
     setSeen(selected);
@@ -1052,18 +1058,37 @@ export function ProductView({
     { id: "tidy", label: "Tidy into frames", run: () => canvas.current?.tidy() },
     ...(ws.pages.length > 1 ? [{ id: "compare", label: "Compare branches", run: () => setComparing(true) }] : []),
     { id: "history", label: "History: undo to any point", run: () => setHistoryOpen(true) },
-    { id: "overview", label: "Overview: zoom out to each frame's totals", keys: "⌘−", run: () => canvas.current?.overview() },
-    { id: "ask", label: "Ask Claude about what's selected", keys: "A", run: () => askAboutSelection() },
+    { id: "overview", label: "Overview: zoom out to each frame’s totals", keys: "⌘−", run: () => canvas.current?.overview() },
+    { id: "ask", label: "Ask Claude about what’s selected", keys: "A", run: () => askAboutSelection() },
     { id: "bet", label: betWritten(bet) ? "The bet: keep, test longer, or kill it" : bet?.says ? "Finish the bet" : "Write the bet", keys: "B", run: openTheBet },
     ...(selection.length === 1 ? [{ id: "edit", label: "Edit the selected card here", keys: "2×click", run: () => editCard(selection[0] ?? "") }] : []),
-    ...(last && !settled && last.added.length ? [{ id: "keep", label: "Keep Claude's change", keys: "Tab", run: keep }, { id: "undo-ghost", label: "Undo Claude's change", keys: "U", run: undoClaude }] : []),
+    ...(last && !settled && last.added.length ? [{ id: "keep", label: "Keep Claude’s change", keys: "Tab", run: keep }, { id: "undo-ghost", label: "Undo Claude’s change", keys: "U", run: undoClaude }] : []),
     { id: "link", label: "Link two cards: pick the other card", run: () => { const from = selection[0]; if (!from || isWidget(from) || !canvas.current?.link(from)) toast.show("Select a card first, then pick the card to link it to, or drag from the dot on its right edge."); } },
     ...(betWritten(bet) ? [{ id: "count", label: "Count the bet from a connected tool", run: gateActions.count }] : []),
     { id: "add-card", label: "Add a card", keys: "C", run: () => canvas.current?.place("audience") },
     { id: "keys", label: "Keys", keys: "?", run: () => setKeysOpen(true) },
     ...(selection.length ? [{ id: "frame", label: "Frame the selection", keys: "F", run: () => canvas.current?.frame() }] : []),
     { id: "fit", label: "Fit everything", keys: "⇧1", run: () => canvas.current?.fit() },
-    ...(last ? [{ id: "undo-claude", label: "Undo Claude's last change", run: undoClaude }] : []),
+    ...(() => {
+      const f = pickedFrame;
+      if (!f) return [];
+      const own = (prod.frames ?? []).some((x) => x.id === f.id);
+      const inside = prod.nodes.filter((n) => frameOf(n.at, [f])?.id === f.id).map((n) => n.id);
+      return [
+        { id: "frame-rename", label: `Rename “${f.label}”`, keys: "F2", run: () => canvas.current?.renameFrame(f.id) },
+        ...(inside.length ? [{ id: "frame-select", label: `Select the ${plural(inside.length, "card")} in “${f.label}”`, run: () => canvas.current?.selectFrameCards(f.id) }] : []),
+        ...COLUMNS.filter((c) => own && sectionOfFrame(f) !== COLUMNS.indexOf(c)).map((c) => ({
+          id: `frame-section-${c.area}`,
+          label: `Make “${f.label}” the ${c.title}`,
+          run: () => setFrames((prod.frames ?? []).map((x) => (x.id === f.id ? { ...x, area: c.area, label: /^Frame \d+$/.test(x.label) || sectionOfFrame(x) !== null ? c.title : x.label } : x)), {}),
+        })),
+        ...(own && sectionOfFrame(f) !== null && !f.id.startsWith("lane-") ? [{ id: "frame-unsection", label: `“${f.label}” is not a section`, run: () => setFrames((prod.frames ?? []).map((x) => (x.id === f.id ? { ...x, area: undefined } : x)), {}) }] : []),
+        ...(inside.length ? [{ id: "frame-ask", label: `Ask Claude about “${f.label}”`, run: () => { select(inside); askAboutSelection(); } }] : []),
+        ...(own ? [{ id: "frame-remove", label: `Remove the frame “${f.label}” (cards stay)`, run: () => setFrames((prod.frames ?? []).filter((x) => x.id !== f.id), {}) }] : []),
+      ];
+    })(),
+    ...(heldNow.size ? [{ id: "undo-last", label: "Undo your last decision", run: () => { if (!undoLatest()) toast.show("Nothing left to undo: it has already gone through."); } }] : []),
+    ...(last ? [{ id: "undo-claude", label: "Undo Claude’s last change", run: undoClaude }] : []),
     { id: "checks", label: `Checks: ${checks.status === "pass" ? "all pass" : `${checks.checks.length} to look at`}`, run: () => setChecksOpen(true) },
     { id: "activity", label: "Activity: every write, runs, checkpoints", run: () => setTab("activity") },
     { id: "replay", label: "Replay today", run: startReplay },
@@ -1215,6 +1240,8 @@ export function ProductView({
       if (document.activeElement?.closest("#bet-card") && !e.metaKey && !e.ctrlKey && e.key !== "Escape") return;
       // A right-click menu that's open owns the keys.
       if (menu) return;
+      // Single-letter shortcuts can be turned off in Settings (speech input types letters too).
+      if (isSingleKey(e) && !singleKeysOn()) return;
       // Replaying: the arrows step through the day, Esc comes back to now.
       if (replay) {
         if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -1468,7 +1495,7 @@ export function ProductView({
     const verbs: Verb[] = !written ? [{ label: "Finish it", run: gateActions.bet }] : uncounted ? [{ label: "Count it", run: gateActions.count }] : bet?.says ? [claudeDoes("Check pace", `Is the bet "${bet.says}" on pace for ${bet.test?.pass ?? "its target"}? Read the latest count and say yes or no in one line, then the one thing that would move it most.`)] : [{ label: "Write it", run: gateActions.bet }];
     // Its name on the board when zoomed out: the count against the target.
     const n = ws.betCount?.n ?? bet?.count?.n ?? (countsItself(ws.countProposal, bet.binding) ? 0 : null);
-    const label = !bet?.says ? "No bet yet" : uncounted || n === null ? `Bet · not counted · ${bet.test?.pass ?? ""}`.trim() : `Bet · ${n} of ${bet.test?.pass ?? "?"}`;
+    const label = !bet?.says ? "No bet yet" : uncounted || n === null ? (bet.test?.pass ? `Bet · not counted · passes at ${bet.test.pass}` : "Bet · not counted") : `Bet · ${n} of ${bet.test?.pass ?? "?"}`;
     boardWidgets.push({ id: WIDGET.bet, label, open: written ? openBet : gateActions.bet, render: (on) => <BetWidget ws={ws} selected={on} verbs={verbs} /> });
   }
   {
@@ -1795,7 +1822,7 @@ export function ProductView({
       type="button"
       onClick={run}
       className={cn(
-        "flex h-7 items-center gap-1.5 rounded-[8px] px-2 text-xs whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-selection",
+        "flex h-7 items-center gap-1.5 rounded-item px-2 text-xs whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-selection",
         tone === "solid" ? "bg-foreground text-background hover:bg-foreground/90" : tone === "danger" ? "text-destructive hover:bg-destructive/10" : "text-foreground hover:bg-muted",
       )}
     >
@@ -1877,7 +1904,7 @@ export function ProductView({
     if (!n || n.kind === "note") return null;
     const powers = powersFor(n, sectionKind(n) === ("channel" as NodeKind));
     return (
-      <div role="toolbar" aria-label={`Quick actions: ${n.label}`} className="flex items-center gap-0.5 rounded-[10px] bg-background p-0.5 shadow-float ring-1 ring-border">
+      <div role="toolbar" aria-label={`Quick actions: ${n.label}`} className="flex items-center gap-0.5 rounded-item bg-background p-0.5 shadow-float ring-1 ring-border">
         {CAPABILITIES.map((c) =>
           barButton(powers[c.id].label, null, () => {
             setTab("claude");
@@ -1906,7 +1933,7 @@ export function ProductView({
   const selectionBar = (ids: string[]) => {
     const ghost = ids.length === 1 && ghosts?.has(ids[0] ?? "");
     return (
-      <div role="toolbar" aria-label="Selection" className="flex items-center gap-0.5 rounded-[12px] bg-background p-1 shadow-float ring-1 ring-border">
+      <div role="toolbar" aria-label="Selection" className="flex items-center gap-0.5 rounded-tile bg-background p-1 shadow-float ring-1 ring-border">
         {ghost ? (
           <>
             <span className="px-1.5 text-xs text-muted-foreground">From Claude</span>
@@ -1987,7 +2014,7 @@ export function ProductView({
       return {
         title: f?.label ?? "Frame",
         actions: [
-          { label: "Rename", keys: "2×click", run: () => canvas.current?.renameFrame(t.id) },
+          { label: "Rename", keys: "F2", run: () => canvas.current?.renameFrame(t.id) },
           { label: `Select its ${plural(inside.length, "card")}`, disabled: !inside.length, run: () => select(inside) },
           "-",
           // Any area of the board can be a section: what's inside it is that section's.
@@ -2066,7 +2093,7 @@ export function ProductView({
         void onAsk(t);
       }}
     >
-      <div className="rounded-[16px] bg-background shadow-card ring-1 ring-border transition-shadow focus-within:ring-selection/60">
+      <div className="rounded-panel bg-background shadow-card ring-1 ring-border transition-shadow focus-within:ring-selection">
         <textarea
           id={BAR_INPUT}
           value={ask}
@@ -2112,7 +2139,7 @@ export function ProductView({
         const powers = powersFor(docked, sectionKind(docked) === ("channel" as NodeKind));
         const area = areaOf(docked);
         return (
-          <section aria-label={`Picked: ${docked.label}`} className="mx-3 mt-1 rounded-[14px] bg-muted/50 p-1.5">
+          <section aria-label={`Picked: ${docked.label}`} className="mx-3 mt-1 rounded-tile bg-muted/50 p-1.5">
             <div className="flex items-center gap-2 px-1.5 pt-0.5 pb-1">
               <span className={cn("size-2 shrink-0 rounded-full", area ? AREA_BG[area] : "bg-border")} aria-hidden="true" />
               <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">{docked.label}</span>
@@ -2163,7 +2190,7 @@ export function ProductView({
         </section>
       ) : null
     ) : editingBet ? (
-      <section aria-label="Write the bet" className="space-y-2 rounded-[18px] bg-background p-4 shadow-card ring-1 ring-border/60">
+      <section aria-label="Write the bet" className="space-y-2 rounded-panel bg-background p-4 shadow-card ring-1 ring-border/60">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold">{betWritten(bet) ? "Change the bet" : bet?.says ? "Finish the bet" : "What are you betting on?"}</h3>
           <Button size="sm" variant="ghost" className="-mr-2 h-7" onClick={() => setEditingBet(false)}>
@@ -2292,6 +2319,7 @@ export function ProductView({
               >
                 {p.pipeline && <RunsMark />}
                 <span className="truncate">{p.name}</span>
+                {p.pipeline && <span className="sr-only">, runs by itself</span>}
               </button>
             ))}
             <Popover open={gtmOpen} onOpenChange={setGtmOpen}>
@@ -2404,6 +2432,7 @@ export function ProductView({
                 />
               ) : (
                 <FreeCanvas
+                  onPickFrame={onPickFrame}
                   handle={canvas}
                   fitKey={`${ws.product}/${ws.page}/${layout}`}
                   fitTop={104}
@@ -2503,7 +2532,7 @@ export function ProductView({
                       <AnimatePresence initial={false}>{[errorLine, popped].filter(Boolean)}</AnimatePresence>
                       {replay && <ReplayBar snaps={replay.snaps} i={replay.i} onIndex={replayTo} onExit={() => setReplay(null)} onRestore={restoreReplay} />}
                       {route && (
-                        <p role="status" className="pointer-events-none rounded-full bg-selection px-3 py-1 text-xs font-medium text-background shadow-card">
+                        <p role="status" className="pointer-events-none rounded-full bg-selection-ink px-3 py-1 text-xs font-medium text-background shadow-card">
                           Following {prod.nodes.find((n) => n.id === pathFrom)?.label ?? "this buyer"} · P or Esc stops
                         </p>
                       )}
@@ -2512,7 +2541,7 @@ export function ProductView({
                           {hint.text}
                         </p>
                       )}
-                      <div className="pointer-events-auto flex items-center gap-1 rounded-[14px] bg-background p-1 shadow-float ring-1 ring-border">
+                      <div className="pointer-events-auto flex items-center gap-1 rounded-tile bg-background p-1 shadow-float ring-1 ring-border">
                         <Tooltip label={layersOpen ? "Hide layers" : "Layers"}>
                           <button type="button" aria-label="Layers" aria-pressed={layersOpen} onClick={() => setLayers(!layersOpen)} className={cn("grid size-8 place-items-center rounded-tile outline-none focus-visible:ring-2 focus-visible:ring-selection", layersOpen ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
                             <Layers className="size-4" aria-hidden="true" />
@@ -2699,6 +2728,7 @@ export function ProductView({
               >
                 {p.pipeline && <RunsMark />}
                 {p.name}
+                {p.pipeline && <span className="sr-only">, runs by itself</span>}
                 {p.bet?.of && (p.bet.n !== null || p.bet.tally.length > 0) ? <span className="text-xs text-muted-foreground tabular-nums">{p.bet.n ?? 0}/{p.bet.of}</span> : null}
               </button>
             ))}
@@ -2818,13 +2848,13 @@ function PanelHead({ title, name, onClose }: { title: string; name?: string; onC
 }
 
 // A way of seeing the board picked from ⌘K (Flow, Tree, List, Think): it says so, and × goes back.
-// A GTM that runs by itself: a small repeat mark, named for screen readers and on hover.
+// A GTM that runs by itself: a small repeat mark before its name, named on hover. Screen readers
+// hear ", runs by itself" after the name instead (the chip adds it), so the name comes first.
 function RunsMark() {
   return (
     <Tooltip label="Runs by itself">
-      <span className="flex shrink-0 items-center text-success-ink">
-        <Repeat className="size-3" aria-hidden="true" />
-        <span className="sr-only">Runs by itself</span>
+      <span aria-hidden="true" className="flex shrink-0 items-center text-success-ink">
+        <Repeat className="size-3" />
       </span>
     </Tooltip>
   );

@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
+import { holdRemoval, isRemoving, useHeld } from "@/lib/held";
 import { cn, plural } from "@/lib/utils";
 import { AREA_BG } from "../story/StoryCard";
 import { unquote } from "@core/claimtext.ts";
@@ -34,6 +35,9 @@ function Heading({ children, action }: { children: string; action?: React.ReactN
 export function PagesList({ ws, onChanged, onError, onCompare, onOpened }: { ws: Workspace; onChanged: () => void; onError: (m: string) => void; onCompare?: () => void; onOpened?: () => void }) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const run = (p: Promise<unknown>) => void p.then(onChanged, (e: Error) => onError(e.message));
+  // A GTM being deleted leaves the list at once; it's only removed when its Undo's hold ends.
+  const held = useHeld();
+  const pages = ws.pages.filter((p) => !isRemoving(held, ws.product, `gtm-${p.id}`));
   return (
     <section aria-label="GTMs" className="px-2 pt-2 pb-3">
       <Heading
@@ -71,7 +75,7 @@ export function PagesList({ ws, onChanged, onError, onCompare, onOpened }: { ws:
         GTMs
       </Heading>
       <ul className="space-y-px">
-        {ws.pages.map((p) => {
+        {pages.map((p) => {
           const open = p.id === ws.page;
           return (
             <li key={p.id} className="group relative">
@@ -114,13 +118,13 @@ export function PagesList({ ws, onChanged, onError, onCompare, onOpened }: { ws:
               )}
               {renaming !== p.id && (
                 <Menu>
-                  <MenuTrigger render={<Button variant="ghost" size="icon" className="absolute top-0.5 right-0.5 size-6 rounded-item text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100" aria-label={`More for ${p.name}`} />}>
+                  <MenuTrigger render={<Button variant="ghost" size="icon" className="absolute top-0.5 right-0.5 size-6 rounded-item text-muted-foreground focus-visible:opacity-100 group-focus-within:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100" aria-label={`More for ${p.name}`} />}>
                     <MoreHorizontal className="size-3.5" />
                   </MenuTrigger>
                   <MenuContent>
                     <MenuItem onClick={() => setRenaming(p.id)}>Rename</MenuItem>
                     <MenuSeparator />
-                    <MenuItem disabled={ws.pages.length < 2} onClick={() => run(api.removePage(ws.product, p.id))} className="text-destructive">
+                    <MenuItem disabled={pages.length < 2} onClick={() => holdRemoval(ws.product, `gtm-${p.id}`, p.name, () => api.removePage(ws.product, p.id), onChanged, (e) => onError(e.message))} className="text-destructive">
                       <Trash2 /> Delete GTM
                     </MenuItem>
                   </MenuContent>

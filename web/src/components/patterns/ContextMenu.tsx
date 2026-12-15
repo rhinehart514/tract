@@ -82,7 +82,7 @@ export function ContextMenu({ x, y, title, actions, onClose }: { x: number; y: n
             className={cn("flex w-full items-center gap-6 rounded-item px-2.5 py-1.5 text-left outline-none disabled:opacity-40", i === at && "bg-muted", a.danger ? "text-destructive" : "text-foreground")}
           >
             <span className="flex-1">{a.label}</span>
-            {a.keys && <kbd className="font-mono text-[11px] text-muted-foreground">{a.keys}</kbd>}
+            {a.keys && <kbd className="font-mono text-xs text-muted-foreground">{a.keys}</kbd>}
           </button>
         ),
       )}

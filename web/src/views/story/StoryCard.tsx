@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { amount, Trend } from "@/lib/arch";
 import { cn } from "@/lib/utils";
-import { BUILD_WORDS, signalOf } from "./plain";
+import { BUILD_WORDS, kindWord, signalOf } from "./plain";
 
 // A card on the board. `fresh`: Claude added or changed it in its last change.
 export type Card = { node: ArchNode; fresh: "added" | "changed" | null };
@@ -151,7 +151,13 @@ export function StoryCard({
   const signal = <SignalLine node={n} ws={ws} proofs={proofs} />;
   const sketch = think && n.kind !== "note" && n.status === "idea";
   const ring = cn(selected && "ring-2 ring-selection", fresh === "added" && !selected && "outline-1 -outline-offset-1 outline-dashed outline-muted-foreground/60", sketch && !selected && "bg-background/70! shadow-none! outline-[1.5px] -outline-offset-1 outline-dashed outline-muted-foreground/50");
-  const wrap = (body: ReactNode, cls: string, label?: string) => (
+  // Its name for assistive tech: its name first, then what kind of thing, then the few words its face adds (its
+  // stage, what Tract read, its news). The face's own text would run together ("PostPost · …").
+  const s = signalOf(n, ws, proofs);
+  const news = !s || (s.kind === "text" && !s.warn) ? null : s.kind === "number" ? `${amount(s.r.value)} ${s.r.label.toLowerCase()} · ${s.r.period}` : s.text;
+  const status = shape === "bet" || shape === "stage" ? BUILD_WORDS[n.status] : null;
+  const name = [`${n.label} (${(lane || kindWord(n.kind)).toLowerCase()})`, status, stats, news, changed && "changed by Claude"].filter(Boolean).join(", ");
+  const wrap = (body: ReactNode, cls: string, label: string = name) => (
     // Keyboard focus rings the card itself, like a selection: a ring on the button inside was
     // clipped by the card's face and never showed.
     <div id={`card-${n.id}`} className={cn("has-[>button:focus-visible]:ring-2 has-[>button:focus-visible]:ring-selection", cls, ring)}>
@@ -214,11 +220,12 @@ export function StoryCard({
     return (
       <div id={`card-${n.id}`} className="space-y-1.5">
         <div className={cn("rounded-[18px_18px_18px_5px] bg-background shadow-card", ring)}>
-          <button type="button" onClick={onOpen} aria-pressed={selected} className={cn(FACE, "rounded-[inherit] px-4 py-3 text-lede leading-snug text-foreground")}>
+          <button type="button" onClick={onOpen} aria-pressed={selected} aria-label={name} className={cn(FACE, "rounded-[inherit] px-4 py-3 text-lede leading-snug text-foreground")}>
             <FaceText label={n.label} />
           </button>
         </div>
-        <span className="block space-y-1 px-1.5">
+        {/* Said in the button's name already. */}
+        <span aria-hidden="true" className="block space-y-1 px-1.5">
           <Meta area={area} text={meta} changed={changed} />
           {signal}
         </span>
@@ -318,12 +325,15 @@ export function StoryCard({
     return (
       <div id={`card-${n.id}`} className="flex flex-col items-center gap-2">
         <div className={cn("rounded-full", ring)}>
-          <button type="button" onClick={onOpen} aria-pressed={selected} aria-label={n.label} className={cn(FACE, "grid size-16 place-items-center overflow-hidden rounded-full bg-background text-muted-foreground shadow-card")}>
+          <button type="button" onClick={onOpen} aria-pressed={selected} aria-label={name} className={cn(FACE, "grid size-16 place-items-center overflow-hidden rounded-full bg-background text-muted-foreground shadow-card")}>
             {n.image ? <img src={n.image} alt="" className="size-full rounded-full object-cover outline-1 -outline-offset-1 outline-black/10" /> : logo ? <img src={logo} alt="" className="size-7" /> : <Glyph node={n} className="size-6" />}
           </button>
         </div>
-        <span className="max-w-full text-center text-sm font-medium text-foreground"><FaceText label={n.label} /></span>
-        <Meta area={area} text={meta} changed={changed} />
+        {/* Said in the button's name already. */}
+        <span aria-hidden="true" className="contents">
+          <span className="max-w-full text-center text-sm font-medium text-foreground">{faceName(n.label)}</span>
+          <Meta area={area} text={meta} changed={changed} />
+        </span>
       </div>
     );
 

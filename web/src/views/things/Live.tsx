@@ -166,7 +166,7 @@ export function PageDetail({ ws, offer, page, things, onAsk, onReload }: { ws: W
   };
   return (
     <div className="space-y-3">
-      {picture && <img src={picture} alt={`${page.label}, as it looks`} draggable={false} className="block aspect-[16/10] w-full rounded-tile object-cover object-top ring-1 ring-border" />}
+      {picture && <img src={picture} alt={`${page.label}, as it looks`} draggable={false} className="block aspect-[16/10] w-full rounded-tile object-cover object-top outline-1 -outline-offset-1 outline-black/10" />}
       {page.error ? (
         <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
           {`Couldn't read it${page.checkedAt ? ` ${day(page.checkedAt)}` : ""}.`}
@@ -205,7 +205,7 @@ export function RivalDetail({ ws, rival }: { ws: Workspace; rival: ThingRival })
   const picture = pictureOfPage(rival, ws);
   return (
     <div className="space-y-3">
-      {picture && <img src={picture} alt={`${rival.name}, as it looks`} draggable={false} className="block aspect-[16/10] w-full rounded-tile object-cover object-top ring-1 ring-border" />}
+      {picture && <img src={picture} alt={`${rival.name}, as it looks`} draggable={false} className="block aspect-[16/10] w-full rounded-tile object-cover object-top outline-1 -outline-offset-1 outline-black/10" />}
       {rival.changed ? (
         <div className="space-y-1 text-sm">
           <p className="text-xs text-muted-foreground">Changed since {day(rival.changed.since)}</p>

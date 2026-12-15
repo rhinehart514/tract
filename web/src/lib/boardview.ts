@@ -126,3 +126,10 @@ export const treeLayout = (nodes: ArchNode[], edges: ArchEdge[]): { at: Record<s
   }
   return { at, loose };
 };
+
+// Single-letter shortcuts (Y, S, X on Today; V, H, N, C on the board; J, K at home) can be turned off
+// in Settings, so a stray key or speech input never opens a post or dismisses someone (WCAG 2.1.4).
+export const SINGLE_KEYS = "tract:single-keys";
+export const singleKeysOn = (): boolean => readPref(SINGLE_KEYS, ["on", "off"] as const, "on") === "on";
+// A single printable key with no modifier: what the setting turns off.
+export const isSingleKey = (e: KeyboardEvent): boolean => e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey;

@@ -183,7 +183,7 @@ export function ConnectorsView({ product, productName, onChanged }: { product: s
                 Add a tool <ArrowUpRight />
               </Button>
               <Button size="sm" variant="ghost" className="-mr-2" onClick={() => recheck.mutate()} disabled={loading}>
-                <RotateCw className={cn(loading && "animate-spin")} /> Check again
+                <RotateCw className={cn(loading && "animate-spin")} aria-hidden="true" /> {loading ? "Checking…" : "Check again"}
               </Button>
             </div>
           </>

@@ -1,10 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { FACE_WORDS, faceName } from "../src/core/shapes.ts";
+import { FACE_CHARS, FACE_WORDS, faceName } from "../src/core/shapes.ts";
 
 describe("a card's name at a glance", () => {
+  it("shows the whole label when it fits the face, asides and all", () => {
+    expect(faceName("Job pages by town, role, employer, and shift")).toBe("Job pages by town, role, employer, and shift");
+    expect(faceName("Reddit: r/pestcontrol and r/homeowners")).toBe("Reddit: r/pestcontrol and r/homeowners");
+    expect(faceName("“Mice again (third time)”")).toBe("“Mice again (third time)”");
+  });
+  it("cuts at the aside only when the label is longer than the face shows", () => {
+    expect(faceName("Job pages by town, role, employer, and shift", 20)).toBe("Job pages by town…");
+    expect(faceName("Job pages by town, role, employer, and shift", FACE_CHARS * 2)).toBe("Job pages by town, role, employer, and shift");
+  });
   it("keeps the head before the first aside", () => {
     expect(faceName("Local press weekend roundups (Buffalo News, Buffalo Rising, TV station “things to do”)")).toBe("Local press weekend roundups…");
-    expect(faceName("Job pages by town, role, employer, and shift")).toBe("Job pages by town…");
     expect(faceName("Every open job and event in WNY on one free map, checked daily, tied to its source")).toBe("Every open job and event in WNY on one free map…");
     expect(faceName("Guides (Buffalo jobs, AI events, learn AI)")).toBe("Guides (Buffalo jobs, AI events, learn AI)");
   });

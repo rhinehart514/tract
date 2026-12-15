@@ -110,7 +110,7 @@ export function CommandPalette({ open, onOpenChange, items: given, commands = []
             return back;
           }}
           aria-label="Find anything"
-          className="fixed top-[12vh] left-1/2 z-popover flex w-[min(800px,calc(100vw-2rem))] -translate-x-1/2 flex-col overflow-hidden rounded-panel bg-background shadow-float ring-1 ring-border outline-none"
+          className="fixed inset-x-0 top-[12vh] z-popover mx-auto flex w-[min(800px,calc(100vw-2rem))] flex-col overflow-hidden rounded-panel bg-background shadow-float ring-1 ring-border outline-hidden"
         >
           <div className="flex h-14 items-center gap-3 border-b border-border px-4">
             <Search className="size-4.5 text-muted-foreground" aria-hidden="true" />
@@ -143,9 +143,9 @@ export function CommandPalette({ open, onOpenChange, items: given, commands = []
               aria-expanded="true"
               aria-controls="palette-list"
               aria-activedescendant={current ? `palette-${current.id}` : undefined}
-              className="h-full min-w-0 flex-1 bg-transparent text-lede text-foreground outline-none placeholder:text-muted-foreground"
+              className="h-full min-w-0 flex-1 bg-transparent text-lede text-foreground outline-hidden placeholder:text-muted-foreground"
             />
-            <kbd className="rounded-[5px] px-1.5 py-0.5 font-mono text-xs text-muted-foreground ring-1 ring-border">esc</kbd>
+            <kbd className="rounded-item px-1.5 py-0.5 font-mono text-xs text-muted-foreground ring-1 ring-border">esc</kbd>
           </div>
           <div className="flex h-[min(360px,60vh)]">
             <div ref={list} id="palette-list" role="listbox" aria-label="Results" tabIndex={-1} className="w-[54%] shrink-0 overflow-y-auto overscroll-contain border-r border-border p-2">

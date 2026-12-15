@@ -431,7 +431,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
                   <span className="block text-sm font-medium">{o.label}</span>
                   <span className={cn("block text-xs", i === 0 && due ? "text-background/65" : "text-muted-foreground")}>{o.sub}</span>
                 </span>
-                <kbd className={cn("grid size-5 place-items-center rounded-[5px] font-mono text-xs ring-1 max-lg:hidden", i === 0 && due ? "text-background/70 ring-background/30" : "text-muted-foreground ring-border")}>{o.key}</kbd>
+                <kbd className={cn("grid size-5 place-items-center rounded-item font-mono text-xs ring-1 max-lg:hidden", i === 0 && due ? "text-background/70 ring-background/30" : "text-muted-foreground ring-border")}>{o.key}</kbd>
               </button>
             ))}
           </div>

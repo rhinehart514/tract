@@ -91,6 +91,21 @@ export function App() {
     else if (step.action === "push") window.history.pushState(null, "", address);
   }, [address, state]);
 
+  // A new view (the home, a product once its board is drawn) takes focus at its heading, so a screen
+  // reader says where you are and Tab starts from the top of it. Not on the first load.
+  const shownView = !state ? null : product === null ? "home" : ws?.product === product ? `p/${product}` : null;
+  const lastView = useRef<string | null>(null);
+  useEffect(() => {
+    if (shownView === null) return;
+    const was = lastView.current;
+    lastView.current = shownView;
+    if (was === null || was === shownView) return;
+    const h = document.querySelector<HTMLElement>("main h1, h1");
+    if (!h) return;
+    if (!h.hasAttribute("tabindex")) h.tabIndex = -1;
+    h.focus({ preventScroll: true });
+  }, [shownView]);
+
   const { refetch: refetchState } = stateQuery;
   const refresh = useCallback(() => {
     void refetchState();

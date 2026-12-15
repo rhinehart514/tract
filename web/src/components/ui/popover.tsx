@@ -24,7 +24,7 @@ export function PopoverContent({ className, title, hideTitle = false, children, 
             return !a || a === document.body || Boolean(popup.current?.contains(a));
           }}
           className={cn(
-            "max-h-(--available-height) w-96 origin-(--transform-origin) overflow-y-auto overscroll-contain rounded-panel bg-background text-sm shadow-float ring-1 ring-border outline-none transition duration-150 ease-out data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0",
+            "max-h-(--available-height) w-96 origin-(--transform-origin) overflow-y-auto overscroll-contain rounded-panel bg-background text-sm shadow-float ring-1 ring-border outline-hidden transition duration-150 ease-out data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0",
             className,
           )}
         >

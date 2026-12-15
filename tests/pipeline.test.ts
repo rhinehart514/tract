@@ -86,8 +86,10 @@ describe("a branch's pipeline", () => {
     // The find is told the branch's own number, not the usual batch.
     expect(started[0]?.instruction).toContain("Keep going until 20 people are on this card");
     const draft = started.find((r) => r.instruction.startsWith(draftPrefix(b.page)));
-    // The draft names each person found, by signal id, and how a first touch reads.
-    for (const id of ids) expect(draft?.instruction).toContain(`signal ${id} (r/pestcontrol)`);
+    // The draft lists each person found with the id its tool calls need, and is told never to show it.
+    for (const id of ids) expect(draft?.instruction).toContain(`On r/pestcontrol (id ${id})`);
+    expect(draft?.instruction).toMatch(/Never show ids to the person: name a person by their handle or their words, a card by its label/);
+    expect(draft?.instruction).toMatch(/copied character for character/);
     expect(draft?.instruction).toMatch(/No link, no pitch/);
     expect(draft?.selection).toEqual([b.card]);
     // Ran today: nothing more is due until tomorrow, and the card's own list job leaves it to the pipeline.

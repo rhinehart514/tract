@@ -113,7 +113,8 @@ describe("Finding people across the sources", () => {
     expect(said).toMatch(/^\d+ posts from the last 60 days matching “first users”, “distribution”/);
     expect(said).toContain("https://www.reddit.com/r/SaaS/comments/r1/no_users/");
     // Reddit refused, so the archive answered: the person hears how to read Reddit live.
-    expect(said).toMatch(/Reddit: 1 kept\. Reddit itself refuses this machine without an app, so these came from Arctic Shift[^\n]*TRACT_REDDIT_ID/);
+    expect(said).toMatch(/Reddit: 1 kept\. Reddit itself refuses this machine without an app, so these came from Arctic Shift[^\n]*The Reddit setup steps in Tract's docs make Reddit live\./);
+    expect(said).not.toMatch(/TRACT_REDDIT/);
     // Every source was asked at once, and Reddit's archive once per subreddit, not once per phrase.
     expect(asked.filter((a) => a.url.startsWith("https://arctic-shift.photon-reddit.com/")).length).toBe(1);
     expect(asked.filter((a) => a.url.includes("searchPosts?")).length).toBe(phrases.length);
@@ -141,7 +142,7 @@ describe("Finding people across the sources", () => {
     const r = await findPeople({ phrases: ["first users"] }, { fetch: f, gh: ghFrom(null).gh, now: NOW, pace: fast });
     const said = foundWords(r, { phrases: ["first users"] });
     expect(said).toMatch(/GitHub: 0 kept\. GitHub skipped: `gh` isn't installed or signed in/);
-    expect(said).toMatch(/Reddit: 0 kept\. Reddit skipped[^\n]*reddit\.com\/prefs\/apps/);
+    expect(said).toMatch(/Reddit: 0 kept\. Reddit skipped[^\n]*The Reddit setup steps in Tract's docs make Reddit live/);
     expect(r.posts.length).toBeGreaterThan(0);
   });
 
@@ -175,7 +176,7 @@ describe("Finding people across the sources", () => {
   it("says plainly when Reddit refuses the app's sign-in", async () => {
     const { f } = web([]);
     const r = await searchReddit(f, { words: "get users", now: NOW }, { ...fast, app: { id: "x", secret: "y" } });
-    expect(r.note).toMatch(/Reddit refused the app's sign-in: check TRACT_REDDIT_ID and TRACT_REDDIT_SECRET/);
+    expect(r.note).toMatch(/Reddit refused the Reddit app's sign-in: check its id and secret in the Reddit setup/);
   });
 });
 

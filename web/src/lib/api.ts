@@ -53,7 +53,7 @@ const keyed = (init?: RequestInit): RequestInit => {
 };
 // No answer at all (the server stopped, the network dropped): say so and what to do, not "Failed to fetch".
 // A request that was called off stays an AbortError, so whoever stopped it can tell.
-const OFFLINE = "Tract isn't answering. Check `tract` is still running, then try again.";
+const OFFLINE = "Tract isn't answering. Check that Tract is still running (the tract command), then try again.";
 const send = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
   try {
     return await fetch(input, keyed(init));

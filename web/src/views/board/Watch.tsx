@@ -81,7 +81,10 @@ export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix }: { chec
               <div className="flex items-start gap-1 rounded-tile hover:bg-muted">
                 <button type="button" onClick={() => onOpen(c)} disabled={!opens} className="flex min-w-0 flex-1 items-start gap-2.5 rounded-tile px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection">
                   <CheckIcon c={c} />
-                  <span className="min-w-0 flex-1 text-sm text-pretty text-foreground">{c.title}</span>
+                  <span className="min-w-0 flex-1 text-sm text-pretty text-foreground">
+                    <span className="sr-only">{c.level === "fail" ? "Failing: " : "To look at: "}</span>
+                    {c.title}
+                  </span>
                   {opens && <span className="shrink-0 text-xs text-muted-foreground">Show</span>}
                 </button>
                 {c.detail?.trim() && (

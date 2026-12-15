@@ -60,7 +60,7 @@ export function Sheet({
           ref={popup}
           finalFocus={() => stillThere(opener.current) ?? true}
           className={cn(
-            "fixed inset-y-0 right-0 z-sheet flex w-full max-w-4xl flex-col bg-background shadow-float ring-1 ring-border outline-none transition-[translate,opacity] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] data-ending-style:translate-x-8 data-ending-style:opacity-0 data-starting-style:translate-x-8 data-starting-style:opacity-0",
+            "fixed inset-y-0 right-0 z-sheet flex w-full max-w-4xl flex-col bg-background shadow-float ring-1 ring-border outline-hidden transition-[translate,opacity] duration-200 ease-out data-ending-style:translate-x-8 data-ending-style:opacity-0 data-starting-style:translate-x-8 data-starting-style:opacity-0",
             className,
           )}
         >
@@ -68,7 +68,7 @@ export function Sheet({
             <Dialog.Title className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{title}</Dialog.Title>
             <Dialog.Close
               aria-label="Back to the board"
-              className="grid size-8 place-items-center rounded-item text-muted-foreground transition-colors duration-150 outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+              className="grid size-8 place-items-center rounded-item text-muted-foreground transition-colors duration-150 outline-hidden hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
             >
               <X className="size-4" />
             </Dialog.Close>
