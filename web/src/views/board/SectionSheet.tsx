@@ -97,7 +97,7 @@ export function SectionSheet({
             </Tile>
           ))}
           {back.slice(0, 2).map((k) => (
-            <Tile key={k} label="Came back by ref" value={countShort(stats.results[k] ?? 0)} sub={kindWords(k, stats.results[k] ?? 0).replace(/^[\d,.k]+\s/, "")} />
+            <Tile key={k} label="Came back from your links" value={countShort(stats.results[k] ?? 0)} sub={kindWords(k, stats.results[k] ?? 0).replace(/^[\d,.k]+\s/, "")} />
           ))}
           {stats.found > 0 && <Tile label="On its lists" value={countShort(stats.found)} sub={stats.foundWeek ? `+${countShort(stats.foundWeek)} this week` : "Nothing new this week"} />}
           <Tile label="Measured" value={`${stats.measured}/${stats.cards}`} sub={stats.running ? `Claude fills ${stats.running}` : `${stats.live} live`}>

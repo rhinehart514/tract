@@ -55,7 +55,7 @@ export const backfillSignalEvidence = (db: Sql, evidence: EvidenceStore): Promis
 export const createLiveSignal = (db: Sql, events: EventBus, ports: SignalPorts, evidence: EvidenceStore = createEvidence(db)): LiveSignal => {
   const signal = async (id: number): Promise<Signal> => {
     const r = await db.one("select * from signals where id = ?", id);
-    if (!r) throw new GtmError(`No signal ${id}.`, 404, "unknown_signal");
+    if (!r) throw new GtmError("That find is gone. Reload to see the current list.", 404, "unknown_signal");
     return toSignal(r);
   };
 

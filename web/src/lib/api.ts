@@ -91,7 +91,7 @@ const call = async <T,>(req: Promise<{ ok: boolean; status: number; json(): Prom
   if (detail) console.error(`Tract: ${detail}`);
   // The server's own words when it gave some; otherwise what happened and what to try.
   const said = d.success ? d.data.error : undefined;
-  const fallback = res.status >= 500 ? `Tract hit an error (${res.status}). Try again; if it keeps happening, restart \`tract\`.` : `Tract couldn't do that (${res.status}). Reload the page and try again.`;
+  const fallback = res.status >= 500 ? `Tract hit an error (${res.status}). Try again; if it keeps happening, restart Tract.` : `Tract couldn't do that (${res.status}). Reload the page and try again.`;
   throw new ApiError(said ?? fallback, (d.success ? d.data.code : undefined) ?? "unknown", detail);
 };
 

@@ -111,7 +111,7 @@ export const runChecks = (i: ChecksInput): GtmChecks => {
     failedKind("Bet");
   } else if (b.stage !== "killed") {
     if (!b.test?.pass) {
-      add({ id: "bet-stop", level: "fail", title: "The bet has no stop rule", detail: "Without a number that kills it, the test never ends." });
+      add({ id: "bet-stop", level: "fail", title: "The bet has no pass mark", detail: "Without a number that kills it, the test never ends." });
       failedKind("Bet");
     }
     if (!b.test?.by) {

@@ -91,6 +91,12 @@ export function CommandPalette({ open, onOpenChange, items: given, commands = []
     ran.current = true;
     close();
     (ask && i.ask ? i.ask : i.run)();
+    // A command that doesn't take focus somewhere itself (one that only shows a toast) leaves it
+    // where ⌘K was opened from, not on the page.
+    const from = opener.current;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (document.activeElement === document.body) stillThere(from)?.focus();
+    }));
   };
   const move = (d: number) => {
     if (!shown.length) return;

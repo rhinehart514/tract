@@ -123,7 +123,7 @@ describe("a bet that counts products with results", () => {
       { on: "2026-12-02", n: 1 },
       { on: "2026-12-05", n: 2 },
     ]);
-    expect(countWords(c as NonNullable<typeof c>)).toBe("2 products with results by ref");
+    expect(countWords(c as NonNullable<typeof c>)).toBe("2 products with results from your links");
   });
 
   it("adds new products to a count the person typed, and stays out of every other kind of bet", async () => {
@@ -149,7 +149,7 @@ describe("the bet counts itself from results", () => {
       { on: "2026-12-02", n: 2, from: "results", outcomes: [2, 3] },
       { on: "2026-12-05", n: 3, from: "results", outcomes: [4] },
     ]);
-    expect(countWords(c as NonNullable<typeof c>)).toBe("From 3 payments that came back by ref");
+    expect(countWords(c as NonNullable<typeof c>)).toBe("From 3 payments that came back from your links");
   });
 
   it("lets the count a person typed win on its day, and adds what came back after it", async () => {
@@ -287,7 +287,7 @@ describe("the loop, end to end on a copy of the fixture", () => {
     expect(got.outcomes).toHaveLength(4);
     // It went out today; the first result is dated Dec 4, so the line counts from there.
     expect(got.byAsset["kit-post"]?.line).toBe("12 visits · 2 sign-ups · $98 since Dec 4");
-    expect(got.bet).toMatchObject({ n: 2, from: "results", says: "From 2 payments that came back by ref" });
+    expect(got.bet).toMatchObject({ n: 2, from: "results", says: "From 2 payments that came back from your links" });
     expect(got.bet.tally.flatMap((t) => t.outcomes)).toHaveLength(2);
 
     // The app sees the same: the copy's line, the bet's count, the portfolio's pace.
@@ -295,7 +295,7 @@ describe("the loop, end to end on a copy of the fixture", () => {
     expect(ws.results["kit-post"]?.line).toBe(got.byAsset["kit-post"]?.line);
     expect(ws.betCount?.n).toBe(2);
     expect(ws.pages.find((p) => p.id === ws.page)?.bet?.n).toBe(2);
-    expect((await gtm.portfolio("2026-12-06")).find((r) => r.product === "alpha")?.counted).toEqual({ n: 2, says: "From 2 payments that came back by ref" });
+    expect((await gtm.portfolio("2026-12-06")).find((r) => r.product === "alpha")?.counted).toEqual({ n: 2, says: "From 2 payments that came back from your links" });
 
     // A person's +1 still works and wins today; tomorrow's payments add to it.
     await gtm.truth.setBet("alpha", { ...((await gtm.truth.offer("alpha")).bet as Bet), count: { n: 3, on: "2026-12-06" } });

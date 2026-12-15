@@ -65,7 +65,7 @@ export function BetLine({ tally, n, of, start, by, likely = null, checkpoint = n
   const ended = !by || by <= today;
   return (
     <div ref={box} className={className}>
-      <svg viewBox={`0 0 ${width} ${height}`} width="100%" height={height} className="block overflow-visible" aria-hidden="true">
+      <svg viewBox={`0 0 ${width} ${height}`} width="100%" height={height} className="block overflow-visible rtl:-scale-x-100" aria-hidden="true">
         <line x1={pad} y1={y(0)} x2={width - pad} y2={y(0)} className="stroke-border" strokeWidth={1} />
         {of && by && <line x1={pad} y1={y(0)} x2={x(by)} y2={y(of)} className="stroke-muted-foreground/35" strokeWidth={1.25} strokeDasharray="3 3" />}
         {likely && by && !ended && <polygon points={`${x(today)},${y(n)} ${x(by)},${y(likely[0])} ${x(by)},${y(likely[1])}`} className="fill-muted-foreground/10" />}
@@ -198,7 +198,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
     ? [{ id: "back", label: "Bring it back", sub: "Test it again from today", key: "B", run: () => call("testing", "Brought back.") }]
     : [
         { id: "scale", label: "Keep and scale", sub: "Make this the GTM you push", key: "K", run: () => call("scaling", "Passed the test.") },
-        { id: "longer", label: "Test longer", sub: "Add 14 days, same stop rule", key: "T", run: longer },
+        { id: "longer", label: "Test longer", sub: "Add 14 days, same pass mark", key: "T", run: longer },
         { id: "kill", label: "Kill it", sub: "Say why; the board stays as a record", key: "X", run: () => setKilling(true) },
       ];
   // The test is over short of its number: the stop rule says kill, so that's the one to press.
@@ -225,7 +225,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
   // A bet that counts itself (Tract's own results, a granted tool) stands at 0 instead.
   const self = countsItself(proposal, typed.binding);
   const sourceWords = auto ? `Counting ${auto.label.toLowerCase()} from ${auto.source}, live` : byRef ? byRef.says : bet.count?.on ? `You counted it ${monthDay(bet.count.on)}` : self ? "Counting itself. Nothing has come back yet" : proposal && !bet.binding ? "Or by hand:" : "Nothing counts it yet";
-  const stop = bet.test?.pass ? `Stop if fewer than ${bet.test.pass}${bet.test.by ? ` by ${monthDay(bet.test.by)}` : ""}.` : "No stop rule yet. Write one.";
+  const stop = bet.test?.pass ? `Passes at ${bet.test.pass}${bet.test.by ? ` by ${monthDay(bet.test.by)}` : ""}; fewer, and it stops.` : "No pass mark yet. Write one.";
   // Nothing has ever counted it: no number to lead with, no line to draw, no chance to give.
   const never = !dead && !auto && !byRef && !bet.count && !bet.tally?.length && !self;
   const lineShown = Boolean(of && bet.test?.by && !dead && !never);
@@ -480,7 +480,7 @@ function Binding({ bet, proposal, counted, busy, onSave }: { bet: Bet; proposal:
   if (counted && proposal.step) return null;
   const p = proposal.binding;
   const products = "products" in p.what;
-  const where = products ? "from every product's results by ref" : p.from === "you" ? "counted by hand" : p.from ? `from ${p.from}` : "from any tool that reports it";
+  const where = products ? "from every product's results, through your links" : p.from === "you" ? "counted by hand" : p.from ? `from ${p.from}` : "from any tool that reports it";
   // Nothing to accept: it already counts itself. Say how, and keep counting by hand one click away.
   if (countsItself(proposal))
     return (

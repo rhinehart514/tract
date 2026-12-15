@@ -151,7 +151,7 @@ describe("The Agent SDK runner", () => {
     await gtm.requests.cancel(r.id);
     await until(() => aborted);
     await new Promise((res) => setTimeout(res, 20));
-    await expect(gtm.requests.get(r.id)).rejects.toThrow(/No request/);
+    await expect(gtm.requests.get(r.id)).rejects.toThrow(/That ask is gone/);
   });
 
   it("denies any tool not on the list, whatever the model asks for, and says so in the steps", async () => {

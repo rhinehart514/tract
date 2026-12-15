@@ -44,7 +44,7 @@ export function AboveLine({ children, tone = "quiet", className }: { children: R
       transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
       exit={{ opacity: 0, transition: { duration: 0.12, ease: [0.23, 1, 0.32, 1] } }}
       role={tone === "error" ? "alert" : "status"}
-      className={cn("flex max-w-full min-w-0 items-center gap-1 self-start rounded-panel bg-background py-1 pr-1 pl-3.5 text-sm ring-1 ring-border", tone === "error" ? "text-destructive" : "text-muted-foreground", className)}
+      className={cn("flex max-w-full min-w-0 items-center gap-1 self-start rounded-panel bg-background py-1 pe-1 ps-3.5 text-sm ring-1 ring-border", tone === "error" ? "text-destructive" : "text-muted-foreground", className)}
     >
       {children}
     </motion.div>

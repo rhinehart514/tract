@@ -1031,7 +1031,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       items.push({ id: "call", kind: "call", title: `The test ended ${day(bet.test.by)}. Keep it or kill it?`, sub: bet.count || (await betCount(product, bet)) ? `${await countNow(product, bet)} so far${bet.test.pass ? `, against ${bet.test.pass}` : ""}.` : `Nothing counted${bet.test.pass ? ` against ${bet.test.pass}` : ""}.`, ref: null });
     if (!bet?.says) items.push({ id: "bet", kind: "bet", title: "Write the bet", sub: "", ref: null });
     // Words with no stop rule or no date are a draft: the test that decides it isn't set yet.
-    else if (!betWritten(bet)) items.push({ id: "bet", kind: "bet", title: "Finish the bet", sub: `Add ${betMissing(bet) ?? "the stop rule"}.`, ref: null });
+    else if (!betWritten(bet)) items.push({ id: "bet", kind: "bet", title: "Finish the bet", sub: `Add ${betMissing(bet) ?? "the pass mark"}.`, ref: null });
     // A bet under test that nothing has ever counted shows no line and no chance: count it once.
     else if (bet.stage === "testing" && bet.test?.by && bet.test.by >= today && !(await everCounted(product, bet))) {
       // Never a silent "not measured": the one smallest step that makes it countable, when there is one.
@@ -1676,7 +1676,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     branches: (product, today) => branchesFor(product, today),
     mergeBranch: async (product, id, why) => {
       const b = (await branchesFor(product)).find((x) => x.id === id);
-      if (!b) throw new GtmError(`No branch "${id}".`, 404, "no_page");
+      if (!b) throw new GtmError("That GTM is gone. Reload to see the current list.", 404, "no_page");
       if (!b.mergeable) throw new GtmError(b.main ? "Main can't be merged into itself." : b.merged ? `“${b.name}” is already merged.` : `Nobody has paid on “${b.name}” yet. A branch merges on a payment.`, 422, "not_mergeable");
       await truth.mergePage(product, id, localDay(), why);
       return branchesFor(product);

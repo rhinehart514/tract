@@ -144,4 +144,6 @@
   /* A ring-1 inside a button already sits inside the button's own edge: one line, not two. */
   button [class*="ring-1"] { outline: none; }
   :focus-visible { outline: 2px solid Highlight !important; outline-offset: 2px !important; }
+  /* What's picked (Today or Board, the open GTM, a pressed toggle) shows without its fill colour. */
+  [role="radio"][aria-checked="true"], [aria-pressed="true"], [aria-current="page"], [aria-selected="true"] { background: SelectedItem; color: SelectedItemText; forced-color-adjust: none; }
 }

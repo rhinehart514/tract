@@ -24,7 +24,8 @@ import { cn } from "@/lib/utils";
 export function PipelineStrip({ today, compact = false }: { today: Today; compact?: boolean }) {
   const c = today.counts;
   const stages: { label: string; n: number; of?: string; bar?: number; wait?: boolean }[] = [
-    { label: "Found", n: c.found, ...(c.want ? { of: `/ ${c.want}`, bar: c.found / c.want } : {}) },
+    // This GTM's own finds: the board's Market section counts main's too, so it can read higher.
+    { label: "Found by this GTM", n: c.found, ...(c.want ? { of: `/ ${c.want}`, bar: c.found / c.want } : {}) },
     { label: "Drafted", n: c.drafted, ...(c.found ? { bar: c.drafted / c.found } : {}) },
     { label: "Waiting on you", n: c.waiting, wait: c.waiting > 0 },
     { label: "Sent", n: c.sent },
@@ -32,7 +33,7 @@ export function PipelineStrip({ today, compact = false }: { today: Today; compac
     { label: "Paid", n: c.paid },
   ];
   return (
-    <section aria-label="Where this branch is" className={cn("flex shrink-0 items-stretch border-b border-border bg-background", compact ? "gap-x-4 gap-y-2 overflow-x-auto px-4 py-3" : "px-4 py-2.5")}>
+    <section aria-label="Where this GTM is" className={cn("flex shrink-0 items-stretch border-b border-border bg-background", compact ? "gap-x-4 gap-y-2 overflow-x-auto px-4 py-3" : "px-4 py-2.5")}>
       {stages.map((s, i) => (
         <div key={s.label} className={cn(compact ? "shrink-0" : "min-w-0 flex-1 px-3.5 py-1", !compact && i > 0 && "border-s border-border")}>
           <p className="flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
@@ -97,24 +98,33 @@ export function TodayView({ product, today, offer, narrow = false, onReload }: {
   const current = order.find((d) => d.id === at) ?? order[0] ?? null;
   const index = current ? order.indexOf(current) : -1;
   const ready = readyOf(today.drafts);
+  // After Skip or a yes, the next draft takes focus: the button you pressed is gone with its card.
+  const moved = useRef(false);
+  const deckRef = useRef<HTMLDivElement>(null);
   const next = () => {
     const n = order[index + 1] ?? order.find((d) => d.id !== current?.id) ?? null;
+    moved.current = true;
     setAt(n?.id ?? null);
   };
+  useEffect(() => {
+    if (!moved.current) return;
+    moved.current = false;
+    deckRef.current?.querySelector<HTMLElement>("article, [data-empty]")?.focus();
+  }, [current?.id]);
   const skip = () => {
     if (!current) return;
     setSkipped((s) => [...s.filter((x) => x !== current.id), current.id]);
     next();
   };
 
-  const deck = current ? (
+  const deck = <div ref={deckRef}>{current ? (
     <DraftCard key={current.id} product={product} draft={current} index={index} total={order.length} narrow={narrow} onSkip={skip} onDone={() => (next(), void onReload())} />
   ) : (
-    <div className="rounded-panel bg-background p-6 shadow-card">
+    <div data-empty tabIndex={-1} className="rounded-panel bg-background p-6 shadow-card outline-hidden focus-visible:ring-2 focus-visible:ring-selection">
       <p className="text-base font-medium">Nothing waits on you</p>
-      <p className="mt-1 text-sm text-muted-foreground">{today.runs ?? "This branch runs nothing by itself yet."}</p>
+      <p className="mt-1 text-sm text-muted-foreground">{today.runs ?? "This GTM runs nothing by itself yet."}</p>
     </div>
-  );
+  )}</div>;
 
   const blockers = today.blockers.length > 0 && <Blockers product={product} page={today.page} blockers={today.blockers} prediction={today.prediction} offer={offer} narrow={narrow} onDone={onReload} />;
 
@@ -149,7 +159,7 @@ export function TodayView({ product, today, offer, narrow = false, onReload }: {
           {blockers}
           {today.lately.length > 0 && (
             <section aria-label="Lately" className="rounded-panel bg-background p-4 shadow-card">
-              <p className="mb-2 text-sm font-medium">Lately</p>
+              <h2 className="mb-2 text-sm font-medium">Lately</h2>
               <ul className="space-y-1.5">
                 {today.lately.map((l) => (
                   <li key={l.at} className="flex items-baseline gap-2 text-sm">
@@ -205,7 +215,7 @@ function DraftCard({ product, draft: d, index, total, narrow, onSkip, onDone }: 
   };
   const out = () => {
     setBusy(true);
-    api.deliverAsset(product, d.id, "copied").then(() => (toast.show("Marked as out. Replies come back to this branch."), onDone()), fail);
+    api.deliverAsset(product, d.id, "copied").then(() => (toast.show("Marked as out. Replies come back to this GTM."), onDone()), fail);
   };
   const wrong = () =>
     holdDecision(
@@ -230,7 +240,7 @@ function DraftCard({ product, draft: d, index, total, narrow, onSkip, onDone }: 
 
   const off = quoteDiff(body, [d.quote]);
   return (
-    <article aria-label={`First touch ${index + 1} of ${total}`} className={cn("rounded-panel bg-background shadow-card", narrow ? "p-4" : "p-6")}>
+    <article tabIndex={-1} aria-label={`First touch ${index + 1} of ${total}`} className={cn("outline-hidden focus-visible:ring-2 focus-visible:ring-selection rounded-panel bg-background shadow-card", narrow ? "p-4" : "p-6")}>
       <header className="flex items-start gap-2 text-xs text-muted-foreground">
         <span className="min-w-0 flex-1 break-words">
           {[d.who, d.where, d.said && `found ${agoWords(d.said)}`].filter(Boolean).join(" · ")}
@@ -262,7 +272,7 @@ function DraftCard({ product, draft: d, index, total, narrow, onSkip, onDone }: 
         <div className="mt-5 space-y-2">
           <p className="text-sm">Their thread is open with your words copied. Paste and post it there. Did it go out?</p>
           <div className={cn("flex gap-2", narrow && "fixed inset-x-0 bottom-0 z-sheet border-t border-border bg-background px-4 pt-3 pb-6")}>
-            <Button className={cn(narrow && "flex-1")} onClick={out} disabled={busy}>
+            <Button aria-keyshortcuts="Enter" className={cn(narrow && "flex-1")} onClick={out} disabled={busy}>
               Yes, it's out {!narrow && <Kbd>↵</Kbd>}
             </Button>
             <Button className={cn(narrow && "flex-1")} variant="secondary" onClick={onDone}>
@@ -273,7 +283,7 @@ function DraftCard({ product, draft: d, index, total, narrow, onSkip, onDone }: 
       ) : held ? (
         <div className="mt-5 flex flex-wrap items-center gap-2">
           <p className="min-w-0 flex-1 text-sm text-muted-foreground">Can't go yet: {heldWords(held)}</p>
-          <Button variant="secondary" onClick={onSkip}>
+          <Button aria-keyshortcuts="S" variant="secondary" onClick={onSkip}>
             Skip {!narrow && <Kbd>S</Kbd>}
           </Button>
         </div>
@@ -290,16 +300,16 @@ function DraftCard({ product, draft: d, index, total, narrow, onSkip, onDone }: 
             </>
           ) : (
             <>
-              <Button onClick={yes} disabled={busy}>
+              <Button aria-keyshortcuts="Y" onClick={yes} disabled={busy}>
                 <ExternalLink /> Yes, copy and open {d.where || "their post"} <Kbd>Y</Kbd>
               </Button>
-              <Button variant="secondary" onClick={() => field.current?.focus()}>
+              <Button aria-keyshortcuts="E" variant="secondary" onClick={() => field.current?.focus()}>
                 Edit <Kbd>E</Kbd>
               </Button>
-              <Button variant="secondary" onClick={onSkip}>
+              <Button aria-keyshortcuts="S" variant="secondary" onClick={onSkip}>
                 Skip <Kbd>S</Kbd>
               </Button>
-              <Button variant="ghost" onClick={wrong}>
+              <Button aria-keyshortcuts="X" variant="ghost" onClick={wrong}>
                 Wrong person <Kbd>X</Kbd>
               </Button>
             </>
@@ -310,7 +320,8 @@ function DraftCard({ product, draft: d, index, total, narrow, onSkip, onDone }: 
   );
 }
 
-const Kbd = ({ children }: { children: string }) => <kbd className="ms-1 rounded-item px-1 font-sans text-xs opacity-70 ring-1 ring-current/30">{children}</kbd>;
+// The key hint is for the eye; the button carries it as aria-keyshortcuts, so its name stays its words.
+const Kbd = ({ children }: { children: string }) => <kbd aria-hidden="true" className="ms-1 rounded-item px-1 font-sans text-xs opacity-70 ring-1 ring-current/30">{children}</kbd>;
 
 // Their words over your reply: long ones cut at QUOTE_CUT with a way to the rest, and their post a
 // click away when it has a link.
@@ -362,7 +373,7 @@ const heldWords = (c: { id: string; label: string; value: string }) =>
 function Blockers({ product, page, blockers, prediction, offer, narrow, onDone }: { product: string; page: string; blockers: TodayBlocker[]; prediction: Today["prediction"]; offer: PageInfo["offer"] | null; narrow: boolean; onDone: () => Promise<unknown> }) {
   return (
     <section aria-label="Before these can go" className={cn("rounded-panel bg-background shadow-card", narrow ? "p-4" : "p-4")}>
-      <p className="mb-3 text-sm font-medium">Before these can go</p>
+      <h2 className="mb-3 text-sm font-medium">Before these can go</h2>
       <ol className="space-y-4">
         {blockers.map((b, i) => (
           <li key={b.kind === "rules" ? b.community : b.kind} className="flex gap-2.5">
@@ -438,7 +449,7 @@ function PredictionStep({ product, page, offer, drafts, first, onDone }: { produ
         />
       </Field>
       <div className="flex flex-wrap gap-2">
-        <Field label="Passes if" id={`${page}-pass`} className="min-w-40 flex-[3]">
+        <Field label="Passes at" id={`${page}-pass`} className="min-w-40 flex-[3]">
           <Input id={`${page}-pass`} value={pass} maxLength={200} placeholder="1 paying homeowner" onChange={(e) => setPass(e.target.value)} />
         </Field>
         <Field label="By" id={`${page}-by`} className="min-w-36 flex-[2]">
@@ -452,7 +463,7 @@ function PredictionStep({ product, page, offer, drafts, first, onDone }: { produ
       )}
       <div className="flex items-center justify-between">
         {frees(drafts)}
-        <Button size="sm" variant="secondary" type="submit" disabled={busy}>
+        <Button aria-keyshortcuts="Enter" size="sm" variant="secondary" type="submit" disabled={busy}>
           Keep it <Kbd>↵</Kbd>
         </Button>
       </div>
@@ -510,7 +521,7 @@ function RuleStep({ product, blocker: b, onDone }: { product: string; blocker: E
       <div className="flex items-center justify-between">
         {frees(b.drafts)}
         {quote.trim() && (
-          <Button size="sm" variant="secondary" type="submit" disabled={busy}>
+          <Button aria-keyshortcuts="Enter" size="sm" variant="secondary" type="submit" disabled={busy}>
             Record it <Kbd>↵</Kbd>
           </Button>
         )}

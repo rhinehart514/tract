@@ -393,7 +393,7 @@ test("Settings opens from the portfolio home, with a product's tools to pick", a
 });
 
 test("the GTM's name and the replay and checkpoint controls stay out of the way with one GTM", async ({ page }) => {
-  await expect(page.getByRole("button", { name: /^GTM:/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /GTMs$/ })).toHaveCount(0);
   await page.getByRole("button", { name: /^Activity/ }).click();
   await expect(page.getByRole("button", { name: "Replay today" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Checkpoints" })).toHaveCount(0);

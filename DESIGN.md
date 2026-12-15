@@ -37,6 +37,12 @@ translate). Focus is always drawn: fields and buttons get a 2px `ring` ring, row
 forced colours draw a real edge where a ring was and a 2px Highlight outline on focus. Single-letter shortcuts
 can be turned off in Settings; ⌘ shortcuts and Enter, Tab and Escape always work. Deleting a GTM is held with
 Undo in the toast, like every decision on what waits.
+Focus never falls onto the page: Tab from the top first offers "Skip to Claude"; Tab from a picked card goes to
+its toolbar, then the next card; Skip or a yes on Today puts focus on the next draft; ⌘K and Escape give focus
+back to where you were. Forced colours mark what's chosen (the open GTM, Today, a pressed tool) in SelectedItem.
+Popovers open below their button and never flip above it. A bet's number to reach is its "pass mark" ("Passes at
+10 kits sold by Feb 15; fewer, and it stops"), and results are counted "from your links", never "by ref". A blank
+GTM starts as "Untitled GTM".
 
 Radius by role, one rule (tokens in `styles.css`): what you can pick up or that floats is `panel`
 (18px: a card on the board, the bar, the editor, a panel above the bar); what sits inside one is `tile`

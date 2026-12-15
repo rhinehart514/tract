@@ -79,7 +79,7 @@ function TowardTarget({ r }: { r: PortfolioRow }) {
   const b = r.bet;
   const of = targetOf(b?.test?.pass);
   const n = countOf(r);
-  if (!b || b.stage === "killed" || !of || !b.test?.by) return <p className="text-xs text-muted-foreground">{b?.stage === "killed" ? "Killed" : !b ? "No bet yet" : "No stop rule yet"}</p>;
+  if (!b || b.stage === "killed" || !of || !b.test?.by) return <p className="text-xs text-muted-foreground">{b?.stage === "killed" ? "Killed" : !b ? "No bet yet" : "No pass mark yet"}</p>;
   return (
     <div className="space-y-1">
       {n === null ? (
@@ -107,13 +107,13 @@ function Measured({ m }: { m: PortfolioRow["measured"] }) {
       <span className="block h-1 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
         <span className="block h-full rounded-full bg-foreground/70" style={{ width: `${(m.n / m.of) * 100}%` }} />
       </span>
-      <p className={cn("text-xs tabular-nums", m.n ? "text-foreground" : "text-muted-foreground")}>{m.n ? `${m.n} of ${m.of} steps` : `None of ${m.of} steps`}</p>
+      <p className={cn("text-xs tabular-nums", m.n ? "text-foreground" : "text-muted-foreground")}>{m.n ? `${m.n} of ${plural(m.of, "step")}` : m.of === 1 ? "Its 1 step isn’t measured yet" : `None of ${m.of} steps`}</p>
     </div>
   );
 }
 
 const resultsOf = (r: PortfolioRow): { line: string; sub: string | null } =>
-  r.results ? { line: r.results, sub: r.pulled ? `Pulled ${monthDay(r.pulled)}` : "By ref" } : r.pulled ? { line: "Nothing came back", sub: `Pulled ${monthDay(r.pulled)}` } : { line: "Not pulled yet", sub: null };
+  r.results ? { line: r.results, sub: r.pulled ? `Pulled ${monthDay(r.pulled)}` : "From your links" } : r.pulled ? { line: "Nothing came back", sub: `Pulled ${monthDay(r.pulled)}` } : { line: "Not pulled yet", sub: null };
 
 export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings }: { products: ProductSummary[]; onOpen: (product: string, act?: string) => void; onStart: () => void; onSettings: () => void }) {
   const wide = useMedia("(min-width: 768px)");

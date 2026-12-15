@@ -106,5 +106,5 @@ export const betMissing = (bet: Pick<Bet, "says" | "test"> | null | undefined): 
   if (!bet?.says.trim()) return "what has to be true";
   const pass = Boolean(bet.test?.pass.trim());
   const by = Boolean(bet.test?.by);
-  return pass && by ? null : !pass && !by ? "the stop rule and its date" : !pass ? "the stop rule" : "the date you'll decide by";
+  return pass && by ? null : !pass && !by ? "the pass mark and its date" : !pass ? "the pass mark" : "the date you'll decide by";
 };

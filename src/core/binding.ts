@@ -420,7 +420,7 @@ export const proposeBinding = (bet: Pick<Bet, "primary" | "test">, ctx: { name: 
   const words = bindingFromWords(bet);
   const unit = unitOf(bet);
   if (!words) return unit ? { binding: { what: { kinds: ["other"] }, how: "total", from: "you", unit }, step: null, why: `No tool reports “${unit}”, so you count it by hand.` } : null;
-  if ("products" in words.what) return { binding: words, step: null, why: "Counted from every product's results by ref." };
+  if ("products" in words.what) return { binding: words, step: null, why: "Counted from every product's results, through your links." };
   const need: Need = words.how === "returning" ? "returning" : "event" in words.what ? "event" : (words.what.kinds[0] ?? "other");
   const r = READERS[need];
   const plural = midUnit(words.unit || unitOne(words));

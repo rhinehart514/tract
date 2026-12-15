@@ -14,7 +14,8 @@ export function PopoverContent({ className, title, hideTitle = false, children, 
   const popup = useRef<HTMLDivElement>(null);
   return (
     <PopoverPrimitive.Portal>
-      <PopoverPrimitive.Positioner sideOffset={8} align={align} side="bottom" collisionPadding={12} className="z-popover">
+      {/* Always under its trigger: a tall list scrolls inside (max-h below) rather than flipping to a side. */}
+      <PopoverPrimitive.Positioner sideOffset={8} align={align} side="bottom" collisionPadding={12} collisionAvoidance={{ fallbackAxisSide: "none" }} className="z-popover">
         <PopoverPrimitive.Popup
           // Something picked in it that opened somewhere else (an Inbox item in the right panel)
           // keeps focus there; only an Esc or a click away sends it back to the pill.

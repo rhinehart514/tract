@@ -48,8 +48,20 @@ const iconOf = (id: string): LucideIcon => ICONS[id] ?? (id.startsWith("wait:") 
 
 const sqlMs = (s: string) => Date.parse(s.includes("T") ? s : `${s.replace(" ", "T")}Z`);
 const DAY = 24 * 60 * 60 * 1000;
-// The agent's answer, without the "Proposed on branch x:" prefix older answers carry.
-const answerOf = (r: AgentRequest) => r.response.replace(/^Proposed on branch [a-z0-9-]+:\s*/, "");
+// The agent's answer, without the "Proposed on branch x:" prefix older answers carry. Answers from
+// before Claude was told never to show ids still say "signals 34, 37 and 43" and name setup
+// variables: those read as people and as the docs, the way new answers say them.
+const idList = /\bsignals? (\d+(?:,\s*\d+)*(?:,?\s+and\s+\d+)?)/g;
+const setupVars = /(?:(?!\.\s)[^\n])*?\bTRACT_[A-Z_]+(?:(?:,\s*|\s+and\s+)TRACT_[A-Z_]+)*\.?/;
+const answerOf = (r: AgentRequest) =>
+  r.response
+    .replace(/^Proposed on branch [a-z0-9-]+:\s*/, "")
+    .replace(idList, (_m, ids: string) => {
+      const n = ids.split(/,\s*|\s+and\s+/).filter(Boolean).length;
+      return n === 1 ? "one person" : `${n} people`;
+    })
+    .replace(setupVars, (m) => `${/^\s*/.exec(m)?.[0] ?? ""}${/reddit/i.test(m) ? "The Reddit setup steps in Tract's docs make it live." : "Tract's docs say how to set it up."}`)
+    .replace(/\bdraft (\d+(?:,\s*\d+)+,?\s+and\s+\d+)\b/g, (_m, ids: string) => `draft for ${ids.split(/,\s*|\s+and\s+/).length} people`);
 const whoOf = (agent: string) => (!agent || agent === "agent" || agent === "claude" ? "Claude" : agent);
 
 // What a run (or one change with no run) did to the board.
@@ -236,7 +248,9 @@ function Receipt({ did, arch, busy, onCard, onKeep, onUndo }: { did: Did; arch: 
   const label = (id: string) => arch.nodes.find((n) => n.id === id)?.label ?? null;
   const n = did.added.length + did.changed.length + did.removed.length + did.moved.length;
   const parts = [did.added.length && `added ${did.added.length}`, did.changed.length && `changed ${did.changed.length}`, did.removed.length && `removed ${did.removed.length}`, did.moved.length && `moved ${did.moved.length}`].filter(Boolean) as string[];
-  const said = parts.length ? `${parts.join(", ")} card${n === 1 ? "" : "s"}`.replace(/^./, (c) => c.toUpperCase()) : did.fallback;
+  // One kind of change: "Added 2 cards". Several: "3 cards: 2 added, 1 changed".
+  const one = parts.length === 1 ? parts[0] : null;
+  const said = !parts.length ? did.fallback : one ? `${one} card${n === 1 ? "" : "s"}`.replace(/^./, (c) => c.toUpperCase()) : `${n} cards: ${parts.map((p) => p.replace(/^(\w+) (\d+)$/, "$2 $1")).join(", ")}`;
   const shown = [...did.added, ...did.changed, ...did.moved].filter((id, i, all) => all.indexOf(id) === i && label(id));
   return (
     <div aria-label="What it changed" className="space-y-1.5">
@@ -345,6 +359,19 @@ export function Thread({
   const newestOpen = [...requests].filter((r) => r.status === "open").sort((a, b) => sqlMs(b.createdAt) - sqlMs(a.createdAt))[0]?.id;
   const pending = entries.some((e) => (e.kind === "ask" && e.run && !e.run.settled && e.run.changes.length > 0) || (e.kind === "run" && !e.run.settled && e.run.changes.length > 0) || (e.kind === "change" && !e.h.settled));
 
+  // Said to screen readers, once, when Claude starts on what you asked and when it finishes: the
+  // thread itself changes silently. What was already there when the thread opened isn't re-read.
+  const newest = [...requests].sort((a, b) => sqlMs(b.createdAt) - sqlMs(a.createdAt))[0];
+  const newestState = newest ? `${newest.id}:${newest.status}` : "";
+  const heard = useRef(newestState);
+  const [said, setSaid] = useState("");
+  useEffect(() => {
+    if (!newest || heard.current === newestState) return;
+    heard.current = newestState;
+    const first = answerOf(newest).split("\n").find((l) => l.trim()) ?? "";
+    setSaid(newest.status === "done" ? `Claude finished: ${first}` : newest.status === "failed" ? `Claude stopped: ${newest.response}` : newest.status === "running" ? "Claude is working on it." : "");
+  }, [newest, newestState]);
+
   // A thread reads from the bottom: open there, and follow what's new while you're near it.
   const box = useRef<HTMLDivElement>(null);
   const near = useRef(true);
@@ -423,6 +450,9 @@ export function Thread({
 
   return (
     <div ref={box} className="min-h-0 flex-1 overflow-y-auto">
+      <p role="status" className="sr-only">
+        {said}
+      </p>
       <div className="flex min-h-full flex-col justify-end gap-6 px-4 pt-4 pb-3">
         {waiting && <div className="-mx-4 -mb-2">{waiting}</div>}
         {pinned}

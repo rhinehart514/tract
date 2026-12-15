@@ -605,11 +605,12 @@ export function ProductView({
         return (
           <li key={f.id} className="space-y-1 rounded-tile px-3 py-2 ring-1 ring-border">
             <p className="text-sm text-foreground">{f.text}</p>
-            <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+            <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
               <span className={cn("size-1.5 shrink-0 rounded-full", dot)} aria-hidden="true" />
               <span className="shrink-0">{word}</span>
               {sinceLine(f) && <span className="shrink-0">· {sinceLine(f)}</span>}
-              {f.anchor?.raw && <span className="min-w-0 truncate font-mono text-xs">· {f.anchor.raw}</span>}
+              {/* The code that proves it, in full: on a narrow screen it takes its own line and wraps. */}
+              {f.anchor?.raw && <span className="min-w-[16ch] flex-1 font-mono text-xs break-all">· {f.anchor.raw}</span>}
             </p>
           </li>
         );
@@ -1056,7 +1057,7 @@ export function ProductView({
     { id: "talk", label: "Conversation", run: () => setPop("talk") },
     { id: "note", label: "New note", keys: "N", run: () => canvas.current?.place("note") },
     { id: "tidy", label: "Tidy into frames", run: () => canvas.current?.tidy() },
-    ...(ws.pages.length > 1 ? [{ id: "compare", label: "Compare branches", run: () => setComparing(true) }] : []),
+    ...(ws.pages.length > 1 ? [{ id: "compare", label: "Compare GTMs", run: () => setComparing(true) }] : []),
     { id: "history", label: "History: undo to any point", run: () => setHistoryOpen(true) },
     { id: "overview", label: "Overview: zoom out to each frame’s totals", keys: "⌘−", run: () => canvas.current?.overview() },
     { id: "ask", label: "Ask Claude about what’s selected", keys: "A", run: () => askAboutSelection() },
@@ -1146,9 +1147,10 @@ export function ProductView({
   };
 
   const trail = last && !settled && (
-    <AboveLine key="trail">
+    <AboveLine key="trail" className="flex-wrap">
       <Tooltip label={last.why || "Claude's last change"} disabled={!last.why}>
-        <span className="min-w-0 truncate">
+        {/* Wraps rather than cuts: you're asked to keep it, so it reads in full. */}
+        <span className="min-w-0 text-pretty">
           Claude {tally(last, ["added # cards", "changed # cards", "removed # cards"])|| "changed the board"}
         </span>
       </Tooltip>
@@ -1542,7 +1544,8 @@ export function ProductView({
         return {
           id: `card-${c.node.id}`,
           group: "Cards",
-          label: c.node.label,
+          // Someone's words read in curly quotes, as on their card.
+          label: /^["“]/.test(c.node.label) ? `“${unquote(c.node.label)}”` : c.node.label,
           meta: cardTag(c.node.kind) || undefined,
           terms: searchTerms(c.node),
           dot: a ? AREA_BG[a] : "bg-border",
@@ -2060,7 +2063,7 @@ export function ProductView({
     if (zoomedOut && prod.frames?.length) return pick("far", "Zoom in for cards");
     if (selection.length > 1) return pick("multi", "A asks Claude · F frames");
     if (selection.length === 1) return pick("select", "A asks Claude · double-click edits");
-    if ((prod.frames ?? []).length > 1 && prod.nodes.length > 8) return pick("overview", "⌘ − for totals");
+    if ((prod.frames ?? []).length > 1 && prod.nodes.length > 8) return pick("overview", "Zoom out (⌘ −) for totals");
     return pick("start", "⌘K finds anything · ? keys");
   })();
 
@@ -2221,7 +2224,9 @@ export function ProductView({
     if (busy || editingBet) return [];
     const out: Suggestion[] = [];
     // An empty board offers its draft on the canvas itself, so it isn't offered twice.
-    if (!betWritten(bet)) out.push({ id: "bet", label: bet?.says ? "Finish the bet" : "Write the bet" });
+    // A branch's bet is its prediction, as Today calls it.
+    const betWord = ws.page !== mainId ? "prediction" : "bet";
+    if (!betWritten(bet)) out.push({ id: "bet", label: bet?.says ? `Finish the ${betWord}` : `Write the ${betWord}` });
     if (!empty) {
       out.push({ id: "next", label: NEXT_ASKED });
       out.push({ id: "think", label: THINK_ASKED });
@@ -2293,6 +2298,10 @@ export function ProductView({
         {/* The top bar, after pen.dev: which product and GTM with its numbers beside it, the view, and
             one pill for everything that needs a look. The GTMs and the file open from the GTM's name. */}
         <h1 className="sr-only">{productName}</h1>
+        {/* The first Tab stop: past the board's cards straight to the ask box. Hidden until focused. */}
+        <button type="button" onClick={() => document.getElementById(BAR_INPUT)?.focus()} className="sr-only focus-visible:not-sr-only focus-visible:fixed focus-visible:top-2 focus-visible:left-2 focus-visible:z-toast focus-visible:rounded-full focus-visible:bg-foreground focus-visible:px-3 focus-visible:py-1.5 focus-visible:text-sm focus-visible:text-background">
+          Skip to Claude
+        </button>
         <header className="grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 border-b border-border bg-background ps-2 pe-3 xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
           <div className="flex min-w-0 items-center gap-1 overflow-hidden">
             {switcher}
@@ -2323,9 +2332,11 @@ export function ProductView({
               </button>
             ))}
             <Popover open={gtmOpen} onOpenChange={setGtmOpen}>
-              <PopoverTrigger aria-label={`GTM: ${gtmName}`} className="flex h-7 shrink-0 items-center gap-1 rounded-full px-2 text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection data-popup-open:bg-muted">
+              <PopoverTrigger className="flex h-7 shrink-0 items-center gap-1 rounded-full px-2 text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection data-popup-open:bg-muted">
                 {folded > 0 && <span className="hidden whitespace-nowrap xl:inline">{folded} more</span>}
                 {folded + narrowHidden > 0 && <span className="whitespace-nowrap xl:hidden">{folded + narrowHidden} more</span>}
+                {/* Its name starts with what it shows ("1 more"), so voice control can say it. */}
+                <span className="sr-only">{folded + narrowHidden > 0 ? " GTMs" : "GTMs"}</span>
                 <ChevronDown className="size-3.5" aria-hidden="true" />
               </PopoverTrigger>
               <PopoverContent title="GTMs" hideTitle align="start" className="w-72">

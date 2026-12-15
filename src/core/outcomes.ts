@@ -284,7 +284,7 @@ export const countWords = (c: BetCount): string => {
   const kind = c.measure.kind;
   const what = (n: number) => (c.measure.money ? (n === 1 ? "1 payment" : `${n} payments`) : kind === "product" ? (n === 1 ? "1 product with a result" : `${n} products with results`) : kindWords(kind, n));
   const typedAt = [...c.tally].reverse().find((s) => s.from === "you");
-  if (!typedAt) return kind === "product" ? `${what(c.since)} by ref` : `From ${what(c.since)} that came back by ref`;
+  if (!typedAt) return kind === "product" ? `${what(c.since)} from your links` : `From ${what(c.since)} that came back from your links`;
   return c.since ? `You counted ${typedAt.n} ${dayWords(typedAt.on)}, + ${what(c.since)} since` : `You counted it ${dayWords(typedAt.on)}`;
 };
 

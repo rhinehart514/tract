@@ -333,7 +333,7 @@ describe("Live Signal", () => {
     for (let i = 0; i < 3; i++) ids.push((await gtm.signal.addSignal({ product: "alpha", title: "x", sourceUrl: `https://e.example/d${(n += 1)}` })).signal.id);
     const [a = 0, b = 0, c = 0] = ids;
     // One bad id: nothing is written, not even for the good ones before it.
-    await expect(gtm.signal.dismiss([a, b, 999_999], "Not our buyer")).rejects.toThrow(/No signal 999999/);
+    await expect(gtm.signal.dismiss([a, b, 999_999], "Not our buyer")).rejects.toThrow(/That find is gone/);
     expect((await gtm.signal.signal(a)).status).toBe("open");
     expect(await gtm.store.all("select * from clicks where action = 'dismiss'")).toHaveLength(0);
     // The same signals twice, and one id repeated in a call: still two signals.

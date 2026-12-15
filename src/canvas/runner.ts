@@ -695,13 +695,13 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
         if (m.subtype === "error_max_turns") return { output: null, error: "It ran out of turns before finishing.", ...spent };
         if (m.subtype === "error_max_structured_output_retries") return { output: null, error: "It couldn't put its answer in the expected shape.", ...spent };
         const said = m.subtype === "success" ? m.result : m.errors.join(" ");
-        return { output: null, error: why("", said, m.subtype), ...spent };
+        return { output: null, error: why("", said), ...spent };
       }
-      return { output: null, error: timedOut ? "The agent took too long and was stopped." : abort.signal.aborted ? "Stopped." : why("", "", "no result"), costUsd: null, durationMs: Date.now() - began, model };
+      return { output: null, error: timedOut ? "The agent took too long and was stopped." : abort.signal.aborted ? "Stopped." : why("", ""), costUsd: null, durationMs: Date.now() - began, model };
     } catch (e) {
       if (timedOut) return { output: null, error: "The agent took too long and was stopped.", costUsd: null, durationMs: Date.now() - began, model };
       if (abort.signal.aborted) return { output: null, error: "Stopped.", costUsd: null, durationMs: Date.now() - began, model };
-      return { output: null, error: why(e instanceof Error ? e.message : String(e), "", "error"), costUsd: null, durationMs: Date.now() - began, model };
+      return { output: null, error: why(e instanceof Error ? e.message : String(e), ""), costUsd: null, durationMs: Date.now() - began, model };
     } finally {
       clearTimeout(timer);
     }
@@ -960,12 +960,12 @@ const notesFor = (dir: string): string => {
 
 // Why an agent run failed, in a line a person can act on: what it said last, else what usually
 // causes that exit, never just a number.
-export const why = (stderr: string, said: string, code: number | string | null): string => {
+export const why = (stderr: string, said: string): string => {
   const last = stderr.trim().split("\n").filter((l) => l.trim()).pop()?.trim() ?? "";
   const line = last || said.trim();
-  if (/api key|unauthori[sz]ed|401|log ?in|authenticat/i.test(line)) return `Claude Code isn't signed in: ${line.slice(0, 200)} Run \`claude\` in a terminal to sign in, then try again.`;
-  if (/credit|quota|rate.?limit|429|overloaded|529/i.test(line)) return `Claude is out of usage or busy: ${line.slice(0, 200)}`;
-  if (/ENOENT|not found|command not found/i.test(line)) return `Claude Code wasn't found: ${line.slice(0, 200)} Run \`tract doctor\`.`;
+  if (/api key|unauthori[sz]ed|401|log ?in|authenticat/i.test(line)) return `Claude Code isn't signed in: ${line.slice(0, 200)} Run claude in a terminal to sign in, then try again.`;
+  if (/credit|quota|rate.?limit|429|overloaded|529/i.test(line)) return `Claude is out of usage or busy: ${line.slice(0, 200)} Try again later.`;
+  if (/ENOENT|not found|command not found/i.test(line)) return `Claude Code wasn't found: ${line.slice(0, 200)} Run tract doctor in a terminal.`;
   if (line) return line.slice(0, 300);
-  return `The agent stopped (exit ${code}) without saying why. Run \`tract doctor\` to check Claude Code and the MCP.`;
+  return "Claude stopped without saying why. Try again. If it stops again, run tract doctor in a terminal.";
 };

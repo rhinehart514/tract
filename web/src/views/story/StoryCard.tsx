@@ -69,7 +69,7 @@ export function SignalLine({ node, ws, proofs }: { node: ArchNode; ws: Workspace
   if (s.kind === "number")
     return (
       <span className="flex flex-wrap items-baseline gap-x-1.5 text-xs text-foreground">
-        <span className="text-xl leading-tight font-medium tracking-tight tabular-nums">{amount(s.r.value)}</span>
+        <span className="text-2xl leading-tight font-medium tracking-tight tabular-nums">{amount(s.r.value)}</span>
         <span>{s.r.label.toLowerCase()}</span>
         <span className="text-muted-foreground">· {s.r.period}</span>
         <Trend r={s.r} className="text-xs" />

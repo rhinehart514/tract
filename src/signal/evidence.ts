@@ -59,7 +59,7 @@ export const createEvidence = (db: Sql): EvidenceStore => {
   };
   const get = async (id: number): Promise<Evidence> => {
     const e = await find(id);
-    if (!e) throw new GtmError(`No evidence ${id}.`, 404, "unknown_evidence");
+    if (!e) throw new GtmError("That quote is gone. Reload to see the current list.", 404, "unknown_evidence");
     return e;
   };
 

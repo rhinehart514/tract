@@ -440,15 +440,16 @@ export function FreeCanvas({
     return { x: x + dx, y: y + dy, w: wOf(it), h: heights[it.id] ?? 72 };
   };
 
-  // Fit a set of cards in view, never zooming past 100%.
+  // Fit a set of cards in view, never zooming past 100%. With `withFrames`, the frames' top and left
+  // edges count too, so a section's name never opens under the top bar or past the left edge; the
+  // zoom is still set by the cards, so the board opens readable rather than shrunk to its frames.
   const fitTo = useCallback(
-    (list: FreeItem[], instant = false) => {
+    (list: FreeItem[], instant = false, withFrames = false) => {
       const el = box.current;
       if (!el || !list.length) return;
-      const xs = list.map((i) => i.at[0]);
-      const ys = list.map((i) => i.at[1]);
-      const x0 = Math.min(...xs);
-      const y0 = Math.min(...ys);
+      const near = withFrames ? frames.filter((f) => list.some((i) => i.at[0] >= f.at[0] && i.at[1] >= f.at[1] && i.at[0] <= f.at[0] + f.size[0] && i.at[1] <= f.at[1] + f.size[1])) : [];
+      const x0 = Math.min(...list.map((i) => i.at[0]), ...near.map((f) => f.at[0]));
+      const y0 = Math.min(...list.map((i) => i.at[1]), ...near.map((f) => f.at[1]));
       const x1 = Math.max(...list.map((i) => i.at[0] + wOf(i)));
       const y1 = Math.max(...list.map((i) => i.at[1] + (heights[i.id] ?? 120)));
       const w = el.clientWidth;
@@ -462,7 +463,7 @@ export function FreeCanvas({
       const k = clampK(Math.max(floor, Math.min(1, (w - 96) / (x1 - x0), room / (y1 - y0))));
       goTo({ k, x: Math.max(24, (w - (x1 - x0) * k) / 2) - x0 * k, y: top + Math.max(0, (room - (y1 - y0) * k) / 2) - y0 * k }, instant);
     },
-    [heights, goTo, barRoom, fitTop, frames.length],
+    [heights, goTo, barRoom, fitTop, frames],
   );
   // Tidy: the board as a bento (core/layout.ts). A card already inside a section's region stays in
   // that section, whatever its kind; the rest go where their kind belongs. Each region is a loose
@@ -527,7 +528,7 @@ export function FreeCanvas({
     const k = clampK(Math.min(FAR - 0.05, (el.clientWidth - 96) / (x1 - x0), (el.clientHeight - 200) / (y1 - y0)));
     goTo({ k, x: (el.clientWidth - (x1 - x0) * k) / 2 - x0 * k, y: Math.max(80, (el.clientHeight - (y1 - y0) * k) / 2) - y0 * k });
   };
-  useImperativeHandle(handle, () => ({ tidy, fit: () => fitTo(items), place: (kind) => setTool({ t: "place", kind }), frame: frameSelection, focus: focusCard, overview, zoom: () => viewNow.current.k, renameFrame: (id) => setRenaming(id), link: (from) => {
+  useImperativeHandle(handle, () => ({ tidy, fit: () => fitTo(items, false, true), place: (kind) => setTool({ t: "place", kind }), frame: frameSelection, focus: focusCard, overview, zoom: () => viewNow.current.k, renameFrame: (id) => setRenaming(id), link: (from) => {
     if (!editable || !items.some((i) => i.id === from)) return false;
     setLinkFrom(from);
     return true;
@@ -581,7 +582,7 @@ export function FreeCanvas({
     fitted.current = fitKey;
     const it = focus ? items.find((i) => i.id === focus.id) : undefined;
     if (it) goTo({ k: 1, x: el.clientWidth / 2 - it.at[0] - wOf(it) / 2, y: el.clientHeight / 3 - it.at[1] }, true);
-    else fitTo(items, true);
+    else fitTo(items, true, true);
   }, [fitKey, items, focus, fitTo, goTo]);
 
   // Cards that move without your hand (Tidy, Claude's board) glide; their links fade out for
@@ -763,7 +764,7 @@ export function FreeCanvas({
         zoomBy(1 / 1.2);
       } else if (mod) return;
       // From the keyboard, fit lands at once; the fit button eases.
-      else if (e.shiftKey && e.code === "Digit1") fitTo(items, true);
+      else if (e.shiftKey && e.code === "Digit1") fitTo(items, true, true);
       else if (e.shiftKey && e.code === "Digit2") fitTo(items.filter((i) => sel.has(i.id)), true);
       else if (k === "v") setTool({ t: "move" });
       else if (k === "h") setTool({ t: "hand" });
@@ -1066,7 +1067,7 @@ export function FreeCanvas({
           </Toolbar.Button>
         </Tooltip>
         <MenuContent side="top" align="start">
-          <MenuItem onClick={() => fitTo(items)}>
+          <MenuItem onClick={() => fitTo(items, false, true)}>
             Fit everything <kbd className="ml-auto font-sans text-xs text-muted-foreground">⇧1</kbd>
           </MenuItem>
           <MenuItem disabled={!selected.length} onClick={() => fitTo(items.filter((i) => sel.has(i.id)))}>
@@ -1160,6 +1161,35 @@ export function FreeCanvas({
           }
         }}
         onKeyDownCapture={(e) => {
+          // Tab from the selected card goes to its toolbar (Ask Claude, Follow…), which is drawn after
+          // every card; Tab past the toolbar's last button comes back to the card after it.
+          if (e.key === "Tab" && !e.altKey && !e.metaKey && !e.ctrlKey) {
+            const t = e.target as HTMLElement;
+            const bar = box.current?.querySelector<HTMLElement>("[data-bar]");
+            const inBar = bar?.contains(t);
+            const here = t.closest<HTMLElement>("[data-card]");
+            const stops = (el: Element | null | undefined) => [...(el?.querySelectorAll<HTMLElement>("button:not([disabled]), [href], input, [tabindex]:not([tabindex='-1'])") ?? [])];
+            if (bar && !e.shiftKey && here && here.dataset.card === selected[selected.length - 1] && !t.closest("[data-port]")) {
+              const first = stops(bar)[0];
+              if (first) {
+                e.preventDefault();
+                first.focus();
+                return;
+              }
+            }
+            if (bar && inBar) {
+              const list = stops(bar);
+              const card = box.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(selected[selected.length - 1] ?? "")}"]`);
+              const cards = [...(box.current?.querySelectorAll<HTMLElement>("[data-card]") ?? [])];
+              const after = card ? cards[cards.indexOf(card) + 1] : undefined;
+              const target = e.shiftKey ? (t === list[0] ? stops(card)[0] : null) : t === list[list.length - 1] ? stops(after)[0] : null;
+              if (target) {
+                e.preventDefault();
+                target.focus();
+                return;
+              }
+            }
+          }
           // Picking the other end of a link from the keyboard: Enter or Space on a card ends it there.
           if (!linkFrom || (e.key !== "Enter" && e.key !== " ")) return;
           const t = e.target as HTMLElement;
@@ -1270,7 +1300,7 @@ export function FreeCanvas({
                         className="pointer-events-none absolute origin-bottom-left text-xs font-medium whitespace-nowrap text-muted-foreground"
                         style={{ left: gp.x - f.at[0], top: gp.y - f.at[1] - 6, transform: `translateY(-100%) scale(${ls})` }}
                       >
-                        {title} <span className="font-normal tabular-nums opacity-70">{gp.n}</span>
+                        {title} <span className="font-normal tabular-nums">{gp.n}</span>
                       </span>
                     );
                     });
@@ -1604,7 +1634,7 @@ export function FreeCanvas({
                         onPin?.(it.id);
                       }}
                       aria-label={`${pins[it.id]} waiting on you about “${unquote(it.label)}”`}
-                      className="absolute -top-3 -right-3 z-raised grid size-7 place-items-center rounded-[14px_14px_14px_4px] bg-foreground text-xs font-semibold text-background shadow-card outline-none transition-transform duration-150 hover:scale-110 focus-visible:ring-2 focus-visible:ring-selection"
+                      className="absolute -top-3 -right-3 z-raised grid size-7 place-items-center rounded-[14px_14px_14px_4px] bg-foreground text-xs font-semibold text-background shadow-card outline-none transition-transform duration-150 [@media(hover:hover)]:hover:scale-110 focus-visible:ring-2 focus-visible:ring-selection"
                     >
                       {pins[it.id]}
                     </button>
@@ -1614,6 +1644,8 @@ export function FreeCanvas({
                       type="button"
                       data-inner
                       data-port
+                      // Out of the Tab order: each card would cost two stops. ⌘K "Link two cards" does it by keyboard.
+                      tabIndex={-1}
                       aria-label={`Link from “${unquote(it.label)}”`}
                       aria-pressed={linkFrom === it.id}
                       onPointerDown={(e) => onPortDown(e, it.id)}
@@ -1627,6 +1659,8 @@ export function FreeCanvas({
                         linkFrom === it.id ? "border-selection bg-selection opacity-100" : "border-muted-foreground/60",
                         on || linkFrom === it.id ? "opacity-100" : "opacity-0",
                       )}
+                      // Zoomed out, it keeps a size a finger or pointer can hit, like the check flags.
+                      style={{ transform: `scale(${1 / Math.max(view.k, 0.5)})` }}
                     />
                   </Tooltip>}
                 </CardShell>
@@ -1845,7 +1879,8 @@ function CompactFace({ label, figure, face, k, h, room, on, working = null }: { 
       className={cn(
         // Keyboard focus is on the card hidden under this face (its peer): the face shows the ring.
         "pointer-events-none absolute top-0 left-0 z-raised overflow-hidden bg-background shadow-card peer-has-[:focus-visible]:ring-2 peer-has-[:focus-visible]:ring-selection",
-        shape === "pill" ? "rounded-full" : shape === "bubble" ? "rounded-[14px_14px_14px_4px]" : shape === "statement" ? "rounded-item border-l-[3px] border-foreground" : "rounded-panel",
+        // A pill is a pill only while it's one line high; taller, its curve would cut its words.
+        shape === "pill" ? (h * k > 48 ? "rounded-panel" : "rounded-full") : shape === "bubble" ? "rounded-[14px_14px_14px_4px]" : shape === "statement" ? "rounded-item border-l-[3px] border-foreground" : "rounded-panel",
         on && "ring-2 ring-selection",
       )}
       // An agent working on it: a dashed outline in its colour (an outline, so overflow never clips it).

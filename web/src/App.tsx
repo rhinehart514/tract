@@ -136,6 +136,11 @@ export function App() {
     refresh();
   }, [reload, refresh]);
 
+  const productsNav = useRef<HTMLElement>(null);
+  // The product you're on stays in view in the scrolling row (a phone shows two or three tabs).
+  useEffect(() => {
+    productsNav.current?.querySelector("[aria-current=page]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [product, state?.products.length]);
   if (error && !state) return <ErrorState message={`Can't reach Tract: ${error}`} detail={detailOf(stateQuery.error)} onRetry={refresh} />;
 
   const productName = state?.products.find((p) => p.id === product)?.name ?? "";
@@ -155,7 +160,8 @@ export function App() {
   };
 
   const tabs = state && state.products.length > 0 && (
-    <nav aria-label="Products" className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
+    <div className="flex min-w-0 items-center gap-0.5">
+    <nav ref={productsNav} aria-label="Products" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
       <button
         type="button"
         onClick={goHome}
@@ -191,6 +197,8 @@ export function App() {
           )}
         </button>
       ))}
+    </nav>
+      {/* Outside the scrolling row: on a phone they'd sit past its edge. */}
       <Tooltip label="Start another product">
         <Button variant="ghost" size="icon" className="size-8 shrink-0 rounded-tile" aria-label="Start another product" onClick={() => setSheet("start")}>
           <Plus />
@@ -201,7 +209,7 @@ export function App() {
           <Settings />
         </Button>
       </Tooltip>
-    </nav>
+    </div>
   );
   // On wide screens the product is a menu: the others, with what waits in each, and the rest.
   const switcher = state && (

@@ -155,7 +155,7 @@ test("steps 3, 4, 6, 8, 9 and 12: fork, find a person, no first touch before the
 
     // Step 12, merge: in the app, Compare shows the branch ready to merge; the person merges it.
     await page.goto("/#/p/strelva");
-    await command(page, "Compare branches");
+    await command(page, "Compare GTMs");
     const compare = page.getByRole("dialog", { name: /^Compare main and/ });
     const card = compare.getByRole("region", { name: BRANCH });
     await expect(card.getByText("Tract would merge.")).toBeVisible();

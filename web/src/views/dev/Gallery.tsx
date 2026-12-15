@@ -131,7 +131,7 @@ export function Gallery() {
                 <Settings />
               </Button>
             </Tooltip>
-            <Button className="max-w-xs">
+            <Button className="max-w-full sm:max-w-xs">
               <span className="truncate">Ask Claude where the proof for “A change counts as done only when Strelva sees it live” went</span>
             </Button>
           </div>
@@ -285,12 +285,12 @@ export function Gallery() {
                 ["Empty", { node: { ...node("waitlist"), label: "New sign-up step", notes: undefined }, fresh: null }, false],
               ] as [string, Card, boolean][]
             ).map(([label, c, selected]) => (
-              <State key={label} label={label} className="w-[260px] space-y-2">
+              <State key={label} label={label} className="w-full max-w-[260px] space-y-2">
                 <StoryCard card={c} ws={ws} proofs={proofs.byNode.get(c.node.id) ?? []} lane={cardTag(c.node.kind)} selected={selected} onOpen={noop} />
               </State>
             ))}
           </div>
-          <State label="Copy under a card: draft, Claude suggests, empty, approved, out but untrue" className="w-[260px] space-y-1.5">
+          <State label="Copy under a card: draft, Claude suggests, empty, approved, out but untrue" className="w-full max-w-[260px] space-y-1.5">
             {assets.map((a) => (
               <AssetChip key={a.id} asset={a} open={a.id === "hero"} onOpen={noop} />
             ))}
@@ -313,7 +313,7 @@ export function Gallery() {
                 ["Group", { id: "s-group", kind: "audience", label: "Small agencies segment", status: "idea", shape: "container", area: "portfolio", notes: "14 cards" }],
               ] as [string, ArchNode][]
             ).map(([label, n]) => (
-              <State key={label} label={label} className="w-[260px] space-y-2">
+              <State key={label} label={label} className="w-full max-w-[260px] space-y-2">
                 <StoryCard card={{ node: n, fresh: null }} ws={ws} proofs={[]} lane="" selected={false} onOpen={noop} />
               </State>
             ))}

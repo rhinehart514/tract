@@ -34,7 +34,7 @@ const command = async (page: Page, name: string) => {
 const gtms = async (page: Page) => {
   const list = page.getByRole("region", { name: "GTMs" });
   if (await list.isVisible()) return list;
-  const menu = page.getByRole("button", { name: /^GTM:/ });
+  const menu = page.getByRole("button", { name: /GTMs$/ });
   if (await menu.isVisible()) await menu.click();
   else await command(page, "GTMs:");
   return list;
@@ -80,7 +80,7 @@ test("the bet: written in place, counted by hand, tested longer, killed with a r
   // (Its own save, a moment after the words: wait for it the same way.)
   await expect.poll(() => fileHas(/by: "?20(2[6-9]|3\d)-01-15/), { timeout: 8000 }).toBe(true);
   // A checkpoint on the way: fewer than 3 by Jan 5, stop early. The written bet shows as its card; open it to change it.
-  await page.getByRole("region", { name: /^The bet/ }).getByRole("button", { name: /Stop if fewer than/ }).click();
+  await page.getByRole("region", { name: /^The bet/ }).getByRole("button", { name: /fewer, and it stops/ }).click();
   await page.getByLabel("Checkpoint count").click();
   await page.keyboard.type("3");
   await page.getByLabel("Checkpoint date").click();
@@ -150,7 +150,7 @@ test("GTMs: a blank one named as it's made, compared, opened, and removed", asyn
   await expect(cardNamed(page, "Agency owners")).toHaveCount(0);
   await expect.poll(() => fileHas("name: Pest pros, packs of 40"), { timeout: 5000 }).toBe(true);
 
-  await command(page, "Compare branches");
+  await command(page, "Compare GTMs");
   const compare = page.getByRole("dialog", { name: /^Compare main and 1 branch/ });
   await expect(compare.getByRole("region")).toHaveCount(2);
   await compare.getByRole("region", { name: "Main" }).getByRole("button", { name: "Open" }).click();
@@ -542,7 +542,7 @@ test("results come back by ref: on the copy's chip, in the catch-up, and a pull 
     // The copy's chip says it in one quiet line; the bet counts the payments.
     await expect(page.getByRole("button", { name: /^Agency kit/ }).first()).toContainText("31 visits · $98");
     const bet = await openBet(page);
-    await expect(bet.getByText("From 2 payments that came back by ref")).toBeVisible();
+    await expect(bet.getByText("From 2 payments that came back from your links")).toBeVisible();
     await expect(bet.getByText("Not pulled yet")).toBeVisible();
     // No agent on this server: pulling says so instead of pretending.
     await bet.getByRole("button", { name: "Pull results now" }).click();

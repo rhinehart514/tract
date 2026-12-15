@@ -55,7 +55,7 @@ export function PagesList({ ws, onChanged, onError, onCompare, onOpened }: { ws:
               </MenuTrigger>
             </Tooltip>
             <MenuContent>
-              <MenuItem onClick={() => void api.addPage(ws.product, "New GTM", false).then((w) => {
+              <MenuItem onClick={() => void api.addPage(ws.product, "Untitled GTM", false).then((w) => {
                     onChanged();
                     setRenaming(w.page);
                   }, (e: Error) => onError(e.message))}>
