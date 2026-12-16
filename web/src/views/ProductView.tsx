@@ -16,6 +16,7 @@ import { hintLearned, hintUsed } from "@/lib/hints";
 import { Branches } from "./board/Branches";
 import { BOARD_LAYOUTS, BOARD_MODES, flowLayout, LAYOUT_LABEL, readPref, treeLayout, writePref, type BoardLayout, type BoardMode } from "@/lib/boardview";
 import { frameOf } from "@core/shapes.ts";
+import { blockedOf } from "@core/market.ts";
 import type { ContextTarget } from "@/components/signature/FreeCanvas";
 import { AddButton, AddCopy, CardEditor, EmptyBoard, NoteEditor } from "./board/parts";
 import { CardLook, InboxList, LayersList, PagesList } from "./board/Panels";
@@ -1469,20 +1470,7 @@ export function ProductView({
   const widgetY0 = cardYs.length ? Math.min(...cardYs) : 0;
   const WIDGET_Y = [0, 210, 400, 560, 700];
   // Drafts that can't go out yet, by the branch they're for, with the first reason (for the branches view).
-  const blockedByBranch = useMemo(() => {
-    const out: Record<string, { n: number; why: string }> = {};
-    const mainPage = ws.pages.some((p) => p.id === "main") ? "main" : (ws.pages[0]?.id ?? "main");
-    for (const c of ws.checks.checks) {
-      if (c.level !== "fail" || !c.asset) continue;
-      const a = ws.assets.find((x) => x.id === c.asset);
-      if (!a) continue;
-      const page = a.gtm && ws.pages.some((p) => p.id === a.gtm) ? a.gtm : mainPage;
-      const why = (c.detail.split(": ").slice(-1)[0] ?? c.detail).split(";")[0]?.trim() ?? "";
-      const was = out[page];
-      out[page] = { n: (was?.n ?? 0) + 1, why: was?.why || why };
-    }
-    return out;
-  }, [ws.checks, ws.assets, ws.pages]);
+  const blockedByBranch = useMemo(() => blockedOf(ws.checks.checks, ws.assets, ws.pages), [ws.checks, ws.assets, ws.pages]);
   // Flow and Tree place the same cards by rule, for this view only: nothing moves in the file.
   const arranged = useMemo(() => {
     if (layout === "flow") return { ...flowLayout(prod.nodes, prod.edges, sectionAt, COLUMNS.length, (c) => COLUMNS[c]?.title ?? ""), loose: [] as string[] };

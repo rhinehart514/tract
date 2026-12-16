@@ -147,3 +147,111 @@ test("the branches view: lanes from the file, a prediction written from its lane
   await expect(page.getByLabel("Your note: Written in Obsidian")).toBeVisible({ timeout: 10_000 });
   await page.waitForTimeout(2000);
 });
+
+// The same branches inline in a harness thread (T3 Code draws MCP Apps): get_branches over MCP, its
+// view in a sandboxed frame, spoken to the way a host does (src/mcp/branches-view.html). It reads only:
+// people open in place, and the app and the agent are each one click away.
+test.describe("inline in a harness thread", () => {
+  // Its own recording at a thread's width (the file's video is the app's, at desktop size).
+  const thread = (browser: import("@playwright/test").Browser) => browser.newContext({ viewport: { width: 760, height: 900 }, recordVideo: { dir: `${RUN_DIR}inline-video`, size: { width: 760, height: 900 } } });
+
+  const host = async (page: import("@playwright/test").Page, theme: "light" | "dark") => {
+    const gtm = await createGtm(await storeOf(), () => Promise.resolve([]));
+    let result: unknown;
+    try {
+      const tools = (buildServer(gtm) as unknown as { _registeredTools: Record<string, { handler: (a: unknown) => Promise<unknown> }> })._registeredTools;
+      result = await tools.get_branches?.handler({ product: P });
+    } finally {
+      await gtm.close();
+    }
+    const html = readFileSync(new URL("../src/mcp/branches-view.html", import.meta.url), "utf8");
+    const bg = theme === "dark" ? "#0f1012" : "#f5f6f8";
+    const ink = theme === "dark" ? "#d9dce1" : "#16181d";
+    await page.setContent(`<!doctype html><html><body style="margin:0;background:${bg};color:${ink};font:13px system-ui">
+      <div style="max-width:720px;margin:0 auto;padding:20px">
+        <p style="margin:0 0 6px">How are my branches doing?</p>
+        <p style="margin:0 0 10px;opacity:.6">tract · get_branches</p>
+        <iframe id="app" title="Tract branches" sandbox="allow-scripts" style="width:100%;height:120px;border:0;border-radius:14px;display:block"></iframe>
+      </div></body></html>`);
+    await page.evaluate(
+      ({ html, result, theme }) => {
+        const w = window as unknown as { host: { method: string; params: unknown }[] };
+        w.host = [];
+        (window as unknown as { raw: unknown[] }).raw = [];
+        const frame = document.getElementById("app") as HTMLIFrameElement;
+        const post = (m: unknown) => frame.contentWindow?.postMessage(m, "*");
+        window.addEventListener("message", (e) => {
+          if (e.source !== frame.contentWindow) return;
+          const m = e.data as { id?: number; method: string; params: Record<string, unknown> };
+          (window as unknown as { raw: unknown[] }).raw.push(m);
+          w.host.push({ method: m.method, params: m.params });
+          if (m.method === "ui/initialize") post({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: "2026-01-26", hostInfo: { name: "t3-code", version: "0" }, hostCapabilities: { openLinks: {}, message: {} }, hostContext: { theme, displayMode: "inline" } } });
+          else if (m.method === "ui/notifications/initialized") {
+            post({ jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: { product: "strelva" } } });
+            post({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: result });
+          } else if (m.method === "ui/notifications/size-changed") frame.style.height = `${String(m.params.height)}px`;
+          else if (m.id !== undefined) post({ jsonrpc: "2.0", id: m.id, result: {} });
+        });
+        frame.srcdoc = html;
+      },
+      { html, result, theme },
+    );
+    return page.frameLocator("#app");
+  };
+  const sent = (page: import("@playwright/test").Page, method: string) => page.evaluate((m) => (window as unknown as { host: { method: string; params: unknown }[] }).host.filter((x) => x.method === m).map((x) => x.params), method);
+
+  test("get_branches draws the branches in the thread: what waits first, each lane, its people, and a way to the app", async ({ browser }) => {
+    const ctx = await thread(browser);
+    const page = await ctx.newPage();
+    const app = await host(page, "dark");
+    // What waits on you first, then main and each branch as a lane.
+    await expect(app.getByRole("heading", { name: "Strelva" })).toBeVisible();
+    await expect(app.getByRole("list", { name: "What your branches need" })).toBeVisible();
+    await expect(app.getByRole("button", { name: /^Main: / })).toBeVisible();
+    const agencies = app.getByRole("button", { name: "Branch: Agencies at $49" });
+    await expect(agencies).toContainText("5Said it");
+    await expect(agencies).toContainText("1Told");
+    await expect(app.getByRole("button", { name: "Branch: Freelancers" })).toContainText("0 of 1 by 2027-01-31");
+    await expect(app.getByText(/No branch called yet|branch(es)? called: you predicted/)).toBeVisible();
+    await expect(app.getByText(/As of \d{4}-\d\d-\d\d \d\d:\d\d UTC/)).toBeVisible();
+    // The frame grows to the page: the host was told its height.
+    await expect.poll(async () => (await sent(page, "ui/notifications/size-changed")).length).toBeGreaterThan(0);
+    await page.waitForTimeout(1500);
+
+    // Open a lane: who is on it, at which stage, in their own words, and where they said it.
+    await expect(agencies).toHaveAttribute("aria-expanded", "false");
+    await agencies.click();
+    await expect(agencies).toHaveAttribute("aria-expanded", "true");
+    await expect(app.getByText("“Clients approve in Slack, in email, in calls. I lose track of what they said yes to”")).toBeVisible();
+    await expect(app.getByText("Rhea Lund")).toBeVisible();
+    await page.waitForTimeout(1500);
+    await app.getByRole("button", { name: "Where they said it" }).first().click();
+    await expect.poll(async () => JSON.stringify(await sent(page, "ui/open-link"))).toContain("https://");
+
+    // Kill and merge are the person's, in Tract: the view opens the app, never acts.
+    await app.locator("section.lane").filter({ hasText: "Agencies at $49" }).getByRole("button", { name: "Open in Tract" }).click();
+    await expect.poll(async () => JSON.stringify(await sent(page, "ui/open-link"))).toMatch(/#\/p\/strelva"/);
+    await app.getByRole("button", { name: "Ask about it" }).click();
+    await expect.poll(async () => JSON.stringify(await sent(page, "ui/message"))).toContain("Agencies at $49");
+    expect(await sent(page, "tools/call")).toEqual([]);
+    // Everything the view said to its host, kept for checking against the MCP Apps schema.
+    writeFileSync(`${RUN_DIR}inline-messages.json`, JSON.stringify(await page.evaluate(() => (window as unknown as { raw: unknown[] }).raw), null, 1));
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: `${RUN_DIR}inline-dark.png`, fullPage: true });
+    await ctx.close();
+  });
+
+  test("in a light thread, and on a phone", async ({ browser }) => {
+    const ctx = await thread(browser);
+    const page = await ctx.newPage();
+    const app = await host(page, "light");
+    await expect(app.getByRole("button", { name: "Branch: Agencies at $49" })).toBeVisible();
+    await page.screenshot({ path: `${RUN_DIR}inline-light.png`, fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(300);
+    await app.getByRole("button", { name: "Branch: Agencies at $49" }).click();
+    await expect(app.getByText("Omar Haddad")).toBeVisible();
+    await page.screenshot({ path: `${RUN_DIR}inline-phone.png`, fullPage: true });
+    await ctx.close();
+  });
+});

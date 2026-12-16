@@ -17,6 +17,7 @@ import { agentName, diffBoards, sayDiff } from "../canvas/activity.ts";
 import { registerChannelTools } from "./channels.ts";
 import { registerPortfolioTools } from "./portfolio.ts";
 import { registerEvidenceTools } from "./evidence.ts";
+import { registerMarketTools } from "./market.ts";
 import { UNTRUSTED_NOTE } from "../core/evidence.ts";
 import { themeKey } from "../core/ship.ts";
 import { GtmError } from "../shared/errors.ts";
@@ -100,6 +101,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
 
   registerChannelTools(server);
   registerEvidenceTools(server, gtm, people);
+  registerMarketTools(server, gtm, people);
   registerOutcomeTools(server, gtm, (agent) => who(agent));
   registerCommunityTools(server, gtm, (agent) => who(agent));
   registerRelationshipTools(server, gtm, people);
@@ -332,22 +334,6 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     async ({ product }) => {
       const s = await gtm.shipped(product);
       return text({ count: s.commits.length, commits: s.commits.map((c) => ({ sha: c.sha, title: c.subject, on: c.at.slice(0, 10), body: c.body, files: c.more ? [...c.files, `…and ${c.more} more`] : c.files })), ...(s.problem ? { problem: s.problem } : {}) });
-    },
-  );
-
-  server.registerTool(
-    "get_branches",
-    {
-      title: "Read main and its branches",
-      description:
-        "Tract is git for your market: main is what's proven (the product's offer), and each other GTM is a branch, a bet on a buyer, a promise and a path with a prediction the person writes. Read-only. Each branch has its people (how many reached asked, told, tried, paid), what came back by its refs, its prediction against that, and what Tract would recommend: keep, kill or merge. Only the person kills or merges. To start a branch, branch_from_main with the one thing it changes (buyer, promise or price) and who to look for.",
-      inputSchema: z.object({ product: z.string() }),
-    },
-    async ({ product }) => {
-      const bs = await gtm.branches(product);
-      return text({
-        branches: bs.map((b) => ({ id: b.id, name: b.name, main: b.main, open: b.open, status: b.status, promise: b.offer.promise, price: b.offer.price, buyers: b.offer.audiences.map((a) => a.who), prediction: b.prediction, people: b.people, stages: b.stages, results: b.results, n: b.n, since: b.since, verdict: b.verdict.says, directional: b.verdict.directional, mergeable: b.mergeable, recommend: b.recommend })),
-      });
     },
   );
 

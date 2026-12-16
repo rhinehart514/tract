@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tract: main and its branches</title>
+<!--
+  The branches view a harness draws inline, beside get_branches (MCP Apps, ui://tract/branches.html).
+  It only reads: everything it shows comes from the tool's result. Kill, merge, approve and send stay in
+  the Tract app, because a click in here reaches Tract as a tool call nobody can tell from the agent's.
+  Plain script, no network: the host's sandbox allows nothing else.
+-->
+<style>
+  :root {
+    --bg: var(--color-background-primary, #fff);
+    --sunk: var(--color-background-secondary, #f7f8fa);
+    --hover: var(--color-background-tertiary, #f0f1f4);
+    --ink: var(--color-text-primary, #16181d);
+    --soft: var(--color-text-secondary, #6b7079);
+    --faint: var(--color-text-tertiary, #9aa0a9);
+    --line: var(--color-border-primary, #e3e5e9);
+    --ok: #4f8a64; --warn: #b5842f; --bad: #b4574f; --wait: #8a8f98; --sel: #3d7bf7;
+    --flow: #3d7bf7;
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    --bg: var(--color-background-primary, #16171a);
+    --sunk: var(--color-background-secondary, #1d1f23);
+    --hover: var(--color-background-tertiary, #25272c);
+    --ink: var(--color-text-primary, #eceef1);
+    --soft: var(--color-text-secondary, #a2a7b0);
+    --faint: var(--color-text-tertiary, #6f747d);
+    --line: var(--color-border-primary, #2c2f35);
+    --ok: #74b18a; --warn: #d4a659; --bad: #d47d75; --wait: #8a8f98; --flow: #6f9cf9;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); }
+  body { font: 13px/1.45 var(--font-sans, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif); padding: 14px; }
+  button { font: inherit; color: inherit; }
+  .num { font-variant-numeric: tabular-nums; }
+  .top { display: flex; align-items: flex-start; gap: 12px; }
+  .top h1 { font-size: 15px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+  .top .says { color: var(--soft); margin-top: 2px; }
+  .top .grow { flex: 1; min-width: 0; }
+  .pill { border: 1px solid var(--line); background: var(--bg); border-radius: 999px; padding: 4px 11px; cursor: pointer; white-space: nowrap; }
+  .pill:hover { background: var(--hover); }
+  .pill.solid { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .pill.solid:hover { opacity: .88; }
+  .pill:focus-visible, .lane-head:focus-visible, .link:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; }
+  .waiting { margin: 12px 0 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  .waiting li { border-top: 1px solid var(--line); }
+  .decision { display: flex; gap: 9px; align-items: baseline; padding: 7px 12px; width: 100%; text-align: left; background: none; border: 0; cursor: pointer; }
+  .decision:hover { background: var(--hover); }
+  .decision:focus-visible { outline: 2px solid var(--sel); outline-offset: -2px; }
+  .waiting li:first-child { border-top: 0; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; transform: translateY(-1px); }
+  .t-act { background: var(--bad); } .t-warn { background: var(--warn); } .t-wait { background: var(--wait); }
+  .t-ahead { background: var(--ok); } .t-behind { background: var(--bad); } .t-early, .t-none, .t-done { background: var(--wait); }
+  .cal { color: var(--soft); margin: 8px 2px 0; }
+  .lanes { margin-top: 12px; display: grid; gap: 8px; }
+  .lane { border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
+  .lane.main { background: var(--sunk); }
+  .lane-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; padding: 10px 12px; cursor: pointer; border: 0; background: none; width: 100%; text-align: left; border-radius: 14px; }
+  .lane-head:hover { background: var(--hover); }
+  .name { font-weight: 600; display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .name span.n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip { font-weight: 400; font-size: 11px; color: var(--soft); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; }
+  .verdict { color: var(--soft); display: flex; gap: 7px; align-items: baseline; grid-column: 1; }
+  .promise { color: var(--faint); grid-column: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chart { grid-row: 1 / span 3; grid-column: 2; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; color: var(--soft); font-size: 11px; }
+  .stages { grid-column: 1 / -1; margin-top: 4px; }
+  .stages svg { display: block; width: 100%; height: 40px; }
+  .stage-labels { display: grid; grid-template-columns: repeat(4, 1fr); color: var(--soft); font-size: 11px; margin-top: 3px; }
+  .stage-labels b { color: var(--ink); font-weight: 600; margin-right: 4px; }
+  .blocked { grid-column: 1 / -1; color: var(--warn); }
+  .people { padding: 0 12px 10px; display: grid; gap: 6px; }
+  .person { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: 10px; padding-top: 6px; border-top: 1px solid var(--line); }
+  .person .who { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .person .who small { display: block; font-weight: 400; color: var(--faint); font-size: 11px; }
+  .quote { color: var(--soft); overflow-wrap: anywhere; }
+  .link { background: none; border: 0; padding: 0; color: var(--soft); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font-size: 11px; }
+  .row-acts { display: flex; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line); align-items: center; color: var(--faint); font-size: 11px; }
+  .row-acts .grow { flex: 1; }
+  .muted { color: var(--soft); }
+  .empty { color: var(--soft); padding: 24px 4px; text-align: center; }
+  @media (prefers-reduced-motion: no-preference) { .lane-head { transition: background .12s; } }
+</style>
+</head>
+<body>
+<div id="root" class="empty" role="status">Reading your branches…</div>
+<script>
+(function () {
+  "use strict";
+  var STAGES = [["asked", "Said it"], ["told", "Told"], ["tried", "Tried"], ["paid", "Paid"]];
+  var STATUS = { draft: "Draft", live: "Live", killed: "Killed", merged: "Merged" };
+  var root = document.getElementById("root");
+  var report = null;
+  var openLanes = {};
+  var nextId = 1;
+  var waiting = {};
+
+  // ---- the host: JSON-RPC 2.0 over postMessage (MCP Apps)
+  function send(msg) { window.parent.postMessage(msg, "*"); }
+  function request(method, params) {
+    var id = nextId++;
+    send({ jsonrpc: "2.0", id: id, method: method, params: params || {} });
+    return new Promise(function (resolve) { waiting[id] = resolve; });
+  }
+  function notify(method, params) { send({ jsonrpc: "2.0", method: method, params: params || {} }); }
+
+  window.addEventListener("message", function (e) {
+    if (e.source !== window.parent) return;
+    var m = e.data;
+    if (!m || m.jsonrpc !== "2.0") return;
+    if (m.id !== undefined && !m.method) {
+      var done = waiting[m.id];
+      if (done) { delete waiting[m.id]; done(m.result || { isError: true }); }
+      return;
+    }
+    if (m.method === "ui/notifications/tool-result") return show(m.params);
+    if (m.method === "ui/notifications/host-context-changed") return context(m.params);
+    if (m.method === "ui/notifications/tool-cancelled") { if (!report) say("Tract didn't finish reading your branches."); return; }
+    if (m.method === "ui/resource-teardown" && m.id !== undefined) send({ jsonrpc: "2.0", id: m.id, result: {} });
+    else if (m.id !== undefined && m.method) send({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "Not handled" } });
+  });
+
+  function context(c) {
+    if (!c) return;
+    if (c.theme) document.documentElement.setAttribute("data-theme", c.theme);
+    var vars = c.styles && c.styles.variables;
+    if (vars) for (var k in vars) if (vars[k]) document.documentElement.style.setProperty(k, vars[k]);
+  }
+
+  function openLink(url) { if (url) request("ui/open-link", { url: url }); }
+  function ask(text) { request("ui/message", { role: "user", content: [{ type: "text", text: text }] }); }
+
+  // ---- drawing
+  function el(tag, attrs, kids) {
+    var n = document.createElement(tag);
+    if (attrs) for (var k in attrs) {
+      if (k === "class") n.className = attrs[k];
+      else if (k === "text") n.textContent = attrs[k];
+      else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), attrs[k]);
+      else n.setAttribute(k, attrs[k]);
+    }
+    (kids || []).forEach(function (c) { if (c) n.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+    return n;
+  }
+  var SVG = "http://www.w3.org/2000/svg";
+  function svg(tag, attrs) { var n = document.createElementNS(SVG, tag); for (var k in attrs) n.setAttribute(k, attrs[k]); return n; }
+
+  function say(text) { root.className = "empty"; root.textContent = text; }
+
+  function show(result) {
+    var r = result && result.structuredContent;
+    if (!r || !r.lanes) {
+      if (result && result.isError) return say(((result.content || [])[0] || {}).text || "Tract couldn't read your branches.");
+      return say("This result has no branches to draw.");
+    }
+    report = r;
+    draw();
+  }
+
+  // The flow through the four stages: bars as tall as each count, bands between them.
+  function flow(stages, max) {
+    var s = svg("svg", { viewBox: "0 0 400 40", preserveAspectRatio: "none", "aria-hidden": "true" });
+    var w = 100, bar = 6, H = 36;
+    var hs = STAGES.map(function (st) { var n = stages[st[0]] || 0; return n ? Math.max(3, (n / max) * H) : 1.5; });
+    for (var i = 0; i < 3; i++) {
+      var x0 = i * w + bar, x1 = (i + 1) * w, a = hs[i], b = hs[i + 1];
+      s.appendChild(svg("path", { d: "M" + x0 + " " + (40 - a) + " L" + x1 + " " + (40 - b) + " L" + x1 + " 40 L" + x0 + " 40 Z", fill: "var(--flow)", opacity: "0.13" }));
+    }
+    hs.forEach(function (h, i) { s.appendChild(svg("rect", { x: i * w, y: 40 - h, width: bar, height: h, rx: 1.5, fill: "var(--flow)", opacity: stages[STAGES[i][0]] ? "0.85" : "0.25" })); });
+    return s;
+  }
+
+  // The count over time against the prediction, on one scale for every lane.
+  function chart(lane, top) {
+    var p = lane.prediction;
+    var box = el("div", { class: "chart" });
+    if (!p) { box.appendChild(el("span", { text: "No prediction" })); return box; }
+    var W = 96, H = 30;
+    var s = svg("svg", { width: W, height: H, viewBox: "0 0 " + W + " " + H, "aria-hidden": "true" });
+    var y = function (n) { return H - 2 - (n / top) * (H - 4); };
+    if (p.of !== null && p.of !== undefined) s.appendChild(svg("line", { x1: 0, x2: W, y1: y(p.of), y2: y(p.of), stroke: "var(--faint)", "stroke-dasharray": "3 3" }));
+    var pts = lane.series || [];
+    if (pts.length === 1) pts = [{ on: "", n: 0 }].concat(pts);
+    if (pts.length) {
+      var d = "", step = W / Math.max(1, pts.length - 1), prev = null;
+      pts.forEach(function (pt, i) {
+        var x = pts.length === 1 ? W : i * step;
+        d += (i ? (" L" + x + " " + y(prev) + " L") : "M") + x + " " + y(pt.n);
+        prev = pt.n;
+      });
+      s.appendChild(svg("path", { d: d, fill: "none", stroke: "var(--ink)", "stroke-width": 1.5 }));
+    }
+    s.appendChild(svg("circle", { cx: W - 2.5, cy: y(lane.n), r: 2.5, fill: "var(--ink)" }));
+    box.appendChild(s);
+    box.appendChild(el("span", { class: "num", text: lane.n + (p.of !== null && p.of !== undefined ? " of " + p.of : "") + (p.by ? " by " + p.by : "") }));
+    return box;
+  }
+
+  function lane(l, max, top) {
+    var open = !!openLanes[l.id];
+    var tone = l.recommend ? (l.recommend.act === "merge" ? "ahead" : l.recommend.act === "kill" ? "behind" : l.tone) : l.tone;
+    var head = el("button", {
+      class: "lane-head", type: "button", "aria-expanded": String(open), "aria-label": (l.main ? "Main: " : "Branch: ") + l.name,
+      onclick: function () { openLanes[l.id] = !open; draw(); },
+    }, [
+      el("div", { class: "name" }, [el("span", { class: "n", text: l.name }), el("span", { class: "chip", text: l.main ? "Main" : STATUS[l.status] || l.status })]),
+      chart(l, top),
+      el("div", { class: "verdict" }, [el("span", { class: "dot t-" + tone }), el("span", { text: l.recommend ? "Tract would " + l.recommend.act + ": " + l.recommend.why : l.verdict })]),
+      l.promise ? el("div", { class: "promise", text: l.promise + (l.price ? " · " + l.price : "") }) : null,
+      el("div", { class: "stages" }, [flow(l.stages, max), el("div", { class: "stage-labels num" }, STAGES.map(function (st) { return el("span", null, [el("b", { text: String(l.stages[st[0]] || 0) }), st[1]]); }))]),
+      l.blocked ? el("div", { class: "blocked", text: l.blocked.n + " draft" + (l.blocked.n === 1 ? "" : "s") + " can't go out" + (l.blocked.why ? ": " + l.blocked.why : "") }) : null,
+    ]);
+    var kids = [head];
+    if (open) {
+      var people = el("div", { class: "people" });
+      if (l.persons === null) people.appendChild(el("div", { class: "muted", text: "This agent works on another product, so it can't show who these people are." }));
+      else if (!l.persons.length) people.appendChild(el("div", { class: "muted", text: "Nobody on this branch yet." }));
+      else l.persons.forEach(function (p) {
+        var label = (STAGES.filter(function (s) { return s[0] === p.stage; })[0] || [0, p.stage === "left" ? "Left" : p.stage])[1];
+        people.appendChild(el("div", { class: "person" }, [
+          el("div", { class: "who" }, [p.name, el("small", { class: "num", text: label + " · " + p.on })]),
+          el("div", null, [
+            p.said ? el("div", { class: "quote", text: "“" + p.said + "”" }) : el("div", { class: "muted", text: "No words saved." }),
+            p.url ? el("button", { class: "link", type: "button", text: "Where they said it", onclick: function () { openLink(p.url); } }) : null,
+          ]),
+        ]));
+      });
+      if (l.morePeople) people.appendChild(el("div", { class: "muted num", text: "+" + l.morePeople + " more in Tract" }));
+      people.appendChild(el("div", { class: "row-acts" }, [
+        el("span", { class: "grow", text: l.main ? "Main is what's proven." : "Kill and merge are yours, in Tract." }),
+        el("button", { class: "pill", type: "button", text: "Ask about it", onclick: function () { ask("Look at the " + (l.main ? "main" : "\"" + l.name + "\" branch") + " of " + report.product + " with get_branches and tell me what to do next."); } }),
+        el("button", { class: "pill", type: "button", text: "Open in Tract", onclick: function () { openLink(report.link); } }),
+      ]));
+      kids.push(people);
+    }
+    return el("section", { class: "lane" + (l.main ? " main" : ""), "data-lane": l.id }, kids);
+  }
+
+  function draw() {
+    var r = report;
+    root.className = "";
+    root.removeAttribute("role");
+    root.textContent = "";
+    var max = 1, top = 1;
+    r.lanes.forEach(function (l) {
+      STAGES.forEach(function (st) { max = Math.max(max, l.stages[st[0]] || 0); });
+      top = Math.max(top, l.n, (l.prediction && l.prediction.of) || 0);
+    });
+    root.appendChild(el("div", { class: "top" }, [
+      el("div", { class: "grow" }, [el("h1", { text: r.name || r.product }), el("div", { class: "says", text: r.says })]),
+      el("button", { class: "pill solid", type: "button", text: "Open in Tract", onclick: function () { openLink(r.link); } }),
+    ]));
+    if (r.decisions.length) root.appendChild(el("ul", { class: "waiting", "aria-label": "What your branches need" }, r.decisions.slice(0, 5).map(function (d) {
+      return el("li", null, [el("button", { class: "decision", type: "button", onclick: function () { openLanes[d.id] = true; draw(); var n = document.querySelector('[data-lane="' + CSS.escape(d.id) + '"]'); if (n) n.scrollIntoView({ block: "nearest" }); } }, [el("span", { class: "dot t-" + d.tone }), el("span", { text: d.text })])]);
+    })));
+    root.appendChild(el("p", { class: "cal", text: r.calibration.says + " As of " + r.asOf + "." }));
+    root.appendChild(el("div", { class: "lanes" }, r.lanes.map(function (l) { return lane(l, max, top); })));
+  }
+
+  // ---- size: the host fits the frame to the page
+  var last = 0;
+  new ResizeObserver(function () {
+    var h = Math.ceil(document.documentElement.getBoundingClientRect().height);
+    if (h !== last) { last = h; notify("ui/notifications/size-changed", { height: h }); }
+  }).observe(document.documentElement);
+
+  request("ui/initialize", {
+    appInfo: { name: "Tract branches", version: "1.0.0" },
+    appCapabilities: { availableDisplayModes: ["inline"] },
+    protocolVersion: "2026-01-26",
+  }).then(function (res) {
+    context(res && res.hostContext);
+    notify("ui/notifications/initialized", {});
+  });
+})();
+</script>
+</body>
+</html>
