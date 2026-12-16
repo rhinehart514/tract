@@ -87,6 +87,13 @@ describe("the read", () => {
     expect(r.candidates.find((c) => c.kind === "misfit")?.pave).toMatch(/says where its ids come from/);
   });
 
+  it("reads a tool's own error codes for something missing as a misfit too", () => {
+    const runs = [run([s("add_signal", "no_card", ["card", "product"]), s("get_architecture")]), run([s("add_signal", "no_card", ["card", "product"])])];
+    const m = desirePaths(runs, TOOLS).candidates.find((c) => c.kind === "misfit");
+    expect(m?.doing).toBe("Agents called add_signal for something that isn't there (no_card) 2 times in 2 runs.");
+    expect(m?.pave).toMatch(/add_signal says where its ids come from/);
+  });
+
   it("sees a tool leaned on, one at a time, and proposes a list", () => {
     const many = () => Array.from({ length: LEAN + 1 }, () => s("get_channel", null, ["id"]));
     const runs = [run([...many(), s("suggest_asset")]), run(many())];

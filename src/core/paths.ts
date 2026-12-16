@@ -192,7 +192,8 @@ export const desirePaths = (all: PathRun[], tools: { name: string; args?: string
     const [tool = "", code = ""] = key.split(" ");
     const { rs, seenIn, paths } = evidence(s);
     const guessed = [...(guessedBy.get(key) ?? [])].sort();
-    const how = code === "invalid_args" ? "with arguments it doesn't take" : code === "not_found" ? "for something that isn't there" : "and it failed";
+    const missing = code === "not_found" || /^(no|unknown)_/.test(code);
+    const how = code === "invalid_args" ? "with arguments it doesn't take" : missing ? `for something that isn't there${code === "not_found" ? "" : ` (${code})`}` : `and it failed (${code})`;
     out.push({
       kind: "misfit",
       tools: [tool],
@@ -206,7 +207,7 @@ export const desirePaths = (all: PathRun[], tools: { name: string; args?: string
           ? guessed.length
             ? `A new argument or a description fix: ${tool} takes ${guessed.map((g) => `\`${g}\``).join(", ")} as another name for the argument agents meant, or its description says which argument to use instead.`
             : `A description fix: ${tool}'s description says what each argument takes, with an example call, since agents got its arguments wrong ${plural(s.n, "time")}.`
-          : code === "not_found"
+          : missing
             ? `A description fix: ${tool} says where its ids come from, takes a name as well as an id, and its error lists the closest matches.`
             : `Read ${tool}'s failures (tract traces --run <id>) and make its error say what to do next.`,
       check: rerun(rs, `MCP errors on ${tool} fall to 0`, compare),

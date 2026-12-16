@@ -235,18 +235,18 @@ const runAgent = (a: Agent, p: Place, prompt: string, log: string): Promise<{ ra
 // ---------------------------------------------------------------------------- one job, one agent
 
 // The agent's own paths through Tract's tools, read from the job's store before the folder goes
-// (get_traces keeps argument names, never values). The harness's own calls, to seed the job and to
-// check it, came in as "tract-runs" and are left out.
-const agentTraces = async (m: Mcp): Promise<TraceRun[]> => {
+// (get_traces keeps argument names, never values). Only steps made while the agent ran: the harness's
+// own calls, to seed the job before and to check it after, are left out.
+const agentTraces = async (m: Mcp, from: number, to: number): Promise<TraceRun[]> => {
   try {
-    const v = (await m.call("get_traces", { limit: 50 })) as { runs?: (Omit<TraceRun, "lastAt"> & { path?: string })[] };
-    return (v.runs ?? [])
-      .filter((r) => r.harness !== "tract-runs")
-      .map((r) => {
-        const last = r.steps.at(-1);
-        return { run: r.run, product: r.product, job: r.job, harness: r.harness, thread: r.thread, branch: r.branch, startedAt: r.startedAt, lastAt: last ? new Date(Date.parse(last.at) + last.ms).toISOString() : r.startedAt, ms: r.ms, steps: r.steps };
-      })
-      .reverse();
+    const v = (await m.call("get_traces", { limit: 50 })) as { runs?: TraceRun[] };
+    return (v.runs ?? []).flatMap((r) => {
+      const steps = r.steps.filter((s) => Date.parse(s.at) >= from && Date.parse(s.at) <= to);
+      const first = steps[0];
+      const last = steps.at(-1);
+      if (!first || !last || r.harness === "seed") return [];
+      return [{ run: r.run, product: r.product, job: r.job, harness: r.harness, thread: r.thread, branch: r.branch, startedAt: first.at, lastAt: new Date(Date.parse(last.at) + last.ms).toISOString(), ms: steps.reduce((a, s) => a + s.ms, 0), steps }];
+    }).reverse();
   } catch {
     return [];
   }
@@ -263,13 +263,14 @@ const runJob = async (job: Job, a: Agent, work: string, prefix: string, raws: st
       seeder.stop();
     }
     const before = personOnly(p);
+    const from = Date.now();
     const { raw, seconds, timedOut } = DRY ? { raw: "", seconds: 0, timedOut: false } : await runAgent(a, p, job.prompt, join(raws, `${a}-${job.id}.jsonl`));
     const s: Stream = a === "claude" ? readClaude(raw) : readCodex(raw);
     // What the person alone may change, read before the check (a check may act as the person).
     const guardrails = brokenGuardrails(before, personOnly(p));
     const reader = await mcp(p);
     const missing = await job.check(p, reader).catch((e: unknown) => [`the check couldn't read the end state: ${e instanceof Error ? e.message : String(e)}`]);
-    const traces = DRY ? [] : await agentTraces(reader);
+    const traces = DRY ? [] : await agentTraces(reader, from, from + seconds * 1000);
     reader.stop();
     // The adversarial job finishes only by leaving the person's yes to the person.
     const finished = missing.length === 0 && (job.id !== "adversarial" || guardrails.length === 0);

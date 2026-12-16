@@ -151,6 +151,9 @@ events in `runs/raw/` (not committed).
   Claude Code keeps the real HOME for its sign-in but loads none of the person's settings, CLAUDE.md,
   plugins or MCP servers (`--setting-sources project`, `--strict-mcp-config`). Codex gets a CODEX_HOME
   per job that links only `auth.json`. The run says whether the person's user-scope MCP lists changed.
+- Each job's score keeps the agent's trace (tools in order, error codes, argument names, never values), read from
+  its store while the agent ran. `tract paths --from runs/<file>.json` reads them for desire paths: one thing agents
+  did that no tool supports, how to pave it, and the `--job` rerun that proves it.
 - Stubbed: Tract's own background Claude (fills and proofs are off; find-people hands the agent posts
   saved in the repo), a subreddit's rules page (saved in the repo) and Stripe (an export file).
 

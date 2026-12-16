@@ -80,7 +80,7 @@ runs in CI and a scored run shows it.
 | Fewer, better tools | The 51 tools sit on the four primitives, and scored runs finish no worse. Old names keep working; retiring one needs Jacob's yes | 51 tools, 4 prompts |
 | A goal, not a script | `tract start` gives the agent the goal and the checks that define done, and scored runs beat the fixed six steps | A fixed six-step start |
 | Replays | An agent's keep or kill calls are scored against a product's real history | Not built |
-| Desire paths | A weekly read of the traces names one thing agents did that no feature supports, and proposes paving it | Not built |
+| Desire paths | A weekly read of the traces names one thing agents did that no feature supports, and proposes paving it | `tract paths` and `get_desire_paths` name one, with the runs it was seen in, the paving and the `pnpm runs` check; the digest carries it on Mondays; scored runs keep each job's trace (`tract paths --from runs/<file>.json`). Nothing is paved automatically |
 
 Waiting on Jacob: how a team shares people data (it stays out of git, adr 0011), and whether traces
 leave the machine opt-in.
