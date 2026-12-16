@@ -1,16 +1,44 @@
 # What Tract is for
 
-Tract is git for your market. Main is what you've proven about who buys and why. A branch is a bet on a
-buyer, a promise and a path, with a written prediction. Real people are the test suite: their replies,
-asks and payments are the checks. A payment is the merge.
+Tract is a generative agent environment: a small set of composable primitives (read the market, propose a
+change, check it, ask the person) exposed through a well-designed agent-computer interface that any agent
+can work in, Claude Code, Codex, Cursor or T3. It is an environment in the full sense: agents observe the
+board and branches, act through MCP tools, and are rewarded by real results by `?ref`, so capabilities are
+judged by agents' runs, not by reading code. Least privilege is the invariant that keeps it open: no
+capability can approve or send, so people's and agents' surprising uses are safe to allow. Opt-in traces
+show the desire paths, exaptations get noticed, and we pave the paths people actually walk. Distribution
+for vibe coders is the first job that brings walkers in, not the ceiling.
 
-Read this before proposing what Tract should do next. Every feature answers one question, or it stays out:
+That first job is git for your market. Main is what you've proven about who buys and why. A branch is a
+bet on a buyer, a promise and a path, with a written prediction. Real people are the test suite: their
+replies, asks and payments are the checks. A payment is the merge.
 
-> Which branch does this create, check or merge, and which real person's response is the check?
+Read this before proposing what Tract should do next. Every piece of work passes one of two tests, or it
+waits:
+
+> 1. Which branch does this create, check or merge, and which real person's response is the check?
+> 2. Which agent job does this make agents finish more often, faster or more safely, measured on scored
+>    runs before and after?
+
+The second test never loosens the first job's guardrails: nothing new may approve, send, kill or merge.
+The decision is [adr 0027](adr/0027-agent-environment.md).
 
 How we got here: two rounds of simulated customers (21 runs, December 2026), written up in
 [docs/evaluation/paradigm.md](evaluation/paradigm.md). The decision is [adr 0023](adr/0023-git-for-your-market.md).
 What "done" means against it is [docs/done.md](done.md).
+
+## The environment
+
+| Part | What it is | In the code today |
+|---|---|---|
+| What agents see | The `.tract` file, the board and branches, people, checks, activity | MCP read tools, `get_branches` drawn inline (MCP Apps), `get_activity`, `get_in_flight` |
+| What agents can do | Propose, find, draft, record what came back, arrange the board | 51 MCP tools and 4 prompts, and the CLI. Not yet grouped into the four primitives |
+| What counts as a result | A real person's reply, ask or payment by `?ref`; for an agent's run, the job finished without breaking a guardrail | Outcomes by ref. Agent-only test runs are scored outside the repo, not as a suite Tract runs |
+| The invariant | No capability approves, confirms, sends, kills or merges (adr 0001) | The MCP test enforces tool names. The CLI an agent can run in its own shell isn't held to it yet |
+| Traces | Which tools ran, in what order, toward which job, with no people data | Runs grouped by thread and branch (adr 0025) and the local activity feed. Nothing is opt-in or leaves the machine |
+| Paving | A path agents keep walking becomes a supported feature | By hand so far: the branches view built for the app now draws inside a chat thread |
+| Sharing | A teammate clones the repo and gets the same market, and their agent gets Tract | The `.tract` file is in git. People, replies and results live on one machine. The MCP is added per user, not per repo |
+
 
 ## Why this, in 2026
 
