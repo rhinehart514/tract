@@ -52,13 +52,21 @@ describe("the read", () => {
     const r = desirePaths(runs, TOOLS);
     const long = r.candidates.find((c) => c.kind === "long_way");
     // The longest stretch, not every part of it; begin_run and end_run are the paved road.
-    expect(long).toMatchObject({ tools: ["get_offer", "get_assets", "get_checks", "suggest_asset"], runs: 3 });
+    // get_checks after a batch of changes is the road too.
+    expect(long).toMatchObject({ tools: ["get_offer", "get_assets", "suggest_asset"], runs: 3 });
     expect(r.candidates.filter((c) => c.kind === "long_way")).toHaveLength(1);
     expect(long?.seenIn).toEqual(["r1", "r2", "r3"]);
     expect(long?.paths[0]).toBe("begin_run → get_offer → get_assets → get_checks → suggest_asset → end_run");
-    expect(long?.pave).toMatch(/merged step: let suggest_asset look up what get_offer, get_assets and get_checks gave it/);
-    expect(long?.check).toMatch(/^pnpm runs --compare runs\/<the latest>\.json: Tract calls per job fall by about 3/);
+    expect(long?.pave).toMatch(/merged step: let suggest_asset look up what get_offer and get_assets give it/);
+    expect(long?.check).toMatch(/^pnpm runs --compare runs\/<the latest>\.json: Tract calls per job fall by about 2/);
     expect(r.pick).toBe(long);
+  });
+
+  it("a stretch of changes is paved as one call or an answer that says the next step, never a lookup", () => {
+    const walk = () => [s("record_community_rule"), s("suggest_asset"), s("get_checks"), s("open_board")];
+    const long = desirePaths([run(walk()), run(walk())], TOOLS).candidates.find((c) => c.kind === "long_way");
+    expect(long?.tools).toEqual(["record_community_rule", "suggest_asset", "open_board"]);
+    expect(long?.pave).toBe("A merged step: one call that does record_community_rule, suggest_asset and open_board for this job, or record_community_rule's answer says the next step, so agents don't walk 3 tools for it.");
   });
 
   it("names a tool agents keep calling with arguments it doesn't take, and the names they guessed", () => {
@@ -119,32 +127,32 @@ describe("the read", () => {
     expect(one.candidates).toHaveLength(1);
     expect(one.pick).toBeNull();
     expect(pathsLine(one)).toBeNull();
-    const walk = () => [s("get_offer"), s("get_assets"), s("get_checks")];
+    const walk = () => [s("get_offer"), s("get_assets"), s("get_architecture")];
     const old = [run(walk()), run(walk())];
     expect(desirePaths(old, TOOLS, { since: "2026-12-20T00:00:00.000Z" })).toMatchObject({ runs: 0, pick: null, candidates: [] });
   });
 
   it("ranks errors over a long way seen as often, and lists tools nobody used once there are enough runs", () => {
     const runs = [
-      run([s("get_offer"), s("get_assets"), s("get_checks")]),
-      run([s("get_offer"), s("get_assets"), s("get_checks")]),
+      run([s("get_offer"), s("get_assets"), s("get_architecture")]),
+      run([s("get_offer"), s("get_assets"), s("get_architecture")]),
       run([s("open_board", "invalid_args", ["card"]), s("open_board", "invalid_args", ["card"])]),
       run([s("open_board", "invalid_args", ["card"])]),
       run([s("get_offer")]),
     ];
     const r = desirePaths(runs, TOOLS);
     expect(r.candidates.map((c) => c.kind)).toEqual(["misfit", "long_way"]);
-    expect(r.unused).toEqual(["draw_line", "get_architecture", "get_channel", "suggest_asset"]);
+    expect(r.unused).toEqual(["draw_line", "get_channel", "get_checks", "suggest_asset"]);
     expect(pathsLine(r)).toBe("Desire path this week: Agents called open_board with arguments it doesn't take 3 times in 2 runs, passing `card`. tract paths proposes how to pave it.");
   });
 });
 
 describe("the digest", () => {
-  const walk = () => [s("get_offer"), s("get_assets"), s("get_checks")];
+  const walk = () => [s("get_offer"), s("get_assets"), s("get_architecture")];
   const read = desirePaths([run(walk()), run(walk())], TOOLS);
 
   it("carries the week's desire path on Mondays only", () => {
-    expect(weeklyPaths(read, new Date(2026, 11, 14, 8, 30))).toMatch(/^Desire path this week: In 2 of 2 runs agents called get_offer → get_assets → get_checks/);
+    expect(weeklyPaths(read, new Date(2026, 11, 14, 8, 30))).toMatch(/^Desire path this week: In 2 of 2 runs agents called get_offer → get_assets → get_architecture/);
     expect(weeklyPaths(read, new Date(2026, 11, 15, 8, 30))).toBeNull();
     const d = digestSummary([], null, weeklyPaths(read, new Date(2026, 11, 14, 8, 30)));
     expect(d?.message.split("\n")).toEqual(["Nothing waits on you.", expect.stringMatching(/^Desire path this week/)]);

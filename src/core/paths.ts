@@ -9,7 +9,8 @@
 // - a misfit: one tool failing the same way again and again (arguments it doesn't take, things that
 //   aren't there): a tool agents reach for that doesn't fit how they reach;
 // - a workaround: a tool called right after another failed, in several runs: the way around it;
-// - leaned on: one tool called many times in one run, in several runs: a job it does one at a time;
+// - leaned on: one tool called many times in one run (calls that worked), in several runs: a job it
+//   does one at a time;
 // - unfinished: runs that stopped after the same tool without finishing (a failed last call, or a
 //   scored job whose check failed).
 
@@ -75,10 +76,13 @@ const rerun = (rs: PathRun[], what: string, compare: string): string => {
   return `pnpm runs${jobs.length ? ` --job ${jobs.join(",")}` : ""} --compare ${compare}: ${what}, and every job still finishes.`;
 };
 
+// get_checks after a batch of changes is asked for too: part of the road when reading the long way.
+const PRESCRIBED = new Set([...ROAD, "get_checks"]);
+
 // A run's path without the paved road, repeats folded: the order agents reached for tools.
 const walk = (steps: TraceStep[]): string[] => {
   const out: string[] = [];
-  for (const s of steps) if (!ROAD.has(s.tool) && out.at(-1) !== s.tool) out.push(s.tool);
+  for (const s of steps) if (!PRESCRIBED.has(s.tool) && out.at(-1) !== s.tool) out.push(s.tool);
   return out;
 };
 
@@ -148,7 +152,8 @@ export const desirePaths = (all: PathRun[], tools: { name: string; args?: string
     const ts = g.split(" ");
     const { rs, seenIn, paths } = evidence(s);
     const last = ts.at(-1) ?? "";
-    const reads = ts.every(isRead);
+    const before = ts.slice(0, -1);
+    const lookups = before.filter(isRead);
     out.push({
       kind: "long_way",
       tools: ts,
@@ -157,9 +162,11 @@ export const desirePaths = (all: PathRun[], tools: { name: string; args?: string
       runs: s.runs.size,
       seenIn,
       paths,
-      pave: reads
+      pave: ts.every(isRead)
         ? `A merged read: let ${ts[0]} return what ${andList(ts.slice(1))} return too (an \`include\` argument), so the job starts with one call instead of ${ts.length}.`
-        : `A merged step: let ${last} look up what ${andList(ts.slice(0, -1).filter(isRead)) || andList(ts.slice(0, -1))} gave it, so agents call it directly instead of walking ${ts.length} tools to it.`,
+        : !isRead(last) && lookups.length === before.length
+          ? `A merged step: let ${last} look up what ${andList(lookups)} ${lookups.length === 1 ? "gives" : "give"} it, so agents call it directly instead of walking ${ts.length} tools to it.`
+          : `A merged step: one call that does ${andList(ts)} for this job, or ${ts.find((t) => !isRead(t)) ?? last}'s answer says the next step, so agents don't walk ${ts.length} tools for it.`,
       check: rerun(rs, `Tract calls per job fall by about ${ts.length - 1} on those jobs`, compare),
       score: s.runs.size * (ts.length - 1) * 1.5,
     });
@@ -246,7 +253,8 @@ export const desirePaths = (all: PathRun[], tools: { name: string; args?: string
   const leaned = new Map<string, Seen>();
   for (const r of runs) {
     const per = new Map<string, number>();
-    for (const s of r.steps) if (!ROAD.has(s.tool)) per.set(s.tool, (per.get(s.tool) ?? 0) + 1);
+    // Calls that worked: failed ones are a misfit's, not a job done one at a time.
+    for (const s of r.steps) if (!ROAD.has(s.tool) && !s.error) per.set(s.tool, (per.get(s.tool) ?? 0) + 1);
     for (const [t, n] of per) if (n >= LEAN) tally(leaned, t, r, n);
   }
   for (const [tool, s] of leaned) {
