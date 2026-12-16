@@ -45,11 +45,14 @@
 //   tract budget [dollars]        the daily budget for agent work across every product, and what's spent today
 //   tract traces [product] [--run <id>] [--json]   the paths agents walked: each run's job and its tools in order, errors marked,
 //                                 and the paths taken most and the tools never used (argument names only, never values)
+//   tract paths [product] [--days 7] [--json] [--from runs/<day>-<sha>.json]   desire paths: one thing agents did through Tract's tools that
+//                                 no one tool supports, with the runs it was seen in, how to pave it, and the `pnpm runs` check that proves it
+//                                 (--from reads the traces a scored run kept instead of this machine's). It proposes; nothing changes.
 //   tract subjects [product] [--json]   the real things the GTM is about: audiences, rivals, partners, channels, markets
 //   tract subjects merge <a> <b> [--product p]   a and b are one thing: fold a into b (every reference moves; a's id stays in b's history)
 //   tract store                   where people data lives (Postgres), and the SQLite file it came from
 //   tract store export <file.db>  every row written back into a new SQLite file (a backup, or the way back)
-//   tract digest                  run the background jobs once, then one notification of what waits on you (launchd runs it at 08:30)
+//   tract digest                  run the background jobs once, then one notification of what waits on you (launchd runs it at 08:30; Mondays it names the week's desire path)
 //   tract digest --on | --off     turn the morning digest on or off
 //   tract doctor                  check the setup
 
@@ -64,14 +67,15 @@ import { createGtm, type Gtm } from "./app.ts";
 import { peopleGroups, setPeopleGroup } from "./mcp/scope.ts";
 import { shootWithPlaywright, type Shoot } from "./signal/shots.ts";
 import { createAgentRunner } from "./canvas/runner.ts";
-import { mcpToolNames, startMcp } from "./mcp/server.ts";
-import { tracesView } from "./mcp/traces.ts";
+import { mcpToolNames, mcpToolShapes, startMcp } from "./mcp/server.ts";
+import { pathsView, tracesView } from "./mcp/traces.ts";
+import { desirePaths, type PathRun, type PathsRead } from "./core/paths.ts";
 import { compressPath, duration } from "./core/traces.ts";
 import { startServer } from "./server/http.ts";
 import { appUrl, boardLink, ensureApp, nodeLauncher, serverLog, tractAt } from "./server/launch.ts";
-import { digestAtStart, digestInstalled, digestLog, digestSummary, installDigest, jobsLine, lastDigest, logDigest, notify, readSeen, uninstallDigest, writeSeen } from "./digest.ts";
+import { digestAtStart, digestInstalled, digestLog, digestSummary, installDigest, jobsLine, lastDigest, logDigest, notify, PATHS_DAY, readSeen, uninstallDigest, weeklyPaths, writeSeen } from "./digest.ts";
 import { morningCheck, seenOf, type BranchTally } from "./core/morning.ts";
-import { defaultSqlitePath, defaultStorePath } from "./shared/store.ts";
+import { defaultSqlitePath, defaultStorePath, memoryStore } from "./shared/store.ts";
 import { connectStore, hostInfo, importReportOf, sqliteChangedAfter } from "./shared/storehost.ts";
 import { exportSqlite } from "./shared/import.ts";
 import { eventBus } from "./shared/events.ts";
@@ -532,7 +536,10 @@ switch (cmd) {
       for (const b of bs) tallies.push({ product: p.id, productName: p.name, branch: b });
     }
     const seen = readSeen();
-    const s = digestSummary((await g.home()).decisions, morningCheck(tallies, seen));
+    // Mondays, the week's desire path across every product: a proposal, never a change.
+    const now = new Date();
+    const paths = now.getDay() === PATHS_DAY ? weeklyPaths(await pathsView(g, mcpToolShapes(g), { days: 7 }).catch(() => desirePaths([], [])), now) : null;
+    const s = digestSummary((await g.home()).decisions, morningCheck(tallies, seen), paths);
     writeSeen(seenOf(tallies));
     const how = s && !args.includes("--quiet") ? notify(s) : null;
     out(s ? s.text : "Nothing waits on you.");
@@ -1366,6 +1373,64 @@ switch (cmd) {
     if (v.unsaved) out(`\n! ${v.unsaved} ${v.unsaved === 1 ? "step" : "steps"} couldn't be saved.`);
     break;
   }
+  case "paths": {
+    // Desire paths (src/core/paths.ts): read from the traces, proposed, never applied.
+    const opt = (name: string) => {
+      const i = args.indexOf(`--${name}`);
+      return i >= 0 ? (args[i + 1] ?? fail(`Say what --${name} is: tract paths --${name} <value>.`)) : undefined;
+    };
+    const days = Number(opt("days") ?? 7);
+    if (!Number.isInteger(days) || days < 1 || days > 90) fail("Say how many days to read, 1 to 90: tract paths --days 7.");
+    const from = opt("from");
+    const named = args.find((a, i) => !a.startsWith("--") && !["--days", "--from"].includes(args[i - 1] ?? ""));
+    let r: PathsRead;
+    let product: string | undefined;
+    if (from) {
+      // A scored run's file (pnpm runs): each job's trace, kept without argument values. Its own day, not --days.
+      let file: { scores?: { job: string; agent: string; finished: boolean; traces?: PathRun[] }[] };
+      try {
+        file = JSON.parse(readFileSync(resolve(cwd, from), "utf8")) as typeof file;
+      } catch (e) {
+        fail(`Couldn't read ${from}: ${e instanceof Error ? e.message : String(e)}`);
+        break;
+      }
+      const runs = (file.scores ?? []).flatMap((sc) => (sc.traces ?? []).map((t) => ({ ...t, scoredJob: `${sc.agent} ${sc.job}`, finished: sc.finished })));
+      if (!runs.length) fail(`${from} has no traces. Scored runs keep them from this version of pnpm runs on.`);
+      const g = await createGtm(await memoryStore());
+      const tools = mcpToolShapes(g);
+      await g.close();
+      product = named;
+      r = desirePaths(named ? runs.filter((x) => x.product === named) : runs, tools, { compare: from });
+    } else {
+      const g = await gtm();
+      product = named ?? (await g.truth.list()).find((p) => p.dir === cwd)?.id;
+      r = await pathsView(g, mcpToolShapes(g), { product, days });
+    }
+    if (args.includes("--json")) {
+      out(JSON.stringify(r, null, 2));
+      break;
+    }
+    const over = from ? `the scored run in ${from}` : `the last ${days === 1 ? "day" : `${days} days`}`;
+    out(`${product ?? "Every product"}: desire paths over ${over}, from ${r.runs} ${r.runs === 1 ? "run" : "runs"} and ${r.steps} tool calls.`);
+    if (!r.pick) {
+      out(r.runs < 2 ? "Too few runs to see a path agents keep walking. They're read from every tool call over tract mcp." : "No path agents walked in two runs or more that a tool doesn't already pave.");
+    } else {
+      const p = r.pick;
+      out(`\nThe one to pave: ${p.doing}`);
+      out(`  Seen in: ${p.seenIn.join(", ")}${p.runs > p.seenIn.length ? ` and ${p.runs - p.seenIn.length} more` : ""}`);
+      for (const x of p.paths) out(`  As walked: ${x}`);
+      out(`  Pave it: ${p.pave}`);
+      out(`  Prove it: ${p.check}`);
+      out("  Nothing is changed: a person, or an agent in a run, decides whether to pave it.");
+    }
+    const rest = r.candidates.filter((c) => c !== r.pick).slice(0, 5);
+    if (rest.length) {
+      out("\nAlso seen:");
+      for (const c of rest) out(`  ${c.doing} ${c.runs < 2 ? "(one run so far) " : ""}→ ${c.pave}`);
+    }
+    if (r.unused.length) out(`\nNever reached for (${r.unused.length}): ${r.unused.join(", ")}`);
+    break;
+  }
   case "subjects": {
     const g = await gtm();
     if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
@@ -1476,5 +1541,5 @@ switch (cmd) {
     break;
   }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, start, guard, init, open, status, digest, check, ci, watch, hooks, proof, facts, build, change, changes, context, mcp, connect, register, channels, outcomes, results, people, said, branches, merge, share, budget, subjects, traces, store, doctor.`);
+    fail(`Unknown command "${cmd}". Try: setup, start, guard, init, open, status, digest, check, ci, watch, hooks, proof, facts, build, change, changes, context, mcp, connect, register, channels, outcomes, results, people, said, branches, merge, share, budget, subjects, traces, paths, store, doctor.`);
 }

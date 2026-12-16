@@ -9,6 +9,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeF
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import type { Decision } from "./core/decide.ts";
+import { pathsLine, type PathsRead } from "./core/paths.ts";
 import type { MorningCheck, Seen } from "./core/morning.ts";
 import type { JobsReport } from "./canvas/schedule.ts";
 import { appUrl, boardLink, nodeLauncher, stateDir, trimLog } from "./server/launch.ts";
@@ -34,16 +35,22 @@ const midSentence = (s: string): string => (/^[A-Z][a-z]/.test(s) ? `${s[0]?.toL
 // The notification: first what came back overnight on each branch against its prediction (and a
 // branch Tract would merge or kill), then how many things wait and the first of them, by product. One
 // notification; null when nothing came back, no branch is out, and nothing waits.
-export const digestSummary = (decisions: Decision[], check: MorningCheck | null = null): DigestSummary | null => {
+export const digestSummary = (decisions: Decision[], check: MorningCheck | null = null, paths: string | null = null): DigestSummary | null => {
   const first = decisions[0];
-  if (!first && !check) return null;
+  if (!first && !check && !paths) return null;
   const n = decisions.length;
   const waits = first ? `${n} ${n === 1 ? "thing waits" : "things wait"} on you · ${first.product ? `${first.name}: ${midSentence(first.title)}` : first.title}` : "Nothing waits on you.";
-  const lines = [check?.line, waits].filter((x): x is string => !!x);
+  const lines = [check?.line, waits, paths].filter((x): x is string => !!x);
   // It opens where the news is: the branch that heard back, else the first thing that waits.
   const product = check?.product ?? first?.product ?? null;
   return { title: "Tract", message: lines.join("\n"), text: `Tract: ${lines.join(" ")}`, url: product ? boardLink(product) : appUrl() };
 };
+
+// The day of the week the digest carries the week's desire path (src/core/paths.ts): Monday.
+export const PATHS_DAY = 1;
+// Once a week, one line naming the desire path agents walked most over the last seven days; null on
+// other days or when there's none to name.
+export const weeklyPaths = (read: PathsRead, now = new Date()): string | null => (now.getDay() === PATHS_DAY ? pathsLine(read) : null);
 
 // The digest's memory of each branch's counts at its last run, so "overnight" means since then.
 const seenFile = (): string => join(stateDir(), "digest-seen.json");

@@ -2,6 +2,8 @@
 // errors, cost), the score per job and agent, the table, and the delta against an older run. Pure, so
 // tests/runs.test.ts can check it without an agent.
 
+import type { TraceRun } from "../../src/core/traces.ts";
+
 export type Agent = "claude" | "codex";
 
 export interface Score {
@@ -29,6 +31,9 @@ export interface Score {
   turns: number | null;
   // How the agent's run ended: done, or stopped by a cap.
   ended: string;
+  // The agent's path through Tract's tools, read from the job's own store before it goes: tool,
+  // time, error code and argument names, never values. `tract paths --from` reads them.
+  traces?: TraceRun[];
   // A replay job (pnpm runs --replay): the agent's call on each branch, what happened, and Tract's own.
   replay?: ReplayScore;
 }

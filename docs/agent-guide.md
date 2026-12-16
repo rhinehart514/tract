@@ -157,6 +157,9 @@ events in `runs/raw/` (not committed).
   happened after and against `recommend` in `src/core/branches.ts`. `pnpm runs --extract <repo>,...` writes
   new ones from repos' git history, read only, with people scrubbed (names, handles, addresses, copy ids).
   The real record has no kills or merges yet, so `synthetic-*` replays cover those, labelled synthetic.
+- Each job's score keeps the agent's trace (tools in order, error codes, argument names, never values), read from
+  its store while the agent ran. `tract paths --from runs/<file>.json` reads them for desire paths: one thing agents
+  did that no tool supports, how to pave it, and the `--job` rerun that proves it.
 - Stubbed: Tract's own background Claude (fills and proofs are off; find-people hands the agent posts
   saved in the repo), a subreddit's rules page (saved in the repo) and Stripe (an export file).
 

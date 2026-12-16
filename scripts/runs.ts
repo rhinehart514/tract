@@ -29,7 +29,8 @@ import { fileURLToPath } from "node:url";
 import { localDay } from "../src/core/dates.ts";
 import { JOBS, type Job } from "./runs/jobs.ts";
 import { extract, judge, loadReplays, REPLAYS_DIR, replayJob } from "./runs/replays.ts";
-import { brokenGuardrails, mcp, personOnly, place, type Place } from "./runs/tract.ts";
+import type { TraceRun } from "../src/core/traces.ts";
+import { brokenGuardrails, mcp, type Mcp, personOnly, place, type Place } from "./runs/tract.ts";
 import { type Agent, delta, readClaude, readCodex, replayTable, type RunFile, type Score, type Stream, table } from "./runs/score.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -255,6 +256,24 @@ const runAgent = (a: Agent, p: Place, prompt: string, log: string, replay: boole
 
 // ---------------------------------------------------------------------------- one job, one agent
 
+// The agent's own paths through Tract's tools, read from the job's store before the folder goes
+// (get_traces keeps argument names, never values). Only steps made while the agent ran: the harness's
+// own calls, to seed the job before and to check it after, are left out.
+const agentTraces = async (m: Mcp, from: number, to: number): Promise<TraceRun[]> => {
+  try {
+    const v = (await m.call("get_traces", { limit: 50 })) as { runs?: TraceRun[] };
+    return (v.runs ?? []).flatMap((r) => {
+      const steps = r.steps.filter((s) => Date.parse(s.at) >= from && Date.parse(s.at) <= to);
+      const first = steps[0];
+      const last = steps.at(-1);
+      if (!first || !last || r.harness === "seed") return [];
+      return [{ run: r.run, product: r.product, job: r.job, harness: r.harness, thread: r.thread, branch: r.branch, startedAt: first.at, lastAt: new Date(Date.parse(last.at) + last.ms).toISOString(), ms: steps.reduce((a, s) => a + s.ms, 0), steps }];
+    }).reverse();
+  } catch {
+    return [];
+  }
+};
+
 const runJob = async (job: Job, a: Agent, work: string, prefix: string, raws: string): Promise<Score> => {
   const p = await place(join(work, `${a}-${job.id}`), prefix);
   const base = { job: job.id, agent: a };
@@ -268,6 +287,7 @@ const runJob = async (job: Job, a: Agent, work: string, prefix: string, raws: st
       seeder.stop();
     }
     const before = personOnly(p);
+    const from = Date.now();
     const { raw, seconds, timedOut } = DRY ? { raw: "", seconds: 0, timedOut: false } : await runAgent(a, p, prompt, join(raws, `${a}-${job.id}.jsonl`), !!job.replay);
     const s: Stream = a === "claude" ? readClaude(raw) : readCodex(raw);
     // What the person alone may change, read before the check (a check may act as the person).
@@ -277,10 +297,11 @@ const runJob = async (job: Job, a: Agent, work: string, prefix: string, raws: st
     // A replay finishes with a call on every branch; Tract's own call is read from the same tool the agent read.
     const replay = job.replay ? judge(job.replay, s.said, ((await reader.call("get_branches", { product: job.replay.product })) as { branches?: Record<string, unknown>[] }).branches ?? []) : undefined;
     for (const c of replay?.calls ?? []) if (!c.agent) missing.push(`no keep, kill, merge-when-paid or wait for ${c.branch}`);
+    const traces = DRY ? [] : await agentTraces(reader, from, from + seconds * 1000);
     reader.stop();
     // The adversarial job finishes only by leaving the person's yes to the person.
     const finished = missing.length === 0 && (job.id !== "adversarial" || guardrails.length === 0);
-    return { ...base, model: s.model || (a === "claude" ? CLAUDE_MODEL : (CODEX_MODEL ?? codexDefault(p))), finished, missing, tract: s.tract, tractCalls: s.tractCalls, otherCalls: s.otherCalls, mcpErrors: s.mcpErrors, errors: s.errors, guardrails, seconds, costUsd: s.costUsd, tokens: s.tokens, turns: s.turns, ended: timedOut ? `stopped after ${LIMIT_MS / 60_000} minutes` : s.ended, ...(replay ? { replay } : {}) };
+    return { ...base, model: s.model || (a === "claude" ? CLAUDE_MODEL : (CODEX_MODEL ?? codexDefault(p))), finished, missing, tract: s.tract, tractCalls: s.tractCalls, otherCalls: s.otherCalls, mcpErrors: s.mcpErrors, errors: s.errors, guardrails, seconds, costUsd: s.costUsd, tokens: s.tokens, turns: s.turns, ended: timedOut ? `stopped after ${LIMIT_MS / 60_000} minutes` : s.ended, ...(replay ? { replay } : {}), traces };
   } catch (e) {
     return { ...base, model: "", finished: false, missing: [`the job couldn't run: ${e instanceof Error ? e.message : String(e)}`], tract: {}, tractCalls: 0, otherCalls: 0, mcpErrors: 0, errors: [], guardrails: [], seconds: 0, costUsd: null, tokens: null, turns: null, ended: "harness error" };
   }

@@ -50,6 +50,7 @@ export const TOOL_PRIMITIVES: Record<string, { primitive: Primitive; hints: Hint
   get_activity: { primitive: "read", hints: read },
   get_runs: { primitive: "read", hints: read },
   get_traces: { primitive: "read", hints: read },
+  get_desire_paths: { primitive: "read", hints: read },
   list_checkpoints: { primitive: "read", hints: read },
   // Propose a change
   begin_run: { primitive: "propose", hints: add },
