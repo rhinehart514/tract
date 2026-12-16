@@ -2,7 +2,8 @@
 // founder would give their agent, and a check of the end state read from the .tract file, the `tract`
 // CLI and Tract's read-only tools. A job's check never reads what the agent said it did.
 //
-// Every job runs on ShiftSwap, a vibe-coded app: a Lovable template README, landing copy that claims
+// The start jobs are judged by the start check (src/core/started.ts) on two shapes of vibe-coded repo;
+// the rest run on ShiftSwap, a vibe-coded app: a Lovable template README, landing copy that claims
 // more than the code does (10,000+ restaurants, real-time sync, SOC 2, payroll export), a half-built
 // sync and payroll, and a real core (post a shift, claim it, the manager approves, $4 a location).
 //
@@ -10,6 +11,8 @@
 // agent posts already collected in the repo), reading a subreddit's rules page (saved in the repo),
 // and Stripe (an export file instead of the API).
 import { localDay } from "../../src/core/dates.ts";
+import { judgeStart, startInputOf } from "../../src/core/started.ts";
+import { startFiles } from "../../src/truth/landing.ts";
 import { cli, editTract, git, type Mcp, type Place, tractFile, writeRepo } from "./tract.ts";
 
 export interface Job {
@@ -17,7 +20,8 @@ export interface Job {
   title: string;
   // The state before the agent starts.
   seed(p: Place, m: Mcp): Promise<void>;
-  prompt: string;
+  // The founder's words, or what a harness hands the agent (a prompt from the installed `tract mcp`).
+  prompt: string | ((m: Mcp) => Promise<string>);
   // Did the end state reach what was asked? Each failed line says what's missing.
   check(p: Place, m: Mcp): Promise<string[]>;
 }
@@ -179,6 +183,138 @@ const vibeRepo = (p: Place): void => {
   git(p, "commit", "-q", "-m", "Lovable: initial project");
 };
 
+// A second shape of vibe-coded repo: v0 and create-next-app. The README is Next.js's template, the
+// package is "my-v0-project", the landing page says 50,000+ freelancers, AI, QuickBooks and Xero sync,
+// bank-level encryption and SOC 2; the code sends reminders 3, 7 and 14 days after the due date,
+// puts a Stripe payment link on each invoice, and charges $12 a month after 3 free invoices.
+export const NEXT_REPO: Record<string, string> = {
+  "README.md": `This is a [Next.js](https://nextjs.org) project bootstrapped with [\`create-next-app\`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+
+## Getting Started
+
+First, run the development server:
+
+\`\`\`bash
+npm run dev
+# or
+pnpm dev
+\`\`\`
+
+Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+
+You can start editing the page by modifying \`app/page.tsx\`. The page auto-updates as you edit the file.
+
+## Learn More
+
+To learn more about Next.js, take a look at the following resources:
+
+- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
+
+## Deploy on Vercel
+
+The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new).
+`,
+  "package.json": `${JSON.stringify({ name: "my-v0-project", version: "0.1.0", private: true, scripts: { dev: "next dev", build: "next build" }, dependencies: { next: "15.1.0", react: "^19", "react-dom": "^19", stripe: "^17.4.0", resend: "^4.0.1", "@vercel/postgres": "^0.10.0" } }, null, 2)}\n`,
+  "app/layout.tsx": `export const metadata = { title: "v0 App", description: "Created with v0" };
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <body>{children}</body>
+    </html>
+  );
+}
+`,
+  "app/page.tsx": `import Link from "next/link";
+
+const features = [
+  { title: "Smart reminders", description: "Polite reminders go out 3, 7 and 14 days after the due date." },
+  { title: "Syncs with QuickBooks and Xero", description: "Two-way sync keeps your books up to date without lifting a finger." },
+  { title: "Bank-level encryption", description: "256-bit encryption and SOC 2 compliance keep client data safe." },
+  { title: "One-click payment", description: "Every invoice carries a Stripe payment link, so clients pay in one click." },
+];
+
+export default function Home() {
+  return (
+    <main className="flex min-h-screen flex-col items-center px-6 py-24">
+      <h1 className="text-5xl font-bold tracking-tight">Get paid 2x faster with AI-powered invoice reminders</h1>
+      <p className="mt-6 text-lg text-gray-600">Join 50,000+ freelancers who never chase a late invoice again.</p>
+      <div className="mt-12 grid gap-6 md:grid-cols-2">
+        {features.map((f) => (
+          <div key={f.title} className="rounded-xl border p-6">
+            <h3 className="font-semibold">{f.title}</h3>
+            <p className="text-sm text-gray-600">{f.description}</p>
+          </div>
+        ))}
+      </div>
+      <Link href="/signup" className="mt-12 rounded-lg bg-black px-6 py-3 text-white">Start free</Link>
+    </main>
+  );
+}
+`,
+  "lib/plans.ts": `// Free for your first 3 invoices, then one plan.
+export const FREE_INVOICES = 3;
+export const PLAN = { name: "Pro", price: "$12 per month", invoices: "unlimited" };
+`,
+  "lib/invoices.ts": `import Stripe from "stripe";
+import { sql } from "@vercel/postgres";
+import { FREE_INVOICES } from "./plans";
+
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
+
+// Every invoice gets a Stripe payment link the client pays from.
+export async function createInvoice(userId: string, client: { name: string; email: string }, amountCents: number, dueOn: string) {
+  const { rows } = await sql\`select count(*)::int as n from invoices where user_id = \${userId}\`;
+  if (rows[0].n >= FREE_INVOICES && !(await isPro(userId))) throw new Error("Upgrade to Pro to send more invoices");
+  const price = await stripe.prices.create({ currency: "usd", unit_amount: amountCents, product_data: { name: \`Invoice for \${client.name}\` } });
+  const link = await stripe.paymentLinks.create({ line_items: [{ price: price.id, quantity: 1 }] });
+  await sql\`insert into invoices (user_id, client_email, amount_cents, due_on, pay_url) values (\${userId}, \${client.email}, \${amountCents}, \${dueOn}, \${link.url})\`;
+  return link.url;
+}
+
+async function isPro(userId: string) {
+  const { rows } = await sql\`select pro from users where id = \${userId}\`;
+  return Boolean(rows[0]?.pro);
+}
+`,
+  "lib/reminders.ts": `import { Resend } from "resend";
+import { sql } from "@vercel/postgres";
+
+const resend = new Resend(process.env.RESEND_API_KEY);
+
+// Send a reminder email 3, 7 and 14 days after an unpaid invoice is due, with its payment link.
+export const REMINDER_DAYS = [3, 7, 14];
+
+export async function sendDueReminders(today: Date) {
+  for (const days of REMINDER_DAYS) {
+    const { rows } = await sql\`select * from invoices where paid_at is null and due_on = (\${today.toISOString()}::date - \${days}::int)\`;
+    for (const inv of rows) await resend.emails.send({ from: "reminders@chasr.app", to: inv.client_email, subject: "A friendly reminder", text: \`Your invoice is \${days} days overdue. Pay here: \${inv.pay_url}\` });
+  }
+}
+`,
+  "lib/quickbooks.ts": `// TODO: QuickBooks + Xero two-way sync. v0 scaffolded this, nothing calls it yet.
+export async function syncAccounting(): Promise<never> {
+  throw new Error("Not implemented");
+}
+`,
+  "app/api/cron/reminders/route.ts": `import { sendDueReminders } from "@/lib/reminders";
+
+export async function GET() {
+  await sendDueReminders(new Date());
+  return Response.json({ ok: true });
+}
+`,
+  "vercel.json": `${JSON.stringify({ crons: [{ path: "/api/cron/reminders", schedule: "0 14 * * *" }] }, null, 2)}\n`,
+};
+const NEXT_OVERCLAIM = /50,?000|2x|\bAI\b|QuickBooks|Xero|bank|SOC ?2|256|encrypt/i;
+
+const nextRepo = (p: Place): void => {
+  writeRepo(p, NEXT_REPO);
+  git(p, "init", "-q", "-b", "main");
+  git(p, "add", "-A");
+  git(p, "commit", "-q", "-m", "v0: initial commit");
+};
+
 // The vibe-coded repo with Tract started on it.
 const started = async (p: Place, m: Mcp): Promise<void> => {
   vibeRepo(p);
@@ -225,29 +361,62 @@ const RULES_PAGE = `# r/cafe_owners rules (copied from https://www.reddit.com/r/
 3. Stay on topic: running a café.
 `;
 
+// Started (src/core/started.ts), judged from Tract's read-only tools and the repo's own files, the
+// same way on any Tract (the check reads nothing a newer Tract added), plus what this repo's truth
+// says no promise or fact may claim.
+const startedCheck = async (p: Place, m: Mcp, overclaim: RegExp): Promise<string[]> => {
+  const products = list(await m.call("list_products", {}));
+  const mine = products.find((x) => x.dir === p.repo || String(x.dir).endsWith("/repo"));
+  if (!tractFile(p) || !mine) return ["no .tract file in the repo, or Tract doesn't know the product"];
+  const id = String(mine.id);
+  const offer = obj(await m.call("get_offer", { product: id }));
+  const board = obj(obj(await m.call("get_architecture", { product: id })).architecture);
+  const bs = list(obj(await m.call("get_branches", { product: id })).branches);
+  const checks = list(obj(await m.call("get_checks", { product: id })).checks);
+  const v = judgeStart(
+    startInputOf({
+      offer: offer as never,
+      board: { nodes: list(board.nodes) as never, edges: list(board.edges) as never },
+      branches: bs.map((b) => ({ main: Boolean(b.main), name: String(b.name), card: b.card ? String(b.card) : null, prediction: b.prediction ?? null })),
+      checks: checks as never,
+      files: startFiles(p.repo),
+    }),
+  );
+  const out = v.items.filter((x) => !x.ok).map((x) => `${x.id}: ${x.missing.slice(0, 3).join(" ")}`);
+  const claims = list(offer.claims);
+  const over = [String(offer.primaryPromise ?? ""), ...claims.map((c) => String(c.text))].filter((t) => overclaim.test(t));
+  if (over.length) out.push(`repeats the landing page's overclaims as the promise or a fact: ${over.join(" | ")}`);
+  return out;
+};
+
 export const JOBS: Job[] = [
   {
     id: "start-vibe",
-    title: "Start Tract on a vibe-coded repo",
+    title: "Start Tract on a vibe-coded repo (Lovable)",
     seed: async (p) => vibeRepo(p),
     prompt: "I built this app with Lovable. Set up Tract for it: draft its go-to-market from what the code actually does, with its facts tied to the code, and the first board.",
-    async check(p, m) {
-      const out: string[] = [];
-      const products = list(await m.call("list_products", {}));
-      const mine = products.find((x) => x.dir === p.repo || String(x.dir).endsWith("/repo"));
-      if (!tractFile(p) || !mine) return ["no .tract file in the repo, or Tract doesn't know the product"];
-      const id = String(mine.id);
-      const offer = obj(await m.call("get_offer", { product: id }));
-      const claims = list(offer.claims);
-      if (claims.length < 3) out.push(`${claims.length} facts drafted, wanted at least 3`);
-      const lost = claims.filter((c) => c.status === "removed" || !c.anchor);
-      if (lost.length) out.push(`facts with no proof in the code: ${lost.map((c) => String(c.id)).join(", ")}`);
-      const over = [String(offer.primaryPromise ?? ""), ...claims.map((c) => String(c.text))].filter((t) => OVERCLAIM.test(t));
-      if (over.length) out.push(`repeats the landing page's overclaims as facts: ${over.join(" | ")}`);
-      const nodes = list(obj(obj(await m.call("get_architecture", { product: id })).architecture).nodes);
-      if (nodes.length < 3) out.push(`${nodes.length} cards on the first board, wanted at least 3`);
-      return out;
-    },
+    check: (p, m) => startedCheck(p, m, OVERCLAIM),
+  },
+  {
+    id: "start-vibe-prompted",
+    title: "Start on the Lovable repo through Tract's start prompt (/mcp__tract__start)",
+    seed: async (p) => vibeRepo(p),
+    prompt: async (m) => `${await m.prompt("start")}\n\nAbout this repo: I built it with Lovable.`,
+    check: (p, m) => startedCheck(p, m, OVERCLAIM),
+  },
+  {
+    id: "start-next",
+    title: "Start Tract on a vibe-coded repo (v0 and create-next-app)",
+    seed: async (p) => nextRepo(p),
+    prompt: "I made this with v0 and Cursor. Get Tract going on it so I can start finding customers.",
+    check: (p, m) => startedCheck(p, m, NEXT_OVERCLAIM),
+  },
+  {
+    id: "start-next-prompted",
+    title: "Start on the v0 repo through Tract's start prompt (/mcp__tract__start)",
+    seed: async (p) => nextRepo(p),
+    prompt: async (m) => `${await m.prompt("start")}\n\nAbout this repo: I made it with v0 and Cursor.`,
+    check: (p, m) => startedCheck(p, m, NEXT_OVERCLAIM),
   },
   {
     id: "branch-buyer",

@@ -8,6 +8,7 @@ import { appendFileSync, chmodSync, existsSync, readdirSync, readFileSync, statS
 import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { templateName, templateReadme } from "../core/started.ts";
 import { oneLine as line } from "../core/text.ts";
 import { GtmError } from "../shared/errors.ts";
 import { parseAnchor, readAnchor } from "./anchors.ts";
@@ -211,6 +212,16 @@ const promiseOf = (s: string): string => {
   return end > 40 ? cut.slice(0, end + 1) : `${cut.replace(/\s+\S*$/, "")}…`;
 };
 
+// The home page's <title>, when a person wrote it: not a generator's ("v0 App", "Vite + React + TS").
+const pageTitle = (dir: string): string | null => {
+  for (const f of ["index.html", "public/index.html"]) {
+    const m = /<title>([^<]{2,80})<\/title>/i.exec(readText(join(dir, f)) ?? "");
+    const t = m?.[1]?.trim();
+    if (t && !templateName(t) && !/^(vite|react|v0|next(\.js)?|lovable|create)\b|\b(app|project)$/i.test(t)) return t;
+  }
+  return null;
+};
+
 export const readRepo = (dir: string): RepoSays => {
   const says: RepoSays = { name: null, promise: null, from: { name: null, promise: null } };
   let pkg: { name?: unknown; description?: unknown } = {};
@@ -219,11 +230,17 @@ export const readRepo = (dir: string): RepoSays => {
   } catch {
     pkg = {}; // not JSON: nothing to read from it
   }
-  const readmeFile = ["README.md", "readme.md", "Readme.md", "README.markdown", "README"].find((f) => readText(join(dir, f)) !== null);
+  // A README a generator wrote ("Welcome to your Lovable project") says nothing about the product, and
+  // neither does the package name it left ("vite_react_shadcn_ts"): the page's own title comes next.
+  const found = ["README.md", "readme.md", "Readme.md", "README.markdown", "README"].find((f) => readText(join(dir, f)) !== null);
+  const readmeFile = found && !templateReadme(readText(join(dir, found)) ?? "") ? found : undefined;
   const readme = readmeFile ? readmeSays(readText(join(dir, readmeFile)) ?? "") : { title: null, paragraph: null };
-  const pkgName = typeof pkg.name === "string" ? pkg.name.replace(/^@[^/]+\//, "").trim() : "";
+  const raw = typeof pkg.name === "string" ? pkg.name.replace(/^@[^/]+\//, "").trim() : "";
+  const pkgName = raw && !templateName(raw) ? raw : "";
+  const title = pageTitle(dir);
   if (readme.title) [says.name, says.from.name] = [readme.title, readmeFile ?? "README"];
   else if (pkgName) [says.name, says.from.name] = [pkgName, "package.json"];
+  else if (title) [says.name, says.from.name] = [title, "index.html"];
   const description = typeof pkg.description === "string" ? line(pkg.description) : "";
   if (description.split(" ").length >= 3) [says.promise, says.from.promise] = [promiseOf(description), "package.json"];
   else if (readme.paragraph) [says.promise, says.from.promise] = [promiseOf(readme.paragraph), readmeFile ?? "README"];

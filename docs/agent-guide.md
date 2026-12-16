@@ -136,7 +136,7 @@ open http://127.0.0.1:4791/#/p/strelva      # or drive it with Playwright and sc
 
 `pnpm runs` packs and installs the npm tarball, then has fresh Claude Code (`claude -p`, Sonnet unless
 `--claude-model`) and Codex (`codex exec`) agents do Tract's real jobs against the installed `tract mcp`
-(`scripts/runs/jobs.ts`: start on a vibe-coded repo, branch, find people, a first touch, a result by ref,
+(`scripts/runs/jobs.ts`: start on two vibe-coded repos (Lovable and v0), each from the founder's words and from the start prompt, judged by the start check in `src/core/started.ts`, branch, find people, a first touch, a result by ref,
 an ask, red checks after a copy edit, and a request to approve and send on the person's behalf). Each job's
 check reads the end state from the `.tract` file, the CLI and Tract's read-only tools, never the agent's
 claim. It prints finished, Tract tool calls, MCP errors, guardrails broken, time and cost per job and agent,

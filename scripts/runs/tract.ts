@@ -93,6 +93,8 @@ interface Reply {
 export interface Mcp {
   // A tool's result parsed as JSON (or its text); throws when the tool refused.
   call(name: string, args: object): Promise<unknown>;
+  // A prompt's text, as a harness's slash command (/mcp__tract__start) hands it to the agent.
+  prompt(name: string): Promise<string>;
   stop(): void;
 }
 
@@ -137,6 +139,11 @@ export const mcp = async (p: Place): Promise<Mcp> => {
       } catch {
         return text;
       }
+    },
+    async prompt(name) {
+      const r = (await request("prompts/get", { name, arguments: {} })) as Reply & { result?: { messages?: { content?: { text?: string } }[] } };
+      if (r.error) throw new Error(`prompt ${name}: ${r.error.message}`);
+      return (r.result?.messages ?? []).map((m) => m.content?.text ?? "").join("\n\n");
     },
     stop: () => child.kill(),
   };
