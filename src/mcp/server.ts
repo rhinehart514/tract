@@ -10,7 +10,8 @@ import type { Gtm } from "../app.ts";
 import { boardLink, ensureApp } from "../server/launch.ts";
 import { ArchitectureSchema } from "../truth/architecture.ts";
 import { slugOf, startRepo } from "../truth/start.ts";
-import { SHIP_STEPS, STATUS_STEPS, THINK_STEPS, startSteps } from "./prompts.ts";
+import { SHIP_STEPS, STATUS_STEPS, THINK_STEPS, startGoal } from "./prompts.ts";
+import { startLines } from "../core/started.ts";
 import { ASSET_KIND_LABEL, ASSET_KINDS, CONFIDENCES, ENTITY_KINDS, RULE_KINDS, SIGNAL_KINDS } from "../core/types.ts";
 import { briefClaimId, FactChange } from "../truth/index.ts";
 import { agentName, diffBoards, sayDiff } from "../canvas/activity.ts";
@@ -50,7 +51,7 @@ Every tool sits on one of four primitives; its title starts with it:
 
 Jobs, and the tools that do them:
 - Any task: get_in_flight, then begin_run (what was asked, and the branch). Do the work, get_checks, end_run.
-- Set up a repo with no .tract file: start_product (3-6 facts, each with a path#phrase proof from the code), propose_architecture for the first board, open_board.
+- Start a product (no .tract file yet, or an empty board): the start prompt gives the goal and its checks; get_checks with started: true says what is still missing until it is done.
 - Try a different buyer, promise or price: branch_from_main, one change. Main stays as it is.
 - Find people for a branch: add_signal per person, with their exact words, source_url, and card set to the branch's id (or its card from get_branches).
 - Write copy (a post, the hero, an email, a first touch): get_channels for limits; before a community, get_communities and record_community_rule; then suggest_asset. A first touch is their words or a pointer to them and one question: no link, pitch or ref.
@@ -203,7 +204,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     {
       title: "Start a product",
       description:
-        "Write the .tract file for a repo that doesn't have one, drafted from what you read in its code: the product's name, one promise sentence a buyer would remember, who pays, what they get and what it costs, 1-3 audiences, and 3-6 claims. Each claim is a fact the product really does, with a source that points at the code: a path, path:line, or path#phrase where the phrase appears in that file. Every claim starts unconfirmed; a person confirms them in the app. Refuses a repo that already has a .tract file. Then propose the first board with propose_architecture and give the person open_board's link.",
+        "Write the .tract file for a repo that doesn't have one, drafted from what you read in its code: the product's name, one promise sentence a buyer would remember, who pays, what they get and what it costs, 1-3 audiences, and 3-6 claims. Each claim is a fact the product really does, with a source that points at the code: a path, path:line, or path#phrase where the phrase appears in that file. Every claim starts unconfirmed; a person confirms them in the app. Refuses a repo that already has a .tract file. Then work until get_checks with started: true says the product is started (the first board, a branch, landing claims the code doesn't back flagged), and give the person open_board's link. A template README (Lovable, create-next-app) and landing copy aren't proof: read the code.",
       inputSchema: z.object({
         dir: z.string().optional().describe("The repo's full path. Defaults to the current directory."),
         name: z.string().min(1).max(80),
@@ -234,7 +235,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
         claims: o.claims.map((c) => ({ id: c.id, status: c.status })),
         // Tell the person: from now on a commit that makes a fact untrue stops.
         commitCheck: hook ? "Commits are now checked against the facts." : "Not a git repo, so commits aren't checked.",
-        next: `Call propose_architecture for product "${o.product}" with the first board, then open_board.`,
+        next: `Main is written. It's started when get_checks with started: true says done: the first board (propose_architecture), a branch from main (branch_from_main), the landing page's unbacked claims flagged (comment_on_board). Then open_board.`,
       });
     },
   );
@@ -257,13 +258,13 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
   );
 
   // Slash commands in Claude Code: /mcp__tract__start, /mcp__tract__status, /mcp__tract__ship and /mcp__tract__think.
-  server.registerPrompt("start", { title: "Start Tract for this repo", description: "Read this repo and draft its go-to-market: the promise, who it's for, claims tied to the code, and the first board." }, () => ({
+  server.registerPrompt("start", { title: "Start Tract for this repo", description: "The goal and the checks that say it's done: main drafted from what the code does (not a template README or the landing page's claims), the first board and a first branch. You pick the path; get_checks with started: true says what's missing." }, () => ({
     messages: [
       {
         role: "user" as const,
         content: {
           type: "text" as const,
-          text: startSteps(),
+          text: startGoal(),
         },
       },
     ],
@@ -808,9 +809,9 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
       title: "Check the GTM",
       description:
         "The product's go-to-market checks, like CI for code: the bet has a stop rule and a date; copy passes its checks and nothing out says what the code no longer backs; facts have proof; every card's link loads (checked now); live cards have a number; no frame is empty. status is pass, warn or fail. Fix the reds you can (fail first), and say which you can't and why. Copy is fixed with suggest_asset under the same asset_id; never edit the .tract file by hand. A copy check stays red until the person accepts your words: a copy check with `suggested` says whether your waiting words pass. Facts and the bet are the person's; say what they need.",
-      inputSchema: z.object({ product: z.string() }),
+      inputSchema: z.object({ product: z.string(), started: z.boolean().optional().describe("Also run the start checks: is this product started, and what's missing.") }),
     },
-    async ({ product }) => {
+    async ({ product, started }) => {
       const c = await gtm.checksNow(product);
       // Words already suggested for failing copy: the agent's part is done until the person answers.
       const said = new Map<string, string>();
@@ -819,7 +820,10 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
         const failing = (await gtm.assets.verdict(product, { ...a, title: a.suggested.title, body: a.suggested.body })).checks.filter((x) => !x.ok).map((x) => `${x.label}: ${x.value}`);
         said.set(a.id, failing.length ? `Your suggested words fail too (${failing.join("; ")}): suggest again under the same asset_id.` : "Your suggested words pass and wait for the person to accept them in the app; this reads the current words until then. Don't suggest again: tell the person.");
       }
-      return text({ ...c, checks: c.checks.map((x) => (x.asset && said.has(x.asset) ? { ...x, suggested: said.get(x.asset) } : x)) });
+      const checks = c.checks.map((x) => (x.asset && said.has(x.asset) ? { ...x, suggested: said.get(x.asset) } : x));
+      if (!started) return text({ ...c, checks });
+      const v = await gtm.started(product);
+      return text({ ...c, checks, started: { done: v.done, says: startLines(v), checks: v.items, waitsOnPerson: v.waits } });
     },
   );
 

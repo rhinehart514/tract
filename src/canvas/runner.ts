@@ -30,7 +30,7 @@ import { FIND_PEOPLE, FIND_READ, FIND_SERVER, FIND_WANT, WIDE_DAYS } from "../co
 import { RECENT_DAYS, readThread, redditAppFromEnv, searchReddit, searchWords, threadWords, type Fetch, type RedditApp } from "../signal/reddit.ts";
 import { findPeople, foundWords, ghCli, MAX_PHRASES, readPost, sameLink, SOURCES, type FindDeps, type Gh } from "../signal/sources.ts";
 import type { AgentRequests } from "./requests.ts";
-import { startSteps } from "../mcp/prompts.ts";
+import { startGoal } from "../mcp/prompts.ts";
 import { MARKETING_NOTES, marketingNotes } from "../truth/start.ts";
 import type { Budget, Grant } from "./budget.ts";
 
@@ -54,7 +54,8 @@ export const RESULTS_TOOLS = ["record_outcome", "get_outcomes"];
 const TOOLS = ["begin_run", "get_architecture", "get_offer", "get_signals", "get_coherence_alerts", "propose_architecture", "link_evidence", "add_signal", "record_reading", "write_brief", "get_assets", "get_shipped", "suggest_asset", "propose_fact_change", "propose_code_change", "resolve_agent_request", "get_openings", "comment_on_board", "group_notes", "draw_line", "arrange_board", "show_working"];
 // The only tools a start needs: read the repo, write the draft, propose the board, branch from main.
 // Branching writes drafts only: a branch's prediction, and anything that reaches a person, stay the person's.
-export const START_TOOLS = ["list_products", "get_portfolio", "start_product", "get_architecture", "propose_architecture", "branch_from_main"];
+// What a start may call: the reads it judges from, and the writes the goal needs. None says yes for the person.
+export const START_TOOLS = ["list_products", "get_portfolio", "start_product", "get_offer", "get_architecture", "propose_architecture", "propose_offer_change", "propose_claim_change", "comment_on_board", "draw_line", "branch_from_main", "get_branches", "get_checks"];
 const READERS = ["Read", "Grep", "Glob"];
 // Board runs, research included, can look outside: search the web and read a page. Both only read,
 // and their output passes through the untrusted-content hook (outsideHook) before the model sees it.
@@ -484,6 +485,8 @@ export const startStep = (tool: string, branches: number): string => {
   if (tool.endsWith("start_product")) return "Writing the .tract file";
   if (tool.endsWith("propose_architecture")) return "Drafting main";
   if (tool.endsWith("branch_from_main")) return `Main drafted · ${branches} ${branches === 1 ? "branch" : "branches"}`;
+  if (tool.endsWith("comment_on_board") || tool.endsWith("draw_line")) return "Flagging what the code doesn't back";
+  if (tool.endsWith("get_checks")) return "Checking it's started";
   return tool.startsWith("mcp__") ? "Reading the board" : "Reading the repo";
 };
 
@@ -915,7 +918,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       const spec: Spec = {
         kind: "start",
         product: "",
-        prompt: `${startSteps(dir)}\nWhen the branches are started (or the board is proposed, if there's nothing to branch), stop: the person is already looking at the app, so skip open_board. Give your structured answer: \`answer\` in one line, \`changed\` listing what you wrote.${notesFor(dir)}`,
+        prompt: `${startGoal(dir)}\nWhen get_checks with started: true says done (or what's left only the person can do), stop: the person is already looking at the app, so skip open_board. Give your structured answer: \`answer\` in one line, \`changed\` listing what you wrote.${notesFor(dir)}`,
         cwd: dir,
         builtins: READERS,
         policy: readPolicy(dir),

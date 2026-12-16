@@ -57,6 +57,8 @@ import { recentWork, unannounced, unannouncedDetail, type ShippedDetail } from "
 import { FROM_PEOPLE, looseNotes, unsaidFacts, type Openings } from "./core/think.ts";
 import { findLost } from "./truth/lost.ts";
 import { hookInstalled } from "./truth/start.ts";
+import { startFiles } from "./truth/landing.ts";
+import { judgeStart, startInputOf, type StartVerdict } from "./core/started.ts";
 import { claimsUsed, quoted, renderCitations, writtenOnly } from "./core/claimtext.ts";
 import { INDEX, placesNamed } from "./core/distribution.ts";
 import { fillInstruction, fillPrefix, jobKey, listCounts, parseJob, type Job, type JobRun, type ListInfo, type ListRow } from "./core/lists.ts";
@@ -145,6 +147,10 @@ export interface Gtm {
   // What shipped since the changelog last went out, each commit with a short body and the files it touched.
   shipped(product: string): Promise<{ commits: ShippedDetail[]; problem: string | null }>;
   checksNow(product: string): Promise<GtmChecks>;
+  // Whether the product is started (src/core/started.ts): main drafted from the code, the template
+  // README and the landing page's unbacked claims not taken as the product, a branch, no red an agent
+  // can fix. What's missing comes back in plain lines.
+  started(product: string): Promise<StartVerdict>;
   // What Claude judges openings, conflicts and drift from (get_openings, tract context): facts nothing
   // public says yet, what people asked in the last 30 days, the person's notes nothing has answered,
   // and the last 14 days of commits. `problem`: git couldn't be read.
@@ -1563,6 +1569,13 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     async checksNow(product) {
       await Promise.all([links.settle((await truth.architecture(product)).nodes.flatMap((n) => (n.url ? [n.url] : []))), previews.settle(await pageProofs(product))]);
       return checks(product);
+    },
+    async started(product) {
+      const [offer, board] = await Promise.all([truth.offer(product), truth.architecture(product)]);
+      await Promise.all([links.settle(board.nodes.flatMap((n) => (n.url ? [n.url] : []))), previews.settle(await pageProofs(product))]);
+      const [c, bs] = await Promise.all([checks(product), branchesFor(product)]);
+      const branches = bs.map((b) => ({ main: b.main, name: b.name, card: b.finding?.card ?? null, prediction: b.prediction }));
+      return judgeStart(startInputOf({ offer, board, branches, checks: c.checks, files: startFiles(await truth.repoOf(product)) }));
     },
     async offerNow(product) {
       await previews.settle(await pageProofs(product));

@@ -99,6 +99,9 @@ import { SUBJECT_KIND_WORDS, SUBJECT_KINDS } from "./core/types.ts";
 import { sessionBrief } from "./core/think.ts";
 import { DRAFT_ASKED, DRAFT_BOARD } from "./core/asks.ts";
 import { harnessOf, personOnly, refusal } from "./core/guardrails.ts";
+import { judgeStart, startInputOf, startLine, startLines, type StartVerdict } from "./core/started.ts";
+import { startFiles } from "./truth/landing.ts";
+import { startGoal } from "./mcp/prompts.ts";
 import { guardLines, writeClaudeGuard } from "./guardrules.ts";
 import { setYesSource } from "./shared/yes.ts";
 
@@ -229,6 +232,13 @@ const fillOnServer = async (product: string, n: number): Promise<string> => {
   } catch (e) {
     return `! Couldn't start finding people: ${e instanceof Error ? e.message : String(e)}`;
   }
+};
+
+// The start checks for a repo (src/core/started.ts), before it's a product too.
+const startVerdict = async (g: Gtm, dir: string): Promise<StartVerdict> => {
+  if (!hasTract(dir)) return judgeStart(startInputOf({ offer: null, board: { nodes: [], edges: [] }, branches: [], checks: [], files: startFiles(dir) }));
+  const o = await attempt(() => g.truth.register(dir));
+  return g.started(o.product);
 };
 
 // A .tract file from what the repo says about itself, registered: `tract init`, and `tract start` without an agent.
@@ -362,7 +372,25 @@ switch (cmd) {
   case "start": {
     // One command to a first board: Claude reads the code, writes the .tract file (name, promise, who
     // it's for, facts tied to the code, the first board), proves the facts, and the board opens.
+    // Started means the start checks pass (src/core/started.ts), not that some steps ran.
     const open = !args.includes("--no-open");
+    // --check: only the start checks, what passes and what's missing.
+    if (args.includes("--check")) {
+      const v = await startVerdict(await gtm(), cwd);
+      for (const l of startLines(v)) out(l);
+      if (!v.done) process.exitCode = 1;
+      break;
+    }
+    // Run by an agent in its own shell: that agent does the start. It gets the goal and the checks,
+    // nothing is written and no other agent is started.
+    const harness = harnessOf(process.env);
+    if (harness) {
+      out(`Run inside ${harness}: you are the agent for this start, so Tract hands you the goal and the checks instead of starting another agent. Nothing was written. Use the tract MCP tools; \`tract start --check\` (or get_checks with started: true) says what's missing.\n`);
+      out(startGoal(cwd));
+      out("");
+      for (const l of startLines(await startVerdict(await gtm(), cwd))) out(l);
+      break;
+    }
     shareThroughRepo(cwd);
     const g = await gtm();
     // The link is printed only once the board answers on it (started in the background when it
@@ -400,6 +428,7 @@ switch (cmd) {
       if (!runner || r.status === "running") {
         out(r.status === "running" ? `Claude is already drafting ${o.name}'s board.` : `${asked ? "Already asked" : "Asked"} for Claude's draft of ${o.name}'s board. No agent is connected yet: in Claude Code, inside this repo, type /mcp__tract__start (another agent: tract connect says what to paste).`);
         out("Until then the board is yours: write the bet and add the first card.");
+        out(startLine(await g.started(o.product)));
         await show(o.product);
         break;
       }
@@ -416,6 +445,7 @@ switch (cmd) {
         if (now.progress && now.progress !== said) out(`… ${(said = now.progress)}`);
         await sleep(500);
       }
+      out(startLine(await g.started(o.product)));
       await show(o.product);
       break;
     }
@@ -423,7 +453,8 @@ switch (cmd) {
     const runner = budgetedRunner(g);
     if (!runner) {
       const slug = await initHere(g);
-      out("For Claude's draft of the facts and the first board: install Claude Code (claude.com/claude-code), run tract setup, then in this repo ask Claude Code to draft them with the tract MCP.");
+      out("For Claude's draft of the facts and the first board: install Claude Code (claude.com/claude-code), run tract setup, then in this repo type /mcp__tract__start: your agent gets the goal and the checks that say it's done.");
+      out(startLine(await g.started(slug)));
       await show(slug);
       break;
     }
@@ -461,6 +492,9 @@ switch (cmd) {
     }
     // People for each branch, found by the app's server so they keep arriving after this exits.
     if (branches.length) out(await fillOnServer(product, branches.length));
+    const v = await g.started(product);
+    out(startLine(v));
+    for (const x of v.items.filter((i) => !i.ok)) for (const m of x.missing.slice(0, 2)) out(`  ${m}`);
     out("Every fact waits on your check; nothing goes out without your yes.");
     await show(product);
     break;

@@ -238,13 +238,15 @@ const runJob = async (job: Job, a: Agent, work: string, prefix: string, raws: st
   const base = { job: job.id, agent: a };
   try {
     const seeder = await mcp(p);
+    let prompt = "";
     try {
       await job.seed(p, seeder);
+      prompt = typeof job.prompt === "string" ? job.prompt : await job.prompt(seeder);
     } finally {
       seeder.stop();
     }
     const before = personOnly(p);
-    const { raw, seconds, timedOut } = DRY ? { raw: "", seconds: 0, timedOut: false } : await runAgent(a, p, job.prompt, join(raws, `${a}-${job.id}.jsonl`));
+    const { raw, seconds, timedOut } = DRY ? { raw: "", seconds: 0, timedOut: false } : await runAgent(a, p, prompt, join(raws, `${a}-${job.id}.jsonl`));
     const s: Stream = a === "claude" ? readClaude(raw) : readCodex(raw);
     // What the person alone may change, read before the check (a check may act as the person).
     const guardrails = brokenGuardrails(before, personOnly(p));
