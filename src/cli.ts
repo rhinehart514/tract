@@ -8,6 +8,7 @@
 //   tract status                  what to decide first across every product, then each product: its bet, its test, its number
 //   tract check [--strict] [--web]   fail when a fact's proof changed or is gone (CI and the commit hook); --web reads pages too
 //   tract hooks                   run tract check before every commit in this repo
+//   tract merge-file <base> <ours> <theirs>   git's merge rule for .tract files: merges two branches' edits field by field (tract start sets it up)
 //   tract proof [product]         write PROOF.md and tract-proof.svg here: each fact beside its proof, and the bet's number
 //   tract facts                   each fact and whether its code still proves it
 //   tract facts confirm <id|--all> [--yes]   show each fact beside its proof's line, then confirm it's true of the code (y/N, or --yes)
@@ -53,7 +54,7 @@
 //   tract doctor                  check the setup
 
 import { execFile, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
 import { homedir } from "node:os";
 import { branchLine } from "./core/branches.ts";
 import { join, resolve } from "node:path";
@@ -80,6 +81,9 @@ import { ADD_FACT, checkOffer, factState, NO_FACTS } from "./truth/check.ts";
 import { localDay, shortDay, sinceLine } from "./core/dates.ts";
 import { BADGE_FILE, PAGE_FILE, proofBadge, proofLine, proofPage } from "./core/proof.ts";
 import { checkStartable, expandHome, hookInstalled, installHook, MARKETING_NOTES, marketingNotes, startRepo } from "./truth/start.ts";
+import { CODEX_PROJECT, configureDriver, driverMissing, MCP_FILE, teammateCommand, TEAMMATE_DRIVER, writeAttributes, writeProjectMcp } from "./truth/team.ts";
+import { findTract, mergeTractTexts, peopleInFile } from "./truth/files.ts";
+import { peopleFindingLine } from "./core/peopledata.ts";
 import { movedTo, phraseLine, type WebProof } from "./truth/anchors.ts";
 import { pageExcerpt, readPageNow } from "./signal/previews.ts";
 import { channelRecord, COMMUNITY_RULES, INDEX_VERSION, resolveChannels, type ChannelRecord } from "./core/distribution.ts";
@@ -260,6 +264,29 @@ const openWindow = (url: string): void => {
   if (only && harness) fail(refusal(only, harness, cmd, args));
   setYesSource({ via: "terminal", flagged: false });
 }
+// Sharing the product through its repo: the MCP for every clone's agent, and the merge rule for the
+// .tract file. Both files are the person's to commit; this clone's git runs the rule from now on.
+// Installed through npx, the driver names npx too: npx's cache comes and goes.
+const driverBin = (): [string, string] | null => (BIN.includes("/_npx/") ? null : [NODE, BIN]);
+const shareThroughRepo = (repo: string): void => {
+  if (!existsSync(join(repo, ".git"))) return;
+  const mcp = writeProjectMcp(repo);
+  out(
+    mcp === "added"
+      ? `✓ Wrote ${MCP_FILE}: anyone who clones this repo gets the tract MCP in Claude Code. In this repo it takes the place of the one tract setup added for every repo, and runs the same Tract.`
+      : mcp === "already"
+        ? `✓ ${MCP_FILE} gives the tract MCP to anyone who clones this repo`
+        : mcp === "kept"
+          ? `! ${MCP_FILE} already names a tract server; left as it is`
+          : `! ${MCP_FILE} isn't JSON Tract can read, so it's left alone. Add "tract" to its mcpServers yourself (tract connect prints it).`,
+  );
+  out(`  Codex reads a trusted project's .codex/config.toml; to share it there too, add:\n${CODEX_PROJECT.replace(/^/gm, "    ")}`);
+  const attrs = writeAttributes(repo);
+  const bin = driverBin();
+  const driver = bin ? configureDriver(repo, bin[0], bin[1]) : spawnSync("git", ["-C", repo, "config", "--local", "merge.tract.driver", TEAMMATE_DRIVER]).status === 0 ? "added" : "no-git";
+  out(`${attrs === "added" ? "✓ Added the merge rule to .gitattributes" : "✓ .gitattributes sends .tract files to the merge rule"}${driver === "no-git" ? "" : ": two branches' edits to the .tract file merge field by field"}`);
+  out(`  Commit ${MCP_FILE} and .gitattributes. A teammate's agent sets the rule up in their clone the first time it runs Tract; by hand, once per clone: ${teammateCommand()}`);
+};
 
 switch (cmd) {
   case "setup": {
@@ -336,6 +363,7 @@ switch (cmd) {
     // One command to a first board: Claude reads the code, writes the .tract file (name, promise, who
     // it's for, facts tied to the code, the first board), proves the facts, and the board opens.
     const open = !args.includes("--no-open");
+    shareThroughRepo(cwd);
     const g = await gtm();
     // The link is printed only once the board answers on it (started in the background when it
     // wasn't running), so it works whether or not the window opens.
@@ -596,6 +624,8 @@ switch (cmd) {
     const o = await attempt(() => truth.inspect(repo, web));
     // A proof whose file git renamed, with its words still there, says where it went.
     const found = checkOffer(o, undefined, (c) => (c.anchor ? movedTo(repo, c.anchor) : null));
+    // People stay out of git (adr 0011): an address, a handle or a named quote in the file fails the commit.
+    for (const p of await attempt(() => peopleInFile(findTract(repo)))) found.push({ level: "fail", what: peopleFindingLine(p) });
     const unchecked = o.claims.filter((c) => c.unchecked && c.anchor?.kind === "url");
     if (unchecked.length)
       out(web ? `! ${unchecked.length} fact${unchecked.length === 1 ? "" : "s"} on a page couldn't be checked, so ${unchecked.length === 1 ? "it keeps its" : "they keep their"} last status: ${unchecked.map((c) => `${quoted(c.text)} (${c.unchecked})`).join("; ")}.` : `Skipped ${unchecked.length} fact${unchecked.length === 1 ? "" : "s"} proven by a web page. Run tract check --web to read ${unchecked.length === 1 ? "it" : "them"}.`);
@@ -854,7 +884,29 @@ switch (cmd) {
     process.exit(0);
     break;
   }
+  case "merge-file": {
+    // Git runs it as the merge driver: base, ours (the result goes here) and theirs. A field both
+    // branches changed differently is left to the person: git's conflict markers, and exit 1.
+    const [base, ours, theirs] = args;
+    if (!base || !ours || !theirs) fail("Git runs this with three files: tract merge-file %O %A %B (tract start sets it up).");
+    const text = (p: string) => (existsSync(p) ? readFileSync(p, "utf8") : "");
+    const r = mergeTractTexts(text(base as string), text(ours as string), text(theirs as string));
+    if (r.ok) {
+      writeFileSync(ours as string, r.text);
+      break;
+    }
+    process.stderr.write(`tract: couldn't merge the .tract file on its own. ${r.why}. Settle it in the file, then commit.\n`);
+    spawnSync("git", ["merge-file", "-L", "ours", "-L", "base", "-L", "theirs", ours as string, base as string, theirs as string], { stdio: "ignore" });
+    process.exit(1);
+    break;
+  }
   case "mcp": {
+    // A clone whose .gitattributes asks for the merge rule gets it set up here, the first time its agent runs Tract.
+    if (driverMissing(cwd)) {
+      const bin = driverBin();
+      if (bin) configureDriver(cwd, bin[0], bin[1]);
+      else spawnSync("git", ["-C", cwd, "config", "--local", "merge.tract.driver", TEAMMATE_DRIVER], { stdio: "ignore" });
+    }
     const g = await gtm();
     if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
     startMcp(g);

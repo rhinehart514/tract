@@ -10,8 +10,9 @@
 // the approvals their file holds recorded once, as "before", the first time their copy is read, so
 // nobody's approved copy stops counting on upgrade. A hand edit made before that first read is
 // grandfathered too: nothing can tell it from a real one. A product registered after that starts with
-// none, so approvals in a file Tract hasn't seen before (a repo cloned from a teammate, a file an agent
-// wrote) wait for the person's look.
+// none, so approvals in a file Tract hasn't seen before (a file an agent wrote) wait for the person's look.
+// A teammate's approval is the exception: it counts when it arrived through git in a commit by the
+// teammate it names (./team.ts, `teammateYes`).
 //
 // This isn't proof against an agent that runs as the person: it can still drive the app or reach the
 // store through Tract's own code. It makes a quiet yes impossible through the file, and loud elsewhere.

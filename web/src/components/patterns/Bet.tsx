@@ -229,6 +229,8 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
   // Nothing has ever counted it: no number to lead with, no line to draw, no chance to give.
   const never = !dead && !auto && !byRef && !bet.count && !bet.tally?.length && !self;
   const lineShown = Boolean(of && bet.test?.by && !dead && !never);
+  // Who made the call, by name, on a team's bet.
+  const killedBy = dead ? [...bet.log].reverse().find((e) => e.stage === "killed")?.by : undefined;
   return (
     <section ref={card} tabIndex={-1} id="bet-card" aria-label={`The bet: ${gtm}`} className="rounded-panel bg-background shadow-card ring-1 ring-border/60 outline-none focus-visible:ring-2 focus-visible:ring-selection">
       <div className="space-y-4 p-4">
@@ -238,7 +240,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
             {dead ? (
               <span className="flex items-center gap-1.5 font-medium text-destructive">
                 <span className="size-1.5 rounded-full bg-destructive" aria-hidden="true" />
-                Killed
+                Killed{killedBy ? ` by ${killedBy}` : ""}
               </span>
             ) : (
               days !== null && <span className={cn("tabular-nums", days <= 7 && "font-medium text-warning")}>{dueWords(days)}</span>

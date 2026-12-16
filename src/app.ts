@@ -14,7 +14,7 @@ import { bindingOf, boundWords, countBet, countsItself, countsProducts, proposeB
 import { codeTools, codeToolsNow } from "./truth/codetools.ts";
 import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
 import { localDay } from "./core/dates.ts";
-import { communityOfCopy, firstTouchChecks, GUARDRAILS, firstTouchesOn, isFirstTouch, isPauseKind, pausesInForce, remoteCommunity, type Pause } from "./core/firsttouch.ts";
+import { communityOfCopy, firstTouchChecks, GUARDRAILS, firstTouchesOn, isFirstTouch, isPauseKind, pausesInForce, remoteCommunity, teamTouches, type Pause } from "./core/firsttouch.ts";
 import { createCommunities, type Communities } from "./signal/communities.ts";
 import { daysLeftOf, findDecisions, groupDecisions, rankDecisions, rankItems, reconfirmDue, reconfirmItem, type Decision, type DecisionSource } from "./core/decide.ts";
 import { createAgentRequests, type AgentRequests } from "./canvas/requests.ts";
@@ -430,7 +430,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   // What a first touch is checked against: who was told what, the communities' rules and pauses, and
   // the product's own repo. Read once when many pieces are checked.
   // `unpredicted`: branches (every GTM but main) with no prediction yet, by id, with their names.
-  type TouchInput = { copy: Asset[]; signals: Signal[]; people: { id: number; email: string | null }[]; rules: CommunityRule[]; pauses: Map<string, Pause>; own: string | null; today: string; unpredicted: Map<string, string> };
+  // `team`: today's first touches teammates logged in the file, and who "me" is on this computer.
+  type TouchInput = { copy: Asset[]; signals: Signal[]; people: { id: number; email: string | null }[]; rules: CommunityRule[]; pauses: Map<string, Pause>; own: string | null; today: string; unpredicted: Map<string, string>; team: { lines: { community: string; by: string }[]; me: string } };
   const unpredictedOf = async (product: string): Promise<Map<string, string>> => {
     const { pages } = await truth.pages(product);
     const main = mainOf(pages);
@@ -448,6 +449,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       own: remoteCommunity(originOf(await truth.repoOf(product))),
       today: localDay(),
       unpredicted: await unpredictedOf(product),
+      team: await truth.touches(product, localDay()),
     };
   };
   // A delivery's time as a local day, like relationships read it.
@@ -465,9 +467,21 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     if (!isFirstTouch(me, [...t.copy.filter((x) => x.id !== me.id), me], t.signals, t.people)) return [];
     const community = communityOfCopy(me, t.signals);
     // Copy already out isn't held to today's count: it went.
-    const today = me.delivered ? {} : firstTouchesOn(t.today, localOf, t.copy, t.signals, t.people, me.id);
+    const today = me.delivered ? {} : teamTouches(firstTouchesOn(t.today, localOf, t.copy, t.signals, t.people, me.id), t.team.lines, t.team.me);
     const theirWords = me.replies.flatMap((id) => t.signals.find((s) => s.id === id)?.evidence ?? []);
     return firstTouchChecks({ body, theirWords, productNames, community, rules: t.rules, today, own: t.own, pauses: t.pauses, unpredicted: a.gtm ? (t.unpredicted.get(a.gtm) ?? null) : null });
+  };
+
+  // A first touch that went out goes in the file's log (the day, the community, who sent it; never
+  // whom), so teammates' caps count it once their clones have the commit.
+  const logFirstTouch = async (product: string, a: Asset): Promise<void> => {
+    if (!a.delivered || !a.replies.length || a.items.length) return;
+    const copy = await assetsOf(product);
+    const sigs = await signal.signals({ product });
+    const people = (await signal.entities()).map((e) => ({ id: e.id, email: e.email }));
+    if (!isFirstTouch(a, copy, sigs, people)) return;
+    const at = communityOfCopy(a, sigs);
+    if (at) await truth.logTouch(product, localOf(a.delivered.on), at.id);
   };
 
   const pausedCommunities: Gtm["pausedCommunities"] = async (product) => {
@@ -691,6 +705,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const done = await deliverAsset(await copyOf(product), id, via);
       // A reply sent answers the finds it was written for.
       if (done.replies.length) await signal.setStatus(done.replies, "answered");
+      await logFirstTouch(product, done);
       return done;
     },
   };
@@ -1492,6 +1507,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         const done = await deliverAsset(await copyOf(o.product), asset, "seen").catch(() => null);
         if (done) {
           if (done.replies.length) await signal.setStatus(done.replies, "answered");
+          await logFirstTouch(o.product, done);
           const name = done.title.trim() ? `“${done.title.trim()}”` : `The ${ASSET_KIND_LABEL[done.kind].toLowerCase()}`;
           await activity.record(o.product, { page: await pageOf(o.product), who: "Tract", kind: "copy", said: `${name} is out: a result came back on its link`, cards: done.card ? [done.card] : [] });
         }

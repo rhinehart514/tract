@@ -141,6 +141,18 @@ export const firstTouchesOn = (on: string, day: (iso: string) => string, copy: T
   return out;
 };
 
+// The day's first touches per community across the team: this computer's deliveries, and the lines
+// teammates logged in the .tract file. This person's own lines are the deliveries counted here already
+// (or, sent from another of their computers, more than these): the larger of the two, never both.
+export const teamTouches = (local: Record<string, number>, lines: { community: string; by: string }[], me: string): Record<string, number> => {
+  const mine: Record<string, number> = {};
+  const others: Record<string, number> = {};
+  for (const l of lines) (l.by === me ? mine : others)[l.community] = ((l.by === me ? mine : others)[l.community] ?? 0) + 1;
+  const out: Record<string, number> = {};
+  for (const c of new Set([...Object.keys(local), ...Object.keys(mine), ...Object.keys(others)])) out[c] = Math.max(local[c] ?? 0, mine[c] ?? 0) + (others[c] ?? 0);
+  return out;
+};
+
 // ---- Pauses ----
 
 // Results a person records by hand that pause a community (src/core/outcomes.ts).
@@ -209,7 +221,7 @@ export interface FirstTouchContext {
   community: Community | null;
   // Rules recorded on this machine, newest first; the index's come after.
   rules: CommunityRule[];
-  // First touches delivered today, by community id, not counting this one.
+  // First touches delivered today, by community id, not counting this one: the team's (teamTouches).
   today: Record<string, number>;
   // The product's own repo as a community id (from its git remote), when it has one.
   own: string | null;

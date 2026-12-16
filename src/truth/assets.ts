@@ -28,6 +28,7 @@ import { slugify } from "../core/text.ts";
 import type { Asset, AssetItem, AssetKind } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { offerParts, readDoc, updateDoc, type Tract } from "./files.ts";
+import { teammateName, teammateYes } from "./team.ts";
 import { openPullRequest, type GhRun, type PullRequestLook } from "./pullrequest.ts";
 import { NOBODY, peopleOf, setPeople, type Item, type People } from "./recipients.ts";
 import { adoptYeses, copyYeses, recordYes, type Yes } from "./yeses.ts";
@@ -119,7 +120,7 @@ const toAsset = (id: string, a: Stored, values: NamedValue[], p: People = NOBODY
     title: a.title,
     body: a.body,
     file: a.file ?? null,
-    approved: approved ? { hash: approved.hash, on: approved.on, ...(approved.override ? { override: approved.override } : {}) } : null,
+    approved: approved ? { hash: approved.hash, on: approved.on, ...(approved.override ? { override: approved.override } : {}), ...(approved.by ? { by: approved.by } : {}) } : null,
     ...(outside ? { outside } : {}),
     published: a.published ?? null,
     suggested: a.suggested ? { title: a.suggested.title, body: a.suggested.body, why: a.suggested.why, by: a.suggested.by, at: a.suggested.at, stale: a.suggested.base !== hash, shown: { title: fillIn(a.suggested.title, values), body: fillIn(a.suggested.body, values) } } : null,
@@ -211,7 +212,14 @@ const state = async (c: CopyPlace): Promise<{ doc: Tract; people: Map<string, Pe
   await adopt(c);
   const doc = readDoc(c.file);
   await adoptYeses(c.db, c.product, () => Object.entries(doc.assets).flatMap(([id, a]) => (a.approved ? [{ id, hash: a.approved.hash }] : [])));
-  return { doc, people: await peopleOf(c.db, c.product), yeses: await copyYeses(c.db, c.product) };
+  const yeses = await copyYeses(c.db, c.product);
+  // A teammate's yes that came through git counts as theirs (./team.ts).
+  const repo = dirname(c.file);
+  for (const [id, a] of Object.entries(doc.assets)) {
+    if (!a.approved || yeses.get(id)?.has(a.approved.hash) || !teammateYes(repo, c.file, a.approved.hash, a.approved.by)) continue;
+    yeses.set(id, (yeses.get(id) ?? new Map<string, Yes>()).set(a.approved.hash, { via: "teammate", flagged: false, at: a.approved.on }));
+  }
+  return { doc, people: await peopleOf(c.db, c.product), yeses };
 };
 
 // Records the person's yes to these words, and counts it in `yeses` at once.
@@ -379,7 +387,7 @@ export const approveAsset = async (c: CopyPlace, id: string, expect: string, fai
     if (failing.facts.length) throw new GtmError(`Fix these first: ${failing.facts.join("; ")}.`, 422, "claims_blocked");
     const reason = override?.trim();
     if (failing.limits.length && !reason) throw new GtmError(`${failing.limits.join("; ")}. Fix it, or approve anyway with a reason.`, 422, "limits_blocked");
-    doc.assets[id] = { ...a, approved: { hash: now.hash, on: new Date().toISOString(), ...(failing.limits.length && reason ? { override: reason } : {}), ...snapshot(now) } };
+    doc.assets[id] = { ...a, approved: { hash: now.hash, on: new Date().toISOString(), by: teammateName(dirname(c.file)), ...(failing.limits.length && reason ? { override: reason } : {}), ...snapshot(now) } };
     hash = now.hash;
   });
   await said(c, yeses, id, hash);
@@ -422,7 +430,7 @@ export const approveTemplate = async (c: CopyPlace, id: string, seen: { hash: st
     };
     doc.assets[id] = {
       ...a,
-      approved: { hash: now.hash, on: new Date().toISOString(), ...snapshot(now), template: { sample: now.template.sample, touches: now.template.touches, count: { approved: approved.length, held: held.length } } },
+      approved: { hash: now.hash, on: new Date().toISOString(), by: teammateName(dirname(c.file)), ...snapshot(now), template: { sample: now.template.sample, touches: now.template.touches, count: { approved: approved.length, held: held.length } } },
     };
     hash = now.hash;
   });
@@ -456,7 +464,7 @@ export const approveItem = async (c: CopyPlace, id: string, key: string, expect:
     const count = { approved: (t?.count?.approved ?? 0) + (it.state === "approved" ? 0 : 1), held: Math.max(0, (t?.count?.held ?? 0) - (was?.held.length ? 1 : 0)) };
     doc.assets[id] = {
       ...a,
-      approved: t && a.approved ? { ...a.approved, template: { ...t, count } } : { hash: now.hash, on: new Date().toISOString(), ...snapshot(now), template: { sample: [key], touches: touchesOf(a.kind, [{ to: it.to }]), count: { approved: 1, held: 0 } } },
+      approved: t && a.approved ? { ...a.approved, template: { ...t, count } } : { hash: now.hash, on: new Date().toISOString(), by: teammateName(dirname(c.file)), ...snapshot(now), template: { sample: [key], touches: touchesOf(a.kind, [{ to: it.to }]), count: { approved: 1, held: 0 } } },
     };
     hash = now.hash;
   });

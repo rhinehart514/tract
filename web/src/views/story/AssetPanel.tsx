@@ -60,7 +60,7 @@ export const assetState = (a: Asset, untrue = false): { text: string; tone: "qui
       : a.published
         ? { text: `Published to ${a.published.file}`, tone: "ok" }
         : a.approved
-          ? { text: a.kind === "post" ? "Approved, not posted" : SENT.has(a.kind) ? "Approved, not sent" : "Approved, not published", tone: "ok" }
+          ? { text: `Approved${a.approved.by ? ` by ${a.approved.by}` : ""}, ${a.kind === "post" ? "not posted" : SENT.has(a.kind) ? "not sent" : "not published"}`, tone: "ok" }
           : !a.body.trim()
             ? { text: "Empty", tone: "quiet" }
             : { text: "Draft", tone: "quiet" };

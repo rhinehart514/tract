@@ -14,7 +14,9 @@ import { json, num, str, type Sql } from "../shared/sql.ts";
 import { writtenOnly } from "../core/claimtext.ts";
 import { addressFingerprint, parseAnchor, readAnchor, type WebProof, type WebRead } from "./anchors.ts";
 import { applyByAgent, arrangeByAgent, keepChange, type Arrangement, listAllHistory, listHistory, readProduction, undoAgent, writeProduction } from "./architecture.ts";
+import { teammateName } from "./team.ts";
 import { addPage, listPages, mergedPages, mergePage, openPage, removePage, renamePage, startBranch, undoOnPage, writePrediction, type BranchDraft } from "./pages.ts";
+import { logTouch, touchesOn, type TouchLine } from "./files.ts";
 import { addSubjects, claimHistory, dropClaimVersion, findTract, mergeSubjectsIn, readDoc, readSubjects, readTruth, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, applyOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
 import { findSubject } from "../core/subjects.ts";
 import { slugify } from "../core/text.ts";
@@ -158,6 +160,10 @@ export interface ProductTruth {
   // Branches merged into main, by page id. Merging is a person's call, after someone paid (adr 0023).
   merged(product: string): Promise<Record<string, { on: string; why: string }>>;
   mergePage(product: string, id: string, on: string, why: string): Promise<void>;
+  // First touches sent by the team, from the file's log: one line each, no recipient. `logTouch` adds
+  // this person's; `touches` reads a day's, with who on this computer is "me".
+  logTouch(product: string, on: string, community: string): Promise<void>;
+  touches(product: string, on: string): Promise<{ lines: TouchLine[]; me: string }>;
   // Human-only: a GTM's own promise, price, offer line or groups of buyers. Empty takes one back.
   setGtmOffer(product: string, gtm: string, fields: z.output<typeof GtmOfferEdit>): Promise<void>;
   // Every GTM's board by page id: copy on a GTM finds its card there.
@@ -549,7 +555,10 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     async setBet(product, bet) {
       const repo = await repoOf(product);
       const t = readTruth(repo);
-      writeBet(t, bet ? withHistory((await toOffer(t, false, undefined)).bet, bet) : null);
+      const prev = (await toOffer(t, false, undefined)).bet;
+      // Each call carries who made it: a new one is this person's, an old one keeps its name.
+      const named = bet ? { ...bet, log: bet.log.map((e, i) => (e.by ? e : i < (prev?.log.length ?? 0) ? { ...e, ...(prev?.log[i]?.by ? { by: prev.log[i].by } : {}) } : { ...e, by: teammateName(repo) })) } : null;
+      writeBet(t, named ? withHistory(prev, named) : null);
       return register(repo);
     },
     offer,
@@ -673,8 +682,10 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     startBranch: async (product, draft) => startBranch(await fileOf(product), draft),
     writePrediction: async (product, page, p) => writePrediction(await fileOf(product), page, p),
     merged: async (product) => mergedPages(await fileOf(product)),
+    logTouch: async (product, on, community) => logTouch(await fileOf(product), { on, community, by: teammateName(await repoOf(product)) }),
+    touches: async (product, on) => ({ lines: touchesOn(await fileOf(product), on), me: teammateName(await repoOf(product)) }),
     async mergePage(product, id, on, why) {
-      mergePage(await fileOf(product), id, on, why);
+      mergePage(await fileOf(product), id, on, why, teammateName(await repoOf(product)));
       await recordYes(db, product, "merge", id, on);
     },
     renamePage: async (product, id, name) => renamePage(await fileOf(product), id, name),

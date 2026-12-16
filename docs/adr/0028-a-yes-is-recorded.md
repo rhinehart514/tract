@@ -16,7 +16,8 @@ Decided 2026-12-16:
    Inbox and its panel, and nothing is sent, published or delivered on it.
 3. **Upgrading keeps what was approved.** The migration marks every product Tract already knew; the first
    time each one's copy is read, the approvals its file holds are recorded once as "before". A product
-   registered after that (a teammate's repo, a file an agent wrote) starts with none.
+   registered after that (a file an agent wrote) starts with none. A teammate's yes counts when it
+   arrived through git in a commit by the teammate the approval names (adr 0027, sharing through the repo).
 4. **The API records and flags.** A yes request without the browser's Sec-Fetch marks still goes through
    (the browser tests drive the API that way) but is recorded as "api" and leaves a line in Activity
    from "Not the app".

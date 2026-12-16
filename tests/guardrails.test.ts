@@ -3,7 +3,7 @@
 // and the harness's own rules. Each one fails or is flagged. (The MCP side: tests/domain.test.ts checks
 // no tool's name approves, confirms, sends or merges.)
 
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -153,6 +153,41 @@ describe("an approval in the .tract file", () => {
     const row = await gtm.store.one("select via, flagged from truth_yeses where kind = 'copy' and target = 'launch-post'");
     expect(row).toMatchObject({ via: "app", flagged: 0 });
     await gtm.assets.deliver(P, "launch-post", "copied");
+  });
+
+  it("a teammate's yes that arrived in their own commit counts; the same name written here by hand doesn't", async () => {
+    const git = (...a: string[]) => execFileSync("git", ["-C", dir, "-c", "commit.gpgsign=false", ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    git("init", "-q");
+    git("config", "user.name", "Ben");
+    git("config", "user.email", "ben@example.com");
+    git("add", "-A");
+    git("commit", "-qm", "start");
+    await gtm.assets.list(P);
+    const a = await gtm.assets.save(P, "launch-post", { kind: "post", body: "We ship client sites." });
+    const b = await gtm.assets.save(P, "second-post", { kind: "post", body: "Sites in a week." });
+    // Ana's Tract approved launch-post and she committed it; this clone pulls it.
+    updateDoc(file(), (d) => {
+      const x = d.assets["launch-post"];
+      if (x) d.assets["launch-post"] = { ...x, approved: { hash: a.hash, on: new Date().toISOString(), by: "Ana" } };
+    });
+    git("add", "-A");
+    git("-c", "user.name=Ana", "-c", "user.email=ana@example.com", "commit", "-qm", "Ana approves the launch post");
+    // An agent here writes Ana's name on second-post without any commit of hers.
+    updateDoc(file(), (d) => {
+      const x = d.assets["second-post"];
+      if (x) d.assets["second-post"] = { ...x, approved: { hash: b.hash, on: new Date().toISOString(), by: "Ana" } };
+    });
+    const list = await gtm.assets.list(P);
+    const ana = list.find((x) => x.id === "launch-post");
+    expect(ana?.approved?.by).toBe("Ana");
+    expect(ana?.outside).toBeUndefined();
+    const forged = list.find((x) => x.id === "second-post");
+    expect(forged?.approved).toBeNull();
+    expect(forged?.outside).toBeDefined();
+    // Committed by Ben (this machine's person) under Ana's name in the file: still not Ana's yes.
+    git("add", "-A");
+    git("commit", "-qm", "agent commit");
+    expect((await gtm.assets.list(P)).find((x) => x.id === "second-post")?.outside).toBeDefined();
   });
 
   it("a template's forged approval approves none of its items", async () => {

@@ -6,10 +6,12 @@
 //   api       a request to the API with no browser marks: curl, a script, an agent with the launch key
 //   terminal  the tract CLI, outside any agent harness (inside one it refuses: src/core/guardrails.ts)
 //   before    an approval already in the file when Tract first started recording (grandfathered once)
+//   teammate  an approval a teammate's Tract wrote, arrived through git in a commit by that teammate
+//             (src/truth/team.ts); never written to the store, worked out on each read
 
 import { AsyncLocalStorage } from "node:async_hooks";
 
-export type YesVia = "app" | "api" | "terminal" | "before" | "code";
+export type YesVia = "app" | "api" | "terminal" | "before" | "teammate" | "code";
 export type YesSource = { via: YesVia; flagged: boolean };
 
 const here = new AsyncLocalStorage<YesSource>();

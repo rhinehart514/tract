@@ -598,7 +598,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
           primary: Line.default(""),
           // Left out, the count stays as last saved: a keep/kill call never undoes a count typed a moment before.
           count: z.object({ n: z.number().int().min(0).max(1_000_000), on: Day }).nullable().optional(),
-          log: z.array(z.object({ on: z.string().max(40), stage: z.enum(STAGES), why: z.string().max(300).default(""), n: z.number().int().min(0).max(1_000_000).optional() })).max(200).default([]),
+          log: z.array(z.object({ on: z.string().max(40), stage: z.enum(STAGES), why: z.string().max(300).default(""), n: z.number().int().min(0).max(1_000_000).optional(), by: z.string().max(80).optional() })).max(200).default([]),
           // Earlier checks on the way. Left out, they stay as last saved; [] clears them.
           checkpoints: z.array(z.object({ by: Day, atLeast: z.number().int().min(0).max(1_000_000) })).max(12).optional(),
           // What counts toward the number, how, and from where. Left out, it stays as last saved; null clears it.
