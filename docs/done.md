@@ -79,7 +79,7 @@ runs in CI and a scored run shows it.
 | Local traces | `tract traces` shows which tools each run used, in order, toward which job, with no people data | Runs carry thread and branch (adr 0025); the activity feed |
 | Fewer, better tools | The 51 tools sit on the four primitives, and scored runs finish no worse. Old names keep working; retiring one needs Jacob's yes | 51 tools, 4 prompts |
 | A goal, not a script | `tract start` gives the agent the goal and the checks that define done, and scored runs beat the fixed six steps | A fixed six-step start |
-| Replays | An agent's keep or kill calls are scored against a product's real history | Not built |
+| Replays | An agent's keep or kill calls are scored against a product's real history | `pnpm runs --replay`: a product's `.tract` frozen at a past commit (one commit in a fresh repo, nothing later to read), the agent's keep, kill, merge-when-paid or wait per branch from its reply, scored against what the file's later history shows and against Tract's own recommender. `--extract` cuts them from repos' git history, people scrubbed. 3 real replays (RodentRadar, Buffalo Projects; every branch in them still a draft, so all "wait") and 2 synthetic ones for kills, merges and keeps. Results and people aren't in git, so real replays can't see them |
 | Desire paths | A weekly read of the traces names one thing agents did that no feature supports, and proposes paving it | Not built |
 
 Waiting on Jacob: how a team shares people data (it stays out of git, adr 0011), and whether traces

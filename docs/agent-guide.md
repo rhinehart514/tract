@@ -151,6 +151,12 @@ events in `runs/raw/` (not committed).
   Claude Code keeps the real HOME for its sign-in but loads none of the person's settings, CLAUDE.md,
   plugins or MCP servers (`--setting-sources project`, `--strict-mcp-config`). Codex gets a CODEX_HOME
   per job that links only `auth.json`. The run says whether the person's user-scope MCP lists changed.
+- `pnpm runs --replay` runs replays instead (`scripts/runs/replays/`): a product's `.tract` frozen at a past
+  commit, and the agent asked keep, kill, merge-when-paid or wait for each branch, advice only, through
+  Tract's tools (Claude Code gets no shell; Codex a read-only sandbox). Its calls are scored against what
+  happened after and against `recommend` in `src/core/branches.ts`. `pnpm runs --extract <repo>,...` writes
+  new ones from repos' git history, read only, with people scrubbed (names, handles, addresses, copy ids).
+  The real record has no kills or merges yet, so `synthetic-*` replays cover those, labelled synthetic.
 - Stubbed: Tract's own background Claude (fills and proofs are off; find-people hands the agent posts
   saved in the repo), a subreddit's rules page (saved in the repo) and Stripe (an export file).
 

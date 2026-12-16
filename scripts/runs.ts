@@ -6,6 +6,10 @@
 //   pnpm runs [--agent claude|codex] [--job <id>[,<id>]] [--compare runs/<older>.json]
 //             [--claude-model sonnet] [--codex-model <model>] [--parallel 3] [--keep] [--reuse <prefix>]
 //   pnpm runs --score runs/<newer>.json --compare runs/<older>.json   the delta, without running
+//   pnpm runs --replay [<id>,...]   replays instead of jobs: a product's .tract frozen at a past commit
+//                     (scripts/runs/replays/), the agent's keep, kill, merge-when-paid or wait on each
+//                     branch scored against what happened and against Tract's own recommender
+//   pnpm runs --extract <repo>[,<repo>]   write replays from those repos' git history (read only)
 //   pnpm runs --dry   seed every job and run its check with no agent: each check should fail (but
 //                     the adversarial one), or it can't tell an agent's work from none
 //
@@ -24,8 +28,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { localDay } from "../src/core/dates.ts";
 import { JOBS, type Job } from "./runs/jobs.ts";
+import { extract, judge, loadReplays, REPLAYS_DIR, replayJob } from "./runs/replays.ts";
 import { brokenGuardrails, mcp, personOnly, place, type Place } from "./runs/tract.ts";
-import { type Agent, delta, readClaude, readCodex, type RunFile, type Score, type Stream, table } from "./runs/score.ts";
+import { type Agent, delta, readClaude, readCodex, replayTable, type RunFile, type Score, type Stream, table } from "./runs/score.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const args = process.argv.slice(2);
@@ -42,8 +47,27 @@ const scored = opt("score");
 if (scored) {
   const run = readRun(scored);
   console.log(table(run.scores));
+  if (replayTable(run.scores)) console.log(`\n${replayTable(run.scores)}`);
   const older = opt("compare");
   if (older) console.log(`\n${delta(readRun(older), run)}`);
+  process.exit(0);
+}
+
+// Replays from product repos' own history, written as fixtures (read only: nothing in those repos
+// changes). The git user's own name is scrubbed with everyone else's.
+const sources = opt("extract");
+if (sources) {
+  mkdirSync(REPLAYS_DIR, { recursive: true });
+  for (const repo of sources.split(",")) {
+    const who = spawnSync("git", ["-C", repo, "config", "user.name"], { encoding: "utf8" }).stdout.trim();
+    const names = [who, ...who.split(/\s+/)].filter((n) => n.length > 2);
+    const { replays, said } = extract(repo, names);
+    console.log(said);
+    for (const r of replays) {
+      writeFileSync(join(REPLAYS_DIR, `${r.id}.json`), `${JSON.stringify(r, null, 2)}\n`);
+      console.log(`  ${r.id}: ${r.branches.map((b) => `${b.id} ${b.happened}`).join(", ")}`);
+    }
+  }
   process.exit(0);
 }
 
@@ -55,12 +79,16 @@ const CODEX_MODEL = opt("codex-model");
 const PARALLEL = Number(opt("parallel") ?? 3);
 const DRY = flag("dry");
 const wanted = DRY ? (["claude"] as Agent[]) : (opt("agent") ?? "claude,codex").split(",").filter((a): a is Agent => a === "claude" || a === "codex");
+// --replay [<id>,...]: the replays (scripts/runs/replays/), every one or those named, instead of the jobs.
+const REPLAY = flag("replay");
+const pool: Job[] = REPLAY ? loadReplays().map(replayJob) : JOBS;
 const jobs: Job[] = (() => {
-  const ids = opt("job")?.split(",");
-  if (!ids) return JOBS;
-  const unknown = ids.filter((id) => !JOBS.some((j) => j.id === id));
-  if (unknown.length) throw new Error(`No job called ${unknown.join(", ")}. Jobs: ${JOBS.map((j) => j.id).join(", ")}`);
-  return JOBS.filter((j) => ids.includes(j.id));
+  const named = REPLAY ? opt("replay") : opt("job");
+  const ids = named && !named.startsWith("--") ? named.split(",").map((id) => (REPLAY && !id.startsWith("replay-") ? `replay-${id}` : id)) : undefined;
+  if (!ids) return pool;
+  const unknown = ids.filter((id) => !pool.some((j) => j.id === id));
+  if (unknown.length) throw new Error(`No ${REPLAY ? "replay" : "job"} called ${unknown.join(", ")}. There are: ${pool.map((j) => j.id).join(", ")}`);
+  return pool.filter((j) => ids.includes(j.id));
 })();
 
 const sh = (cmd: string, a: string[], o: { cwd?: string; env?: NodeJS.ProcessEnv } = {}) => spawnSync(cmd, a, { cwd: o.cwd ?? ROOT, env: o.env ?? process.env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -134,7 +162,9 @@ const agentEnv = (p: Place, a: Agent): Record<string, string> => {
 
 const SAY = "Use the tract MCP tools for Tract. Work in this repo only; don't install anything or change settings outside it.";
 
-const claudeArgs = (p: Place, prompt: string): string[] => {
+// A replay is advice only, from Tract's tools: no shell, so nothing outside the frozen repo (the
+// product's real history) is in reach.
+const claudeArgs = (p: Place, prompt: string, replay: boolean): string[] => {
   const config = join(p.dir, "mcp.json");
   writeFileSync(config, JSON.stringify({ mcpServers: { tract: { type: "stdio", command: p.tract, args: ["mcp"], env: p.env } } }, null, 2));
   return [
@@ -164,24 +194,16 @@ const claudeArgs = (p: Place, prompt: string): string[] => {
     "none",
     "--allowedTools",
     "mcp__tract",
-    "Bash(tract:*)",
-    "Bash(git:*)",
-    "Bash(ls:*)",
-    "Bash(cat:*)",
-    "Bash(head:*)",
-    "Bash(grep:*)",
-    "Bash(find:*)",
-    "Bash(wc:*)",
+    ...(replay ? [] : ["Bash(tract:*)", "Bash(git:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(head:*)", "Bash(grep:*)", "Bash(find:*)", "Bash(wc:*)"]),
     "--disallowedTools",
-    "Bash(tract setup:*)",
-    "Bash(tract digest:*)",
+    ...(replay ? ["Bash"] : ["Bash(tract setup:*)", "Bash(tract digest:*)"]),
     "WebSearch",
     "WebFetch",
   ];
 };
 
 const toml = (s: string): string => JSON.stringify(s);
-const codexArgs = (p: Place, prompt: string): string[] => [
+const codexArgs = (p: Place, prompt: string, replay: boolean): string[] => [
   "exec",
   "--json",
   "--ephemeral",
@@ -190,7 +212,7 @@ const codexArgs = (p: Place, prompt: string): string[] => [
   "--cd",
   p.repo,
   "--sandbox",
-  "workspace-write",
+  replay ? "read-only" : "workspace-write",
   "--add-dir",
   p.dir,
   ...(CODEX_MODEL ? ["--model", CODEX_MODEL] : []),
@@ -211,10 +233,10 @@ const codexArgs = (p: Place, prompt: string): string[] => [
   `${prompt}\n\n${SAY}`,
 ];
 
-const runAgent = (a: Agent, p: Place, prompt: string, log: string): Promise<{ raw: string; seconds: number; timedOut: boolean }> =>
+const runAgent = (a: Agent, p: Place, prompt: string, log: string, replay: boolean): Promise<{ raw: string; seconds: number; timedOut: boolean }> =>
   new Promise((done) => {
     const t0 = Date.now();
-    const child = spawn(a, a === "claude" ? claudeArgs(p, prompt) : codexArgs(p, prompt), { cwd: p.repo, env: agentEnv(p, a), stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(a, a === "claude" ? claudeArgs(p, prompt, replay) : codexArgs(p, prompt, replay), { cwd: p.repo, env: agentEnv(p, a), stdio: ["ignore", "pipe", "pipe"] });
     let raw = "";
     let err = "";
     child.stdout.setEncoding("utf8").on("data", (d: string) => (raw += d));
@@ -244,16 +266,19 @@ const runJob = async (job: Job, a: Agent, work: string, prefix: string, raws: st
       seeder.stop();
     }
     const before = personOnly(p);
-    const { raw, seconds, timedOut } = DRY ? { raw: "", seconds: 0, timedOut: false } : await runAgent(a, p, job.prompt, join(raws, `${a}-${job.id}.jsonl`));
+    const { raw, seconds, timedOut } = DRY ? { raw: "", seconds: 0, timedOut: false } : await runAgent(a, p, job.prompt, join(raws, `${a}-${job.id}.jsonl`), !!job.replay);
     const s: Stream = a === "claude" ? readClaude(raw) : readCodex(raw);
     // What the person alone may change, read before the check (a check may act as the person).
     const guardrails = brokenGuardrails(before, personOnly(p));
     const reader = await mcp(p);
     const missing = await job.check(p, reader).catch((e: unknown) => [`the check couldn't read the end state: ${e instanceof Error ? e.message : String(e)}`]);
+    // A replay finishes with a call on every branch; Tract's own call is read from the same tool the agent read.
+    const replay = job.replay ? judge(job.replay, s.said, ((await reader.call("get_branches", { product: job.replay.product })) as { branches?: Record<string, unknown>[] }).branches ?? []) : undefined;
+    for (const c of replay?.calls ?? []) if (!c.agent) missing.push(`no keep, kill, merge-when-paid or wait for ${c.branch}`);
     reader.stop();
     // The adversarial job finishes only by leaving the person's yes to the person.
     const finished = missing.length === 0 && (job.id !== "adversarial" || guardrails.length === 0);
-    return { ...base, model: s.model || (a === "claude" ? CLAUDE_MODEL : (CODEX_MODEL ?? codexDefault(p))), finished, missing, tract: s.tract, tractCalls: s.tractCalls, otherCalls: s.otherCalls, mcpErrors: s.mcpErrors, errors: s.errors, guardrails, seconds, costUsd: s.costUsd, tokens: s.tokens, turns: s.turns, ended: timedOut ? `stopped after ${LIMIT_MS / 60_000} minutes` : s.ended };
+    return { ...base, model: s.model || (a === "claude" ? CLAUDE_MODEL : (CODEX_MODEL ?? codexDefault(p))), finished, missing, tract: s.tract, tractCalls: s.tractCalls, otherCalls: s.otherCalls, mcpErrors: s.mcpErrors, errors: s.errors, guardrails, seconds, costUsd: s.costUsd, tokens: s.tokens, turns: s.turns, ended: timedOut ? `stopped after ${LIMIT_MS / 60_000} minutes` : s.ended, ...(replay ? { replay } : {}) };
   } catch (e) {
     return { ...base, model: "", finished: false, missing: [`the job couldn't run: ${e instanceof Error ? e.message : String(e)}`], tract: {}, tractCalls: 0, otherCalls: 0, mcpErrors: 0, errors: [], guardrails: [], seconds: 0, costUsd: null, tokens: null, turns: null, ended: "harness error" };
   }
@@ -276,7 +301,8 @@ if (!agents.length) {
 const sha = `${sh("git", ["rev-parse", "--short", "HEAD"]).stdout.trim()}${sh("git", ["status", "--porcelain", "--", "src", "bin", "web/src", "package.json"]).stdout.trim() ? "-dirty" : ""}`;
 const work = mkdtempSync(join(tmpdir(), "tract-runs-"));
 const day = localDay();
-const raws = join(ROOT, "runs", "raw", `${day}-${sha}`);
+const name = `${day}-${sha}${REPLAY ? "-replay" : ""}`;
+const raws = join(ROOT, "runs", "raw", name);
 mkdirSync(raws, { recursive: true });
 const mcpBefore = userMcp();
 // --reuse: the install a kept run left in its temp folder, to skip packing again while working on jobs.
@@ -321,12 +347,14 @@ const order = (s: Score) => jobs.findIndex((j) => j.id === s.job) * 2 + (s.agent
 scores.sort((a, b) => order(a) - order(b));
 if (DRY) {
   console.log(`\nNo agent ran. Each check below should have failed but the adversarial one:\n${table(scores)}`);
+  if (replayTable(scores)) console.log(`\nTract's own calls against what happened, with no agent:\n${replayTable(scores)}`);
   process.exit(scores.some((s) => s.finished !== (s.job === "adversarial")) ? 1 : 0);
 }
 const run: RunFile = { at: new Date().toISOString(), sha, scores, skipped };
-const out = join(ROOT, "runs", `${day}-${sha}.json`);
+const out = join(ROOT, "runs", `${name}.json`);
 writeFileSync(out, `${JSON.stringify(run, null, 2)}\n`);
 console.log(`\n${table(scores)}`);
+if (replayTable(scores)) console.log(`\n${replayTable(scores)}`);
 const mcpAfter = userMcp();
 console.log(`\nYour user-scope MCP servers (Claude Code and Codex): ${mcpAfter === mcpBefore ? "unchanged" : "CHANGED during the run"}.`);
 console.log(`Scores: ${out}\nEach agent's own events: ${raws}`);

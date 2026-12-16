@@ -10,6 +10,7 @@
 // agent posts already collected in the repo), reading a subreddit's rules page (saved in the repo),
 // and Stripe (an export file instead of the API).
 import { localDay } from "../../src/core/dates.ts";
+import type { Replay } from "./replays.ts";
 import { cli, editTract, git, type Mcp, type Place, tractFile, writeRepo } from "./tract.ts";
 
 export interface Job {
@@ -20,6 +21,8 @@ export interface Job {
   prompt: string;
   // Did the end state reach what was asked? Each failed line says what's missing.
   check(p: Place, m: Mcp): Promise<string[]>;
+  // A replay (scripts/runs/replays.ts): advice only, read through Tract's tools, scored from the reply.
+  replay?: Replay;
 }
 
 const P = "shiftswap";
