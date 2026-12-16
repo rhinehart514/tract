@@ -5,7 +5,7 @@
 // scripts/stranger-install.ts (`pnpm test:stranger-install`, its own step in CI), and it repeats
 // steps 13 to 15 against the installed copy.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -14,6 +14,7 @@ import { PORT, RUN_DIR } from "../playwright.config.ts";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { createAgentRunner, type QueryFn } from "../src/canvas/runner.ts";
 import { localDay } from "../src/core/dates.ts";
+import { withoutHarness } from "../src/core/guardrails.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { connectStore } from "../src/shared/storehost.ts";
 import { fakeGh } from "../tests/kitshop.ts";
@@ -23,12 +24,14 @@ const P = "strelva";
 const BRANCH = "Solo devs at $19";
 const BIN = new URL("../bin/tract.mjs", import.meta.url).pathname;
 const ENV = { TRACT_DB: `${RUN_DIR}tract.db`, TRACT_STORE: `${RUN_DIR}tract.pg`, TRACT_YOU: `${RUN_DIR}you.tract`, TRACT_CLAUDE: "tract-test-no-agent", TRACT_PULLS: "off", TRACT_LAUNCHCTL: "off", TRACT_PROVE: "off" };
+// The person's own terminal: no agent harness around it, so person-only commands run (src/core/guardrails.ts).
+const PERSON = withoutHarness(process.env);
 // The CLI a stranger runs, on the same store the app serves.
-const tractIn = (cwd: string, env: Record<string, string>, ...args: string[]): string => execFileSync(process.execPath, [BIN, ...args], { cwd, encoding: "utf8", env: { ...process.env, ...ENV, ...env } });
+const tractIn = (cwd: string, env: Record<string, string>, ...args: string[]): string => execFileSync(process.execPath, [BIN, ...args], { cwd, encoding: "utf8", env: { ...PERSON, ...ENV, ...env } });
 const tract = (...args: string[]): string => tractIn(REPO, {}, ...args);
 // A command that says what's red exits non-zero: what it printed either way.
 const tractSays = (...args: string[]): string => {
-  const r = spawnSync(process.execPath, [BIN, ...args], { cwd: REPO, encoding: "utf8", env: { ...process.env, ...ENV } });
+  const r = spawnSync(process.execPath, [BIN, ...args], { cwd: REPO, encoding: "utf8", env: { ...PERSON, ...ENV } });
   return `${r.stdout}${r.stderr}`;
 };
 const storeOf = () => connectStore(`${RUN_DIR}tract.pg`, { sqlite: `${RUN_DIR}tract.db` });
@@ -217,6 +220,11 @@ test("steps 5 to 7: a first touch is a quote and a question, inside the communit
     tract("outcomes", "add", first, "removed", "--product", P);
     expect((await copyOf(request, sixth)).verdict.checks.find((c) => c.id === "community_paused")?.value).toMatch(/^Paused: a post was removed on /);
     expect(tract("communities", P)).toContain("r/selfhosted: a post was removed");
+    // Resuming is the person's call: the same command from an agent's shell refuses and names it for them.
+    const agentTry = spawnSync(process.execPath, [BIN, "communities", "resume", "r/selfhosted", "--product", P], { cwd: REPO, encoding: "utf8", env: { ...PERSON, ...ENV, CLAUDECODE: "1" } });
+    expect(agentTry.status).toBe(1);
+    expect(agentTry.stderr).toContain("Ask the person to run it in their own terminal:\n  tract communities resume r/selfhosted --product strelva");
+    expect((await copyOf(request, sixth)).verdict.checks.find((c) => c.id === "community_paused")).toBeDefined();
     expect(tract("communities", "resume", "r/selfhosted", "--product", P)).toContain("Resumed r/selfhosted");
     expect((await copyOf(request, sixth)).verdict.checks.some((c) => c.id === "community_paused")).toBe(false);
   } finally {
@@ -313,6 +321,9 @@ test("steps 13 to 15: tract start says what it did with the digest, prints no de
     const said = tractIn(repo, env, "start", "--no-open");
     // Step 13: on a Mac, the digest is turned on, or the start says it was left off and how to turn it on.
     if (process.platform === "darwin") expect(said).toContain("Morning digest: left off (TRACT_LAUNCHCTL=off). tract digest --on turns it on.");
+    // It tells Claude Code, in the repo's own rules, not to say yes for the person.
+    expect(said).toContain("deny Bash(tract facts confirm *)");
+    expect((JSON.parse(readFileSync(join(repo, ".claude", "settings.json"), "utf8")) as { permissions: { deny: string[] } }).permissions.deny).toContain("Edit(**/*.tract)");
     // Step 14: every link it prints answers.
     const links = said.match(/https?:\/\/[^\s)]+/g) ?? [];
     expect(links.length).toBeGreaterThan(0);

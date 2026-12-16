@@ -36,7 +36,24 @@ import { ASSET_KINDS, STAGES, RULE_KINDS } from "../core/types.ts";
 import { EVERY } from "../core/lists.ts";
 import { GtmError } from "../shared/errors.ts";
 import { serial } from "../shared/serial.ts";
+import { withYesSource } from "../shared/yes.ts";
+import type { ActivityKind } from "../core/types.ts";
 import type { WorkspaceStore } from "../core/store.ts";
+
+// Writes that are a person's yes, by product: approving, confirming, merging, resuming, marking sent.
+const YES_PATH = /^\/api\/products\/([^/]+)\/(assets\/[^/]+\/(?:approve|approve-template|delivered|publish|pull-request|gmail|items\/[^/]+\/approve)|replies\/approve|claims\/[^/]+\/confirm|communities\/resume|branches\/[^/]+\/merge|asks\/shipped|trust|runs\/[^/]+\/keep|history\/keep)$/;
+const yesWords = (rest: string): { kind: ActivityKind; said: string } => {
+  if (rest.startsWith("claims/")) return { kind: "fact", said: "A fact was confirmed" };
+  if (rest.startsWith("branches/")) return { kind: "page", said: "A branch was merged" };
+  if (rest.startsWith("communities/")) return { kind: "page", said: "A paused community was resumed" };
+  if (rest === "asks/shipped") return { kind: "page", said: "Something was said to have shipped" };
+  if (rest.endsWith("/delivered")) return { kind: "copy", said: "Copy was marked sent" };
+  if (rest.endsWith("/publish") || rest.endsWith("/pull-request")) return { kind: "copy", said: "Copy was published" };
+  if (rest.endsWith("/gmail")) return { kind: "copy", said: "Copy was put in Gmail drafts" };
+  if (rest.startsWith("assets/") || rest === "replies/approve") return { kind: "copy", said: "Copy was approved" };
+  if (rest === "trust") return { kind: "keep", said: "Trust for agent changes was set" };
+  return { kind: "keep", said: "Changes were kept" };
+};
 
 // Writes that wait on the outside world, so they don't queue behind each other or hold others up.
 const OUTSIDE = /^\/api\/(previews$|portfolio\/connectors$|products\/[^/]+\/(results\/pull|connectors)$)/;
@@ -147,6 +164,21 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     .use("/api/*", async (c, next) => {
       if (c.req.method === "GET" || c.req.method === "HEAD" || OUTSIDE.test(c.req.path)) return next();
       return writes(() => next());
+    })
+    // A person's yes records where it came from (src/truth/yeses.ts). The app's page is a browser, and
+    // a browser marks its own requests (Sec-Fetch-Site, Sec-Fetch-Mode); curl, a script or an agent that
+    // read the launch key from the page doesn't, unless it sets out to fake them. Server-side there's no
+    // way to see an agent's environment, so a yes without the marks still goes through (the browser tests
+    // drive the API this way) but is recorded as "api" and flagged in Activity for the person to check.
+    .use("/api/*", async (c, next) => {
+      const m = YES_PATH.exec(c.req.path);
+      if (!m || c.req.method === "GET" || c.req.method === "HEAD") return next();
+      const browser = c.req.header("sec-fetch-site") === "same-origin" && c.req.header("sec-fetch-mode") !== undefined;
+      await withYesSource({ via: browser ? "app" : "api", flagged: !browser }, () => next());
+      if (browser || c.res.status >= 400) return;
+      const product = decodeURIComponent(m[1] ?? "");
+      const what = yesWords(m[2] ?? "");
+      await gtm.activity.record(product, { page: await pageOf(product).catch(() => undefined), who: "Not the app", kind: what.kind, said: `${what.said} through Tract's API, not from the app's page. If that wasn't you, undo it and look at what can reach Tract on this computer.` }).catch(() => undefined);
     })
 
     // lean=1: the menu only (what the app reads); without it, every find and person too, as before.

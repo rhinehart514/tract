@@ -30,6 +30,7 @@ import { GtmError } from "../shared/errors.ts";
 import { offerParts, readDoc, updateDoc, type Tract } from "./files.ts";
 import { openPullRequest, type GhRun, type PullRequestLook } from "./pullrequest.ts";
 import { NOBODY, peopleOf, setPeople, type Item, type People } from "./recipients.ts";
+import { adoptYeses, copyYeses, recordYes, type Yes } from "./yeses.ts";
 
 type Stored = Tract["assets"][string];
 
@@ -87,13 +88,19 @@ export const touchesOf = (kind: AssetKind, items: { to?: string | null }[]): str
   return `This approves ${n} post${n === 1 ? "" : "s"} you put out yourself. Sends can't be undone.`;
 };
 
-const toAsset = (id: string, a: Stored, values: NamedValue[], p: People = NOBODY): Asset => {
+// Recorded yeses by copy id, then by the words' hash (./yeses.ts).
+type Yeses = Map<string, Map<string, Yes>>;
+
+const toAsset = (id: string, a: Stored, values: NamedValue[], p: People = NOBODY, yeses: Yeses = new Map()): Asset => {
   const hash = assetHash(a.title, a.body, p.to);
   const shown = { title: fillIn(a.title, values), body: fillIn(a.body, values) };
   const used = citedValues(`${a.title}\n${a.body}`, values);
   const current = (vid: string) => values.find((v) => v.id === vid)?.text ?? "";
-  // An approval only counts for the words it was given to, and for what each value they name said then.
-  const bound = a.approved && a.approved.hash === hash ? a.approved : null;
+  // An approval only counts for the words it was given to, and for what each value they name said then,
+  // and only when Tract recorded the yes: the file's hash alone can be written by anyone.
+  const written = a.approved && a.approved.hash === hash ? a.approved : null;
+  const bound = written && yeses.get(id)?.has(written.hash) ? written : null;
+  const outside = written && !bound ? { hash: written.hash, on: written.on } : null;
   const lapsed = Object.entries(bound?.values ?? {}).flatMap(([vid, was]) => (current(vid) === was ? [] : [{ id: vid, was, now: current(vid) }]));
   const approved = bound && !lapsed.length ? bound : null;
   const items = p.items.map((i): AssetItem => {
@@ -113,6 +120,7 @@ const toAsset = (id: string, a: Stored, values: NamedValue[], p: People = NOBODY
     body: a.body,
     file: a.file ?? null,
     approved: approved ? { hash: approved.hash, on: approved.on, ...(approved.override ? { override: approved.override } : {}) } : null,
+    ...(outside ? { outside } : {}),
     published: a.published ?? null,
     suggested: a.suggested ? { title: a.suggested.title, body: a.suggested.body, why: a.suggested.why, by: a.suggested.by, at: a.suggested.at, stale: a.suggested.base !== hash, shown: { title: fillIn(a.suggested.title, values), body: fillIn(a.suggested.body, values) } } : null,
     hash,
@@ -137,7 +145,7 @@ const get = (d: Tract, id: string): Stored => {
 };
 
 // One piece of copy, filled in with the values of its own GTM.
-const one = (d: Tract, people: Map<string, People>, id: string): Asset => toAsset(id, get(d, id), valuesOf(d)(get(d, id).gtm), people.get(id));
+const one = (d: Tract, people: Map<string, People>, id: string, yeses: Yeses): Asset => toAsset(id, get(d, id), valuesOf(d)(get(d, id).gtm), people.get(id), yeses);
 
 // ------------------------------------------------------------------ people out of the file
 
@@ -198,9 +206,18 @@ const adopt = async (c: CopyPlace): Promise<void> => {
 };
 
 // The file and the people, read together, older files brought forward first.
-const state = async (c: CopyPlace): Promise<{ doc: Tract; people: Map<string, People> }> => {
+// The first read after recording began grandfathers the approvals the file already holds (./yeses.ts).
+const state = async (c: CopyPlace): Promise<{ doc: Tract; people: Map<string, People>; yeses: Yeses }> => {
   await adopt(c);
-  return { doc: readDoc(c.file), people: await peopleOf(c.db, c.product) };
+  const doc = readDoc(c.file);
+  await adoptYeses(c.db, c.product, () => Object.entries(doc.assets).flatMap(([id, a]) => (a.approved ? [{ id, hash: a.approved.hash }] : [])));
+  return { doc, people: await peopleOf(c.db, c.product), yeses: await copyYeses(c.db, c.product) };
+};
+
+// Records the person's yes to these words, and counts it in `yeses` at once.
+const said = async (c: CopyPlace, yeses: Yeses, id: string, hash: string): Promise<void> => {
+  const y = await recordYes(c.db, c.product, "copy", id, hash);
+  yeses.set(id, (yeses.get(id) ?? new Map<string, Yes>()).set(hash, y));
 };
 
 // Where publishing may write: a plain relative path inside the repo, never into .git or
@@ -222,9 +239,9 @@ export const checkTarget = (repo: string, file: string): string => {
 };
 
 export const listAssets = async (c: CopyPlace): Promise<Asset[]> => {
-  const { doc, people } = await state(c);
+  const { doc, people, yeses } = await state(c);
   const values = valuesOf(doc);
-  return Object.entries(doc.assets).map(([id, a]) => toAsset(id, a, values(a.gtm), people.get(id)));
+  return Object.entries(doc.assets).map(([id, a]) => toAsset(id, a, values(a.gtm), people.get(id), yeses));
 };
 
 // A template's items as a person or agent gives them: keys unique, recipients real addresses for email.
@@ -252,7 +269,7 @@ const toItems = (kind: AssetKind, given: ItemInput[], was: Item[] = []): Item[] 
 // A person's edit (or a new piece of copy). Changing the words takes back the approval
 // on its own (the hash no longer matches); a suggestion stays, now marked as stale.
 export const saveAsset = async (c: CopyPlace, repo: string, id: string, patch: { kind?: AssetKind; card?: string | null; title?: string; body?: string; file?: string | null; to?: string | null; items?: ItemInput[] | null }): Promise<Asset> => {
-  const { people } = await state(c);
+  const { people, yeses } = await state(c);
   const had = people.get(id) ?? NOBODY;
   let next = had;
   const d = updateDoc(c.file, (doc) => {
@@ -280,7 +297,7 @@ export const saveAsset = async (c: CopyPlace, repo: string, id: string, patch: {
   });
   if (JSON.stringify(next) !== JSON.stringify(had)) await setPeople(c.db, c.product, id, next);
   people.set(id, next);
-  return one(d, people, id);
+  return one(d, people, id, yeses);
 };
 
 // Claude's version, beside yours. Creating new copy this way leaves it empty until you accept.
@@ -290,7 +307,7 @@ export const suggestAsset = async (c: CopyPlace, repo: string, id: string, s: { 
   const title = s.title.trim();
   const body = title && s.body.trim().toLowerCase().startsWith(title.toLowerCase()) ? s.body.trim().slice(title.length).trim() : s.body.trim();
   if (!body) throw new GtmError("A suggestion needs words beyond the headline.", 400, "empty");
-  const { people } = await state(c);
+  const { people, yeses } = await state(c);
   let fresh: People | null = null;
   const d = updateDoc(c.file, (doc) => {
     const was = doc.assets[id];
@@ -315,14 +332,14 @@ export const suggestAsset = async (c: CopyPlace, repo: string, id: string, s: { 
     await setPeople(c.db, c.product, id, fresh);
     people.set(id, fresh);
   }
-  return one(d, people, id);
+  return one(d, people, id, yeses);
 };
 
 // Tract's own draft of new copy, words in place (not a suggestion): the "it shipped" replies drafted
 // the moment a change merges (src/core/ship.ts). For a GTM page other than the open one, so what comes
 // back by its ref counts on that branch. Never over copy that exists: a draft never replaces words.
 export const draftAsset = async (c: CopyPlace, id: string, s: { kind: AssetKind; gtm: string; title: string; body: string; replies: number[]; items: ItemInput[] }): Promise<Asset> => {
-  const { people } = await state(c);
+  const { people, yeses } = await state(c);
   const fresh: People = { items: s.items.length ? toItems(s.kind, s.items) : [] };
   const d = updateDoc(c.file, (doc) => {
     if (doc.assets[id]) throw new GtmError(`"${id}" is already drafted.`, 409, "exists");
@@ -330,17 +347,17 @@ export const draftAsset = async (c: CopyPlace, id: string, s: { kind: AssetKind;
   });
   await setPeople(c.db, c.product, id, fresh);
   people.set(id, fresh);
-  return one(d, people, id);
+  return one(d, people, id, yeses);
 };
 
 export const decideSuggestion = async (c: CopyPlace, id: string, accept: boolean): Promise<Asset> => {
-  const { people } = await state(c);
+  const { people, yeses } = await state(c);
   const d = updateDoc(c.file, (doc) => {
     const a = get(doc, id);
     if (!a.suggested) throw new GtmError("There's no suggestion on this copy any more.", 409, "no_suggestion");
     doc.assets[id] = accept ? { ...a, title: a.suggested.title || a.title, body: a.suggested.body, suggested: undefined } : { ...a, suggested: undefined };
   });
-  return one(d, people, id);
+  return one(d, people, id, yeses);
 };
 
 const snapshot = (a: Asset) => (a.values.length ? { values: Object.fromEntries(a.values.map((v) => [v.id, v.text])) } : {});
@@ -350,10 +367,11 @@ const snapshot = (a: Asset) => (a.values.length ? { values: Object.fromEntries(a
 // `facts`: checks a fact fails, which nothing overrides. `limits`: word and length limits, which a
 // reason can override. The approval keeps what each value said, so a later change asks for a fresh look.
 export const approveAsset = async (c: CopyPlace, id: string, expect: string, failing: { facts: string[]; limits: string[] }, override?: string, reads?: string): Promise<Asset> => {
-  const { people } = await state(c);
+  const { people, yeses } = await state(c);
+  let hash = "";
   const d = updateDoc(c.file, (doc) => {
     const a = get(doc, id);
-    const now = one(doc, people, id);
+    const now = one(doc, people, id, yeses);
     if (now.hash !== expect || (reads && now.reads !== reads)) throw new GtmError("The words changed since you read them. Read them again, then approve.", 409, "changed");
     if (now.items.length) throw new GtmError("This is a template: read its sample, then approve the template.", 409, "template");
     if (!a.body.trim()) throw new GtmError("There's nothing to approve yet.", 400, "empty");
@@ -362,8 +380,10 @@ export const approveAsset = async (c: CopyPlace, id: string, expect: string, fai
     const reason = override?.trim();
     if (failing.limits.length && !reason) throw new GtmError(`${failing.limits.join("; ")}. Fix it, or approve anyway with a reason.`, 422, "limits_blocked");
     doc.assets[id] = { ...a, approved: { hash: now.hash, on: new Date().toISOString(), ...(failing.limits.length && reason ? { override: reason } : {}), ...snapshot(now) } };
+    hash = now.hash;
   });
-  return one(d, people, id);
+  await said(c, yeses, id, hash);
+  return one(d, people, id, yeses);
 };
 
 // A template approved once (docs/adr/0010), after the person read its sample and what the yes touches.
@@ -371,13 +391,14 @@ export const approveAsset = async (c: CopyPlace, id: string, expect: string, fai
 // comes back on its own while the rest are approved. Nothing is approved past a check in bulk. The file
 // keeps the yes and its counts; which items it covered, and which it held back, stay with the people.
 export const approveTemplate = async (c: CopyPlace, id: string, seen: { hash: string; sample: string[]; touches: string }, failing: Record<string, string[]>): Promise<{ asset: Asset; approved: string[]; held: { key: string; why: string[] }[] }> => {
-  const { people } = await state(c);
+  const { people, yeses } = await state(c);
   let approved: string[] = [];
   let held: { key: string; why: string[] }[] = [];
+  let hash = "";
   let next: People = people.get(id) ?? NOBODY;
   const d = updateDoc(c.file, (doc) => {
     const a = get(doc, id);
-    const now = one(doc, people, id);
+    const now = one(doc, people, id, yeses);
     if (now.hash !== seen.hash) throw new GtmError("The words changed since you read them. Read the sample again, then approve.", 409, "changed");
     if (!now.items.length || !now.template) throw new GtmError("This isn't a template: approve the words themselves.", 409, "not_template");
     if (JSON.stringify(seen.sample) !== JSON.stringify(now.template.sample)) throw new GtmError("Read the sample first: it's what you're approving the rest by.", 409, "sample_unread");
@@ -403,10 +424,12 @@ export const approveTemplate = async (c: CopyPlace, id: string, seen: { hash: st
       ...a,
       approved: { hash: now.hash, on: new Date().toISOString(), ...snapshot(now), template: { sample: now.template.sample, touches: now.template.touches, count: { approved: approved.length, held: held.length } } },
     };
+    hash = now.hash;
   });
   await setPeople(c.db, c.product, id, next);
+  await said(c, yeses, id, hash);
   people.set(id, next);
-  return { asset: one(d, people, id), approved, held };
+  return { asset: one(d, people, id, yeses), approved, held };
 };
 
 // One item of a template approved on its own: a first touch, which a template's yes leaves out
@@ -414,11 +437,12 @@ export const approveTemplate = async (c: CopyPlace, id: string, seen: { hash: st
 // its failing checks, which nothing approves past. With no template yes yet, this one is it, for this
 // one item: the others still wait for the template's yes.
 export const approveItem = async (c: CopyPlace, id: string, key: string, expect: string, failing: string[]): Promise<Asset> => {
-  const { people } = await state(c);
+  const { people, yeses } = await state(c);
+  let hash = "";
   let next: People = people.get(id) ?? NOBODY;
   const d = updateDoc(c.file, (doc) => {
     const a = get(doc, id);
-    const now = one(doc, people, id);
+    const now = one(doc, people, id, yeses);
     const it = now.items.find((i) => i.key === key);
     if (!it) throw new GtmError(`No item "${key}" in this copy.`, 404, "no_item");
     if (it.delivered) throw new GtmError("Already sent.", 409, "delivered");
@@ -426,24 +450,27 @@ export const approveItem = async (c: CopyPlace, id: string, key: string, expect:
     if (a.kind === "email" && !EMAIL.test(it.to ?? "")) throw new GtmError("Add the recipient's email.", 422, "no_recipient");
     if (failing.length) throw new GtmError(`Fix these first: ${failing.join("; ")}.`, 422, "claims_blocked");
     const was = next.items.find((i) => i.key === key);
-    next = { ...next, items: next.items.map((i) => (i.key === key ? { ...i, approved: it.hash, held: [] } : i)) };
     const t = now.approved ? a.approved?.template : undefined;
+    // With no template yes that counts, this item's is the only one: no other item rides on it.
+    next = { ...next, items: next.items.map((i) => (i.key === key ? { ...i, approved: it.hash, held: [] } : t || i.delivered ? i : { ...i, approved: undefined })) };
     const count = { approved: (t?.count?.approved ?? 0) + (it.state === "approved" ? 0 : 1), held: Math.max(0, (t?.count?.held ?? 0) - (was?.held.length ? 1 : 0)) };
     doc.assets[id] = {
       ...a,
       approved: t && a.approved ? { ...a.approved, template: { ...t, count } } : { hash: now.hash, on: new Date().toISOString(), ...snapshot(now), template: { sample: [key], touches: touchesOf(a.kind, [{ to: it.to }]), count: { approved: 1, held: 0 } } },
     };
+    hash = now.hash;
   });
   await setPeople(c.db, c.product, id, next);
+  await said(c, yeses, id, hash);
   people.set(id, next);
-  return one(d, people, id);
+  return one(d, people, id, yeses);
 };
 
 // The person sent a post or email themselves. Only the approved words count as sent. With `item`, one
 // item of a template, approved with it.
 export const deliverAsset = async (c: CopyPlace, id: string, via: "gmail" | "copied" | "seen", item?: string): Promise<Asset> => {
-  const { doc, people } = await state(c);
-  const a = one(doc, people, id);
+  const { doc, people, yeses } = await state(c);
+  const a = one(doc, people, id, yeses);
   if (!DELIVERED.has(a.kind)) throw new GtmError("Publish this one into the repo instead.", 409, "publishes");
   if (item !== undefined) {
     const it = a.items.find((i) => i.key === item);
@@ -454,16 +481,16 @@ export const deliverAsset = async (c: CopyPlace, id: string, via: "gmail" | "cop
     const next = { ...had, items: had.items.map((i) => (i.key === item ? { ...i, delivered: { via, on: new Date().toISOString(), hash: it.hash } } : i)) };
     await setPeople(c.db, c.product, id, next);
     people.set(id, next);
-    return one(doc, people, id);
+    return one(doc, people, id, yeses);
   }
   const d = updateDoc(c.file, (x) => {
-    const now = one(x, people, id);
+    const now = one(x, people, id, yeses);
     if (now.items.length) throw new GtmError("This is a template: send each item on its own.", 409, "template");
     if (now.delivered) throw new GtmError("Already sent.", 409, "delivered");
     if (!now.approved) throw new GtmError("Approve it first. Editing takes the approval back.", 409, "not_approved");
     x.assets[id] = { ...get(x, id), delivered: { via, on: new Date().toISOString(), hash: now.hash } };
   });
-  return one(d, people, id);
+  return one(d, people, id, yeses);
 };
 
 const print = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, 16);
@@ -481,8 +508,8 @@ export const fileText = (a: Pick<Asset, "id" | "shown">): string => {
 // A file that holds words Tract didn't write (your own CHANGELOG.md, or edits made there since)
 // is never overwritten unless the person says to replace it.
 export const publishAsset = async (c: CopyPlace, repo: string, id: string, replace = false): Promise<Asset> => {
-  const { doc, people } = await state(c);
-  const now = one(doc, people, id);
+  const { doc, people, yeses } = await state(c);
+  const now = one(doc, people, id, yeses);
   if (DELIVERED.has(now.kind)) throw new GtmError("A post or email isn't published into the repo: copy it, or put it in Gmail drafts.", 409, "delivered_kind");
   if (!now.approved) throw new GtmError(now.lapsed.length ? "A value in it changed since you approved it. Read it again, then approve." : "Approve it first. It changed since, or was never approved.", 409, "not_approved");
   if (!now.file) throw new GtmError("Choose the file in the repo to write it to first.", 400, "no_file");
@@ -499,7 +526,7 @@ export const publishAsset = async (c: CopyPlace, repo: string, id: string, repla
     const a = get(x, id);
     x.assets[id] = { ...a, published: { hash: now.hash, reads: now.reads, on: new Date().toISOString(), file: rel, print: print(text) } };
   });
-  return one(d, people, id);
+  return one(d, people, id, yeses);
 };
 
 // Publish as a pull request (docs/adr/0010): Tract writes the file on a new branch and opens a pull
@@ -507,8 +534,8 @@ export const publishAsset = async (c: CopyPlace, repo: string, id: string, repla
 // here, but a fact the code doesn't back still stops it (`facts`). Tract never pushes to the default
 // branch and never merges. The pull request's link is kept on the copy.
 export const publishAsPullRequest = async (c: CopyPlace, repo: string, id: string, facts: string[], run?: GhRun): Promise<Asset> => {
-  const { doc, people } = await state(c);
-  const now = one(doc, people, id);
+  const { doc, people, yeses } = await state(c);
+  const now = one(doc, people, id, yeses);
   if (DELIVERED.has(now.kind)) throw new GtmError("A post or email isn't published into the repo: copy it, or put it in Gmail drafts.", 409, "delivered_kind");
   if (!now.body.trim()) throw new GtmError("There's nothing to publish yet.", 400, "empty");
   if (!now.file) throw new GtmError("Choose the file in the repo to write it to first.", 400, "no_file");
@@ -532,7 +559,7 @@ export const publishAsPullRequest = async (c: CopyPlace, repo: string, id: strin
   const d = updateDoc(c.file, (x) => {
     x.assets[id] = { ...get(x, id), pr: { ...pr, file: rel, hash: now.reads, on: new Date().toISOString() } };
   });
-  return one(d, people, id);
+  return one(d, people, id, yeses);
 };
 
 // Learns how each open pull request ended, through `look` (the person's gh, cached: see
@@ -540,7 +567,7 @@ export const publishAsPullRequest = async (c: CopyPlace, repo: string, id: strin
 // merged, to the file it wrote. Closed without merging: it says so, and a new one can be opened.
 // Still open, or gh can't say: nothing changes. Returns whether anything did.
 export const settlePullRequests = async (c: CopyPlace, repo: string, look: PullRequestLook): Promise<boolean> => {
-  const { doc, people } = await state(c);
+  const { doc, people, yeses } = await state(c);
   const open = Object.keys(doc.assets).flatMap((id) => {
     const pr = doc.assets[id]?.pr;
     return pr && !pr.state ? [{ id, url: pr.url }] : [];
@@ -565,7 +592,7 @@ export const settlePullRequests = async (c: CopyPlace, repo: string, look: PullR
         x.assets[e.id] = { ...a, pr };
         continue;
       }
-      const now = one(x, people, e.id);
+      const now = one(x, people, e.id, yeses);
       const same = now.reads === a.pr.hash;
       x.assets[e.id] = { ...a, pr, published: { hash: same ? now.hash : a.pr.hash, reads: a.pr.hash, on, file: a.pr.file, ...(same ? { print: print(fileText(now)) } : {}) } };
     }
