@@ -29,6 +29,7 @@ import { registerSubjectTools } from "./subjects.ts";
 import { peopleScope } from "./scope.ts";
 import { registerThinkTools } from "./think.ts";
 import { threadFromEnv, threadLabel } from "./thread.ts";
+import { isEmpty, logCall, usageFile } from "./usage.ts";
 import { HOLD_MS } from "../canvas/activity.ts";
 
 // What get_architecture can return in full; by default the latest few of each.
@@ -62,7 +63,7 @@ const scope = z.string().regex(/^(global|audience:[a-z0-9-]+|channel:[a-z]+)$/, 
 // `product`: the product this connection works on (an agent run's); `cwd`: where the harness runs.
 // Either binds whose people it may read (src/mcp/scope.ts). `thread`: the harness thread this
 // connection belongs to (src/mcp/thread.ts), so parallel threads see each other's runs.
-export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; thread?: string } = {}): McpServer => {
+export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; thread?: string; log?: string | null } = {}): McpServer => {
   const thread = o.thread ?? "";
   const people = peopleScope(gtm, o);
   const server = new McpServer({ name: "tract", version: "0.5.0" }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
@@ -873,9 +874,34 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     },
   );
 
+  if (o.log) logCalls(server, o.log, () => people.bound());
   return server;
 };
 
+// Every call, as the harness saw it (src/mcp/usage.ts). It wraps the server's tools/call answer,
+// so calls refused for their arguments count too: they're where agents get stuck.
+type CallResult = { isError?: boolean; content?: { type: string; text?: string }[] };
+type CallHandler = (req: { params: { name: string; arguments?: { product?: unknown } } }, extra: unknown) => Promise<CallResult>;
+const logCalls = (server: McpServer, file: string, here: () => Promise<string | null>): void => {
+  const handlers = (server.server as unknown as { _requestHandlers: Map<string, CallHandler> })._requestHandlers;
+  const answer = handlers.get("tools/call");
+  if (!answer) return;
+  handlers.set("tools/call", async (req, extra) => {
+    const started = Date.now();
+    const base = { at: new Date().toISOString(), tool: req.params.name, client: server.server.getClientVersion()?.name ?? "unknown" };
+    const product = async () => (typeof req.params.arguments?.product === "string" ? req.params.arguments.product : await here().catch(() => null));
+    try {
+      const r = await answer(req, extra);
+      const said = (r.content ?? []).map((c) => c.text ?? "").join("");
+      logCall(file, { ...base, product: await product(), ok: !r.isError, empty: !r.isError && isEmpty(said), ms: Date.now() - started, ...(r.isError ? { why: said.slice(0, 160) } : {}) });
+      return r;
+    } catch (e) {
+      logCall(file, { ...base, product: await product(), ok: false, empty: false, ms: Date.now() - started, why: (e instanceof Error ? e.message : String(e)).slice(0, 160) });
+      throw e;
+    }
+  });
+};
+
 export const startMcp = (gtm: Gtm): void => {
-  serveStdio(() => buildServer(gtm, { product: process.env.TRACT_PRODUCT, cwd: process.cwd(), thread: threadFromEnv(process.env) }));
+  serveStdio(() => buildServer(gtm, { product: process.env.TRACT_PRODUCT, cwd: process.cwd(), thread: threadFromEnv(process.env), log: usageFile() }));
 };

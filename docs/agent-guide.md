@@ -34,7 +34,7 @@ it's going), [product-map.md](product-map.md) (the sections and their status), t
 | `src/signal/` | Live Signal: readings (numbers from tools), finds, evidence, page snapshots and pictures, connectors. |
 | `src/canvas/` | Strategy Canvas: the gate (what waits on you), board changes, agent requests and runs, checks, results by ref. |
 | `src/shared/` | Store host (PGlite behind one background process), schema migrations, domain events. |
-| `src/mcp/` | The `tract mcp` server: the tools agents call. |
+| `src/mcp/` | The `tract mcp` server: the tools agents call. Every call is logged on this machine (`usage.ts`); `tract usage` says which tools agents call, what fails and why, and which nobody calls. A tool's `product` defaults to the repo the agent runs in. |
 | `src/server/http.ts` | The Hono API the app talks to (`/api/...`) and the live event stream. |
 | `src/app.ts` | Wires the three contexts together through ports. `createGtm(store)` is the whole backend in one object. |
 | `web/src/App.tsx` | Shell and routing: `#/` home, `#/p/<product>[/b/<card>]`, an optional `/s/settings` or `/s/start` sheet (`lib/route.ts`). |

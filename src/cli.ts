@@ -19,6 +19,7 @@
 //   tract changes [--start <id>]  changes to the product's code: proposed, waiting on your merge, merged
 //   tract context                 in a repo with a .tract file: a short brief for a coding session (the plugin's SessionStart hook)
 //   tract mcp                     serve the agent interface over stdio
+//   tract usage [--since 30] [--json]   which tools agents called, from which harness, what failed and why, and the tools nobody calls
 //   tract connect                 how to add the tract MCP to Codex, Cursor, T3 Code or any other agent
 //   tract watch [product]         every write to a product as it happens, in plain words
 //   tract ci [product]            the GTM's checks (bet, copy, facts, links, numbers, frames); exits 1 on a red
@@ -60,7 +61,8 @@ import { createGtm, type Gtm } from "./app.ts";
 import { peopleGroups, setPeopleGroup } from "./mcp/scope.ts";
 import { shootWithPlaywright, type Shoot } from "./signal/shots.ts";
 import { createAgentRunner } from "./canvas/runner.ts";
-import { startMcp } from "./mcp/server.ts";
+import { buildServer, startMcp } from "./mcp/server.ts";
+import { readCalls, summarize, usageFile } from "./mcp/usage.ts";
 import { startServer } from "./server/http.ts";
 import { appUrl, boardLink, ensureApp, nodeLauncher, serverLog, tractAt } from "./server/launch.ts";
 import { digestAtStart, digestInstalled, digestLog, digestSummary, installDigest, jobsLine, lastDigest, logDigest, notify, readSeen, uninstallDigest, writeSeen } from "./digest.ts";
@@ -833,6 +835,29 @@ switch (cmd) {
     const g = await gtm();
     if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
     startMcp(g);
+    break;
+  }
+  case "usage": {
+    const at = args.indexOf("--since");
+    const days = at >= 0 ? Number(args[at + 1]) || 30 : 30;
+    const g = await gtm();
+    const listed = Object.keys((buildServer(g) as unknown as { _registeredTools: Record<string, unknown> })._registeredTools);
+    const file = usageFile();
+    const calls = readCalls(file, days);
+    const u = summarize(calls, listed);
+    if (args.includes("--json")) {
+      out(JSON.stringify({ file, days, calls: calls.length, ...u }, null, 2));
+      process.exit(0);
+    }
+    if (!file) fail("The call log is off (TRACT_MCP_LOG=off).");
+    if (!calls.length) {
+      out(`No agent has called a tool in the last ${days} days. Calls are logged to ${file}.`);
+      process.exit(0);
+    }
+    out(`${calls.length} calls in the last ${days} days, from ${Object.entries(u.clients).map(([c, n]) => `${c} (${n})`).join(", ")}.\n`);
+    for (const t of u.tools) out(`${t.tool.padEnd(24)} ${String(t.calls).padStart(5)} calls${t.errors ? `, ${t.errors} failed` : ""}${t.empty ? `, ${t.empty} empty` : ""}${t.why ? `\n${" ".repeat(25)}${t.why.n}× ${t.why.said.replace(/\s+/g, " ")}` : ""}`);
+    if (u.unused.length) out(`\nNever called: ${u.unused.join(", ")}`);
+    process.exit(0);
     break;
   }
   case "register": {
