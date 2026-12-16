@@ -15,6 +15,7 @@ import { OUTCOME_KINDS } from "../src/core/outcomes.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { resolveCommunity } from "../src/signal/communities.ts";
 import { memoryStore } from "../src/shared/store.ts";
+import { updateDoc } from "../src/truth/files.ts";
 
 const sig = (id: number, o: Partial<TouchSignal> = {}): TouchSignal => ({ id, entityId: null, evidence: "Exporting reports to CSV takes me an hour every Friday", sourceUrl: `https://www.reddit.com/r/selfhosted/comments/${id}/x/`, ...o });
 const copy = (id: string, o: Partial<TouchCopy> = {}): TouchCopy => ({ id, to: null, replies: [], delivered: null, items: [], ...o });
@@ -227,6 +228,22 @@ describe("first touches, end to end", () => {
     const hn = await find(7, "https://news.ycombinator.com/item?id=7");
     await draft("re-hn", [hn]);
     expect((await checksOf("re-hn")).filter((c) => !c.ok).map((c) => c.id)).not.toContain("first_touch_cap");
+  });
+
+  it("counts the team's first touches: each one sent is logged in the file without whom, and teammates' lines fill the cap", async () => {
+    await tool("record_community_rule").handler({ community: "reddit.com/r/selfhosted", quote: "No spam or excessive self-promotion.", source: "https://www.reddit.com/r/selfhosted/about/rules", read_on: localDay(), agent: "claude" });
+    for (const n of [1, 2]) {
+      await draft(`re-${n}`, [await find(n)]);
+      await send(`re-${n}`);
+    }
+    const file = join(dir, "strelva.tract");
+    const { lines, me } = await gtm.truth.touches(P, localDay());
+    expect(lines.map((l) => Object.keys(l).sort())).toEqual([["by", "community", "id", "on"], ["by", "community", "id", "on"]]);
+    expect(lines.every((l) => l.by === me && l.community === "reddit.com/r/selfhosted")).toBe(true);
+    // Three a teammate sent from their clone, merged in: with this computer's two, the cap is reached.
+    for (const id of ["t1", "t2", "t3"]) updateDoc(file, (d) => d.touches.push({ on: localDay(), community: "reddit.com/r/selfhosted", by: "Ana Teammate", id }));
+    await draft("re-3", [await find(3)]);
+    expect((await checksOf("re-3")).find((c) => c.id === "first_touch_cap")?.value).toBe("5 first touches in r/selfhosted today; the next can go tomorrow");
   });
 
   it("holds a branch's first touch until the branch has its prediction, and no reason gets past it (step 3)", async () => {

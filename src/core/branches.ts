@@ -41,7 +41,7 @@ export interface BranchInput {
   // `value` and `currency` as stored: one row can be 20 sign-ups, or one payment of $49 (countOf).
   outcomes: { id: number; kind: OutcomeKind; asset: string | null; observedAt: string; value: number; currency: string | null }[];
   // Pages folded into main, by page id.
-  merged: Record<string, { on: string; why: string }>;
+  merged: Record<string, { on: string; why: string; by?: string }>;
   // YYYY-MM-DD.
   today: string;
 }
@@ -109,7 +109,7 @@ export interface Branch {
   verdict: { says: string; tone: "early" | "ahead" | "behind" | "none" | "done"; directional: boolean };
   // What Tract would do, never done for the person: keep going, kill it, or merge it.
   recommend: { act: "keep" | "kill" | "merge"; why: string } | null;
-  merged: { on: string; why: string } | null;
+  merged: { on: string; why: string; by?: string } | null;
 }
 
 const RANK: Record<RelationshipStage, number> = { asked: 0, told: 1, tried: 2, paid: 3, left: 4 };
@@ -197,8 +197,8 @@ export const branchesOf = (input: BranchInput): Branch[] => {
     const directional = stages.told < SMALL_SAMPLE;
 
     const verdict = ((): Branch["verdict"] => {
-      if (status === "merged") return { says: `Merged into main ${mergedInfo?.on ?? ""}`.trim(), tone: "done", directional: false };
-      if (status === "killed") return { says: "Killed", tone: "done", directional: false };
+      if (status === "merged") return { says: `Merged into main ${mergedInfo?.on ?? ""}${mergedInfo?.by ? ` by ${mergedInfo.by}` : ""}`.replace(/\s+/g, " ").trim(), tone: "done", directional: false };
+      if (status === "killed") return { says: bet?.killedBy ? `Killed by ${bet.killedBy}` : "Killed", tone: "done", directional: false };
       if (!prediction) return { says: "No prediction yet: write what you expect before anything goes out.", tone: "none", directional };
       if (!since) return { says: `Predicts ${prediction.pass || prediction.says}. Nothing has gone out yet.`, tone: "early", directional };
       const of = prediction.of;
