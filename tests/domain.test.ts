@@ -13,6 +13,9 @@ import { removedPhrases, swappedPhrases } from "../src/core/edits.ts";
 import { tagLinks } from "../src/core/ref.ts";
 import { audienceOf } from "../src/core/rulecheck.ts";
 import { buildServer } from "../src/mcp/server.ts";
+import { type Primitive, PRIMITIVES, TOOL_PRIMITIVES } from "../src/mcp/primitives.ts";
+import { ArchitectureSchema } from "../src/truth/architecture.ts";
+import { z } from "zod";
 import { createApp } from "../src/server/http.ts";
 import { SAVED_IN_GMAIL } from "../src/canvas/runner.ts";
 import { openSqlite } from "../src/shared/sqlite.ts";
@@ -370,6 +373,31 @@ describe("Agent interface", () => {
     expect(names).toEqual(expect.arrayContaining(["get_architecture", "propose_architecture", "link_evidence", "resolve_agent_request", "get_channels", "get_channel"]));
     expect(names.some((x) => /approve|override|commit|confirm|send|execute|deliver|merge|mail|gmail/.test(x))).toBe(false);
     for (const gone of ["stage_action_batch", "get_account", "record_result", "record_buyer_signal", "find", "draft_frame", "list_frames", "get_canvas_frame", "add_note", "get_agent_requests", "capture_market_snapshot"]) expect(names).not.toContain(gone);
+  });
+
+  it("sits every tool on one of the four primitives, with its annotations, and only reads are read-only", async () => {
+    type Listed = { title?: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; openWorldHint?: boolean }; _meta?: Record<string, unknown> };
+    const tools = (buildServer(gtm) as unknown as { _registeredTools: Record<string, Listed> })._registeredTools;
+    const names = Object.keys(tools);
+    expect(names.length).toBeGreaterThan(40);
+    expect(Object.keys(TOOL_PRIMITIVES).sort()).toEqual([...names].sort());
+    for (const [name, t] of Object.entries(tools)) {
+      const p = t._meta?.["tract/primitive"] as Primitive;
+      expect(t.title, name).toMatch(new RegExp(`^${PRIMITIVES[p].title}: `));
+      expect(t.annotations?.readOnlyHint, name).toBe(p === "read" || p === "check");
+      expect(t.annotations?.openWorldHint, name).toBe(name === "get_checks");
+    }
+  });
+
+  // Codex sent a card's at as ["120", "40"] (runs/2026-12-16-63dadc0.json): its harness didn't read the tuple's types.
+  it("reads a board point as two numbers, taking numbers written as strings, and says so in the schema", () => {
+    const node = { id: "a", kind: "audience", label: "A" };
+    expect(ArchitectureSchema.parse({ nodes: [{ ...node, at: ["120", -40.5] }] }).nodes[0]?.at).toEqual([120, -40.5]);
+    expect(ArchitectureSchema.safeParse({ nodes: [{ ...node, at: ["left", 1] }] }).success).toBe(false);
+    expect(ArchitectureSchema.safeParse({ nodes: [{ ...node, at: [1] }] }).success).toBe(false);
+    const at = (z.toJSONSchema(ArchitectureSchema, { io: "input" }) as unknown as { properties: { nodes: { items: { properties: { at: { type: string; items: unknown } } } } } }).properties.nodes.items.properties.at;
+    expect(at.type).toBe("array");
+    expect(JSON.stringify(at.items)).toContain('"number"');
   });
 
   it("errors carry a code agents can branch on", async () => {
@@ -781,7 +809,7 @@ describe("Starting a product", () => {
   });
 
   it("a board link names a real block, or nothing at all", async () => {
-    await expect(handlers().open_board?.handler({ product: "alpha", block: "not-a-block" })).rejects.toThrow(/No block/);
+    await expect(handlers().open_board?.handler({ product: "alpha", block: "not-a-block" })).rejects.toThrow(/No card "not-a-block"/);
     await expect(handlers().open_board?.handler({ product: "nope" })).rejects.toThrow(/Unknown product/);
   });
 });
@@ -1425,7 +1453,7 @@ describe("Fixing a fact the code moved", () => {
   it("Claude proposes it over MCP; it never changes the file itself", async () => {
     const t = tools();
     expect(Object.keys(t)).toContain("propose_fact_change");
-    expect(t.propose_fact_change?.description).toMatch(/^When code changed what a fact says or where it's proven/);
+    expect(t.propose_fact_change?.description).toMatch(/^Superseded by propose_claim_change.*When code changed what a fact says or where it's proven/);
     expect(t.propose_rule?.description).not.toMatch(/gtm\/rules.yaml/);
     expect(t.propose_offer_change?.description).not.toMatch(/gtm.md/);
     const req = await gtm.requests.file("alpha", [], "Where did the noise filter go?");

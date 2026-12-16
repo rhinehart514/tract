@@ -2,16 +2,32 @@
 // announces a ship. The same words serve the /mcp__tract__start, /mcp__tract__status
 // and /mcp__tract__ship slash commands and the app's "Start from a repo".
 
-export const startSteps = (dir?: string): string =>
+import { START_CHECKS, START_GOAL } from "../core/started.ts";
+
+// Starting a product is a goal and the checks that say it's done (docs/done.md, "A goal, not a
+// script"), not a fixed list of steps: the agent picks its path, and get_checks with `started` says
+// what's still missing. The checks' words come from src/core/started.ts, so the prompt and the
+// check can't drift apart.
+export const startGoal = (dir?: string): string =>
   [
-    `Set up Tract for the repo ${dir ? `at ${dir}` : "in the current directory"} so its go-to-market board is ready. The person is new to go-to-market: keep every word plain.`,
-    "1. Call list_products and get_portfolio. If this repo is already a product (tract init wrote its file), call get_architecture: when its board has cards, skip to step 6; when it's empty, do step 2, propose_offer_change for an empty promise, buyer or offer, propose_claim_change for 3-6 facts (kind fact, proof path#phrase), then step 4, and answer the open \"Draft from the code\" request (if get_architecture lists one) with resolve_agent_request. If get_portfolio names a buyer, this product should sell to that same buyer unless the code clearly says otherwise.",
-    "2. Read what the product really does: the README, the landing or marketing page code, pricing, sign-up. If connected tools like Vercel, Stripe or Gmail are available, a quick look at who uses it helps. Never invent facts.",
-    `3. Call start_product${dir ? ` with dir "${dir}"` : ""} and: the name, one promise sentence a buyer would remember, who pays, what they get and what it costs, 1-3 audiences, and 3-6 facts, each with a source pointing at the code (path#a phrase that appears in that file). If the product charges, one fact per price, pointing at the pricing code or page where that exact price appears, so a changed price is caught.`,
-    '4. Call get_architecture for the product, then propose_architecture with the first board: the audiences, what each needs in their words, where they would find us (pages and places that exist as status "live", ideas as "idea"), the promise, and how they sign up. Give the live website card the real address of the product as url: the canonical domain the code links to most (or the Vercel production domain if a Vercel connector is available).',
-    `5. Branch from main: call branch_from_main up to three times. Each branch changes exactly one thing from main, so they compare: one a different buyer, one a different promise, one a different price. Only branch where the code, the docs or the notes make it plausible; fewer is fine. Name each in two or three plain words. Its find says who to look for: people who already said they have this problem, in the words they'd write it ("landlords asking how to chase late rent"), never the product's own words. Never write a branch's prediction: that's the person's.`,
-    "6. Call open_board and give the person the link. Then, in at most three short lines: what you drafted (main and its branches), and the two or three things to check first, including writing each branch's prediction (a number, of whom, by a date).",
+    `Set up Tract for the repo ${dir ? `at ${dir}` : "in the current directory"}. The person is new to go-to-market: keep every word plain.`,
+    `The goal: ${START_GOAL}`,
+    "Done when all of these hold:",
+    ...START_CHECKS.map((c) => `- ${c.says}`),
+    "get_checks with started: true runs these checks and lists what's missing, in plain lines; run it whenever you want to know where you are, and stop when it says done.",
+    "What helps, in any order:",
+    `- Read the code first: what a user can really do, the pricing code, sign-up. A vibe-coded repo's README is often a template that says nothing about the product, and its landing page often claims more than the code does (big numbers, certifications, AI, integrations that are a TODO). Never invent facts.`,
+    `- start_product${dir ? ` with dir "${dir}"` : ""} writes the .tract file from your draft: name, promise, who pays, what they get and what it costs, 1-3 audiences, 3-6 facts, each with proof path#phrase from the code. If the product charges, one fact per price, proven where that price appears. If the repo already has a .tract file, get_offer and get_architecture show it, and propose_offer_change and propose_claim_change fill what's empty.`,
+    "- propose_architecture puts the first board up (get_architecture first): who it's for, what they need in their words, where they'd find it (pages that exist as live with their real address, ideas as idea), the promise, how they sign up.",
+    "- comment_on_board flags a landing-page claim the code doesn't back, on the card it's about: name the claim and say what the code does instead.",
+    "- branch_from_main starts a branch that changes one thing (buyer, promise or price), only where the code, docs or notes make it plausible. Name it in two or three plain words; its find says who to look for in the words they'd write (\"landlords asking how to chase late rent\"), never the product's own words.",
+    "- If get_portfolio names a buyer, this product sells to that same buyer unless the code clearly says otherwise.",
+    "Never write a branch's prediction, confirm a fact, approve, send or merge: those are the person's.",
+    "When it's done, call open_board and give the person the link. Then, in at most three short lines: what you drafted (main and its branches), the landing claims you flagged, and what waits on them, starting with each branch's prediction (a number, of whom, by a date).",
   ].join("\n");
+
+// The older name, for callers from before the goal.
+export const startSteps = startGoal;
 
 export const STATUS_STEPS = [
   "Run my weekly go-to-market review across every product.",

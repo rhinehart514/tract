@@ -130,7 +130,7 @@ describe("the trust switch", () => {
 
   it("can't be set, and runs can't be kept, by any agent tool", async () => {
     const names = Object.keys((buildServer(gtm) as unknown as { _registeredTools: Record<string, unknown> })._registeredTools);
-    expect(names).toEqual(expect.arrayContaining(["begin_run", "get_activity", "get_runs", "get_checks", "save_checkpoint", "list_checkpoints", "restore_checkpoint", "fork_gtm"]));
+    expect(names).toEqual(expect.arrayContaining(["begin_run", "get_activity", "get_runs", "get_checks", "save_checkpoint", "list_checkpoints", "restore_checkpoint", "fork_gtm", "get_traces", "get_desire_paths"]));
     expect(names.some((n) => /trust|keep|settle|approve|undo_run/.test(n))).toBe(false);
   });
 });

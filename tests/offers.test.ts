@@ -1,6 +1,7 @@
 // Step 8: an offer per GTM, named values in copy, a template approved once after its sample, and
 // publishing as a pull request through the person's own gh.
 
+import { markFromBefore } from "../src/truth/yeses.ts";
 import { execFileSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -310,6 +311,8 @@ describe("a template approved once after a sample", () => {
       approved: { hash: invite?.hash, on: "2026-12-01T00:00:00.000Z", template: { sample: ["ana-agency-test", "ben-agency-test", "vip"], touches: "old", items: { "ben-agency-test": benHash }, held: { "cy-agency-test": ["Numbers backed (40)"] } } },
     };
     writeFileSync(file(), stringify(raw));
+    // A store from before approvals were recorded (src/truth/yeses.ts): the file's approvals are kept once.
+    await markFromBefore(gtm.store, P);
     // A write that isn't about copy leaves them where they are: nothing is dropped before it's moved.
     await gtm.truth.setGtmOffer(P, "main", { price: "$59 a month" });
     expect(readFileSync(file(), "utf8")).toContain("ana@agency.test");

@@ -11,6 +11,8 @@
 // This stops other web pages, and a script that posts without reading the page first. It doesn't stop
 // a program on this machine that sets out to: anything that can run curl can read the page and its key.
 // Agents reach Tract through `tract mcp`, which has no tool that approves, confirms or sends (adr 0001).
+// A yes that arrives here without the browser's own marks is still taken, but recorded as "api" and
+// flagged in Activity (src/server/http.ts, docs/adr/0028): this door can't tell an agent from curl.
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { MiddlewareHandler } from "hono";

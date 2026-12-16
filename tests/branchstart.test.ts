@@ -156,6 +156,33 @@ describe("branching from main in the .tract file", () => {
     await expect(call(gtm, "branch_from_main", { product, name: "Two at once", buyer: "Landlords who rent", price: "$9", find: "landlords chasing rent each month" })).rejects.toThrow(/one thing/);
   });
 
+  // Found by the first scored run (runs/2026-12-16-63dadc0.json): agents couldn't find a branch's card,
+  // copy on it was refused, and an accented name made an id like "caf-s".
+  it("names each branch's card to agents, takes copy on it while main is open, and folds accents in its id", async () => {
+    const dir = bareRepo();
+    const { product } = (await call(gtm, "start_product", { dir, ...DRAFT })) as { product: string };
+    await call(gtm, "branch_from_main", { product, ...BRANCHES[0], agent: "claude" });
+    const listed = (await call(gtm, "get_branches", { product })) as { branches: { id: string; card: string | null }[] };
+    expect(listed.branches.find((b) => b.id === "freelancers")?.card).toBe("freelancers-people");
+    const s = (await call(gtm, "suggest_asset", { product, asset_id: "freelancer-hello", kind: "post", card: "freelancers-people", title: "", replies: [], items: [], body: "Do your client sites break after updates?", why: "a first touch for the branch", agent: "claude" })) as { asset?: { id: string } };
+    expect(JSON.stringify(s)).toContain("freelancer-hello");
+    const c = (await call(gtm, "branch_from_main", { product, ...BRANCHES[0], name: "Cafés", agent: "claude" })) as { page: string };
+    expect(c.page).toBe("cafes");
+  });
+
+  // Found by the scored run before the tools pass (runs/2026-12-16-ac0bb04.json): Claude passed the
+  // branch's id as card, five times in three jobs.
+  it("reads a branch's id where a card goes as that branch's own card", async () => {
+    const dir = bareRepo();
+    const { product } = (await call(gtm, "start_product", { dir, ...DRAFT })) as { product: string };
+    await call(gtm, "branch_from_main", { product, ...BRANCHES[0], agent: "claude" });
+    const s = await call(gtm, "add_signal", { product, kind: "person", title: "Breaks after updates", evidence: "My client sites break after every plugin update.", source_name: "Reddit", strength: 50, themes: [], card: "freelancers", agent: "claude" });
+    expect(s.pinned).toBe("freelancers-people");
+    const a = (await call(gtm, "suggest_asset", { product, asset_id: "freelancer-hi", kind: "post", card: "Freelancers", title: "", body: "Which plugin broke it last?", why: "a first touch", agent: "claude" })) as { suggested: { card: string } };
+    expect(a.suggested.card).toBe("freelancers-people");
+    await expect(call(gtm, "add_signal", { product, kind: "person", title: "x", evidence: "y", source_name: "Reddit", strength: 50, themes: [], card: "nowhere", agent: "claude" })).rejects.toThrow(/get_branches/);
+  });
+
   it("lets the person write a branch's prediction without opening it", async () => {
     const dir = bareRepo();
     const { product } = (await call(gtm, "start_product", { dir, ...DRAFT })) as { product: string };

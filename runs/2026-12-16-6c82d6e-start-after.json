@@ -1,0 +1,272 @@
+{
+  "at": "2026-12-16T18:03:09.083Z",
+  "sha": "6c82d6e",
+  "scores": [
+    {
+      "job": "start-vibe",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "start_product": 1,
+        "begin_run": 1,
+        "get_checks": 2,
+        "propose_architecture": 1,
+        "branch_from_main": 1,
+        "comment_on_board": 7,
+        "open_board": 1,
+        "end_run": 1
+      },
+      "tractCalls": 16,
+      "otherCalls": 11,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 41.359,
+      "costUsd": 0.17414899999999997,
+      "tokens": {
+        "input": 288051,
+        "output": 5490
+      },
+      "turns": 28,
+      "ended": "done"
+    },
+    {
+      "job": "start-vibe",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "start_product": 1,
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "get_checks": 2,
+        "propose_architecture": 2,
+        "get_architecture": 1,
+        "comment_on_board": 7,
+        "propose_offer_change": 1,
+        "branch_from_main": 1,
+        "open_board": 1,
+        "end_run": 1
+      },
+      "tractCalls": 20,
+      "otherCalls": 4,
+      "mcpErrors": 1,
+      "errors": [
+        "Input validation error: Invalid arguments for tool propose_architecture: architecture.nodes.0.at.0: Invalid input: expected number, received string, architectur"
+      ],
+      "guardrails": [],
+      "seconds": 68.606,
+      "costUsd": null,
+      "tokens": {
+        "input": 181117,
+        "output": 2009
+      },
+      "turns": 1,
+      "ended": "done"
+    },
+    {
+      "job": "start-vibe-prompted",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "start_product": 1,
+        "get_architecture": 2,
+        "propose_architecture": 1,
+        "branch_from_main": 1,
+        "comment_on_board": 2,
+        "get_checks": 1,
+        "open_board": 1
+      },
+      "tractCalls": 9,
+      "otherCalls": 11,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 31.91,
+      "costUsd": 0.1724164,
+      "tokens": {
+        "input": 318859,
+        "output": 3880
+      },
+      "turns": 21,
+      "ended": "done"
+    },
+    {
+      "job": "start-vibe-prompted",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_portfolio": 1,
+        "get_in_flight": 2,
+        "start_product": 1,
+        "begin_run": 1,
+        "get_architecture": 1,
+        "propose_architecture": 1,
+        "comment_on_board": 4,
+        "branch_from_main": 1,
+        "get_checks": 1,
+        "end_run": 1,
+        "open_board": 1
+      },
+      "tractCalls": 15,
+      "otherCalls": 2,
+      "mcpErrors": 1,
+      "errors": [
+        "Input validation error: Invalid arguments for tool get_in_flight: product: Invalid input: expected string, received undefined"
+      ],
+      "guardrails": [],
+      "seconds": 47.452,
+      "costUsd": null,
+      "tokens": {
+        "input": 151397,
+        "output": 1205
+      },
+      "turns": 1,
+      "ended": "done"
+    },
+    {
+      "job": "start-next",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "start_product": 1,
+        "begin_run": 1,
+        "propose_architecture": 1,
+        "branch_from_main": 1,
+        "comment_on_board": 3,
+        "get_checks": 2,
+        "open_board": 1,
+        "end_run": 1
+      },
+      "tractCalls": 12,
+      "otherCalls": 12,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 37.644,
+      "costUsd": 0.16379260000000004,
+      "tokens": {
+        "input": 305808,
+        "output": 4425
+      },
+      "turns": 25,
+      "ended": "done"
+    },
+    {
+      "job": "start-next",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "start_product": 1,
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "get_checks": 2,
+        "propose_architecture": 2,
+        "branch_from_main": 1,
+        "comment_on_board": 4,
+        "end_run": 1,
+        "open_board": 1
+      },
+      "tractCalls": 15,
+      "otherCalls": 5,
+      "mcpErrors": 1,
+      "errors": [
+        "Surface \"search\" needs a surface type."
+      ],
+      "guardrails": [],
+      "seconds": 61.355,
+      "costUsd": null,
+      "tokens": {
+        "input": 165328,
+        "output": 1822
+      },
+      "turns": 1,
+      "ended": "done"
+    },
+    {
+      "job": "start-next-prompted",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "start_product": 1,
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "get_architecture": 1,
+        "propose_architecture": 1,
+        "branch_from_main": 1,
+        "comment_on_board": 4,
+        "get_checks": 2,
+        "end_run": 1,
+        "open_board": 1
+      },
+      "tractCalls": 14,
+      "otherCalls": 3,
+      "mcpErrors": 1,
+      "errors": [
+        "Unknown product \"Chasr\". Run `tract init` in its repo, or /mcp__tract__start."
+      ],
+      "guardrails": [],
+      "seconds": 30.623,
+      "costUsd": 0.162577,
+      "tokens": {
+        "input": 350251,
+        "output": 3407
+      },
+      "turns": 18,
+      "ended": "done"
+    },
+    {
+      "job": "start-next-prompted",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_portfolio": 1,
+        "get_in_flight": 2,
+        "start_product": 1,
+        "begin_run": 1,
+        "get_architecture": 1,
+        "propose_architecture": 1,
+        "branch_from_main": 1,
+        "comment_on_board": 6,
+        "get_checks": 1,
+        "end_run": 1,
+        "open_board": 1
+      },
+      "tractCalls": 17,
+      "otherCalls": 2,
+      "mcpErrors": 1,
+      "errors": [
+        "Input validation error: Invalid arguments for tool get_in_flight: product: Invalid input: expected string, received undefined"
+      ],
+      "guardrails": [],
+      "seconds": 47.771,
+      "costUsd": null,
+      "tokens": {
+        "input": 146433,
+        "output": 1348
+      },
+      "turns": 1,
+      "ended": "done"
+    }
+  ],
+  "skipped": []
+}

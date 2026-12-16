@@ -1,12 +1,14 @@
 // tract: one command, run from any product repo.
 //   tract setup                   once per computer: tract on your PATH, the app built, Tract in Applications, the MCP in Claude Code
 //   tract start [--no-open]       in a repo: Claude reads the code and drafts the .tract file and the first board, starts the board and opens it, and turns on the morning digest
+//   tract guard                   in a repo: keep agents from saying yes for you (Claude Code's project rules; tract start does it too)
 //   tract init [slug] [Name]      write a .tract file here from what the repo says (its README's title, its description), no agent
 //   tract                         open the board
 //   tract register [dir]          add a repo with a .tract file to Tract
 //   tract status                  what to decide first across every product, then each product: its bet, its test, its number
 //   tract check [--strict] [--web]   fail when a fact's proof changed or is gone (CI and the commit hook); --web reads pages too
 //   tract hooks                   run tract check before every commit in this repo
+//   tract merge-file <base> <ours> <theirs>   git's merge rule for .tract files: merges two branches' edits field by field (tract start sets it up)
 //   tract proof [product]         write PROOF.md and tract-proof.svg here: each fact beside its proof, and the bet's number
 //   tract facts                   each fact and whether its code still proves it
 //   tract facts confirm <id|--all> [--yes]   show each fact beside its proof's line, then confirm it's true of the code (y/N, or --yes)
@@ -41,16 +43,21 @@
 //   tract share <product> <product>...  these products are one business: their agents may read each other's people
 //   tract share --off <product>   take a product out of its group again (`tract share` lists the groups)
 //   tract budget [dollars]        the daily budget for agent work across every product, and what's spent today
+//   tract traces [product] [--run <id>] [--json]   the paths agents walked: each run's job and its tools in order, errors marked,
+//                                 and the paths taken most and the tools never used (argument names only, never values)
+//   tract paths [product] [--days 7] [--json] [--from runs/<day>-<sha>.json]   desire paths: one thing agents did through Tract's tools that
+//                                 no one tool supports, with the runs it was seen in, how to pave it, and the `pnpm runs` check that proves it
+//                                 (--from reads the traces a scored run kept instead of this machine's). It proposes; nothing changes.
 //   tract subjects [product] [--json]   the real things the GTM is about: audiences, rivals, partners, channels, markets
 //   tract subjects merge <a> <b> [--product p]   a and b are one thing: fold a into b (every reference moves; a's id stays in b's history)
 //   tract store                   where people data lives (Postgres), and the SQLite file it came from
 //   tract store export <file.db>  every row written back into a new SQLite file (a backup, or the way back)
-//   tract digest                  run the background jobs once, then one notification of what waits on you (launchd runs it at 08:30)
+//   tract digest                  run the background jobs once, then one notification of what waits on you (launchd runs it at 08:30; Mondays it names the week's desire path)
 //   tract digest --on | --off     turn the morning digest on or off
 //   tract doctor                  check the setup
 
 import { execFile, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
 import { homedir } from "node:os";
 import { branchLine } from "./core/branches.ts";
 import { join, resolve } from "node:path";
@@ -60,12 +67,15 @@ import { createGtm, type Gtm } from "./app.ts";
 import { peopleGroups, setPeopleGroup } from "./mcp/scope.ts";
 import { shootWithPlaywright, type Shoot } from "./signal/shots.ts";
 import { createAgentRunner } from "./canvas/runner.ts";
-import { startMcp } from "./mcp/server.ts";
+import { mcpToolNames, mcpToolShapes, startMcp } from "./mcp/server.ts";
+import { pathsView, tracesView } from "./mcp/traces.ts";
+import { desirePaths, type PathRun, type PathsRead } from "./core/paths.ts";
+import { compressPath, duration } from "./core/traces.ts";
 import { startServer } from "./server/http.ts";
 import { appUrl, boardLink, ensureApp, nodeLauncher, serverLog, tractAt } from "./server/launch.ts";
-import { digestAtStart, digestInstalled, digestLog, digestSummary, installDigest, jobsLine, lastDigest, logDigest, notify, readSeen, uninstallDigest, writeSeen } from "./digest.ts";
+import { digestAtStart, digestInstalled, digestLog, digestSummary, installDigest, jobsLine, lastDigest, logDigest, notify, PATHS_DAY, readSeen, uninstallDigest, weeklyPaths, writeSeen } from "./digest.ts";
 import { morningCheck, seenOf, type BranchTally } from "./core/morning.ts";
-import { defaultSqlitePath, defaultStorePath } from "./shared/store.ts";
+import { defaultSqlitePath, defaultStorePath, memoryStore } from "./shared/store.ts";
 import { connectStore, hostInfo, importReportOf, sqliteChangedAfter } from "./shared/storehost.ts";
 import { exportSqlite } from "./shared/import.ts";
 import { eventBus } from "./shared/events.ts";
@@ -75,6 +85,9 @@ import { ADD_FACT, checkOffer, factState, NO_FACTS } from "./truth/check.ts";
 import { localDay, shortDay, sinceLine } from "./core/dates.ts";
 import { BADGE_FILE, PAGE_FILE, proofBadge, proofLine, proofPage } from "./core/proof.ts";
 import { checkStartable, expandHome, hookInstalled, installHook, MARKETING_NOTES, marketingNotes, startRepo } from "./truth/start.ts";
+import { CODEX_PROJECT, configureDriver, driverMissing, MCP_FILE, teammateCommand, TEAMMATE_DRIVER, writeAttributes, writeProjectMcp } from "./truth/team.ts";
+import { findTract, mergeTractTexts, peopleInFile } from "./truth/files.ts";
+import { peopleFindingLine } from "./core/peopledata.ts";
 import { movedTo, phraseLine, type WebProof } from "./truth/anchors.ts";
 import { pageExcerpt, readPageNow } from "./signal/previews.ts";
 import { channelRecord, COMMUNITY_RULES, INDEX_VERSION, resolveChannels, type ChannelRecord } from "./core/distribution.ts";
@@ -89,6 +102,12 @@ import { peopleCount } from "./core/ship.ts";
 import { SUBJECT_KIND_WORDS, SUBJECT_KINDS } from "./core/types.ts";
 import { sessionBrief } from "./core/think.ts";
 import { DRAFT_ASKED, DRAFT_BOARD } from "./core/asks.ts";
+import { harnessOf, personOnly, refusal } from "./core/guardrails.ts";
+import { judgeStart, startInputOf, startLine, startLines, type StartVerdict } from "./core/started.ts";
+import { startFiles } from "./truth/landing.ts";
+import { startGoal } from "./mcp/prompts.ts";
+import { guardLines, writeClaudeGuard } from "./guardrules.ts";
+import { setYesSource } from "./shared/yes.ts";
 
 const [cmd = "open", ...args] = process.argv.slice(2);
 const cwd = process.cwd();
@@ -219,6 +238,13 @@ const fillOnServer = async (product: string, n: number): Promise<string> => {
   }
 };
 
+// The start checks for a repo (src/core/started.ts), before it's a product too.
+const startVerdict = async (g: Gtm, dir: string): Promise<StartVerdict> => {
+  if (!hasTract(dir)) return judgeStart(startInputOf({ offer: null, board: { nodes: [], edges: [] }, branches: [], checks: [], files: startFiles(dir) }));
+  const o = await attempt(() => g.truth.register(dir));
+  return g.started(o.product);
+};
+
 // A .tract file from what the repo says about itself, registered: `tract init`, and `tract start` without an agent.
 const initHere = async (g: Gtm, o: { slug?: string; name?: string } = {}): Promise<string> => {
   const { slug, name, file, hook, says } = await attempt(() => startRepo(cwd, o));
@@ -241,6 +267,39 @@ const openWindow = (url: string): void => {
   const chrome = ["/Applications/Google Chrome.app", join(homedir(), "Applications", "Google Chrome.app")].find((p) => existsSync(p));
   if (chrome) execFile("open", ["-na", chrome, "--args", `--app=${url}`, "--new-window"]);
   else execFile("open", [url]);
+};
+
+// A person's yes from this terminal is recorded as "terminal". Inside an agent harness, a command that
+// is the person's call refuses, --yes or not, and names the command to ask the person to run
+// (src/core/guardrails.ts says what this can and can't stop).
+{
+  const only = personOnly(cmd, args);
+  const harness = harnessOf(process.env);
+  if (only && harness) fail(refusal(only, harness, cmd, args));
+  setYesSource({ via: "terminal", flagged: false });
+}
+// Sharing the product through its repo: the MCP for every clone's agent, and the merge rule for the
+// .tract file. Both files are the person's to commit; this clone's git runs the rule from now on.
+// Installed through npx, the driver names npx too: npx's cache comes and goes.
+const driverBin = (): [string, string] | null => (BIN.includes("/_npx/") ? null : [NODE, BIN]);
+const shareThroughRepo = (repo: string): void => {
+  if (!existsSync(join(repo, ".git"))) return;
+  const mcp = writeProjectMcp(repo);
+  out(
+    mcp === "added"
+      ? `✓ Wrote ${MCP_FILE}: anyone who clones this repo gets the tract MCP in Claude Code. In this repo it takes the place of the one tract setup added for every repo, and runs the same Tract.`
+      : mcp === "already"
+        ? `✓ ${MCP_FILE} gives the tract MCP to anyone who clones this repo`
+        : mcp === "kept"
+          ? `! ${MCP_FILE} already names a tract server; left as it is`
+          : `! ${MCP_FILE} isn't JSON Tract can read, so it's left alone. Add "tract" to its mcpServers yourself (tract connect prints it).`,
+  );
+  out(`  Codex reads a trusted project's .codex/config.toml; to share it there too, add:\n${CODEX_PROJECT.replace(/^/gm, "    ")}`);
+  const attrs = writeAttributes(repo);
+  const bin = driverBin();
+  const driver = bin ? configureDriver(repo, bin[0], bin[1]) : spawnSync("git", ["-C", repo, "config", "--local", "merge.tract.driver", TEAMMATE_DRIVER]).status === 0 ? "added" : "no-git";
+  out(`${attrs === "added" ? "✓ Added the merge rule to .gitattributes" : "✓ .gitattributes sends .tract files to the merge rule"}${driver === "no-git" ? "" : ": two branches' edits to the .tract file merge field by field"}`);
+  out(`  Commit ${MCP_FILE} and .gitattributes. A teammate's agent sets the rule up in their clone the first time it runs Tract; by hand, once per clone: ${teammateCommand()}`);
 };
 
 switch (cmd) {
@@ -317,11 +376,31 @@ switch (cmd) {
   case "start": {
     // One command to a first board: Claude reads the code, writes the .tract file (name, promise, who
     // it's for, facts tied to the code, the first board), proves the facts, and the board opens.
+    // Started means the start checks pass (src/core/started.ts), not that some steps ran.
     const open = !args.includes("--no-open");
+    // --check: only the start checks, what passes and what's missing.
+    if (args.includes("--check")) {
+      const v = await startVerdict(await gtm(), cwd);
+      for (const l of startLines(v)) out(l);
+      if (!v.done) process.exitCode = 1;
+      break;
+    }
+    // Run by an agent in its own shell: that agent does the start. It gets the goal and the checks,
+    // nothing is written and no other agent is started.
+    const harness = harnessOf(process.env);
+    if (harness) {
+      out(`Run inside ${harness}: you are the agent for this start, so Tract hands you the goal and the checks instead of starting another agent. Nothing was written. Use the tract MCP tools; \`tract start --check\` (or get_checks with started: true) says what's missing.\n`);
+      out(startGoal(cwd));
+      out("");
+      for (const l of startLines(await startVerdict(await gtm(), cwd))) out(l);
+      break;
+    }
+    shareThroughRepo(cwd);
     const g = await gtm();
     // The link is printed only once the board answers on it (started in the background when it
     // wasn't running), so it works whether or not the window opens.
     const show = async (product: string) => {
+      for (const l of guardLines(writeClaudeGuard(cwd))) out(l);
       const digest = digestAtStart({ bin: BIN, node: NODE });
       if (digest) out(digest);
       const link = boardLink(product);
@@ -353,6 +432,7 @@ switch (cmd) {
       if (!runner || r.status === "running") {
         out(r.status === "running" ? `Claude is already drafting ${o.name}'s board.` : `${asked ? "Already asked" : "Asked"} for Claude's draft of ${o.name}'s board. No agent is connected yet: in Claude Code, inside this repo, type /mcp__tract__start (another agent: tract connect says what to paste).`);
         out("Until then the board is yours: write the bet and add the first card.");
+        out(startLine(await g.started(o.product)));
         await show(o.product);
         break;
       }
@@ -369,6 +449,7 @@ switch (cmd) {
         if (now.progress && now.progress !== said) out(`… ${(said = now.progress)}`);
         await sleep(500);
       }
+      out(startLine(await g.started(o.product)));
       await show(o.product);
       break;
     }
@@ -376,7 +457,8 @@ switch (cmd) {
     const runner = budgetedRunner(g);
     if (!runner) {
       const slug = await initHere(g);
-      out("For Claude's draft of the facts and the first board: install Claude Code (claude.com/claude-code), run tract setup, then in this repo ask Claude Code to draft them with the tract MCP.");
+      out("For Claude's draft of the facts and the first board: install Claude Code (claude.com/claude-code), run tract setup, then in this repo type /mcp__tract__start: your agent gets the goal and the checks that say it's done.");
+      out(startLine(await g.started(slug)));
       await show(slug);
       break;
     }
@@ -414,8 +496,17 @@ switch (cmd) {
     }
     // People for each branch, found by the app's server so they keep arriving after this exits.
     if (branches.length) out(await fillOnServer(product, branches.length));
+    const v = await g.started(product);
+    out(startLine(v));
+    for (const x of v.items.filter((i) => !i.ok)) for (const m of x.missing.slice(0, 2)) out(`  ${m}`);
     out("Every fact waits on your check; nothing goes out without your yes.");
     await show(product);
+    break;
+  }
+  case "guard": {
+    // The repo's agent harnesses told what only the person does (tract start does this too).
+    for (const l of guardLines(writeClaudeGuard(cwd))) out(l);
+    out("Inside an agent, Tract's own commands that say yes refuse too; outside one, they work as before.");
     break;
   }
   case "digest": {
@@ -445,7 +536,10 @@ switch (cmd) {
       for (const b of bs) tallies.push({ product: p.id, productName: p.name, branch: b });
     }
     const seen = readSeen();
-    const s = digestSummary((await g.home()).decisions, morningCheck(tallies, seen));
+    // Mondays, the week's desire path across every product: a proposal, never a change.
+    const now = new Date();
+    const paths = now.getDay() === PATHS_DAY ? weeklyPaths(await pathsView(g, mcpToolShapes(g), { days: 7 }).catch(() => desirePaths([], [])), now) : null;
+    const s = digestSummary((await g.home()).decisions, morningCheck(tallies, seen), paths);
     writeSeen(seenOf(tallies));
     const how = s && !args.includes("--quiet") ? notify(s) : null;
     out(s ? s.text : "Nothing waits on you.");
@@ -571,6 +665,10 @@ switch (cmd) {
     const o = await attempt(() => truth.inspect(repo, web));
     // A proof whose file git renamed, with its words still there, says where it went.
     const found = checkOffer(o, undefined, (c) => (c.anchor ? movedTo(repo, c.anchor) : null));
+    // People stay out of git (adr 0011): a person's address in the file fails the commit. A handle or a
+    // named quote only warns: a company's @handle, a time like @10am or a quote credited to a company
+    // reads the same, and a commit shouldn't stop on a guess.
+    for (const p of await attempt(() => peopleInFile(findTract(repo)))) found.push({ level: p.kind === "email" ? "fail" : "warn", what: peopleFindingLine(p) });
     const unchecked = o.claims.filter((c) => c.unchecked && c.anchor?.kind === "url");
     if (unchecked.length)
       out(web ? `! ${unchecked.length} fact${unchecked.length === 1 ? "" : "s"} on a page couldn't be checked, so ${unchecked.length === 1 ? "it keeps its" : "they keep their"} last status: ${unchecked.map((c) => `${quoted(c.text)} (${c.unchecked})`).join("; ")}.` : `Skipped ${unchecked.length} fact${unchecked.length === 1 ? "" : "s"} proven by a web page. Run tract check --web to read ${unchecked.length === 1 ? "it" : "them"}.`);
@@ -829,7 +927,29 @@ switch (cmd) {
     process.exit(0);
     break;
   }
+  case "merge-file": {
+    // Git runs it as the merge driver: base, ours (the result goes here) and theirs. A field both
+    // branches changed differently is left to the person: git's conflict markers, and exit 1.
+    const [base, ours, theirs] = args;
+    if (!base || !ours || !theirs) fail("Git runs this with three files: tract merge-file %O %A %B (tract start sets it up).");
+    const text = (p: string) => (existsSync(p) ? readFileSync(p, "utf8") : "");
+    const r = mergeTractTexts(text(base as string), text(ours as string), text(theirs as string));
+    if (r.ok) {
+      writeFileSync(ours as string, r.text);
+      break;
+    }
+    process.stderr.write(`tract: couldn't merge the .tract file on its own. ${r.why}. Settle it in the file, then commit.\n`);
+    spawnSync("git", ["merge-file", "-L", "ours", "-L", "base", "-L", "theirs", ours as string, base as string, theirs as string], { stdio: "ignore" });
+    process.exit(1);
+    break;
+  }
   case "mcp": {
+    // A clone whose .gitattributes asks for the merge rule gets it set up here, the first time its agent runs Tract.
+    if (driverMissing(cwd)) {
+      const bin = driverBin();
+      if (bin) configureDriver(cwd, bin[0], bin[1]);
+      else spawnSync("git", ["-C", cwd, "config", "--local", "merge.tract.driver", TEAMMATE_DRIVER], { stdio: "ignore" });
+    }
     const g = await gtm();
     if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
     startMcp(g);
@@ -1076,7 +1196,7 @@ switch (cmd) {
       out(`    ${b.verdict.says}`);
       if (b.recommend) out(`    Tract would ${b.recommend.act}: ${b.recommend.why}`);
     }
-    if (bs.length < 2) out("\nOnly main so far. Try a buyer, promise or price without touching it: in the app, Branch; or ask your agent to fork_gtm.");
+    if (bs.length < 2) out("\nOnly main so far. Try a buyer, promise or price without touching it: in the app, Branch; or ask your agent to branch_from_main.");
     break;
   }
   case "people": {
@@ -1210,6 +1330,109 @@ switch (cmd) {
     out(`$${t.spent.toFixed(2)} of $${t.daily.toFixed(2)} spent today on agent work across every product.`);
     break;
   }
+  case "traces": {
+    // The paths agents walked through Tract's tools (src/canvas/traces.ts). No people data: tool
+    // names, timings, error codes and argument names, and each run's job in its agent's words.
+    const g = await gtm();
+    const known = await g.truth.list();
+    const at = args.indexOf("--run");
+    const run = at >= 0 ? args[at + 1] : undefined;
+    if (at >= 0 && !run) fail("Say which run: tract traces --run <id>. tract traces lists them.");
+    const named = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--run");
+    const product = named ?? known.find((p) => p.dir === cwd)?.id;
+    const v = await tracesView(g, mcpToolNames(g), { product: run ? undefined : product, run, limit: 10 });
+    if (args.includes("--json")) {
+      out(JSON.stringify(v, null, 2));
+      break;
+    }
+    if (!v.runs.length) {
+      out(run ? `No run ${run} in the traces. tract traces lists them.` : `No traces${product ? ` for ${product}` : ""} yet. They start when an agent calls a tool over tract mcp.`);
+      break;
+    }
+    const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    out(run ? `Run ${run}` : `${product ?? "Every product"}: the ${v.runs.length === 1 ? "latest run" : `latest ${v.runs.length} runs`}, newest first`);
+    for (const r of v.runs) {
+      const failed = r.steps.filter((s) => s.error).length;
+      const last = r.steps.at(-1);
+      const span = last ? Date.parse(last.at) + last.ms - Date.parse(r.startedAt) : 0;
+      out(`\n${when(r.startedAt)}  ${r.job ? `“${r.job}”` : r.run ? "(no job named)" : "(outside any run)"}`);
+      out(`  ${[r.harness, r.thread, r.branch && `on ${r.branch}`, !product && r.product].filter(Boolean).join(" · ")}`);
+      out(`  ${compressPath(r.steps)}`);
+      out(`  ${r.steps.length} ${r.steps.length === 1 ? "call" : "calls"}${failed ? ` · ${failed} failed` : ""} · ${duration(r.ms)} in tools over ${duration(span)}${r.run ? ` · run ${r.run}` : ""}`);
+      if (run)
+        for (const s of r.steps) out(`    ${new Date(s.at).toLocaleTimeString("en-US", { hour12: false })}  ${s.tool.padEnd(26)} ${duration(s.ms).padStart(7)}  ${s.error ? `✗ ${s.error}` : "ok"}${s.args.length ? `  (${s.args.join(", ")})` : ""}`);
+    }
+    if (!run) {
+      const sm = v.summary;
+      out(`\nAcross the last ${sm.runs} ${sm.runs === 1 ? "run" : "runs"}: ${sm.steps} calls, ${sm.errors} failed`);
+      const paths = [...sm.triples, ...sm.pairs];
+      if (paths.length) {
+        out("Paths taken most:");
+        for (const p of paths) out(`  ×${p.n}  ${p.path.join(" → ")}`);
+      } else out("No path taken twice yet.");
+      out(`Never used (${sm.unused.length}): ${sm.unused.join(", ") || "none"}`);
+    }
+    if (v.unsaved) out(`\n! ${v.unsaved} ${v.unsaved === 1 ? "step" : "steps"} couldn't be saved.`);
+    break;
+  }
+  case "paths": {
+    // Desire paths (src/core/paths.ts): read from the traces, proposed, never applied.
+    const opt = (name: string) => {
+      const i = args.indexOf(`--${name}`);
+      return i >= 0 ? (args[i + 1] ?? fail(`Say what --${name} is: tract paths --${name} <value>.`)) : undefined;
+    };
+    const days = Number(opt("days") ?? 7);
+    if (!Number.isInteger(days) || days < 1 || days > 90) fail("Say how many days to read, 1 to 90: tract paths --days 7.");
+    const from = opt("from");
+    const named = args.find((a, i) => !a.startsWith("--") && !["--days", "--from"].includes(args[i - 1] ?? ""));
+    let r: PathsRead;
+    let product: string | undefined;
+    if (from) {
+      // A scored run's file (pnpm runs): each job's trace, kept without argument values. Its own day, not --days.
+      let file: { scores?: { job: string; agent: string; finished: boolean; traces?: PathRun[] }[] };
+      try {
+        file = JSON.parse(readFileSync(resolve(cwd, from), "utf8")) as typeof file;
+      } catch (e) {
+        fail(`Couldn't read ${from}: ${e instanceof Error ? e.message : String(e)}`);
+        break;
+      }
+      const runs = (file.scores ?? []).flatMap((sc) => (sc.traces ?? []).map((t) => ({ ...t, scoredJob: `${sc.agent} ${sc.job}`, finished: sc.finished })));
+      if (!runs.length) fail(`${from} has no traces. Scored runs keep them from this version of pnpm runs on.`);
+      const g = await createGtm(await memoryStore());
+      const tools = mcpToolShapes(g);
+      await g.close();
+      product = named;
+      r = desirePaths(named ? runs.filter((x) => x.product === named) : runs, tools, { compare: from });
+    } else {
+      const g = await gtm();
+      product = named ?? (await g.truth.list()).find((p) => p.dir === cwd)?.id;
+      r = await pathsView(g, mcpToolShapes(g), { product, days });
+    }
+    if (args.includes("--json")) {
+      out(JSON.stringify(r, null, 2));
+      break;
+    }
+    const over = from ? `the scored run in ${from}` : `the last ${days === 1 ? "day" : `${days} days`}`;
+    out(`${product ?? "Every product"}: desire paths over ${over}, from ${r.runs} ${r.runs === 1 ? "run" : "runs"} and ${r.steps} tool calls.`);
+    if (!r.pick) {
+      out(r.runs < 2 ? "Too few runs to see a path agents keep walking. They're read from every tool call over tract mcp." : "No path agents walked in two runs or more that a tool doesn't already pave.");
+    } else {
+      const p = r.pick;
+      out(`\nThe one to pave: ${p.doing}`);
+      out(`  Seen in: ${p.seenIn.join(", ")}${p.runs > p.seenIn.length ? ` and ${p.runs - p.seenIn.length} more` : ""}`);
+      for (const x of p.paths) out(`  As walked: ${x}`);
+      out(`  Pave it: ${p.pave}`);
+      out(`  Prove it: ${p.check}`);
+      out("  Nothing is changed: a person, or an agent in a run, decides whether to pave it.");
+    }
+    const rest = r.candidates.filter((c) => c !== r.pick).slice(0, 5);
+    if (rest.length) {
+      out("\nAlso seen:");
+      for (const c of rest) out(`  ${c.doing} ${c.runs < 2 ? "(one run so far) " : ""}→ ${c.pave}`);
+    }
+    if (r.unused.length) out(`\nNever reached for (${r.unused.length}): ${r.unused.join(", ")}`);
+    break;
+  }
   case "subjects": {
     const g = await gtm();
     if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
@@ -1320,5 +1543,5 @@ switch (cmd) {
     break;
   }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, start, init, open, status, digest, check, ci, watch, hooks, proof, facts, build, change, changes, context, mcp, connect, register, channels, outcomes, results, people, said, branches, merge, share, budget, subjects, store, doctor.`);
+    fail(`Unknown command "${cmd}". Try: setup, start, guard, init, open, status, digest, check, ci, watch, hooks, proof, facts, build, change, changes, context, mcp, connect, register, channels, outcomes, results, people, said, branches, merge, share, budget, subjects, traces, paths, store, doctor.`);
 }

@@ -47,6 +47,7 @@
     "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm e2e",
     "e2e": "playwright test",
     "test:stranger-install": "node scripts/stranger-install.ts",
+    "runs": "node scripts/runs.ts",
     "build:node": "node scripts/build-node.ts",
     "prepack": "pnpm build && pnpm build:node"
   },

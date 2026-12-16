@@ -128,6 +128,9 @@ const prepare = async (dir: string, sqlite: string): Promise<ImportReport | null
   try {
     await migrate(pg);
     ({ leftovers, ...report } = await importSqlite(pg, sqlite));
+    // The yeses migration ran on an empty store, before these products arrived: mark them now, so the
+    // approvals their files already hold are kept once, as from before (src/truth/yeses.ts).
+    await pg.exec("insert into truth_yeses (product, kind, target, hash, via) select id, 'adopt', '', '', 'before' from products on conflict do nothing");
   } catch (e) {
     await pg.close();
     rmSync(staging, { recursive: true, force: true });

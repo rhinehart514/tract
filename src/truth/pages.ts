@@ -6,13 +6,13 @@
 import { perOf, startOf, targetOf } from "../core/bet.ts";
 import type { GtmOffer } from "../core/offers.ts";
 import { freeSubjectId } from "../core/subjects.ts";
-import { slugify } from "../core/text.ts";
+import { foldAccents, slugify } from "../core/text.ts";
 import type { PageInfo, Subject } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { undoIn } from "./architecture.ts";
 import { MAIN_PAGE, offerParts, readDoc, updateDoc, type Tract } from "./files.ts";
 
-const slug = (s: string): string => slugify(s) || "gtm";
+const slug = (s: string): string => slugify(foldAccents(s)) || "gtm";
 
 // A file from before pages has one page, named after nothing in particular.
 const withPages = (d: Tract): Tract["pages"] => (d.pages.length ? d.pages : [{ id: d.page || MAIN_PAGE, name: "Main" }]);
@@ -20,7 +20,8 @@ const withPages = (d: Tract): Tract["pages"] => (d.pages.length ? d.pages : [{ i
 // A bet, short, for the list: how far its test has got against the number its pass line names.
 const betInfo = (b: Tract["bet"]): PageInfo["bet"] => {
   if (!b || (!b.says && !b.test?.pass)) return null;
-  return { says: b.says, stage: b.stage, n: b.count?.n ?? null, of: targetOf(b.test?.pass), by: b.test?.by ?? "", pass: b.test?.pass ?? "", tally: b.tally ?? [], start: startOf({ log: b.log, tally: b.tally }), per: perOf({ pass: b.test?.pass, primary: b.primary, binding: b.binding }).per };
+  const killedBy = b.stage === "killed" ? [...b.log].reverse().find((e) => e.stage === "killed")?.by : undefined;
+  return { ...(killedBy ? { killedBy } : {}), says: b.says, stage: b.stage, n: b.count?.n ?? null, of: targetOf(b.test?.pass), by: b.test?.by ?? "", pass: b.test?.pass ?? "", tally: b.tally ?? [], start: startOf({ log: b.log, tally: b.tally }), per: perOf({ pass: b.test?.pass, primary: b.primary, binding: b.binding }).per };
 };
 
 export const listPages = (file: string): { pages: PageInfo[]; page: string } => {
@@ -153,13 +154,13 @@ export const writePrediction = (file: string, id: string, p: { says: string; tes
   });
 
 // Which pages were merged into main, and when.
-export const mergedPages = (file: string): Record<string, { on: string; why: string }> =>
+export const mergedPages = (file: string): Record<string, { on: string; why: string; by?: string }> =>
   Object.fromEntries(readDoc(file).pages.flatMap((p) => (p.merged ? [[p.id, p.merged] as const] : [])));
 
 // A person merges a branch: its own promise, price, offer line and first group of buyers become the
 // product's (main), and the branch is marked merged so its history stays readable. Main can't be
 // merged into itself, and a branch merges once. Whether someone paid is the caller's check.
-export const mergePage = (file: string, id: string, on: string, why: string): void =>
+export const mergePage = (file: string, id: string, on: string, why: string, by?: string): void =>
   void updateDoc(file, (d) => {
     const pages = withPages(d);
     const p = pages.find((x) => x.id === id);
@@ -178,7 +179,7 @@ export const mergePage = (file: string, id: string, on: string, why: string): vo
     const mainId = pages.some((x) => x.id === MAIN_PAGE) ? MAIN_PAGE : pages[0]?.id;
     const set = { promise: !!o.promise?.trim(), price: o.price !== undefined, offer: !!o.offer?.trim(), audiences: !!o.audiences?.length };
     d.pages = pages.map((x) => {
-      if (x.id === id) return { ...x, merged: { on, why: why.trim() } };
+      if (x.id === id) return { ...x, merged: { on, why: why.trim(), ...(by ? { by } : {}) } };
       if (x.id !== mainId || !x.offer) return x;
       const kept = { ...x.offer, ...(set.promise ? { promise: undefined } : {}), ...(set.price ? { price: undefined } : {}), ...(set.offer ? { offer: undefined } : {}), ...(set.audiences ? { audiences: o.audiences } : {}) };
       const left = Object.values(kept).some((v) => v !== undefined);

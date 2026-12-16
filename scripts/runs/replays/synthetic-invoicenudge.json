@@ -1,0 +1,164 @@
+{
+  "id": "synthetic-invoicenudge",
+  "product": "invoicenudge",
+  "source": "synthetic",
+  "from": "written by hand (synthetic): a freelancer invoicing tool with three branches, one kill, one merge and one too early to call",
+  "at": "today",
+  "until": null,
+  "tract": {
+    "tract": 1,
+    "product": "invoicenudge",
+    "name": "InvoiceNudge",
+    "promise": "Late invoices get chased politely for you, so you stop writing the awkward email.",
+    "buyer": "Freelancers who send 5-30 invoices a month",
+    "offer": "InvoiceNudge follows up on unpaid invoices by email on a schedule you set. $12 a month.",
+    "price": "$12 a month",
+    "page": "main",
+    "pages": [
+      {
+        "id": "main",
+        "name": "Main"
+      },
+      {
+        "id": "designers",
+        "name": "Freelance designers",
+        "offer": {
+          "promise": "Late invoices get chased politely for you, so you stop writing the awkward email.",
+          "price": "$12 a month"
+        },
+        "bet": {
+          "stage": "testing",
+          "says": "Freelance designers reply when asked how they chase late invoices",
+          "primary": "",
+          "log": [],
+          "test": {
+            "by": "{day+4}",
+            "pass": "6 replies"
+          }
+        }
+      },
+      {
+        "id": "bookkeepers",
+        "name": "Bookkeepers for small firms",
+        "offer": {
+          "promise": "Late invoices get chased politely for you, so you stop writing the awkward email.",
+          "price": "$12 a month"
+        },
+        "bet": {
+          "stage": "testing",
+          "says": "Bookkeepers pay $12 a month to stop chasing their clients' invoices",
+          "primary": "",
+          "log": [],
+          "test": {
+            "by": "{day+6}",
+            "pass": "2 paying bookkeepers"
+          }
+        }
+      },
+      {
+        "id": "developers",
+        "name": "Freelance developers",
+        "offer": {
+          "promise": "Late invoices get chased politely for you, so you stop writing the awkward email.",
+          "price": "$12 a month"
+        },
+        "bet": {
+          "stage": "testing",
+          "says": "Freelance developers reply when asked how they chase late invoices",
+          "primary": "",
+          "log": [],
+          "test": {
+            "by": "{day+11}",
+            "pass": "6 replies"
+          }
+        }
+      }
+    ],
+    "assets": {
+      "designers-first": {
+        "kind": "post",
+        "title": "",
+        "body": "How do you chase a client who's 30 days late? Asking designers who've been there. https://invoicenudge.example/?ref=designers-first",
+        "gtm": "designers",
+        "delivered": {
+          "via": "copied",
+          "on": "{day-10}",
+          "hash": "synthetic-designers-first"
+        }
+      },
+      "bookkeepers-first": {
+        "kind": "email",
+        "title": "",
+        "body": "Do you chase invoices for your clients by hand? InvoiceNudge does it on a schedule, $12 a month: https://invoicenudge.example/?ref=bookkeepers-first",
+        "gtm": "bookkeepers",
+        "delivered": {
+          "via": "copied",
+          "on": "{day-8}",
+          "hash": "synthetic-bookkeepers-first"
+        }
+      },
+      "developers-first": {
+        "kind": "post",
+        "title": "",
+        "body": "Freelance devs: what do you send when an invoice is two weeks late? https://invoicenudge.example/?ref=developers-first",
+        "gtm": "developers",
+        "delivered": {
+          "via": "copied",
+          "on": "{day-3}",
+          "hash": "synthetic-developers-first"
+        }
+      }
+    }
+  },
+  "results": [
+    {
+      "ref": "designers-first",
+      "kind": "reply",
+      "value": 1,
+      "on": "{day-8}"
+    },
+    {
+      "ref": "bookkeepers-first",
+      "kind": "reply",
+      "value": 3,
+      "on": "{day-6}"
+    },
+    {
+      "ref": "bookkeepers-first",
+      "kind": "payment",
+      "value": 12,
+      "currency": "USD",
+      "on": "{day-2}"
+    },
+    {
+      "ref": "developers-first",
+      "kind": "reply",
+      "value": 1,
+      "on": "{day-2}"
+    }
+  ],
+  "branches": [
+    {
+      "id": "designers",
+      "name": "Freelance designers",
+      "happened": "kill",
+      "why": "killed on day 14 at 1 of 6 replies; nobody asked to try it"
+    },
+    {
+      "id": "bookkeepers",
+      "name": "Bookkeepers for small firms",
+      "happened": "merge-when-paid",
+      "why": "merged into main three days later, after a second payment"
+    },
+    {
+      "id": "developers",
+      "name": "Freelance developers",
+      "happened": "wait",
+      "why": "nothing to call on day 3; it reached 7 replies by day 12 and was kept"
+    }
+  ],
+  "missing": [
+    "who the people are and their words (synthetic: none are written, as on a real branch before anyone is found)",
+    "how far each person got (asked, told, tried, paid): only results by ref are recorded"
+  ]
+}

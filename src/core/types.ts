@@ -139,7 +139,8 @@ export interface Bet {
   // Every count it's had, one per day (the day's last), oldest first. Kept by the server.
   tally?: { on: string; n: number }[];
   // Every call you made on it, oldest first: the stage you chose, when, why, and the count it was made at.
-  log: { on: string; stage: Stage; why: string; n?: number }[];
+  // `by`: who made the call, by name (git's user.name).
+  log: { on: string; stage: Stage; why: string; n?: number; by?: string }[];
   // Earlier checks on the way, oldest first: "at least 3 by Jan 15, or stop". Optional.
   checkpoints?: { by: string; atLeast: number }[];
   // What counts toward the number, how, and from where (src/core/binding.ts). Tract proposes it,
@@ -409,7 +410,8 @@ export interface PageInfo {
   cards: number;
   // Its bet, short: what it says, its stage, how far the test has got (n of `of`), and the date that decides it.
   // `tally` and `start` let the list and Compare show its pace and its line.
-  bet: { says: string; stage: Stage; n: number | null; of: number | null; by: string; pass: string; tally: { on: string; n: number }[]; start: string | null; per?: "week" | null } | null;
+  // `killedBy`: who killed it, by name, when someone did.
+  bet: { says: string; stage: Stage; n: number | null; of: number | null; by: string; pass: string; tally: { on: string; n: number }[]; start: string | null; per?: "week" | null; killedBy?: string } | null;
   // Its offer: its own promise, price, offer line and groups of buyers, the product's where it sets none.
   // `own`: the fields it sets itself.
   offer: { promise: string; price: string; offer: string; audiences: { id: string; who: string }[]; own: OfferField[] };
@@ -551,7 +553,12 @@ export interface Asset {
   file: string | null;
   // The text you approved, by hash. Any edit after takes the approval back.
   // `override`: the reason a person gave to approve past a word or length limit. Facts are never overridden.
-  approved: { hash: string; on: string; override?: string } | null;
+  // `by`: who said yes, by name (git's user.name).
+  approved: { hash: string; on: string; override?: string; by?: string } | null;
+  // An approval the .tract file holds for these words that Tract never recorded (written by hand, by an
+  // agent, or by a teammate's Tract): it doesn't count, nothing goes out on it, and it waits for the
+  // person's look (src/truth/yeses.ts). Absent when there's none.
+  outside?: { hash: string; on: string; by?: string };
   published: { hash: string; reads?: string; on: string; file: string; print?: string } | null;
   // An agent's version waiting for your yes. `stale`: written against text you've changed since.
   // `shown`: its words as they'd read, every named value filled in.

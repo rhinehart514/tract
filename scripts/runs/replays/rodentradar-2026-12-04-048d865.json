@@ -1,0 +1,691 @@
+{
+  "id": "rodentradar-2026-12-04-048d865",
+  "product": "rodentradar",
+  "source": "real",
+  "from": "rodentradar's own git history: rodentradar.tract at 048d865, read to 1638207",
+  "at": "2026-12-04T15:02:07-05:00",
+  "until": "2026-12-15T10:05:49-05:00",
+  "tract": {
+    "tract": 1,
+    "product": "rodentradar",
+    "name": "RodentRadar",
+    "promise": "Find where the mice are getting in, so you only have to seal it once.",
+    "buyer": "A homeowner or property owner in the US with mice who wants to know where they get in",
+    "offer": "Eight motion sensors, a floorplan replay of each night, and a person reviewing it. $295; send it back within 60 days for $100 back ($195 total), or keep it with a year of monitoring, then $39.95 a year. Pest pros: $95 per install, then $25 a month per site.",
+    "bet": {
+      "stage": "testing",
+      "says": "",
+      "primary": "",
+      "log": []
+    },
+    "audiences": [
+      {
+        "id": "homeowners",
+        "who": "Homeowners and renters in the US who hear or catch mice and don't know where they're getting in"
+      },
+      {
+        "id": "pest-pros",
+        "who": "Pest control companies that want to show customers where activity is before and after treatment"
+      },
+      {
+        "id": "property-businesses",
+        "who": "Landlords, restaurants and other businesses that need a record of rodent activity at a site"
+      }
+    ],
+    "facts": [
+      {
+        "id": "eight-sensors-playback",
+        "says": "Eight sensors record movement overnight, and a floorplan shows each detection in time order.",
+        "proof": "llms.txt#Eight RodentRadar sensors record movement overnight"
+      },
+      {
+        "id": "human-review",
+        "says": "Every kit includes a person reviewing the recordings and suggesting where to move the sensors next.",
+        "proof": "llms.txt#Every kit includes a human review of the recordings"
+      },
+      {
+        "id": "price-home-295",
+        "says": "A kit costs $295 at checkout.",
+        "proof": "includes/order_flow.php#$295 at checkout",
+        "confirmed": {
+          "print": "f413191908450cac",
+          "excerpt": "* $295 at checkout ($195 diagnostic + $100 deposit). Keep the kit: $295 total.",
+          "on": "2026-12-03T16:13:19.448Z"
+        }
+      },
+      {
+        "id": "price-return-195",
+        "says": "Send the kit back within 60 days of delivery and we refund $100, so your total is $195.",
+        "proof": "includes/order_flow.php#Return the kit within 60 days of delivery for a $100 refund. Your total is $195.",
+        "confirmed": {
+          "print": "d23251f5ebd07c1a",
+          "excerpt": "<li><?= $check ?>Return the kit within 60 days of delivery for a $100 refund. Your total is $195.</li>",
+          "on": "2026-12-03T16:13:19.448Z"
+        }
+      },
+      {
+        "id": "price-monitoring-3995",
+        "says": "If you keep the kit, the first year of monitoring is included, then it costs $39.95 a year.",
+        "proof": "includes/order_flow.php#first year of monitoring included, then $39.95 a year",
+        "confirmed": {
+          "print": "caff13eacedd8be2",
+          "excerpt": "<li><?= $check ?>Keep it to catch future activity early: first year of monitoring included, then $39.95 a year.</li>",
+          "on": "2026-12-03T16:13:19.448Z"
+        }
+      },
+      {
+        "id": "price-pro-install-95",
+        "says": "Pest professionals pay $95 per new install, which includes the first month of monitoring.",
+        "proof": "includes/pricing_sections.php#Includes the first month of monitoring",
+        "confirmed": {
+          "print": "e6183c31d373b141",
+          "excerpt": "<div><h3>New install</h3><p class=\"partner__amount num\">$95</p><p>Includes the first month of monitoring</p></div>",
+          "on": "2026-12-03T16:13:19.448Z"
+        }
+      },
+      {
+        "id": "price-pro-monthly-25",
+        "says": "After the first month, pest professionals pay $25 a month while a kit stays at the same site.",
+        "proof": "includes/pricing_sections.php#$25 <span>/ month</span>",
+        "confirmed": {
+          "print": "0595fe14eeae2b23",
+          "excerpt": "<div><h3>Ongoing monitoring at the same site</h3><p class=\"partner__amount num\">$25 <span>/ month</span></p><p>After the first month</p></div>",
+          "on": "2026-12-03T16:13:19.449Z"
+        }
+      }
+    ],
+    "rules": [
+      {
+        "id": "r1",
+        "scope": "global",
+        "kind": "note",
+        "value": "Write like a person, not a company.",
+        "source": "human",
+        "version": 1
+      },
+      {
+        "id": "r2",
+        "scope": "global",
+        "kind": "note",
+        "value": "One ask per message.",
+        "source": "human",
+        "version": 1
+      },
+      {
+        "id": "r3",
+        "scope": "global",
+        "kind": "avoid",
+        "value": "I hope this finds you well",
+        "source": "human",
+        "version": 1
+      },
+      {
+        "id": "r4",
+        "scope": "global",
+        "kind": "avoid",
+        "value": "just checking in",
+        "source": "human",
+        "version": 1
+      }
+    ],
+    "page": "main",
+    "pages": [
+      {
+        "id": "main",
+        "name": "Main"
+      },
+      {
+        "id": "new-gtm",
+        "name": "New GTM",
+        "board": {
+          "nodes": [
+            {
+              "id": "new-group-of-people",
+              "kind": "audience",
+              "label": "New group of people",
+              "status": "idea",
+              "at": [
+                -608,
+                -259
+              ],
+              "by": "you"
+            },
+            {
+              "id": "note",
+              "kind": "note",
+              "label": "Note",
+              "status": "idea",
+              "at": [
+                -416,
+                -629
+              ],
+              "by": "you"
+            }
+          ],
+          "edges": [
+            {
+              "from": "note",
+              "to": "new-group-of-people"
+            }
+          ]
+        }
+      },
+      {
+        "id": "new-gtm-2",
+        "name": "New GTM",
+        "board": {
+          "nodes": [],
+          "edges": []
+        }
+      }
+    ],
+    "board": {
+      "frames": [
+        {
+          "id": "lane-0",
+          "label": "Who",
+          "at": [
+            -807,
+            -1103
+          ],
+          "size": [
+            300,
+            738
+          ]
+        },
+        {
+          "id": "lane-1",
+          "label": "Where",
+          "at": [
+            384,
+            532
+          ],
+          "size": [
+            300,
+            1064
+          ]
+        },
+        {
+          "id": "lane-2",
+          "label": "Proof",
+          "at": [
+            644,
+            -20
+          ],
+          "size": [
+            300,
+            275
+          ]
+        },
+        {
+          "id": "lane-3",
+          "label": "Pay",
+          "at": [
+            1331,
+            -448
+          ],
+          "size": [
+            300,
+            546
+          ]
+        }
+      ],
+      "nodes": [
+        {
+          "id": "homeowners",
+          "kind": "audience",
+          "label": "Homeowners and renters with mice",
+          "status": "idea",
+          "at": [
+            -780,
+            -826
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "pest-pros",
+          "kind": "audience",
+          "label": "Pest control companies",
+          "status": "idea",
+          "at": [
+            -787,
+            -1072
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "property-businesses",
+          "kind": "audience",
+          "label": "Landlords, restaurants and other businesses",
+          "status": "idea",
+          "at": [
+            -793,
+            -812
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "need-where-in",
+          "kind": "intent",
+          "label": "\"Where are they getting in?\"",
+          "status": "idea",
+          "audience": "homeowners",
+          "at": [
+            182,
+            -485
+          ],
+          "by": "you",
+          "shape": "channel",
+          "area": "distribution"
+        },
+        {
+          "id": "need-how-many",
+          "kind": "intent",
+          "label": "\"I caught a few. Are there more?\"",
+          "status": "idea",
+          "audience": "homeowners",
+          "at": [
+            436,
+            -926
+          ],
+          "by": "you",
+          "shape": "entity"
+        },
+        {
+          "id": "need-show-customer",
+          "kind": "intent",
+          "label": "Show the customer where activity is and what changed",
+          "status": "idea",
+          "audience": "pest-pros",
+          "at": [
+            -265,
+            -763
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "need-site-record",
+          "kind": "intent",
+          "label": "A dated record of activity at a site",
+          "status": "idea",
+          "audience": "property-businesses",
+          "at": [
+            -265,
+            -465
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "website",
+          "kind": "surface",
+          "label": "rodentradar.com home page",
+          "status": "live",
+          "surface": "owned",
+          "url": "https://rodentradar.com/",
+          "agentReadable": true,
+          "at": [
+            404,
+            552
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "field-notes",
+          "kind": "surface",
+          "label": "Field Notes: answers to common mouse questions",
+          "status": "live",
+          "surface": "owned",
+          "url": "https://rodentradar.com/field_notes.php",
+          "at": [
+            404,
+            654
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "mouse-count-estimator",
+          "kind": "surface",
+          "label": "Free mouse count estimator",
+          "status": "live",
+          "surface": "programmatic",
+          "url": "https://rodentradar.com/mouse-count-estimator.php",
+          "at": [
+            404,
+            776
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "pest-directory",
+          "kind": "surface",
+          "label": "Pest control directory (16 states, a page per county and company)",
+          "status": "live",
+          "surface": "programmatic",
+          "url": "https://rodentradar.com/pest-control/",
+          "at": [
+            404,
+            878
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "pro-page",
+          "kind": "surface",
+          "label": "Page for pest professionals",
+          "status": "live",
+          "surface": "owned",
+          "url": "https://rodentradar.com/exterminator.php",
+          "at": [
+            404,
+            1122
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "audience-pages",
+          "kind": "surface",
+          "label": "Pages for landlords, restaurants, real estate and renters",
+          "status": "live",
+          "surface": "owned",
+          "url": "https://rodentradar.com/landlord.php",
+          "at": [
+            404,
+            1224
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "compare-pages",
+          "kind": "surface",
+          "label": "Comparison pages (vs Anticimex SMART, vs Rodent Zero)",
+          "status": "live",
+          "surface": "owned",
+          "url": "https://rodentradar.com/rodentradar-vs-anticimex-smart.php",
+          "at": [
+            404,
+            1346
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "llms-txt",
+          "kind": "surface",
+          "label": "llms.txt and pricing.md for AI assistants",
+          "status": "live",
+          "surface": "machine",
+          "url": "https://rodentradar.com/llms.txt",
+          "agentReadable": true,
+          "at": [
+            404,
+            1468
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "company-claims",
+          "kind": "surface",
+          "label": "Pest companies claim their directory page and find the kit",
+          "status": "idea",
+          "surface": "emergent",
+          "notes": "Company pages just shipped; each claim is a chance to meet a pro.",
+          "at": [
+            404,
+            1000
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "promise",
+          "kind": "value",
+          "label": "Find where they're getting in, so you seal it once",
+          "status": "idea",
+          "at": [
+            706,
+            -122
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "pro-value",
+          "kind": "value",
+          "label": "Pay only while a kit is on a job; replay to show the customer",
+          "status": "idea",
+          "at": [
+            664,
+            113
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "buy-kit",
+          "kind": "conversion",
+          "label": "Order the kit: $295 (Stripe checkout)",
+          "status": "live",
+          "url": "https://rodentradar.com/pricing.php#home",
+          "at": [
+            1351,
+            -433
+          ],
+          "by": "you",
+          "shape": "statement"
+        },
+        {
+          "id": "become-partner",
+          "kind": "conversion",
+          "label": "Become a partner (contact form or call)",
+          "status": "live",
+          "url": "https://rodentradar.com/contact.php?segment=pest_control",
+          "at": [
+            1351,
+            -252
+          ],
+          "by": "you"
+        },
+        {
+          "id": "return-or-keep",
+          "kind": "loop",
+          "label": "Returned kits get refurbished and sent to the next home",
+          "status": "live",
+          "at": [
+            1351,
+            -48
+          ],
+          "by": "you",
+          "shape": "metric"
+        },
+        {
+          "id": "anticimex",
+          "kind": "competitor",
+          "label": "Anticimex SMART",
+          "status": "idea",
+          "at": [
+            -780,
+            -681
+          ],
+          "by": "you",
+          "area": "intelligence"
+        },
+        {
+          "id": "note",
+          "kind": "note",
+          "label": "i want us to see if this is going to be worth looking at later on",
+          "status": "idea",
+          "at": [
+            -127,
+            1525
+          ],
+          "by": "you"
+        },
+        {
+          "id": "note-2",
+          "kind": "note",
+          "label": "i want us to check different pricing appraoches for this",
+          "status": "idea",
+          "at": [
+            951,
+            -789
+          ],
+          "by": "you"
+        },
+        {
+          "id": "new-group-of-people",
+          "kind": "audience",
+          "label": "New group of people",
+          "status": "idea",
+          "at": [
+            -681,
+            -1021
+          ],
+          "by": "you"
+        }
+      ],
+      "edges": [
+        {
+          "from": "homeowners",
+          "to": "need-where-in"
+        },
+        {
+          "from": "homeowners",
+          "to": "need-how-many"
+        },
+        {
+          "from": "pest-pros",
+          "to": "need-show-customer"
+        },
+        {
+          "from": "property-businesses",
+          "to": "need-site-record"
+        },
+        {
+          "from": "need-where-in",
+          "to": "website",
+          "label": "search"
+        },
+        {
+          "from": "need-how-many",
+          "to": "field-notes",
+          "label": "search"
+        },
+        {
+          "from": "need-how-many",
+          "to": "mouse-count-estimator",
+          "label": "search"
+        },
+        {
+          "from": "need-show-customer",
+          "to": "pro-page"
+        },
+        {
+          "from": "need-show-customer",
+          "to": "pest-directory"
+        },
+        {
+          "from": "need-site-record",
+          "to": "audience-pages"
+        },
+        {
+          "from": "need-site-record",
+          "to": "compare-pages"
+        },
+        {
+          "from": "field-notes",
+          "to": "website"
+        },
+        {
+          "from": "mouse-count-estimator",
+          "to": "website"
+        },
+        {
+          "from": "llms-txt",
+          "to": "website",
+          "label": "AI answers"
+        },
+        {
+          "from": "pest-directory",
+          "to": "company-claims"
+        },
+        {
+          "from": "company-claims",
+          "to": "pro-page"
+        },
+        {
+          "from": "website",
+          "to": "promise"
+        },
+        {
+          "from": "audience-pages",
+          "to": "promise"
+        },
+        {
+          "from": "pro-page",
+          "to": "pro-value"
+        },
+        {
+          "from": "promise",
+          "to": "buy-kit"
+        },
+        {
+          "from": "pro-value",
+          "to": "become-partner"
+        },
+        {
+          "from": "buy-kit",
+          "to": "return-or-keep"
+        },
+        {
+          "from": "return-or-keep",
+          "to": "buy-kit",
+          "label": "refurbished kit"
+        },
+        {
+          "from": "compare-pages",
+          "to": "anticimex"
+        },
+        {
+          "from": "note",
+          "to": "compare-pages"
+        },
+        {
+          "from": "note-2",
+          "to": "buy-kit"
+        }
+      ]
+    },
+    "assets": {
+      "changelog-1": {
+        "kind": "changelog",
+        "title": "",
+        "body": "",
+        "suggested": {
+          "title": "What's new: company pages, one sign-in, and plainer words",
+          "body": "**December 1**\n\nEvery licensed pest control company now has its own page. Each one shows the license record from the state's data. If it's your company, claim the page with just an email address: we send you a link, no password, and it's free. We check every claim before your phone, website and services show to homeowners, usually within a day. You edit your page right where homeowners see it.\n\nCompany pages now show the place, the sensor and what neighbors said, and every page leads to the kit. The page for pest pros now points listed companies to their page.\n\nOne sign-in now works for both your kit and your company page.\n\nBehind the scenes: admin and debug pages need an admin, background jobs only answer our scheduler, and uploads are checked by what the file really is.\n\n**November 29**\n\nThe homepage, the pages for homeowners, pest pros and property owners, the common questions and checkout now tell one story. Sentences are shorter, so you can scan them when you're stressed. We also removed repeated text and old code the site no longer used.\n\n**November 20**\n\nNew guide: how many mice is an infestation, written around what people search after they catch two, or ten.\n\nThe night sheet now says the floorplan is your own rough sketch, and that we give you the tool to draw it.\n\nThe pest control directory is listed for search engines state by state as its pages are ready.\n\n**November 19**\n\nThe homepage replay now plays the night one incursion at a time, with an arrow from sensor to sensor, in the same colors as the product.\n\nThe homepage speaks to a first rodent problem, mentions rats as well as mice, and explains how you narrow down the entry point over several nights. The returns section now says why returns exist: they keep a commercial-grade tool at a homeowner price.\n\nIn the order flow, our contact line now reads \"call us\" instead of a person's name.",
+          "why": "Second pass: dropped the sensor-count sentence and the 60-day return window because neither fact is confirmed yet (the sensor fact only lives in llms.txt). Reworded the quoted headings the name check flagged. The 280-character limit is for posts on X and Bluesky and can't apply to a full changelog; a short post can be cut from the December 1 section.",
+          "by": "claude",
+          "at": "2026-12-03T00:00:19.954Z",
+          "base": "01ba4719c80b6fe9"
+        }
+      }
+    }
+  },
+  "results": [],
+  "branches": [
+    {
+      "id": "new-gtm",
+      "name": "New GTM",
+      "happened": "wait",
+      "why": "nothing went out from it and it was neither killed nor merged through 2026-12-15"
+    },
+    {
+      "id": "new-gtm-2",
+      "name": "New GTM",
+      "happened": "wait",
+      "why": "nothing went out from it and it was neither killed nor merged through 2026-12-15"
+    }
+  ],
+  "missing": [
+    "replies, sign-ups and payments by ref (the person's store, not git)",
+    "people on each branch and how far each got (the store)",
+    "finds and their quotes (the store)",
+    "when a first touch went out, unless the file marks the copy delivered"
+  ]
+}

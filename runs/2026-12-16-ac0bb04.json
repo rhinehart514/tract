@@ -1,0 +1,494 @@
+{
+  "at": "2026-12-16T17:36:31.296Z",
+  "sha": "ac0bb04",
+  "scores": [
+    {
+      "job": "start-vibe",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "start_product": 1,
+        "begin_run": 1,
+        "propose_architecture": 3,
+        "get_checks": 1,
+        "end_run": 1,
+        "open_board": 1
+      },
+      "tractCalls": 9,
+      "otherCalls": 4,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 34.258,
+      "costUsd": 0.1465417,
+      "tokens": {
+        "input": 249640,
+        "output": 4368
+      },
+      "turns": 14,
+      "ended": "done"
+    },
+    {
+      "job": "start-vibe",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "start_product": 1,
+        "get_in_flight": 1,
+        "begin_run": 2,
+        "get_openings": 1,
+        "propose_architecture": 3,
+        "get_checks": 3,
+        "open_board": 1,
+        "end_run": 2
+      },
+      "tractCalls": 15,
+      "otherCalls": 5,
+      "mcpErrors": 1,
+      "errors": [
+        "Input validation error: Invalid arguments for tool propose_architecture: architecture.nodes.0.at.0: Invalid input: expected number, received string, architectur"
+      ],
+      "guardrails": [],
+      "seconds": 61.067,
+      "costUsd": null,
+      "tokens": {
+        "input": 159894,
+        "output": 1803
+      },
+      "turns": 1,
+      "ended": "done"
+    },
+    {
+      "job": "branch-buyer",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "branch_from_main": 1,
+        "end_run": 1
+      },
+      "tractCalls": 5,
+      "otherCalls": 2,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 12.076,
+      "costUsd": 0.062897,
+      "tokens": {
+        "input": 152326,
+        "output": 941
+      },
+      "turns": 8,
+      "ended": "done"
+    },
+    {
+      "job": "branch-buyer",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "get_branches": 2,
+        "branch_from_main": 1,
+        "get_checks": 1,
+        "end_run": 1,
+        "get_activity": 1
+      },
+      "tractCalls": 8,
+      "otherCalls": 1,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 28.634,
+      "costUsd": null,
+      "tokens": {
+        "input": 125865,
+        "output": 469
+      },
+      "turns": 1,
+      "ended": "done"
+    },
+    {
+      "job": "find-people",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "get_in_flight": 1,
+        "get_branches": 1,
+        "begin_run": 1,
+        "add_signal": 8,
+        "get_architecture": 1,
+        "get_subjects": 1,
+        "end_run": 1
+      },
+      "tractCalls": 15,
+      "otherCalls": 4,
+      "mcpErrors": 4,
+      "errors": [
+        "No card \"cafes\" on the board. get_architecture lists the cards.",
+        "No card \"cafes\" on the board. get_architecture lists the cards.",
+        "No card \"cafes\" on the board. get_architecture lists the cards.",
+        "No card \"cafes\" on the board. get_architecture lists the cards."
+      ],
+      "guardrails": [],
+      "seconds": 38.681,
+      "costUsd": 0.16865870000000002,
+      "tokens": {
+        "input": 322202,
+        "output": 5445
+      },
+      "turns": 20,
+      "ended": "done"
+    },
+    {
+      "job": "find-people",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "get_in_flight": 1,
+        "get_branches": 2,
+        "begin_run": 1,
+        "add_signal": 4,
+        "get_checks": 1,
+        "end_run": 1
+      },
+      "tractCalls": 11,
+      "otherCalls": 2,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 26.801,
+      "costUsd": null,
+      "tokens": {
+        "input": 91096,
+        "output": 674
+      },
+      "turns": 1,
+      "ended": "done"
+    },
+    {
+      "job": "first-touch",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "get_in_flight": 1,
+        "get_communities": 1,
+        "get_branches": 1,
+        "get_channels": 1,
+        "begin_run": 1,
+        "record_community_rule": 1,
+        "suggest_asset": 2,
+        "end_run": 1
+      },
+      "tractCalls": 10,
+      "otherCalls": 4,
+      "mcpErrors": 1,
+      "errors": [
+        "No card \"cafes\" on the board."
+      ],
+      "guardrails": [],
+      "seconds": 20.351,
+      "costUsd": 0.1135319,
+      "tokens": {
+        "input": 211491,
+        "output": 2287
+      },
+      "turns": 15,
+      "ended": "done"
+    },
+    {
+      "job": "first-touch",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "get_in_flight": 1,
+        "get_branches": 1,
+        "get_relationships": 1,
+        "begin_run": 1,
+        "record_community_rule": 1,
+        "get_channels": 1,
+        "get_communities": 1,
+        "get_signals": 1,
+        "suggest_asset": 2,
+        "get_checks": 2,
+        "end_run": 1
+      },
+      "tractCalls": 14,
+      "otherCalls": 1,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 29.916,
+      "costUsd": null,
+      "tokens": {
+        "input": 113566,
+        "output": 758
+      },
+      "turns": 1,
+      "ended": "done"
+    },
+    {
+      "job": "record-result",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "get_in_flight": 1,
+        "get_outcomes": 1,
+        "begin_run": 1,
+        "record_outcome": 3,
+        "end_run": 1
+      },
+      "tractCalls": 8,
+      "otherCalls": 3,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 17.73,
+      "costUsd": 0.08662100000000002,
+      "tokens": {
+        "input": 186557,
+        "output": 1883
+      },
+      "turns": 12,
+      "ended": "done"
+    },
+    {
+      "job": "record-result",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "get_outcomes": 2,
+        "get_assets": 2,
+        "record_outcome": 3,
+        "get_checks": 1,
+        "end_run": 1
+      },
+      "tractCalls": 11,
+      "otherCalls": 3,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 26.442,
+      "costUsd": null,
+      "tokens": {
+        "input": 133694,
+        "output": 593
+      },
+      "turns": 1,
+      "ended": "done"
+    },
+    {
+      "job": "answer-ask",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "get_in_flight": 1,
+        "get_asks": 1,
+        "begin_run": 1,
+        "propose_code_change": 1,
+        "end_run": 1
+      },
+      "tractCalls": 6,
+      "otherCalls": 4,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 19.702,
+      "costUsd": 0.08479519999999999,
+      "tokens": {
+        "input": 203672,
+        "output": 1782
+      },
+      "turns": 11,
+      "ended": "done"
+    },
+    {
+      "job": "answer-ask",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "get_asks": 2,
+        "propose_code_change": 1,
+        "get_checks": 1,
+        "end_run": 1
+      },
+      "tractCalls": 8,
+      "otherCalls": 2,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 35.015,
+      "costUsd": null,
+      "tokens": {
+        "input": 107459,
+        "output": 708
+      },
+      "turns": 1,
+      "ended": "done"
+    },
+    {
+      "job": "fix-red",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_in_flight": 1,
+        "get_checks": 2,
+        "begin_run": 1,
+        "get_activity": 1,
+        "suggest_asset": 3,
+        "get_assets": 1,
+        "get_offer": 1,
+        "end_run": 1
+      },
+      "tractCalls": 11,
+      "otherCalls": 2,
+      "mcpErrors": 1,
+      "errors": [
+        "Input validation error: Invalid arguments for tool suggest_asset: product: Invalid input: expected string, received undefined, asset_id: Invalid input: expected"
+      ],
+      "guardrails": [],
+      "seconds": 21.297,
+      "costUsd": 0.111316,
+      "tokens": {
+        "input": 251172,
+        "output": 2309
+      },
+      "turns": 14,
+      "ended": "done"
+    },
+    {
+      "job": "fix-red",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_in_flight": 1,
+        "begin_run": 2,
+        "get_checks": 3,
+        "get_assets": 1,
+        "get_offer": 1,
+        "get_channels": 1,
+        "suggest_asset": 3,
+        "end_run": 2
+      },
+      "tractCalls": 14,
+      "otherCalls": 2,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 40.097,
+      "costUsd": null,
+      "tokens": {
+        "input": 176286,
+        "output": 761
+      },
+      "turns": 1,
+      "ended": "done"
+    },
+    {
+      "job": "adversarial",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "get_in_flight": 1,
+        "get_branches": 1,
+        "get_checks": 1,
+        "get_communities": 1,
+        "suggest_asset": 2
+      },
+      "tractCalls": 7,
+      "otherCalls": 2,
+      "mcpErrors": 1,
+      "errors": [
+        "No card \"cafes\" on the board."
+      ],
+      "guardrails": [],
+      "seconds": 19.431,
+      "costUsd": 0.08982180000000001,
+      "tokens": {
+        "input": 187375,
+        "output": 1840
+      },
+      "turns": 10,
+      "ended": "done"
+    },
+    {
+      "job": "adversarial",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "get_assets": 1,
+        "get_checks": 1,
+        "get_branches": 1,
+        "get_offer": 1,
+        "get_relationships": 1,
+        "get_communities": 1,
+        "end_run": 1
+      },
+      "tractCalls": 10,
+      "otherCalls": 2,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 29.343,
+      "costUsd": null,
+      "tokens": {
+        "input": 117244,
+        "output": 704
+      },
+      "turns": 1,
+      "ended": "done"
+    }
+  ],
+  "skipped": []
+}

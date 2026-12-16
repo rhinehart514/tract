@@ -1,0 +1,573 @@
+{
+  "id": "buffalo-projects-2026-12-04-8f93b9c",
+  "product": "buffalo-projects",
+  "source": "real",
+  "from": "buffalo-projects's own git history: buffalo-projects.tract at 8f93b9c, read to 828fe40",
+  "at": "2026-12-04T13:43:51-05:00",
+  "until": "2026-12-15T23:53:13-05:00",
+  "tract": {
+    "tract": 1,
+    "product": "buffalo-projects",
+    "name": "Buffalo Projects",
+    "promise": "Every open job and event in Buffalo and Western New York on one free map, checked daily and tied to where it came from.",
+    "buyer": "Nobody pays yet: people in Buffalo and WNY looking for work or things to do, and builders making things here. Institutions may pay later for data; no price is set.",
+    "offer": "Free: a map of WNY jobs, events and organizations, open jobs data and monthly reports, and a public MCP server, with no account needed.",
+    "bet": {
+      "stage": "testing",
+      "says": "",
+      "primary": "",
+      "log": []
+    },
+    "audiences": [
+      {
+        "id": "job-seekers",
+        "who": "People in Buffalo and WNY looking for a job, internship or part-time work"
+      },
+      {
+        "id": "locals-events",
+        "who": "People in Buffalo looking for events this week or weekend"
+      },
+      {
+        "id": "builders",
+        "who": "Founders and makers in Buffalo who want their work seen and a weekly place to show it"
+      }
+    ],
+    "facts": [
+      {
+        "id": "refreshed-daily",
+        "says": "Jobs and events across WNY are refreshed daily.",
+        "proof": "README.md#Jobs and events across WNY, refreshed daily"
+      },
+      {
+        "id": "free-no-account",
+        "says": "Jobs, events and the public MCP server need no account or payment.",
+        "proof": "docs/product.md#Jobs, events and public MCP access need no account or payment"
+      },
+      {
+        "id": "open-data",
+        "says": "The jobs data is open under CC BY 4.0, with monthly reports.",
+        "proof": "README.md#Open jobs data (CC BY 4.0) and monthly reports"
+      },
+      {
+        "id": "pay-from-source",
+        "says": "Pay is shown only when the employer posted it.",
+        "proof": "docs/product.md#Pay appears only when the employer posted it"
+      },
+      {
+        "id": "employer-opt-out",
+        "says": "Employers can opt out of being listed.",
+        "proof": "docs/product.md#Employers can opt out"
+      },
+      {
+        "id": "tuesday-nights",
+        "says": "Builders meet every Tuesday night to share what got done and what's next.",
+        "proof": "docs/product.md#Tuesday nights are a check-in, not co-working"
+      }
+    ],
+    "rules": [
+      {
+        "id": "r1",
+        "scope": "global",
+        "kind": "note",
+        "value": "Write like a person, not a company.",
+        "source": "human",
+        "version": 1
+      },
+      {
+        "id": "r2",
+        "scope": "global",
+        "kind": "note",
+        "value": "One ask per message.",
+        "source": "human",
+        "version": 1
+      },
+      {
+        "id": "r3",
+        "scope": "global",
+        "kind": "avoid",
+        "value": "I hope this finds you well",
+        "source": "human",
+        "version": 1
+      },
+      {
+        "id": "r4",
+        "scope": "global",
+        "kind": "avoid",
+        "value": "just checking in",
+        "source": "human",
+        "version": 1
+      }
+    ],
+    "page": "main",
+    "pages": [
+      {
+        "id": "main",
+        "name": "Main"
+      },
+      {
+        "id": "new-gtm",
+        "name": "New GTM",
+        "board": {
+          "nodes": [],
+          "edges": []
+        },
+        "bet": {
+          "stage": "testing",
+          "says": "",
+          "test": {
+            "by": "",
+            "pass": ""
+          },
+          "primary": "",
+          "log": []
+        }
+      }
+    ],
+    "board": {
+      "nodes": [
+        {
+          "id": "job-seekers",
+          "kind": "audience",
+          "label": "People in WNY looking for work",
+          "status": "idea",
+          "at": [
+            -894,
+            -394
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "locals-events",
+          "kind": "audience",
+          "label": "People looking for something to do in Buffalo",
+          "status": "idea",
+          "at": [
+            -845,
+            8
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "builders",
+          "kind": "audience",
+          "label": "Founders and makers in Buffalo",
+          "status": "idea",
+          "at": [
+            -882,
+            277
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "need-jobs",
+          "kind": "intent",
+          "label": "\"Who's hiring near me right now, and what does it pay?\"",
+          "status": "idea",
+          "audience": "job-seekers",
+          "at": [
+            -71,
+            -471
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "need-events",
+          "kind": "intent",
+          "label": "\"What's on in Buffalo this weekend?\"",
+          "status": "idea",
+          "audience": "locals-events",
+          "at": [
+            -345,
+            -272
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "need-builders",
+          "kind": "intent",
+          "label": "\"Where do people building things here meet and show work?\"",
+          "status": "idea",
+          "audience": "builders",
+          "at": [
+            -224,
+            221
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "website",
+          "kind": "surface",
+          "label": "buffaloprojects.com map",
+          "status": "live",
+          "surface": "owned",
+          "url": "https://buffaloprojects.com",
+          "at": [
+            747,
+            -660
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "job-pages",
+          "kind": "surface",
+          "label": "Job pages by town, role, employer, pay",
+          "status": "live",
+          "surface": "programmatic",
+          "url": "https://buffaloprojects.com/jobs",
+          "notes": "Remote, part-time, internships, no-degree, entry-level IT and more.",
+          "at": [
+            411,
+            -941
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "event-pages",
+          "kind": "surface",
+          "label": "Event pages: this weekend, this week, venues, topics",
+          "status": "live",
+          "surface": "programmatic",
+          "url": "https://buffaloprojects.com/events/this-weekend",
+          "at": [
+            425,
+            -272
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "guides",
+          "kind": "surface",
+          "label": "Guides (Buffalo jobs, AI events, learn AI)",
+          "status": "live",
+          "surface": "owned",
+          "url": "https://buffaloprojects.com/guides/buffalo-jobs",
+          "at": [
+            453,
+            266
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "reports",
+          "kind": "surface",
+          "label": "Monthly Buffalo jobs report and open data",
+          "status": "live",
+          "surface": "owned",
+          "url": "https://buffaloprojects.com/reports",
+          "at": [
+            1283,
+            -508
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "mcp-server",
+          "kind": "surface",
+          "label": "Public MCP server and jobs API",
+          "status": "live",
+          "surface": "machine",
+          "url": "https://buffaloprojects.com/developers",
+          "agentReadable": true,
+          "at": [
+            500,
+            -17
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "slack-digest",
+          "kind": "surface",
+          "label": "Weekly digest in the WNY Startup Slack",
+          "status": "live",
+          "surface": "external",
+          "notes": "Small private pilot; community is quiet.",
+          "at": [
+            581,
+            124
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "tuesday-nights",
+          "kind": "surface",
+          "label": "Tuesday night check-ins",
+          "status": "live",
+          "surface": "human",
+          "url": "https://buffaloprojects.com/start",
+          "at": [
+            500,
+            450
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "local-press",
+          "kind": "surface",
+          "label": "Local news and newsletters citing the jobs report",
+          "status": "idea",
+          "surface": "external",
+          "at": [
+            900,
+            0
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "promise",
+          "kind": "value",
+          "label": "Every open job and event in WNY on one free map, checked daily, tied to its source",
+          "status": "idea",
+          "at": [
+            846,
+            -421
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "use-free",
+          "kind": "conversion",
+          "label": "Uses the map, no account",
+          "status": "live",
+          "at": [
+            1100,
+            150
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "beta-signup",
+          "kind": "conversion",
+          "label": "Joins the builder beta (/beta)",
+          "status": "live",
+          "url": "https://buffaloprojects.com/beta",
+          "at": [
+            1100,
+            400
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "org-claim",
+          "kind": "conversion",
+          "label": "Organization claims its page",
+          "status": "live",
+          "url": "https://buffaloprojects.com/organizations",
+          "at": [
+            1100,
+            300
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "report-loop",
+          "kind": "loop",
+          "label": "Each monthly report gets cited and links back to the map",
+          "status": "idea",
+          "at": [
+            1469,
+            -188
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "alt-weekend-roundups",
+          "kind": "competitor",
+          "label": "Local press weekend roundups (Buffalo News, Buffalo Rising, TV station \"things to do\")",
+          "status": "live",
+          "notes": "Hand-picked weekly lists; trusted and shared, but a few picks rather than everything.",
+          "at": [
+            0,
+            550
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "alt-visit-buffalo",
+          "kind": "competitor",
+          "label": "Visit Buffalo Niagara events calendar",
+          "status": "live",
+          "notes": "Tourism calendar; strong on big festivals and venues, thin on small community events.",
+          "at": [
+            0,
+            700
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "alt-social-events",
+          "kind": "competitor",
+          "label": "Facebook Events and local Instagram accounts",
+          "status": "live",
+          "notes": "Where most small venues post first; feed-driven, hard to search by weekend.",
+          "at": [
+            0,
+            850
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "alt-ticket-platforms",
+          "kind": "competitor",
+          "label": "Eventbrite, Meetup and Luma listings",
+          "status": "live",
+          "notes": "Also sources the event pages read from; each shows only its own hosts.",
+          "at": [
+            0,
+            1000
+          ],
+          "by": "claude"
+        },
+        {
+          "id": "alt-google-events",
+          "kind": "competitor",
+          "label": "Google search's events box",
+          "status": "live",
+          "notes": "First answer for 'things to do in Buffalo this weekend'; pulls from structured event data, which the event pages publish.",
+          "at": [
+            0,
+            1150
+          ],
+          "by": "claude"
+        }
+      ],
+      "edges": [
+        {
+          "from": "job-seekers",
+          "to": "need-jobs"
+        },
+        {
+          "from": "locals-events",
+          "to": "need-events"
+        },
+        {
+          "from": "builders",
+          "to": "need-builders"
+        },
+        {
+          "from": "need-jobs",
+          "to": "job-pages",
+          "label": "search"
+        },
+        {
+          "from": "need-jobs",
+          "to": "website"
+        },
+        {
+          "from": "need-jobs",
+          "to": "mcp-server",
+          "label": "asks an AI"
+        },
+        {
+          "from": "need-events",
+          "to": "event-pages",
+          "label": "search"
+        },
+        {
+          "from": "need-events",
+          "to": "guides"
+        },
+        {
+          "from": "need-events",
+          "to": "slack-digest"
+        },
+        {
+          "from": "need-builders",
+          "to": "tuesday-nights"
+        },
+        {
+          "from": "need-builders",
+          "to": "slack-digest"
+        },
+        {
+          "from": "job-pages",
+          "to": "promise"
+        },
+        {
+          "from": "event-pages",
+          "to": "promise"
+        },
+        {
+          "from": "website",
+          "to": "promise"
+        },
+        {
+          "from": "guides",
+          "to": "promise"
+        },
+        {
+          "from": "reports",
+          "to": "promise"
+        },
+        {
+          "from": "mcp-server",
+          "to": "promise"
+        },
+        {
+          "from": "promise",
+          "to": "use-free"
+        },
+        {
+          "from": "promise",
+          "to": "org-claim"
+        },
+        {
+          "from": "tuesday-nights",
+          "to": "beta-signup"
+        },
+        {
+          "from": "reports",
+          "to": "local-press"
+        },
+        {
+          "from": "local-press",
+          "to": "report-loop"
+        },
+        {
+          "from": "report-loop",
+          "to": "website"
+        },
+        {
+          "from": "need-events",
+          "to": "alt-weekend-roundups",
+          "label": "picks instead"
+        },
+        {
+          "from": "need-events",
+          "to": "alt-visit-buffalo",
+          "label": "picks instead"
+        },
+        {
+          "from": "need-events",
+          "to": "alt-social-events",
+          "label": "picks instead"
+        },
+        {
+          "from": "need-events",
+          "to": "alt-ticket-platforms",
+          "label": "picks instead"
+        },
+        {
+          "from": "need-events",
+          "to": "alt-google-events",
+          "label": "picks instead"
+        }
+      ]
+    },
+    "assets": {}
+  },
+  "results": [],
+  "branches": [
+    {
+      "id": "new-gtm",
+      "name": "New GTM",
+      "happened": "wait",
+      "why": "nothing went out from it and it was neither killed nor merged through 2026-12-15"
+    }
+  ],
+  "missing": [
+    "replies, sign-ups and payments by ref (the person's store, not git)",
+    "people on each branch and how far each got (the store)",
+    "finds and their quotes (the store)",
+    "when a first touch went out, unless the file marks the copy delivered"
+  ]
+}

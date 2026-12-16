@@ -28,7 +28,6 @@ export const registerCommunityTools = (server: McpServer, gtm: Gtm, who: (agent:
       description: `What a first touch into a community is checked against. rules: each community's self-promotion rule, quoted with the day it was read (from Tract's index, or recorded with record_community_rule). paused: communities this product can't send a first touch into until the person resumes them, because a post was removed, flagged, or someone asked "is this a bot?". cap: first touches per community per day. A first touch is a reply to someone nobody has told anything yet: their words or a pointer to them, and one question, with no link, pitch or ref.`,
       inputSchema: z.object({ product: z.string() }),
       outputSchema: GetOut,
-      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
     async ({ product }) => {
       const read = await gtm.communities.rules();
@@ -52,7 +51,6 @@ export const registerCommunityTools = (server: McpServer, gtm: Gtm, who: (agent:
         agent: z.string().default("agent"),
       }),
       outputSchema: RecordOut,
-      annotations: { readOnlyHint: false, idempotentHint: false, destructiveHint: false, openWorldHint: false },
     },
     async (a) => {
       const rule = await gtm.communities.recordRule({ community: a.community, quote: a.quote, source: a.source, readOn: a.read_on, by: who(a.agent) });

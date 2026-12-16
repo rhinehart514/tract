@@ -94,7 +94,6 @@ export const registerClaimTools = (server: McpServer, gtm: Gtm, o: { who: (agent
         "Product Truth for one product: the one primary promise, audiences, offer, claims with status (verified, stale, removed, unverified) and their code anchors, pricing tiers and strategy rules. Each audience's id is its subject id (get_subjects), the same id cards and audience:<id> rules use. Every claim says its kind (fact, belief, assumption, decision), since when it has said this and who made it. `claims` are the facts; `held` are beliefs about buyers, numbers to plan with and decisions. Drafts state facts in plain words, the way the claim says them; only verified claims can ship.",
       inputSchema: z.object({ product: z.string() }),
       outputSchema: OfferSchema,
-      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
     async ({ product }) => structured(typed(await gtm.truth.offer(product))),
   );

@@ -11,6 +11,7 @@ import { belowNotes, besideCard, freeId, intoFrame, newSectionFrame, openSpace, 
 import { AREAS, LINE_KINDS, NODE_KINDS, SURFACE_TYPES, type ArchEdge, type ArchNode, type Architecture, type BoardFrame } from "../core/types.ts";
 import { UNTRUSTED_NOTE } from "../core/evidence.ts";
 import { GtmError } from "../shared/errors.ts";
+import { point } from "../truth/files.ts";
 import type { PeopleScope } from "./scope.ts";
 
 const text = (v: unknown) => ({ content: [{ type: "text" as const, text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });
@@ -159,7 +160,7 @@ export const registerThinkTools = (server: McpServer, gtm: Gtm, people: PeopleSc
           .array(
             z.object({
               card: z.string().max(80),
-              at: z.tuple([z.number(), z.number()]).optional(),
+              at: point().optional(),
               beside: z.string().max(80).optional().describe("A card id: placed just right of it."),
               into: z.string().max(80).optional().describe("A frame's id or label, or a section's name."),
             }),
@@ -171,8 +172,10 @@ export const registerThinkTools = (server: McpServer, gtm: Gtm, people: PeopleSc
             z.object({
               id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "use lowercase-with-dashes").max(60),
               label: z.string().min(1).max(60).optional(),
-              at: z.tuple([z.number(), z.number()]).optional(),
-              size: z.tuple([z.number().min(200), z.number().min(160)]).optional(),
+              at: point().optional(),
+              size: point("[width, height] in board units, as two numbers: at least [200, 160]")
+                .refine(([w, h]) => w >= 200 && h >= 160, "a frame is at least [200, 160]")
+                .optional(),
               area: z.enum(AREAS).optional(),
               remove: z.boolean().optional(),
             }),

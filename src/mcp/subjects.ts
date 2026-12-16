@@ -40,7 +40,6 @@ export const registerSubjectTools = (server: McpServer, gtm: Gtm, o: { who: (age
         "The real things a product's go-to-market is about, each kept once with a stable id: audiences (groups of buyers; the offer's audiences), rivals, partners, channels and markets. Cards on the board reference a subject by id (subject), and its name is their label: renaming the subject renames every card. Surfaces name their audience by subject id, rules are scoped audience:<id>, claims can be about a subject. Each comes with the cards that show it, the rules and claims on it, and the company record with its domain, if one is known. Pass kind to list one kind. maybeSame lists pairs that look like one thing written twice.",
       inputSchema: z.object({ product: z.string(), kind: z.enum(SUBJECT_KINDS).optional() }),
       outputSchema: SubjectsOut,
-      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
     async ({ product, kind }) => {
       const all = await gtm.subjects(product);

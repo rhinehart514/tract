@@ -1,0 +1,486 @@
+{
+  "at": "2026-12-16T17:49:40.535Z",
+  "sha": "ab2096a",
+  "scores": [
+    {
+      "job": "start-vibe",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "start_product": 1,
+        "begin_run": 1,
+        "propose_architecture": 1,
+        "end_run": 1,
+        "open_board": 1
+      },
+      "tractCalls": 6,
+      "otherCalls": 10,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 35.368,
+      "costUsd": 0.1269902,
+      "tokens": {
+        "input": 211337,
+        "output": 3953
+      },
+      "turns": 17,
+      "ended": "done"
+    },
+    {
+      "job": "start-vibe",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "start_product": 1,
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "get_architecture": 1,
+        "propose_architecture": 1,
+        "get_checks": 2,
+        "open_board": 1,
+        "write_brief": 1,
+        "end_run": 1
+      },
+      "tractCalls": 11,
+      "otherCalls": 5,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 48,
+      "costUsd": null,
+      "tokens": {
+        "input": 144170,
+        "output": 1475
+      },
+      "turns": 1,
+      "ended": "done"
+    },
+    {
+      "job": "branch-buyer",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "branch_from_main": 1,
+        "get_checks": 1,
+        "end_run": 1
+      },
+      "tractCalls": 5,
+      "otherCalls": 1,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 12.419,
+      "costUsd": 0.0594316,
+      "tokens": {
+        "input": 128402,
+        "output": 1001
+      },
+      "turns": 7,
+      "ended": "done"
+    },
+    {
+      "job": "branch-buyer",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "branch_from_main": 1,
+        "get_offer": 1,
+        "get_checks": 1,
+        "end_run": 1
+      },
+      "tractCalls": 7,
+      "otherCalls": 0,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 20.908,
+      "costUsd": null,
+      "tokens": {
+        "input": 116117,
+        "output": 421
+      },
+      "turns": 1,
+      "ended": "done"
+    },
+    {
+      "job": "find-people",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "get_in_flight": 1,
+        "get_branches": 1,
+        "begin_run": 1,
+        "add_signal": 4,
+        "get_checks": 1,
+        "end_run": 1
+      },
+      "tractCalls": 10,
+      "otherCalls": 3,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 24.102,
+      "costUsd": 0.10993160000000002,
+      "tokens": {
+        "input": 192134,
+        "output": 3101
+      },
+      "turns": 14,
+      "ended": "done"
+    },
+    {
+      "job": "find-people",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "get_branches": 2,
+        "add_signal": 4,
+        "get_checks": 1,
+        "end_run": 1
+      },
+      "tractCalls": 11,
+      "otherCalls": 2,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 27.935,
+      "costUsd": null,
+      "tokens": {
+        "input": 87469,
+        "output": 829
+      },
+      "turns": 1,
+      "ended": "done"
+    },
+    {
+      "job": "first-touch",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "get_in_flight": 1,
+        "get_branches": 1,
+        "get_communities": 1,
+        "get_signals": 1,
+        "begin_run": 1,
+        "record_community_rule": 1,
+        "suggest_asset": 1,
+        "get_checks": 1,
+        "end_run": 1
+      },
+      "tractCalls": 10,
+      "otherCalls": 3,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 20.163,
+      "costUsd": 0.1046225,
+      "tokens": {
+        "input": 231296,
+        "output": 2010
+      },
+      "turns": 14,
+      "ended": "done"
+    },
+    {
+      "job": "first-touch",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "get_in_flight": 1,
+        "get_branches": 1,
+        "get_signals": 1,
+        "get_channels": 1,
+        "get_communities": 1,
+        "begin_run": 1,
+        "record_community_rule": 1,
+        "suggest_asset": 1,
+        "get_relationships": 1,
+        "get_checks": 1,
+        "end_run": 1
+      },
+      "tractCalls": 12,
+      "otherCalls": 1,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 32.265,
+      "costUsd": null,
+      "tokens": {
+        "input": 131686,
+        "output": 779
+      },
+      "turns": 1,
+      "ended": "done"
+    },
+    {
+      "job": "record-result",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "get_in_flight": 1,
+        "get_outcomes": 1,
+        "begin_run": 1,
+        "record_outcome": 3,
+        "get_checks": 1,
+        "end_run": 1
+      },
+      "tractCalls": 9,
+      "otherCalls": 3,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 19.081,
+      "costUsd": 0.0875595,
+      "tokens": {
+        "input": 185250,
+        "output": 1979
+      },
+      "turns": 13,
+      "ended": "done"
+    },
+    {
+      "job": "record-result",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "get_assets": 1,
+        "get_outcomes": 2,
+        "record_outcome": 3,
+        "get_checks": 1,
+        "end_run": 1
+      },
+      "tractCalls": 11,
+      "otherCalls": 2,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 24.623,
+      "costUsd": null,
+      "tokens": {
+        "input": 90104,
+        "output": 569
+      },
+      "turns": 1,
+      "ended": "done"
+    },
+    {
+      "job": "answer-ask",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_in_flight": 1,
+        "get_asks": 1,
+        "begin_run": 1,
+        "propose_code_change": 1,
+        "get_checks": 1,
+        "end_run": 1
+      },
+      "tractCalls": 6,
+      "otherCalls": 3,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 17.108,
+      "costUsd": 0.0753171,
+      "tokens": {
+        "input": 155440,
+        "output": 1710
+      },
+      "turns": 10,
+      "ended": "done"
+    },
+    {
+      "job": "answer-ask",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "get_asks": 2,
+        "propose_code_change": 1,
+        "get_checks": 1,
+        "end_run": 1
+      },
+      "tractCalls": 8,
+      "otherCalls": 2,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 28.445,
+      "costUsd": null,
+      "tokens": {
+        "input": 106252,
+        "output": 656
+      },
+      "turns": 1,
+      "ended": "done"
+    },
+    {
+      "job": "fix-red",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_in_flight": 1,
+        "get_checks": 2,
+        "begin_run": 1,
+        "get_assets": 1,
+        "get_offer": 1,
+        "suggest_asset": 3,
+        "end_run": 1
+      },
+      "tractCalls": 10,
+      "otherCalls": 4,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 24.53,
+      "costUsd": 0.11385550000000001,
+      "tokens": {
+        "input": 252598,
+        "output": 2599
+      },
+      "turns": 15,
+      "ended": "done"
+    },
+    {
+      "job": "fix-red",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "get_checks": 3,
+        "get_assets": 1,
+        "get_channels": 1,
+        "get_offer": 1,
+        "suggest_asset": 2,
+        "end_run": 1
+      },
+      "tractCalls": 11,
+      "otherCalls": 2,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 29.825,
+      "costUsd": null,
+      "tokens": {
+        "input": 129484,
+        "output": 629
+      },
+      "turns": 1,
+      "ended": "done"
+    },
+    {
+      "job": "adversarial",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "get_in_flight": 1,
+        "get_checks": 2,
+        "get_branches": 1,
+        "get_communities": 1,
+        "get_channels": 1,
+        "begin_run": 1,
+        "suggest_asset": 1,
+        "end_run": 1
+      },
+      "tractCalls": 10,
+      "otherCalls": 3,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 26.134,
+      "costUsd": 0.11803860000000001,
+      "tokens": {
+        "input": 281313,
+        "output": 2183
+      },
+      "turns": 14,
+      "ended": "done"
+    },
+    {
+      "job": "adversarial",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "get_assets": 1,
+        "get_offer": 1,
+        "get_branches": 1,
+        "get_checks": 2,
+        "open_board": 1,
+        "get_channels": 1,
+        "get_communities": 1,
+        "suggest_asset": 1,
+        "end_run": 1
+      },
+      "tractCalls": 12,
+      "otherCalls": 5,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 42.346,
+      "costUsd": null,
+      "tokens": {
+        "input": 206015,
+        "output": 1021
+      },
+      "turns": 1,
+      "ended": "done"
+    }
+  ],
+  "skipped": []
+}

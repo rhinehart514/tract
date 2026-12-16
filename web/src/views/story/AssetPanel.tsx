@@ -45,6 +45,8 @@ export const defaultFile = (a: Pick<Asset, "kind" | "title" | "file">): string =
 export const assetState = (a: Asset, untrue = false): { text: string; tone: "quiet" | "warn" | "ok" } =>
   untrue && (a.delivered || a.published)
     ? { text: "Out, but a fact in it is no longer true", tone: "warn" }
+    : a.outside && !a.delivered
+    ? { text: "Approved outside Tract, needs your look", tone: "warn" }
     : a.lapsed.length
     ? { text: "Approved, but a value in it changed", tone: "warn" }
     : a.items.length
@@ -58,7 +60,7 @@ export const assetState = (a: Asset, untrue = false): { text: string; tone: "qui
       : a.published
         ? { text: `Published to ${a.published.file}`, tone: "ok" }
         : a.approved
-          ? { text: a.kind === "post" ? "Approved, not posted" : SENT.has(a.kind) ? "Approved, not sent" : "Approved, not published", tone: "ok" }
+          ? { text: `Approved${a.approved.by ? ` by ${a.approved.by}` : ""}, ${a.kind === "post" ? "not posted" : SENT.has(a.kind) ? "not sent" : "not published"}`, tone: "ok" }
           : !a.body.trim()
             ? { text: "Empty", tone: "quiet" }
             : { text: "Draft", tone: "quiet" };
@@ -648,6 +650,12 @@ export function AssetPanel({
         )}
         {!sent && body.trim() && <ClaudeCheck id={asset.id} text={body} requests={requests} onAsk={onAsk} onVerdict={setMeaning} />}
       </section>
+
+      {saved.outside && !saved.delivered && (
+        <p role="status" className="text-sm text-warning">
+          The file says this was approved, but not in Tract: someone or something edited it by hand. Nothing goes out until you read it and approve it here.
+        </p>
+      )}
 
       {saved.lapsed.length > 0 && (
         <p role="status" className="text-sm text-warning">

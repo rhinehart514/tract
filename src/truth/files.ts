@@ -5,9 +5,9 @@
 // app and MCP; coding agents leave it alone (setup adds *.tract to .ignore).
 
 import { localDay } from "../core/dates.ts";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { spawnSync } from "node:child_process";
 import { parse, stringify } from "yaml";
 import { z } from "zod";
@@ -16,9 +16,20 @@ import { cardText, domainOf, findSubject, freeSubjectId, mergeSubjects, SUBJECT_
 import { ownFields, resolveGtm, type BaseOffer, type GtmOffer, type OfferOverride } from "../core/offers.ts";
 import { TruthError } from "../shared/errors.ts";
 import { OUTCOME_KINDS } from "../core/outcomes.ts";
+import { merge3, type MergeConflict } from "../core/merge3.ts";
+import { peopleData, type PeopleFinding } from "../core/peopledata.ts";
 
 const Slug = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "use lowercase-with-dashes");
-const Point = z.tuple([z.number(), z.number()]);
+// [x, y] in board units. A plain list of two numbers, not a tuple: some harnesses don't read a tuple's
+// item types (prefixItems) and send strings, so a number written as a string ("120") reads as one.
+const coord = z.union([z.number(), z.string().regex(/^-?\d+(\.\d+)?$/, "a number").transform(Number)]);
+export const point = (what = "[x, y] in board units, as two numbers") =>
+  z
+    .array(coord)
+    .length(2)
+    .transform(([x, y]) => [x, y] as [number, number])
+    .describe(what);
+const Point = point();
 
 export const BoardSchema = z.object({
   nodes: z
@@ -78,7 +89,8 @@ const BetSchema = z.object({
   // Every count it's had, one per day, oldest first: what the pace and the timeline read.
   tally: z.array(z.object({ on: z.string(), n: z.number().int().min(0) })).optional(),
   // Each call, with the count it was made at.
-  log: z.array(z.object({ on: z.string(), stage: z.enum(STAGES), why: z.string().default(""), n: z.number().int().min(0).optional() })).default([]),
+  // `by`: the person who made the call (git's user.name), so a team sees who killed or kept it.
+  log: z.array(z.object({ on: z.string(), stage: z.enum(STAGES), why: z.string().default(""), n: z.number().int().min(0).optional(), by: z.string().max(80).optional() })).default([]),
   // Earlier checks on the way: "at least 3 by 2027-01-15, or stop". Older files have none.
   checkpoints: z.array(z.object({ by: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a checkpoint's by is a date like 2027-01-15"), atLeast: z.number().int().min(0) })).optional(),
   // What counts toward the number, how, and from where. Without one, the bet's words stand in.
@@ -164,6 +176,11 @@ const SubjectSchema = z.object({
   mergedFrom: z.array(z.object({ id: Slug, name: z.string(), on: z.string() })).optional(),
 });
 
+// `id` is random: two touches word for word the same (one person, one community, one day, on two
+// branches) are still two when the branches merge.
+export const TouchSchema = z.object({ on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), community: z.string().min(1).max(200), by: z.string().min(1).max(80), id: z.string().regex(/^[a-z0-9]{1,16}$/) });
+export type TouchLine = z.output<typeof TouchSchema>;
+
 // The page that's open has no board here: it's the file's `board`.
 export const MAIN_PAGE = "main";
 
@@ -232,7 +249,7 @@ const DocSchema = z.object({
   page: Slug.default(MAIN_PAGE),
   // A page's `offer` stays on its entry whether or not it's open.
   // `merged`: a person folded this branch into the product's offer (main) after someone paid (adr 0023).
-  pages: z.array(z.object({ id: Slug, name: z.string().min(1), board: BoardSchema.optional(), history: HistorySchema.optional(), bet: BetSchema.optional(), offer: OfferOverrideSchema.optional(), merged: z.object({ on: z.string(), why: z.string().default("") }).optional() })).default([]),
+  pages: z.array(z.object({ id: Slug, name: z.string().min(1), board: BoardSchema.optional(), history: HistorySchema.optional(), bet: BetSchema.optional(), offer: OfferOverrideSchema.optional(), merged: z.object({ on: z.string(), why: z.string().default(""), by: z.string().max(80).optional() }).optional() })).default([]),
   // Public copy, so every change to it is a diff in git. Agents only ever write `suggested`.
   assets: z
     .record(
@@ -251,6 +268,8 @@ const DocSchema = z.object({
           .object({
             hash: z.string(),
             on: z.string(),
+            // Who said yes, by name (git's user.name): a teammate, never a buyer.
+            by: z.string().max(80).optional(),
             override: z.string().optional(),
             values: z.record(z.string(), z.string()).optional(),
             template: z.object({ sample: z.array(z.string()), touches: z.string(), count: z.object({ approved: z.number().int(), held: z.number().int() }).optional(), items: z.record(z.string(), z.string()).optional(), held: z.record(z.string(), z.array(z.string())).optional() }).optional(),
@@ -289,6 +308,10 @@ const DocSchema = z.object({
     .default({}),
   // Claude's read on a card ("" is the whole product), and the one next step it advises.
   briefs: z.record(z.string(), z.object({ text: z.string(), next: z.string().optional(), adopted: z.boolean().optional(), by: z.string(), at: z.string() })).default({}),
+  // First touches sent, one line each, so the daily cap per community counts the whole team's: the day,
+  // the community and the teammate who sent it. Never who it went to (adr 0011). Oldest first, so two
+  // branches append at the same end and the merge rule keeps both.
+  touches: z.array(TouchSchema).default([]),
 });
 
 export type TractDoc = z.input<typeof DocSchema>;
@@ -313,15 +336,19 @@ const docText = (path: string): string => {
   return readFileSync(path, "utf8");
 };
 
-export const readDoc = (path: string): Tract => {
+export const readDoc = (path: string): Tract => parseDoc(docText(path), path);
+
+// A .tract file's text, read as readDoc reads it: a past version from git (replays), named by `label`
+// in what it says is wrong.
+export const parseDoc = (text: string, label: string): Tract => {
   let raw: unknown;
   try {
-    raw = parse(docText(path));
+    raw = parse(text);
   } catch (e) {
-    throw new TruthError(`${path} isn't valid YAML: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+    throw new TruthError(`${label} isn't valid YAML: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
   }
   const r = DocSchema.safeParse(raw ?? {});
-  if (!r.success) throw new TruthError(`${path}: ${r.error.issues.map((i) => `${i.path.join(".") || "file"} ${i.message}`).join("; ")}`);
+  if (!r.success) throw new TruthError(`${label}: ${r.error.issues.map((i) => `${i.path.join(".") || "file"} ${i.message}`).join("; ")}`);
   withSubjects(r.data);
   READ.set(r.data, shown(r.data));
   return r.data;
@@ -334,7 +361,7 @@ export const readDoc = (path: string): Tract => {
 // forward in memory on every read, and written in the new shape only when the file is next written.
 
 type Node = Tract["board"]["nodes"][number];
-const boardsOf = (d: Tract): Tract["board"][] => [d.board, ...d.pages.flatMap((p) => (p.board ? [p.board] : []))];
+export const boardsOf = (d: Tract): Tract["board"][] => [d.board, ...d.pages.flatMap((p) => (p.board ? [p.board] : []))];
 
 // What each card on the open board showed of its subject when the file was read, so a write can
 // tell a card someone edited (its words become the subject's) from one that only came along.
@@ -492,6 +519,17 @@ const HEADER = "# Go-to-market for this product, kept by Tract. Change it in the
 
 // Written in a fixed order so diffs stay small and readable; empty sections are left out.
 export const writeDoc = (path: string, doc: TractDoc): void => {
+  const text = docText_(doc);
+  // Nothing changed: the file isn't touched, so reading or registering a repo leaves no diff.
+  if (existsSync(path) && readFileSync(path, "utf8") === text) return;
+  // Written beside it and moved into place, so a reader never sees half a file.
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, text);
+  renameSync(tmp, path);
+};
+
+// The file's text for a doc, as writeDoc writes it.
+const docText_ = (doc: TractDoc): string => {
   const d = DocSchema.parse(doc);
   takeEdits(d, READ.get(doc));
   withSubjects(d);
@@ -509,13 +547,8 @@ export const writeDoc = (path: string, doc: TractDoc): void => {
   if (Object.keys(d.assets).length) out.assets = d.assets;
   if (d.history.length) out.history = d.history;
   if (Object.keys(d.briefs).length) out.briefs = d.briefs;
-  // Nothing changed: the file isn't touched, so reading or registering a repo leaves no diff.
-  const text = HEADER + stringify(out, { lineWidth: 0 });
-  if (existsSync(path) && readFileSync(path, "utf8") === text) return;
-  // Written beside it and moved into place, so a reader never sees half a file.
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, text);
-  renameSync(tmp, path);
+  if (d.touches.length) out.touches = [...d.touches].sort((a, b) => a.on.localeCompare(b.on));
+  return HEADER + stringify(out, { lineWidth: 0 });
 };
 
 // Read, change and write back in one step.
@@ -816,4 +849,115 @@ export const claimHistory = (path: string, id: string): ClaimVersion[] => {
     ...d.dropped.filter((f) => f.id.toLowerCase() === key).flatMap((f) => versions(f, f.until, true)),
     ...d.facts.filter((f) => f.id.toLowerCase() === key).flatMap((f) => versions(f, null, false)),
   ];
+};
+
+// ------------------------------------------------------------------ two branches' files, merged
+// Git's merge driver for *.tract (`tract merge-file %O %A %B`): each side is read the way every read
+// reads it, the three are merged field by field (src/core/merge3.ts), and the result is checked and
+// written the way every write writes it. The open GTM's board sits at the top of the file and the
+// others' in `pages`, so each side is first unfolded into every GTM holding its own board: two
+// branches that opened different GTMs still merge each GTM's cards with that GTM's.
+
+type Raw = Record<string, unknown>;
+type RawPage = Raw & { id?: unknown };
+
+// A side as the file would hold it after a write, so formatting and old shapes don't read as changes.
+const canonical = (text: string, which: string): Raw => {
+  if (!text.trim()) return {};
+  let raw: unknown;
+  try {
+    raw = parse(text);
+  } catch (e) {
+    throw new TruthError(`${which} isn't valid YAML: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+  }
+  const r = DocSchema.safeParse(raw ?? {});
+  if (!r.success) throw new TruthError(`${which}: ${r.error.issues.map((i) => `${i.path.join(".") || "file"} ${i.message}`).join("; ")}`);
+  withSubjects(r.data);
+  return parse(docText_(r.data)) as Raw;
+};
+
+const PAGED = ["board", "history", "bet"] as const;
+const unfold = (r: Raw, paged: boolean): Raw => {
+  if (!paged || !Object.keys(r).length) return r;
+  const open = typeof r.page === "string" ? r.page : MAIN_PAGE;
+  const pages = (Array.isArray(r.pages) && r.pages.length ? r.pages : [{ id: open, name: "Main" }]) as RawPage[];
+  const out: Raw = { ...r, pages: pages.map((p) => (p.id === open ? { ...p, ...Object.fromEntries(PAGED.flatMap((k) => (r[k] === undefined ? [] : [[k, r[k]]]))) } : p)) };
+  return Object.fromEntries(Object.entries(out).filter(([k]) => k !== "page" && !(PAGED as readonly string[]).includes(k)));
+};
+const fold = (r: Raw, open: string | undefined): Raw => {
+  const pages = r.pages as RawPage[] | undefined;
+  if (!pages?.length) return r;
+  const id = pages.some((p) => p.id === open) ? open : (pages[0]?.id as string);
+  const page = pages.find((p) => p.id === id) as RawPage;
+  const out: Raw = { ...r, page: id, pages: pages.map((p) => (p.id === id ? Object.fromEntries(Object.entries(p).filter(([k]) => !(PAGED as readonly string[]).includes(k))) : p)) };
+  for (const k of PAGED) if (page[k] !== undefined) out[k] = page[k];
+  return out;
+};
+
+export type TractMerge = { ok: true; text: string } | { ok: false; why: string; conflicts: MergeConflict[] };
+
+// `base` is the common ancestor (empty when both sides added the file), `ours` the current branch's.
+export const mergeTractTexts = (base: string, ours: string, theirs: string): TractMerge => {
+  let sides: Raw[];
+  try {
+    sides = [canonical(base, "The common version"), canonical(ours, "Our version"), canonical(theirs, "Their version")];
+  } catch (e) {
+    return { ok: false, why: e instanceof Error ? e.message : String(e), conflicts: [] };
+  }
+  const paged = sides.some((s) => Array.isArray(s.pages) && s.pages.length > 0);
+  const [o, a, b] = sides.map((s) => unfold(s, paged)) as [Raw, Raw, Raw];
+  const conflicts: MergeConflict[] = [];
+  const merged = merge3(o, a, b, "", conflicts) as Raw;
+  if (conflicts.length) return { ok: false, why: `Both branches changed ${conflicts.map((c) => c.path).join(", ")}`, conflicts };
+  const open = typeof sides[1]?.page === "string" ? sides[1].page : undefined;
+  try {
+    return { ok: true, text: docText_(fold(merged, open) as TractDoc) };
+  } catch (e) {
+    const why = e instanceof z.ZodError ? e.issues.map((i) => `${i.path.join(".") || "file"} ${i.message}`).join("; ") : e instanceof Error ? e.message : String(e);
+    return { ok: false, why: `The merged file doesn't hold together: ${why}`, conflicts: [] };
+  }
+};
+
+// ------------------------------------------------------------------ first touches across the team
+// One line per first touch sent from this clone; lines older than a month go, since the cap is per day.
+export const logTouch = (path: string, line: Omit<TouchLine, "id">): void =>
+  void updateDoc(path, (d) => {
+    const month = new Date(Date.parse(`${line.on}T00:00:00Z`) - 30 * 86_400_000).toISOString().slice(0, 10);
+    d.touches = [...d.touches.filter((t) => t.on >= month), { ...line, id: randomBytes(5).toString("hex") }];
+  });
+
+export const touchesOn = (path: string, on: string): TouchLine[] => readDoc(path).touches.filter((t) => t.on === on);
+
+// ------------------------------------------------------------------ people kept out of git
+// What in the file would put a person in git (adr 0011): an address, a handle, their words with their
+// name on them. Read as it's being committed when the hook runs.
+export const peopleInFile = (path: string): PeopleFinding[] => {
+  const raw = (parse(docText(path)) ?? {}) as Raw;
+  const d = readDoc(path);
+  const proofs = d.facts.flatMap((f) => (f.proof && /^https?:\/\//.test(f.proof) ? [f.proof] : []));
+  return peopleData(raw, { names: [d.product, d.name], domains: proofs.flatMap((u) => domainOf(u) ?? []) });
+};
+
+// Who committed the approval of copy `id` for words `hash`: the author of the first commit whose file
+// holds that approval when its parent's didn't. Not the last commit to touch the hash: publishing or a
+// suggestion writes the same hash elsewhere in the file later. "" when no commit added it.
+export const approvalAddedBy = (repo: string, file: string, id: string, hash: string): string => {
+  const rel = relative(repo, file);
+  const log = spawnSync("git", ["-C", repo, "log", "--reverse", "--format=%H %an", `-S${hash}`, "--", rel], { encoding: "utf8" });
+  if (log.status !== 0) return "";
+  const approvedIn = (rev: string): boolean => {
+    const shown = spawnSync("git", ["-C", repo, "show", `${rev}:${rel}`], { encoding: "utf8" });
+    if (shown.status !== 0) return false;
+    try {
+      return parseDoc(shown.stdout, rev).assets[id]?.approved?.hash === hash;
+    } catch {
+      return false;
+    }
+  };
+  for (const line of log.stdout.split("\n").filter(Boolean)) {
+    const sp = line.indexOf(" ");
+    const sha = line.slice(0, sp);
+    if (approvedIn(sha) && !approvedIn(`${sha}^`)) return line.slice(sp + 1).trim();
+  }
+  return "";
 };

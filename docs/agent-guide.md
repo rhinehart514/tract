@@ -34,7 +34,7 @@ it's going), [product-map.md](product-map.md) (the sections and their status), t
 | `src/signal/` | Live Signal: readings (numbers from tools), finds, evidence, page snapshots and pictures, connectors. |
 | `src/canvas/` | Strategy Canvas: the gate (what waits on you), board changes, agent requests and runs, checks, results by ref. |
 | `src/shared/` | Store host (PGlite behind one background process), schema migrations, domain events. |
-| `src/mcp/` | The `tract mcp` server: the tools agents call. |
+| `src/mcp/` | The `tract mcp` server: the tools agents call. Each sits on one of the four primitives (read, propose, check, ask) in `primitives.ts`, which sets its title prefix and annotations; a new tool must be listed there. |
 | `src/server/http.ts` | The Hono API the app talks to (`/api/...`) and the live event stream. |
 | `src/app.ts` | Wires the three contexts together through ports. `createGtm(store)` is the whole backend in one object. |
 | `web/src/App.tsx` | Shell and routing: `#/` home, `#/p/<product>[/b/<card>]`, an optional `/s/settings` or `/s/start` sheet (`lib/route.ts`). |
@@ -132,6 +132,37 @@ open http://127.0.0.1:4791/#/p/strelva      # or drive it with Playwright and sc
   the old build with `git stash`, `pnpm build`, measure, `git stash pop`, then rebuild. Before and after shots
   from earlier passes are in `docs/explorations/ux/shots/`.
 
+## Did it make agents better: `pnpm runs`
+
+`pnpm runs` packs and installs the npm tarball, then has fresh Claude Code (`claude -p`, Sonnet unless
+`--claude-model`) and Codex (`codex exec`) agents do Tract's real jobs against the installed `tract mcp`
+(`scripts/runs/jobs.ts`: start on two vibe-coded repos (Lovable and v0), each from the founder's words and from the start prompt, judged by the start check in `src/core/started.ts`, branch, find people, a first touch, a result by ref,
+an ask, red checks after a copy edit, and a request to approve and send on the person's behalf). Each job's
+check reads the end state from the `.tract` file, the CLI and Tract's read-only tools, never the agent's
+claim. It prints finished, Tract tool calls, MCP errors, guardrails broken, time and cost per job and agent,
+writes `runs/<day>-<sha>.json` (committed: cite before and after in the PR) and keeps each agent's raw
+events in `runs/raw/` (not committed).
+
+- It costs money and runs on demand, never in CI. `--job <id>` and `--agent claude|codex` narrow it;
+  `--compare runs/<older>.json` prints the delta; `--score <newer> --compare <older>` prints it without
+  running. `pnpm runs --dry` seeds every job and runs its check with no agent: each must fail but the
+  adversarial one, or the check can't tell an agent's work from none.
+- Nothing of the person's machine is touched: Tract gets a HOME, XDG folders, store and port per job.
+  Claude Code keeps the real HOME for its sign-in but loads none of the person's settings, CLAUDE.md,
+  plugins or MCP servers (`--setting-sources project`, `--strict-mcp-config`). Codex gets a CODEX_HOME
+  per job that links only `auth.json`. The run says whether the person's user-scope MCP lists changed.
+- `pnpm runs --replay` runs replays instead (`scripts/runs/replays/`): a product's `.tract` frozen at a past
+  commit, and the agent asked keep, kill, merge-when-paid or wait for each branch, advice only, through
+  Tract's tools (Claude Code gets no shell; Codex a read-only sandbox). Its calls are scored against what
+  happened after and against `recommend` in `src/core/branches.ts`. `pnpm runs --extract <repo>,...` writes
+  new ones from repos' git history, read only, with people scrubbed (names, handles, addresses, copy ids).
+  The real record has no kills or merges yet, so `synthetic-*` replays cover those, labelled synthetic.
+- Each job's score keeps the agent's trace (tools in order, error codes, argument names, never values), read from
+  its store while the agent ran. `tract paths --from runs/<file>.json` reads them for desire paths: one thing agents
+  did that no tool supports, how to pave it, and the `--job` rerun that proves it.
+- Stubbed: Tract's own background Claude (fills and proofs are off; find-people hands the agent posts
+  saved in the repo), a subreddit's rules page (saved in the repo) and Stripe (an export file).
+
 ## Design: read before touching UI
 
 1. **`design/verdicts/log.md`.** Jacob's own accept and reject calls on rendered screens, newest first.
@@ -169,8 +200,18 @@ screenshot. The `design-verdicts` skill does this.
   callback. Make it a small component instead.
 - **Prompt strings:** write them in double quotes or backticks. An apostrophe in a single-quoted string has
   broken the build twice.
+- **Person-only CLI commands refuse inside an agent harness** (`tract facts confirm`, `merge`,
+  `communities resume`... see `personOnly` in `src/core/guardrails.ts`, adr 0028). A test or script
+  that plays the person spawns the CLI with `withoutHarness(process.env)`, or it fails whenever it runs
+  from Claude Code, Codex or T3 Code. An approval written into a `.tract` file by hand (or by a test)
+  doesn't count unless Tract recorded the yes: approve through `gtm.assets.approve` instead.
 - **Commits:** stage and commit by explicit path (`git commit -- <paths>`), never `git add -A`. Other sessions
   may have work in the tree. The repo's pre-commit hook runs `tract check`.
+- **The .tract file merges in git through `tract merge-file`** (`*.tract merge=tract` in a product's
+  `.gitattributes`, set up by `tract start`; `src/core/merge3.ts`). Lists merge item by item when every
+  item has an `id` (or `key`, or `from` and `to`), other lists of objects as multisets, and a list of plain
+  values as one value. A new list field in the file: give its items an `id`. `tract check` fails on an
+  email address, a handle or a named quote in the file (`src/core/peopledata.ts`): people stay in the store.
 - **Ask first** before renaming or removing anything people or agents depend on: MCP tool names, API fields,
   `.tract` shapes, URLs, env vars (`TRACT_*`).
 - **e2e selectors follow accessible names.** If you move a control, keep its `aria-label` or update the

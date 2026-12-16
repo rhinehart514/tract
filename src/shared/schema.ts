@@ -313,6 +313,35 @@ alter table agent_runs add column branch text not null default '';
 alter table agent_runs add column ended_at text;
 `;
 
+// Every person's yes Tract recorded (src/truth/yeses.ts): what it was to (copy by its words' hash, a fact,
+// a merge), and where it came from (app, api, terminal; "before" for approvals already in a file when
+// recording began). An approval in the .tract file with no row here doesn't count: the file can be
+// edited by anyone, this can only be written by Tract. `flagged`: it came over the API without the
+// browser's marks, so it may not have been the person. Not in TABLES: the old SQLite schema had none.
+const YESES = `
+create table truth_yeses (id ${ID}, product text not null, kind text not null, target text not null, hash text not null, via text not null, flagged integer not null default 0, at text not null default ${NOW});
+create unique index truth_yeses_once on truth_yeses (product, kind, target, hash);
+create trigger truth_yeses_changed after insert or update or delete on truth_yeses for each statement execute function tract_changed();
+-- Products Tract already knew: the approvals their files hold now are kept once, as "before", the
+-- first time their copy is read. A product registered after this never had an unrecorded yes.
+insert into truth_yeses (product, kind, target, hash, via) select id, 'adopt', '', '', 'before' from products;
+`;
+
+// Traces (src/canvas/traces.ts): one row per tool call an agent made over tract mcp, so the person
+// sees the paths agents walk. The names of a call's arguments, never their values: values can hold
+// people's words. Kept 90 days. No trigger: nothing on screen follows it live. Not in TABLES: it's
+// a record of how tools were used, not something a person or agent wrote.
+const TRACES = `
+create table trace_steps (
+  id ${ID}, run text not null default '', connection text not null, thread text not null default '',
+  product text not null default '', branch text not null default '', harness text not null default '',
+  tool text not null, started_at text not null, ms integer not null, error text, args text not null default '[]'
+);
+create index trace_steps_by_product on trace_steps (product, id);
+create index trace_steps_by_run on trace_steps (run, connection);
+create index trace_steps_by_time on trace_steps (started_at);
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -327,4 +356,6 @@ export const MIGRATIONS: Migration[] = [
   { version: 11, name: "communities", sql: COMMUNITIES },
   { version: 12, name: "change asks", sql: CHANGE_ASKS },
   { version: 13, name: "run threads", sql: RUN_THREADS },
+  { version: 14, name: "yeses", sql: YESES },
+  { version: 15, name: "traces", sql: TRACES },
 ];

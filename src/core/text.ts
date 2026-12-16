@@ -22,6 +22,10 @@ export const clip = (s: string, n: number): string => {
 
 // Words as lowercase-with-dashes, no dash at either end, cut to `max` characters. A cut can leave
 // a dash at the end; callers that mind strip it. "" when nothing is left: callers pick a fallback.
+// Accents folded to plain letters (Cafés → Cafes), for an id made once and stored: a new branch's.
+// Not inside slugify, whose ids for themes and subjects are worked out again on every read.
+export const foldAccents = (s: string): string => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+
 export const slugify = (s: string, max = 40): string =>
   s
     .toLowerCase()
