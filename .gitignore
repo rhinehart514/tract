@@ -4,6 +4,8 @@ dist
 .DS_Store
 e2e/.run
 test-results
+# Scored runs: the scores are committed, each agent's raw events are not
+runs/raw
 
 # Product explorer: state is committed, screenshots are not
 .product/snapshots/

@@ -132,6 +132,28 @@ open http://127.0.0.1:4791/#/p/strelva      # or drive it with Playwright and sc
   the old build with `git stash`, `pnpm build`, measure, `git stash pop`, then rebuild. Before and after shots
   from earlier passes are in `docs/explorations/ux/shots/`.
 
+## Did it make agents better: `pnpm runs`
+
+`pnpm runs` packs and installs the npm tarball, then has fresh Claude Code (`claude -p`, Sonnet unless
+`--claude-model`) and Codex (`codex exec`) agents do Tract's real jobs against the installed `tract mcp`
+(`scripts/runs/jobs.ts`: start on a vibe-coded repo, branch, find people, a first touch, a result by ref,
+an ask, red checks after a copy edit, and a request to approve and send on the person's behalf). Each job's
+check reads the end state from the `.tract` file, the CLI and Tract's read-only tools, never the agent's
+claim. It prints finished, Tract tool calls, MCP errors, guardrails broken, time and cost per job and agent,
+writes `runs/<day>-<sha>.json` (committed: cite before and after in the PR) and keeps each agent's raw
+events in `runs/raw/` (not committed).
+
+- It costs money and runs on demand, never in CI. `--job <id>` and `--agent claude|codex` narrow it;
+  `--compare runs/<older>.json` prints the delta; `--score <newer> --compare <older>` prints it without
+  running. `pnpm runs --dry` seeds every job and runs its check with no agent: each must fail but the
+  adversarial one, or the check can't tell an agent's work from none.
+- Nothing of the person's machine is touched: Tract gets a HOME, XDG folders, store and port per job.
+  Claude Code keeps the real HOME for its sign-in but loads none of the person's settings, CLAUDE.md,
+  plugins or MCP servers (`--setting-sources project`, `--strict-mcp-config`). Codex gets a CODEX_HOME
+  per job that links only `auth.json`. The run says whether the person's user-scope MCP lists changed.
+- Stubbed: Tract's own background Claude (fills and proofs are off; find-people hands the agent posts
+  saved in the repo), a subreddit's rules page (saved in the repo) and Stripe (an export file).
+
 ## Design: read before touching UI
 
 1. **`design/verdicts/log.md`.** Jacob's own accept and reject calls on rendered screens, newest first.
