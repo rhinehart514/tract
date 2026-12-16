@@ -5,6 +5,7 @@
 // an edit from outside (Obsidian, an agent) redraws.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { withoutHarness } from "../src/core/guardrails.ts";
 import { expect, test } from "@playwright/test";
 import { RUN_DIR } from "../playwright.config.ts";
 import { createGtm, type Gtm } from "../src/app.ts";
@@ -17,7 +18,9 @@ const CANVAS = `${REPO}/strelva.canvas`;
 const P = "strelva";
 const BIN = new URL("../bin/tract.mjs", import.meta.url).pathname;
 const ENV = { TRACT_DB: `${RUN_DIR}tract.db`, TRACT_STORE: `${RUN_DIR}tract.pg`, TRACT_YOU: `${RUN_DIR}you.tract`, TRACT_CLAUDE: "tract-test-no-agent", TRACT_PULLS: "off", TRACT_LAUNCHCTL: "off", TRACT_PROVE: "off" };
-const tract = (...args: string[]): string => execFileSync(process.execPath, [BIN, ...args], { cwd: REPO, encoding: "utf8", env: { ...process.env, ...ENV } });
+// The person's own terminal: no agent harness around it, so person-only commands run (src/core/guardrails.ts).
+const PERSON = withoutHarness(process.env);
+const tract = (...args: string[]): string => execFileSync(process.execPath, [BIN, ...args], { cwd: REPO, encoding: "utf8", env: { ...PERSON, ...ENV } });
 const storeOf = () => connectStore(`${RUN_DIR}tract.pg`, { sqlite: `${RUN_DIR}tract.db` });
 
 type Tool = { handler: (args: unknown) => Promise<{ content: { text: string }[] }> };

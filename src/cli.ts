@@ -1,6 +1,7 @@
 // tract: one command, run from any product repo.
 //   tract setup                   once per computer: tract on your PATH, the app built, Tract in Applications, the MCP in Claude Code
 //   tract start [--no-open]       in a repo: Claude reads the code and drafts the .tract file and the first board, starts the board and opens it, and turns on the morning digest
+//   tract guard                   in a repo: keep agents from saying yes for you (Claude Code's project rules; tract start does it too)
 //   tract init [slug] [Name]      write a .tract file here from what the repo says (its README's title, its description), no agent
 //   tract                         open the board
 //   tract register [dir]          add a repo with a .tract file to Tract
@@ -89,6 +90,9 @@ import { peopleCount } from "./core/ship.ts";
 import { SUBJECT_KIND_WORDS, SUBJECT_KINDS } from "./core/types.ts";
 import { sessionBrief } from "./core/think.ts";
 import { DRAFT_ASKED, DRAFT_BOARD } from "./core/asks.ts";
+import { harnessOf, personOnly, refusal } from "./core/guardrails.ts";
+import { guardLines, writeClaudeGuard } from "./guardrules.ts";
+import { setYesSource } from "./shared/yes.ts";
 
 const [cmd = "open", ...args] = process.argv.slice(2);
 const cwd = process.cwd();
@@ -243,6 +247,16 @@ const openWindow = (url: string): void => {
   else execFile("open", [url]);
 };
 
+// A person's yes from this terminal is recorded as "terminal". Inside an agent harness, a command that
+// is the person's call refuses, --yes or not, and names the command to ask the person to run
+// (src/core/guardrails.ts says what this can and can't stop).
+{
+  const only = personOnly(cmd, args);
+  const harness = harnessOf(process.env);
+  if (only && harness) fail(refusal(only, harness, cmd, args));
+  setYesSource({ via: "terminal", flagged: false });
+}
+
 switch (cmd) {
   case "setup": {
     // 1. The command, on PATH. The gtm link from before the rename goes. npm already put it there.
@@ -322,6 +336,7 @@ switch (cmd) {
     // The link is printed only once the board answers on it (started in the background when it
     // wasn't running), so it works whether or not the window opens.
     const show = async (product: string) => {
+      for (const l of guardLines(writeClaudeGuard(cwd))) out(l);
       const digest = digestAtStart({ bin: BIN, node: NODE });
       if (digest) out(digest);
       const link = boardLink(product);
@@ -416,6 +431,12 @@ switch (cmd) {
     if (branches.length) out(await fillOnServer(product, branches.length));
     out("Every fact waits on your check; nothing goes out without your yes.");
     await show(product);
+    break;
+  }
+  case "guard": {
+    // The repo's agent harnesses told what only the person does (tract start does this too).
+    for (const l of guardLines(writeClaudeGuard(cwd))) out(l);
+    out("Inside an agent, Tract's own commands that say yes refuse too; outside one, they work as before.");
     break;
   }
   case "digest": {
@@ -1320,5 +1341,5 @@ switch (cmd) {
     break;
   }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, start, init, open, status, digest, check, ci, watch, hooks, proof, facts, build, change, changes, context, mcp, connect, register, channels, outcomes, results, people, said, branches, merge, share, budget, subjects, store, doctor.`);
+    fail(`Unknown command "${cmd}". Try: setup, start, guard, init, open, status, digest, check, ci, watch, hooks, proof, facts, build, change, changes, context, mcp, connect, register, channels, outcomes, results, people, said, branches, merge, share, budget, subjects, store, doctor.`);
 }
