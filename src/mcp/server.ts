@@ -420,7 +420,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
       const runId = await runOf(a.product, agent, a.request_id);
       await gtm.activity.record(a.product, { page, who: agent, kind: "copy", said: `Suggested words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}`, cards: asset.card ? [asset.card] : [], run: runId });
       // What happens now, in words an agent repeats to the person: it waits on them, nothing went out.
-      const next = `Waiting on the person's yes: they accept or reject it on the board (${boardLink(a.product)}). Nothing was published or sent; once approved, they post or send it themselves.`;
+      const next = `Tell the person it waits for their yes: they accept or reject it on the board (${boardLink(a.product)}). It isn't a saved draft that goes out on its own: nothing was published or sent, and once approved they post or send it themselves.`;
       return text({ next, suggested: asset, failing: (await gtm.assets.verdict(a.product, { id: asset.id, kind: asset.kind, card: asset.card, gtm: asset.gtm, items: asset.items, to: asset.to, title: asset.suggested?.title ?? "", body: asset.suggested?.body ?? "" })).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
     },
   );
