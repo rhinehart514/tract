@@ -39,6 +39,7 @@ import { CHANNELS, SUBJECT_KINDS } from "../core/types.ts";
 // What every harness (Claude Code, Codex, Cursor, T3 Code) is told when it connects.
 const INSTRUCTIONS = `Tract holds a product's go-to-market in its .tract file: the bet, the board of cards, copy, facts tied to the code. The person watches every change live in the Tract app.
 Working fast:
+- Every tool works on the product of the repo you're in when you leave product out; name another by its id or name.
 - Start with get_in_flight: which branches other threads are working right now, so you don't work one of them twice.
 - When the person gives you a go-to-market task, call begin_run first with what they asked, in a few words, and the branch it's for. Every change you make until the next begin_run is grouped under it, so they keep or undo your work as one run. While your run is open no other thread works that branch; call end_run when you're done.
 - Before a big or risky pass, save_checkpoint; restore_checkpoint takes your cards back to it (the person's cards are never touched). To try something wild without touching main, fork_gtm first: every GTM other than main is a branch (get_branches), a bet with its own buyer, promise, path and the person's prediction. Real people's replies, asks and payments are its checks; a payment makes it mergeable, and only the person merges.
@@ -70,8 +71,36 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
   const calls = serial();
   const OUTSIDE = new Set(["get_checks", "open_board"]);
   const register = server.registerTool.bind(server);
-  server.registerTool = ((name: string, config: unknown, handler: (...a: unknown[]) => Promise<unknown>) =>
-    register(name, config as never, (OUTSIDE.has(name) ? handler : (...a: unknown[]) => calls(() => handler(...a))) as never)) as typeof server.registerTool;
+  server.registerTool = ((name: string, config: { inputSchema?: unknown; annotations?: unknown }, handler: (...a: unknown[]) => Promise<unknown>) => {
+    // Every tool's `product` may be left out: it is the product of the repo the agent runs in, and a
+    // product's name works as well as its id. The obvious first call (get_checks with no arguments) works.
+    const schema = config.inputSchema;
+    const product: unknown = schema instanceof z.ZodObject ? schema.shape.product : undefined;
+    const named = schema instanceof z.ZodObject && product instanceof z.ZodString;
+    const input = named ? schema.safeExtend({ product: product.optional().describe(product.description ?? "Defaults to this repo's product.") }) : schema;
+    // Reads say so, so harnesses run them without asking (get_checks loads the product's pages).
+    const annotations = config.annotations ?? (/^(get|list)_/.test(name) ? { readOnlyHint: true, idempotentHint: true, openWorldHint: name === "get_checks" } : undefined);
+    const fill = named ? async (args: { product?: string }, ...rest: unknown[]) => handler({ ...args, product: await productOf(args.product) }, ...rest) : handler;
+    const go = fill as (...x: unknown[]) => Promise<unknown>;
+    const wrapped = OUTSIDE.has(name) ? go : (...a: unknown[]) => calls(() => go(...a));
+    const final: object = { ...config, inputSchema: input, ...(annotations ? { annotations } : {}) };
+    return register(name, final as never, wrapped as never);
+  }) as typeof server.registerTool;
+  // The product a call means: the one named (by id or name, any case), else this repo's, else the only one.
+  const productOf = async (given?: string): Promise<string> => {
+    const list = await gtm.truth.list();
+    const known = () => (list.length ? `Tract knows ${list.map((p) => `${p.id} (${p.name})`).join(", ")}.` : "Tract knows no product yet: start_product drafts this repo's .tract file.");
+    const g = given?.trim();
+    if (g) {
+      const hit = list.find((p) => p.id === g) ?? list.find((p) => p.id.toLowerCase() === g.toLowerCase() || p.name.toLowerCase() === g.toLowerCase());
+      if (hit) return hit.id;
+      throw new GtmError(`Unknown product "${g}". ${known()}`, 404, "unknown_product");
+    }
+    const here = await people.bound();
+    if (here) return here;
+    if (list.length === 1 && list[0]) return list[0].id;
+    throw new GtmError(`Name the product: this folder isn't one of Tract's repos. ${known()}`, 400, "no_product");
+  };
   const run = (product: string, agent: string, inputs: string[], outputs: string[]) => gtm.logRun(product, agent, inputs, outputs);
   // Who's on the other end: an agent that names itself is that name; otherwise its client's ("Codex").
   const who = (agent: string): string => (agent && agent !== "agent" ? (agent.toLowerCase() === "claude" ? "Claude Code" : agent) : agentName(server.server.getClientVersion()?.name));
@@ -115,15 +144,17 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     "list_products",
     {
       title: "List products",
-      description: "Every product Tract knows, with its repo folder, how many facts need a person's check, and a link to its board. Call this first to find the product for the current repo. A product whose .tract file can't be read is listed with `problem` saying why, and null promise and claimsToCheck.",
+      description: "Every product Tract knows, with its repo folder, how many facts need a person's check, and a link to its board. `here` marks the product of the repo you're in, the one every tool works on when you leave `product` out. A product whose .tract file can't be read is listed with `problem` saying why, and null promise and claimsToCheck.",
       inputSchema: z.object({}),
     },
     async () => {
       const out = [];
+      const here = await people.bound();
       for (const p of await gtm.truth.list()) {
         // One folder without a readable .tract file (moved, deleted, a worktree) doesn't hide the rest.
         const o = await gtm.truth.offer(p.id).catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
-        out.push(typeof o === "string" ? { id: p.id, name: p.name, dir: p.dir, promise: null, claimsToCheck: null, board: boardLink(p.id), problem: o } : { id: p.id, name: p.name, dir: p.dir, promise: o.primaryPromise, claimsToCheck: o.claims.filter((c) => c.status !== "verified").length, board: boardLink(p.id) });
+        const mark = p.id === here ? { here: true } : {};
+        out.push(typeof o === "string" ? { id: p.id, name: p.name, ...mark, dir: p.dir, promise: null, claimsToCheck: null, board: boardLink(p.id), problem: o } : { id: p.id, name: p.name, ...mark, dir: p.dir, promise: o.primaryPromise, claimsToCheck: o.claims.filter((c) => c.status !== "verified").length, board: boardLink(p.id) });
       }
       return text(out);
     },
@@ -386,7 +417,9 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
       const page = await pageOf(a.product);
       const runId = await runOf(a.product, agent, a.request_id);
       await gtm.activity.record(a.product, { page, who: agent, kind: "copy", said: `Suggested words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}`, cards: asset.card ? [asset.card] : [], run: runId });
-      return text({ suggested: asset, failing: (await gtm.assets.verdict(a.product, { id: asset.id, kind: asset.kind, card: asset.card, gtm: asset.gtm, items: asset.items, to: asset.to, title: asset.suggested?.title ?? "", body: asset.suggested?.body ?? "" })).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
+      // What happens now, in words an agent repeats to the person: it waits on them, nothing went out.
+      const next = `Waiting on the person's yes: they accept or reject it on the board (${boardLink(a.product)}). Nothing was published or sent; once approved, they post or send it themselves.`;
+      return text({ next, suggested: asset, failing: (await gtm.assets.verdict(a.product, { id: asset.id, kind: asset.kind, card: asset.card, gtm: asset.gtm, items: asset.items, to: asset.to, title: asset.suggested?.title ?? "", body: asset.suggested?.body ?? "" })).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
     },
   );
 
