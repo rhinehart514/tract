@@ -13,6 +13,11 @@ and three statuses. It replaced the near-black libraries.dev look on 2026-12-04.
 - **Density:** balanced on lists and forms; compact on the product page's cards.
 - **Signature:** the product page (`views/ProductView.tsx`, `views/board/Panels.tsx`, `views/story/`), laid out like a design tool: one top bar (product, the open GTM whose name opens the GTMs and the file, its numbers, one pill for the checks), the canvas the full width (waiting items pin onto their cards; the layers float over its corner on request), and the rail, always there and never tabbed: what waits on you, then the product's one thread with Claude (what you asked, its steps, its answer, the cards it touched as rows with Undo and Keep), the picked card docked above the ask box with its four moves, and Activity behind a history icon. Picking a card never swaps the thread out; Details opens the full inspector in its place. ⌘K finds anything. The floating bar holds only the tools. The bar floats at the foot of the canvas; the bet floats top left. Cards are drawn as one of nine shapes (`StoryCard`), sitting in frames you draw.
 
+## Brand and the canvas
+
+- **Mark:** a white card on the gray canvas carrying a branch off main that ends in the selection blue (a bet still open). It is the Mac app's icon (`app/Tract.icns`, made from `design/images/brand/app-icon.png`). The wordmark is "Tract" in Geist 600, tight.
+- **`design/tract.pen`** (pen.dev) mirrors the shipped app: **System** holds the brand, every token with its job, and each gallery section (`#/dev`) imported as editable layers; **Surfaces** holds the real screens imported from the running app. Re-import from the app when a surface changes; don't design new looks there that the code doesn't have.
+
 ## Tokens (`web/src/styles.css`, the only place colors live)
 
 | Token | Use |

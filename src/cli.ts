@@ -57,8 +57,8 @@
 //   tract doctor                  check the setup
 
 import { execFile, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
-import { homedir } from "node:os";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { branchLine } from "./core/branches.ts";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -191,29 +191,67 @@ const lstat = (path: string): Stats | null => {
   }
 };
 
-// The double-clickable app: a tiny bundle that starts Tract and opens its window.
-const writeApp = (): void => {
-  const macos = join(APP, "Contents", "MacOS");
+// The double-clickable app, with Tract's icon. With Swift (the Xcode command line tools) it is a
+// real window of its own (app/Tract.swift); without, a tiny bundle that opens the board in Chrome's
+// app mode. Returns which one it made.
+const APP_SRC = fileURLToPath(new URL("../app/", import.meta.url));
+const writeApp = (): "window" | "launcher" => {
+  const contents = join(APP, "Contents");
+  const macos = join(contents, "MacOS");
+  const resources = join(contents, "Resources");
+  rmSync(macos, { recursive: true, force: true });
   mkdirSync(macos, { recursive: true });
+  mkdirSync(resources, { recursive: true });
+  copyFileSync(join(APP_SRC, "Tract.icns"), join(resources, "Tract.icns"));
+  // A login shell, so Tract finds claude and your tools the way your terminal does, and node is
+  // found when the app opens (not the path setup saw), so a Node upgrade doesn't break it.
+  const start = join(resources, "start");
+  writeFileSync(start, nodeLauncher(BIN, ["open", "--no-open"], NODE));
+  chmodSync(start, 0o755);
+  const swiftc = (extra: string[] = []) => {
+    const r = spawnSync("swiftc", ["-O", join(APP_SRC, "Tract.swift"), "-o", join(macos, "Tract"), ...extra], { encoding: "utf8" });
+    return !r.error && r.status === 0;
+  };
+  // Some Command Line Tools ship SwiftBridging twice, and every import of WebKit fails on it: hide the
+  // duplicate from the compiler (nothing on disk changes).
+  const DUPLICATE = "/Library/Developer/CommandLineTools/usr/include/swift/module.modulemap";
+  const native =
+    swiftc() ||
+    (existsSync(DUPLICATE) &&
+      ((): boolean => {
+        const dir = mkdtempSync(join(tmpdir(), "tract-app-"));
+        writeFileSync(join(dir, "empty.modulemap"), "");
+        writeFileSync(join(dir, "overlay.json"), JSON.stringify({ version: 0, roots: [{ name: DUPLICATE, type: "file", "external-contents": join(dir, "empty.modulemap") }] }));
+        const ok = swiftc(["-vfsoverlay", join(dir, "overlay.json")]);
+        rmSync(dir, { recursive: true, force: true });
+        return ok;
+      })());
+  if (!native) {
+    const launcher = join(macos, "Tract");
+    writeFileSync(launcher, nodeLauncher(BIN, ["window"], NODE));
+    chmodSync(launcher, 0o755);
+  }
   writeFileSync(
-    join(APP, "Contents", "Info.plist"),
+    join(contents, "Info.plist"),
     `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>Tract</string>
 <key>CFBundleDisplayName</key><string>Tract</string>
 <key>CFBundleIdentifier</key><string>dev.tract.app</string>
-<key>CFBundleExecutable</key><string>tract</string>
+<key>CFBundleExecutable</key><string>Tract</string>
+<key>CFBundleIconFile</key><string>Tract</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.4.0</string>
+<key>CFBundleShortVersionString</key><string>0.5.0</string>
+<key>LSMinimumSystemVersion</key><string>12.0</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>
 `,
   );
-  // A login shell, so Tract finds claude and your tools the way your terminal does, and node is
-  // found when the app opens (not the path setup saw), so a Node upgrade doesn't break it.
-  const launcher = join(macos, "tract");
-  writeFileSync(launcher, nodeLauncher(BIN, ["window"], NODE));
-  chmodSync(launcher, 0o755);
+  // Finder and the Dock cache an app's icon; touching the bundle has them read it again.
+  spawnSync("touch", [APP]);
+  return native ? "window" : "launcher";
 };
 
 // The local agent with the portfolio's daily budget, as the app's server runs it (null without Claude Code).
@@ -335,8 +373,8 @@ switch (cmd) {
 
     // 3. Tract in Applications: double-click it, or find it with Spotlight.
     if (process.platform === "darwin") {
-      writeApp();
-      out(`✓ Tract is in your Applications (${APP})`);
+      const made = writeApp();
+      out(`✓ Tract is in your Applications (${APP})${made === "window" ? "" : ". Install the Xcode command line tools (xcode-select --install) and run setup again for its own window; until then it opens in Chrome."}`);
     }
 
     // 4. Claude Code, with the tract MCP in every repo. The gtm entry from before the rename goes.
