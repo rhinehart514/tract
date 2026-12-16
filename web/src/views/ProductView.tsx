@@ -13,8 +13,10 @@ import { useMedia } from "@/hooks/useMedia";
 import { useKeys } from "@/hooks/useKeys";
 import { ContextMenu, type MenuAction } from "@/components/patterns/ContextMenu";
 import { hintLearned, hintUsed } from "@/lib/hints";
+import { Branches } from "./board/Branches";
 import { BOARD_LAYOUTS, BOARD_MODES, flowLayout, LAYOUT_LABEL, readPref, treeLayout, writePref, type BoardLayout, type BoardMode } from "@/lib/boardview";
 import { frameOf } from "@core/shapes.ts";
+import { blockedOf } from "@core/market.ts";
 import type { ContextTarget } from "@/components/signature/FreeCanvas";
 import { AddButton, AddCopy, CardEditor, EmptyBoard, NoteEditor } from "./board/parts";
 import { CardLook, InboxList, LayersList, PagesList } from "./board/Panels";
@@ -220,7 +222,8 @@ export function ProductView({
   const wide = useMedia(WIDE);
   // How the board is laid out (the same cards every way) and whether you're thinking or running it.
   // Remembered per browser; the board itself doesn't change.
-  const [layout, setLayoutState] = useState<BoardLayout>(() => readPref("tract:layout", BOARD_LAYOUTS, "map"));
+  // The branches view first: it opens on what waits on you (docs/intent.md).
+  const [layout, setLayoutState] = useState<BoardLayout>(() => readPref("tract:layout", BOARD_LAYOUTS, "branches"));
   const [mode, setModeState] = useState<BoardMode>(() => readPref("tract:mode", BOARD_MODES, "run"));
   const setLayout = (l: BoardLayout) => (setLayoutState(l), writePref("tract:layout", l));
   const setMode = (m: BoardMode) => (setModeState(m), writePref("tract:mode", m));
@@ -972,7 +975,11 @@ export function ProductView({
     const here = ids.filter((id) => ws.architecture.nodes.some((n) => n.id === id));
     if (!here.length) return;
     select(here);
-    canvas.current?.focus(here[0] ?? "");
+    // Cards live on the board's layouts, not the branches view: go to the Map to show them.
+    if (layout === "branches" || layout === "list") {
+      setLayout("map");
+      setTimeout(() => canvas.current?.focus(here[0] ?? ""), 80);
+    } else canvas.current?.focus(here[0] ?? "");
   };
   const waitingRuns = ws.runs.filter((r) => !r.settled && r.changes.length).length;
   const startReplay = () => {
@@ -1071,7 +1078,7 @@ export function ProductView({
   const runCommand = (c: BoardCommand) => {
     let said = boardCommandDone(c);
     const onCanvas = (f: () => void) => {
-      if (layout === "list" || (c.kind === "tidy" && layout !== "map")) {
+      if (layout === "list" || layout === "branches" || (c.kind === "tidy" && layout !== "map")) {
         setLayout("map");
         setTimeout(f, 80);
       } else f();
@@ -1462,6 +1469,8 @@ export function ProductView({
   const widgetX = GROWTH * LANE_W;
   const widgetY0 = cardYs.length ? Math.min(...cardYs) : 0;
   const WIDGET_Y = [0, 210, 400, 560, 700];
+  // Drafts that can't go out yet, by the branch they're for, with the first reason (for the branches view).
+  const blockedByBranch = useMemo(() => blockedOf(ws.checks.checks, ws.assets, ws.pages), [ws.checks, ws.assets, ws.pages]);
   // Flow and Tree place the same cards by rule, for this view only: nothing moves in the file.
   const arranged = useMemo(() => {
     if (layout === "flow") return { ...flowLayout(prod.nodes, prod.edges, sectionAt, COLUMNS.length, (c) => COLUMNS[c]?.title ?? ""), loose: [] as string[] };
@@ -2327,6 +2336,17 @@ export function ProductView({
                 <div className="canvas-fill grid h-full place-items-center p-6">
                   <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} onAdd={(st) => (st ? addNamed(st.kind, st.label, st.at) : add("audience", [0, 0]))} />
                 </div>
+              ) : layout === "branches" ? (
+                <Branches
+                  product={ws.product}
+                  pages={ws.pages}
+                  blocked={blockedByBranch}
+                  onOpenBranch={(id) => {
+                    if (id !== ws.page) void api.openPage(ws.product, id).then(onReload, (e: Error) => setError(e.message));
+                    setLayout("map");
+                  }}
+                  onChanged={onReload}
+                />
               ) : layout === "list" ? (
                 <BoardList
                   nodes={prod.nodes}

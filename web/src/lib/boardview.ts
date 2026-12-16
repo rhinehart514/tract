@@ -2,9 +2,11 @@
 // the board in the .tract file stays as you placed it (docs/intent.md).
 import type { ArchEdge, ArchNode, BoardFrame } from "@core/types.ts";
 
-export const BOARD_LAYOUTS = ["map", "flow", "tree", "list"] as const;
+// Branches is your market drawn from what it is (main and its branches, their people and predictions);
+// the other four are the board's cards.
+export const BOARD_LAYOUTS = ["branches", "map", "flow", "tree", "list"] as const;
 export type BoardLayout = (typeof BOARD_LAYOUTS)[number];
-export const LAYOUT_LABEL: Record<BoardLayout, string> = { map: "Map", flow: "Flow", tree: "Tree", list: "List" };
+export const LAYOUT_LABEL: Record<BoardLayout, string> = { branches: "Branches", map: "Map", flow: "Flow", tree: "Tree", list: "List" };
 // Think quiets numbers and brings notes, ideas and Claude's comments forward; Run is the board at work.
 export const BOARD_MODES = ["think", "run"] as const;
 export type BoardMode = (typeof BOARD_MODES)[number];

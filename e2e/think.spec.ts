@@ -27,7 +27,7 @@ test.afterAll(() => writeFileSync(FILE, before));
 
 test.afterEach(async ({ page }) => {
   await page.evaluate(() => {
-    localStorage.removeItem("tract:layout");
+    localStorage.setItem("tract:layout", "map");
     localStorage.removeItem("tract:mode");
   });
 });

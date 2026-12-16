@@ -8,7 +8,8 @@ import type { Verdict } from "@core/checks.ts";
 import type { Decision, DecisionSource } from "@core/decide.ts";
 import type { Relationship } from "@core/relationships.ts";
 import type { AskChain } from "@core/ship.ts";
-import type { Branch } from "@core/branches.ts";
+import type { Branch, Calibration } from "@core/branches.ts";
+import type { JsonCanvas } from "@core/scratch.ts";
 import type { SaidChoice } from "@core/said.ts";
 import type { ReplyBatch } from "@core/replies.ts";
 import type { Things } from "@core/things.ts";
@@ -120,7 +121,10 @@ export const api = {
   openPage: (product: string, page: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].open.$post({ param: { product, page } })),
   // A GTM's own offer. An empty value takes that field back to the product's.
   // Main and its branches (adr 0023); merging one someone paid on is a person's call.
-  branches: (product: string): Promise<{ branches: Branch[] }> => call(r.products[":product"].branches.$get({ param: { product } })),
+  branches: (product: string): Promise<{ branches: Branch[]; calibration: Calibration }> => call(r.products[":product"].branches.$get({ param: { product } })),
+  // The scratch layer: your notes over the branches view, a JSON Canvas file beside the .tract file.
+  scratch: (product: string): Promise<{ canvas: JsonCanvas; version: string }> => call(r.products[":product"].scratch.$get({ param: { product } })),
+  writeScratch: (product: string, canvas: JsonCanvas, base: string): Promise<{ canvas: JsonCanvas; version: string }> => call(r.products[":product"].scratch.$put({ param: { product }, json: { canvas, base } })),
   mergeBranch: (product: string, page: string, why = ""): Promise<{ branches: Branch[] }> => call(r.products[":product"].branches[":page"].merge.$post({ param: { product, page }, json: { why } })),
   // The person writes a branch's prediction (its bet); agents never do.
   writePrediction: (product: string, page: string, p: { says: string; test: { by: string; pass: string } }): Promise<{ branches: Branch[] }> => call(r.products[":product"].branches[":page"].prediction.$put({ param: { product, page }, json: p })),

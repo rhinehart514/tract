@@ -24,6 +24,9 @@ import { ArchitectureSchema } from "../truth/architecture.ts";
 import { BindingSchema } from "../truth/files.ts";
 import { GtmOfferEdit } from "../truth/index.ts";
 import { restoreLost } from "../truth/lost.ts";
+import { CanvasSchema, readScratch, writeScratch } from "../truth/scratch.ts";
+import { calibrationOf } from "../core/branches.ts";
+import { localDay } from "../core/dates.ts";
 import { readYou, writeYou } from "../truth/portfolio.ts";
 import { checkStartable, expandHome, hookInstalled, installHook, startRepo } from "../truth/start.ts";
 import { findRepos } from "./repos.ts";
@@ -509,7 +512,17 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     })
     // Main and its branches: each GTM page with its people, its prediction against what came back,
     // and what Tract would do (adr 0023).
-    .get("/api/products/:product/branches", async (c) => c.json({ branches: await gtm.branches(c.req.param("product")) }))
+    .get("/api/products/:product/branches", async (c) => {
+      const branches = await gtm.branches(c.req.param("product"));
+      return c.json({ branches, calibration: calibrationOf(branches, localDay()) });
+    })
+    // The scratch layer over the branches view: your notes in a JSON Canvas file beside the .tract
+    // file. A write names the version it read; a newer file refuses it (409) instead of losing a note.
+    .get("/api/products/:product/scratch", async (c) => c.json(readScratch(await gtm.truth.fileOf(c.req.param("product")))))
+    .put("/api/products/:product/scratch", valid("json", z.object({ canvas: CanvasSchema, base: z.string().max(16) })), async (c) => {
+      const { canvas, base } = c.req.valid("json");
+      return c.json(writeScratch(await gtm.truth.fileOf(c.req.param("product")), canvas, base));
+    })
     // The person writes a branch's prediction (its bet), here from Compare's suggestion. Never over MCP.
     .put(
       "/api/products/:product/branches/:page/prediction",

@@ -368,7 +368,7 @@ function Quotes({ branch: b }: { branch: Branch }) {
 
 // A branch with no prediction gets one to start from: a number, of whom, by a date. It's the
 // person's to keep or change; nothing is written until they press Use it.
-function Prediction({ branch: b, onSave }: { branch: Branch; onSave: (p: { says: string; test: { by: string; pass: string } }) => Promise<void> }) {
+export function Prediction({ branch: b, onSave }: { branch: Branch; onSave: (p: { says: string; test: { by: string; pass: string } }) => Promise<void> }) {
   const [now] = useState(() => new Date());
   const start = suggestPrediction(b.offer, now);
   const [says, setSays] = useState(start?.says ?? "");
