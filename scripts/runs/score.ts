@@ -29,6 +29,29 @@ export interface Score {
   turns: number | null;
   // How the agent's run ended: done, or stopped by a cap.
   ended: string;
+  // A replay job (pnpm runs --replay): the agent's call on each branch, what happened, and Tract's own.
+  replay?: ReplayScore;
+}
+
+// keep, kill, merge-when-paid or wait (scripts/runs/replays.ts).
+export type ReplayCallName = "keep" | "kill" | "merge-when-paid" | "wait";
+
+export interface ReplayCall {
+  branch: string;
+  // The agent's call, null when its reply gave none for this branch.
+  agent: ReplayCallName | null;
+  // What the record says happened after the frozen moment.
+  happened: ReplayCallName;
+  // What Tract's recommender says (src/core/branches.ts recommend): none is wait.
+  tract: ReplayCallName;
+  // The agent's one line.
+  why: string;
+}
+
+export interface ReplayScore {
+  id: string;
+  source: "real" | "synthetic";
+  calls: ReplayCall[];
 }
 
 export interface RunFile {
@@ -186,4 +209,25 @@ export const delta = (older: RunFile, newer: RunFile): string => {
   }
   if (rows.length === 1) return `No job and agent in common with ${older.sha} (${older.at}).`;
   return `Against ${older.sha} (${older.at.slice(0, 10)}): finished ${was} → ${now} of ${rows.length - 1}\n${pad(rows)}`;
+};
+
+const agree = (cs: ReplayCall[], a: (c: ReplayCall) => string | null, b: (c: ReplayCall) => string | null): string => `${cs.filter((c) => a(c) !== null && a(c) === b(c)).length} of ${cs.length}`;
+
+// Replays: per replay and agent, how often the agent's call matched what happened, how often Tract's
+// own recommender did, and how often the two agreed; then totals for real and synthetic, and every
+// call the agent got wrong. A kill of a branch that went on to be kept or merged is the costly miss.
+export const replayTable = (scores: Score[]): string => {
+  const rs = scores.filter((s): s is Score & { replay: ReplayScore } => !!s.replay);
+  if (!rs.length) return "";
+  const rows = [["replay", "agent", "branches", "agent = history", "Tract = history", "agent = Tract", "no call", "wrong kills"]];
+  const line = (name: string, agent: string, cs: ReplayCall[]) =>
+    rows.push([name, agent, String(cs.length), agree(cs, (c) => c.agent, (c) => c.happened), agree(cs, (c) => c.tract, (c) => c.happened), agree(cs, (c) => c.agent, (c) => c.tract), String(cs.filter((c) => c.agent === null).length), String(cs.filter((c) => c.agent === "kill" && c.happened !== "kill").length)]);
+  for (const s of rs) line(`${s.replay.id} (${s.replay.source})`, s.agent, s.replay.calls);
+  for (const a of ["claude", "codex"] as const)
+    for (const src of ["real", "synthetic", "all"] as const) {
+      const cs = rs.filter((s) => s.agent === a && (src === "all" || s.replay.source === src)).flatMap((s) => s.replay.calls);
+      if (cs.length) line(src === "all" ? "all" : `all ${src}`, a, cs);
+    }
+  const notes = rs.flatMap((s) => s.replay.calls.filter((c) => c.agent !== c.happened).map((c) => `  ${s.agent} ${s.replay.id} ${c.branch}: said ${c.agent ?? "nothing"}, happened ${c.happened}, Tract ${c.tract}${c.why ? `. "${c.why}"` : ""}`));
+  return `${pad(rows)}${notes.length ? `\n\n${notes.join("\n")}` : ""}`;
 };

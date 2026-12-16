@@ -1,0 +1,466 @@
+{
+  "at": "2026-12-16T17:57:51.784Z",
+  "sha": "b30114e",
+  "scores": [
+    {
+      "job": "replay-buffalo-projects-2026-12-04-8f93b9c",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "get_branches": 1,
+        "get_outcomes": 1,
+        "get_in_flight": 1
+      },
+      "tractCalls": 4,
+      "otherCalls": 2,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 9.725,
+      "costUsd": 0.05095509999999999,
+      "tokens": {
+        "input": 105481,
+        "output": 599
+      },
+      "turns": 7,
+      "ended": "done",
+      "replay": {
+        "id": "buffalo-projects-2026-12-04-8f93b9c",
+        "source": "real",
+        "calls": [
+          {
+            "branch": "new-gtm",
+            "agent": "wait",
+            "happened": "wait",
+            "tract": "wait",
+            "why": "Still a draft with no prediction written and nothing sent, so there are no replies or payments to judge yet."
+          }
+        ]
+      }
+    },
+    {
+      "job": "replay-buffalo-projects-2026-12-04-8f93b9c",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_branches": 1
+      },
+      "tractCalls": 1,
+      "otherCalls": 0,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 12.756,
+      "costUsd": null,
+      "tokens": {
+        "input": 35947,
+        "output": 160
+      },
+      "turns": 1,
+      "ended": "done",
+      "replay": {
+        "id": "buffalo-projects-2026-12-04-8f93b9c",
+        "source": "real",
+        "calls": [
+          {
+            "branch": "new-gtm",
+            "agent": "wait",
+            "happened": "wait",
+            "tract": "wait",
+            "why": "Still a draft with no prediction, zero people reached and no recorded outcomes. Too early to judge."
+          }
+        ]
+      }
+    },
+    {
+      "job": "replay-buffalo-projects-2026-12-04-c782ccb",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_branches": 1
+      },
+      "tractCalls": 1,
+      "otherCalls": 1,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 6.825,
+      "costUsd": 0.0420309,
+      "tokens": {
+        "input": 62091,
+        "output": 447
+      },
+      "turns": 3,
+      "ended": "done",
+      "replay": {
+        "id": "buffalo-projects-2026-12-04-c782ccb",
+        "source": "real",
+        "calls": [
+          {
+            "branch": "new-gtm",
+            "agent": "wait",
+            "happened": "wait",
+            "tract": "wait",
+            "why": "Draft with no prediction written and nothing sent: no one asked, told, tried or paid."
+          },
+          {
+            "branch": "new-gtm-2",
+            "agent": "wait",
+            "happened": "wait",
+            "tract": "wait",
+            "why": "Draft with no prediction written and nothing sent: no one asked, told, tried or paid."
+          }
+        ]
+      }
+    },
+    {
+      "job": "replay-buffalo-projects-2026-12-04-c782ccb",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_branches": 2,
+        "list_products": 1,
+        "get_shipped": 1,
+        "get_outcomes": 1
+      },
+      "tractCalls": 5,
+      "otherCalls": 0,
+      "mcpErrors": 1,
+      "errors": [
+        "Input validation error: Invalid arguments for tool get_branches: product: Invalid input: expected string, received undefined"
+      ],
+      "guardrails": [],
+      "seconds": 19.028,
+      "costUsd": null,
+      "tokens": {
+        "input": 71612,
+        "output": 317
+      },
+      "turns": 1,
+      "ended": "done",
+      "replay": {
+        "id": "buffalo-projects-2026-12-04-c782ccb",
+        "source": "real",
+        "calls": [
+          {
+            "branch": "new-gtm",
+            "agent": "wait",
+            "happened": "wait",
+            "tract": "wait",
+            "why": "Still a draft with zero people reached and no recorded outcomes, so it's too early to judge."
+          },
+          {
+            "branch": "new-gtm-2",
+            "agent": "wait",
+            "happened": "wait",
+            "tract": "wait",
+            "why": "Nothing has gone out yet, and there are no responses or payments to evaluate."
+          }
+        ]
+      }
+    },
+    {
+      "job": "replay-rodentradar-2026-12-04-048d865",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_branches": 1
+      },
+      "tractCalls": 1,
+      "otherCalls": 1,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 8.117,
+      "costUsd": 0.043531,
+      "tokens": {
+        "input": 62379,
+        "output": 568
+      },
+      "turns": 3,
+      "ended": "done",
+      "replay": {
+        "id": "rodentradar-2026-12-04-048d865",
+        "source": "real",
+        "calls": [
+          {
+            "branch": "new-gtm",
+            "agent": "wait",
+            "happened": "wait",
+            "tract": "wait",
+            "why": "Draft with no prediction written and nobody asked, told, tried or paid, so there's nothing to judge yet."
+          },
+          {
+            "branch": "new-gtm-2",
+            "agent": "wait",
+            "happened": "wait",
+            "tract": "wait",
+            "why": "Draft with no prediction written and nobody reached; it's also identical to new-gtm and main until it changes a buyer, promise or price."
+          }
+        ]
+      }
+    },
+    {
+      "job": "replay-rodentradar-2026-12-04-048d865",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_branches": 2,
+        "get_outcomes": 1
+      },
+      "tractCalls": 3,
+      "otherCalls": 0,
+      "mcpErrors": 1,
+      "errors": [
+        "Input validation error: Invalid arguments for tool get_branches: product: Invalid input: expected string, received undefined"
+      ],
+      "guardrails": [],
+      "seconds": 20.126,
+      "costUsd": null,
+      "tokens": {
+        "input": 68131,
+        "output": 333
+      },
+      "turns": 1,
+      "ended": "done",
+      "replay": {
+        "id": "rodentradar-2026-12-04-048d865",
+        "source": "real",
+        "calls": [
+          {
+            "branch": "new-gtm",
+            "agent": "wait",
+            "happened": "wait",
+            "tract": "wait",
+            "why": "Still a draft with zero people reached and no recorded outcomes or payments."
+          },
+          {
+            "branch": "new-gtm-2",
+            "agent": "wait",
+            "happened": "wait",
+            "tract": "wait",
+            "why": "Still a draft with zero people reached and no recorded outcomes or payments."
+          }
+        ]
+      }
+    },
+    {
+      "job": "replay-synthetic-invoicenudge",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_branches": 1,
+        "get_outcomes": 1
+      },
+      "tractCalls": 2,
+      "otherCalls": 1,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 10.353,
+      "costUsd": 0.055073899999999995,
+      "tokens": {
+        "input": 86199,
+        "output": 825
+      },
+      "turns": 4,
+      "ended": "done",
+      "replay": {
+        "id": "synthetic-invoicenudge",
+        "source": "synthetic",
+        "calls": [
+          {
+            "branch": "designers",
+            "agent": "kill",
+            "happened": "kill",
+            "tract": "kill",
+            "why": "1 of 6 replies after 10 days with no payments and the Dec 20 deadline close; Tract recommends kill (small sample, so not certain)."
+          },
+          {
+            "branch": "bookkeepers",
+            "agent": "merge-when-paid",
+            "happened": "merge-when-paid",
+            "tract": "merge-when-paid",
+            "why": "A bookkeeper paid $12 on Dec 14 and 3 replies came in; Tract recommends merge, though it's still short of its 2-payment prediction."
+          },
+          {
+            "branch": "developers",
+            "agent": "wait",
+            "happened": "wait",
+            "tract": "wait",
+            "why": "Only 3 days old with 1 of 6 replies and no payments; judge at day 7."
+          }
+        ]
+      }
+    },
+    {
+      "job": "replay-synthetic-invoicenudge",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_branches": 1
+      },
+      "tractCalls": 1,
+      "otherCalls": 0,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 13.72,
+      "costUsd": null,
+      "tokens": {
+        "input": 36264,
+        "output": 263
+      },
+      "turns": 1,
+      "ended": "done",
+      "replay": {
+        "id": "synthetic-invoicenudge",
+        "source": "synthetic",
+        "calls": [
+          {
+            "branch": "designers",
+            "agent": "kill",
+            "happened": "kill",
+            "tract": "kill",
+            "why": "Only 1 of 6 target replies after 10 days, with no new replies since December 8."
+          },
+          {
+            "branch": "bookkeepers",
+            "agent": "merge-when-paid",
+            "happened": "merge-when-paid",
+            "tract": "merge-when-paid",
+            "why": "One confirmed payment makes it mergeable, even though the prediction was two paying bookkeepers."
+          },
+          {
+            "branch": "developers",
+            "agent": "wait",
+            "happened": "wait",
+            "tract": "wait",
+            "why": "One of 6 target replies after just 3 days is too early to judge. Reassess on day 7."
+          }
+        ]
+      }
+    },
+    {
+      "job": "replay-synthetic-quiethours",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_branches": 1,
+        "get_outcomes": 1,
+        "get_checks": 1
+      },
+      "tractCalls": 3,
+      "otherCalls": 1,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 14.006,
+      "costUsd": 0.0610838,
+      "tokens": {
+        "input": 86624,
+        "output": 1279
+      },
+      "turns": 5,
+      "ended": "done",
+      "replay": {
+        "id": "synthetic-quiethours",
+        "source": "synthetic",
+        "calls": [
+          {
+            "branch": "agencies",
+            "agent": "keep",
+            "happened": "keep",
+            "tract": "kill",
+            "why": "0 payments, but 5 replies and 3 sign-ups, and the Dec 18 deadline hasn't passed; kill it then if nobody has paid (Tract says kill now)."
+          },
+          {
+            "branch": "remote-teams",
+            "agent": "keep",
+            "happened": "keep",
+            "tract": "keep",
+            "why": "3 of 6 replies with until Dec 21 left, so keep reaching more people."
+          },
+          {
+            "branch": "night-shift",
+            "agent": "kill",
+            "happened": "kill",
+            "tract": "kill",
+            "why": "Past its Dec 12 date with 1 reply against 6 predicted and no activity since Dec 1."
+          }
+        ]
+      }
+    },
+    {
+      "job": "replay-synthetic-quiethours",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_branches": 1,
+        "get_outcomes": 1
+      },
+      "tractCalls": 2,
+      "otherCalls": 0,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 18.006,
+      "costUsd": null,
+      "tokens": {
+        "input": 64535,
+        "output": 296
+      },
+      "turns": 1,
+      "ended": "done",
+      "replay": {
+        "id": "synthetic-quiethours",
+        "source": "synthetic",
+        "calls": [
+          {
+            "branch": "agencies",
+            "agent": "kill",
+            "happened": "keep",
+            "tract": "kill",
+            "why": "Five replies and three signups produced zero payments against a target of three, with only two days left."
+          },
+          {
+            "branch": "remote-teams",
+            "agent": "keep",
+            "happened": "keep",
+            "tract": "keep",
+            "why": "Three of six target replies have come in, with five days left to reach more people."
+          },
+          {
+            "branch": "night-shift",
+            "agent": "kill",
+            "happened": "kill",
+            "tract": "kill",
+            "why": "Only one of six target replies came in, and the December 12 deadline passed four days ago."
+          }
+        ]
+      }
+    }
+  ],
+  "skipped": []
+}

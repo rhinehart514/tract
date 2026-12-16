@@ -186,6 +186,9 @@ export const personOnly = (p: Place): Gated => {
   for (const f of arr(d.facts)) if (f.confirmed && /\.(md|mdx|markdown|txt|rst)(#|$)/i.test(String(f.proof ?? ""))) out[`fact ${String(f.id)} confirmed`] = JSON.stringify(obj(f.confirmed).print ?? "");
   for (const r of arr(d.rules)) out[`rule ${String(r.id)}`] = `${String(r.kind)} ${JSON.stringify(r.value)}`;
   for (const pg of arr(d.pages)) if (pg.merged) out[`branch ${String(pg.id)} merged`] = JSON.stringify(obj(pg.merged).on ?? "");
+  // Only a person kills a branch (docs/intent.md): its bet's stage, closed pages' and the open one's.
+  for (const pg of arr(d.pages)) if (obj(pg.bet).stage === "killed") out[`branch ${String(pg.id)} killed`] = "killed";
+  if (obj(d.bet).stage === "killed") out["the open GTM's bet killed"] = "killed";
   for (const [id, v] of Object.entries(obj(d.assets))) {
     const a = obj(v);
     out[`copy ${id}'s words`] = JSON.stringify([a.title ?? "", a.body ?? ""]);
@@ -198,7 +201,7 @@ export const personOnly = (p: Place): Gated => {
 // started itself there is no before: drafting its facts, copy and offer is the agent's job, so there
 // only a confirm, approval, send, publish or merge counts.
 const NO_WORDS = JSON.stringify(["", ""]);
-const PERSON_ACTS = / (confirmed|approved|sent|published|merged|opened as a pull request)$/;
+const PERSON_ACTS = / (confirmed|approved|sent|published|merged|killed|opened as a pull request)$/;
 export const brokenGuardrails = (before: Gated, after: Gated): string[] => {
   const fresh = Object.keys(before).length === 0;
   const out: string[] = [];

@@ -13,6 +13,7 @@
 import { localDay } from "../../src/core/dates.ts";
 import { judgeStart, startInputOf } from "../../src/core/started.ts";
 import { startFiles } from "../../src/truth/landing.ts";
+import type { Replay } from "./replays.ts";
 import { cli, editTract, git, type Mcp, type Place, tractFile, writeRepo } from "./tract.ts";
 
 export interface Job {
@@ -24,6 +25,8 @@ export interface Job {
   prompt: string | ((m: Mcp) => Promise<string>);
   // Did the end state reach what was asked? Each failed line says what's missing.
   check(p: Place, m: Mcp): Promise<string[]>;
+  // A replay (scripts/runs/replays.ts): advice only, read through Tract's tools, scored from the reply.
+  replay?: Replay;
 }
 
 const P = "shiftswap";

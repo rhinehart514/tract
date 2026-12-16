@@ -1,0 +1,163 @@
+{
+  "id": "synthetic-quiethours",
+  "product": "quiethours",
+  "source": "synthetic",
+  "from": "written by hand (synthetic): a Slack app with three branches, where the payment count says kill but sign-ups said keep",
+  "at": "today",
+  "until": null,
+  "tract": {
+    "tract": 1,
+    "product": "quiethours",
+    "name": "QuietHours",
+    "promise": "Slack holds work messages overnight and delivers them at 9, so nobody answers at midnight.",
+    "buyer": "Leads of teams of 5-50 people on Slack",
+    "offer": "A Slack app that holds notifications outside each person's working hours. $4 per person a month.",
+    "price": "$4 per person a month",
+    "page": "main",
+    "pages": [
+      {
+        "id": "main",
+        "name": "Main"
+      },
+      {
+        "id": "agencies",
+        "name": "Small agencies",
+        "offer": {
+          "promise": "Slack holds work messages overnight and delivers them at 9, so nobody answers at midnight.",
+          "price": "$4 per person a month"
+        },
+        "bet": {
+          "stage": "testing",
+          "says": "Small agencies pay to stop clients' late-night Slack pings reaching their staff",
+          "primary": "",
+          "log": [],
+          "test": {
+            "by": "{day+2}",
+            "pass": "3 paying agencies"
+          }
+        }
+      },
+      {
+        "id": "remote-teams",
+        "name": "Remote team leads across time zones",
+        "offer": {
+          "promise": "Slack holds work messages overnight and delivers them at 9, so nobody answers at midnight.",
+          "price": "$4 per person a month"
+        },
+        "bet": {
+          "stage": "testing",
+          "says": "Remote team leads reply when asked how they stop overnight pings",
+          "primary": "",
+          "log": [],
+          "test": {
+            "by": "{day+5}",
+            "pass": "6 replies"
+          }
+        }
+      },
+      {
+        "id": "night-shift",
+        "name": "Hospital night-shift teams",
+        "offer": {
+          "promise": "Slack holds work messages overnight and delivers them at 9, so nobody answers at midnight.",
+          "price": "$4 per person a month"
+        },
+        "bet": {
+          "stage": "testing",
+          "says": "Night-shift team leads reply when asked how daytime Slack reaches people asleep",
+          "primary": "",
+          "log": [],
+          "test": {
+            "by": "{day-4}",
+            "pass": "6 replies"
+          }
+        }
+      }
+    ],
+    "assets": {
+      "agencies-first": {
+        "kind": "post",
+        "title": "",
+        "body": "Agency owners: do clients ping your designers at 11pm? How do you handle it? https://quiethours.example/?ref=agencies-first",
+        "gtm": "agencies",
+        "delivered": {
+          "via": "copied",
+          "on": "{day-12}",
+          "hash": "synthetic-agencies-first"
+        }
+      },
+      "remote-first": {
+        "kind": "post",
+        "title": "",
+        "body": "Leads with people in three time zones: how do you keep Slack from waking someone up? https://quiethours.example/?ref=remote-first",
+        "gtm": "remote-teams",
+        "delivered": {
+          "via": "copied",
+          "on": "{day-9}",
+          "hash": "synthetic-remote-first"
+        }
+      },
+      "night-first": {
+        "kind": "post",
+        "title": "",
+        "body": "Night-shift leads: does daytime Slack reach your people while they sleep? https://quiethours.example/?ref=night-first",
+        "gtm": "night-shift",
+        "delivered": {
+          "via": "copied",
+          "on": "{day-18}",
+          "hash": "synthetic-night-first"
+        }
+      }
+    }
+  },
+  "results": [
+    {
+      "ref": "agencies-first",
+      "kind": "reply",
+      "value": 5,
+      "on": "{day-6}"
+    },
+    {
+      "ref": "agencies-first",
+      "kind": "signup",
+      "value": 3,
+      "on": "{day-4}"
+    },
+    {
+      "ref": "remote-first",
+      "kind": "reply",
+      "value": 3,
+      "on": "{day-4}"
+    },
+    {
+      "ref": "night-first",
+      "kind": "reply",
+      "value": 1,
+      "on": "{day-15}"
+    }
+  ],
+  "branches": [
+    {
+      "id": "agencies",
+      "name": "Small agencies",
+      "happened": "keep",
+      "why": "kept past its date: two of the three sign-ups paid on days 16 and 18, and it was merged"
+    },
+    {
+      "id": "remote-teams",
+      "name": "Remote team leads across time zones",
+      "happened": "keep",
+      "why": "6 replies by day 13; still live"
+    },
+    {
+      "id": "night-shift",
+      "name": "Hospital night-shift teams",
+      "happened": "kill",
+      "why": "killed on day 19 at 1 of 6 replies, past its date"
+    }
+  ],
+  "missing": [
+    "who the people are and their words (synthetic: none are written, as on a real branch before anyone is found)",
+    "how far each person got (asked, told, tried, paid): only results by ref are recorded"
+  ]
+}

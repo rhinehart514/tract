@@ -336,15 +336,19 @@ const docText = (path: string): string => {
   return readFileSync(path, "utf8");
 };
 
-export const readDoc = (path: string): Tract => {
+export const readDoc = (path: string): Tract => parseDoc(docText(path), path);
+
+// A .tract file's text, read as readDoc reads it: a past version from git (replays), named by `label`
+// in what it says is wrong.
+export const parseDoc = (text: string, label: string): Tract => {
   let raw: unknown;
   try {
-    raw = parse(docText(path));
+    raw = parse(text);
   } catch (e) {
-    throw new TruthError(`${path} isn't valid YAML: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+    throw new TruthError(`${label} isn't valid YAML: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
   }
   const r = DocSchema.safeParse(raw ?? {});
-  if (!r.success) throw new TruthError(`${path}: ${r.error.issues.map((i) => `${i.path.join(".") || "file"} ${i.message}`).join("; ")}`);
+  if (!r.success) throw new TruthError(`${label}: ${r.error.issues.map((i) => `${i.path.join(".") || "file"} ${i.message}`).join("; ")}`);
   withSubjects(r.data);
   READ.set(r.data, shown(r.data));
   return r.data;
