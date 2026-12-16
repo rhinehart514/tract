@@ -146,6 +146,31 @@ test("the branches view: lanes from the file, a prediction written from its lane
   writeFileSync(CANVAS, JSON.stringify({ nodes: [...saved.nodes, { id: "from-obsidian-01", type: "text", x: first?.x ?? 0, y: (first?.y ?? 0) + 150, width: 220, height: 100, text: "Written in Obsidian" }], edges: [] }, null, "\t"));
   await expect(page.getByLabel("Your note: Written in Obsidian")).toBeVisible({ timeout: 10_000 });
   await page.waitForTimeout(2000);
+
+  // Writing while a slow save is still out: each edit waits for the one before it, and clicking the
+  // canvas to finish keeps what was typed. Nothing is refused and nothing reverts.
+  await page.route(`**/api/products/${P}/scratch`, async (route) => {
+    if (route.request().method() === "PUT") await new Promise((r) => setTimeout(r, 1200));
+    await route.continue();
+  });
+  const edit = async (from: string, to: string) => {
+    await page.getByLabel(`Your note: ${from}`).dblclick();
+    const box = page.getByRole("textbox", { name: "Your note" });
+    await box.fill(to);
+    // Finish by clicking empty canvas, not by leaving the field.
+    const r = await view.boundingBox();
+    await page.mouse.click((r?.x ?? 0) + (r?.width ?? 0) - 40, (r?.y ?? 0) + (r?.height ?? 0) - 120);
+    await expect(box).toHaveCount(0);
+    await expect(page.getByLabel(`Your note: ${to}`)).toBeVisible();
+  };
+  await edit("Written in Obsidian", "First thought");
+  await page.waitForTimeout(700);
+  await edit("First thought", "Second thought");
+  await expect.poll(() => readFileSync(CANVAS, "utf8"), { timeout: 10_000 }).toContain("Second thought");
+  await page.waitForTimeout(1500);
+  await expect(page.getByText(/changed since you opened it/)).toHaveCount(0);
+  await expect(page.getByLabel("Your note: Second thought")).toBeVisible();
+  await page.unroute(`**/api/products/${P}/scratch`);
 });
 
 // The same branches inline in a harness thread (T3 Code draws MCP Apps): get_branches over MCP, its

@@ -106,6 +106,12 @@ export function Branches({
 
   // ---- The scratch layer ----
   const [scratch, setScratch] = useState<JsonCanvas>(EMPTY_CANVAS);
+  // The newest notes, ahead of React's next render: every edit builds on this, and every save sends it.
+  const latest = useRef<JsonCanvas>(EMPTY_CANVAS);
+  const put = useCallback((next: JsonCanvas) => {
+    latest.current = next;
+    setScratch(next);
+  }, []);
   const version = useRef("");
   const dirty = useRef(false);
   const [showNotes, setShowNotes] = useState(true);
@@ -117,11 +123,11 @@ export function Branches({
         (r) => {
           if (dirty.current) return;
           version.current = r.version;
-          setScratch(r.canvas);
+          put(r.canvas);
         },
         () => undefined,
       ),
-    [product],
+    [product, put],
   );
   useEffect(() => {
     void loadScratch();
@@ -129,31 +135,47 @@ export function Branches({
     const t = setInterval(() => void loadScratch(), 4000);
     return () => clearInterval(t);
   }, [loadScratch]);
+  // One write at a time, each on the version the last one returned: an edit made while a write is out
+  // waits for it instead of racing it into a refusal. Only a change from elsewhere is refused.
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const writing = useRef(false);
+  const again = useRef(false);
+  const flush = useCallback(async () => {
+    if (writing.current) {
+      again.current = true;
+      return;
+    }
+    writing.current = true;
+    try {
+      do {
+        again.current = false;
+        version.current = (await api.writeScratch(product, latest.current, version.current)).version;
+      } while (again.current);
+      dirty.current = false;
+    } catch (e) {
+      dirty.current = false;
+      toast.show((e as Error).message);
+      void loadScratch();
+    } finally {
+      writing.current = false;
+    }
+  }, [product, loadScratch]);
   const save = useCallback(
     (next: JsonCanvas) => {
-      setScratch(next);
+      put(next);
       dirty.current = true;
       if (saveTimer.current) clearTimeout(saveTimer.current);
-      saveTimer.current = setTimeout(() => {
-        api.writeScratch(product, next, version.current).then(
-          (r) => {
-            version.current = r.version;
-            dirty.current = false;
-          },
-          (e: Error) => {
-            dirty.current = false;
-            toast.show(e.message);
-            void loadScratch();
-          },
-        );
-      }, 500);
+      saveTimer.current = setTimeout(() => void flush(), 500);
     },
-    [product, loadScratch],
+    [put, flush],
   );
-  const change = (id: string, patch: Partial<CanvasNode>) => save({ ...scratch, nodes: scratch.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)) });
+  const change = (id: string, patch: Partial<CanvasNode>) => {
+    const s = latest.current;
+    save({ ...s, nodes: s.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)) });
+  };
   const removeNote = (id: string) => {
-    save({ ...scratch, nodes: scratch.nodes.filter((n) => n.id !== id), edges: scratch.edges.filter((e) => e.fromNode !== id && e.toNode !== id) });
+    const s = latest.current;
+    save({ ...s, nodes: s.nodes.filter((n) => n.id !== id), edges: s.edges.filter((e) => e.fromNode !== id && e.toNode !== id) });
     setPicked(null);
     setEditing(null);
   };
@@ -167,7 +189,7 @@ export function Branches({
     const beside = scratch.nodes.filter((m) => m.x >= LANE_W);
     const [x, y] = at ?? [LANE_W + 40, beside.length ? Math.max(...beside.map((m) => m.y + m.height)) + 20 : 0];
     const n: CanvasNode = { id: noteId(), type: "text", x: Math.round(x), y: Math.round(y), width: 220, height: 120, text: "" };
-    save({ ...scratch, nodes: [...scratch.nodes, n] });
+    save({ ...latest.current, nodes: [...latest.current.nodes, n] });
     // Bring it into view when it landed off screen.
     const sx = view.x + n.x * view.k;
     const sy = view.y + n.y * view.k;
@@ -262,13 +284,14 @@ export function Branches({
       d.moved = true;
       const x = Math.round(d.nx + (e.clientX - d.sx) / view.k);
       const y = Math.round(d.ny + (e.clientY - d.sy) / view.k);
-      setScratch((s) => ({ ...s, nodes: s.nodes.map((n) => (n.id === d.id ? { ...n, x, y } : n)) }));
+      const s = latest.current;
+      put({ ...s, nodes: s.nodes.map((n) => (n.id === d.id ? { ...n, x, y } : n)) });
     }
   };
   const onUp = () => {
     const d = drag.current;
     drag.current = null;
-    if (d?.kind === "note" && d.moved) save(scratch);
+    if (d?.kind === "note" && d.moved) save(latest.current);
   };
 
   // Keys: + and - zoom, 0 fits, N adds a note, Delete removes the picked note.
@@ -661,6 +684,17 @@ function Note({ node: n, picked, editing, onEdit, onText, onDone, onRemove }: { 
 // Mounted only while writing, so it starts from the note's words as they are now.
 function NoteEditor({ initial, onText, onDone }: { initial: string; onText: (t: string) => void; onDone: () => void }) {
   const [text, setText] = useState(initial);
+  // Clicking the canvas closes the editor without a blur: what was typed is kept on the way out too.
+  const words = useRef({ text: initial, onText });
+  useEffect(() => {
+    words.current = { text, onText };
+  });
+  useEffect(
+    () => () => {
+      if (words.current.text !== initial) words.current.onText(words.current.text);
+    },
+    [initial],
+  );
   return (
     <textarea
       aria-label="Your note"
@@ -669,6 +703,7 @@ function NoteEditor({ initial, onText, onDone }: { initial: string; onText: (t: 
       onChange={(e) => setText(e.target.value)}
       onBlur={() => {
         if (text !== initial) onText(text);
+        words.current = { text: initial, onText };
         onDone();
       }}
       onKeyDown={(e) => {
