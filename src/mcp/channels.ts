@@ -61,7 +61,6 @@ export const registerChannelTools = (server: McpServer): void => {
         "How each channel copy can go out on works today: email, post (X, Bluesky, Hacker News, LinkedIn, Reddit), page, listing, hero, note. Each has its hard limits, formats, the links a person delivers it with, rules, and the APIs or MCP servers that act on or measure it, each with its source and the date it was checked. Pass query (\"bluesky\", \"product hunt\", \"cold email\") to find the right channel, best match first. Read it before writing copy instead of guessing a limit.",
       inputSchema: z.object({ query: z.string().max(200).optional().describe("A channel, place or task in a few words. Leave it out for every channel.") }),
       outputSchema: ChannelsOut,
-      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
     async ({ query }) => structured({ version: INDEX_VERSION, channels: resolveChannels(query ?? "") }),
   );
@@ -73,7 +72,6 @@ export const registerChannelTools = (server: McpServer): void => {
       description: "One channel from the index by id (email, post, page, listing, hero, note), with its limits, delivery links, rules and bindings. Use get_channels with a query when you don't know the id.",
       inputSchema: z.object({ id: z.string() }),
       outputSchema: ChannelOut,
-      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
     async ({ id }) => {
       const channel = channelRecord(id) ?? resolveChannels(id)[0];

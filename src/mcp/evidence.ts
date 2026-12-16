@@ -80,7 +80,6 @@ export const registerEvidenceTools = (server: McpServer, gtm: Gtm, scope?: Peopl
         limit: z.number().int().min(1).max(50).default(10),
       }),
       outputSchema: EvidenceOut,
-      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
     async ({ product, id, url, limit }) => {
       if (id === undefined && !url) throw new Error("Pass id (a record) or url (a page's history).");

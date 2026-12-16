@@ -79,7 +79,6 @@ export const registerOutcomeTools = (server: McpServer, gtm: Gtm, who: (agent: s
         agent: z.string().default("agent"),
       }),
       outputSchema: RecordOut,
-      annotations: { readOnlyHint: false, idempotentHint: true, destructiveHint: false, openWorldHint: false },
     },
     async (a) => {
       const by = who(a.agent);
@@ -114,7 +113,6 @@ export const registerOutcomeTools = (server: McpServer, gtm: Gtm, who: (agent: s
         "What came back for a product by ref: every result (visits, sign-ups, payments, replies, installs), totals per piece of copy in one line each, the bet's count filled in from them with each step traced to its results, and when results were last pulled. Pass ref for one piece of copy.",
       inputSchema: z.object({ product: z.string(), ref: z.string().max(200).optional() }),
       outputSchema: GetOut,
-      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
     async ({ product, ref }) => {
       await gtm.truth.repoOf(product);

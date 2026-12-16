@@ -20,7 +20,16 @@ import { merge3, type MergeConflict } from "../core/merge3.ts";
 import { peopleData, type PeopleFinding } from "../core/peopledata.ts";
 
 const Slug = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "use lowercase-with-dashes");
-const Point = z.tuple([z.number(), z.number()]);
+// [x, y] in board units. A plain list of two numbers, not a tuple: some harnesses don't read a tuple's
+// item types (prefixItems) and send strings, so a number written as a string ("120") reads as one.
+const coord = z.union([z.number(), z.string().regex(/^-?\d+(\.\d+)?$/, "a number").transform(Number)]);
+export const point = (what = "[x, y] in board units, as two numbers") =>
+  z
+    .array(coord)
+    .length(2)
+    .transform(([x, y]) => [x, y] as [number, number])
+    .describe(what);
+const Point = point();
 
 export const BoardSchema = z.object({
   nodes: z

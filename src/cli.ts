@@ -1153,7 +1153,7 @@ switch (cmd) {
       out(`    ${b.verdict.says}`);
       if (b.recommend) out(`    Tract would ${b.recommend.act}: ${b.recommend.why}`);
     }
-    if (bs.length < 2) out("\nOnly main so far. Try a buyer, promise or price without touching it: in the app, Branch; or ask your agent to fork_gtm.");
+    if (bs.length < 2) out("\nOnly main so far. Try a buyer, promise or price without touching it: in the app, Branch; or ask your agent to branch_from_main.");
     break;
   }
   case "people": {

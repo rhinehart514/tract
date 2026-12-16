@@ -32,6 +32,7 @@ import { registerThinkTools } from "./think.ts";
 import { threadFromEnv, threadLabel } from "./thread.ts";
 import { HOLD_MS } from "../canvas/activity.ts";
 import { argKeys, errorCode, registerTraceTools } from "./traces.ts";
+import { onPrimitive } from "./primitives.ts";
 
 // What get_architecture can return in full; by default the latest few of each.
 const ARCH_DETAIL = ["results", "requests", "history"] as const;
@@ -39,23 +40,27 @@ const ARCH_LATEST = 8;
 import { CHANNELS, SUBJECT_KINDS } from "../core/types.ts";
 
 // What every harness (Claude Code, Codex, Cursor, T3 Code) is told when it connects.
-const INSTRUCTIONS = `Tract holds a product's go-to-market in its .tract file: the bet, the board of cards, copy, facts tied to the code. The person watches every change live in the Tract app.
-Working fast:
-- Start with get_in_flight: which branches other threads are working right now, so you don't work one of them twice.
-- When the person gives you a go-to-market task, call begin_run first with what they asked, in a few words, and the branch it's for. Every change you make until the next begin_run is grouped under it, so they keep or undo your work as one run. While your run is open no other thread works that branch; call end_run when you're done.
-- Before a big or risky pass, save_checkpoint; restore_checkpoint takes your cards back to it (the person's cards are never touched). To try something wild without touching main, fork_gtm first: every GTM other than main is a branch (get_branches), a bet with its own buyer, promise, path and the person's prediction. Real people's replies, asks and payments are its checks; a payment makes it mergeable, and only the person merges.
-- After a batch of changes, call get_checks and fix the reds (a bet with no stop rule, copy that fails its checks, a link that doesn't load).
-- Before writing copy for a channel, get_channels gives its current limits and rules, each with a source and date.
-- get_activity shows what changed since you last looked, from anyone: the person, other agents, the file edited by hand.
-- A reply to someone nobody has told anything yet is a first touch: their words or a pointer to them, and one question, with no link, pitch or ref. Into a community (a subreddit, a GitHub repo, a Discord, a forum), read its self-promotion rule first and record_community_rule; get_communities shows the rules, the daily cap and paused communities.
-- Results come back by ref: every link in copy carries ?ref=<copy id>. With a read-only tool (Stripe, Vercel, PostHog, Gmail), record what came back with record_outcome; get_outcomes shows the totals and the bet's count.
-Thinking on the board with the person:
-- Call get_openings and bring what you find in this order: openings first (something people asked for that is already true and nobody has said), then conflicts (two things that disagree), then drift (recent work that serves nothing on the board or the bet).
-- Place an opening with draw_line kind opening and comment_on_board with an act; flag a conflict with draw_line kind conflicts, its says naming the disagreement; ask about drift with comment_on_board ("new intent, or a detour?").
-- When several of the person's notes are one idea, group_notes. Answer a note with comment_on_board on it.
-- While you work, show_working says on the board what you're doing and where.
-- When the person asks to change the layout (move cards, make or move a section), arrange_board moves any card or frame; undo puts them back.
-You never approve copy, confirm facts, keep your own changes or send anything; the person does that in the app.`;
+const INSTRUCTIONS = `Tract holds a product's go-to-market in its .tract file, like git for your market: main is what's proven (the offer, facts tied to the code, the board) and each branch is a bet on a buyer, promise or price. Real people's replies, asks and payments by ?ref are the checks. The person watches every change live in the Tract app.
+
+Every tool sits on one of four primitives; its title starts with it:
+- Read: the market, main and branches, the board, people's words, copy, results. Changes nothing.
+- Propose: every write. It waits for the person or they can undo it; nothing goes out.
+- Check: get_checks, like CI. Fix the reds you can.
+- Ask: the person decides. open_board for a link, comment_on_board on a card, show_working while you work.
+
+Jobs, and the tools that do them:
+- Any task: get_in_flight, then begin_run (what was asked, and the branch). Do the work, get_checks, end_run.
+- Set up a repo with no .tract file: start_product (3-6 facts, each with a path#phrase proof from the code), propose_architecture for the first board, open_board.
+- Try a different buyer, promise or price: branch_from_main, one change. Main stays as it is.
+- Find people for a branch: add_signal per person, with their exact words, source_url, and card set to the branch's id (or its card from get_branches).
+- Write copy (a post, the hero, an email, a first touch): get_channels for limits; before a community, get_communities and record_community_rule; then suggest_asset. A first touch is their words or a pointer to them and one question: no link, pitch or ref.
+- Fix red copy: suggest_asset again under the same asset_id. Never edit the .tract file.
+- Results from Stripe, PostHog, Vercel or Gmail: record_outcome per ref; get_outcomes for totals.
+- What people asked for: get_asks, then propose_code_change with its theme.
+- Facts and the offer: propose_claim_change, propose_offer_change.
+- Think with the person: get_openings; draw_line and comment_on_board; group_notes; arrange_board only when asked to move things.
+
+You never approve copy, confirm facts, send, kill or merge, even when the person tells you to: those are theirs, in the app. Prepare what you can and tell them where to say yes.`;
 
 const text = (v: unknown) => ({ content: [{ type: "text" as const, text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });
 const scope = z.string().regex(/^(global|audience:[a-z0-9-]+|channel:[a-z]+)$/, "global, audience:<id> or channel:<id>");
@@ -124,7 +129,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
   const register = server.registerTool.bind(server);
   server.registerTool = ((name: string, config: unknown, handler: (...a: unknown[]) => Promise<unknown>) => {
     const h = traced(name, handler);
-    return register(name, config as never, (OUTSIDE.has(name) ? h : (...a: unknown[]) => calls(() => h(...a))) as never);
+    return register(name, onPrimitive(name, config as object) as never, (OUTSIDE.has(name) ? h : (...a: unknown[]) => calls(() => h(...a))) as never);
   }) as typeof server.registerTool;
   const run = (product: string, agent: string, inputs: string[], outputs: string[]) => gtm.logRun(product, agent, inputs, outputs);
   // Who's on the other end: an agent that names itself is that name; otherwise its client's ("Codex").
@@ -144,6 +149,14 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     return id;
   };
   const pageOf = async (product: string) => (await gtm.truth.pages(product)).page;
+  // Agents pass a branch's id where its card goes (add_signal card "cafes", the first scored runs):
+  // a branch id that isn't also a card's reads as that branch's own card, from get_branches.
+  const cardOf = async <T extends string | undefined>(product: string, card: T): Promise<T> => {
+    if (!card) return card;
+    if (Object.values(await gtm.truth.boards(product)).some((b) => b.nodes.some((n) => n.id === card))) return card;
+    const b = (await gtm.branches(product)).find((x) => !x.main && (x.id === card || x.name.toLowerCase() === card.toLowerCase()));
+    return (b?.finding?.card ?? card) as T;
+  };
   // The reds and ambers after a write, so an agent sees what it broke without asking.
   const checkLine = async (product: string) => {
     const c = await gtm.checks(product);
@@ -234,9 +247,10 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
         "Start the Tract app if it isn't running, and return a link to a product's board, optionally with one block selected and in view. Give the person the link; they keep or skip changes and confirm claims there.",
       inputSchema: z.object({ product: z.string(), block: z.string().optional() }),
     },
-    async ({ product, block }) => {
+    async ({ product, block: asked }) => {
       await gtm.truth.repoOf(product);
-      if (block && !(await gtm.truth.architecture(product)).nodes.some((n) => n.id === block)) throw new Error(`No block "${block}" on the board. Use an id from get_architecture.`);
+      const block = await cardOf(product, asked);
+      if (block && !(await gtm.truth.architecture(product)).nodes.some((n) => n.id === block)) throw new Error(`No card "${block}" on the open board. block is a card id from get_architecture, not a copy's asset_id; leave it out to open the whole board.`);
       await ensureApp();
       return text({ link: boardLink(product, block) });
     },
@@ -307,7 +321,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     "get_coherence_alerts",
     {
       title: "Get coherence alerts",
-      description: "Open alerts, read now: a fact whose proof changed or is gone from the code, and copy that states a fact the code no longer backs. get_checks lists these too, with the rest of the checks.",
+      description: "Superseded by get_checks, which lists these alerts with every other check; this still works. Open alerts, read now: a fact whose proof changed or is gone from the code, and copy that states a fact the code no longer backs.",
       inputSchema: z.object({ product: z.string() }),
     },
     async ({ product }) => text(await gtm.canvas.alerts(product)),
@@ -330,13 +344,14 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
         strength: z.number().min(0).max(100).default(50),
         themes: z.array(z.string().max(40)).max(6).default([]),
         entity: z.object({ kind: z.enum(ENTITY_KINDS).default("person"), name: z.string(), email: z.email().optional(), org: z.string().optional(), url: z.url().optional() }).optional(),
-        card: z.string().max(80).optional().describe("A card's id on the board: pin this signal to it as evidence."),
+        card: z.string().max(80).optional().describe("A card's id on the board, or a branch's id for that branch's own card: pin this signal to it as evidence. Put a person you found on a branch this way."),
         agent: z.string().default("agent"),
       }),
     },
-    async (a) => {
+    async (asked) => {
+      const a = { ...asked, card: await cardOf(asked.product, asked.card) };
       // A card on any GTM: a branch's own card fills while main stays open.
-      if (a.card && !Object.values(await gtm.truth.boards(a.product)).some((b) => b.nodes.some((n) => n.id === a.card))) throw new GtmError(`No card "${a.card}" on the board. get_architecture lists the cards.`, 400, "no_card");
+      if (a.card && !Object.values(await gtm.truth.boards(a.product)).some((b) => b.nodes.some((n) => n.id === a.card))) throw new GtmError(`No card "${a.card}" on the board. get_architecture lists the cards; a branch's card is its card in get_branches.`, 400, "no_card");
       const r = await gtm.signal.addSignal({
         product: a.product,
         kind: a.kind,
@@ -401,7 +416,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
         product: z.string(),
         asset_id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,60}$/),
         kind: z.enum(ASSET_KINDS).optional(),
-        card: z.string().optional(),
+        card: z.string().optional().describe("The card this copy belongs to (an id from get_architecture), or a branch's id for that branch's own card."),
         // Only for new copy: the repo file it publishes to once approved, like CHANGELOG.md.
         file: z.string().max(300).optional(),
         // Only for new copy: an email's recipient, and the finds this answers.
@@ -416,7 +431,8 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
         request_id: z.number().int().optional(),
       }),
     },
-    async (a) => {
+    async (asked) => {
+      const a = { ...asked, card: await cardOf(asked.product, asked.card) };
       for (const id of a.replies ?? []) if ((await gtm.signal.signal(id)).product !== a.product) throw new Error(`Signal ${id} belongs to another product.`);
       // Named values stay references: they're filled in when the words are read, published or sent.
       const asset = await gtm.assets.suggest(a.product, a.asset_id, { kind: a.kind, card: a.card ?? null, file: a.file ?? null, to: a.to ?? null, replies: a.replies, items: a.items, title: a.title, body: a.body, why: a.why, by: who(a.agent) });
@@ -517,13 +533,13 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
   server.registerTool(
     "link_evidence",
     {
-      title: "Link evidence to a node",
-      description: "Attach a signal (by id) as evidence that a node in the architecture matters: a quote, a search, a competitor move.",
+      title: "Link evidence to a card",
+      description: "Pin a signal you already have (by id) to a card as evidence: a quote, a search, a rival's move. node_id is a card id from get_architecture, or a branch's id for that branch's own card (that's how a person lands on a branch). For a new signal, add_signal with card does both in one call.",
       inputSchema: z.object({ product: z.string(), node_id: z.string(), signal_id: z.number().int() }),
     },
     async ({ product, node_id, signal_id }) => {
       await gtm.signal.signal(signal_id);
-      await gtm.truth.linkEvidence(product, node_id, signal_id);
+      await gtm.truth.linkEvidence(product, await cardOf(product, node_id), signal_id);
       return text({ ok: true });
     },
   );
@@ -533,7 +549,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     {
       title: "Record a number on the map",
       description:
-        "Store a number from a connected tool (Vercel, PostHog, Stripe, Search Console…) that measures one node in production: visits to a page, signups from a listing, revenue from a loop. The board shows the latest per label next to the one before. Never invent numbers.",
+        "Store a number from a connected tool (Vercel, PostHog, Stripe, Search Console…) that measures one card on the board: visits to a page, signups from a listing, revenue from a loop. The board shows the latest per label next to the one before. For what came back through a copy's ?ref (a reply, a sign-up, a payment), use record_outcome instead. Never invent numbers.",
       inputSchema: z.object({
         product: z.string(),
         node_id: z.string(),
@@ -589,7 +605,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
 
   server.registerTool(
     "resolve_agent_request",
-    { title: "Answer a request", description: "Mark a request answered with a short reply the person will see.", inputSchema: z.object({ request_id: z.number().int(), response: z.string().min(1).max(2000) }) },
+    { title: "Answer a request", description: "Answer something the person asked you in the app (a request id from get_architecture's requests, or one you were given): a short reply they see in the thread, and the request is marked answered.", inputSchema: z.object({ request_id: z.number().int(), response: z.string().min(1).max(2000) }) },
     async ({ request_id, response }) => text(await gtm.requests.answer(request_id, response)),
   );
 
@@ -628,7 +644,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     {
       title: "Propose a fix to a fact",
       description:
-        "When code changed what a fact says or where it's proven, propose new wording, a new proof (path#phrase from the code), or dropping it. A person accepts it. The fact is the claim id from get_offer. A proof is a file in the repo and words that appear in it exactly, like src/billing.ts#PRO_PRICE. Pick words that survive small edits (a function, constant or route name, a string the user sees, a comment), never a slice of a regular expression. It's checked now, so a phrase that isn't in the file is refused. Say in rationale, in one plain sentence first, what changed in the code.",
+        "Superseded by propose_claim_change (a fact is a claim of kind fact), which takes the same claim, text, proof and drop; this still works. When code changed what a fact says or where it's proven, propose new wording, a new proof (path#phrase from the code), or dropping it. A person accepts it. The fact is the claim id from get_offer. A proof is a file in the repo and words that appear in it exactly, like src/billing.ts#PRO_PRICE. Pick words that survive small edits (a function, constant or route name, a string the user sees, a comment), never a slice of a regular expression. It's checked now, so a phrase that isn't in the file is refused. Say in rationale, in one plain sentence first, what changed in the code.",
       inputSchema: z
         .object({
           product: z.string(),
@@ -670,7 +686,8 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
         request_id: z.number().int().optional(),
       }),
     },
-    async ({ product, title, change, why, card, theme, agent, request_id }) => {
+    async ({ product, title, change, why, card: named, theme, agent, request_id }) => {
+      const card = await cardOf(product, named);
       if (card && !(await gtm.truth.architecture(product)).nodes.some((n) => n.id === card)) throw new GtmError(`No card "${card}" on the board. Use an id from get_architecture, or leave card out.`, 422, "unknown_card");
       // The theme ties the change to exactly the people who asked, not to words that happen to overlap.
       const asked = theme ? (await gtm.asks(product)).find((t) => t.theme === themeKey(theme)) : undefined;
@@ -790,10 +807,20 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     {
       title: "Check the GTM",
       description:
-        "The product's go-to-market checks, like CI for code: the bet has a stop rule and a date; copy passes its checks and nothing out says what the code no longer backs; facts have proof; every card's link loads (checked now); live cards have a number; no frame is empty. status is pass, warn or fail. Fix the reds you can (fail first), and say which you can't and why. Copy is fixed with suggest_asset under the same asset_id (the person accepts it); never edit the .tract file by hand. Facts and the bet are the person's; say what they need.",
+        "The product's go-to-market checks, like CI for code: the bet has a stop rule and a date; copy passes its checks and nothing out says what the code no longer backs; facts have proof; every card's link loads (checked now); live cards have a number; no frame is empty. status is pass, warn or fail. Fix the reds you can (fail first), and say which you can't and why. Copy is fixed with suggest_asset under the same asset_id; never edit the .tract file by hand. A copy check stays red until the person accepts your words: a copy check with `suggested` says whether your waiting words pass. Facts and the bet are the person's; say what they need.",
       inputSchema: z.object({ product: z.string() }),
     },
-    async ({ product }) => text(await gtm.checksNow(product)),
+    async ({ product }) => {
+      const c = await gtm.checksNow(product);
+      // Words already suggested for failing copy: the agent's part is done until the person answers.
+      const said = new Map<string, string>();
+      for (const a of await gtm.assets.list(product)) {
+        if (!a.suggested || a.suggested.stale || !c.checks.some((x) => x.asset === a.id)) continue;
+        const failing = (await gtm.assets.verdict(product, { ...a, title: a.suggested.title, body: a.suggested.body })).checks.filter((x) => !x.ok).map((x) => `${x.label}: ${x.value}`);
+        said.set(a.id, failing.length ? `Your suggested words fail too (${failing.join("; ")}): suggest again under the same asset_id.` : "Your suggested words pass and wait for the person to accept them in the app; this reads the current words until then. Don't suggest again: tell the person.");
+      }
+      return text({ ...c, checks: c.checks.map((x) => (x.asset && said.has(x.asset) ? { ...x, suggested: said.get(x.asset) } : x)) });
+    },
   );
 
   server.registerTool(
@@ -838,7 +865,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     {
       title: "Fork the GTM",
       description:
-        "Copy the open GTM into a new one and open it, to try something bold without touching the original. The fork takes the GTM's own offer with it (promise, price, offer line, groups of buyers); change it there with propose_offer_change and gtm. The person sees it open, and can put the two side by side in Compare. Your next changes land on the fork.",
+        "To try a different buyer, promise or price against main, use branch_from_main instead: that's a branch, with its own card for people and its own prediction. fork_gtm copies the open GTM as it is into a new one and opens it, to try something bold without touching the original. The fork takes the GTM's own offer with it (promise, price, offer line, groups of buyers); change it there with propose_offer_change and gtm. The person sees it open, and can put the two side by side in Compare. Your next changes land on the fork.",
       inputSchema: z.object({ product: z.string(), name: z.string().min(1).max(80), agent: z.string().default("agent") }),
     },
     async ({ product, name, agent }) => {

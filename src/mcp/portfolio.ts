@@ -150,7 +150,6 @@ export const registerPortfolioTools = (server: McpServer, gtm: Gtm, scope?: Peop
         detail: z.boolean().optional().describe("Whole rows and every group member, instead of one line per product."),
       }),
       outputSchema: PortfolioOut,
-      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
     async ({ limit = 25, offset = 0, product, kind, detail = false }) => {
       const { products, decisions } = await gtm.home();

@@ -170,6 +170,19 @@ describe("branching from main in the .tract file", () => {
     expect(c.page).toBe("cafes");
   });
 
+  // Found by the scored run before the tools pass (runs/2026-12-16-ac0bb04.json): Claude passed the
+  // branch's id as card, five times in three jobs.
+  it("reads a branch's id where a card goes as that branch's own card", async () => {
+    const dir = bareRepo();
+    const { product } = (await call(gtm, "start_product", { dir, ...DRAFT })) as { product: string };
+    await call(gtm, "branch_from_main", { product, ...BRANCHES[0], agent: "claude" });
+    const s = await call(gtm, "add_signal", { product, kind: "person", title: "Breaks after updates", evidence: "My client sites break after every plugin update.", source_name: "Reddit", strength: 50, themes: [], card: "freelancers", agent: "claude" });
+    expect(s.pinned).toBe("freelancers-people");
+    const a = (await call(gtm, "suggest_asset", { product, asset_id: "freelancer-hi", kind: "post", card: "Freelancers", title: "", body: "Which plugin broke it last?", why: "a first touch", agent: "claude" })) as { suggested: { card: string } };
+    expect(a.suggested.card).toBe("freelancers-people");
+    await expect(call(gtm, "add_signal", { product, kind: "person", title: "x", evidence: "y", source_name: "Reddit", strength: 50, themes: [], card: "nowhere", agent: "claude" })).rejects.toThrow(/get_branches/);
+  });
+
   it("lets the person write a branch's prediction without opening it", async () => {
     const dir = bareRepo();
     const { product } = (await call(gtm, "start_product", { dir, ...DRAFT })) as { product: string };
