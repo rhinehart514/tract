@@ -52,6 +52,7 @@ select product, string_agg(s, ';' order by s) sig from (
   union all select product, 'a' || md5(string_agg(id || coalesce(resolved_at, ''), ',' order by id)) from canvas_alerts group by product
   union all select product, 'q' || md5(string_agg(id || status, ',' order by id)) from agent_requests group by product
   union all select product, 't' || md5(string_agg(asset || '/' || item || '/' || coalesce(recipient, '') || '/' || coalesce(approved, '') || '/' || coalesce(delivered, ''), ',' order by asset, item)) from truth_recipients group by product
+  union all select product, 'y' || count(*) || '.' || max(id) from truth_yeses group by product
   union all select product, 'c' || md5(string_agg(claim_id || fingerprint, ',' order by claim_id)) from truth_claims_seen group by product
   union all select product, 'k' || md5(string_agg(id || status || pr_url, ',' order by id)) from code_changes group by product
   union all select o.product, 'w' || md5(string_agg(p.outcome || '/' || p.entity, ',' order by p.outcome)) from signal_outcome_people p join signal_outcomes o on o.id = p.outcome group by o.product

@@ -552,6 +552,10 @@ export interface Asset {
   // The text you approved, by hash. Any edit after takes the approval back.
   // `override`: the reason a person gave to approve past a word or length limit. Facts are never overridden.
   approved: { hash: string; on: string; override?: string } | null;
+  // An approval the .tract file holds for these words that Tract never recorded (written by hand, by an
+  // agent, or by a teammate's Tract): it doesn't count, nothing goes out on it, and it waits for the
+  // person's look (src/truth/yeses.ts). Absent when there's none.
+  outside?: { hash: string; on: string };
   published: { hash: string; reads?: string; on: string; file: string; print?: string } | null;
   // An agent's version waiting for your yes. `stale`: written against text you've changed since.
   // `shown`: its words as they'd read, every named value filled in.

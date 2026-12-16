@@ -7,6 +7,7 @@ import { withHistory } from "../core/bet.ts";
 import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
 import { CLAIM_KINDS, CONFIDENCES, RULE_KINDS, type Architecture, type Bet, type PageInfo, type BoardChange, type Claim, type ClaimStatus, type ClaimVersion, type Confidence, type Offer, type Proposal, type RuleKind, type RuleScope, type StrategyRule } from "../core/types.ts";
+import { recordYes } from "./yeses.ts";
 import { GtmError } from "../shared/errors.ts";
 import type { EventBus } from "../shared/events.ts";
 import { json, num, str, type Sql } from "../shared/sql.ts";
@@ -565,6 +566,7 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       if (!raw) throw new GtmError(`No fact "${claimId}" in the .tract file.`, 404, "unknown_claim");
       if (raw.kind === "decision") {
         lockDecision(t, claimId);
+        await recordYes(db, product, "fact", claimId, wordsPrint(raw.text));
         const d = (await toOffer(readTruth(t.repo), true, web)).held.find((c) => c.id === claimId);
         if (!d) throw new GtmError("Claim vanished while locking.", 500);
         return d;
@@ -576,6 +578,8 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       if (!now.found) throw new GtmError(now.unchecked ? `Can't confirm "${claimId}" yet: ${now.why}. Try again in a moment.` : `Can't confirm "${claimId}": ${now.why}. Fix its proof in the .tract file.`, 422, "anchor_missing");
       writeLock(t, { ...t.lock, [claimId]: { fingerprint: now.fingerprint, excerpt: now.excerpt, confirmedAt: new Date().toISOString() } });
       await db.run("insert into truth_claims_seen (product, claim_id, fingerprint) values (?, ?, ?) on conflict (product, claim_id) do update set fingerprint = excluded.fingerprint", product, claimId, now.fingerprint);
+      // Where the yes came from, kept (not yet checked against the file: see src/truth/yeses.ts).
+      await recordYes(db, product, "fact", claimId, now.fingerprint);
       const claim = (await toOffer(readTruth(t.repo), true, web)).claims.find((c) => c.id === claimId);
       if (!claim) throw new GtmError("Claim vanished while confirming.", 500);
       return claim;
@@ -669,7 +673,10 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     startBranch: async (product, draft) => startBranch(await fileOf(product), draft),
     writePrediction: async (product, page, p) => writePrediction(await fileOf(product), page, p),
     merged: async (product) => mergedPages(await fileOf(product)),
-    mergePage: async (product, id, on, why) => mergePage(await fileOf(product), id, on, why),
+    async mergePage(product, id, on, why) {
+      mergePage(await fileOf(product), id, on, why);
+      await recordYes(db, product, "merge", id, on);
+    },
     renamePage: async (product, id, name) => renamePage(await fileOf(product), id, name),
     removePage: async (product, id) => removePage(await fileOf(product), id),
     setGtmOffer: async (product, gtm, fields) => writeOfferFields(readTruth(await repoOf(product)), { ...fields, gtm }),

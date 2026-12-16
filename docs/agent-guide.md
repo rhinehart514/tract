@@ -169,6 +169,11 @@ screenshot. The `design-verdicts` skill does this.
   callback. Make it a small component instead.
 - **Prompt strings:** write them in double quotes or backticks. An apostrophe in a single-quoted string has
   broken the build twice.
+- **Person-only CLI commands refuse inside an agent harness** (`tract facts confirm`, `merge`,
+  `communities resume`... see `personOnly` in `src/core/guardrails.ts`, adr 0028). A test or script
+  that plays the person spawns the CLI with `withoutHarness(process.env)`, or it fails whenever it runs
+  from Claude Code, Codex or T3 Code. An approval written into a `.tract` file by hand (or by a test)
+  doesn't count unless Tract recorded the yes: approve through `gtm.assets.approve` instead.
 - **Commits:** stage and commit by explicit path (`git commit -- <paths>`), never `git add -A`. Other sessions
   may have work in the tree. The repo's pre-commit hook runs `tract check`.
 - **Ask first** before renaming or removing anything people or agents depend on: MCP tool names, API fields,

@@ -998,7 +998,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     for (const a of assets) {
       // Its title, else what kind it is: "Send the post". Never its id.
       const name = a.title.trim() ? quoted(a.title) : `the ${ASSET_KIND_LABEL[a.kind].toLowerCase()}`;
-      if (a.approved && !a.delivered && !(a.published && a.published.hash === a.hash))
+      // An approval in the file that Tract never recorded (a hand edit, an agent, another machine).
+      if (a.outside && !a.delivered) items.push({ id: `copy-${a.id}`, kind: "copy", title: `${name} was approved outside Tract`, sub: "Needs your look: nothing goes out until you approve it here.", ref: { asset: a.id } });
+      else if (a.approved && !a.delivered && !(a.published && a.published.hash === a.hash))
         items.push({ id: `copy-${a.id}`, kind: "copy", title: DELIVERED.has(a.kind) ? `Send ${name}` : `Publish ${name}`, sub: DELIVERED.has(a.kind) ? "Approved" : `Approved · ${a.file ?? "no file chosen"}`, ref: { asset: a.id } });
       else if (a.suggested && !a.suggested.stale) items.push({ id: `copy-${a.id}`, kind: "copy", title: `Read ${agentWord(a.suggested.by)}'s words for ${name}`, sub: a.suggested.why, ref: { asset: a.id } });
     }

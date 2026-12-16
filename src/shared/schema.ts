@@ -313,6 +313,20 @@ alter table agent_runs add column branch text not null default '';
 alter table agent_runs add column ended_at text;
 `;
 
+// Every person's yes Tract recorded (src/truth/yeses.ts): what it was to (copy by its words' hash, a fact,
+// a merge), and where it came from (app, api, terminal; "before" for approvals already in a file when
+// recording began). An approval in the .tract file with no row here doesn't count: the file can be
+// edited by anyone, this can only be written by Tract. `flagged`: it came over the API without the
+// browser's marks, so it may not have been the person. Not in TABLES: the old SQLite schema had none.
+const YESES = `
+create table truth_yeses (id ${ID}, product text not null, kind text not null, target text not null, hash text not null, via text not null, flagged integer not null default 0, at text not null default ${NOW});
+create unique index truth_yeses_once on truth_yeses (product, kind, target, hash);
+create trigger truth_yeses_changed after insert or update or delete on truth_yeses for each statement execute function tract_changed();
+-- Products Tract already knew: the approvals their files hold now are kept once, as "before", the
+-- first time their copy is read. A product registered after this never had an unrecorded yes.
+insert into truth_yeses (product, kind, target, hash, via) select id, 'adopt', '', '', 'before' from products;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -327,4 +341,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 11, name: "communities", sql: COMMUNITIES },
   { version: 12, name: "change asks", sql: CHANGE_ASKS },
   { version: 13, name: "run threads", sql: RUN_THREADS },
+  { version: 14, name: "yeses", sql: YESES },
 ];
