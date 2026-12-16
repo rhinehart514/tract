@@ -24,6 +24,10 @@ export const defaultStorePath = (): string => {
   return join(dirname(db), `${db.split("/").pop()?.replace(/\.db$/, "") || "tract"}.pg`);
 };
 
+// stage0: the last build of Tract trusted, a checkout of main kept beside the data (scripts/stage0.ts).
+// When the code being changed can't start, Tract's tools run this instead (src/mcp/front.ts).
+export const stage0Dir = (): string => process.env.TRACT_STAGE0 ?? join(dirname(defaultSqlitePath()), "stage0");
+
 // `?` placeholders become $1, $2... Quoted text, quoted names, $$ bodies and comments are left alone.
 const converted = new Map<string, string>();
 export const toPg = (sql: string): string => {

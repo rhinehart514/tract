@@ -25,7 +25,9 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { fileURLToPath } from "node:url";
 import type { PGlite, Transaction } from "@electric-sql/pglite";
 import type { Row, Value, WorkspaceStore } from "../core/store.ts";
+import { announce } from "./build.ts";
 import { importSqlite, type ImportReport } from "./import.ts";
+import { MIGRATIONS } from "./schema.ts";
 import { createPGlite, defaultSqlitePath, defaultStorePath, migrate, PARSERS, StoreError, storeExists, toPg } from "./store.ts";
 
 const HERE = fileURLToPath(import.meta.url);
@@ -53,7 +55,11 @@ export interface HostInfo {
   pid: number;
   started: string;
   imported: ImportReport | null;
+  // The newest migration this host's code knows: a host started by older code knows fewer.
+  schema: number;
 }
+
+const SCHEMA = MIGRATIONS.at(-1)?.version ?? 0;
 
 const alive = (pid: number): boolean => {
   try {
@@ -197,7 +203,7 @@ export const host = async (dir: string, o: { sqlite?: string; idleMs?: number } 
     rmSync(lock, { force: true });
     throw e;
   }
-  const info: HostInfo = { dir: resolve(dir), pid: process.pid, started: new Date().toISOString(), imported: imported ?? readReport(dir) };
+  const info: HostInfo = { dir: resolve(dir), pid: process.pid, started: new Date().toISOString(), imported: imported ?? readReport(dir), schema: SCHEMA };
   const drift = sqliteChangedAfter(info.imported);
   if (drift) log(dir, `the old SQLite file was written at ${drift}, after the move: an older Tract may still be running, and those writes aren't in Postgres`);
   const path = socketOf(dir);
@@ -360,6 +366,50 @@ const tryConnect = (path: string): Promise<Socket | null> =>
     s.once("error", () => r(null));
   });
 
+// Only a host's start migrates, and a host lives while any process holds it, which `tract mcp`'s
+// front (src/mcp/front.ts) always does. So a host started by older code than this process's would
+// never learn a migration that landed since: a host that knows fewer migrations is asked to stop,
+// and the next one starts with this code and migrates. Migrations only add (tests/expandcontract.test.ts),
+// so the older processes still connected keep working on the newer schema. False: it was asked to
+// stop, or was closing; connect again.
+const upToDate = (s: Socket, dir: string): Promise<boolean> =>
+  new Promise((r) => {
+    let buf = "";
+    let settled = false;
+    const done = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      s.removeListener("data", onData);
+      r(ok);
+    };
+    const onData = (c: Buffer) => {
+      buf += c.toString("utf8");
+      const nl = buf.indexOf("\n");
+      if (nl === -1) return;
+      let info: HostInfo | undefined;
+      try {
+        info = (JSON.parse(buf.slice(0, nl)) as { info?: HostInfo }).info;
+      } catch {
+        info = undefined;
+      }
+      if (info && (info.schema ?? 0) >= SCHEMA) return done(true);
+      if (info) {
+        log(dir, `host ${info.pid} knows migrations up to ${info.schema ?? "an older one"}; this code needs ${SCHEMA}: asking it to hand over`);
+        // Read only the one answer: what follows is the host hanging up.
+        s.removeListener("data", onData);
+        s.once("close", () => done(false));
+        s.resume();
+        s.write(`${JSON.stringify({ i: 0, op: "stop" })}\n`);
+        return;
+      }
+      s.destroy();
+      done(false);
+    };
+    s.on("data", onData);
+    s.once("close", () => done(false));
+    s.write(`${JSON.stringify({ i: 0, op: "info" })}\n`);
+  });
+
 const lastLog = (dir: string): string => {
   try {
     return readFileSync(logOf(dir), "utf8").trim().split("\n").slice(-3).join("\n");
@@ -438,7 +488,7 @@ export const connectStore = async (dir = defaultStorePath(), o: { sqlite?: strin
       let spawned = 0;
       for (;;) {
         const s = await tryConnect(path);
-        if (s) {
+        if (s && (await upToDate(s, dir))) {
           socket = attach(s);
           return s;
         }
@@ -573,6 +623,7 @@ if (import.meta.main && process.argv.includes("--host")) {
   try {
     const h = await host(dir, { sqlite: defaultSqlitePath() });
     if (!h) process.exit(0);
+    announce("store");
     const stop = () => {
       h.close()
         .catch(() => undefined)

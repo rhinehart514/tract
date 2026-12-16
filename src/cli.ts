@@ -54,6 +54,7 @@
 //   tract store export <file.db>  every row written back into a new SQLite file (a backup, or the way back)
 //   tract digest                  run the background jobs once, then one notification of what waits on you (launchd runs it at 08:30; Mondays it names the week's desire path)
 //   tract digest --on | --off     turn the morning digest on or off
+//   tract promote [--drop]        in a repo: put what a dev build of Tract (`pnpm dev` in Tract's repo) wrote into the real .tract file, or drop it
 //   tract doctor                  check the setup
 
 import { execFile, spawnSync } from "node:child_process";
@@ -67,7 +68,9 @@ import { createGtm, type Gtm } from "./app.ts";
 import { peopleGroups, setPeopleGroup } from "./mcp/scope.ts";
 import { shootWithPlaywright, type Shoot } from "./signal/shots.ts";
 import { createAgentRunner } from "./canvas/runner.ts";
+import { startFront } from "./mcp/front.ts";
 import { mcpToolNames, mcpToolShapes, startMcp } from "./mcp/server.ts";
+import { announce } from "./shared/build.ts";
 import { pathsView, tracesView } from "./mcp/traces.ts";
 import { desirePaths, type PathRun, type PathsRead } from "./core/paths.ts";
 import { compressPath, duration } from "./core/traces.ts";
@@ -75,7 +78,7 @@ import { startServer } from "./server/http.ts";
 import { appUrl, boardLink, ensureApp, nodeLauncher, serverLog, tractAt } from "./server/launch.ts";
 import { digestAtStart, digestInstalled, digestLog, digestSummary, installDigest, jobsLine, lastDigest, logDigest, notify, PATHS_DAY, readSeen, uninstallDigest, weeklyPaths, writeSeen } from "./digest.ts";
 import { morningCheck, seenOf, type BranchTally } from "./core/morning.ts";
-import { defaultSqlitePath, defaultStorePath, memoryStore } from "./shared/store.ts";
+import { defaultSqlitePath, defaultStorePath, memoryStore, stage0Dir } from "./shared/store.ts";
 import { connectStore, hostInfo, importReportOf, sqliteChangedAfter } from "./shared/storehost.ts";
 import { exportSqlite } from "./shared/import.ts";
 import { eventBus } from "./shared/events.ts";
@@ -86,7 +89,7 @@ import { localDay, shortDay, sinceLine } from "./core/dates.ts";
 import { BADGE_FILE, PAGE_FILE, proofBadge, proofLine, proofPage } from "./core/proof.ts";
 import { checkStartable, expandHome, hookInstalled, installHook, MARKETING_NOTES, marketingNotes, startRepo } from "./truth/start.ts";
 import { CODEX_PROJECT, configureDriver, driverMissing, MCP_FILE, teammateCommand, TEAMMATE_DRIVER, writeAttributes, writeProjectMcp } from "./truth/team.ts";
-import { findTract, mergeTractTexts, peopleInFile } from "./truth/files.ts";
+import { findTract, mergeTractTexts, peopleInFile, promoteDevCopy } from "./truth/files.ts";
 import { peopleFindingLine } from "./core/peopledata.ts";
 import { movedTo, phraseLine, type WebProof } from "./truth/anchors.ts";
 import { pageExcerpt, readPageNow } from "./signal/previews.ts";
@@ -558,15 +561,21 @@ switch (cmd) {
       if (!args.includes("--no-open")) openWindow(appUrl(port));
       process.exit(0);
     }
+    // A dev build (`pnpm dev`) restarts on every save, beside the Tract you use on the same store: it
+    // runs no agents and leaves that one's alone.
+    const dev = process.env.TRACT_DEV === "1";
     // Only this server runs agents, so anything still marked running lost its agent when it last stopped.
-    await g.requests.recover();
-    await g.changes.recover();
+    if (!dev) {
+      await g.requests.recover();
+      await g.changes.recover();
+    }
     // TRACT_CLAUDE names the Claude Code binary (a path, or a name that does not exist to run without an agent).
-    const runner = createAgentRunner(g.requests, g.connectors, { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, { bin: process.env.TRACT_CLAUDE ?? "claude", budget: g.budget });
+    const runner = dev ? null : createAgentRunner(g.requests, g.connectors, { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, { bin: process.env.TRACT_CLAUDE ?? "claude", budget: g.budget });
     const url = await startServer(g, port, runner).catch((e: unknown) =>
       fail((e as NodeJS.ErrnoException).code === "EADDRINUSE" ? `Port ${port} is taken by another program. Run Tract on a free one: TRACT_PORT=${port === 4317 ? 4318 : port + 1} tract` : `The board couldn't start on port ${port}: ${e instanceof Error ? e.message : String(e)}`),
     );
     out(`Tract is running at ${url}  (data: ${g.store.where})`);
+    announce("app");
     // Keep the portfolio's rows worked out (src/home.ts): now, and again through the day, so the home
     // opens at once, even on the first look of a new day.
     const warm = () => void g.home().catch(() => undefined);
@@ -574,7 +583,7 @@ switch (cmd) {
     setInterval(warm, 15 * 60_000).unref();
     const host = await hostInfo();
     if (host?.imported && host.imported.at >= host.started) out(`Moved your data from ${host.imported.from} into Postgres. That file is untouched: it's your backup.`);
-    out(runner ? "Claude Code answers requests from the board." : "Claude Code not found: requests wait for an agent connected with `tract mcp`.");
+    out(runner ? "Claude Code answers requests from the board." : dev ? "Dev build: it writes a dev copy of each .tract file (`tract promote` puts it in the real one), and requests from the board wait for the Tract you use." : "Claude Code not found: requests wait for an agent connected with `tract mcp`.");
     // While it runs, results come back once a day for products with a granted tool (TRACT_PULLS=off stops it).
     if (runner && process.env.TRACT_PULLS !== "off")
       startResultsSchedule(g, runner, {
@@ -944,6 +953,13 @@ switch (cmd) {
     break;
   }
   case "mcp": {
+    // From the source checkout, the agent talks to a front that reloads the tools when the code
+    // changes (src/mcp/front.ts); the worker it starts is this same command. TRACT_RELOAD=off: no front.
+    if (import.meta.url.endsWith(".ts") && process.env.TRACT_MCP_WORKER !== "1" && process.env.TRACT_RELOAD !== "off") {
+      startFront({ source: ROOT.replace(/\/$/, ""), stage0: stage0Dir() });
+      break;
+    }
+    announce("tools");
     // A clone whose .gitattributes asks for the merge rule gets it set up here, the first time its agent runs Tract.
     if (driverMissing(cwd)) {
       const bin = driverBin();
@@ -1542,6 +1558,13 @@ switch (cmd) {
     await store.close();
     break;
   }
+  case "promote": {
+    // What a dev build wrote went to a copy beside the store (src/truth/files.ts): it reaches the real file only here.
+    const p = await attempt(() => promoteDevCopy(findTract(cwd), args.includes("--drop")));
+    if (p.did === "conflict") fail(`The dev copy and ${p.file} both changed: ${p.why}. Settle it in one of them, then promote again.`);
+    out(p.did === "nothing" ? "No dev build wrote to this product's .tract file." : p.did === "dropped" ? `Dropped what the dev build wrote. ${p.file} is as it was.` : `Put what the dev build wrote into ${p.file}.`);
+    break;
+  }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, start, guard, init, open, status, digest, check, ci, watch, hooks, proof, facts, build, change, changes, context, mcp, connect, register, channels, outcomes, results, people, said, branches, merge, share, budget, subjects, traces, paths, store, doctor.`);
+    fail(`Unknown command "${cmd}". Try: setup, start, guard, init, open, status, digest, check, ci, watch, hooks, proof, facts, build, change, changes, context, mcp, connect, register, channels, outcomes, results, people, said, branches, merge, share, budget, subjects, traces, paths, store, promote, doctor.`);
 }

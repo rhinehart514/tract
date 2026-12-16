@@ -28,6 +28,7 @@ import { ProductView } from "@/views/ProductView";
 import { ProductViewSkeleton } from "@/views/board/parts";
 import { StartView } from "@/views/StartView";
 import { Recovery } from "@/views/Recovery";
+import { BuildNotice } from "@/views/BuildNotice";
 
 // Settings opens rarely: it loads when it opens.
 const SettingsView = lazy(() => import("@/views/SettingsView").then((m) => ({ default: m.SettingsView })));
@@ -272,6 +273,7 @@ export function App() {
           )}
         </Sheet>
       )}
+      <BuildNotice />
       <Toaster />
     </div>
   );
