@@ -49,6 +49,8 @@ export const startFront = (o: FrontOptions): { close: () => void } => {
   let current: Worker | null = null;
   // The agent's initialize, replayed to each new worker.
   let hello: Message | null = null;
+  // Whether the agent has had its answer to initialize; a broken first worker's error isn't one.
+  let answered = false;
   let initialized = false;
   let toolsHash = "";
   // Calls that arrived while no worker was ready.
@@ -129,15 +131,28 @@ export const startFront = (o: FrontOptions): { close: () => void } => {
       owners.delete(m.id);
       if (asked.get(m.id) === "tools/list" && !(m.result as { nextCursor?: string } | undefined)?.nextCursor) toolsHash = hashOf(m);
       asked.delete(m.id);
-      // The front says the tools can change, because now they can.
-      if (hello && m.id === hello.id && m.result && typeof m.result === "object") {
-        const r = m.result as { capabilities?: { tools?: Record<string, unknown> } };
-        r.capabilities = { ...r.capabilities, tools: { ...r.capabilities?.tools, listChanged: true } };
+      if (hello && m.id === hello.id) {
+        // The first worker can't even say hello: the code is broken, so the agent gets stage0's
+        // answer instead of this error (swap, after the worker stops).
+        if (m.error && !answered && w === current) {
+          log(`the tools in ${w.source} couldn't start: ${JSON.stringify(m.error)}`);
+          w.child.kill();
+          return;
+        }
+        answered = true;
+        canChange(m);
       }
       // An old worker with nothing left to finish stops.
       if (w !== current && !w.pending.size) w.child.kill();
     }
     write(JSON.stringify(m));
+  };
+
+  // The front says the tools can change, because now they can.
+  const canChange = (m: Message) => {
+    if (!m.result || typeof m.result !== "object") return;
+    const r = m.result as { capabilities?: { tools?: Record<string, unknown> } };
+    r.capabilities = { ...r.capabilities, tools: { ...r.capabilities?.tools, listChanged: true } };
   };
 
   const hashOf = (m: Message): string => createHash("sha256").update(JSON.stringify(m.result ?? m.error ?? null)).digest("hex");
@@ -151,7 +166,13 @@ export const startFront = (o: FrontOptions): { close: () => void } => {
       return "";
     }
     const r = await ask(w, "initialize", hello.params);
-    if (r.error) throw new Error("it refused to start");
+    if (r.error) throw new Error(`it refused to start: ${JSON.stringify(r.error)}`);
+    // The agent is still waiting on its own hello (the worker it went to was broken): this is its answer.
+    if (!answered) {
+      answered = true;
+      canChange(r);
+      write(JSON.stringify({ ...r, id: hello.id }));
+    }
     if (initialized) send(w, { jsonrpc: "2.0", method: "notifications/initialized" });
     return hashOf(await ask(w, "tools/list"));
   };
@@ -188,6 +209,10 @@ export const startFront = (o: FrontOptions): { close: () => void } => {
         }
       }
       // Nothing could start: the calls waiting get an answer instead of hanging.
+      if (!current && hello && !answered) {
+        answered = true;
+        write(JSON.stringify({ jsonrpc: "2.0", id: hello.id, error: { code: -32603, message: "Tract's tools couldn't start, and there's no stage0 to run instead (pnpm stage0 in Tract's repo makes one)." } }));
+      }
       if (!current)
         for (const m of queue.splice(0)) if (m.id !== undefined && m.method) write(JSON.stringify({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Tract's tools couldn't start. They try again when the code changes." } }));
     })().finally(() => {

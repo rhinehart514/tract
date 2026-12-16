@@ -144,7 +144,7 @@ restart:
   Ports: `TRACT_PORT` (4327) and `TRACT_WEB_PORT` (5173), one pair per worktree.
 - **`tract mcp` from a checkout is a front** (`src/mcp/front.ts`) that stays up and passes calls to a worker.
   A save under `src/` starts a new worker; once it answers, it takes over, the old one finishes its calls,
-  and the agent gets `notifications/tools/list_changed`. A worker restart loses only which run each product
+  and the agent gets `notifications/tools/list_changed`. Claude Code (2.1.348) then finds a new tool mid-session; a tool it already loaded keeps its old description until the session restarts. A worker restart loses only which run each product
   was on; the next write joins the thread's recent run. `TRACT_RELOAD=off` turns the front off.
 - **stage0** (`pnpm stage0 [ref]`, origin/main by default) is a checkout kept beside Tract's data. When the
   code can't start, the front runs stage0's tools until the code changes again.

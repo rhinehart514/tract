@@ -33,7 +33,8 @@ process.stdin.on("data", (c) => {
     if (!line.trim()) continue;
     const m = JSON.parse(line);
     const reply = (result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }) + "\\n");
-    if (m.method === "initialize") reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "stand-in", version: "1" } });
+    if (m.method === "initialize" && existsSync(root + "src/no-hello")) process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal server error" } }) + "\\n");
+    else if (m.method === "initialize") reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "stand-in", version: "1" } });
     else if (m.method === "ping") reply({});
     else if (m.method === "tools/list") reply({ tools });
     else if (m.method === "tools/call") setTimeout(() => reply({ content: [{ type: "text", text: "served by " + tools[0].name } ] }), m.params.name === "slow" ? 600 : 0);
@@ -132,6 +133,17 @@ describe("tract mcp's front", () => {
     writeFileSync(join(src, "src", "tools.json"), JSON.stringify([{ name: "fixed", inputSchema: { type: "object" } }]));
     await f.wait(() => f.changes() === 1);
     expect(await f.names()).toEqual(["fixed"]);
+  });
+
+  it("answers the agent's hello from stage0 when the code starts but can't say hello", async () => {
+    const src = checkout(["mine"]);
+    writeFileSync(join(src, "src", "no-hello"), "");
+    const stage0 = checkout(["trusted"]);
+    const f = front(src, stage0);
+    const hello = await f.start();
+    expect(hello.error).toBeUndefined();
+    expect(hello.result?.capabilities?.tools?.listChanged).toBe(true);
+    expect(await f.names()).toEqual(["trusted"]);
   });
 
   it("runs stage0 when the code can't start at all, until it's fixed", async () => {
