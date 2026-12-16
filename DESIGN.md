@@ -15,8 +15,8 @@ and three statuses. It replaced the near-black libraries.dev look on 2026-12-04.
 
 ## Brand and the canvas
 
-- **Mark:** a white card on the gray canvas carrying a branch off main that ends in the selection blue (a bet still open). It is the Mac app's icon (`app/Tract.icns`, made from `design/images/brand/app-icon.png`). The wordmark is "Tract" in Geist 600, tight.
-- **`design/tract.pen`** (pen.dev) mirrors the shipped app: **System** holds the brand, every token with its job, and each gallery section (`#/dev`) imported as editable layers; **Surfaces** holds the real screens imported from the running app. Re-import from the app when a surface changes; don't design new looks there that the code doesn't have.
+- **Mark:** a white card on the gray canvas carrying a branch off main that ends in the selection blue (a bet still open). It is the Mac app's icon (`app/Tract.icns`) and the page's icon (`web/public/favicon.png`), both made from `design/images/brand/app-icon.png`. The wordmark is "Tract" in Geist 600, tight.
+- **Lead: canvas** (Jacob, 2026-12-16: "Make this align with Canvas"). `design/tract.pen` is the spec for what people see; code changes to match it, and states the canvas doesn't show get drawn there. **System** holds the brand, every token with its job, and each gallery section (`#/dev`) as editable layers; **Surfaces** holds every screen: home, settings, start, the board in Map, Flow, Tree, List and Branches, a card open and in full, Activity, what needs a look, a section's sheet, and the phone. Measure a page against its frame with the canvas-align skill before calling it aligned.
 
 ## Tokens (`web/src/styles.css`, the only place colors live)
 
