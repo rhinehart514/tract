@@ -78,7 +78,8 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     const schema = config.inputSchema;
     const product: unknown = schema instanceof z.ZodObject ? schema.shape.product : undefined;
     const named = schema instanceof z.ZodObject && product instanceof z.ZodString;
-    const input = named ? schema.safeExtend({ product: product.optional().describe(product.description ?? "Defaults to this repo's product.") }) : schema;
+    // The server's instructions say once that it defaults; 43 copies of that line cost every agent turn.
+    const input = named ? schema.safeExtend({ product: product.description ? product.optional().describe(product.description) : product.optional() }) : schema;
     // Reads say so, so harnesses run them without asking (get_checks loads the product's pages).
     const annotations = config.annotations ?? (/^(get|list)_/.test(name) ? { readOnlyHint: true, idempotentHint: true, openWorldHint: name === "get_checks" } : undefined);
     const fill = named ? async (args: { product?: string }, ...rest: unknown[]) => handler({ ...args, product: await productOf(args.product) }, ...rest) : handler;
@@ -875,7 +876,32 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
   );
 
   if (o.log) logCalls(server, o.log, () => people.bound());
+  trimToolList(server);
   return server;
+};
+
+// The tool list is read into every turn of every agent (about 24k tokens on 2026-12-16), so what
+// says nothing goes: each schema's $schema line and integer bounds that only restate JavaScript's.
+type ListHandler = (req: unknown, extra: unknown) => Promise<{ tools: { inputSchema?: unknown }[] }>;
+const lean = (v: unknown): unknown => {
+  if (Array.isArray(v)) return v.map(lean);
+  if (!v || typeof v !== "object") return v;
+  const out: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(v)) {
+    if (k === "$schema") continue;
+    if ((k === "minimum" || k === "maximum") && Math.abs(Number(x)) === Number.MAX_SAFE_INTEGER) continue;
+    out[k] = lean(x);
+  }
+  return out;
+};
+const trimToolList = (server: McpServer): void => {
+  const handlers = (server.server as unknown as { _requestHandlers: Map<string, ListHandler> })._requestHandlers;
+  const list = handlers.get("tools/list");
+  if (!list) return;
+  handlers.set("tools/list", async (req, extra) => {
+    const r = await list(req, extra);
+    return { ...r, tools: r.tools.map((t) => ({ ...t, inputSchema: lean(t.inputSchema) })) };
+  });
 };
 
 // Every call, as the harness saw it (src/mcp/usage.ts). It wraps the server's tools/call answer,
