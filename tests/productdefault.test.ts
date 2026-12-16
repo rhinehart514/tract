@@ -72,3 +72,25 @@ describe("the product an agent means", () => {
     expect(t.suggest_asset?.annotations?.readOnlyHint).toBeUndefined();
   });
 });
+
+describe("a fork's new buyers stay on the fork", () => {
+  it("an audience card drawn on a fork doesn't join main's buyers", async () => {
+    const t = tools(gtm);
+    const run = async (name: string, args: Record<string, unknown>) => {
+      const tool = t[name];
+      if (!tool) throw new Error(`no tool ${name}`);
+      return (await tool.handler(tool.inputSchema.parse(args), {})).content[0]?.text ?? "";
+    };
+    const mainBuyers = async () => {
+      const o = JSON.parse(await run("get_offer", {})) as { gtms: { id: string; audiences: { id: string }[] }[] };
+      return Object.fromEntries(o.gtms.map((g) => [g.id, g.audiences.map((a) => a.id)]));
+    };
+    const before = (await mainBuyers()).main ?? [];
+    await run("fork_gtm", { name: "Agencies" });
+    await run("propose_architecture", { description: "Try agencies", architecture: { nodes: [{ id: "fork-only-buyers", kind: "audience", label: "Heads of two-person game studios", status: "idea", at: ["100", "180"] }], edges: [] } });
+    const after = await mainBuyers();
+    expect(after.main).toEqual(before);
+    expect(after.agencies).toContain("fork-only-buyers");
+    expect(after.main).not.toContain("fork-only-buyers");
+  });
+});
