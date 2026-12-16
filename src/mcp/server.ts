@@ -31,7 +31,7 @@ import { peopleScope } from "./scope.ts";
 import { registerThinkTools } from "./think.ts";
 import { threadFromEnv, threadLabel } from "./thread.ts";
 import { HOLD_MS } from "../canvas/activity.ts";
-import { argKeys, errorCode, registerTraceTools } from "./traces.ts";
+import { argKeys, errorCode, registerTraceTools, toolShapes, type ToolShape } from "./traces.ts";
 
 // What get_architecture can return in full; by default the latest few of each.
 const ARCH_DETAIL = ["results", "requests", "history"] as const;
@@ -886,6 +886,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
 // Every tool's name, as an agent sees them.
 const toolNames = (server: McpServer): string[] => Object.keys((server as unknown as { _registeredTools: Record<string, unknown> })._registeredTools);
 export const mcpToolNames = (gtm: Gtm): string[] => toolNames(buildServer(gtm));
+export const mcpToolShapes = (gtm: Gtm): ToolShape[] => toolShapes(buildServer(gtm));
 
 export const startMcp = (gtm: Gtm): void => {
   serveStdio(() => buildServer(gtm, { product: process.env.TRACT_PRODUCT, cwd: process.cwd(), thread: threadFromEnv(process.env) }));

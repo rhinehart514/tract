@@ -5,6 +5,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
+import { desirePaths, type PathsRead } from "../core/paths.ts";
 import { compressPath, summarize, type TraceRun } from "../core/traces.ts";
 import { GtmError } from "../shared/errors.ts";
 import { threadLabel } from "./thread.ts";
@@ -56,6 +57,39 @@ export const tracesView = async (gtm: Gtm, tools: string[], o: { product?: strin
   };
 };
 
+// Every tool's name and the names of the arguments it takes, from its input schema: an argument an
+// agent passed that isn't one of them is a guess the paving can name.
+export interface ToolShape {
+  name: string;
+  args?: string[];
+}
+export const toolShapes = (server: McpServer): ToolShape[] =>
+  Object.entries((server as unknown as { _registeredTools: Record<string, { inputSchema?: { shape?: Record<string, unknown> } }> })._registeredTools).map(([name, t]) => {
+    const shape = t.inputSchema?.shape;
+    return shape && typeof shape === "object" ? { name, args: Object.keys(shape).sort() } : { name };
+  });
+
+// The desire paths over the last `days` days, the same for get_desire_paths, `tract paths` and the digest.
+export const pathsView = async (gtm: Gtm, tools: ToolShape[], o: { product?: string; days?: number; now?: number } = {}): Promise<PathsRead> => {
+  const days = o.days ?? 7;
+  const runs = await gtm.traces.runs({ product: o.product, limit: SUMMARY_RUNS });
+  return desirePaths(runs, tools, { since: new Date((o.now ?? Date.now()) - days * 86_400_000).toISOString() });
+};
+
+const PathOut = z.object({
+  kind: z.enum(["long_way", "misfit", "workaround", "leaned_on", "unfinished"]),
+  tools: z.array(z.string()),
+  doing: z.string(),
+  n: z.number().int(),
+  runs: z.number().int(),
+  seenIn: z.array(z.string()),
+  paths: z.array(z.string()),
+  pave: z.string(),
+  check: z.string(),
+  score: z.number(),
+});
+const PathsOut = z.object({ since: z.string().nullable(), runs: z.number().int(), steps: z.number().int(), candidates: z.array(PathOut), pick: PathOut.nullable(), unused: z.array(z.string()) });
+
 export const registerTraceTools = (server: McpServer, gtm: Gtm, tools: () => string[]): void => {
   server.registerTool(
     "get_traces",
@@ -69,6 +103,21 @@ export const registerTraceTools = (server: McpServer, gtm: Gtm, tools: () => str
     },
     async ({ product, run, limit }) => {
       const v = await tracesView(gtm, tools(), { product, run, limit });
+      return { content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }], structuredContent: v };
+    },
+  );
+  server.registerTool(
+    "get_desire_paths",
+    {
+      title: "Desire paths",
+      description:
+        "What agents did through Tract's tools that no one tool supports, read from the traces of the last `days` days (default 7): the same tools called one after another in several runs (the long way), a tool failing the same way again and again and the argument names agents guessed (a misfit), a tool called right after another failed (a workaround), one tool called many times a run (leaned on), and runs that stopped after the same tool. Each candidate has how often, the runs it was seen in, a path as agents walked it, a paving proposal in plain words (a new argument, a description fix, a merged step) and the `pnpm runs` check that would prove it helped. pick is the one to propose. Read-only: it changes nothing; a person or an agent in a run decides whether to pave it.",
+      inputSchema: z.object({ product: z.string().optional(), days: z.number().int().min(1).max(90).default(7) }),
+      outputSchema: PathsOut,
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ product, days }) => {
+      const v = await pathsView(gtm, toolShapes(server), { product, days });
       return { content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }], structuredContent: v };
     },
   );

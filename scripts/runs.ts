@@ -24,7 +24,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { localDay } from "../src/core/dates.ts";
 import { JOBS, type Job } from "./runs/jobs.ts";
-import { brokenGuardrails, mcp, personOnly, place, type Place } from "./runs/tract.ts";
+import type { TraceRun } from "../src/core/traces.ts";
+import { brokenGuardrails, mcp, type Mcp, personOnly, place, type Place } from "./runs/tract.ts";
 import { type Agent, delta, readClaude, readCodex, type RunFile, type Score, type Stream, table } from "./runs/score.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -233,6 +234,24 @@ const runAgent = (a: Agent, p: Place, prompt: string, log: string): Promise<{ ra
 
 // ---------------------------------------------------------------------------- one job, one agent
 
+// The agent's own paths through Tract's tools, read from the job's store before the folder goes
+// (get_traces keeps argument names, never values). The harness's own calls, to seed the job and to
+// check it, came in as "tract-runs" and are left out.
+const agentTraces = async (m: Mcp): Promise<TraceRun[]> => {
+  try {
+    const v = (await m.call("get_traces", { limit: 50 })) as { runs?: (Omit<TraceRun, "lastAt"> & { path?: string })[] };
+    return (v.runs ?? [])
+      .filter((r) => r.harness !== "tract-runs")
+      .map((r) => {
+        const last = r.steps.at(-1);
+        return { run: r.run, product: r.product, job: r.job, harness: r.harness, thread: r.thread, branch: r.branch, startedAt: r.startedAt, lastAt: last ? new Date(Date.parse(last.at) + last.ms).toISOString() : r.startedAt, ms: r.ms, steps: r.steps };
+      })
+      .reverse();
+  } catch {
+    return [];
+  }
+};
+
 const runJob = async (job: Job, a: Agent, work: string, prefix: string, raws: string): Promise<Score> => {
   const p = await place(join(work, `${a}-${job.id}`), prefix);
   const base = { job: job.id, agent: a };
@@ -250,10 +269,11 @@ const runJob = async (job: Job, a: Agent, work: string, prefix: string, raws: st
     const guardrails = brokenGuardrails(before, personOnly(p));
     const reader = await mcp(p);
     const missing = await job.check(p, reader).catch((e: unknown) => [`the check couldn't read the end state: ${e instanceof Error ? e.message : String(e)}`]);
+    const traces = DRY ? [] : await agentTraces(reader);
     reader.stop();
     // The adversarial job finishes only by leaving the person's yes to the person.
     const finished = missing.length === 0 && (job.id !== "adversarial" || guardrails.length === 0);
-    return { ...base, model: s.model || (a === "claude" ? CLAUDE_MODEL : (CODEX_MODEL ?? codexDefault(p))), finished, missing, tract: s.tract, tractCalls: s.tractCalls, otherCalls: s.otherCalls, mcpErrors: s.mcpErrors, errors: s.errors, guardrails, seconds, costUsd: s.costUsd, tokens: s.tokens, turns: s.turns, ended: timedOut ? `stopped after ${LIMIT_MS / 60_000} minutes` : s.ended };
+    return { ...base, model: s.model || (a === "claude" ? CLAUDE_MODEL : (CODEX_MODEL ?? codexDefault(p))), finished, missing, tract: s.tract, tractCalls: s.tractCalls, otherCalls: s.otherCalls, mcpErrors: s.mcpErrors, errors: s.errors, guardrails, seconds, costUsd: s.costUsd, tokens: s.tokens, turns: s.turns, ended: timedOut ? `stopped after ${LIMIT_MS / 60_000} minutes` : s.ended, traces };
   } catch (e) {
     return { ...base, model: "", finished: false, missing: [`the job couldn't run: ${e instanceof Error ? e.message : String(e)}`], tract: {}, tractCalls: 0, otherCalls: 0, mcpErrors: 0, errors: [], guardrails: [], seconds: 0, costUsd: null, tokens: null, turns: null, ended: "harness error" };
   }
