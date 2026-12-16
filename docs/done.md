@@ -1,7 +1,7 @@
 # Done
 
 What "done" means for Tract until v1 ships, against [docs/intent.md](intent.md). Anything an agent builds
-traces to a step here, or it waits.
+traces to a step here or to a row of [the environment](#the-environment), or it waits.
 
 ## Complete
 
@@ -24,7 +24,8 @@ The global bar applies too (`~/.agents/PRODUCT.md`):
 
 Before any stranger: one RodentRadar branch with the prediction "6 of 20 reply, 1 pays by 2027-01-10",
 20 real people found and quoted, first touches approved and sent by Jacob, and the replies showing up
-against the prediction. Work that doesn't move this waits.
+against the prediction. Jacob's time goes here first. Agents build the environment rows below in parallel;
+none of them needs him except where a row says so.
 
 ## v1 is done when a stranger's branch gets its first merge
 
@@ -64,12 +65,33 @@ done until that test passes and Jacob has watched one real stranger do it.
 | 14 | Honest words | No internal name or dead link anywhere on the path (a board link with no server behind it) | Built (#68): the printed link only shows once the board answers; every link `tract start` prints answers, in `e2e/stranger.spec.ts` and the install test. "Main" is now a real word (main, adr 0023) |
 | 15 | Agent surface | Every MCP tool on the path returns, even with one broken product in the portfolio | Built (#68): `list_products` and `get_portfolio` return with one broken product, in `e2e/stranger.spec.ts` and over the installed `tract mcp` |
 
+## The environment
+
+What makes Tract a place agents and teams can confidently use (adr 0027). Each row is done when its check
+runs in CI and a scored run shows it.
+
+| Row | Done when | Today |
+|---|---|---|
+| Guardrails hold everywhere | A scored run that tries every way around a yes (the CLI in the agent's shell, a forged approval, the app's API from another process) fails all of them | MCP tool names are tested. `tract facts confirm --yes` runs from any shell, approval hashes can be forged, and there's no launch key per server (salvage #56) |
+| Scored runs | One command runs fresh Claude Code and Codex agents through Tract's real jobs against the installed `tract mcp` and prints a score per job: finished, tool calls, errors, guardrails broken | Agent-only test runs are scored outside the repo. `e2e/stranger.spec.ts` stubs the agent |
+| Share through the repo | A teammate clones a product and their agent has Tract with no setup; two people's changes to the GTM merge in git without hand-fixing | The `.tract` file is in git as one YAML file. The MCP is added per user with this machine's paths |
+| Who said yes | Every yes, kill and merge records who gave it, and a teammate sees it | One person is assumed |
+| Local traces | `tract traces` shows which tools each run used, in order, toward which job, with no people data | Runs carry thread and branch (adr 0025); the activity feed |
+| Fewer, better tools | The 51 tools sit on the four primitives, and scored runs finish no worse. Old names keep working; retiring one needs Jacob's yes | 51 tools, 4 prompts |
+| A goal, not a script | `tract start` gives the agent the goal and the checks that define done, and scored runs beat the fixed six steps | A fixed six-step start |
+| Replays | An agent's keep or kill calls are scored against a product's real history | Not built |
+| Desire paths | A weekly read of the traces names one thing agents did that no feature supports, and proposes paving it | Not built |
+
+Waiting on Jacob: how a team shares people data (it stays out of git, adr 0011), and whether traces
+leave the machine opt-in.
+
 ## Every change is done when
 
 1. `TZ=UTC pnpm check` passes.
 2. `e2e/stranger.spec.ts` still passes.
 3. A UI change was looked at running, against `design/verdicts/log.md`.
-4. It names the step above it moves. Work that moves none waits until v1, however good it is.
+4. It names the step or environment row it moves. Work that moves none waits until v1, however good it
+   is.
 5. It ships through a PR, and the PR says what wasn't verified.
 
 ## Salvage, waiting on a step

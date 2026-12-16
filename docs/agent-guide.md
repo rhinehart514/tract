@@ -20,7 +20,7 @@ live, how to see a change running, and the traps earlier sessions fell into.
 - **Built for a studio of many products**, one founder ([adr 0015](adr/0015-studio-first.md)). Its own go-to-market is
   in `tract.tract`. Don't edit that file by hand; change it through the tract MCP.
 
-For the longer story read, in order: [intent.md](intent.md) (what Tract is: git for your market) and
+For the longer story read, in order: [intent.md](intent.md) (what Tract is: an agent environment whose first job is git for your market) and
 [done.md](done.md) (what v1 needs, step by step), [README](../README.md), [architecture.md](architecture.md) (where
 it's going), [product-map.md](product-map.md) (the sections and their status), then
 [exploration.md](exploration.md) before proposing what Tract should become.
