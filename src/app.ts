@@ -67,6 +67,7 @@ import { askThemes, buildOf, peopleCount, shippedDrafts, themeKey, type AskChain
 const LIMIT_IDS = new Set(Object.values(INDEX).flatMap((r) => r.limits.map((l) => l.id)));
 import { ClaimChange } from "./truth/index.ts";
 import { createActivity, type Activity } from "./canvas/activity.ts";
+import { createTraces, type Traces } from "./canvas/traces.ts";
 import { createBudget, type Budget } from "./canvas/budget.ts";
 import { createLinkCheck, runChecks } from "./canvas/gtmchecks.ts";
 import type { ArchNode, Architecture, Check, GtmChecks, Offer, Signal } from "./core/types.ts";
@@ -131,6 +132,8 @@ export interface Gtm {
   results(product: string, o?: { ref?: string }): Promise<{ outcomes: Outcome[]; byAsset: Record<string, Totals>; bet: (BetCount & { says: string }) | null }>;
 
   activity: Activity;
+  // Each tool call an agent made over tract mcp, read back as the path each run walked (src/canvas/traces.ts).
+  traces: Traces;
 
   logRun(product: string, agent: string, inputs: string[], outputs: string[]): Promise<void>;
   // The board as it is now, compared with the last one seen: what changed goes in the feed.
@@ -266,6 +269,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   const connectors = createConnectors(db, discover);
   const board = createBoard((p) => truth.fileOf(p));
   const activity = createActivity(db);
+  const traces = createTraces(db);
   const links = createLinkCheck();
   const gh = pages.gh ?? runCommand;
   const changes = createCodeChanges(db, requests, {
@@ -1503,6 +1507,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   return {
     store: db,
     activity,
+    traces,
     changes,
     proveFacts: (product, runner, o) => proveFacts(proving, runner, product, o),
     async observe(product, who, o = {}) {
@@ -1788,6 +1793,10 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const e = await rows.one(p, today);
       return { row: e.row, source: e.source, summary: { id: p.id, name: p.name, dir: p.dir, ...e.summary } };
     },
-    close: () => db.close(),
+    // Steps of traces still being written land before the store closes.
+    close: async () => {
+      await traces.flush();
+      await db.close();
+    },
   };
 };

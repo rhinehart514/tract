@@ -39,3 +39,7 @@ A larger block that shows one block as it really is: its page, its numbers over 
 A labeled region of the board around blocks someone is working on together.
 _Avoid_: move, campaign, group
 
+
+**Trace**:
+The path an agent walked through Tract's tools in one run: each call in order, how long it took, its error's code when it failed, and the names of the arguments it passed, never their values. Kept on this machine for 90 days. A **step** is one call.
+_Avoid_: log, telemetry
