@@ -77,7 +77,7 @@ runs in CI and a scored run shows it.
 | Share through the repo | A teammate clones a product and their agent has Tract with no setup; two people's changes to the GTM merge in git without hand-fixing | The `.tract` file is in git as one YAML file. The MCP is added per user with this machine's paths |
 | Who said yes | Every yes, kill and merge records who gave it, and a teammate sees it | One person is assumed |
 | Local traces | `tract traces` shows which tools each run used, in order, toward which job, with no people data | Runs carry thread and branch (adr 0025); the activity feed |
-| Fewer, better tools | The 51 tools sit on the four primitives, and scored runs finish no worse. Old names keep working; retiring one needs Jacob's yes | 51 tools, 4 prompts |
+| Fewer, better tools | The 51 tools sit on the four primitives, and scored runs finish no worse. Old names keep working; retiring one needs Jacob's yes | 52 tools and 4 prompts, each tool on a primitive (its title, MCP annotations, and the server instructions as a map from jobs to tools); scored runs before and after in `runs/`. Retiring `get_coherence_alerts`, `propose_fact_change` and `fork_gtm` (each says what supersedes it) waits on Jacob |
 | A goal, not a script | `tract start` gives the agent the goal and the checks that define done, and scored runs beat the fixed six steps | A fixed six-step start |
 | Replays | An agent's keep or kill calls are scored against a product's real history | Not built |
 | Desire paths | A weekly read of the traces names one thing agents did that no feature supports, and proposes paving it | Not built |
