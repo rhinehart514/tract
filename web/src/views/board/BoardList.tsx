@@ -96,7 +96,7 @@ export function BoardList({
         {group("Ideas", ideas, "ring-1 ring-dashed ring-muted-foreground/50")}
         {!think && group("Being built", building, "bg-warning")}
         {!think && group("Live", live, "bg-success")}
-        {!notes.length && !ideas.length && !comments.length && (think || (!building.length && !live.length)) && <p className="px-3 text-sm text-muted-foreground">Nothing here yet. Press N on the Map to leave a note, or ask Claude to think with you.</p>}
+        {!notes.length && !ideas.length && !comments.length && (think || (!building.length && !live.length)) && <p className="px-3 text-sm text-muted-foreground">Nothing here yet. Press N on the Board to leave a note, or ask Claude to think with you.</p>}
       </div>
     </div>
   );

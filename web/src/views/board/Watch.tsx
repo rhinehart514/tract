@@ -28,14 +28,14 @@ const time = (iso: string) => new Date(iso.includes("T") ? iso : `${iso.replace(
 // counted on its own so its number is the one the Inbox (and the product menu, and the home) shows.
 // It opens right under itself, a short read, not a sheet.
 export const lookWords = (waiting: number, checks: number): string =>
-  waiting && checks ? `${waiting} waiting · ${plural(checks, "check")}` : waiting ? `${waiting} waiting on you` : checks ? `${plural(checks, "check")} to look at` : "All clear";
+  waiting && checks ? `${waiting} waiting on you · ${plural(checks, "check")}` : waiting ? `${waiting} waiting on you` : checks ? `${plural(checks, "check")} to look at` : "All clear";
 
-// The pill's name for screen readers: its visible words, after "To look at:", and how many of the
+// The pill's name for screen readers: its visible words, after "Waiting on you and checks:", and how many of the
 // checks are red when some are (the colour says it on screen). Built from the same counts as the
 // words, so the two never disagree.
 export const lookName = (waiting: number, checks: GtmChecks): string => {
   const reds = checks.checks.filter((c) => c.level === "fail").length;
-  return `To look at: ${lookWords(waiting, checks.checks.length)}${reds ? `, ${reds} failing` : ""}`;
+  return `Waiting on you and checks: ${lookWords(waiting, checks.checks.length)}${reds ? `, ${reds} failing` : ""}`;
 };
 
 export function ChecksPill({ checks, waiting = 0, open, onOpenChange, children }: { checks: GtmChecks; waiting?: number; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
@@ -50,7 +50,7 @@ export function ChecksPill({ checks, waiting = 0, open, onOpenChange, children }
         <span className={cn("size-1.5 rounded-full", fail ? "bg-destructive" : total ? "bg-warning" : "bg-success")} aria-hidden="true" />
         {lookWords(waiting, checks.checks.length)}
       </PopoverTrigger>
-      <PopoverContent title="To look at" hideTitle>
+      <PopoverContent title="Waiting on you and checks" hideTitle>
         {children}
       </PopoverContent>
     </Popover>
@@ -335,7 +335,7 @@ export function ActivityPanel({
       </div>
 
       {waiting.length > 0 && (
-        <Section title={`Waiting on you · ${waiting.length} run${waiting.length === 1 ? "" : "s"}`}>
+        <Section title={`Claude's changes to keep · ${waiting.length}`}>
           <div className="space-y-2.5">
             {waiting.map((r) => (
               <RunCard key={r.id} run={r} nodes={nodes} onCard={onCard} onKeep={() => onKeepRun(r.id)} onUndo={() => onUndoRun(r.id)} busy={busy} />

@@ -14,6 +14,7 @@ import { useKeys } from "@/hooks/useKeys";
 import { ContextMenu, type MenuAction } from "@/components/patterns/ContextMenu";
 import { hintLearned, hintUsed } from "@/lib/hints";
 import { Branches } from "./board/Branches";
+import { mainOf as mainPageOf } from "@core/branches.ts";
 import { BOARD_LAYOUTS, BOARD_MODES, flowLayout, LAYOUT_LABEL, readPref, treeLayout, writePref, type BoardLayout, type BoardMode } from "@/lib/boardview";
 import { frameOf } from "@core/shapes.ts";
 import { blockedOf } from "@core/market.ts";
@@ -112,7 +113,7 @@ type Pop = "queue" | "talk" | "copy" | "facts" | "blocking" | null;
 
 // Every key the board answers to, grouped the way you'd reach for them. "?" opens it.
 const KEYS: [string, [string, string][]][] = [
-  ["Find and ask", [["Right-click", "Every action for what's under the pointer, with its key"], ["⌘K or /", "Find a card, GTM, fact or command (History, Compare, Keys too)"], ["A", "Ask Claude about what's selected"], ["B", "The bet (then K, T or X to make the call)"], ["G", "Only what blocks the bet stays bright"], ["P", "Follow the selected buyer's route through the board"], ["?", "These keys"]]],
+  ["Find and ask", [["Right-click", "Every action for what's under the pointer, with its key"], ["⌘K or /", "Find a card, branch, fact or command (History, Compare, Keys too)"], ["A", "Ask Claude about what's selected"], ["B", "The bet (then K, T or X to make the call)"], ["G", "Only what blocks the bet stays bright"], ["P", "Follow the selected buyer's route through the board"], ["?", "These keys"]]],
   ["Claude's change", [["Tab or K", "Keep it"], ["U", "Undo it"], ["⌘Z", "Undo your last edit, then Claude's change"]]],
   ["Cards", [["Click, Shift-click", "Select, add to the selection"], ["Double-click", "Edit it where it sits"], ["Enter", "Open it in the Card tab"], ["Alt + arrows", "Jump to the next card that way"], ["Arrows", "Nudge (Shift for 10)"], ["⌫", "Delete"]]],
   ["Board", [["V, H, C, N", "Select, pan, card, note"], ["F", "Frame the selection"], ["⇧1, ⇧2", "Fit everything, fit the selection"], ["⌘ + / ⌘ −", "Zoom; zoomed out, frames show their totals (or Overview in the zoom menu)"], ["L", "Step through the selection's links"]]],
@@ -1024,7 +1025,7 @@ export function ProductView({
     ...COLUMNS.map((c, col) => ({ id: `section-${col}`, label: `Section: ${c.title}, ${c.question.toLowerCase()}`, run: () => setSectionOpen(col) })),
     { id: "think", label: `${THINK_ASKED}: Claude brings openings, conflicts and drift onto the board`, run: () => void askAbout([], thinkAsk(), THINK_ASKED).then(() => saidAsked(THINK_ASKED)) },
     ...BOARD_LAYOUTS.map((l) => ({ id: `layout-${l}`, label: `Layout: ${LAYOUT_LABEL[l]}`, run: () => setLayout(l) })),
-    ...(thinkable ? [{ id: "mode", label: think ? "Run the board: numbers and status back" : "Think: quiet the numbers, bring notes and ideas forward", run: () => setMode(think ? "run" : "think") }] : []),
+    ...(thinkable ? [{ id: "mode", label: think ? "Numbers: bring numbers and status back" : "Ideas: quiet the numbers, bring notes and ideas forward", run: () => setMode(think ? "run" : "think") }] : []),
     { id: "catch-up", label: `${CATCH_UP_ASKED}: Claude reads the site, the web and your tools onto the board`, run: () => void askAbout([], catchUpAsk(), CATCH_UP_ASKED) },
     ...([
       [WIDGET.sources, "Sources"],
@@ -1043,11 +1044,11 @@ export function ProductView({
     { id: "history", label: "History: undo to any point", run: () => setHistoryOpen(true) },
     { id: "overview", label: "Overview: zoom out to each frame's totals", keys: "⌘−", run: () => canvas.current?.overview() },
     { id: "ask", label: "Ask Claude about what's selected", keys: "A", run: () => askAboutSelection() },
-    { id: "bet", label: betWritten(bet) ? "The bet: keep, test longer, or kill it" : bet?.says ? "Finish the bet" : "Write the bet", keys: "B", run: openTheBet },
+    { id: "bet", label: betWritten(bet) ? "The bet: keep, test longer, or kill it" : bet?.says ? "Finish the prediction" : "Write the prediction", keys: "B", run: openTheBet },
     ...(selection.length === 1 ? [{ id: "edit", label: "Edit the selected card here", keys: "2×click", run: () => editCard(selection[0] ?? "") }] : []),
     ...(last && !settled && last.added.length ? [{ id: "keep", label: "Keep Claude's change", keys: "Tab", run: keep }, { id: "undo-ghost", label: "Undo Claude's change", keys: "U", run: undoClaude }] : []),
     { id: "link", label: "Link two cards: drag from a card's edge dot", run: () => toast.show("Select a card, then drag from the dot on its right edge to another card.") },
-    ...(betWritten(bet) ? [{ id: "count", label: "Count the bet from a connected tool", run: gateActions.count }] : []),
+    ...(betWritten(bet) ? [{ id: "count", label: "Count the prediction from a connected tool", run: gateActions.count }] : []),
     { id: "add-card", label: "Add a card", keys: "C", run: () => canvas.current?.place("audience") },
     { id: "keys", label: "Keys", keys: "?", run: () => setKeysOpen(true) },
     ...(selection.length ? [{ id: "frame", label: "Frame the selection", keys: "F", run: () => canvas.current?.frame() }] : []),
@@ -1065,8 +1066,8 @@ export function ProductView({
         setTab("activity");
       },
     },
-    { id: "gtms", label: `GTMs: ${ws.pages.length > 1 ? "open, add, rename" : "add one to try something"}`, run: () => setGtmOpen(true) },
-    { id: "fork", label: "Fork this GTM to try something", run: () => void api.addPage(ws.product, `${ws.pages.find((x) => x.id === ws.page)?.name ?? "Main"} (fork)`, true).then(onReload, (e: Error) => setError(e.message)) },
+    { id: "gtms", label: `Branches: ${ws.pages.length > 1 ? "open, add, rename" : "add one to try something"}`, run: () => setGtmOpen(true) },
+    { id: "fork", label: "Copy this branch to try something", run: () => void api.addPage(ws.product, `${ws.pages.find((x) => x.id === ws.page)?.name ?? "Main"} copy`, true).then(onReload, (e: Error) => setError(e.message)) },
     { id: "settings", label: "Settings", run: onTools },
     { id: "start", label: "Start another product", run: onStart },
   ];
@@ -1446,7 +1447,7 @@ export function ProductView({
     const verbs: Verb[] = !written ? [{ label: "Finish it", run: gateActions.bet }] : uncounted ? [{ label: "Count it", run: gateActions.count }] : bet?.says ? [claudeDoes("Check pace", `Is the bet "${bet.says}" on pace for ${bet.test?.pass ?? "its target"}? Read the latest count and say yes or no in one line, then the one thing that would move it most.`)] : [{ label: "Write it", run: gateActions.bet }];
     // Its name on the board when zoomed out: the count against the target.
     const n = ws.betCount?.n ?? bet?.count?.n ?? (countsItself(ws.countProposal, bet.binding) ? 0 : null);
-    const label = !bet?.says ? "No bet yet" : uncounted || n === null ? `Bet · not counted · ${bet.test?.pass ?? ""}`.trim() : `Bet · ${n} of ${bet.test?.pass ?? "?"}`;
+    const label = !bet?.says ? "No prediction yet" : uncounted || n === null ? `Bet · not counted · ${bet.test?.pass ?? ""}`.trim() : `Bet · ${n} of ${bet.test?.pass ?? "?"}`;
     boardWidgets.push({ id: WIDGET.bet, label, open: written ? openBet : gateActions.bet, render: (on) => <BetWidget ws={ws} selected={on} verbs={verbs} /> });
   }
   {
@@ -1536,14 +1537,14 @@ export function ProductView({
     ...ws.pages.map(
       (p): PaletteItem => ({
         id: `gtm-${p.id}`,
-        group: "GTMs",
-        label: p.id === ws.page ? `${p.name} (open)` : `Open GTM: ${p.name}`,
+        group: "Branches",
+        label: p.id === ws.page ? `${p.name} (open)` : `Open branch: ${p.name}`,
         meta: p.bet?.says || plural(p.cards, "card"),
         icon: "gtm",
         preview: (
           <div className="w-full max-w-[280px] space-y-1 text-center">
             <p className="text-sm font-medium">{p.name}</p>
-            <p className="text-xs text-muted-foreground">{p.bet?.says || "No bet yet"}</p>
+            <p className="text-xs text-muted-foreground">{p.bet?.says || "No prediction yet"}</p>
             <p className="text-xs text-muted-foreground">{plural(p.cards, "card")}</p>
           </div>
         ),
@@ -2143,9 +2144,9 @@ export function ProductView({
         </section>
       ) : null
     ) : editingBet ? (
-      <section aria-label="Write the bet" className="space-y-2 rounded-[18px] bg-background p-4 shadow-card ring-1 ring-border/60">
+      <section aria-label="Write the prediction" className="space-y-2 rounded-[18px] bg-background p-4 shadow-card ring-1 ring-border/60">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">{betWritten(bet) ? "Change the bet" : bet?.says ? "Finish the bet" : "What are you betting on?"}</h3>
+          <h3 className="text-sm font-semibold">{betWritten(bet) ? "Change the prediction" : bet?.says ? "Finish the prediction" : "What are you betting on?"}</h3>
           <Button size="sm" variant="ghost" className="-mr-2 h-7" onClick={() => setEditingBet(false)}>
             Done
           </Button>
@@ -2174,7 +2175,7 @@ export function ProductView({
     if (busy || editingBet) return [];
     const out: Suggestion[] = [];
     // An empty board offers its draft on the canvas itself, so it isn't offered twice.
-    if (!betWritten(bet)) out.push({ id: "bet", label: bet?.says ? "Finish the bet" : "Write the bet" });
+    if (!betWritten(bet)) out.push({ id: "bet", label: bet?.says ? "Finish the prediction" : "Write the prediction" });
     if (!empty) {
       out.push({ id: "next", label: NEXT_ASKED });
       out.push({ id: "think", label: THINK_ASKED });
@@ -2227,7 +2228,7 @@ export function ProductView({
     </div>
   );
 
-  // The pill counts each thing once: "Write the bet" or "Finish the bet" waiting on you is the
+  // The pill counts each thing once: "Write the prediction" or "Finish the prediction" waiting on you is the
   // missing bet, stop rule and date checks.
   const lookChecks: GtmChecks = (() => {
     if (!ws.waiting.some((t) => t.id === "bet")) return checks;
@@ -2243,25 +2244,28 @@ export function ProductView({
   if (wide)
     return (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {/* The top bar, after pen.dev: which product and GTM with its numbers beside it, the view, and
-            one pill for everything that needs a look. The GTMs and the file open from the GTM's name. */}
+        {/* The top bar, after pen.dev: which product and branch (main says so), the view, and one pill
+            for everything that needs a look. The branches and the file open from the branch's name. */}
         <header className="grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-border bg-background pr-3 pl-2">
           <div className="flex min-w-0 items-center gap-1">
             {switcher}
-            {/* The GTM's name and its list show once there's more than one, or when ⌘K asks for them. */}
-            {(ws.pages.length > 1 || gtmOpen) && (
-              <>
+            {/* Always which branch the board is: main or a bet on one change from it. */}
             <span className="text-sm text-border" aria-hidden="true">
               /
             </span>
             <Popover open={gtmOpen} onOpenChange={setGtmOpen}>
-              <PopoverTrigger aria-label={`GTM: ${gtmName}`} className="flex h-7 shrink-0 items-center gap-1 rounded-item px-1.5 text-sm font-medium text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection data-popup-open:bg-muted">
+              <PopoverTrigger aria-label={`Branch: ${gtmName}`} className="flex h-7 shrink-0 items-center gap-1 rounded-item px-1.5 text-sm font-medium text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection data-popup-open:bg-muted">
                 <span className="max-w-[18ch] truncate">{gtmName}</span>
+                {ws.page === mainPageOf(ws.pages) && gtmName.toLowerCase() !== "main" && <span className="rounded-full bg-muted px-1.5 text-xs font-normal text-muted-foreground">main</span>}
                 <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
               </PopoverTrigger>
-              <PopoverContent title="GTMs" hideTitle align="start" className="w-72">
+              <PopoverContent title="Branches" hideTitle align="start" className="w-72">
                 <PagesList
                   ws={ws}
+                  onCompare={() => {
+                    setGtmOpen(false);
+                    setComparing(true);
+                  }}
                   onOpened={() => setGtmOpen(false)}
                   onChanged={() => {
                     select([]);
@@ -2276,8 +2280,6 @@ export function ProductView({
                 </p>
               </PopoverContent>
             </Popover>
-              </>
-            )}
             {!think && (
               <>
                 <span className="mx-1 h-4 w-px shrink-0 bg-border" aria-hidden="true" />
@@ -2288,7 +2290,7 @@ export function ProductView({
           {/* The same board four ways, and whether you're thinking on it or running it (once there's an idea or note to think with). */}
           <div className="flex items-center gap-2">
             <SegmentedControl label="Layout" value={layout} options={BOARD_LAYOUTS.map((l) => ({ value: l, label: LAYOUT_LABEL[l] }))} onValueChange={setLayout} />
-            {thinkable && <SegmentedControl<BoardMode> label="Mode" value={think ? "think" : "run"} options={[{ value: "think", label: "Think" }, { value: "run", label: "Run" }]} onValueChange={setMode} />}
+            {thinkable && <SegmentedControl<BoardMode> label="Mode" value={think ? "think" : "run"} options={[{ value: "think", label: "Ideas" }, { value: "run", label: "Numbers" }]} onValueChange={setMode} />}
           </div>
           <div className="flex min-w-0 items-center justify-end gap-1.5">
             {running.length > 0 && (
@@ -2297,7 +2299,18 @@ export function ProductView({
                 <span className="truncate">Claude is working{running[0]?.selection.length ? ` on ${running[0].selection.length} card${running[0].selection.length === 1 ? "" : "s"}` : ""}</span>
               </button>
             )}
-            <ChecksPill checks={lookChecks} open={checksOpen} onOpenChange={setChecksOpen}>
+            <ChecksPill checks={lookChecks} waiting={ws.waiting.length} open={checksOpen} onOpenChange={setChecksOpen}>
+              {ws.waiting.length > 0 && (
+                <InboxList
+                  items={ws.waiting}
+                  bet={bet}
+                  open={inboxOpen}
+                  onOpen={(t) => {
+                    setChecksOpen(false);
+                    openInbox(t.id);
+                  }}
+                />
+              )}
               <ChecksPanel
                 checks={lookChecks}
                 checking={checking}
@@ -2314,14 +2327,14 @@ export function ProductView({
                     ? () => {
                         setChecksOpen(false);
                         const reds = checks.checks.filter((c) => c.level === "fail");
-                        void askAbout([...new Set(reds.flatMap((c) => (c.card ? [c.card] : [])))], `Fix these red checks on the GTM, then call get_checks to confirm they pass. Say which you couldn't fix and why.\n${reds.map((c) => `- ${c.title}. ${c.detail}`).join("\n")}`, `Fix the ${reds.length === 1 ? "red check" : `${reds.length} red checks`}`);
+                        void askAbout([...new Set(reds.flatMap((c) => (c.card ? [c.card] : [])))], `Fix these red checks on this branch, then call get_checks to confirm they pass. Say which you couldn't fix and why.\n${reds.map((c) => `- ${c.title}. ${c.detail}`).join("\n")}`, `Fix the ${reds.length === 1 ? "red check" : `${reds.length} red checks`}`);
                         setTab("claude");
                       }
                     : null
                 }
               />
             </ChecksPill>
-            <Tooltip label="Find cards, GTMs and commands" keys="⌘K">
+            <Tooltip label="Find cards, branches and commands" keys="⌘K">
               <button type="button" aria-label="Find" onClick={() => setPalette(true)} className="flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs text-muted-foreground ring-1 ring-border outline-none hover:text-foreground focus-visible:ring-selection">
                 <Search className="size-3.5" aria-hidden="true" />
                 <kbd className="font-sans">⌘K</kbd>
@@ -2389,7 +2402,7 @@ export function ProductView({
                     const ws2 = Object.fromEntries(Object.entries(to).filter(([id]) => isWidget(id)));
                     const cs = Object.fromEntries(Object.entries(to).filter(([id]) => !isWidget(id)));
                     // Flow and Tree are placed by rule: a card dragged there settles back.
-                    if (arranged) return toast.show(`Cards move on the Map. ${LAYOUT_LABEL[layout]} places them by their links.`);
+                    if (arranged) return toast.show(`Cards move on the Board. ${LAYOUT_LABEL[layout]} places them by their links.`);
                     if (Object.keys(ws2).length) moveWidgets(ws2);
                     if (Object.keys(cs).length) moveTo(cs);
                   }}
@@ -2642,7 +2655,7 @@ export function ProductView({
     <div className="flex min-h-0 min-w-0 flex-1">
       <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
         {ws.pages.length > 1 && (
-          <nav aria-label="GTMs" className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-border px-4 py-2.5">
+          <nav aria-label="Branches" className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-border px-4 py-2.5">
             {ws.pages.map((p) => (
               <button
                 key={p.id}

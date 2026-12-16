@@ -197,7 +197,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
   const options: { id: string; label: string; sub: string; key: string; run: () => void }[] = dead
     ? [{ id: "back", label: "Bring it back", sub: "Test it again from today", key: "B", run: () => call("testing", "Brought back.") }]
     : [
-        { id: "scale", label: "Keep and scale", sub: "Make this the GTM you push", key: "K", run: () => call("scaling", "Passed the test.") },
+        { id: "scale", label: "Keep and scale", sub: "Make this the branch you push", key: "K", run: () => call("scaling", "Passed the test.") },
         { id: "longer", label: "Test longer", sub: "Add 14 days, same stop rule", key: "T", run: longer },
         { id: "kill", label: "Kill it", sub: "Say why; the board stays as a record", key: "X", run: () => setKilling(true) },
       ];

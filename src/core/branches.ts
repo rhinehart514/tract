@@ -315,7 +315,7 @@ export const calibrationOf = (branches: Pick<Branch, "id" | "name" | "main" | "s
   const lean = ratio === null ? null : ratio < 80 ? "hot" : ratio > 125 ? "cold" : "close";
   const n = called.length;
   const says = !n
-    ? "No branch called yet. Your first prediction is scored on its date."
+    ? "No prediction has reached its date yet. Each is scored on its date."
     : `${n} branch${n === 1 ? "" : "es"} called: you predicted ${predicted}, ${got} came back (${ratio}%). ${lean === "hot" ? "You run hot: predict lower." : lean === "cold" ? "You run cold: aim higher." : "Close to right."}${n < CALIBRATION_MIN ? " Directional until 5 are called." : ""}`;
   return { called, predicted, got, ratio, lean, says };
 };

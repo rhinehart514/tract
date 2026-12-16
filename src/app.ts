@@ -1006,9 +1006,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     if (bet?.stage === "killed") return [];
     if (bet?.stage === "testing" && bet.test?.by && bet.test.by < today)
       items.push({ id: "call", kind: "call", title: `The test ended ${day(bet.test.by)}. Keep it or kill it?`, sub: bet.count || (await betCount(product, bet)) ? `${await countNow(product, bet)} so far${bet.test.pass ? `, against ${bet.test.pass}` : ""}.` : `Nothing counted${bet.test.pass ? ` against ${bet.test.pass}` : ""}.`, ref: null });
-    if (!bet?.says) items.push({ id: "bet", kind: "bet", title: "Write the bet", sub: "", ref: null });
+    if (!bet?.says) items.push({ id: "bet", kind: "bet", title: "Write the prediction", sub: "", ref: null });
     // Words with no stop rule or no date are a draft: the test that decides it isn't set yet.
-    else if (!betWritten(bet)) items.push({ id: "bet", kind: "bet", title: "Finish the bet", sub: `Add ${betMissing(bet) ?? "the stop rule"}.`, ref: null });
+    else if (!betWritten(bet)) items.push({ id: "bet", kind: "bet", title: "Finish the prediction", sub: `Add ${betMissing(bet) ?? "the stop rule"}.`, ref: null });
     // A bet under test that nothing has ever counted shows no line and no chance: count it once.
     else if (bet.stage === "testing" && bet.test?.by && bet.test.by >= today && !(await everCounted(product, bet))) {
       // Never a silent "not measured": the one smallest step that makes it countable, when there is one.
@@ -1403,9 +1403,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         : factsToCheck
             ? `Check ${factsToCheck} fact${factsToCheck === 1 ? "" : "s"}`
             : !b?.says
-              ? "Write the bet"
+              ? "Write the prediction"
               : !betWritten(b)
-                ? "Finish the bet"
+                ? "Finish the prediction"
                 : null;
     const items = await waiting(p.id, today);
     const all = await outcomes.list(p.id);

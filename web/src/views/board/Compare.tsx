@@ -122,7 +122,7 @@ export function Compare({
               <div className="flex items-baseline gap-2 text-xs text-muted-foreground">
                 <span className="min-w-0 flex-1 truncate">
                   <span className="font-medium text-foreground">{p.name}</span>
-                  {branches.find((x) => x.id === p.id)?.main && p.name.trim().toLowerCase() !== "main" ? " · main" : ""} · {b ? STAGE[b.stage] : "No bet yet"} · {plural(p.cards, "card")}
+                  {branches.find((x) => x.id === p.id)?.main && p.name.trim().toLowerCase() !== "main" ? " · main" : ""} · {b ? STAGE[b.stage] : "No prediction yet"} · {plural(p.cards, "card")}
                 </span>
                 {p.id === best && (
                   <span className="flex shrink-0 items-center gap-1.5 text-foreground">
@@ -254,13 +254,13 @@ function OfferBlock({ page, main, product, groups, onChanged }: { page: PageInfo
         )}
         <div className="flex gap-1.5">
           <Button size="sm" type="submit">
-            Save for this GTM
+            Save for this branch
           </Button>
           <Button size="sm" variant="ghost" type="button" onClick={() => setEditing(false)}>
             Cancel
           </Button>
         </div>
-        <p className="text-xs text-muted-foreground">Left empty, a field stays the product's. Copy on this GTM is checked against this offer, and {"{price}"} in its words becomes this price.</p>
+        <p className="text-xs text-muted-foreground">Left empty, a field stays the product's. Copy on this branch is checked against this offer, and {"{price}"} in its words becomes this price.</p>
       </form>
     );
   return (
@@ -394,7 +394,7 @@ export function Prediction({ branch: b, onSave }: { branch: Branch; onSave: (p: 
         <div className="space-y-1.5">
           <Input aria-label="What you expect" value={says} maxLength={200} placeholder="6 of 20 reply, 2 pay" onChange={(e) => setSays(e.target.value)} />
           <div className="flex gap-1.5">
-            <Input aria-label="Pass line" value={pass} maxLength={200} placeholder="2 paying landlords" onChange={(e) => setPass(e.target.value)} />
+            <Input aria-label="What counts as passing" value={pass} maxLength={200} placeholder="2 paying customers" onChange={(e) => setPass(e.target.value)} />
             <Input aria-label="By" type="date" value={by} className="w-36 shrink-0" onChange={(e) => setBy(e.target.value)} />
           </div>
         </div>
@@ -413,7 +413,7 @@ export function Prediction({ branch: b, onSave }: { branch: Branch; onSave: (p: 
       )}
       <div className="flex gap-1.5">
         <Button size="sm" variant="outline" type="submit" disabled={!says.trim() || !pass.trim() || !by}>
-          Use it
+          Save the prediction
         </Button>
         {!editing && (
           <Button size="sm" variant="ghost" type="button" onClick={() => setEditing(true)}>

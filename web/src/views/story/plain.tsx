@@ -265,7 +265,7 @@ export function powersFor(n: ArchNode, channel = false): Record<Capability, Ask>
       return {
         observe: { label: "What they're saying", ask: `Find where ${lowerFirst(l)} are and what they say about this problem, in their own words. For each real quote, call add_signal with the exact words, where it came from as source_name and source_url, then link_evidence to the card "${n.id}". Add the places they gather as cards linked to this one. Never your own summary.` },
         explore: { label: "Who else feels it", ask: explore(`groups close to ${lowerFirst(l)} who might feel this problem more`) },
-        execute: { label: "Find 5 to talk to", ask: `Find five real ${lowerFirst(l)} (or the places they talk) I could reach this week, from our finds and connected tools. Save each as a find. ${NOSEND}` },
+        execute: { label: "Find 5 to talk to", ask: `Find five real ${lowerFirst(l)} (or the places they talk) I could reach this week, from our finds and connected tools. Save each with add_signal, card "${n.id}", so they show on this card. ${NOSEND}` },
         measure: { label: "Count them", ask: `How many ${lowerFirst(l)} are there, and how many have we reached? Use our finds, the connected tools and public sources you can cite. ${NUMBER}` },
       };
     case "intent":
@@ -387,7 +387,7 @@ function guessNext(n: ArchNode, ws: Workspace, bet: Bet | null, proofs: Claim[])
     case "audience":
       return {
         text: `Talk to five people in “${l}” this week and write down their exact words.`,
-        primary: { label: "Find five to talk to", ask: `Find five real ${lowerFirst(l)} (or the places they talk) I could reach this week, from our finds and connected tools. Save each as a find. ${NOSEND}` },
+        primary: { label: "Find five to talk to", ask: `Find five real ${lowerFirst(l)} (or the places they talk) I could reach this week, from our finds and connected tools. Save each with add_signal, card "${n.id}", so they show on this card. ${NOSEND}` },
         more: [
           {
             label: "What do they say, in their words?",
