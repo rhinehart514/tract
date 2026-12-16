@@ -348,7 +348,7 @@ export const readDoc = (path: string): Tract => {
 // forward in memory on every read, and written in the new shape only when the file is next written.
 
 type Node = Tract["board"]["nodes"][number];
-const boardsOf = (d: Tract): Tract["board"][] => [d.board, ...d.pages.flatMap((p) => (p.board ? [p.board] : []))];
+export const boardsOf = (d: Tract): Tract["board"][] => [d.board, ...d.pages.flatMap((p) => (p.board ? [p.board] : []))];
 
 // What each card on the open board showed of its subject when the file was read, so a write can
 // tell a card someone edited (its words become the subject's) from one that only came along.

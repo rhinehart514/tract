@@ -318,7 +318,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     {
       title: "Add a signal",
       description:
-        "Record something observed that matters to a product. Score strength 0-100 against the offer's audiences and disqualifiers. Kinds: person, inbound, product, market, search, community, calendar, surface, tool. What was said is kept as evidence that never changes; the same words from the same place, or the same source_url, are one signal (a duplicate comes back as it is). Pass card to pin it to a card on the board as evidence in the same call (link_evidence does the same for a signal you already have).",
+        "Record something observed that matters to a product. Score strength 0-100 against the offer's audiences and disqualifiers. Kinds: person, inbound, product, market, search, community, calendar, surface, tool. What was said is kept as evidence that never changes; the same words from the same place, or the same source_url, are one signal (a duplicate comes back as it is). Pass card to pin it to a card on the board as evidence in the same call (link_evidence does the same for a signal you already have); to put a person on a branch, pass that branch's card from get_branches.",
       inputSchema: z.object({
         product: z.string(),
         kind: z.enum(SIGNAL_KINDS),
@@ -790,7 +790,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     {
       title: "Check the GTM",
       description:
-        "The product's go-to-market checks, like CI for code: the bet has a stop rule and a date; copy passes its checks and nothing out says what the code no longer backs; facts have proof; every card's link loads (checked now); live cards have a number; no frame is empty. status is pass, warn or fail. Fix the reds you can (fail first), and say which you can't and why.",
+        "The product's go-to-market checks, like CI for code: the bet has a stop rule and a date; copy passes its checks and nothing out says what the code no longer backs; facts have proof; every card's link loads (checked now); live cards have a number; no frame is empty. status is pass, warn or fail. Fix the reds you can (fail first), and say which you can't and why. Copy is fixed with suggest_asset under the same asset_id (the person accepts it); never edit the .tract file by hand. Facts and the bet are the person's; say what they need.",
       inputSchema: z.object({ product: z.string() }),
     },
     async ({ product }) => text(await gtm.checksNow(product)),

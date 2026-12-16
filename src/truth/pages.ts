@@ -6,13 +6,13 @@
 import { perOf, startOf, targetOf } from "../core/bet.ts";
 import type { GtmOffer } from "../core/offers.ts";
 import { freeSubjectId } from "../core/subjects.ts";
-import { slugify } from "../core/text.ts";
+import { foldAccents, slugify } from "../core/text.ts";
 import type { PageInfo, Subject } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { undoIn } from "./architecture.ts";
 import { MAIN_PAGE, offerParts, readDoc, updateDoc, type Tract } from "./files.ts";
 
-const slug = (s: string): string => slugify(s) || "gtm";
+const slug = (s: string): string => slugify(foldAccents(s)) || "gtm";
 
 // A file from before pages has one page, named after nothing in particular.
 const withPages = (d: Tract): Tract["pages"] => (d.pages.length ? d.pages : [{ id: d.page || MAIN_PAGE, name: "Main" }]);

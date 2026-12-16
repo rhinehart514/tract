@@ -156,6 +156,20 @@ describe("branching from main in the .tract file", () => {
     await expect(call(gtm, "branch_from_main", { product, name: "Two at once", buyer: "Landlords who rent", price: "$9", find: "landlords chasing rent each month" })).rejects.toThrow(/one thing/);
   });
 
+  // Found by the first scored run (runs/2026-12-16-63dadc0.json): agents couldn't find a branch's card,
+  // copy on it was refused, and an accented name made an id like "caf-s".
+  it("names each branch's card to agents, takes copy on it while main is open, and folds accents in its id", async () => {
+    const dir = bareRepo();
+    const { product } = (await call(gtm, "start_product", { dir, ...DRAFT })) as { product: string };
+    await call(gtm, "branch_from_main", { product, ...BRANCHES[0], agent: "claude" });
+    const listed = (await call(gtm, "get_branches", { product })) as { branches: { id: string; card: string | null }[] };
+    expect(listed.branches.find((b) => b.id === "freelancers")?.card).toBe("freelancers-people");
+    const s = (await call(gtm, "suggest_asset", { product, asset_id: "freelancer-hello", kind: "post", card: "freelancers-people", title: "", replies: [], items: [], body: "Do your client sites break after updates?", why: "a first touch for the branch", agent: "claude" })) as { asset?: { id: string } };
+    expect(JSON.stringify(s)).toContain("freelancer-hello");
+    const c = (await call(gtm, "branch_from_main", { product, ...BRANCHES[0], name: "Cafés", agent: "claude" })) as { page: string };
+    expect(c.page).toBe("cafes");
+  });
+
   it("lets the person write a branch's prediction without opening it", async () => {
     const dir = bareRepo();
     const { product } = (await call(gtm, "start_product", { dir, ...DRAFT })) as { product: string };

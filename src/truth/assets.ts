@@ -27,7 +27,7 @@ import type { WorkspaceStore } from "../core/store.ts";
 import { slugify } from "../core/text.ts";
 import type { Asset, AssetItem, AssetKind } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
-import { offerParts, readDoc, updateDoc, type Tract } from "./files.ts";
+import { boardsOf, offerParts, readDoc, updateDoc, type Tract } from "./files.ts";
 import { teammateName, teammateYes } from "./team.ts";
 import { openPullRequest, type GhRun, type PullRequestLook } from "./pullrequest.ts";
 import { NOBODY, peopleOf, setPeople, type Item, type People } from "./recipients.ts";
@@ -283,7 +283,7 @@ export const saveAsset = async (c: CopyPlace, repo: string, id: string, patch: {
   const d = updateDoc(c.file, (doc) => {
     const was = doc.assets[id];
     if (!was && !patch.kind) throw new GtmError("Say what kind of copy this is.", 400, "no_kind");
-    if (patch.card && !doc.board.nodes.some((n) => n.id === patch.card)) throw new GtmError(`No card "${patch.card}" on the board.`, 400, "no_card");
+    if (patch.card && !boardsOf(doc).some((b) => b.nodes.some((n) => n.id === patch.card))) throw new GtmError(`No card "${patch.card}" on the board.`, 400, "no_card");
     if (was?.delivered) throw new GtmError("This one is out. Start a new one.", 409, "delivered");
     const file = patch.file === undefined ? was?.file : patch.file ? checkTarget(repo, patch.file) : undefined;
     const kind = patch.kind ?? was?.kind ?? "page";
@@ -320,7 +320,7 @@ export const suggestAsset = async (c: CopyPlace, repo: string, id: string, s: { 
   const d = updateDoc(c.file, (doc) => {
     const was = doc.assets[id];
     if (!was && !s.kind) throw new GtmError(`No copy "${id}" yet: give its kind (hero, pricing, page, post, email, changelog) to start it.`, 400, "no_kind");
-    if (s.card && !doc.board.nodes.some((n) => n.id === s.card)) throw new GtmError(`No card "${s.card}" on the board.`, 400, "no_card");
+    if (s.card && !boardsOf(doc).some((b) => b.nodes.some((n) => n.id === s.card))) throw new GtmError(`No card "${s.card}" on the board.`, 400, "no_card");
     if (was?.delivered) throw new GtmError(`"${id}" is already out. Suggest a new one under a new id.`, 409, "delivered");
     // New copy may name where it publishes (CHANGELOG.md), who an email goes to, the finds it
     // answers, and the items a template is filled in for; the person still reads and approves first.
