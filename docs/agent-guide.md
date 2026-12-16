@@ -171,6 +171,11 @@ screenshot. The `design-verdicts` skill does this.
   broken the build twice.
 - **Commits:** stage and commit by explicit path (`git commit -- <paths>`), never `git add -A`. Other sessions
   may have work in the tree. The repo's pre-commit hook runs `tract check`.
+- **The .tract file merges in git through `tract merge-file`** (`*.tract merge=tract` in a product's
+  `.gitattributes`, set up by `tract start`; `src/core/merge3.ts`). Lists merge item by item when every
+  item has an `id` (or `key`, or `from` and `to`), other lists of objects as multisets, and a list of plain
+  values as one value. A new list field in the file: give its items an `id`. `tract check` fails on an
+  email address, a handle or a named quote in the file (`src/core/peopledata.ts`): people stay in the store.
 - **Ask first** before renaming or removing anything people or agents depend on: MCP tool names, API fields,
   `.tract` shapes, URLs, env vars (`TRACT_*`).
 - **e2e selectors follow accessible names.** If you move a control, keep its `aria-label` or update the
