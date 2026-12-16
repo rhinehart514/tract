@@ -162,7 +162,7 @@ export const shortOf = (t: GateItem, bet: Bet | null): string => {
     case "call":
       return "Keep or kill the bet";
     case "count":
-      return t.ref?.change !== undefined ? (after("Change the product: ") ?? t.title) : bet?.primary ? `Count ${bet.primary.toLowerCase()}` : "Count the bet";
+      return t.ref?.change !== undefined ? (after("Change the product: ") ?? t.title) : bet?.primary ? `Count ${bet.primary.toLowerCase()}` : "Count it so far";
     case "copy":
       return t.title.replace(/^Read .+?'s words for /, "Read ");
     case "fact":

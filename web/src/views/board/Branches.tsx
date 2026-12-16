@@ -1,5 +1,5 @@
 // The branches view: your market drawn from what it is, not arranged by hand (docs/intent.md). Main in
-// the middle, each branch a lane: its prediction, its stages as a run graph (said it, told, tried,
+// the middle, each branch a lane: its prediction, its stages as a run graph (asked, told, tried,
 // paid) with bands as wide as the people who got through, and its count over time against what it
 // predicts, every lane on the same scale so they compare at a glance. Zoomed out a lane is its name
 // and verdict; zoomed in, its people and their words. It opens on what each branch needs from you
@@ -14,7 +14,7 @@ import { localDay } from "@core/dates.ts";
 import type { RelationshipStage } from "@core/relationships.ts";
 import { EMPTY_CANVAS, noteId, type CanvasNode, type JsonCanvas } from "@core/scratch.ts";
 import { Maximize, Minus, Plus, StickyNote, X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { toast } from "@/components/ui/toast";
@@ -22,10 +22,12 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
 import { cn, plural } from "@/lib/utils";
 import { Prediction } from "./Compare";
+import { Input } from "@/components/ui/input";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 
 // The stages a person moves through on a branch, in order, in plain words.
 const STAGES: { id: Exclude<RelationshipStage, "left">; label: string }[] = [
-  { id: "asked", label: "Said it" },
+  { id: "asked", label: "Asked" },
   { id: "told", label: "Told" },
   { id: "tried", label: "Tried" },
   { id: "paid", label: "Paid" },
@@ -353,6 +355,16 @@ export function Branches({
       <Decisions
         items={branchDecisions(lanes, blocked, mainId)}
         calibration={calibration}
+        newBranch={
+          <NewBranch
+            product={product}
+            onStarted={(r) => {
+              setBranches(r.branches);
+              onChanged();
+              toast.show("Branched from main. Write its prediction before anything goes out.");
+            }}
+          />
+        }
         onOpen={(id) => {
           const i = lanes.findIndex((b) => b.id === id);
           if (i >= 0) focusAt(HEAD_W / 2 + 200, i * (LANE_H + LANE_GAP) + LANE_H / 2, 1);
@@ -364,7 +376,7 @@ export function Branches({
           {error}
         </p>
       )}
-      {branches && branches.length === 0 && <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">No branches yet. Fork one from main to start a bet.</p>}
+      {branches && branches.length === 0 && <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">No branches yet. New branch tries one change from main: a buyer, a promise or a price.</p>}
 
       <div className="absolute right-4 bottom-4 z-raised flex items-center gap-1 rounded-full bg-background p-1 shadow-float ring-1 ring-border" data-interactive>
         <Tooltip label={showNotes ? "Hide your notes" : "Show your notes"}>
@@ -401,11 +413,14 @@ export function Branches({
   );
 }
 
-function Decisions({ items, calibration, onOpen }: { items: BranchDecision[]; calibration: Calibration | null; onOpen: (id: string) => void }) {
+function Decisions({ items, calibration, onOpen, newBranch }: { items: BranchDecision[]; calibration: Calibration | null; onOpen: (id: string) => void; newBranch: ReactNode }) {
   const shown = items.slice(0, 5);
   return (
     <section aria-label="What your branches need" className="absolute top-4 left-4 z-raised w-[min(400px,calc(100%-2rem))] rounded-panel bg-background p-2 shadow-float ring-1 ring-border" data-interactive>
-      <h2 className="px-2 pt-1 pb-1 text-sm text-muted-foreground">{items.length ? "What your branches need" : "Your branches need nothing right now"}</h2>
+      <div className="flex items-center gap-2 pr-0.5">
+        <h2 className="min-w-0 flex-1 px-2 pt-1 pb-1 text-sm text-muted-foreground">{items.length ? "What your branches need" : "No branch needs you right now"}</h2>
+        {newBranch}
+      </div>
       {shown.length > 0 && (
         <ul className="space-y-px">
           {shown.map((t) => (
@@ -476,7 +491,7 @@ function Lane({
             </button>
             <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{b.main ? "Main" : STATUS[b.status]}</span>
           </div>
-          <p className="line-clamp-2 text-sm leading-snug text-muted-foreground">{b.offer.promise}</p>
+          <p className="line-clamp-2 text-sm leading-snug text-muted-foreground">{changeLine(b)}</p>
           {b.prediction ? (
             <p className="flex items-start gap-1.5 text-sm leading-snug">
               <span className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", TONE[b.verdict.tone])} aria-hidden="true" />
@@ -714,3 +729,94 @@ function NoteEditor({ initial, onText, onDone }: { initial: string; onText: (t: 
     />
   );
 }
+
+// What a branch bets on, in its lane: the one thing it changes from main (its own buyer, price or
+// promise), or main's promise.
+const changeLine = (b: Branch): string => {
+  // Starting a buyer branch pins every other branch to its own buyers, so a branch's own price or
+  // promise says more about it than its own buyers do.
+  const own = b.main ? [] : b.offer.own;
+  if (own.includes("price") && b.offer.price) return `At ${b.offer.price}`;
+  if (own.includes("promise")) return b.offer.promise;
+  if (own.includes("audiences") && b.offer.audiences[0]) return `For ${b.offer.audiences.map((a) => a.who).join(", ")}`;
+  return b.offer.promise;
+};
+
+// A person starts a branch from main: one change (a buyer, a promise or a price) and who to look for,
+// the same draft an agent's branch_from_main makes. Main stays as it is.
+const CHANGES = [
+  { value: "buyer", label: "Buyer", placeholder: "Landlords with 5 to 20 units" },
+  { value: "promise", label: "Promise", placeholder: "Rent chased for you, every month" },
+  { value: "price", label: "Price", placeholder: "$19 a month" },
+] as const;
+type Change = (typeof CHANGES)[number]["value"];
+
+function NewBranch({ product, onStarted }: { product: string; onStarted: (r: { page: string; branches: Branch[] }) => void }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [change, setChange] = useState<Change>("buyer");
+  const [to, setTo] = useState("");
+  const [find, setFind] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const pick = CHANGES.find((c) => c.value === change) ?? CHANGES[0];
+  const ready = name.trim() && to.trim() && find.trim() && !busy;
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger render={<Button size="sm" variant="outline" className="shrink-0" />}>
+        <Plus className="size-3.5" aria-hidden="true" /> New branch
+      </PopoverTrigger>
+      <PopoverContent title="New branch from main" align="start">
+        <form
+          aria-label="New branch from main"
+          className="w-80 space-y-2.5 p-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!ready) return;
+            setBusy(true);
+            setError(null);
+            api.startBranch(product, { name: name.trim(), [change]: to.trim(), find: find.trim() }).then(
+              (r) => {
+                setOpen(false);
+                setName("");
+                setTo("");
+                setFind("");
+                onStarted(r);
+              },
+              (err: Error) => setError(err.message),
+            ).finally(() => setBusy(false));
+          }}
+        >
+          <p className="text-xs text-muted-foreground">Main stays as it is. A branch changes one thing, so the two compare.</p>
+          <Field label="Name">
+            <Input aria-label="Branch name" value={name} maxLength={60} placeholder="Landlords" onChange={(e) => setName(e.target.value)} />
+          </Field>
+          <SegmentedControl<Change> label="What it changes from main" value={change} options={CHANGES.map((c) => ({ value: c.value, label: c.label }))} onValueChange={setChange} />
+          <Field label={`The new ${pick.label.toLowerCase()}`}>
+            <Input aria-label={`The new ${pick.label.toLowerCase()}`} value={to} maxLength={change === "price" ? 80 : change === "buyer" ? 120 : 200} placeholder={pick.placeholder} onChange={(e) => setTo(e.target.value)} />
+          </Field>
+          <Field label="Who to look for, in their words">
+            <Input aria-label="Who to look for" value={find} maxLength={300} placeholder="People asking how to chase late rent" onChange={(e) => setFind(e.target.value)} />
+          </Field>
+          {error && (
+            <p role="alert" className="text-xs text-destructive">
+              {error}
+            </p>
+          )}
+          <Button size="sm" type="submit" disabled={!ready}>
+            Start the branch
+          </Button>
+        </form>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+const Field = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="space-y-1">
+    <span className="block text-xs text-muted-foreground" aria-hidden="true">
+      {label}
+    </span>
+    {children}
+  </div>
+);

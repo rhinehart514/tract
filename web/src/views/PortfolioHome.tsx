@@ -36,7 +36,7 @@ const SHOWN_PHONE = 3;
 // The chance of passing in a word or two, or what stands in for it. Never a number nothing counted.
 const chanceOf = (r: PortfolioRow): string => {
   const b = r.bet;
-  if (!b) return "No bet yet";
+  if (!b) return "No prediction yet";
   if (b.stage === "killed") return "Killed";
   if (b.stage === "scaling") return "Scaling";
   if (b.stage === "holding") return "Holding";
@@ -66,7 +66,7 @@ function TowardTarget({ r }: { r: PortfolioRow }) {
   const b = r.bet;
   const of = targetOf(b?.test?.pass);
   const n = countOf(r);
-  if (!b || b.stage === "killed" || !of || !b.test?.by) return <p className="text-xs text-muted-foreground">{b?.stage === "killed" ? "Killed" : !b ? "No bet yet" : "No stop rule yet"}</p>;
+  if (!b || b.stage === "killed" || !of || !b.test?.by) return <p className="text-xs text-muted-foreground">{b?.stage === "killed" ? "Killed" : !b ? "No prediction yet" : "No stop rule yet"}</p>;
   return (
     <div className="space-y-1">
       {n === null ? (
@@ -206,7 +206,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
         <h1 className="text-sm font-medium text-foreground">Portfolio</h1>
         {!wide && query.data && (
           <p className="text-xs text-muted-foreground tabular-nums">
-            {count} to decide · {plural(productCount, "product")}
+            {count} waiting on you · {plural(productCount, "product")}
           </p>
         )}
       </div>
@@ -270,7 +270,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
       {wide && (
         <div className="space-y-1">
           <h2 id="decide-title" className="text-2xl font-medium tracking-tight text-foreground tabular-nums">
-            {count ? `${plural(count, "thing")} to decide` : "Nothing to decide"}
+            {count ? `${count} waiting on you` : "Nothing waits on you"}
           </h2>
           {/* First things first is the order itself; J, K and Enter work without being told. */}
           {!count && <p className="text-sm text-muted-foreground">Every product is clear. New things land here first.</p>}
@@ -278,7 +278,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
       )}
       {!wide && (
         <h2 id="decide-title" className="sr-only">
-          {count} to decide
+          {count} waiting on you
         </h2>
       )}
       {count > 0 && (
@@ -439,7 +439,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
                 {r.bet ? (
                   <>
                     <td className="max-w-80 px-3 py-4">
-                      <p className="text-foreground">{r.bet.says || "No bet yet"}</p>
+                      <p className="text-foreground">{r.bet.says || "No prediction yet"}</p>
                       {r.bet.test?.pass && <p className="text-xs text-muted-foreground">Passes at {r.bet.test.pass}</p>}
                     </td>
                     <td className="w-64 px-3 py-4">
@@ -449,7 +449,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
                   </>
                 ) : (
                   // Said once across the columns it would otherwise repeat in.
-                  <td colSpan={2} className="px-3 py-4 text-muted-foreground">No bet yet</td>
+                  <td colSpan={2} className="px-3 py-4 text-muted-foreground">No prediction yet</td>
                 )}
                 <td className="w-40 px-3 py-4">
                   <Measured m={r.measured} />
@@ -487,7 +487,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
             <span className="min-w-0 flex-1">
               <span className="block truncate text-base text-foreground">{r.name}</span>
               {waitingIn(r.product) > 0 && <span className="block text-xs text-muted-foreground tabular-nums">{waitingIn(r.product)} waiting on you</span>}
-              <span className="block truncate text-sm text-muted-foreground">{r.bet?.test?.pass ? `${r.bet.test.pass}${r.bet.test.by ? ` by ${monthDay(r.bet.test.by)}` : ""}` : r.bet?.says || "No bet yet"}</span>
+              <span className="block truncate text-sm text-muted-foreground">{r.bet?.test?.pass ? `${r.bet.test.pass}${r.bet.test.by ? ` by ${monthDay(r.bet.test.by)}` : ""}` : r.bet?.says || "No prediction yet"}</span>
             </span>
             <span className="shrink-0 text-sm text-foreground">{chanceOf(r)}</span>
           </button>

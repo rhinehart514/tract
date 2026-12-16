@@ -146,7 +146,7 @@ test("the top bar and the rail take a mouse: nothing invisible sits over what wa
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/#/p/strelva");
     await page.reload();
-    const pill = page.getByRole("button", { name: /^To look at:/ });
+    const pill = page.getByRole("button", { name: /^Waiting on you and checks:/ });
     // What a real mouse would land on is the control itself, not a layer over it.
     const hit = await pill.evaluate((el) => {
       const r = el.getBoundingClientRect();

@@ -126,6 +126,8 @@ export const api = {
   scratch: (product: string): Promise<{ canvas: JsonCanvas; version: string }> => call(r.products[":product"].scratch.$get({ param: { product } })),
   writeScratch: (product: string, canvas: JsonCanvas, base: string): Promise<{ canvas: JsonCanvas; version: string }> => call(r.products[":product"].scratch.$put({ param: { product }, json: { canvas, base } })),
   mergeBranch: (product: string, page: string, why = ""): Promise<{ branches: Branch[] }> => call(r.products[":product"].branches[":page"].merge.$post({ param: { product, page }, json: { why } })),
+  // Start a branch from main that changes one thing (buyer, promise or price), with who to look for.
+  startBranch: (product: string, draft: { name: string; buyer?: string; promise?: string; price?: string; find: string }): Promise<{ page: string; branches: Branch[] }> => call(r.products[":product"].branches.$post({ param: { product }, json: draft })),
   // The person writes a branch's prediction (its bet); agents never do.
   writePrediction: (product: string, page: string, p: { says: string; test: { by: string; pass: string } }): Promise<{ branches: Branch[] }> => call(r.products[":product"].branches[":page"].prediction.$put({ param: { product, page }, json: p })),
   setGtmOffer: (product: string, page: string, fields: { message?: string; offer?: string; price?: string; audiences?: string[] }): Promise<Workspace> => call(r.products[":product"].pages[":page"].offer.$put({ param: { product, page }, json: fields })),

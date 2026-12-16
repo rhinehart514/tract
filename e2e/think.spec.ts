@@ -48,8 +48,8 @@ test("Claude's comments lead the List, openings first, and Not now clears one", 
 test("Think quiets the numbers; Flow and Tree place the same cards and remember the choice", async ({ page }) => {
   await page.goto("/#/p/strelva");
   const mode = page.getByRole("radiogroup", { name: "Mode" });
-  await mode.getByRole("radio", { name: "Think" }).click();
-  await expect(mode.getByRole("radio", { name: "Think" })).toHaveAttribute("aria-checked", "true");
+  await mode.getByRole("radio", { name: "Ideas" }).click();
+  await expect(mode.getByRole("radio", { name: "Ideas" })).toHaveAttribute("aria-checked", "true");
   const layout = page.getByRole("radiogroup", { name: "Layout" });
   await layout.getByRole("radio", { name: "Flow" }).click();
   // The comment hangs on the board, as Claude talking, with its one offer.

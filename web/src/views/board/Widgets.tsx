@@ -106,7 +106,7 @@ export function SourcesWidget({ ws, pages, connectors, selected, verbs }: { ws: 
       <ul className="space-y-1.5">
         <SourceRow name="Code" ok note={ws.file} />
         <SourceRow name="Live pages" ok={pages.read > 0 && pages.failed === 0} note={pages.failed ? `${pages.read} read · ${pages.failed} failed` : `${pages.read} read`} />
-        <SourceRow name="Counts the bet" ok={counted} note={countNote} />
+        <SourceRow name="Counts the prediction" ok={counted} note={countNote} />
         <SourceRow name="Tools" ok={granted > 0} note={connectors ? `${granted} of ${connectors.length} on` : "…"} />
         <SourceRow name="Their words" ok={quotes > 0} note={`${quotes} quotes`} />
       </ul>

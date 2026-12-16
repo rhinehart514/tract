@@ -289,7 +289,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       const was = await gtm.truth.pages(P);
       const from = was.pages.find((x) => x.id === was.page)?.name ?? "";
       await gtm.truth.addPage(P, b.name, b.copy);
-      await gtm.activity.record(P, { page: await pageOf(P), who: "you", kind: "page", said: b.copy ? `Forked “${from}” into “${b.name.trim()}”` : `Made a new GTM, “${b.name.trim()}”` });
+      await gtm.activity.record(P, { page: await pageOf(P), who: "you", kind: "page", said: b.copy ? `Copied “${from}” into a new branch, “${b.name.trim()}”` : `Made a new branch, “${b.name.trim()}”` });
       await gtm.observe(P, "you");
       return c.json(await ws(P));
     })
@@ -548,6 +548,21 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       const branches = await gtm.branches(c.req.param("product"));
       return c.json({ branches, calibration: calibrationOf(branches, localDay()) });
     })
+    // A person starts a branch from main, the same draft an agent's branch_from_main makes: main's
+    // board, one thing changed (buyer, promise or price) and a card of its own saying who to look for.
+    .post(
+      "/api/products/:product/branches",
+      valid("json", z.object({ name: z.string().trim().min(1).max(60), buyer: z.string().max(120).optional(), promise: z.string().max(200).optional(), price: z.string().max(80).optional(), find: z.string().trim().min(1).max(300) })),
+      async (c) => {
+        const P = c.req.param("product");
+        const draft = c.req.valid("json");
+        const b = await gtm.truth.startBranch(P, draft);
+        await gtm.activity.record(P, { page: b.page, who: "you", kind: "page", said: `Branched “${draft.name}” from main: its own ${b.changes}` });
+        await gtm.setJob(P, b.card, { on: true, every: "day" });
+        await gtm.observe(P, "you");
+        return c.json({ page: b.page, branches: await gtm.branches(P) });
+      },
+    )
     // The scratch layer over the branches view: your notes in a JSON Canvas file beside the .tract
     // file. A write names the version it read; a newer file refuses it (409) instead of losing a note.
     .get("/api/products/:product/scratch", async (c) => c.json(readScratch(await gtm.truth.fileOf(c.req.param("product")))))

@@ -59,7 +59,7 @@ describe("the branches view's read model", () => {
 
   it("scores predictions only once a branch is called, and says which way you lean", () => {
     const b = (id: string, of: number, n: number, status: Branch["status"], by = "2026-12-01"): Pick<Branch, "id" | "name" | "main" | "status" | "prediction" | "n"> => ({ id, name: id, main: false, status, n, prediction: { says: "", pass: "", of, counts: "reply", by } });
-    expect(calibrationOf([b("a", 6, 1, "live", "2027-01-01")], "2026-12-05")).toMatchObject({ called: [], ratio: null, says: "No branch called yet. Your first prediction is scored on its date." });
+    expect(calibrationOf([b("a", 6, 1, "live", "2027-01-01")], "2026-12-05")).toMatchObject({ called: [], ratio: null, says: "No prediction has reached its date yet. Each is scored on its date." });
     const c = calibrationOf([b("a", 6, 1, "killed"), b("b", 4, 2, "live"), b("c", 3, 3, "merged")], "2026-12-05");
     expect(c).toMatchObject({ predicted: 13, got: 6, ratio: 46, lean: "hot" });
     expect(c.says).toBe("3 branches called: you predicted 13, 6 came back (46%). You run hot: predict lower. Directional until 5 are called.");

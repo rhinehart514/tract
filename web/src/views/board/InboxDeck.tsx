@@ -28,7 +28,7 @@ export function InboxDeck({ product, items, bet, actions, onChanged }: { product
     <div className="space-y-3">
       <div className="flex items-center gap-2 px-1">
         <h2 className="flex-1 text-sm font-medium text-muted-foreground">
-          Needs you · {items.length}
+          Waiting on you · {items.length}
         </h2>
         <button type="button" onClick={() => setList((x) => !x)} className="text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
           {list ? "One at a time" : "See all"}

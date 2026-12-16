@@ -386,7 +386,7 @@ export function Thread({
                 {cancel(r)}
               </p>
             ) : (
-              <ConnectAgent onCancel={() => void api.cancelRequest(r.id).then(onChanged)} />
+              <ConnectAgent about={r.selection.length === 1 ? labels(r.selection)[0] : undefined} onCancel={() => void api.cancelRequest(r.id).then(onChanged)} />
             ))}
           {live && (
             <>

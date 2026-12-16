@@ -152,7 +152,7 @@ export function App() {
       >
         Portfolio
         {waitingAll > 0 && (
-          <span className="grid h-4.5 min-w-4.5 place-items-center rounded-full bg-foreground/10 px-1 text-xs text-foreground tabular-nums" aria-label={`${waitingAll} to decide`}>
+          <span className="grid h-4.5 min-w-4.5 place-items-center rounded-full bg-foreground/10 px-1 text-xs text-foreground tabular-nums" aria-label={`${waitingAll} waiting on you`}>
             {waitingAll}
           </span>
         )}
@@ -198,7 +198,7 @@ export function App() {
       <MenuContent>
         <MenuItem onClick={goHome}>
           <LayoutList /> <span className="min-w-0 flex-1 truncate">Portfolio</span>
-          {waitingAll > 0 && <span className="text-xs text-muted-foreground tabular-nums" aria-label={`${waitingAll} to decide`}>{waitingAll}</span>}
+          {waitingAll > 0 && <span className="text-xs text-muted-foreground tabular-nums" aria-label={`${waitingAll} waiting on you`}>{waitingAll}</span>}
         </MenuItem>
         <MenuSeparator />
         {products.map((p) => (

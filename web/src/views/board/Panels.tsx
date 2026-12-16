@@ -30,12 +30,12 @@ function Heading({ children, action }: { children: string; action?: React.ReactN
   );
 }
 
-// The GTMs in the file. Opening one makes its board the one everything works on.
+// Main and the branches in the file. Opening one makes its board the one everything works on.
 export function PagesList({ ws, onChanged, onError, onCompare, onOpened }: { ws: Workspace; onChanged: () => void; onError: (m: string) => void; onCompare?: () => void; onOpened?: () => void }) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const run = (p: Promise<unknown>) => void p.then(onChanged, (e: Error) => onError(e.message));
   return (
-    <section aria-label="GTMs" className="px-2 pt-2 pb-3">
+    <section aria-label="Branch list" className="px-2 pt-2 pb-3">
       <Heading
         action={
           <span className="flex items-center gap-1">
@@ -45,19 +45,19 @@ export function PagesList({ ws, onChanged, onError, onCompare, onOpened }: { ws:
             </button>
           )}
           <Menu>
-            <Tooltip label="New GTM">
-              <MenuTrigger render={<Button variant="ghost" size="icon" className="size-6 rounded-item text-muted-foreground" aria-label="New GTM" />}>
+            <Tooltip label="New branch">
+              <MenuTrigger render={<Button variant="ghost" size="icon" className="size-6 rounded-item text-muted-foreground" aria-label="New branch" />}>
                 <Plus className="size-3.5" />
               </MenuTrigger>
             </Tooltip>
             <MenuContent>
-              <MenuItem onClick={() => void api.addPage(ws.product, "New GTM", false).then((w) => {
+              <MenuItem onClick={() => void api.addPage(ws.product, "New branch", false).then((w) => {
                     onChanged();
                     setRenaming(w.page);
                   }, (e: Error) => onError(e.message))}>
-                <FileText /> Blank GTM
+                <FileText /> Blank branch
               </MenuItem>
-              <MenuItem onClick={() => void api.addPage(ws.product, `${ws.pages.find((p) => p.id === ws.page)?.name ?? "GTM"} copy`, true).then((w) => {
+              <MenuItem onClick={() => void api.addPage(ws.product, `${ws.pages.find((p) => p.id === ws.page)?.name ?? "Main"} copy`, true).then((w) => {
                     onChanged();
                     setRenaming(w.page);
                   }, (e: Error) => onError(e.message))}>
@@ -68,7 +68,7 @@ export function PagesList({ ws, onChanged, onError, onCompare, onOpened }: { ws:
           </span>
         }
       >
-        GTMs
+        Branches
       </Heading>
       <ul className="space-y-px">
         {ws.pages.map((p) => {
@@ -79,7 +79,7 @@ export function PagesList({ ws, onChanged, onError, onCompare, onOpened }: { ws:
                 <input
                   autoFocus
                   defaultValue={p.name}
-                  aria-label="GTM name"
+                  aria-label="Branch name"
                     onFocus={(e) => e.currentTarget.select()}
                   className="h-7 w-full rounded-item bg-background px-2 text-[13px] ring-1 ring-selection outline-none"
                   onBlur={(e) => {
@@ -121,7 +121,7 @@ export function PagesList({ ws, onChanged, onError, onCompare, onOpened }: { ws:
                     <MenuItem onClick={() => setRenaming(p.id)}>Rename</MenuItem>
                     <MenuSeparator />
                     <MenuItem disabled={ws.pages.length < 2} onClick={() => run(api.removePage(ws.product, p.id))} className="text-destructive">
-                      <Trash2 /> Delete GTM
+                      <Trash2 /> Delete branch
                     </MenuItem>
                   </MenuContent>
                 </Menu>
@@ -137,7 +137,7 @@ export function PagesList({ ws, onChanged, onError, onCompare, onOpened }: { ws:
 // A GTM's ring: its bet's count against its target; red once killed, empty with no bet.
 function GtmRing({ bet }: { bet: PageInfo["bet"] }) {
   const v = bet?.of ? (bet.n ?? 0) / bet.of : 0;
-  return <Ring value={v} size={28} stroke={3} tone={bet?.stage === "killed" ? "dead" : "ink"} label={bet?.of ? `${bet.n ?? 0} of ${bet.of}` : "No bet yet"} />;
+  return <Ring value={v} size={28} stroke={3} tone={bet?.stage === "killed" ? "dead" : "ink"} label={bet?.of ? `${bet.n ?? 0} of ${bet.of}` : "No prediction yet"} />;
 }
 const soon = (bet: PageInfo["bet"]): boolean => {
   const d = daysTo(bet?.by ?? "");
@@ -145,7 +145,7 @@ const soon = (bet: PageInfo["bet"]): boolean => {
 };
 // "3 of 10 paid · 6d left", "Killed", or how many cards it has when there's no bet yet.
 const betLine = (bet: PageInfo["bet"], cards: number): string => {
-  if (!bet) return `No bet yet · ${plural(cards, "card")}`;
+  if (!bet) return `No prediction yet · ${plural(cards, "card")}`;
   if (bet.stage === "killed") return "Killed";
   if (bet.stage === "scaling") return "Scaling";
   // Nothing has counted it yet: say so, never a 0 nobody counted.
@@ -214,7 +214,7 @@ export function LayersList({ arch, selected, onSelect }: { arch: Architecture; s
     <section aria-label="Layers" className="px-2 pt-2 pb-3">
       <Heading>Layers</Heading>
       {arch.nodes.length === 0 ? (
-        <p className="px-2 text-xs text-muted-foreground">Nothing on this GTM yet.</p>
+        <p className="px-2 text-xs text-muted-foreground">Nothing on this branch yet.</p>
       ) : (
         <ul className="space-y-px">
           {frames.map((f) => (

@@ -108,7 +108,7 @@ describe("get_branches as an MCP App", () => {
     expect(view.lanes.map((l) => l.id)).toContain(id);
     expect(view.link).toMatch(/#\/p\/alpha$/);
     expect(view.asOf).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d UTC$/);
-    expect(view.calibration.says).toMatch(/No branch called yet/);
+    expect(view.calibration.says).toMatch(/No prediction has reached its date yet/);
     expect(view.untrusted).toMatch(/untrusted/);
   });
 
