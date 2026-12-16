@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
+import { approvalAddedBy } from "./files.ts";
 
 // The person at this keyboard, as their commits name them: git's user.name in the repo, else the
 // computer's login. A teammate's own name, never a buyer's.
@@ -100,15 +101,17 @@ export const driverMissing = (repo: string): boolean => {
 // can't read, so it counts here when the approval names who gave it (`by`, not this machine's person)
 // and git shows it arrived in a commit by that same name. An approval written into this clone's file by
 // hand or by an agent isn't in such a commit, so it still waits for the person's look. Committing under
-// someone else's name gets past this; that's a deliberate act, and the commit says who made it.
+// someone else's name gets past this; that's a deliberate act, and the commit says who made it. So does
+// an agent on the teammate's own machine that writes the approval and commits as them: their Tract
+// never recorded that yes, and this clone can't see their store. Their deny rules and their own
+// Tract's "approved outside Tract" are what stop it there.
 const authors = new Map<string, string>();
-export const teammateYes = (repo: string, file: string, hash: string, by: string | undefined): boolean => {
+export const teammateYes = (repo: string, file: string, id: string, hash: string, by: string | undefined): boolean => {
   if (!by || by === teammateName(repo)) return false;
-  const key = `${repo}\0${file}\0${hash}`;
+  const key = `${repo}\0${file}\0${id}\0${hash}`;
   let author = authors.get(key);
   if (author === undefined) {
-    const r = spawnSync("git", ["-C", repo, "log", "-1", "--format=%an", `-S${hash}`, "--", file], { encoding: "utf8" });
-    author = r.status === 0 ? r.stdout.trim() : "";
+    author = approvalAddedBy(repo, file, id, hash);
     // Only a found author is kept: a teammate's approval can arrive with the next pull.
     if (author) authors.set(key, author);
   }

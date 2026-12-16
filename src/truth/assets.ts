@@ -216,7 +216,7 @@ const state = async (c: CopyPlace): Promise<{ doc: Tract; people: Map<string, Pe
   // A teammate's yes that came through git counts as theirs (./team.ts).
   const repo = dirname(c.file);
   for (const [id, a] of Object.entries(doc.assets)) {
-    if (!a.approved || yeses.get(id)?.has(a.approved.hash) || !teammateYes(repo, c.file, a.approved.hash, a.approved.by)) continue;
+    if (!a.approved || yeses.get(id)?.has(a.approved.hash) || !teammateYes(repo, c.file, id, a.approved.hash, a.approved.by)) continue;
     yeses.set(id, (yeses.get(id) ?? new Map<string, Yes>()).set(a.approved.hash, { via: "teammate", flagged: false, at: a.approved.on }));
   }
   return { doc, people: await peopleOf(c.db, c.product), yeses };

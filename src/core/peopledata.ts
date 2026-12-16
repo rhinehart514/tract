@@ -21,7 +21,7 @@ export interface OwnIdentity {
 // Fields that hold the product's own code or a fingerprint, never a person's words.
 const SKIP = new Set(["excerpt", "print", "hash", "proof", "image", "file", "base", "branch", "id", "key", "subject", "on", "at", "since", "until"]);
 // Addresses for a role, not a person.
-const ROLES = /^(hello|hi|hey|support|help|contact|team|info|sales|press|media|founders?|admin|billing|security|privacy|legal|abuse|no-?reply|feedback|partners?|careers|jobs|hiring|ops|dev|developers?|community|marketing|office|enquiries|inquiries|mail|webmaster|postmaster)$/i;
+const ROLES = /^(hello|hi|hey|support|help|contact|team|info|sales|press|media|founders?|admin|billing|security|privacy|legal|abuse|no-?reply|feedback|partners?|careers|jobs|hiring|ops|dev|developers?|community|marketing|office|enquiries|inquiries|mail|webmaster|postmaster|git)$/i;
 // Words that start "X said" without naming a person.
 const NOT_A_NAME = new Set(["they", "he", "she", "we", "i", "you", "it", "someone", "somebody", "people", "users", "user", "customers", "customer", "buyers", "buyer", "founders", "founder", "everyone", "nobody", "one", "many", "most", "some", "who", "the", "a", "an", "this", "that", "claude", "codex", "tract", "agent", "agents", "owners", "agencies", "clients", "teams", "devs", "developers", "folks", "members", "readers", "parents", "landlords", "renters", "homeowners", "sellers", "makers", "creators", "engineers", "designers", "marketers", "admins", "managers", "operators", "students", "teachers", "hosts", "maintainers", "contributors", "commenters", "redditors", "posters", "others", "both", "all", "several", "few", "neighbors", "parents", "pros"]);
 
@@ -90,4 +90,4 @@ export const peopleData = (doc: unknown, own: OwnIdentity): PeopleFinding[] => {
 
 // One line per finding, for the commit hook.
 export const peopleFindingLine = (f: PeopleFinding): string =>
-  `${f.kind === "email" ? "An email address" : f.kind === "handle" ? "A person's handle" : "A quote with a person's name on it"} in the .tract file (${f.path}): ${f.found.length > 80 ? `${f.found.slice(0, 77)}…` : f.found}. People stay out of git: keep them in Tract, and leave the file to the market.`;
+  `${f.kind === "email" ? "An email address" : f.kind === "handle" ? "What may be a person's handle" : "What may be a quote with a person's name on it"} in the .tract file (${f.path}): ${f.found.length > 80 ? `${f.found.slice(0, 77)}…` : f.found}. People stay out of git: keep them in Tract, and leave the file to the market.`;

@@ -17,6 +17,7 @@ import { memoryStore } from "../src/shared/store.ts";
 import { stopHost } from "../src/shared/storehost.ts";
 import { withYesSource } from "../src/shared/yes.ts";
 import { assetHash } from "../src/truth/assets.ts";
+import { approvalAddedBy } from "../src/truth/files.ts";
 import { updateDoc } from "../src/truth/files.ts";
 import { markFromBefore } from "../src/truth/yeses.ts";
 
@@ -184,9 +185,16 @@ describe("an approval in the .tract file", () => {
     const forged = list.find((x) => x.id === "second-post");
     expect(forged?.approved).toBeNull();
     expect(forged?.outside).toBeDefined();
+    // Ben publishes it and commits: the same hash lands in another field, and it's still Ana's yes.
+    updateDoc(file(), (d) => {
+      const x = d.assets["launch-post"];
+      if (x) d.assets["launch-post"] = { ...x, published: { hash: a.hash, on: new Date().toISOString(), file: "content/post.md" } };
+    });
+    git("commit", "-qam", "Ben publishes");
+    expect(approvalAddedBy(dir, file(), "launch-post", a.hash)).toBe("Ana");
     // Committed by Ben (this machine's person) under Ana's name in the file: still not Ana's yes.
     git("add", "-A");
-    git("commit", "-qm", "agent commit");
+    git("commit", "-q", "--allow-empty", "-m", "agent commit");
     expect((await gtm.assets.list(P)).find((x) => x.id === "second-post")?.outside).toBeDefined();
   });
 

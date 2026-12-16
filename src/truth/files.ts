@@ -7,7 +7,7 @@
 import { localDay } from "../core/dates.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { spawnSync } from "node:child_process";
 import { parse, stringify } from "yaml";
 import { z } from "zod";
@@ -936,4 +936,28 @@ export const peopleInFile = (path: string): PeopleFinding[] => {
   const d = readDoc(path);
   const proofs = d.facts.flatMap((f) => (f.proof && /^https?:\/\//.test(f.proof) ? [f.proof] : []));
   return peopleData(raw, { names: [d.product, d.name], domains: proofs.flatMap((u) => domainOf(u) ?? []) });
+};
+
+// Who committed the approval of copy `id` for words `hash`: the author of the first commit whose file
+// holds that approval when its parent's didn't. Not the last commit to touch the hash: publishing or a
+// suggestion writes the same hash elsewhere in the file later. "" when no commit added it.
+export const approvalAddedBy = (repo: string, file: string, id: string, hash: string): string => {
+  const rel = relative(repo, file);
+  const log = spawnSync("git", ["-C", repo, "log", "--reverse", "--format=%H %an", `-S${hash}`, "--", rel], { encoding: "utf8" });
+  if (log.status !== 0) return "";
+  const approvedIn = (rev: string): boolean => {
+    const shown = spawnSync("git", ["-C", repo, "show", `${rev}:${rel}`], { encoding: "utf8" });
+    if (shown.status !== 0) return false;
+    try {
+      return parseDoc(shown.stdout, rev).assets[id]?.approved?.hash === hash;
+    } catch {
+      return false;
+    }
+  };
+  for (const line of log.stdout.split("\n").filter(Boolean)) {
+    const sp = line.indexOf(" ");
+    const sha = line.slice(0, sp);
+    if (approvedIn(sha) && !approvedIn(`${sha}^`)) return line.slice(sp + 1).trim();
+  }
+  return "";
 };

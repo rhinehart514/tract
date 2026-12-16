@@ -665,8 +665,10 @@ switch (cmd) {
     const o = await attempt(() => truth.inspect(repo, web));
     // A proof whose file git renamed, with its words still there, says where it went.
     const found = checkOffer(o, undefined, (c) => (c.anchor ? movedTo(repo, c.anchor) : null));
-    // People stay out of git (adr 0011): an address, a handle or a named quote in the file fails the commit.
-    for (const p of await attempt(() => peopleInFile(findTract(repo)))) found.push({ level: "fail", what: peopleFindingLine(p) });
+    // People stay out of git (adr 0011): a person's address in the file fails the commit. A handle or a
+    // named quote only warns: a company's @handle, a time like @10am or a quote credited to a company
+    // reads the same, and a commit shouldn't stop on a guess.
+    for (const p of await attempt(() => peopleInFile(findTract(repo)))) found.push({ level: p.kind === "email" ? "fail" : "warn", what: peopleFindingLine(p) });
     const unchecked = o.claims.filter((c) => c.unchecked && c.anchor?.kind === "url");
     if (unchecked.length)
       out(web ? `! ${unchecked.length} fact${unchecked.length === 1 ? "" : "s"} on a page couldn't be checked, so ${unchecked.length === 1 ? "it keeps its" : "they keep their"} last status: ${unchecked.map((c) => `${quoted(c.text)} (${c.unchecked})`).join("; ")}.` : `Skipped ${unchecked.length} fact${unchecked.length === 1 ? "" : "s"} proven by a web page. Run tract check --web to read ${unchecked.length === 1 ? "it" : "them"}.`);
