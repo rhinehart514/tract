@@ -132,6 +132,34 @@ open http://127.0.0.1:4791/#/p/strelva      # or drive it with Playwright and sc
   the old build with `git stash`, `pnpm build`, measure, `git stash pop`, then rebuild. Before and after shots
   from earlier passes are in `docs/explorations/ux/shots/`.
 
+### While you use Tract on itself (adr 0029)
+
+Jacob does real GTM in Tract while agents change its code, so a change reaches the Tract in use without a
+restart:
+
+- **`pnpm dev`**: Tract from your checkout. Screens swap in place and keep what's open (Vite HMR); the server
+  restarts on save with the same launch key, and the page reconnects on its own. It's a **dev build**
+  (`TRACT_DEV=1`): it writes a dev copy of each `.tract` file beside the store, never the real one, until the
+  person runs `tract promote` in that repo (`--drop` throws it away). It runs no agents and no schedules.
+  Ports: `TRACT_PORT` (4327) and `TRACT_WEB_PORT` (5173), one pair per worktree.
+- **`tract mcp` from a checkout is a front** (`src/mcp/front.ts`) that stays up and passes calls to a worker.
+  A save under `src/` starts a new worker; once it answers, it takes over, the old one finishes its calls,
+  and the agent gets `notifications/tools/list_changed`. A worker restart loses only which run each product
+  was on; the next write joins the thread's recent run. `TRACT_RELOAD=off` turns the front off.
+- **stage0** (`pnpm stage0 [ref]`, origin/main by default) is a checkout kept beside Tract's data. When the
+  code can't start, the front runs stage0's tools until the code changes again.
+- **Version skew**: every process writes which commit it runs into the `run` folder beside the store, and the
+  app's corner says when the page, the server, the tools or the store's host differ, or when a dev copy
+  waits on `tract promote`. A store host on older code than a client's is asked to hand over, so a new
+  migration lands without anyone restarting anything.
+- **Expand and contract**: migrations only add, and a column older code won't fill has a default; a `.tract`
+  field a newer Tract wrote at the top level survives an older one writing the file
+  (`tests/devcopy.test.ts`). A new field nested inside an existing one is still dropped by older code: add it
+  at the top level, or ship the reader before the writer.
+- **`pnpm loop-speed`** times each path from save to seen. On 2026-12-16: the tools 0.54s, the server 0.82s,
+  a screen 0.25s with the page not reloaded. Before, each needed a person: a Claude Code restart, a server
+  restart, `pnpm build` and a reload.
+
 ## Did it make agents better: `pnpm runs`
 
 `pnpm runs` packs and installs the npm tarball, then has fresh Claude Code (`claude -p`, Sonnet unless

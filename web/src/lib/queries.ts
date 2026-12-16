@@ -5,6 +5,7 @@ import { QueryClient } from "@tanstack/react-query";
 
 export const keys = {
   state: ["state"] as const,
+  build: ["build"] as const,
   offer: (product: string) => ["offer", product] as const,
   workspace: (product: string) => ["workspace", product] as const,
   // The canvas of real things: pages with proof under their sentences, rivals, where you put them.
