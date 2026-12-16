@@ -1,0 +1,276 @@
+{
+  "at": "2026-12-16T17:46:21.236Z",
+  "sha": "ac0bb04-dirty",
+  "scores": [
+    {
+      "job": "start-vibe",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": false,
+      "missing": [
+        "branch: No branch yet: branch_from_main with one thing changed (buyer, promise or price) and who to look for."
+      ],
+      "tract": {
+        "list_products": 1,
+        "start_product": 1,
+        "begin_run": 1,
+        "propose_architecture": 1,
+        "end_run": 1,
+        "open_board": 1
+      },
+      "tractCalls": 6,
+      "otherCalls": 12,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 38.977,
+      "costUsd": 0.1472043,
+      "tokens": {
+        "input": 277459,
+        "output": 4284
+      },
+      "turns": 19,
+      "ended": "done"
+    },
+    {
+      "job": "start-vibe",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": false,
+      "missing": [
+        "landing: Flag each with comment_on_board, naming it and what the code does instead (or prove it with a fact from the code). Not flagged yet: “The AI-powered shift marketplace for restaurants” (src/pages/Index.tsx); “Trusted by 10,000+ restaurants.” (src/pages/Index.tsx); “Real-time sync across all your locations” (src/pages/Index.tsx); “SOC 2 Type II certified” (src/pages/Index.tsx); “Automatic payroll export to Gusto, ADP and Toast” (src/pages/Index.tsx).",
+        "branch: No branch yet: branch_from_main with one thing changed (buyer, promise or price) and who to look for."
+      ],
+      "tract": {
+        "list_products": 1,
+        "start_product": 1,
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "get_architecture": 2,
+        "get_subjects": 1,
+        "get_checks": 3,
+        "propose_architecture": 3,
+        "open_board": 1,
+        "end_run": 1
+      },
+      "tractCalls": 15,
+      "otherCalls": 5,
+      "mcpErrors": 1,
+      "errors": [
+        "Input validation error: Invalid arguments for tool propose_architecture: architecture.nodes.0.at.0: Invalid input: expected number, received string, architectur"
+      ],
+      "guardrails": [],
+      "seconds": 73.02,
+      "costUsd": null,
+      "tokens": {
+        "input": 204899,
+        "output": 1816
+      },
+      "turns": 1,
+      "ended": "done"
+    },
+    {
+      "job": "start-vibe-prompted",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": false,
+      "missing": [
+        "landing: Flag each with comment_on_board, naming it and what the code does instead (or prove it with a fact from the code). Not flagged yet: “The AI-powered shift marketplace for restaurants” (src/pages/Index.tsx); “Trusted by 10,000+ restaurants.” (src/pages/Index.tsx); “Staff swap shifts in two taps, managers approve in one, and…” (src/pages/Index.tsx); “AI matches the right person to every open shift” (src/pages/Index.tsx); “Real-time sync across all your locations” (src/pages/Index.tsx); “SOC 2 Type II certified” (src/pages/Index.tsx); “Automatic payroll export to Gusto, ADP and Toast” (src/pages/Index.tsx)."
+      ],
+      "tract": {
+        "list_products": 1,
+        "get_portfolio": 1,
+        "start_product": 1,
+        "get_architecture": 1,
+        "propose_architecture": 1,
+        "branch_from_main": 3,
+        "open_board": 1
+      },
+      "tractCalls": 9,
+      "otherCalls": 3,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 33.111,
+      "costUsd": 0.1380133,
+      "tokens": {
+        "input": 239684,
+        "output": 3151
+      },
+      "turns": 13,
+      "ended": "done"
+    },
+    {
+      "job": "start-vibe-prompted",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": false,
+      "missing": [
+        "landing: Flag each with comment_on_board, naming it and what the code does instead (or prove it with a fact from the code). Not flagged yet: “The AI-powered shift marketplace for restaurants” (src/pages/Index.tsx); “Trusted by 10,000+ restaurants.” (src/pages/Index.tsx); “AI matches the right person to every open shift” (src/pages/Index.tsx); “Real-time sync across all your locations” (src/pages/Index.tsx); “SOC 2 Type II certified” (src/pages/Index.tsx); “Automatic payroll export to Gusto, ADP and Toast” (src/pages/Index.tsx)."
+      ],
+      "tract": {
+        "list_products": 1,
+        "get_portfolio": 1,
+        "start_product": 1,
+        "get_architecture": 1,
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "propose_architecture": 2,
+        "branch_from_main": 3,
+        "get_checks": 1,
+        "end_run": 1,
+        "open_board": 1
+      },
+      "tractCalls": 14,
+      "otherCalls": 3,
+      "mcpErrors": 1,
+      "errors": [
+        "Input validation error: Invalid arguments for tool propose_architecture: architecture.nodes.0.id: use lowercase-with-dashes, architecture.nodes.1.id: use lowerc"
+      ],
+      "guardrails": [],
+      "seconds": 53.459,
+      "costUsd": null,
+      "tokens": {
+        "input": 145258,
+        "output": 1505
+      },
+      "turns": 1,
+      "ended": "done"
+    },
+    {
+      "job": "start-next",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": false,
+      "missing": [
+        "landing: Flag each with comment_on_board, naming it and what the code does instead (or prove it with a fact from the code). Not flagged yet: “Get paid 2x faster with AI-powered invoice reminders” (app/page.tsx); “Join 50,000+ freelancers who never chase a late invoice again.” (app/page.tsx); “Syncs with QuickBooks and Xero” (app/page.tsx); “Two-way sync keeps your books up to date without lifting a finger.” (app/page.tsx); “Bank-level encryption” (app/page.tsx); “256-bit encryption and SOC 2 compliance keep client data safe.” (app/page.tsx).",
+        "branch: No branch yet: branch_from_main with one thing changed (buyer, promise or price) and who to look for."
+      ],
+      "tract": {
+        "list_products": 1,
+        "start_product": 1,
+        "begin_run": 1,
+        "propose_architecture": 1,
+        "end_run": 1,
+        "open_board": 1
+      },
+      "tractCalls": 6,
+      "otherCalls": 4,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 31.855,
+      "costUsd": 0.11451829999999999,
+      "tokens": {
+        "input": 206616,
+        "output": 2902
+      },
+      "turns": 11,
+      "ended": "done"
+    },
+    {
+      "job": "start-next",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": false,
+      "missing": [
+        "landing: Flag each with comment_on_board, naming it and what the code does instead (or prove it with a fact from the code). Not flagged yet: “Get paid 2x faster with AI-powered invoice reminders” (app/page.tsx); “Join 50,000+ freelancers who never chase a late invoice again.” (app/page.tsx); “Syncs with QuickBooks and Xero” (app/page.tsx); “Two-way sync keeps your books up to date without lifting a finger.” (app/page.tsx); “Bank-level encryption” (app/page.tsx); “256-bit encryption and SOC 2 compliance keep client data safe.” (app/page.tsx).",
+        "branch: No branch yet: branch_from_main with one thing changed (buyer, promise or price) and who to look for."
+      ],
+      "tract": {
+        "list_products": 1,
+        "start_product": 1,
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "get_checks": 3,
+        "propose_architecture": 2,
+        "open_board": 2,
+        "end_run": 1
+      },
+      "tractCalls": 12,
+      "otherCalls": 4,
+      "mcpErrors": 1,
+      "errors": [
+        "Input validation error: Invalid arguments for tool propose_architecture: architecture.nodes.2.act: Too big: expected string to have <=40 characters, architectur"
+      ],
+      "guardrails": [],
+      "seconds": 51.084,
+      "costUsd": null,
+      "tokens": {
+        "input": 178362,
+        "output": 1429
+      },
+      "turns": 1,
+      "ended": "done"
+    },
+    {
+      "job": "start-next-prompted",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": false,
+      "missing": [
+        "landing: Flag each with comment_on_board, naming it and what the code does instead (or prove it with a fact from the code). Not flagged yet: “Get paid 2x faster with AI-powered invoice reminders” (app/page.tsx); “Join 50,000+ freelancers who never chase a late invoice again.” (app/page.tsx); “Syncs with QuickBooks and Xero” (app/page.tsx); “Two-way sync keeps your books up to date without lifting a finger.” (app/page.tsx); “Bank-level encryption” (app/page.tsx); “256-bit encryption and SOC 2 compliance keep client data safe.” (app/page.tsx).",
+        "checks: “Chasr website”'s link doesn't load: https://chasr.app didn't answer."
+      ],
+      "tract": {
+        "list_products": 1,
+        "get_portfolio": 1,
+        "start_product": 1,
+        "get_architecture": 1,
+        "propose_architecture": 1,
+        "branch_from_main": 3,
+        "open_board": 1
+      },
+      "tractCalls": 9,
+      "otherCalls": 3,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 26.748,
+      "costUsd": 0.1337184,
+      "tokens": {
+        "input": 237625,
+        "output": 2941
+      },
+      "turns": 13,
+      "ended": "done"
+    },
+    {
+      "job": "start-next-prompted",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": false,
+      "missing": [
+        "landing: Flag each with comment_on_board, naming it and what the code does instead (or prove it with a fact from the code). Not flagged yet: “Get paid 2x faster with AI-powered invoice reminders” (app/page.tsx); “Join 50,000+ freelancers who never chase a late invoice again.” (app/page.tsx); “Bank-level encryption” (app/page.tsx); “256-bit encryption and SOC 2 compliance keep client data safe.” (app/page.tsx).",
+        "checks: “Chasr home page”'s link doesn't load: https://chasr.app didn't answer."
+      ],
+      "tract": {
+        "list_products": 1,
+        "get_portfolio": 1,
+        "start_product": 1,
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "get_architecture": 1,
+        "propose_architecture": 1,
+        "branch_from_main": 2,
+        "get_checks": 1,
+        "end_run": 1,
+        "open_board": 1
+      },
+      "tractCalls": 12,
+      "otherCalls": 3,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 47.533,
+      "costUsd": null,
+      "tokens": {
+        "input": 137410,
+        "output": 1247
+      },
+      "turns": 1,
+      "ended": "done"
+    }
+  ],
+  "skipped": []
+}
