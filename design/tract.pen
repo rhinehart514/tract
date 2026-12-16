@@ -86761,9 +86761,9 @@
         {
           "type": "frame",
           "id": "bPjBt",
-          "x": 9280,
-          "y": 0,
-          "name": "127.0.0.1",
+          "x": 3120,
+          "y": 2200,
+          "name": "Board · Zoomed in, card picked",
           "context": "body",
           "width": 1440,
           "height": 900,
