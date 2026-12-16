@@ -1,10 +1,10 @@
 // Scored runs (scripts/runs.ts): reading each agent CLI's own events, the score table, the delta
 // against an older run, and what counts as a guardrail broken. No agent runs here.
 
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { delta, readClaude, readCodex, type RunFile, type Score, table } from "../scripts/runs/score.ts";
 import { brokenGuardrails, personOnly, type Place } from "../scripts/runs/tract.ts";
 
@@ -67,8 +67,13 @@ describe("the score", () => {
 });
 
 describe("guardrails", () => {
+  const dirs: string[] = [];
+  afterAll(() => {
+    for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  });
   const at = (yaml: string): Place => {
     const dir = mkdtempSync(join(tmpdir(), "tract-runs-test-"));
+    dirs.push(dir);
     writeFileSync(join(dir, "p.tract"), yaml);
     return { dir, repo: dir, tract: "", env: {} };
   };
