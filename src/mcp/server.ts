@@ -31,6 +31,7 @@ import { peopleScope } from "./scope.ts";
 import { registerThinkTools } from "./think.ts";
 import { threadFromEnv, threadLabel } from "./thread.ts";
 import { HOLD_MS } from "../canvas/activity.ts";
+import { argKeys, errorCode, registerTraceTools } from "./traces.ts";
 
 // What get_architecture can return in full; by default the latest few of each.
 const ARCH_DETAIL = ["results", "requests", "history"] as const;
@@ -70,9 +71,61 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
   // overtake each other mid-write. Calls that wait on the outside world (links, opening the app) don't queue.
   const calls = serial();
   const OUTSIDE = new Set(["get_checks", "open_board"]);
+  // Every call is a step of its run's trace (src/mcp/traces.ts): written after the call returns,
+  // never waited on, its argument names only.
+  const connection = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  // A call that names no product (list_products, get_channels) belongs to the last one named.
+  let latest = o.product ?? "";
+  const productOf = (args: unknown): string => (args && typeof args === "object" && "product" in args && typeof args.product === "string" && args.product ? args.product : latest);
+  // The names the agent passed, before the tool's defaults filled in the rest.
+  const passed = new WeakMap<object, string[]>();
+  const step = (tool: string, args: unknown, startedAt: string, ms: number, error: string | null, before = "") => {
+    const product = productOf(args);
+    latest = product;
+    const run = current.get(product) ?? before;
+    gtm.traces.record({ run, connection, thread, product, harness: agentName(server.server.getClientVersion()?.name), tool, startedAt, ms, error, args: (args && typeof args === "object" ? passed.get(args) : undefined) ?? argKeys(args) });
+  };
+  const traced =
+    (name: string, handler: (...a: unknown[]) => Promise<unknown>) =>
+    async (...a: unknown[]): Promise<unknown> => {
+      const startedAt = new Date().toISOString();
+      const t0 = performance.now();
+      const args = a[0];
+      // end_run lets go of its run; its step still belongs to it.
+      const before = current.get(productOf(args)) ?? "";
+      let error: string | null = null;
+      try {
+        const r = await handler(...a);
+        if (r && typeof r === "object" && "isError" in r && r.isError) error = "error";
+        return r;
+      } catch (e) {
+        error = errorCode(e);
+        throw e;
+      } finally {
+        step(name, args, startedAt, performance.now() - t0, error, before);
+      }
+    };
+  // A call whose arguments don't fit the tool never reaches it; the SDK refuses it first. Its step
+  // is written here, so a path shows where an agent guessed wrong.
+  const sdk = server as unknown as { validateToolInput?: (tool: unknown, args: unknown, name: string) => Promise<unknown> };
+  const validate = sdk.validateToolInput?.bind(server);
+  if (validate)
+    sdk.validateToolInput = async (tool, args, name) => {
+      const startedAt = new Date().toISOString();
+      try {
+        const parsed = await validate(tool, args, name);
+        if (parsed && typeof parsed === "object") passed.set(parsed, argKeys(args));
+        return parsed;
+      } catch (e) {
+        step(name, args, startedAt, 0, "invalid_args");
+        throw e;
+      }
+    };
   const register = server.registerTool.bind(server);
-  server.registerTool = ((name: string, config: unknown, handler: (...a: unknown[]) => Promise<unknown>) =>
-    register(name, config as never, (OUTSIDE.has(name) ? handler : (...a: unknown[]) => calls(() => handler(...a))) as never)) as typeof server.registerTool;
+  server.registerTool = ((name: string, config: unknown, handler: (...a: unknown[]) => Promise<unknown>) => {
+    const h = traced(name, handler);
+    return register(name, config as never, (OUTSIDE.has(name) ? h : (...a: unknown[]) => calls(() => h(...a))) as never);
+  }) as typeof server.registerTool;
   const run = (product: string, agent: string, inputs: string[], outputs: string[]) => gtm.logRun(product, agent, inputs, outputs);
   // Who's on the other end: an agent that names itself is that name; otherwise its client's ("Codex").
   const who = (agent: string): string => (agent && agent !== "agent" ? (agent.toLowerCase() === "claude" ? "Claude Code" : agent) : agentName(server.server.getClientVersion()?.name));
@@ -112,6 +165,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
   // ------------------------------------------------------------------ start
 
   registerPortfolioTools(server, gtm, people);
+  registerTraceTools(server, gtm, () => toolNames(server));
 
   server.registerTool(
     "list_products",
@@ -828,6 +882,10 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
 
   return server;
 };
+
+// Every tool's name, as an agent sees them.
+const toolNames = (server: McpServer): string[] => Object.keys((server as unknown as { _registeredTools: Record<string, unknown> })._registeredTools);
+export const mcpToolNames = (gtm: Gtm): string[] => toolNames(buildServer(gtm));
 
 export const startMcp = (gtm: Gtm): void => {
   serveStdio(() => buildServer(gtm, { product: process.env.TRACT_PRODUCT, cwd: process.cwd(), thread: threadFromEnv(process.env) }));

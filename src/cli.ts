@@ -42,6 +42,8 @@
 //   tract share <product> <product>...  these products are one business: their agents may read each other's people
 //   tract share --off <product>   take a product out of its group again (`tract share` lists the groups)
 //   tract budget [dollars]        the daily budget for agent work across every product, and what's spent today
+//   tract traces [product] [--run <id>] [--json]   the paths agents walked: each run's job and its tools in order, errors marked,
+//                                 and the paths taken most and the tools never used (argument names only, never values)
 //   tract subjects [product] [--json]   the real things the GTM is about: audiences, rivals, partners, channels, markets
 //   tract subjects merge <a> <b> [--product p]   a and b are one thing: fold a into b (every reference moves; a's id stays in b's history)
 //   tract store                   where people data lives (Postgres), and the SQLite file it came from
@@ -61,7 +63,9 @@ import { createGtm, type Gtm } from "./app.ts";
 import { peopleGroups, setPeopleGroup } from "./mcp/scope.ts";
 import { shootWithPlaywright, type Shoot } from "./signal/shots.ts";
 import { createAgentRunner } from "./canvas/runner.ts";
-import { startMcp } from "./mcp/server.ts";
+import { mcpToolNames, startMcp } from "./mcp/server.ts";
+import { tracesView } from "./mcp/traces.ts";
+import { compressPath, duration } from "./core/traces.ts";
 import { startServer } from "./server/http.ts";
 import { appUrl, boardLink, ensureApp, nodeLauncher, serverLog, tractAt } from "./server/launch.ts";
 import { digestAtStart, digestInstalled, digestLog, digestSummary, installDigest, jobsLine, lastDigest, logDigest, notify, readSeen, uninstallDigest, writeSeen } from "./digest.ts";
@@ -1231,6 +1235,51 @@ switch (cmd) {
     out(`$${t.spent.toFixed(2)} of $${t.daily.toFixed(2)} spent today on agent work across every product.`);
     break;
   }
+  case "traces": {
+    // The paths agents walked through Tract's tools (src/canvas/traces.ts). No people data: tool
+    // names, timings, error codes and argument names, and each run's job in its agent's words.
+    const g = await gtm();
+    const known = await g.truth.list();
+    const at = args.indexOf("--run");
+    const run = at >= 0 ? args[at + 1] : undefined;
+    if (at >= 0 && !run) fail("Say which run: tract traces --run <id>. tract traces lists them.");
+    const named = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--run");
+    const product = named ?? known.find((p) => p.dir === cwd)?.id;
+    const v = await tracesView(g, mcpToolNames(g), { product: run ? undefined : product, run, limit: 10 });
+    if (args.includes("--json")) {
+      out(JSON.stringify(v, null, 2));
+      break;
+    }
+    if (!v.runs.length) {
+      out(run ? `No run ${run} in the traces. tract traces lists them.` : `No traces${product ? ` for ${product}` : ""} yet. They start when an agent calls a tool over tract mcp.`);
+      break;
+    }
+    const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    out(run ? `Run ${run}` : `${product ?? "Every product"}: the ${v.runs.length === 1 ? "latest run" : `latest ${v.runs.length} runs`}, newest first`);
+    for (const r of v.runs) {
+      const failed = r.steps.filter((s) => s.error).length;
+      const last = r.steps.at(-1);
+      const span = last ? Date.parse(last.at) + last.ms - Date.parse(r.startedAt) : 0;
+      out(`\n${when(r.startedAt)}  ${r.job ? `“${r.job}”` : r.run ? "(no job named)" : "(outside any run)"}`);
+      out(`  ${[r.harness, r.thread, r.branch && `on ${r.branch}`, !product && r.product].filter(Boolean).join(" · ")}`);
+      out(`  ${compressPath(r.steps)}`);
+      out(`  ${r.steps.length} ${r.steps.length === 1 ? "call" : "calls"}${failed ? ` · ${failed} failed` : ""} · ${duration(r.ms)} in tools over ${duration(span)}${r.run ? ` · run ${r.run}` : ""}`);
+      if (run)
+        for (const s of r.steps) out(`    ${new Date(s.at).toLocaleTimeString("en-US", { hour12: false })}  ${s.tool.padEnd(26)} ${duration(s.ms).padStart(7)}  ${s.error ? `✗ ${s.error}` : "ok"}${s.args.length ? `  (${s.args.join(", ")})` : ""}`);
+    }
+    if (!run) {
+      const sm = v.summary;
+      out(`\nAcross the last ${sm.runs} ${sm.runs === 1 ? "run" : "runs"}: ${sm.steps} calls, ${sm.errors} failed`);
+      const paths = [...sm.triples, ...sm.pairs];
+      if (paths.length) {
+        out("Paths taken most:");
+        for (const p of paths) out(`  ×${p.n}  ${p.path.join(" → ")}`);
+      } else out("No path taken twice yet.");
+      out(`Never used (${sm.unused.length}): ${sm.unused.join(", ") || "none"}`);
+    }
+    if (v.unsaved) out(`\n! ${v.unsaved} ${v.unsaved === 1 ? "step" : "steps"} couldn't be saved.`);
+    break;
+  }
   case "subjects": {
     const g = await gtm();
     if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
@@ -1341,5 +1390,5 @@ switch (cmd) {
     break;
   }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, start, guard, init, open, status, digest, check, ci, watch, hooks, proof, facts, build, change, changes, context, mcp, connect, register, channels, outcomes, results, people, said, branches, merge, share, budget, subjects, store, doctor.`);
+    fail(`Unknown command "${cmd}". Try: setup, start, guard, init, open, status, digest, check, ci, watch, hooks, proof, facts, build, change, changes, context, mcp, connect, register, channels, outcomes, results, people, said, branches, merge, share, budget, subjects, traces, store, doctor.`);
 }

@@ -327,6 +327,21 @@ create trigger truth_yeses_changed after insert or update or delete on truth_yes
 insert into truth_yeses (product, kind, target, hash, via) select id, 'adopt', '', '', 'before' from products;
 `;
 
+// Traces (src/canvas/traces.ts): one row per tool call an agent made over tract mcp, so the person
+// sees the paths agents walk. The names of a call's arguments, never their values: values can hold
+// people's words. Kept 90 days. No trigger: nothing on screen follows it live. Not in TABLES: it's
+// a record of how tools were used, not something a person or agent wrote.
+const TRACES = `
+create table trace_steps (
+  id ${ID}, run text not null default '', connection text not null, thread text not null default '',
+  product text not null default '', branch text not null default '', harness text not null default '',
+  tool text not null, started_at text not null, ms integer not null, error text, args text not null default '[]'
+);
+create index trace_steps_by_product on trace_steps (product, id);
+create index trace_steps_by_run on trace_steps (run, connection);
+create index trace_steps_by_time on trace_steps (started_at);
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -342,4 +357,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 12, name: "change asks", sql: CHANGE_ASKS },
   { version: 13, name: "run threads", sql: RUN_THREADS },
   { version: 14, name: "yeses", sql: YESES },
+  { version: 15, name: "traces", sql: TRACES },
 ];
