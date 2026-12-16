@@ -34,7 +34,7 @@ export interface BranchInput {
   fills?: Record<string, JobRun>;
   // Finds pinned to cards, by card id (arch_evidence).
   evidence: Map<string, number[]>;
-  relationships: Pick<Relationship, "entity" | "stage" | "steps">[];
+  relationships: (Pick<Relationship, "stage" | "steps"> & { entity?: Partial<Relationship["entity"]> })[];
   // Copy and the page it was written for. Null: written before pages had their own offers, so main.
   copy: { id: string; gtm: string | null; delivered: { on: string } | null; items: { delivered: { on: string } | null }[] }[];
   // What came back, with the copy its ref names (null: a ref that names no copy).
@@ -58,6 +58,17 @@ export interface Find {
   dropped: boolean;
 }
 
+export interface BranchPerson {
+  id: string;
+  name: string;
+  stage: RelationshipStage;
+  // When they reached it.
+  on: string;
+  // What they said and where, from the first find of theirs on this branch.
+  said: string | null;
+  url: string | null;
+}
+
 // How many quotes a branch shows, newest first.
 export const QUOTES = 5;
 
@@ -79,6 +90,12 @@ export interface Branch {
   // The branch's own card that Claude fills with people, and its last run: null when it has none.
   finding: { card: string; label: string; last: JobRun | null } | null;
   stages: Record<RelationshipStage, number>;
+  // Each person on it at their furthest stage here, with their own words when a find of theirs is
+  // pinned to it. People data: read on this machine only, never into the .tract file (adr 0011).
+  persons: BranchPerson[];
+  // The prediction's count over time, one step per day something came back, ending today: the line
+  // drawn against the prediction. Empty with no prediction or nothing counted yet.
+  series: { on: string; n: number }[];
   // What came back by its refs, by kind.
   results: Partial<Record<OutcomeKind, number>>;
   // The number its prediction counts, so far.
@@ -202,6 +219,31 @@ export const branchesOf = (input: BranchInput): Branch[] => {
       return null;
     })();
 
+    const persons = input.relationships.flatMap((r, i): BranchPerson[] => {
+      const steps = r.steps.filter(here);
+      const stage = stageOf(steps);
+      if (!stage) return [];
+      const sig = steps.find((st) => st.ref.signal !== undefined)?.ref.signal;
+      const f = sig !== undefined ? input.finds?.get(sig) : undefined;
+      const reached = steps.filter((st) => st.stage === stage).map((st) => day(st.on)).sort()[0] ?? day(steps[0]?.on ?? input.today);
+      return [{ id: r.entity?.id !== undefined ? String(r.entity.id) : `p${i}`, name: r.entity?.name || f?.source || "Someone", stage, on: reached, said: f && !f.dropped ? f.quote || f.title : null, url: f?.url ?? r.entity?.url ?? null }];
+    });
+    persons.sort((a, b) => RANK[b.stage] - RANK[a.stage] || b.on.localeCompare(a.on));
+
+    // The count by day: what it counts as it came back, cumulative, ending at today's count.
+    const series = ((): Branch["series"] => {
+      if (!prediction?.counts || !n) return [];
+      const kind = prediction.counts;
+      const byDay = new Map<string, number>();
+      for (const o of input.outcomes) if (o.kind === kind && o.asset !== null && copyPage.get(o.asset) === p.id) byDay.set(day(o.observedAt), (byDay.get(day(o.observedAt)) ?? 0) + countOf(o));
+      if (kind === "payment") for (const r of local) for (const st of r.steps) if (st.stage === "paid") byDay.set(day(st.on), byDay.get(day(st.on)) ?? 0);
+      let run = 0;
+      const out = [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([on, k]) => ({ on, n: (run += k) }));
+      const last = out[out.length - 1];
+      if (!last || last.n !== n || last.on !== input.today) out.push({ on: input.today, n });
+      return out;
+    })();
+
     // Its own cards (made here, not copied from another page), the finds pinned to them, and the one it fills.
     const own = (input.boards[p.id]?.nodes ?? []).filter((n) => cardPage.get(n.id) === p.id);
     const finds = [...new Set(own.flatMap((n) => input.evidence.get(n.id) ?? []))].flatMap((id) => {
@@ -213,7 +255,7 @@ export const branchesOf = (input: BranchInput): Branch[] => {
     const filling = fills.find((n) => input.fills?.[n.id]) ?? fills[0];
     const finding = filling ? { card: filling.id, label: filling.label ?? filling.id, last: input.fills?.[filling.id] ?? null } : null;
 
-    return { id: p.id, name: p.name, main: isMain, open: p.id === input.open, status, offer: p.offer, prediction, people: people.length, found: finds.length, quotes, finding, stages, results, n, since, days, mergeable, verdict, recommend, merged: mergedInfo };
+    return { id: p.id, name: p.name, main: isMain, open: p.id === input.open, status, offer: p.offer, prediction, people: people.length, found: finds.length, quotes, finding, stages, persons, series, results, n, since, days, mergeable, verdict, recommend, merged: mergedInfo };
   });
 };
 
@@ -245,4 +287,61 @@ export const suggestPrediction = (offer: Branch["offer"], now: Date = new Date()
   const price = paid?.says.split(" pay ").pop();
   if (price) return { says: `${Short} pay ${price}: 6 of 20 reply, 2 pay`, test: { by: day, pass: `2 paying ${short}` } };
   return { says: `${Short} say they need this: 6 of 20 reply`, test: { by: day, pass: `6 replies from ${short}` } };
+};
+
+// How your predictions did, across every branch that's been called: killed, merged, or past its date
+// with a number to check. Calibration, not a score: running hot means you predicted more than came
+// back. Directional until five branches are called.
+export interface Calibration {
+  called: { id: string; name: string; predicted: number; got: number }[];
+  predicted: number;
+  got: number;
+  // got / predicted, rounded to a whole percent. Null with nothing called.
+  ratio: number | null;
+  lean: "hot" | "cold" | "close" | null;
+  says: string;
+}
+export const CALIBRATION_MIN = 5;
+export const calibrationOf = (branches: Pick<Branch, "id" | "name" | "main" | "status" | "prediction" | "n">[], today: string): Calibration => {
+  const called = branches.flatMap((b) => {
+    const of = b.prediction?.of;
+    if (b.main || !of || !b.prediction) return [];
+    const done = b.status === "killed" || b.status === "merged" || (!!b.prediction.by && today > b.prediction.by && b.status === "live");
+    return done ? [{ id: b.id, name: b.name, predicted: of, got: b.n }] : [];
+  });
+  const predicted = called.reduce((s, c) => s + c.predicted, 0);
+  const got = called.reduce((s, c) => s + c.got, 0);
+  const ratio = predicted ? Math.round((got / predicted) * 100) : null;
+  const lean = ratio === null ? null : ratio < 80 ? "hot" : ratio > 125 ? "cold" : "close";
+  const n = called.length;
+  const says = !n
+    ? "No branch called yet. Your first prediction is scored on its date."
+    : `${n} branch${n === 1 ? "" : "es"} called: you predicted ${predicted}, ${got} came back (${ratio}%). ${lean === "hot" ? "You run hot: predict lower." : lean === "cold" ? "You run cold: aim higher." : "Close to right."}${n < CALIBRATION_MIN ? " Directional until 5 are called." : ""}`;
+  return { called, predicted, got, ratio, lean, says };
+};
+
+// The branches view's lanes, main in the middle: branches before it above, the rest below.
+export const laneOrder = (branches: Branch[]): Branch[] => {
+  const main = branches.find((b) => b.main);
+  const rest = branches.filter((b) => !b.main);
+  if (!main) return rest;
+  const half = Math.ceil(rest.length / 2);
+  return [...rest.slice(0, half), main, ...rest.slice(half)];
+};
+
+// What each branch needs from you, in the order it matters: a merge or kill Tract would make, drafts
+// that can't go out, a prediction to write, then when the next one gets judged. The Inbox in the rail
+// holds every item; this is the same work read lane by lane. For the branches view.
+export type BranchDecision = { id: string; text: string; tone: "act" | "warn" | "wait" };
+export const branchDecisions = (lanes: Branch[], blocked: Record<string, { n: number; why: string }>, mainId: string | null): BranchDecision[] => {
+  const out: (BranchDecision & { rank: number })[] = [];
+  for (const b of lanes) {
+    if (b.status === "killed" || b.status === "merged") continue;
+    if (b.recommend) out.push({ id: b.id, text: `Tract would ${b.recommend.act} ${b.name}`, tone: "act", rank: 0 });
+    const stuck = blocked[b.id] ?? (b.main && mainId ? blocked[mainId] : undefined);
+    if (stuck?.n) out.push({ id: b.id, text: `${stuck.n} draft${stuck.n === 1 ? "" : "s"} on ${b.name} can't go out`, tone: "warn", rank: 1 });
+    if (!b.prediction && !b.main) out.push({ id: b.id, text: `Write what you expect from ${b.name}`, tone: "warn", rank: 2 });
+    else if (b.prediction && b.verdict.tone === "early" && b.since) out.push({ id: b.id, text: `${b.name}: ${b.verdict.says.replace(/\.$/, "")}`, tone: "wait", rank: 3 });
+  }
+  return out.sort((a, b) => a.rank - b.rank).map(({ id, text, tone }) => ({ id, text, tone }));
 };

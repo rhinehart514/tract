@@ -24,7 +24,7 @@ export default defineConfig({
     viewport: { width: 1440, height: 900 },
     // The specs' own API calls carry the key; the app reads its own from the page.
     extraHTTPHeaders: { "x-tract-key": KEY },
-    storageState: { cookies: [], origins: [{ origin: `http://127.0.0.1:${PORT}`, localStorage: [{ name: "tract:laid-out:strelva", value: "1" }] }] },
+    storageState: { cookies: [], origins: [{ origin: `http://127.0.0.1:${PORT}`, localStorage: [{ name: "tract:laid-out:strelva", value: "1" }, { name: "tract:layout", value: "map" }] }] },
   },
   webServer: { command: "node e2e/serve.ts", url: `http://127.0.0.1:${PORT}/`, reuseExistingServer: false, timeout: 30_000 },
 });

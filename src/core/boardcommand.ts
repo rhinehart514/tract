@@ -4,13 +4,13 @@
 // Only short commands match: a sentence that mentions "flow" in passing is a question for Claude.
 
 export type BoardCommand =
-  | { kind: "layout"; layout: "map" | "flow" | "tree" | "list" }
+  | { kind: "layout"; layout: "branches" | "map" | "flow" | "tree" | "list" }
   | { kind: "mode"; mode: "think" | "run" }
   | { kind: "tidy" }
   | { kind: "fit" }
   | { kind: "section"; section: string };
 
-const LAYOUTS = ["map", "flow", "tree", "list"] as const;
+const LAYOUTS = ["branches", "map", "flow", "tree", "list"] as const;
 // Words that can lead a command and words that can trail it; neither changes what it means.
 const LEAD = /^(?:please\s+)?(?:(?:(?:switch|change|go|flip|move)\s+)?(?:back\s+)?(?:to|into)\s+(?:the\s+|an?\s+)?|(?:show|view|see|open|use|make)\s+(?:it\s+|me\s+)?(?:as\s+|in\s+)?(?:an?\s+|the\s+)?|(?:zoom|jump|take me|go)\s+(?:in\s+)?(?:to|on)\s+(?:the\s+)?)?/;
 const TRAIL = /\s+(?:view|layout|mode|section|please|now|for me|the board|board|it)$/;
@@ -40,7 +40,7 @@ export const boardCommand = (said: string, sections: readonly string[] = []): Bo
 
 // What the thread says once it's done, in a few words.
 export const boardCommandDone = (c: BoardCommand): string => {
-  if (c.kind === "layout") return `Showing the board as ${c.layout === "map" ? "the Map" : `a ${c.layout.charAt(0).toUpperCase()}${c.layout.slice(1)}`}`;
+  if (c.kind === "layout") return c.layout === "branches" ? "Showing main and its branches" : `Showing the board as ${c.layout === "map" ? "the Map" : `a ${c.layout.charAt(0).toUpperCase()}${c.layout.slice(1)}`}`;
   if (c.kind === "mode") return c.mode === "think" ? "Thinking: numbers quiet, notes and ideas forward" : "Running: numbers and status back";
   if (c.kind === "tidy") return "Tidied the board into its sections";
   if (c.kind === "fit") return "Fitted the whole board";
