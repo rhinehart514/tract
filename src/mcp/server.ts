@@ -34,6 +34,7 @@ import { threadFromEnv, threadLabel } from "./thread.ts";
 import { HOLD_MS } from "../canvas/activity.ts";
 import { argKeys, errorCode, registerTraceTools, toolShapes, type ToolShape } from "./traces.ts";
 import { onPrimitive } from "./primitives.ts";
+import { harnessOf } from "../core/guardrails.ts";
 
 // What get_architecture can return in full; by default the latest few of each.
 const ARCH_DETAIL = ["results", "requests", "history"] as const;
@@ -89,7 +90,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     const product = productOf(args);
     latest = product;
     const run = current.get(product) ?? before;
-    gtm.traces.record({ run, connection, thread, product, harness: agentName(server.server.getClientVersion()?.name), tool, startedAt, ms, error, args: (args && typeof args === "object" ? passed.get(args) : undefined) ?? argKeys(args) });
+    gtm.traces.record({ run, connection, thread, product, harness: client(), tool, startedAt, ms, error, args: (args && typeof args === "object" ? passed.get(args) : undefined) ?? argKeys(args) });
   };
   const traced =
     (name: string, handler: (...a: unknown[]) => Promise<unknown>) =>
@@ -127,6 +128,14 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
         throw e;
       }
     };
+  // Who's connected: the name its client sent, else the harness that started this process (its variables
+  // reach tract mcp too). Over stdio the SDK can hand a tool a server that never saw the client's name.
+  const client = (): string => {
+    const named = server.server.getClientVersion()?.name;
+    if (named) return agentName(named);
+    const env = process.env;
+    return env.CLAUDECODE || env.CLAUDE_CODE_ENTRYPOINT || env.CLAUDE_CODE_SESSION_ID ? "Claude Code" : (harnessOf(env) ?? "An agent");
+  };
   const register = server.registerTool.bind(server);
   server.registerTool = ((name: string, config: unknown, handler: (...a: unknown[]) => Promise<unknown>) => {
     const h = traced(name, handler);
@@ -134,7 +143,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
   }) as typeof server.registerTool;
   const run = (product: string, agent: string, inputs: string[], outputs: string[]) => gtm.logRun(product, agent, inputs, outputs);
   // Who's on the other end: an agent that names itself is that name; otherwise its client's ("Codex").
-  const who = (agent: string): string => (agent && agent !== "agent" ? (agent.toLowerCase() === "claude" ? "Claude Code" : agent) : agentName(server.server.getClientVersion()?.name));
+  const who = (agent: string): string => (agent && agent !== "agent" ? (agent.toLowerCase() === "claude" ? "Claude Code" : agent) : client());
   // This connection's run per product: begin_run starts one; writes without one join the agent's recent run.
   const current = new Map<string, string>();
   // Answering an ask from the app: the run is named after what the person asked.
