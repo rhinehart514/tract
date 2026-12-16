@@ -8,11 +8,26 @@
 // shares people (`tract share`), like three shops run as one business. Everything that isn't
 // people (boards, facts, copy's words, results by ref, the portfolio's counts) stays readable.
 
-import { resolve, sep } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, resolve, sep } from "node:path";
 import type { Gtm } from "../app.ts";
 import { GtmError } from "../shared/errors.ts";
 
 const KEY = "people-groups";
+
+// The main checkout of the git worktree `dir` is in, read from its `.git` file
+// ("gitdir: <main>/.git/worktrees/<name>"); null when `dir` isn't in a linked worktree.
+export const mainCheckout = (dir: string): string | null => {
+  for (let d = dir; ; d = dirname(d)) {
+    const git = join(d, ".git");
+    if (existsSync(git)) {
+      if (statSync(git).isDirectory()) return null;
+      const m = /^gitdir:\s*(.+?)[\\/]\.git[\\/]worktrees[\\/]/m.exec(readFileSync(git, "utf8"));
+      return m?.[1] ? resolve(d, m[1]) : null;
+    }
+    if (dirname(d) === d) return null;
+  }
+};
 
 // The person's groups of products that share people, from the portfolio settings.
 export const peopleGroups = async (gtm: Gtm): Promise<string[][]> => {
@@ -47,9 +62,14 @@ export const peopleScope = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
   let looked = Boolean(bound);
   const fromCwd = async (): Promise<string | null> => {
     if (!o.cwd) return null;
-    const here = resolve(o.cwd);
-    const hit = (await gtm.truth.list()).filter((p) => here === p.dir || here.startsWith(p.dir.endsWith(sep) ? p.dir : p.dir + sep)).sort((a, b) => b.dir.length - a.dir.length)[0];
-    return hit?.id ?? null;
+    const list = await gtm.truth.list();
+    // A git worktree or a clone of the repo counts too: harnesses (T3 Code, Codex) run agents in one.
+    for (const here of [resolve(o.cwd), mainCheckout(resolve(o.cwd))]) {
+      if (!here) continue;
+      const hit = list.filter((p) => here === p.dir || here.startsWith(p.dir.endsWith(sep) ? p.dir : p.dir + sep)).sort((a, b) => b.dir.length - a.dir.length)[0];
+      if (hit) return hit.id;
+    }
+    return null;
   };
   const known = async (): Promise<string | null> => {
     if (!looked) {

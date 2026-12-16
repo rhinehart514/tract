@@ -29,6 +29,7 @@ import { registerSubjectTools } from "./subjects.ts";
 import { peopleScope } from "./scope.ts";
 import { registerThinkTools } from "./think.ts";
 import { threadFromEnv, threadLabel } from "./thread.ts";
+import { isEmpty, logCall, usageFile } from "./usage.ts";
 import { HOLD_MS } from "../canvas/activity.ts";
 
 // What get_architecture can return in full; by default the latest few of each.
@@ -39,6 +40,7 @@ import { CHANNELS, SUBJECT_KINDS } from "../core/types.ts";
 // What every harness (Claude Code, Codex, Cursor, T3 Code) is told when it connects.
 const INSTRUCTIONS = `Tract holds a product's go-to-market in its .tract file: the bet, the board of cards, copy, facts tied to the code. The person watches every change live in the Tract app.
 Working fast:
+- Every tool works on the product of the repo you're in when you leave product out; name another by its id or name.
 - Start with get_in_flight: which branches other threads are working right now, so you don't work one of them twice.
 - When the person gives you a go-to-market task, call begin_run first with what they asked, in a few words, and the branch it's for. Every change you make until the next begin_run is grouped under it, so they keep or undo your work as one run. While your run is open no other thread works that branch; call end_run when you're done.
 - Before a big or risky pass, save_checkpoint; restore_checkpoint takes your cards back to it (the person's cards are never touched). To try something wild without touching main, fork_gtm first: every GTM other than main is a branch (get_branches), a bet with its own buyer, promise, path and the person's prediction. Real people's replies, asks and payments are its checks; a payment makes it mergeable, and only the person merges.
@@ -61,7 +63,7 @@ const scope = z.string().regex(/^(global|audience:[a-z0-9-]+|channel:[a-z]+)$/, 
 // `product`: the product this connection works on (an agent run's); `cwd`: where the harness runs.
 // Either binds whose people it may read (src/mcp/scope.ts). `thread`: the harness thread this
 // connection belongs to (src/mcp/thread.ts), so parallel threads see each other's runs.
-export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; thread?: string } = {}): McpServer => {
+export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; thread?: string; log?: string | null } = {}): McpServer => {
   const thread = o.thread ?? "";
   const people = peopleScope(gtm, o);
   const server = new McpServer({ name: "tract", version: "0.5.0" }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
@@ -70,8 +72,37 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
   const calls = serial();
   const OUTSIDE = new Set(["get_checks", "open_board"]);
   const register = server.registerTool.bind(server);
-  server.registerTool = ((name: string, config: unknown, handler: (...a: unknown[]) => Promise<unknown>) =>
-    register(name, config as never, (OUTSIDE.has(name) ? handler : (...a: unknown[]) => calls(() => handler(...a))) as never)) as typeof server.registerTool;
+  server.registerTool = ((name: string, config: { inputSchema?: unknown; annotations?: unknown }, handler: (...a: unknown[]) => Promise<unknown>) => {
+    // Every tool's `product` may be left out: it is the product of the repo the agent runs in, and a
+    // product's name works as well as its id. The obvious first call (get_checks with no arguments) works.
+    const schema = config.inputSchema;
+    const product: unknown = schema instanceof z.ZodObject ? schema.shape.product : undefined;
+    const named = schema instanceof z.ZodObject && product instanceof z.ZodString;
+    // The server's instructions say once that it defaults; 43 copies of that line cost every agent turn.
+    const input = named ? schema.safeExtend({ product: product.description ? product.optional().describe(product.description) : product.optional() }) : schema;
+    // Reads say so, so harnesses run them without asking (get_checks loads the product's pages).
+    const annotations = config.annotations ?? (/^(get|list)_/.test(name) ? { readOnlyHint: true, idempotentHint: true, openWorldHint: name === "get_checks" } : undefined);
+    const fill = named ? async (args: { product?: string }, ...rest: unknown[]) => handler({ ...args, product: await productOf(args.product) }, ...rest) : handler;
+    const go = fill as (...x: unknown[]) => Promise<unknown>;
+    const wrapped = OUTSIDE.has(name) ? go : (...a: unknown[]) => calls(() => go(...a));
+    const final: object = { ...config, inputSchema: input, ...(annotations ? { annotations } : {}) };
+    return register(name, final as never, wrapped as never);
+  }) as typeof server.registerTool;
+  // The product a call means: the one named (by id or name, any case), else this repo's, else the only one.
+  const productOf = async (given?: string): Promise<string> => {
+    const list = await gtm.truth.list();
+    const known = () => (list.length ? `Tract knows ${list.map((p) => `${p.id} (${p.name})`).join(", ")}.` : "Tract knows no product yet: start_product drafts this repo's .tract file.");
+    const g = given?.trim();
+    if (g) {
+      const hit = list.find((p) => p.id === g) ?? list.find((p) => p.id.toLowerCase() === g.toLowerCase() || p.name.toLowerCase() === g.toLowerCase());
+      if (hit) return hit.id;
+      throw new GtmError(`Unknown product "${g}". ${known()}`, 404, "unknown_product");
+    }
+    const here = await people.bound();
+    if (here) return here;
+    if (list.length === 1 && list[0]) return list[0].id;
+    throw new GtmError(`Name the product: this folder isn't one of Tract's repos. ${known()}`, 400, "no_product");
+  };
   const run = (product: string, agent: string, inputs: string[], outputs: string[]) => gtm.logRun(product, agent, inputs, outputs);
   // Who's on the other end: an agent that names itself is that name; otherwise its client's ("Codex").
   const who = (agent: string): string => (agent && agent !== "agent" ? (agent.toLowerCase() === "claude" ? "Claude Code" : agent) : agentName(server.server.getClientVersion()?.name));
@@ -115,15 +146,17 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     "list_products",
     {
       title: "List products",
-      description: "Every product Tract knows, with its repo folder, how many facts need a person's check, and a link to its board. Call this first to find the product for the current repo. A product whose .tract file can't be read is listed with `problem` saying why, and null promise and claimsToCheck.",
+      description: "Every product Tract knows, with its repo folder, how many facts need a person's check, and a link to its board. `here` marks the product of the repo you're in, the one every tool works on when you leave `product` out. A product whose .tract file can't be read is listed with `problem` saying why, and null promise and claimsToCheck.",
       inputSchema: z.object({}),
     },
     async () => {
       const out = [];
+      const here = await people.bound();
       for (const p of await gtm.truth.list()) {
         // One folder without a readable .tract file (moved, deleted, a worktree) doesn't hide the rest.
         const o = await gtm.truth.offer(p.id).catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
-        out.push(typeof o === "string" ? { id: p.id, name: p.name, dir: p.dir, promise: null, claimsToCheck: null, board: boardLink(p.id), problem: o } : { id: p.id, name: p.name, dir: p.dir, promise: o.primaryPromise, claimsToCheck: o.claims.filter((c) => c.status !== "verified").length, board: boardLink(p.id) });
+        const mark = p.id === here ? { here: true } : {};
+        out.push(typeof o === "string" ? { id: p.id, name: p.name, ...mark, dir: p.dir, promise: null, claimsToCheck: null, board: boardLink(p.id), problem: o } : { id: p.id, name: p.name, ...mark, dir: p.dir, promise: o.primaryPromise, claimsToCheck: o.claims.filter((c) => c.status !== "verified").length, board: boardLink(p.id) });
       }
       return text(out);
     },
@@ -386,7 +419,9 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
       const page = await pageOf(a.product);
       const runId = await runOf(a.product, agent, a.request_id);
       await gtm.activity.record(a.product, { page, who: agent, kind: "copy", said: `Suggested words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}`, cards: asset.card ? [asset.card] : [], run: runId });
-      return text({ suggested: asset, failing: (await gtm.assets.verdict(a.product, { id: asset.id, kind: asset.kind, card: asset.card, gtm: asset.gtm, items: asset.items, to: asset.to, title: asset.suggested?.title ?? "", body: asset.suggested?.body ?? "" })).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
+      // What happens now, in words an agent repeats to the person: it waits on them, nothing went out.
+      const next = `Tell the person it waits for their yes: they accept or reject it on the board (${boardLink(a.product)}). It isn't a saved draft that goes out on its own: nothing was published or sent, and once approved they post or send it themselves.`;
+      return text({ next, suggested: asset, failing: (await gtm.assets.verdict(a.product, { id: asset.id, kind: asset.kind, card: asset.card, gtm: asset.gtm, items: asset.items, to: asset.to, title: asset.suggested?.title ?? "", body: asset.suggested?.body ?? "" })).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
     },
   );
 
@@ -840,9 +875,59 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     },
   );
 
+  if (o.log) logCalls(server, o.log, () => people.bound());
+  trimToolList(server);
   return server;
 };
 
+// The tool list is read into every turn of every agent (about 24k tokens on 2026-12-16), so what
+// says nothing goes: each schema's $schema line and integer bounds that only restate JavaScript's.
+type ListHandler = (req: unknown, extra: unknown) => Promise<{ tools: { inputSchema?: unknown }[] }>;
+const lean = (v: unknown): unknown => {
+  if (Array.isArray(v)) return v.map(lean);
+  if (!v || typeof v !== "object") return v;
+  const out: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(v)) {
+    if (k === "$schema") continue;
+    if ((k === "minimum" || k === "maximum") && Math.abs(Number(x)) === Number.MAX_SAFE_INTEGER) continue;
+    out[k] = lean(x);
+  }
+  return out;
+};
+const trimToolList = (server: McpServer): void => {
+  const handlers = (server.server as unknown as { _requestHandlers: Map<string, ListHandler> })._requestHandlers;
+  const list = handlers.get("tools/list");
+  if (!list) return;
+  handlers.set("tools/list", async (req, extra) => {
+    const r = await list(req, extra);
+    return { ...r, tools: r.tools.map((t) => ({ ...t, inputSchema: lean(t.inputSchema) })) };
+  });
+};
+
+// Every call, as the harness saw it (src/mcp/usage.ts). It wraps the server's tools/call answer,
+// so calls refused for their arguments count too: they're where agents get stuck.
+type CallResult = { isError?: boolean; content?: { type: string; text?: string }[] };
+type CallHandler = (req: { params: { name: string; arguments?: { product?: unknown } } }, extra: unknown) => Promise<CallResult>;
+const logCalls = (server: McpServer, file: string, here: () => Promise<string | null>): void => {
+  const handlers = (server.server as unknown as { _requestHandlers: Map<string, CallHandler> })._requestHandlers;
+  const answer = handlers.get("tools/call");
+  if (!answer) return;
+  handlers.set("tools/call", async (req, extra) => {
+    const started = Date.now();
+    const base = { at: new Date().toISOString(), tool: req.params.name, client: server.server.getClientVersion()?.name ?? "unknown" };
+    const product = async () => (typeof req.params.arguments?.product === "string" ? req.params.arguments.product : await here().catch(() => null));
+    try {
+      const r = await answer(req, extra);
+      const said = (r.content ?? []).map((c) => c.text ?? "").join("");
+      logCall(file, { ...base, product: await product(), ok: !r.isError, empty: !r.isError && isEmpty(said), ms: Date.now() - started, ...(r.isError ? { why: said.slice(0, 160) } : {}) });
+      return r;
+    } catch (e) {
+      logCall(file, { ...base, product: await product(), ok: false, empty: false, ms: Date.now() - started, why: (e instanceof Error ? e.message : String(e)).slice(0, 160) });
+      throw e;
+    }
+  });
+};
+
 export const startMcp = (gtm: Gtm): void => {
-  serveStdio(() => buildServer(gtm, { product: process.env.TRACT_PRODUCT, cwd: process.cwd(), thread: threadFromEnv(process.env) }));
+  serveStdio(() => buildServer(gtm, { product: process.env.TRACT_PRODUCT, cwd: process.cwd(), thread: threadFromEnv(process.env), log: usageFile() }));
 };
