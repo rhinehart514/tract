@@ -47,6 +47,10 @@ points, the confusing words list, and how many distinct things the mental-model 
 |---|---|---|---|---|---|
 | [before](runs/2026-12-16-before.json) | 57b468a | 1 and 1 (3 partly each) | 17, 15 | failed for both: no control to start a branch | one named branches, unsure ("I couldn't make one"); one didn't name them |
 | [after](runs/2026-12-16-after.json) | this pass, before its last fixes | 2 and 2 (3 partly each) | 19, 19 | done by both, 3 to 5 steps | both: main is the current pitch, a branch changes one buyer, promise or price |
+| [climb, before](runs/2026-12-22-climb.json) | f07efe6 | 2 and 2 | 12, 11 | partly for both | |
+| climb, round 1 | 781ddc9 | 3 and 3 | 11, 11 | done by both | the prediction got harder: partly for both |
+| climb, round 2 | fe05c15 | 5 and 3 | 9, 12 | done by both | prediction done by both |
+| climb, round 3 | 8e12c76 | 3 and 5 | 11, 8 | done by both | same score as round 2, so the climb stopped |
 
 Stuck points went up because both agents now got further into each task, not stopping at a missing
 control. What they still stuck on, both runs agreeing:
@@ -59,3 +63,20 @@ control. What they still stuck on, both runs agreeing:
 
 Fixed after the after-run, not yet re-walked: the new-branch form's labels, a branch's lane naming what
 it changes, "Use it" became "Save the prediction", "No bet yet" became "No prediction yet".
+
+### The 2026-12-22 climb
+
+Four builds, two fresh agents each (Claude Sonnet, blind to the source). What moved it: one short form
+for writing a prediction wherever it's asked for, a branch card that says what's new on it and when a
+search is queued, and one count of what waits on the home and the product. What agents still stick on,
+in most runs:
+
+- "3 waiting on you" on the home and "2 waiting on you · 2 checks" on the product: the home counts every
+  product and nothing says so. Setup and checks sit beside the count and look like to-dos.
+- A new branch's buyer is cut off on its card, so the difference from main is only partly readable.
+- "Find 5 to talk to" queues when no agent is connected, and says so only after the press.
+- Right after a prediction is saved, the counting controls appear and it isn't clear the prediction is done.
+- "What to search for, to find them" in the new-branch form: a phrase or a description?
+
+Fixed after round 3 and not re-walked: the side panel's form names its branch. Two agents per build is a
+small sample: read a one-task difference as noise.

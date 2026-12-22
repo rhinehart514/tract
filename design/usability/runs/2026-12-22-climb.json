@@ -1,0 +1,1014 @@
+{
+ "when": "2026-12-22",
+ "model": "claude-sonnet",
+ "rounds": [
+  {
+   "round": "before",
+   "build": "f07efe6",
+   "agents": [
+    {
+     "tasks": [
+      {
+       "n": 1,
+       "finished": "partly",
+       "steps": 2,
+       "answer": "Strelva is betting that agencies and their coding agents will pay for a safe way to build each client exactly what they need and sell that to the next fifty. Whether it's working is unknown. There is no prediction yet and Asked, Told, Tried and Paid all read 0, so nothing has been measured.",
+       "stuck": [
+        {
+         "where": "Portfolio table, Strelva row, Bet column",
+         "gulf": "evaluation",
+         "words": "No prediction yet · None of 22 steps · Not pulled yet",
+         "why": "The row gives no verdict on whether the bet is working. The bet itself is a promise sentence ('Your agent can build each client exactly what they need...') that never names the buyer. I had to open the product page, the List view and the Ideas group to guess it is agency owners."
+        }
+       ]
+      },
+      {
+       "n": 2,
+       "finished": "partly",
+       "steps": 4,
+       "answer": "2 for Strelva: 'Write the prediction' and 'Check facts on commit'. The portfolio page's headline says '4 waiting on you', which adds Tract's 2, but it shows only 3 rows because one row, '2 products: check facts on commit', covers both products. I'm not sure that's the whole list.",
+       "stuck": [
+        {
+         "where": "Portfolio page headline versus its rows",
+         "gulf": "evaluation",
+         "words": "4 waiting on you",
+         "why": "The headline says 4 but only 3 rows are visible, and one row is a merged item ('2 products: check facts on every commit. Set it up for all?'). I can't reconcile the number with the list."
+        },
+        {
+         "where": "Strelva chat panel",
+         "gulf": "evaluation",
+         "words": "Added 3 cards · Undo · Keep",
+         "why": "An agent change is waiting for Undo or Keep. It looks like it needs a decision but isn't in 'Waiting on you · 2'. The top bar's '1 check' warning ('7 live cards have no number') is also separate. So 2 may not be the full count."
+        },
+        {
+         "where": "Strelva chat panel, after saving the prediction",
+         "gulf": "evaluation",
+         "words": "Waiting on you · 2 → Count it so far",
+         "why": "After I saved the prediction the count stayed at 2 and the item changed from 'Write the prediction' to 'Count it so far'. A new thing waiting looks the same as the old one."
+        }
+       ]
+      },
+      {
+       "n": 3,
+       "finished": "partly",
+       "steps": 4,
+       "answer": "I made the branch 'SaaS founders' (Draft). Its buyer is 'Solo SaaS founders with 10 to 50 paying customers', where Main is aimed at agency owners. The screen only says that outright on the branch card. Main's card shows a promise with no buyer. I could only infer 'Agency owners' from the List and Ideas groups.",
+       "stuck": [
+        {
+         "where": "Branches view, Main card",
+         "gulf": "evaluation",
+         "words": "Your agent can build each client exactly what they need. Strelva let…",
+         "why": "Main's card never names its buyer, so I can't compare the new branch to it on screen. The branch card shows the buyer and Main's card doesn't."
+        },
+        {
+         "where": "New branch form",
+         "gulf": "execution",
+         "words": "Name / Buyer · Promise · Price / The new buyer / Who to look for, in their words",
+         "why": "I had to work out that the 'Buyer' tab was the right choice for aiming at a different kind of buyer. 'Who to look for, in their words' wasn't clear to me either."
+        },
+        {
+         "where": "After 'Start the branch'",
+         "gulf": "evaluation",
+         "words": "Branched from main. Write its prediction before anything goes out.",
+         "why": "This toast disappears on its own. After it, the branch card just says 'Draft', so I wasn't sure the branch was fully started."
+        }
+       ]
+      },
+      {
+       "n": 4,
+       "finished": "yes",
+       "steps": 5,
+       "answer": "I saved a prediction on Main: '8 of 25 agency owners reply', passing means 8 replies from agency owners by 2027-01-15. It shows on the Main card as 'Predicts 8 replies from agency owners. Nothing has gone out yet.' and '0 of 8 by 2027-01-15'. It also shows in the right panel as 'Bet · Main · 24d left'.",
+       "stuck": [
+        {
+         "where": "Prediction popover on Main",
+         "gulf": "execution",
+         "words": "Owners say they need this: 6 of 20 reply · Save the prediction · Edit",
+         "why": "The popover opens with a ready-made prediction that I didn't write. Writing my own number meant clicking the small 'Edit' link, and the ready-made one looks like the main action."
+        },
+        {
+         "where": "Prediction form",
+         "gulf": "execution",
+         "words": "What you expect / What counts as passing / By",
+         "why": "'What you expect' and 'What counts as passing' look like duplicates. I wasn't sure how my number maps to the 'pass' line."
+        },
+        {
+         "where": "Right panel after save",
+         "gulf": "evaluation",
+         "words": "Not counted · Too early · It's 0 today · +1 · Set · Keep and scale K · Test longer T · Kill it X",
+         "why": "Saving the prediction opened a big panel with a count control and Keep, Test longer and Kill buttons, so saving looks like it triggered a verdict flow. That felt like more than I'd just done."
+        }
+       ]
+      },
+      {
+       "n": 5,
+       "finished": "yes",
+       "steps": 2,
+       "answer": "I clicked the 'Read what's already out there' chip, and it did not run. Tract said 'No agent is connected, so this waits here. In Claude Code (or any agent with the tract MCP), inside this repo, say: Answer my open Tract requests', with a Copy button. So I know what to do for it to run. Nothing on the screen says where the people will show up.",
+       "stuck": [
+        {
+         "where": "Suggestion chip in chat",
+         "gulf": "execution",
+         "words": "Read what's already out there",
+         "why": "The wording doesn't say it finds people who have the problem. I only tried it because the other chips were less relevant. The branch has no direct 'find people' control."
+        },
+        {
+         "where": "Chat reply",
+         "gulf": "evaluation",
+         "words": "No agent is connected, so this waits here.",
+         "why": "It never says where the found people will appear, such as the board or a list, or what a result will look like. It also reads as an error, while the chat header already says 'No agent connected'."
+        }
+       ]
+      }
+     ],
+     "confusing_words": [
+      "Bet",
+      "Branch",
+      "Main",
+      "Draft",
+      "Asked / Told / Tried / Paid",
+      "Toward the target",
+      "Measured · None of 22 steps",
+      "Count it so far",
+      "Check facts on commit",
+      "Keep (agents' board changes)",
+      "Read what's already out there",
+      "Whole board",
+      "1 check · 7 live cards have no number"
+     ],
+     "mental_model": "Tract is a board for a product's go-to-market, like git: Main is the current plan and each branch is a bet aimed at a different buyer, promise or price. You write a prediction (a number by a date) for each bet and Tract counts Asked, Told, Tried and Paid against it, with a short 'Waiting on you' list for the things you have to decide. An agent such as Claude Code fills in the board and finds people, but only once it is connected, and the person approves."
+    },
+    {
+     "tasks": [
+      {
+       "n": 1,
+       "finished": "yes",
+       "steps": 2,
+       "answer": "Strelva is betting that people who have an AI agent build things for each client will pay for a way to sell that to the next fifty clients safely. It isn't working yet: there's no prediction and the Asked, Told, Tried and Paid counters are all 0.",
+       "stuck": [
+        {
+         "where": "Portfolio, Strelva row",
+         "gulf": "evaluation",
+         "words": "No prediction yet / None of 22 steps",
+         "why": "The home screen says nothing is measured. It doesn't say who the bet is for or whether it's working, so I had to open the product to find the one-line promise."
+        }
+       ]
+      },
+      {
+       "n": 2,
+       "finished": "partly",
+       "steps": 3,
+       "answer": "2 for Strelva: 'Write the prediction' and 'Check facts on commit'. Portfolio-wide it says '4 waiting on you' (2 Strelva, 2 Tract). I'm not fully sure that's the whole list, because the chat panel also has an unresolved Undo / Keep on 'Added 3 cards' and the top bar shows '1 check' ('7 live cards have no number').",
+       "stuck": [
+        {
+         "where": "Portfolio, top list",
+         "gulf": "evaluation",
+         "words": "4 waiting on you",
+         "why": "The header says 4 but only 3 rows are listed. One of them, '2 products: check facts on every commit', covers both products, so the rows don't add up to the count."
+        },
+        {
+         "where": "Strelva, chat panel",
+         "gulf": "evaluation",
+         "words": "Added 3 cards  Undo  Keep",
+         "why": "A change from an agent is waiting for me to Keep or Undo it. It isn't counted in 'Waiting on you · 2', so I can't tell whether it needs me."
+        },
+        {
+         "where": "Strelva, top bar",
+         "gulf": "evaluation",
+         "words": "2 waiting on you · 1 check",
+         "why": "I can't tell whether the check is something I have to do or just a warning."
+        }
+       ]
+      },
+      {
+       "n": 3,
+       "finished": "partly",
+       "steps": 3,
+       "answer": "I made a branch called 'Solo founders' (buyer: solo founders shipping client-specific builds with an AI agent). It shows as a Draft next to Main. From the screen alone I can't say how it differs from Main's buyer. The Main card shows only the promise ('Your agent can build each client exactly what they need...') and never names its buyer. The only sign is that the old prediction said 'Owners'.",
+       "stuck": [
+        {
+         "where": "New branch form",
+         "gulf": "execution",
+         "words": "Landlords / Landlords with 5 to 20 units / People asking how to chase late rent",
+         "why": "The placeholders come from a different business, so they didn't show me what to write for Strelva's buyer. The form also doesn't show Main's current buyer for comparison."
+        },
+        {
+         "where": "Branches view, Main and branch cards",
+         "gulf": "evaluation",
+         "words": "For Solo founders shipping client-specific builds with an AI agent / Your agent can build each client exactly what they need.",
+         "why": "The branch card states a buyer and Main's card states a promise. They aren't side by side, so I couldn't compare buyers."
+        },
+        {
+         "where": "After 'Start the branch'",
+         "gulf": "evaluation",
+         "words": "Branched from main. Write its prediction before anything goes out.",
+         "why": "The toast disappears on its own. The only trace left is the new Draft card and 'Write what you expect from Solo founders', so it isn't obvious the branch is done."
+        }
+       ]
+      },
+      {
+       "n": 4,
+       "finished": "yes",
+       "steps": 4,
+       "answer": "Saved on Main: '5 of 25 reply, 1 pays', stop if fewer than 1 paying agency by Jan 15 (2027-01-15). It shows on the Main card as 'Predicts 1 paying agency. Nothing has gone out yet.' and '0 of 1 by 2027-01-15'. The 'Bet' panel shows '24d left' and the full text, and everything still showed after a reload.",
+       "stuck": [
+        {
+         "where": "Main card, 'Write the prediction'",
+         "gulf": "execution",
+         "words": "Owners say they need this: 6 of 20 reply / 6 replies from owners by 2027-01-05 / Save the prediction",
+         "why": "A made-up prediction was already filled in and the button invited me to just save it. I had to find the small 'Edit' link to write my own number."
+        },
+        {
+         "where": "Main card after saving",
+         "gulf": "evaluation",
+         "words": "Predicts 1 paying agency. Nothing has gone out yet.",
+         "why": "The card shows only the pass line, not the '5 of 25 reply' number I wrote. The 'Waiting on you · 2' list also changed from 'Write the prediction' to 'Count it so far' without saying so."
+        }
+       ]
+      },
+      {
+       "n": 5,
+       "finished": "partly",
+       "steps": 2,
+       "answer": "I clicked 'Read what's already out there', the closest chip I could see to finding people. Nothing ran. The panel said 'No agent is connected, so this waits here.' To make it run, I have to open Claude Code with the tract MCP in the repo and say 'Answer my open Tract requests', or run `tract connect` first. The screen doesn't say where the people it finds will show up.",
+       "stuck": [
+        {
+         "where": "Strelva chat panel, suggestion chips",
+         "gulf": "execution",
+         "words": "Read what's already out there",
+         "why": "Nothing says 'find people'. It looks like a reading task, and I only guessed that it finds people with the problem Strelva solves."
+        },
+        {
+         "where": "Chat panel after the click",
+         "gulf": "evaluation",
+         "words": "No agent is connected, so this waits here. In Claude Code (or any agent with the tract MCP), inside this repo, say: Answer my open Tract requests",
+         "why": "It tells me what to do but not where the results will appear (Ideas, Board or List). The header still says 'No agent connected', and the chip appeared and disappeared on its own, so I couldn't tell the request was queued."
+        }
+       ]
+      }
+     ],
+     "confusing_words": [
+      "Waiting on you",
+      "Check facts on commit",
+      "Count it so far",
+      "Bet",
+      "Branch",
+      "Main",
+      "Asked / Told / Tried / Paid",
+      "Owners (in the default prediction)",
+      "Read what's already out there",
+      "Keep agents' board changes as they land from now on",
+      "Too early",
+      "None of 22 steps",
+      "Numbers (a view tab that is the default screen)"
+     ],
+     "mental_model": "Tract is a board for a product's go-to-market where Main is the offer you currently stand behind. Each branch is a bet on a different buyer, promise or price, and you write a dated prediction for each. Results are counted as Asked, Told, Tried and Paid, and an agent connected through Claude Code does the research and board edits while you approve them."
+    }
+   ]
+  },
+  {
+   "round": "round 1",
+   "build": "781ddc9",
+   "agents": [
+    {
+     "tasks": [
+      {
+       "n": 1,
+       "finished": "yes",
+       "steps": 4,
+       "answer": "Strelva is betting that agencies running coding agents for clients will buy a way to let agents edit client sites safely. It isn't working or failing yet: no prediction, nothing sent, nothing measured, so the screen says \"Nothing has gone out yet\".",
+       "stuck": [
+        {
+         "where": "Portfolio, Strelva row, Bet column",
+         "gulf": "evaluation",
+         "words": "No prediction yet",
+         "why": "The portfolio row shows no bet at all. The bet (the buyer and promise) only appears after opening the product, and only as card text on the Branches view."
+        },
+        {
+         "where": "Strelva, first screen",
+         "gulf": "execution",
+         "words": "Keep agents' board changes as they land from now on",
+         "why": "This is an unlabeled link under an agent's proposal. I meant to click the Board tab, and my button-name match hit this link. It turned on auto-keep without a confirm, and a toast was the only sign."
+        }
+       ]
+      },
+      {
+       "n": 2,
+       "finished": "partly",
+       "steps": 5,
+       "answer": "3 items on the portfolio screen: Write the prediction (Strelva), Announce 39 changes (Tract), Keep what example did? 3 cards added (Strelva). Strelva alone shows 2. A separate Setup row, \"2 products: check facts on every commit. Set it up for all?\", sits outside the count, and so do 2 \"checks\" (\"None of them is a decision\"). Later counts went up to 3 and 4, and the numbers disagreed between screens. I can't be sure the list is complete.",
+       "stuck": [
+        {
+         "where": "Portfolio header vs Strelva top-right pill",
+         "gulf": "evaluation",
+         "words": "3 waiting on you / 2 waiting on you · 2 checks",
+         "why": "Totals differ by product. The Setup prompt looks like it needs a decision but isn't counted, and checks are another bucket. I couldn't tell which number was \"everything\"."
+        },
+        {
+         "where": "Portfolio after I saved the Main prediction",
+         "gulf": "evaluation",
+         "words": "4 waiting on you / Finish the prediction for Main",
+         "why": "The portfolio still listed the prediction as waiting while the Strelva pill and panel said it was done (2 waiting). Counts also rise when I create a branch (Write the prediction for In-house marketers)."
+        }
+       ]
+      },
+      {
+       "n": 3,
+       "finished": "yes",
+       "steps": 4,
+       "answer": "I created the branch \"In-house marketers\" (Draft) from the New branch popover (Buyer tab). Main sells to agency owners, freelance developers and coding agents. This branch sells to marketing leads at small SaaS companies whose site an AI agent edits. Its card says \"Changes the buyer from Owner of a code-first agency…\".",
+       "stuck": [
+        {
+         "where": "New branch popover",
+         "gulf": "execution",
+         "words": "Name / The new buyer / Who to look for, in their words",
+         "why": "The grey placeholders (\"Landlords\", \"Landlords with 5 to 20 units\") look like values. The third field's meaning is unclear, since it asks for words the buyer would say, and I didn't know if it was required."
+        },
+        {
+         "where": "After Start the branch",
+         "gulf": "evaluation",
+         "words": "Branched from main. Write its prediction before anything goes out.",
+         "why": "A toast that disappears is the only confirmation. The branch card just says \"Draft\", with no sign of how it differs beyond a truncated \"Changes the buyer from…\" line."
+        }
+       ]
+      },
+      {
+       "n": 4,
+       "finished": "partly",
+       "steps": 9,
+       "answer": "I wrote \"agencies will pay $29 a month for Strelva\", with the number 3 paying agencies and the date 2027-02-01. It saved on its own, with no confirm, and shows in the portfolio Bet column and on the Main card as \"Predicts 3 paying agencies\". The date is not visible anywhere I looked. The portfolio says \"No stop rule yet\" even though I gave a decision date.",
+       "stuck": [
+        {
+         "where": "Write the prediction form",
+         "gulf": "execution",
+         "words": "I'm betting who will pay what. I'll decide by decision date: if fewer than how many pay, I stop.",
+         "why": "The sentence reshapes as you type. The first blank swallows a whole phrase, so my Tab-through produced \"Agencies $29 a monthpay Feb 1\". The second blank then became \"how many of what\". I didn't know the first blank was free text, nor what format the date takes."
+        },
+        {
+         "where": "Write the prediction form",
+         "gulf": "evaluation",
+         "words": "Saved / Save",
+         "why": "It autosaves half-typed junk (\"Predicts Agencies $29 a monthpay Feb 1\" appeared on the card). I never saw a clear finished state. The task simply disappeared from the waiting list."
+        },
+        {
+         "where": "Portfolio Toward the target column",
+         "gulf": "evaluation",
+         "words": "No stop rule yet",
+         "why": "The date I entered doesn't show. This reads as if the prediction is incomplete."
+        }
+       ]
+      },
+      {
+       "n": 5,
+       "finished": "yes",
+       "steps": 3,
+       "answer": "I clicked \"Find 5 to talk to\" on the In-house marketers branch card. No agent is connected, so it waits. To run it, I have to open Claude Code (or another agent with the tract MCP) in the repo and say \"Answer my open Tract requests\" (there is a Copy button). Results land on the board card \"Marketing leads at small SaaS companies whose site is edited by an AI agent\" and under Asked in that branch's row on Branches.",
+       "stuck": [
+        {
+         "where": "Branch card",
+         "gulf": "execution",
+         "words": "Find 5 to talk to",
+         "why": "The button reads as an action Tract performs now, but it only queues a request for an agent I don't have connected. I learned that only after clicking."
+        },
+        {
+         "where": "Toast and right panel",
+         "gulf": "evaluation",
+         "words": "Waiting for an agent: Find 5 to talk to · … / No agent connected",
+         "why": "The state is shown in three places (toast, panel, header text) and isn't on the card. After I clicked, the view also silently switched to the In-house marketers branch."
+        }
+       ]
+      }
+     ],
+     "confusing_words": [
+      "Waiting on you",
+      "Checks / 2 checks",
+      "Setup",
+      "Write the prediction / Finish the prediction",
+      "Toward the target",
+      "No stop rule yet",
+      "Numbers (a highlighted tab beside Ideas)",
+      "Find 5 to talk to",
+      "Keep (what example did)",
+      "Branches vs Board vs Flow vs Tree vs List",
+      "Draft",
+      "Main"
+     ],
+     "mental_model": "Tract is a planning tool for how you take a product to market, shown as a board with your buyers, channels and claims. A \"branch\" is a different bet (a new buyer, promise or price) set against \"Main\", and each bet needs a written prediction (a number by a date) so it can be scored. An agent you connect, like Claude, fills the board, finds people and proposes changes, while the \"waiting on you\" list holds what you must approve or write."
+    },
+    {
+     "tasks": [
+      {
+       "n": 1,
+       "finished": "yes",
+       "steps": 2,
+       "answer": "Strelva bets that code-first agency owners will pay for a way to sell what their agent builds each client to the next fifty, safely. It isn't working or failing yet: no prediction was set, nothing has gone out, and the Portfolio row says \"Nothing measured yet\".",
+       "stuck": [
+        {
+         "where": "Portfolio table, Strelva row, Bet column",
+         "gulf": "evaluation",
+         "words": "No prediction yet",
+         "why": "The row doesn't say what Strelva is betting on. I had to open the product to find the sentence \"Your agent can build each client exactly what they need. Strelva lets you sell it to the next fifty, safely.\""
+        }
+       ]
+      },
+      {
+       "n": 2,
+       "finished": "partly",
+       "steps": 3,
+       "answer": "2 for Strelva at the start: \"Write the prediction\" and \"Keep what example did? 3 cards added\". Portfolio said 3 across both products (it adds Tract's \"Announce 39 changes\") and showed a separate Setup row (\"Set it up for all?\"). I can't be sure which number is the whole list. The \"3 checks\" are said not to count.",
+       "stuck": [
+        {
+         "where": "Portfolio page, Setup section vs the \"3 waiting on you\" header",
+         "gulf": "evaluation",
+         "words": "3 waiting on you / 2 products: check facts on every commit. Set it up for all?",
+         "why": "The Setup row is a question for me to answer but it isn't counted in the \"3 waiting\". I can't tell if my total is 3 or 4."
+        },
+        {
+         "where": "Strelva header pill popover",
+         "gulf": "evaluation",
+         "words": "Things Tract noticed. None of them is a decision, so they aren't in Waiting on you.",
+         "why": "The checks include \"Commits aren't checked against your facts yet\", which reads like something to act on, and the count rose from 2 to 3 checks after my own actions. It's hard to trust the number is complete."
+        }
+       ]
+      },
+      {
+       "n": 3,
+       "finished": "yes",
+       "steps": 4,
+       "answer": "I started the branch \"SaaS founders\", aimed at founders of small SaaS products shipping customer-specific features. Its card says \"Changes the buyer from Owner of a code-first agency running cl…, Solo freelance developer maintaining a… and 3 more\", while Main keeps the agency owners and solo freelance developers. The promise line stays the same. It shows as Draft, and the toast said \"Branched from main. Write its prediction before anything goes out.\"",
+       "stuck": [
+        {
+         "where": "New branch form",
+         "gulf": "execution",
+         "words": "Landlords / Landlords with 5 to 20 units / People asking how to chase late rent",
+         "why": "The greyed example text is about a different business. It looked like Strelva's own suggestions until I read it."
+        },
+        {
+         "where": "Branch card",
+         "gulf": "evaluation",
+         "words": "Changes the buyer from Owner of a code-first agency running cl…, Solo freelance developer maintaining a… and 3 more",
+         "why": "The difference is truncated and negative: it names who the old buyer was, not who the new one is. The new buyer's line is cut too (\"For Founders of small SaaS products shippi…\")."
+        }
+       ]
+      },
+      {
+       "n": 4,
+       "finished": "partly",
+       "steps": 8,
+       "answer": "A prediction for Main is saved and shows on the Main card as \"Predicts 3 agencies. Nothing has gone out yet.\" What I entered was \"code-first agency owners will pay $49 a month\", by Jan 31, 2027, stopping if fewer than 3 agencies. The card shows only \"3 agencies\", with no price and no date. The waiting list only dropped the item after Save.",
+       "stuck": [
+        {
+         "where": "Prediction form in the right panel",
+         "gulf": "execution",
+         "words": "I'm betting who will pay what. I'll decide by decision date: if fewer than how many pay, I stop.",
+         "why": "I took the sentence as separate boxes for who, what, date and number. Tab and typing changed what each box held, and the \"pay\" word turned out to be editable. My first attempt saved a half-written prediction reading \"$49/mopay Jan 31\". It autosaves with no warning."
+        },
+        {
+         "where": "Same form, after the first save",
+         "gulf": "evaluation",
+         "words": "Finish the prediction / \"How many of what\" is the number that gets scored.",
+         "why": "The form restructured while I typed. I couldn't tell what a valid prediction looks like until the date turned into \"Jan 31, 2027 (40 days left)\"."
+        },
+        {
+         "where": "Main card after saving",
+         "gulf": "evaluation",
+         "words": "Predicts 3 agencies. Nothing has gone out yet.",
+         "why": "The saved summary drops the price and the date, and \"3 agencies\" is only the stop number, so I can't confirm my number by a date is saved. Portfolio and Numbers weren't checked."
+        },
+        {
+         "where": "Branch cards",
+         "gulf": "execution",
+         "words": "Write the prediction (on every branch)",
+         "why": "I clicked the item in the \"What your branches need\" list first. It only zoomed the board. The form opened from the card button or the chat chip. Two \"Write the prediction\" controls per branch with different results."
+        }
+       ]
+      },
+      {
+       "n": 5,
+       "finished": "yes",
+       "steps": 2,
+       "answer": "I clicked \"Find 5 to talk to\" on Main. Nothing ran, because no agent is connected. The request waits in the chat: in Claude Code, inside the repo, say \"Answer my open Tract requests\" (there's a Copy button). Results land on the \"Agency owners\" card on the board and under \"Asked\" in the branch's row on Branches.",
+       "stuck": [
+        {
+         "where": "Chat panel after clicking Find 5 to talk to",
+         "gulf": "evaluation",
+         "words": "Claude · No agent connected / Not set up? tract connect says what to paste.",
+         "why": "The panel is headed Claude and shows a chat box, but it can't run anything itself. I only learned from the reply that I must open a separate agent and type a sentence there. A first-time user would try typing in the box."
+        },
+        {
+         "where": "Toast and card after the click",
+         "gulf": "evaluation",
+         "words": "Waiting for an agent: Find 5 to talk to · Agency owners",
+         "why": "The Main card didn't change. The toast vanishes, so only the chat reply shows it's queued. \"Agency owners\" differs from the card's \"Owner of a code-first agency…\"."
+        }
+       ]
+      }
+     ],
+     "confusing_words": [
+      "Waiting on you (vs Checks, Setup)",
+      "Main",
+      "Branch",
+      "Buyer / Promise / Price",
+      "Nothing has gone out yet",
+      "Numbers",
+      "Predicts 3 agencies",
+      "Keep what example did?",
+      "Claude · No agent connected",
+      "Answer my open Tract requests",
+      "Asked (branch row)",
+      "Find 5 to talk to",
+      "Not pulled yet"
+     ],
+     "mental_model": "Tract is a board of your market. Main is the version of your sales pitch you stand behind, and branches test a different buyer, promise or price against it. You write a prediction (a number by a date) for each branch, and an outside agent does the work, such as finding people or adding cards. That agent's work waits for your yes in the \"Waiting on you\" list. Nothing is sent from Tract itself."
+    }
+   ]
+  },
+  {
+   "round": "round 2",
+   "build": "fe05c15",
+   "agents": [
+    {
+     "tasks": [
+      {
+       "n": 1,
+       "finished": "yes",
+       "steps": 3,
+       "answer": "Strelva is betting that agency owners who build client-specific software with coding agents will buy 'sell it to the next fifty, safely'. It isn't working yet: nothing has gone out, no prediction is set and nothing is measured.",
+       "stuck": [
+        {
+         "where": "Portfolio home, Strelva row",
+         "gulf": "evaluation",
+         "words": "No prediction yet / Nothing measured yet / Not pulled yet",
+         "why": "The Bet column is empty, so the home screen doesn't say what Strelva is betting on. I had to open the product to read the promise ('Your agent can build each client exactly what they need...') on the Main card."
+        }
+       ]
+      },
+      {
+       "n": 2,
+       "finished": "yes",
+       "steps": 4,
+       "answer": "3 things are waiting on my decision across the portfolio: 'Write the prediction' (Strelva), 'Announce 40 changes' (Tract) and 'Keep what example did? 3 cards added' (Strelva). Strelva alone has 2. The checks ('7 live cards have nothing counting them', 'Commits aren't checked against your facts yet') and the 'Optional setup' row are labelled as not decisions.",
+       "stuck": [
+        {
+         "where": "Portfolio home",
+         "gulf": "evaluation",
+         "words": "3 waiting on you / Optional setup: 2 products: check facts on every commit / Set it up for all",
+         "why": "'Optional setup' is a separate block with its own action button, and the product header adds '2 checks' to the count. It took the popover text 'None of them is a decision, so they aren't in Waiting on you' to be sure 3 was the whole list. 'Announce 40 changes' is Tract's, not Strelva's, and the home screen doesn't say so."
+        }
+       ]
+      },
+      {
+       "n": 3,
+       "finished": "yes",
+       "steps": 4,
+       "answer": "I created the branch 'In-house teams' (Draft). Its buyer is startup CTOs with an in-house team. Main's buyer is code-first agency owners. The card reads 'New buyer. Same promise and price as main.' It showed a toast, 'Branched from main. Write its prediction before anything goes out.'",
+       "stuck": [
+        {
+         "where": "New branch form",
+         "gulf": "execution",
+         "words": "Name / Buyer · Promise · Price / The new buyer / What Claude should look for online",
+         "why": "It wasn't clear whether 'Buyer' was a tab I had to choose, since it was already selected. 'What Claude should look for online' is a second required-looking field and unclear: is it a search phrase, a place or a description of a person? The Start button stays greyed until all fields are filled, with no hint why."
+        },
+        {
+         "where": "Branch card",
+         "gulf": "evaluation",
+         "words": "For Startup CTOs with an in-house team usi…",
+         "why": "The buyer text is truncated, so the difference from main is only partly readable on the card."
+        }
+       ]
+      },
+      {
+       "n": 4,
+       "finished": "yes",
+       "steps": 5,
+       "answer": "I wrote a prediction for Main: '3 agencies start a trial by Jan 15'. It shows on the Main card ('Predicts 3 agencies start a trial by Jan 15') and in the Bet panel ('Stop if fewer than 3 agencies start a trial by Jan 15', '24d left'). 'Write the prediction for Main' was cleared from Waiting on you.",
+       "stuck": [
+        {
+         "where": "Prediction popover",
+         "gulf": "execution",
+         "words": "6 replies from owners by Jan 5 / Scored on that number. Owners say they need this: 6 of 20 reply / Save / Edit",
+         "why": "The popover opens with a pre-filled suggestion and a Save button. It looks like a confirm dialog, and I had to notice 'Edit' to enter my own number."
+        },
+        {
+         "where": "Prediction form",
+         "gulf": "evaluation",
+         "words": "In a sentence (optional, not scored) / I expect 3 of 20 to try it",
+         "why": "My sentence became the headline of the Bet panel, above the scored number, and says something different ('3 of 20' against '3 agencies'). The optional sentence overrides what is scored on screen."
+        },
+        {
+         "where": "Bet panel",
+         "gulf": "evaluation",
+         "words": "Add PostHog to strelva.com / It's 0 today / +1 / Set",
+         "why": "It isn't clear what I'm supposed to do next to count results: install PostHog, or press +1 by hand."
+        }
+       ]
+      },
+      {
+       "n": 5,
+       "finished": "yes",
+       "steps": 3,
+       "answer": "I clicked 'Find 5 to talk to' on Main. The status is 'Search queued until an agent connects'. Nothing runs until I connect an agent: in Claude Code, with the tract MCP, inside the repo, I say 'Answer my open Tract requests' ('tract connect says what to paste'). Results will show on the 'Agency owners' card on the board and in the Asked column of the branch's row on Branches.",
+       "stuck": [
+        {
+         "where": "Chat panel",
+         "gulf": "evaluation",
+         "words": "No agent connected / Search queued until an agent connects / Answer my open Tract requests",
+         "why": "The button looks like it searches, but it only queues a request. The real next step is in a side panel, and the card's grey note is small. It also says 'On Agency owners' while I clicked Find on Main, so it isn't obvious this is the Main branch."
+        },
+        {
+         "where": "Chat panel",
+         "gulf": "evaluation",
+         "words": "The people it finds show on the card “Agency owners” on the board, and under Asked in this branch's row on Branches.",
+         "why": "There is no 'Asked' column on the Branches view I'm on. I can't verify where results land until something runs."
+        }
+       ]
+      }
+     ],
+     "confusing_words": [
+      "Branch (a bet on a buyer, promise or price)",
+      "Main (the proven offer, but it also holds my own bet)",
+      "Waiting on you vs checks vs Optional setup",
+      "Numbers (a tab that is selected by default)",
+      "Bet",
+      "Find 5 to talk to (queues a request, doesn't search)",
+      "Asked",
+      "Write it up (Tract's 'Announce 40 changes')",
+      "Keep what example did?",
+      "Cleared: Write the prediction for Main",
+      "Count it from PostHog / Count by hand for now"
+     ],
+     "mental_model": "Tract is a board for my product's go-to-market where Main is the offer I stand behind and each branch is a bet on a different buyer, promise or price. I write a prediction (a number by a date) for each bet, ask an agent to find people, and results come back to the board. Tract doesn't act by itself: an agent I connect does the finding and proposing, and I approve what 'waits on me'."
+    },
+    {
+     "tasks": [
+      {
+       "n": 1,
+       "finished": "partly",
+       "steps": 3,
+       "answer": "Strelva is betting that agencies running coding agents for many clients will want to sell what the agent builds to the next fifty, safely (main branch: 'Your agent can build each client exactly what they need. Strelva lets you sell it to the next fifty, safely.', for owners of code-first agencies). It is not working or failing yet: it has no prediction, 'Nothing has gone out yet', and 'Nothing measured yet'.",
+       "stuck": [
+        {
+         "where": "Portfolio table, Strelva row, Bet column",
+         "gulf": "evaluation",
+         "words": "No prediction yet",
+         "why": "The bet column is empty, so I had to open the product to learn the bet. Only the Tract row states a bet. Which word means 'working' was never clear: the Strelva row has no 'Toward the target' value at all."
+        },
+        {
+         "where": "Main branch card",
+         "gulf": "evaluation",
+         "words": "For Owner of a code-first agency running cl… , Solo freelance developer maintaining a… and 3 more",
+         "why": "The buyer text is truncated, and the 'one-sentence bet' is a tagline, not a stated bet."
+        }
+       ]
+      },
+      {
+       "n": 2,
+       "finished": "partly",
+       "steps": 3,
+       "answer": "2 on Strelva: 'Write the prediction' and 'Keep what example did? 3 cards added'. The portfolio page said 3, because the third, 'Announce 40 changes', belongs to Tract. The 'Optional setup' row and 2 'checks' are listed separately as not decisions. I am fairly sure 2 is the whole Strelva list, but the screen gives two different numbers.",
+       "stuck": [
+        {
+         "where": "Portfolio home vs Strelva header",
+         "gulf": "evaluation",
+         "words": "3 waiting on you  /  2 waiting on you · 2 checks",
+         "why": "The count changes with scope and I had to infer that the third item was Tract's. The checks (7 live cards have nothing counting them; Commits aren't checked against your facts yet) look like to-dos but are labelled 'None of them is a decision', so I couldn't tell at a glance that they are not part of the number."
+        },
+        {
+         "where": "Portfolio, Optional setup",
+         "gulf": "evaluation",
+         "words": "2 products: check facts on every commit — Choose which — Set it up for all",
+         "why": "It is a waiting item shown outside the 'waiting on you' count. It is unclear whether it counts."
+        },
+        {
+         "where": "Strelva header pill",
+         "gulf": "evaluation",
+         "words": "3 waiting on you · 2 checks",
+         "why": "Starting a branch silently raised the waiting count from 2 to 3, with no explanation of why."
+        }
+       ]
+      },
+      {
+       "n": 3,
+       "finished": "yes",
+       "steps": 3,
+       "answer": "Created the branch 'In-house platform teams' (Draft), aimed at an 'Engineering lead at a SaaS company that ships custom integrations for its own customers'. Main targets owners of code-first agencies. The card says 'New buyer. Same promise and price as main.' A toast said 'Branched from main. Write its prediction before anything goes out.'",
+       "stuck": [
+        {
+         "where": "New branch form",
+         "gulf": "execution",
+         "words": "What Claude should look for online",
+         "why": "I did not know whether this field was required, or whether it was the buyer's problem or a search phrase. The 'Buyer / Promise / Price' toggle also doesn't say that picking one fixes the other two to main."
+        },
+        {
+         "where": "Branch cards",
+         "gulf": "evaluation",
+         "words": "For Engineering lead at a SaaS company th…",
+         "why": "The only difference from main is the truncated buyer line, so the comparison isn't visible side by side."
+        }
+       ]
+      },
+      {
+       "n": 4,
+       "finished": "yes",
+       "steps": 5,
+       "answer": "Saved for Main: '4 replies from agency owners by Jan 20' (my sentence: 'I expect 4 of 20 to reply'). It shows on the Main card ('Predicts 4 replies from agency owners by Jan 20'), in a Bet panel ('29d left', 'Stop if fewer than 4 replies…'), and the waiting item cleared ('Cleared: Write the prediction for Main').",
+       "stuck": [
+        {
+         "where": "Prediction panel 'What are you betting on?'",
+         "gulf": "execution",
+         "words": "6 replies from owners by Jan 5 … Owners say they need this: 6 of 20 reply",
+         "why": "It opens pre-filled with someone else's numbers, and I had to click Edit before I could type my own. It also does not say which branch it is for, since two 'Write the prediction' buttons exist."
+        },
+        {
+         "where": "Prediction form fields",
+         "gulf": "execution",
+         "words": "The number that gets scored / In a sentence (optional, not scored)",
+         "why": "The 'optional' sentence replaced the number as the big headline in the Bet panel ('I expect 4 of 20 to reply'). This is confusing when the sentence says something different from the scored number."
+        },
+        {
+         "where": "Bet panel",
+         "gulf": "evaluation",
+         "words": "Grant Gmail to Strelva — Count it from Gmail / Count by hand for now; It's 0 today + 1 Set",
+         "why": "It asks me to count right away after saving a forecast. It is unclear whether the prediction is complete."
+        }
+       ]
+      },
+      {
+       "n": 5,
+       "finished": "yes",
+       "steps": 2,
+       "answer": "I clicked 'Find 5 to talk to' on Main. Nothing runs yet: it is queued ('Search queued until an agent connects'). To run it I must, in Claude Code or any agent with the tract MCP inside this repo, say 'Answer my open Tract requests' (a Copy button is provided) or run `tract connect`. Results land on the card 'Agency owners' on the board and under 'Asked' in this branch's row on Branches.",
+       "stuck": [
+        {
+         "where": "Chat panel after clicking",
+         "gulf": "evaluation",
+         "words": "No agent is connected, so this waits here. … Answer my open Tract requests",
+         "why": "It is clear nothing happened yet, but I have to leave Tract and use another tool. The panel header still says 'No agent connected' with no link to connect."
+        },
+        {
+         "where": "Main branch card",
+         "gulf": "evaluation",
+         "words": "Find 5 to talk to  /  Search queued until an agent connects",
+         "why": "The queued text is small and gray on the card. The card on the board is named after a different thing ('Agency owners') than the branch ('Main')."
+        }
+       ]
+      }
+     ],
+     "confusing_words": [
+      "Branch / Main (the same word for the product's overall bet and its first branch)",
+      "Bet vs Prediction vs Forecast",
+      "Waiting on you vs checks vs Optional setup",
+      "Numbers / Ideas / Flow / Tree / List (view toggles with no explanation)",
+      "Ask Claude vs 'No agent connected'",
+      "Keep what example did? (who or what 'example' is)",
+      "Draft",
+      "Toward the target",
+      "Count it from Gmail"
+     ],
+     "mental_model": "Tract is a board for a product's go-to-market, where 'main' is the current plan (who it's for, what you promise, what it costs) and each branch tries one different buyer, promise or price. You write a prediction for each branch (a number by a date) and it gets scored against replies and results, while an AI agent you connect separately finds people and proposes changes that you accept under 'Waiting on you'. Nothing is sent or decided by Tract itself, so each step ends either with you or with a request queued for that agent."
+    }
+   ]
+  },
+  {
+   "round": "round 3",
+   "build": "8e12c76",
+   "agents": [
+    {
+     "tasks": [
+      {
+       "n": 1,
+       "finished": "partly",
+       "steps": 2,
+       "answer": "Strelva is betting that agency owners and freelance developers who build custom work for each client will pay for a way to sell it to the next fifty safely. Whether it's working can't be told: it showed \"No prediction yet\", \"Nothing measured yet\", \"Not pulled yet\" and \"Nothing has gone out yet\".",
+       "stuck": [
+        {
+         "where": "Portfolio home, Strelva row",
+         "gulf": "evaluation",
+         "words": "Your agent can build each client exactly what they need. Strelva lets you sell it to the next fifty, safely. / No prediction yet / Nothing measured yet",
+         "why": "The bet reads as a tagline, not a testable claim. With no prediction there is no 'working or not' signal, so I could only say it's too early."
+        },
+        {
+         "where": "Strelva Main card",
+         "gulf": "evaluation",
+         "words": "For Owner of a code-first agency running cl…, Solo freelance developer maintaining a… and 3 more",
+         "why": "The buyer text is cut off and \"3 more\" is hidden, so I couldn't see exactly who the main bet targets. This also made the later comparison with the new branch harder."
+        }
+       ]
+      },
+      {
+       "n": 2,
+       "finished": "partly",
+       "steps": 3,
+       "answer": "2 for Strelva: \"Write the prediction\" and \"Keep what example did? 3 cards added\". The portfolio home says \"3 waiting on you\" because it adds Tract's \"Announce 41 changes\". After I added a branch the Strelva count went to 3.",
+       "stuck": [
+        {
+         "where": "Portfolio home vs Strelva page",
+         "gulf": "evaluation",
+         "words": "3 waiting on you (home) vs 2 waiting on you · 2 checks (Strelva)",
+         "why": "There are two different totals. The 3 includes another product, Tract, and I only worked out why by opening the product. The home page also lists \"Optional setup: 2 products: check facts on every commit\" outside the count. I'm not fully sure that's the whole list."
+        },
+        {
+         "where": "Strelva top-right pill and Waiting on you panel",
+         "gulf": "evaluation",
+         "words": "2 checks … Things Tract noticed. None of them is a decision, so they aren't in Waiting on you.",
+         "why": "Warning items sit next to the decisions: \"7 live cards have nothing counting them\" and \"Commits aren't checked against your facts yet\". The panel says they aren't decisions, but they still look like they need me."
+        }
+       ]
+      },
+      {
+       "n": 3,
+       "finished": "yes",
+       "steps": 4,
+       "answer": "The new branch \"In-house SaaS team\" is a Draft. It targets an engineering lead at a B2B SaaS company, where main targets agency owners and freelance developers. It says \"New buyer. Same promise and price as main.\"",
+       "stuck": [
+        {
+         "where": "New branch form",
+         "gulf": "execution",
+         "words": "What to search for, to find them / Posts asking how to fix the problem you s…",
+         "why": "The field is optional-looking but unexplained. I wasn't sure whether it is a search phrase or a description of the buyer. I filled it anyway."
+        },
+        {
+         "where": "Branch card after creation",
+         "gulf": "evaluation",
+         "words": "For Engineering lead at a B2B SaaS company…",
+         "why": "The buyer is truncated on the card, so the difference from main is only fully visible in the form I typed. The toast \"Branched from main. Write its prediction before anything goes out.\" disappears quickly."
+        }
+       ]
+      },
+      {
+       "n": 4,
+       "finished": "yes",
+       "steps": 3,
+       "answer": "Saved for Main: \"Predicts 10 replies from agency owners by Jan 5. Nothing has gone out yet.\" It shows on the Main card and in a Bet panel (\"14d left\", \"Stop if fewer than 10 replies from agency owners by Jan 5.\"). \"Write the prediction for Main\" cleared from Waiting on you.",
+       "stuck": [
+        {
+         "where": "Prediction form (opened from the card button)",
+         "gulf": "evaluation",
+         "words": "What are you betting on? / Tract's guess to start from. Change it to yours, then save.",
+         "why": "The form never said which branch it was for. I pressed the last of several identical \"Write the prediction\" buttons and only learned it was Main after saving."
+        },
+        {
+         "where": "Prediction form fields",
+         "gulf": "execution",
+         "words": "The number that gets scored / What has to be true (optional)",
+         "why": "The number field was pre-filled with \"6 replies from owners\" and it was clipped, so I couldn't see the whole text. The optional field became the headline of the saved bet (\"Owners say they need this\"), which I didn't expect."
+        },
+        {
+         "where": "Bet panel after save",
+         "gulf": "evaluation",
+         "words": "Grant Gmail to Strelva / It's 0 today / +1 / Set",
+         "why": "Right after saving, a block of new controls (Gmail counting, hand-count) appeared that I hadn't asked for. It wasn't clear if the prediction was done or if I now had to set up counting."
+        }
+       ]
+      },
+      {
+       "n": 5,
+       "finished": "yes",
+       "steps": 1,
+       "answer": "I pressed \"Find 5 to talk to\" on Main. It shows \"Search queued until an agent connects\". For it to run I must connect an agent, such as Claude Code with the tract MCP inside this repo, and say \"Answer my open Tract requests\". Results will show on the \"Agency owners\" board card and under Asked in the branch's row on Branches.",
+       "stuck": [
+        {
+         "where": "Find 5 to talk to",
+         "gulf": "execution",
+         "words": "No agent is connected, so this waits here. … Answer my open Tract requests / Not set up? tract connect says what to paste.",
+         "why": "The button doesn't search. It only queues a request until an outside agent picks it up, and the top of the panel says \"No agent connected\". A solo developer who hasn't connected an agent would expect results. The steps are clear once the panel shows them, but they only appear after I press the button."
+        },
+        {
+         "where": "Card and panel names",
+         "gulf": "evaluation",
+         "words": "On Agency owners / the card “Agency owners” on the board",
+         "why": "I pressed it on Main, but the panel calls the target \"Agency owners\", a name I never saw on the Main card. I had to trust that it was the same thing."
+        }
+       ]
+      }
+     ],
+     "confusing_words": [
+      "Waiting on you vs checks",
+      "Keep what example did? 3 cards added (\"example\" is the name of the agent)",
+      "Bet",
+      "Branch",
+      "Numbers (a tab that was already selected)",
+      "Count it from Gmail / Grant Gmail to Strelva",
+      "Toward the target",
+      "Too early",
+      "Optional setup: check facts on every commit",
+      "Find 5 to talk to (it queues a request; it doesn't search)",
+      "The number that gets scored",
+      "What has to be true"
+     ],
+     "mental_model": "Tract is git for a product's market: Main holds the offer and the buyer the product is aimed at, and each branch is a bet on a different buyer, promise or price. You write a prediction (a number by a date) per branch, and results come from people found for each branch, plus Gmail or other counters. A connected AI agent does the finding and drafting, while you decide in a \"Waiting on you\" list."
+    },
+    {
+     "tasks": [
+      {
+       "n": 1,
+       "finished": "yes",
+       "steps": 3,
+       "answer": "Strelva is betting that agency owners and freelance devs who build custom client work with an agent will pay for a way to sell it on to the next fifty clients safely. It isn't working or measurable yet: the screen says \"No prediction yet\", \"Nothing measured yet\" and \"Nothing has gone out yet\".",
+       "stuck": [
+        {
+         "where": "Portfolio home, Strelva row",
+         "gulf": "evaluation",
+         "words": "Your agent can build each client exactly what they need. Strelva lets you sell it to the next fifty, safely. / No prediction yet",
+         "why": "The bet is a marketing line, not a plain claim. I had to open the product to learn who the buyers are, and the 'Toward the target' cell is blank with no explanation."
+        }
+       ]
+      },
+      {
+       "n": 2,
+       "finished": "yes",
+       "steps": 3,
+       "answer": "2 on Strelva. The portfolio home says \"3 waiting on you\", but one of the three belongs to Tract. The Strelva pill said \"2 waiting on you · 2 checks\" and the panel listed 2: the prediction and \"Keep what example did? 3 cards added\". The checks (\"7 live cards have nothing counting them\", \"Commits aren't checked against your facts yet\") are labelled \"None of them is a decision\". The home page's \"Optional setup: 2 products: check facts on every commit\" is also not a decision.",
+       "stuck": [
+        {
+         "where": "Portfolio home vs Strelva top pill",
+         "gulf": "evaluation",
+         "words": "3 waiting on you / 2 waiting on you · 2 checks",
+         "why": "The count changes by scope. I only trusted '2' after opening the pill and reading 'None of them is a decision, so they aren't in Waiting on you'. The 'Optional setup' block also looks like a to-do."
+        }
+       ]
+      },
+      {
+       "n": 3,
+       "finished": "yes",
+       "steps": 4,
+       "answer": "I made a branch called \"In-house teams\" for engineering leads at SaaS companies, with a different search phrase. The card reads \"New buyer. Same promise and price as main.\" Main targets agency owners and solo freelance developers. The branch is a Draft, and nothing has gone out on it.",
+       "stuck": [
+        {
+         "where": "New branch form",
+         "gulf": "execution",
+         "words": "What to search for, to find them / Posts asking how to fix the problem you s…",
+         "why": "It isn't clear whether the search field is required or what a good value looks like. The placeholder is cut off."
+        },
+        {
+         "where": "After 'Start the branch'",
+         "gulf": "evaluation",
+         "words": "Draft / New buyer. Same promise and price as main.",
+         "why": "The card truncates the buyer text ('For Engineering lead at a SaaS company with…'), so the difference from main is only partly readable on the card."
+        }
+       ]
+      },
+      {
+       "n": 4,
+       "finished": "yes",
+       "steps": 4,
+       "answer": "On Main I saved \"8 replies from agency owners\" by Feb 15, 2027. The Main card now says \"Predicts 8 replies from agency owners by Feb 15. Nothing has gone out yet.\" The side panel shows \"Cleared: Write the prediction for Main\" and a Bet card with \"55d left\".",
+       "stuck": [
+        {
+         "where": "Prediction popover",
+         "gulf": "execution",
+         "words": "What has to be true (optional) / Owners say they need this",
+         "why": "I didn't know whether that field is an assumption or a claim. I also never typed it, but the Bet card shows it as the headline, \"Owners say they need this\"."
+        },
+        {
+         "where": "Bet card after saving",
+         "gulf": "evaluation",
+         "words": "Stop if fewer than 8 replies from agency owners by Feb 15.",
+         "why": "I wrote an expectation. The screen turned it into a stop rule, which isn't what I set. The date is also ambiguous: the field showed 01/05/2027 and the card says 'Feb 15'."
+        }
+       ]
+      },
+      {
+       "n": 5,
+       "finished": "yes",
+       "steps": 2,
+       "answer": "I clicked \"Find 5 to talk to\" on Main. A toast said \"Waiting for an agent: Find 5 to talk to · Agency owners\". The panel says no agent is connected, so the request waits until I paste \"Answer my open Tract requests\" into Claude Code or another agent with the Tract MCP in this repo. Results will appear on the card \"Agency owners\" on the board, and under \"Asked\" in this branch's row on Branches. If I'm not set up, \"tract connect\" says what to paste. Nothing runs by itself.",
+       "stuck": [
+        {
+         "where": "Main card, 'Find 5 to talk to'",
+         "gulf": "evaluation",
+         "words": "Search queued until an agent connects / No agent connected",
+         "why": "The button looks like it searches. The only signs it queued are a toast that vanishes and small grey card text, so I couldn't tell at a glance that I still had to act."
+        },
+        {
+         "where": "Claude panel",
+         "gulf": "execution",
+         "words": "Answer my open Tract requests",
+         "why": "I have to leave the app and paste this into a separate agent. Nothing on the page says what 'agent' means for a solo dev, or whether I must have one."
+        }
+       ]
+      }
+     ],
+     "confusing_words": [
+      "Toward the target",
+      "Bet",
+      "Branch",
+      "Main (as the base bet)",
+      "Checks",
+      "Draft",
+      "Numbers (view toggle)",
+      "Ideas",
+      "Asked",
+      "Cleared",
+      "What has to be true",
+      "The number that gets scored",
+      "Keep what example did?",
+      "Optional setup",
+      "Write it up (Announce 41 changes)"
+     ],
+     "mental_model": "Tract is a board for a product's go-to-market where each bet on a buyer, promise or price is a branch, and the one called Main is the default. You write a prediction (a number by a date) for each branch, ask an agent to find people, and record what happened as results. The app keeps a list of what's waiting on you, a list of checks that aren't decisions, and a side panel where an external agent's work waits for your keep or undo."
+    }
+   ]
+  }
+ ]
+}
