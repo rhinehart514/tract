@@ -432,6 +432,7 @@ const withSubjects = (d: Tract): void => {
   // The offer's audiences are subjects of kind audience, with the same ids.
   for (const a of d.audiences) if (!byId(a.id)) subjects.push({ id: a.id, kind: "audience", name: a.who.trim() || a.id });
   d.audiences = [];
+  const buyersBefore = subjects.filter((s) => s.kind === "audience").map((s) => s.id);
   const boards = boardsOf(d);
   for (const b of boards)
     for (const n of b.nodes) {
@@ -484,6 +485,21 @@ const withSubjects = (d: Tract): void => {
     const s = f.subject ? findSubject(subjects, f.subject) : null;
     if (s) f.subject = s.id;
   }
+  keepNewBuyersOnTheirGtm(d, buyersBefore);
+};
+
+// Groups of buyers are the product's, and a GTM without its own list sells to all of them. So a group
+// first drawn on a branch would join main's buyers too. Instead every other GTM without its own list
+// is pinned to the groups it had, the way starting a branch with a new buyer pins them (pages.ts).
+const keepNewBuyersOnTheirGtm = (d: Tract, before: string[]): void => {
+  const born = d.subjects.filter((s) => s.kind === "audience" && !before.includes(s.id)).map((s) => s.id);
+  if (!born.length || d.pages.length < 2) return;
+  const main = d.pages.some((p) => p.id === MAIN_PAGE) ? MAIN_PAGE : d.pages[0]?.id;
+  const boards: [string, Tract["board"]][] = [[d.page, d.board], ...d.pages.flatMap((p): [string, Tract["board"]][] => (p.board && p.id !== d.page ? [[p.id, p.board]] : []))];
+  const homes = new Set(born.flatMap((id) => boards.filter(([, b]) => b.nodes.some((n) => n.subject === id || n.audience === id)).map(([page]) => page)));
+  if (!homes.size || homes.has(main ?? "")) return;
+  const prior = ["default", ...before.filter((id) => id !== "default")];
+  d.pages = d.pages.map((p) => (homes.has(p.id) || p.offer?.audiences ? p : { ...p, offer: { ...p.offer, audiences: prior } }));
 };
 
 // A card on the open board whose words someone changed since the file was read changes its subject.

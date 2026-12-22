@@ -51,6 +51,8 @@ const GetOut = z.object({
   byAsset: z.record(z.string(), z.object({ totals: TotalsSchema, line: z.string().nullable() })),
   bet: BetCountSchema.nullable(),
   lastPull: z.string().nullable(),
+  // Only when nothing came back: what that means and how results get in, so no count is guessed.
+  none: z.string().optional(),
 });
 
 const structured = <T extends object>(v: T) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }], structuredContent: v });
@@ -124,7 +126,11 @@ export const registerOutcomeTools = (server: McpServer, gtm: Gtm, who: (agent: s
           return [id, { totals: t, line: totalsLine(t, a?.delivered?.on ?? a?.published?.on ?? null) }];
         }),
       );
-      return structured({ product, outcomes: r.outcomes, byAsset, bet: r.bet, lastPull: (await gtm.outcomes.lastPull(product))?.at ?? null });
+      const lastPull = (await gtm.outcomes.lastPull(product))?.at ?? null;
+      const none = r.outcomes.length
+        ? undefined
+        : `Nothing has come back by ref${ref ? ` for ${ref}` : ""} yet, so Tract has no count of visits, sign-ups or payments: it doesn't know how any copy did. ${lastPull ? `Results were last pulled ${lastPull}.` : "Results have never been pulled."} Record one you see in a tool with record_outcome; the person runs \`tract results pull\` to read granted tools.`;
+      return structured({ product, outcomes: r.outcomes, byAsset, bet: r.bet, lastPull, ...(none ? { none } : {}) });
     },
   );
 };
