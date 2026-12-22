@@ -89,6 +89,8 @@ const asset = (product: string, id: string) => ({ param: { product, asset: id } 
 export const api = {
   // The menu only: finds and people stay on the server.
   state: (): Promise<State> => call(r.state.$get({ query: { lean: "1" } })),
+  // Which code the server runs, and what else runs other code or wrote a dev copy (src/shared/build.ts).
+  build: () => call(r.build.$get()),
   offer: (product: string): Promise<Offer> => call(r.products[":product"].offer.$get({ param: { product } })),
   confirmClaim: (product: string, claim: string): Promise<Offer> => call(r.products[":product"].claims[":claim"].confirm.$post({ param: { product, claim: encodeURIComponent(claim) } })),
   // Drop a fact the product no longer backs.

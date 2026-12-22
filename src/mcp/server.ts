@@ -5,6 +5,7 @@
 
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import { build, buildLabel } from "../shared/build.ts";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import { boardLink, ensureApp } from "../server/launch.ts";
@@ -73,7 +74,7 @@ const scope = z.string().regex(/^(global|audience:[a-z0-9-]+|channel:[a-z]+)$/, 
 export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; thread?: string } = {}): McpServer => {
   const thread = o.thread ?? "";
   const people = peopleScope(gtm, o);
-  const server = new McpServer({ name: "tract", version: "0.5.0" }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: "tract", version: `0.5.0+${buildLabel(build()).replace(/ /g, "-")}` }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
   // Tool calls run one at a time, in order (src/shared/serial.ts): an agent's parallel calls can't
   // overtake each other mid-write. Calls that wait on the outside world (links, opening the app) don't queue.
   const calls = serial();

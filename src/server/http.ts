@@ -21,7 +21,7 @@ import type { Gtm } from "../app.ts";
 import type { AgentRunner } from "../canvas/runner.ts";
 import { fillBranches, pullNow } from "../canvas/schedule.ts";
 import { ArchitectureSchema } from "../truth/architecture.ts";
-import { BindingSchema } from "../truth/files.ts";
+import { BindingSchema, devCopyOf, findTract } from "../truth/files.ts";
 import { GtmOfferEdit } from "../truth/index.ts";
 import { restoreLost } from "../truth/lost.ts";
 import { CanvasSchema, readScratch, writeScratch } from "../truth/scratch.ts";
@@ -35,6 +35,7 @@ import { guard, launchKey, withKey, type Guard } from "./guard.ts";
 import { ASSET_KINDS, STAGES, RULE_KINDS } from "../core/types.ts";
 import { EVERY } from "../core/lists.ts";
 import { GtmError } from "../shared/errors.ts";
+import { build, buildLabel, running, skewOf } from "../shared/build.ts";
 import { serial } from "../shared/serial.ts";
 import { withYesSource } from "../shared/yes.ts";
 import type { ActivityKind } from "../core/types.ts";
@@ -183,6 +184,22 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
 
     // lean=1: the menu only (what the app reads); without it, every find and person too, as before.
     .get("/api/state", valid("query", z.object({ lean: z.string().optional() })), async (c) => c.json(await gtm.state({ lean: c.req.valid("query").lean === "1" })))
+
+    // Which code this server runs, which code every other Tract process runs when it differs, and the
+    // products a dev build wrote a copy of instead of the real file (src/shared/build.ts, src/truth/files.ts).
+    .get("/api/build", async (c) => {
+      const all = running();
+      const me = all.find((r) => r.pid === process.pid) ?? { role: "app" as const, pid: process.pid, started: "", dev: process.env.TRACT_DEV === "1", build: build() };
+      const devCopies = (await gtm.truth.list()).flatMap((p) => {
+        try {
+          const file = findTract(p.dir);
+          return existsSync(devCopyOf(file).copy) ? [{ product: p.id, name: p.name, file }] : [];
+        } catch {
+          return [];
+        }
+      });
+      return c.json({ commit: me.build.commit, label: buildLabel(me.build), dev: me.dev, skew: skewOf(me, all), devCopies });
+    })
 
     // What changed, pushed: { product, kind } per change (see live.ts), and a comment every 20s.
     .get("/api/events", (c) =>

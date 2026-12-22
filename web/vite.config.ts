@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -24,8 +25,13 @@ const launchKey = (): Plugin => ({
   },
 });
 
+// The commit this page was built from, to compare with the server's (GET /api/build): a page built
+// before the server last moved is version skew.
+const COMMIT = spawnSync("git", ["-C", r(".."), "rev-parse", "--short=10", "HEAD"], { encoding: "utf8" }).stdout?.trim() ?? "";
+
 export default defineConfig({
   root: r("."),
+  define: { __TRACT_COMMIT__: JSON.stringify(COMMIT) },
   plugins: [react(), tailwindcss(), launchKey()],
   resolve: { alias: { "@": r("./src"), "@core": r("../src/core") } },
   build: {

@@ -13,7 +13,7 @@
 
 import { statSync, watch, type FSWatcher } from "node:fs";
 import type { WorkspaceStore } from "../core/store.ts";
-import { findTract } from "../truth/files.ts";
+import { findTract, readPath } from "../truth/files.ts";
 
 type LiveKind = "file" | "requests" | "signals" | "offer" | "products" | "start" | "activity";
 export type LiveEvent = { product: string | null; kind: LiveKind; dir?: string };
@@ -95,7 +95,8 @@ export const createLive = (src: LiveSources): Live => {
   const mtimeOf = (file: string | null): number => {
     if (!file) return 0;
     try {
-      return statSync(file).mtimeMs;
+      // A dev build's own copy, once it made one (src/truth/files.ts).
+      return statSync(readPath(file)).mtimeMs;
     } catch {
       // Gone between the listing and the stat: treat as absent.
       return 0;
