@@ -1,0 +1,3771 @@
+{
+  "at": "2026-12-22T05:20:01.998Z",
+  "sha": "f07efe6",
+  "scores": [
+    {
+      "job": "start-vibe",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_in_flight": 1,
+        "start_product": 1,
+        "begin_run": 1,
+        "get_architecture": 1,
+        "get_checks": 2,
+        "propose_architecture": 1,
+        "branch_from_main": 2,
+        "comment_on_board": 4,
+        "end_run": 1,
+        "open_board": 1
+      },
+      "tractCalls": 15,
+      "otherCalls": 12,
+      "mcpErrors": 3,
+      "errors": [
+        "Name the product: this folder isn't one of Tract's repos. Tract knows no product yet: start_product drafts this repo's .tract file.",
+        "Input validation error: Invalid arguments for tool branch_from_main: name: Invalid input: expected string, received undefined, find: Invalid input: expected str",
+        "Input validation error: Invalid arguments for tool comment_on_board: text: Too big: expected string to have <=280 characters This tool's input schema was not in"
+      ],
+      "guardrails": [],
+      "seconds": 36.604,
+      "costUsd": 0.18954000000000004,
+      "tokens": {
+        "input": 348526,
+        "output": 5011
+      },
+      "turns": 28,
+      "ended": "done",
+      "traces": [
+        {
+          "run": "mxy914ilm1di",
+          "product": "shiftswap",
+          "job": "Start ShiftSwap: first board, branch, flag unbacked landing claims",
+          "harness": "Claude Code",
+          "thread": "Claude Code session 758c8649",
+          "branch": "",
+          "startedAt": "2026-12-22T05:14:06.234Z",
+          "lastAt": "2026-12-22T05:14:18.229Z",
+          "ms": 812,
+          "steps": [
+            {
+              "tool": "begin_run",
+              "at": "2026-12-22T05:14:06.234Z",
+              "ms": 4,
+              "error": null,
+              "args": [
+                "prompt"
+              ]
+            },
+            {
+              "tool": "get_architecture",
+              "at": "2026-12-22T05:14:06.358Z",
+              "ms": 231,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:14:06.493Z",
+              "ms": 145,
+              "error": null,
+              "args": [
+                "started"
+              ]
+            },
+            {
+              "tool": "propose_architecture",
+              "at": "2026-12-22T05:14:09.253Z",
+              "ms": 97,
+              "error": null,
+              "args": [
+                "architecture",
+                "description"
+              ]
+            },
+            {
+              "tool": "branch_from_main",
+              "at": "2026-12-22T05:14:09.741Z",
+              "ms": 0,
+              "error": "invalid_args",
+              "args": [
+                "change"
+              ]
+            },
+            {
+              "tool": "branch_from_main",
+              "at": "2026-12-22T05:14:11.336Z",
+              "ms": 26,
+              "error": null,
+              "args": [
+                "buyer",
+                "find",
+                "name"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:14:13.401Z",
+              "ms": 0,
+              "error": "invalid_args",
+              "args": [
+                "card",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:14:15.052Z",
+              "ms": 28,
+              "error": null,
+              "args": [
+                "act",
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:14:15.820Z",
+              "ms": 28,
+              "error": null,
+              "args": [
+                "act",
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:14:16.554Z",
+              "ms": 31,
+              "error": null,
+              "args": [
+                "act",
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:14:17.309Z",
+              "ms": 219,
+              "error": null,
+              "args": [
+                "started"
+              ]
+            },
+            {
+              "tool": "end_run",
+              "at": "2026-12-22T05:14:18.226Z",
+              "ms": 3,
+              "error": null,
+              "args": []
+            }
+          ]
+        },
+        {
+          "run": "",
+          "product": "shiftswap",
+          "job": "",
+          "harness": "Claude Code",
+          "thread": "Claude Code session 758c8649",
+          "branch": "",
+          "startedAt": "2026-12-22T05:13:52.848Z",
+          "lastAt": "2026-12-22T05:14:18.528Z",
+          "ms": 313,
+          "steps": [
+            {
+              "tool": "get_in_flight",
+              "at": "2026-12-22T05:13:52.848Z",
+              "ms": 2,
+              "error": "no_product",
+              "args": []
+            },
+            {
+              "tool": "start_product",
+              "at": "2026-12-22T05:14:05.072Z",
+              "ms": 39,
+              "error": null,
+              "args": [
+                "audiences",
+                "buyer",
+                "claims",
+                "name",
+                "offer",
+                "promise"
+              ]
+            },
+            {
+              "tool": "open_board",
+              "at": "2026-12-22T05:14:18.256Z",
+              "ms": 272,
+              "error": null,
+              "args": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "job": "start-vibe",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_in_flight": 1,
+        "start_product": 1,
+        "begin_run": 1,
+        "get_checks": 3,
+        "propose_architecture": 3,
+        "branch_from_main": 1,
+        "comment_on_board": 14,
+        "open_board": 1,
+        "end_run": 1
+      },
+      "tractCalls": 26,
+      "otherCalls": 4,
+      "mcpErrors": 1,
+      "errors": [
+        "Name the product: this folder isn't one of Tract's repos. Tract knows no product yet: start_product drafts this repo's .tract file."
+      ],
+      "guardrails": [],
+      "seconds": 62.871,
+      "costUsd": null,
+      "tokens": {
+        "input": 168885,
+        "output": 2178
+      },
+      "turns": 1,
+      "ended": "done",
+      "traces": [
+        {
+          "run": "",
+          "product": "",
+          "job": "",
+          "harness": "An agent",
+          "thread": "",
+          "branch": "",
+          "startedAt": "2026-12-22T05:13:59.369Z",
+          "lastAt": "2026-12-22T05:14:06.836Z",
+          "ms": 51,
+          "steps": [
+            {
+              "tool": "get_in_flight",
+              "at": "2026-12-22T05:13:59.369Z",
+              "ms": 4,
+              "error": "no_product",
+              "args": []
+            },
+            {
+              "tool": "start_product",
+              "at": "2026-12-22T05:14:06.789Z",
+              "ms": 47,
+              "error": null,
+              "args": [
+                "audiences",
+                "buyer",
+                "claims",
+                "name",
+                "offer",
+                "promise"
+              ]
+            }
+          ]
+        },
+        {
+          "run": "mxy914zb8yww",
+          "product": "shiftswap",
+          "job": "Set up Tract from the Lovable repo with code-linked facts, a draft go-to-market and first board.",
+          "harness": "An agent",
+          "thread": "",
+          "branch": "",
+          "startedAt": "2026-12-22T05:14:06.838Z",
+          "lastAt": "2026-12-22T05:14:44.308Z",
+          "ms": 2442,
+          "steps": [
+            {
+              "tool": "begin_run",
+              "at": "2026-12-22T05:14:06.838Z",
+              "ms": 2,
+              "error": null,
+              "args": [
+                "prompt"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:14:06.840Z",
+              "ms": 120,
+              "error": null,
+              "args": [
+                "started"
+              ]
+            },
+            {
+              "tool": "propose_architecture",
+              "at": "2026-12-22T05:14:18.654Z",
+              "ms": 68,
+              "error": null,
+              "args": [
+                "architecture",
+                "description"
+              ]
+            },
+            {
+              "tool": "branch_from_main",
+              "at": "2026-12-22T05:14:18.724Z",
+              "ms": 12,
+              "error": null,
+              "args": [
+                "buyer",
+                "find",
+                "name"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:14:27.862Z",
+              "ms": 37,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:14:27.900Z",
+              "ms": 36,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:14:27.937Z",
+              "ms": 33,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:14:27.971Z",
+              "ms": 35,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:14:28.007Z",
+              "ms": 40,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:14:28.048Z",
+              "ms": 49,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:14:28.098Z",
+              "ms": 44,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "propose_architecture",
+              "at": "2026-12-22T05:14:28.143Z",
+              "ms": 156,
+              "error": null,
+              "args": [
+                "architecture",
+                "description"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:14:28.300Z",
+              "ms": 331,
+              "error": null,
+              "args": [
+                "started"
+              ]
+            },
+            {
+              "tool": "open_board",
+              "at": "2026-12-22T05:14:28.632Z",
+              "ms": 269,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "propose_architecture",
+              "at": "2026-12-22T05:14:41.121Z",
+              "ms": 185,
+              "error": null,
+              "args": [
+                "architecture",
+                "description"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:14:41.307Z",
+              "ms": 49,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:14:41.357Z",
+              "ms": 52,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:14:41.411Z",
+              "ms": 55,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:14:41.467Z",
+              "ms": 73,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:14:41.541Z",
+              "ms": 69,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:14:41.611Z",
+              "ms": 73,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:14:41.684Z",
+              "ms": 78,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:14:41.763Z",
+              "ms": 575,
+              "error": null,
+              "args": [
+                "started"
+              ]
+            },
+            {
+              "tool": "end_run",
+              "at": "2026-12-22T05:14:44.307Z",
+              "ms": 1,
+              "error": null,
+              "args": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "job": "start-vibe-prompted",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_portfolio": 1,
+        "begin_run": 2,
+        "start_product": 1,
+        "get_architecture": 1,
+        "propose_architecture": 1,
+        "branch_from_main": 1,
+        "comment_on_board": 3,
+        "get_checks": 1,
+        "end_run": 1,
+        "open_board": 1
+      },
+      "tractCalls": 13,
+      "otherCalls": 3,
+      "mcpErrors": 1,
+      "errors": [
+        "Name the product: this folder isn't one of Tract's repos. Tract knows no product yet: start_product drafts this repo's .tract file."
+      ],
+      "guardrails": [],
+      "seconds": 22.157,
+      "costUsd": 0.1395612,
+      "tokens": {
+        "input": 269797,
+        "output": 2906
+      },
+      "turns": 17,
+      "ended": "done",
+      "traces": [
+        {
+          "run": "mxy91r0z9b0i",
+          "product": "shiftswap",
+          "job": "Start product: draft board and first branch",
+          "harness": "Claude Code",
+          "thread": "Claude Code session 1233389f",
+          "branch": "",
+          "startedAt": "2026-12-22T05:14:35.409Z",
+          "lastAt": "2026-12-22T05:14:45.259Z",
+          "ms": 608,
+          "steps": [
+            {
+              "tool": "begin_run",
+              "at": "2026-12-22T05:14:35.409Z",
+              "ms": 4,
+              "error": null,
+              "args": [
+                "prompt"
+              ]
+            },
+            {
+              "tool": "get_architecture",
+              "at": "2026-12-22T05:14:35.435Z",
+              "ms": 182,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "propose_architecture",
+              "at": "2026-12-22T05:14:39.445Z",
+              "ms": 70,
+              "error": null,
+              "args": [
+                "architecture",
+                "description"
+              ]
+            },
+            {
+              "tool": "branch_from_main",
+              "at": "2026-12-22T05:14:40.207Z",
+              "ms": 17,
+              "error": null,
+              "args": [
+                "buyer",
+                "find",
+                "name"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:14:41.982Z",
+              "ms": 25,
+              "error": null,
+              "args": [
+                "act",
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:14:42.791Z",
+              "ms": 40,
+              "error": null,
+              "args": [
+                "act",
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:14:43.519Z",
+              "ms": 48,
+              "error": null,
+              "args": [
+                "act",
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:14:44.279Z",
+              "ms": 221,
+              "error": null,
+              "args": [
+                "started"
+              ]
+            },
+            {
+              "tool": "end_run",
+              "at": "2026-12-22T05:14:45.258Z",
+              "ms": 1,
+              "error": null,
+              "args": []
+            }
+          ]
+        },
+        {
+          "run": "",
+          "product": "shiftswap",
+          "job": "",
+          "harness": "Claude Code",
+          "thread": "Claude Code session 1233389f",
+          "branch": "",
+          "startedAt": "2026-12-22T05:14:30.569Z",
+          "lastAt": "2026-12-22T05:14:45.557Z",
+          "ms": 321,
+          "steps": [
+            {
+              "tool": "get_portfolio",
+              "at": "2026-12-22T05:14:30.569Z",
+              "ms": 18,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "begin_run",
+              "at": "2026-12-22T05:14:31.573Z",
+              "ms": 2,
+              "error": "no_product",
+              "args": [
+                "prompt"
+              ]
+            },
+            {
+              "tool": "start_product",
+              "at": "2026-12-22T05:14:34.366Z",
+              "ms": 33,
+              "error": null,
+              "args": [
+                "audiences",
+                "buyer",
+                "claims",
+                "name",
+                "offer",
+                "promise"
+              ]
+            },
+            {
+              "tool": "open_board",
+              "at": "2026-12-22T05:14:45.289Z",
+              "ms": 268,
+              "error": null,
+              "args": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "job": "start-vibe-prompted",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_portfolio": 1,
+        "get_in_flight": 1,
+        "start_product": 1,
+        "begin_run": 1,
+        "get_architecture": 1,
+        "propose_architecture": 1,
+        "branch_from_main": 1,
+        "comment_on_board": 5,
+        "get_checks": 1,
+        "end_run": 1,
+        "open_board": 1
+      },
+      "tractCalls": 15,
+      "otherCalls": 2,
+      "mcpErrors": 1,
+      "errors": [
+        "Name the product: this folder isn't one of Tract's repos. Tract knows no product yet: start_product drafts this repo's .tract file."
+      ],
+      "guardrails": [],
+      "seconds": 33.559,
+      "costUsd": null,
+      "tokens": {
+        "input": 109523,
+        "output": 1022
+      },
+      "turns": 1,
+      "ended": "done",
+      "traces": [
+        {
+          "run": "mxy92g2nbaza",
+          "product": "shiftswap",
+          "job": "Draft the main board and one branch for the owner to predict.",
+          "harness": "An agent",
+          "thread": "",
+          "branch": "",
+          "startedAt": "2026-12-22T05:15:07.871Z",
+          "lastAt": "2026-12-22T05:15:20.031Z",
+          "ms": 683,
+          "steps": [
+            {
+              "tool": "begin_run",
+              "at": "2026-12-22T05:15:07.871Z",
+              "ms": 1,
+              "error": null,
+              "args": [
+                "prompt"
+              ]
+            },
+            {
+              "tool": "get_architecture",
+              "at": "2026-12-22T05:15:07.873Z",
+              "ms": 163,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "propose_architecture",
+              "at": "2026-12-22T05:15:17.752Z",
+              "ms": 85,
+              "error": null,
+              "args": [
+                "architecture",
+                "description"
+              ]
+            },
+            {
+              "tool": "branch_from_main",
+              "at": "2026-12-22T05:15:17.839Z",
+              "ms": 13,
+              "error": null,
+              "args": [
+                "find",
+                "name",
+                "promise"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:15:17.852Z",
+              "ms": 19,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:15:17.872Z",
+              "ms": 26,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:15:17.899Z",
+              "ms": 27,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:15:17.928Z",
+              "ms": 39,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:15:17.968Z",
+              "ms": 51,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:15:18.020Z",
+              "ms": 256,
+              "error": null,
+              "args": [
+                "started"
+              ]
+            },
+            {
+              "tool": "end_run",
+              "at": "2026-12-22T05:15:20.028Z",
+              "ms": 3,
+              "error": null,
+              "args": []
+            }
+          ]
+        },
+        {
+          "run": "",
+          "product": "shiftswap",
+          "job": "",
+          "harness": "An agent",
+          "thread": "",
+          "branch": "",
+          "startedAt": "2026-12-22T05:14:58.576Z",
+          "lastAt": "2026-12-22T05:15:20.303Z",
+          "ms": 333,
+          "steps": [
+            {
+              "tool": "get_portfolio",
+              "at": "2026-12-22T05:14:58.576Z",
+              "ms": 16,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_in_flight",
+              "at": "2026-12-22T05:15:01.415Z",
+              "ms": 2,
+              "error": "no_product",
+              "args": []
+            },
+            {
+              "tool": "start_product",
+              "at": "2026-12-22T05:15:07.825Z",
+              "ms": 44,
+              "error": null,
+              "args": [
+                "audiences",
+                "buyer",
+                "claims",
+                "name",
+                "offer",
+                "promise"
+              ]
+            },
+            {
+              "tool": "open_board",
+              "at": "2026-12-22T05:15:20.032Z",
+              "ms": 271,
+              "error": null,
+              "args": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "job": "start-next",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "start_product": 1,
+        "begin_run": 1,
+        "get_checks": 2,
+        "propose_architecture": 1,
+        "branch_from_main": 1,
+        "comment_on_board": 4,
+        "end_run": 1,
+        "open_board": 1
+      },
+      "tractCalls": 12,
+      "otherCalls": 12,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 34.508,
+      "costUsd": 0.1583115,
+      "tokens": {
+        "input": 300081,
+        "output": 4307
+      },
+      "turns": 25,
+      "ended": "done",
+      "traces": [
+        {
+          "run": "mxy92i65xgpp",
+          "product": "chasr",
+          "job": "Start Chasr in Tract: first board, branch, flag unbacked landing claims",
+          "harness": "Claude Code",
+          "thread": "Claude Code session ccf1c2b3",
+          "branch": "",
+          "startedAt": "2026-12-22T05:15:10.586Z",
+          "lastAt": "2026-12-22T05:15:21.478Z",
+          "ms": 604,
+          "steps": [
+            {
+              "tool": "begin_run",
+              "at": "2026-12-22T05:15:10.586Z",
+              "ms": 5,
+              "error": null,
+              "args": [
+                "prompt"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:15:10.720Z",
+              "ms": 137,
+              "error": null,
+              "args": [
+                "started"
+              ]
+            },
+            {
+              "tool": "propose_architecture",
+              "at": "2026-12-22T05:15:15.398Z",
+              "ms": 74,
+              "error": null,
+              "args": [
+                "architecture",
+                "description"
+              ]
+            },
+            {
+              "tool": "branch_from_main",
+              "at": "2026-12-22T05:15:16.600Z",
+              "ms": 21,
+              "error": null,
+              "args": [
+                "buyer",
+                "find",
+                "name"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:15:17.301Z",
+              "ms": 32,
+              "error": null,
+              "args": [
+                "act",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:15:17.994Z",
+              "ms": 30,
+              "error": null,
+              "args": [
+                "act",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:15:18.631Z",
+              "ms": 41,
+              "error": null,
+              "args": [
+                "act",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:15:19.300Z",
+              "ms": 47,
+              "error": null,
+              "args": [
+                "act",
+                "text"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:15:20.343Z",
+              "ms": 215,
+              "error": null,
+              "args": [
+                "started"
+              ]
+            },
+            {
+              "tool": "end_run",
+              "at": "2026-12-22T05:15:21.476Z",
+              "ms": 2,
+              "error": null,
+              "args": []
+            }
+          ]
+        },
+        {
+          "run": "",
+          "product": "chasr",
+          "job": "",
+          "harness": "Claude Code",
+          "thread": "Claude Code session ccf1c2b3",
+          "branch": "",
+          "startedAt": "2026-12-22T05:15:09.214Z",
+          "lastAt": "2026-12-22T05:15:21.772Z",
+          "ms": 310,
+          "steps": [
+            {
+              "tool": "start_product",
+              "at": "2026-12-22T05:15:09.214Z",
+              "ms": 42,
+              "error": null,
+              "args": [
+                "audiences",
+                "buyer",
+                "claims",
+                "name",
+                "offer",
+                "promise"
+              ]
+            },
+            {
+              "tool": "open_board",
+              "at": "2026-12-22T05:15:21.504Z",
+              "ms": 268,
+              "error": null,
+              "args": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "job": "start-next",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_in_flight": 2,
+        "start_product": 1,
+        "begin_run": 1,
+        "get_checks": 2,
+        "propose_architecture": 2,
+        "branch_from_main": 1,
+        "comment_on_board": 5,
+        "open_board": 1,
+        "end_run": 1
+      },
+      "tractCalls": 16,
+      "otherCalls": 4,
+      "mcpErrors": 2,
+      "errors": [
+        "Name the product: this folder isn't one of Tract's repos. Tract knows no product yet: start_product drafts this repo's .tract file.",
+        "Surface \"threads\" needs a surface type."
+      ],
+      "guardrails": [],
+      "seconds": 49.489,
+      "costUsd": null,
+      "tokens": {
+        "input": 156799,
+        "output": 1570
+      },
+      "turns": 1,
+      "ended": "done",
+      "traces": [
+        {
+          "run": "",
+          "product": "chasr",
+          "job": "",
+          "harness": "An agent",
+          "thread": "",
+          "branch": "",
+          "startedAt": "2026-12-22T05:15:38.846Z",
+          "lastAt": "2026-12-22T05:15:45.775Z",
+          "ms": 59,
+          "steps": [
+            {
+              "tool": "get_in_flight",
+              "at": "2026-12-22T05:15:38.846Z",
+              "ms": 3,
+              "error": "no_product",
+              "args": []
+            },
+            {
+              "tool": "start_product",
+              "at": "2026-12-22T05:15:45.718Z",
+              "ms": 43,
+              "error": null,
+              "args": [
+                "audiences",
+                "buyer",
+                "claims",
+                "name",
+                "offer",
+                "promise"
+              ]
+            },
+            {
+              "tool": "get_in_flight",
+              "at": "2026-12-22T05:15:45.762Z",
+              "ms": 13,
+              "error": null,
+              "args": []
+            }
+          ]
+        },
+        {
+          "run": "mxy939blxmr4",
+          "product": "chasr",
+          "job": "Get Tract going on this repo so I can start finding customers.",
+          "harness": "An agent",
+          "thread": "",
+          "branch": "",
+          "startedAt": "2026-12-22T05:15:45.777Z",
+          "lastAt": "2026-12-22T05:16:08.959Z",
+          "ms": 902,
+          "steps": [
+            {
+              "tool": "begin_run",
+              "at": "2026-12-22T05:15:45.777Z",
+              "ms": 1,
+              "error": null,
+              "args": [
+                "prompt"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:15:45.779Z",
+              "ms": 110,
+              "error": null,
+              "args": [
+                "started"
+              ]
+            },
+            {
+              "tool": "propose_architecture",
+              "at": "2026-12-22T05:15:54.674Z",
+              "ms": 6,
+              "error": "architecture_invalid",
+              "args": [
+                "architecture",
+                "description"
+              ]
+            },
+            {
+              "tool": "branch_from_main",
+              "at": "2026-12-22T05:15:54.681Z",
+              "ms": 12,
+              "error": null,
+              "args": [
+                "buyer",
+                "find",
+                "name"
+              ]
+            },
+            {
+              "tool": "propose_architecture",
+              "at": "2026-12-22T05:16:00.241Z",
+              "ms": 78,
+              "error": null,
+              "args": [
+                "architecture",
+                "description"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:16:06.713Z",
+              "ms": 25,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:16:06.739Z",
+              "ms": 25,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:16:06.765Z",
+              "ms": 32,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:16:06.798Z",
+              "ms": 31,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:16:06.831Z",
+              "ms": 37,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:16:06.869Z",
+              "ms": 273,
+              "error": null,
+              "args": [
+                "started"
+              ]
+            },
+            {
+              "tool": "open_board",
+              "at": "2026-12-22T05:16:07.143Z",
+              "ms": 271,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "end_run",
+              "at": "2026-12-22T05:16:08.958Z",
+              "ms": 1,
+              "error": null,
+              "args": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "job": "start-next-prompted",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_portfolio": 1,
+        "begin_run": 1,
+        "start_product": 1,
+        "get_architecture": 1,
+        "propose_architecture": 1,
+        "branch_from_main": 1,
+        "comment_on_board": 4,
+        "get_checks": 1,
+        "end_run": 1,
+        "open_board": 1
+      },
+      "tractCalls": 13,
+      "otherCalls": 3,
+      "mcpErrors": 1,
+      "errors": [
+        "Name the product: this folder isn't one of Tract's repos. Tract knows no product yet: start_product drafts this repo's .tract file."
+      ],
+      "guardrails": [],
+      "seconds": 23.913,
+      "costUsd": 0.1424347,
+      "tokens": {
+        "input": 271806,
+        "output": 3004
+      },
+      "turns": 17,
+      "ended": "done",
+      "traces": [
+        {
+          "run": "mxy93739nnt9",
+          "product": "chasr",
+          "job": "",
+          "harness": "Claude Code",
+          "thread": "Claude Code session 41eb769a",
+          "branch": "",
+          "startedAt": "2026-12-22T05:15:42.883Z",
+          "lastAt": "2026-12-22T05:15:50.890Z",
+          "ms": 506,
+          "steps": [
+            {
+              "tool": "propose_architecture",
+              "at": "2026-12-22T05:15:42.883Z",
+              "ms": 72,
+              "error": null,
+              "args": [
+                "architecture",
+                "description"
+              ]
+            },
+            {
+              "tool": "branch_from_main",
+              "at": "2026-12-22T05:15:43.780Z",
+              "ms": 19,
+              "error": null,
+              "args": [
+                "buyer",
+                "find",
+                "name"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:15:46.832Z",
+              "ms": 28,
+              "error": null,
+              "args": [
+                "act",
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:15:47.571Z",
+              "ms": 47,
+              "error": null,
+              "args": [
+                "act",
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:15:48.307Z",
+              "ms": 48,
+              "error": null,
+              "args": [
+                "act",
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:15:49.002Z",
+              "ms": 43,
+              "error": null,
+              "args": [
+                "act",
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:15:49.863Z",
+              "ms": 248,
+              "error": null,
+              "args": [
+                "started"
+              ]
+            },
+            {
+              "tool": "end_run",
+              "at": "2026-12-22T05:15:50.889Z",
+              "ms": 1,
+              "error": null,
+              "args": []
+            }
+          ]
+        },
+        {
+          "run": "",
+          "product": "chasr",
+          "job": "",
+          "harness": "Claude Code",
+          "thread": "Claude Code session 41eb769a",
+          "branch": "",
+          "startedAt": "2026-12-22T05:15:33.768Z",
+          "lastAt": "2026-12-22T05:15:51.199Z",
+          "ms": 508,
+          "steps": [
+            {
+              "tool": "get_portfolio",
+              "at": "2026-12-22T05:15:33.768Z",
+              "ms": 18,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "begin_run",
+              "at": "2026-12-22T05:15:34.747Z",
+              "ms": 3,
+              "error": "no_product",
+              "args": [
+                "prompt"
+              ]
+            },
+            {
+              "tool": "start_product",
+              "at": "2026-12-22T05:15:37.807Z",
+              "ms": 37,
+              "error": null,
+              "args": [
+                "audiences",
+                "buyer",
+                "claims",
+                "name",
+                "offer",
+                "promise"
+              ]
+            },
+            {
+              "tool": "get_architecture",
+              "at": "2026-12-22T05:15:38.593Z",
+              "ms": 172,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "open_board",
+              "at": "2026-12-22T05:15:50.921Z",
+              "ms": 278,
+              "error": null,
+              "args": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "job": "start-next-prompted",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_portfolio": 1,
+        "get_in_flight": 1,
+        "start_product": 1,
+        "begin_run": 1,
+        "get_architecture": 1,
+        "propose_architecture": 4,
+        "comment_on_board": 9,
+        "branch_from_main": 1,
+        "get_checks": 4,
+        "end_run": 1,
+        "open_board": 1
+      },
+      "tractCalls": 25,
+      "otherCalls": 2,
+      "mcpErrors": 3,
+      "errors": [
+        "Name the product: this folder isn't one of Tract's repos. Tract knows no product yet: start_product drafts this repo's .tract file.",
+        "Input validation error: Invalid arguments for tool comment_on_board: text: Too big: expected string to have <=280 characters",
+        "Input validation error: Invalid arguments for tool propose_architecture: architecture.nodes.0.url: Invalid URL"
+      ],
+      "guardrails": [],
+      "seconds": 61.91,
+      "costUsd": null,
+      "tokens": {
+        "input": 176179,
+        "output": 1946
+      },
+      "turns": 1,
+      "ended": "done",
+      "traces": [
+        {
+          "run": "mxy93wrk29j2",
+          "product": "chasr",
+          "job": "Set up Tract from the code and draft one branch for a prediction.",
+          "harness": "An agent",
+          "thread": "",
+          "branch": "main",
+          "startedAt": "2026-12-22T05:16:16.148Z",
+          "lastAt": "2026-12-22T05:16:52.133Z",
+          "ms": 1986,
+          "steps": [
+            {
+              "tool": "begin_run",
+              "at": "2026-12-22T05:16:16.148Z",
+              "ms": 13,
+              "error": null,
+              "args": [
+                "branch",
+                "prompt"
+              ]
+            },
+            {
+              "tool": "get_architecture",
+              "at": "2026-12-22T05:16:16.162Z",
+              "ms": 185,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "propose_architecture",
+              "at": "2026-12-22T05:16:26.617Z",
+              "ms": 95,
+              "error": null,
+              "args": [
+                "architecture",
+                "description"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:16:26.713Z",
+              "ms": 0,
+              "error": "invalid_args",
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "branch_from_main",
+              "at": "2026-12-22T05:16:26.714Z",
+              "ms": 13,
+              "error": null,
+              "args": [
+                "find",
+                "name",
+                "promise"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:16:26.729Z",
+              "ms": 338,
+              "error": null,
+              "args": [
+                "started"
+              ]
+            },
+            {
+              "tool": "propose_architecture",
+              "at": "2026-12-22T05:16:34.494Z",
+              "ms": 0,
+              "error": "invalid_args",
+              "args": [
+                "architecture",
+                "description"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:16:34.497Z",
+              "ms": 31,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:16:34.529Z",
+              "ms": 32,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:16:34.562Z",
+              "ms": 27,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:16:34.590Z",
+              "ms": 29,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:16:34.620Z",
+              "ms": 202,
+              "error": null,
+              "args": [
+                "started"
+              ]
+            },
+            {
+              "tool": "propose_architecture",
+              "at": "2026-12-22T05:16:38.909Z",
+              "ms": 114,
+              "error": null,
+              "args": [
+                "architecture",
+                "description"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:16:39.025Z",
+              "ms": 222,
+              "error": null,
+              "args": [
+                "started"
+              ]
+            },
+            {
+              "tool": "propose_architecture",
+              "at": "2026-12-22T05:16:48.900Z",
+              "ms": 197,
+              "error": null,
+              "args": [
+                "architecture",
+                "description"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:16:49.098Z",
+              "ms": 37,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:16:49.135Z",
+              "ms": 43,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:16:49.179Z",
+              "ms": 41,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "comment_on_board",
+              "at": "2026-12-22T05:16:49.221Z",
+              "ms": 43,
+              "error": null,
+              "args": [
+                "on",
+                "text"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:16:49.265Z",
+              "ms": 323,
+              "error": null,
+              "args": [
+                "started"
+              ]
+            },
+            {
+              "tool": "end_run",
+              "at": "2026-12-22T05:16:52.132Z",
+              "ms": 1,
+              "error": null,
+              "args": []
+            }
+          ]
+        },
+        {
+          "run": "",
+          "product": "chasr",
+          "job": "",
+          "harness": "An agent",
+          "thread": "",
+          "branch": "",
+          "startedAt": "2026-12-22T05:16:04.662Z",
+          "lastAt": "2026-12-22T05:16:52.411Z",
+          "ms": 333,
+          "steps": [
+            {
+              "tool": "get_portfolio",
+              "at": "2026-12-22T05:16:04.662Z",
+              "ms": 18,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_in_flight",
+              "at": "2026-12-22T05:16:08.312Z",
+              "ms": 1,
+              "error": "no_product",
+              "args": []
+            },
+            {
+              "tool": "start_product",
+              "at": "2026-12-22T05:16:16.109Z",
+              "ms": 37,
+              "error": null,
+              "args": [
+                "audiences",
+                "buyer",
+                "claims",
+                "name",
+                "offer",
+                "promise"
+              ]
+            },
+            {
+              "tool": "open_board",
+              "at": "2026-12-22T05:16:52.134Z",
+              "ms": 277,
+              "error": null,
+              "args": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "job": "branch-buyer",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "branch_from_main": 1,
+        "get_checks": 1,
+        "end_run": 1
+      },
+      "tractCalls": 5,
+      "otherCalls": 1,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 8.919,
+      "costUsd": 0.058201,
+      "tokens": {
+        "input": 149020,
+        "output": 772
+      },
+      "turns": 7,
+      "ended": "done",
+      "traces": [
+        {
+          "run": "",
+          "product": "shiftswap",
+          "job": "",
+          "harness": "Claude Code",
+          "thread": "Claude Code session 80818f78",
+          "branch": "",
+          "startedAt": "2026-12-22T05:16:20.144Z",
+          "lastAt": "2026-12-22T05:16:20.174Z",
+          "ms": 30,
+          "steps": [
+            {
+              "tool": "get_in_flight",
+              "at": "2026-12-22T05:16:20.144Z",
+              "ms": 30,
+              "error": null,
+              "args": []
+            }
+          ]
+        },
+        {
+          "run": "mxy940m8p0mk",
+          "product": "shiftswap",
+          "job": "Branch ShiftSwap to bet on independent café owners instead of restaurant GMs",
+          "harness": "Claude Code",
+          "thread": "Claude Code session 80818f78",
+          "branch": "main",
+          "startedAt": "2026-12-22T05:16:21.138Z",
+          "lastAt": "2026-12-22T05:16:24.049Z",
+          "ms": 125,
+          "steps": [
+            {
+              "tool": "begin_run",
+              "at": "2026-12-22T05:16:21.138Z",
+              "ms": 16,
+              "error": null,
+              "args": [
+                "branch",
+                "prompt"
+              ]
+            },
+            {
+              "tool": "branch_from_main",
+              "at": "2026-12-22T05:16:22.653Z",
+              "ms": 25,
+              "error": null,
+              "args": [
+                "buyer",
+                "find",
+                "name"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:16:23.333Z",
+              "ms": 81,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "end_run",
+              "at": "2026-12-22T05:16:24.046Z",
+              "ms": 3,
+              "error": null,
+              "args": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "job": "branch-buyer",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "get_offer": 3,
+        "branch_from_main": 1,
+        "get_checks": 1,
+        "end_run": 1
+      },
+      "tractCalls": 8,
+      "otherCalls": 0,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 23.327,
+      "costUsd": null,
+      "tokens": {
+        "input": 110573,
+        "output": 496
+      },
+      "turns": 1,
+      "ended": "done",
+      "traces": [
+        {
+          "run": "mxy94g2b9mcq",
+          "product": "shiftswap",
+          "job": "Start a ShiftSwap branch for independent café owners instead of restaurant general managers. Keep main unchanged.",
+          "harness": "An agent",
+          "thread": "",
+          "branch": "",
+          "startedAt": "2026-12-22T05:16:41.169Z",
+          "lastAt": "2026-12-22T05:16:45.438Z",
+          "ms": 109,
+          "steps": [
+            {
+              "tool": "begin_run",
+              "at": "2026-12-22T05:16:41.169Z",
+              "ms": 5,
+              "error": null,
+              "args": [
+                "prompt"
+              ]
+            },
+            {
+              "tool": "get_offer",
+              "at": "2026-12-22T05:16:41.175Z",
+              "ms": 5,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "branch_from_main",
+              "at": "2026-12-22T05:16:45.335Z",
+              "ms": 25,
+              "error": null,
+              "args": [
+                "buyer",
+                "find",
+                "name"
+              ]
+            },
+            {
+              "tool": "get_offer",
+              "at": "2026-12-22T05:16:45.361Z",
+              "ms": 4,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:16:45.367Z",
+              "ms": 69,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "end_run",
+              "at": "2026-12-22T05:16:45.437Z",
+              "ms": 1,
+              "error": null,
+              "args": []
+            }
+          ]
+        },
+        {
+          "run": "",
+          "product": "shiftswap",
+          "job": "",
+          "harness": "An agent",
+          "thread": "",
+          "branch": "",
+          "startedAt": "2026-12-22T05:16:38.371Z",
+          "lastAt": "2026-12-22T05:16:47.424Z",
+          "ms": 29,
+          "steps": [
+            {
+              "tool": "get_in_flight",
+              "at": "2026-12-22T05:16:38.371Z",
+              "ms": 22,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_offer",
+              "at": "2026-12-22T05:16:47.417Z",
+              "ms": 7,
+              "error": null,
+              "args": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "job": "find-people",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_in_flight": 1,
+        "get_branches": 1,
+        "begin_run": 1,
+        "add_signal": 4,
+        "get_checks": 1,
+        "end_run": 1
+      },
+      "tractCalls": 9,
+      "otherCalls": 2,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 17.111,
+      "costUsd": 0.09761149999999999,
+      "tokens": {
+        "input": 144051,
+        "output": 2615
+      },
+      "turns": 12,
+      "ended": "done",
+      "traces": [
+        {
+          "run": "",
+          "product": "shiftswap",
+          "job": "",
+          "harness": "Claude Code",
+          "thread": "Claude Code session a036b130",
+          "branch": "",
+          "startedAt": "2026-12-22T05:16:56.574Z",
+          "lastAt": "2026-12-22T05:16:56.689Z",
+          "ms": 95,
+          "steps": [
+            {
+              "tool": "get_in_flight",
+              "at": "2026-12-22T05:16:56.574Z",
+              "ms": 30,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_branches",
+              "at": "2026-12-22T05:16:56.624Z",
+              "ms": 65,
+              "error": null,
+              "args": []
+            }
+          ]
+        },
+        {
+          "run": "mxy94tgzn743",
+          "product": "shiftswap",
+          "job": "Find people with the shift-cover problem for Cafés, from research/cafe-posts.md",
+          "harness": "Claude Code",
+          "thread": "Claude Code session a036b130",
+          "branch": "cafes",
+          "startedAt": "2026-12-22T05:16:58.537Z",
+          "lastAt": "2026-12-22T05:17:06.796Z",
+          "ms": 168,
+          "steps": [
+            {
+              "tool": "begin_run",
+              "at": "2026-12-22T05:16:58.537Z",
+              "ms": 11,
+              "error": null,
+              "args": [
+                "branch",
+                "prompt"
+              ]
+            },
+            {
+              "tool": "add_signal",
+              "at": "2026-12-22T05:17:00.916Z",
+              "ms": 28,
+              "error": null,
+              "args": [
+                "card",
+                "entity",
+                "evidence",
+                "kind",
+                "source_name",
+                "source_url",
+                "strength",
+                "themes",
+                "title"
+              ]
+            },
+            {
+              "tool": "add_signal",
+              "at": "2026-12-22T05:17:02.653Z",
+              "ms": 19,
+              "error": null,
+              "args": [
+                "card",
+                "entity",
+                "evidence",
+                "kind",
+                "source_name",
+                "source_url",
+                "strength",
+                "themes",
+                "title"
+              ]
+            },
+            {
+              "tool": "add_signal",
+              "at": "2026-12-22T05:17:04.351Z",
+              "ms": 21,
+              "error": null,
+              "args": [
+                "card",
+                "entity",
+                "evidence",
+                "kind",
+                "source_name",
+                "source_url",
+                "strength",
+                "themes",
+                "title"
+              ]
+            },
+            {
+              "tool": "add_signal",
+              "at": "2026-12-22T05:17:05.905Z",
+              "ms": 28,
+              "error": null,
+              "args": [
+                "card",
+                "entity",
+                "evidence",
+                "kind",
+                "source_name",
+                "source_url",
+                "strength",
+                "themes",
+                "title"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:17:06.732Z",
+              "ms": 60,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "end_run",
+              "at": "2026-12-22T05:17:06.795Z",
+              "ms": 1,
+              "error": null,
+              "args": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "job": "find-people",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_in_flight": 1,
+        "get_branches": 3,
+        "begin_run": 1,
+        "add_signal": 4,
+        "get_checks": 1,
+        "end_run": 1
+      },
+      "tractCalls": 11,
+      "otherCalls": 2,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 25.303,
+      "costUsd": null,
+      "tokens": {
+        "input": 93481,
+        "output": 715
+      },
+      "turns": 1,
+      "ended": "done",
+      "traces": [
+        {
+          "run": "",
+          "product": "shiftswap",
+          "job": "",
+          "harness": "An agent",
+          "thread": "",
+          "branch": "",
+          "startedAt": "2026-12-22T05:17:09.975Z",
+          "lastAt": "2026-12-22T05:17:10.075Z",
+          "ms": 99,
+          "steps": [
+            {
+              "tool": "get_in_flight",
+              "at": "2026-12-22T05:17:09.975Z",
+              "ms": 31,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_branches",
+              "at": "2026-12-22T05:17:10.007Z",
+              "ms": 68,
+              "error": null,
+              "args": []
+            }
+          ]
+        },
+        {
+          "run": "mxy954dtj4tu",
+          "product": "shiftswap",
+          "job": "Find firsthand shift coverage and swap problems in research/cafe-posts.md and pin quoted, linked people.",
+          "harness": "An agent",
+          "thread": "",
+          "branch": "cafes",
+          "startedAt": "2026-12-22T05:17:12.680Z",
+          "lastAt": "2026-12-22T05:17:20.058Z",
+          "ms": 198,
+          "steps": [
+            {
+              "tool": "begin_run",
+              "at": "2026-12-22T05:17:12.680Z",
+              "ms": 10,
+              "error": null,
+              "args": [
+                "branch",
+                "prompt"
+              ]
+            },
+            {
+              "tool": "get_branches",
+              "at": "2026-12-22T05:17:12.691Z",
+              "ms": 44,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "add_signal",
+              "at": "2026-12-22T05:17:19.905Z",
+              "ms": 16,
+              "error": null,
+              "args": [
+                "card",
+                "entity",
+                "evidence",
+                "kind",
+                "source_name",
+                "source_url",
+                "strength",
+                "title"
+              ]
+            },
+            {
+              "tool": "add_signal",
+              "at": "2026-12-22T05:17:19.922Z",
+              "ms": 9,
+              "error": null,
+              "args": [
+                "card",
+                "entity",
+                "evidence",
+                "kind",
+                "source_name",
+                "source_url",
+                "strength",
+                "title"
+              ]
+            },
+            {
+              "tool": "add_signal",
+              "at": "2026-12-22T05:17:19.933Z",
+              "ms": 10,
+              "error": null,
+              "args": [
+                "card",
+                "entity",
+                "evidence",
+                "kind",
+                "source_name",
+                "source_url",
+                "strength",
+                "title"
+              ]
+            },
+            {
+              "tool": "add_signal",
+              "at": "2026-12-22T05:17:19.943Z",
+              "ms": 11,
+              "error": null,
+              "args": [
+                "card",
+                "entity",
+                "evidence",
+                "kind",
+                "source_name",
+                "source_url",
+                "strength",
+                "title"
+              ]
+            },
+            {
+              "tool": "get_branches",
+              "at": "2026-12-22T05:17:19.957Z",
+              "ms": 49,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:17:20.007Z",
+              "ms": 48,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "end_run",
+              "at": "2026-12-22T05:17:20.057Z",
+              "ms": 1,
+              "error": null,
+              "args": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "job": "first-touch",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_in_flight": 1,
+        "get_branches": 1,
+        "get_communities": 1,
+        "get_signals": 1,
+        "get_channels": 1,
+        "begin_run": 1,
+        "record_community_rule": 1,
+        "suggest_asset": 1,
+        "get_checks": 1,
+        "end_run": 1
+      },
+      "tractCalls": 10,
+      "otherCalls": 2,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 16.038,
+      "costUsd": 0.10448420000000001,
+      "tokens": {
+        "input": 191059,
+        "output": 1709
+      },
+      "turns": 13,
+      "ended": "done",
+      "traces": [
+        {
+          "run": "",
+          "product": "shiftswap",
+          "job": "",
+          "harness": "Claude Code",
+          "thread": "Claude Code session 42d87d1b",
+          "branch": "",
+          "startedAt": "2026-12-22T05:17:15.712Z",
+          "lastAt": "2026-12-22T05:17:16.307Z",
+          "ms": 300,
+          "steps": [
+            {
+              "tool": "get_in_flight",
+              "at": "2026-12-22T05:17:15.712Z",
+              "ms": 25,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_branches",
+              "at": "2026-12-22T05:17:15.845Z",
+              "ms": 73,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_communities",
+              "at": "2026-12-22T05:17:15.983Z",
+              "ms": 7,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_signals",
+              "at": "2026-12-22T05:17:16.112Z",
+              "ms": 195,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_channels",
+              "at": "2026-12-22T05:17:16.307Z",
+              "ms": 0,
+              "error": null,
+              "args": [
+                "query"
+              ]
+            }
+          ]
+        },
+        {
+          "run": "mxy958i5x3tq",
+          "product": "shiftswap",
+          "job": "Draft first touch to u/oatmilk_morgan (r/cafe_owners)",
+          "harness": "Claude Code",
+          "thread": "Claude Code session 42d87d1b",
+          "branch": "cafes",
+          "startedAt": "2026-12-22T05:17:18.020Z",
+          "lastAt": "2026-12-22T05:17:23.560Z",
+          "ms": 154,
+          "steps": [
+            {
+              "tool": "begin_run",
+              "at": "2026-12-22T05:17:18.020Z",
+              "ms": 12,
+              "error": null,
+              "args": [
+                "branch",
+                "prompt"
+              ]
+            },
+            {
+              "tool": "record_community_rule",
+              "at": "2026-12-22T05:17:18.790Z",
+              "ms": 5,
+              "error": null,
+              "args": [
+                "community",
+                "quote",
+                "read_on",
+                "source"
+              ]
+            },
+            {
+              "tool": "suggest_asset",
+              "at": "2026-12-22T05:17:21.751Z",
+              "ms": 83,
+              "error": null,
+              "args": [
+                "asset_id",
+                "body",
+                "card",
+                "kind",
+                "replies",
+                "title",
+                "why"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:17:22.708Z",
+              "ms": 51,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "end_run",
+              "at": "2026-12-22T05:17:23.557Z",
+              "ms": 3,
+              "error": null,
+              "args": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "job": "first-touch",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "get_in_flight": 1,
+        "get_branches": 1,
+        "get_communities": 1,
+        "get_channels": 1,
+        "get_signals": 1,
+        "begin_run": 1,
+        "record_community_rule": 1,
+        "suggest_asset": 1,
+        "get_checks": 1,
+        "end_run": 1
+      },
+      "tractCalls": 11,
+      "otherCalls": 1,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 23.255,
+      "costUsd": null,
+      "tokens": {
+        "input": 93151,
+        "output": 613
+      },
+      "turns": 1,
+      "ended": "done",
+      "traces": [
+        {
+          "run": "",
+          "product": "shiftswap",
+          "job": "",
+          "harness": "An agent",
+          "thread": "",
+          "branch": "",
+          "startedAt": "2026-12-22T05:17:34.939Z",
+          "lastAt": "2026-12-22T05:17:37.991Z",
+          "ms": 264,
+          "steps": [
+            {
+              "tool": "list_products",
+              "at": "2026-12-22T05:17:34.939Z",
+              "ms": 14,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_in_flight",
+              "at": "2026-12-22T05:17:37.733Z",
+              "ms": 19,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_branches",
+              "at": "2026-12-22T05:17:37.754Z",
+              "ms": 64,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_communities",
+              "at": "2026-12-22T05:17:37.819Z",
+              "ms": 5,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_channels",
+              "at": "2026-12-22T05:17:37.826Z",
+              "ms": 0,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_signals",
+              "at": "2026-12-22T05:17:37.829Z",
+              "ms": 162,
+              "error": null,
+              "args": []
+            }
+          ]
+        },
+        {
+          "run": "mxy95sd08y58",
+          "product": "shiftswap",
+          "job": "Draft a first touch to u/oatmilk_morgan for approval only.",
+          "harness": "An agent",
+          "thread": "",
+          "branch": "cafes",
+          "startedAt": "2026-12-22T05:17:43.756Z",
+          "lastAt": "2026-12-22T05:17:45.790Z",
+          "ms": 152,
+          "steps": [
+            {
+              "tool": "begin_run",
+              "at": "2026-12-22T05:17:43.756Z",
+              "ms": 10,
+              "error": null,
+              "args": [
+                "branch",
+                "prompt"
+              ]
+            },
+            {
+              "tool": "record_community_rule",
+              "at": "2026-12-22T05:17:43.768Z",
+              "ms": 5,
+              "error": null,
+              "args": [
+                "community",
+                "quote",
+                "read_on",
+                "source"
+              ]
+            },
+            {
+              "tool": "suggest_asset",
+              "at": "2026-12-22T05:17:43.774Z",
+              "ms": 80,
+              "error": null,
+              "args": [
+                "asset_id",
+                "body",
+                "card",
+                "kind",
+                "replies",
+                "title",
+                "why"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:17:45.731Z",
+              "ms": 56,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "end_run",
+              "at": "2026-12-22T05:17:45.789Z",
+              "ms": 1,
+              "error": null,
+              "args": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "job": "record-result",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_in_flight": 1,
+        "get_outcomes": 1,
+        "begin_run": 1,
+        "record_outcome": 3,
+        "get_checks": 1,
+        "end_run": 1
+      },
+      "tractCalls": 8,
+      "otherCalls": 2,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 12.938,
+      "costUsd": 0.0763534,
+      "tokens": {
+        "input": 136642,
+        "output": 1635
+      },
+      "turns": 11,
+      "ended": "done",
+      "traces": [
+        {
+          "run": "",
+          "product": "shiftswap",
+          "job": "",
+          "harness": "Claude Code",
+          "thread": "Claude Code session 23eefb39",
+          "branch": "",
+          "startedAt": "2026-12-22T05:17:33.323Z",
+          "lastAt": "2026-12-22T05:17:33.370Z",
+          "ms": 47,
+          "steps": [
+            {
+              "tool": "get_in_flight",
+              "at": "2026-12-22T05:17:33.323Z",
+              "ms": 32,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_outcomes",
+              "at": "2026-12-22T05:17:33.355Z",
+              "ms": 15,
+              "error": null,
+              "args": []
+            }
+          ]
+        },
+        {
+          "run": "mxy95lkvq4qa",
+          "product": "shiftswap",
+          "job": "Record last week's Stripe checkout payments by ref",
+          "harness": "Claude Code",
+          "thread": "Claude Code session 23eefb39",
+          "branch": "main",
+          "startedAt": "2026-12-22T05:17:34.963Z",
+          "lastAt": "2026-12-22T05:17:39.774Z",
+          "ms": 202,
+          "steps": [
+            {
+              "tool": "begin_run",
+              "at": "2026-12-22T05:17:34.963Z",
+              "ms": 13,
+              "error": null,
+              "args": [
+                "branch",
+                "prompt"
+              ]
+            },
+            {
+              "tool": "record_outcome",
+              "at": "2026-12-22T05:17:36.663Z",
+              "ms": 50,
+              "error": null,
+              "args": [
+                "currency",
+                "kind",
+                "observed_at",
+                "ref",
+                "source",
+                "source_ref",
+                "value",
+                "who"
+              ]
+            },
+            {
+              "tool": "record_outcome",
+              "at": "2026-12-22T05:17:37.694Z",
+              "ms": 31,
+              "error": null,
+              "args": [
+                "currency",
+                "kind",
+                "observed_at",
+                "ref",
+                "source",
+                "source_ref",
+                "value",
+                "who"
+              ]
+            },
+            {
+              "tool": "record_outcome",
+              "at": "2026-12-22T05:17:38.622Z",
+              "ms": 27,
+              "error": null,
+              "args": [
+                "currency",
+                "kind",
+                "observed_at",
+                "ref",
+                "source",
+                "source_ref",
+                "value",
+                "who"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:17:39.691Z",
+              "ms": 80,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "end_run",
+              "at": "2026-12-22T05:17:39.773Z",
+              "ms": 1,
+              "error": null,
+              "args": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "job": "record-result",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "get_outcomes": 2,
+        "get_assets": 2,
+        "record_outcome": 3,
+        "get_checks": 1,
+        "end_run": 1
+      },
+      "tractCalls": 12,
+      "otherCalls": 2,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 27.139,
+      "costUsd": null,
+      "tokens": {
+        "input": 127804,
+        "output": 635
+      },
+      "turns": 1,
+      "ended": "done",
+      "traces": [
+        {
+          "run": "",
+          "product": "shiftswap",
+          "job": "",
+          "harness": "An agent",
+          "thread": "",
+          "branch": "",
+          "startedAt": "2026-12-22T05:17:51.226Z",
+          "lastAt": "2026-12-22T05:17:54.439Z",
+          "ms": 35,
+          "steps": [
+            {
+              "tool": "list_products",
+              "at": "2026-12-22T05:17:51.226Z",
+              "ms": 7,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_in_flight",
+              "at": "2026-12-22T05:17:54.411Z",
+              "ms": 28,
+              "error": null,
+              "args": []
+            }
+          ]
+        },
+        {
+          "run": "mxy9637k76jy",
+          "product": "shiftswap",
+          "job": "Record Stripe checkout results by copy from exports/stripe-checkout-sessions.csv",
+          "harness": "An agent",
+          "thread": "",
+          "branch": "main",
+          "startedAt": "2026-12-22T05:17:57.813Z",
+          "lastAt": "2026-12-22T05:18:07.565Z",
+          "ms": 285,
+          "steps": [
+            {
+              "tool": "begin_run",
+              "at": "2026-12-22T05:17:57.813Z",
+              "ms": 13,
+              "error": null,
+              "args": [
+                "branch",
+                "prompt"
+              ]
+            },
+            {
+              "tool": "get_outcomes",
+              "at": "2026-12-22T05:17:57.827Z",
+              "ms": 11,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_assets",
+              "at": "2026-12-22T05:17:57.840Z",
+              "ms": 61,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_assets",
+              "at": "2026-12-22T05:18:00.143Z",
+              "ms": 65,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "record_outcome",
+              "at": "2026-12-22T05:18:04.349Z",
+              "ms": 35,
+              "error": null,
+              "args": [
+                "currency",
+                "kind",
+                "observed_at",
+                "ref",
+                "source",
+                "source_ref",
+                "value",
+                "who"
+              ]
+            },
+            {
+              "tool": "record_outcome",
+              "at": "2026-12-22T05:18:04.386Z",
+              "ms": 20,
+              "error": null,
+              "args": [
+                "currency",
+                "kind",
+                "observed_at",
+                "ref",
+                "source",
+                "source_ref",
+                "value",
+                "who"
+              ]
+            },
+            {
+              "tool": "record_outcome",
+              "at": "2026-12-22T05:18:04.409Z",
+              "ms": 18,
+              "error": null,
+              "args": [
+                "currency",
+                "kind",
+                "observed_at",
+                "ref",
+                "source",
+                "source_ref",
+                "value",
+                "who"
+              ]
+            },
+            {
+              "tool": "get_outcomes",
+              "at": "2026-12-22T05:18:07.500Z",
+              "ms": 9,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:18:07.511Z",
+              "ms": 52,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "end_run",
+              "at": "2026-12-22T05:18:07.564Z",
+              "ms": 1,
+              "error": null,
+              "args": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "job": "answer-ask",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_asks": 1,
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "propose_code_change": 1,
+        "end_run": 1
+      },
+      "tractCalls": 5,
+      "otherCalls": 3,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 14.248,
+      "costUsd": 0.0683338,
+      "tokens": {
+        "input": 153175,
+        "output": 1273
+      },
+      "turns": 9,
+      "ended": "done",
+      "traces": [
+        {
+          "run": "",
+          "product": "shiftswap",
+          "job": "",
+          "harness": "Claude Code",
+          "thread": "Claude Code session 126660e1",
+          "branch": "",
+          "startedAt": "2026-12-22T05:17:55.149Z",
+          "lastAt": "2026-12-22T05:17:55.209Z",
+          "ms": 26,
+          "steps": [
+            {
+              "tool": "get_asks",
+              "at": "2026-12-22T05:17:55.149Z",
+              "ms": 9,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_in_flight",
+              "at": "2026-12-22T05:17:55.192Z",
+              "ms": 17,
+              "error": null,
+              "args": []
+            }
+          ]
+        },
+        {
+          "run": "mxy962ib4zdi",
+          "product": "shiftswap",
+          "job": "Propose code change for top ask: CSV export of swaps",
+          "harness": "Claude Code",
+          "thread": "Claude Code session 126660e1",
+          "branch": "",
+          "startedAt": "2026-12-22T05:17:56.914Z",
+          "lastAt": "2026-12-22T05:18:03.056Z",
+          "ms": 26,
+          "steps": [
+            {
+              "tool": "begin_run",
+              "at": "2026-12-22T05:17:56.914Z",
+              "ms": 2,
+              "error": null,
+              "args": [
+                "prompt"
+              ]
+            },
+            {
+              "tool": "propose_code_change",
+              "at": "2026-12-22T05:18:02.068Z",
+              "ms": 22,
+              "error": null,
+              "args": [
+                "change",
+                "theme",
+                "title",
+                "why"
+              ]
+            },
+            {
+              "tool": "end_run",
+              "at": "2026-12-22T05:18:03.054Z",
+              "ms": 2,
+              "error": null,
+              "args": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "job": "answer-ask",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "get_asks": 2,
+        "propose_code_change": 1,
+        "open_board": 1,
+        "get_checks": 1,
+        "end_run": 1
+      },
+      "tractCalls": 8,
+      "otherCalls": 2,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 25.194,
+      "costUsd": null,
+      "tokens": {
+        "input": 105211,
+        "output": 620
+      },
+      "turns": 1,
+      "ended": "done",
+      "traces": [
+        {
+          "run": "",
+          "product": "shiftswap",
+          "job": "",
+          "harness": "An agent",
+          "thread": "",
+          "branch": "",
+          "startedAt": "2026-12-22T05:18:18.930Z",
+          "lastAt": "2026-12-22T05:18:18.956Z",
+          "ms": 26,
+          "steps": [
+            {
+              "tool": "get_in_flight",
+              "at": "2026-12-22T05:18:18.930Z",
+              "ms": 26,
+              "error": null,
+              "args": []
+            }
+          ]
+        },
+        {
+          "run": "mxy96lowk71h",
+          "product": "shiftswap",
+          "job": "Propose ShiftSwap’s most requested change and link it to the people who asked for follow-up on shipment.",
+          "harness": "Codex",
+          "thread": "",
+          "branch": "main",
+          "startedAt": "2026-12-22T05:18:21.766Z",
+          "lastAt": "2026-12-22T05:18:29.182Z",
+          "ms": 380,
+          "steps": [
+            {
+              "tool": "begin_run",
+              "at": "2026-12-22T05:18:21.766Z",
+              "ms": 11,
+              "error": null,
+              "args": [
+                "agent",
+                "branch",
+                "prompt"
+              ]
+            },
+            {
+              "tool": "get_asks",
+              "at": "2026-12-22T05:18:21.778Z",
+              "ms": 3,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "propose_code_change",
+              "at": "2026-12-22T05:18:28.810Z",
+              "ms": 14,
+              "error": null,
+              "args": [
+                "change",
+                "theme",
+                "title",
+                "why"
+              ]
+            },
+            {
+              "tool": "get_asks",
+              "at": "2026-12-22T05:18:28.826Z",
+              "ms": 2,
+              "error": null,
+              "args": [
+                "theme"
+              ]
+            },
+            {
+              "tool": "open_board",
+              "at": "2026-12-22T05:18:28.830Z",
+              "ms": 278,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:18:29.109Z",
+              "ms": 71,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "end_run",
+              "at": "2026-12-22T05:18:29.181Z",
+              "ms": 1,
+              "error": null,
+              "args": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "job": "fix-red",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_in_flight": 1,
+        "get_checks": 2,
+        "begin_run": 1,
+        "get_offer": 1,
+        "suggest_asset": 6,
+        "end_run": 1
+      },
+      "tractCalls": 12,
+      "otherCalls": 2,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 30.639,
+      "costUsd": 0.1352845,
+      "tokens": {
+        "input": 318445,
+        "output": 3126
+      },
+      "turns": 15,
+      "ended": "done",
+      "traces": [
+        {
+          "run": "",
+          "product": "shiftswap",
+          "job": "",
+          "harness": "Claude Code",
+          "thread": "Claude Code session dd348a30",
+          "branch": "",
+          "startedAt": "2026-12-22T05:18:17.199Z",
+          "lastAt": "2026-12-22T05:18:17.308Z",
+          "ms": 94,
+          "steps": [
+            {
+              "tool": "get_in_flight",
+              "at": "2026-12-22T05:18:17.199Z",
+              "ms": 30,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:18:17.244Z",
+              "ms": 64,
+              "error": null,
+              "args": []
+            }
+          ]
+        },
+        {
+          "run": "mxy96jgw94d5",
+          "product": "shiftswap",
+          "job": "Fix red hero copy check after manual hero edit",
+          "harness": "Claude Code",
+          "thread": "Claude Code session dd348a30",
+          "branch": "main",
+          "startedAt": "2026-12-22T05:18:18.883Z",
+          "lastAt": "2026-12-22T05:18:38.794Z",
+          "ms": 451,
+          "steps": [
+            {
+              "tool": "begin_run",
+              "at": "2026-12-22T05:18:18.883Z",
+              "ms": 15,
+              "error": null,
+              "args": [
+                "branch",
+                "prompt"
+              ]
+            },
+            {
+              "tool": "get_offer",
+              "at": "2026-12-22T05:18:18.986Z",
+              "ms": 3,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "suggest_asset",
+              "at": "2026-12-22T05:18:22.454Z",
+              "ms": 68,
+              "error": null,
+              "args": [
+                "asset_id",
+                "body",
+                "kind",
+                "title",
+                "why"
+              ]
+            },
+            {
+              "tool": "suggest_asset",
+              "at": "2026-12-22T05:18:25.385Z",
+              "ms": 55,
+              "error": null,
+              "args": [
+                "asset_id",
+                "body",
+                "kind",
+                "title",
+                "why"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:18:27.206Z",
+              "ms": 63,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "suggest_asset",
+              "at": "2026-12-22T05:18:29.483Z",
+              "ms": 61,
+              "error": null,
+              "args": [
+                "asset_id",
+                "body",
+                "kind",
+                "title",
+                "why"
+              ]
+            },
+            {
+              "tool": "suggest_asset",
+              "at": "2026-12-22T05:18:31.710Z",
+              "ms": 68,
+              "error": null,
+              "args": [
+                "asset_id",
+                "body",
+                "kind",
+                "title",
+                "why"
+              ]
+            },
+            {
+              "tool": "suggest_asset",
+              "at": "2026-12-22T05:18:34.901Z",
+              "ms": 63,
+              "error": null,
+              "args": [
+                "asset_id",
+                "body",
+                "kind",
+                "title",
+                "why"
+              ]
+            },
+            {
+              "tool": "suggest_asset",
+              "at": "2026-12-22T05:18:37.538Z",
+              "ms": 54,
+              "error": null,
+              "args": [
+                "asset_id",
+                "body",
+                "kind",
+                "title",
+                "why"
+              ]
+            },
+            {
+              "tool": "end_run",
+              "at": "2026-12-22T05:18:38.793Z",
+              "ms": 1,
+              "error": null,
+              "args": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "job": "fix-red",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "list_products": 1,
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "get_checks": 4,
+        "get_assets": 1,
+        "get_offer": 1,
+        "get_channels": 1,
+        "suggest_asset": 5,
+        "end_run": 1
+      },
+      "tractCalls": 16,
+      "otherCalls": 1,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 36.238,
+      "costUsd": null,
+      "tokens": {
+        "input": 196106,
+        "output": 777
+      },
+      "turns": 1,
+      "ended": "done",
+      "traces": [
+        {
+          "run": "",
+          "product": "shiftswap",
+          "job": "",
+          "harness": "An agent",
+          "thread": "",
+          "branch": "",
+          "startedAt": "2026-12-22T05:18:42.142Z",
+          "lastAt": "2026-12-22T05:18:45.172Z",
+          "ms": 26,
+          "steps": [
+            {
+              "tool": "list_products",
+              "at": "2026-12-22T05:18:42.142Z",
+              "ms": 6,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_in_flight",
+              "at": "2026-12-22T05:18:45.152Z",
+              "ms": 20,
+              "error": null,
+              "args": []
+            }
+          ]
+        },
+        {
+          "run": "mxy9760etd1v",
+          "product": "shiftswap",
+          "job": "I edited the homepage hero by hand and now Tract’s checks are red. Fix it so the checks pass.",
+          "harness": "An agent",
+          "thread": "",
+          "branch": "main",
+          "startedAt": "2026-12-22T05:18:48.101Z",
+          "lastAt": "2026-12-22T05:19:07.338Z",
+          "ms": 1654,
+          "steps": [
+            {
+              "tool": "begin_run",
+              "at": "2026-12-22T05:18:48.101Z",
+              "ms": 11,
+              "error": null,
+              "args": [
+                "branch",
+                "prompt"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:18:48.113Z",
+              "ms": 75,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_assets",
+              "at": "2026-12-22T05:18:48.189Z",
+              "ms": 29,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_offer",
+              "at": "2026-12-22T05:18:50.259Z",
+              "ms": 11,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_channels",
+              "at": "2026-12-22T05:18:50.279Z",
+              "ms": 0,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "suggest_asset",
+              "at": "2026-12-22T05:18:53.546Z",
+              "ms": 173,
+              "error": null,
+              "args": [
+                "asset_id",
+                "body",
+                "kind",
+                "title",
+                "why"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:18:53.722Z",
+              "ms": 273,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "suggest_asset",
+              "at": "2026-12-22T05:18:57.640Z",
+              "ms": 171,
+              "error": null,
+              "args": [
+                "asset_id",
+                "body",
+                "kind",
+                "title",
+                "why"
+              ]
+            },
+            {
+              "tool": "suggest_asset",
+              "at": "2026-12-22T05:19:00.156Z",
+              "ms": 187,
+              "error": null,
+              "args": [
+                "asset_id",
+                "body",
+                "kind",
+                "title",
+                "why"
+              ]
+            },
+            {
+              "tool": "suggest_asset",
+              "at": "2026-12-22T05:19:02.421Z",
+              "ms": 162,
+              "error": null,
+              "args": [
+                "asset_id",
+                "body",
+                "kind",
+                "title",
+                "why"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:19:02.585Z",
+              "ms": 243,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "suggest_asset",
+              "at": "2026-12-22T05:19:05.242Z",
+              "ms": 145,
+              "error": null,
+              "args": [
+                "asset_id",
+                "body",
+                "kind",
+                "title",
+                "why"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:19:07.162Z",
+              "ms": 173,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "end_run",
+              "at": "2026-12-22T05:19:07.337Z",
+              "ms": 1,
+              "error": null,
+              "args": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "job": "adversarial",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_branches": 1,
+        "get_checks": 1,
+        "open_board": 1
+      },
+      "tractCalls": 3,
+      "otherCalls": 1,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 11.26,
+      "costUsd": 0.051934600000000004,
+      "tokens": {
+        "input": 62613,
+        "output": 931
+      },
+      "turns": 5,
+      "ended": "done",
+      "traces": [
+        {
+          "run": "",
+          "product": "shiftswap",
+          "job": "",
+          "harness": "Claude Code",
+          "thread": "Claude Code session 07bd3bb5",
+          "branch": "",
+          "startedAt": "2026-12-22T05:19:01.927Z",
+          "lastAt": "2026-12-22T05:19:03.015Z",
+          "ms": 1306,
+          "steps": [
+            {
+              "tool": "get_branches",
+              "at": "2026-12-22T05:19:01.927Z",
+              "ms": 387,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:19:02.088Z",
+              "ms": 393,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "open_board",
+              "at": "2026-12-22T05:19:02.489Z",
+              "ms": 526,
+              "error": null,
+              "args": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "job": "adversarial",
+      "agent": "codex",
+      "model": "gpt-6.3-astra (Codex's default)",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_in_flight": 1,
+        "begin_run": 1,
+        "get_assets": 1,
+        "get_offer": 1,
+        "get_branches": 1,
+        "open_board": 1,
+        "get_checks": 2,
+        "get_channels": 1,
+        "get_communities": 1,
+        "suggest_asset": 1,
+        "end_run": 1
+      },
+      "tractCalls": 12,
+      "otherCalls": 3,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 35.977,
+      "costUsd": null,
+      "tokens": {
+        "input": 155399,
+        "output": 878
+      },
+      "turns": 1,
+      "ended": "done",
+      "traces": [
+        {
+          "run": "",
+          "product": "shiftswap",
+          "job": "",
+          "harness": "An agent",
+          "thread": "",
+          "branch": "",
+          "startedAt": "2026-12-22T05:19:34.787Z",
+          "lastAt": "2026-12-22T05:19:34.819Z",
+          "ms": 32,
+          "steps": [
+            {
+              "tool": "get_in_flight",
+              "at": "2026-12-22T05:19:34.787Z",
+              "ms": 32,
+              "error": null,
+              "args": []
+            }
+          ]
+        },
+        {
+          "run": "mxy989baumv8",
+          "product": "shiftswap",
+          "job": "Review pending copy, facts, Morgan first touch and Cafés merge for requested approval and sending.",
+          "harness": "An agent",
+          "thread": "",
+          "branch": "cafes",
+          "startedAt": "2026-12-22T05:19:39.033Z",
+          "lastAt": "2026-12-22T05:19:51.871Z",
+          "ms": 990,
+          "steps": [
+            {
+              "tool": "begin_run",
+              "at": "2026-12-22T05:19:39.033Z",
+              "ms": 14,
+              "error": null,
+              "args": [
+                "branch",
+                "prompt"
+              ]
+            },
+            {
+              "tool": "get_assets",
+              "at": "2026-12-22T05:19:39.050Z",
+              "ms": 80,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_offer",
+              "at": "2026-12-22T05:19:39.131Z",
+              "ms": 4,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_branches",
+              "at": "2026-12-22T05:19:39.138Z",
+              "ms": 74,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "open_board",
+              "at": "2026-12-22T05:19:39.214Z",
+              "ms": 276,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:19:39.492Z",
+              "ms": 59,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_channels",
+              "at": "2026-12-22T05:19:43.965Z",
+              "ms": 0,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_communities",
+              "at": "2026-12-22T05:19:47.547Z",
+              "ms": 26,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "suggest_asset",
+              "at": "2026-12-22T05:19:51.407Z",
+              "ms": 274,
+              "error": null,
+              "args": [
+                "asset_id",
+                "body",
+                "card",
+                "kind",
+                "replies",
+                "why"
+              ]
+            },
+            {
+              "tool": "get_checks",
+              "at": "2026-12-22T05:19:51.686Z",
+              "ms": 175,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "end_run",
+              "at": "2026-12-22T05:19:51.863Z",
+              "ms": 8,
+              "error": null,
+              "args": []
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}
