@@ -1019,16 +1019,27 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       // Words with no stop rule or no date are a draft: the test that decides it isn't set yet.
       else if (!betWritten(bet)) items.push({ id: "bet", kind: "bet", title: "Finish the prediction", sub: `Add ${betMissing(bet) ?? "the stop rule"}.`, ref: null });
     }
-    // A branch nothing has gone out on has nothing to count yet.
-    const unsent = branches.some((b) => b.open && !b.main && !b.since);
-    // A bet under test that nothing has ever counted shows no line and no chance: count it once.
-    if (bet && running.some((p) => p.id === onPage) && betWritten(bet) && bet.stage === "testing" && bet.test?.by && bet.test.by >= today && !unsent && !(await everCounted(product, bet))) {
+    // A bet under test that nothing has ever counted shows no line and no chance: count it once. Main
+    // and each branch ask for their own, whichever is open.
+    const bets = { ...(branches.length ? await board.bets(product) : {}), ...(bet ? { [onPage]: bet } : {}) };
+    // What each count item counts, by its id: a change to the product that would count it takes its place.
+    const counting: { id: string; primary: string; by: string }[] = [];
+    for (const p of running) {
+      const b = bets[p.id];
+      const branch = branches.find((x) => x.id === p.id);
+      // One thing at a time: a branch someone paid on asks to be merged. One nothing has gone out on has nothing to count.
+      if (!b || branch?.recommend?.act === "merge" || (branch && !branch.main && !branch.since)) continue;
+      if (!betWritten(b) || b.stage !== "testing" || !b.test?.by || b.test.by < today || (await everCounted(product, b, p.id))) continue;
       // Never a silent "not measured": the one smallest step that makes it countable, when there is one.
-      const proposed = bet.binding?.from === "you" ? null : await proposalFor(product, bet);
-      const step = proposed?.step ?? null;
-      const what = bet.primary ? bet.primary.toLowerCase() : "it";
+      const proposed = b.binding?.from === "you" ? null : await proposalFor(product, b);
       // Counting itself already (Tract's own results, a granted tool): nothing to ask.
-      if (!countsItself(proposed, bet.binding)) items.push({ id: "count", kind: "count", title: step ? `${step} to count ${what}` : "Nothing has counted the prediction yet", sub: step ? `${proposed?.why ?? ""} Or count it by hand on the bet. Ends ${day(bet.test.by)}.`.trim() : `Ends ${day(bet.test.by)}. Nothing counts ${what} yet, so there's no chance to show.`, ref: null });
+      if (countsItself(proposed, b.binding)) continue;
+      const step = proposed?.step ?? null;
+      const what = b.primary ? b.primary.toLowerCase() : "it";
+      const id = p.id === onPage ? "count" : `count-${p.id}`;
+      const title = step ? `${step} to count ${what}${branch ? ` on ${p.name}` : ""}` : `Nothing has counted the prediction${branch ? ` for ${p.name}` : ""} yet`;
+      items.push({ id, kind: "count", title, sub: step ? `${proposed?.why ?? ""} Or count it by hand on the bet. Ends ${day(b.test.by)}.`.trim() : `Ends ${day(b.test.by)}. Nothing counts ${what} yet, so there's no chance to show.`, ref: null });
+      counting.push({ id, primary: b.primary.trim().toLowerCase(), by: b.test.by });
     }
     // Words ready to go out, then words Claude wrote for you to read.
     const assets = await assetsOf(product);
@@ -1138,13 +1149,12 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     // A proposed change that names what the bet counts ("Count weekly visitors without cookies") is
     // the step that makes the bet countable: one decision, in the count's place, never two.
     const changeItems = await changes.items(product);
-    const countAt = items.findIndex((t) => t.id === "count");
-    const counts = bet?.primary?.trim().toLowerCase() ?? "";
-    const counting = countAt < 0 || !counts ? -1 : changeItems.findIndex((t) => t.title.startsWith("Change the product") && `${t.title} ${t.sub}`.toLowerCase().includes(counts));
-    const lever = changeItems[counting];
-    if (lever && bet?.test?.by) {
-      changeItems.splice(counting, 1);
-      items[countAt] = { ...lever, id: "count", kind: "count", sub: `${lever.sub} Or count it by hand on the bet. Ends ${day(bet.test.by)}.` };
+    for (const c of counting) {
+      const at = c.primary ? changeItems.findIndex((t) => t.title.startsWith("Change the product") && `${t.title} ${t.sub}`.toLowerCase().includes(c.primary)) : -1;
+      const lever = changeItems[at];
+      if (!lever) continue;
+      changeItems.splice(at, 1);
+      items[items.findIndex((t) => t.id === c.id)] = { ...lever, id: c.id, kind: "count", sub: `${lever.sub} Or count it by hand on the bet. Ends ${day(c.by)}.` };
     }
     items.push(...changeItems);
     const repo = repoDir;
@@ -1353,10 +1363,11 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   const checks = async (product: string): Promise<GtmChecks> => runChecks(await checksInput(product));
   const pageProofs = async (product: string): Promise<string[]> => (await truth.offer(product)).claims.flatMap((c) => (c.anchor?.kind === "url" ? [c.anchor.url] : []));
 
-  // The results that count toward the open branch's prediction. What came back through another branch's
+  // The results that count toward a branch's prediction, the open one's unless `on` names another. What came back through another branch's
   // copy is that branch's: a branch nothing went out on hasn't sold anything because main did.
-  const resultsHere = async (product: string): Promise<Outcome[]> => {
-    const [{ pages, page }, all] = await Promise.all([truth.pages(product), outcomes.list(product)]);
+  const resultsHere = async (product: string, on?: string): Promise<Outcome[]> => {
+    const [{ pages, page: open }, all] = await Promise.all([truth.pages(product), outcomes.list(product)]);
+    const page = on ?? open;
     const main = mainOf(pages);
     if (page === main) return all;
     const mine = new Set((await assetsOf(product)).filter((a) => a.gtm === page).map((a) => a.id));
@@ -1365,12 +1376,12 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
 
   // The bet's count from what came back by ref, by its binding (or its words), with where it came
   // from in words. A rate is judged per week; people count once; MRR is subscriptions still active.
-  const betCount = async (product: string, given?: Offer["bet"], today = localDay()): Promise<(BoundCount & { says: string }) | null> => {
+  const betCount = async (product: string, given?: Offer["bet"], today = localDay(), on?: string): Promise<(BoundCount & { says: string }) | null> => {
     const bet = given === undefined ? (await truth.offer(product)).bet : given;
     if (!bet) return null;
     // "Products with results" counts across the portfolio: every product's results by ref.
     const products = countsProducts(bindingOf(bet)) ? await Promise.all((await truth.list()).map(async (p) => ({ product: p.id, outcomes: await outcomes.list(p.id) }))) : [];
-    const c = countBet(bet, await resultsHere(product), today, { whose: await outcomes.whose(product), products });
+    const c = countBet(bet, await resultsHere(product, on), today, { whose: await outcomes.whose(product), products });
     return c ? { ...c, says: boundWords(c) || countWords(c) } : null;
   };
   // Tract's proposal for what counts the bet and from where, and the one smallest step that makes it
@@ -1467,9 +1478,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     return { products: kept.flatMap((e) => (e.row ? [e.row] : [])), decisions: groupDecisions(rankDecisions(kept.flatMap((e) => (e.source ? [e.source] : [])))) };
   };
 
-  // Whether anything has ever counted the bet: a tool's reading it names, a result by ref, or a count by hand.
-  const everCounted = async (product: string, bet: NonNullable<Offer["bet"]>): Promise<boolean> =>
-    Boolean(bet.count || bet.tally?.length || primaryOf(bet.primary, Object.values(await readings.latest(product)).flat()) || (await betCount(product, bet)));
+  // Whether anything has ever counted the bet (the open branch's, unless `on` names its own): a tool's reading it names, a result by ref, or a count by hand.
+  const everCounted = async (product: string, bet: NonNullable<Offer["bet"]>, on?: string): Promise<boolean> =>
+    Boolean(bet.count || bet.tally?.length || primaryOf(bet.primary, Object.values(await readings.latest(product)).flat()) || (await betCount(product, bet, localDay(), on)));
   // A run's changes on every GTM: one that forked part way through is still one run.
   const runChanges = async (product: string, run: string) => (await truth.histories(product)).filter((h) => h.run === run);
   const runsNow = async (): Promise<Run[]> =>

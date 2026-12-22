@@ -107,7 +107,8 @@ export interface Branch {
   mergeable: boolean;
   // Prediction against what happened, in one plain line, and how it reads.
   verdict: { says: string; tone: "early" | "ahead" | "behind" | "none" | "done"; directional: boolean };
-  // What Tract would do, never done for the person: keep going, kill it, or merge it.
+  // What Tract would do, never done for the person: keep going, kill it, or merge it. Keep and kill are
+  // about a test still running: once the person has called it (scaling, holding), only a merge is left.
   recommend: { act: "keep" | "kill" | "merge"; why: string } | null;
   merged: { on: string; why: string; by?: string } | null;
 }
@@ -211,7 +212,7 @@ export const branchesOf = (input: BranchInput): Branch[] => {
     const recommend = ((): Branch["recommend"] => {
       if (isMain || status === "merged" || status === "killed") return null;
       if (mergeable) return { act: "merge", why: `${Math.max(paidHere, results.payment ?? 0)} paid through it. Merge folds its buyer, promise and price into main.` };
-      if (verdict.tone === "behind") {
+      if (verdict.tone === "behind" && bet?.stage === "testing") {
         // A big gap is a kill; a small one on a small sample is keep and reach more people.
         const gap = prediction?.of ? n / prediction.of : 0;
         return gap < 0.34 ? { act: "kill", why: "A big gap. Killing it frees its sends for another branch." } : { act: "keep", why: "Close enough to keep going: reach more people." };

@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { RUN_DIR } from "../playwright.config.ts";
 import { createGtm, type Gtm } from "../src/app.ts";
+import { localDay } from "../src/core/dates.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { connectStore } from "../src/shared/storehost.ts";
 
@@ -125,4 +126,40 @@ test("a branch row says who it sells to, what it changes and that nothing went o
   await page.goto("/");
   await expect(page.getByRole("list", { name: "Products" })).toBeVisible();
   await page.screenshot({ path: `${RUN_DIR}waiting-phone-home.png`, fullPage: true });
+});
+
+test("keeping a branch past its date clears it for good, and opening another branch changes no count", async ({ page }) => {
+  // Main predicts something no result here counts (payments come back in other tests); Landlords' test ended yesterday.
+  const { pages } = await gtm.truth.pages(P);
+  const main = pages.find((p) => p.name !== "Landlords")?.id ?? "";
+  const branch = pages.find((p) => p.name === "Landlords")?.id ?? "";
+  await gtm.truth.openPage(P, main);
+  await gtm.truth.setBet(P, { stage: "testing", says: "Agencies book a call", test: { by: "2099-06-01", pass: "10 booked calls" }, primary: "Booked calls", log: [] });
+  await gtm.truth.writePrediction(P, branch, { says: "Landlords pay", test: { by: localDay(Date.now() - 86_400_000), pass: "2 paying landlords" } });
+  await page.goto("/#/p/strelva");
+  await page.reload();
+  await expect(rail(page).getByRole("button", { name: "Keep or kill Landlords?" })).toBeVisible();
+  const n = await listed(page);
+
+  await gtm.truth.openPage(P, branch);
+  await page.reload();
+  const call = rail(page).getByRole("button", { name: "Keep or kill Landlords?" });
+  await expect(call).toBeVisible();
+  expect(await listed(page)).toBe(n);
+  await expect(rail(page).getByRole("button", { name: /(to count booked calls on|counted the prediction for) / })).toBeVisible();
+  await page.screenshot({ path: `${RUN_DIR}waiting-count.png` });
+
+  await call.click();
+  await page.getByRole("complementary", { name: "Waiting on you" }).getByRole("button", { name: "Keep and scale" }).click();
+  await expect(page.getByText("Cleared: Keep or kill Landlords?")).toBeVisible();
+  await expect.poll(() => readFileSync(FILE, "utf8").includes("stage: scaling"), { timeout: 12_000 }).toBe(true);
+  await page.reload();
+  await expect(rail(page).getByRole("heading")).toBeVisible();
+  expect(await listed(page)).toBe(n - 1);
+  await expect(call).toHaveCount(0);
+  await page.screenshot({ path: `${RUN_DIR}waiting-kept.png` });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await expect(rail(page)).toBeVisible();
+  await page.screenshot({ path: `${RUN_DIR}waiting-kept-phone.png`, fullPage: true });
 });

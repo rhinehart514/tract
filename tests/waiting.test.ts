@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { agentWork, branchItems, isDecision } from "../src/core/decide.ts";
+import { localDay } from "../src/core/dates.ts";
 import type { GateItem, PageInfo } from "../src/core/types.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { memoryStore } from "../src/shared/store.ts";
@@ -70,6 +71,62 @@ describe("what waits on you", () => {
     await gtm.truth.writePrediction(P, page, { says: "Founders reply", test: { by: "2027-01-31", pass: "6 replies" } });
     // Nothing has gone out on it, so there's nothing to count and nothing to decide.
     await sameEverywhere(before);
+  });
+
+  it("clears the call for good once the person keeps the branch or tests it longer", async () => {
+    // One post out on Landlords and nothing back, read three weeks later, a week past its date.
+    const later = localDay(Date.now() + 21 * 86_400_000);
+    const ended = localDay(Date.now() + 14 * 86_400_000);
+    await gtm.truth.setBet(P, { stage: "testing", says: "Agencies pay", test: { by: "2099-01-31", pass: "10 paying" }, primary: "", log: [], count: { n: 0, on: TODAY } });
+    const { page } = await gtm.truth.startBranch(P, { name: "Landlords", buyer: "Landlords", find: "landlords chasing rent" });
+    await gtm.truth.openPage(P, page);
+    const post = await gtm.assets.save(P, "landlord-post", { kind: "email", title: "Your rent question", body: "You said rent comes late. How do you chase it today?", to: "dee@shop.test" });
+    await gtm.assets.approve(P, "landlord-post", post.hash, "", post.reads);
+    await gtm.assets.deliver(P, "landlord-post", "copied");
+    const bet = { stage: "testing" as const, says: "They pay", test: { by: ended, pass: "2 paying landlords" }, primary: "", log: [] };
+    await gtm.truth.setBet(P, bet);
+    const calls = async (today: string) => (await gtm.waiting(P, today)).filter((t) => t.kind === "call").map((t) => t.title);
+    const row = async () => (await gtm.portfolio(later)).find((r) => r.product === P)?.waiting;
+
+    // Before its date a big gap is advice on the branch, not a decision.
+    const early = localDay(Date.now() + 10 * 86_400_000);
+    expect((await gtm.branches(P, early)).find((b) => b.id === page)?.recommend?.act).toBe("kill");
+    expect(await calls(early)).toEqual([]);
+
+    expect(await calls(later)).toEqual(["Keep or kill Landlords?"]);
+    const asked = (await row()) ?? 0;
+    for (const answer of [{ stage: "scaling" as const }, { stage: "holding" as const }, { test: { by: localDay(Date.now() + 35 * 86_400_000), pass: bet.test.pass }, count: { n: 0, on: later } }]) {
+      await gtm.truth.setBet(P, { ...bet, ...answer });
+      expect(await calls(later)).toEqual([]);
+      expect(await row()).toBe(asked - 1);
+      if ("stage" in answer) expect((await gtm.branches(P, later)).find((b) => b.id === page)?.recommend).toBeNull();
+    }
+  });
+
+  it("asks for a first count on every branch, whichever is open", async () => {
+    const mainId = (await gtm.truth.pages(P)).page;
+    const { page } = await gtm.truth.startBranch(P, { name: "Landlords", buyer: "Landlords", find: "landlords chasing rent" });
+    const testing = { stage: "testing" as const, says: "They pay", test: { by: "2099-01-31", pass: "3 paying customers" }, primary: "Paying customers", log: [] };
+    await gtm.truth.setBet(P, testing);
+    await gtm.truth.openPage(P, page);
+    const post = await gtm.assets.save(P, "landlord-post", { kind: "email", title: "Your rent question", body: "You said rent comes late. How do you chase it today?", to: "dee@shop.test" });
+    await gtm.assets.approve(P, "landlord-post", post.hash, "", post.reads);
+    await gtm.assets.deliver(P, "landlord-post", "copied");
+    await gtm.truth.setBet(P, testing);
+    const counts = async () => (await decisions()).filter((t) => t.kind === "count");
+
+    const before = (await decisions()).length;
+    expect((await counts()).map((t) => t.id).sort()).toEqual(["count", `count-${mainId}`]);
+    const titles = (await counts()).map((t) => t.title).sort();
+    await gtm.truth.openPage(P, mainId);
+    expect((await counts()).map((t) => t.id).sort()).toEqual(["count", `count-${page}`]);
+    expect((await counts()).map((t) => t.title).sort()).toEqual(titles);
+    await sameEverywhere(before);
+
+    // Counting main's settles main's alone.
+    await gtm.truth.setBet(P, { ...testing, count: { n: 0, on: TODAY } });
+    expect((await counts()).map((t) => t.id)).toEqual([`count-${page}`]);
+    await sameEverywhere(before - 1);
   });
 
   it("never counts main's sale toward a branch nothing went out on", async () => {

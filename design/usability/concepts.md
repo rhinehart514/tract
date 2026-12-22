@@ -43,6 +43,11 @@ Nobody has walked it cold since, so the next run says whether these worked.
 - **One list of decisions.** Waiting on you now holds an agent's run to keep or undo (one item a run) and
   every running branch with no prediction. The pill, the rail, the product menu, the home and the phone
   read the same count (`isDecision` in core/decide.ts).
+- **Switching branch changes no count.** Main and every running branch ask for their own first count,
+  named, whichever is open.
+- **Keep means it's gone.** "Keep or kill X?" waits once the date you set has passed. Keep and scale, or a
+  later date, clears it for good, and Tract stops saying it would kill a branch you scaled. Before that
+  date a kill Tract would make is a line on the branch, not a decision.
 - **Setup isn't a decision.** "Check facts on every commit" sits under Setup on the home and the phone and
   in Checks on the board, and Checks says none of its lines is a decision.
 - **You can tell yours cleared.** The list says "Cleared: Keep what Codex did?" until you decide the next
@@ -78,6 +83,4 @@ Nobody has walked it cold since, so the next run says whether these worked.
   and `get_branches` says "Write what you expect from X" where the app says "Write the prediction for X".
 - **Finding people needs an agent.** The app says what to paste and where the people will show, but not
   how long it takes, and there's no ⌘K on a phone.
-- **A count on a branch that isn't open isn't listed.** "Nothing has counted the prediction yet" waits
-  only for the open branch, so the total can move by one when you switch.
 - **Activity, History, Replay and the thread** show the same edits in four places.

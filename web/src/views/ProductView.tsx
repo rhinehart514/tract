@@ -2418,7 +2418,7 @@ export function ProductView({
                   product={ws.product}
                   pages={ws.pages}
                   blocked={blockedByBranch}
-                  waiting={queue.flatMap((t) => (t.kind === "bet" || t.kind === "call" ? [{ id: t.id, branch: branchOf(t) ?? ws.page, text: shortOf(t, bet), call: t.kind === "call" }] : []))}
+                  waiting={queue.flatMap((t) => (t.kind === "bet" || t.kind === "call" || t.kind === "count" ? [{ id: t.id, branch: branchOf(t) ?? ws.page, text: shortOf(t, bet), call: t.kind === "call" }] : []))}
                   onFind={(id, card) => void findPeople(id, card)}
                   onOpenBranch={(id) => {
                     if (id !== ws.page) void api.openPage(ws.product, id).then(onReload, (e: Error) => setError(e.message));

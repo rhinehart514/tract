@@ -91,7 +91,7 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null, noAgent = 
     case "count": {
       // The change to the product's code that makes the bet countable stands in for the count.
       const change = t.ref?.change;
-      return change !== undefined ? { label: "Prepare the PR", run: () => api.startChange(change) } : { label: "Count it", open: (a) => a.count() };
+      return change !== undefined ? { label: "Prepare the PR", run: () => api.startChange(change) } : { label: "Count it", open: (a) => a.count(branchOf(t) ?? undefined) };
     }
     case "copy":
     case "alert": {
@@ -172,7 +172,7 @@ export const shortOf = (t: GateItem, bet: Bet | null): string => {
     case "call":
       return branchOf(t) || t.title.startsWith("Keep or kill") ? t.title : "Keep or kill the bet";
     case "count":
-      return t.ref?.change !== undefined ? (after("Change the product: ") ?? t.title) : bet?.primary ? `Count ${bet.primary.toLowerCase()}` : "Count it for the first time";
+      return t.ref?.change !== undefined ? (after("Change the product: ") ?? t.title) : branchOf(t) ? t.title : bet?.primary ? `Count ${bet.primary.toLowerCase()}` : "Count it for the first time";
     case "copy":
       return t.title.replace(/^Read .+?'s words for /, "Read ");
     case "fact":
@@ -377,7 +377,7 @@ export function Gate({ product, items, bet, actions, onChanged, flat = false, la
                   </Button>
                 )}
                 {t.kind === "count" && t.ref?.change !== undefined && (
-                  <Button size="sm" variant="ghost" disabled={off} onClick={() => actions.count()}>
+                  <Button size="sm" variant="ghost" disabled={off} onClick={() => actions.count(branchOf(t) ?? undefined)}>
                     By hand
                   </Button>
                 )}

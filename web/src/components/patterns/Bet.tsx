@@ -191,7 +191,8 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
   };
   const call = (stage: Stage, reason: string, test = bet.test) => save({ ...typed, stage, test, log: [...bet.log, { on: todayIso(), stage, why: reason, n }] });
   const longer = () => {
-    const from = bet.test?.by && !Number.isNaN(Date.parse(bet.test.by)) ? Date.parse(`${bet.test.by}T12:00:00`) : now;
+    // From its date, or from today when that date is long gone: 14 days that are still to come.
+    const from = bet.test?.by && !Number.isNaN(Date.parse(bet.test.by)) ? Math.max(Date.parse(`${bet.test.by}T12:00:00`), now) : now;
     const by = localDay(from + 14 * DAY);
     call("testing", "Testing 14 more days.", { by, pass: bet.test?.pass ?? "" });
   };
