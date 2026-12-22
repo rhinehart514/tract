@@ -141,6 +141,7 @@ Each section is explored on its own, then all of them are reconciled into one pr
 | Order | Exploration | What it decides | Status |
 |---|---|---|---|
 | 1 | Research | What Tract knows | Explored, calls open: [research.md](./explorations/research.md), [research-opportunity.md](./explorations/research-opportunity.md) |
+| | Research: how buyers work | Where to enter, who matters, what to ask next | Built without a screen: [adr 0031](./adr/0031-how-buyers-work.md), [research](./explorations/buyer-workflows.md) |
 | 2 | Strategy | How Tract reasons | First pass: [strategy.md](./explorations/strategy.md) |
 | 3 | Distribution | How Tract reaches markets | First pass: [distribution.md](./explorations/distribution.md) |
 | 4 | Creative | What Tract produces | First pass: [creative.md](./explorations/creative.md) |

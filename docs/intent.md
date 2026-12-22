@@ -32,7 +32,7 @@ What "done" means against it is [docs/done.md](done.md).
 | Part | What it is | In the code today |
 |---|---|---|
 | What agents see | The `.tract` file, the board and branches, people, checks, activity | MCP read tools, `get_branches` drawn inline (MCP Apps), `get_activity`, `get_in_flight` |
-| What agents can do | Propose, find, draft, record what came back, arrange the board | 52 MCP tools and 4 prompts, and the CLI. Each tool sits on one of the four primitives (`src/mcp/primitives.ts`): its title and annotations say which |
+| What agents can do | Propose, find, draft, record what came back, arrange the board | 53 MCP tools and 4 prompts, and the CLI. Each tool sits on one of the four primitives (`src/mcp/primitives.ts`): its title and annotations say which |
 | What counts as a result | A real person's reply, ask or payment by `?ref`; for an agent's run, the job finished without breaking a guardrail | Outcomes by ref. Agent-only test runs are scored outside the repo, not as a suite Tract runs |
 | The invariant | No capability approves, confirms, sends, kills or merges (adr 0001) | The MCP test enforces tool names. The CLI an agent can run in its own shell isn't held to it yet |
 | Traces | Which tools ran, in what order, toward which job, with no people data | Runs grouped by thread and branch (adr 0025) and the local activity feed. Nothing is opt-in or leaves the machine |

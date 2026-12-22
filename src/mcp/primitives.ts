@@ -70,6 +70,8 @@ export const TOOL_PRIMITIVES: Record<string, { primitive: Primitive; hints: Hint
   propose_fact_change: { primitive: "propose", hints: add },
   propose_rule: { primitive: "propose", hints: add },
   propose_same_subject: { primitive: "propose", hints: add },
+  // Adds what was heard and keeps what was there; only `drop` takes a step out.
+  propose_work: { primitive: "propose", hints: { ...add, destructiveHint: true } },
   propose_code_change: { primitive: "propose", hints: add },
   record_outcome: { primitive: "propose", hints: set },
   record_reading: { primitive: "propose", hints: add },

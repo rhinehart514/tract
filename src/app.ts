@@ -63,6 +63,7 @@ import { claimsUsed, quoted, renderCitations, writtenOnly } from "./core/claimte
 import { INDEX, placesNamed } from "./core/distribution.ts";
 import { fillInstruction, fillPrefix, jobKey, listCounts, parseJob, type Job, type JobRun, type ListInfo, type ListRow } from "./core/lists.ts";
 import { isWebUrl } from "./core/ref.ts";
+import { createWork, type WorkBook } from "./truth/work.ts";
 import { branchesOf, mainOf, signalPages, type Branch } from "./core/branches.ts";
 import { askThemes, buildOf, peopleCount, shippedDrafts, themeKey, type AskChain } from "./core/ship.ts";
 // Every channel's length and count limits, by check id.
@@ -194,6 +195,8 @@ export interface Gtm {
   // rivals' pages and what changed on them, and where you put each on the canvas.
   things(product: string): Promise<Things>;
   setThingsLayout(product: string, moves: Record<string, [number, number]>): Promise<Things["layout"]>;
+  // How each group of buyers works, as agents have learned it (docs/adr/0031).
+  work: WorkBook;
   // The product's subjects, each with what references it and the company record it matches by domain.
   subjects(product: string): Promise<SubjectView[]>;
   // Every product as the weekly review sees it: its bet, its test, its number, what's due.
@@ -1325,6 +1328,18 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       entity: x.domain ? (companies.get(x.domain) ?? null) : null,
     }));
   };
+  // A find can be a person's own words when it's from a person, an email in, or a post in a community (agents
+  // often file a post under its community and name no one). A market note, a page or a tool's reading can't.
+  const work = createWork({
+    fileOf: (product) => truth.fileOf(product),
+    async find(id) {
+      const s = await signal.signal(id).catch(() => null);
+      const said = s?.evidenceId ? await evidence.find(s.evidenceId) : null;
+      if (!s || !said) return null;
+      const who = s.entityId ? (await signal.entities()).find((e) => e.id === s.entityId) : undefined;
+      return { hash: said.hash, product: s.product, person: ["person", "inbound", "community"].includes(s.kind) || who?.kind === "person", name: who?.kind === "person" ? who.name : null };
+    },
+  });
   // A template's items still to go out that leave one of its {item.…} names empty. The verdict reads
   // the first item; this reads the rest.
   const itemLines = (title: string, body: string, items: Asset["items"]): string[] =>
@@ -1751,6 +1766,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     },
 
     subjects: (product) => subjects(product),
+    work,
 
     async workspace(product) {
       const architecture = await truth.architecture(product);

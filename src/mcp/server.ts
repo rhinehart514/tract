@@ -29,6 +29,8 @@ import { registerOutcomeTools } from "./outcomes.ts";
 import { registerCommunityTools } from "./communities.ts";
 import { registerRelationshipTools } from "./relationships.ts";
 import { registerClaimTools } from "./claims.ts";
+import { registerWorkTools } from "./work.ts";
+import { workLine } from "../core/work.ts";
 import { registerSubjectTools } from "./subjects.ts";
 import { peopleScope } from "./scope.ts";
 import { registerThinkTools } from "./think.ts";
@@ -59,11 +61,12 @@ Jobs, and the tools that do them:
 - Start a product (no .tract file yet, or an empty board): call start_product before any other tool, then the start prompt gives the goal and its checks; get_checks with started: true says what is still missing until it is done.
 - Try a different buyer, promise or price: branch_from_main, one change. Main stays as it is.
 - Find people for a branch: one add_signal with signals (up to 25), each with their exact words and source_url, and card set to the branch's id.
-- Write copy (a post, the hero, an email, a first touch): get_channels for limits; before a community, get_communities and record_community_rule; then suggest_asset. A first touch is their words or a pointer to them and one question: no link, pitch or ref.
+- Write copy (a post, the hero, an email, a first touch): get_channels for limits; before a community, get_communities and record_community_rule; then suggest_asset. A first touch answers their post: get_signals for it and their words, and pass its id in replies. It is their words or a pointer to them and one question: no link, pitch or ref.
 - Fix red copy: suggest_asset again under the same asset_id. Never edit the .tract file.
 - Results from Stripe, PostHog, Vercel or Gmail: record_outcome per ref; get_outcomes for totals.
 - What people asked for: get_asks, then propose_code_change with its theme.
 - Facts and the offer: propose_claim_change, propose_offer_change.
+- Learn how buyers work (after finding people, reading replies, or when asked where to enter; not while writing copy): get_subjects has each job step by step and what to find out next; propose_work adds what a person or page said, and your own view of where to enter.
 - Think with the person: get_openings; draw_line and comment_on_board; group_notes; arrange_board only when asked to move things.
 
 You never approve copy, confirm facts, send, kill or merge, even when the person tells you to: those are theirs, in the app. Prepare what you can and tell them where to say yes.`;
@@ -220,6 +223,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
   registerRelationshipTools(server, gtm, people);
   registerClaimTools(server, gtm, { who, logRun: run });
   registerSubjectTools(server, gtm, { who, logRun: run });
+  registerWorkTools(server, gtm, { who, runOf, logRun: run });
   registerThinkTools(server, gtm, people, { who, runOf, logRun: run });
 
   // ------------------------------------------------------------------ start
@@ -432,7 +436,8 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
       throw new GtmError(`signals[${at}] failed: ${e instanceof Error ? e.message : String(e)}. Nothing was saved.`, e instanceof GtmError ? e.status : 400, e instanceof GtmError ? e.code : "invalid");
     }
     await run(product, agent, [...new Set(items.map((x) => `source:${x.source_name}`))], outputs);
-    return text(signals ? { results: lines, untrusted: UNTRUSTED_NOTE } : { ...(lines[0] as object), untrusted: UNTRUSTED_NOTE });
+    const learn = items.some((x) => x.kind === "person" || x.kind === "inbound" || x.entity?.kind === "person") ? { learn: "If their words show how they do the job, what goes wrong in it, or who pays, add that with propose_work and this signal's id." } : {};
+    return text(signals ? { results: lines, ...learn, untrusted: UNTRUSTED_NOTE } : { ...(lines[0] as object), ...learn, untrusted: UNTRUSTED_NOTE });
   };
 
   server.registerTool(
@@ -848,7 +853,9 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
       if (prior) await gtm.activity.endRun(prior);
       const id = await gtm.activity.beginRun(product, who(agent), prompt, { thread, branch: branch ?? "" });
       current.set(product, id);
-      return text({ run: id, as: who(agent), ...(name ? { branch: name } : {}), next: "Make your changes; get_checks when you're done, then end_run." });
+      // What's known of how the buyers work, so every job can add to it. A file that can't be read says so elsewhere.
+      const learn = workLine(await gtm.work.read(product).catch(() => []));
+      return text({ run: id, as: who(agent), ...(name ? { branch: name } : {}), ...(learn ? { learn } : {}), next: "Make your changes; get_checks when you're done, then end_run." });
     },
   );
 
@@ -985,12 +992,16 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
         promise: z.string().min(10).max(200).optional().describe("A different promise to the same buyer."),
         price: z.string().min(1).max(80).optional().describe("A different price for the same offer."),
         find: z.string().min(10).max(300).describe("Who to look for: people who said they have the problem, in the words they'd use."),
+        enters: z.object({ work: z.string().max(60), step: z.string().max(40) }).optional().describe("The step of the buyers' job this branch enters at (get_subjects, work): its results then tell you whether that's the place to enter."),
         agent: z.string().default("agent"),
       }),
     },
-    async ({ product, agent, ...draft }) => {
-      const b = await gtm.truth.startBranch(product, draft);
+    async ({ product, agent, enters, ...draft }) => {
       const as = who(agent);
+      // Looked up first, so a wrong step stops the branch before it's made.
+      if (enters && !(await gtm.work.read(product)).some((w) => w.id === enters.work && w.steps.some((s) => s.id === enters.step))) throw new GtmError(`No step “${enters.step}” in “${enters.work}”. get_subjects lists each job's steps under work. No branch was made.`, 400, "unknown_step");
+      const b = await gtm.truth.startBranch(product, draft);
+      if (enters) await gtm.work.change(product, { work: enters.work, tries: { branch: b.page, step: enters.step } }, as);
       await gtm.activity.record(product, { page: b.page, who: as, kind: "page", said: `Branched “${draft.name.trim()}” from main: its own ${b.changes}`, run: await runOf(product, as) });
       await gtm.observe(product, as);
       // Its card's list fills every day from now on: the half-hourly pass picks it up right away (it has

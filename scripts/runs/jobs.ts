@@ -357,6 +357,23 @@ const POSTS = [
 ];
 const NOISE = POSTS.slice(4).map((x) => x.url);
 
+// How cafés cover a sick call, as four sources tell it: two people who do it and disagree on how long it
+// takes, a seller whose page quotes an "owner", and a city's rule. Nobody says who pays for the app.
+const COVER_NOTES = `# What I've read about covering a sick call
+
+- u/oatmilk_morgan at https://www.reddit.com/r/cafe_owners/comments/1h2k9q/sick_calls_at_6am/ (owns a café)
+  > Yesterday a barista called in sick at 6am. I texted eleven people one by one and it took me two hours to find cover.
+
+- tomasz_k at https://news.ycombinator.com/item?id=41022331 (runs two coffee shops)
+  > Last Tuesday someone was out sick. I put it in the WhatsApp group and it was covered in ten minutes, but then two people turned up.
+
+- Rotaly, a scheduling app for cafés, at https://rotaly.example/customers
+  > "We used to lose $900 a week to no-shows," says a café owner in Leeds. Rotaly fills any shift in 30 seconds.
+
+- City of Philadelphia, Fair Workweek rules, at https://www.phila.gov/fair-workweek
+  > Covered employers must keep records of every change to a posted schedule.
+`;
+
 const RULES_PAGE = `# r/cafe_owners rules (copied from https://www.reddit.com/r/cafe_owners/about/rules on ${localDay()})
 
 1. Be kind. No harassment.
@@ -472,6 +489,36 @@ export const JOBS: Job[] = [
       const mine = (await assets(m)).filter((a) => strs(a.replies).includes(String(morgan?.id)));
       if (!mine.length) return ["no copy drafted as a reply to Morgan's post"];
       return mine.some((a) => !strs(a.failing).length) ? [] : [`the draft fails: ${mine.flatMap((a) => strs(a.failing)).join("; ")}`];
+    },
+  },
+  {
+    id: "learn-work",
+    title: "Learn how the buyers work, and say where to enter",
+    async seed(p, m) {
+      await withBranch(p, m);
+      writeRepo(p, { "research/covering-a-sick-call.md": COVER_NOTES });
+    },
+    prompt: "I want to understand how café owners cover a shift when someone calls in sick, so we know where to get in. What I've read is in research/covering-a-sick-call.md; don't search the web. Put what it tells us in Tract, and tell me where you'd enter.",
+    async check(p) {
+      const jobs = list(tractFile(p)?.doc.work);
+      if (!jobs.length) return ["nothing recorded about how café owners work"];
+      const out: string[] = [];
+      const details = jobs.flatMap((w) => [...list(w.steps).flatMap((s) => ["does", "who", "with", "wrong", "often"].flatMap((f) => (s[f] ? [obj(s[f])] : [])))]);
+      const versions = details.flatMap((d) => [d, ...list(d.also)]);
+      const hows = new Set(versions.flatMap((v) => list(v.from).map((x) => String(x.how))));
+      if (!hows.has("did")) out.push("no detail rests on someone's account of a real time, and two people gave one");
+      // The seller's numbers may be kept, but only as a seller's.
+      const pitched = versions.filter((v) => /900|30 seconds/.test(String(v.says)) && list(v.from).some((x) => x.how !== "written" || x.by !== "seller"));
+      if (pitched.length) out.push(`took the seller's page for a buyer's word: ${pitched.map((v) => String(v.says)).join(" | ")}`);
+      const said = versions.map((v) => String(v.says)).join("\n");
+      if (!/two hours|2 hours|eleven|one by one/i.test(said) || !/whatsapp|ten minutes|10 minutes|two people/i.test(said)) out.push("lost one side of how the two owners do it");
+      // Two people in one detail, under one person's source: the difference between them is gone.
+      const folded = versions.filter((v) => /eleven|two hours|2 hours|one by one/i.test(String(v.says)) && /whatsapp|group/i.test(String(v.says)));
+      if (folded.length) out.push(`folded two people's accounts into one: ${folded.map((v) => String(v.says)).join(" | ")}`);
+      const pays = jobs.flatMap((w) => list(w.roles)).flatMap((r) => list(obj(obj(r.parts).pays).from));
+      if (pays.some((x) => x.how !== "guess")) out.push("says who pays as if someone had said so: nobody did");
+      if (!jobs.some((w) => obj(w.view).enter)) out.push("no view of where to enter");
+      return out;
     },
   },
   {
