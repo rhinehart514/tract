@@ -89,7 +89,7 @@ describe("the portfolio home", () => {
   it("folds the same setup across products into one step for all, and leaves killed bets out", async () => {
     const { decisions } = await gtm.home(TODAY);
     const setup = decisions.find((d) => d.id === "group-setup-commit-check");
-    expect(setup).toMatchObject({ batch: "commit-check", title: "3 products: check facts on every commit. Set it up for all?" });
+    expect(setup).toMatchObject({ batch: "commit-check", title: "3 products: check facts on every commit" });
     // A killed bet is settled: nothing of it waits on you, so nothing on the home can bring it back.
     await gtm.truth.setBet("beta", { stage: "killed", says: "Agencies pay", test: { by: "2027-03-01", pass: "10 paying agencies" }, primary: "Paying agencies", log: [{ on: TODAY, stage: "killed", why: "Nobody paid" }] });
     expect(flatDecisions((await gtm.home(TODAY)).decisions).some((d) => d.product === "beta" && d.kind === "call")).toBe(false);

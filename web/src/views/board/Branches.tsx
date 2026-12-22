@@ -10,6 +10,7 @@
 // what changes the market (a prediction, a merge) is written to the .tract file and the lanes redraw.
 
 import { branchNotes, laneOrder, mainOf, type Branch, type BranchDecision, type BranchPerson, type Calibration } from "@core/branches.ts";
+import { betWritten } from "@core/betsentence.ts";
 import { localDay } from "@core/dates.ts";
 import { ownVsMain } from "@core/offers.ts";
 import type { RelationshipStage } from "@core/relationships.ts";
@@ -61,6 +62,7 @@ export function Branches({
   pages,
   blocked,
   waiting,
+  looking,
   onOpenBranch,
   onFind,
   onChanged,
@@ -71,7 +73,9 @@ export function Branches({
   // Drafts that can't go out yet on each branch, by branch id, with the first reason.
   blocked: Record<string, { n: number; why: string }>;
   // What waits on you about a branch, from the one waiting list, each with its branch and its words there.
-  waiting: { id: string; branch: string; text: string; call: boolean }[];
+  waiting: { id: string; branch: string; text: string; call: boolean; write: boolean }[];
+  // Searches for people filed and not finished, by the card or branch they are for: waiting for an agent, or on it now.
+  looking: Record<string, "open" | "running">;
   onOpenBranch: (id: string) => void;
   // Ask Claude for people on a branch, for the card it finds them for when it has one.
   onFind: (branch: string, card: string | null) => void;
@@ -96,6 +100,8 @@ export function Branches({
     void read();
   }, [read, pages]);
 
+  // The branch whose prediction form is open: from its own button, or from the list of what waits.
+  const [predicting, setPredicting] = useState<string | null>(null);
   const lanes = useMemo(() => laneOrder(branches ?? []), [branches]);
   // One scale for every lane's chart: the biggest number any of them predicts or reached.
   const top = Math.max(1, ...lanes.map((b) => Math.max(b.prediction?.of ?? 0, b.n)));
@@ -351,7 +357,7 @@ export function Branches({
       >
         <div className="absolute top-0 left-0 origin-top-left" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
           {lanes.map((b, i) => (
-            <Lane key={b.id} branch={b} main={main} onFind={() => onFind(b.id, b.finding?.card ?? null)} y={i * (LANE_H + LANE_GAP)} zoom={zoom} k={view.k} top={top} today={today} blocked={blocked[b.id] ?? (b.main && mainId ? blocked[mainId] : undefined)} product={product} onFocus={(x) => focusAt(x, i * (LANE_H + LANE_GAP) + LANE_H / 2)} onOpen={() => onOpenBranch(b.id)} onSaved={(r) => (setBranches(r), onChanged())} />
+            <Lane key={b.id} branch={b} main={main} looking={looking[b.finding?.card ?? b.id]} writing={predicting === b.id} setWriting={(on) => setPredicting(on ? b.id : null)} onFind={() => onFind(b.id, b.finding?.card ?? null)} y={i * (LANE_H + LANE_GAP)} zoom={zoom} k={view.k} top={top} today={today} blocked={blocked[b.id] ?? (b.main && mainId ? blocked[mainId] : undefined)} product={product} onFocus={(x) => focusAt(x, i * (LANE_H + LANE_GAP) + LANE_H / 2)} onOpen={() => onOpenBranch(b.id)} onSaved={(r) => (setBranches(r), onChanged())} />
           ))}
           {showNotes &&
             scratch.nodes.map((n) => (
@@ -378,6 +384,7 @@ export function Branches({
         onOpen={(id) => {
           const i = lanes.findIndex((b) => b.id === id);
           if (i >= 0) focusAt(HEAD_W / 2 + 200, i * (LANE_H + LANE_GAP) + LANE_H / 2, 1);
+          setPredicting(waiting.some((t) => t.branch === id && t.write) ? id : null);
         }}
       />
 
@@ -454,6 +461,9 @@ function Decisions({ items: decisions, notes, calibration, onOpen, newBranch }: 
 function Lane({
   branch: b,
   main,
+  looking,
+  writing,
+  setWriting,
   onFind,
   y,
   zoom,
@@ -469,6 +479,9 @@ function Lane({
   branch: Branch;
   // Main, whose offer this branch's one change is read against.
   main: Branch | null;
+  looking: "open" | "running" | undefined;
+  writing: boolean;
+  setWriting: (on: boolean) => void;
   onFind: () => void;
   y: number;
   zoom: "far" | "mid" | "near";
@@ -482,14 +495,14 @@ function Lane({
   // Zoom in on a point of this lane, by its x.
   onFocus: (x: number) => void;
 }) {
-  const [writing, setWriting] = useState(false);
+  const written = betWritten(b.prediction && { says: b.prediction.says, test: { pass: b.prediction.pass, by: b.prediction.by } });
   const counts = STAGES.map((s) => b.stages[s.id] ?? 0);
   const most = Math.max(1, ...counts);
   const quiet = b.status === "killed" || b.status === "merged";
   // Nobody on it and nothing out: words, never a row of zeros and an empty chart.
   const untouched = !quiet && !b.since && b.n === 0 && counts.every((n) => n === 0) && b.stages.left === 0;
   // The card is one height, so it has room for one closing line: what's stuck comes before advice.
-  const foot = blocked && blocked.n > 0 ? { warn: true, says: `${plural(blocked.n, "draft")} can't go out: ${blocked.why}` } : b.recommend ? { warn: false, says: `Tract would ${b.recommend.act}: ${b.recommend.why}` } : null;
+  const foot = blocked && blocked.n > 0 ? { warn: true, says: `${plural(blocked.n, "draft")} can't go out: ${blocked.why}` } : b.recommend ? { warn: false, says: `Tract would ${b.recommend.act}: ${b.recommend.why}` } : looking ? { warn: false, says: looking === "running" ? "Looking for people now" : "Search queued until an agent connects" } : null;
   return (
     <div data-lane={b.id} aria-label={`${b.main ? "Main" : "Branch"}: ${b.name}`} role="group" className={cn("absolute left-0", quiet && "opacity-60")} style={{ top: y, width: LANE_W, height: LANE_H }}>
       {/* The lane's track, faint, so the eye reads one row per branch. */}
@@ -524,13 +537,14 @@ function Lane({
           ) : null}
           {!quiet && (
             <div className="-ml-0.5 flex flex-wrap gap-x-0.5 gap-y-1">
-              {!b.prediction && (
+              {!written && (
                 <Popover open={writing} onOpenChange={setWriting}>
-                  <PopoverTrigger render={<Button size="sm" variant="outline" className="px-2.5" />}>Write the prediction</PopoverTrigger>
+                  <PopoverTrigger render={<Button size="sm" variant="outline" className="px-2.5" />}>{b.prediction ? "Finish the prediction" : "Write the prediction"}</PopoverTrigger>
                   <PopoverContent title={`What do you expect from ${b.name}?`} align="start">
                     <div className="p-3">
                       <Prediction
                         branch={b}
+                        draft={b.prediction}
                         onSave={(p) =>
                           api.writePrediction(product, b.id, p).then((r) => {
                             setWriting(false);
@@ -765,22 +779,23 @@ function NoteEditor({ initial, onText, onDone }: { initial: string; onText: (t: 
   );
 }
 
-// What a branch changes from main, in its lane: its own price, promise, buyer or offer line where it
-// differs; main's own promise on main.
+// How a branch differs from main, in its lane: what's new on it and what stayed the same (its buyer
+// is the line above); main's own promise on main.
 const changeLine = (b: Branch, main: Branch | null): string => {
   if (b.main) return b.offer.promise || "No promise yet";
-  const changed = ownVsMain(b.offer, main?.offer ?? null).map((f) =>
-    f === "price" ? `price to ${b.offer.price || "none"}` : f === "promise" ? `promise to “${b.offer.promise}”` : f === "audiences" ? `buyer${main?.offer.audiences.length ? ` from ${groupsLine(main.offer.audiences)}` : ""}` : "offer line",
-  );
-  return changed.length ? `Changes the ${changed.join(", and the ")}` : "Same offer as main so far";
+  const own = ownVsMain(b.offer, main?.offer ?? null);
+  if (!own.length) return "Same offer as main so far";
+  const fresh = own.map((f) => (f === "price" ? `New price: ${b.offer.price || "none"}` : f === "promise" ? `New promise: “${b.offer.promise}”` : f === "audiences" ? "New buyer" : "New offer line"));
+  const kept = ([["audiences", "buyer"], ["promise", "promise"], ["price", "price"]] as const).flatMap(([f, word]) => (own.includes(f) ? [] : [word]));
+  return `${fresh.join(". ")}.${kept.length ? ` Same ${kept.join(" and ")} as main.` : ""}`;
 };
 
 // A person starts a branch from main: one change (a buyer, a promise or a price) and who to look for,
 // the same draft an agent's branch_from_main makes. Main stays as it is.
 const CHANGES = [
-  { value: "buyer", label: "Buyer", placeholder: "Landlords with 5 to 20 units" },
-  { value: "promise", label: "Promise", placeholder: "Rent chased for you, every month" },
-  { value: "price", label: "Price", placeholder: "$19 a month" },
+  { value: "buyer", label: "Buyer", placeholder: "A different kind of customer" },
+  { value: "promise", label: "Promise", placeholder: "What you'd promise them instead" },
+  { value: "price", label: "Price", placeholder: "What you'd charge instead" },
 ] as const;
 type Change = (typeof CHANGES)[number]["value"];
 
@@ -822,14 +837,14 @@ function NewBranch({ product, onStarted }: { product: string; onStarted: (r: { p
         >
           <p className="text-xs text-muted-foreground">Main stays as it is. A branch changes one thing, so the two compare.</p>
           <Field label="Name">
-            <Input aria-label="Branch name" value={name} maxLength={60} placeholder="Landlords" onChange={(e) => setName(e.target.value)} />
+            <Input aria-label="Branch name" value={name} maxLength={60} placeholder="A short name for it" onChange={(e) => setName(e.target.value)} />
           </Field>
           <SegmentedControl<Change> label="What it changes from main" value={change} options={CHANGES.map((c) => ({ value: c.value, label: c.label }))} onValueChange={setChange} />
           <Field label={`The new ${pick.label.toLowerCase()}`}>
             <Input aria-label={`The new ${pick.label.toLowerCase()}`} value={to} maxLength={change === "price" ? 80 : change === "buyer" ? 120 : 200} placeholder={pick.placeholder} onChange={(e) => setTo(e.target.value)} />
           </Field>
-          <Field label="Who to look for, in their words">
-            <Input aria-label="Who to look for" value={find} maxLength={300} placeholder="People asking how to chase late rent" onChange={(e) => setFind(e.target.value)} />
+          <Field label="What Claude should look for online">
+            <Input aria-label="Who to look for" value={find} maxLength={300} placeholder="People asking about the problem you solve" onChange={(e) => setFind(e.target.value)} />
           </Field>
           {error && (
             <p role="alert" className="text-xs text-destructive">

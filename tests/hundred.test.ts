@@ -228,7 +228,7 @@ describe("alike decisions across products", () => {
     const grouped = groupDecisions(ranked);
     expect(grouped.map((d) => d.id)).toEqual(["call", "group-fact", "group-setup-commit-check"]);
     expect(grouped[1]).toMatchObject({ title: "3 facts to vouch for", name: "2 products", sub: "A and B." });
-    expect(grouped[2]).toMatchObject({ batch: "commit-check", title: "3 products: check facts on every commit. Set it up for all?" });
+    expect(grouped[2]).toMatchObject({ batch: "commit-check", title: "3 products: check facts on every commit" });
     expect(flatDecisions(grouped).map((d) => `${d.product}/${d.id}`)).toEqual(expect.arrayContaining(ranked.map((d) => `${d.product}/${d.id}`)));
     expect(flatDecisions(grouped)).toHaveLength(ranked.length);
   });

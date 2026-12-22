@@ -413,7 +413,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
       )}
       {chores.length > 0 && (
         <div className="space-y-2 pt-2">
-          <h3 className={wide ? "px-1 text-base font-medium text-foreground" : "px-1 text-sm text-muted-foreground"}>Setup</h3>
+          <h3 className={wide ? "px-1 text-base font-medium text-foreground" : "px-1 text-sm text-muted-foreground"}>Optional setup</h3>
           <ol aria-label="Setup" className={LIST}>
             {chores.map((d, i) => row(d, first.length + i))}
           </ol>

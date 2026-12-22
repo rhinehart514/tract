@@ -66,21 +66,23 @@ test("the bet: written in place, counted by hand, tested longer, killed with a r
   // The bet opens when you ask for it: its suggestion in the thread.
   // The thread's suggestion, under the waiting list's row of the same name.
   await page.getByRole("button", { name: "Write the prediction" }).last().click();
-  await page.getByLabel("Who", { exact: true }).click();
-  await page.keyboard.type("agency owners");
-  await page.getByLabel("What", { exact: true }).click();
-  await page.keyboard.type("$49/mo for owner approval");
-  await page.getByLabel("Decision date").click();
-  await page.keyboard.type("Jan 15");
-  await page.getByLabel("How many", { exact: true }).click();
-  await page.keyboard.type("10 agencies");
-  await page.keyboard.press("Tab");
+  // First written in the short form, and saved only when you say so.
+  const form = page.getByRole("form", { name: /^Prediction for / });
+  if (await form.getByRole("button", { name: "Edit" }).isVisible()) await form.getByRole("button", { name: "Edit" }).click();
+  await form.getByLabel("The number that gets scored").fill("10 paying agencies");
+  await form.getByLabel("By").fill("2027-01-20");
+  await form.getByLabel("In a sentence (optional, not scored)").fill("Agency owners pay $49/mo for owner approval");
+  await form.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(() => fileHas("says: Agency owners pay $49/mo for owner approval"), { timeout: 8000 }).toBe(true);
-  // A year-less date is the next one, never 2001.
-  // (Its own save, a moment after the words: wait for it the same way.)
-  await expect.poll(() => fileHas(/by: "?20(2[6-9]|3\d)-01-15/), { timeout: 8000 }).toBe(true);
-  // A checkpoint on the way: fewer than 3 by Jan 5, stop early. The written bet shows as its card; open it to change it.
+  await expect(form).toHaveCount(0);
+  // Once written, it's changed in its sentence. A year-less date is the next one, never 2001. And a
+  // checkpoint on the way: fewer than 3 by Jan 5, stop early.
   await page.getByRole("region", { name: /^The bet/ }).getByRole("button", { name: /Stop if fewer than/ }).click();
+  await page.getByLabel("Decision date").click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("Jan 15");
+  await page.keyboard.press("Tab");
+  await expect.poll(() => fileHas(/by: "?20(2[6-9]|3\d)-01-15/), { timeout: 8000 }).toBe(true);
   await page.getByLabel("Checkpoint count").click();
   await page.keyboard.type("3");
   await page.getByLabel("Checkpoint date").click();

@@ -115,6 +115,8 @@ export interface Branch {
 
 const RANK: Record<RelationshipStage, number> = { asked: 0, told: 1, tried: 2, paid: 3, left: 4 };
 const day = (s: string): string => s.slice(0, 10);
+// "2027-02-01" as "Feb 1".
+const shortDay = (s: string): string => new Date(`${day(s)}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const daysBetween = (from: string, to: string): number => Math.round((Date.parse(day(to)) - Date.parse(day(from))) / 86_400_000);
 
 // The page a piece of copy belongs to: its own, or main for copy from before pages.
@@ -201,7 +203,7 @@ export const branchesOf = (input: BranchInput): Branch[] => {
       if (status === "merged") return { says: `Merged into main ${mergedInfo?.on ?? ""}${mergedInfo?.by ? ` by ${mergedInfo.by}` : ""}`.replace(/\s+/g, " ").trim(), tone: "done", directional: false };
       if (status === "killed") return { says: bet?.killedBy ? `Killed by ${bet.killedBy}` : "Killed", tone: "done", directional: false };
       if (!prediction) return { says: "No prediction yet: write what you expect before anything goes out.", tone: "none", directional };
-      if (!since) return { says: `Predicts ${prediction.pass || prediction.says}. Nothing has gone out yet.`, tone: "early", directional };
+      if (!since) return { says: `Predicts ${prediction.pass || prediction.says}${prediction.by ? ` by ${shortDay(prediction.by)}` : ""}. Nothing has gone out yet.`, tone: "early", directional };
       const of = prediction.of;
       const late = prediction.by && input.today > prediction.by;
       if (of !== null && n >= of) return { says: `${n} of ${of}: the prediction held${directional ? " (directional: fewer than 20 people reached)" : ""}.`, tone: "ahead", directional };

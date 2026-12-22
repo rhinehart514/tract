@@ -23,7 +23,7 @@ import type { ContextTarget } from "@/components/signature/FreeCanvas";
 import { AddButton, AddCopy, CardEditor, EmptyBoard, NoteEditor } from "./board/parts";
 import { CardLook, InboxList, LayersList, PagesList, useCleared } from "./board/Panels";
 import { InboxDeck } from "./board/InboxDeck";
-import { Compare } from "./board/Compare";
+import { Compare, Prediction } from "./board/Compare";
 import { History, type HistoryRow } from "./board/History";
 import { awayLongEnough, CatchUp, lastSeen, LOOKED_MS, markSeen, sinceWords, type CatchUpStep } from "./board/CatchUp";
 import { CommandPalette, type PaletteItem } from "./board/CommandPalette";
@@ -38,7 +38,7 @@ import { atMs, cameBackWords, shortLine, totalsOf } from "@core/outcomes.ts";
 import { AREA_BG } from "./story/StoryCard";
 import { BoardList } from "./board/BoardList";
 import { areaOf } from "@core/shapes.ts";
-import { sinceLine, suggestBet } from "@core/dates.ts";
+import { sinceLine } from "@core/dates.ts";
 import { slugify } from "@core/text.ts";
 import { realDrop } from "@core/noise.ts";
 import { countsItself } from "@core/binding.ts";
@@ -64,13 +64,13 @@ import { api } from "@/lib/api";
 import { amount } from "@/lib/arch";
 import { leadOf } from "@core/noise.ts";
 import { usePanelFocus } from "@/lib/focus";
-import { cn, monthDay, plural } from "@/lib/utils";
+import { cn, plural } from "@/lib/utils";
 import { AgentThread, Conversation } from "./AgentThread";
 import { Gate, mainOf, shortOf } from "./Gate";
 import { ADD_KINDS, AssetChip, AssetPanel, KIND_LABEL, assetState, newAssetId } from "./story/AssetPanel";
 import { BetSentence } from "./story/BetSentence";
 import { CardPanel, type CardEdits } from "./story/CardPanel";
-import { CAPABILITIES, COLUMNS, kindWord, NEW_LABEL, nextFor, placeClaims, powersFor, shipAsk, writtenOnly } from "./story/plain";
+import { CAPABILITIES, COLUMNS, FIND_PEOPLE, kindWord, NEW_LABEL, nextFor, placeClaims, powersFor, shipAsk, writtenOnly } from "./story/plain";
 import { StoryCard, type Card } from "./story/StoryCard";
 import { ListSection, ListSheet, listWords } from "./board/List";
 import { SectionSheet } from "./board/SectionSheet";
@@ -874,8 +874,10 @@ export function ProductView({
       setTab("claude");
       setEditingBet(true);
       select([]);
-      // The first blank still empty, so finishing a draft starts where it stopped.
+      // The first blank still empty, so finishing a draft starts where it stopped; the short form has none.
       requestAnimationFrame(() => {
+        const form = document.querySelector<HTMLElement>("[data-prediction-form]");
+        if (form) return form.querySelector<HTMLElement>("input, button")?.focus();
         const blanks = [...document.querySelectorAll<HTMLElement>(".blank")];
         (blanks.find((b) => !b.textContent?.trim()) ?? blanks[0])?.focus();
       });
@@ -2061,7 +2063,6 @@ export function ProductView({
     return pick("start", "⌘K finds anything · ? keys");
   })();
 
-  const suggested = offer ? suggestBet(offer, new Date(now)) : null;
   // The box to ask Claude: at the foot of the Claude tab, and of an open card, which is where you ask about it.
   // What an ask is about, in the box's foot: the whole board, or what's selected (× asks about the board).
   const scopeLabel = (id: string): { label: string; area: string | null } => {
@@ -2171,6 +2172,23 @@ export function ProductView({
         {ws.pulls.last || ws.betCount || ws.assets.some((x) => x.published || x.delivered) ? <ResultsPull product={ws.product} pulls={ws.pulls} onPulled={onReload} /> : null}
       </BetCard>
     ) : null;
+  // First written in the one short form, saved when you say so; once written, changed in its sentence.
+  const betForm =
+    page && !betWritten(bet) ? (
+      <Prediction
+        key={`${ws.product}/${ws.page}`}
+        branch={page}
+        draft={bet && { says: bet.says, pass: bet.test?.pass ?? "", by: bet.test?.by ?? "" }}
+        onSave={(p) =>
+          api.writePrediction(ws.product, page.id, p).then(() => {
+            setEditingBet(false);
+            onReload();
+          })
+        }
+      />
+    ) : (
+      <BetSentence key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} onSaved={onReload} />
+    );
   // The bet, when you open it on purpose: its detail from its widget, or the sentence while you write it.
   const pinnedBet =
     bet && !editingBet && (bet.says || bet.test?.pass) ? (
@@ -2194,25 +2212,10 @@ export function ProductView({
               // Every blank saves as you leave it. One that couldn't be read keeps the form open, with why.
               if (!e.currentTarget.closest("section")?.querySelector("[role=alert]")) setEditingBet(false);
             }}>
-            Save
+            {betWritten(bet) ? "Save" : "Close"}
           </Button>
         </div>
-        {!bet?.says && suggested && (
-          <div className="space-y-2.5 rounded-tile bg-surface p-3 ring-1 ring-border">
-            <p className="text-xs text-muted-foreground">From your file</p>
-            <p className="text-sm text-foreground">
-              {suggested.says}. Stop if fewer than {suggested.test.pass} by {monthDay(suggested.test.by)}.
-            </p>
-            <Button
-              size="sm"
-              onClick={() => void api.setBet(ws.product, { stage: "testing", says: suggested.says, test: suggested.test, primary: "", log: [] }).then(onReload, (e: Error) => setError(e.message))}
-            >
-              Save this prediction
-            </Button>
-            <p className="text-xs text-muted-foreground">Or write your own below.</p>
-          </div>
-        )}
-        <BetSentence key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} onSaved={onReload} />
+        {betForm}
       </section>
     ) : null;
   // What to ask now, for where this product is: an empty board drafts, a board with no bet gets one,
@@ -2420,7 +2423,15 @@ export function ProductView({
                   product={ws.product}
                   pages={ws.pages}
                   blocked={blockedByBranch}
-                  waiting={queue.flatMap((t) => (t.kind === "bet" || t.kind === "call" || t.kind === "count" ? [{ id: t.id, branch: branchOf(t) ?? ws.page, text: shortOf(t), call: t.kind === "call" }] : []))}
+                  waiting={queue.flatMap((t) => (t.kind === "bet" || t.kind === "call" || t.kind === "count" ? [{ id: t.id, branch: branchOf(t) ?? ws.page, text: shortOf(t), call: t.kind === "call", write: t.kind === "bet" }] : []))}
+                  looking={Object.fromEntries(
+                    ws.requests.flatMap((r) => {
+                      const { status } = r;
+                      if (r.asked !== FIND_PEOPLE || (status !== "open" && status !== "running")) return [];
+                      // By the card it's for, and by the open branch when that card is on its board.
+                      return r.selection.flatMap((card): [string, "open" | "running"][] => [[card, status], ...(prod.nodes.some((n) => n.id === card) ? [[ws.page, status] as [string, "open" | "running"]] : [])]);
+                    }),
+                  )}
                   onFind={(id, card) => void findPeople(id, card)}
                   onOpenBranch={(id) => {
                     if (id !== ws.page) void api.openPage(ws.product, id).then(onReload, (e: Error) => setError(e.message));
@@ -2732,12 +2743,12 @@ export function ProductView({
         </section>
         {setup.length > 0 && (
           <section aria-label="Setup" className="space-y-2 border-b border-border px-4 py-4">
-            <h2 className="px-1 text-sm font-medium text-muted-foreground">Setup</h2>
+            <h2 className="px-1 text-sm font-medium text-muted-foreground">Optional setup</h2>
             <Gate product={ws.product} items={setup} label="Setup" bet={bet} onChanged={onReload} actions={gateActions} />
           </section>
         )}
         <div className="border-b border-border px-4 py-3">
-          <BetSentence key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} onSaved={onReload} />
+          {betForm}
         </div>
         {/* A bet under test is counted on its card, on a phone too: "Count it" in the deck brings you here. */}
         {bet?.stage === "testing" && bet.says && (

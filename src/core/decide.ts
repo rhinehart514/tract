@@ -359,7 +359,7 @@ const GROUP_TITLE: Record<string, (n: number) => string> = {
   "change-merge": (n) => `${n} pull requests waiting on your merge`,
   "change-failed": (n) => `${n} changes Claude couldn't prepare`,
   "change-closed": (n) => `${n} pull requests closed without merging`,
-  "setup-commit-check": (n) => `${n} products: check facts on every commit. Set it up for all?`,
+  "setup-commit-check": (n) => `${n} products: check facts on every commit`,
 };
 const BATCH: Record<string, BatchAction> = { "setup-commit-check": "commit-check" };
 

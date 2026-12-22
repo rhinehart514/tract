@@ -76,7 +76,7 @@ test("a branch row says who it sells to, what it changes and that nothing went o
   await page.reload();
   const lane = page.getByRole("group", { name: "Branch: Landlords" });
   await expect(lane.getByText("For Landlords with 5 to 20 units")).toBeVisible();
-  await expect(lane.getByText(/^Changes the buyer from /)).toBeVisible();
+  await expect(lane.getByText("New buyer. Same promise and price as main.")).toBeVisible();
   await expect(lane.getByText("Nothing has gone out yet", { exact: true })).toBeVisible();
   await expect(page.getByRole("group", { name: /^Main: / }).getByText(/^For /)).toBeVisible();
   await page.screenshot({ path: `${RUN_DIR}waiting-branches.png` });
@@ -87,10 +87,10 @@ test("a branch row says who it sells to, what it changes and that nothing went o
   if (await form.getByRole("button", { name: "Edit" }).isVisible()) await form.getByRole("button", { name: "Edit" }).click();
   await form.getByLabel("The number that gets scored").fill("3 paying landlords");
   await form.getByLabel("By").fill("2027-06-01");
-  await form.getByLabel("In a sentence (not scored)").fill("Landlords pay to stop chasing rent");
+  await form.getByLabel("In a sentence (optional, not scored)").fill("Landlords pay to stop chasing rent");
   await page.screenshot({ path: `${RUN_DIR}waiting-form.png` });
   await form.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(lane.getByText(/^Predicts 3 paying landlords/)).toBeVisible();
+  await expect(lane.getByText("Predicts 3 paying landlords by Jun 1. Nothing has gone out yet.")).toBeVisible();
 
   // Finding people from the row: the ask is filed for the branch's buyer, with what to say next.
   await lane.getByRole("button", { name: "Find 5 to talk to on Landlords" }).click();

@@ -109,10 +109,11 @@ test("the branches view: lanes from the file, a prediction written from its lane
   // The branch with no prediction: write it from its lane; it lands in the .tract file and redraws.
   const freelancers = view.getByRole("group", { name: "Branch: Freelancers" });
   await expect(freelancers.getByLabel("Asked: 2")).toBeVisible();
-  await freelancers.getByRole("button", { name: "Write the prediction" }).click();
+  // From the list of what waits: its row opens the same form.
+  await decisions.getByRole("button", { name: "Write the prediction for Freelancers" }).click();
   const form = page.getByRole("form", { name: "Prediction for Freelancers" });
   await form.getByRole("button", { name: "Edit" }).click();
-  await form.getByLabel("In a sentence (not scored)").fill("Freelancers say yes: 1 of 2 reply");
+  await form.getByLabel("In a sentence (optional, not scored)").fill("Freelancers say yes: 1 of 2 reply");
   await form.getByLabel("The number that gets scored").fill("1 reply");
   await form.getByLabel("By").fill("2027-01-31");
   await page.waitForTimeout(400);

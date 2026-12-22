@@ -48,7 +48,7 @@ export const registerThinkTools = (server: McpServer, gtm: Gtm, people: PeopleSc
         "Leave a comment in the margin of the product's board, as a note by you: on one card (on: its id), placed just right of it, or with no card, in open space to the right of the board. Keep it to one or two plain sentences: a question, an opening, a conflict, or drift you noticed. act is the one thing you offer to do about it, a few words starting with a verb (\"Make it an idea\", \"Say it on the homepage\", \"Park it\"); the person presses it to ask you for just that.",
       inputSchema: z.object({
         product: z.string(),
-        text: z.string().min(1).max(280),
+        text: z.string().min(1).max(280).describe("One or two sentences, at most 280 characters. Two findings are two comments."),
         on: z.string().max(80).optional().describe("The card this comment is about (an id from get_architecture)."),
         act: z.string().min(1).max(40).optional().describe("The one thing you offer to do, starting with a verb."),
         agent: z.string().default("agent"),

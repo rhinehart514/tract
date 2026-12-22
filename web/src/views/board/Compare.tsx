@@ -367,29 +367,33 @@ function Quotes({ branch: b }: { branch: Branch }) {
 }
 
 // A branch with no prediction gets one to start from: a number, of whom, by a date. It's the
-// person's to keep or change; nothing is written until they press Save.
-export function Prediction({ branch: b, onSave }: { branch: Branch; onSave: (p: { says: string; test: { by: string; pass: string } }) => Promise<void> }) {
+// person's to keep or change; nothing is written until they press Save. A half-written one starts
+// from what it already says. The one form a prediction is first written in, wherever it's asked for.
+export function Prediction({ branch: b, draft = null, onSave }: { branch: Pick<Branch, "name" | "offer">; draft?: { says: string; pass: string; by: string } | null; onSave: (p: { says: string; test: { by: string; pass: string } }) => Promise<void> }) {
   const [now] = useState(() => new Date());
-  const start = suggestPrediction(b.offer, now);
+  const half = draft && (draft.says || draft.pass || draft.by) ? { says: draft.says, test: { pass: draft.pass, by: draft.by } } : null;
+  const start = half ?? suggestPrediction(b.offer, now);
   const [says, setSays] = useState(start?.says ?? "");
   const [pass, setPass] = useState(start?.test.pass ?? "");
   const [by, setBy] = useState(start?.test.by ?? "");
-  const [editing, setEditing] = useState(!start);
+  const [editing, setEditing] = useState(!start || half !== null);
   const [error, setError] = useState<string | null>(null);
   const save = () => {
     setError(null);
-    onSave({ says: says.trim(), test: { by, pass: pass.trim() } }).catch((e: Error) => setError(e.message));
+    // The sentence is optional: with none, the prediction says its number.
+    onSave({ says: says.trim() || pass.trim(), test: { by, pass: pass.trim() } }).catch((e: Error) => setError(e.message));
   };
   return (
     <form
       aria-label={`Prediction for ${b.name}`}
+      data-prediction-form
       className="space-y-2 rounded-tile bg-surface p-2.5"
       onSubmit={(e) => {
         e.preventDefault();
         save();
       }}
     >
-      <p className="text-xs text-muted-foreground">No prediction yet. Write what you expect before anything goes out.</p>
+      <p className="text-xs text-muted-foreground">{half ? "Half written. Fill in what's missing and save." : "No prediction yet. Write what you expect before anything goes out."}</p>
       {editing ? (
         <div className="space-y-2">
           {/* The one field that decides it leads, with its date; the sentence is for whoever reads it later. */}
@@ -404,7 +408,7 @@ export function Prediction({ branch: b, onSave }: { branch: Branch; onSave: (p: 
             </label>
           </div>
           <label className="block space-y-1">
-            <span className="block text-xs text-muted-foreground">In a sentence (not scored)</span>
+            <span className="block text-xs text-muted-foreground">In a sentence (optional, not scored)</span>
             <Input value={says} maxLength={200} placeholder="6 of 20 reply, 2 pay" onChange={(e) => setSays(e.target.value)} />
           </label>
           {pass.trim() && !/\d/.test(pass) && <p className="text-xs text-muted-foreground">Put a number in it, like “2 paying customers”, or there's nothing to score.</p>}
@@ -421,7 +425,7 @@ export function Prediction({ branch: b, onSave }: { branch: Branch; onSave: (p: 
         </p>
       )}
       <div className="flex gap-1.5">
-        <Button size="sm" variant="outline" type="submit" disabled={!says.trim() || !pass.trim() || !by}>
+        <Button size="sm" variant="outline" type="submit" disabled={!pass.trim() || !by}>
           Save
         </Button>
         {!editing && (
