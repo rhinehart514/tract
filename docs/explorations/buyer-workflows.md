@@ -142,8 +142,12 @@ as a buyer's word, both owners' accounts survive, no one is said to pay on nobod
   it under its community, with no way back. The agent then marked both owners as "a page".
 - It also folded both owners into one detail under one person's source. The tool now says to send a second
   entry for the same step, and the check catches it.
-- After both fixes Claude Code (sonnet) passed twice and Codex once. That's three runs on one seeded case, so it
-  shows the tool can be used right, not that it always will be.
+- After both fixes `learn-work` passed every time: 7 of 7 with Claude Code (sonnet), 2 of 2 with Codex. It's one
+  seeded case, so it shows the tool can be used right, not that it always will be.
+- Telling agents to learn "on every job" made another job worse. `first-touch` failed 3 of 8, because the
+  agent went looking at the buyers' work and skipped the post it was answering. Now learning is for finding people,
+  reading replies and choosing where to enter, never while writing copy. `first-touch` then passed 16 of 18,
+  against 15 of 16 on main the same day.
 
 ## The case against
 

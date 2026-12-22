@@ -21,7 +21,8 @@ for opinions to be welcome; and for it to get sharper over time.
    and keeps the last. No score is computed: no evidence was found that any predicts which way in works.
 6. **What's missing picks the next question**: the step the view enters at, then its neighbours and who pays or can
    stop it. Tract names the gap; the agent writes the question.
-7. **It's learned during other work.** `begin_run` says what's most useful to learn next, `add_signal` says to add what
+7. **It's learned while finding people, reading replies and choosing where to enter, never while writing copy**
+   (told to learn on every job, agents drafted worse first touches). `begin_run` says what's most useful to learn next, `add_signal` says to add what
    someone's words show, and the finding prompt does too. `branch_from_main` can name the step it enters at, so
    the branch's results test the view.
 8. **Agents write it without a yes**, unlike a belief: ten guessed steps would be ten decisions. It backs no copy,
