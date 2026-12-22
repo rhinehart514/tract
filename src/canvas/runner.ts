@@ -91,6 +91,7 @@ const SAYS: Record<string, string> = {
   get_assets: "Reading your copy",
   get_shipped: "Reading what shipped",
   begin_run: "Starting the run",
+  propose_work: "Noting how buyers work",
   get_openings: "Looking for openings",
   comment_on_board: "Leaving a comment",
   group_notes: "Grouping notes into an idea",
@@ -201,6 +202,7 @@ export const FIND_STEPS = [
   `To find people (who's asking, where they talk, what a rival says), start with ${FIND_PEOPLE}: Tract itself searches Hacker News, GitHub issues and discussions, Bluesky and Reddit, and returns posts from the last ${RECENT_DAYS} days with their link, day, author and words, leaving out the ones already saved. Pass phrases: four to six short ones, each a different way someone with the problem would post about it, in the first person and their own words ("my tenant paid late again", "chasing rent every month"), from the board's audience cards and the promise in get_offer, never the product's own words; rivals: the competitor cards' names; subreddits: two to five where they ask (Reddit is only read there unless the person set up a Reddit app). Keep github in sources only for a product developers use: elsewhere it finds people building the product, not buying it. Keep going until you have saved ${FIND_WANT} people or three searches in a row bring no one who fits (a post marked "saved already" that fits counts: save it with your card and it is pinned there too): each new search uses phrasings you haven't tried, other subreddits, or a rival's name.`,
   `Read a post with ${FIND_READ} (any of those links) only when its words in the search don't show the problem plainly; when they do, save it straight away. WebFetch can't open reddit.com: use ${FIND_READ}, or mcp__${REDDIT_SERVER}__search to search one subreddit with other words. Use WebSearch and WebFetch for places these don't cover (forums, communities, a rival's page). Never ask the person to paste links.`,
   `Record each real person who has the problem with add_signal, kind person (community for a place), before any draft: their words quoted (one line at most), source_url the post's link, source_name the place (Hacker News, r/name, Bluesky, owner/repo), why_now starting with the post's day and saying what you couldn't confirm, and themes. Save a likely fit even if one detail is unconfirmed: the person drops rows that don't belong. Reuse the same theme words for the same need, so finds about one thing land together. Prefer posts from the last ${RECENT_DAYS} days and skip anything older: an answer to an old thread reaches nobody. Skip bots, companies announcing things, and people selling their own tool.`,
+  "When a person you saved says how they do the job, what goes wrong in it, or who pays, add that with propose_work and their signal's id. An older post can teach this too: save what it says, but never draft a reply to it.",
   "If the search's Sources lines say Reddit couldn't be reached or was read from an archive, or a source was skipped, say so in your answer in one short sentence with how to turn it on.",
 ];
 

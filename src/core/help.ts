@@ -60,6 +60,7 @@ export const MORE: readonly { title: string; cmds: readonly Cmd[] }[] = [
       { use: "tract communities resume <community> [--product p]", does: "Let first touches go into a paused community again." },
       { use: "tract channels [id|query] [--json]", does: "How each channel works: limits, delivery links, rules, APIs, with sources." },
       { use: "tract subjects [product] [--json]", does: "The real things the GTM is about: audiences, rivals, partners, channels, markets." },
+      { use: "tract work [product] [--json]", does: "How your buyers do their job, step by step: how each detail is known, where to enter, what to find out next." },
       { use: "tract subjects merge <a> <b> [--product p]", does: "a and b are one thing: fold a into b." },
     ],
   },

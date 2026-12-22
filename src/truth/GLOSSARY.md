@@ -16,6 +16,9 @@ _Avoid_: tagline, value prop, message
 A fact or an offer line that copy refers to by name instead of copying its words: `{fact-id}`, `{price}`, `{promise}`, `{offer}` for the copy's own GTM, `{price.<gtm>}` for another GTM's, and `{item.name}` for a template's item. It stays a reference in the `.tract` file and is filled in when the copy is read, checked, published or sent, so a change reaches every word that names it. An approval keeps what each named value said; when one changes, the copy needs a fresh look before it counts as approved again.
 _Avoid_: variable, placeholder, token
 
+**Work**:
+One job a group of buyers does, step by step, as agents have learned it: the steps, the roles in it, and an agent's **view** of the step to enter at. Each detail keeps every version it has heard and how (`did`, `usually`, `told`, `written`, `guess`); the best supported one leads. In the `.tract` file's `work` (docs/adr/0031). Never a claim: copy can't state it. The app will call it "how they work".
+
 **Subject**:
 A real thing the go-to-market is about that isn't a person: a group of buyers (audience), a rival, a partner, a channel or a market. Kept once in the `.tract` file's `subjects`, with a stable id, a name, one line about it, external ids where known (a rival's or partner's domain, a channel's id in the distribution index) and `mergedFrom`, the subjects folded into it. Cards, a surface's `audience`, rule scopes (`audience:<id>`) and claims reference it by id; none of them owns it. Editing a card that shows it edits it; deleting the card leaves it. Two that turn out to be one are merged: every reference moves and the old id still resolves. People are never subjects in the file (docs/adr/0002, 0011).
 _Avoid_: entity (that's Live Signal's record of a person or company), object, node

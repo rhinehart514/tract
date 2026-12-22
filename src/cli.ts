@@ -33,6 +33,7 @@ import { localDay, shortDay, sinceLine } from "./core/dates.ts";
 import { BADGE_FILE, PAGE_FILE, proofBadge, proofLine, proofPage } from "./core/proof.ts";
 import { checkStartable, expandHome, hookInstalled, installHook, MARKETING_NOTES, marketingNotes, startRepo } from "./truth/start.ts";
 import { CODEX_PROJECT, configureDriver, driverMissing, MCP_FILE, teammateCommand, TEAMMATE_DRIVER, writeAttributes, writeProjectMcp } from "./truth/team.ts";
+import { workText } from "./core/work.ts";
 import { findTract, mergeTractTexts, peopleInFile, promoteDevCopy } from "./truth/files.ts";
 import { peopleFindingLine } from "./core/peopledata.ts";
 import { movedTo, phraseLine, type WebProof } from "./truth/anchors.ts";
@@ -1487,6 +1488,25 @@ switch (cmd) {
       out("\nMaybe the same thing:");
       for (const [a, b] of same) out(`  ${a} and ${b}: tract subjects merge ${a} ${b}`);
     }
+    break;
+  }
+  case "work": {
+    const g = await gtm();
+    if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
+    const known = await g.truth.list();
+    const at = args.indexOf("--product");
+    const P = (at >= 0 ? args[at + 1] : args.find((a) => !a.startsWith("--"))) ?? known.find((p) => p.dir === cwd)?.id;
+    if (!P) fail(`Run this in a product's repo, or name one: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
+    const jobs = await attempt(() => g.work.read(P as string));
+    if (args.includes("--json")) {
+      out(JSON.stringify({ product: P, work: jobs }, null, 2));
+      break;
+    }
+    if (!jobs.length) {
+      out(`Nothing learned yet about how ${P}'s buyers work. Agents add to it as they find people and read replies; ask yours to start with what it knows.`);
+      break;
+    }
+    for (const w of jobs) out(`\n${workText(w)}`);
     break;
   }
   case "doctor": {

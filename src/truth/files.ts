@@ -19,6 +19,7 @@ import { defaultSqlitePath } from "../shared/store.ts";
 import { OUTCOME_KINDS } from "../core/outcomes.ts";
 import { merge3, type MergeConflict } from "../core/merge3.ts";
 import { peopleData, type PeopleFinding } from "../core/peopledata.ts";
+import { HOW, PAGES, PARTS } from "../core/work.ts";
 
 const Slug = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "use lowercase-with-dashes");
 // [x, y] in board units. A plain list of two numbers, not a tuple: some harnesses don't read a tuple's
@@ -182,6 +183,23 @@ const SubjectSchema = z.object({
 export const TouchSchema = z.object({ on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), community: z.string().min(1).max(200), by: z.string().min(1).max(80), id: z.string().regex(/^[a-z0-9]{1,16}$/) });
 export type TouchLine = z.output<typeof TouchSchema>;
 
+// How buyers do a job, as agents have learned it (src/core/work.ts, docs/adr/0031). Under one key of its
+// own: an older Tract keeps top-level keys it doesn't know and drops nested ones.
+const FromSchema = z.array(z.object({ how: z.enum(HOW), by: z.enum(PAGES).optional(), ev: z.string().optional(), url: z.string().optional(), on: z.string(), agent: z.string() }));
+const VersionSchema = z.object({ says: z.string(), from: FromSchema });
+const DetailSchema = VersionSchema.extend({ also: z.array(VersionSchema).optional() }).optional();
+const ViewSchema = z.object({ enter: z.string(), says: z.string(), why: z.string(), unless: z.string(), on: z.string(), by: z.string(), heard: z.number().int() });
+const WorkSchema = z.object({
+  id: Slug,
+  buyers: Slug,
+  job: z.string().min(1),
+  steps: z.array(z.object({ id: Slug, does: DetailSchema, who: DetailSchema, with: DetailSchema, wrong: DetailSchema, often: DetailSchema })).default([]),
+  roles: z.array(z.object({ id: Slug, name: z.string(), subject: Slug.optional(), parts: z.partialRecord(z.enum(PARTS), z.object({ from: FromSchema })).default({}) })).default([]),
+  view: ViewSchema.optional(),
+  views: z.array(ViewSchema.extend({ learned: z.string() })).optional(),
+  tries: z.array(z.object({ id: Slug, step: Slug })).optional(),
+});
+
 // The page that's open has no board here: it's the file's `board`.
 export const MAIN_PAGE = "main";
 
@@ -313,6 +331,7 @@ const DocSchema = z.object({
   // the community and the teammate who sent it. Never who it went to (adr 0011). Oldest first, so two
   // branches append at the same end and the merge rule keeps both.
   touches: z.array(TouchSchema).default([]),
+  work: z.array(WorkSchema).default([]),
 });
 
 export type TractDoc = z.input<typeof DocSchema>;
@@ -570,6 +589,10 @@ export const mergeSubjectsIn = (path: string, from: string, into: string, on = t
     d.facts = w.claims;
     // A GTM's own groups of buyers name the one that's left.
     for (const p of d.pages) if (p.offer?.audiences) p.offer.audiences = [...new Set(p.offer.audiences.map((a) => (a === from ? into : a)))];
+    for (const j of d.work) {
+      if (j.buyers === from) j.buyers = into;
+      for (const r of j.roles) if (r.subject === from) r.subject = into;
+    }
     // Every card now shows the subject that's left.
     for (const b of boardsOf(d)) for (const n of b.nodes) if (n.subject === into) fill(n, w.subjects.find((s) => s.id === into) as Subject);
     READ.delete(d);
@@ -638,6 +661,7 @@ const docText_ = (doc: TractDoc): string => {
   if (d.history.length) out.history = d.history;
   if (Object.keys(d.briefs).length) out.briefs = d.briefs;
   if (d.touches.length) out.touches = [...d.touches].sort((a, b) => a.on.localeCompare(b.on));
+  if (d.work.length) out.work = d.work;
   for (const [k, v] of Object.entries(LATER.get(doc) ?? {})) out[k] ??= v;
   return HEADER + stringify(out, { lineWidth: 0 });
 };
