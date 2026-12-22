@@ -84,10 +84,9 @@ test("a branch row says who it sells to, what it changes and that nothing went o
   // The prediction: one field is the number that gets scored, and Save saves it.
   await lane.getByRole("button", { name: "Write the prediction" }).click();
   const form = page.getByRole("form", { name: "Prediction for Landlords" });
-  if (await form.getByRole("button", { name: "Edit" }).isVisible()) await form.getByRole("button", { name: "Edit" }).click();
   await form.getByLabel("The number that gets scored").fill("3 paying landlords");
   await form.getByLabel("By").fill("2027-06-01");
-  await form.getByLabel("In a sentence (optional, not scored)").fill("Landlords pay to stop chasing rent");
+  await form.getByLabel("What has to be true (optional)").fill("Landlords pay to stop chasing rent");
   await page.screenshot({ path: `${RUN_DIR}waiting-form.png` });
   await form.getByRole("button", { name: "Save", exact: true }).click();
   await expect(lane.getByText("Predicts 3 paying landlords by Jun 1. Nothing has gone out yet.")).toBeVisible();

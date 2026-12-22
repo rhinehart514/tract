@@ -525,7 +525,7 @@ function Lane({
             </button>
             <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{b.main ? "Main" : STATUS[b.status]}</span>
           </div>
-          <p className="shrink-0 truncate text-sm leading-snug">{b.offer.audiences.length ? `For ${groupsLine(b.offer.audiences)}` : "No buyer yet"}</p>
+          <p className={cn("shrink-0 text-sm leading-snug", b.main || b.prediction || foot ? "truncate" : "line-clamp-2")}>{b.offer.audiences.length ? `For ${groupsLine(b.offer.audiences)}` : "No buyer yet"}</p>
           <p className={cn("shrink-0 text-sm leading-snug text-muted-foreground", b.prediction ? "truncate" : "line-clamp-2")}>{changeLine(b, main)}</p>
           {b.prediction ? (
             <p className="flex items-start gap-1.5 text-sm leading-snug">
@@ -843,8 +843,8 @@ function NewBranch({ product, onStarted }: { product: string; onStarted: (r: { p
           <Field label={`The new ${pick.label.toLowerCase()}`}>
             <Input aria-label={`The new ${pick.label.toLowerCase()}`} value={to} maxLength={change === "price" ? 80 : change === "buyer" ? 120 : 200} placeholder={pick.placeholder} onChange={(e) => setTo(e.target.value)} />
           </Field>
-          <Field label="What Claude should look for online">
-            <Input aria-label="Who to look for" value={find} maxLength={300} placeholder="People asking about the problem you solve" onChange={(e) => setFind(e.target.value)} />
+          <Field label="What to search for, to find them">
+            <Input aria-label="Who to look for" value={find} maxLength={300} placeholder="Posts asking how to fix the problem you solve" onChange={(e) => setFind(e.target.value)} />
           </Field>
           {error && (
             <p role="alert" className="text-xs text-destructive">

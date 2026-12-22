@@ -14,7 +14,7 @@ import { isAmount, paceDetail, paceOf, paceWords } from "@core/bet.ts";
 import { oddsWords, sameDates } from "@core/chance.ts";
 import { BetLine, daysTo, dueWords, paceTone } from "@/components/patterns/Bet";
 import { Button } from "@/components/ui/button";
-import { cn, monthDay, plural } from "@/lib/utils";
+import { cn, plural } from "@/lib/utils";
 
 const STAGE: Record<string, string> = { testing: "Testing", holding: "Holding", scaling: "Scaling", killed: "Killed" };
 
@@ -376,7 +376,6 @@ export function Prediction({ branch: b, draft = null, onSave }: { branch: Pick<B
   const [says, setSays] = useState(start?.says ?? "");
   const [pass, setPass] = useState(start?.test.pass ?? "");
   const [by, setBy] = useState(start?.test.by ?? "");
-  const [editing, setEditing] = useState(!start || half !== null);
   const [error, setError] = useState<string | null>(null);
   const save = () => {
     setError(null);
@@ -393,32 +392,25 @@ export function Prediction({ branch: b, draft = null, onSave }: { branch: Pick<B
         save();
       }}
     >
-      <p className="text-xs text-muted-foreground">{half ? "Half written. Fill in what's missing and save." : "No prediction yet. Write what you expect before anything goes out."}</p>
-      {editing ? (
-        <div className="space-y-2">
-          {/* The one field that decides it leads, with its date; the sentence is for whoever reads it later. */}
-          <div className="flex gap-1.5">
-            <label className="min-w-0 flex-1 space-y-1">
-              <span className="block text-xs font-medium text-foreground">The number that gets scored</span>
-              <Input value={pass} maxLength={200} placeholder="2 paying customers" onChange={(e) => setPass(e.target.value)} />
-            </label>
-            <label className="w-36 shrink-0 space-y-1">
-              <span className="block text-xs text-muted-foreground">By</span>
-              <Input type="date" value={by} onChange={(e) => setBy(e.target.value)} />
-            </label>
-          </div>
-          <label className="block space-y-1">
-            <span className="block text-xs text-muted-foreground">In a sentence (optional, not scored)</span>
-            <Input value={says} maxLength={200} placeholder="6 of 20 reply, 2 pay" onChange={(e) => setSays(e.target.value)} />
+      <p className="text-xs text-muted-foreground">{half ? "Half written. Fill in what's missing and save." : start ? "Tract's guess to start from. Change it to yours, then save." : "Write what you expect before anything goes out."}</p>
+      <div className="space-y-2">
+        {/* The one field that decides it leads, with its date; the sentence is for whoever reads it later. */}
+        <div className="flex gap-1.5">
+          <label className="min-w-0 flex-1 space-y-1">
+            <span className="block text-xs font-medium text-foreground">The number that gets scored</span>
+            <Input value={pass} maxLength={200} placeholder="2 paying customers" onChange={(e) => setPass(e.target.value)} />
           </label>
-          {pass.trim() && !/\d/.test(pass) && <p className="text-xs text-muted-foreground">Put a number in it, like “2 paying customers”, or there's nothing to score.</p>}
+          <label className="w-36 shrink-0 space-y-1">
+            <span className="block text-xs text-muted-foreground">By</span>
+            <Input type="date" value={by} onChange={(e) => setBy(e.target.value)} />
+          </label>
         </div>
-      ) : (
-        <p className="text-sm leading-snug">
-          {pass} by {monthDay(by)}
-          <span className="block text-xs text-muted-foreground">Scored on that number. {says}</span>
-        </p>
-      )}
+        <label className="block space-y-1">
+          <span className="block text-xs text-muted-foreground">What has to be true (optional)</span>
+          <Input value={says} maxLength={200} placeholder="They pay $20 a month for this" onChange={(e) => setSays(e.target.value)} />
+        </label>
+        {pass.trim() && !/\d/.test(pass) && <p className="text-xs text-muted-foreground">Put a number in it, like “2 paying customers”, or there's nothing to score.</p>}
+      </div>
       {error && (
         <p role="alert" className="text-xs text-destructive">
           {error}
@@ -428,11 +420,6 @@ export function Prediction({ branch: b, draft = null, onSave }: { branch: Pick<B
         <Button size="sm" variant="outline" type="submit" disabled={!pass.trim() || !by}>
           Save
         </Button>
-        {!editing && (
-          <Button size="sm" variant="ghost" type="button" onClick={() => setEditing(true)}>
-            Edit
-          </Button>
-        )}
       </div>
     </form>
   );

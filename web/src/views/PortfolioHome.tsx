@@ -468,7 +468,10 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
                   </>
                 ) : (
                   // Said once across the columns it would otherwise repeat in.
-                  <td colSpan={2} className="px-3 py-4 text-muted-foreground">No prediction yet</td>
+                  <td colSpan={2} className="px-3 py-4 text-muted-foreground">
+                    {r.promise && <p className="line-clamp-2 max-w-140 text-foreground">{r.promise}</p>}
+                    <p className={r.promise ? "text-xs" : undefined}>No prediction yet</p>
+                  </td>
                 )}
                 <td className="w-40 px-3 py-4">
                   <Measured m={r.measured} />
@@ -506,7 +509,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
             <span className="min-w-0 flex-1">
               <span className="block truncate text-base text-foreground">{r.name}</span>
               {waitingIn(r.product) > 0 && <span className="block text-xs text-muted-foreground tabular-nums">{waitingIn(r.product)} waiting on you</span>}
-              <span className="block truncate text-sm text-muted-foreground">{r.bet?.test?.pass ? `${r.bet.test.pass}${r.bet.test.by ? ` by ${monthDay(r.bet.test.by)}` : ""}` : r.bet?.says || "No prediction yet"}</span>
+              <span className="block truncate text-sm text-muted-foreground">{r.bet?.test?.pass ? `${r.bet.test.pass}${r.bet.test.by ? ` by ${monthDay(r.bet.test.by)}` : ""}` : r.bet?.says || (r.promise ? `No prediction yet · ${r.promise}` : "No prediction yet")}</span>
             </span>
             <span className="shrink-0 text-sm text-foreground">{chanceOf(r) || "Nothing counted yet"}</span>
           </button>

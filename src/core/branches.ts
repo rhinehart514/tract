@@ -288,8 +288,8 @@ export const suggestPrediction = (offer: Branch["offer"], now: Date = new Date()
   const short = /s$/.test(head) ? head : `${head}s`;
   const Short = short.charAt(0).toUpperCase() + short.slice(1);
   const price = paid?.says.split(" pay ").pop();
-  if (price) return { says: `${Short} pay ${price}: 6 of 20 reply, 2 pay`, test: { by: day, pass: `2 paying ${short}` } };
-  return { says: `${Short} say they need this: 6 of 20 reply`, test: { by: day, pass: `6 replies from ${short}` } };
+  if (price) return { says: `${Short} pay ${price}`, test: { by: day, pass: `2 paying ${short}` } };
+  return { says: `${Short} say they need this`, test: { by: day, pass: `6 replies from ${short}` } };
 };
 
 // How your predictions did, across every branch that's been called: killed, merged, or past its date

@@ -43,6 +43,7 @@ const RowSchema = z.object({
   next: z.string().nullable().describe("The first of them."),
   people: z.string().nullable().describe("Where people stand with it, counts only: \"3 asked · 1 paid\". get_relationships has who."),
   measured: z.object({ n: z.number(), of: z.number() }).optional().describe("Steps on the board something measures, of all its steps."),
+  promise: z.string().optional().describe("What it promises buyers."),
 }) satisfies z.ZodType<PortfolioRow>;
 
 const RefSchema = z
