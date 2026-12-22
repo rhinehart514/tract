@@ -406,15 +406,28 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
       if (asCard && !known(asCard)) throw new GtmError(`${signals ? `signals[${i}]: ` : ""}No card "${asCard}" on the board. get_architecture lists the cards; a branch's card is its card in get_branches. Nothing was saved.`, 400, "no_card");
       cards.push(asCard);
     }
+    // A NUL byte can't be stored: say which field, before anything is written.
+    for (const [i, item] of items.entries())
+      for (const [field, v] of Object.entries(item)) if (typeof v === "string" && v.includes("\u0000")) throw new GtmError(`${signals ? `signals[${i}].` : ""}${field} has a NUL byte (\\u0000), which can't be saved. Remove it. Nothing was saved.`, 400, "invalid");
     const lines: unknown[] = [];
     const outputs: string[] = [];
-    for (const [i, item] of items.entries()) {
-      const card = cards[i];
-      const r = await gtm.signal.addSignal({ product, kind: item.kind, title: item.title, evidence: item.evidence, whyNow: item.why_now, sourceUrl: item.source_url, sourceName: item.source_name, strength: item.strength, themes: item.themes, entity: item.entity });
-      if (card) await gtm.truth.linkEvidence(product, card, r.signal.id);
-      if (r.created) outputs.push(`signal:${r.signal.id}`);
-      if (card) outputs.push(`card:${card}`);
-      lines.push(signals ? `${i + 1}. ${r.created ? "added" : "duplicate"} signal ${r.signal.id}${card ? `, pinned to ${card}` : ""}: ${item.title}` : { ...(r.created ? { added: r.signal } : { duplicate: r.signal }), ...(card ? { pinned: card } : {}) });
+    // All or nothing: one transaction, so a failure partway writes none, and the error says which item.
+    let at = 0;
+    try {
+      await gtm.store.tx(async () => {
+        for (const [i, item] of items.entries()) {
+          at = i;
+          const card = cards[i];
+          const r = await gtm.signal.addSignal({ product, kind: item.kind, title: item.title, evidence: item.evidence, whyNow: item.why_now, sourceUrl: item.source_url, sourceName: item.source_name, strength: item.strength, themes: item.themes, entity: item.entity });
+          if (card) await gtm.truth.linkEvidence(product, card, r.signal.id);
+          if (r.created) outputs.push(`signal:${r.signal.id}`);
+          if (card) outputs.push(`card:${card}`);
+          lines.push(signals ? `${i + 1}. ${r.created ? "added" : "duplicate"} signal ${r.signal.id}${card ? `, pinned to ${card}` : ""}: ${item.title}` : { ...(r.created ? { added: r.signal } : { duplicate: r.signal }), ...(card ? { pinned: card } : {}) });
+        }
+      });
+    } catch (e) {
+      if (e instanceof TruthError || !signals) throw e;
+      throw new GtmError(`signals[${at}] failed: ${e instanceof Error ? e.message : String(e)}. Nothing was saved.`, e instanceof GtmError ? e.status : 400, e instanceof GtmError ? e.code : "invalid");
     }
     await run(product, agent, [...new Set(items.map((x) => `source:${x.source_name}`))], outputs);
     return text(signals ? { results: lines, untrusted: UNTRUSTED_NOTE } : { ...(lines[0] as object), untrusted: UNTRUSTED_NOTE });

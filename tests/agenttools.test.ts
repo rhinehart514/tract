@@ -77,6 +77,18 @@ describe("add_signal with several people", () => {
     expect(await signalCount()).toBe(0);
   });
 
+  it("refuses a typo inside an item instead of dropping the person's words, and a bad byte names its item and field", async () => {
+    const typo = await call("add_signal", { product: P, signals: [{ kind: "person", title: "ana", evidnce: "my exact words", source_url: "https://example.com/1" }] });
+    expect(typo.isError).toBe(true);
+    expect(typo.text).toMatch(/signals\[0\] has no field "evidnce" \(did you mean "evidence"\?\)/);
+    const url = await call("add_signal", { product: P, signals: [{ kind: "person", title: "ana", sourceUrl: "https://example.com/1" }] });
+    expect(url.text).toContain('"sourceUrl" (did you mean "source_url"?)');
+    const nul = await call("add_signal", { product: P, signals: [person("first"), person("nul", { evidence: "a\u0000b" })] });
+    expect(nul.isError).toBe(true);
+    expect(nul.text).toMatch(/signals\[1\]\.evidence/);
+    expect(await signalCount()).toBe(0);
+  });
+
   it("keeps the one-person arguments working, and refuses a mix", async () => {
     const one = await call("add_signal", { product: P, ...person("cy") });
     expect(one.json).toMatchObject({ added: { title: "cy" } });

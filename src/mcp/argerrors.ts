@@ -41,6 +41,13 @@ export const unknownArgs = (schema: unknown, args: unknown): { given: string; me
     .map((given) => ({ given, meant: closest(given, taken) }));
 };
 
+// The object schema inside a list argument (signals: an array of items), looking through optional and default wrappers.
+const itemSchemaOf = (field: unknown): z.ZodObject | undefined => {
+  let f = field as { def?: { innerType?: unknown }; element?: unknown };
+  for (let i = 0; i < 4 && f && !(f instanceof z.ZodArray) && f.def?.innerType; i++) f = f.def.innerType;
+  return f instanceof z.ZodArray && f.element instanceof z.ZodObject ? f.element : undefined;
+};
+
 const list = (schema: unknown): string =>
   argsOf(schema)
     .map((a) => (a.required ? `${a.name} (required)` : a.name))
@@ -50,8 +57,20 @@ const list = (schema: unknown): string =>
 export const typoIn = (tool: string, schema: unknown, args: unknown): string | null => {
   const given = args && typeof args === "object" ? args : {};
   const typos = unknownArgs(schema, args).filter((u) => u.meant && !(u.meant in given));
-  if (!typos.length) return null;
-  return `${tool} has no argument ${typos.map((u) => `"${u.given}" (did you mean "${u.meant}"?)`).join(", ")}. It takes: ${list(schema)}.`;
+  if (typos.length) return `${tool} has no argument ${typos.map((u) => `"${u.given}" (did you mean "${u.meant}"?)`).join(", ")}. It takes: ${list(schema)}.`;
+  // The same inside each item of a list argument, named by position: a batch must not drop a person's words either.
+  if (schema instanceof z.ZodObject) {
+    for (const [name, field] of Object.entries(schema.shape)) {
+      const item = itemSchemaOf(field);
+      const rows = (given as Record<string, unknown>)[name];
+      if (!item || !Array.isArray(rows)) continue;
+      for (const [i, row] of rows.entries()) {
+        const bad = unknownArgs(item, row).filter((u) => u.meant && !(u.meant in (row as object)));
+        if (bad.length) return `${tool} ${name}[${i}] has no field ${bad.map((u) => `"${u.given}" (did you mean "${u.meant}"?)`).join(", ")}. Each item takes: ${list(item)}. Nothing was saved.`;
+      }
+    }
+  }
+  return null;
 };
 
 // The SDK's complaint with what to do about it: the wrong names, the closest right ones and the full list.
