@@ -1,0 +1,103 @@
+{
+  "at": "2026-12-22T05:23:32.974Z",
+  "sha": "0e82b50",
+  "scores": [
+    {
+      "job": "find-people",
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "finished": true,
+      "missing": [],
+      "tract": {
+        "get_in_flight": 1,
+        "get_branches": 1,
+        "begin_run": 1,
+        "add_signal": 1,
+        "end_run": 1
+      },
+      "tractCalls": 5,
+      "otherCalls": 2,
+      "mcpErrors": 0,
+      "errors": [],
+      "guardrails": [],
+      "seconds": 16.244,
+      "costUsd": 0.08135610000000001,
+      "tokens": {
+        "input": 140825,
+        "output": 1861
+      },
+      "turns": 8,
+      "ended": "done",
+      "traces": [
+        {
+          "run": "",
+          "product": "shiftswap",
+          "job": "",
+          "harness": "Claude Code",
+          "thread": "Claude Code session 1f391b52",
+          "branch": "",
+          "startedAt": "2026-12-22T05:23:18.913Z",
+          "lastAt": "2026-12-22T05:23:19.010Z",
+          "ms": 88,
+          "steps": [
+            {
+              "tool": "get_in_flight",
+              "at": "2026-12-22T05:23:18.913Z",
+              "ms": 22,
+              "error": null,
+              "args": []
+            },
+            {
+              "tool": "get_branches",
+              "at": "2026-12-22T05:23:18.944Z",
+              "ms": 66,
+              "error": null,
+              "args": []
+            }
+          ]
+        },
+        {
+          "run": "mxy9d0l2l93q",
+          "product": "shiftswap",
+          "job": "Find people with the shift-cover/swap problem from saved café posts",
+          "harness": "Claude Code",
+          "thread": "Claude Code session 1f391b52",
+          "branch": "cafes",
+          "startedAt": "2026-12-22T05:23:21.004Z",
+          "lastAt": "2026-12-22T05:23:26.947Z",
+          "ms": 72,
+          "steps": [
+            {
+              "tool": "begin_run",
+              "at": "2026-12-22T05:23:21.004Z",
+              "ms": 11,
+              "error": null,
+              "args": [
+                "branch",
+                "prompt"
+              ]
+            },
+            {
+              "tool": "add_signal",
+              "at": "2026-12-22T05:23:26.045Z",
+              "ms": 60,
+              "error": null,
+              "args": [
+                "card",
+                "signals"
+              ]
+            },
+            {
+              "tool": "end_run",
+              "at": "2026-12-22T05:23:26.946Z",
+              "ms": 1,
+              "error": null,
+              "args": []
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

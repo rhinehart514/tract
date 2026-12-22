@@ -87,11 +87,11 @@ export const TOOL_PRIMITIVES: Record<string, { primitive: Primitive; hints: Hint
   resolve_agent_request: { primitive: "ask", hints: set },
 };
 
-// A tool's title as the harness shows it ("Read: Get signals"), its annotations, and its primitive
+// A tool's title as the harness shows it ("Read: Get signals"; the annotations don't repeat it), its hints, and its primitive
 // in _meta for clients and traces that group by it.
 export const onPrimitive = <C extends { title?: string; annotations?: object; _meta?: Record<string, unknown> }>(name: string, config: C): C => {
   const p = TOOL_PRIMITIVES[name];
   if (!p) throw new Error(`MCP tool ${name} sits on no primitive: add it to TOOL_PRIMITIVES in src/mcp/primitives.ts.`);
   const title = `${PRIMITIVES[p.primitive].title}: ${config.title ?? name}`;
-  return { ...config, title, annotations: { title, ...p.hints }, _meta: { ...config._meta, "tract/primitive": p.primitive } };
+  return { ...config, title, annotations: p.hints, _meta: { ...config._meta, "tract/primitive": p.primitive } };
 };

@@ -42,7 +42,7 @@ export const registerCommunityTools = (server: McpServer, gtm: Gtm, who: (agent:
     {
       title: "Record a community's rule you read",
       description:
-        "Write down a community's rule on self-promotion after reading it yourself: a subreddit's sidebar or wiki, a GitHub repo's CONTRIBUTING or discussion rules, a Discord server's rules channel, a forum's guidelines. community is a link into it (https://www.reddit.com/r/selfhosted, https://github.com/acme/widget) or r/name. quote is the rule word for word, never a summary; source is the link where it's written; read_on the day you read it. A first touch into that community then shows the quote, so the person reads it before saying yes. When the community has no rule on self-promotion, quote its general rule about posting or links. Recording a rule approves nothing and sends nothing.",
+        "Write down a community's rule on self-promotion after reading it yourself: a subreddit's sidebar or wiki, a GitHub repo's CONTRIBUTING or discussion rules, a Discord server's rules channel, a forum's guidelines. community is a link into it (https://www.reddit.com/r/selfhosted, https://github.com/acme/widget) or r/name. quote is the rule word for word, never a summary; source is the link where it's written; read_on the day you read it. A first touch into that community then shows the quote, so the person reads it before saying yes. When the community has no rule on self-promotion, quote its general rule about posting or links.",
       inputSchema: z.object({
         community: z.string().min(3).max(300),
         quote: z.string().min(10).max(2000),
