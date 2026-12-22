@@ -95,7 +95,7 @@ test("the branches view: lanes from the file, a prediction written from its lane
   // It opens on what waits on you, and how your predictions have done.
   const decisions = page.getByRole("region", { name: "What your branches need" });
   await expect(decisions).toBeVisible();
-  await expect(decisions.getByRole("button", { name: "Write what you expect from Freelancers" })).toBeVisible();
+  await expect(decisions.getByRole("button", { name: "Write the prediction for Freelancers" })).toBeVisible();
   // How your predictions have done: none called yet, or the ones another test already merged.
   await expect(decisions).toContainText(/No prediction has reached its date yet|branch(es)? called: you predicted/);
 
@@ -112,13 +112,13 @@ test("the branches view: lanes from the file, a prediction written from its lane
   await freelancers.getByRole("button", { name: "Write the prediction" }).click();
   const form = page.getByRole("form", { name: "Prediction for Freelancers" });
   await form.getByRole("button", { name: "Edit" }).click();
-  await form.getByLabel("What you expect").fill("Freelancers say yes: 1 of 2 reply");
-  await form.getByLabel("What counts as passing").fill("1 reply");
+  await form.getByLabel("In a sentence (not scored)").fill("Freelancers say yes: 1 of 2 reply");
+  await form.getByLabel("The number that gets scored").fill("1 reply");
   await form.getByLabel("By").fill("2027-01-31");
   await page.waitForTimeout(400);
-  await form.getByRole("button", { name: "Save the prediction" }).click();
+  await form.getByRole("button", { name: "Save", exact: true }).click();
   await expect(freelancers.getByText(/Predicts 1 reply/)).toBeVisible();
-  await expect(decisions.getByRole("button", { name: "Write what you expect from Freelancers" })).toHaveCount(0);
+  await expect(decisions.getByRole("button", { name: "Write the prediction for Freelancers" })).toHaveCount(0);
   await expect.poll(() => readFileSync(FILE, "utf8").includes("Freelancers say yes: 1 of 2 reply")).toBe(true);
   await page.waitForTimeout(1500);
 

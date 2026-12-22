@@ -9,8 +9,9 @@
 // .tract file (Obsidian opens it). Double-click the canvas to write one. The lanes are a read model;
 // what changes the market (a prediction, a merge) is written to the .tract file and the lanes redraw.
 
-import { branchDecisions, laneOrder, mainOf, type Branch, type BranchDecision, type BranchPerson, type Calibration } from "@core/branches.ts";
+import { branchNotes, laneOrder, mainOf, type Branch, type BranchDecision, type BranchPerson, type Calibration } from "@core/branches.ts";
 import { localDay } from "@core/dates.ts";
+import { ownVsMain } from "@core/offers.ts";
 import type { RelationshipStage } from "@core/relationships.ts";
 import { EMPTY_CANVAS, noteId, type CanvasNode, type JsonCanvas } from "@core/scratch.ts";
 import { Maximize, Minus, Plus, StickyNote, X } from "lucide-react";
@@ -21,7 +22,8 @@ import { toast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
 import { cn, plural } from "@/lib/utils";
-import { Prediction } from "./Compare";
+import { groupsLine, Prediction } from "./Compare";
+import { FIND_PEOPLE } from "../story/plain";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 
@@ -34,7 +36,7 @@ const STAGES: { id: Exclude<RelationshipStage, "left">; label: string }[] = [
 ];
 
 // World geometry, in canvas units.
-const HEAD_W = 264;
+const HEAD_W = 324;
 const NODE_W = 132;
 const NODE_H = 136;
 const BAND = 48;
@@ -42,7 +44,7 @@ const CHART_W = 224;
 const STAGES_X = HEAD_W + 40;
 const CHART_X = STAGES_X + STAGES.length * NODE_W + (STAGES.length - 1) * BAND + 40;
 const LANE_W = CHART_X + CHART_W;
-const LANE_H = 180;
+const LANE_H = 200;
 const LANE_GAP = 28;
 // Zoomed out past this, a lane is its name and verdict; zoomed in past NEAR, its people by name.
 const FAR = 0.55;
@@ -58,7 +60,9 @@ export function Branches({
   product,
   pages,
   blocked,
+  waiting,
   onOpenBranch,
+  onFind,
   onChanged,
 }: {
   product: string;
@@ -66,7 +70,11 @@ export function Branches({
   pages: unknown;
   // Drafts that can't go out yet on each branch, by branch id, with the first reason.
   blocked: Record<string, { n: number; why: string }>;
+  // What waits on you about a branch, from the one waiting list, each with its branch and its words there.
+  waiting: { id: string; branch: string; text: string; call: boolean }[];
   onOpenBranch: (id: string) => void;
+  // Ask Claude for people on a branch, for the card it finds them for when it has one.
+  onFind: (branch: string, card: string | null) => void;
   onChanged: () => void;
 }) {
   const [branches, setBranches] = useState<Branch[] | null>(null);
@@ -322,6 +330,7 @@ export function Branches({
     setView({ k, x: size.w / 2 - wx * k, y: (size.h + TOP_ROOM) / 2 - wy * k });
   };
   const mainId = branches ? mainOf(branches) : null;
+  const main = lanes.find((b) => b.main) ?? null;
 
   return (
     <div className="canvas-fill relative h-full w-full overflow-hidden" aria-label="Branches" role="region">
@@ -342,7 +351,7 @@ export function Branches({
       >
         <div className="absolute top-0 left-0 origin-top-left" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
           {lanes.map((b, i) => (
-            <Lane key={b.id} branch={b} y={i * (LANE_H + LANE_GAP)} zoom={zoom} k={view.k} top={top} today={today} blocked={blocked[b.id] ?? (b.main && mainId ? blocked[mainId] : undefined)} product={product} onFocus={(x) => focusAt(x, i * (LANE_H + LANE_GAP) + LANE_H / 2)} onOpen={() => onOpenBranch(b.id)} onSaved={(r) => (setBranches(r), onChanged())} />
+            <Lane key={b.id} branch={b} main={main} onFind={() => onFind(b.id, b.finding?.card ?? null)} y={i * (LANE_H + LANE_GAP)} zoom={zoom} k={view.k} top={top} today={today} blocked={blocked[b.id] ?? (b.main && mainId ? blocked[mainId] : undefined)} product={product} onFocus={(x) => focusAt(x, i * (LANE_H + LANE_GAP) + LANE_H / 2)} onOpen={() => onOpenBranch(b.id)} onSaved={(r) => (setBranches(r), onChanged())} />
           ))}
           {showNotes &&
             scratch.nodes.map((n) => (
@@ -353,7 +362,8 @@ export function Branches({
 
       {/* What waits on you, first; then how your predictions have done. */}
       <Decisions
-        items={branchDecisions(lanes, blocked, mainId)}
+        items={waiting.map((t): BranchDecision => ({ id: t.branch, text: t.text, tone: t.call ? "act" : "warn" }))}
+        notes={branchNotes(lanes, blocked, mainId)}
         calibration={calibration}
         newBranch={
           <NewBranch
@@ -413,12 +423,14 @@ export function Branches({
   );
 }
 
-function Decisions({ items, calibration, onOpen, newBranch }: { items: BranchDecision[]; calibration: Calibration | null; onOpen: (id: string) => void; newBranch: ReactNode }) {
+// What waits on you about a branch, in the words and count the waiting list uses, then what only stands there.
+function Decisions({ items: decisions, notes, calibration, onOpen, newBranch }: { items: BranchDecision[]; notes: BranchDecision[]; calibration: Calibration | null; onOpen: (id: string) => void; newBranch: ReactNode }) {
+  const items = [...decisions, ...notes];
   const shown = items.slice(0, 5);
   return (
     <section aria-label="What your branches need" className="absolute top-4 left-4 z-raised w-[min(400px,calc(100%-2rem))] rounded-panel bg-background p-2 shadow-float ring-1 ring-border" data-interactive>
       <div className="flex items-center gap-2 pr-0.5">
-        <h2 className="min-w-0 flex-1 px-2 pt-1 pb-1 text-sm text-muted-foreground">{items.length ? "What your branches need" : "No branch needs you right now"}</h2>
+        <h2 className="min-w-0 flex-1 px-2 pt-1 pb-1 text-sm text-muted-foreground">{decisions.length ? "What your branches need" : "No branch needs you right now"}</h2>
         {newBranch}
       </div>
       {shown.length > 0 && (
@@ -441,6 +453,8 @@ function Decisions({ items, calibration, onOpen, newBranch }: { items: BranchDec
 
 function Lane({
   branch: b,
+  main,
+  onFind,
   y,
   zoom,
   k,
@@ -453,6 +467,9 @@ function Lane({
   onFocus,
 }: {
   branch: Branch;
+  // Main, whose offer this branch's one change is read against.
+  main: Branch | null;
+  onFind: () => void;
   y: number;
   zoom: "far" | "mid" | "near";
   k: number;
@@ -469,6 +486,8 @@ function Lane({
   const counts = STAGES.map((s) => b.stages[s.id] ?? 0);
   const most = Math.max(1, ...counts);
   const quiet = b.status === "killed" || b.status === "merged";
+  // Nobody on it and nothing out: words, never a row of zeros and an empty chart.
+  const untouched = !quiet && !b.since && b.n === 0 && counts.every((n) => n === 0) && b.stages.left === 0;
   return (
     <div data-lane={b.id} aria-label={`${b.main ? "Main" : "Branch"}: ${b.name}`} role="group" className={cn("absolute left-0", quiet && "opacity-60")} style={{ top: y, width: LANE_W, height: LANE_H }}>
       {/* The lane's track, faint, so the eye reads one row per branch. */}
@@ -491,31 +510,40 @@ function Lane({
             </button>
             <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{b.main ? "Main" : STATUS[b.status]}</span>
           </div>
-          <p className="line-clamp-2 text-sm leading-snug text-muted-foreground">{changeLine(b)}</p>
+          <p className="truncate text-sm leading-snug">{b.offer.audiences.length ? `For ${groupsLine(b.offer.audiences)}` : "No buyer yet"}</p>
+          <p className={cn("text-sm leading-snug text-muted-foreground", b.prediction ? "truncate" : "line-clamp-2")}>{changeLine(b, main)}</p>
           {b.prediction ? (
             <p className="flex items-start gap-1.5 text-sm leading-snug">
               <span className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", TONE[b.verdict.tone])} aria-hidden="true" />
-              <span className="line-clamp-3">{b.verdict.says}</span>
+              <span className="line-clamp-2">{b.verdict.says}</span>
             </p>
           ) : quiet ? (
             <p className="text-xs text-muted-foreground">{b.verdict.says}</p>
-          ) : (
-            <Popover open={writing} onOpenChange={setWriting}>
-              <PopoverTrigger render={<Button size="sm" variant="outline" className="self-start" />}>Write the prediction</PopoverTrigger>
-              <PopoverContent title={`What do you expect from ${b.name}?`} align="start">
-                <div className="p-3">
-                  <Prediction
-                    branch={b}
-                    onSave={(p) =>
-                      api.writePrediction(product, b.id, p).then((r) => {
-                        setWriting(false);
-                        onSaved(r.branches);
-                      })
-                    }
-                  />
-                </div>
-              </PopoverContent>
-            </Popover>
+          ) : null}
+          {!quiet && (
+            <div className="-ml-0.5 flex flex-wrap gap-x-0.5 gap-y-1">
+              {!b.prediction && (
+                <Popover open={writing} onOpenChange={setWriting}>
+                  <PopoverTrigger render={<Button size="sm" variant="outline" className="px-2.5" />}>Write the prediction</PopoverTrigger>
+                  <PopoverContent title={`What do you expect from ${b.name}?`} align="start">
+                    <div className="p-3">
+                      <Prediction
+                        branch={b}
+                        onSave={(p) =>
+                          api.writePrediction(product, b.id, p).then((r) => {
+                            setWriting(false);
+                            onSaved(r.branches);
+                          })
+                        }
+                      />
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              )}
+              <Button size="sm" variant="ghost" className="px-2" aria-label={`${FIND_PEOPLE} on ${b.name}`} onClick={onFind}>
+                {FIND_PEOPLE}
+              </Button>
+            </div>
           )}
           {blocked && blocked.n > 0 && <p className="text-xs text-warning">{`${plural(blocked.n, "draft")} can't go out: ${blocked.why}`}</p>}
           {b.recommend && <p className="mt-auto text-xs text-muted-foreground">{`Tract would ${b.recommend.act}: ${b.recommend.why}`}</p>}
@@ -523,7 +551,13 @@ function Lane({
       )}
 
       {/* The run graph: a box per stage, and between them a band as wide as the people who got through. */}
-      {zoom !== "far" && (
+      {untouched && zoom !== "far" && (
+        <div data-interactive className="absolute flex flex-col justify-center rounded-panel bg-background px-5 shadow-card" style={{ left: STAGES_X, top: (LANE_H - NODE_H) / 2, width: LANE_W - STAGES_X - 12, height: NODE_H }}>
+          <p className="text-base font-medium">Nothing has gone out yet</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">{b.prediction ? "People you find show here, then who was told, who tried it and who paid." : "Write what you expect first. People you find show here, then who was told, who tried it and who paid."}</p>
+        </div>
+      )}
+      {!untouched && zoom !== "far" && (
         <>
           <svg className="pointer-events-none absolute top-0 left-0 overflow-visible" width={LANE_W} height={LANE_H} aria-hidden="true">
             {STAGES.slice(1).map((s, i) => {
@@ -546,7 +580,7 @@ function Lane({
         </>
       )}
 
-      <Chart branch={b} top={top} today={today} x={CHART_X} far={zoom === "far"} />
+      {!untouched && <Chart branch={b} top={top} today={today} x={CHART_X} far={zoom === "far"} />}
     </div>
   );
 }
@@ -652,13 +686,13 @@ function Chart({ branch: b, top, today, x, far }: { branch: Branch; top: number;
   const path = pts.map((p, i) => i ? `H${px(p.on)} V${py(p.n)}` : `M${px(p.on)},${py(p.n)}`).join(" ");
   return (
     <div className="absolute rounded-panel bg-background p-3 shadow-card" style={{ left: x, top: 12, width: CHART_W - 12, height: LANE_H - 24 }} aria-label={`${b.name}: ${b.n}${of !== null ? ` of ${of}` : ""}`} role="img">
-      {!far && <p className="truncate text-sm text-muted-foreground">{of !== null ? `${b.n} of ${of}${b.prediction?.by ? ` by ${b.prediction.by}` : ""}` : b.n ? `${b.n} so far` : "No prediction to draw"}</p>}
-      <svg width={W} height={H} className="mt-1 overflow-visible" aria-hidden="true">
+      {!far && <p className="truncate text-sm text-muted-foreground">{!b.since && !b.n ? "Nothing has gone out yet" : of !== null ? `${b.n} of ${of}${b.prediction?.by ? ` by ${b.prediction.by}` : ""}` : b.n ? `${b.n} so far` : "No prediction to draw"}</p>}
+      {(b.since || b.n > 0) && <svg width={W} height={H} className="mt-1 overflow-visible" aria-hidden="true">
         <line x1={0} x2={W} y1={H} y2={H} className="stroke-border" />
         {of !== null && <line x1={0} x2={W} y1={py(of)} y2={py(of)} className="stroke-muted-foreground" strokeDasharray="3 4" />}
         {(b.series.length > 0 || b.n > 0) && <path d={path} fill="none" className="stroke-foreground" strokeWidth={1.75} />}
         {(b.series.length > 0 || b.n > 0) && <circle cx={px(pts[pts.length - 1]?.on ?? start)} cy={py(b.n)} r={3} className="fill-foreground" />}
-      </svg>
+      </svg>}
     </div>
   );
 }
@@ -730,16 +764,14 @@ function NoteEditor({ initial, onText, onDone }: { initial: string; onText: (t: 
   );
 }
 
-// What a branch bets on, in its lane: the one thing it changes from main (its own buyer, price or
-// promise), or main's promise.
-const changeLine = (b: Branch): string => {
-  // Starting a buyer branch pins every other branch to its own buyers, so a branch's own price or
-  // promise says more about it than its own buyers do.
-  const own = b.main ? [] : b.offer.own;
-  if (own.includes("price") && b.offer.price) return `At ${b.offer.price}`;
-  if (own.includes("promise")) return b.offer.promise;
-  if (own.includes("audiences") && b.offer.audiences[0]) return `For ${b.offer.audiences.map((a) => a.who).join(", ")}`;
-  return b.offer.promise;
+// What a branch changes from main, in its lane: its own price, promise, buyer or offer line where it
+// differs; main's own promise on main.
+const changeLine = (b: Branch, main: Branch | null): string => {
+  if (b.main) return b.offer.promise || "No promise yet";
+  const changed = ownVsMain(b.offer, main?.offer ?? null).map((f) =>
+    f === "price" ? `price to ${b.offer.price || "none"}` : f === "promise" ? `promise to “${b.offer.promise}”` : f === "audiences" ? `buyer${main?.offer.audiences.length ? ` from ${groupsLine(main.offer.audiences)}` : ""}` : "offer line",
+  );
+  return changed.length ? `Changes the ${changed.join(", and the ")}` : "Same offer as main so far";
 };
 
 // A person starts a branch from main: one change (a buyer, a promise or a price) and who to look for,

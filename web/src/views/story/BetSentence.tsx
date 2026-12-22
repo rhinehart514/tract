@@ -182,7 +182,7 @@ export function BetSentence({ product, bet, onSaved }: { product: string; bet: B
         </p>
       )}
       <p className="text-sm text-muted-foreground">
-        On the way, if fewer than <Blank initial={checkN} label="Checkpoint count" hint="how many" invalid={Boolean(checkError) && !/date/.test(checkError ?? "")} onType={(v) => typed("check-n", () => saveCheck("n", v), 800)} onDone={(v) => left("check-n", () => saveCheck("n", v))} /> by{" "}
+        “{read ? "How many" : "How many of what"}” is the number that gets scored. On the way, if fewer than <Blank initial={checkN} label="Checkpoint count" hint="how many" invalid={Boolean(checkError) && !/date/.test(checkError ?? "")} onType={(v) => typed("check-n", () => saveCheck("n", v), 800)} onDone={(v) => left("check-n", () => saveCheck("n", v))} /> by{" "}
         <Blank key={checkBy} initial={checkBy ? dateOf(checkBy, true) : ""} label="Checkpoint date" hint="when" invalid={/date/.test(checkError ?? "")} onType={() => setCheckError(null)} onDone={(v) => saveCheck("by", v)} />, I stop early. <span className="text-xs">(optional)</span>
       </p>
       <div className="text-xs empty:hidden" aria-live="polite">

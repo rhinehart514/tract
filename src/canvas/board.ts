@@ -1,7 +1,7 @@
 // Claude's read on why each card matters, kept in the product's .tract file beside
 // the board it explains.
 
-import type { Brief } from "../core/types.ts";
+import type { Bet, Brief } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { readDoc, updateDoc } from "../truth/files.ts";
 
@@ -11,6 +11,8 @@ export interface Board {
   // A person makes Claude's suggested next step their own.
   adopt(product: string, nodeId: string): Promise<void>;
   briefs(product: string): Promise<Record<string, Brief>>;
+  // The bet of every branch that isn't open, by page id. The open one's is the offer's.
+  bets(product: string): Promise<Record<string, Bet>>;
 }
 
 // `fileOf` finds a product's .tract file.
@@ -36,4 +38,5 @@ export const createBoard = (fileOf: (product: string) => Promise<string>): Board
     });
   },
   briefs: async (product) => Object.fromEntries(Object.entries(readDoc(await fileOf(product)).briefs).map(([id, b]) => [id, { nodeId: id, text: b.text, next: b.next, adopted: b.adopted, agent: b.by, at: b.at }])),
+  bets: async (product) => Object.fromEntries(readDoc(await fileOf(product)).pages.flatMap((p) => (p.bet ? [[p.id, { ...p.bet, test: p.bet.test ?? null }] as const] : []))),
 });

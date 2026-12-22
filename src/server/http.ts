@@ -341,7 +341,12 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     })
     // Undo one of Claude's changes to the board (and any it made after).
     .post("/api/products/:product/history/undo", valid("json", z.object({ at: z.string().max(40) })), async (c) => {
-      await gtm.truth.undo(c.req.param("product"), c.req.valid("json").at);
+      const product = c.req.param("product");
+      const { at } = c.req.valid("json");
+      // A change on a branch that isn't open is undone there; the open one stays open.
+      const [open, on] = [await pageOf(product), (await gtm.truth.histories(product)).find((h) => h.at === at)?.page];
+      if (on && on !== open) await gtm.truth.undoOn(product, on, at);
+      else await gtm.truth.undo(product, at);
       await gtm.observe(c.req.param("product"), "you", { lead: "Undid an agent's change" });
       return c.json(await ws(c.req.param("product")));
     })

@@ -107,7 +107,7 @@ export const runChecks = (i: ChecksInput): GtmChecks => {
   const measured = new Set(Object.keys(i.readings));
   const blind = i.board.nodes.filter((n) => n.status === "live" && (n.kind === "surface" || n.kind === "conversion" || n.kind === "loop") && !measured.has(n.id));
   if (blind.length) {
-    add({ id: "numbers", level: "warn", title: `${blind.length} live card${blind.length === 1 ? " has" : "s have"} no number`, detail: `${blind.slice(0, 3).map((n) => quote(n.label)).join(", ")}. Connect a tool that counts ${blind.length === 1 ? "it" : "them"}.`, card: blind[0]?.id ?? null });
+    add({ id: "numbers", level: "warn", title: `${blind.length} live card${blind.length === 1 ? " has nothing counting it" : "s have nothing counting them"}`, detail: `${blind.slice(0, 3).map((n) => quote(n.label)).join(", ")}. Connect a tool that counts ${blind.length === 1 ? "it" : "them"}.`, card: blind[0]?.id ?? null });
     failedKind("Numbers");
   }
 

@@ -218,11 +218,11 @@ test("a bet nothing has counted can be counted as 0 today, then set to any numbe
   expect(await decisions()).toContain("count");
   await page.reload();
   const bet = await openBet(page);
-  await expect(bet.getByText("Not counted")).toBeVisible();
+  await expect(bet.getByText("Nothing has gone out yet")).toBeVisible();
   // Counting zero is a count: the decision goes, and the chance math has a start.
   await bet.getByRole("button", { name: "It's 0 today" }).click();
   await expect.poll(() => fileHas(/count:\s*\n\s*n: 0/), { timeout: 5000 }).toBe(true);
-  await expect(bet.getByText("Not counted")).toBeHidden();
+  await expect(bet.getByText("Nothing has gone out yet")).toBeHidden();
   await expect(bet.getByText(/^0$/)).toBeVisible();
   expect(await decisions()).not.toContain("count");
   // Any count, typed in.
@@ -441,7 +441,7 @@ test("an agent's run from any harness lands live: the run, the feed, a number th
     // It shows without a reload: the numbers strip flags the drop (41 to 22 is more than chance) and says which change came before it.
     await expect(page.getByRole("region", { name: "Numbers" }).getByText(/down 46%, after Codex's change/)).toBeVisible({ timeout: 8000 });
     await expect(page.getByRole("button", { name: /^Waiting on you and checks:/ })).toBeVisible();
-    await page.getByRole("button", { name: /Activity · 1/ }).click();
+    await page.getByRole("button", { name: /^Activity/ }).click();
     const run = page.getByRole("article", { name: "Run by Codex" });
     await expect(run.getByText("“make agents the front door”")).toBeVisible();
     await expect(run.getByText("Added 2")).toBeVisible();
@@ -566,8 +566,8 @@ test("a change to the product's code an agent proposes waits on the person, who 
 });
 
 test("the board reads at a glance: what's wrong sits on its card, a card says what to do with it, a buyer's route lights up, and G keeps only what blocks the bet", async ({ page }) => {
-  // A check about many cards ("7 live cards have no number") stays off any one card's corner.
-  await expect(page.getByRole("img", { name: /live cards have no number/ })).toHaveCount(0);
+  // A check about many cards ("7 live cards have nothing counting them") stays off any one card's corner.
+  await expect(page.getByRole("img", { name: /live cards have nothing counting them/ })).toHaveCount(0);
   // Pointing at a card floats what it's for; its own links come forward.
   await cardNamed(page, "Agency owners").first().hover();
   const quick = page.getByRole("toolbar", { name: "Quick actions: Agency owners" });

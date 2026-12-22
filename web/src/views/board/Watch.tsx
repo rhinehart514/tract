@@ -15,6 +15,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Switch } from "@/components/ui/switch";
 import { amount, Sparkline } from "@/lib/arch";
 import { unquote } from "@core/claimtext.ts";
+import { isDecision } from "@core/decide.ts";
 import { realDrop } from "@core/noise.ts";
 import { ago } from "@/lib/api";
 import { cn, plural } from "@/lib/utils";
@@ -67,6 +68,7 @@ export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix }: { chec
   return (
     <section aria-label="Checks" className="space-y-2 border-t border-border px-2 pt-2 pb-3">
       <h2 className="flex h-8 items-center px-2 text-xs font-medium text-muted-foreground">Checks</h2>
+      {checks.checks.length > 0 && <p className="px-2 text-xs text-muted-foreground">Things Tract noticed. None of them is a decision, so they aren't in Waiting on you.</p>}
       {checks.checks.length === 0 ? (
         <p className="flex items-center gap-2 px-2 text-sm text-foreground">
           <CircleCheck className="size-4 text-success" aria-hidden="true" /> Everything passes.
@@ -75,7 +77,7 @@ export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix }: { chec
         <ul className="space-y-1" aria-label="What to fix">
           {checks.checks.map((c) => {
             // A check on the bet opens the bet, where it's fixed.
-            const opens = Boolean(c.card || c.asset || c.id.startsWith("bet"));
+            const opens = Boolean(c.card || c.asset || c.id.startsWith("bet") || c.id.startsWith("setup"));
             return (
             <li key={c.id}>
               <div className="flex items-start gap-1 rounded-tile hover:bg-muted">
@@ -550,12 +552,12 @@ export function useNotify(ws: Workspace): () => void {
   const seen = useRef<{ product: string; done: Set<number>; waiting: Set<string> } | null>(null);
   useEffect(() => {
     const done = new Set(ws.requests.filter((r) => r.status === "done" || r.status === "failed").map((r) => r.id));
-    const waiting = new Set(ws.waiting.map((w) => w.id));
+    const waiting = new Set(ws.waiting.filter(isDecision).map((w) => w.id));
     const was = seen.current;
     seen.current = { product: ws.product, done, waiting };
     if (!was || was.product !== ws.product || !document.hidden || typeof Notification === "undefined" || Notification.permission !== "granted") return;
     for (const r of ws.requests) if (done.has(r.id) && !was.done.has(r.id)) new Notification(r.status === "failed" ? "An ask didn't finish" : "Claude finished", { body: r.asked || r.instruction.slice(0, 120), tag: `tract-ask-${r.id}` });
-    const fresh = ws.waiting.filter((w) => !was.waiting.has(w.id));
+    const fresh = ws.waiting.filter((w) => isDecision(w) && !was.waiting.has(w.id));
     if (fresh[0]) new Notification(fresh.length === 1 ? "Waiting on you" : `${fresh.length} things wait on you`, { body: fresh[0].title, tag: `tract-wait-${ws.product}` });
   }, [ws]);
   // Asked once, from a click (browsers only allow it then).

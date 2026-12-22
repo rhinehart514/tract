@@ -149,8 +149,9 @@ const HEADLINE: Partial<Record<PaceVerdict, string>> = { passed: "Passed", over:
 
 // byRef: the count filled in from results that came back by ref, and where it came from.
 // children: the quieter row under the bet (when results were last pulled, and pulling them now).
+// sent: whether anything has gone out on this branch. Until it has, the card says so and offers no call.
 // proposal: what Tract would count the bet by, and from where, until the person accepts it.
-export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters = [], assets = [], byRef = null, proposal = null, children }: { product: string; bet: Bet; gtm: string; onChanged: () => void; onEdit: () => void; counters?: Counter[]; assets?: Asset[]; byRef?: { n: number; says: string; tally: { on: string; n: number }[]; weeks?: { from: string; n: number }[]; currency?: string | null } | null; proposal?: CountProposal | null; children?: React.ReactNode }) {
+export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters = [], assets = [], byRef = null, proposal = null, sent = true, children }: { sent?: boolean; product: string; bet: Bet; gtm: string; onChanged: () => void; onEdit: () => void; counters?: Counter[]; assets?: Asset[]; byRef?: { n: number; says: string; tally: { on: string; n: number }[]; weeks?: { from: string; n: number }[]; currency?: string | null } | null; proposal?: CountProposal | null; children?: React.ReactNode }) {
   // Pace and what moved it read the count filled in from results; saving sends the person's own.
   const bet: Bet = byRef ? { ...typed, tally: byRef.tally.map(({ on, n }) => ({ on, n })) } : typed;
   const [now] = useState(() => Date.now());
@@ -190,11 +191,16 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
   };
   const call = (stage: Stage, reason: string, test = bet.test) => save({ ...typed, stage, test, log: [...bet.log, { on: todayIso(), stage, why: reason, n }] });
   const longer = () => {
-    const from = bet.test?.by && !Number.isNaN(Date.parse(bet.test.by)) ? Date.parse(`${bet.test.by}T12:00:00`) : now;
+    // From its date, or from today when that date is long gone: 14 days that are still to come.
+    const from = bet.test?.by && !Number.isNaN(Date.parse(bet.test.by)) ? Math.max(Date.parse(`${bet.test.by}T12:00:00`), now) : now;
     const by = localDay(from + 14 * DAY);
     call("testing", "Testing 14 more days.", { by, pass: bet.test?.pass ?? "" });
   };
-  const options: { id: string; label: string; sub: string; key: string; run: () => void }[] = dead
+  // Nothing sent and nothing counted: there's no result to call yet, so the card offers no call.
+  const fresh = !dead && !sent && n === 0 && pace?.verdict !== "over" && checkpoint?.state !== "missed";
+  const options: { id: string; label: string; sub: string; key: string; run: () => void }[] = fresh
+    ? []
+    : dead
     ? [{ id: "back", label: "Bring it back", sub: "Test it again from today", key: "B", run: () => call("testing", "Brought back.") }]
     : [
         { id: "scale", label: "Keep and scale", sub: "Make this the branch you push", key: "K", run: () => call("scaling", "Passed the test.") },
@@ -203,7 +209,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
       ];
   // The test is over short of its number: the stop rule says kill, so that's the one to press.
   const fellShort = (pace?.verdict === "over" && of !== null && n < of) || checkpoint?.state === "missed";
-  if (!dead && fellShort) options.unshift(...options.splice(2, 1));
+  if (!dead && !fresh && fellShort) options.unshift(...options.splice(2, 1));
   // A call is due when the test has ended or passed, or a checkpoint says stop.
   const due = !dead && (pace?.verdict === "over" || pace?.verdict === "passed" || checkpoint?.state === "missed");
   // The keys on the rows work while the bet card has focus (B on the board brings it there), so
@@ -224,7 +230,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
   const status = pace ? (odds ? detail : pace.verdict === "unknown" || pace.verdict === "over" || pace.verdict === "early" || pace.amount || pace.daysLeft === 0 ? paceWords(pace) : detail) : null;
   // A bet that counts itself (Tract's own results, a granted tool) stands at 0 instead.
   const self = countsItself(proposal, typed.binding);
-  const sourceWords = auto ? `Counting ${auto.label.toLowerCase()} from ${auto.source}, live` : byRef ? byRef.says : bet.count?.on ? `You counted it ${monthDay(bet.count.on)}` : self ? "Counting itself. Nothing has come back yet" : proposal && !bet.binding ? "Or by hand:" : "Nothing counts it yet";
+  const sourceWords = auto ? `Counting ${auto.label.toLowerCase()} from ${auto.source}, live` : byRef ? byRef.says : bet.count?.on ? `You counted it ${monthDay(bet.count.on)}` : self ? "Counting itself. Nothing has come back yet" : proposal && !bet.binding ? "Or by hand:" : "Count it by hand:";
   const stop = bet.test?.pass ? `Stop if fewer than ${bet.test.pass}${bet.test.by ? ` by ${monthDay(bet.test.by)}` : ""}.` : "No stop rule yet. Write one.";
   // Nothing has ever counted it: no number to lead with, no line to draw, no chance to give.
   const never = !dead && !auto && !byRef && !bet.count && !bet.tally?.length && !self;
@@ -255,14 +261,13 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
         <div className="space-y-1">
           <div className="flex items-end gap-3" aria-label={pace ? paceWords(pace) : undefined} role={pace ? "group" : undefined}>
             {never ? (
-              <p className="min-w-0 flex-1 text-base font-medium text-foreground">Not counted</p>
+              <p className="min-w-0 flex-1 text-base font-medium text-foreground">{sent ? "Nothing counted yet" : "Nothing has gone out yet"}</p>
             ) : (
               <p className="min-w-0 flex-1 leading-none">
                 <span className={cn("text-2xl font-medium tracking-tight tabular-nums", dead ? "text-destructive" : "text-foreground")}>{byRef?.currency ? moneyWords(byRef.currency, n) : amount ? n.toLocaleString() : n}</span>
                 <span className="ml-1.5 text-sm text-muted-foreground tabular-nums">{of ? `of ${byRef?.currency ? moneyWords(byRef.currency, of) : of}${weekly ? " a week" : ""}` : weekly ? "a week" : "so far"}</span>
               </p>
             )}
-            {never && <p className="pb-0.5 text-sm text-muted-foreground">Too early</p>}
             {!never && (odds || verdictWord) && (
               <p className="pb-0.5 text-right leading-tight">
                 {odds && <span className="block text-sm font-medium text-foreground tabular-nums">{odds}</span>}
@@ -381,9 +386,9 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
           </figure>
         )}
 
-        {(status || checkpoint) && (
+        {((status && !never) || checkpoint) && (
           <div className="space-y-1">
-            {status && (
+            {status && !never && (
               <p role="status" className={cn("text-xs leading-relaxed", odds ? "text-muted-foreground" : paceTone(pace?.verdict))}>
                 {status}
               </p>
@@ -437,7 +442,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
               </button>
             ))}
           </div>
-        ) : (
+        ) : fresh ? null : (
           <div role="group" aria-label="Your call" className="-mx-2 flex flex-wrap items-center justify-between gap-y-1 text-xs">
             {options.map((o) => (
               <button key={o.id} type="button" disabled={busy} onClick={o.run} aria-keyshortcuts={o.key} className="flex h-7 items-center gap-1.5 rounded-full px-2 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection disabled:opacity-45">

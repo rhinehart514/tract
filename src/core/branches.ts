@@ -107,7 +107,8 @@ export interface Branch {
   mergeable: boolean;
   // Prediction against what happened, in one plain line, and how it reads.
   verdict: { says: string; tone: "early" | "ahead" | "behind" | "none" | "done"; directional: boolean };
-  // What Tract would do, never done for the person: keep going, kill it, or merge it.
+  // What Tract would do, never done for the person: keep going, kill it, or merge it. Keep and kill are
+  // about a test still running: once the person has called it (scaling, holding), only a merge is left.
   recommend: { act: "keep" | "kill" | "merge"; why: string } | null;
   merged: { on: string; why: string; by?: string } | null;
 }
@@ -211,7 +212,7 @@ export const branchesOf = (input: BranchInput): Branch[] => {
     const recommend = ((): Branch["recommend"] => {
       if (isMain || status === "merged" || status === "killed") return null;
       if (mergeable) return { act: "merge", why: `${Math.max(paidHere, results.payment ?? 0)} paid through it. Merge folds its buyer, promise and price into main.` };
-      if (verdict.tone === "behind") {
+      if (verdict.tone === "behind" && bet?.stage === "testing") {
         // A big gap is a kill; a small one on a small sample is keep and reach more people.
         const gap = prediction?.of ? n / prediction.of : 0;
         return gap < 0.34 ? { act: "kill", why: "A big gap. Killing it frees its sends for another branch." } : { act: "keep", why: "Close enough to keep going: reach more people." };
@@ -331,17 +332,27 @@ export const laneOrder = (branches: Branch[]): Branch[] => {
 
 // What each branch needs from you, in the order it matters: a merge or kill Tract would make, drafts
 // that can't go out, a prediction to write, then when the next one gets judged. The Inbox in the rail
-// holds every item; this is the same work read lane by lane. For the branches view.
+// holds every item; this is the same work read lane by lane. For an agent's get_branches.
 export type BranchDecision = { id: string; text: string; tone: "act" | "warn" | "wait" };
+// What stands on each branch that nobody has to decide: drafts that can't go out, and a prediction
+// still being judged. The app shows these under the decisions, which it reads from what waits on you.
+export const branchNotes = (lanes: Branch[], blocked: Record<string, { n: number; why: string }>, mainId: string | null): BranchDecision[] => {
+  const running = lanes.filter((b) => b.status !== "killed" && b.status !== "merged");
+  return [
+    ...running.flatMap((b): BranchDecision[] => {
+      const stuck = blocked[b.id] ?? (b.main && mainId ? blocked[mainId] : undefined);
+      return stuck?.n ? [{ id: b.id, text: `${stuck.n} draft${stuck.n === 1 ? "" : "s"} on ${b.name} can't go out`, tone: "warn" }] : [];
+    }),
+    ...running.flatMap((b): BranchDecision[] => (b.prediction && b.verdict.tone === "early" && b.since ? [{ id: b.id, text: `${b.name}: ${b.verdict.says.replace(/\.$/, "")}`, tone: "wait" }] : [])),
+  ];
+};
 export const branchDecisions = (lanes: Branch[], blocked: Record<string, { n: number; why: string }>, mainId: string | null): BranchDecision[] => {
-  const out: (BranchDecision & { rank: number })[] = [];
-  for (const b of lanes) {
-    if (b.status === "killed" || b.status === "merged") continue;
-    if (b.recommend) out.push({ id: b.id, text: `Tract would ${b.recommend.act} ${b.name}`, tone: "act", rank: 0 });
-    const stuck = blocked[b.id] ?? (b.main && mainId ? blocked[mainId] : undefined);
-    if (stuck?.n) out.push({ id: b.id, text: `${stuck.n} draft${stuck.n === 1 ? "" : "s"} on ${b.name} can't go out`, tone: "warn", rank: 1 });
-    if (!b.prediction && !b.main) out.push({ id: b.id, text: `Write what you expect from ${b.name}`, tone: "warn", rank: 2 });
-    else if (b.prediction && b.verdict.tone === "early" && b.since) out.push({ id: b.id, text: `${b.name}: ${b.verdict.says.replace(/\.$/, "")}`, tone: "wait", rank: 3 });
-  }
-  return out.sort((a, b) => a.rank - b.rank).map(({ id, text, tone }) => ({ id, text, tone }));
+  const running = lanes.filter((b) => b.status !== "killed" && b.status !== "merged");
+  const notes = branchNotes(lanes, blocked, mainId);
+  return [
+    ...running.flatMap((b): BranchDecision[] => (b.recommend ? [{ id: b.id, text: `Tract would ${b.recommend.act} ${b.name}`, tone: "act" }] : [])),
+    ...notes.filter((n) => n.tone === "warn"),
+    ...running.flatMap((b): BranchDecision[] => (!b.prediction && !b.main ? [{ id: b.id, text: `Write what you expect from ${b.name}`, tone: "warn" }] : [])),
+    ...notes.filter((n) => n.tone === "wait"),
+  ];
 };

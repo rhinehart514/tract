@@ -9,7 +9,7 @@ import { oddsWords } from "@core/chance.ts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileX, Plus, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
-import { flatDecisions, type Decision } from "@core/decide.ts";
+import { flatDecisions, isDecision, type Decision } from "@core/decide.ts";
 import type { PortfolioRow, ProductSummary } from "@core/types.ts";
 import { perOf, startOf, targetOf } from "@core/bet.ts";
 import { BetLine, daysTo } from "@/components/patterns/Bet";
@@ -40,7 +40,8 @@ const chanceOf = (r: PortfolioRow): string => {
   if (b.stage === "killed") return "Killed";
   if (b.stage === "scaling") return "Scaling";
   if (b.stage === "holding") return "Holding";
-  if (r.uncounted) return "Too early";
+  // Its line already says nothing has counted it: said once, not twice.
+  if (r.uncounted) return "";
   if (!r.pace) return "Too early";
   if (r.pace.verdict === "passed") return "Passed";
   if (r.pace.verdict === "over") return "Ended";
@@ -79,7 +80,7 @@ function TowardTarget({ r }: { r: PortfolioRow }) {
         <BetLine tally={b.tally ?? []} n={n} of={of} start={startOf(b)} by={b.test.by} height={24} />
       )}
       <p className="text-xs text-muted-foreground tabular-nums">
-        {n === null ? "Not counted" : `${n.toLocaleString()} of ${of.toLocaleString()}${perOf({ pass: b.test?.pass, primary: b.primary, binding: b.binding }).per ? " a week" : ""}`} · {endsWords(r)}
+        {n === null ? "Nothing counted yet" : `${n.toLocaleString()} of ${of.toLocaleString()}${perOf({ pass: b.test?.pass, primary: b.primary, binding: b.binding }).per ? " a week" : ""}`} · {endsWords(r)}
       </p>
     </div>
   );
@@ -89,12 +90,14 @@ function TowardTarget({ r }: { r: PortfolioRow }) {
 // never reads as a fine one.
 function Measured({ m }: { m: PortfolioRow["measured"] }) {
   if (!m?.of) return <p className="text-muted-foreground">No board yet</p>;
+  // An empty bar and a "none of 22" say less than the words do.
+  if (!m.n) return <p className="text-muted-foreground">Nothing measured yet</p>;
   return (
     <div className="space-y-1.5">
       <span className="block h-1 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
         <span className="block h-full rounded-full bg-foreground/70" style={{ width: `${(m.n / m.of) * 100}%` }} />
       </span>
-      <p className={cn("text-xs tabular-nums", m.n ? "text-foreground" : "text-muted-foreground")}>{m.n ? `${m.n} of ${m.of} steps` : `None of ${m.of} steps`}</p>
+      <p className="text-xs text-foreground tabular-nums">{`${m.n} of ${m.of} cards`}</p>
     </div>
   );
 }
@@ -120,11 +123,14 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
 
   // A decision held for its Undo leaves the list (and the count) at once, like in the product's Inbox.
   const held = useHeld();
-  const decisions = (query.data?.decisions ?? []).flatMap((d): Decision[] => {
+  const listed = (query.data?.decisions ?? []).flatMap((d): Decision[] => {
     if (!d.group) return isHeld(held, d.product, d.id) ? [] : [d];
     const group = d.group.filter((m) => !isHeld(held, m.product, m.id));
     return group.length ? [{ ...d, group }] : [];
   });
+  // Setup is a chore, not a decision: it has its own short list under them and no count.
+  const decisions = listed.filter(isDecision);
+  const chores = listed.filter((d) => !isDecision(d));
   // Every decision, groups opened: the count, and the table's order.
   const flat = flatDecisions(decisions);
   // Products in the order of their first decision, so the table reads like the list above it.
@@ -133,7 +139,9 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
     return i < 0 ? flat.length : i;
   };
   const rows = [...(query.data?.products ?? [])].sort((a, b) => firstAt(a.product) - firstAt(b.product));
-  const shown = all ? decisions : decisions.slice(0, wide ? SHOWN_WIDE : SHOWN_PHONE);
+  const first = all ? decisions : decisions.slice(0, wide ? SHOWN_WIDE : SHOWN_PHONE);
+  // What J and K walk: the decisions shown, then setup.
+  const shown = [...first, ...chores];
   const cursor = Math.min(at, Math.max(shown.length - 1, 0));
   // Products Tract can't read (file gone or broken) aren't in the table's numbers; they still get a row.
   const broken = summaries.filter((p) => p.problem);
@@ -264,7 +272,119 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
       </div>
     );
 
-  const more = decisions.length - shown.length;
+  const more = decisions.length - first.length;
+  const LIST = wide ? "divide-y divide-border overflow-hidden rounded-panel bg-background ring-1 ring-border" : "space-y-3";
+  // One thing to do: a decision or a setup step, with its one action.
+  const row = (d: Decision, i: number) => {
+    const main = d.group ? null : mainOf(d, d.product, betOf(d.product), noAgent);
+    const on = i === cursor;
+    const isOpen = opened.has(d.id);
+    const label = d.group ? (d.batch ? (chosen(d).length === new Set(d.group.map((m) => m.product)).size ? "Set it up for all" : `Set it up for ${plural(chosen(d).length, "product")}`) : isOpen ? "Hide them" : `Show the ${d.group.length}`) : (main?.label ?? "Open");
+    const button = (
+      <Button
+        size={wide ? "sm" : "default"}
+        variant={on ? "default" : "secondary"}
+        disabled={busy === d.id || (d.batch !== undefined && chosen(d).length === 0)}
+        className={wide ? "shrink-0" : "w-full"}
+        onClick={() => {
+          setAt(i);
+          act(d);
+        }}
+      >
+        {label}
+        {wide && on && (
+          <kbd aria-hidden="true" className="font-sans text-xs opacity-60">
+            ↵
+          </kbd>
+        )}
+      </Button>
+    );
+    // What's inside a group: each product's decision, with its own action, or a tick to leave it
+    // out of the group's one step.
+    // A one-step group: only which products, each with a tick, side by side.
+    const inside = d.group && isOpen && d.batch ? (
+      <ul aria-label={`Which products: ${d.title}`} className={cn("flex flex-wrap gap-x-5 gap-y-2", wide ? "col-span-3 -mx-5 -mb-3.5 mt-1 border-t border-border bg-surface px-5 py-3" : "rounded-tile p-3 ring-1 ring-border")}>
+        {[...new Map(d.group.map((m) => [m.product, m.name])).entries()].map(([product, name]) => {
+          const key = `${d.id}/${product}`;
+          return (
+            <li key={product}>
+              <label className="flex items-center gap-2 text-sm text-foreground">
+                <input type="checkbox" checked={!leftOut.has(key)} onChange={() => setLeftOut((s) => (s.has(key) ? new Set([...s].filter((x) => x !== key)) : new Set([...s, key])))} className="size-4 accent-foreground" />
+                {name}
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+    ) : d.group && isOpen ? (
+      <ul aria-label={`Inside: ${d.title}`} className={cn("divide-y divide-border", wide ? "col-span-3 -mx-5 -mb-3.5 mt-1 border-t border-border bg-surface" : "rounded-tile ring-1 ring-border")}>
+        {d.group.map((m) => {
+          const mm = mainOf(m, m.product, betOf(m.product), noAgent);
+          const key = `${d.id}/${m.product}`;
+          return (
+            <li key={`${m.product}/${m.id}`} className={cn("flex items-center gap-3 py-2.5", wide ? "px-5" : "px-3")}>
+              {d.batch ? (
+                <input type="checkbox" aria-label={`Include ${m.name}`} checked={!leftOut.has(key)} onChange={() => setLeftOut((s) => (s.has(key) ? new Set([...s].filter((x) => x !== key)) : new Set([...s, key])))} className="size-4 accent-foreground" />
+              ) : null}
+              <button type="button" onClick={() => onOpen(m.product)} className="w-40 shrink-0 truncate text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
+                {m.name}
+              </button>
+              <p className={cn("min-w-0 flex-1 text-sm text-foreground", !vouches(m) && "truncate")}>{vouches(m) ? fullOf(m) : shortOf(m, betOf(m.product))}</p>
+              {!d.batch && (
+                <Button size="sm" variant="ghost" disabled={busy === key} onClick={() => (mm?.run ? (mm.hold ? holdDecision(m.product, m.id, saidOf(mm.label), mm.run, refresh, (e) => setError(e.message)) : run(key, mm.run)) : onOpen(m.product, m.id))}>
+                  {mm?.label ?? "Open"}
+                </Button>
+              )}
+              {/* Sorting a find costs nothing; writing a reply runs Claude. Both stay one by one. */}
+              {m.kind === "find" && (m.ref?.signal !== undefined || m.ref?.signals) && (
+                <Button size="sm" variant="ghost" disabled={busy === key} onClick={() => holdDecision(m.product, m.id, saidOf("Not for us"), () => api.dismiss(m.ref?.signals ?? [m.ref?.signal ?? 0], "Not for us"), refresh, (e) => setError(e.message))}>
+                  Not for us
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    ) : null;
+    const showInside = d.batch ? (
+      <button type="button" onClick={() => toggle(d.id)} className="text-sm text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:underline">
+        {isOpen ? "Hide the list" : "Choose which"}
+      </button>
+    ) : null;
+    return wide ? (
+      <li key={`${d.product}/${d.id}`} data-decision={i} aria-current={on ? "true" : undefined} onMouseEnter={() => setAt(i)} className={cn("grid grid-cols-[9rem_minmax(0,1fr)_auto] items-center gap-4 px-5 py-3.5 transition-colors duration-150", on && "bg-selection/5")}>
+        {d.group ? (
+          <span className="truncate text-sm text-muted-foreground tabular-nums">{d.name}</span>
+        ) : (
+          <button type="button" onClick={() => onOpen(d.product)} className="truncate text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
+            {d.name}
+          </button>
+        )}
+        <div className="min-w-0">
+          <p className="truncate text-base font-medium text-foreground">{titleOf(d)}</p>
+          {!d.group && vouches(d) && <p className="text-sm text-muted-foreground">{fullOf(d)}</p>}
+          {showInside}
+        </div>
+        {button}
+        {inside}
+      </li>
+    ) : (
+      <li key={`${d.product}/${d.id}`} data-decision={i} aria-current={on ? "true" : undefined} className={cn("space-y-3 rounded-panel bg-background p-4 ring-1", on ? "ring-2 ring-selection" : "ring-border")}>
+        <div className="flex items-baseline gap-2 text-xs text-muted-foreground">
+          <button type="button" onClick={() => (d.group ? toggle(d.id) : onOpen(d.product))} className="min-w-0 flex-1 truncate text-left outline-none focus-visible:underline">
+            {d.name}
+          </button>
+        </div>
+        <div className="space-y-1">
+          <p className="text-base font-medium break-words text-foreground">{titleOf(d)}</p>
+          {!d.group && vouches(d) && <p className="text-sm text-muted-foreground">{fullOf(d)}</p>}
+          {showInside}
+        </div>
+        {inside}
+        {button}
+      </li>
+    );
+  };
   const decisionList = (
     <section aria-labelledby="decide-title" className="space-y-4">
       {wide && (
@@ -282,123 +402,22 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
         </h2>
       )}
       {count > 0 && (
-        <ol aria-label="Decisions, first things first" className={wide ? "divide-y divide-border overflow-hidden rounded-panel bg-background ring-1 ring-border" : "space-y-3"}>
-          {shown.map((d, i) => {
-            const main = d.group ? null : mainOf(d, d.product, betOf(d.product), noAgent);
-            const on = i === cursor;
-            const isOpen = opened.has(d.id);
-            const label = d.group ? (d.batch ? (chosen(d).length === new Set(d.group.map((m) => m.product)).size ? "Set it up for all" : `Set it up for ${plural(chosen(d).length, "product")}`) : isOpen ? "Hide them" : `Show the ${d.group.length}`) : (main?.label ?? "Open");
-            const button = (
-              <Button
-                size={wide ? "sm" : "default"}
-                variant={on ? "default" : "secondary"}
-                disabled={busy === d.id || (d.batch !== undefined && chosen(d).length === 0)}
-                className={wide ? "shrink-0" : "w-full"}
-                onClick={() => {
-                  setAt(i);
-                  act(d);
-                }}
-              >
-                {label}
-                {wide && on && (
-                  <kbd aria-hidden="true" className="font-sans text-xs opacity-60">
-                    ↵
-                  </kbd>
-                )}
-              </Button>
-            );
-            // What's inside a group: each product's decision, with its own action, or a tick to leave it
-            // out of the group's one step.
-            // A one-step group: only which products, each with a tick, side by side.
-            const inside = d.group && isOpen && d.batch ? (
-              <ul aria-label={`Which products: ${d.title}`} className={cn("flex flex-wrap gap-x-5 gap-y-2", wide ? "col-span-3 -mx-5 -mb-3.5 mt-1 border-t border-border bg-surface px-5 py-3" : "rounded-tile p-3 ring-1 ring-border")}>
-                {[...new Map(d.group.map((m) => [m.product, m.name])).entries()].map(([product, name]) => {
-                  const key = `${d.id}/${product}`;
-                  return (
-                    <li key={product}>
-                      <label className="flex items-center gap-2 text-sm text-foreground">
-                        <input type="checkbox" checked={!leftOut.has(key)} onChange={() => setLeftOut((s) => (s.has(key) ? new Set([...s].filter((x) => x !== key)) : new Set([...s, key])))} className="size-4 accent-foreground" />
-                        {name}
-                      </label>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : d.group && isOpen ? (
-              <ul aria-label={`Inside: ${d.title}`} className={cn("divide-y divide-border", wide ? "col-span-3 -mx-5 -mb-3.5 mt-1 border-t border-border bg-surface" : "rounded-tile ring-1 ring-border")}>
-                {d.group.map((m) => {
-                  const mm = mainOf(m, m.product, betOf(m.product), noAgent);
-                  const key = `${d.id}/${m.product}`;
-                  return (
-                    <li key={`${m.product}/${m.id}`} className={cn("flex items-center gap-3 py-2.5", wide ? "px-5" : "px-3")}>
-                      {d.batch ? (
-                        <input type="checkbox" aria-label={`Include ${m.name}`} checked={!leftOut.has(key)} onChange={() => setLeftOut((s) => (s.has(key) ? new Set([...s].filter((x) => x !== key)) : new Set([...s, key])))} className="size-4 accent-foreground" />
-                      ) : null}
-                      <button type="button" onClick={() => onOpen(m.product)} className="w-40 shrink-0 truncate text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
-                        {m.name}
-                      </button>
-                      <p className={cn("min-w-0 flex-1 text-sm text-foreground", !vouches(m) && "truncate")}>{vouches(m) ? fullOf(m) : shortOf(m, betOf(m.product))}</p>
-                      {!d.batch && (
-                        <Button size="sm" variant="ghost" disabled={busy === key} onClick={() => (mm?.run ? (mm.hold ? holdDecision(m.product, m.id, saidOf(mm.label), mm.run, refresh, (e) => setError(e.message)) : run(key, mm.run)) : onOpen(m.product, m.id))}>
-                          {mm?.label ?? "Open"}
-                        </Button>
-                      )}
-                      {/* Sorting a find costs nothing; writing a reply runs Claude. Both stay one by one. */}
-                      {m.kind === "find" && (m.ref?.signal !== undefined || m.ref?.signals) && (
-                        <Button size="sm" variant="ghost" disabled={busy === key} onClick={() => holdDecision(m.product, m.id, saidOf("Not for us"), () => api.dismiss(m.ref?.signals ?? [m.ref?.signal ?? 0], "Not for us"), refresh, (e) => setError(e.message))}>
-                          Not for us
-                        </Button>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : null;
-            const showInside = d.batch ? (
-              <button type="button" onClick={() => toggle(d.id)} className="text-sm text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:underline">
-                {isOpen ? "Hide the list" : "Choose which"}
-              </button>
-            ) : null;
-            return wide ? (
-              <li key={`${d.product}/${d.id}`} data-decision={i} aria-current={on ? "true" : undefined} onMouseEnter={() => setAt(i)} className={cn("grid grid-cols-[9rem_minmax(0,1fr)_auto] items-center gap-4 px-5 py-3.5 transition-colors duration-150", on && "bg-selection/5")}>
-                {d.group ? (
-                  <span className="truncate text-sm text-muted-foreground tabular-nums">{d.name}</span>
-                ) : (
-                  <button type="button" onClick={() => onOpen(d.product)} className="truncate text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
-                    {d.name}
-                  </button>
-                )}
-                <div className="min-w-0">
-                  <p className="truncate text-base font-medium text-foreground">{titleOf(d)}</p>
-                  {!d.group && vouches(d) && <p className="text-sm text-muted-foreground">{fullOf(d)}</p>}
-                  {showInside}
-                </div>
-                {button}
-                {inside}
-              </li>
-            ) : (
-              <li key={`${d.product}/${d.id}`} data-decision={i} aria-current={on ? "true" : undefined} className={cn("space-y-3 rounded-panel bg-background p-4 ring-1", on ? "ring-2 ring-selection" : "ring-border")}>
-                <div className="flex items-baseline gap-2 text-xs text-muted-foreground">
-                  <button type="button" onClick={() => (d.group ? toggle(d.id) : onOpen(d.product))} className="min-w-0 flex-1 truncate text-left outline-none focus-visible:underline">
-                    {d.name}
-                  </button>
-                </div>
-                <div className="space-y-1">
-                  <p className="text-base font-medium break-words text-foreground">{titleOf(d)}</p>
-                  {!d.group && vouches(d) && <p className="text-sm text-muted-foreground">{fullOf(d)}</p>}
-                  {showInside}
-                </div>
-                {inside}
-                {button}
-              </li>
-            );
-          })}
+        <ol aria-label="Decisions, first things first" className={LIST}>
+          {first.map((d, i) => row(d, i))}
         </ol>
       )}
       {(more > 0 || all) && decisions.length > (wide ? SHOWN_WIDE : SHOWN_PHONE) && (
         <button type="button" onClick={() => setAll((x) => !x)} className="px-1 text-sm font-medium text-foreground tabular-nums outline-none hover:underline focus-visible:underline">
           {all ? "Show fewer" : `Show ${more} more`}
         </button>
+      )}
+      {chores.length > 0 && (
+        <div className="space-y-2 pt-2">
+          <h3 className={wide ? "px-1 text-base font-medium text-foreground" : "px-1 text-sm text-muted-foreground"}>Setup</h3>
+          <ol aria-label="Setup" className={LIST}>
+            {chores.map((d, i) => row(d, first.length + i))}
+          </ol>
+        </div>
       )}
       {error && (
         <p role="alert" className="text-sm text-destructive">
@@ -444,7 +463,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
                     </td>
                     <td className="w-64 px-3 py-4">
                       <TowardTarget r={r} />
-                      <p className="pt-1 text-xs text-foreground">{chanceOf(r)}</p>
+                      {chanceOf(r) && <p className="pt-1 text-xs text-foreground">{chanceOf(r)}</p>}
                     </td>
                   </>
                 ) : (
@@ -489,7 +508,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
               {waitingIn(r.product) > 0 && <span className="block text-xs text-muted-foreground tabular-nums">{waitingIn(r.product)} waiting on you</span>}
               <span className="block truncate text-sm text-muted-foreground">{r.bet?.test?.pass ? `${r.bet.test.pass}${r.bet.test.by ? ` by ${monthDay(r.bet.test.by)}` : ""}` : r.bet?.says || "No prediction yet"}</span>
             </span>
-            <span className="shrink-0 text-sm text-foreground">{chanceOf(r)}</span>
+            <span className="shrink-0 text-sm text-foreground">{chanceOf(r) || "Nothing counted yet"}</span>
           </button>
           {r.people && (
             <button type="button" onClick={() => setPeople({ product: r.product, name: r.name })} className="-mt-2 block w-full px-4 pb-3 text-left text-xs text-muted-foreground tabular-nums outline-none hover:text-foreground focus-visible:bg-muted">

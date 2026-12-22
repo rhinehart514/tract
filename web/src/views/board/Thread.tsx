@@ -15,7 +15,7 @@ import { ConnectAgent } from "@/components/patterns/ConnectAgent";
 import { ago, api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { costOf } from "../AgentThread";
-import { DRAFT_BOARD } from "../story/plain";
+import { DRAFT_BOARD, FIND_PEOPLE } from "../story/plain";
 import { AREA_BG } from "../story/StoryCard";
 import { areaOf } from "@core/shapes.ts";
 
@@ -32,6 +32,8 @@ export interface Sending {
   on: string[];
   // The newest request when it was sent: the one filed for it comes after.
   after: number;
+  // The request it was filed as, once the server has it.
+  filed?: number;
 }
 
 // A line the app wrote itself: a board command it did ("Showing the board as a Flow").
@@ -386,7 +388,7 @@ export function Thread({
                 {cancel(r)}
               </p>
             ) : (
-              <ConnectAgent about={r.selection.length === 1 ? labels(r.selection)[0] : undefined} onCancel={() => void api.cancelRequest(r.id).then(onChanged)} />
+              <ConnectAgent people={r.asked === FIND_PEOPLE} about={r.selection.length === 1 ? labels(r.selection)[0] : undefined} onCancel={() => void api.cancelRequest(r.id).then(onChanged)} />
             ))}
           {live && (
             <>

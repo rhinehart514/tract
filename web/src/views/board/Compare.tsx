@@ -14,7 +14,7 @@ import { isAmount, paceDetail, paceOf, paceWords } from "@core/bet.ts";
 import { oddsWords, sameDates } from "@core/chance.ts";
 import { BetLine, daysTo, dueWords, paceTone } from "@/components/patterns/Bet";
 import { Button } from "@/components/ui/button";
-import { cn, plural } from "@/lib/utils";
+import { cn, monthDay, plural } from "@/lib/utils";
 
 const STAGE: Record<string, string> = { testing: "Testing", holding: "Holding", scaling: "Scaling", killed: "Killed" };
 
@@ -172,7 +172,7 @@ export function Compare({
 }
 
 // Who it sells to, short: two groups by name, then how many more.
-const groupsLine = (groups: { who: string }[]): string => {
+export const groupsLine = (groups: { who: string }[]): string => {
   const names = groups.map((g) => (g.who.length > 40 ? `${g.who.slice(0, 39).trim()}…` : g.who));
   return names.length > 2 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(", ");
 };
@@ -367,7 +367,7 @@ function Quotes({ branch: b }: { branch: Branch }) {
 }
 
 // A branch with no prediction gets one to start from: a number, of whom, by a date. It's the
-// person's to keep or change; nothing is written until they press Use it.
+// person's to keep or change; nothing is written until they press Save.
 export function Prediction({ branch: b, onSave }: { branch: Branch; onSave: (p: { says: string; test: { by: string; pass: string } }) => Promise<void> }) {
   const [now] = useState(() => new Date());
   const start = suggestPrediction(b.offer, now);
@@ -391,19 +391,28 @@ export function Prediction({ branch: b, onSave }: { branch: Branch; onSave: (p: 
     >
       <p className="text-xs text-muted-foreground">No prediction yet. Write what you expect before anything goes out.</p>
       {editing ? (
-        <div className="space-y-1.5">
-          <Input aria-label="What you expect" value={says} maxLength={200} placeholder="6 of 20 reply, 2 pay" onChange={(e) => setSays(e.target.value)} />
+        <div className="space-y-2">
+          {/* The one field that decides it leads, with its date; the sentence is for whoever reads it later. */}
           <div className="flex gap-1.5">
-            <Input aria-label="What counts as passing" value={pass} maxLength={200} placeholder="2 paying customers" onChange={(e) => setPass(e.target.value)} />
-            <Input aria-label="By" type="date" value={by} className="w-36 shrink-0" onChange={(e) => setBy(e.target.value)} />
+            <label className="min-w-0 flex-1 space-y-1">
+              <span className="block text-xs font-medium text-foreground">The number that gets scored</span>
+              <Input value={pass} maxLength={200} placeholder="2 paying customers" onChange={(e) => setPass(e.target.value)} />
+            </label>
+            <label className="w-36 shrink-0 space-y-1">
+              <span className="block text-xs text-muted-foreground">By</span>
+              <Input type="date" value={by} onChange={(e) => setBy(e.target.value)} />
+            </label>
           </div>
+          <label className="block space-y-1">
+            <span className="block text-xs text-muted-foreground">In a sentence (not scored)</span>
+            <Input value={says} maxLength={200} placeholder="6 of 20 reply, 2 pay" onChange={(e) => setSays(e.target.value)} />
+          </label>
+          {pass.trim() && !/\d/.test(pass) && <p className="text-xs text-muted-foreground">Put a number in it, like “2 paying customers”, or there's nothing to score.</p>}
         </div>
       ) : (
         <p className="text-sm leading-snug">
-          {says}
-          <span className="block text-xs text-muted-foreground">
-            {pass} by {by}
-          </span>
+          {pass} by {monthDay(by)}
+          <span className="block text-xs text-muted-foreground">Scored on that number. {says}</span>
         </p>
       )}
       {error && (
@@ -413,7 +422,7 @@ export function Prediction({ branch: b, onSave }: { branch: Branch; onSave: (p: 
       )}
       <div className="flex gap-1.5">
         <Button size="sm" variant="outline" type="submit" disabled={!says.trim() || !pass.trim() || !by}>
-          Save the prediction
+          Save
         </Button>
         {!editing && (
           <Button size="sm" variant="ghost" type="button" onClick={() => setEditing(true)}>
