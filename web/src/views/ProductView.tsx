@@ -1054,7 +1054,7 @@ export function ProductView({
   // Ask Claude for people on a branch: the buyer card it looks for, on the branch's own board. The
   // branch opens first, so the ask, and how to connect an agent when none is, sit beside its cards.
   const findPeople = (branch: string, card: string | null) => askOnBranch(branch, card, (n) => powersFor(n).execute);
-  const draftFirst = (branch: string, card: string | null) => askOnBranch(branch, card, () => ({ ask: draftFirstAsk(branch), label: DRAFT_FIRST }));
+  const draftFirst = (branch: string, card: string | null) => askOnBranch(branch, card, (n) => ({ ask: draftFirstAsk(branch, n.id), label: DRAFT_FIRST }));
   const askOnBranch = async (branch: string, card: string | null, what: (n: ArchNode) => { ask: string; label: string }) => {
     try {
       const on = branch === ws.page ? ws : await api.openPage(ws.product, branch);

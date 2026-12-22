@@ -45,7 +45,8 @@ export const copyByBranch = (checks: Pick<GtmCheck, "level" | "asset" | "detail"
     const sentOn = a.delivered?.on ?? (a.published?.hash === a.hash ? a.published.on : null) ?? null;
     const gone = a.items.filter((i) => i.delivered).length;
     const allGone = a.items.length > 0 && gone === a.items.length;
-    const state: BranchCopy["state"] = why !== undefined ? "fix" : sentOn || allGone ? "sent" : a.suggested && !a.suggested.stale ? "read" : a.approved ? "ready" : "draft";
+    // New words for a page already published wait for your yes, so they come before "sent".
+    const state: BranchCopy["state"] = why !== undefined ? "fix" : a.delivered || allGone ? "sent" : a.suggested && !a.suggested.stale ? "read" : sentOn ? "sent" : a.approved ? "ready" : "draft";
     const note = state === "fix" ? (why ?? "") : state === "sent" && sentOn ? shortDay(sentOn) : a.items.length ? `${gone} of ${a.items.length} sent` : "";
     (out[page] ??= []).push({ id: a.id, title: a.title.trim() || a.suggested?.title.trim() || "Untitled", state, note });
   }

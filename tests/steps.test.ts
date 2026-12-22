@@ -28,10 +28,10 @@ describe("a branch's steps", () => {
     const a = (id: string, x: object) => ({ id, gtm: "b", title: id, suggested: null, approved: null, delivered: null, published: null, hash: "h", items: [], ...x });
     const out = copyByBranch(
       [{ level: "fail", asset: "red", detail: "A post: over 280 characters" }],
-      [a("sent", { delivered: { via: "copied", on: "2026-12-20", hash: "h" } }), a("ready", { approved: { hash: "h", on: "2026-12-20" } }), a("red", {}), a("old", { gtm: null })],
+      [a("sent", { delivered: { via: "copied", on: "2026-12-20", hash: "h" } }), a("ready", { approved: { hash: "h", on: "2026-12-20" } }), a("red", {}), a("page", { published: { hash: "h", on: "2026-12-19" }, suggested: { title: "New", body: "x", why: "", by: "claude", at: "", stale: false } }), a("old", { gtm: null })],
       [{ id: "main" }, { id: "b" }],
     );
-    expect(out.b?.map((c) => [c.id, c.state])).toEqual([["red", "fix"], ["ready", "ready"], ["sent", "sent"]]);
+    expect(out.b?.map((c) => [c.id, c.state])).toEqual([["red", "fix"], ["page", "read"], ["ready", "ready"], ["sent", "sent"]]);
     expect(out.b?.[0]?.note).toBe("over 280 characters");
     expect(out.main?.map((c) => c.id)).toEqual(["old"]);
   });
