@@ -124,10 +124,19 @@ describe("what waits on you", () => {
     expect(await counts()).toMatchObject([{ id: "count", title }]);
     await sameEverywhere(before);
 
+    // A change that would count it takes that item's place, whichever branch is open.
+    const tools = (buildServer(gtm) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools;
+    await (tools["propose_code_change"] as Tool).handler({ product: P, agent: "Codex", title: "Count paying customers without a tool", change: "Log each paid checkout to a file the build reads.", why: "Nothing counts paying customers yet." });
+    for (const id of [page, mainId]) {
+      await gtm.truth.openPage(P, id);
+      expect((await decisions()).filter((t) => t.kind === "count")).toMatchObject([{ id: "count", ref: { change: 1 } }]);
+    }
+    await sameEverywhere(before + 1);
+
     // Counting main's settles main's alone.
     await gtm.truth.setBet(P, { ...testing, count: { n: 0, on: TODAY } });
     expect(await counts()).toMatchObject([{ id: `count-${page}` }]);
-    await sameEverywhere(before);
+    await sameEverywhere(before + 1);
   });
 
   it("never counts main's sale toward a branch nothing went out on", async () => {

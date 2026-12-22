@@ -74,7 +74,7 @@ export function Branches({
   blocked: Record<string, { n: number; why: string }>;
   // What waits on you about a branch, from the one waiting list, each with its branch and its words there.
   waiting: { id: string; branch: string; text: string; call: boolean; write: boolean }[];
-  // Searches for people filed and not finished, by the card or branch they are for: waiting for an agent, or on it now.
+  // Searches for people filed and not finished, by the card they are for: waiting for an agent, or on it now.
   looking: Record<string, "open" | "running">;
   onOpenBranch: (id: string) => void;
   // Ask Claude for people on a branch, for the card it finds them for when it has one.
@@ -83,6 +83,8 @@ export function Branches({
 }) {
   const [branches, setBranches] = useState<Branch[] | null>(null);
   const [calibration, setCalibration] = useState<Calibration | null>(null);
+  // Which branch each card is on, whichever one is open.
+  const [cards, setCards] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const read = useCallback(
     () =>
@@ -90,6 +92,7 @@ export function Branches({
         (r) => {
           setBranches(r.branches);
           setCalibration(r.calibration);
+          setCards(r.cards);
           setError(null);
         },
         (e: Error) => setError(e.message),
@@ -357,7 +360,7 @@ export function Branches({
       >
         <div className="absolute top-0 left-0 origin-top-left" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
           {lanes.map((b, i) => (
-            <Lane key={b.id} branch={b} main={main} looking={looking[b.finding?.card ?? b.id]} writing={predicting === b.id} setWriting={(on) => setPredicting(on ? b.id : null)} onFind={() => onFind(b.id, b.finding?.card ?? null)} y={i * (LANE_H + LANE_GAP)} zoom={zoom} k={view.k} top={top} today={today} blocked={blocked[b.id] ?? (b.main && mainId ? blocked[mainId] : undefined)} product={product} onFocus={(x) => focusAt(x, i * (LANE_H + LANE_GAP) + LANE_H / 2)} onOpen={() => onOpenBranch(b.id)} onSaved={(r) => (setBranches(r), onChanged())} />
+            <Lane key={b.id} branch={b} main={main} looking={Object.entries(looking).find(([card]) => cards[card] === b.id || card === b.finding?.card)?.[1]} writing={predicting === b.id} setWriting={(on) => setPredicting(on ? b.id : null)} onFind={() => onFind(b.id, b.finding?.card ?? null)} y={i * (LANE_H + LANE_GAP)} zoom={zoom} k={view.k} top={top} today={today} blocked={blocked[b.id] ?? (b.main && mainId ? blocked[mainId] : undefined)} product={product} onFocus={(x) => focusAt(x, i * (LANE_H + LANE_GAP) + LANE_H / 2)} onOpen={() => onOpenBranch(b.id)} onSaved={(r) => (setBranches(r), onChanged())} />
           ))}
           {showNotes &&
             scratch.nodes.map((n) => (

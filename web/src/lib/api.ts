@@ -123,7 +123,7 @@ export const api = {
   openPage: (product: string, page: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].open.$post({ param: { product, page } })),
   // A GTM's own offer. An empty value takes that field back to the product's.
   // Main and its branches (adr 0023); merging one someone paid on is a person's call.
-  branches: (product: string): Promise<{ branches: Branch[]; calibration: Calibration }> => call(r.products[":product"].branches.$get({ param: { product } })),
+  branches: (product: string): Promise<{ branches: Branch[]; calibration: Calibration; cards: Record<string, string> }> => call(r.products[":product"].branches.$get({ param: { product } })),
   // The scratch layer: your notes over the branches view, a JSON Canvas file beside the .tract file.
   scratch: (product: string): Promise<{ canvas: JsonCanvas; version: string }> => call(r.products[":product"].scratch.$get({ param: { product } })),
   writeScratch: (product: string, canvas: JsonCanvas, base: string): Promise<{ canvas: JsonCanvas; version: string }> => call(r.products[":product"].scratch.$put({ param: { product }, json: { canvas, base } })),

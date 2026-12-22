@@ -86,7 +86,14 @@ export function BetSentence({ product, bet, onSaved }: { product: string; bet: B
     );
   };
 
+  // An emptied blank is someone thinking, not a new answer: the bet keeps what it said until it's filled.
+  const emptied = (text: string, missing: string): boolean => {
+    if (text.trim()) return false;
+    setStatus({ s: "draft", missing });
+    return true;
+  };
   const savePass = (text: string) => {
+    if (emptied(text, "how many")) return;
     passText.current = text;
     save((b) => ({ ...b, test: { by: b.test?.by ?? "", pass: read ? passStored(text, parts.current.verb) : text.trim() } }));
   };
@@ -106,8 +113,11 @@ export function BetSentence({ product, bet, onSaved }: { product: string; bet: B
     // The stop rule counts in the verb's own words: "3 paying", "50 installs".
     if (part === "verb" && passText.current.trim()) savePass(passText.current);
   };
-  const saveWhole = (text: string) => save((b) => ({ ...b, says: upperFirst(text.trim()) }));
+  const saveWhole = (text: string) => {
+    if (!emptied(text, "what has to be true")) save((b) => ({ ...b, says: upperFirst(text.trim()) }));
+  };
   const saveDate = (text: string) => {
+    if (emptied(text, "the date")) return;
     const iso = readDate(text);
     if (iso === null) return setDateError(true);
     setDateError(false);
@@ -199,7 +209,7 @@ export function BetSentence({ product, bet, onSaved }: { product: string; bet: B
             Couldn't save the bet: {status.message}
           </p>
         ) : status.s === "draft" ? (
-          <p className="text-muted-foreground">Draft kept here. Fill in {status.missing} to save the bet.</p>
+          <p className="text-muted-foreground">{`${bet?.says ? "The bet keeps what it said" : "Draft kept here"}. Fill in ${status.missing} to save.`}</p>
         ) : status.s === "saving" ? (
           <p className="text-muted-foreground">Saving…</p>
         ) : status.s === "saved" ? (

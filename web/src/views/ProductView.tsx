@@ -2207,10 +2207,10 @@ export function ProductView({
     ) : editingBet ? (
       <section aria-label="Write the prediction" className="space-y-2 rounded-[18px] bg-background p-4 shadow-card ring-1 ring-border/60">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">{betWritten(bet) ? "Change the prediction" : bet?.says ? "Finish the prediction" : "What are you betting on?"}</h3>
+          <h3 className="text-sm font-semibold">{betWritten(bet) ? "Change the prediction" : bet?.says ? "Finish the prediction" : `What do you expect from ${page?.name ?? "this"}?`}</h3>
           <Button size="sm" variant="ghost" className="-mr-2 h-7" onClick={(e) => {
               // Every blank saves as you leave it. One that couldn't be read keeps the form open, with why.
-              if (!e.currentTarget.closest("section")?.querySelector("[role=alert]")) setEditingBet(false);
+              if (!betWritten(bet) || !e.currentTarget.closest("section")?.querySelector("[role=alert]")) setEditingBet(false);
             }}>
             {betWritten(bet) ? "Save" : "Close"}
           </Button>
@@ -2427,9 +2427,7 @@ export function ProductView({
                   looking={Object.fromEntries(
                     ws.requests.flatMap((r) => {
                       const { status } = r;
-                      if (r.asked !== FIND_PEOPLE || (status !== "open" && status !== "running")) return [];
-                      // By the card it's for, and by the open branch when that card is on its board.
-                      return r.selection.flatMap((card): [string, "open" | "running"][] => [[card, status], ...(prod.nodes.some((n) => n.id === card) ? [[ws.page, status] as [string, "open" | "running"]] : [])]);
+                      return r.asked === FIND_PEOPLE && (status === "open" || status === "running") ? r.selection.map((card): [string, "open" | "running"] => [card, status]) : [];
                     }),
                   )}
                   onFind={(id, card) => void findPeople(id, card)}

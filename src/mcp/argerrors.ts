@@ -68,9 +68,12 @@ const unknownWithin = (schema: z.ZodObject, row: unknown): { given: string; mean
 
 // A name the tool doesn't take would be dropped and the call would still say it worked: the person's
 // words lost, or a filter that filtered nothing. So every unknown name is refused, close match or not.
+// Who is calling and which ask it answers are the call's own bookkeeping: an agent told to pass them
+// everywhere loses nothing when a tool has no use for them, so they never refuse a call.
+const BOOKKEEPING = new Set(["agent", "request_id"]);
 export const typoIn = (tool: string, schema: unknown, args: unknown): string | null => {
   const given = args && typeof args === "object" ? args : {};
-  const typos = schema instanceof z.ZodObject ? unknownWithin(schema, args) : [];
+  const typos = schema instanceof z.ZodObject ? unknownWithin(schema, args).filter((u) => !BOOKKEEPING.has(u.given)) : [];
   if (typos.length) return `${tool} has no argument ${wrongNames(typos)}. It takes: ${list(schema)}.`;
   // The same inside each item of a list argument, named by position: a batch must not drop a person's words either.
   if (schema instanceof z.ZodObject) {

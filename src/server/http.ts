@@ -25,7 +25,7 @@ import { BindingSchema, devCopyOf, findTract } from "../truth/files.ts";
 import { GtmOfferEdit } from "../truth/index.ts";
 import { restoreLost } from "../truth/lost.ts";
 import { CanvasSchema, readScratch, writeScratch } from "../truth/scratch.ts";
-import { calibrationOf } from "../core/branches.ts";
+import { calibrationOf, cardPages } from "../core/branches.ts";
 import { localDay } from "../core/dates.ts";
 import { readYou, writeYou } from "../truth/portfolio.ts";
 import { checkStartable, expandHome, hookInstalled, installHook, startRepo } from "../truth/start.ts";
@@ -567,8 +567,9 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     // Main and its branches: each GTM page with its people, its prediction against what came back,
     // and what Tract would do (adr 0023).
     .get("/api/products/:product/branches", async (c) => {
-      const branches = await gtm.branches(c.req.param("product"));
-      return c.json({ branches, calibration: calibrationOf(branches, localDay()) });
+      const P = c.req.param("product");
+      const [branches, { pages }, boards] = await Promise.all([gtm.branches(P), gtm.truth.pages(P), gtm.truth.boards(P)]);
+      return c.json({ branches, calibration: calibrationOf(branches, localDay()), cards: Object.fromEntries(cardPages({ pages, boards })) });
     })
     // A person starts a branch from main, the same draft an agent's branch_from_main makes: main's
     // board, one thing changed (buyer, promise or price) and a card of its own saying who to look for.

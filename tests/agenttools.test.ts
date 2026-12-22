@@ -126,6 +126,12 @@ describe("arguments that don't fit", () => {
     expect(r.text).toContain('"sourceUrl" (did you mean "source_url"?)');
     expect(await signalCount()).toBe(0);
   });
+
+  it("takes the request id Tract tells its own agent to pass everywhere, on a tool with no use for it", async () => {
+    const r = await call("add_signal", { product: P, ...person("ana"), request_id: 1, agent: "claude" });
+    expect(r.isError).not.toBe(true);
+    expect(await signalCount()).toBe(1);
+  });
 });
 
 describe("a card when the .tract file won't read", () => {
